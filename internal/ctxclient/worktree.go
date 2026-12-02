@@ -300,6 +300,12 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 		SpecBody:     specBody,
 		SpecDrifted:  binding.SpecDrifted,
 		LatestSeq:    binding.LastSeenSeq,
+		TaskKey:      binding.TaskKey,
+		TaskTitle:    binding.TaskTitle,
+		TaskRepoName: binding.TaskRepoName,
+		TaskRepoRole: binding.TaskRepoRole,
+		TaskDocPath:  binding.TaskDocPath,
+		TaskURI:      binding.TaskURI,
 	}); err != nil {
 		return nil, err
 	}
@@ -413,6 +419,12 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 		SpecBody:     specBody,
 		SpecDrifted:  false,
 		LatestSeq:    binding.LastSeenSeq,
+		TaskKey:      binding.TaskKey,
+		TaskTitle:    binding.TaskTitle,
+		TaskRepoName: binding.TaskRepoName,
+		TaskRepoRole: binding.TaskRepoRole,
+		TaskDocPath:  binding.TaskDocPath,
+		TaskURI:      binding.TaskURI,
 		Materials:    materials,
 	}); err != nil {
 		return nil, err

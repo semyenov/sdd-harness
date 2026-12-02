@@ -6,27 +6,33 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 )
 
 // ModalKind identifies the active floating modal dialog or Huh v2 wizard.
 type ModalKind string
 
 const (
-	ModalNone            ModalKind = ""
-	ModalHelp            ModalKind = "help"
-	ModalStartFeature    ModalKind = "start_feature"
-	ModalDefaultAgent    ModalKind = "default_agent"
-	ModalPhaseSwitch     ModalKind = "phase_switch"
-	ModalGitCommit       ModalKind = "git_commit"
-	ModalScaffoldSpec    ModalKind = "scaffold_spec"
-	ModalArchiveSpec     ModalKind = "archive_spec"
-	ModalApproveSpec     ModalKind = "approve_spec"
-	ModalCreateProposal  ModalKind = "create_proposal"
-	ModalApproveProposal ModalKind = "approve_proposal"
-	ModalRejectProposal  ModalKind = "reject_proposal"
-	ModalRepublishOV     ModalKind = "republish_ov"
-	ModalPrepareWorktree ModalKind = "prepare_worktree"
-	ModalRemoveWorktree  ModalKind = "remove_worktree"
+	ModalNone             ModalKind = ""
+	ModalHelp             ModalKind = "help"
+	ModalStartFeature     ModalKind = "start_feature"
+	ModalNewTask          ModalKind = "new_task"
+	ModalAddTaskItem      ModalKind = "add_task_item"
+	ModalTransitionToCode ModalKind = "transition_to_code"
+	ModalManageRepos      ModalKind = "manage_repos"
+	ModalDefaultAgent     ModalKind = "default_agent"
+	ModalPhaseSwitch      ModalKind = "phase_switch"
+	ModalGitCommit        ModalKind = "git_commit"
+	ModalScaffoldSpec     ModalKind = "scaffold_spec"
+	ModalArchiveSpec      ModalKind = "archive_spec"
+	ModalApproveSpec      ModalKind = "approve_spec"
+	ModalCreateProposal   ModalKind = "create_proposal"
+	ModalApproveProposal  ModalKind = "approve_proposal"
+	ModalRejectProposal   ModalKind = "reject_proposal"
+	ModalRepublishOV      ModalKind = "republish_ov"
+	ModalPrepareWorktree  ModalKind = "prepare_worktree"
+	ModalRemoveWorktree   ModalKind = "remove_worktree"
 )
 
 // ActiveModal holds the currently displayed modal form or confirmation dialog.
@@ -71,33 +77,230 @@ func (a *App) closeModal() {
 	a.modal = nil
 }
 
-// openStartFeatureModal opens the 1-step New Feature modal (name/slug + optional why).
-func (a *App) openStartFeatureModal() tea.Cmd {
-	name := ""
+// openNewTaskModal opens the multi-repo New Task modal supporting Cyrillic titles,
+// external ticket keys (e.g. RISKINT-168), and analytics/architecture/code repositories.
+func (a *App) openNewTaskModal() tea.Cmd {
+	repos := a.effectiveManagedRepos()
+	selectedRepoPath := a.mainRepoPath()
+	if task := a.activeWorkspaceTask(); task != nil && task.RepoPath != "" {
+		selectedRepoPath = task.RepoPath
+	}
+
+	repoOpts := make([]huh.Option[string], 0, len(repos))
+	for _, r := range repos {
+		label := fmt.Sprintf("%s [%s] (%s)", r.Name, r.Role, truncateStr(r.Path, 28))
+		repoOpts = append(repoOpts, huh.NewOption(label, r.Path))
+	}
+	if len(repoOpts) == 0 {
+		repoOpts = append(repoOpts, huh.NewOption(a.mainRepoPath()+" [code]", a.mainRepoPath()))
+	}
+
+	targetOpts := []huh.Option[string]{huh.NewOption("(none / same repo)", "")}
+	for _, r := range repos {
+		if r.Role == ctxclient.RepoRoleCode {
+			targetOpts = append(targetOpts, huh.NewOption(fmt.Sprintf("%s (%s)", r.Name, truncateStr(r.Path, 28)), r.Path))
+		}
+	}
+
+	title := ""
+	taskKey := ""
 	why := ""
-	form := huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().
-				Title("Feature name or slug").
-				Placeholder("simplify-ux").
-				Value(&name),
-			huh.NewInput().
-				Title("Short summary / why (optional)").
-				Placeholder("Reduce workflow friction").
-				Value(&why),
-		),
-	).WithWidth(62).WithShowHelp(false)
+	targetRepoPath := ""
+	taskURI := ""
+
+	fields := []huh.Field{
+		huh.NewSelect[string]().
+			Title("Owner Repository (analytics / architecture / code)").
+			Options(repoOpts...).
+			Value(&selectedRepoPath),
+		huh.NewInput().
+			Title("Task Title (Latin or Cyrillic)").
+			Placeholder("Привязка к задаче / simplify-ux").
+			Value(&title),
+		huh.NewInput().
+			Title("External Task / Ticket Key (optional)").
+			Placeholder("RISKINT-168").
+			Value(&taskKey),
+		huh.NewInput().
+			Title("Summary / Why (optional)").
+			Placeholder("Goal and business context").
+			Value(&why),
+	}
+	if len(targetOpts) > 1 {
+		fields = append(fields,
+			huh.NewSelect[string]().
+				Title("Target Code Repository (for analytics/architecture tasks)").
+				Options(targetOpts...).
+				Value(&targetRepoPath),
+		)
+	}
+	fields = append(fields,
+		huh.NewInput().
+			Title("Task URI / Remote Spec Reference (optional)").
+			Placeholder("viking://resources/specs/...").
+			Value(&taskURI),
+	)
+
+	form := huh.NewForm(huh.NewGroup(fields...)).WithWidth(66).WithShowHelp(false)
 
 	a.modal = &ActiveModal{
-		Kind:     ModalStartFeature,
-		Title:    "Start New Feature",
-		Subtitle: "Creates linked feat/<slug> worktree (phase=spec) + valid openspec/changes/<slug>/",
+		Kind:     ModalNewTask,
+		Title:    "New Task",
+		Subtitle: "Creates OpenSpec task (and feat/<slug> worktree for code repos) with Cyrillic-safe slug & task linkage",
 		Form:     form,
 		OnSubmit: func() tea.Cmd {
-			return a.cmdStartFeature(name, why)
+			repo := a.findManagedRepo(selectedRepoPath)
+			return a.cmdCreateRepoTask(ctxclient.CreateRepoTaskOptions{
+				Repo:           repo,
+				Title:          title,
+				TaskKey:        taskKey,
+				Why:            why,
+				TaskURI:        taskURI,
+				TargetRepoPath: targetRepoPath,
+			})
 		},
 	}
 	return form.Init()
+}
+
+// openAddTaskItemModal appends a new `- [ ]` checklist entry directly to active tasks.md.
+func (a *App) openAddTaskItemModal() tea.Cmd {
+	ch := a.activeLocalChange()
+	if ch == nil {
+		a.setToast(ToastKindError, "No active OpenSpec change -- create a task first (n)")
+		return nil
+	}
+	description := ""
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Title("Checklist Item Description").
+				Placeholder("Add unit tests for Cyrillic transliteration").
+				Value(&description),
+		),
+	).WithWidth(64).WithShowHelp(false)
+
+	tasksPath := ch.Dir + "/tasks.md"
+	a.modal = &ActiveModal{
+		Kind:     ModalAddTaskItem,
+		Title:    "Add Task Checklist Item",
+		Subtitle: ch.Name + " -> tasks.md",
+		Form:     form,
+		OnSubmit: func() tea.Cmd {
+			return a.cmdAddTaskItem(tasksPath, description)
+		},
+	}
+	return form.Init()
+}
+
+// openTransitionToCodeModal guides transitioning an analytics/architecture task into a code worktree.
+func (a *App) openTransitionToCodeModal(task ctxclient.WorkspaceTaskItem) tea.Cmd {
+	repos := a.effectiveManagedRepos()
+	var codeOpts []huh.Option[string]
+	selectedTarget := task.TargetRepoPath
+	for _, r := range repos {
+		if r.Role == ctxclient.RepoRoleCode {
+			label := fmt.Sprintf("%s (%s)", r.Name, truncateStr(r.Path, 30))
+			codeOpts = append(codeOpts, huh.NewOption(label, r.Path))
+			if selectedTarget == "" {
+				selectedTarget = r.Path
+			}
+		}
+	}
+	if len(codeOpts) == 0 {
+		a.setToast(ToastKindError, "No code repository configured -- add one via Repos (g)")
+		return nil
+	}
+
+	targetPhase := string(contracts.PhaseImplement)
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Target Code Repository").
+				Description("Creates or activates feat/<slug> worktree and materializes linked task docs into .context/materials/").
+				Options(codeOpts...).
+				Value(&selectedTarget),
+			huh.NewSelect[string]().
+				Title("Initial Code Phase").
+				Options(
+					huh.NewOption("implement (ready for code implementation in Chat)", string(contracts.PhaseImplement)),
+					huh.NewOption("spec (author code-level OpenSpec first)", string(contracts.PhaseSpec)),
+				).
+				Value(&targetPhase),
+		),
+	).WithWidth(68).WithShowHelp(false)
+
+	a.modal = &ActiveModal{
+		Kind:     ModalTransitionToCode,
+		Title:    "Start Development in Code Repository",
+		Subtitle: fmt.Sprintf("From %s [%s]: %s", task.RepoName, task.RepoRole, task.Title),
+		Form:     form,
+		OnSubmit: func() tea.Cmd {
+			targetRepo := a.findManagedRepo(selectedTarget)
+			return a.cmdTransitionToImplement(ctxclient.TransitionTaskOptions{
+				SourceDir:     task.WorkDir,
+				ChangeName:    task.ChangeName,
+				TargetRepo:    targetRepo,
+				TargetPhase:   contracts.SDDPhase(targetPhase),
+				ValidateFirst: false,
+			})
+		},
+	}
+	return form.Init()
+}
+
+// openManageReposModal lets operators register a managed repository (analytics, architecture, or code).
+func (a *App) openManageReposModal() tea.Cmd {
+	name := ""
+	path := ""
+	role := ctxclient.RepoRoleAnalytics
+	baseRef := ""
+
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Title("Repository Path").
+				Placeholder("/path/to/analytics-or-service-repo").
+				Value(&path),
+			huh.NewSelect[string]().
+				Title("Repository Role").
+				Options(
+					huh.NewOption("analytics (business / requirements tasks)", ctxclient.RepoRoleAnalytics),
+					huh.NewOption("architecture (ADRs / system design tasks)", ctxclient.RepoRoleArchitecture),
+					huh.NewOption("code (service / application implementation)", ctxclient.RepoRoleCode),
+				).
+				Value(&role),
+			huh.NewInput().
+				Title("Logical Name (optional, defaults to folder name)").
+				Placeholder("analytics").
+				Value(&name),
+			huh.NewInput().
+				Title("Default Base Ref (optional, e.g. main)").
+				Placeholder("main").
+				Value(&baseRef),
+		),
+	).WithWidth(68).WithShowHelp(false)
+
+	a.modal = &ActiveModal{
+		Kind:     ModalManageRepos,
+		Title:    "Manage Portfolio Repositories",
+		Subtitle: fmt.Sprintf("%d managed repo(s) configured (saved to UserConfig; never stores secrets)", len(a.effectiveManagedRepos())),
+		Form:     form,
+		OnSubmit: func() tea.Cmd {
+			return a.cmdAddManagedRepo(ctxclient.ManagedRepo{
+				Name:           name,
+				Path:           path,
+				Role:           role,
+				DefaultBaseRef: baseRef,
+			})
+		},
+	}
+	return form.Init()
+}
+
+// openStartFeatureModal opens the New Task modal (kept as alias for compatibility).
+func (a *App) openStartFeatureModal() tea.Cmd {
+	return a.openNewTaskModal()
 }
 
 // openDefaultAgentModal lets the developer switch and persist their default agent CLI.
@@ -498,12 +701,15 @@ func (a *App) renderModal() string {
 
 	if a.modal.Kind == ModalHelp {
 		lines := []string{
-			"Global:  1-3 workspace | j/k move | Tab pane | [/] sub-view | w switch worktree",
-			"         a launch agent | n new | d sync drift | Ctrl+K commands | r refresh | q quit",
+			"Global:  1 Tasks | 2 Team | 3 System | n New Task | g Repos | Ctrl+K Commands | r Refresh | q Quit",
+			"Mouse:   Click tasks in Left Rail, stage buttons, view tabs, and scroll viewports naturally",
 			"",
-			"[1] Work:   Enter run Next Step | Space toggle task | c commit | v validate spec",
-			"[2] Team:   [/] Queue/Search/Remote Specs | / search | z zone | f filter | A/X/P",
-			"[3] System: [/] Worktrees/Checks/Admissions/Events/Audit/Sources | t checks | p phase | D rm",
+			"[1] Tasks:  Tab cycle focus (Rail / Main / Detail) | Enter act on focused item",
+			"            i/a Chat | s Spec & Tasks | f Files & Checks | m Stage Transition | Esc/Ctrl+X Cancel agent",
+			"            Spec & Tasks: Space/Enter toggle item | + Add task item | v Validate spec",
+			"            Files & Checks: t Run checks | c Commit | Enter run selected check / inspect diff",
+			"[2] Team:   [/] Queue / Search / Remote Specs | / search | z zone | f filter | A approve | X reject",
+			"[3] System: [/] Worktrees / Checks / Admissions / Events / Audit / Sources | p phase | D remove",
 		}
 		b.WriteString(strings.Join(lines, "\n"))
 		b.WriteString("\n\n")

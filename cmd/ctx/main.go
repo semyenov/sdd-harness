@@ -543,6 +543,7 @@ func (c *TuiCmd) Run(cli *CLI) error {
 		RepoDir:           c.Repo,
 		DefaultAgent:      cfg.DefaultAgent,
 		WorktreeParentDir: cfg.WorktreeParentDir,
+		ManagedRepos:      cfg.ManagedRepos,
 		SockPath:          c.Sock,
 		HarnessDBin:       c.HarnessD,
 		HookBin:           c.HookBin,

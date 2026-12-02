@@ -42,6 +42,12 @@ type BriefInput struct {
 	SpecDrifted  bool
 	LatestSeq    int64
 	DeltaSummary string
+	TaskKey      string
+	TaskTitle    string
+	TaskRepoName string
+	TaskRepoRole string
+	TaskDocPath  string
+	TaskURI      string
 	Materials    []ContextMaterial
 }
 
@@ -179,6 +185,20 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 	if in.SpecSlug != "" {
 		fmt.Fprintf(&brief, "- Pinned Spec: `%s` (%s) sha256=`%s`\n", in.SpecSlug, in.SpecTitle, in.SpecSHA256)
 		brief.WriteString("- Spec File: `.context/spec.md`\n")
+	}
+	if in.TaskKey != "" || in.TaskTitle != "" {
+		taskLabel := strings.TrimSpace(in.TaskKey + " " + in.TaskTitle)
+		fmt.Fprintf(&brief, "- Linked Task: `%s`", taskLabel)
+		if in.TaskRepoName != "" || in.TaskRepoRole != "" {
+			fmt.Fprintf(&brief, " (repo=%s role=%s)", in.TaskRepoName, in.TaskRepoRole)
+		}
+		brief.WriteByte('\n')
+	}
+	if in.TaskDocPath != "" {
+		fmt.Fprintf(&brief, "- Task Document: `%s`\n", in.TaskDocPath)
+	}
+	if in.TaskURI != "" {
+		fmt.Fprintf(&brief, "- Task URI: `%s`\n", in.TaskURI)
 	}
 	if in.SpecDrifted {
 		brief.WriteString("\n## WARNING: SPEC DRIFT DETECTED\n\nThe pinned specification has a newer revision in control-plane. Review `.context/spec.md` and re-align before finalizing implementation.\n")

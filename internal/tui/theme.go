@@ -61,6 +61,14 @@ type Theme struct {
 	DiffAdd        lipgloss.Style
 	DiffDel        lipgloss.Style
 	DiffHunk       lipgloss.Style
+	ButtonPrimary  lipgloss.Style
+	ButtonSubtle   lipgloss.Style
+	StageActive    lipgloss.Style
+	StageDone      lipgloss.Style
+	StagePending   lipgloss.Style
+	RoleAnalytics  lipgloss.Style
+	RoleArch       lipgloss.Style
+	RoleCode       lipgloss.Style
 }
 
 // NewTheme constructs an adaptive 4-tier dark or light theme matching terminal background luminance.
@@ -197,6 +205,34 @@ func NewTheme(isDark bool) Theme {
 	t.DiffAdd = lipgloss.NewStyle().Foreground(t.Success)
 	t.DiffDel = lipgloss.NewStyle().Foreground(t.Danger)
 	t.DiffHunk = lipgloss.NewStyle().Foreground(t.Info).Bold(true)
+
+	t.ButtonPrimary = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(t.Fg).
+		Background(t.Accent).
+		Padding(0, 1)
+
+	t.ButtonSubtle = lipgloss.NewStyle().
+		Foreground(t.AccentSoft).
+		Background(t.Surface).
+		Padding(0, 1)
+
+	t.StageActive = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(t.Fg).
+		Background(t.Highlight).
+		Padding(0, 1)
+
+	t.StageDone = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(t.Success)
+
+	t.StagePending = lipgloss.NewStyle().
+		Foreground(t.Muted)
+
+	t.RoleAnalytics = lipgloss.NewStyle().Bold(true).Foreground(t.Warn)
+	t.RoleArch = lipgloss.NewStyle().Bold(true).Foreground(t.Info)
+	t.RoleCode = lipgloss.NewStyle().Bold(true).Foreground(t.Success)
 
 	return t
 }

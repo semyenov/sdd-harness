@@ -1,0 +1,185 @@
+package ctxclient
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBuildAgentTurnArgs(t *testing.T) {
+	tests := []struct {
+		agent  string
+		prompt string
+		convID string
+		want   []string
+	}{
+		{"agy", "hello", "", []string{"--print", "--output-format", "stream-json", "hello"}},
+		{"agy", "follow up", "conv-123", []string{"--print", "--output-format", "stream-json", "--conversation", "conv-123", "follow up"}},
+		{"codex", "implement x", "", []string{"exec", "--json", "implement x"}},
+		{"codex", "continue", "thr-9", []string{"exec", "resume", "--json", "thr-9", "continue"}},
+		{"pigo", "check tests", "", []string{"--print", "check tests"}},
+		{"pigo", "check tests", "sess-5", []string{"--print", "--session", "sess-5", "check tests"}},
+	}
+	for _, tc := range tests {
+		got, err := BuildAgentTurnArgs(tc.agent, tc.prompt, tc.convID)
+		if err != nil {
+			t.Fatalf("BuildAgentTurnArgs(%s): %v", tc.agent, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("BuildAgentTurnArgs(%s, %q, %q) = %v, want %v", tc.agent, tc.prompt, tc.convID, got, tc.want)
+		}
+	}
+}
+
+func TestParseAgentStreamLineFormats(t *testing.T) {
+	// agy stream-json init + delta + tool
+	evs := ParseAgentStreamLine("agy", `{"type":"system","conversation_id":"conv-abc-1"}`)
+	if len(evs) != 1 || evs[0].Kind != AgentEventSession || evs[0].ConversationID != "conv-abc-1" {
+		t.Fatalf("unexpected agy session event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("agy", `{"type":"content_block_delta","delta":{"text":"Hello world"}}`)
+	if len(evs) != 1 || evs[0].Kind != AgentEventAssistantDelta || evs[0].Text != "Hello world" {
+		t.Fatalf("unexpected agy delta event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("agy", `{"type":"tool_use","name":"read_file","status":"opening spec.md"}`)
+	if len(evs) != 1 || evs[0].Kind != AgentEventToolStart || evs[0].ToolName != "read_file" {
+		t.Fatalf("unexpected agy tool_use event: %+v", evs)
+	}
+
+	// codex exec --json events
+	evs = ParseAgentStreamLine("codex", `{"type":"thread.started","thread_id":"thr-42"}`)
+	if len(evs) != 1 || evs[0].Kind != AgentEventSession || evs[0].ConversationID != "thr-42" {
+		t.Fatalf("unexpected codex thread.started event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("codex", `{"type":"item.started","item":{"type":"command_execution","command":"go test ./..."}}`)
+	if len(evs) != 1 || evs[0].Kind != AgentEventToolStart || evs[0].ToolStatus != "go test ./..." {
+		t.Fatalf("unexpected codex item.started event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("codex", `{"type":"item.completed","item":{"type":"agent_message","text":"All tests passed."}}`)
+	if len(evs) != 1 || evs[0].Kind != AgentEventAssistantDelta || !strings.Contains(evs[0].Text, "All tests passed.") {
+		t.Fatalf("unexpected codex item.completed event: %+v", evs)
+	}
+
+	// pigo plain line fallback
+	evs = ParseAgentStreamLine("pigo", "Plain streaming line from pi-go")
+	if len(evs) != 1 || evs[0].Kind != AgentEventAssistantDelta || !strings.Contains(evs[0].Text, "Plain streaming line") {
+		t.Fatalf("unexpected pigo fallback event: %+v", evs)
+	}
+}
+
+func TestStartAgentTurnStreamingRedactionPersistenceAndCancel(t *testing.T) {
+	workDir := t.TempDir()
+	initTestGitRepo(t, workDir)
+
+	mockAgent := filepath.Join(t.TempDir(), "mock-agy.sh")
+	script := `#!/bin/sh
+echo '{"type":"system","conversation_id":"conv-persisted-77"}'
+echo '{"type":"tool_use","name":"read_file","status":"reading .context/spec.md"}'
+echo '{"type":"tool_result","name":"read_file","status":"ok"}'
+echo '{"type":"content_block_delta","delta":{"text":"Working on spec with token secret-tok-999"}}'
+`
+	if err := os.WriteFile(mockAgent, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	stream, err := StartAgentTurn(context.Background(), AgentTurnOptions{
+		Agent:           "agy",
+		AgentBin:        mockAgent,
+		WorkDir:         workDir,
+		Prompt:          "implement task",
+		ControlPlaneURL: "http://127.0.0.1:8799",
+		Token:           "secret-tok-999",
+		HookBin:         "/usr/local/bin/harness-hook",
+		NoAutoStart:     true,
+	})
+	if err != nil {
+		t.Fatalf("StartAgentTurn: %v", err)
+	}
+
+	var gotSession, gotToolStart, gotToolEnd, gotDone bool
+	var fullText strings.Builder
+	for ev := range stream.Events {
+		switch ev.Kind {
+		case AgentEventSession:
+			gotSession = ev.ConversationID == "conv-persisted-77"
+		case AgentEventToolStart:
+			gotToolStart = ev.ToolName == "read_file"
+		case AgentEventToolEnd:
+			gotToolEnd = ev.ToolName == "read_file"
+		case AgentEventAssistantDelta:
+			fullText.WriteString(ev.Text)
+		case AgentEventDone:
+			gotDone = ev.Err == nil && ev.ExitCode == 0
+		}
+	}
+
+	if !gotSession || !gotToolStart || !gotToolEnd || !gotDone {
+		t.Fatalf("missing stream events: session=%v toolStart=%v toolEnd=%v done=%v", gotSession, gotToolStart, gotToolEnd, gotDone)
+	}
+	if strings.Contains(fullText.String(), "secret-tok-999") {
+		t.Fatalf("secret token must be redacted from streamed text: %q", fullText.String())
+	}
+	if !strings.Contains(fullText.String(), "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] placeholder in streamed text: %q", fullText.String())
+	}
+
+	// Hooks and MCP configs must have been written in worktree.
+	if _, err := os.Stat(filepath.Join(workDir, ".agents", "hooks.json")); err != nil {
+		t.Fatalf("expected .agents/hooks.json configured: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workDir, ".agents", "mcp_config.json")); err != nil {
+		t.Fatalf("expected .agents/mcp_config.json configured: %v", err)
+	}
+
+	// Conversation ID must be persisted in .context/session.json.
+	sess, err := LoadSessionBinding(workDir)
+	if err != nil || sess.AgentConversationID != "conv-persisted-77" {
+		t.Fatalf("expected persisted agent_conversation_id=conv-persisted-77, got %+v err=%v", sess, err)
+	}
+
+	// Cancellation test with a sleeping mock script.
+	slowAgent := filepath.Join(t.TempDir(), "slow-agy.sh")
+	slowScript := `#!/bin/sh
+echo '{"type":"content_block_delta","delta":{"text":"starting..."}}'
+sleep 15
+`
+	if err := os.WriteFile(slowAgent, []byte(slowScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	slowStream, err := StartAgentTurn(context.Background(), AgentTurnOptions{
+		Agent:       "agy",
+		AgentBin:    slowAgent,
+		WorkDir:     workDir,
+		Prompt:      "long task",
+		HookBin:     "/usr/local/bin/harness-hook",
+		NoAutoStart: true,
+	})
+	if err != nil {
+		t.Fatalf("StartAgentTurn slow: %v", err)
+	}
+
+	// Read first event, then cancel immediately and verify prompt termination.
+	firstEv := <-slowStream.Events
+	if firstEv.Kind != AgentEventAssistantDelta {
+		t.Fatalf("expected initial delta before cancel, got %+v", firstEv)
+	}
+	startCancel := time.Now()
+	slowStream.Cancel()
+	var doneEv AgentStreamEvent
+	for ev := range slowStream.Events {
+		if ev.Kind == AgentEventDone {
+			doneEv = ev
+		}
+	}
+	if time.Since(startCancel) > 3*time.Second {
+		t.Fatalf("cancellation took too long: %v", time.Since(startCancel))
+	}
+	if !errors.Is(doneEv.Err, context.Canceled) {
+		t.Fatalf("expected context.Canceled on cancel, got %+v", doneEv)
+	}
+}

@@ -26,9 +26,14 @@ type AgentLaunchOptions struct {
 	NoAutoStart      bool
 }
 
-// BuildAgentCommand auto-starts harnessd (unless NoAutoStart), writes git-excluded worktree
-// hook config for the chosen agent, and returns an *exec.Cmd ready for Run() or tea.ExecProcess().
-func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
+type preparedAgentEnv struct {
+	workDir  string
+	sockPath string
+	agentBin string
+	env      []string
+}
+
+func prepareAgentEnvironment(opts AgentLaunchOptions, agentBinOverride string) (*preparedAgentEnv, error) {
 	agent := strings.TrimSpace(opts.Agent)
 	switch agent {
 	case "agy", "codex", "pigo":
@@ -90,25 +95,45 @@ func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
 		return nil, fmt.Errorf("configure %s mcp: %w", agent, err)
 	}
 
-	agentBin := agent
-	if agent == "pigo" {
-		localPi := filepath.Join(binDir, "pi-go")
-		if _, err := os.Stat(localPi); err == nil {
-			agentBin = localPi
-		} else {
-			agentBin = "pi-go"
+	agentBin := strings.TrimSpace(agentBinOverride)
+	if agentBin == "" {
+		agentBin = agent
+		if agent == "pigo" {
+			localPi := filepath.Join(binDir, "pi-go")
+			if _, err := os.Stat(localPi); err == nil {
+				agentBin = localPi
+			} else {
+				agentBin = "pi-go"
+			}
 		}
 	}
 
-	cmd := exec.Command(agentBin)
-	cmd.Dir = workDir
-	cmd.Env = append(os.Environ(),
+	env := append(os.Environ(),
 		"SDD_HARNESS_SOCK="+sockPath,
 		"CONTROL_PLANE_URL="+opts.ControlPlaneURL,
 		"CONTROL_PLANE_TOKEN="+opts.Token,
 		"OPENVIKING_URL="+ovURL,
 		"OPENVIKING_API_KEY="+ovKey,
 	)
+
+	return &preparedAgentEnv{
+		workDir:  workDir,
+		sockPath: sockPath,
+		agentBin: agentBin,
+		env:      env,
+	}, nil
+}
+
+// BuildAgentCommand auto-starts harnessd (unless NoAutoStart), writes git-excluded worktree
+// hook config for the chosen agent, and returns an *exec.Cmd ready for Run() or tea.ExecProcess().
+func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
+	prep, err := prepareAgentEnvironment(opts, "")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(prep.agentBin)
+	cmd.Dir = prep.workDir
+	cmd.Env = prep.env
 	return cmd, nil
 }
 

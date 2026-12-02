@@ -36,9 +36,35 @@ var (
 	reTaskLine  = regexp.MustCompile(`^(\s*-\s+\[)([ xX])(\]\s+)(.*)$`)
 )
 
-// NormalizeSlug cleans a human slug into a lowercase kebab-case identifier.
+var cyrillicTranslit = map[rune]string{
+	'а': "a", 'б': "b", 'в': "v", 'г': "g", 'д': "d",
+	'е': "e", 'ё': "yo", 'ж': "zh", 'з': "z", 'и': "i",
+	'й': "y", 'к': "k", 'л': "l", 'м': "m", 'н': "n",
+	'о': "o", 'п': "p", 'р': "r", 'с': "s", 'т': "t",
+	'у': "u", 'ф': "f", 'х': "kh", 'ц': "ts", 'ч': "ch",
+	'ш': "sh", 'щ': "shch", 'ъ': "", 'ы': "y", 'ь': "",
+	'э': "e", 'ю': "yu", 'я': "ya",
+	// Common Ukrainian/Belarusian Cyrillic letters
+	'і': "i", 'ї': "yi", 'є': "ye", 'ґ': "g", 'ў': "u",
+}
+
+// transliterateCyrillic converts Cyrillic runes into deterministic Latin ASCII equivalents.
+func transliterateCyrillic(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range strings.ToLower(s) {
+		if repl, ok := cyrillicTranslit[r]; ok {
+			b.WriteString(repl)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// NormalizeSlug cleans a human slug (Latin or Cyrillic) into a lowercase kebab-case identifier.
 func NormalizeSlug(raw string) string {
-	s := strings.ToLower(strings.TrimSpace(raw))
+	s := transliterateCyrillic(strings.TrimSpace(raw))
 	s = strings.ReplaceAll(s, "_", "-")
 	s = strings.ReplaceAll(s, " ", "-")
 	s = reSlugClean.ReplaceAllString(s, "-")
@@ -255,6 +281,51 @@ func ToggleTaskFile(path string, taskIndex int) ([]TaskItem, error) {
 	lines[target.Line] = m[1] + mark + m[3] + m[4]
 	updated := strings.Join(lines, "\n")
 	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
+		return nil, err
+	}
+	return ParseTasks(updated), nil
+}
+
+// AddTaskItem appends a new unchecked Markdown checklist entry (`- [ ] <text>`) to tasksPath
+// and returns the updated parsed TaskItem slice.
+func AddTaskItem(tasksPath, text string) ([]TaskItem, error) {
+	if strings.TrimSpace(tasksPath) == "" {
+		return nil, errors.New("tasks file path is required")
+	}
+	desc := strings.TrimSpace(text)
+	desc = strings.TrimPrefix(desc, "- [ ] ")
+	desc = strings.TrimPrefix(desc, "- [x] ")
+	desc = strings.TrimPrefix(desc, "- [X] ")
+	desc = strings.TrimSpace(desc)
+	if desc == "" {
+		return nil, errors.New("task item description is required")
+	}
+
+	var existing string
+	raw, err := os.ReadFile(tasksPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(tasksPath), 0o755); err != nil {
+			return nil, err
+		}
+		existing = "# Tasks\n\n## Tasks\n\n"
+	} else {
+		existing = strings.ReplaceAll(string(raw), "\r\n", "\n")
+	}
+
+	var b strings.Builder
+	b.WriteString(existing)
+	if len(existing) > 0 && !strings.HasSuffix(existing, "\n") {
+		b.WriteByte('\n')
+	}
+	b.WriteString("- [ ] ")
+	b.WriteString(desc)
+	b.WriteByte('\n')
+
+	updated := b.String()
+	if err := os.WriteFile(tasksPath, []byte(updated), 0o644); err != nil {
 		return nil, err
 	}
 	return ParseTasks(updated), nil

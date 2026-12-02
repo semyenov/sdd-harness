@@ -158,7 +158,7 @@ func keyMsg(s string) tea.KeyPressMsg {
 	}
 }
 
-func TestMouseModeNone(t *testing.T) {
+func TestMouseModeCellMotionEnabled(t *testing.T) {
 	env := setupTestEnv(t)
 	app := NewApp(Config{
 		Client:     env.client("tok-admin-secret"),
@@ -173,8 +173,8 @@ func TestMouseModeNone(t *testing.T) {
 	if !v.AltScreen {
 		t.Fatal("expected AltScreen enabled in Bubble Tea v2 View")
 	}
-	if v.MouseMode != tea.MouseModeNone {
-		t.Fatalf("expected tea.MouseModeNone for native terminal text selection, got %v", v.MouseMode)
+	if v.MouseMode != tea.MouseModeCellMotion {
+		t.Fatalf("expected tea.MouseModeCellMotion for click/scroll support, got %v", v.MouseMode)
 	}
 }
 
@@ -203,7 +203,7 @@ func TestThreeWorkspaceNavigationFooterPaletteAndNoTTY(t *testing.T) {
 	runCmd(app, app.cmdLoadWorktrees())
 
 	out := app.View().Content
-	for _, want := range []string{"[1] Work", "[2] Team", "[3] System", "online"} {
+	for _, want := range []string{"[1] Tasks", "[2] Team", "[3] System", "online"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in rendered view:\n%s", want, out)
 		}
@@ -390,7 +390,7 @@ func TestWorktreeSwitcherAndBranchAwareChange(t *testing.T) {
 	}
 }
 
-func TestOneKeyAgentAndDefaultAgentPreference(t *testing.T) {
+func TestEmbeddedAgentChatAndDefaultAgentPreference(t *testing.T) {
 	env := setupTestEnv(t)
 	cfgPath := filepath.Join(t.TempDir(), "sdd-harness", "config.json")
 	t.Setenv("SDD_CONFIG_PATH", cfgPath)
@@ -401,7 +401,8 @@ func TestOneKeyAgentAndDefaultAgentPreference(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var launched []*exec.Cmd
+	var execLaunched []*exec.Cmd
+	var streamCalls []ctxclient.AgentTurnOptions
 	app := NewApp(Config{
 		Client:       env.client("tok-admin-secret"),
 		Token:        "tok-admin-secret",
@@ -410,22 +411,67 @@ func TestOneKeyAgentAndDefaultAgentPreference(t *testing.T) {
 		NoAutoDaemon: true,
 		HookBin:      "/usr/local/bin/harness-hook",
 		ExecProcess: func(cmd *exec.Cmd, fn tea.ExecCallback) tea.Cmd {
-			launched = append(launched, cmd)
+			execLaunched = append(execLaunched, cmd)
 			return func() tea.Msg { return fn(nil) }
+		},
+		StartAgentTurn: func(ctx context.Context, opts ctxclient.AgentTurnOptions) (*ctxclient.AgentTurnStream, error) {
+			streamCalls = append(streamCalls, opts)
+			ch := make(chan ctxclient.AgentStreamEvent, 8)
+			ch <- ctxclient.AgentStreamEvent{Kind: ctxclient.AgentEventSession, ConversationID: "conv-tui-42"}
+			ch <- ctxclient.AgentStreamEvent{Kind: ctxclient.AgentEventToolStart, ToolName: "read_file", ToolStatus: "reading spec.md"}
+			ch <- ctxclient.AgentStreamEvent{Kind: ctxclient.AgentEventToolEnd, ToolName: "read_file", ToolStatus: "done"}
+			ch <- ctxclient.AgentStreamEvent{Kind: ctxclient.AgentEventAssistantDelta, Text: "Embedded response streaming inside TUI."}
+			ch <- ctxclient.AgentStreamEvent{Kind: ctxclient.AgentEventDone, ConversationID: "conv-tui-42", ExitCode: 0}
+			close(ch)
+			return &ctxclient.AgentTurnStream{Events: ch, Cancel: func() {}}, nil
 		},
 	})
 	defer app.Close()
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 
-	// Pressing 'a' launches codex immediately without opening a picker modal.
-	_, cmd := app.Update(keyMsg("a"))
-	if app.modal != nil {
-		t.Fatalf("expected NO intermediate picker modal on 'a', got %+v", app.modal)
+	// Pressing 'a' or 'i' focuses the embedded Chat composer without calling tea.ExecProcess.
+	_, _ = app.Update(keyMsg("i"))
+	if app.modal != nil || len(execLaunched) != 0 || !app.chatInput.Focused() {
+		t.Fatalf("expected embedded chat composer focused without ExecProcess, modal=%+v exec=%d focused=%v", app.modal, len(execLaunched), app.chatInput.Focused())
 	}
-	runCmd(app, cmd)
-	if len(launched) != 1 || filepath.Base(launched[0].Path) != "codex" {
-		t.Fatalf("expected immediate codex ExecProcess launch, got %+v", launched)
+
+	// Type prompt and press Enter to stream inside Chat view.
+	for _, r := range "implement feature" {
+		_, _ = app.Update(keyMsg(string(r)))
 	}
+	_, cmd := app.Update(keyMsg("enter"))
+	// Drain streaming messages through Update loop.
+	for step := 0; step < 12 && cmd != nil; step++ {
+		msg := cmd()
+		if msg == nil {
+			break
+		}
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			for _, sub := range batch {
+				runCmd(app, sub)
+			}
+			break
+		}
+		_, cmd = app.Update(msg)
+	}
+
+	if len(execLaunched) != 0 {
+		t.Fatalf("embedded chat must NOT invoke tea.ExecProcess, got %d calls", len(execLaunched))
+	}
+	if len(streamCalls) != 1 || streamCalls[0].Agent != "codex" || streamCalls[0].Prompt != "implement feature" {
+		t.Fatalf("unexpected embedded stream calls: %+v", streamCalls)
+	}
+	chatView := app.View().Content
+	if !strings.Contains(chatView, "Embedded response streaming inside TUI.") || !strings.Contains(chatView, "read_file") {
+		t.Fatalf("expected streamed assistant text and tool status in Chat view:\n%s", chatView)
+	}
+	sess, err := ctxclient.LoadSessionBinding(env.git)
+	if err != nil || sess.AgentConversationID != "conv-tui-42" {
+		t.Fatalf("expected persisted agent_conversation_id=conv-tui-42, got %+v err=%v", sess, err)
+	}
+
+	// Blur composer with Esc so global shortcuts work cleanly.
+	_, _ = app.Update(keyMsg("esc"))
 
 	// Command Palette -> Change Default Agent opens ModalDefaultAgent.
 	_, _ = app.Update(keyMsg("ctrl+k"))
@@ -438,7 +484,7 @@ func TestOneKeyAgentAndDefaultAgentPreference(t *testing.T) {
 	}
 	_, _ = app.Update(keyMsg("esc"))
 
-	// Saving pigo updates config without persisting secrets and subsequent 'a' launches pi-go.
+	// Saving pigo updates config without persisting secrets.
 	runCmd(app, app.cmdSaveDefaultAgent("pigo"))
 	rawCfg, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -451,20 +497,77 @@ func TestOneKeyAgentAndDefaultAgentPreference(t *testing.T) {
 		t.Fatalf("bearer token must NEVER be written to config file: %s", string(rawCfg))
 	}
 
-	_, cmd = app.Update(keyMsg("a"))
+	// External interactive terminal launch remains opt-in via Command Palette.
+	_, _ = app.Update(keyMsg("ctrl+k"))
+	for _, ch := range "external agent" {
+		_, _ = app.Update(keyMsg(string(ch)))
+	}
+	_, cmd = app.Update(keyMsg("enter"))
 	runCmd(app, cmd)
-	if len(launched) != 2 || filepath.Base(launched[1].Path) != "pi-go" {
-		t.Fatalf("expected subsequent 'a' to launch pi-go, got %+v", launched)
+	if len(execLaunched) != 1 || filepath.Base(execLaunched[0].Path) != "pi-go" {
+		t.Fatalf("expected Command Palette opt-in external launch for pi-go, got %+v", execLaunched)
 	}
 }
 
-func TestWorkNextStepExecutionTasksFilesSpec(t *testing.T) {
+func TestTasksHomeNavigationStagePipelineAddToggleAndTransitions(t *testing.T) {
 	env := setupTestEnv(t)
-	changeDir, err := ctxclient.ScaffoldOpenSpecChange(env.git, "guided-change", "guided-cap", "Guided Cap", "Testing next step")
+
+	// Setup additional analytics & architecture managed repositories.
+	analyticsDir := t.TempDir()
+	archDir := t.TempDir()
+	initGit := func(dir string) {
+		cmd := exec.Command("git", "init", "-b", "main")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git init %s: %v\n%s", dir, err, string(out))
+		}
+		_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Repo\n"), 0o644)
+		for _, args := range [][]string{{"add", "."}, {"commit", "-m", "init"}} {
+			c := exec.Command("git", args...)
+			c.Dir = dir
+			c.Env = append(os.Environ(),
+				"GIT_CONFIG_GLOBAL=/dev/null",
+				"GIT_AUTHOR_NAME=Tester",
+				"GIT_AUTHOR_EMAIL=tester@example.com",
+				"GIT_COMMITTER_NAME=Tester",
+				"GIT_COMMITTER_EMAIL=tester@example.com",
+			)
+			if out, err := c.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, string(out))
+			}
+		}
+	}
+	initGit(analyticsDir)
+	initGit(archDir)
+
+	analyticsRepo := ctxclient.ManagedRepo{Name: "analytics", Path: analyticsDir, Role: ctxclient.RepoRoleAnalytics}
+	archRepo := ctxclient.ManagedRepo{Name: "rint-docs", Path: archDir, Role: ctxclient.RepoRoleArchitecture}
+	codeRepo := ctxclient.ManagedRepo{Name: filepath.Base(env.git), Path: env.git, Role: ctxclient.RepoRoleCode, DefaultBaseRef: "main"}
+
+	// Create tasks in analytics (Cyrillic title + ticket key) and architecture repos.
+	if _, err := ctxclient.CreateRepoTask(context.Background(), nil, ctxclient.CreateRepoTaskOptions{
+		Repo:           analyticsRepo,
+		Title:          "Привязка к задаче",
+		TaskKey:        "RISKINT-168",
+		TaskURI:        "viking://resources/analytics/RISKINT-168.md",
+		TargetRepoPath: env.git,
+	}); err != nil {
+		t.Fatalf("CreateRepoTask analytics: %v", err)
+	}
+	if _, err := ctxclient.CreateRepoTask(context.Background(), nil, ctxclient.CreateRepoTaskOptions{
+		Repo:    archRepo,
+		Title:   "Схема данных",
+		TaskKey: "ARCH-12",
+	}); err != nil {
+		t.Fatalf("CreateRepoTask arch: %v", err)
+	}
+
+	// Create a valid OpenSpec change in code repo so we can test code Spec -> Implement validation.
+	changeDir, err := ctxclient.ScaffoldOpenSpecChange(env.git, "guided-change", "guided-cap", "Guided Cap", "Testing stage bar")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Replace scaffold placeholder in design.md so change has authored content.
 	if err := os.WriteFile(filepath.Join(changeDir, "design.md"), []byte("# Design: Guided Cap\n\nAuthored design.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -473,81 +576,246 @@ func TestWorkNextStepExecutionTasksFilesSpec(t *testing.T) {
 	}
 	b, _ := ctxclient.LoadSessionBinding(env.git)
 	b.SpecSlug = "guided-change"
+	b.TaskKey = "CODE-77"
 	_ = ctxclient.SaveSessionBinding(env.git, *b)
 
+	wtParent := filepath.Join(t.TempDir(), "wts")
+	app := NewApp(Config{
+		Client:            env.client("tok-admin-secret"),
+		Token:             "tok-admin-secret",
+		RepoDir:           env.git,
+		WorktreeParentDir: wtParent,
+		ManagedRepos:      []ctxclient.ManagedRepo{codeRepo, analyticsRepo, archRepo},
+		DisableSSE:        true,
+		NoAutoDaemon:      true,
+	})
+	defer app.Close()
+	app.Update(tea.WindowSizeMsg{Width: 132, Height: 38})
+	runCmd(app, app.cmdLoadWorktrees())
+	runCmd(app, app.cmdLoadWorkspaceTasks())
+	runCmd(app, app.cmdLoadLocalChanges())
+	runCmd(app, app.cmdLoadGitStatus())
+
+	// Scenario 1 & 5: Home screen immediately shows Left Rail with all managed repos, tasks, stage badges, ticket keys, and stage pipeline.
+	homeOut := app.View().Content
+	for _, want := range []string{"Tasks (", "1. Task", "2. Spec", "3. Implement", "4. Verify", "5. Done", "RISKINT-168", "ARCH-12", "analytics", "arch", "Chat", "Spec & Tasks", "Files & Checks"} {
+		if !strings.Contains(homeOut, want) {
+			t.Fatalf("expected %q in task-centric home view:\n%s", want, homeOut)
+		}
+	}
+
+	// Scenario 2: Predictable navigation without '[' / ']' hidden sub-tabs or unexpected global Next Step on Enter.
+	prevView := app.taskView
+	_, _ = app.Update(keyMsg("]"))
+	if app.taskView != prevView {
+		t.Fatalf("']' must not cycle hidden sub-tabs on Tasks workspace (before=%d after=%d)", prevView, app.taskView)
+	}
+
+	// Helper to click a rendered region by ID using real tea.MouseClickMsg coordinates.
+	clickRegionByID := func(id string) tea.Cmd {
+		t.Helper()
+		_ = app.View()
+		for _, r := range app.regions {
+			if r.ID == id {
+				_, cmd := app.Update(tea.MouseClickMsg{X: r.X1, Y: r.Y1, Button: tea.MouseLeft})
+				return cmd
+			}
+		}
+		t.Fatalf("click region %q not found in rendered regions (%d total)", id, len(app.regions))
+		return nil
+	}
+
+	// Click between Chat -> Spec & Tasks -> Files & Checks directly with mouse.
+	runCmd(app, clickRegionByID("view-tab:spec"))
+	if app.taskView != taskViewSpecTasks {
+		t.Fatalf("expected Spec & Tasks view after mouse click, got %d", app.taskView)
+	}
+	runCmd(app, clickRegionByID("view-tab:files"))
+	if app.taskView != taskViewFilesChecks {
+		t.Fatalf("expected Files & Checks view after mouse click, got %d", app.taskView)
+	}
+	runCmd(app, clickRegionByID("view-tab:chat"))
+	if app.taskView != taskViewChat {
+		t.Fatalf("expected Chat view after mouse click, got %d", app.taskView)
+	}
+	_, _ = app.Update(keyMsg("esc")) // return focus to left rail
+
+	// Select code task in Left Rail with keyboard + Enter: activates task, does NOT fire Move to Implement unexpectedly!
+	codeIdx := -1
+	analyticsIdx := -1
+	for i, it := range app.workspaceTasks {
+		if it.TaskKey == "CODE-77" {
+			codeIdx = i
+		}
+		if it.TaskKey == "RISKINT-168" {
+			analyticsIdx = i
+		}
+	}
+	if codeIdx < 0 || analyticsIdx < 0 {
+		t.Fatalf("expected both CODE-77 and RISKINT-168 in workspaceTasks: %+v", app.workspaceTasks)
+	}
+	app.focus = focusLeftRail
+	app.workspaceTaskCursor = codeIdx
+	_, cmd := app.Update(keyMsg("enter"))
+	runCmd(app, cmd)
+	bCheck, _ := ctxclient.LoadSessionBinding(env.git)
+	if bCheck.Phase != contracts.PhaseSpec {
+		t.Fatalf("Enter on Left Rail must only activate task, not auto-advance phase; got phase=%s", bCheck.Phase)
+	}
+
+	// Scenario 7: Switch to Spec & Tasks, add a checklist item to tasks.md, and toggle it.
+	runCmd(app, clickRegionByID("view-tab:spec"))
+	beforeCount := app.activeLocalChange().TotalTasks
+	tasksPath := filepath.Join(app.activeLocalChange().Dir, "tasks.md")
+	runCmd(app, app.cmdAddTaskItem(tasksPath, "Verify embedded chat streaming"))
+	if app.activeLocalChange().TotalTasks != beforeCount+1 {
+		t.Fatalf("expected TotalTasks=%d after AddTaskItem, got %d", beforeCount+1, app.activeLocalChange().TotalTasks)
+	}
+	app.focus = focusMain
+	app.specListCursor = 0
+	_, cmd = app.Update(keyMsg("space"))
+	runCmd(app, cmd)
+	if app.activeLocalChange().DoneTasks != 1 {
+		t.Fatalf("expected DoneTasks=1 after toggling checklist item, got %d", app.activeLocalChange().DoneTasks)
+	}
+
+	// Scenario 9: Transition code task from spec -> implement validates OpenSpec.
+	specFile := filepath.Join(changeDir, "specs", "guided-cap", "spec.md")
+	validSpecBytes, _ := os.ReadFile(specFile)
+	_ = os.WriteFile(specFile, []byte("# Invalid spec\n"), 0o644)
+	runCmd(app, clickRegionByID("stage-action:move_implement"))
+	bBlocked, _ := ctxclient.LoadSessionBinding(env.git)
+	if bBlocked.Phase != contracts.PhaseSpec {
+		t.Fatalf("expected invalid OpenSpec to block Move to Implement, got phase=%s", bBlocked.Phase)
+	}
+	if !strings.Contains(app.localValidation, "INVALID") {
+		t.Fatalf("expected actionable validation issues displayed, got %q", app.localValidation)
+	}
+
+	// Restore valid spec -> Move to Implement succeeds!
+	_ = os.WriteFile(specFile, validSpecBytes, 0o644)
+	runCmd(app, clickRegionByID("stage-action:move_implement"))
+	bImpl, _ := ctxclient.LoadSessionBinding(env.git)
+	if bImpl.Phase != contracts.PhaseImplement {
+		t.Fatalf("expected phase=implement after valid Move to Implement, got %s", bImpl.Phase)
+	}
+
+	// Scenario 8: Click analytics task in Left Rail and transition to code implementation.
+	analyticsItem := app.workspaceTasks[analyticsIdx]
+	runCmd(app, clickRegionByID("rail-task:"+analyticsItem.ID))
+	if !samePath(app.activeWorktree, analyticsDir) {
+		t.Fatalf("expected clicking analytics task in Left Rail to activate %s, got %s", analyticsDir, app.activeWorktree)
+	}
+	// Clicking Start Development opens ModalTransitionToCode.
+	_ = clickRegionByID("stage-action:start_dev")
+	if app.modal == nil || app.modal.Kind != ModalTransitionToCode {
+		t.Fatalf("expected ModalTransitionToCode when clicking Start Development, got %+v", app.modal)
+	}
+	_, _ = app.Update(keyMsg("esc"))
+
+	// Execute transition directly and verify code worktree + preserved linkage + materialized materials.
+	runCmd(app, app.cmdTransitionToImplement(ctxclient.TransitionTaskOptions{
+		SourceDir:     analyticsDir,
+		ChangeName:    "privyazka-k-zadache",
+		TargetRepo:    codeRepo,
+		TargetPhase:   contracts.PhaseImplement,
+		ValidateFirst: true,
+	}))
+	if !strings.HasSuffix(app.activeWorktree, "feat-privyazka-k-zadache") {
+		t.Fatalf("expected activeWorktree switched to linked code worktree feat-privyazka-k-zadache, got %s", app.activeWorktree)
+	}
+	if app.taskView != taskViewChat {
+		t.Fatalf("expected TUI ready in Chat view after transition, got view=%d", app.taskView)
+	}
+	codeSess, err := ctxclient.LoadSessionBinding(app.activeWorktree)
+	if err != nil || codeSess.TaskKey != "RISKINT-168" || codeSess.TaskRepoRole != ctxclient.RepoRoleAnalytics || codeSess.Phase != contracts.PhaseImplement {
+		t.Fatalf("expected preserved task linkage in code worktree session, got %+v err=%v", codeSess, err)
+	}
+	mats, err := os.ReadDir(filepath.Join(app.activeWorktree, ".context", "materials"))
+	if err != nil || len(mats) == 0 {
+		t.Fatalf("expected materialized linked task doc in .context/materials/, got mats=%v err=%v", mats, err)
+	}
+
+	// Scenario 6: Pressing 'n' opens ModalNewTask; creating a Cyrillic task in code repo works immediately.
+	_, _ = app.Update(keyMsg("esc"))
+	_, _ = app.Update(keyMsg("n"))
+	if app.modal == nil || app.modal.Kind != ModalNewTask {
+		t.Fatalf("expected ModalNewTask on 'n', got %+v", app.modal)
+	}
+	_, _ = app.Update(keyMsg("esc"))
+	runCmd(app, app.cmdCreateRepoTask(ctxclient.CreateRepoTaskOptions{
+		Repo:    codeRepo,
+		Title:   "Быстрый поиск",
+		TaskKey: "RISKINT-301",
+		Why:     "Cyrillic TUI task test",
+	}))
+	if !strings.HasSuffix(app.activeWorktree, "feat-bystryy-poisk") {
+		t.Fatalf("expected transliterated code worktree feat-bystryy-poisk, got %s", app.activeWorktree)
+	}
+}
+
+func TestEmbeddedChatViewSwitchingAndCancellation(t *testing.T) {
+	env := setupTestEnv(t)
+
+	evCh := make(chan ctxclient.AgentStreamEvent, 8)
+	cancelled := false
 	app := NewApp(Config{
 		Client:       env.client("tok-admin-secret"),
 		Token:        "tok-admin-secret",
 		RepoDir:      env.git,
 		DisableSSE:   true,
 		NoAutoDaemon: true,
+		StartAgentTurn: func(ctx context.Context, opts ctxclient.AgentTurnOptions) (*ctxclient.AgentTurnStream, error) {
+			return &ctxclient.AgentTurnStream{
+				Events: evCh,
+				Cancel: func() {
+					cancelled = true
+					evCh <- ctxclient.AgentStreamEvent{Kind: ctxclient.AgentEventDone, Err: context.Canceled, ExitCode: -1}
+				},
+			}, nil
+		},
 	})
 	defer app.Close()
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
-	runCmd(app, app.cmdLoadWorktrees())
-	runCmd(app, app.cmdLoadLocalChanges())
-	runCmd(app, app.cmdLoadGitStatus())
 
-	// Next Step bar recommends advancing from valid authored spec -> implement.
-	step := app.computeNextStep()
-	if step.ID != ctxclient.NextStepAdvanceImpl {
-		t.Fatalf("expected NextStepAdvanceImpl, got %+v", step)
-	}
-	if !strings.Contains(app.View().Content, "Validate spec & switch to implement") {
-		t.Fatalf("expected Next Step bar in [1] Work view:\n%s", app.View().Content)
-	}
+	// Start a streaming turn.
+	cmd := app.submitChatPrompt("stream something long")
+	msg := cmd() // agentTurnStartedMsg
+	_, _ = app.Update(msg)
 
-	// Pressing Enter executes advance_implement -> switches session.json to implement & updates recommendation.
-	_, cmd := app.Update(keyMsg("enter"))
-	runCmd(app, cmd)
-	bAfter, err := ctxclient.LoadSessionBinding(env.git)
-	if err != nil || bAfter.Phase != contracts.PhaseImplement {
-		t.Fatalf("expected phase=implement after Enter, got %+v err=%v", bAfter, err)
-	}
-	briefRaw, err := os.ReadFile(filepath.Join(env.git, ".context", "brief.md"))
-	if err != nil || !strings.Contains(string(briefRaw), "implement") {
-		t.Fatalf("expected refreshed .context/brief.md with implement phase, got %q err=%v", string(briefRaw), err)
-	}
-	nextAfter := app.computeNextStep()
-	if nextAfter.ID != ctxclient.NextStepLaunchAgent {
-		t.Fatalf("expected NextStepLaunchAgent after advancing to implement, got %+v", nextAfter)
+	// Deliver partial streaming chunk.
+	_, _ = app.Update(agentStreamEventMsg{
+		workDir: env.git,
+		event:   ctxclient.AgentStreamEvent{Kind: ctxclient.AgentEventAssistantDelta, Text: "Partial streamed chunk 1"},
+	})
+	if !app.isTaskRunning(env.git) {
+		t.Fatal("expected task marked running while turn is streaming")
 	}
 
-	// Toggle task with Space in Tasks sub-view.
-	_, cmd = app.Update(keyMsg("space"))
-	runCmd(app, cmd)
-	if ch := app.activeLocalChange(); ch == nil || ch.DoneTasks != 1 {
-		t.Fatalf("expected 1 completed task after Space toggle, got %+v", ch)
+	// Switch to Spec & Tasks and Files & Checks while streaming; transcript must be preserved and turn stays alive.
+	app.setTaskView(taskViewSpecTasks)
+	_ = app.View()
+	app.setTaskView(taskViewFilesChecks)
+	_ = app.View()
+	if !app.isTaskRunning(env.git) {
+		t.Fatal("switching views must not interrupt running embedded agent turn")
 	}
 
-	// Cycle [1] Work sub-views: Tasks -> Files -> Spec.
-	_, _ = app.Update(keyMsg("]"))
-	if app.workSub != workSubFiles {
-		t.Fatalf("expected Files sub-view, got %d", app.workSub)
-	}
-	if len(app.gitFiles) == 0 || strings.TrimSpace(app.gitDiffText) == "" {
-		t.Fatalf("expected git files and diff preview in Files sub-view")
+	// Switch back to Chat and verify transcript preserved.
+	app.setTaskView(taskViewChat)
+	if !strings.Contains(app.View().Content, "Partial streamed chunk 1") {
+		t.Fatalf("expected streamed transcript preserved across view switches:\n%s", app.View().Content)
 	}
 
-	_, _ = app.Update(keyMsg("]"))
-	if app.workSub != workSubSpec {
-		t.Fatalf("expected Spec sub-view, got %d", app.workSub)
+	// Trigger cancel via Ctrl+X and drain Done event.
+	_, _ = app.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	if !cancelled {
+		t.Fatal("expected Ctrl+X to invoke stream Cancel()")
 	}
-	_, cmd = app.Update(keyMsg("v"))
-	runCmd(app, cmd)
-	if !strings.Contains(app.localValidation, "OK") {
-		t.Fatalf("expected OK spec validation, got %q", app.localValidation)
-	}
-
-	// 1-step StartFeature via 'n' opens ModalStartFeature; direct execution creates worktree + valid OpenSpec.
-	_, _ = app.Update(keyMsg("n"))
-	if app.modal == nil || app.modal.Kind != ModalStartFeature {
-		t.Fatalf("expected ModalStartFeature on 'n', got %+v", app.modal)
-	}
-	_, _ = app.Update(keyMsg("esc"))
-	runCmd(app, app.cmdStartFeature("quick-win", "Fast UX test"))
-	if !strings.HasSuffix(app.activeWorktree, "feat-quick-win") {
-		t.Fatalf("expected activeWorktree switched to feat-quick-win, got %s", app.activeWorktree)
+	doneEv := <-evCh
+	_, _ = app.Update(agentStreamEventMsg{workDir: env.git, event: doneEv})
+	if app.isTaskRunning(env.git) {
+		t.Fatal("expected running=false after cancellation Done event")
 	}
 }
 

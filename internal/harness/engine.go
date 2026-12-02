@@ -22,22 +22,31 @@ import (
 
 // SessionBinding persists SDD session metadata inside a worktree (.context/session.json).
 type SessionBinding struct {
-	SessionID      string             `json:"session_id"`
-	ActorID        string             `json:"actor_id"`
-	RepoName       string             `json:"repo_name"`
-	WorktreeRoot   string             `json:"worktree_root"`
-	Phase          contracts.SDDPhase `json:"phase"`
-	SpecID         string             `json:"spec_id,omitempty"`
-	SpecSlug       string             `json:"spec_slug,omitempty"`
-	SpecTitle      string             `json:"spec_title,omitempty"`
-	SpecSHA256     string             `json:"spec_sha256,omitempty"`
-	SpecApproved   bool               `json:"spec_approved"`
-	PinnedSpecPath string             `json:"pinned_spec_path,omitempty"`
-	SpecDrifted    bool               `json:"spec_drifted"`
-	LastSeenSeq    int64              `json:"last_seen_seq"`
-	PendingDelta   string             `json:"pending_delta,omitempty"`
-	StopRetries    int                `json:"stop_retries"`
-	MaxStopRetries int                `json:"max_stop_retries,omitempty"`
+	SessionID           string             `json:"session_id"`
+	ActorID             string             `json:"actor_id"`
+	RepoName            string             `json:"repo_name"`
+	WorktreeRoot        string             `json:"worktree_root"`
+	Phase               contracts.SDDPhase `json:"phase"`
+	SpecID              string             `json:"spec_id,omitempty"`
+	SpecSlug            string             `json:"spec_slug,omitempty"`
+	SpecTitle           string             `json:"spec_title,omitempty"`
+	SpecSHA256          string             `json:"spec_sha256,omitempty"`
+	SpecApproved        bool               `json:"spec_approved"`
+	PinnedSpecPath      string             `json:"pinned_spec_path,omitempty"`
+	SpecDrifted         bool               `json:"spec_drifted"`
+	LastSeenSeq         int64              `json:"last_seen_seq"`
+	PendingDelta        string             `json:"pending_delta,omitempty"`
+	StopRetries         int                `json:"stop_retries"`
+	MaxStopRetries      int                `json:"max_stop_retries,omitempty"`
+	TaskKey             string             `json:"task_key,omitempty"`
+	TaskTitle           string             `json:"task_title,omitempty"`
+	TaskRepoName        string             `json:"task_repo_name,omitempty"`
+	TaskRepoRole        string             `json:"task_repo_role,omitempty"`
+	TaskRepoPath        string             `json:"task_repo_path,omitempty"`
+	TaskDocPath         string             `json:"task_doc_path,omitempty"`
+	TaskURI             string             `json:"task_uri,omitempty"`
+	TargetRepoPath      string             `json:"target_repo_path,omitempty"`
+	AgentConversationID string             `json:"agent_conversation_id,omitempty"`
 }
 
 // ContextHint is a concise reference returned by Just-in-Time ticket lookup on BeforeTurn.
