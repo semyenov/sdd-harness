@@ -449,3 +449,60 @@ func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *
 		t.Fatalf("expected hub SpecSlug auth to be preserved, got %+v", hubUpdated)
 	}
 }
+
+func TestBuildAgentCommandReconcilesStaleImplementSession(t *testing.T) {
+	// Case 1: stale implement session with valid local OpenSpec auto-binds spec SHA.
+	repoWithSpec := initTempGitRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repoWithSpec, "task-ctx", "task-ctx", "Task Context", "Test"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repoWithSpec, harness.SessionBinding{
+		SessionID:    "sess-stale-1",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoWithSpec,
+		Phase:        contracts.PhaseImplement,
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+	if _, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
+		Agent:       "agy",
+		WorkDir:     repoWithSpec,
+		SockPath:    "/tmp/test-harnessd.sock",
+		HookBin:     "/usr/local/bin/harness-hook",
+		NoAutoStart: true,
+	}); err != nil {
+		t.Fatalf("BuildAgentCommand with local spec: %v", err)
+	}
+	b1, err := ctxclient.LoadSessionBinding(repoWithSpec)
+	if err != nil || b1.Phase != contracts.PhaseImplement || !b1.SpecApproved || b1.SpecSlug != "task-ctx" || b1.SpecSHA256 == "" {
+		t.Fatalf("expected stale implement session to auto-bind local spec, got %+v err=%v", b1, err)
+	}
+
+	// Case 2: stale implement session with no spec at all falls back cleanly to spec phase.
+	repoNoSpec := initTempGitRepo(t)
+	if err := ctxclient.SaveSessionBinding(repoNoSpec, harness.SessionBinding{
+		SessionID:    "sess-stale-2",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoNoSpec,
+		Phase:        contracts.PhaseImplement,
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding no spec: %v", err)
+	}
+	if _, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
+		Agent:       "agy",
+		WorkDir:     repoNoSpec,
+		SockPath:    "/tmp/test-harnessd.sock",
+		HookBin:     "/usr/local/bin/harness-hook",
+		NoAutoStart: true,
+	}); err != nil {
+		t.Fatalf("BuildAgentCommand no spec: %v", err)
+	}
+	b2, err := ctxclient.LoadSessionBinding(repoNoSpec)
+	if err != nil || b2.Phase != contracts.PhaseSpec {
+		t.Fatalf("expected stale implement session without spec to fall back to spec phase, got %+v err=%v", b2, err)
+	}
+}
