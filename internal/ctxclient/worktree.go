@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -275,6 +277,16 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 	if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
 		specBody = string(raw)
 	}
+	if phase == contracts.PhaseImplement && (!binding.SpecApproved || binding.SpecSlug == "" || binding.SpecSHA256 == "") {
+		if slug, title, sha, body, ok := resolveValidLocalOpenSpec(absRoot); ok {
+			binding.SpecSlug = slug
+			binding.SpecTitle = title
+			binding.SpecSHA256 = sha
+			binding.SpecApproved = true
+			binding.SpecDrifted = false
+			specBody = body
+		}
+	}
 	if _, err := harness.MaterializeContext(harness.BriefInput{
 		WorktreeRoot: absRoot,
 		SessionID:    binding.SessionID,
@@ -292,6 +304,53 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 		return nil, err
 	}
 	return binding, nil
+}
+
+// resolveValidLocalOpenSpec finds the first valid active change under openspec/changes/
+// (excluding archive/) so switching a worktree to implement binds an approved spec SHA-256.
+func resolveValidLocalOpenSpec(worktreeRoot string) (slug, title, sha, body string, ok bool) {
+	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
+	entries, err := os.ReadDir(changesDir)
+	if err != nil {
+		return "", "", "", "", false
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != "archive" {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if len(openspec.ValidateChange(worktreeRoot, name)) > 0 {
+			continue
+		}
+		specsDir := filepath.Join(changesDir, name, "specs")
+		caps, err := os.ReadDir(specsDir)
+		if err != nil {
+			continue
+		}
+		var capNames []string
+		for _, c := range caps {
+			if c.IsDir() {
+				capNames = append(capNames, c.Name())
+			}
+		}
+		sort.Strings(capNames)
+		var parts []string
+		for _, capName := range capNames {
+			raw, err := os.ReadFile(filepath.Join(specsDir, capName, "spec.md"))
+			if err == nil && len(raw) > 0 {
+				parts = append(parts, strings.TrimSpace(string(raw)))
+			}
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		combined := strings.Join(parts, "\n\n---\n\n") + "\n"
+		return name, "OpenSpec change: " + name, store.HashBytes([]byte(combined)), combined, true
+	}
+	return "", "", "", "", false
 }
 
 // SyncWorktreeContext fetches the pinned (or explicitly requested) spec from control-plane,
