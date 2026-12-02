@@ -506,3 +506,30 @@ func TestBuildAgentCommandReconcilesStaleImplementSession(t *testing.T) {
 		t.Fatalf("expected stale implement session without spec to fall back to spec phase, got %+v err=%v", b2, err)
 	}
 }
+
+func TestScaffoldOpenSpecChangeInfersUnambiguousExistingCapability(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	for _, capName := range []string{"docker-runtime-and-proxy", "operator-tui", "tui-cli"} {
+		if err := os.MkdirAll(filepath.Join(repoDir, "openspec", "specs", capName), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Unambiguous match ("docker") maps to existing capability docker-runtime-and-proxy.
+	dir1, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-docker", "", "Fix Docker", "Improve cache")
+	if err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange fix-docker: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir1, "specs", "docker-runtime-and-proxy", "spec.md")); err != nil {
+		t.Fatalf("expected inferred capability docker-runtime-and-proxy, err=%v", err)
+	}
+
+	// Ambiguous match ("tui" matches both operator-tui and tui-cli) falls back to slug.
+	dir2, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-tui", "", "Fix TUI", "Improve UX")
+	if err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange fix-tui: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir2, "specs", "fix-tui", "spec.md")); err != nil {
+		t.Fatalf("expected ambiguous slug to keep fix-tui fallback, err=%v", err)
+	}
+}

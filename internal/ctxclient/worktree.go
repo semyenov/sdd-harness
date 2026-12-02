@@ -280,12 +280,12 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 	if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
 		specBody = string(raw)
 	}
-	if phase == contracts.PhaseImplement && (!binding.SpecApproved || binding.SpecSHA256 == "") {
+	if phase == contracts.PhaseImplement {
 		var slug, title, sha, body string
 		var ok bool
 		if strings.TrimSpace(binding.SpecSlug) != "" {
 			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, binding.SpecSlug)
-		} else {
+		} else if !binding.SpecApproved || binding.SpecSHA256 == "" {
 			slug, title, sha, body, ok = resolveValidLocalOpenSpec(absRoot)
 		}
 		if ok {

@@ -106,6 +106,9 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 	}
 	capName := NormalizeSlug(rawCapability)
 	if capName == "" {
+		capName = inferCapabilityFromExistingSpecs(repoRoot, slug)
+	}
+	if capName == "" {
 		capName = slug
 	}
 	title = strings.TrimSpace(title)
@@ -258,4 +261,58 @@ func ToggleTaskFile(path string, taskIndex int) ([]TaskItem, error) {
 		return nil, err
 	}
 	return ParseTasks(updated), nil
+}
+
+// inferCapabilityFromExistingSpecs picks an existing capability under openspec/specs/
+// when the change slug matches it unambiguously; otherwise returns empty string.
+func inferCapabilityFromExistingSpecs(repoRoot, slug string) string {
+	entries, err := os.ReadDir(filepath.Join(repoRoot, "openspec", "specs"))
+	if err != nil {
+		return ""
+	}
+	var caps []string
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			caps = append(caps, e.Name())
+		}
+	}
+	if len(caps) == 0 {
+		return ""
+	}
+	for _, c := range caps {
+		if c == slug {
+			return c
+		}
+	}
+	stopWords := map[string]bool{
+		"add": true, "fix": true, "new": true, "feat": true, "bug": true,
+		"chore": true, "update": true, "refactor": true, "improve": true,
+		"change": true, "impl": true, "implement": true, "task": true,
+	}
+	var slugTokens []string
+	for _, tok := range strings.Split(slug, "-") {
+		if len(tok) >= 3 && !stopWords[tok] {
+			slugTokens = append(slugTokens, tok)
+		}
+	}
+	if len(slugTokens) == 0 {
+		return ""
+	}
+	var matches []string
+	for _, c := range caps {
+		capTokens := map[string]bool{}
+		for _, ct := range strings.Split(c, "-") {
+			capTokens[ct] = true
+		}
+		for _, st := range slugTokens {
+			if capTokens[st] {
+				matches = append(matches, c)
+				break
+			}
+		}
+	}
+	if len(matches) == 1 {
+		return matches[0]
+	}
+	return ""
 }

@@ -195,6 +195,11 @@ func (e *Engine) handleSessionStart(sess *SessionBinding) hookwire.Response {
 	if mats := listMaterializedContextFiles(sess.WorktreeRoot, 8); len(mats) > 0 {
 		fmt.Fprintf(&b, "\nMaterialized `.context/materials/`: %s", strings.Join(mats, ", "))
 	}
+	if sess.Phase == contracts.PhaseSpec {
+		if caps := listExistingCapabilities(sess.WorktreeRoot, 16); len(caps) > 0 {
+			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
+		}
+	}
 	b.WriteString("\nMCP tools: sdd-control-plane (sdd_get_spec, sdd_search_context, sdd_get_context_pack, sdd_list_decisions, sdd_propose_note) & openviking (find, search, read, tree).")
 	msg := b.String()
 	if len(msg) > 1800 {
@@ -613,4 +618,22 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func listExistingCapabilities(worktreeRoot string, limit int) []string {
+	entries, err := os.ReadDir(filepath.Join(worktreeRoot, "openspec", "specs"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		out = append(out, e.Name())
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
 }

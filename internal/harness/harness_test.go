@@ -500,4 +500,32 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 	if !strings.Contains(turnResp.InjectContext, "RISKINT-168 BKI Contract") || !strings.Contains(turnResp.InjectContext, "viking://resources/git/analytics/RISKINT-168/changelog.md") {
 		t.Fatalf("expected ticket lookup hint in BeforeTurn InjectContext, got %q", turnResp.InjectContext)
 	}
+
+	// In spec phase, SessionStart surfaces existing openspec/specs/* capabilities.
+	if err := os.MkdirAll(filepath.Join(root, "openspec", "specs", "operator-tui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "openspec", "specs", "team-context-hub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-spec-caps",
+		ActorID:      "dev-1",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "fix-tui",
+	})
+	specStart := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentAgy,
+		Event: hookwire.EventSessionStart,
+		CWD:   root,
+	})
+	if specStart.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected spec SessionStart allow, got %+v", specStart)
+	}
+	for _, want := range []string{"Existing OpenSpec capabilities", "operator-tui", "team-context-hub"} {
+		if !strings.Contains(specStart.InjectContext, want) {
+			t.Fatalf("expected %q in spec SessionStart InjectContext, got:\n%s", want, specStart.InjectContext)
+		}
+	}
 }
