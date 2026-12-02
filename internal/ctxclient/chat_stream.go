@@ -45,19 +45,20 @@ type AgentStreamEvent struct {
 
 // AgentTurnOptions configures one non-interactive streaming turn executed inside ctx tui.
 type AgentTurnOptions struct {
-	Agent            string // agy | codex | pigo
-	AgentBin         string // optional explicit binary path override (e.g. for tests)
-	WorkDir          string
-	Prompt           string
-	ConversationID   string
-	SockPath         string
-	ControlPlaneURL  string
-	Token            string
-	OpenVikingURL    string
-	OpenVikingAPIKey string
-	HarnessDBin      string
-	HookBin          string
-	NoAutoStart      bool
+	Agent             string // agy | codex | pigo
+	AgentBin          string // optional explicit binary path override (e.g. for tests)
+	WorkDir           string
+	Prompt            string
+	ConversationID    string
+	ConversationOwner string // identity of the TUI task and agent that own the persisted ID
+	SockPath          string
+	ControlPlaneURL   string
+	Token             string
+	OpenVikingURL     string
+	OpenVikingAPIKey  string
+	HarnessDBin       string
+	HookBin           string
+	NoAutoStart       bool
 }
 
 // AgentTurnStream represents a running embedded agent turn with typed event channel and cancellation.
@@ -214,7 +215,16 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 					ev.Err = errors.New(redacted)
 				}
 			}
-			ch <- ev
+			select {
+			case ch <- ev:
+			case <-turnCtx.Done():
+				if ev.Kind == AgentEventDone {
+					select {
+					case ch <- ev:
+					default:
+					}
+				}
+			}
 		}
 
 		scanner := bufio.NewScanner(stdout)
@@ -225,7 +235,7 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 			for _, ev := range events {
 				if ev.ConversationID != "" && ev.ConversationID != capturedConvID {
 					capturedConvID = ev.ConversationID
-					_ = PersistAgentConversationID(workDir, capturedConvID)
+					_ = persistAgentConversationID(workDir, capturedConvID, opts.ConversationOwner)
 				}
 				emit(ev)
 			}
@@ -282,6 +292,10 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 // PersistAgentConversationID updates agent_conversation_id in <workDir>/.context/session.json
 // without overwriting other session or task linkage fields.
 func PersistAgentConversationID(workDir, conversationID string) error {
+	return persistAgentConversationID(workDir, conversationID, "")
+}
+
+func persistAgentConversationID(workDir, conversationID, owner string) error {
 	convID := strings.TrimSpace(conversationID)
 	if strings.TrimSpace(workDir) == "" || convID == "" {
 		return nil
@@ -303,10 +317,11 @@ func PersistAgentConversationID(workDir, conversationID string) error {
 			Phase:        contracts.PhaseSpec,
 		}
 	}
-	if binding.AgentConversationID == convID {
+	if binding.AgentConversationID == convID && binding.AgentConversationOwner == owner {
 		return nil
 	}
 	binding.AgentConversationID = convID
+	binding.AgentConversationOwner = owner
 	return SaveSessionBinding(absRoot, *binding)
 }
 

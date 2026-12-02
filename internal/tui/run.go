@@ -6,6 +6,7 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
 )
 
 // ErrNoTTY is returned when ctx tui is invoked outside an interactive terminal.
@@ -13,14 +14,7 @@ var ErrNoTTY = errors.New("ctx tui requires an interactive terminal (TTY); use s
 
 // IsTerminal reports whether f is attached to a character device (interactive TTY).
 func IsTerminal(f *os.File) bool {
-	if f == nil {
-		return false
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (info.Mode() & os.ModeCharDevice) != 0
+	return f != nil && term.IsTerminal(f.Fd())
 }
 
 // Run launches the interactive Bubble Tea v2 Operator TUI, enforcing TTY safety unless headless is true.
@@ -31,9 +25,9 @@ func Run(cfg Config, in, out *os.File, headless bool) error {
 	app := NewApp(cfg)
 	defer app.Close()
 
-	var opts []tea.ProgramOption
+	opts := []tea.ProgramOption{tea.WithInput(in), tea.WithOutput(out)}
 	if headless {
-		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard))
+		opts = []tea.ProgramOption{tea.WithInput(nil), tea.WithOutput(io.Discard)}
 	}
 	p := tea.NewProgram(app, opts...)
 	if headless {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,33 +61,33 @@ func GitHeadSHA(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// GitStatus parses `git status --porcelain=v1 -uall` into structured file entries.
+// GitStatus parses Git's NUL-delimited status so paths can be passed back to Git verbatim.
 func GitStatus(ctx context.Context, dir string) ([]GitFileStatus, error) {
-	out, stderr, err := runGit(ctx, dir, "status", "--porcelain=v1", "-uall")
+	out, stderr, err := runGit(ctx, dir, "status", "--porcelain=v1", "-z", "-uall")
 	if err != nil {
 		return nil, fmt.Errorf("git status: %w: %s", err, strings.TrimSpace(stderr))
 	}
 	var items []GitFileStatus
-	for _, rawLine := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
-		if len(rawLine) < 4 {
-			continue
+	for out != "" {
+		record, rest, ok := strings.Cut(out, "\x00")
+		if !ok || len(record) < 4 || record[2] != ' ' {
+			return nil, errors.New("git status: unexpected porcelain record")
 		}
-		code := rawLine[:2]
-		rest := strings.TrimSpace(rawLine[3:])
-		if rest == "" {
-			continue
-		}
+		out = rest
+		code := record[:2]
 		entry := GitFileStatus{
 			Code:      code,
+			Path:      record[3:],
 			Untracked: code == "??",
 			Staged:    code[0] != ' ' && code[0] != '?',
 			Unstaged:  code[1] != ' ' && code[1] != '?',
 		}
-		if parts := strings.SplitN(rest, " -> ", 2); len(parts) == 2 {
-			entry.OrigPath = strings.Trim(parts[0], `"`)
-			entry.Path = strings.Trim(parts[1], `"`)
-		} else {
-			entry.Path = strings.Trim(rest, `"`)
+		if strings.ContainsAny(code, "RC") {
+			var found bool
+			entry.OrigPath, out, found = strings.Cut(out, "\x00")
+			if !found {
+				return nil, errors.New("git status: missing original path")
+			}
 		}
 		items = append(items, entry)
 	}
@@ -110,7 +111,7 @@ func GitDiff(ctx context.Context, dir, filePath string) (string, error) {
 		return out, nil
 	}
 
-	out, stderr, err := runGit(ctx, dir, "diff", "--", filePath)
+	out, stderr, err := runGit(ctx, dir, "--literal-pathspecs", "diff", "--", filePath)
 	if err != nil {
 		return "", fmt.Errorf("git diff %s: %w: %s", filePath, err, strings.TrimSpace(stderr))
 	}
@@ -118,7 +119,7 @@ func GitDiff(ctx context.Context, dir, filePath string) (string, error) {
 		return out, nil
 	}
 
-	staged, stagedErr, err := runGit(ctx, dir, "diff", "--cached", "--", filePath)
+	staged, stagedErr, err := runGit(ctx, dir, "--literal-pathspecs", "diff", "--cached", "--", filePath)
 	if err != nil {
 		return "", fmt.Errorf("git diff --cached %s: %w: %s", filePath, err, strings.TrimSpace(stagedErr))
 	}
@@ -127,8 +128,29 @@ func GitDiff(ctx context.Context, dir, filePath string) (string, error) {
 	}
 
 	// Fallback: untracked file preview.
-	fullPath := filepath.Join(dir, filepath.FromSlash(filePath))
-	raw, readErr := os.ReadFile(fullPath)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	path := filepath.FromSlash(filePath)
+	info, err := root.Lstat(path)
+	if err != nil {
+		return "", nil
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := root.Readlink(path)
+		return fmt.Sprintf("+++ untracked symlink: %s\n+%s\n", filePath, target), err
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(file, maxUntrackedPreviewBytes+1))
 	if readErr != nil {
 		return "", nil
 	}
@@ -156,7 +178,7 @@ func GitCommit(ctx context.Context, dir string, stageAll bool, paths []string, m
 			return "", fmt.Errorf("git add -A: %w: %s", err, strings.TrimSpace(stderr))
 		}
 	} else if len(paths) > 0 {
-		args := append([]string{"add", "--"}, paths...)
+		args := append([]string{"--literal-pathspecs", "add", "--"}, paths...)
 		if _, stderr, err := runGit(ctx, dir, args...); err != nil {
 			return "", fmt.Errorf("git add: %w: %s", err, strings.TrimSpace(stderr))
 		}
