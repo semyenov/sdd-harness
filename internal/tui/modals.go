@@ -14,6 +14,8 @@ type ModalKind string
 const (
 	ModalNone            ModalKind = ""
 	ModalHelp            ModalKind = "help"
+	ModalStartFeature    ModalKind = "start_feature"
+	ModalDefaultAgent    ModalKind = "default_agent"
 	ModalPhaseSwitch     ModalKind = "phase_switch"
 	ModalGitCommit       ModalKind = "git_commit"
 	ModalScaffoldSpec    ModalKind = "scaffold_spec"
@@ -24,7 +26,6 @@ const (
 	ModalRejectProposal  ModalKind = "reject_proposal"
 	ModalRepublishOV     ModalKind = "republish_ov"
 	ModalPrepareWorktree ModalKind = "prepare_worktree"
-	ModalLaunchAgent     ModalKind = "launch_agent"
 	ModalRemoveWorktree  ModalKind = "remove_worktree"
 )
 
@@ -62,12 +63,70 @@ type ProposalDraft struct {
 func (a *App) openHelpModal() {
 	a.modal = &ActiveModal{
 		Kind:  ModalHelp,
-		Title: "Keyboard Shortcuts & SDD Lifecycle",
+		Title: "Keyboard Shortcuts",
 	}
 }
 
 func (a *App) closeModal() {
 	a.modal = nil
+}
+
+// openStartFeatureModal opens the 1-step New Feature modal (name/slug + optional why).
+func (a *App) openStartFeatureModal() tea.Cmd {
+	name := ""
+	why := ""
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Title("Feature name or slug").
+				Placeholder("simplify-ux").
+				Value(&name),
+			huh.NewInput().
+				Title("Short summary / why (optional)").
+				Placeholder("Reduce workflow friction").
+				Value(&why),
+		),
+	).WithWidth(62).WithShowHelp(false)
+
+	a.modal = &ActiveModal{
+		Kind:     ModalStartFeature,
+		Title:    "Start New Feature",
+		Subtitle: "Creates linked feat/<slug> worktree (phase=spec) + valid openspec/changes/<slug>/",
+		Form:     form,
+		OnSubmit: func() tea.Cmd {
+			return a.cmdStartFeature(name, why)
+		},
+	}
+	return form.Init()
+}
+
+// openDefaultAgentModal lets the developer switch and persist their default agent CLI.
+func (a *App) openDefaultAgentModal() tea.Cmd {
+	agent := a.defaultAgent()
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Default Interactive Agent").
+				Description("Saved to local UX config (never stores tokens). Press 'a' anytime to launch immediately.").
+				Options(
+					huh.NewOption("agy (Antigravity CLI)", "agy"),
+					huh.NewOption("codex (OpenAI Codex CLI)", "codex"),
+					huh.NewOption("pigo (pi-go CLI)", "pigo"),
+				).
+				Value(&agent),
+		),
+	).WithWidth(62).WithShowHelp(false)
+
+	a.modal = &ActiveModal{
+		Kind:     ModalDefaultAgent,
+		Title:    "Change Default Agent",
+		Subtitle: "Current default: " + agent,
+		Form:     form,
+		OnSubmit: func() tea.Cmd {
+			return a.cmdSaveDefaultAgent(agent)
+		},
+	}
+	return form.Init()
 }
 
 func (a *App) openPhaseSwitchModal(targetWorktree string) tea.Cmd {
@@ -118,7 +177,7 @@ func (a *App) openGitCommitModal() tea.Cmd {
 
 	a.modal = &ActiveModal{
 		Kind:     ModalGitCommit,
-		Title:    "Git Commit Wizard",
+		Title:    "Git Commit",
 		Subtitle: a.activeWorktree,
 		Form:     form,
 		OnSubmit: func() tea.Cmd {
@@ -144,7 +203,7 @@ func (a *App) openScaffoldSpecModal() tea.Cmd {
 
 	a.modal = &ActiveModal{
 		Kind:     ModalScaffoldSpec,
-		Title:    "Scaffold New OpenSpec Change",
+		Title:    "Scaffold OpenSpec Change",
 		Subtitle: a.activeWorktree,
 		Form:     form,
 		OnSubmit: func() tea.Cmd {
@@ -352,42 +411,11 @@ func (a *App) openPrepareWorktreeModal() tea.Cmd {
 
 	a.modal = &ActiveModal{
 		Kind:     ModalPrepareWorktree,
-		Title:    "Prepare New SDD Worktree",
+		Title:    "Prepare SDD Worktree (Advanced)",
 		Subtitle: "Creates linked git worktree + .context/{brief.md,spec.md,session.json}",
 		Form:     form,
 		OnSubmit: func() tea.Cmd {
 			return a.cmdPrepareWorktree(branch, baseRef, phase, specSlug, parentDir)
-		},
-	}
-	return form.Init()
-}
-
-func (a *App) openLaunchAgentModal(worktreePath string) tea.Cmd {
-	agent := a.cfg.DefaultAgent
-	if agent == "" {
-		agent = "agy"
-	}
-	form := huh.NewForm(
-		huh.NewGroup(
-			huh.NewSelect[string]().
-				Title("Select Interactive Agent CLI").
-				Description("Ensures harnessd is running, writes git-excluded hooks, and hands off TTY via tea.ExecProcess.").
-				Options(
-					huh.NewOption("agy (Antigravity CLI)", "agy"),
-					huh.NewOption("codex (OpenAI Codex CLI)", "codex"),
-					huh.NewOption("pigo (pi-go CLI)", "pigo"),
-				).
-				Value(&agent),
-		),
-	).WithWidth(64).WithShowHelp(false)
-
-	a.modal = &ActiveModal{
-		Kind:     ModalLaunchAgent,
-		Title:    "Launch Interactive Agent",
-		Subtitle: worktreePath,
-		Form:     form,
-		OnSubmit: func() tea.Cmd {
-			return a.cmdLaunchAgent(agent, worktreePath)
 		},
 	}
 	return form.Init()
@@ -470,13 +498,12 @@ func (a *App) renderModal() string {
 
 	if a.modal.Kind == ModalHelp {
 		lines := []string{
-			"Global: 1-6 switch tab | Tab switch pane | z zoom | Ctrl+K Command Palette | r refresh | ? help | q quit",
-			"[1] Workbench: [/] Tasks vs Git | Space toggle task | p phase | d sync drift | t checks | g commit | m merge-tree | c agent",
-			"[2] Specs: m Local/Remote | [/] doc | n scaffold | v validate | x archive | A approve (admin) | P pin spec",
-			"[3] Proposals: f filter status | n create proposal | A approve (admin) | X reject (admin)",
-			"[4] Verify: [/] Checks/Admissions/Events/Audit | t run all | Enter run step | R record admission | a audit filter",
-			"[5] Search: / query | z zone | Enter search | s toggle Sources | S sync | A sync all | R republish OV",
-			"[6] Worktrees: Enter activate | n prepare | p phase | c launch agent | D remove",
+			"Global:  1-3 workspace | j/k move | Tab pane | [/] sub-view | w switch worktree",
+			"         a launch agent | n new | d sync drift | Ctrl+K commands | r refresh | q quit",
+			"",
+			"[1] Work:   Enter run Next Step | Space toggle task | c commit | v validate spec",
+			"[2] Team:   [/] Queue/Search/Remote Specs | / search | z zone | f filter | A/X/P",
+			"[3] System: [/] Worktrees/Checks/Admissions/Events/Audit/Sources | t checks | p phase | D rm",
 		}
 		b.WriteString(strings.Join(lines, "\n"))
 		b.WriteString("\n\n")

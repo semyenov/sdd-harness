@@ -24,16 +24,13 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// Tab identifies one of the six top-level Operator TUI workspaces.
+// Tab identifies one of the three focused top-level Operator TUI workspaces.
 type Tab int
 
 const (
-	TabWorkbench Tab = iota
-	TabSpecs
-	TabProposals
-	TabVerify
-	TabSearch
-	TabWorktrees
+	TabWork Tab = iota
+	TabTeam
+	TabSystem
 )
 
 const (
@@ -44,17 +41,18 @@ const (
 
 // Config configures the Operator TUI application.
 type Config struct {
-	ControlPlaneURL string
-	Token           string
-	RepoDir         string
-	DefaultAgent    string
-	SockPath        string
-	HarnessDBin     string
-	HookBin         string
-	NoAutoDaemon    bool
-	DisableSSE      bool
-	Client          *ctxclient.Client
-	ExecProcess     func(*exec.Cmd, tea.ExecCallback) tea.Cmd
+	ControlPlaneURL   string
+	Token             string
+	RepoDir           string
+	DefaultAgent      string
+	WorktreeParentDir string
+	SockPath          string
+	HarnessDBin       string
+	HookBin           string
+	NoAutoDaemon      bool
+	DisableSSE        bool
+	Client            *ctxclient.Client
+	ExecProcess       func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 }
 
 // --- Bubble Tea v2 Messages ---
@@ -101,6 +99,13 @@ type phaseSwitchedMsg struct {
 	err     error
 }
 
+type advanceImplementMsg struct {
+	binding    *harness.SessionBinding
+	changeName string
+	issues     []openspec.Issue
+	err        error
+}
+
 type contextSyncedMsg struct {
 	binding *harness.SessionBinding
 	err     error
@@ -108,6 +113,16 @@ type contextSyncedMsg struct {
 
 type tasksToggledMsg struct {
 	tasks []ctxclient.TaskItem
+	err   error
+}
+
+type featureStartedMsg struct {
+	res *ctxclient.StartFeatureResult
+	err error
+}
+
+type defaultAgentSavedMsg struct {
+	agent string
 	err   error
 }
 
@@ -144,8 +159,14 @@ type specApprovedMsg struct {
 }
 
 type proposalsLoadedMsg struct {
+	status    contracts.ProposalStatus
 	proposals []store.ProposalRecord
 	err       error
+}
+
+type pendingProposalsCountMsg struct {
+	count int
+	err   error
 }
 
 type proposalCreatedMsg struct {
@@ -242,7 +263,6 @@ type App struct {
 	height   int
 	tab      Tab
 	focus    int // paneMaster or paneDetail
-	zoom     bool
 	spinner  spinner.Model
 	progress progress.Model
 	detailVP viewport.Model
@@ -260,22 +280,43 @@ type App struct {
 
 	// Overlays & feedback
 	palette       CommandPalette
+	switcher      WorktreeSwitcher
 	modal         *ActiveModal
 	toast         *Toast
 	proposalDraft ProposalDraft
 
-	// Active worktree & [1] Workbench
+	// Active worktree & [1] Work
 	repoDir         string
 	activeWorktree  string
 	worktrees       []ctxclient.WorktreeInfo
 	wtCursor        int
-	wbSub           int // 0 = Tasks, 1 = Git Status & Diff
+	workSub         int // 0=Tasks, 1=Files, 2=Spec
 	localChanges    []ctxclient.OpenSpecChangeInfo
 	taskCursor      int
 	gitFiles        []ctxclient.GitFileStatus
 	gitCursor       int
 	gitDiffText     string
 	mergeTreeRes    *ctxclient.MergeTreeResult
+	specDocCursor   int
+	localValidation string
+
+	// [2] Team (Queue / Search / Remote Specs)
+	teamSub              int // 0=Queue, 1=Search, 2=Remote Specs
+	proposals            []store.ProposalRecord
+	pendingProposalCount int
+	proposalFilter       int // 0=pending, 1=approved, 2=rejected, 3=all
+	proposalCursor       int
+	searchInput          textinput.Model
+	searchFocused        bool
+	searchZone           int // 0=all, 1=confirmed, 2=team
+	searchHits           []store.SearchHit
+	searchCursor         int
+	remoteSpecs          []store.SpecRecord
+	remoteSpecCursor     int
+	remoteSpecDetail     *store.SpecRecord
+
+	// [3] System (Worktrees / Checks / Admissions / Live Events / Audit / Sources)
+	systemSub       int // 0=Worktrees, 1=Checks, 2=Admissions, 3=Live Events, 4=Audit, 5=Sources
 	lastChecksRun   []contracts.CheckResult
 	lastChecksOK    bool
 	lastChecksHead  string
@@ -283,39 +324,14 @@ type App struct {
 	checksRunning   bool
 	checksPlan      *contracts.ChecksPlan
 	checksCursor    int
-
-	// [2] Specs
-	specMode         int // 0 = Local OpenSpec, 1 = Remote Specs
-	localSpecCursor  int
-	localDocIdx      int
-	localValidation  string
-	remoteSpecs      []store.SpecRecord
-	remoteSpecCursor int
-	remoteSpecDetail *store.SpecRecord
-
-	// [3] Proposals
-	proposals      []store.ProposalRecord
-	proposalFilter int // 0=pending, 1=approved, 2=rejected, 3=all
-	proposalCursor int
-
-	// [4] Verify & Live
-	verifySub       int // 0=Checks, 1=Admissions, 2=Live Events, 3=Audit
 	admissions      []contracts.Admission
 	admissionCursor int
 	eventCursor     int
 	auditEvents     []contracts.AuditEvent
 	auditFilter     int // 0=all, 1=deny, 2=block, 3=allow
 	auditCursor     int
-
-	// [5] Search & Sync
-	searchSub     int // 0=Search, 1=Sources
-	searchInput   textinput.Model
-	searchFocused bool
-	searchZone    int // 0=all, 1=confirmed, 2=team
-	searchHits    []store.SearchHit
-	searchCursor  int
-	sources       []store.Source
-	sourceCursor  int
+	sources         []store.Source
+	sourceCursor    int
 }
 
 // NewApp creates a fully initialized Operator TUI model ready for tea.NewProgram or direct testing.
@@ -334,9 +350,20 @@ func NewApp(cfg Config) *App {
 	if cfg.SockPath == "" {
 		cfg.SockPath = "/tmp/sdd-harnessd.sock"
 	}
-	if cfg.DefaultAgent == "" {
-		cfg.DefaultAgent = "agy"
+	if cfg.DefaultAgent == "" || cfg.WorktreeParentDir == "" {
+		if userCfg, err := ctxclient.LoadUserConfig(); err == nil {
+			if cfg.DefaultAgent == "" {
+				cfg.DefaultAgent = userCfg.DefaultAgent
+			}
+			if cfg.WorktreeParentDir == "" {
+				cfg.WorktreeParentDir = userCfg.WorktreeParentDir
+			}
+		}
 	}
+	if !ctxclient.IsValidAgent(cfg.DefaultAgent) {
+		cfg.DefaultAgent = ctxclient.DefaultAgent
+	}
+
 	client := cfg.Client
 	if client == nil && strings.TrimSpace(cfg.ControlPlaneURL) != "" {
 		client = ctxclient.New(cfg.ControlPlaneURL, cfg.Token)
@@ -349,7 +376,7 @@ func NewApp(cfg Config) *App {
 	vp := viewport.New(viewport.WithWidth(60), viewport.WithHeight(16))
 
 	si := textinput.New()
-	si.Placeholder = "Search confirmed & team context (ticket ID, Russian/English terms)..."
+	si.Placeholder = "Search team & confirmed context (ticket ID, terms)..."
 	si.CharLimit = 200
 
 	app := &App{
@@ -360,7 +387,7 @@ func NewApp(cfg Config) *App {
 		keys:           DefaultKeyMap(),
 		width:          120,
 		height:         36,
-		tab:            TabWorkbench,
+		tab:            TabWork,
 		focus:          paneMaster,
 		spinner:        sp,
 		progress:       pr,
@@ -382,45 +409,56 @@ func (a *App) Close() {
 	}
 }
 
+func (a *App) defaultAgent() string {
+	if ctxclient.IsValidAgent(a.cfg.DefaultAgent) {
+		return a.cfg.DefaultAgent
+	}
+	return ctxclient.DefaultAgent
+}
+
 func (a *App) buildPaletteActions() []PaletteAction {
 	return []PaletteAction{
 		{
-			ID: "scaffold-spec", Title: "Scaffold OpenSpec Change",
-			Description: "Create proposal/design/tasks/spec skeleton",
-			Keywords:    "openspec new spec scaffold",
+			ID: "start-feature", Title: "Start New Feature",
+			Description: "Create feat/<slug> worktree + OpenSpec",
+			Shortcut:    "n",
+			Keywords:    "new feature start worktree openspec",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabSpecs
-				app.specMode = 0
-				return app.openScaffoldSpecModal()
+				return app.openStartFeatureModal()
 			},
 		},
 		{
-			ID: "validate-spec", Title: "Validate OpenSpec",
-			Description: "Run openspec.ValidateAllActive on active worktree",
-			Keywords:    "openspec validate check",
+			ID: "switch-worktree", Title: "Switch Worktree",
+			Description: "Open Quick Worktree Switcher overlay",
+			Shortcut:    "w",
+			Keywords:    "worktree switch branch",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabSpecs
-				app.specMode = 0
-				return app.cmdValidateOpenSpec("")
+				app.switcher.Show(app)
+				return nil
 			},
 		},
 		{
-			ID: "archive-spec", Title: "Archive OpenSpec Change",
-			Description: "Validate and archive selected OpenSpec change",
-			Keywords:    "openspec archive merge",
+			ID: "launch-agent", Title: "Launch Agent",
+			Description: "Open configured agent in active worktree",
+			Shortcut:    "a",
+			Keywords:    "agent agy codex pigo chat launch",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabSpecs
-				app.specMode = 0
-				if len(app.localChanges) == 0 {
-					app.setToast(ToastKindError, "No active OpenSpec change to archive")
-					return nil
-				}
-				return app.openArchiveSpecModal(app.localChanges[clampIdx(app.localSpecCursor, len(app.localChanges))].Name)
+				return app.cmdLaunchAgent(app.defaultAgent(), app.activeWorktree)
+			},
+		},
+		{
+			ID: "change-default-agent", Title: "Change Default Agent",
+			Description: "Set & persist default CLI (agy/codex/pigo)",
+			Shortcut:    "",
+			Keywords:    "default agent preference config agy codex pigo",
+			Run: func(app *App) tea.Cmd {
+				return app.openDefaultAgentModal()
 			},
 		},
 		{
 			ID: "switch-phase", Title: "Switch Worktree Phase",
 			Description: "Change SDD phase (spec / implement / review)",
+			Shortcut:    "p",
 			Keywords:    "phase sdd spec implement review worktree",
 			Run: func(app *App) tea.Cmd {
 				return app.openPhaseSwitchModal(app.activeWorktree)
@@ -428,99 +466,142 @@ func (a *App) buildPaletteActions() []PaletteAction {
 		},
 		{
 			ID: "sync-drift", Title: "Sync Spec Drift (.context)",
-			Description: "Fetch latest spec and re-materialize .context/",
+			Description: "Fetch latest spec and refresh .context/",
+			Shortcut:    "d",
 			Keywords:    "drift sync context brief",
 			Run: func(app *App) tea.Cmd {
 				return app.cmdSyncWorktreeContext(app.activeWorktree, "")
 			},
 		},
 		{
-			ID: "launch-agent", Title: "Launch Agent (agy/codex/pigo)",
-			Description: "Hand off TTY to interactive agent via ExecProcess",
-			Keywords:    "agent agy codex pigo chat launch",
-			Run: func(app *App) tea.Cmd {
-				return app.openLaunchAgentModal(app.activeWorktree)
-			},
-		},
-		{
 			ID: "run-checks", Title: "Run Verification Checks",
-			Description: "Run .harness/checks.json steps asynchronously",
+			Description: "Execute .harness/checks.json steps",
+			Shortcut:    "t",
 			Keywords:    "checks verify test vet harness",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabVerify
-				app.verifySub = 0
+				app.tab = TabSystem
+				app.systemSub = sysSubChecks
 				return app.cmdRunChecks(-1)
 			},
 		},
 		{
 			ID: "git-commit", Title: "Git Commit Changes",
-			Description: "Stage and commit changes via native git",
+			Description: "Stage and commit via native git",
+			Shortcut:    "c",
 			Keywords:    "git commit stage",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabWorkbench
-				app.wbSub = 1
+				app.tab = TabWork
+				app.workSub = workSubFiles
 				return app.openGitCommitModal()
 			},
 		},
 		{
 			ID: "merge-tree", Title: "Preview Merge Conflicts",
 			Description: "Run read-only git merge-tree --write-tree",
+			Shortcut:    "",
 			Keywords:    "git merge conflict preview",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabWorkbench
-				app.wbSub = 1
+				app.tab = TabWork
+				app.workSub = workSubFiles
 				return app.cmdMergeTreeCheck("")
 			},
 		},
 		{
+			ID: "validate-spec", Title: "Validate OpenSpec",
+			Description: "Validate active OpenSpec changes",
+			Shortcut:    "v",
+			Keywords:    "openspec validate check",
+			Run: func(app *App) tea.Cmd {
+				app.tab = TabWork
+				app.workSub = workSubSpec
+				target := ""
+				if ch := app.activeLocalChange(); ch != nil {
+					target = ch.Name
+				}
+				return app.cmdValidateOpenSpec(target)
+			},
+		},
+		{
+			ID: "archive-spec", Title: "Archive OpenSpec Change",
+			Description: "Validate and archive active OpenSpec change",
+			Shortcut:    "",
+			Keywords:    "openspec archive merge",
+			Run: func(app *App) tea.Cmd {
+				ch := app.activeLocalChange()
+				if ch == nil {
+					app.setToast(ToastKindError, "No active OpenSpec change to archive")
+					return nil
+				}
+				return app.openArchiveSpecModal(ch.Name)
+			},
+		},
+		{
+			ID: "scaffold-spec", Title: "Scaffold OpenSpec Change",
+			Description: "Create skeleton in current worktree",
+			Shortcut:    "",
+			Keywords:    "openspec new spec scaffold",
+			Run: func(app *App) tea.Cmd {
+				app.tab = TabWork
+				app.workSub = workSubSpec
+				return app.openScaffoldSpecModal()
+			},
+		},
+		{
 			ID: "create-proposal", Title: "Create Team Proposal",
-			Description: "Submit new decision, note, or spec_delta proposal",
+			Description: "Submit decision, note, or spec_delta",
+			Shortcut:    "",
 			Keywords:    "proposal create team decision",
 			Run: func(app *App) tea.Cmd {
 				if !app.canMutate() {
 					app.setToast(ToastKindError, "Proposal creation requires online member/admin role")
 					return nil
 				}
-				app.tab = TabProposals
+				app.tab = TabTeam
+				app.teamSub = teamSubQueue
 				return app.openCreateProposalModal()
 			},
 		},
 		{
 			ID: "approve-spec", Title: "Approve Selected Spec",
 			Description: "Admin SHA-256 spec approval modal",
+			Shortcut:    "A",
 			Keywords:    "spec approve admin sha256",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabSpecs
-				app.specMode = 1
+				app.tab = TabTeam
+				app.teamSub = teamSubRemoteSpecs
 				return app.triggerApproveSelectedSpec()
 			},
 		},
 		{
-			ID: "prepare-worktree", Title: "Prepare New Worktree",
-			Description: "Create linked git worktree bound to SDD phase",
-			Keywords:    "worktree prepare new branch",
+			ID: "prepare-worktree", Title: "Prepare Worktree (Advanced)",
+			Description: "Create linked worktree with custom options",
+			Shortcut:    "",
+			Keywords:    "worktree prepare advanced branch",
 			Run: func(app *App) tea.Cmd {
-				app.tab = TabWorktrees
+				app.tab = TabSystem
+				app.systemSub = sysSubWorktrees
 				return app.openPrepareWorktreeModal()
 			},
 		},
 		{
 			ID: "sync-sources", Title: "Sync Sources",
 			Description: "Trigger Git/Confluence source sync",
+			Shortcut:    "S",
 			Keywords:    "sources sync git confluence",
 			Run: func(app *App) tea.Cmd {
 				if !app.canMutate() {
 					app.setToast(ToastKindError, "Source sync requires online member/admin role")
 					return nil
 				}
-				app.tab = TabSearch
-				app.searchSub = 1
+				app.tab = TabSystem
+				app.systemSub = sysSubSources
 				return app.cmdSyncSources("", false)
 			},
 		},
 		{
 			ID: "reconnect-cp", Title: "Reconnect Control-Plane",
-			Description: "Retry control-plane health, auth, and SSE stream",
+			Description: "Retry health, auth, and SSE stream",
+			Shortcut:    "r",
 			Keywords:    "reconnect refresh health online offline",
 			Run: func(app *App) tea.Cmd {
 				return app.cmdRefreshAll()
@@ -590,6 +671,24 @@ func waitSSECmd(ch <-chan tea.Msg) tea.Cmd {
 	}
 }
 
+func (a *App) activateWorktree(path string) tea.Cmd {
+	a.activeWorktree = path
+	a.taskCursor = 0
+	a.gitCursor = 0
+	a.specDocCursor = 0
+	a.gitDiffText = ""
+	a.mergeTreeRes = nil
+	a.lastChecksRun = nil
+	a.lastChecksOK = false
+	a.setToast(ToastKindInfo, "Active worktree: "+filepath.Base(path))
+	a.syncDetailContent()
+	return tea.Batch(
+		a.cmdLoadLocalChanges(),
+		a.cmdLoadGitStatus(),
+		a.cmdLoadChecksPlan(),
+	)
+}
+
 // Update processes all Bubble Tea v2 messages deterministically.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -617,7 +716,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.online = false
 			a.health = nil
 			a.actor = nil
-			a.setToast(ToastKindInfo, "Control-plane offline -- local SDD workflow remains fully available (r to retry)")
+			a.setToast(ToastKindInfo, "Control-plane offline -- local SDD workflow remains available (r to retry)")
 			return a, nil
 		}
 		a.online = true
@@ -626,6 +725,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tea.Batch(
 			a.cmdLoadRemoteSpecs(),
 			a.cmdLoadProposals(),
+			a.cmdLoadPendingProposalCount(),
 			a.cmdLoadAdmissions(),
 			a.cmdLoadAudit(),
 			a.cmdLoadSources(),
@@ -647,9 +747,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case localChangesLoadedMsg:
 		if msg.err == nil {
 			a.localChanges = msg.changes
-			a.localSpecCursor = clampIdx(a.localSpecCursor, len(a.localChanges))
 			if ch := a.activeLocalChange(); ch != nil {
 				a.taskCursor = clampIdx(a.taskCursor, len(ch.Tasks))
+				a.specDocCursor = clampIdx(a.specDocCursor, len(ch.Files))
 			}
 			a.syncDetailContent()
 		}
@@ -704,6 +804,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.setToast(ToastKindSuccess, fmt.Sprintf("Worktree phase switched to %s", msg.binding.Phase))
 		return a, tea.Batch(a.cmdLoadWorktrees(), a.cmdLoadGitStatus())
 
+	case advanceImplementMsg:
+		if len(msg.issues) > 0 {
+			a.setToast(ToastKindError, fmt.Sprintf("Cannot advance %s: %d OpenSpec issue(s)", msg.changeName, len(msg.issues)))
+			return a, a.cmdLoadLocalChanges()
+		}
+		if msg.err != nil {
+			a.setToast(ToastKindError, "Advance to implement failed: "+msg.err.Error())
+			return a, nil
+		}
+		a.setToast(ToastKindSuccess, fmt.Sprintf("Validated %s and switched phase to implement", msg.changeName))
+		return a, tea.Batch(a.cmdLoadWorktrees(), a.cmdLoadLocalChanges(), a.cmdLoadGitStatus())
+
 	case contextSyncedMsg:
 		if msg.err != nil {
 			a.setToast(ToastKindError, "Context sync failed: "+msg.err.Error())
@@ -719,6 +831,32 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.setToast(ToastKindSuccess, "Updated tasks.md")
 		return a, tea.Batch(a.cmdLoadLocalChanges(), a.cmdLoadGitStatus())
+
+	case featureStartedMsg:
+		if msg.err != nil {
+			a.setToast(ToastKindError, "Start feature failed: "+msg.err.Error())
+			return a, nil
+		}
+		a.activeWorktree = msg.res.WorktreeDir
+		a.tab = TabWork
+		a.workSub = workSubTasks
+		a.focus = paneMaster
+		a.setToast(ToastKindSuccess, fmt.Sprintf("Started %s (%s, phase=spec)", msg.res.Slug, msg.res.Branch))
+		return a, tea.Batch(
+			a.cmdLoadWorktrees(),
+			a.cmdLoadLocalChanges(),
+			a.cmdLoadGitStatus(),
+			a.cmdLoadChecksPlan(),
+		)
+
+	case defaultAgentSavedMsg:
+		if msg.err != nil {
+			a.setToast(ToastKindError, "Save default agent failed: "+msg.err.Error())
+			return a, nil
+		}
+		a.cfg.DefaultAgent = msg.agent
+		a.setToast(ToastKindSuccess, "Default agent saved: "+msg.agent)
+		return a, nil
 
 	case specScaffoldedMsg:
 		if msg.err != nil {
@@ -791,8 +929,25 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		a.proposals = msg.proposals
+		if msg.status == contracts.ProposalPending {
+			a.pendingProposalCount = len(msg.proposals)
+		} else if msg.status == "all" {
+			cnt := 0
+			for _, pr := range msg.proposals {
+				if pr.Status == contracts.ProposalPending {
+					cnt++
+				}
+			}
+			a.pendingProposalCount = cnt
+		}
 		a.proposalCursor = clampIdx(a.proposalCursor, len(a.proposals))
 		a.syncDetailContent()
+		return a, nil
+
+	case pendingProposalsCountMsg:
+		if msg.err == nil {
+			a.pendingProposalCount = msg.count
+		}
 		return a, nil
 
 	case proposalCreatedMsg:
@@ -806,31 +961,31 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.proposalDraft = ProposalDraft{}
 		a.setToast(ToastKindSuccess, fmt.Sprintf("Created pending proposal %q", msg.proposal.Title))
-		return a, a.cmdLoadProposals()
+		return a, tea.Batch(a.cmdLoadProposals(), a.cmdLoadPendingProposalCount())
 
 	case proposalApprovedMsg:
 		if msg.err != nil {
 			if ctxclient.IsStatus(msg.err, 409) {
 				a.setToast(ToastKindError, "409 Conflict: proposal changed on control-plane -- reloaded latest")
-				return a, a.cmdLoadProposals()
+				return a, tea.Batch(a.cmdLoadProposals(), a.cmdLoadPendingProposalCount())
 			}
 			a.setToast(ToastKindError, "Approve proposal failed: "+msg.err.Error())
 			return a, nil
 		}
 		a.setToast(ToastKindSuccess, fmt.Sprintf("Approved proposal %q -> published to team context", msg.proposal.Title))
-		return a, a.cmdLoadProposals()
+		return a, tea.Batch(a.cmdLoadProposals(), a.cmdLoadPendingProposalCount())
 
 	case proposalRejectedMsg:
 		if msg.err != nil {
 			if ctxclient.IsStatus(msg.err, 409) {
 				a.setToast(ToastKindError, "409 Conflict: proposal changed on control-plane -- reloaded latest")
-				return a, a.cmdLoadProposals()
+				return a, tea.Batch(a.cmdLoadProposals(), a.cmdLoadPendingProposalCount())
 			}
 			a.setToast(ToastKindError, "Reject proposal failed: "+msg.err.Error())
 			return a, nil
 		}
 		a.setToast(ToastKindSuccess, fmt.Sprintf("Rejected proposal %q (excluded from team context)", msg.proposal.Title))
-		return a, a.cmdLoadProposals()
+		return a, tea.Batch(a.cmdLoadProposals(), a.cmdLoadPendingProposalCount())
 
 	case checksPlanLoadedMsg:
 		if msg.err == nil {
@@ -924,7 +1079,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.setToast(ToastKindError, "Remove worktree failed: "+msg.err.Error())
 			return a, nil
 		}
-		if a.activeWorktree == msg.path && len(a.worktrees) > 0 {
+		if samePath(a.activeWorktree, msg.path) && len(a.worktrees) > 0 {
 			a.activeWorktree = a.worktrees[0].Path
 		}
 		a.setToast(ToastKindSuccess, "Removed worktree "+filepath.Base(msg.path))
@@ -951,7 +1106,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if ev.Seq > a.sseSeq {
 			a.sseSeq = ev.Seq
 		}
-		// Deduplicate if already present.
 		dup := false
 		for _, existing := range a.sseBuf {
 			if existing.Seq == ev.Seq && ev.Seq > 0 {
@@ -974,9 +1128,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case contracts.EventSpecUpdated:
 			cmds = append(cmds, a.cmdLoadRemoteSpecs(), a.cmdLoadWorktrees())
 		case contracts.EventProposalCreated, contracts.EventProposalRejected:
-			cmds = append(cmds, a.cmdLoadProposals())
+			cmds = append(cmds, a.cmdLoadProposals(), a.cmdLoadPendingProposalCount())
 		case contracts.EventContextUpdated:
-			cmds = append(cmds, a.cmdLoadProposals(), a.cmdLoadSources())
+			cmds = append(cmds, a.cmdLoadProposals(), a.cmdLoadPendingProposalCount(), a.cmdLoadSources())
 		case contracts.EventAdmissionRecorded:
 			cmds = append(cmds, a.cmdLoadAdmissions())
 		}
@@ -988,16 +1142,19 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if a.palette.Open {
 		return a, a.palette.Update(msg, a)
 	}
+	if a.switcher.Open {
+		return a, a.switcher.Update(msg, a)
+	}
 	if a.modal != nil {
 		return a, a.updateModal(msg)
 	}
 
-	// Focused search bar inside [5] Search captures typing until Enter/Esc.
-	if a.tab == TabSearch && a.searchSub == 0 && a.searchFocused {
+	// Focused search bar inside [2] Team -> Search captures typing until Enter/Esc.
+	if a.tab == TabTeam && a.teamSub == teamSubSearch && a.searchFocused {
 		return a.updateSearchInput(msg)
 	}
 
-	// Global keyboard handling.
+	// Global conflict-free keyboard handling.
 	if km, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
 		case key.Matches(km, a.keys.Quit):
@@ -1008,33 +1165,21 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(km, a.keys.Help):
 			a.openHelpModal()
 			return a, nil
+		case key.Matches(km, a.keys.WorktreeSwitch):
+			a.switcher.Show(a)
+			return a, nil
 		case key.Matches(km, a.keys.Tab1):
-			a.tab = TabWorkbench
+			a.tab = TabWork
 			a.focus = paneMaster
 			a.syncDetailContent()
 			return a, nil
 		case key.Matches(km, a.keys.Tab2):
-			a.tab = TabSpecs
+			a.tab = TabTeam
 			a.focus = paneMaster
 			a.syncDetailContent()
 			return a, nil
 		case key.Matches(km, a.keys.Tab3):
-			a.tab = TabProposals
-			a.focus = paneMaster
-			a.syncDetailContent()
-			return a, nil
-		case key.Matches(km, a.keys.Tab4):
-			a.tab = TabVerify
-			a.focus = paneMaster
-			a.syncDetailContent()
-			return a, nil
-		case key.Matches(km, a.keys.Tab5):
-			a.tab = TabSearch
-			a.focus = paneMaster
-			a.syncDetailContent()
-			return a, nil
-		case key.Matches(km, a.keys.Tab6):
-			a.tab = TabWorktrees
+			a.tab = TabSystem
 			a.focus = paneMaster
 			a.syncDetailContent()
 			return a, nil
@@ -1045,27 +1190,36 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.focus = paneMaster
 			}
 			return a, nil
-		case key.Matches(km, a.keys.Zoom):
-			if a.tab != TabSearch || a.searchSub != 0 {
-				a.zoom = !a.zoom
-				a.resizeDetailViewport()
-				a.syncDetailContent()
-				return a, nil
-			}
 		case key.Matches(km, a.keys.Refresh):
 			a.setToast(ToastKindInfo, "Refreshing workspace and control-plane...")
 			return a, a.cmdRefreshAll()
+		case key.Matches(km, a.keys.SyncDrift):
+			return a, a.cmdSyncWorktreeContext(a.activeWorktree, "")
+		case key.Matches(km, a.keys.Agent):
+			targetWT := a.activeWorktree
+			if a.tab == TabSystem && a.systemSub == sysSubWorktrees && len(a.worktrees) > 0 {
+				targetWT = a.worktrees[clampIdx(a.wtCursor, len(a.worktrees))].Path
+			}
+			return a, a.cmdLaunchAgent(a.defaultAgent(), targetWT)
+		case key.Matches(km, a.keys.NewItem):
+			if a.tab == TabTeam {
+				if !a.canMutate() {
+					a.setToast(ToastKindError, "Creating proposals requires online member or admin role")
+					return a, nil
+				}
+				return a, a.openCreateProposalModal()
+			}
+			return a, a.openStartFeatureModal()
 		case key.Matches(km, a.keys.Escape):
 			a.toast = nil
-			a.zoom = false
 			a.focus = paneMaster
 			return a, nil
 		}
 
-		// When detail viewport has focus, let j/k/up/down/pgup/pgdn scroll it.
+		// When detail viewport has focus, scroll cleanly without overloading global keys.
 		if a.focus == paneDetail {
 			switch km.String() {
-			case "up", "k", "down", "j", "pgup", "pgdown", "u", "d", "home", "end":
+			case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
 				var cmd tea.Cmd
 				a.detailVP, cmd = a.detailVP.Update(msg)
 				return a, cmd
@@ -1073,30 +1227,28 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch a.tab {
-		case TabWorkbench:
-			return a, a.handleWorkbenchKey(km)
-		case TabSpecs:
-			return a, a.handleSpecsKey(km)
-		case TabProposals:
-			return a, a.handleProposalsKey(km)
-		case TabVerify:
-			return a, a.handleVerifyKey(km)
-		case TabSearch:
-			return a, a.handleSearchKey(km)
-		case TabWorktrees:
-			return a, a.handleWorktreesKey(km)
+		case TabWork:
+			return a, a.handleWorkKey(km)
+		case TabTeam:
+			return a, a.handleTeamKey(km)
+		case TabSystem:
+			return a, a.handleSystemKey(km)
 		}
 	}
 
 	return a, nil
 }
 
-// View renders the complete Charm v2 tea.View with adaptive styling and Lip Gloss v2 overlays.
+// View renders the Charm v2 tea.View with native terminal mouse selection (MouseModeNone)
+// and Lip Gloss v2 composited floating overlays.
 func (a *App) View() tea.View {
 	base := a.renderBaseScreen()
 	rendered := base
 	if a.palette.Open {
 		overlay := a.palette.View(a.theme, a.width)
+		rendered = CompositeOverlay(base, overlay, a.width, a.height)
+	} else if a.switcher.Open {
+		overlay := a.switcher.View(a, a.width)
 		rendered = CompositeOverlay(base, overlay, a.width, a.height)
 	} else if a.modal != nil {
 		overlay := a.renderModal()
@@ -1104,19 +1256,18 @@ func (a *App) View() tea.View {
 	}
 	v := tea.NewView(rendered)
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
+	v.MouseMode = tea.MouseModeNone
 	return v
 }
 
 func (a *App) renderBaseScreen() string {
-	header := a.renderHeader()
-	tabs := a.renderTabBar()
-	bodyH := max(6, a.height-5)
+	topBar := a.renderTopBar()
+	bodyH := max(6, a.height-3)
 	if a.toast != nil {
 		bodyH = max(5, bodyH-1)
 	}
 	body := a.renderActiveTab(bodyH)
-	parts := []string{header, tabs, body}
+	parts := []string{topBar, body}
 	if a.toast != nil {
 		parts = append(parts, a.renderToast())
 	}
@@ -1124,148 +1275,139 @@ func (a *App) renderBaseScreen() string {
 	return strings.Join(parts, "\n")
 }
 
-func (a *App) renderHeader() string {
-	cpPill := a.theme.BadgeDanger.Render("CP offline")
-	pgPill := a.theme.BadgeMuted.Render("PG --")
-	ovPill := a.theme.BadgeMuted.Render("OV --")
-	if a.online && a.health != nil {
-		cpPill = a.theme.BadgeOK.Render("CP OK")
-		if a.health.PostgresOK {
-			pgPill = a.theme.BadgeOK.Render("PG OK")
+// renderTopBar renders the single-line unified top bar combining the 3 workspaces on the left
+// and compact active worktree/phase + quiet status/alerts on the right.
+func (a *App) renderTopBar() string {
+	teamLabel := "[2] Team"
+	if a.pendingProposalCount > 0 {
+		teamLabel = fmt.Sprintf("[2] Team (%d)", a.pendingProposalCount)
+	}
+	tabNames := []string{"[1] Work", teamLabel, "[3] System"}
+	renderedTabs := make([]string, len(tabNames))
+	for i, name := range tabNames {
+		if Tab(i) == a.tab {
+			renderedTabs[i] = a.theme.TabActive.Render(name)
 		} else {
-			pgPill = a.theme.BadgeDanger.Render("PG ERR")
-		}
-		if a.health.OpenVikingOK {
-			ovPill = a.theme.BadgeOK.Render("OV OK")
-		} else {
-			ovPill = a.theme.BadgeWarn.Render("OV DEG")
+			renderedTabs[i] = a.theme.TabInactive.Render(name)
 		}
 	}
+	left := strings.Join(renderedTabs, " ")
 
-	sseBadge := a.theme.BadgeMuted.Render("SSE off")
-	switch a.sseState {
-	case ctxclient.SSEConnected:
-		sseBadge = a.theme.BadgeOK.Render(fmt.Sprintf("SSE live #%d", a.sseSeq))
-	case ctxclient.SSEReconnecting, ctxclient.SSEConnecting:
-		sseBadge = a.theme.BadgeWarn.Render(fmt.Sprintf("SSE %s", a.sseState))
-	}
-
-	actorBadge := a.theme.BadgeMuted.Render("local")
-	if a.actor != nil {
-		actorBadge = a.theme.BadgeInfo.Render(fmt.Sprintf("%s (%s)", a.actor.Name, a.actor.Role))
-	}
-
-	wtName := filepath.Base(a.activeWorktree)
-	phase := "unknown"
-	drift := ""
+	wtLabel := filepath.Base(a.activeWorktree)
+	phase := "spec"
+	drifted := false
 	if wt := a.findWorktree(a.activeWorktree); wt != nil {
-		if wt.Branch != "" {
-			wtName = wt.Branch
+		if wt.Branch != "" && wt.Branch != "HEAD" {
+			wtLabel = wt.Branch
 		}
 		if wt.Session != nil && wt.Session.Phase != "" {
 			phase = string(wt.Session.Phase)
 		}
-		if wt.Drifted {
-			drift = " " + a.theme.BadgeWarn.Render("[DRIFT]")
+		drifted = wt.Drifted
+	}
+
+	var statusParts []string
+	if !a.online {
+		statusParts = append(statusParts, a.theme.BadgeDanger.Render("offline"))
+	} else {
+		degraded := false
+		if a.health != nil && !a.health.PostgresOK {
+			statusParts = append(statusParts, a.theme.BadgeDanger.Render("PG err"))
+			degraded = true
+		}
+		if a.health != nil && !a.health.OpenVikingOK {
+			statusParts = append(statusParts, a.theme.BadgeWarn.Render("OV degraded"))
+			degraded = true
+		}
+		if a.sseState == ctxclient.SSEReconnecting || a.sseState == ctxclient.SSEConnecting {
+			statusParts = append(statusParts, a.theme.BadgeWarn.Render("SSE "+string(a.sseState)))
+			degraded = true
+		}
+		if !degraded {
+			statusParts = append(statusParts, a.theme.BadgeOK.Render("online"))
 		}
 	}
-	wtBadge := a.theme.BadgeInfo.Render(fmt.Sprintf("wt:%s [%s]", truncateStr(wtName, 18), phase)) + drift
-
-	line := fmt.Sprintf("%s  %s %s %s | %s | %s | %s",
-		a.theme.Brand.Render("sdd-harness"),
-		cpPill, pgPill, ovPill,
-		sseBadge,
-		actorBadge,
-		wtBadge,
-	)
-	return a.theme.HeaderBar.Width(a.width).Render(line)
-}
-
-func (a *App) renderTabBar() string {
-	names := []string{
-		"[1] Workbench",
-		"[2] Specs",
-		"[3] Proposals",
-		"[4] Verify",
-		"[5] Search",
-		"[6] Worktrees",
+	if drifted {
+		statusParts = append(statusParts, a.theme.BadgeWarn.Render("DRIFT"))
 	}
-	rendered := make([]string, len(names))
-	for i, n := range names {
-		if Tab(i) == a.tab {
-			rendered[i] = a.theme.TabActive.Render(n)
-		} else {
-			rendered[i] = a.theme.TabInactive.Render(n)
-		}
+
+	wtText := fmt.Sprintf("%s [%s]", truncateStr(wtLabel, 20), phase)
+	right := a.theme.MutedText.Render(wtText) + " " + a.theme.Divider.Render("|") + " " + strings.Join(statusParts, " ")
+
+	avail := max(20, a.width-2)
+	gap := avail - lipgloss.Width(left) - lipgloss.Width(right)
+	var line string
+	if gap >= 2 {
+		line = left + strings.Repeat(" ", gap) + right
+	} else {
+		line = left + "  " + right
 	}
-	return a.theme.TabBar.Width(a.width).Render(strings.Join(rendered, " "))
+	return a.theme.TopBar.Width(a.width).Render(line)
 }
 
 func (a *App) renderActiveTab(bodyH int) string {
 	switch a.tab {
-	case TabWorkbench:
-		return a.renderWorkbenchTab(bodyH)
-	case TabSpecs:
-		return a.renderSpecsTab(bodyH)
-	case TabProposals:
-		return a.renderProposalsTab(bodyH)
-	case TabVerify:
-		return a.renderVerifyTab(bodyH)
-	case TabSearch:
-		return a.renderSearchTab(bodyH)
-	case TabWorktrees:
-		return a.renderWorktreesTab(bodyH)
+	case TabWork:
+		return a.renderWorkTab(bodyH)
+	case TabTeam:
+		return a.renderTeamTab(bodyH)
+	case TabSystem:
+		return a.renderSystemTab(bodyH)
 	default:
 		return ""
 	}
 }
 
-func (a *App) renderSplitPanes(masterTitle, masterBody, detailTitle string, bodyH int) string {
-	if a.zoom {
-		panel := a.panelStyle(true).Width(max(20, a.width-2)).Height(max(4, bodyH))
-		return panel.Render(a.theme.SectionTitle.Render(detailTitle+" [zoom]") + "\n" + a.detailVP.View())
-	}
-
+// renderSplitPanes uses border discipline: negative space, left-rail active indicator,
+// and a single subtle structural divider instead of nested rounded boxes.
+func (a *App) renderSplitPanes(masterHeader, masterBody, detailHeader string, bodyH int) string {
+	h := max(4, bodyH)
 	if a.width >= 108 {
-		leftW := max(26, (a.width*38)/100)
-		rightW := max(30, a.width-leftW-2)
-		left := a.panelStyle(a.focus == paneMaster).Width(leftW).Height(max(4, bodyH)).
-			Render(a.theme.SectionTitle.Render(masterTitle) + "\n" + masterBody)
-		right := a.panelStyle(a.focus == paneDetail).Width(rightW).Height(max(4, bodyH)).
-			Render(a.theme.SectionTitle.Render(detailTitle) + "\n" + a.detailVP.View())
-		return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+		leftW := max(28, (a.width*38)/100)
+		rightW := max(30, a.width-leftW-1)
+		leftPane := a.paneStyle(a.focus == paneMaster).Width(leftW).Height(h).
+			Render(masterHeader + "\n\n" + masterBody)
+		dividerLines := make([]string, h)
+		for i := range dividerLines {
+			dividerLines[i] = "|"
+		}
+		divider := a.theme.Divider.Render(strings.Join(dividerLines, "\n"))
+		rightPane := a.paneStyle(a.focus == paneDetail).Width(rightW).Height(h).
+			Render(detailHeader + "\n\n" + a.detailVP.View())
+		return lipgloss.JoinHorizontal(lipgloss.Top, leftPane, divider, rightPane)
 	}
 
-	// Stacked vertical split for narrower terminals (<108 cols).
-	topH := max(4, (bodyH*44)/100)
-	botH := max(4, bodyH-topH-1)
-	fullW := max(24, a.width-2)
-	top := a.panelStyle(a.focus == paneMaster).Width(fullW).Height(topH).
-		Render(a.theme.SectionTitle.Render(masterTitle) + "\n" + masterBody)
-	bot := a.panelStyle(a.focus == paneDetail).Width(fullW).Height(botH).
-		Render(a.theme.SectionTitle.Render(detailTitle) + "\n" + a.detailVP.View())
-	return lipgloss.JoinVertical(lipgloss.Left, top, bot)
+	// Stacked split with subtle horizontal divider for narrower terminals (<108 cols).
+	topH := max(4, (h*44)/100)
+	botH := max(4, h-topH-1)
+	fullW := max(24, a.width)
+	topPane := a.paneStyle(a.focus == paneMaster).Width(fullW).Height(topH).
+		Render(masterHeader + "\n\n" + masterBody)
+	hDivider := a.theme.Divider.Render(strings.Repeat("-", max(10, fullW)))
+	botPane := a.paneStyle(a.focus == paneDetail).Width(fullW).Height(botH).
+		Render(detailHeader + "\n\n" + a.detailVP.View())
+	return lipgloss.JoinVertical(lipgloss.Left, topPane, hDivider, botPane)
 }
 
-func (a *App) panelStyle(active bool) lipgloss.Style {
+func (a *App) paneStyle(active bool) lipgloss.Style {
 	if active {
-		return a.theme.PanelActive
+		return a.theme.PaneActive
 	}
-	return a.theme.Panel
+	return a.theme.PaneInactive
 }
 
 func (a *App) detailWidth() int {
-	if a.zoom || a.width < 108 {
-		return max(24, a.width-6)
+	if a.width < 108 {
+		return max(24, a.width-4)
 	}
-	leftW := max(26, (a.width*38)/100)
-	return max(24, a.width-leftW-6)
+	leftW := max(28, (a.width*38)/100)
+	return max(24, a.width-leftW-5)
 }
 
 func (a *App) resizeDetailViewport() {
-	bodyH := max(6, a.height-7)
+	bodyH := max(6, a.height-6)
 	h := bodyH - 3
-	if !a.zoom && a.width < 108 {
+	if a.width < 108 {
 		h = max(3, (bodyH*56)/100-3)
 	}
 	a.detailVP.SetWidth(a.detailWidth())
@@ -1276,18 +1418,12 @@ func (a *App) syncDetailContent() {
 	a.resizeDetailViewport()
 	var content string
 	switch a.tab {
-	case TabWorkbench:
-		content = a.workbenchDetailContent()
-	case TabSpecs:
-		content = a.specsDetailContent()
-	case TabProposals:
-		content = a.proposalsDetailContent()
-	case TabVerify:
-		content = a.verifyDetailContent()
-	case TabSearch:
-		content = a.searchDetailContent()
-	case TabWorktrees:
-		content = a.worktreesDetailContent()
+	case TabWork:
+		content = a.workDetailContent()
+	case TabTeam:
+		content = a.teamDetailContent()
+	case TabSystem:
+		content = a.systemDetailContent()
 	}
 	a.detailVP.SetContent(content)
 }
@@ -1296,7 +1432,7 @@ func (a *App) renderToast() string {
 	if a.toast == nil {
 		return ""
 	}
-	text := truncateStr(a.toast.Text, max(20, a.width-4))
+	text := truncateStr(a.toast.Text, max(20, a.width-8))
 	switch a.toast.Kind {
 	case ToastKindSuccess:
 		return a.theme.ToastSuccess.Width(a.width).Render("OK: " + text)
@@ -1307,31 +1443,21 @@ func (a *App) renderToast() string {
 	}
 }
 
+// renderFooter displays a compact, non-truncating set of core shortcuts for the active workspace.
 func (a *App) renderFooter() string {
-	ctxHint := ""
+	var line string
 	switch a.tab {
-	case TabWorkbench:
-		ctxHint = "[/] tasks/git | Space toggle | p phase | d sync | t checks | g commit | m merge | c agent"
-	case TabSpecs:
-		ctxHint = "m local/remote | [/] doc | n scaffold | v validate | x archive | A approve | P pin"
-	case TabProposals:
-		ctxHint = "f filter | n new | A approve | X reject"
-	case TabVerify:
-		ctxHint = "[/] subview | t run checks | Enter step | R record | a audit filter"
-	case TabSearch:
-		ctxHint = "/ query | z zone | s sources | S sync | A sync all | R republish"
-	case TabWorktrees:
-		ctxHint = "Enter activate | n prepare | p phase | c agent | D remove"
+	case TabWork:
+		line = fmt.Sprintf("Enter next | a agent (%s) | w switch | n new | Ctrl+K more | ? help | q quit", a.defaultAgent())
+	case TabTeam:
+		line = "[/] view | / search | n new | A approve | X reject | Ctrl+K | ? help | q quit"
+	case TabSystem:
+		line = "[/] view | t checks | p phase | S sync | Ctrl+K more | ? help | q quit"
 	}
-	line := fmt.Sprintf("1-6 tabs | Tab pane | %s | %s | r refresh | ? help | q quit",
-		ctxHint,
-		a.theme.KeyHint.Render("Ctrl+K commands"),
-	)
-	return a.theme.FooterBar.Width(a.width).Render(truncateStr(line, max(20, a.width-2)))
+	return a.theme.FooterBar.Width(a.width).Render(line)
 }
 
 func (a *App) setToast(kind ToastKind, text string) {
-	// Never allow raw bearer token to appear in any toast message.
 	if tok := strings.TrimSpace(a.cfg.Token); tok != "" {
 		text = strings.ReplaceAll(text, tok, "[REDACTED]")
 	}
@@ -1347,9 +1473,7 @@ func (a *App) canMutate() bool {
 }
 
 func samePath(a, b string) bool {
-	ca := canonicalizePath(a)
-	cb := canonicalizePath(b)
-	return ca == cb
+	return canonicalizePath(a) == canonicalizePath(b)
 }
 
 func canonicalizePath(p string) string {
@@ -1373,10 +1497,10 @@ func (a *App) findWorktree(path string) *ctxclient.WorktreeInfo {
 }
 
 func (a *App) defaultWorktreeParent() string {
-	if len(a.worktrees) > 0 && a.worktrees[0].Path != "" {
-		return filepath.Join(a.worktrees[0].Path, ".worktrees")
+	if strings.TrimSpace(a.cfg.WorktreeParentDir) != "" {
+		return a.cfg.WorktreeParentDir
 	}
-	return filepath.Join(a.repoDir, ".worktrees")
+	return filepath.Join(a.mainRepoPath(), ".worktrees")
 }
 
 func (a *App) mainRepoPath() string {
@@ -1388,19 +1512,48 @@ func (a *App) mainRepoPath() string {
 	return a.repoDir
 }
 
+// activeLocalChange resolves the active OpenSpec change using branch-aware resolution
+// (SpecSlug -> branch/worktree slug -> most recently modified active change).
 func (a *App) activeLocalChange() *ctxclient.OpenSpecChangeInfo {
-	if len(a.localChanges) == 0 {
-		return nil
+	var branch string
+	var session *harness.SessionBinding
+	if wt := a.findWorktree(a.activeWorktree); wt != nil {
+		branch = wt.Branch
+		session = wt.Session
 	}
-	if wt := a.findWorktree(a.activeWorktree); wt != nil && wt.Session != nil && wt.Session.SpecSlug != "" {
-		for i := range a.localChanges {
-			if a.localChanges[i].Name == wt.Session.SpecSlug {
-				return &a.localChanges[i]
-			}
+	return ctxclient.ResolveActiveChange(a.activeWorktree, branch, session, a.localChanges)
+}
+
+func (a *App) computeNextStep() ctxclient.NextStep {
+	var branch string
+	var session *harness.SessionBinding
+	drifted := false
+	if wt := a.findWorktree(a.activeWorktree); wt != nil {
+		branch = wt.Branch
+		session = wt.Session
+		drifted = wt.Drifted
+	}
+	return ctxclient.ComputeNextStep(ctxclient.NextStepInput{
+		WorktreePath: a.activeWorktree,
+		Branch:       branch,
+		Session:      session,
+		Drifted:      drifted,
+		Changes:      a.localChanges,
+		GitFiles:     a.gitFiles,
+		ChecksPassed: len(a.lastChecksRun) > 0 && a.lastChecksOK,
+	})
+}
+
+func (a *App) renderSubTabs(names []string, active int) string {
+	parts := make([]string, len(names))
+	for i, n := range names {
+		if i == active {
+			parts[i] = a.theme.SubTabActive.Render(n)
+		} else {
+			parts[i] = a.theme.SubTabInactive.Render(n)
 		}
 	}
-	idx := clampIdx(a.localSpecCursor, len(a.localChanges))
-	return &a.localChanges[idx]
+	return strings.Join(parts, "  ")
 }
 
 // --- Async Commands ---
@@ -1511,6 +1664,18 @@ func (a *App) cmdSwitchPhase(wtPath, phase string) tea.Cmd {
 	}
 }
 
+func (a *App) cmdAdvanceToImplement(wtPath, changeName string) tea.Cmd {
+	return func() tea.Msg {
+		if strings.TrimSpace(changeName) != "" {
+			if issues := openspec.ValidateChange(wtPath, changeName); len(issues) > 0 {
+				return advanceImplementMsg{changeName: changeName, issues: issues}
+			}
+		}
+		b, err := ctxclient.UpdateWorktreePhase(wtPath, contracts.PhaseImplement)
+		return advanceImplementMsg{binding: b, changeName: changeName, err: err}
+	}
+}
+
 func (a *App) cmdSyncWorktreeContext(wtPath, specSlug string) tea.Cmd {
 	cl := a.client
 	return func() tea.Msg {
@@ -1525,6 +1690,45 @@ func (a *App) cmdToggleTask(tasksPath string, idx int) tea.Cmd {
 	return func() tea.Msg {
 		tasks, err := ctxclient.ToggleTaskFile(tasksPath, idx)
 		return tasksToggledMsg{tasks: tasks, err: err}
+	}
+}
+
+func (a *App) cmdStartFeature(name, why string) tea.Cmd {
+	cl := a.client
+	repo := a.mainRepoPath()
+	parentDir := a.defaultWorktreeParent()
+	actor := "dev"
+	if a.actor != nil && a.actor.ID != "" {
+		actor = a.actor.ID
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		res, err := ctxclient.StartFeature(ctx, cl, ctxclient.StartFeatureOptions{
+			Repo:      repo,
+			Name:      name,
+			Why:       why,
+			ParentDir: parentDir,
+			Actor:     actor,
+		})
+		return featureStartedMsg{res: res, err: err}
+	}
+}
+
+func (a *App) cmdSaveDefaultAgent(agent string) tea.Cmd {
+	cpURL := a.cfg.ControlPlaneURL
+	wtParent := a.cfg.WorktreeParentDir
+	return func() tea.Msg {
+		existing, _ := ctxclient.LoadUserConfig()
+		existing.DefaultAgent = agent
+		if existing.ControlPlaneURL == "" && cpURL != "" {
+			existing.ControlPlaneURL = cpURL
+		}
+		if existing.WorktreeParentDir == "" && wtParent != "" {
+			existing.WorktreeParentDir = wtParent
+		}
+		err := ctxclient.SaveUserConfig(existing)
+		return defaultAgentSavedMsg{agent: agent, err: err}
 	}
 }
 
@@ -1606,7 +1810,20 @@ func (a *App) cmdLoadProposals() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		items, err := cl.ListProposals(ctx, status)
-		return proposalsLoadedMsg{proposals: items, err: err}
+		return proposalsLoadedMsg{status: status, proposals: items, err: err}
+	}
+}
+
+func (a *App) cmdLoadPendingProposalCount() tea.Cmd {
+	cl := a.client
+	if cl == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		items, err := cl.ListProposals(ctx, contracts.ProposalPending)
+		return pendingProposalsCountMsg{count: len(items), err: err}
 	}
 }
 

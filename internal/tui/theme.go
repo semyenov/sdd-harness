@@ -1,4 +1,4 @@
-// Package tui implements the full-lifecycle interactive Operator TUI (ctx tui)
+// Package tui implements the streamlined 3-workspace interactive Operator TUI (ctx tui)
 // on the Charm v2 (charm.land) ecosystem.
 package tui
 
@@ -8,88 +8,100 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Theme holds Crush/Glow-inspired adaptive Lip Gloss v2 styles calibrated for dark or light terminals.
+// Theme holds an adaptive 4-tier dark/light Lip Gloss v2 palette calibrated for terminal luminance.
+// Full rounded borders are reserved exclusively for floating overlays; workspace panes rely on
+// negative space, subtle structural dividers, and left-rail focus accents.
 type Theme struct {
 	IsDark bool
 
-	// Semantic color tokens
-	Accent     color.Color
+	// 4-tier semantic color tokens
+	Canvas     color.Color // Tier 1: calm terminal canvas
+	Surface    color.Color // Tier 1: elevated surface (callout, modal, footer)
+	Border     color.Color // Tier 2: subtle structural divider
+	Fg         color.Color // Tier 3: high-contrast primary foreground
+	Muted      color.Color // Tier 3: muted secondary metadata
+	Accent     color.Color // Tier 4: single focus accent
 	AccentSoft color.Color
-	Success    color.Color
-	Warn       color.Color
-	Danger     color.Color
-	Info       color.Color
-	Fg         color.Color
-	Muted      color.Color
-	Border     color.Color
-	Surface    color.Color
 	Highlight  color.Color
 
+	// Semantic status tokens (used strictly for statuses/alerts)
+	Success color.Color
+	Warn    color.Color
+	Danger  color.Color
+	Info    color.Color
+
 	// Precomposed styles
-	HeaderBar     lipgloss.Style
-	Brand         lipgloss.Style
-	TabActive     lipgloss.Style
-	TabInactive   lipgloss.Style
-	TabBar        lipgloss.Style
-	Panel         lipgloss.Style
-	PanelActive   lipgloss.Style
-	SectionTitle  lipgloss.Style
-	MutedText     lipgloss.Style
-	SelectedRow   lipgloss.Style
-	Row           lipgloss.Style
-	BadgeOK       lipgloss.Style
-	BadgeWarn     lipgloss.Style
-	BadgeDanger   lipgloss.Style
-	BadgeInfo     lipgloss.Style
-	BadgeMuted    lipgloss.Style
-	StepDone      lipgloss.Style
-	StepActive    lipgloss.Style
-	StepPending   lipgloss.Style
-	FooterBar     lipgloss.Style
-	KeyHint       lipgloss.Style
-	ToastInfo     lipgloss.Style
-	ToastSuccess  lipgloss.Style
-	ToastError    lipgloss.Style
-	ModalBox      lipgloss.Style
-	ModalTitle    lipgloss.Style
-	DiffAdd       lipgloss.Style
-	DiffDel       lipgloss.Style
-	DiffHunk      lipgloss.Style
+	TopBar         lipgloss.Style
+	Brand          lipgloss.Style
+	TabActive      lipgloss.Style
+	TabInactive    lipgloss.Style
+	SubTabActive   lipgloss.Style
+	SubTabInactive lipgloss.Style
+	PaneActive     lipgloss.Style
+	PaneInactive   lipgloss.Style
+	Divider        lipgloss.Style
+	NextStepBar    lipgloss.Style
+	NextStepKey    lipgloss.Style
+	SectionTitle   lipgloss.Style
+	MutedText      lipgloss.Style
+	SelectedRow    lipgloss.Style
+	Row            lipgloss.Style
+	BadgeOK        lipgloss.Style
+	BadgeWarn      lipgloss.Style
+	BadgeDanger    lipgloss.Style
+	BadgeInfo      lipgloss.Style
+	BadgeMuted     lipgloss.Style
+	FooterBar      lipgloss.Style
+	KeyHint        lipgloss.Style
+	ToastInfo      lipgloss.Style
+	ToastSuccess   lipgloss.Style
+	ToastError     lipgloss.Style
+	ModalBox       lipgloss.Style
+	ModalTitle     lipgloss.Style
+	DiffAdd        lipgloss.Style
+	DiffDel        lipgloss.Style
+	DiffHunk       lipgloss.Style
 }
 
-// NewTheme constructs an adaptive dark or light theme matching terminal background luminance.
+// NewTheme constructs an adaptive 4-tier dark or light theme matching terminal background luminance.
 func NewTheme(isDark bool) Theme {
 	t := Theme{IsDark: isDark}
 	if isDark {
+		t.Canvas = lipgloss.Color("#0E1116")
+		t.Surface = lipgloss.Color("#161B22")
+		t.Border = lipgloss.Color("#2A2E37")
+		t.Fg = lipgloss.Color("#E5E7EB")
+		t.Muted = lipgloss.Color("#9CA3AF")
 		t.Accent = lipgloss.Color("#8B7CF6")
 		t.AccentSoft = lipgloss.Color("#C4B5FD")
+		t.Highlight = lipgloss.Color("#1E1B4B")
 		t.Success = lipgloss.Color("#34D399")
 		t.Warn = lipgloss.Color("#FBBF24")
 		t.Danger = lipgloss.Color("#F87171")
 		t.Info = lipgloss.Color("#60A5FA")
-		t.Fg = lipgloss.Color("#E5E7EB")
-		t.Muted = lipgloss.Color("#9CA3AF")
-		t.Border = lipgloss.Color("#374151")
-		t.Surface = lipgloss.Color("#1F2937")
-		t.Highlight = lipgloss.Color("#312E81")
 	} else {
+		t.Canvas = lipgloss.Color("#FFFFFF")
+		t.Surface = lipgloss.Color("#F3F4F6")
+		t.Border = lipgloss.Color("#D1D5DB")
+		t.Fg = lipgloss.Color("#111827")
+		t.Muted = lipgloss.Color("#4B5563")
 		t.Accent = lipgloss.Color("#5B21B6")
 		t.AccentSoft = lipgloss.Color("#6D28D9")
+		t.Highlight = lipgloss.Color("#EDE9FE")
 		t.Success = lipgloss.Color("#047857")
 		t.Warn = lipgloss.Color("#B45309")
 		t.Danger = lipgloss.Color("#B91C1C")
 		t.Info = lipgloss.Color("#1D4ED8")
-		t.Fg = lipgloss.Color("#111827")
-		t.Muted = lipgloss.Color("#4B5563")
-		t.Border = lipgloss.Color("#D1D5DB")
-		t.Surface = lipgloss.Color("#F3F4F6")
-		t.Highlight = lipgloss.Color("#EDE9FE")
 	}
 
-	t.HeaderBar = lipgloss.NewStyle().
+	leftRailActive := lipgloss.Border{Left: "|"}
+	leftRailInactive := lipgloss.Border{Left: " "}
+
+	t.TopBar = lipgloss.NewStyle().
 		Foreground(t.Fg).
-		Background(t.Surface).
-		Padding(0, 1)
+		Padding(0, 1).
+		Border(lipgloss.NormalBorder(), false, false, true, false).
+		BorderForeground(t.Border)
 
 	t.Brand = lipgloss.NewStyle().
 		Bold(true).
@@ -105,19 +117,36 @@ func NewTheme(isDark bool) Theme {
 		Foreground(t.Muted).
 		Padding(0, 1)
 
-	t.TabBar = lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder(), false, false, true, false).
-		BorderForeground(t.Border)
+	t.SubTabActive = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(t.AccentSoft).
+		Underline(true)
 
-	t.Panel = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(t.Border).
-		Padding(0, 1)
+	t.SubTabInactive = lipgloss.NewStyle().
+		Foreground(t.Muted)
 
-	t.PanelActive = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
+	t.PaneActive = lipgloss.NewStyle().
+		Border(leftRailActive, false, false, false, true).
 		BorderForeground(t.Accent).
 		Padding(0, 1)
+
+	t.PaneInactive = lipgloss.NewStyle().
+		Border(leftRailInactive, false, false, false, true).
+		Padding(0, 1)
+
+	t.Divider = lipgloss.NewStyle().
+		Foreground(t.Border)
+
+	t.NextStepBar = lipgloss.NewStyle().
+		Foreground(t.Fg).
+		Background(t.Surface).
+		Border(leftRailActive, false, false, false, true).
+		BorderForeground(t.Accent).
+		Padding(0, 1)
+
+	t.NextStepKey = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(t.AccentSoft)
 
 	t.SectionTitle = lipgloss.NewStyle().
 		Bold(true).
@@ -134,28 +163,11 @@ func NewTheme(isDark bool) Theme {
 	t.Row = lipgloss.NewStyle().
 		Foreground(t.Fg)
 
-	t.BadgeOK = lipgloss.NewStyle().
-		Bold(true).
-		Foreground(t.Success)
-
-	t.BadgeWarn = lipgloss.NewStyle().
-		Bold(true).
-		Foreground(t.Warn)
-
-	t.BadgeDanger = lipgloss.NewStyle().
-		Bold(true).
-		Foreground(t.Danger)
-
-	t.BadgeInfo = lipgloss.NewStyle().
-		Bold(true).
-		Foreground(t.Info)
-
-	t.BadgeMuted = lipgloss.NewStyle().
-		Foreground(t.Muted)
-
-	t.StepDone = lipgloss.NewStyle().Bold(true).Foreground(t.Success)
-	t.StepActive = lipgloss.NewStyle().Bold(true).Foreground(t.AccentSoft)
-	t.StepPending = lipgloss.NewStyle().Foreground(t.Muted)
+	t.BadgeOK = lipgloss.NewStyle().Bold(true).Foreground(t.Success)
+	t.BadgeWarn = lipgloss.NewStyle().Bold(true).Foreground(t.Warn)
+	t.BadgeDanger = lipgloss.NewStyle().Bold(true).Foreground(t.Danger)
+	t.BadgeInfo = lipgloss.NewStyle().Bold(true).Foreground(t.Info)
+	t.BadgeMuted = lipgloss.NewStyle().Foreground(t.Muted)
 
 	t.FooterBar = lipgloss.NewStyle().
 		Foreground(t.Muted).
@@ -166,21 +178,11 @@ func NewTheme(isDark bool) Theme {
 		Bold(true).
 		Foreground(t.AccentSoft)
 
-	t.ToastInfo = lipgloss.NewStyle().
-		Foreground(t.Info).
-		Bold(true).
-		Padding(0, 1)
+	t.ToastInfo = lipgloss.NewStyle().Foreground(t.Info).Bold(true).Padding(0, 1)
+	t.ToastSuccess = lipgloss.NewStyle().Foreground(t.Success).Bold(true).Padding(0, 1)
+	t.ToastError = lipgloss.NewStyle().Foreground(t.Danger).Bold(true).Padding(0, 1)
 
-	t.ToastSuccess = lipgloss.NewStyle().
-		Foreground(t.Success).
-		Bold(true).
-		Padding(0, 1)
-
-	t.ToastError = lipgloss.NewStyle().
-		Foreground(t.Danger).
-		Bold(true).
-		Padding(0, 1)
-
+	// Full rounded border reserved strictly for floating overlays.
 	t.ModalBox = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(t.Accent).

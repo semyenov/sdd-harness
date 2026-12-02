@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image/color"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -20,14 +21,38 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+type handlerTransport struct {
+	h http.Handler
+}
+
+func (rt handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	rt.h.ServeHTTP(rec, req)
+	resp := rec.Result()
+	resp.Request = req
+	return resp, nil
+}
+
 type testEnv struct {
-	ts   *httptest.Server
-	repo *store.MemoryStore
-	git  string
+	router http.Handler
+	repo   *store.MemoryStore
+	git    string
+}
+
+func (e *testEnv) client(token string) *ctxclient.Client {
+	cl := ctxclient.New("http://control-plane.local", token)
+	cl.HTTP = &http.Client{Transport: handlerTransport{h: e.router}}
+	return cl
 }
 
 func setupTestEnv(t *testing.T) *testEnv {
 	t.Helper()
+	// Isolate user preferences from host machine config in every test.
+	t.Setenv("SDD_CONFIG_PATH", filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv("SDD_DEFAULT_AGENT", "")
+	t.Setenv("CONTROL_PLANE_URL", "")
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+
 	repo := store.NewMemoryStore()
 	scanner, err := harness.NewScanner()
 	if err != nil {
@@ -43,7 +68,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Zone:          contracts.ZoneConfirmed,
 		VikingURI:     "viking://resources/specs/auth/spec.md",
 		Title:         "RISKINT-168 Auth Spec",
-		BodyText:      "# Auth Spec\n\nТребования авторизации RISKINT-168.",
+		BodyText:      "# Auth Spec\n\nRequirements for RISKINT-168.",
 		SourceVersion: "rev-1",
 	})
 	_, _, _ = repo.UpsertSpec(ctx, "auth", "RISKINT-168 Auth Spec", mat.ID, mat.BlobSHA256)
@@ -54,14 +79,13 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Scanner: scanner,
 		Enqueue: func(context.Context, string) error { return nil },
 	})
-	ts := httptest.NewServer(router)
-	t.Cleanup(ts.Close)
 
 	gitDir := t.TempDir()
 	runGit := func(args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = gitDir
 		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null",
 			"GIT_AUTHOR_NAME=Tester",
 			"GIT_AUTHOR_EMAIL=tester@example.com",
 			"GIT_COMMITTER_NAME=Tester",
@@ -80,7 +104,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 	runGit("add", ".")
 	runGit("commit", "-m", "initial")
 
-	return &testEnv{ts: ts, repo: repo, git: gitDir}
+	return &testEnv{router: router, repo: repo, git: gitDir}
 }
 
 func runCmd(app *App, cmd tea.Cmd) {
@@ -99,7 +123,6 @@ func runCmd(app *App, cmd tea.Cmd) {
 	}
 	_, next := app.Update(msg)
 	if next != nil {
-		// Prevent infinite spinner tick recursion in synchronous test helper.
 		if _, isTick := msg.(struct{}); !isTick {
 			m2 := next()
 			if m2 != nil {
@@ -135,19 +158,38 @@ func keyMsg(s string) tea.KeyPressMsg {
 	}
 }
 
-func TestTUIStartupAdaptiveThemePaletteOfflineAndNoTTY(t *testing.T) {
+func TestMouseModeNone(t *testing.T) {
 	env := setupTestEnv(t)
-
 	app := NewApp(Config{
-		ControlPlaneURL: env.ts.URL,
-		Token:           "tok-admin-secret",
-		RepoDir:         env.git,
-		DisableSSE:      true,
+		Client:     env.client("tok-admin-secret"),
+		Token:      "tok-admin-secret",
+		RepoDir:    env.git,
+		DisableSSE: true,
+	})
+	defer app.Close()
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+
+	v := app.View()
+	if !v.AltScreen {
+		t.Fatal("expected AltScreen enabled in Bubble Tea v2 View")
+	}
+	if v.MouseMode != tea.MouseModeNone {
+		t.Fatalf("expected tea.MouseModeNone for native terminal text selection, got %v", v.MouseMode)
+	}
+}
+
+func TestThreeWorkspaceNavigationFooterPaletteAndNoTTY(t *testing.T) {
+	env := setupTestEnv(t)
+	app := NewApp(Config{
+		Client:     env.client("tok-admin-secret"),
+		Token:      "tok-admin-secret",
+		RepoDir:    env.git,
+		DisableSSE: true,
 	})
 	defer app.Close()
 
-	// Size + dark/light background color messages.
-	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	// Adaptive dark/light background detection.
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	app.Update(tea.BackgroundColorMsg{Color: color.RGBA{R: 15, G: 23, B: 42, A: 255}})
 	if !app.theme.IsDark || app.theme.GlamourStyle() != "dark" {
 		t.Fatal("expected dark theme after dark BackgroundColorMsg")
@@ -159,28 +201,38 @@ func TestTUIStartupAdaptiveThemePaletteOfflineAndNoTTY(t *testing.T) {
 
 	runCmd(app, app.cmdLoadHealth())
 	runCmd(app, app.cmdLoadWorktrees())
-	app.Update(SSEStateMsg{State: ctxclient.SSEConnected})
 
-	v := app.View()
-	if !v.AltScreen {
-		t.Fatal("expected AltScreen enabled in Bubble Tea v2 View")
-	}
-	out := v.Content
-	for _, want := range []string{"CP OK", "PG OK", "OV OK", "AliceAdmin", "admin", "[1] Workbench", "[2] Specs", "[3] Proposals", "[4] Verify", "[5] Search", "[6] Worktrees"} {
+	out := app.View().Content
+	for _, want := range []string{"[1] Work", "[2] Team", "[3] System", "online"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in rendered view:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "tok-admin-secret") {
-		t.Fatal("raw bearer token must NEVER be printed in TUI output")
+		t.Fatal("raw bearer token must NEVER appear in rendered TUI")
 	}
 
-	// Responsive compact resize down to 60x18 without panics.
+	// Footer fits cleanly without truncation at both 80 and 120 cols across all 3 workspaces.
+	for _, w := range []int{80, 120} {
+		app.Update(tea.WindowSizeMsg{Width: w, Height: 28})
+		for _, k := range []string{"1", "2", "3"} {
+			_, _ = app.Update(keyMsg(k))
+			footer := app.renderFooter()
+			if strings.Contains(footer, "...") {
+				t.Fatalf("footer truncated at width=%d tab=%s: %q", w, k, footer)
+			}
+			if !strings.Contains(footer, "q quit") {
+				t.Fatalf("expected q quit visible in footer at width=%d tab=%s: %q", w, k, footer)
+			}
+		}
+	}
+
+	// Compact resize down to 60x18 does not panic.
 	app.Update(tea.WindowSizeMsg{Width: 60, Height: 18})
 	_ = app.View()
-	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 
-	// Command Palette Ctrl+K filtering & execution via composited overlay.
+	// Ctrl+K Command Palette filters secondary actions with right-aligned shortcut hints and executes.
 	_, _ = app.Update(keyMsg("ctrl+k"))
 	if !app.palette.Open {
 		t.Fatal("expected Ctrl+K to open Command Palette")
@@ -198,24 +250,6 @@ func TestTUIStartupAdaptiveThemePaletteOfflineAndNoTTY(t *testing.T) {
 	}
 	_, _ = app.Update(keyMsg("esc"))
 
-	// Offline degraded mode works without crashing.
-	offline := NewApp(Config{
-		ControlPlaneURL: "http://127.0.0.1:1",
-		Token:           "tok-admin-secret",
-		RepoDir:         env.git,
-		DisableSSE:      true,
-	})
-	defer offline.Close()
-	runCmd(offline, offline.cmdLoadHealth())
-	runCmd(offline, offline.cmdLoadWorktrees())
-	runCmd(offline, offline.cmdLoadChecksPlan())
-	if offline.online {
-		t.Fatal("expected offline mode when control-plane unreachable")
-	}
-	if !strings.Contains(offline.View().Content, "CP offline") {
-		t.Fatalf("expected CP offline badge in view:\n%s", offline.View().Content)
-	}
-
 	// Non-TTY guard returns ErrNoTTY with scripted guidance.
 	rPipe, wPipe, err := os.Pipe()
 	if err != nil {
@@ -223,216 +257,406 @@ func TestTUIStartupAdaptiveThemePaletteOfflineAndNoTTY(t *testing.T) {
 	}
 	defer rPipe.Close()
 	defer wPipe.Close()
-	err = Run(Config{RepoDir: env.git}, rPipe, wPipe, false)
-	if !errors.Is(err, ErrNoTTY) {
+	if err := Run(Config{RepoDir: env.git}, rPipe, wPipe, false); !errors.Is(err, ErrNoTTY) {
 		t.Fatalf("expected ErrNoTTY for non-interactive pipes, got %v", err)
 	}
 }
 
-func TestWorkbenchTasksPhaseDriftAndGit(t *testing.T) {
+func TestQuietHeaderAndAlerts(t *testing.T) {
 	env := setupTestEnv(t)
-	if _, err := ctxclient.ScaffoldOpenSpecChange(env.git, "wb-change", "wb-cap", "WB Cap", "Testing workbench"); err != nil {
+	app := NewApp(Config{
+		Client:     env.client("tok-admin-secret"),
+		Token:      "tok-admin-secret",
+		RepoDir:    env.git,
+		DisableSSE: true,
+	})
+	defer app.Close()
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	runCmd(app, app.cmdLoadHealth())
+	runCmd(app, app.cmdLoadWorktrees())
+	app.Update(SSEStateMsg{State: ctxclient.SSEConnected})
+	app.Update(SSEEventMsg{Event: contracts.Event{Seq: 42, Kind: contracts.EventSpecUpdated, Summary: "ok"}})
+
+	// Healthy top bar is quiet: shows online, omits noisy PG OK / OV OK / CP OK / SSE live #42.
+	topHealthy := app.renderTopBar()
+	if !strings.Contains(topHealthy, "online") {
+		t.Fatalf("expected online in healthy top bar: %s", topHealthy)
+	}
+	for _, noisy := range []string{"PG OK", "OV OK", "CP OK", "SSE live #"} {
+		if strings.Contains(topHealthy, noisy) {
+			t.Fatalf("healthy top bar should omit redundant %q pill: %s", noisy, topHealthy)
+		}
+	}
+
+	// Degraded OpenViking -> surfaces OV degraded.
+	app.health.OpenVikingOK = false
+	if !strings.Contains(app.renderTopBar(), "OV degraded") {
+		t.Fatalf("expected OV degraded alert in top bar: %s", app.renderTopBar())
+	}
+
+	// Degraded Postgres -> surfaces PG err.
+	app.health.PostgresOK = false
+	if !strings.Contains(app.renderTopBar(), "PG err") {
+		t.Fatalf("expected PG err alert in top bar: %s", app.renderTopBar())
+	}
+
+	// Drifted worktree -> surfaces DRIFT.
+	app.health.PostgresOK = true
+	app.health.OpenVikingOK = true
+	app.worktrees[0].Drifted = true
+	if !strings.Contains(app.renderTopBar(), "DRIFT") {
+		t.Fatalf("expected DRIFT alert in top bar: %s", app.renderTopBar())
+	}
+
+	// Offline -> surfaces offline.
+	app.online = false
+	if !strings.Contains(app.renderTopBar(), "offline") {
+		t.Fatalf("expected offline indicator in top bar: %s", app.renderTopBar())
+	}
+}
+
+func TestWorktreeSwitcherAndBranchAwareChange(t *testing.T) {
+	env := setupTestEnv(t)
+	ctx := context.Background()
+
+	// Create two active changes in main repo and a linked feat/next worktree with empty SpecSlug.
+	if _, err := ctxclient.ScaffoldOpenSpecChange(env.git, "add-bubbletea-tui", "tui", "Old TUI", "Old change"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.ScaffoldOpenSpecChange(env.git, "next", "operator-tui", "Next UX", "Guided UX"); err != nil {
+		t.Fatal(err)
+	}
+	// Commit changes so linked worktree inherits both changes cleanly.
+	t.Setenv("GIT_AUTHOR_NAME", "Tester")
+	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Tester")
+	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
+	if _, err := ctxclient.GitCommit(ctx, env.git, true, nil, "add two active changes"); err != nil {
+		t.Fatal(err)
+	}
+
+	wtParent := filepath.Join(t.TempDir(), "wts")
+	prep, err := ctxclient.PrepareWorktree(ctx, nil, ctxclient.PrepareWorktreeOptions{
+		Repo:    env.git,
+		Branch:  "feat/next",
+		BaseRef: "main",
+		Dir:     wtParent,
+		Phase:   contracts.PhaseSpec,
+		Actor:   "dev-1",
+	})
+	if err != nil {
+		t.Fatalf("PrepareWorktree: %v", err)
+	}
+
+	app := NewApp(Config{
+		Client:     env.client("tok-admin-secret"),
+		Token:      "tok-admin-secret",
+		RepoDir:    env.git,
+		DisableSSE: true,
+	})
+	defer app.Close()
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	runCmd(app, app.cmdLoadWorktrees())
+	runCmd(app, app.cmdLoadLocalChanges())
+
+	if len(app.worktrees) != 2 {
+		t.Fatalf("expected 2 worktrees, got %d", len(app.worktrees))
+	}
+
+	// Press 'w' to open floating Quick Worktree Switcher overlay, move down to feat/next, press Enter.
+	_, _ = app.Update(keyMsg("w"))
+	if !app.switcher.Open {
+		t.Fatal("expected w to open Quick Worktree Switcher")
+	}
+	swView := app.View().Content
+	if !strings.Contains(swView, "Switch Worktree") || !strings.Contains(swView, "feat/next") {
+		t.Fatalf("expected Quick Worktree Switcher overlay with feat/next:\n%s", swView)
+	}
+	_, _ = app.Update(keyMsg("down"))
+	_, cmd := app.Update(keyMsg("enter"))
+	runCmd(app, cmd)
+
+	if app.switcher.Open {
+		t.Fatal("expected switcher closed after Enter")
+	}
+	if !samePath(app.activeWorktree, prep.TargetDir) {
+		t.Fatalf("expected activeWorktree=%s, got %s", prep.TargetDir, app.activeWorktree)
+	}
+
+	// Branch-aware activeLocalChange() resolves `next` (not alphabetically `add-bubbletea-tui`) even with empty SpecSlug.
+	ch := app.activeLocalChange()
+	if ch == nil || ch.Name != "next" {
+		t.Fatalf("expected branch-aware active change 'next', got %+v", ch)
+	}
+}
+
+func TestOneKeyAgentAndDefaultAgentPreference(t *testing.T) {
+	env := setupTestEnv(t)
+	cfgPath := filepath.Join(t.TempDir(), "sdd-harness", "config.json")
+	t.Setenv("SDD_CONFIG_PATH", cfgPath)
+	t.Setenv("CONTROL_PLANE_TOKEN", "tok-admin-secret")
+
+	// Pre-configure default_agent = "codex".
+	if err := ctxclient.SaveUserConfig(ctxclient.UserConfig{DefaultAgent: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var launched []*exec.Cmd
+	app := NewApp(Config{
+		Client:       env.client("tok-admin-secret"),
+		Token:        "tok-admin-secret",
+		RepoDir:      env.git,
+		DisableSSE:   true,
+		NoAutoDaemon: true,
+		HookBin:      "/usr/local/bin/harness-hook",
+		ExecProcess: func(cmd *exec.Cmd, fn tea.ExecCallback) tea.Cmd {
+			launched = append(launched, cmd)
+			return func() tea.Msg { return fn(nil) }
+		},
+	})
+	defer app.Close()
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+
+	// Pressing 'a' launches codex immediately without opening a picker modal.
+	_, cmd := app.Update(keyMsg("a"))
+	if app.modal != nil {
+		t.Fatalf("expected NO intermediate picker modal on 'a', got %+v", app.modal)
+	}
+	runCmd(app, cmd)
+	if len(launched) != 1 || filepath.Base(launched[0].Path) != "codex" {
+		t.Fatalf("expected immediate codex ExecProcess launch, got %+v", launched)
+	}
+
+	// Command Palette -> Change Default Agent opens ModalDefaultAgent.
+	_, _ = app.Update(keyMsg("ctrl+k"))
+	for _, ch := range "default agent" {
+		_, _ = app.Update(keyMsg(string(ch)))
+	}
+	_, _ = app.Update(keyMsg("enter"))
+	if app.modal == nil || app.modal.Kind != ModalDefaultAgent {
+		t.Fatalf("expected ModalDefaultAgent from Command Palette, got %+v", app.modal)
+	}
+	_, _ = app.Update(keyMsg("esc"))
+
+	// Saving pigo updates config without persisting secrets and subsequent 'a' launches pi-go.
+	runCmd(app, app.cmdSaveDefaultAgent("pigo"))
+	rawCfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawCfg), `"default_agent": "pigo"`) {
+		t.Fatalf("expected persisted default_agent pigo, got: %s", string(rawCfg))
+	}
+	if strings.Contains(string(rawCfg), "tok-admin-secret") {
+		t.Fatalf("bearer token must NEVER be written to config file: %s", string(rawCfg))
+	}
+
+	_, cmd = app.Update(keyMsg("a"))
+	runCmd(app, cmd)
+	if len(launched) != 2 || filepath.Base(launched[1].Path) != "pi-go" {
+		t.Fatalf("expected subsequent 'a' to launch pi-go, got %+v", launched)
+	}
+}
+
+func TestWorkNextStepExecutionTasksFilesSpec(t *testing.T) {
+	env := setupTestEnv(t)
+	changeDir, err := ctxclient.ScaffoldOpenSpecChange(env.git, "guided-change", "guided-cap", "Guided Cap", "Testing next step")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace scaffold placeholder in design.md so change has authored content.
+	if err := os.WriteFile(filepath.Join(changeDir, "design.md"), []byte("# Design: Guided Cap\n\nAuthored design.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ctxclient.UpdateWorktreePhase(env.git, contracts.PhaseSpec); err != nil {
 		t.Fatal(err)
 	}
-	// Mark worktree drifted in session.json.
 	b, _ := ctxclient.LoadSessionBinding(env.git)
-	b.SpecSlug = "auth"
-	b.SpecDrifted = true
+	b.SpecSlug = "guided-change"
 	_ = ctxclient.SaveSessionBinding(env.git, *b)
 
 	app := NewApp(Config{
-		ControlPlaneURL: env.ts.URL,
-		Token:           "tok-admin-secret",
-		RepoDir:         env.git,
-		DisableSSE:      true,
+		Client:       env.client("tok-admin-secret"),
+		Token:        "tok-admin-secret",
+		RepoDir:      env.git,
+		DisableSSE:   true,
+		NoAutoDaemon: true,
 	})
 	defer app.Close()
-	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
-	runCmd(app, app.cmdLoadHealth())
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	runCmd(app, app.cmdLoadWorktrees())
 	runCmd(app, app.cmdLoadLocalChanges())
 	runCmd(app, app.cmdLoadGitStatus())
 
-	// Toggle first task item via Space.
-	_, cmd := app.Update(keyMsg("space"))
+	// Next Step bar recommends advancing from valid authored spec -> implement.
+	step := app.computeNextStep()
+	if step.ID != ctxclient.NextStepAdvanceImpl {
+		t.Fatalf("expected NextStepAdvanceImpl, got %+v", step)
+	}
+	if !strings.Contains(app.View().Content, "Validate spec & switch to implement") {
+		t.Fatalf("expected Next Step bar in [1] Work view:\n%s", app.View().Content)
+	}
+
+	// Pressing Enter executes advance_implement -> switches session.json to implement & updates recommendation.
+	_, cmd := app.Update(keyMsg("enter"))
 	runCmd(app, cmd)
-	ch := app.activeLocalChange()
-	if ch == nil || ch.DoneTasks != 1 {
-		t.Fatalf("expected 1 done task after Space toggle, got %+v", ch)
+	bAfter, err := ctxclient.LoadSessionBinding(env.git)
+	if err != nil || bAfter.Phase != contracts.PhaseImplement {
+		t.Fatalf("expected phase=implement after Enter, got %+v err=%v", bAfter, err)
+	}
+	briefRaw, err := os.ReadFile(filepath.Join(env.git, ".context", "brief.md"))
+	if err != nil || !strings.Contains(string(briefRaw), "implement") {
+		t.Fatalf("expected refreshed .context/brief.md with implement phase, got %q err=%v", string(briefRaw), err)
+	}
+	nextAfter := app.computeNextStep()
+	if nextAfter.ID != ctxclient.NextStepLaunchAgent {
+		t.Fatalf("expected NextStepLaunchAgent after advancing to implement, got %+v", nextAfter)
 	}
 
-	// Switch phase spec -> implement.
-	runCmd(app, app.cmdSwitchPhase(env.git, "implement"))
-	b2, err := ctxclient.LoadSessionBinding(env.git)
-	if err != nil || b2.Phase != contracts.PhaseImplement {
-		t.Fatalf("expected implement phase, got %+v err=%v", b2, err)
-	}
-
-	// Sync drift clears SpecDrifted and writes .context/spec.md.
-	_, cmd = app.Update(keyMsg("d"))
+	// Toggle task with Space in Tasks sub-view.
+	_, cmd = app.Update(keyMsg("space"))
 	runCmd(app, cmd)
-	b3, err := ctxclient.LoadSessionBinding(env.git)
-	if err != nil || b3.SpecDrifted || b3.SpecSlug != "auth" {
-		t.Fatalf("expected cleared drift and synced spec auth, got %+v err=%v", b3, err)
+	if ch := app.activeLocalChange(); ch == nil || ch.DoneTasks != 1 {
+		t.Fatalf("expected 1 completed task after Space toggle, got %+v", ch)
 	}
 
-	// Switch Workbench to Git panel ([), inspect diff, merge-tree check (m), commit via native git.
+	// Cycle [1] Work sub-views: Tasks -> Files -> Spec.
 	_, _ = app.Update(keyMsg("]"))
-	if app.wbSub != 1 {
-		t.Fatal("expected workbench sub-panel switched to Git")
+	if app.workSub != workSubFiles {
+		t.Fatalf("expected Files sub-view, got %d", app.workSub)
 	}
 	if len(app.gitFiles) == 0 || strings.TrimSpace(app.gitDiffText) == "" {
-		t.Fatalf("expected git files and diff preview, files=%d diff=%q", len(app.gitFiles), app.gitDiffText)
+		t.Fatalf("expected git files and diff preview in Files sub-view")
 	}
 
-	t.Setenv("GIT_AUTHOR_NAME", "Tester")
-	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "Tester")
-	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
-	runCmd(app, app.cmdGitCommit(true, "add workbench change"))
-	if len(app.gitFiles) != 0 {
-		t.Fatalf("expected clean git status after commit, got %+v", app.gitFiles)
+	_, _ = app.Update(keyMsg("]"))
+	if app.workSub != workSubSpec {
+		t.Fatalf("expected Spec sub-view, got %d", app.workSub)
 	}
-	_, cmd = app.Update(keyMsg("m"))
-	runCmd(app, cmd)
-	if app.mergeTreeRes == nil || !app.mergeTreeRes.Clean {
-		t.Fatalf("expected clean merge-tree check, got %+v", app.mergeTreeRes)
-	}
-}
-
-func TestSpecsLocalScaffoldValidateArchiveAndRemoteApprove(t *testing.T) {
-	env := setupTestEnv(t)
-	app := NewApp(Config{
-		ControlPlaneURL: env.ts.URL,
-		Token:           "tok-admin-secret",
-		RepoDir:         env.git,
-		DisableSSE:      true,
-	})
-	defer app.Close()
-	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
-	runCmd(app, app.cmdLoadHealth())
-	runCmd(app, app.cmdLoadLocalChanges())
-
-	// Switch to [2] Specs Local mode.
-	_, _ = app.Update(keyMsg("2"))
-	runCmd(app, app.cmdScaffoldSpec("my-spec", "my-cap", "My Spec", "Testing local flow"))
-	if len(app.localChanges) != 1 || app.localChanges[0].Name != "my-spec" {
-		t.Fatalf("expected scaffolded local change, got %+v", app.localChanges)
-	}
-	// Validate (v).
-	_, cmd := app.Update(keyMsg("v"))
+	_, cmd = app.Update(keyMsg("v"))
 	runCmd(app, cmd)
 	if !strings.Contains(app.localValidation, "OK") {
-		t.Fatalf("expected OK validation, got %q", app.localValidation)
-	}
-	// Archive.
-	runCmd(app, app.cmdArchiveSpec("my-spec"))
-	if _, err := os.Stat(filepath.Join(env.git, "openspec", "specs", "my-cap", "spec.md")); err != nil {
-		t.Fatalf("expected archived baseline spec, got %v", err)
+		t.Fatalf("expected OK spec validation, got %q", app.localValidation)
 	}
 
-	// Switch to Remote mode (m) and verify SHA-256 approval modal + happy path + 409 conflict auto-reload.
-	_, cmd = app.Update(keyMsg("m"))
-	runCmd(app, cmd)
-	if len(app.remoteSpecs) != 1 {
-		t.Fatalf("expected 1 remote spec, got %+v", app.remoteSpecs)
-	}
-	sp := app.remoteSpecs[0]
-
-	// Stale revision approval -> 409 conflict toast + auto-reload.
-	runCmd(app, app.cmdApproveSpec(sp.Slug, "00000000deadbeef", sp.Revision))
-	if app.toast == nil || !strings.Contains(app.toast.Text, "409 Conflict") {
-		t.Fatalf("expected 409 conflict toast, got %+v", app.toast)
-	}
-
-	// Trigger A modal -> displays slug, revision, full SHA-256.
-	_, _ = app.Update(keyMsg("A"))
-	if app.modal == nil || app.modal.Kind != ModalApproveSpec || !strings.Contains(app.modal.Subtitle, sp.CurrentSHA256) {
-		t.Fatalf("expected approve spec modal with full SHA, got %+v", app.modal)
+	// 1-step StartFeature via 'n' opens ModalStartFeature; direct execution creates worktree + valid OpenSpec.
+	_, _ = app.Update(keyMsg("n"))
+	if app.modal == nil || app.modal.Kind != ModalStartFeature {
+		t.Fatalf("expected ModalStartFeature on 'n', got %+v", app.modal)
 	}
 	_, _ = app.Update(keyMsg("esc"))
-
-	// Exact SHA + revision approval succeeds.
-	runCmd(app, app.cmdApproveSpec(sp.Slug, sp.CurrentSHA256, sp.Revision))
-	if len(app.remoteSpecs) == 0 || app.remoteSpecs[0].Status != contracts.SpecApproved {
-		t.Fatalf("expected approved remote spec, got %+v", app.remoteSpecs)
+	runCmd(app, app.cmdStartFeature("quick-win", "Fast UX test"))
+	if !strings.HasSuffix(app.activeWorktree, "feat-quick-win") {
+		t.Fatalf("expected activeWorktree switched to feat-quick-win, got %s", app.activeWorktree)
 	}
 }
 
-func TestProposalsCreateSecret422ApproveRejectAndRBAC(t *testing.T) {
+func TestTeamUnifiedQueueSearchRemoteSpecsRBAC(t *testing.T) {
 	env := setupTestEnv(t)
 
-	// Member submits a valid proposal and a secret-bearing proposal (422 preserves draft).
+	// Member creates 2 pending proposals and hits 422 on secret-bearing draft.
 	memberApp := NewApp(Config{
-		ControlPlaneURL: env.ts.URL,
-		Token:           "tok-member-secret",
-		RepoDir:         env.git,
-		DisableSSE:      true,
+		Client:     env.client("tok-member-secret"),
+		Token:      "tok-member-secret",
+		RepoDir:    env.git,
+		DisableSSE: true,
 	})
 	defer memberApp.Close()
-	memberApp.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	memberApp.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	runCmd(memberApp, memberApp.cmdLoadHealth())
-	_, _ = memberApp.Update(keyMsg("3"))
+	_, _ = memberApp.Update(keyMsg("2"))
 
-	// Secret-bearing submission -> HTTP 422, draft preserved.
 	memberApp.proposalDraft = ProposalDraft{Kind: "note", Title: "Leaky", Body: "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"}
 	runCmd(memberApp, memberApp.cmdCreateProposal("note", "Leaky", memberApp.proposalDraft.Body))
-	if memberApp.toast == nil || !strings.Contains(memberApp.toast.Text, "422") {
-		t.Fatalf("expected 422 secret-scan toast, got %+v", memberApp.toast)
-	}
-	if memberApp.proposalDraft.Title != "Leaky" {
-		t.Fatal("expected proposal draft preserved after 422 secret scan failure")
+	if memberApp.toast == nil || !strings.Contains(memberApp.toast.Text, "422") || memberApp.proposalDraft.Title != "Leaky" {
+		t.Fatalf("expected 422 toast with preserved draft, got toast=%+v draft=%+v", memberApp.toast, memberApp.proposalDraft)
 	}
 
-	// Clean submission succeeds.
 	runCmd(memberApp, memberApp.cmdCreateProposal("decision", "Use Charm v2", "Standardize on charm.land v2."))
-	if len(memberApp.proposals) != 1 || memberApp.proposals[0].Status != contracts.ProposalPending {
-		t.Fatalf("expected 1 pending proposal, got %+v", memberApp.proposals)
+	runCmd(memberApp, memberApp.cmdCreateProposal("note", "Short keymap", "Use minimal global keys."))
+
+	// Pending count badge appears on [2] Team (2).
+	if !strings.Contains(memberApp.renderTopBar(), "[2] Team (2)") {
+		t.Fatalf("expected [2] Team (2) badge in top bar, got: %s", memberApp.renderTopBar())
 	}
 
-	// Non-admin (member) pressing A or X cannot approve/reject.
+	// Non-admin member cannot approve or reject.
 	_, cmd := memberApp.Update(keyMsg("A"))
 	if cmd != nil || memberApp.modal != nil || memberApp.toast == nil || !strings.Contains(memberApp.toast.Text, "Admin") {
-		t.Fatalf("expected member approve blocked with RBAC toast, got modal=%v toast=%+v", memberApp.modal, memberApp.toast)
+		t.Fatalf("expected member approve blocked, got modal=%v toast=%+v", memberApp.modal, memberApp.toast)
 	}
 	_, cmd = memberApp.Update(keyMsg("X"))
 	if cmd != nil || memberApp.modal != nil {
 		t.Fatalf("expected member reject blocked, got modal=%v", memberApp.modal)
 	}
 
-	// Admin approves first proposal and rejects a second proposal.
+	// Admin opens [2] Team, sees [2] Team (2), approves proposal 1, rejects proposal 2, searches, approves remote spec.
 	adminApp := NewApp(Config{
-		ControlPlaneURL: env.ts.URL,
-		Token:           "tok-admin-secret",
-		RepoDir:         env.git,
-		DisableSSE:      true,
+		Client:     env.client("tok-admin-secret"),
+		Token:      "tok-admin-secret",
+		RepoDir:    env.git,
+		DisableSSE: true,
 	})
 	defer adminApp.Close()
-	adminApp.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	adminApp.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	runCmd(adminApp, adminApp.cmdLoadHealth())
-	_, _ = adminApp.Update(keyMsg("3"))
+	_, _ = adminApp.Update(keyMsg("2"))
+
+	if !strings.Contains(adminApp.renderTopBar(), "[2] Team (2)") {
+		t.Fatalf("expected [2] Team (2) badge for admin, got: %s", adminApp.renderTopBar())
+	}
+
+	// Pressing A opens SHA-256 approval modal for proposal.
+	_, _ = adminApp.Update(keyMsg("A"))
+	if adminApp.modal == nil || adminApp.modal.Kind != ModalApproveProposal {
+		t.Fatalf("expected ModalApproveProposal, got %+v", adminApp.modal)
+	}
+	_, _ = adminApp.Update(keyMsg("esc"))
 
 	p1 := adminApp.proposals[0]
 	runCmd(adminApp, adminApp.cmdApproveProposal(p1.ID, p1.BlobSHA256))
-	if adminApp.toast == nil || !strings.Contains(adminApp.toast.Text, "Approved proposal") {
-		t.Fatalf("expected approved proposal toast, got %+v", adminApp.toast)
-	}
-
-	runCmd(adminApp, adminApp.cmdCreateProposal("note", "Drop me", "Will be rejected."))
-	if len(adminApp.proposals) != 1 {
-		t.Fatalf("expected 1 pending proposal for rejection, got %+v", adminApp.proposals)
+	if adminApp.pendingProposalCount != 1 {
+		t.Fatalf("expected pendingProposalCount=1 after approving 1 of 2, got %d", adminApp.pendingProposalCount)
 	}
 	p2 := adminApp.proposals[0]
-	runCmd(adminApp, adminApp.cmdRejectProposal(p2.ID, p2.BlobSHA256, "duplicate"))
-	if adminApp.toast == nil || !strings.Contains(adminApp.toast.Text, "Rejected proposal") {
-		t.Fatalf("expected rejected proposal toast, got %+v", adminApp.toast)
+	runCmd(adminApp, adminApp.cmdRejectProposal(p2.ID, p2.BlobSHA256, "superseded"))
+	if adminApp.pendingProposalCount != 0 {
+		t.Fatalf("expected pendingProposalCount=0 after rejecting second, got %d", adminApp.pendingProposalCount)
+	}
+
+	// Switch to Search sub-view via ] and run confirmed search.
+	_, _ = adminApp.Update(keyMsg("]"))
+	if adminApp.teamSub != teamSubSearch {
+		t.Fatalf("expected teamSubSearch, got %d", adminApp.teamSub)
+	}
+	_, _ = adminApp.Update(keyMsg("z")) // all -> confirmed
+	runCmd(adminApp, adminApp.cmdSearch("RISKINT-168"))
+	if len(adminApp.searchHits) != 1 || adminApp.searchHits[0].VikingURI != "viking://resources/specs/auth/spec.md" {
+		t.Fatalf("unexpected search hits: %+v", adminApp.searchHits)
+	}
+
+	// Switch to Remote Specs sub-view via ] and test 409 conflict + SHA-256 approve modal + happy path.
+	_, _ = adminApp.Update(keyMsg("]"))
+	if adminApp.teamSub != teamSubRemoteSpecs {
+		t.Fatalf("expected teamSubRemoteSpecs, got %d", adminApp.teamSub)
+	}
+	sp := adminApp.remoteSpecs[0]
+	runCmd(adminApp, adminApp.cmdApproveSpec(sp.Slug, "00000000deadbeef", sp.Revision))
+	if adminApp.toast == nil || !strings.Contains(adminApp.toast.Text, "409 Conflict") {
+		t.Fatalf("expected 409 conflict toast, got %+v", adminApp.toast)
+	}
+	_, _ = adminApp.Update(keyMsg("A"))
+	if adminApp.modal == nil || adminApp.modal.Kind != ModalApproveSpec || !strings.Contains(adminApp.modal.Subtitle, sp.CurrentSHA256) {
+		t.Fatalf("expected ModalApproveSpec with full SHA-256, got %+v", adminApp.modal)
+	}
+	_, _ = adminApp.Update(keyMsg("esc"))
+	runCmd(adminApp, adminApp.cmdApproveSpec(sp.Slug, sp.CurrentSHA256, sp.Revision))
+	if adminApp.remoteSpecs[0].Status != contracts.SpecApproved {
+		t.Fatalf("expected approved spec, got %+v", adminApp.remoteSpecs[0])
 	}
 }
 
-func TestVerifyChecksAdmissionsSSEAuditSearchAndWorktrees(t *testing.T) {
+func TestSystemWorktreesChecksAdmissionsEventsAuditSourcesAndOffline(t *testing.T) {
 	env := setupTestEnv(t)
 	ctx := context.Background()
 	_ = env.repo.InsertAuditEvents(ctx, []contracts.AuditEvent{
@@ -452,31 +676,47 @@ func TestVerifyChecksAdmissionsSSEAuditSearchAndWorktrees(t *testing.T) {
 		},
 	})
 
-	var launchedCmds []*exec.Cmd
 	app := NewApp(Config{
-		ControlPlaneURL: env.ts.URL,
-		Token:           "tok-admin-secret",
-		RepoDir:         env.git,
-		DisableSSE:      true,
-		NoAutoDaemon:    true,
-		HookBin:         "/usr/local/bin/harness-hook",
-		ExecProcess: func(cmd *exec.Cmd, fn tea.ExecCallback) tea.Cmd {
-			launchedCmds = append(launchedCmds, cmd)
-			return func() tea.Msg { return fn(nil) }
-		},
+		Client:     env.client("tok-admin-secret"),
+		Token:      "tok-admin-secret",
+		RepoDir:    env.git,
+		DisableSSE: true,
 	})
 	defer app.Close()
-	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	runCmd(app, app.cmdLoadHealth())
 	runCmd(app, app.cmdLoadWorktrees())
 	runCmd(app, app.cmdLoadChecksPlan())
 
-	// [4] Verify: run local .harness/checks.json (t) + record admission (R).
-	_, _ = app.Update(keyMsg("4"))
-	_, cmd := app.Update(keyMsg("t"))
+	// Switch to [3] System.
+	_, _ = app.Update(keyMsg("3"))
+	if app.tab != TabSystem || app.systemSub != sysSubWorktrees {
+		t.Fatalf("expected [3] System -> Worktrees, got tab=%d sub=%d", app.tab, app.systemSub)
+	}
+
+	// Main worktree deletion blocked.
+	_, cmd := app.Update(keyMsg("D"))
+	if cmd != nil || app.toast == nil || !strings.Contains(app.toast.Text, "main") {
+		t.Fatalf("expected main worktree deletion blocked, got toast=%+v", app.toast)
+	}
+
+	// Prepare and remove linked worktree.
+	wtParent := filepath.Join(t.TempDir(), "wts")
+	runCmd(app, app.cmdPrepareWorktree("feat/sys-wt", "main", "implement", "", wtParent))
+	if len(app.worktrees) != 2 {
+		t.Fatalf("expected 2 worktrees after prepare, got %d", len(app.worktrees))
+	}
+	linkedPath := app.activeWorktree
+	runCmd(app, app.cmdRemoveWorktree(linkedPath, false))
+	if len(app.worktrees) != 1 {
+		t.Fatalf("expected 1 worktree after remove, got %d", len(app.worktrees))
+	}
+
+	// Checks sub-view: run checks (t) and record admission (R).
+	_, cmd = app.Update(keyMsg("t"))
 	runCmd(app, cmd)
 	if !app.lastChecksOK || len(app.lastChecksRun) != 1 || !strings.Contains(app.lastChecksRun[0].Output, "check-passed") {
-		t.Fatalf("expected passing local check run, got ok=%v res=%+v", app.lastChecksOK, app.lastChecksRun)
+		t.Fatalf("expected passing check run, got ok=%v res=%+v", app.lastChecksOK, app.lastChecksRun)
 	}
 	_, cmd = app.Update(keyMsg("R"))
 	runCmd(app, cmd)
@@ -484,10 +724,10 @@ func TestVerifyChecksAdmissionsSSEAuditSearchAndWorktrees(t *testing.T) {
 		t.Fatalf("expected 1 recorded admission, got %+v", app.admissions)
 	}
 
-	// SSE live event updates feed + deduplicates + reconnect status.
+	// Live Events sub-view: SSE deduplication + reconnect alert pill.
 	app.Update(SSEStateMsg{State: ctxclient.SSEReconnecting})
-	if !strings.Contains(app.View().Content, "SSE reconnecting") {
-		t.Fatal("expected SSE reconnecting indicator in header")
+	if !strings.Contains(app.renderTopBar(), "SSE reconnecting") {
+		t.Fatalf("expected SSE reconnecting alert in top bar: %s", app.renderTopBar())
 	}
 	app.Update(SSEStateMsg{State: ctxclient.SSEConnected})
 	app.Update(SSEEventMsg{Event: contracts.Event{Seq: 10, Kind: contracts.EventProposalRejected, EntityID: "p1", Summary: "rejected"}})
@@ -497,55 +737,42 @@ func TestVerifyChecksAdmissionsSSEAuditSearchAndWorktrees(t *testing.T) {
 		t.Fatalf("expected 2 deduplicated SSE events up to seq 11, got len=%d seq=%d", len(app.sseBuf), app.sseSeq)
 	}
 
-	// Verify Audit sub-view renders hashes/paths without bearer token.
-	app.verifySub = 3
+	// Audit sub-view: renders redacted hashes/paths without bearer token; 'f' filters without conflicting with 'a'.
+	app.systemSub = sysSubAudit
 	app.syncDetailContent()
 	auditOut := app.View().Content
 	if !strings.Contains(auditOut, "abc12345") || strings.Contains(auditOut, "tok-admin-secret") {
 		t.Fatalf("unexpected audit view output:\n%s", auditOut)
 	}
+	_, cmd = app.Update(keyMsg("f"))
+	runCmd(app, cmd)
+	if app.currentAuditDecisionFilter() != "deny" {
+		t.Fatalf("expected audit decision filter 'deny' after 'f', got %s", app.currentAuditDecisionFilter())
+	}
 
-	// [5] Search with zone=confirmed + Sources sync & republish.
-	_, _ = app.Update(keyMsg("5"))
-	_, _ = app.Update(keyMsg("z")) // all -> confirmed
-	if app.currentSearchZone() != "confirmed" {
-		t.Fatalf("expected confirmed zone, got %s", app.currentSearchZone())
-	}
-	runCmd(app, app.cmdSearch("RISKINT-168"))
-	if len(app.searchHits) != 1 || app.searchHits[0].VikingURI != "viking://resources/specs/auth/spec.md" {
-		t.Fatalf("unexpected search hits: %+v", app.searchHits)
-	}
+	// Sources sub-view: sync & republish.
+	app.systemSub = sysSubSources
 	runCmd(app, app.cmdSyncSources("main-repo", false))
 	runCmd(app, app.cmdSyncSources("", true))
 	if app.toast == nil || !strings.Contains(app.toast.Text, "Republished") {
-		t.Fatalf("expected republished toast, got %+v", app.toast)
+		t.Fatalf("expected Republished toast, got %+v", app.toast)
 	}
 
-	// [6] Worktrees: prepare linked worktree, launch agy/codex/pigo via ExecProcess, guard main removal, remove linked.
-	_, _ = app.Update(keyMsg("6"))
-	wtParent := filepath.Join(t.TempDir(), "wts")
-	runCmd(app, app.cmdPrepareWorktree("feat/tui-wt", "main", "implement", "auth", wtParent))
-	if len(app.worktrees) != 2 {
-		t.Fatalf("expected 2 worktrees after prepare, got %+v", app.worktrees)
+	// Offline degraded mode works without crashing.
+	offline := NewApp(Config{
+		ControlPlaneURL: "http://127.0.0.1:1",
+		Token:           "tok-admin-secret",
+		RepoDir:         env.git,
+		DisableSSE:      true,
+	})
+	defer offline.Close()
+	runCmd(offline, offline.cmdLoadHealth())
+	runCmd(offline, offline.cmdLoadWorktrees())
+	runCmd(offline, offline.cmdLoadChecksPlan())
+	if offline.online {
+		t.Fatal("expected offline mode when control-plane unreachable")
 	}
-	linkedPath := app.activeWorktree
-	for _, agent := range []string{"agy", "codex", "pigo"} {
-		runCmd(app, app.cmdLaunchAgent(agent, linkedPath))
-	}
-	if len(launchedCmds) != 3 {
-		t.Fatalf("expected 3 agent ExecProcess commands, got %d", len(launchedCmds))
-	}
-
-	// Attempting to delete main worktree is blocked.
-	app.wtCursor = 0
-	_, cmd = app.Update(keyMsg("D"))
-	if cmd != nil || app.toast == nil || !strings.Contains(app.toast.Text, "main") {
-		t.Fatalf("expected main worktree deletion blocked, got toast=%+v", app.toast)
-	}
-
-	// Remove clean linked worktree succeeds.
-	runCmd(app, app.cmdRemoveWorktree(linkedPath, false))
-	if len(app.worktrees) != 1 {
-		t.Fatalf("expected 1 worktree after removing linked worktree, got %+v", app.worktrees)
+	if !strings.Contains(offline.View().Content, "offline") {
+		t.Fatalf("expected offline indicator in view:\n%s", offline.View().Content)
 	}
 }

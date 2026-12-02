@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -14,11 +15,12 @@ type PaletteAction struct {
 	ID          string
 	Title       string
 	Description string
+	Shortcut    string
 	Keywords    string
 	Run         func(*App) tea.Cmd
 }
 
-// CommandPalette manages the floating Ctrl+K fuzzy action finder.
+// CommandPalette manages the floating Ctrl+K fuzzy action finder with right-aligned shortcut hints.
 type CommandPalette struct {
 	Open     bool
 	Input    textinput.Model
@@ -27,10 +29,10 @@ type CommandPalette struct {
 	Cursor   int
 }
 
-// NewCommandPalette initializes the CommandPalette with default lifecycle actions.
+// NewCommandPalette initializes the CommandPalette with lifecycle and admin actions.
 func NewCommandPalette(actions []PaletteAction) CommandPalette {
 	ti := textinput.New()
-	ti.Placeholder = "Type a lifecycle action (e.g. phase, checks, scaffold, agent)..."
+	ti.Placeholder = "Search actions (e.g. phase, checks, merge, archive, default agent)..."
 	ti.CharLimit = 120
 	cp := CommandPalette{
 		Input:   ti,
@@ -68,7 +70,7 @@ func (p *CommandPalette) applyFilter() {
 	var exactMatches []PaletteAction
 	var fuzzyMatches []PaletteAction
 	for _, act := range p.Actions {
-		haystack := strings.ToLower(act.Title + " " + act.Description + " " + act.Keywords)
+		haystack := strings.ToLower(act.Title + " " + act.Description + " " + act.Keywords + " " + act.Shortcut)
 		allExact := true
 		allFuzzy := true
 		for _, term := range terms {
@@ -141,13 +143,16 @@ func (p *CommandPalette) Update(msg tea.Msg, app *App) tea.Cmd {
 	return cmd
 }
 
-// View renders the floating Command Palette box suitable for Lip Gloss v2 layer compositing.
+// View renders the floating Command Palette box with right-aligned shortcut hints.
 func (p *CommandPalette) View(theme Theme, maxWidth int) string {
-	w := min(max(46, maxWidth-8), 76)
+	w := min(max(50, maxWidth-8), 78)
+	innerW := w - 6
 	var b strings.Builder
-	b.WriteString(theme.ModalTitle.Render("Command Palette (Ctrl+K)"))
+	b.WriteString(theme.ModalTitle.Render("Command Palette"))
+	b.WriteString("  ")
+	b.WriteString(theme.MutedText.Render("Ctrl+K"))
 	b.WriteString("\n\n")
-	p.Input.SetWidth(w - 8)
+	p.Input.SetWidth(max(20, innerW-2))
 	b.WriteString(p.Input.View())
 	b.WriteString("\n\n")
 
@@ -162,11 +167,30 @@ func (p *CommandPalette) View(theme Theme, maxWidth int) string {
 		end := min(len(p.Filtered), start+limit)
 		for i := start; i < end; i++ {
 			act := p.Filtered[i]
-			line := fmt.Sprintf("%-28s %s", truncateStr(act.Title, 28), truncateStr(act.Description, max(12, w-36)))
+			shortcut := act.Shortcut
+			shortcutW := len([]rune(shortcut))
+			availLeft := max(16, innerW-shortcutW-4)
+			titleCol := min(26, availLeft/2+4)
+			descCol := max(0, availLeft-titleCol-1)
+
+			leftText := truncateStr(act.Title, titleCol)
+			if descCol > 6 && act.Description != "" {
+				leftText = fmt.Sprintf("%-*s %s", titleCol, leftText, truncateStr(act.Description, descCol))
+			}
+
+			pad := max(1, innerW-2-len([]rune(leftText))-shortcutW)
+			rowText := leftText + strings.Repeat(" ", pad) + shortcut
+
 			if i == p.Cursor {
-				b.WriteString(theme.SelectedRow.Width(w - 6).Render("> " + line))
+				b.WriteString(theme.SelectedRow.Width(innerW).Render("| " + rowText))
 			} else {
-				b.WriteString(theme.Row.Render("  " + line))
+				styledLeft := theme.Row.Render("  " + leftText)
+				styledRight := theme.KeyHint.Render(shortcut)
+				if shortcut == "" {
+					b.WriteString(styledLeft)
+				} else {
+					b.WriteString(styledLeft + strings.Repeat(" ", pad) + styledRight)
+				}
 			}
 			if i < end-1 {
 				b.WriteByte('\n')
@@ -176,6 +200,123 @@ func (p *CommandPalette) View(theme Theme, maxWidth int) string {
 	b.WriteString("\n\n")
 	b.WriteString(theme.MutedText.Render("Enter run | Up/Down select | Esc close"))
 	return theme.ModalBox.Width(w).Render(b.String())
+}
+
+// WorktreeSwitcher manages the floating Quick Worktree Switcher (w) overlay.
+type WorktreeSwitcher struct {
+	Open   bool
+	Cursor int
+}
+
+// Show opens the Quick Worktree Switcher positioned on the currently active worktree.
+func (s *WorktreeSwitcher) Show(app *App) {
+	s.Open = true
+	s.Cursor = 0
+	for i, wt := range app.worktrees {
+		if samePath(wt.Path, app.activeWorktree) {
+			s.Cursor = i
+			break
+		}
+	}
+}
+
+// Hide closes the Quick Worktree Switcher.
+func (s *WorktreeSwitcher) Hide() {
+	s.Open = false
+}
+
+// Update handles navigation and worktree activation inside the floating switcher.
+func (s *WorktreeSwitcher) Update(msg tea.Msg, app *App) tea.Cmd {
+	if !s.Open {
+		return nil
+	}
+	km, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return nil
+	}
+	switch km.String() {
+	case "esc", "w":
+		s.Hide()
+		return nil
+	case "up", "k":
+		if s.Cursor > 0 {
+			s.Cursor--
+		}
+		return nil
+	case "down", "j":
+		if s.Cursor < len(app.worktrees)-1 {
+			s.Cursor++
+		}
+		return nil
+	case "enter":
+		s.Hide()
+		if len(app.worktrees) == 0 {
+			return nil
+		}
+		wt := app.worktrees[clampIdx(s.Cursor, len(app.worktrees))]
+		return app.activateWorktree(wt.Path)
+	}
+	return nil
+}
+
+// View renders the floating Quick Worktree Switcher box.
+func (s *WorktreeSwitcher) View(app *App, maxWidth int) string {
+	w := min(max(48, maxWidth-10), 74)
+	innerW := w - 6
+	var b strings.Builder
+	b.WriteString(app.theme.ModalTitle.Render("Switch Worktree"))
+	b.WriteString("  ")
+	b.WriteString(app.theme.MutedText.Render("w"))
+	b.WriteString("\n\n")
+
+	if len(app.worktrees) == 0 {
+		b.WriteString(app.theme.MutedText.Render("No git worktrees discovered."))
+	} else {
+		limit := min(len(app.worktrees), 10)
+		start := 0
+		if s.Cursor >= limit {
+			start = s.Cursor - limit + 1
+		}
+		end := min(len(app.worktrees), start+limit)
+		for i := start; i < end; i++ {
+			wt := app.worktrees[i]
+			activeMark := " "
+			if samePath(wt.Path, app.activeWorktree) {
+				activeMark = "*"
+			}
+			label := wt.Branch
+			if label == "" {
+				label = filepath.Base(wt.Path)
+			}
+			phase := "-"
+			if wt.Session != nil && wt.Session.Phase != "" {
+				phase = string(wt.Session.Phase)
+			}
+			meta := ""
+			if wt.IsMain {
+				meta += " main"
+			}
+			if wt.DirtyCount > 0 {
+				meta += fmt.Sprintf(" %d mod", wt.DirtyCount)
+			}
+			if wt.Drifted {
+				meta += " DRIFT"
+			}
+			line := fmt.Sprintf("%s %-22s [%-9s]%s", activeMark, truncateStr(label, 22), phase, meta)
+			line = truncateStr(line, innerW-2)
+			if i == s.Cursor {
+				b.WriteString(app.theme.SelectedRow.Width(innerW).Render("| " + line))
+			} else {
+				b.WriteString(app.theme.Row.Render("  " + line))
+			}
+			if i < end-1 {
+				b.WriteByte('\n')
+			}
+		}
+	}
+	b.WriteString("\n\n")
+	b.WriteString(app.theme.MutedText.Render("Enter activate | j/k select | Esc close"))
+	return app.theme.ModalBox.Width(w).Render(b.String())
 }
 
 // CompositeOverlay places a floating modal box centered above base using Lip Gloss v2 NewLayer/NewCanvas.
