@@ -6,7 +6,7 @@ ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/arm64/arm64/')
 tui: build
 	CONTROL_PLANE_URL=$${CONTROL_PLANE_URL:-http://127.0.0.1:8799} \
 	CONTROL_PLANE_TOKEN=$${CONTROL_PLANE_TOKEN:-sdd-admin-change-me} \
-	./bin/ctx tui --dir .
+	./bin/ctx tui --repo .
 
 test:
 	$(GO) vet ./...
