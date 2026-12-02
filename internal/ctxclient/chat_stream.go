@@ -77,7 +77,7 @@ func BuildAgentTurnArgs(agent, prompt, conversationID string) ([]string, error) 
 	}
 	switch agent {
 	case "agy":
-		args := []string{"--output-format", "stream-json"}
+		args := []string{"--output-format", "stream-json", "--mode", "accept-edits"}
 		if convID != "" {
 			args = append(args, "--conversation", convID)
 		}
@@ -86,9 +86,9 @@ func BuildAgentTurnArgs(agent, prompt, conversationID string) ([]string, error) 
 
 	case "codex":
 		if convID != "" {
-			return []string{"exec", "resume", "--json", convID, prompt}, nil
+			return []string{"exec", "resume", "-c", `sandbox_mode="workspace-write"`, "--json", convID, prompt}, nil
 		}
-		return []string{"exec", "--json", prompt}, nil
+		return []string{"exec", "-c", `sandbox_mode="workspace-write"`, "--json", prompt}, nil
 
 	case "pigo":
 		args := []string{"--print"}

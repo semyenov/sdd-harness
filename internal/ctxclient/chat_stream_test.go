@@ -18,10 +18,10 @@ func TestBuildAgentTurnArgs(t *testing.T) {
 		convID string
 		want   []string
 	}{
-		{"agy", "hello", "", []string{"--output-format", "stream-json", "--print=hello"}},
-		{"agy", "follow up", "conv-123", []string{"--output-format", "stream-json", "--conversation", "conv-123", "--print=follow up"}},
-		{"codex", "implement x", "", []string{"exec", "--json", "implement x"}},
-		{"codex", "continue", "thr-9", []string{"exec", "resume", "--json", "thr-9", "continue"}},
+		{"agy", "hello", "", []string{"--output-format", "stream-json", "--mode", "accept-edits", "--print=hello"}},
+		{"agy", "follow up", "conv-123", []string{"--output-format", "stream-json", "--mode", "accept-edits", "--conversation", "conv-123", "--print=follow up"}},
+		{"codex", "implement x", "", []string{"exec", "-c", `sandbox_mode="workspace-write"`, "--json", "implement x"}},
+		{"codex", "continue", "thr-9", []string{"exec", "resume", "-c", `sandbox_mode="workspace-write"`, "--json", "thr-9", "continue"}},
 		{"pigo", "check tests", "", []string{"--print", "check tests"}},
 		{"pigo", "check tests", "sess-5", []string{"--print", "--session", "sess-5", "check tests"}},
 	}
