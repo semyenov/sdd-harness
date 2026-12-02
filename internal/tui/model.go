@@ -768,17 +768,25 @@ func (m Model) View() string {
 		"1-4/Tab: views | j/k: move | h/l: files | PgUp/Dn: scroll | c/Enter: chat | g: agent | p: propose | a: approve | n: new | r: refresh | q: quit",
 	)
 
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabBar, content, toastLine, footer)
+	return lipgloss.NewStyle().MaxHeight(max(m.height, 10)).Render(
+		lipgloss.JoinVertical(lipgloss.Left, header, tabBar, content, toastLine, footer),
+	)
 }
 
 func (m Model) splitWidths(totalW int) (int, int) {
-	left := max(totalW*38/100, 28)
-	right := max(totalW-left-4, 30)
+	// Account for 2 border columns on each pane (4 total).
+	usable := max(totalW-4, 40)
+	left := max(usable*36/100, 24)
+	right := max(usable-left, 24)
 	return left, right
 }
 
 func (m Model) renderSpecsTab(totalW, bodyH int) string {
 	leftW, rightW := m.splitWidths(totalW)
+	innerLeftW := max(leftW-2, 16)
+	innerRightW := max(rightW-2, 20)
+	innerH := max(bodyH-2, 6)
+
 	var leftLines []string
 	if len(m.specIssues) == 0 {
 		leftLines = append(leftLines, styleBadgeOK.Render("Local openspec: VALID"))
@@ -787,33 +795,39 @@ func (m Model) renderSpecsTab(totalW, bodyH int) string {
 	}
 	leftLines = append(leftLines, "")
 	if len(m.specItems) == 0 {
-		leftLines = append(leftLines, styleMuted.Render("No specs found locally or in control-plane.\nPress 's' to sync Git sources."))
+		leftLines = append(leftLines, styleMuted.Render("No specs found locally or in control-plane."))
+		leftLines = append(leftLines, styleMuted.Render("Press 's' to sync Git sources."))
 	} else {
-		maxSlug := max(leftW-22, 12)
 		for i, item := range m.specItems {
-			line := fmt.Sprintf("[%s] %s (%s)", truncate(item.SourceLabel, 14), truncate(item.Slug, maxSlug), item.Status)
+			titleLine := truncateRunes(fmt.Sprintf("%s [%s]", item.Slug, item.Status), innerLeftW)
+			metaLine := truncateRunes("  "+item.SourceLabel, innerLeftW)
 			if i == m.specCursor {
-				line = styleSelected.Render(truncate(line, leftW-2))
+				titleLine = styleSelected.Render(titleLine)
+				metaLine = styleSelected.Render(metaLine)
 			} else {
-				line = truncate(line, leftW-2)
+				metaLine = styleMuted.Render(metaLine)
 			}
-			leftLines = append(leftLines, line)
+			leftLines = append(leftLines, titleLine, metaLine)
 		}
+	}
+	if len(leftLines) > innerH {
+		leftLines = leftLines[:innerH]
 	}
 
 	var rightLines []string
 	if len(m.specItems) > 0 {
 		item := m.specItems[m.specCursor]
 		rightLines = append(rightLines,
-			fmt.Sprintf("%s  [%s | %s]", item.Title, item.SourceLabel, item.Status),
+			truncateRunes(fmt.Sprintf("%s  [%s | %s]", item.Title, item.SourceLabel, item.Status), innerRightW),
 		)
 		if item.Kind == "hub" {
 			rightLines = append(rightLines,
-				fmt.Sprintf("Rev: %d | SHA: %s  (a: approve, c: chat)", item.Revision, short(item.SHA256)),
+				truncateRunes(fmt.Sprintf("Rev: %d | SHA: %s (a: approve, c: chat)", item.Revision, short(item.SHA256)), innerRightW),
 				"",
 			)
+			avail := max(innerH-len(rightLines), 3)
 			if body, ok := m.specBodies[item.Slug]; ok && body != "" {
-				rightLines = append(rightLines, scrollLines(body, m.previewScroll, bodyH-5))
+				rightLines = append(rightLines, wrapAndScroll(body, innerRightW, m.previewScroll, avail))
 			} else {
 				rightLines = append(rightLines, styleMuted.Render("(loading spec body...)"))
 			}
@@ -821,75 +835,93 @@ func (m Model) renderSpecsTab(totalW, bodyH int) string {
 			fileIdx := clamp(m.specFileCursor, len(item.Files))
 			var fileTabs []string
 			for fi, f := range item.Files {
-				label := f.RelPath
+				label := filepath.Base(f.RelPath)
+				if strings.HasPrefix(f.RelPath, "specs/") {
+					label = strings.TrimPrefix(f.RelPath, "specs/")
+				}
 				if fi == fileIdx {
 					fileTabs = append(fileTabs, styleTabActive.Render(label))
 				} else {
 					fileTabs = append(fileTabs, styleMuted.Render(label))
 				}
 			}
+			tabRow := strings.Join(fileTabs, " ")
 			rightLines = append(rightLines,
-				fmt.Sprintf("Path: %s | SHA: %s  (h/l: files, p: propose, c: chat)", item.WorktreePath, short(item.SHA256)),
-				strings.Join(fileTabs, " "),
+				truncateRunes(fmt.Sprintf("SHA: %s | h/l: files | PgUp/Dn: scroll | p: propose | c: chat", short(item.SHA256)), innerRightW),
+				lipgloss.NewStyle().MaxWidth(innerRightW).MaxHeight(1).Render(tabRow),
 				"",
 			)
 			if len(item.Issues) > 0 {
-				for _, is := range item.Issues {
-					rightLines = append(rightLines, styleBadgeErr.Render("ERR: "+is.String()))
+				for i, is := range item.Issues {
+					if i >= 3 {
+						break
+					}
+					rightLines = append(rightLines, styleBadgeErr.Render(truncateRunes("ERR: "+is.String(), innerRightW)))
 				}
 				rightLines = append(rightLines, "")
 			}
+			avail := max(innerH-len(rightLines), 3)
 			if len(item.Files) > 0 {
-				rightLines = append(rightLines, scrollLines(item.Files[fileIdx].Body, m.previewScroll, max(bodyH-6-len(item.Issues), 4)))
+				rightLines = append(rightLines, wrapAndScroll(item.Files[fileIdx].Body, innerRightW, m.previewScroll, avail))
 			}
 		}
 	} else {
 		rightLines = append(rightLines, styleMuted.Render("Press 'c' to start interactive "+m.ActiveAgent()+" chat in current worktree."))
 	}
 
-	leftPane := stylePane.Width(leftW).Height(bodyH).Render(strings.Join(leftLines, "\n"))
-	rightPane := stylePane.Width(rightW).Height(bodyH).Render(strings.Join(rightLines, "\n"))
+	leftPane := stylePane.Width(leftW).Height(innerH).MaxHeight(bodyH).Render(strings.Join(leftLines, "\n"))
+	rightPane := stylePane.Width(rightW).Height(innerH).MaxHeight(bodyH).Render(strings.Join(rightLines, "\n"))
 	return lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
 }
 
 func (m Model) renderProposalsTab(totalW, bodyH int) string {
 	leftW, rightW := m.splitWidths(totalW)
+	innerLeftW := max(leftW-2, 16)
+	innerRightW := max(rightW-2, 20)
+	innerH := max(bodyH-2, 6)
+
 	var leftLines []string
 	if len(m.proposals) == 0 {
 		leftLines = append(leftLines, styleMuted.Render("No proposals yet.\nPress 'n' to create one."))
 	} else {
 		for i, pr := range m.proposals {
-			line := fmt.Sprintf("[%s] %s", pr.Status, truncate(pr.Title, leftW-14))
+			line := truncateRunes(fmt.Sprintf("[%s] %s", pr.Status, pr.Title), innerLeftW)
 			if i == m.proposalCursor {
 				line = styleSelected.Render(line)
 			}
 			leftLines = append(leftLines, line)
 		}
 	}
+	if len(leftLines) > innerH {
+		leftLines = leftLines[:innerH]
+	}
 
 	var rightLines []string
 	if len(m.proposals) > 0 {
 		pr := m.proposals[m.proposalCursor]
 		rightLines = append(rightLines,
-			fmt.Sprintf("Title:  %s", pr.Title),
-			fmt.Sprintf("Status: %s | Kind: %s | Author: %s", pr.Status, pr.Kind, pr.AuthorActorID),
-			fmt.Sprintf("SHA256: %s", pr.BlobSHA256),
+			truncateRunes("Title:  "+pr.Title, innerRightW),
+			truncateRunes(fmt.Sprintf("Status: %s | Kind: %s | Author: %s", pr.Status, pr.Kind, pr.AuthorActorID), innerRightW),
+			truncateRunes("SHA256: "+pr.BlobSHA256, innerRightW),
 			"",
-			limitLines(pr.BodyText, bodyH-6),
+			wrapAndScroll(pr.BodyText, innerRightW, m.previewScroll, max(innerH-4, 3)),
 		)
 	} else {
 		rightLines = append(rightLines, styleMuted.Render("Proposals require admin SHA-256 approval ('a') before publishing to shared team context."))
 	}
 
-	leftPane := stylePane.Width(leftW).Height(bodyH).Render(strings.Join(leftLines, "\n"))
-	rightPane := stylePane.Width(rightW).Height(bodyH).Render(strings.Join(rightLines, "\n"))
+	leftPane := stylePane.Width(leftW).Height(innerH).MaxHeight(bodyH).Render(strings.Join(leftLines, "\n"))
+	rightPane := stylePane.Width(rightW).Height(innerH).MaxHeight(bodyH).Render(strings.Join(rightLines, "\n"))
 	return lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
 }
 
 func (m Model) renderSearchTab(totalW, bodyH int) string {
-	bar := stylePane.Width(totalW - 2).Render("Query (/ to focus, Enter to search): " + m.searchInput.View())
-	paneH := max(bodyH-4, 8)
+	bar := stylePane.Width(totalW - 2).MaxHeight(3).Render("Query (/ to focus, Enter to search): " + m.searchInput.View())
+	paneH := max(bodyH-3, 8)
+	innerH := max(paneH-2, 5)
 	leftW, rightW := m.splitWidths(totalW)
+	innerLeftW := max(leftW-2, 16)
+	innerRightW := max(rightW-2, 20)
 
 	var leftLines []string
 	if len(m.searchHits) == 0 {
@@ -900,46 +932,55 @@ func (m Model) renderSearchTab(totalW, bodyH int) string {
 		}
 	} else {
 		for i, h := range m.searchHits {
-			line := fmt.Sprintf("%.1f %s", h.Score, truncate(h.Title, leftW-8))
+			line := truncateRunes(fmt.Sprintf("%.1f %s", h.Score, h.Title), innerLeftW)
 			if i == m.searchCursor {
 				line = styleSelected.Render(line)
 			}
 			leftLines = append(leftLines, line)
 		}
 	}
+	if len(leftLines) > innerH {
+		leftLines = leftLines[:innerH]
+	}
 
 	var rightLines []string
 	if len(m.searchHits) > 0 {
 		h := m.searchHits[m.searchCursor]
 		rightLines = append(rightLines,
-			fmt.Sprintf("Title: %s", h.Title),
-			fmt.Sprintf("Zone:  %s | URI: %s", h.Zone, h.VikingURI),
-			fmt.Sprintf("SHA:   %s | Ver: %s", short(h.BlobSHA256), h.SourceVersion),
+			truncateRunes("Title: "+h.Title, innerRightW),
+			truncateRunes(fmt.Sprintf("Zone:  %s | URI: %s", h.Zone, h.VikingURI), innerRightW),
+			truncateRunes(fmt.Sprintf("SHA:   %s | Ver: %s", short(h.BlobSHA256), h.SourceVersion), innerRightW),
 			"",
-			limitLines(h.Snippet, paneH-5),
+			wrapAndScroll(h.Snippet, innerRightW, m.previewScroll, max(innerH-4, 3)),
 		)
 	}
 
-	leftPane := stylePane.Width(leftW).Height(paneH).Render(strings.Join(leftLines, "\n"))
-	rightPane := stylePane.Width(rightW).Height(paneH).Render(strings.Join(rightLines, "\n"))
+	leftPane := stylePane.Width(leftW).Height(innerH).MaxHeight(paneH).Render(strings.Join(leftLines, "\n"))
+	rightPane := stylePane.Width(rightW).Height(innerH).MaxHeight(paneH).Render(strings.Join(rightLines, "\n"))
 	return lipgloss.JoinVertical(lipgloss.Left, bar, lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane))
 }
 
 func (m Model) renderLiveTab(totalW, bodyH int) string {
 	leftW, rightW := m.splitWidths(totalW)
+	innerLeftW := max(leftW-2, 16)
+	innerRightW := max(rightW-2, 20)
+	innerH := max(bodyH-2, 6)
 
 	var leftLines []string
-	leftLines = append(leftLines, styleBadgeOK.Render("Worktrees (Enter/c -> launch "+m.ActiveAgent()+")"), "")
+	leftLines = append(leftLines, styleBadgeOK.Render(truncateRunes("Worktrees (c -> "+m.ActiveAgent()+")", innerLeftW)), "")
 	for i, wt := range m.worktrees {
 		drift := ""
 		if wt.SpecDrifted {
 			drift = " !DRIFT"
 		}
-		line := fmt.Sprintf("%-18s [%s]%s", truncate(wt.Name, 18), wt.Phase, drift)
+		line := truncateRunes(fmt.Sprintf("%s [%s]%s", wt.Name, wt.Phase, drift), innerLeftW)
 		if i == m.worktreeCursor {
 			line = styleSelected.Render(line)
 		}
 		leftLines = append(leftLines, line)
+	}
+	if len(leftLines) > innerH {
+		leftLines = leftLines[:innerH]
 	}
 
 	var rightLines []string
@@ -948,15 +989,15 @@ func (m Model) renderLiveTab(totalW, bodyH int) string {
 		rightLines = append(rightLines, styleMuted.Render("Waiting for real-time team events..."))
 	} else {
 		for i, ev := range m.events {
-			if i >= bodyH-4 {
+			if i >= innerH-2 {
 				break
 			}
-			rightLines = append(rightLines, fmt.Sprintf("#%d [%s] %s", ev.Seq, ev.Kind, ev.Summary))
+			rightLines = append(rightLines, truncateRunes(fmt.Sprintf("#%d [%s] %s", ev.Seq, ev.Kind, ev.Summary), innerRightW))
 		}
 	}
 
-	leftPane := stylePane.Width(leftW).Height(bodyH).Render(strings.Join(leftLines, "\n"))
-	rightPane := stylePane.Width(rightW).Height(bodyH).Render(strings.Join(rightLines, "\n"))
+	leftPane := stylePane.Width(leftW).Height(innerH).MaxHeight(bodyH).Render(strings.Join(leftLines, "\n"))
+	rightPane := stylePane.Width(rightW).Height(innerH).MaxHeight(bodyH).Render(strings.Join(rightLines, "\n"))
 	return lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
 }
 
@@ -990,31 +1031,57 @@ func short(s string) string {
 	return s
 }
 
-func truncate(s string, maxLen int) string {
-	if maxLen <= 3 || len(s) <= maxLen {
+func truncateRunes(s string, maxRunes int) string {
+	r := []rune(s)
+	if maxRunes <= 3 || len(r) <= maxRunes {
 		return s
 	}
-	return s[:maxLen-3] + "..."
+	return string(r[:maxRunes-3]) + "..."
 }
 
-func limitLines(s string, maxLines int) string {
-	return scrollLines(s, 0, maxLines)
-}
-
-func scrollLines(s string, offset, maxLines int) string {
+// wrapAndScroll soft-wraps text to maxWidth visual columns BEFORE applying vertical offset
+// and maxLines clamping so long Markdown paragraphs can never overflow the terminal height.
+func wrapAndScroll(s string, maxWidth, offset, maxLines int) string {
 	if maxLines <= 1 {
 		return ""
 	}
-	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	if maxWidth < 10 {
+		maxWidth = 10
+	}
+	var visual []string
+	for _, rawLine := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		if rawLine == "" {
+			visual = append(visual, "")
+			continue
+		}
+		runes := []rune(rawLine)
+		for len(runes) > maxWidth {
+			cut := maxWidth
+			// Prefer breaking on whitespace near the right margin.
+			for i := maxWidth; i > maxWidth/2; i-- {
+				if runes[i-1] == ' ' {
+					cut = i
+					break
+				}
+			}
+			visual = append(visual, strings.TrimRight(string(runes[:cut]), " "))
+			runes = runes[cut:]
+		}
+		visual = append(visual, string(runes))
+	}
+
 	if offset < 0 {
 		offset = 0
 	}
-	if offset >= len(lines) {
-		offset = max(len(lines)-1, 0)
+	if len(visual) == 0 {
+		return ""
 	}
-	lines = lines[offset:]
-	if len(lines) > maxLines {
-		lines = append(lines[:maxLines-1], "... (PgDn to scroll)")
+	if offset >= len(visual) {
+		offset = len(visual) - 1
 	}
-	return strings.Join(lines, "\n")
+	visual = visual[offset:]
+	if len(visual) > maxLines {
+		visual = append(visual[:maxLines-1], styleMuted.Render(fmt.Sprintf("... (%d more lines, PgDn/Ctrl+D to scroll)", len(visual)-(maxLines-1))))
+	}
+	return strings.Join(visual, "\n")
 }
