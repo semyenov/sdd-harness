@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 // SessionBinding persists SDD session metadata inside a worktree (.context/session.json).
@@ -240,6 +241,34 @@ func (e *Engine) handlePostTool(sess *SessionBinding, req hookwire.Request) (hoo
 }
 
 func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
+	if sess.Phase == contracts.PhaseSpec {
+		if issues := openspec.ValidateAllActive(sess.WorktreeRoot); len(issues) > 0 {
+			e.mu.Lock()
+			sess.StopRetries++
+			retries := sess.StopRetries
+			maxRetries := sess.MaxStopRetries
+			e.mu.Unlock()
+			if maxRetries <= 0 {
+				maxRetries = defaultMaxStopRetries
+			}
+			var sb strings.Builder
+			for _, is := range issues {
+				sb.WriteString("- " + is.String() + "\n")
+			}
+			if retries > maxRetries {
+				return hookwire.Response{
+					Decision: hookwire.DecisionAllow,
+					Status:   "openspec_validation_limit_reached",
+					Reason:   sb.String(),
+				}
+			}
+			return hookwire.Response{
+				Decision: hookwire.DecisionContinue,
+				Reason:   fmt.Sprintf("OpenSpec validation failed (attempt %d/%d). Fix spec before stopping:\n%s", retries, maxRetries, sb.String()),
+			}
+		}
+		return hookwire.Response{Decision: hookwire.DecisionAllow, Status: "spec_valid"}
+	}
 	if sess.Phase != contracts.PhaseImplement {
 		return hookwire.Response{Decision: hookwire.DecisionAllow}
 	}

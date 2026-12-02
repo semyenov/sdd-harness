@@ -1,6 +1,7 @@
 FROM golang:1.26-bookworm AS builder
 WORKDIR /src
 
+ENV GOTOOLCHAIN=auto
 COPY go.mod go.sum ./
 RUN go mod download
 
@@ -22,12 +23,19 @@ RUN git clone --depth 1 --branch "${PIGO_REF}" https://github.com/dimetron/pi-go
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git ca-certificates curl bash jq openssh-client tmux && \
-    rm -rf /var/lib/apt/lists/*
+      git ca-certificates curl bash jq openssh-client tmux build-essential && \
+    rm -rf /var/lib/apt/lists/* && \
+    git config --system --add safe.directory '*'
+
+# Copy Go toolchain for self-hosting development and running .harness/checks.json inside worktrees.
+COPY --from=builder /usr/local/go /usr/local/go
+ENV PATH="/usr/local/go/bin:/go/bin:/usr/local/bin:${PATH}"
+ENV GOPATH="/go"
+ENV GOTOOLCHAIN="auto"
 
 RUN useradd -m -u 10001 -s /bin/bash dev && \
-    mkdir -p /run/harness /workspace/worktrees /workspace/repos /etc/codex /home/dev/.gemini/config /home/dev/.pi && \
-    chown -R dev:dev /run/harness /workspace /home/dev
+    mkdir -p /run/harness /workspace/worktrees /workspace/repos /go/pkg/mod /go/bin /etc/codex /home/dev/.gemini/config /home/dev/.pi && \
+    chown -R dev:dev /run/harness /workspace /go /home/dev
 
 COPY --from=builder /out/harnessd /usr/local/bin/harnessd
 COPY --from=builder /out/harness-hook /usr/local/bin/harness-hook

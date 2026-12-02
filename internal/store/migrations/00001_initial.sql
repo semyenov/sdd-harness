@@ -1,6 +1,15 @@
 -- +goose Up
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE EXTENSION IF NOT EXISTS vector;
+-- +goose StatementBegin
+DO $$
+BEGIN
+    CREATE EXTENSION IF NOT EXISTS vector;
+EXCEPTION WHEN OTHERS THEN
+    -- Allow booting on standard postgres:17/18 images when pgvector is not installed.
+    NULL;
+END
+$$;
+-- +goose StatementEnd
 
 CREATE TABLE actors (
     id TEXT PRIMARY KEY,

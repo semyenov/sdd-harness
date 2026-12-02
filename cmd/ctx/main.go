@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -91,8 +92,46 @@ func (c *SearchCmd) Run(cli *CLI) error {
 }
 
 type SpecCmd struct {
-	List    SpecListCmd    `cmd:"" help:"List specifications"`
-	Approve SpecApproveCmd `cmd:"" help:"Approve a spec at an exact SHA-256 and revision"`
+	List     SpecListCmd     `cmd:"" help:"List specifications from control-plane"`
+	Approve  SpecApproveCmd  `cmd:"" help:"Approve a spec at an exact SHA-256 and revision"`
+	Validate SpecValidateCmd `cmd:"" help:"Strictly validate local openspec/ files (pure Go)"`
+	Archive  SpecArchiveCmd  `cmd:"" help:"Validate and archive a completed OpenSpec change into openspec/specs/"`
+}
+
+type SpecValidateCmd struct {
+	Dir    string `default:"." help:"Repository root containing openspec/"`
+	Change string `help:"Optional single change name under openspec/changes/"`
+}
+
+func (c *SpecValidateCmd) Run(_ *CLI) error {
+	var issues []openspec.Issue
+	if c.Change != "" {
+		issues = openspec.ValidateChange(c.Dir, c.Change)
+	} else {
+		issues = openspec.ValidateAllActive(c.Dir)
+	}
+	if len(issues) > 0 {
+		for _, is := range issues {
+			fmt.Fprintln(os.Stderr, "INVALID:", is.String())
+		}
+		return fmt.Errorf("openspec validation failed with %d issue(s)", len(issues))
+	}
+	fmt.Println("openspec validation OK")
+	return nil
+}
+
+type SpecArchiveCmd struct {
+	Change string `arg:"" help:"Change name under openspec/changes/"`
+	Dir    string `default:"." help:"Repository root containing openspec/"`
+}
+
+func (c *SpecArchiveCmd) Run(_ *CLI) error {
+	dst, err := openspec.ArchiveChange(c.Dir, c.Change)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Archived change to:", dst)
+	return nil
 }
 
 type SpecListCmd struct{}

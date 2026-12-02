@@ -26,7 +26,7 @@ import (
 type config struct {
 	ListenAddr       string        `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
 	DatabaseURL      string        `env:"DATABASE_URL,required"`
-	OpenVikingURL    string        `env:"OPENVIKING_URL" envDefault:"http://openviking:1933"`
+	OpenVikingURL    string        `env:"OPENVIKING_URL"`
 	OpenVikingAPIKey string        `env:"OPENVIKING_API_KEY"`
 	SyncInterval     time.Duration `env:"SYNC_INTERVAL" envDefault:"2m"`
 	BootstrapActors  string        `env:"BOOTSTRAP_ACTORS"`  // JSON array: [{"id","name","role","token"}]

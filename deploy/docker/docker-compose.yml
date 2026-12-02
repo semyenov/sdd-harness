@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17}
     container_name: sdd-postgres
     restart: unless-stopped
     environment:
@@ -111,11 +111,12 @@ services:
       OPENVIKING_API_KEY: ${OPENVIKING_API_KEY:-ov-dev-key}
       SYNC_INTERVAL: ${SYNC_INTERVAL:-2m}
       BOOTSTRAP_ACTORS: ${BOOTSTRAP_ACTORS:-[{"id":"admin","name":"Team Admin","role":"admin","token":"sdd-admin-dev-token"},{"id":"dev-1","name":"Developer 1","role":"member","token":"sdd-dev-token"}]}
-      BOOTSTRAP_SOURCES: ${BOOTSTRAP_SOURCES:-[]}
+      BOOTSTRAP_SOURCES: ${BOOTSTRAP_SOURCES:-[{"name":"sdd-harness","kind":"git","config":{"repo_name":"sdd-harness","local_path":"/var/lib/sdd/repos/sdd-harness","branch":"main","allowlist":["AGENTS.md","README.md","docs/","openspec/"]}}]}
     ports:
       - "127.0.0.1:${CONTROL_PLANE_PORT:-8080}:8080"
     volumes:
-      - git_mirrors:/var/lib/sdd/repos:ro
+      - ../..:/var/lib/sdd/repos/sdd-harness:ro
+      - git_mirrors:/var/lib/sdd/repos/extra:ro
       - ${CORPORATE_CA_DIR:-./certs}:/etc/sdd/certs:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
@@ -150,8 +151,10 @@ services:
       OPENVIKING_MCP_URL: http://openviking:1933/mcp
       CONTROL_PLANE_MCP_URL: http://control-plane:8080/mcp
     volumes:
+      - ../..:/workspace/repos/sdd-harness
       - worktrees_data:/workspace/worktrees
-      - git_mirrors:/workspace/repos
+      - git_mirrors:/workspace/repos/extra
+      - go_mod_cache:/go/pkg/mod
     stdin_open: true
     tty: true
     networks:
@@ -163,6 +166,7 @@ volumes:
   openviking_data:
   worktrees_data:
   git_mirrors:
+  go_mod_cache:
 
 networks:
   sdd-net:

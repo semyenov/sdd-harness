@@ -1,0 +1,52 @@
+# Local/offline-friendly stack using cached postgres:18-alpine + prebuilt static Go binary
+# on alpine:latest (zero Docker Hub pulls required). Use when developing sdd-harness locally
+# or behind a restricted registry proxy.
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: sdd-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sdd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sdd_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-context_hub}
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - postgres_local_data:/var/lib/postgresql
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdd} -d ${POSTGRES_DB:-context_hub}"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    networks:
+      - sdd-net
+
+  control-plane:
+    build:
+      context: ../../.runtime/linux-bin
+      dockerfile: ../../deploy/docker/Dockerfile.control-plane.local
+    container_name: sdd-control-plane
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CONTROL_PLANE_ADDR: ":8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-sdd}:${POSTGRES_PASSWORD:-sdd_dev_password}@postgres:5432/${POSTGRES_DB:-context_hub}?sslmode=disable
+      OPENVIKING_URL: ${OPENVIKING_URL:-}
+      SYNC_INTERVAL: ${SYNC_INTERVAL:-2m}
+      BOOTSTRAP_ACTORS: ${BOOTSTRAP_ACTORS:-[{"id":"admin","name":"Team Admin","role":"admin","token":"sdd-admin-dev-token"},{"id":"dev-1","name":"Developer 1","role":"member","token":"sdd-dev-token"}]}
+      BOOTSTRAP_SOURCES: ${BOOTSTRAP_SOURCES:-[]}
+    ports:
+      - "127.0.0.1:${CONTROL_PLANE_PORT:-8799}:8080"
+    networks:
+      - sdd-net
+
+volumes:
+  postgres_local_data:
+
+networks:
+  sdd-net:
+    driver: bridge
