@@ -21,6 +21,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/sdd-harness/sdd-harness/internal/tui"
 )
 
 type CLI struct {
@@ -34,6 +35,7 @@ type CLI struct {
 	Proposal ProposalCmd `cmd:"" help:"Inspect and approve team proposals"`
 	Worktree WorktreeCmd `cmd:"" help:"Prepare an SDD-bound git worktree with .context/"`
 	Chat     ChatCmd     `cmd:"" help:"Launch an interactive agent (agy, codex, pigo) wired to harnessd inside a worktree"`
+	TUI      TUICmd      `cmd:"" name:"tui" help:"Open the Bubble Tea TUI cockpit (Specs, Proposals, Search, Live + Agent Chat)"`
 }
 
 type StatusCmd struct{}
@@ -271,6 +273,41 @@ func (c *WorktreePrepareCmd) Run(cli *CLI) error {
 	}
 	fmt.Printf("Prepared SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", targetDir, binding.Phase, binding.SpecSlug, binding.SpecApproved)
 	return nil
+}
+
+type TUICmd struct {
+	Dir       string `default:"." help:"Repository root directory"`
+	Worktrees string `help:"Worktrees directory (default: <dir>/.worktrees)"`
+	Agent     string `default:"agy" enum:"agy,codex,pigo" help:"Default interactive agent"`
+	Sock      string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
+}
+
+func (c *TUICmd) Run(cli *CLI) error {
+	repoDir, err := filepath.Abs(c.Dir)
+	if err != nil {
+		return err
+	}
+	selfPath, err := os.Executable()
+	if err != nil {
+		selfPath = os.Args[0]
+	}
+	return tui.Run(tui.Options{
+		Client:       tui.NewClient(cli.URL, cli.Token),
+		RepoDir:      repoDir,
+		WorktreesDir: c.Worktrees,
+		SockPath:     c.Sock,
+		DefaultAgent: c.Agent,
+		BuildChatCmd: func(agent, worktreeDir string) *exec.Cmd {
+			return exec.Command(selfPath,
+				"--url="+cli.URL,
+				"--token="+cli.Token,
+				"chat",
+				"--agent="+agent,
+				"--dir="+worktreeDir,
+				"--sock="+c.Sock,
+			)
+		},
+	})
 }
 
 type ChatCmd struct {

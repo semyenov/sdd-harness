@@ -1,7 +1,12 @@
 GO ?= /Users/aleksandrsemenov/sdk/go1.26.3/bin/go
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/arm64/arm64/')
 
-.PHONY: test build build-linux up-local down-local up-full spec-validate
+.PHONY: test build build-linux up-local down-local up-full spec-validate tui
+
+tui: build
+	CONTROL_PLANE_URL=$${CONTROL_PLANE_URL:-http://127.0.0.1:8799} \
+	CONTROL_PLANE_TOKEN=$${CONTROL_PLANE_TOKEN:-sdd-admin-change-me} \
+	./bin/ctx tui --dir .
 
 test:
 	$(GO) vet ./...

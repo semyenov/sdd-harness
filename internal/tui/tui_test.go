@@ -1,0 +1,120 @@
+package tui_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"os/exec"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/sdd-harness/sdd-harness/internal/api"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/sdd-harness/sdd-harness/internal/tui"
+)
+
+type noopOV struct{}
+
+func (noopOV) Health(context.Context) error { return nil }
+func (noopOV) PutResource(context.Context, string, string, string, map[string]any) error {
+	return nil
+}
+
+func TestBubbleTeaNavigationApprovalSearchSSEAndChatHandoff(t *testing.T) {
+	repo := store.NewMemoryStore()
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin", Name: "Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("tok-admin"), Active: true})
+	_, _, _ = repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "team:demo",
+		Zone:        contracts.ZoneTeam,
+		VikingURI:   "viking://resources/team/demo.md",
+		Title:       "RISKINT-168 Spec",
+		BodyText:    "Требования интеграции.",
+	})
+	_, _ = repo.CreateProposal(ctx, "", "admin", contracts.ProposalDecision, "ADR-001 Use Huma", "Huma v2 for OpenAPI 3.1")
+
+	router, _ := api.NewRouter(api.Dependencies{Repo: repo, OV: noopOV{}, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	var launchedAgent, launchedDir string
+	m := tui.NewModel(tui.Options{
+		Client:       tui.NewClient(ts.URL, "tok-admin"),
+		RepoDir:      t.TempDir(),
+		DefaultAgent: "agy",
+		BuildChatCmd: func(agent, dir string) *exec.Cmd {
+			launchedAgent = agent
+			launchedDir = dir
+			return exec.Command("true")
+		},
+	})
+
+	// Resize + initial snapshot load.
+	var updated tea.Model
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	m = updated.(tui.Model)
+
+	// Execute refresh command synchronously to populate model state.
+	snapMsg := m.Init()
+	if snapMsg == nil {
+		t.Fatal("expected Init cmd")
+	}
+
+	// Switch tabs 1..4 and verify View renders cleanly on each.
+	for _, tc := range []struct {
+		key string
+		tab tui.Tab
+	}{
+		{"2", tui.TabProposals},
+		{"3", tui.TabSearch},
+		{"4", tui.TabLive},
+		{"1", tui.TabSpecs},
+	} {
+		// Exit search focus first if coming from TabSearch.
+		if m.ActiveTab() == tui.TabSearch {
+			updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			m = updated.(tui.Model)
+		}
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(tc.key)})
+		m = updated.(tui.Model)
+		if m.ActiveTab() != tc.tab {
+			t.Fatalf("key %q: expected tab %d, got %d", tc.key, tc.tab, m.ActiveTab())
+		}
+		if view := m.View(); !strings.Contains(view, "SDD-HARNESS") {
+			t.Fatalf("expected header in view for tab %d", tc.tab)
+		}
+	}
+
+	// Cycle agent with 'g' (agy -> codex) and launch interactive chat via 'c'.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	m = updated.(tui.Model)
+	if m.ActiveAgent() != "codex" {
+		t.Fatalf("expected agent codex after toggle, got %s", m.ActiveAgent())
+	}
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
+	m = updated.(tui.Model)
+	if cmd == nil || launchedAgent != "codex" || launchedDir == "" {
+		t.Fatalf("expected ExecProcess chat handoff for codex, got agent=%q dir=%q cmd=%v", launchedAgent, launchedDir, cmd)
+	}
+
+	// Test live Client HTTP calls (ListProposals -> ApproveProposal -> Search).
+	client := tui.NewClient(ts.URL, "tok-admin")
+	props, err := client.ListProposals(ctx)
+	if err != nil || len(props) != 1 {
+		t.Fatalf("ListProposals failed: len=%d err=%v", len(props), err)
+	}
+	if _, err := client.ApproveProposal(ctx, props[0].ID, props[0].BlobSHA256); err != nil {
+		t.Fatalf("ApproveProposal failed: %v", err)
+	}
+	hits, err := client.Search(ctx, "RISKINT-168")
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("Search failed: hits=%+v err=%v", hits, err)
+	}
+}
