@@ -3,7 +3,9 @@ package tui_test
 import (
 	"context"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -116,5 +118,31 @@ func TestBubbleTeaNavigationApprovalSearchSSEAndChatHandoff(t *testing.T) {
 	hits, err := client.Search(ctx, "RISKINT-168")
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("Search failed: hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestDiscoverLocalSpecsFindsWorktreeChanges(t *testing.T) {
+	root := t.TempDir()
+	wtDir := filepath.Join(root, ".worktrees")
+	changeDir := filepath.Join(wtDir, "feat-next-change", "openspec", "changes", "ctx-operator-tui")
+	if err := os.MkdirAll(filepath.Join(changeDir, "specs", "operator-tui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte("# Operator TUI Proposal\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("- [ ] task 1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(changeDir, "specs", "operator-tui", "spec.md"), []byte(
+		"# Capability: operator-tui\n\n## ADDED Requirements\n\n### Requirement: View\nThe TUI SHALL show specs.\n\n#### Scenario: Render\n- **WHEN** opened\n- **THEN** lists specs\n",
+	), 0o644)
+
+	items := tui.DiscoverLocalSpecs(root, wtDir)
+	if len(items) != 1 {
+		t.Fatalf("expected 1 worktree spec item, got %d: %+v", len(items), items)
+	}
+	it := items[0]
+	if it.Slug != "ctx-operator-tui" || it.SourceLabel != "wt:feat-next-change" || it.Status != "valid" {
+		t.Fatalf("unexpected item: %+v", it)
+	}
+	if len(it.Files) != 3 {
+		t.Fatalf("expected 3 files (proposal, tasks, spec), got %d", len(it.Files))
 	}
 }

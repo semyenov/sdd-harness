@@ -10,6 +10,14 @@ The `ctx tui` command SHALL launch a Bubble Tea (`github.com/charmbracelet/bubbl
 - **WHEN** the user presses keys `1`, `2`, `3`, and `4` (or `Tab`)
 - **THEN** the TUI switches active view without blocking the UI loop and renders list and detail panes adapted to the current terminal size
 
+### Requirement: Local and Worktree OpenSpec Discovery
+The `Specs` tab SHALL discover and display local OpenSpec active changes (`openspec/changes/<name>/`) and baseline specs (`openspec/specs/<cap>/spec.md`) across both the repository root and all active worktrees under `.worktrees/*`, alongside specs synced from `control-plane`, allowing file switching (`h`/`l`) and direct chat launch in the spec's worktree.
+
+#### Scenario: Uncommitted spec written inside a worktree appears in Specs tab
+- **GIVEN** an agent authored `openspec/changes/ctx-operator-tui/{proposal.md,tasks.md,specs/operator-tui/spec.md}` inside `.worktrees/feat-next-change`
+- **WHEN** `ctx tui` loads or refreshes snapshots
+- **THEN** `[wt:feat-next-change] ctx-operator-tui` appears at the top of the `Specs` tab with its OpenSpec validation status, file switcher tabs (`proposal.md`, `tasks.md`, `specs/operator-tui/spec.md`), and `c`/`Enter` launches chat inside `.worktrees/feat-next-change`
+
 ### Requirement: Interactive SHA-256 Approval and Proposal Authoring
 The TUI SHALL allow an `admin` to approve a selected spec or pending proposal by its exact loaded SHA-256 (and revision for specs), and SHALL allow a `member` or `admin` to submit a new proposal inline.
 

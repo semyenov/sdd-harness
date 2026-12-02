@@ -46,6 +46,7 @@ type snapshotMsg struct {
 	health       *HealthInfo
 	actor        *ActorInfo
 	specs        []store.SpecRecord
+	localSpecs   []SpecListItem
 	proposals    []store.ProposalRecord
 	worktrees    []WorktreeInfo
 	specIssues   []openspec.Issue
@@ -93,9 +94,12 @@ type Model struct {
 	harnessdLive bool
 	specIssues   []openspec.Issue
 
-	specs        []store.SpecRecord
-	specCursor   int
-	specBodies   map[string]string
+	specs          []store.SpecRecord
+	specItems      []SpecListItem
+	specCursor     int
+	specFileCursor int
+	previewScroll  int
+	specBodies     map[string]string
 
 	proposals      []store.ProposalRecord
 	proposalCursor int
@@ -204,13 +208,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case snapshotMsg:
-		if msg.err != nil {
-			m.toast = "Sync error: " + msg.err.Error()
-			m.toastIsErr = true
-		} else {
-			m.toast = fmt.Sprintf("Synced (%d specs, %d proposals, %d worktrees)", len(msg.specs), len(msg.proposals), len(msg.worktrees))
-			m.toastIsErr = false
-		}
 		if msg.health != nil {
 			m.health = msg.health
 		}
@@ -221,7 +218,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.specIssues = msg.specIssues
 		if msg.specs != nil {
 			m.specs = msg.specs
-			m.specCursor = clamp(m.specCursor, len(m.specs))
+		}
+		m.specItems = mergeSpecItems(m.specs, msg.localSpecs)
+		m.specCursor = clamp(m.specCursor, len(m.specItems))
+		if len(m.specItems) > 0 {
+			m.specFileCursor = clamp(m.specFileCursor, len(m.specItems[m.specCursor].Files))
+		} else {
+			m.specFileCursor = 0
 		}
 		if msg.proposals != nil {
 			m.proposals = msg.proposals
@@ -231,8 +234,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.worktrees = msg.worktrees
 			m.worktreeCursor = clamp(m.worktreeCursor, len(m.worktrees))
 		}
-		if len(m.specs) > 0 {
-			slug := m.specs[m.specCursor].Slug
+		if msg.err != nil {
+			m.toast = "Sync error: " + msg.err.Error()
+			m.toastIsErr = true
+		} else {
+			m.toast = fmt.Sprintf("Synced (%d specs/changes, %d proposals, %d worktrees)", len(m.specItems), len(m.proposals), len(m.worktrees))
+			m.toastIsErr = false
+		}
+		if len(m.specItems) > 0 && m.specItems[m.specCursor].Kind == "hub" {
+			slug := m.specItems[m.specCursor].Slug
 			if _, ok := m.specBodies[slug]; !ok {
 				return m, m.fetchSpecDetailCmd(slug)
 			}
@@ -413,14 +423,52 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, textinput.Blink
 		}
 	case "a":
-		if m.activeTab == TabSpecs && len(m.specs) > 0 {
-			sp := m.specs[m.specCursor]
-			return m, m.approveSpecCmd(sp)
+		if m.activeTab == TabSpecs && len(m.specItems) > 0 {
+			item := m.specItems[m.specCursor]
+			if item.Kind == "hub" && item.HubSpec != nil {
+				return m, m.approveSpecCmd(*item.HubSpec)
+			}
+			m.toast = "Local spec: press 'p' to submit as proposal to control-plane first"
+			m.toastIsErr = false
+			return m, nil
 		}
 		if m.activeTab == TabProposals && len(m.proposals) > 0 {
 			pr := m.proposals[m.proposalCursor]
 			return m, m.approveProposalCmd(pr)
 		}
+	case "p":
+		if m.activeTab == TabSpecs && len(m.specItems) > 0 {
+			item := m.specItems[m.specCursor]
+			if item.Kind != "hub" && len(item.Files) > 0 {
+				f := item.Files[clamp(m.specFileCursor, len(item.Files))]
+				title := fmt.Sprintf("Spec %s (%s)", item.Slug, f.RelPath)
+				return m, m.submitSpecProposalCmd(title, f.Body)
+			}
+		}
+	case "left", "h", "[":
+		if m.activeTab == TabSpecs && len(m.specItems) > 0 {
+			item := m.specItems[m.specCursor]
+			if len(item.Files) > 1 {
+				m.specFileCursor = clamp(m.specFileCursor-1, len(item.Files))
+				m.previewScroll = 0
+			}
+		}
+		return m, nil
+	case "right", "l", "]":
+		if m.activeTab == TabSpecs && len(m.specItems) > 0 {
+			item := m.specItems[m.specCursor]
+			if len(item.Files) > 1 {
+				m.specFileCursor = clamp(m.specFileCursor+1, len(item.Files))
+				m.previewScroll = 0
+			}
+		}
+		return m, nil
+	case "pgdown", "ctrl+d":
+		m.previewScroll += 10
+		return m, nil
+	case "pgup", "ctrl+u":
+		m.previewScroll = max(m.previewScroll-10, 0)
+		return m, nil
 	case "c", "enter":
 		if m.activeTab == TabLive || m.activeTab == TabSpecs {
 			targetDir := m.selectedWorktreePath()
@@ -444,9 +492,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) moveCursor(delta int) (tea.Model, tea.Cmd) {
 	switch m.activeTab {
 	case TabSpecs:
-		m.specCursor = clamp(m.specCursor+delta, len(m.specs))
-		if len(m.specs) > 0 {
-			slug := m.specs[m.specCursor].Slug
+		m.specCursor = clamp(m.specCursor+delta, len(m.specItems))
+		m.specFileCursor = 0
+		m.previewScroll = 0
+		if len(m.specItems) > 0 && m.specItems[m.specCursor].Kind == "hub" {
+			slug := m.specItems[m.specCursor].Slug
 			if _, ok := m.specBodies[slug]; !ok {
 				return m, m.fetchSpecDetailCmd(slug)
 			}
@@ -462,6 +512,9 @@ func (m Model) moveCursor(delta int) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) selectedWorktreePath() string {
+	if m.activeTab == TabSpecs && len(m.specItems) > 0 && m.specItems[m.specCursor].WorktreePath != "" {
+		return m.specItems[m.specCursor].WorktreePath
+	}
 	if m.activeTab == TabLive && len(m.worktrees) > 0 {
 		return m.worktrees[m.worktreeCursor].Path
 	}
@@ -475,6 +528,30 @@ func (m Model) selectedWorktreePath() string {
 	return wd
 }
 
+func mergeSpecItems(hubSpecs []store.SpecRecord, localSpecs []SpecListItem) []SpecListItem {
+	out := make([]SpecListItem, 0, len(hubSpecs)+len(localSpecs))
+	for i := range hubSpecs {
+		sp := hubSpecs[i]
+		out = append(out, SpecListItem{
+			Kind:        "hub",
+			Slug:        sp.Slug,
+			Title:       sp.Title,
+			SourceLabel: "hub",
+			Status:      string(sp.Status),
+			SHA256:      sp.CurrentSHA256,
+			Revision:    sp.Revision,
+			HubSpec:     &sp,
+		})
+	}
+	out = append(out, localSpecs...)
+	return out
+}
+
+// SpecItems returns the currently merged list of Hub and local/worktree specs (for testing).
+func (m Model) SpecItems() []SpecListItem {
+	return m.specItems
+}
+
 // --- Async Commands ---
 
 func (m Model) refreshCmd() tea.Cmd {
@@ -486,7 +563,8 @@ func (m Model) refreshCmd() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		msg := snapshotMsg{
-			worktrees: DiscoverWorktrees(wtDir, repoDir),
+			worktrees:  DiscoverWorktrees(wtDir, repoDir),
+			localSpecs: DiscoverLocalSpecs(repoDir, wtDir),
 		}
 		if _, err := os.Stat(sockPath); err == nil {
 			msg.harnessdLive = true
@@ -578,6 +656,19 @@ func (m Model) createProposalCmd(title, body string) tea.Cmd {
 	}
 }
 
+func (m Model) submitSpecProposalCmd(title, body string) tea.Cmd {
+	client := m.opts.Client
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		pr, err := client.CreateProposalWithKind(ctx, contracts.ProposalSpecDelta, title, body)
+		if err != nil {
+			return actionToastMsg{text: "Submit spec proposal failed: " + err.Error(), isErr: true}
+		}
+		return actionToastMsg{text: fmt.Sprintf("Submitted spec proposal %q (%s)", pr.Title, short(pr.BlobSHA256))}
+	}
+}
+
 func (m Model) triggerSyncCmd() tea.Cmd {
 	client := m.opts.Client
 	return func() tea.Msg {
@@ -619,27 +710,25 @@ func (m Model) View() string {
 	w := max(m.width, 72)
 	bodyH := max(m.height-7, 12)
 
-	// Header bar.
+	// Header bar (keep consistent background across all segments to prevent ANSI resets).
 	actorLabel := "anonymous"
 	if m.actor != nil {
 		actorLabel = fmt.Sprintf("%s (%s)", m.actor.Name, m.actor.Role)
 	}
-	pgStatus := styleBadgeWarn.Render("PG:?")
+	pgLabel := "PG:?"
 	if m.health != nil {
 		if m.health.PostgresOK {
-			pgStatus = styleBadgeOK.Render("PG:OK")
+			pgLabel = "PG:OK"
 		} else {
-			pgStatus = styleBadgeErr.Render("PG:DOWN")
+			pgLabel = "PG:DOWN"
 		}
 	}
-	hdStatus := styleBadgeWarn.Render("harnessd:idle")
+	hdLabel := "harnessd:idle"
 	if m.harnessdLive {
-		hdStatus = styleBadgeOK.Render("harnessd:live")
+		hdLabel = "harnessd:live"
 	}
-	agentBadge := styleBadgeOK.Render("agent:" + m.ActiveAgent())
-
 	header := styleHeader.Width(w).Render(
-		fmt.Sprintf("SDD-HARNESS  |  %s  |  %s  %s  %s", actorLabel, pgStatus, hdStatus, agentBadge),
+		fmt.Sprintf("SDD-HARNESS  |  %s  |  %s  |  %s  |  agent:%s", actorLabel, pgLabel, hdLabel, m.ActiveAgent()),
 	)
 
 	// Tabs bar.
@@ -676,7 +765,7 @@ func (m Model) View() string {
 		toastLine = styleBadgeErr.Render(m.toast)
 	}
 	footer := styleFooter.Width(w).Render(
-		"1-4/Tab: views | j/k: move | c/Enter: chat | g: switch agent | a: approve | n: new proposal | /: search | s: sync | r: refresh | q: quit",
+		"1-4/Tab: views | j/k: move | h/l: files | PgUp/Dn: scroll | c/Enter: chat | g: agent | p: propose | a: approve | n: new | r: refresh | q: quit",
 	)
 
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabBar, content, toastLine, footer)
@@ -697,34 +786,62 @@ func (m Model) renderSpecsTab(totalW, bodyH int) string {
 		leftLines = append(leftLines, styleBadgeErr.Render(fmt.Sprintf("Local openspec: %d issue(s)", len(m.specIssues))))
 	}
 	leftLines = append(leftLines, "")
-	if len(m.specs) == 0 {
-		leftLines = append(leftLines, styleMuted.Render("No specs synced in control-plane yet.\nPress 's' to sync Git sources."))
+	if len(m.specItems) == 0 {
+		leftLines = append(leftLines, styleMuted.Render("No specs found locally or in control-plane.\nPress 's' to sync Git sources."))
 	} else {
-		for i, sp := range m.specs {
-			line := fmt.Sprintf("%-18s [%s] r%d", truncate(sp.Slug, 18), sp.Status, sp.Revision)
+		maxSlug := max(leftW-22, 12)
+		for i, item := range m.specItems {
+			line := fmt.Sprintf("[%s] %s (%s)", truncate(item.SourceLabel, 14), truncate(item.Slug, maxSlug), item.Status)
 			if i == m.specCursor {
-				line = styleSelected.Render(line)
+				line = styleSelected.Render(truncate(line, leftW-2))
+			} else {
+				line = truncate(line, leftW-2)
 			}
 			leftLines = append(leftLines, line)
 		}
 	}
 
 	var rightLines []string
-	if len(m.specs) > 0 {
-		sp := m.specs[m.specCursor]
+	if len(m.specItems) > 0 {
+		item := m.specItems[m.specCursor]
 		rightLines = append(rightLines,
-			fmt.Sprintf("Spec: %s (%s)", sp.Title, sp.Slug),
-			fmt.Sprintf("Status: %s | Rev: %d | SHA: %s", sp.Status, sp.Revision, short(sp.CurrentSHA256)),
-			"",
+			fmt.Sprintf("%s  [%s | %s]", item.Title, item.SourceLabel, item.Status),
 		)
-		if body, ok := m.specBodies[sp.Slug]; ok && body != "" {
-			rightLines = append(rightLines, limitLines(body, bodyH-5))
+		if item.Kind == "hub" {
+			rightLines = append(rightLines,
+				fmt.Sprintf("Rev: %d | SHA: %s  (a: approve, c: chat)", item.Revision, short(item.SHA256)),
+				"",
+			)
+			if body, ok := m.specBodies[item.Slug]; ok && body != "" {
+				rightLines = append(rightLines, scrollLines(body, m.previewScroll, bodyH-5))
+			} else {
+				rightLines = append(rightLines, styleMuted.Render("(loading spec body...)"))
+			}
 		} else {
-			rightLines = append(rightLines, styleMuted.Render("(loading spec body...)"))
-		}
-	} else if len(m.specIssues) > 0 {
-		for _, is := range m.specIssues {
-			rightLines = append(rightLines, "- "+is.String())
+			fileIdx := clamp(m.specFileCursor, len(item.Files))
+			var fileTabs []string
+			for fi, f := range item.Files {
+				label := f.RelPath
+				if fi == fileIdx {
+					fileTabs = append(fileTabs, styleTabActive.Render(label))
+				} else {
+					fileTabs = append(fileTabs, styleMuted.Render(label))
+				}
+			}
+			rightLines = append(rightLines,
+				fmt.Sprintf("Path: %s | SHA: %s  (h/l: files, p: propose, c: chat)", item.WorktreePath, short(item.SHA256)),
+				strings.Join(fileTabs, " "),
+				"",
+			)
+			if len(item.Issues) > 0 {
+				for _, is := range item.Issues {
+					rightLines = append(rightLines, styleBadgeErr.Render("ERR: "+is.String()))
+				}
+				rightLines = append(rightLines, "")
+			}
+			if len(item.Files) > 0 {
+				rightLines = append(rightLines, scrollLines(item.Files[fileIdx].Body, m.previewScroll, max(bodyH-6-len(item.Issues), 4)))
+			}
 		}
 	} else {
 		rightLines = append(rightLines, styleMuted.Render("Press 'c' to start interactive "+m.ActiveAgent()+" chat in current worktree."))
@@ -881,12 +998,23 @@ func truncate(s string, maxLen int) string {
 }
 
 func limitLines(s string, maxLines int) string {
+	return scrollLines(s, 0, maxLines)
+}
+
+func scrollLines(s string, offset, maxLines int) string {
 	if maxLines <= 1 {
 		return ""
 	}
 	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(lines) {
+		offset = max(len(lines)-1, 0)
+	}
+	lines = lines[offset:]
 	if len(lines) > maxLines {
-		lines = append(lines[:maxLines-1], "...")
+		lines = append(lines[:maxLines-1], "... (PgDn to scroll)")
 	}
 	return strings.Join(lines, "\n")
 }
