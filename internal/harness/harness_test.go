@@ -318,3 +318,54 @@ func TestPostToolEvidenceAndPromptSecretBlocking(t *testing.T) {
 		t.Fatalf("expected SHA-256 file evidence in audit, got %+v", lastAudit)
 	}
 }
+
+func TestEngineReloadsSessionPhaseFromDiskWithoutRestart(t *testing.T) {
+	root := initTempGitRepo(t)
+	ctxDir := filepath.Join(root, ".context")
+	if err := os.MkdirAll(ctxDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSess := func(phase contracts.SDDPhase, approved bool) {
+		b, _ := json.Marshal(harness.SessionBinding{
+			SessionID:    "sess-reload",
+			ActorID:      "dev-1",
+			WorktreeRoot: root,
+			Phase:        phase,
+			SpecSlug:     "ctx-operator-tui",
+			SpecApproved: approved,
+		})
+		if err := os.WriteFile(filepath.Join(ctxDir, "session.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeSess(contracts.PhaseSpec, false)
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// In spec phase, writing code is denied.
+	resp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentAgy,
+		Event:    hookwire.EventPreTool,
+		CWD:      root,
+		ToolName: "write_file",
+		ToolArgs: map[string]any{"Path": filepath.Join(root, "main.go")},
+	})
+	if resp.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected spec phase to deny main.go write, got %+v", resp)
+	}
+
+	// Update .context/session.json on disk to implement without restarting engine.
+	writeSess(contracts.PhaseImplement, true)
+	resp = eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentAgy,
+		Event:    hookwire.EventPreTool,
+		CWD:      root,
+		ToolName: "write_file",
+		ToolArgs: map[string]any{"Path": filepath.Join(root, "main.go")},
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected hot-reloaded implement phase to allow main.go write, got %+v", resp)
+	}
+}

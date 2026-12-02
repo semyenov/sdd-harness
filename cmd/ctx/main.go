@@ -27,7 +27,7 @@ type CLI struct {
 	Proposal ProposalCmd `cmd:"" help:"Inspect, approve, and reject team proposals"`
 	Worktree WorktreeCmd `cmd:"" help:"Manage SDD-bound git worktrees with .context/"`
 	Chat     ChatCmd     `cmd:"" help:"Launch an interactive agent (agy, codex, pigo) wired to harnessd inside a worktree"`
-	Tui      TuiCmd      `cmd:"" help:"Launch the full-lifecycle interactive Operator TUI workbench"`
+	Tui      TuiCmd      `cmd:"" name:"tui" help:"Launch the full-lifecycle interactive Operator TUI workbench"`
 }
 
 func (cli *CLI) client() *ctxclient.Client {

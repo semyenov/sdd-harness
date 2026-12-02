@@ -883,7 +883,8 @@ func (s *PGStore) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]co
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
-		       tool_name, decision, reason, file_path, file_sha256, command_sha256, duration_ms
+		       COALESCE(tool_name, ''), decision, COALESCE(reason, ''),
+		       COALESCE(file_path, ''), COALESCE(file_sha256, ''), COALESCE(command_sha256, ''), duration_ms
 		FROM audit_events
 		WHERE ($1 = '' OR session_id = $1)
 		  AND ($2 = '' OR LOWER(decision) = LOWER($2))

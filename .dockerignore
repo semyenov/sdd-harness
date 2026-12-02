@@ -1,0 +1,11 @@
+.git
+.worktrees
+.runtime
+.harness
+.context
+.agents
+.codex
+.pi
+bin
+deploy/docker/.env
+*.log

@@ -108,7 +108,7 @@ func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&pr)
 	_ = resp.Body.Close()
 
-	expectedURI := "viking://resources/team/decisions/" + pr.ID + ".md"
+	expectedURI := "viking://resources/team/decisions/use-pg17-" + pr.ID[:min(8, len(pr.ID))] + ".md"
 	if _, exists := ov.get(expectedURI); exists {
 		t.Fatal("pending proposal must NOT be published to OpenViking before admin approval")
 	}
@@ -163,7 +163,14 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 	runGit := func(args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = gitDir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@e.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@e.com")
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=T",
+			"GIT_AUTHOR_EMAIL=t@e.com",
+			"GIT_COMMITTER_NAME=T",
+			"GIT_COMMITTER_EMAIL=t@e.com",
+		)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, string(out))
 		}
@@ -278,7 +285,7 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 	}
 }
 
-func TestProposalRejectAdmissionsAndAuditEndpoints(t *testing.T) {
+func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 	ts, repo, ov, _ := setupTestServer(t)
 
 	// Member creates a pending proposal.
@@ -338,7 +345,7 @@ func TestProposalRejectAdmissionsAndAuditEndpoints(t *testing.T) {
 	if rej.Status != contracts.ProposalRejected || rej.ReviewedBy != "admin-1" {
 		t.Fatalf("unexpected rejected proposal: %+v", rej)
 	}
-	if _, exists := ov.get("viking://resources/team/decisions/" + pr.ID + ".md"); exists {
+	if _, exists := ov.get("viking://resources/team/decisions/reject-me-" + pr.ID[:8] + ".md"); exists {
 		t.Fatal("rejected proposal must NOT be published to OpenViking")
 	}
 
@@ -425,4 +432,14 @@ func TestProposalRejectAdmissionsAndAuditEndpoints(t *testing.T) {
 	if len(auditRes.Events) != 1 || auditRes.Events[0].Decision != "deny" || auditRes.Events[0].FileSHA256 != "abc123" {
 		t.Fatalf("unexpected audit response: %+v", auditRes.Events)
 	}
+
+	// Admin registers a source via POST /api/v1/sources.
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/sources", strings.NewReader(`{"name":"extra-docs","kind":"git","config":{"repo_name":"extra-docs","local_path":"/tmp/none","branch":"main"}}`))
+	req.Header.Set("Authorization", "Bearer tok-admin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/sources: %d %v", resp.StatusCode, err)
+	}
+	_ = resp.Body.Close()
 }

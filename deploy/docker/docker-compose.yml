@@ -76,6 +76,7 @@ services:
         condition: service_started
     environment:
       OPENVIKING_SERVER_PORT: "1933"
+      OPENVIKING_WITH_BOT: "1"
       OPENVIKING_API_KEY: ${OPENVIKING_API_KEY:-ov-dev-key}
       LLM_PROXY_URL: http://llm-proxy:8080/v1
       LLM_VIRTUAL_KEY: ${OPENVIKING_LLM_KEY:-sk-sdd-openviking-virtual}

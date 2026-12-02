@@ -1,0 +1,39 @@
+# Fast local compose override:
+# - Uses host-cross-compiled Linux binary (.runtime/linux-bin/control-plane) for ~7s rebuilds
+# - Mounts local workspace Git repositories read-only into control-plane
+# - Runs local Ollama (bge-m3 1024-dim multilingual embeddings) for OpenViking Retrieval
+# - Wires OpenViking VLM/Bot to Codex OAuth (read-only ~/.codex/auth.json bootstrap)
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sdd-ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - sdd-net
+
+  openviking:
+    depends_on:
+      ollama:
+        condition: service_started
+    environment:
+      CODEX_HOME: /app/.codex
+      OPENVIKING_CODEX_BOOTSTRAP_PATH: /app/.codex/auth.json
+    volumes:
+      - ./openviking.codex.conf:/app/.openviking/ov.conf:ro
+      - ${HOME}/.codex/auth.json:/app/.codex/auth.json:ro
+
+  control-plane:
+    build:
+      context: ../../.runtime/linux-bin
+      dockerfile: ../../deploy/docker/Dockerfile.control-plane.fast
+    volumes:
+      - ../../../ri-adapter-bki-formats:/var/lib/sdd/repos/ri-adapter-bki-formats:ro
+      - ../../../rint-docs:/var/lib/sdd/repos/rint-docs:ro
+      - ../../../analytics:/var/lib/sdd/repos/analytics:ro
+
+volumes:
+  ollama_data:

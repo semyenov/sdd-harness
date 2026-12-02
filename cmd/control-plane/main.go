@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -81,6 +82,15 @@ func main() {
 	}
 
 	ovClient := openviking.NewClient(cfg.OpenVikingURL, cfg.OpenVikingAPIKey)
+	if cfg.OpenVikingURL != "" {
+		go func() {
+			skillCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			if err := openviking.PublishBuiltinSkills(skillCtx, ovClient); err != nil {
+				logger.Warn("publish builtin openviking skills failed", "err", err)
+			}
+		}()
+	}
 	riverClient, err := jobs.NewRiverClient(pool, pgStore, ovClient, scanner, cfg.SyncInterval)
 	if err != nil {
 		logger.Error("init river client", "err", err)
@@ -111,11 +121,12 @@ func main() {
 		Addr:              cfg.ListenAddr,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
 	go func() {
 		<-ctx.Done()
-		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 	}()
