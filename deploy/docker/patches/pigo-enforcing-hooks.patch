@@ -1,0 +1,27 @@
+--- a/internal/extension/hooks.go
++++ b/internal/extension/hooks.go
+@@ -6,8 +6,10 @@ import (
+ 	"bytes"
+ 	"context"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
+ 	"log"
++	"os/exec"
+ 	"slices"
+ 	"sync"
+ 	"sync/atomic"
+@@ -150,7 +152,11 @@ func BuildBeforeToolCallbacks(hooks []HookConfig) []llmagent.BeforeToolCallback
+ 				return nil, nil
+ 			}
+ 			if err := runHookCommand(ctx, hook, t.Name(), args); err != nil {
++				var exitErr *exec.ExitError
++				if errors.As(err, &exitErr) && exitErr.ExitCode() == 2 {
++					return map[string]any{"error": fmt.Sprintf("blocked by before_tool hook: %v", err)}, nil
++				}
+ 				hookLogf("hook %q failed for tool %q: %v", hook.Command, t.Name(), err)
+-				// Non-fatal: log and continue.
++				// Non-fatal for non-2 exit codes: log and continue.
+ 			}
+ 			return nil, nil
+ 		})

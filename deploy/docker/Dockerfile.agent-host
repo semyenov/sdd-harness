@@ -1,0 +1,48 @@
+FROM golang:1.26-bookworm AS builder
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd ./cmd
+COPY internal ./internal
+COPY deploy/docker/patches ./patches
+
+# Build our pure-Go harness binaries (harness-hook is stdlib-only for <3 ms cold start).
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/harnessd ./cmd/harnessd && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/harness-hook ./cmd/harness-hook && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ctx ./cmd/ctx
+
+# Build dimetron/pi-go (MIT) with tracked enforcing-hooks patch so exit code 2 blocks tools.
+ARG PIGO_REF=main
+RUN git clone --depth 1 --branch "${PIGO_REF}" https://github.com/dimetron/pi-go.git /tmp/pi-go && \
+    cd /tmp/pi-go && \
+    git apply /src/patches/pigo-enforcing-hooks.patch && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/pi-go ./cmd/pi
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git ca-certificates curl bash jq openssh-client tmux && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 10001 -s /bin/bash dev && \
+    mkdir -p /run/harness /workspace/worktrees /workspace/repos /etc/codex /home/dev/.gemini/config /home/dev/.pi && \
+    chown -R dev:dev /run/harness /workspace /home/dev
+
+COPY --from=builder /out/harnessd /usr/local/bin/harnessd
+COPY --from=builder /out/harness-hook /usr/local/bin/harness-hook
+COPY --from=builder /out/ctx /usr/local/bin/ctx
+COPY --from=builder /out/pi-go /usr/local/bin/pi-go
+
+# Pre-wire system-level hooks and Streamable HTTP MCP configs for codex, agy, and pi-go.
+COPY deploy/docker/configs/codex-hooks.json /etc/codex/hooks.json
+COPY deploy/docker/configs/codex-config.toml /etc/codex/config.toml
+COPY --chown=dev:dev deploy/docker/configs/agy-hooks.json /home/dev/.gemini/config/hooks.json
+COPY --chown=dev:dev deploy/docker/configs/agy-mcp-config.json /home/dev/.gemini/config/mcp_config.json
+COPY --chown=dev:dev deploy/docker/configs/pigo-config.json /home/dev/.pi/config.json
+COPY deploy/docker/configs/agent-entrypoint.sh /usr/local/bin/agent-entrypoint.sh
+RUN chmod +x /usr/local/bin/agent-entrypoint.sh
+
+USER dev
+WORKDIR /workspace/worktrees
+ENTRYPOINT ["/usr/local/bin/agent-entrypoint.sh"]

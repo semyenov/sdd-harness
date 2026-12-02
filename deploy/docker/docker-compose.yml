@@ -1,0 +1,169 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: sdd-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sdd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sdd_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-context_hub}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdd} -d ${POSTGRES_DB:-context_hub}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks:
+      - sdd-net
+
+  llm-proxy:
+    image: maximhq/bifrost:latest
+    container_name: sdd-llm-proxy
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_USER: ${POSTGRES_USER:-sdd}
+      PG_PASSWORD: ${POSTGRES_PASSWORD:-sdd_dev_password}
+    ports:
+      - "127.0.0.1:${LLM_PROXY_PORT:-4000}:8080"
+    volumes:
+      - bifrost_data:/app/data
+      - ./bifrost.json:/app/data/config.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sdd-net
+
+  # Optional fallback proxy profile if Codex CLI hits /v1/responses edge cases in Bifrost:
+  # docker compose --profile litellm up -d
+  litellm-fallback:
+    profiles: ["litellm"]
+    image: ghcr.io/berriai/litellm:main-stable
+    container_name: sdd-litellm-fallback
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LITELLM_MASTER_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
+      DATABASE_URL: postgres://${POSTGRES_USER:-sdd}:${POSTGRES_PASSWORD:-sdd_dev_password}@postgres:5432/bifrost
+    ports:
+      - "127.0.0.1:4001:4000"
+    networks:
+      - sdd-net
+
+  openviking:
+    image: ghcr.io/volcengine/openviking:latest
+    container_name: sdd-openviking
+    restart: unless-stopped
+    depends_on:
+      llm-proxy:
+        condition: service_started
+    environment:
+      OPENVIKING_SERVER_PORT: "1933"
+      OPENVIKING_API_KEY: ${OPENVIKING_API_KEY:-ov-dev-key}
+      LLM_PROXY_URL: http://llm-proxy:8080/v1
+      LLM_VIRTUAL_KEY: ${OPENVIKING_LLM_KEY:-sk-sdd-openviking-virtual}
+    ports:
+      - "127.0.0.1:${OPENVIKING_PORT:-1933}:1933"
+    volumes:
+      - openviking_data:/app/.openviking
+      - ./openviking.conf.template:/app/.openviking/ov.conf:ro
+    healthcheck:
+      test: ["CMD", "openviking-entrypoint", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - sdd-net
+
+  control-plane:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.control-plane
+    container_name: sdd-control-plane
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      openviking:
+        condition: service_started
+    environment:
+      CONTROL_PLANE_ADDR: ":8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-sdd}:${POSTGRES_PASSWORD:-sdd_dev_password}@postgres:5432/${POSTGRES_DB:-context_hub}?sslmode=disable
+      OPENVIKING_URL: http://openviking:1933
+      OPENVIKING_API_KEY: ${OPENVIKING_API_KEY:-ov-dev-key}
+      SYNC_INTERVAL: ${SYNC_INTERVAL:-2m}
+      BOOTSTRAP_ACTORS: ${BOOTSTRAP_ACTORS:-[{"id":"admin","name":"Team Admin","role":"admin","token":"sdd-admin-dev-token"},{"id":"dev-1","name":"Developer 1","role":"member","token":"sdd-dev-token"}]}
+      BOOTSTRAP_SOURCES: ${BOOTSTRAP_SOURCES:-[]}
+    ports:
+      - "127.0.0.1:${CONTROL_PLANE_PORT:-8080}:8080"
+    volumes:
+      - git_mirrors:/var/lib/sdd/repos:ro
+      - ${CORPORATE_CA_DIR:-./certs}:/etc/sdd/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sdd-net
+
+  agent-host:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.agent-host
+    container_name: sdd-agent-host
+    restart: unless-stopped
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    environment:
+      CONTROL_PLANE_URL: http://control-plane:8080
+      CONTROL_PLANE_TOKEN: ${AGENT_CONTROL_PLANE_TOKEN:-sdd-dev-token}
+      SDD_ACTOR_ID: ${SDD_ACTOR_ID:-dev-1}
+      SDD_HARNESS_SOCK: /run/harness/harnessd.sock
+      SDD_HARNESS_STATE_DIR: /run/harness
+      # Virtual proxy routing only -- no upstream master provider keys in agent-host
+      OPENAI_BASE_URL: http://llm-proxy:8080/v1
+      OPENAI_API_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
+      ANTHROPIC_BASE_URL: http://llm-proxy:8080/v1
+      ANTHROPIC_API_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
+      GEMINI_BASE_URL: http://llm-proxy:8080/v1
+      GEMINI_API_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
+      OPENVIKING_MCP_URL: http://openviking:1933/mcp
+      CONTROL_PLANE_MCP_URL: http://control-plane:8080/mcp
+    volumes:
+      - worktrees_data:/workspace/worktrees
+      - git_mirrors:/workspace/repos
+    stdin_open: true
+    tty: true
+    networks:
+      - sdd-net
+
+volumes:
+  postgres_data:
+  bifrost_data:
+  openviking_data:
+  worktrees_data:
+  git_mirrors:
+
+networks:
+  sdd-net:
+    driver: bridge

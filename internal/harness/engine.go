@@ -1,0 +1,409 @@
+package harness
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+)
+
+// SessionBinding persists SDD session metadata inside a worktree (.context/session.json).
+type SessionBinding struct {
+	SessionID      string             `json:"session_id"`
+	ActorID        string             `json:"actor_id"`
+	RepoName       string             `json:"repo_name"`
+	WorktreeRoot   string             `json:"worktree_root"`
+	Phase          contracts.SDDPhase `json:"phase"`
+	SpecID         string             `json:"spec_id,omitempty"`
+	SpecSlug       string             `json:"spec_slug,omitempty"`
+	SpecTitle      string             `json:"spec_title,omitempty"`
+	SpecSHA256     string             `json:"spec_sha256,omitempty"`
+	SpecApproved   bool               `json:"spec_approved"`
+	PinnedSpecPath string             `json:"pinned_spec_path,omitempty"`
+	SpecDrifted    bool               `json:"spec_drifted"`
+	LastSeenSeq    int64              `json:"last_seen_seq"`
+	PendingDelta   string             `json:"pending_delta,omitempty"`
+	StopRetries    int                `json:"stop_retries"`
+	MaxStopRetries int                `json:"max_stop_retries,omitempty"`
+}
+
+// EngineCallbacks allows harnessd to upload audit events and admissions to control-plane.
+type EngineCallbacks struct {
+	OnAudit     func(ctx context.Context, ev contracts.AuditEvent)
+	OnAdmission func(ctx context.Context, adm contracts.Admission) error
+}
+
+// Engine processes canonical hookwire.Request messages deterministically.
+type Engine struct {
+	mu       sync.Mutex
+	scanner  *Scanner
+	policy   *PolicyEngine
+	sessions map[string]*SessionBinding // keyed by cleaned real worktree path
+	cb       EngineCallbacks
+}
+
+// NewEngine constructs a ready-to-use Engine with secret scanner and CEL policy engine.
+func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
+	scanner, err := NewScanner()
+	if err != nil {
+		return nil, err
+	}
+	policy, err := NewPolicyEngine(extraRules...)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{
+		scanner:  scanner,
+		policy:   policy,
+		sessions: make(map[string]*SessionBinding),
+		cb:       cb,
+	}, nil
+}
+
+// RegisterSession registers (or updates) an active worktree SDD binding.
+func (e *Engine) RegisterSession(b SessionBinding) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := canonicalDir(b.WorktreeRoot)
+	b.WorktreeRoot = key
+	if b.SessionID == "" {
+		b.SessionID = uuid.NewString()
+	}
+	if b.MaxStopRetries <= 0 {
+		b.MaxStopRetries = defaultMaxStopRetries
+	}
+	e.sessions[key] = &b
+}
+
+// SessionsSnapshot returns all active registered sessions for SSE refresh propagation.
+func (e *Engine) SessionsSnapshot() []SessionBinding {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]SessionBinding, 0, len(e.sessions))
+	for _, s := range e.sessions {
+		out = append(out, *s)
+	}
+	return out
+}
+
+// MarkContextDelta records an incoming team context/spec update for a matching worktree session.
+func (e *Engine) MarkContextDelta(worktreeRoot string, seq int64, summary string, specDrifted bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := canonicalDir(worktreeRoot)
+	if s, ok := e.sessions[key]; ok {
+		if seq > s.LastSeenSeq {
+			s.LastSeenSeq = seq
+		}
+		if specDrifted {
+			s.SpecDrifted = true
+		}
+		if summary != "" {
+			s.PendingDelta = summary
+		}
+	}
+}
+
+// Handle evaluates a single normalized hook request and emits redacted audit telemetry.
+func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Response {
+	start := time.Now()
+	sess := e.resolveSession(req.CWD, req.SessionID)
+
+	var resp hookwire.Response
+	var filePath, fileSHA, cmdSHA string
+
+	switch req.Event {
+	case hookwire.EventSessionStart:
+		resp = e.handleSessionStart(sess)
+	case hookwire.EventBeforeTurn:
+		resp = e.handleBeforeTurn(sess, req)
+	case hookwire.EventPreTool:
+		resp = e.handlePreTool(sess, req)
+		if cmd := extractCommand(req.ToolArgs); cmd != "" {
+			sum := sha256.Sum256([]byte(cmd))
+			cmdSHA = hex.EncodeToString(sum[:])
+		}
+	case hookwire.EventPostTool:
+		resp, filePath, fileSHA = e.handlePostTool(sess, req)
+	case hookwire.EventStop:
+		resp = e.handleStop(ctx, sess, req)
+	default:
+		resp = hookwire.Response{Decision: hookwire.DecisionAllow}
+	}
+
+	if e.cb.OnAudit != nil {
+		e.cb.OnAudit(ctx, contracts.AuditEvent{
+			OccurredAt:    time.Now().UTC(),
+			ActorID:       sess.ActorID,
+			AgentKind:     string(req.Agent),
+			SessionID:     sess.SessionID,
+			Phase:         sess.Phase,
+			HookEvent:     string(req.Event),
+			ToolName:      req.ToolName,
+			Decision:      string(resp.Decision),
+			Reason:        resp.Reason,
+			FilePath:      filePath,
+			FileSHA256:    fileSHA,
+			CommandSHA256: cmdSHA,
+			DurationMS:    time.Since(start).Milliseconds(),
+		})
+	}
+	return resp
+}
+
+func (e *Engine) handleSessionStart(sess *SessionBinding) hookwire.Response {
+	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
+		return hookwire.Response{
+			Decision: hookwire.DecisionDeny,
+			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx worktree prepare --phase implement --spec <slug>`",
+		}
+	}
+	msg := fmt.Sprintf("SDD harness active (phase=%s, worktree=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot)
+	if sess.SpecSlug != "" {
+		msg += fmt.Sprintf(" Pinned spec: %s (sha256=%s, see `.context/spec.md`).", sess.SpecSlug, shortSHA(sess.SpecSHA256))
+	}
+	return hookwire.Response{
+		Decision:      hookwire.DecisionAllow,
+		InjectContext: msg,
+	}
+}
+
+func (e *Engine) handleBeforeTurn(sess *SessionBinding, req hookwire.Request) hookwire.Response {
+	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
+		return hookwire.Response{
+			Decision: hookwire.DecisionDeny,
+			Reason:   "SDD implement phase requires an approved spec binding before invoking the model",
+		}
+	}
+	if findings := e.scanner.DetectSecrets(req.Prompt); len(findings) > 0 {
+		return hookwire.Response{
+			Decision: hookwire.DecisionDeny,
+			Reason:   fmt.Sprintf("secret detected in prompt (%s); remove sensitive credentials before sending", findings[0].RuleID),
+		}
+	}
+
+	e.mu.Lock()
+	sess.StopRetries = 0
+	delta := sess.PendingDelta
+	sess.PendingDelta = ""
+	drifted := sess.SpecDrifted
+	e.mu.Unlock()
+
+	var parts []string
+	if drifted {
+		parts = append(parts, "SPEC DRIFT: pinned spec has a newer revision in control-plane. Inspect `.context/spec.md` before finishing.")
+	}
+	if delta != "" {
+		if len(delta) > 700 {
+			delta = delta[:700] + "..."
+		}
+		parts = append(parts, "Team context updated in `.context/brief.md`: "+delta)
+	}
+	return hookwire.Response{
+		Decision:      hookwire.DecisionAllow,
+		InjectContext: strings.Join(parts, "\n"),
+	}
+}
+
+func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookwire.Response {
+	return e.policy.Evaluate(ToolCheckInput{
+		Phase:          sess.Phase,
+		WorktreeRoot:   sess.WorktreeRoot,
+		PinnedSpecPath: sess.PinnedSpecPath,
+		ToolName:       req.ToolName,
+		ToolArgs:       req.ToolArgs,
+	})
+}
+
+func (e *Engine) handlePostTool(sess *SessionBinding, req hookwire.Request) (hookwire.Response, string, string) {
+	if req.ToolError != "" {
+		return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
+	}
+	if isWriteTool(strings.ToLower(req.ToolName)) {
+		if p := extractPath(req.ToolArgs); p != "" {
+			if ev, err := CaptureFileEvidence(sess.WorktreeRoot, p); err == nil {
+				return hookwire.Response{Decision: hookwire.DecisionAllow}, ev.RelPath, ev.SHA256
+			}
+		}
+	}
+	return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
+}
+
+func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
+	if sess.Phase != contracts.PhaseImplement {
+		return hookwire.Response{Decision: hookwire.DecisionAllow}
+	}
+	if sess.SpecDrifted {
+		return hookwire.Response{
+			Decision: hookwire.DecisionAllow,
+			Status:   "spec_drift_blocks_admission",
+			Reason:   "spec drift detected; admission skipped until re-pinned to latest approved spec",
+		}
+	}
+
+	snap, err := InspectGit(ctx, sess.WorktreeRoot)
+	if err != nil {
+		return hookwire.Response{
+			Decision: hookwire.DecisionAllow,
+			Status:   "git_unavailable",
+			Reason:   err.Error(),
+		}
+	}
+
+	plan, err := LoadChecksPlan(sess.WorktreeRoot)
+	if err != nil {
+		return hookwire.Response{
+			Decision: hookwire.DecisionContinue,
+			Reason:   fmt.Sprintf("invalid .harness/checks.json: %v", err),
+		}
+	}
+	maxRetries := sess.MaxStopRetries
+	if plan != nil && plan.MaxStopRetries > 0 {
+		maxRetries = plan.MaxStopRetries
+	}
+	if maxRetries <= 0 {
+		maxRetries = defaultMaxStopRetries
+	}
+
+	results, passed := RunChecks(ctx, sess.WorktreeRoot, plan)
+	if !passed {
+		e.mu.Lock()
+		sess.StopRetries++
+		retries := sess.StopRetries
+		e.mu.Unlock()
+
+		var failMsg strings.Builder
+		for _, r := range results {
+			if !r.Passed {
+				fmt.Fprintf(&failMsg, "check %q failed (exit %d):\n%s", r.Name, r.ExitCode, r.Output)
+			}
+		}
+		if retries > maxRetries {
+			adm := contracts.Admission{
+				ID:           uuid.NewString(),
+				SessionID:    sess.SessionID,
+				ActorID:      sess.ActorID,
+				RepoName:     sess.RepoName,
+				BranchName:   snap.Branch,
+				CommitSHA:    snap.HeadSHA,
+				SpecID:       sess.SpecID,
+				SpecSHA256:   sess.SpecSHA256,
+				ChecksPassed: false,
+				Checks:       results,
+				CreatedAt:    time.Now().UTC(),
+			}
+			if e.cb.OnAdmission != nil {
+				_ = e.cb.OnAdmission(ctx, adm)
+			}
+			return hookwire.Response{
+				Decision: hookwire.DecisionAllow,
+				Status:   "checks_failed_limit_reached",
+				Reason:   fmt.Sprintf("circuit breaker reached (%d/%d): %s", retries-1, maxRetries, failMsg.String()),
+			}
+		}
+		return hookwire.Response{
+			Decision: hookwire.DecisionContinue,
+			Reason:   fmt.Sprintf("Deterministic Stop gate failed (attempt %d/%d). Fix before stopping:\n%s", retries, maxRetries, failMsg.String()),
+		}
+	}
+
+	adm := contracts.Admission{
+		ID:           uuid.NewString(),
+		SessionID:    sess.SessionID,
+		ActorID:      sess.ActorID,
+		RepoName:     sess.RepoName,
+		BranchName:   snap.Branch,
+		CommitSHA:    snap.HeadSHA,
+		SpecID:       sess.SpecID,
+		SpecSHA256:   sess.SpecSHA256,
+		ChecksPassed: true,
+		Checks:       results,
+		CreatedAt:    time.Now().UTC(),
+	}
+	_, _ = WriteAdmission(sess.WorktreeRoot, adm)
+	if e.cb.OnAdmission != nil {
+		_ = e.cb.OnAdmission(ctx, adm)
+	}
+	return hookwire.Response{
+		Decision: hookwire.DecisionAllow,
+		Status:   "admitted",
+	}
+}
+
+func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := canonicalDir(cwd)
+	if s, ok := e.sessions[key]; ok {
+		return s
+	}
+	// Check ancestor worktrees or .context/session.json on disk.
+	for root, s := range e.sessions {
+		if strings.HasPrefix(key, root+string(filepath.Separator)) {
+			return s
+		}
+	}
+	if loaded, ok := loadSessionFile(key); ok {
+		loaded.WorktreeRoot = key
+		if loaded.MaxStopRetries <= 0 {
+			loaded.MaxStopRetries = defaultMaxStopRetries
+		}
+		e.sessions[key] = loaded
+		return loaded
+	}
+	// Default safe fallback: review (read-only) if no explicit SDD session was prepared.
+	s := &SessionBinding{
+		SessionID:      firstNonEmpty(sessionID, uuid.NewString()),
+		ActorID:        "unknown",
+		WorktreeRoot:   key,
+		Phase:          contracts.PhaseReview,
+		MaxStopRetries: defaultMaxStopRetries,
+	}
+	e.sessions[key] = s
+	return s
+}
+
+func loadSessionFile(dir string) (*SessionBinding, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, ".context", "session.json"))
+	if err != nil {
+		return nil, false
+	}
+	var b SessionBinding
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return nil, false
+	}
+	return &b, true
+}
+
+func canonicalDir(dir string) string {
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}

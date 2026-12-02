@@ -1,0 +1,278 @@
+// Command ctx is the developer CLI for managing control-plane sync, search,
+// spec/proposal SHA-256 approvals, and SDD worktree preparation.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/alecthomas/kong"
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+type CLI struct {
+	URL   string `env:"CONTROL_PLANE_URL" default:"http://127.0.0.1:8080" help:"Control plane base URL"`
+	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer authentication token"`
+
+	Status   StatusCmd   `cmd:"" help:"Check control-plane health and current actor"`
+	Sync     SyncCmd     `cmd:"" help:"Trigger Git/Confluence sync or OpenViking rebuild"`
+	Search   SearchCmd   `cmd:"" help:"Search active confirmed and team materials"`
+	Spec     SpecCmd     `cmd:"" help:"Inspect and approve OpenSpec specifications"`
+	Proposal ProposalCmd `cmd:"" help:"Inspect and approve team proposals"`
+	Worktree WorktreeCmd `cmd:"" help:"Prepare an SDD-bound git worktree with .context/"`
+}
+
+type StatusCmd struct{}
+
+func (c *StatusCmd) Run(cli *CLI) error {
+	h, err := cli.doJSON(http.MethodGet, "/health", nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println("health:", string(h))
+	if cli.Token != "" {
+		me, err := cli.doJSON(http.MethodGet, "/api/v1/me", nil)
+		if err != nil {
+			return err
+		}
+		fmt.Println("me:", string(me))
+	}
+	return nil
+}
+
+type SyncCmd struct {
+	Source              string `help:"Specific source name to sync (empty = all enabled)"`
+	RepublishOpenViking bool   `help:"Rebuild OpenViking viking://resources/ from Postgres"`
+}
+
+func (c *SyncCmd) Run(cli *CLI) error {
+	out, err := cli.doJSON(http.MethodPost, "/api/v1/sources/sync", map[string]any{
+		"source_name":          c.Source,
+		"republish_openviking": c.RepublishOpenViking,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
+
+type SearchCmd struct {
+	Query string `arg:"" help:"Search query (exact ID or Russian/English terms)"`
+	Zone  string `help:"Filter by zone: confirmed or team"`
+	Limit int    `default:"10"`
+}
+
+func (c *SearchCmd) Run(cli *CLI) error {
+	q := url.Values{}
+	q.Set("q", c.Query)
+	if c.Zone != "" {
+		q.Set("zone", c.Zone)
+	}
+	q.Set("limit", fmt.Sprintf("%d", c.Limit))
+	out, err := cli.doJSON(http.MethodGet, "/api/v1/search?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
+
+type SpecCmd struct {
+	List    SpecListCmd    `cmd:"" help:"List specifications"`
+	Approve SpecApproveCmd `cmd:"" help:"Approve a spec at an exact SHA-256 and revision"`
+}
+
+type SpecListCmd struct{}
+
+func (c *SpecListCmd) Run(cli *CLI) error {
+	out, err := cli.doJSON(http.MethodGet, "/api/v1/specs", nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
+
+type SpecApproveCmd struct {
+	Slug string `arg:"" help:"Spec slug"`
+	SHA  string `required:"" help:"Expected current_sha256"`
+	Rev  int64  `required:"" help:"Expected revision"`
+}
+
+func (c *SpecApproveCmd) Run(cli *CLI) error {
+	out, err := cli.doJSON(http.MethodPost, "/api/v1/specs/"+url.PathEscape(c.Slug)+"/approve", map[string]any{
+		"expected_sha256":   c.SHA,
+		"expected_revision": c.Rev,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
+
+type ProposalCmd struct {
+	List    ProposalListCmd    `cmd:"" help:"List proposals"`
+	Approve ProposalApproveCmd `cmd:"" help:"Approve a pending proposal by exact SHA-256"`
+}
+
+type ProposalListCmd struct {
+	Status string `default:"pending" help:"Filter status: pending, approved, rejected"`
+}
+
+func (c *ProposalListCmd) Run(cli *CLI) error {
+	out, err := cli.doJSON(http.MethodGet, "/api/v1/proposals?status="+url.QueryEscape(c.Status), nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
+
+type ProposalApproveCmd struct {
+	ID  string `arg:"" help:"Proposal ID"`
+	SHA string `required:"" help:"Expected blob_sha256"`
+}
+
+func (c *ProposalApproveCmd) Run(cli *CLI) error {
+	out, err := cli.doJSON(http.MethodPost, "/api/v1/proposals/"+url.PathEscape(c.ID)+"/approve", map[string]any{
+		"expected_sha256": c.SHA,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
+
+type WorktreeCmd struct {
+	Prepare WorktreePrepareCmd `cmd:"" help:"Create a dedicated git worktree with SDD session binding"`
+}
+
+type WorktreePrepareCmd struct {
+	Repo          string `required:"" help:"Path to base git repository"`
+	Branch        string `required:"" help:"New branch name for the task worktree"`
+	BaseRef       string `default:"HEAD" help:"Base commit or branch"`
+	Dir           string `default:"/workspace/worktrees" help:"Parent directory for worktrees"`
+	Phase         string `default:"implement" enum:"spec,implement,review" help:"SDD phase"`
+	Spec          string `help:"Spec slug to pin from control-plane"`
+	PinnedPath    string `help:"Relative path of frozen spec file inside repo"`
+	Actor         string `env:"SDD_ACTOR_ID" default:"dev"`
+}
+
+func (c *WorktreePrepareCmd) Run(cli *CLI) error {
+	targetDir := filepath.Join(c.Dir, strings.ReplaceAll(c.Branch, "/", "-"))
+	if err := os.MkdirAll(c.Dir, 0o755); err != nil {
+		return err
+	}
+	cmd := exec.Command("git", "worktree", "add", "-b", c.Branch, targetDir, c.BaseRef)
+	cmd.Dir = c.Repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git worktree add: %w\n%s", err, string(out))
+	}
+
+	binding := harness.SessionBinding{
+		SessionID:      uuid.NewString(),
+		ActorID:        c.Actor,
+		RepoName:       filepath.Base(c.Repo),
+		WorktreeRoot:   targetDir,
+		Phase:          contracts.SDDPhase(c.Phase),
+		PinnedSpecPath: c.PinnedPath,
+	}
+
+	var specBody string
+	if c.Spec != "" {
+		raw, err := cli.doJSON(http.MethodGet, "/api/v1/specs/"+url.PathEscape(c.Spec), nil)
+		if err != nil {
+			return fmt.Errorf("fetch spec %q: %w", c.Spec, err)
+		}
+		var sp store.SpecRecord
+		if err := json.Unmarshal(raw, &sp); err != nil {
+			return err
+		}
+		binding.SpecID = sp.ID
+		binding.SpecSlug = sp.Slug
+		binding.SpecTitle = sp.Title
+		binding.SpecSHA256 = sp.ApprovedSHA256
+		if binding.SpecSHA256 == "" {
+			binding.SpecSHA256 = sp.CurrentSHA256
+		}
+		binding.SpecApproved = sp.Status == contracts.SpecApproved
+		specBody = sp.BodyText
+	}
+
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: targetDir,
+		SessionID:    binding.SessionID,
+		Phase:        binding.Phase,
+		SpecSlug:     binding.SpecSlug,
+		SpecTitle:    binding.SpecTitle,
+		SpecSHA256:   binding.SpecSHA256,
+		SpecBody:     specBody,
+	}); err != nil {
+		return err
+	}
+	sessBytes, _ := json.MarshalIndent(binding, "", "  ")
+	if err := os.WriteFile(filepath.Join(targetDir, ".context", "session.json"), append(sessBytes, '\n'), 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("Prepared SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", targetDir, binding.Phase, binding.SpecSlug, binding.SpecApproved)
+	return nil
+}
+
+func (cli *CLI) doJSON(method, path string, body any) ([]byte, error) {
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, strings.TrimRight(cli.URL, "/")+path, reader)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cli.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+cli.Token)
+	}
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(out)))
+	}
+	return bytes.TrimSpace(out), nil
+}
+
+func main() {
+	var cli CLI
+	ctx := kong.Parse(&cli, kong.Name("ctx"), kong.Description("sdd-harness developer CLI"))
+	if err := ctx.Run(&cli); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}

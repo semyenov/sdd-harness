@@ -1,0 +1,320 @@
+package harness_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+)
+
+func initTempGitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	run("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# demo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "README.md")
+	run("commit", "-m", "init")
+	return dir
+}
+
+func TestSecretDetectionAndPIIRedaction(t *testing.T) {
+	sc, err := harness.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+
+	pem := "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----"
+	if _, findings := sc.SanitizeForIngestion(pem); len(findings) == 0 {
+		t.Fatal("expected PEM private key to be blocked fail-closed")
+	}
+
+	pii := "Клиент ИНН 7707083893, ОГРН 1027700132195, email user@example.com, тел +7 (999) 123-45-67"
+	clean, findings := sc.SanitizeForIngestion(pii)
+	if len(findings) != 0 {
+		t.Fatalf("unexpected secret findings on PII-only text: %+v", findings)
+	}
+	for _, forbidden := range []string{"7707083893", "1027700132195", "user@example.com", "999"} {
+		if strings.Contains(clean, forbidden) {
+			t.Fatalf("PII %q leaked in redacted text: %s", forbidden, clean)
+		}
+	}
+	if !strings.Contains(clean, "[REDACTED:INN]") || !strings.Contains(clean, "[REDACTED:EMAIL]") {
+		t.Fatalf("expected redaction placeholders, got: %s", clean)
+	}
+}
+
+func TestPolicySDDPhasesAndSymlinkEscape(t *testing.T) {
+	root := initTempGitRepo(t)
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	escapeLink := filepath.Join(root, "escape.txt")
+	if err := os.Symlink(outsideFile, escapeLink); err != nil {
+		t.Fatal(err)
+	}
+
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	// Spec phase: block code edits, allow openspec/ edits.
+	r := pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseSpec,
+		WorktreeRoot: root,
+		ToolName:     "write_file",
+		ToolArgs:     map[string]any{"Path": "internal/api/server.go"},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected spec phase to deny code write, got %+v", r)
+	}
+	r = pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseSpec,
+		WorktreeRoot: root,
+		ToolName:     "write_file",
+		ToolArgs:     map[string]any{"Path": "openspec/changes/x/proposal.md"},
+	})
+	if r.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected spec phase to allow openspec write, got %+v", r)
+	}
+
+	// Implement phase: allow code write, deny frozen spec mutation.
+	r = pol.Evaluate(harness.ToolCheckInput{
+		Phase:          contracts.PhaseImplement,
+		WorktreeRoot:   root,
+		PinnedSpecPath: "openspec/specs/auth/spec.md",
+		ToolName:       "edit_file",
+		ToolArgs:       map[string]any{"Path": "openspec/specs/auth/spec.md"},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected implement phase to block editing frozen spec, got %+v", r)
+	}
+	r = pol.Evaluate(harness.ToolCheckInput{
+		Phase:          contracts.PhaseImplement,
+		WorktreeRoot:   root,
+		PinnedSpecPath: "openspec/specs/auth/spec.md",
+		ToolName:       "edit_file",
+		ToolArgs:       map[string]any{"Path": "internal/api/server.go"},
+	})
+	if r.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected implement phase to allow code edit, got %+v", r)
+	}
+
+	// Symlink traversal outside worktree MUST be denied.
+	r = pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseImplement,
+		WorktreeRoot: root,
+		ToolName:     "read_file",
+		ToolArgs:     map[string]any{"Path": escapeLink},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected symlink escape to be denied, got %+v", r)
+	}
+
+	// Review phase: strict read-only.
+	r = pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseReview,
+		WorktreeRoot: root,
+		ToolName:     "bash",
+		ToolArgs:     map[string]any{"command": "rm -f README.md"},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected review phase to deny mutating bash, got %+v", r)
+	}
+}
+
+func TestContextMaterializerShardingAndGitClean(t *testing.T) {
+	root := initTempGitRepo(t)
+	largeDoc := "## Intro\n" + strings.Repeat("alpha ", 1500) + "\n## Architecture\n" + strings.Repeat("beta ", 1500)
+
+	res, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: root,
+		SessionID:    "sess-1",
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "auth",
+		SpecTitle:    "Auth Spec",
+		SpecSHA256:   "abc123def456",
+		SpecBody:     "# Auth Spec\n",
+		LatestSeq:    42,
+		DeltaSummary: "Admin approved ADR-001",
+		Materials: []harness.ContextMaterial{
+			{
+				Ref:       "mat-1",
+				Title:     "Large Architecture Doc",
+				Source:    "confluence",
+				VikingURI: "viking://resources/confluence/ARCH/123.md",
+				SHA256:    "111222333444",
+				Body:      largeDoc,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("MaterializeContext: %v", err)
+	}
+	if res.ShardedCount != 1 {
+		t.Fatalf("expected 1 sharded material, got %d", res.ShardedCount)
+	}
+	snap, err := harness.InspectGit(context.Background(), root)
+	if err != nil {
+		t.Fatalf("InspectGit: %v", err)
+	}
+	if snap.HasChanges {
+		t.Fatalf("expected clean git status after .context/ materialization, got:\n%s", snap.StatusText)
+	}
+}
+
+func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
+	root := initTempGitRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, ".harness"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var audits []contracts.AuditEvent
+	var admissions []contracts.Admission
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		OnAudit: func(_ context.Context, ev contracts.AuditEvent) {
+			audits = append(audits, ev)
+		},
+		OnAdmission: func(_ context.Context, adm contracts.Admission) error {
+			admissions = append(admissions, adm)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:      "sess-stop",
+		ActorID:        "dev-a",
+		RepoName:       "demo",
+		WorktreeRoot:   root,
+		Phase:          contracts.PhaseImplement,
+		SpecID:         "spec-1",
+		SpecSlug:       "auth",
+		SpecSHA256:     "sha-spec-1",
+		SpecApproved:   true,
+		MaxStopRetries: 2,
+	})
+
+	// 1. Failing check triggers Continue until circuit breaker triggers on attempt 3 (> 2).
+	failPlan := contracts.ChecksPlan{
+		MaxStopRetries: 2,
+		Steps:          []contracts.CheckStep{{Name: "fail-step", Command: []string{"sh", "-c", "echo boom >&2; exit 1"}}},
+	}
+	rawPlan, _ := json.Marshal(failPlan)
+	if err := os.WriteFile(filepath.Join(root, ".harness", "checks.json"), rawPlan, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	req := hookwire.Request{Agent: hookwire.AgentAgy, Event: hookwire.EventStop, CWD: root, SessionID: "sess-stop"}
+	if resp := eng.Handle(context.Background(), req); resp.Decision != hookwire.DecisionContinue {
+		t.Fatalf("attempt 1: expected continue, got %+v", resp)
+	}
+	if resp := eng.Handle(context.Background(), req); resp.Decision != hookwire.DecisionContinue {
+		t.Fatalf("attempt 2: expected continue, got %+v", resp)
+	}
+	if resp := eng.Handle(context.Background(), req); resp.Decision != hookwire.DecisionAllow || resp.Status != "checks_failed_limit_reached" {
+		t.Fatalf("attempt 3: expected circuit breaker allow, got %+v", resp)
+	}
+
+	// 2. Green check produces admission.json bound to exact spec SHA and commit HEAD.
+	passPlan := contracts.ChecksPlan{
+		MaxStopRetries: 2,
+		Steps:          []contracts.CheckStep{{Name: "ok-step", Command: []string{"sh", "-c", "echo ok"}}},
+	}
+	rawPlan, _ = json.Marshal(passPlan)
+	if err := os.WriteFile(filepath.Join(root, ".harness", "checks.json"), rawPlan, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// New turn resets stop retry counter.
+	eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentAgy, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "fix done"})
+	resp := eng.Handle(context.Background(), req)
+	if resp.Decision != hookwire.DecisionAllow || resp.Status != "admitted" {
+		t.Fatalf("expected admitted, got %+v", resp)
+	}
+	if len(admissions) < 2 || !admissions[len(admissions)-1].ChecksPassed {
+		t.Fatalf("expected passing admission callback, got %+v", admissions)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".context", "admission.json")); err != nil {
+		t.Fatalf("expected .context/admission.json to exist: %v", err)
+	}
+	if len(audits) == 0 {
+		t.Fatal("expected redacted audit events to be emitted")
+	}
+}
+
+func TestPostToolEvidenceAndPromptSecretBlocking(t *testing.T) {
+	root := initTempGitRepo(t)
+	target := filepath.Join(root, "main.go")
+	if err := os.WriteFile(target, []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var lastAudit contracts.AuditEvent
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		OnAudit: func(_ context.Context, ev contracts.AuditEvent) {
+			lastAudit = ev
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-ev",
+		ActorID:      "dev-a",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "auth",
+		SpecSHA256:   "sha-1",
+		SpecApproved: true,
+	})
+
+	// Secret in prompt blocked fail-closed.
+	resp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentCodex,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "Use Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig",
+	})
+	if resp.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected secret prompt to be denied, got %+v", resp)
+	}
+
+	// PostToolUse hashes written file.
+	eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPostTool,
+		CWD:      root,
+		ToolName: "write",
+		ToolArgs: map[string]any{"path": "main.go"},
+	})
+	if lastAudit.FilePath != "main.go" || len(lastAudit.FileSHA256) != 64 {
+		t.Fatalf("expected SHA-256 file evidence in audit, got %+v", lastAudit)
+	}
+}

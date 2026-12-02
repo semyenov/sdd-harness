@@ -1,0 +1,174 @@
+// Package store defines persistence contracts for control-plane over PostgreSQL 17.
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("revision or hash conflict")
+)
+
+// Actor represents an authenticated teammate or service principal.
+type Actor struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Role      contracts.Role `json:"role"`
+	TokenHash string         `json:"-"`
+	Active    bool           `json:"active"`
+	CreatedAt time.Time      `json:"created_at"`
+}
+
+// Source represents a registered Git or Confluence Data Center source.
+type Source struct {
+	ID           string         `json:"id"`
+	Kind         string         `json:"kind"` // "git" | "confluence_dc"
+	Name         string         `json:"name"`
+	Config       map[string]any `json:"config"`
+	LastSyncedAt *time.Time     `json:"last_synced_at,omitempty"`
+	LastError    string         `json:"last_error,omitempty"`
+	Enabled      bool           `json:"enabled"`
+}
+
+// MaterialRecord combines a material header with its current version and content.
+type MaterialRecord struct {
+	ID               string                  `json:"id"`
+	SourceID         string                  `json:"source_id,omitempty"`
+	ExternalKey      string                  `json:"external_key"`
+	Zone             contracts.ContextZone   `json:"zone"`
+	Exposure         contracts.ExposureState `json:"exposure"`
+	VikingURI        string                  `json:"viking_uri"`
+	CurrentVersionID string                  `json:"current_version_id"`
+	Revision         int64                   `json:"revision"`
+	BlobSHA256       string                  `json:"blob_sha256"`
+	Title            string                  `json:"title"`
+	BodyText         string                  `json:"body_text"`
+	Provenance       map[string]any          `json:"provenance"`
+	SourceVersion    string                  `json:"source_version"`
+	TOC              []contracts.TOCEntry    `json:"toc,omitempty"`
+	UpdatedAt        time.Time               `json:"updated_at"`
+}
+
+// UpsertMaterialInput describes a synced or published document version.
+type UpsertMaterialInput struct {
+	SourceID      string
+	ExternalKey   string
+	Zone          contracts.ContextZone
+	VikingURI     string
+	Title         string
+	BodyText      string
+	ContentType   string
+	Provenance    map[string]any
+	SourceVersion string
+	TOC           []contracts.TOCEntry
+}
+
+// SpecRecord tracks an OpenSpec specification and its approved hash.
+type SpecRecord struct {
+	ID               string               `json:"id"`
+	Slug             string               `json:"slug"`
+	Title            string               `json:"title"`
+	SourceMaterialID string               `json:"source_material_id,omitempty"`
+	CurrentSHA256    string               `json:"current_sha256"`
+	Status           contracts.SpecStatus `json:"status"`
+	ApprovedSHA256   string               `json:"approved_sha256,omitempty"`
+	ApprovedBy       string               `json:"approved_by,omitempty"`
+	ApprovedAt       *time.Time           `json:"approved_at,omitempty"`
+	Revision         int64                `json:"revision"`
+	UpdatedAt        time.Time            `json:"updated_at"`
+	BodyText         string               `json:"body_text,omitempty"`
+}
+
+// ProposalRecord tracks an agent or developer proposal awaiting SHA-256 approval.
+type ProposalRecord struct {
+	ID                  string                   `json:"id"`
+	SpecID              string                   `json:"spec_id,omitempty"`
+	AuthorActorID       string                   `json:"author_actor_id"`
+	Kind                contracts.ProposalKind   `json:"kind"`
+	Title               string                   `json:"title"`
+	BlobSHA256          string                   `json:"blob_sha256"`
+	BodyText            string                   `json:"body_text"`
+	Status              contracts.ProposalStatus `json:"status"`
+	ReviewedBy          string                   `json:"reviewed_by,omitempty"`
+	ReviewedAt          *time.Time               `json:"reviewed_at,omitempty"`
+	PublishedMaterialID string                   `json:"published_material_id,omitempty"`
+	CreatedAt           time.Time                `json:"created_at"`
+}
+
+// SearchHit is returned by full-text and exact-ID search.
+type SearchHit struct {
+	MaterialID    string                `json:"material_id"`
+	ExternalKey   string                `json:"external_key"`
+	Zone          contracts.ContextZone `json:"zone"`
+	VikingURI     string                `json:"viking_uri"`
+	Title         string                `json:"title"`
+	Snippet       string                `json:"snippet"`
+	BlobSHA256    string                `json:"blob_sha256"`
+	SourceVersion string                `json:"source_version"`
+	Score         float64               `json:"score"`
+}
+
+// SearchQuery filters material search.
+type SearchQuery struct {
+	Query      string
+	Zone       contracts.ContextZone
+	SourceKind string
+	Limit      int
+}
+
+// Repository defines all persistence operations required by control-plane.
+type Repository interface {
+	Ping(ctx context.Context) error
+
+	UpsertActor(ctx context.Context, actor Actor) error
+	GetActorByTokenHash(ctx context.Context, tokenHash string) (*Actor, error)
+
+	UpsertSource(ctx context.Context, src Source) error
+	GetSourceByName(ctx context.Context, name string) (*Source, error)
+	ListSources(ctx context.Context) ([]Source, error)
+	RecordSourceSyncResult(ctx context.Context, sourceID string, syncErr string) error
+
+	UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*MaterialRecord, bool, error)
+	GetMaterial(ctx context.Context, id string) (*MaterialRecord, error)
+	ListActiveMaterials(ctx context.Context, zones []contracts.ContextZone) ([]MaterialRecord, error)
+	RevokeMaterial(ctx context.Context, id string) error
+	SearchMaterials(ctx context.Context, q SearchQuery) ([]SearchHit, error)
+
+	UpsertSpec(ctx context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error)
+	GetSpecBySlug(ctx context.Context, slug string) (*SpecRecord, error)
+	ListSpecs(ctx context.Context) ([]SpecRecord, error)
+	ApproveSpec(ctx context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error)
+
+	CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string) (*ProposalRecord, error)
+	GetProposal(ctx context.Context, id string) (*ProposalRecord, error)
+	ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error)
+	ApproveProposal(ctx context.Context, id, expectedSHA256, reviewerID, publishedMaterialID string) (*ProposalRecord, error)
+
+	RecordAdmission(ctx context.Context, adm contracts.Admission) (*contracts.Admission, error)
+	ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error)
+
+	AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error)
+	ListEventsSince(ctx context.Context, sinceSeq int64, limit int) ([]contracts.Event, error)
+	SubscribeEvents(ctx context.Context) (<-chan int64, func(), error)
+
+	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error
+}
+
+// HashToken hashes a bearer token deterministically with SHA-256 hex.
+func HashToken(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+// HashBytes computes SHA-256 hex for arbitrary content.
+func HashBytes(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}

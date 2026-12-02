@@ -126,15 +126,23 @@ Mounted on a single `chi.Router`:
   6. File-write SHA-256 capture (`O_NOFOLLOW`, bounded to 32 MiB) on `PostToolUse`.
   7. Deterministic `Stop` verifier: runs native `git status --porcelain` and `git rev-parse HEAD`, executes repo `.harness/checks.json` commands with timeouts, enforces circuit breaker (default max 3 consecutive stop denials per turn), writes `.context/admission.json`, and posts `POST /api/v1/admissions`.
 
-### Native Hook Adapter Matrix
+### Native Hook Adapter Matrix (Verified in Phase 0 Spike)
 
-| Canonical Event | `pi-go` | `codex` (`/etc/codex/hooks.json`) | `agy` (`~/.gemini/config/hooks.json`) | Deny / Continue Wire Signal |
+| Canonical Event | `pi-go` (`internal/extension/hooks.go`) | `codex` (`/etc/codex/hooks.json`) | `agy` (`~/.gemini/config/hooks.json`) | Deny / Continue Wire Signal |
 | :--- | :--- | :--- | :--- | :--- |
-| `session_start` | Session hook (verified in Spike 0) | `SessionStart` (`snake_case`) | `SessionStart` (`camelCase`) | Inject `.context/brief.md` pointer (`injectSteps` for `agy`, stdout context for `codex`/`pi-go`) |
-| `before_turn` | Pre-turn / prompt hook | `UserPromptSubmit` | `PreInvocation` | `agy`: `terminationBehavior: "terminate"` + `errorMessage`; `codex`/`pi-go`: exit `2` + stderr reason |
-| `pre_tool` | `pre_tool` / `before_tool` | `PreToolUse` | `PreToolUse` | `agy`: `{"decision":"deny","reason":"..."}`; `codex`/`pi-go`: exit `2` + stderr reason |
-| `post_tool` | `post_tool` / `after_tool` | `PostToolUse` | `PostToolUse` | Record SHA-256 + redacted audit; return `{}` |
-| `stop` | `stop` | `Stop` | `Stop` (checks `continuationActive`) | `agy`: `{"decision":"continue","reason":"..."}`; `codex`/`pi-go`: exit `2` + failing check summary |
+| `session_start` | Wrapper / startup script (`ctx worktree prepare`) | `SessionStart` (`snake_case`) | `SessionStart` (`camelCase`) | Inject `.context/brief.md` pointer (`injectSteps` for `agy`, stdout context for `codex`) |
+| `before_turn` | `user_input_required` (`{"event":"...","data":{...}}`) | `UserPromptSubmit` | `PreInvocation` | `agy`: `terminationBehavior: "terminate"` + `errorMessage`; `codex`: exit `2` + stderr reason |
+| `pre_tool` | `before_tool` (`{"tool":"...","data":{...}}`) | `PreToolUse` | `PreToolUse` | `agy`: `{"decision":"deny","reason":"..."}`; `codex` & patched `pi-go`: exit `2` + stderr reason |
+| `post_tool` | `after_tool` (`{"tool":"...","data":{...}}`) | `PostToolUse` | `PostToolUse` | Record SHA-256 + redacted audit; return `{}` |
+| `stop` | `turn_complete` (`{"event":"turn_complete","data":{...}}`) | `Stop` | `Stop` (checks `continuationActive`) | `agy`: `{"decision":"continue","reason":"..."}`; `codex` & patched `pi-go`: exit `2` + failing check summary |
+
+### Phase 0 Spike Findings (Recorded Constraints)
+
+1. **`dimetron/pi-go` upstream hook non-fatality:** Verified in `internal/extension/hooks.go` (`BuildBeforeToolCallbacks`, lines 152-156, and `RunLifecycleHook`, line 470): upstream `pi-go` currently logs non-zero hook exits and continues without blocking the tool call, and uses `{"tool","data"}` / `{"event","data"}` stdin payloads. Therefore:
+   - `internal/adapters/pigo` MUST parse exact `{"tool","data"}` and `{"event","data"}` payloads AND emit exit code `2` + stderr reason on deny/continue.
+   - `Dockerfile.agent-host` applies a small MIT patch (`deploy/docker/patches/pigo-enforcing-hooks.patch`) when building `pi-go` so exit code `2` from `before_tool` returns a tool error to the ADK loop and hard-blocks execution.
+   - `codex` (0.172.0, `hooks: stable true`) and `agy` (1.5.22) enforce hard blocking natively without patches.
+2. **`maximhq/bifrost` `/v1/responses` caveats:** Bifrost exposes `/v1/responses` and `/openai/v1/responses`, but upstream issues (`#8616`, `#4608`) report occasional field stripping on Codex `configuration_update` reasoning items and multi-agent metadata. `docker-compose.yml` uses `maximhq/bifrost` as the default Go proxy (ideal for `pi-go` and OpenViking `embedding`/`vlm`), with an optional Compose profile `litellm` documented as a drop-in fallback if Codex triggers `/v1/responses` schema incompatibilities.
 
 ### SDD Phase Policy Matrix
 

@@ -1,0 +1,20 @@
+{
+  "storage": {
+    "workspace": "/app/.openviking/data"
+  },
+  "embedding": {
+    "dense": {
+      "provider": "openai",
+      "api_base": "http://llm-proxy:8080/v1",
+      "api_key": "sk-sdd-openviking-virtual",
+      "model": "text-embedding-3-small",
+      "dimension": 1536
+    }
+  },
+  "vlm": {
+    "provider": "openai",
+    "api_base": "http://llm-proxy:8080/v1",
+    "api_key": "sk-sdd-openviking-virtual",
+    "model": "gpt-4o-mini"
+  }
+}

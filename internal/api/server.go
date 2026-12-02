@@ -1,0 +1,663 @@
+// Package api builds the control-plane HTTP router using Huma v2 (humachi + huma/v2/sse)
+// with OpenAPI 3.1, RBAC, persistent SSE replay, and Streamable HTTP MCP (/mcp).
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/danielgtaylor/huma/v2/sse"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/jobs"
+	sddmcp "github.com/sdd-harness/sdd-harness/internal/mcp"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+// SyncEnqueuer allows control-plane to trigger River unique jobs (or direct sync in tests).
+type SyncEnqueuer func(ctx context.Context, sourceName string) error
+
+// Dependencies holds wired collaborators for the control-plane HTTP server.
+type Dependencies struct {
+	Repo    store.Repository
+	OV      openviking.Publisher
+	Scanner *harness.Scanner
+	Enqueue SyncEnqueuer
+	Version string
+}
+
+type actorCtxKey struct{}
+
+// NewRouter constructs the complete chi.Router with Huma v2 OpenAPI 3.1, SSE, and /mcp.
+func NewRouter(deps Dependencies) (chi.Router, huma.API) {
+	r := chi.NewRouter()
+	r.Use(middleware.Recoverer)
+
+	cfg := huma.DefaultConfig("sdd-harness control-plane", firstNonEmpty(deps.Version, "0.1.0"))
+	cfg.Info.Description = "Shared Team Context Hub and Remote SDD Harness Control Plane"
+	humaAPI := humachi.New(r, cfg)
+
+	// Public health check.
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "health",
+		Method:      http.MethodGet,
+		Path:        "/health",
+		Summary:     "Liveness and readiness check",
+	}, func(ctx context.Context, _ *struct{}) (*HealthOutput, error) {
+		pgOK := deps.Repo.Ping(ctx) == nil
+		ovOK := deps.OV == nil || deps.OV.Health(ctx) == nil
+		status := "ok"
+		if !pgOK || !ovOK {
+			status = "degraded"
+		}
+		return &HealthOutput{Body: HealthBody{
+			Status:       status,
+			PostgresOK:   pgOK,
+			OpenVikingOK: ovOK,
+		}}, nil
+	})
+
+	// Auth + RBAC middleware on Huma operations under /api/.
+	humaAPI.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		path := ctx.URL().Path
+		if !strings.HasPrefix(path, "/api/") {
+			next(ctx)
+			return
+		}
+		actor, err := authenticateRequest(ctx.Context(), deps.Repo, ctx.Header("Authorization"), ctx.Header("X-Workspace-Token"))
+		if err != nil {
+			_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		method := ctx.Method()
+		if actor.Role == contracts.RoleViewer && method != http.MethodGet && method != http.MethodHead {
+			_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "viewer role is read-only")
+			return
+		}
+		next(huma.WithValue(ctx, actorCtxKey{}, actor))
+	})
+
+	registerActorRoutes(humaAPI)
+	registerSpecRoutes(humaAPI, deps)
+	registerSearchRoutes(humaAPI, deps)
+	registerProposalRoutes(humaAPI, deps)
+	registerSourceRoutes(humaAPI, deps)
+	registerAdmissionAndAuditRoutes(humaAPI, deps)
+	registerSSERoutes(humaAPI, deps)
+
+	// Mount Streamable HTTP MCP at /mcp with the same token auth.
+	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.Scanner)
+	r.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		actor, err := authenticateRequest(req.Context(), deps.Repo, req.Header.Get("Authorization"), req.Header.Get("X-Workspace-Token"))
+		if err != nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		mcpHandler.ServeHTTP(w, req.WithContext(sddmcp.WithActor(req.Context(), actor)))
+	}))
+
+	return r, humaAPI
+}
+
+func authenticateRequest(ctx context.Context, repo store.Repository, authHeader, wsToken string) (*store.Actor, error) {
+	token := strings.TrimSpace(wsToken)
+	if token == "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+		token = strings.TrimSpace(authHeader[7:])
+	}
+	if token == "" {
+		return nil, errors.New("missing token")
+	}
+	return repo.GetActorByTokenHash(ctx, store.HashToken(token))
+}
+
+func actorFromCtx(ctx context.Context) *store.Actor {
+	a, _ := ctx.Value(actorCtxKey{}).(*store.Actor)
+	return a
+}
+
+// --- DTOs & Routes ---
+
+type HealthBody struct {
+	Status       string `json:"status"`
+	PostgresOK   bool   `json:"postgres_ok"`
+	OpenVikingOK bool   `json:"openviking_ok"`
+}
+
+type HealthOutput struct {
+	Body HealthBody
+}
+
+type MeOutput struct {
+	Body struct {
+		ID   string         `json:"id"`
+		Name string         `json:"name"`
+		Role contracts.Role `json:"role"`
+	}
+}
+
+func registerActorRoutes(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "get-me",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/me",
+		Summary:     "Return current authenticated actor and role",
+	}, func(ctx context.Context, _ *struct{}) (*MeOutput, error) {
+		a := actorFromCtx(ctx)
+		if a == nil {
+			return nil, huma.Error401Unauthorized("unauthorized")
+		}
+		out := &MeOutput{}
+		out.Body.ID = a.ID
+		out.Body.Name = a.Name
+		out.Body.Role = a.Role
+		return out, nil
+	})
+}
+
+type ListSpecsOutput struct {
+	Body struct {
+		Specs []store.SpecRecord `json:"specs"`
+	}
+}
+
+type GetSpecInput struct {
+	Slug string `path:"slug"`
+}
+
+type SpecOutput struct {
+	Body store.SpecRecord
+}
+
+type ApproveSpecInput struct {
+	Slug string `path:"slug"`
+	Body struct {
+		ExpectedSHA256   string `json:"expected_sha256" minLength:"8"`
+		ExpectedRevision int64  `json:"expected_revision" minimum:"1"`
+	}
+}
+
+func registerSpecRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "list-specs",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/specs",
+		Summary:     "List registered OpenSpec specifications",
+	}, func(ctx context.Context, _ *struct{}) (*ListSpecsOutput, error) {
+		specs, err := deps.Repo.ListSpecs(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list specs failed", err)
+		}
+		out := &ListSpecsOutput{}
+		out.Body.Specs = specs
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-spec",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/specs/{slug}",
+		Summary:     "Get a specification and its current Markdown body",
+	}, func(ctx context.Context, in *GetSpecInput) (*SpecOutput, error) {
+		sp, err := deps.Repo.GetSpecBySlug(ctx, in.Slug)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("spec not found")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get spec failed", err)
+		}
+		return &SpecOutput{Body: *sp}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "approve-spec",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/specs/{slug}/approve",
+		Summary:     "Approve a specification at an exact SHA-256 and revision (admin only)",
+	}, func(ctx context.Context, in *ApproveSpecInput) (*SpecOutput, error) {
+		a := actorFromCtx(ctx)
+		if a == nil || a.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("admin role required to approve specs")
+		}
+		sp, err := deps.Repo.ApproveSpec(ctx, in.Slug, in.Body.ExpectedSHA256, in.Body.ExpectedRevision, a.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("spec not found")
+		}
+		if errors.Is(err, store.ErrConflict) {
+			return nil, huma.Error409Conflict("spec revision or sha256 mismatch")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("approve spec failed", err)
+		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventSpecUpdated,
+			EntityID: sp.ID,
+			SpecID:   sp.ID,
+			Revision: sp.Revision,
+			Summary:  fmt.Sprintf("Spec %q approved by %s", sp.Slug, a.Name),
+			Payload:  map[string]any{"slug": sp.Slug, "approved_sha256": sp.ApprovedSHA256},
+		})
+		return &SpecOutput{Body: *sp}, nil
+	})
+}
+
+type SearchInput struct {
+	Q      string `query:"q" required:"true"`
+	Zone   string `query:"zone"`
+	Source string `query:"source"`
+	Limit  int    `query:"limit" default:"20"`
+}
+
+type SearchOutput struct {
+	Body struct {
+		Hits []store.SearchHit `json:"hits"`
+	}
+}
+
+func registerSearchRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "search-context",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/search",
+		Summary:     "Search active confirmed and team materials",
+	}, func(ctx context.Context, in *SearchInput) (*SearchOutput, error) {
+		hits, err := deps.Repo.SearchMaterials(ctx, store.SearchQuery{
+			Query:      in.Q,
+			Zone:       contracts.ContextZone(in.Zone),
+			SourceKind: in.Source,
+			Limit:      in.Limit,
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("search failed", err)
+		}
+		out := &SearchOutput{}
+		out.Body.Hits = hits
+		return out, nil
+	})
+}
+
+type CreateProposalInput struct {
+	Body struct {
+		SpecID string                 `json:"spec_id,omitempty"`
+		Kind   contracts.ProposalKind `json:"kind" default:"note"`
+		Title  string                 `json:"title" minLength:"1"`
+		Body   string                 `json:"body" minLength:"1"`
+	}
+}
+
+type ProposalOutput struct {
+	Body store.ProposalRecord
+}
+
+type ListProposalsInput struct {
+	Status string `query:"status"`
+}
+
+type ListProposalsOutput struct {
+	Body struct {
+		Proposals []store.ProposalRecord `json:"proposals"`
+	}
+}
+
+type ApproveProposalInput struct {
+	ID   string `path:"id"`
+	Body struct {
+		ExpectedSHA256 string `json:"expected_sha256" minLength:"8"`
+	}
+}
+
+func registerProposalRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "create-proposal",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/proposals",
+		Summary:     "Submit a pending team decision, note, or spec_delta proposal",
+	}, func(ctx context.Context, in *CreateProposalInput) (*ProposalOutput, error) {
+		a := actorFromCtx(ctx)
+		sanitized, findings := deps.Scanner.SanitizeForIngestion(in.Body.Body)
+		if len(findings) > 0 {
+			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("secret detected (%s); proposal rejected", findings[0].RuleID))
+		}
+		kind := in.Body.Kind
+		if kind == "" {
+			kind = contracts.ProposalNote
+		}
+		pr, err := deps.Repo.CreateProposal(ctx, in.Body.SpecID, a.ID, kind, in.Body.Title, sanitized)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("create proposal failed", err)
+		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventProposalCreated,
+			EntityID: pr.ID,
+			SpecID:   pr.SpecID,
+			Summary:  fmt.Sprintf("Proposal %q submitted by %s", pr.Title, a.Name),
+			Payload:  map[string]any{"proposal_id": pr.ID, "sha256": pr.BlobSHA256},
+		})
+		return &ProposalOutput{Body: *pr}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "list-proposals",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/proposals",
+		Summary:     "List team proposals",
+	}, func(ctx context.Context, in *ListProposalsInput) (*ListProposalsOutput, error) {
+		items, err := deps.Repo.ListProposals(ctx, contracts.ProposalStatus(in.Status))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list proposals failed", err)
+		}
+		out := &ListProposalsOutput{}
+		out.Body.Proposals = items
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "approve-proposal",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/proposals/{id}/approve",
+		Summary:     "Approve a pending proposal by exact SHA-256 and publish to viking://resources/team/ (admin only)",
+	}, func(ctx context.Context, in *ApproveProposalInput) (*ProposalOutput, error) {
+		a := actorFromCtx(ctx)
+		if a == nil || a.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("admin role required to approve proposals")
+		}
+		pr, err := deps.Repo.GetProposal(ctx, in.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("proposal not found")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get proposal failed", err)
+		}
+		if pr.Status != contracts.ProposalPending || pr.BlobSHA256 != in.Body.ExpectedSHA256 {
+			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
+		}
+
+		vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s.md", pr.ID)
+		prov := map[string]any{
+			"kind":        "team_proposal",
+			"proposal_id": pr.ID,
+			"author":      pr.AuthorActorID,
+			"approved_by": a.ID,
+		}
+		mat, _, err := deps.Repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+			ExternalKey:   "team:proposal:" + pr.ID,
+			Zone:          contracts.ZoneTeam,
+			VikingURI:     vikingURI,
+			Title:         pr.Title,
+			BodyText:      pr.BodyText,
+			Provenance:    prov,
+			SourceVersion: pr.BlobSHA256[:min(12, len(pr.BlobSHA256))],
+			TOC:           harness.ExtractMarkdownTOC(pr.BodyText),
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("publish team material failed", err)
+		}
+		if deps.OV != nil {
+			if err := deps.OV.PutResource(ctx, vikingURI, pr.Title, pr.BodyText, prov); err != nil {
+				return nil, huma.Error502BadGateway("publish to openviking failed", err)
+			}
+		}
+
+		approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, in.Body.ExpectedSHA256, a.ID, mat.ID)
+		if errors.Is(err, store.ErrConflict) {
+			return nil, huma.Error409Conflict("proposal concurrently modified")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("approve proposal failed", err)
+		}
+
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventContextUpdated,
+			EntityID: mat.ID,
+			SpecID:   pr.SpecID,
+			Revision: mat.Revision,
+			Summary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, pr.Title),
+			Payload:  map[string]any{"material_id": mat.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
+		})
+		return &ProposalOutput{Body: *approved}, nil
+	})
+}
+
+type SyncSourceInput struct {
+	Body struct {
+		SourceName          string `json:"source_name,omitempty"`
+		RepublishOpenViking bool   `json:"republish_openviking,omitempty"`
+	}
+}
+
+type SyncSourceOutput struct {
+	Body struct {
+		Queued      bool `json:"queued"`
+		Republished int  `json:"republished,omitempty"`
+	}
+}
+
+type ListSourcesOutput struct {
+	Body struct {
+		Sources []store.Source `json:"sources"`
+	}
+}
+
+func registerSourceRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "list-sources",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/sources",
+		Summary:     "List registered Git and Confluence Data Center sources",
+	}, func(ctx context.Context, _ *struct{}) (*ListSourcesOutput, error) {
+		srcs, err := deps.Repo.ListSources(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list sources failed", err)
+		}
+		out := &ListSourcesOutput{}
+		out.Body.Sources = srcs
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "sync-sources",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/sources/sync",
+		Summary:     "Trigger Git/Confluence sync or rebuild OpenViking projection from Postgres",
+	}, func(ctx context.Context, in *SyncSourceInput) (*SyncSourceOutput, error) {
+		out := &SyncSourceOutput{}
+		if in.Body.RepublishOpenViking {
+			mats, err := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
+			if err != nil {
+				return nil, huma.Error500InternalServerError("list active materials failed", err)
+			}
+			for _, m := range mats {
+				if deps.OV != nil {
+					if err := deps.OV.PutResource(ctx, m.VikingURI, m.Title, m.BodyText, m.Provenance); err != nil {
+						return nil, huma.Error502BadGateway("republish to openviking failed", err)
+					}
+				}
+				out.Body.Republished++
+			}
+			return out, nil
+		}
+
+		enqueue := deps.Enqueue
+		if enqueue == nil {
+			enqueue = func(c context.Context, name string) error {
+				return jobs.RunSourceSyncByName(c, deps.Repo, deps.OV, deps.Scanner, name)
+			}
+		}
+		if in.Body.SourceName != "" {
+			if err := enqueue(ctx, in.Body.SourceName); err != nil {
+				return nil, huma.Error500InternalServerError("sync source failed", err)
+			}
+		} else {
+			srcs, err := deps.Repo.ListSources(ctx)
+			if err != nil {
+				return nil, huma.Error500InternalServerError("list sources failed", err)
+			}
+			for _, s := range srcs {
+				if !s.Enabled {
+					continue
+				}
+				if err := enqueue(ctx, s.Name); err != nil {
+					return nil, huma.Error500InternalServerError("sync source failed", err)
+				}
+			}
+		}
+		out.Body.Queued = true
+		return out, nil
+	})
+}
+
+type RecordAdmissionInput struct {
+	Body contracts.Admission
+}
+
+type AdmissionOutput struct {
+	Body contracts.Admission
+}
+
+type AuditBatchInput struct {
+	Body struct {
+		Events []contracts.AuditEvent `json:"events"`
+	}
+}
+
+type AuditBatchOutput struct {
+	Body struct {
+		Accepted int `json:"accepted"`
+	}
+}
+
+func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "record-admission",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admissions",
+		Summary:     "Record deterministic Stop gate admission bound to (spec_id, spec_sha256, commit_sha)",
+	}, func(ctx context.Context, in *RecordAdmissionInput) (*AdmissionOutput, error) {
+		a := actorFromCtx(ctx)
+		adm := in.Body
+		if adm.ActorID == "" && a != nil {
+			adm.ActorID = a.ID
+		}
+		saved, err := deps.Repo.RecordAdmission(ctx, adm)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("record admission failed", err)
+		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventAdmissionRecorded,
+			EntityID: saved.ID,
+			SpecID:   saved.SpecID,
+			Summary:  fmt.Sprintf("Admission recorded for %s@%s (passed=%v)", saved.RepoName, saved.CommitSHA[:min(12, len(saved.CommitSHA))], saved.ChecksPassed),
+			Payload:  map[string]any{"commit_sha": saved.CommitSHA, "spec_sha256": saved.SpecSHA256, "passed": saved.ChecksPassed},
+		})
+		return &AdmissionOutput{Body: *saved}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "ingest-audit-batch",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/audit/batch",
+		Summary:     "Ingest redacted hook audit telemetry from harnessd",
+	}, func(ctx context.Context, in *AuditBatchInput) (*AuditBatchOutput, error) {
+		if err := deps.Repo.InsertAuditEvents(ctx, in.Body.Events); err != nil {
+			return nil, huma.Error500InternalServerError("insert audit events failed", err)
+		}
+		out := &AuditBatchOutput{}
+		out.Body.Accepted = len(in.Body.Events)
+		return out, nil
+	})
+}
+
+type EventsStreamInput struct {
+	Since       int64  `query:"since"`
+	LastEventID string `header:"Last-Event-ID"`
+	Once        bool   `query:"once"` // test helper: close stream after replaying backlog
+}
+
+func registerSSERoutes(api huma.API, deps Dependencies) {
+	sse.Register(api, huma.Operation{
+		OperationID: "stream-events",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/events",
+		Summary:     "Persistent SSE stream with Last-Event-ID replay and Postgres LISTEN/NOTIFY",
+	}, map[string]any{
+		"sdd": contracts.Event{},
+	}, func(ctx context.Context, in *EventsStreamInput, send sse.Sender) {
+		since := in.Since
+		if in.LastEventID != "" {
+			if parsed, err := strconv.ParseInt(strings.TrimSpace(in.LastEventID), 10, 64); err == nil && parsed > since {
+				since = parsed
+			}
+		}
+
+		subCh, cancelSub, err := deps.Repo.SubscribeEvents(ctx)
+		if err == nil {
+			defer cancelSub()
+		}
+
+		// Flush HTTP 200 SSE headers immediately so clients do not block on empty backlog.
+		if !in.Once {
+			if err := send(sse.Message{Comment: "connected"}); err != nil {
+				return
+			}
+		}
+
+		sendPending := func() bool {
+			events, listErr := deps.Repo.ListEventsSince(ctx, since, 200)
+			if listErr != nil {
+				return false
+			}
+			for _, ev := range events {
+				if err := send(sse.Message{
+					IDString: strconv.FormatInt(ev.Seq, 10),
+					Data:     ev,
+				}); err != nil {
+					return false
+				}
+				since = ev.Seq
+			}
+			return true
+		}
+
+		if !sendPending() || in.Once {
+			return
+		}
+
+		heartbeat := time.NewTicker(25 * time.Second)
+		defer heartbeat.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-subCh:
+				if !ok {
+					return
+				}
+				if !sendPending() {
+					return
+				}
+			case <-heartbeat.C:
+				if err := send(sse.Message{Comment: "ping"}); err != nil {
+					return
+				}
+			}
+		}
+	})
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}

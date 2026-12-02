@@ -1,0 +1,31 @@
+{
+  "hooks": [
+    {
+      "event": "before_tool",
+      "command": "/usr/local/bin/harness-hook --agent=pigo --event=before_tool",
+      "timeout": 15
+    },
+    {
+      "event": "after_tool",
+      "command": "/usr/local/bin/harness-hook --agent=pigo --event=after_tool",
+      "timeout": 15
+    },
+    {
+      "event": "turn_complete",
+      "command": "/usr/local/bin/harness-hook --agent=pigo --event=turn_complete",
+      "timeout": 120
+    }
+  ],
+  "mcp": {
+    "servers": [
+      {
+        "name": "openviking",
+        "url": "http://openviking:1933/mcp"
+      },
+      {
+        "name": "sdd-control-plane",
+        "url": "http://control-plane:8080/mcp"
+      }
+    ]
+  }
+}

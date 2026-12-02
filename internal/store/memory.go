@@ -1,0 +1,539 @@
+package store
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+// MemoryStore implements Repository in memory for fast deterministic unit and contract tests.
+type MemoryStore struct {
+	mu          sync.RWMutex
+	actors      map[string]Actor
+	sources     map[string]Source
+	materials   map[string]MaterialRecord
+	specs       map[string]SpecRecord // keyed by slug
+	proposals   map[string]ProposalRecord
+	admissions  []contracts.Admission
+	events      []contracts.Event
+	auditEvents []contracts.AuditEvent
+	nextSeq     int64
+	subs        map[int]chan int64
+	nextSubID   int
+}
+
+// NewMemoryStore creates an empty MemoryStore.
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{
+		actors:    make(map[string]Actor),
+		sources:   make(map[string]Source),
+		materials: make(map[string]MaterialRecord),
+		specs:     make(map[string]SpecRecord),
+		proposals: make(map[string]ProposalRecord),
+		subs:      make(map[int]chan int64),
+	}
+}
+
+func (m *MemoryStore) Ping(context.Context) error { return nil }
+
+func (m *MemoryStore) UpsertActor(_ context.Context, actor Actor) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if actor.CreatedAt.IsZero() {
+		actor.CreatedAt = time.Now().UTC()
+	}
+	m.actors[actor.ID] = actor
+	return nil
+}
+
+func (m *MemoryStore) GetActorByTokenHash(_ context.Context, tokenHash string) (*Actor, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, a := range m.actors {
+		if a.Active && a.TokenHash == tokenHash {
+			cp := a
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *MemoryStore) UpsertSource(_ context.Context, src Source) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, existing := range m.sources {
+		if existing.Name == src.Name {
+			src.ID = id
+			m.sources[id] = src
+			return nil
+		}
+	}
+	if src.ID == "" {
+		src.ID = uuid.NewString()
+	}
+	m.sources[src.ID] = src
+	return nil
+}
+
+func (m *MemoryStore) GetSourceByName(_ context.Context, name string) (*Source, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, src := range m.sources {
+		if src.Name == name {
+			cp := src
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *MemoryStore) ListSources(_ context.Context) ([]Source, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Source, 0, len(m.sources))
+	for _, src := range m.sources {
+		out = append(out, src)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (m *MemoryStore) RecordSourceSyncResult(_ context.Context, sourceID string, syncErr string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	src, ok := m.sources[sourceID]
+	if !ok {
+		return ErrNotFound
+	}
+	if syncErr == "" {
+		now := time.Now().UTC()
+		src.LastSyncedAt = &now
+		src.LastError = ""
+	} else {
+		src.LastError = syncErr
+	}
+	m.sources[sourceID] = src
+	return nil
+}
+
+func (m *MemoryStore) UpsertMaterial(_ context.Context, in UpsertMaterialInput) (*MaterialRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sha := HashBytes([]byte(in.BodyText))
+	now := time.Now().UTC()
+
+	for id, existing := range m.materials {
+		if existing.SourceID == in.SourceID && existing.ExternalKey == in.ExternalKey {
+			if existing.BlobSHA256 == sha {
+				cp := existing
+				return &cp, false, nil
+			}
+			existing.CurrentVersionID = uuid.NewString()
+			existing.BlobSHA256 = sha
+			existing.Title = in.Title
+			existing.BodyText = in.BodyText
+			existing.VikingURI = in.VikingURI
+			existing.Zone = in.Zone
+			existing.Exposure = contracts.ExposureActive
+			existing.Provenance = in.Provenance
+			existing.SourceVersion = in.SourceVersion
+			existing.TOC = in.TOC
+			existing.Revision++
+			existing.UpdatedAt = now
+			m.materials[id] = existing
+			cp := existing
+			return &cp, true, nil
+		}
+	}
+
+	rec := MaterialRecord{
+		ID:               uuid.NewString(),
+		SourceID:         in.SourceID,
+		ExternalKey:      in.ExternalKey,
+		Zone:             in.Zone,
+		Exposure:         contracts.ExposureActive,
+		VikingURI:        in.VikingURI,
+		CurrentVersionID: uuid.NewString(),
+		Revision:         1,
+		BlobSHA256:       sha,
+		Title:            in.Title,
+		BodyText:         in.BodyText,
+		Provenance:       in.Provenance,
+		SourceVersion:    in.SourceVersion,
+		TOC:              in.TOC,
+		UpdatedAt:        now,
+	}
+	m.materials[rec.ID] = rec
+	return &rec, true, nil
+}
+
+func (m *MemoryStore) GetMaterial(_ context.Context, id string) (*MaterialRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rec, ok := m.materials[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	cp := rec
+	return &cp, nil
+}
+
+func (m *MemoryStore) ListActiveMaterials(_ context.Context, zones []contracts.ContextZone) ([]MaterialRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	allowed := make(map[contracts.ContextZone]bool)
+	if len(zones) == 0 {
+		allowed[contracts.ZoneConfirmed] = true
+		allowed[contracts.ZoneTeam] = true
+	} else {
+		for _, z := range zones {
+			allowed[z] = true
+		}
+	}
+	out := make([]MaterialRecord, 0)
+	for _, rec := range m.materials {
+		if rec.Exposure == contracts.ExposureActive && allowed[rec.Zone] {
+			out = append(out, rec)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	return out, nil
+}
+
+func (m *MemoryStore) RevokeMaterial(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.materials[id]
+	if !ok {
+		return ErrNotFound
+	}
+	rec.Exposure = contracts.ExposureRevoked
+	rec.Revision++
+	rec.UpdatedAt = time.Now().UTC()
+	m.materials[id] = rec
+	return nil
+}
+
+func (m *MemoryStore) SearchMaterials(_ context.Context, q SearchQuery) ([]SearchHit, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	needle := strings.ToLower(strings.TrimSpace(q.Query))
+	if needle == "" {
+		return []SearchHit{}, nil
+	}
+	terms := strings.Fields(needle)
+	hits := make([]SearchHit, 0)
+	for _, rec := range m.materials {
+		if rec.Exposure != contracts.ExposureActive {
+			continue
+		}
+		if rec.Zone != contracts.ZoneConfirmed && rec.Zone != contracts.ZoneTeam {
+			continue
+		}
+		if q.Zone != "" && rec.Zone != q.Zone {
+			continue
+		}
+		if q.SourceKind != "" {
+			src, ok := m.sources[rec.SourceID]
+			if !ok || src.Kind != q.SourceKind {
+				continue
+			}
+		}
+		extLower := strings.ToLower(rec.ExternalKey)
+		titleLower := strings.ToLower(rec.Title)
+		bodyLower := strings.ToLower(rec.BodyText)
+		var score float64
+		if strings.Contains(extLower, needle) || strings.Contains(titleLower, needle) {
+			score += 10.0
+		}
+		for _, t := range terms {
+			if strings.Contains(titleLower, t) {
+				score += 3.0
+			}
+			if strings.Contains(bodyLower, t) {
+				score += 1.0
+			}
+		}
+		if score == 0 {
+			continue
+		}
+		snippet := rec.BodyText
+		if len(snippet) > 400 {
+			snippet = snippet[:400]
+		}
+		hits = append(hits, SearchHit{
+			MaterialID:    rec.ID,
+			ExternalKey:   rec.ExternalKey,
+			Zone:          rec.Zone,
+			VikingURI:     rec.VikingURI,
+			Title:         rec.Title,
+			Snippet:       snippet,
+			BlobSHA256:    rec.BlobSHA256,
+			SourceVersion: rec.SourceVersion,
+			Score:         score,
+		})
+	}
+	sort.Slice(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
+	limit := q.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	return hits, nil
+}
+
+func (m *MemoryStore) UpsertSpec(_ context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	existing, ok := m.specs[slug]
+	if !ok {
+		rec := SpecRecord{
+			ID:               uuid.NewString(),
+			Slug:             slug,
+			Title:            title,
+			SourceMaterialID: materialID,
+			CurrentSHA256:    sha256Hex,
+			Status:           contracts.SpecDraft,
+			Revision:         1,
+			UpdatedAt:        now,
+		}
+		if mat, ok := m.materials[materialID]; ok {
+			rec.BodyText = mat.BodyText
+		}
+		m.specs[slug] = rec
+		return &rec, true, nil
+	}
+	changed := existing.CurrentSHA256 != sha256Hex
+	if changed {
+		existing.Title = title
+		if materialID != "" {
+			existing.SourceMaterialID = materialID
+		}
+		existing.CurrentSHA256 = sha256Hex
+		existing.Revision++
+		existing.UpdatedAt = now
+		if mat, ok := m.materials[existing.SourceMaterialID]; ok {
+			existing.BodyText = mat.BodyText
+		}
+		m.specs[slug] = existing
+	}
+	cp := existing
+	return &cp, changed, nil
+}
+
+func (m *MemoryStore) GetSpecBySlug(_ context.Context, slug string) (*SpecRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rec, ok := m.specs[slug]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if mat, ok := m.materials[rec.SourceMaterialID]; ok {
+		rec.BodyText = mat.BodyText
+	}
+	cp := rec
+	return &cp, nil
+}
+
+func (m *MemoryStore) ListSpecs(_ context.Context) ([]SpecRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]SpecRecord, 0, len(m.specs))
+	for _, rec := range m.specs {
+		out = append(out, rec)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	return out, nil
+}
+
+func (m *MemoryStore) ApproveSpec(_ context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.specs[slug]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if rec.CurrentSHA256 != expectedSHA256 || rec.Revision != expectedRevision {
+		return nil, ErrConflict
+	}
+	now := time.Now().UTC()
+	rec.Status = contracts.SpecApproved
+	rec.ApprovedSHA256 = rec.CurrentSHA256
+	rec.ApprovedBy = approverID
+	rec.ApprovedAt = &now
+	rec.Revision++
+	rec.UpdatedAt = now
+	m.specs[slug] = rec
+	cp := rec
+	return &cp, nil
+}
+
+func (m *MemoryStore) CreateProposal(_ context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string) (*ProposalRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := ProposalRecord{
+		ID:            uuid.NewString(),
+		SpecID:        specID,
+		AuthorActorID: authorID,
+		Kind:          kind,
+		Title:         title,
+		BlobSHA256:    HashBytes([]byte(body)),
+		BodyText:      body,
+		Status:        contracts.ProposalPending,
+		CreatedAt:     time.Now().UTC(),
+	}
+	m.proposals[rec.ID] = rec
+	return &rec, nil
+}
+
+func (m *MemoryStore) GetProposal(_ context.Context, id string) (*ProposalRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rec, ok := m.proposals[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	cp := rec
+	return &cp, nil
+}
+
+func (m *MemoryStore) ListProposals(_ context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]ProposalRecord, 0)
+	for _, rec := range m.proposals {
+		if status != "" && rec.Status != status {
+			continue
+		}
+		out = append(out, rec)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out, nil
+}
+
+func (m *MemoryStore) ApproveProposal(_ context.Context, id, expectedSHA256, reviewerID, publishedMaterialID string) (*ProposalRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.proposals[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if rec.Status != contracts.ProposalPending || rec.BlobSHA256 != expectedSHA256 {
+		return nil, ErrConflict
+	}
+	now := time.Now().UTC()
+	rec.Status = contracts.ProposalApproved
+	rec.ReviewedBy = reviewerID
+	rec.ReviewedAt = &now
+	rec.PublishedMaterialID = publishedMaterialID
+	m.proposals[id] = rec
+	cp := rec
+	return &cp, nil
+}
+
+func (m *MemoryStore) RecordAdmission(_ context.Context, adm contracts.Admission) (*contracts.Admission, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if adm.ID == "" {
+		adm.ID = uuid.NewString()
+	}
+	if adm.CreatedAt.IsZero() {
+		adm.CreatedAt = time.Now().UTC()
+	}
+	m.admissions = append(m.admissions, adm)
+	return &adm, nil
+}
+
+func (m *MemoryStore) ListAdmissionsBySpec(_ context.Context, specID string, limit int) ([]contracts.Admission, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]contracts.Admission, 0)
+	for i := len(m.admissions) - 1; i >= 0; i-- {
+		if specID != "" && m.admissions[i].SpecID != specID {
+			continue
+		}
+		out = append(out, m.admissions[i])
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) AppendEvent(_ context.Context, ev contracts.Event) (contracts.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextSeq++
+	ev.Seq = m.nextSeq
+	if ev.CreatedAt.IsZero() {
+		ev.CreatedAt = time.Now().UTC()
+	}
+	m.events = append(m.events, ev)
+	for _, ch := range m.subs {
+		select {
+		case ch <- ev.Seq:
+		default:
+		}
+	}
+	return ev, nil
+}
+
+func (m *MemoryStore) ListEventsSince(_ context.Context, sinceSeq int64, limit int) ([]contracts.Event, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	out := make([]contracts.Event, 0)
+	for _, ev := range m.events {
+		if ev.Seq > sinceSeq {
+			out = append(out, ev)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) SubscribeEvents(_ context.Context) (<-chan int64, func(), error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextSubID++
+	id := m.nextSubID
+	ch := make(chan int64, 64)
+	m.subs[id] = ch
+	cancel := func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if existing, ok := m.subs[id]; ok {
+			delete(m.subs, id)
+			close(existing)
+		}
+	}
+	return ch, cancel, nil
+}
+
+func (m *MemoryStore) InsertAuditEvents(_ context.Context, events []contracts.AuditEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.auditEvents = append(m.auditEvents, events...)
+	return nil
+}
+
+// AuditEvents returns a snapshot of recorded audit events (for tests).
+func (m *MemoryStore) AuditEvents() []contracts.AuditEvent {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	cp := make([]contracts.AuditEvent, len(m.auditEvents))
+	copy(cp, m.auditEvents)
+	return cp
+}

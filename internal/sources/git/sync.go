@@ -1,0 +1,232 @@
+// Package gitsource synchronizes allowlisted Markdown documentation and OpenSpec
+// specifications from Git repositories using the native git CLI.
+package gitsource
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os/exec"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+// Config describes a registered Git repository source.
+type Config struct {
+	RepoName  string   `json:"repo_name"`
+	LocalPath string   `json:"local_path"`
+	Branch    string   `json:"branch"`
+	Allowlist []string `json:"allowlist"` // e.g. ["AGENTS.md", "docs/", "openspec/"]
+}
+
+// SyncSummary reports files processed during one Git sync run.
+type SyncSummary struct {
+	CommitSHA     string
+	SyncedFiles   int
+	UpdatedSpecs  int
+	BlockedSecret int
+}
+
+// Sync reads allowlisted files at the target branch's exact commit_sha,
+// runs fail-closed secret scanning and PII redaction, persists versions in Postgres,
+// publishes to OpenViking viking://resources/{git,specs}/, and emits drift events.
+func Sync(
+	ctx context.Context,
+	repo store.Repository,
+	ov openviking.Publisher,
+	scanner *harness.Scanner,
+	sourceID string,
+	cfg Config,
+) (*SyncSummary, error) {
+	if cfg.LocalPath == "" {
+		return nil, fmt.Errorf("git source local_path is required")
+	}
+	ref := cfg.Branch
+	if ref == "" {
+		ref = "HEAD"
+	}
+	commitSHA, err := gitOut(ctx, cfg.LocalPath, "rev-parse", ref)
+	if err != nil {
+		_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+		return nil, fmt.Errorf("resolve git ref %q: %w", ref, err)
+	}
+	commitSHA = strings.TrimSpace(commitSHA)
+
+	treeOut, err := gitOut(ctx, cfg.LocalPath, "ls-tree", "-r", "--name-only", commitSHA)
+	if err != nil {
+		_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+		return nil, fmt.Errorf("git ls-tree: %w", err)
+	}
+
+	allowlist := cfg.Allowlist
+	if len(allowlist) == 0 {
+		allowlist = []string{"AGENTS.md", "README.md", "docs/", "openspec/", "specs/"}
+	}
+
+	summary := &SyncSummary{CommitSHA: commitSHA}
+	for _, rel := range strings.Split(treeOut, "\n") {
+		rel = strings.TrimSpace(rel)
+		if rel == "" || !strings.HasSuffix(strings.ToLower(rel), ".md") {
+			continue
+		}
+		if !matchesAllowlist(rel, allowlist) {
+			continue
+		}
+
+		rawBody, err := gitOut(ctx, cfg.LocalPath, "show", fmt.Sprintf("%s:%s", commitSHA, rel))
+		if err != nil {
+			continue
+		}
+
+		sanitized, findings := scanner.SanitizeForIngestion(rawBody)
+		if len(findings) > 0 {
+			summary.BlockedSecret++
+			_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+				OccurredAt: time.Now().UTC(),
+				ActorID:    "system:git-sync",
+				AgentKind:  "sync",
+				SessionID:  sourceID,
+				Phase:      contracts.PhaseSpec,
+				HookEvent:  "source.ingest",
+				Decision:   "deny",
+				Reason:     fmt.Sprintf("secret blocked (%s)", findings[0].RuleID),
+				FilePath:   rel,
+			}})
+			continue
+		}
+
+		title := extractFirstHeading(sanitized, path.Base(rel))
+		toc := harness.ExtractMarkdownTOC(sanitized)
+		specSlug := detectOpenSpecSlug(rel)
+
+		vikingURI := fmt.Sprintf("viking://resources/git/%s/%s", cfg.RepoName, rel)
+		if specSlug != "" {
+			vikingURI = fmt.Sprintf("viking://resources/specs/%s/%s", specSlug, path.Base(rel))
+		}
+		prov := map[string]any{
+			"kind":       "git",
+			"repo":       cfg.RepoName,
+			"branch":     ref,
+			"path":       rel,
+			"commit_sha": commitSHA,
+		}
+
+		mat, changed, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+			SourceID:      sourceID,
+			ExternalKey:   fmt.Sprintf("git:%s:%s", cfg.RepoName, rel),
+			Zone:          contracts.ZoneConfirmed,
+			VikingURI:     vikingURI,
+			Title:         title,
+			BodyText:      sanitized,
+			Provenance:    prov,
+			SourceVersion: commitSHA,
+			TOC:           toc,
+		})
+		if err != nil {
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+			return nil, err
+		}
+		summary.SyncedFiles++
+
+		if changed && ov != nil {
+			if err := ov.PutResource(ctx, vikingURI, title, sanitized, prov); err != nil {
+				_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+				return nil, fmt.Errorf("publish to openviking: %w", err)
+			}
+		}
+
+		if specSlug != "" && strings.HasSuffix(rel, "/spec.md") {
+			sp, specChanged, err := repo.UpsertSpec(ctx, specSlug, title, mat.ID, mat.BlobSHA256)
+			if err != nil {
+				return nil, err
+			}
+			if specChanged {
+				summary.UpdatedSpecs++
+				_, _ = repo.AppendEvent(ctx, contracts.Event{
+					Kind:     contracts.EventSpecUpdated,
+					EntityID: sp.ID,
+					SpecID:   sp.ID,
+					Revision: sp.Revision,
+					Summary:  fmt.Sprintf("Spec %q updated at commit %s", sp.Slug, commitSHA[:min(12, len(commitSHA))]),
+					Payload: map[string]any{
+						"slug":           sp.Slug,
+						"current_sha256": sp.CurrentSHA256,
+						"commit_sha":     commitSHA,
+						"viking_uri":     vikingURI,
+					},
+				})
+			}
+		} else if changed {
+			_, _ = repo.AppendEvent(ctx, contracts.Event{
+				Kind:     contracts.EventContextUpdated,
+				EntityID: mat.ID,
+				Revision: mat.Revision,
+				Summary:  fmt.Sprintf("Git doc %s/%s updated (%s)", cfg.RepoName, rel, commitSHA[:min(12, len(commitSHA))]),
+				Payload: map[string]any{
+					"viking_uri": vikingURI,
+					"commit_sha": commitSHA,
+				},
+			})
+		}
+	}
+
+	_ = repo.RecordSourceSyncResult(ctx, sourceID, "")
+	return summary, nil
+}
+
+func matchesAllowlist(rel string, allowlist []string) bool {
+	for _, entry := range allowlist {
+		entry = strings.TrimPrefix(strings.TrimSpace(entry), "./")
+		if entry == "" {
+			continue
+		}
+		if strings.HasSuffix(entry, "/") {
+			if strings.HasPrefix(rel, entry) {
+				return true
+			}
+		} else if rel == entry {
+			return true
+		}
+	}
+	return false
+}
+
+// detectOpenSpecSlug extracts "<capability>" from openspec/specs/<capability>/spec.md
+// or openspec/changes/<change>/specs/<capability>/spec.md.
+func detectOpenSpecSlug(rel string) string {
+	parts := strings.Split(rel, "/")
+	for i := 0; i+2 < len(parts); i++ {
+		if parts[i] == "specs" && parts[i+2] == "spec.md" {
+			return parts[i+1]
+		}
+	}
+	return ""
+}
+
+func extractFirstHeading(md, fallback string) string {
+	for _, line := range strings.Split(md, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "# ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "# "))
+		}
+	}
+	return fallback
+}
+
+func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %v: %w (%s)", args, err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.String(), nil
+}

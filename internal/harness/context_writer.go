@@ -1,0 +1,339 @@
+package harness
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+)
+
+const (
+	shardThresholdBytes = 12 * 1024
+	maxMaterialBytes    = 120 * 1024
+)
+
+// ContextMaterial is a materialized document placed under .context/materials/.
+type ContextMaterial struct {
+	Ref       string
+	Title     string
+	Source    string
+	VikingURI string
+	SHA256    string
+	Body      string
+}
+
+// BriefInput holds all inputs needed to materialize .context/ inside a worktree.
+type BriefInput struct {
+	WorktreeRoot string
+	SessionID    string
+	Phase        contracts.SDDPhase
+	SpecSlug     string
+	SpecTitle    string
+	SpecSHA256   string
+	SpecBody     string
+	SpecDrifted  bool
+	LatestSeq    int64
+	DeltaSummary string
+	Materials    []ContextMaterial
+}
+
+// BriefResult summarizes the written .context/ files.
+type BriefResult struct {
+	BriefPath     string
+	SpecPath      string
+	MaterialsDir  string
+	MaterialCount int
+	ShardedCount  int
+}
+
+var nonSlugRe = regexp.MustCompile(`[^a-z0-9а-яё_-]+`)
+
+// ExtractMarkdownTOC parses headings via goldmark to build an L1 navigation TOC.
+func ExtractMarkdownTOC(markdown string) []contracts.TOCEntry {
+	src := []byte(markdown)
+	doc := goldmark.DefaultParser().Parse(text.NewReader(src))
+	var entries []contracts.TOCEntry
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		h, ok := n.(*ast.Heading)
+		if !ok {
+			return ast.WalkContinue, nil
+		}
+		var buf bytes.Buffer
+		for c := h.FirstChild(); c != nil; c = c.NextSibling() {
+			if seg, ok := c.(*ast.Text); ok {
+				buf.Write(seg.Segment.Value(src))
+			} else if code, ok := c.(*ast.CodeSpan); ok {
+				for cc := code.FirstChild(); cc != nil; cc = cc.NextSibling() {
+					if seg, ok := cc.(*ast.Text); ok {
+						buf.Write(seg.Segment.Value(src))
+					}
+				}
+			}
+		}
+		title := strings.TrimSpace(buf.String())
+		if title == "" {
+			return ast.WalkContinue, nil
+		}
+		lineNum := 1
+		if h.Lines() != nil && h.Lines().Len() > 0 {
+			offset := h.Lines().At(0).Start
+			lineNum = bytes.Count(src[:offset], []byte("\n")) + 1
+		}
+		entries = append(entries, contracts.TOCEntry{
+			Level: h.Level,
+			Title: title,
+			Slug:  slugify(title),
+			Line:  lineNum,
+		})
+		return ast.WalkContinue, nil
+	})
+	return entries
+}
+
+// MaterializeContext writes .context/{brief.md,spec.md,materials/} inside the worktree
+// and registers .context/ in .git/info/exclude so git status remains clean.
+func MaterializeContext(in BriefInput) (*BriefResult, error) {
+	if in.WorktreeRoot == "" {
+		return nil, fmt.Errorf("worktree root is required")
+	}
+	if err := EnsureGitExclude(in.WorktreeRoot, ".context/"); err != nil {
+		return nil, fmt.Errorf("ensure git exclude: %w", err)
+	}
+
+	ctxDir := filepath.Join(in.WorktreeRoot, ".context")
+	matDir := filepath.Join(ctxDir, "materials")
+	if err := os.RemoveAll(matDir); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(matDir, 0o755); err != nil {
+		return nil, err
+	}
+
+	specPath := filepath.Join(ctxDir, "spec.md")
+	if in.SpecBody != "" {
+		if err := os.WriteFile(specPath, []byte(in.SpecBody), 0o644); err != nil {
+			return nil, err
+		}
+	}
+
+	shardedCount := 0
+	var indexLines []string
+	for i, m := range in.Materials {
+		num := fmt.Sprintf("%02d", i+1)
+		base := fmt.Sprintf("%s-%s", num, slugify(m.Title))
+		body := truncateUTF8(m.Body, maxMaterialBytes)
+		relFile := filepath.Join(".context", "materials", base+".md")
+		absFile := filepath.Join(in.WorktreeRoot, relFile)
+
+		header := fmt.Sprintf("# %s\n\n- Source: %s\n- Viking URI: %s\n- SHA-256: %s\n\n", m.Title, m.Source, m.VikingURI, m.SHA256)
+		if len(body) > shardThresholdBytes {
+			shards := splitByH2(body)
+			if len(shards) > 1 {
+				shardedCount++
+				shardDir := filepath.Join(matDir, base+".shards")
+				if err := os.MkdirAll(shardDir, 0o755); err != nil {
+					return nil, err
+				}
+				var tocBuf strings.Builder
+				tocBuf.WriteString(header)
+				tocBuf.WriteString("## Shards (L1 Index)\n\n")
+				for si, sh := range shards {
+					sName := fmt.Sprintf("%02d-%s.md", si+1, slugify(sh.title))
+					sAbs := filepath.Join(shardDir, sName)
+					if err := os.WriteFile(sAbs, []byte(sh.content), 0o644); err != nil {
+						return nil, err
+					}
+					fmt.Fprintf(&tocBuf, "- [%s](%s/%s) (%d bytes)\n", sh.title, base+".shards", sName, len(sh.content))
+				}
+				if err := os.WriteFile(absFile, []byte(tocBuf.String()), 0o644); err != nil {
+					return nil, err
+				}
+				indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (sharded: %d sections, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(shards), shortSHA(m.SHA256)))
+				continue
+			}
+		}
+
+		if err := os.WriteFile(absFile, []byte(header+body+"\n"), 0o644); err != nil {
+			return nil, err
+		}
+		indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (%d bytes, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(body), shortSHA(m.SHA256)))
+	}
+
+	var brief strings.Builder
+	brief.WriteString("# SDD Harness Context Brief\n\n")
+	fmt.Fprintf(&brief, "- Session: `%s`\n", in.SessionID)
+	fmt.Fprintf(&brief, "- Phase: `%s`\n", in.Phase)
+	fmt.Fprintf(&brief, "- Synced Event Seq: `%d`\n", in.LatestSeq)
+	fmt.Fprintf(&brief, "- Updated At: `%s`\n", time.Now().UTC().Format(time.RFC3339))
+	if in.SpecSlug != "" {
+		fmt.Fprintf(&brief, "- Pinned Spec: `%s` (%s) sha256=`%s`\n", in.SpecSlug, in.SpecTitle, in.SpecSHA256)
+		brief.WriteString("- Spec File: `.context/spec.md`\n")
+	}
+	if in.SpecDrifted {
+		brief.WriteString("\n## WARNING: SPEC DRIFT DETECTED\n\nThe pinned specification has a newer revision in control-plane. Review `.context/spec.md` and re-align before finalizing implementation.\n")
+	}
+	if in.DeltaSummary != "" {
+		brief.WriteString("\n## Latest Team Update\n\n")
+		brief.WriteString(in.DeltaSummary)
+		brief.WriteString("\n")
+	}
+	brief.WriteString("\n## Materialized Context Files\n\n")
+	if len(indexLines) == 0 {
+		brief.WriteString("(none)\n")
+	} else {
+		brief.WriteString(strings.Join(indexLines, "\n"))
+		brief.WriteString("\n")
+	}
+
+	briefPath := filepath.Join(ctxDir, "brief.md")
+	if err := os.WriteFile(briefPath, []byte(brief.String()), 0o644); err != nil {
+		return nil, err
+	}
+	return &BriefResult{
+		BriefPath:     briefPath,
+		SpecPath:      specPath,
+		MaterialsDir:  matDir,
+		MaterialCount: len(in.Materials),
+		ShardedCount:  shardedCount,
+	}, nil
+}
+
+// EnsureGitExclude appends an entry to the repository or linked worktree's info/exclude file.
+func EnsureGitExclude(worktreeRoot, entry string) error {
+	excludePath, err := resolveGitExcludePath(worktreeRoot)
+	if err != nil || excludePath == "" {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(excludePath), 0o755); err != nil {
+		return err
+	}
+	existing, _ := os.ReadFile(excludePath)
+	for _, line := range strings.Split(string(existing), "\n") {
+		if strings.TrimSpace(line) == entry {
+			return nil
+		}
+	}
+	var buf bytes.Buffer
+	buf.Write(existing)
+	if len(existing) > 0 && !bytes.HasSuffix(existing, []byte("\n")) {
+		buf.WriteByte('\n')
+	}
+	buf.WriteString(entry)
+	buf.WriteString("\n")
+	return os.WriteFile(excludePath, buf.Bytes(), 0o644)
+}
+
+func resolveGitExcludePath(worktreeRoot string) (string, error) {
+	dotGit := filepath.Join(worktreeRoot, ".git")
+	info, err := os.Stat(dotGit)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	if info.IsDir() {
+		return filepath.Join(dotGit, "info", "exclude"), nil
+	}
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "gitdir:") {
+			gitDir := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+			if !filepath.IsAbs(gitDir) {
+				gitDir = filepath.Join(worktreeRoot, gitDir)
+			}
+			commonFile := filepath.Join(gitDir, "commondir")
+			if commonRaw, err := os.ReadFile(commonFile); err == nil {
+				common := strings.TrimSpace(string(commonRaw))
+				if common != "" {
+					if !filepath.IsAbs(common) {
+						common = filepath.Join(gitDir, common)
+					}
+					return filepath.Join(common, "info", "exclude"), nil
+				}
+			}
+			return filepath.Join(gitDir, "info", "exclude"), nil
+		}
+	}
+	return "", nil
+}
+
+type mdShard struct {
+	title   string
+	content string
+}
+
+func splitByH2(body string) []mdShard {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	var shards []mdShard
+	var curTitle string
+	var curLines []string
+	inFence := false
+
+	flush := func() {
+		if len(curLines) == 0 {
+			return
+		}
+		t := curTitle
+		if t == "" {
+			t = "overview"
+		}
+		shards = append(shards, mdShard{title: t, content: strings.TrimSpace(strings.Join(curLines, "\n")) + "\n"})
+		curLines = nil
+	}
+
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+		}
+		if !inFence && strings.HasPrefix(line, "## ") {
+			flush()
+			curTitle = strings.TrimSpace(strings.TrimPrefix(line, "## "))
+		}
+		curLines = append(curLines, line)
+	}
+	flush()
+	return shards
+}
+
+func slugify(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = nonSlugRe.ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-")
+	if len(s) > 48 {
+		s = s[:48]
+	}
+	if s == "" {
+		return "item"
+	}
+	return s
+}
+
+func shortSHA(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	return s[:maxBytes] + "\n\n... (truncated)\n"
+}

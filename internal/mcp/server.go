@@ -1,0 +1,179 @@
+// Package sddmcp exposes control-plane SDD capabilities over Streamable HTTP MCP (/mcp).
+package sddmcp
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+type actorContextKey struct{}
+
+// WithActor attaches an authenticated actor to the request context for MCP tool calls.
+func WithActor(ctx context.Context, actor *store.Actor) context.Context {
+	return context.WithValue(ctx, actorContextKey{}, actor)
+}
+
+func actorFromContext(ctx context.Context) *store.Actor {
+	if a, ok := ctx.Value(actorContextKey{}).(*store.Actor); ok {
+		return a
+	}
+	return nil
+}
+
+type getSpecIn struct {
+	Slug string `json:"slug" jsonschema:"OpenSpec capability slug"`
+}
+
+type getSpecOut struct {
+	ID             string `json:"id"`
+	Slug           string `json:"slug"`
+	Title          string `json:"title"`
+	Status         string `json:"status"`
+	CurrentSHA256  string `json:"current_sha256"`
+	ApprovedSHA256 string `json:"approved_sha256,omitempty"`
+	Revision       int64  `json:"revision"`
+	Body           string `json:"body"`
+}
+
+type searchIn struct {
+	Query string `json:"query" jsonschema:"Search query (exact ticket ID or Russian/English terms)"`
+	Zone  string `json:"zone,omitempty" jsonschema:"Optional context zone filter: confirmed or team"`
+	Limit int    `json:"limit,omitempty" jsonschema:"Max hits (default 10)"`
+}
+
+type searchOut struct {
+	Hits []store.SearchHit `json:"hits"`
+}
+
+type listDecisionsIn struct {
+	Limit int `json:"limit,omitempty" jsonschema:"Max decisions to return"`
+}
+
+type listDecisionsOut struct {
+	Decisions []store.MaterialRecord `json:"decisions"`
+}
+
+type proposeNoteIn struct {
+	SpecID string `json:"spec_id,omitempty" jsonschema:"Optional spec ID this note relates to"`
+	Kind   string `json:"kind,omitempty" jsonschema:"Proposal kind: decision, note, or spec_delta"`
+	Title  string `json:"title" jsonschema:"Concise title for the proposed team note"`
+	Body   string `json:"body" jsonschema:"Markdown body of the proposal"`
+}
+
+type proposeNoteOut struct {
+	ProposalID string `json:"proposal_id"`
+	Status     string `json:"status"`
+	BlobSHA256 string `json:"blob_sha256"`
+	Message    string `json:"message"`
+}
+
+// NewHandler builds a Streamable HTTP MCP handler backed by Repository.
+// Agents can read approved context and file proposals, but NEVER publish directly to shared resources.
+func NewHandler(repo store.Repository, scanner *harness.Scanner) http.Handler {
+	server := mcp.NewServer(&mcp.Implementation{
+		Name:    "sdd-harness-control-plane",
+		Version: "0.1.0",
+	}, nil)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "sdd_get_spec",
+		Description: "Fetch a canonical OpenSpec specification, approval status, SHA-256, and Markdown body by slug.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getSpecIn) (*mcp.CallToolResult, getSpecOut, error) {
+		sp, err := repo.GetSpecBySlug(ctx, strings.TrimSpace(in.Slug))
+		if err != nil {
+			return nil, getSpecOut{}, err
+		}
+		return nil, getSpecOut{
+			ID:             sp.ID,
+			Slug:           sp.Slug,
+			Title:          sp.Title,
+			Status:         string(sp.Status),
+			CurrentSHA256:  sp.CurrentSHA256,
+			ApprovedSHA256: sp.ApprovedSHA256,
+			Revision:       sp.Revision,
+			Body:           sp.BodyText,
+		}, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "sdd_search_context",
+		Description: "Search active confirmed and team materials using exact IDs and Russian full-text search.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, searchOut, error) {
+		limit := in.Limit
+		if limit <= 0 {
+			limit = 10
+		}
+		hits, err := repo.SearchMaterials(ctx, store.SearchQuery{
+			Query: in.Query,
+			Zone:  contracts.ContextZone(in.Zone),
+			Limit: limit,
+		})
+		if err != nil {
+			return nil, searchOut{}, err
+		}
+		return nil, searchOut{Hits: hits}, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "sdd_list_decisions",
+		Description: "List active team-approved decisions and notes published under viking://resources/team/.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listDecisionsIn) (*mcp.CallToolResult, listDecisionsOut, error) {
+		mats, err := repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneTeam})
+		if err != nil {
+			return nil, listDecisionsOut{}, err
+		}
+		if in.Limit > 0 && len(mats) > in.Limit {
+			mats = mats[:in.Limit]
+		}
+		return nil, listDecisionsOut{Decisions: mats}, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "sdd_propose_note",
+		Description: "Submit a pending team decision, note, or spec_delta proposal for human SHA-256 approval.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in proposeNoteIn) (*mcp.CallToolResult, proposeNoteOut, error) {
+		actor := actorFromContext(ctx)
+		if actor == nil {
+			return nil, proposeNoteOut{}, fmt.Errorf("unauthorized")
+		}
+		if actor.Role == contracts.RoleViewer {
+			return nil, proposeNoteOut{}, fmt.Errorf("viewer role cannot create proposals")
+		}
+		sanitized, findings := scanner.SanitizeForIngestion(in.Body)
+		if len(findings) > 0 {
+			return nil, proposeNoteOut{}, fmt.Errorf("secret detected (%s); proposal rejected fail-closed", findings[0].RuleID)
+		}
+		kind := contracts.ProposalKind(in.Kind)
+		if kind == "" {
+			kind = contracts.ProposalNote
+		}
+		pr, err := repo.CreateProposal(ctx, in.SpecID, actor.ID, kind, strings.TrimSpace(in.Title), sanitized)
+		if err != nil {
+			return nil, proposeNoteOut{}, err
+		}
+		_, _ = repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventProposalCreated,
+			EntityID: pr.ID,
+			SpecID:   pr.SpecID,
+			Summary:  fmt.Sprintf("Proposal %q submitted by %s", pr.Title, actor.Name),
+			Payload:  map[string]any{"proposal_id": pr.ID, "sha256": pr.BlobSHA256},
+		})
+		return nil, proposeNoteOut{
+			ProposalID: pr.ID,
+			Status:     string(pr.Status),
+			BlobSHA256: pr.BlobSHA256,
+			Message:    "Proposal stored as pending; requires admin SHA-256 approval before publishing to viking://resources/team/.",
+		}, nil
+	})
+
+	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
+		return server
+	}, &mcp.StreamableHTTPOptions{Stateless: true})
+}

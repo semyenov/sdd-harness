@@ -1,0 +1,173 @@
+// Command control-plane runs the Huma v2 OpenAPI 3.1 REST API, persistent SSE stream,
+// Streamable HTTP MCP server (/mcp), and River Git/Confluence DC sync workers.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/caarlos0/env/v11"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/sdd-harness/sdd-harness/internal/api"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/jobs"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+type config struct {
+	ListenAddr       string        `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
+	DatabaseURL      string        `env:"DATABASE_URL,required"`
+	OpenVikingURL    string        `env:"OPENVIKING_URL" envDefault:"http://openviking:1933"`
+	OpenVikingAPIKey string        `env:"OPENVIKING_API_KEY"`
+	SyncInterval     time.Duration `env:"SYNC_INTERVAL" envDefault:"2m"`
+	BootstrapActors  string        `env:"BOOTSTRAP_ACTORS"`  // JSON array: [{"id","name","role","token"}]
+	BootstrapSources string        `env:"BOOTSTRAP_SOURCES"` // JSON array: [{"name","kind","config"}]
+}
+
+type bootstrapActor struct {
+	ID    string         `json:"id"`
+	Name  string         `json:"name"`
+	Role  contracts.Role `json:"role"`
+	Token string         `json:"token"`
+}
+
+type bootstrapSource struct {
+	Name   string         `json:"name"`
+	Kind   string         `json:"kind"`
+	Config map[string]any `json:"config"`
+}
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
+	var cfg config
+	if err := env.Parse(&cfg); err != nil {
+		logger.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("connect postgres", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	if err := store.RunMigrations(ctx, pool); err != nil {
+		logger.Error("run migrations", "err", err)
+		os.Exit(1)
+	}
+
+	pgStore := store.NewPGStore(pool)
+	seedBootstrap(ctx, logger, pgStore, cfg)
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		logger.Error("init secret scanner", "err", err)
+		os.Exit(1)
+	}
+
+	ovClient := openviking.NewClient(cfg.OpenVikingURL, cfg.OpenVikingAPIKey)
+	riverClient, err := jobs.NewRiverClient(pool, pgStore, ovClient, scanner, cfg.SyncInterval)
+	if err != nil {
+		logger.Error("init river client", "err", err)
+		os.Exit(1)
+	}
+	if err := riverClient.Start(ctx); err != nil {
+		logger.Error("start river workers", "err", err)
+		os.Exit(1)
+	}
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = riverClient.Stop(shutCtx)
+	}()
+
+	router, _ := api.NewRouter(api.Dependencies{
+		Repo:    pgStore,
+		OV:      ovClient,
+		Scanner: scanner,
+		Enqueue: func(c context.Context, sourceName string) error {
+			_, err := riverClient.Insert(c, jobs.SyncSourceArgs{SourceName: sourceName}, nil)
+			return err
+		},
+		Version: "0.1.0",
+	})
+
+	srv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	}()
+
+	logger.Info("control-plane listening", "addr", cfg.ListenAddr, "openviking", cfg.OpenVikingURL)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Error("http server error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func seedBootstrap(ctx context.Context, logger *slog.Logger, repo store.Repository, cfg config) {
+	if cfg.BootstrapActors != "" {
+		var actors []bootstrapActor
+		if err := json.Unmarshal([]byte(cfg.BootstrapActors), &actors); err != nil {
+			logger.Warn("parse BOOTSTRAP_ACTORS failed", "err", err)
+		} else {
+			for _, a := range actors {
+				if a.ID == "" || a.Token == "" {
+					continue
+				}
+				if err := repo.UpsertActor(ctx, store.Actor{
+					ID:        a.ID,
+					Name:      a.Name,
+					Role:      a.Role,
+					TokenHash: store.HashToken(a.Token),
+					Active:    true,
+				}); err != nil {
+					logger.Warn("seed actor failed", "id", a.ID, "err", err)
+				}
+			}
+		}
+	}
+
+	if cfg.BootstrapSources != "" {
+		var sources []bootstrapSource
+		if err := json.Unmarshal([]byte(cfg.BootstrapSources), &sources); err != nil {
+			logger.Warn("parse BOOTSTRAP_SOURCES failed", "err", err)
+		} else {
+			for _, s := range sources {
+				if s.Name == "" || s.Kind == "" {
+					continue
+				}
+				if err := repo.UpsertSource(ctx, store.Source{
+					Name:    s.Name,
+					Kind:    s.Kind,
+					Config:  s.Config,
+					Enabled: true,
+				}); err != nil {
+					logger.Warn("seed source failed", "name", s.Name, "err", err)
+				}
+			}
+		}
+	}
+}

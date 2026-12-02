@@ -1,0 +1,323 @@
+// Package confluence implements a Confluence Data Center REST client
+// (internal URL, PAT or Basic auth, custom CA PEM) with HTML-to-Markdown conversion.
+package confluence
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+// Config configures a Confluence Data Center source.
+type Config struct {
+	BaseURL   string   `json:"base_url"`
+	AuthMode  string   `json:"auth_mode"` // "pat" (default) | "basic"
+	PAT       string   `json:"pat,omitempty"`
+	Username  string   `json:"username,omitempty"`
+	Password  string   `json:"password,omitempty"`
+	CAPEMPath string   `json:"ca_pem_path,omitempty"`
+	SpaceKeys []string `json:"space_keys,omitempty"`
+	PageIDs   []string `json:"page_ids,omitempty"`
+	MaxPages  int      `json:"max_pages,omitempty"`
+}
+
+// Page represents a fetched Confluence Data Center page.
+type Page struct {
+	ID      string
+	Space   string
+	Title   string
+	Version int
+	WebURL  string
+	HTML    string
+}
+
+// Client fetches Confluence Data Center pages over REST API v1 (/rest/api/content).
+type Client struct {
+	cfg  Config
+	http *http.Client
+}
+
+// NewClient initializes a Confluence DC client with optional custom corporate CA bundle.
+func NewClient(cfg Config) (*Client, error) {
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		return nil, fmt.Errorf("confluence base_url is required")
+	}
+	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if cfg.CAPEMPath != "" {
+		pemBytes, err := os.ReadFile(cfg.CAPEMPath)
+		if err != nil {
+			return nil, fmt.Errorf("read custom CA %q: %w", cfg.CAPEMPath, err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return nil, fmt.Errorf("no valid certificates found in %q", cfg.CAPEMPath)
+		}
+		transport.TLSClientConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			RootCAs:    pool,
+		}
+	}
+
+	return &Client{
+		cfg:  cfg,
+		http: &http.Client{Timeout: 30 * time.Second, Transport: transport},
+	}, nil
+}
+
+type dcPageResponse struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Space struct {
+		Key string `json:"key"`
+	} `json:"space"`
+	Version struct {
+		Number int `json:"number"`
+	} `json:"version"`
+	Body struct {
+		View struct {
+			Value string `json:"value"`
+		} `json:"view"`
+		Storage struct {
+			Value string `json:"value"`
+		} `json:"storage"`
+	} `json:"body"`
+	Links struct {
+		WebUI string `json:"webui"`
+	} `json:"_links"`
+}
+
+type dcListResponse struct {
+	Results []dcPageResponse `json:"results"`
+}
+
+// FetchPage retrieves a single Confluence Data Center page with rendered body.view.
+func (c *Client) FetchPage(ctx context.Context, pageID string) (*Page, error) {
+	u := fmt.Sprintf("%s/rest/api/content/%s?expand=body.view,body.storage,version,space", c.cfg.BaseURL, url.PathEscape(pageID))
+	raw, err := c.doGet(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	var item dcPageResponse
+	if err := json.Unmarshal(raw, &item); err != nil {
+		return nil, fmt.Errorf("decode confluence page %s: %w", pageID, err)
+	}
+	return c.toPage(item), nil
+}
+
+// FetchSpacePages lists pages in a Confluence Data Center space.
+func (c *Client) FetchSpacePages(ctx context.Context, spaceKey string, limit int) ([]Page, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	u := fmt.Sprintf("%s/rest/api/content?spaceKey=%s&type=page&limit=%d&expand=body.view,body.storage,version,space",
+		c.cfg.BaseURL, url.QueryEscape(spaceKey), limit)
+	raw, err := c.doGet(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	var list dcListResponse
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("decode confluence space %s: %w", spaceKey, err)
+	}
+	pages := make([]Page, 0, len(list.Results))
+	for _, item := range list.Results {
+		pages = append(pages, *c.toPage(item))
+	}
+	return pages, nil
+}
+
+func (c *Client) toPage(item dcPageResponse) *Page {
+	html := item.Body.View.Value
+	if strings.TrimSpace(html) == "" {
+		html = item.Body.Storage.Value
+	}
+	webURL := item.Links.WebUI
+	if webURL != "" && strings.HasPrefix(webURL, "/") {
+		webURL = c.cfg.BaseURL + webURL
+	}
+	return &Page{
+		ID:      item.ID,
+		Space:   item.Space.Key,
+		Title:   item.Title,
+		Version: item.Version.Number,
+		WebURL:  webURL,
+		HTML:    html,
+	}
+}
+
+func (c *Client) doGet(ctx context.Context, targetURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	switch strings.ToLower(c.cfg.AuthMode) {
+	case "basic":
+		req.SetBasicAuth(c.cfg.Username, c.cfg.Password)
+	default:
+		if c.cfg.PAT != "" {
+			req.Header.Set("Authorization", "Bearer "+c.cfg.PAT)
+		}
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("confluence DC HTTP %d", resp.StatusCode)
+	}
+	return body, nil
+}
+
+// ConvertHTMLToMarkdown converts Confluence body.view HTML into clean GFM Markdown.
+func ConvertHTMLToMarkdown(html string) (string, error) {
+	md, err := htmltomarkdown.ConvertString(html)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(md) + "\n", nil
+}
+
+// SyncSummary reports pages synced in one Confluence DC pass.
+type SyncSummary struct {
+	SyncedPages   int
+	BlockedSecret int
+}
+
+// Sync pulls configured Confluence Data Center pages, converts HTML to Markdown,
+// enforces fail-closed secret detection & PII redaction, persists to Postgres,
+// publishes to OpenViking, and preserves prior snapshots on transient outages.
+func Sync(
+	ctx context.Context,
+	repo store.Repository,
+	ov openviking.Publisher,
+	scanner *harness.Scanner,
+	sourceID string,
+	cfg Config,
+) (*SyncSummary, error) {
+	client, err := NewClient(cfg)
+	if err != nil {
+		_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+		return nil, err
+	}
+
+	var pages []Page
+	for _, pid := range cfg.PageIDs {
+		p, err := client.FetchPage(ctx, pid)
+		if err != nil {
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+			return nil, err
+		}
+		pages = append(pages, *p)
+	}
+	for _, spaceKey := range cfg.SpaceKeys {
+		spPages, err := client.FetchSpacePages(ctx, spaceKey, cfg.MaxPages)
+		if err != nil {
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+			return nil, err
+		}
+		pages = append(pages, spPages...)
+	}
+
+	summary := &SyncSummary{}
+	for _, p := range pages {
+		md, err := ConvertHTMLToMarkdown(p.HTML)
+		if err != nil {
+			continue
+		}
+		fullMD := fmt.Sprintf("# %s\n\n%s", p.Title, md)
+		sanitized, findings := scanner.SanitizeForIngestion(fullMD)
+		if len(findings) > 0 {
+			summary.BlockedSecret++
+			_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+				OccurredAt: time.Now().UTC(),
+				ActorID:    "system:confluence-sync",
+				AgentKind:  "sync",
+				SessionID:  sourceID,
+				Phase:      contracts.PhaseSpec,
+				HookEvent:  "source.ingest",
+				Decision:   "deny",
+				Reason:     fmt.Sprintf("secret blocked (%s)", findings[0].RuleID),
+				FilePath:   fmt.Sprintf("confluence:%s:%s", p.Space, p.ID),
+			}})
+			continue
+		}
+
+		space := p.Space
+		if space == "" {
+			space = "DEFAULT"
+		}
+		vikingURI := fmt.Sprintf("viking://resources/confluence/%s/%s.md", space, p.ID)
+		prov := map[string]any{
+			"kind":    "confluence_dc",
+			"space":   space,
+			"page_id": p.ID,
+			"version": p.Version,
+			"url":     p.WebURL,
+		}
+		mat, changed, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+			SourceID:      sourceID,
+			ExternalKey:   fmt.Sprintf("confluence:%s:%s", space, p.ID),
+			Zone:          contracts.ZoneConfirmed,
+			VikingURI:     vikingURI,
+			Title:         p.Title,
+			BodyText:      sanitized,
+			Provenance:    prov,
+			SourceVersion: strconv.Itoa(p.Version),
+			TOC:           harness.ExtractMarkdownTOC(sanitized),
+		})
+		if err != nil {
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+			return nil, err
+		}
+		summary.SyncedPages++
+
+		if changed && ov != nil {
+			if err := ov.PutResource(ctx, vikingURI, p.Title, sanitized, prov); err != nil {
+				_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+				return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
+			}
+		}
+		if changed {
+			_, _ = repo.AppendEvent(ctx, contracts.Event{
+				Kind:     contracts.EventContextUpdated,
+				EntityID: mat.ID,
+				Revision: mat.Revision,
+				Summary:  fmt.Sprintf("Confluence page %s (v%d) updated", p.Title, p.Version),
+				Payload: map[string]any{
+					"page_id":    p.ID,
+					"version":    p.Version,
+					"viking_uri": vikingURI,
+				},
+			})
+		}
+	}
+
+	_ = repo.RecordSourceSyncResult(ctx, sourceID, "")
+	return summary, nil
+}
