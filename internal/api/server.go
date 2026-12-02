@@ -606,8 +606,23 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 			if err != nil {
 				return nil, huma.Error500InternalServerError("list active materials failed", err)
 			}
-			entries := make([]openviking.DirectoryEntry, 0, len(mats))
+			// Deduplicate by VikingURI (preferring canonical openspec/specs/ and newest UpdatedAt)
+			// so OpenViking never receives back-to-back writes to the same URI.
+			byURI := make(map[string]store.MaterialRecord, len(mats))
 			for _, m := range mats {
+				prev, exists := byURI[m.VikingURI]
+				if !exists {
+					byURI[m.VikingURI] = m
+					continue
+				}
+				curCanonical := strings.Contains(m.ExternalKey, ":openspec/specs/")
+				prevCanonical := strings.Contains(prev.ExternalKey, ":openspec/specs/")
+				if (curCanonical && !prevCanonical) || (curCanonical == prevCanonical && m.UpdatedAt.After(prev.UpdatedAt)) {
+					byURI[m.VikingURI] = m
+				}
+			}
+			entries := make([]openviking.DirectoryEntry, 0, len(byURI))
+			for _, m := range byURI {
 				if deps.OV != nil {
 					if err := deps.OV.PutResource(ctx, m.VikingURI, m.Title, m.BodyText, m.Provenance); err != nil {
 						return nil, huma.Error502BadGateway("republish to openviking failed", err)
