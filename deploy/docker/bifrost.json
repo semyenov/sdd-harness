@@ -1,4 +1,5 @@
 {
+  "setup_token": "env.BIFROST_SETUP_TOKEN",
   "config_store": {
     "enabled": true,
     "type": "postgres",

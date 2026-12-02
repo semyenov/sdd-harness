@@ -26,6 +26,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      BIFROST_SETUP_TOKEN: ${BIFROST_SETUP_TOKEN:-sdd-bifrost-setup-token}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
