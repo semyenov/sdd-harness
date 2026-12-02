@@ -374,11 +374,13 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 	defer e.mu.Unlock()
 	key := canonicalDir(cwd)
 	if s, ok := e.sessions[key]; ok {
+		refreshSessionFromDisk(s)
 		return s
 	}
 	// Check ancestor worktrees or .context/session.json on disk.
 	for root, s := range e.sessions {
 		if strings.HasPrefix(key, root+string(filepath.Separator)) {
+			refreshSessionFromDisk(s)
 			return s
 		}
 	}
@@ -400,6 +402,40 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 	}
 	e.sessions[key] = s
 	return s
+}
+
+// refreshSessionFromDisk reloads mutable session metadata from .context/session.json
+// so phase switches or spec approvals take effect immediately without restarting harnessd.
+func refreshSessionFromDisk(s *SessionBinding) {
+	if s == nil || s.WorktreeRoot == "" {
+		return
+	}
+	loaded, ok := loadSessionFile(s.WorktreeRoot)
+	if !ok {
+		return
+	}
+	if loaded.Phase != "" {
+		s.Phase = loaded.Phase
+	}
+	if loaded.SpecSlug != "" {
+		s.SpecSlug = loaded.SpecSlug
+	}
+	if loaded.SpecID != "" {
+		s.SpecID = loaded.SpecID
+	}
+	if loaded.SpecSHA256 != "" {
+		s.SpecSHA256 = loaded.SpecSHA256
+	}
+	s.SpecApproved = loaded.SpecApproved
+	if loaded.RepoName != "" {
+		s.RepoName = loaded.RepoName
+	}
+	if loaded.ActorID != "" {
+		s.ActorID = loaded.ActorID
+	}
+	if loaded.MaxStopRetries > 0 {
+		s.MaxStopRetries = loaded.MaxStopRetries
+	}
 }
 
 func loadSessionFile(dir string) (*SessionBinding, bool) {

@@ -1,6 +1,16 @@
-# Fast local compose override: uses host-cross-compiled Linux binary (.runtime/linux-bin/control-plane)
-# so rebuilding sdd-control-plane takes ~5s instead of running `go mod download` inside Docker.
+# Fast local compose override:
+# - Uses host-cross-compiled Linux binary (.runtime/linux-bin/control-plane) for ~7s rebuilds
+# - Mounts local workspace Git repositories read-only into control-plane
+# - Wires OpenViking VLM/Bot to Codex OAuth (read-only ~/.codex/auth.json bootstrap)
 services:
+  openviking:
+    environment:
+      CODEX_HOME: /app/.codex
+      OPENVIKING_CODEX_BOOTSTRAP_PATH: /app/.codex/auth.json
+    volumes:
+      - ./openviking.codex.conf:/app/.openviking/ov.conf:ro
+      - ${HOME}/.codex/auth.json:/app/.codex/auth.json:ro
+
   control-plane:
     build:
       context: ../../.runtime/linux-bin
