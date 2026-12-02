@@ -403,3 +403,133 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("RemoveWorktree clean failed: %v", err)
 	}
 }
+
+func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-tui", "fix-tui", "Fix TUI", "Improve operator UX"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseSpec); err != nil {
+		t.Fatalf("UpdateWorktreePhase spec: %v", err)
+	}
+	b, err := ctxclient.LoadSessionBinding(repoDir)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding: %v", err)
+	}
+	b.SpecSlug = "fix-tui"
+	b.SpecApproved = false
+	b.SpecSHA256 = ""
+	if err := ctxclient.SaveSessionBinding(repoDir, *b); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	updated, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement)
+	if err != nil {
+		t.Fatalf("UpdateWorktreePhase implement: %v", err)
+	}
+	if !updated.SpecApproved || updated.SpecSHA256 == "" || updated.SpecSlug != "fix-tui" {
+		t.Fatalf("expected named local OpenSpec fix-tui to be approved and bound, got %+v", updated)
+	}
+	if raw, err := os.ReadFile(filepath.Join(repoDir, ".context", "spec.md")); err != nil || len(raw) == 0 {
+		t.Fatalf("expected .context/spec.md to be materialized, err=%v len=%d", err, len(raw))
+	}
+
+	// Hub-pinned slug without a matching local openspec/changes/<slug> must not be overwritten.
+	b.SpecSlug = "auth"
+	b.SpecApproved = false
+	b.SpecSHA256 = ""
+	if err := ctxclient.SaveSessionBinding(repoDir, *b); err != nil {
+		t.Fatalf("SaveSessionBinding hub slug: %v", err)
+	}
+	hubUpdated, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement)
+	if err != nil {
+		t.Fatalf("UpdateWorktreePhase hub: %v", err)
+	}
+	if hubUpdated.SpecSlug != "auth" {
+		t.Fatalf("expected hub SpecSlug auth to be preserved, got %+v", hubUpdated)
+	}
+}
+
+func TestBuildAgentCommandReconcilesStaleImplementSession(t *testing.T) {
+	// Case 1: stale implement session with valid local OpenSpec auto-binds spec SHA.
+	repoWithSpec := initTempGitRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repoWithSpec, "task-ctx", "task-ctx", "Task Context", "Test"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repoWithSpec, harness.SessionBinding{
+		SessionID:    "sess-stale-1",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoWithSpec,
+		Phase:        contracts.PhaseImplement,
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+	if _, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
+		Agent:       "agy",
+		WorkDir:     repoWithSpec,
+		SockPath:    "/tmp/test-harnessd.sock",
+		HookBin:     "/usr/local/bin/harness-hook",
+		NoAutoStart: true,
+	}); err != nil {
+		t.Fatalf("BuildAgentCommand with local spec: %v", err)
+	}
+	b1, err := ctxclient.LoadSessionBinding(repoWithSpec)
+	if err != nil || b1.Phase != contracts.PhaseImplement || !b1.SpecApproved || b1.SpecSlug != "task-ctx" || b1.SpecSHA256 == "" {
+		t.Fatalf("expected stale implement session to auto-bind local spec, got %+v err=%v", b1, err)
+	}
+
+	// Case 2: stale implement session with no spec at all falls back cleanly to spec phase.
+	repoNoSpec := initTempGitRepo(t)
+	if err := ctxclient.SaveSessionBinding(repoNoSpec, harness.SessionBinding{
+		SessionID:    "sess-stale-2",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoNoSpec,
+		Phase:        contracts.PhaseImplement,
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding no spec: %v", err)
+	}
+	if _, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
+		Agent:       "agy",
+		WorkDir:     repoNoSpec,
+		SockPath:    "/tmp/test-harnessd.sock",
+		HookBin:     "/usr/local/bin/harness-hook",
+		NoAutoStart: true,
+	}); err != nil {
+		t.Fatalf("BuildAgentCommand no spec: %v", err)
+	}
+	b2, err := ctxclient.LoadSessionBinding(repoNoSpec)
+	if err != nil || b2.Phase != contracts.PhaseSpec {
+		t.Fatalf("expected stale implement session without spec to fall back to spec phase, got %+v err=%v", b2, err)
+	}
+}
+
+func TestScaffoldOpenSpecChangeInfersUnambiguousExistingCapability(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	for _, capName := range []string{"docker-runtime-and-proxy", "operator-tui", "tui-cli"} {
+		if err := os.MkdirAll(filepath.Join(repoDir, "openspec", "specs", capName), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Unambiguous match ("docker") maps to existing capability docker-runtime-and-proxy.
+	dir1, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-docker", "", "Fix Docker", "Improve cache")
+	if err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange fix-docker: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir1, "specs", "docker-runtime-and-proxy", "spec.md")); err != nil {
+		t.Fatalf("expected inferred capability docker-runtime-and-proxy, err=%v", err)
+	}
+
+	// Ambiguous match ("tui" matches both operator-tui and tui-cli) falls back to slug.
+	dir2, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-tui", "", "Fix TUI", "Improve UX")
+	if err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange fix-tui: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir2, "specs", "fix-tui", "spec.md")); err != nil {
+		t.Fatalf("expected ambiguous slug to keep fix-tui fallback, err=%v", err)
+	}
+}

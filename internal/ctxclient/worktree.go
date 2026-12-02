@@ -280,8 +280,15 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 	if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
 		specBody = string(raw)
 	}
-	if phase == contracts.PhaseImplement && binding.SpecSlug == "" {
-		if slug, title, sha, body, ok := resolveValidLocalOpenSpec(absRoot); ok {
+	if phase == contracts.PhaseImplement {
+		var slug, title, sha, body string
+		var ok bool
+		if strings.TrimSpace(binding.SpecSlug) != "" {
+			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, binding.SpecSlug)
+		} else if !binding.SpecApproved || binding.SpecSHA256 == "" {
+			slug, title, sha, body, ok = resolveValidLocalOpenSpec(absRoot)
+		}
+		if ok {
 			binding.SpecSlug = slug
 			binding.SpecTitle = title
 			binding.SpecSHA256 = sha
@@ -315,6 +322,42 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 	return binding, nil
 }
 
+// resolveNamedLocalOpenSpec validates a specific active change under openspec/changes/<changeName>
+// and returns its combined capability spec body and SHA-256 digest.
+func resolveNamedLocalOpenSpec(worktreeRoot, changeName string) (slug, title, sha, body string, ok bool) {
+	changeName = strings.TrimSpace(changeName)
+	if changeName == "" || changeName == "archive" || strings.Contains(changeName, "/") || strings.Contains(changeName, "\\") {
+		return "", "", "", "", false
+	}
+	if len(openspec.ValidateChange(worktreeRoot, changeName)) > 0 {
+		return "", "", "", "", false
+	}
+	specsDir := filepath.Join(worktreeRoot, "openspec", "changes", changeName, "specs")
+	caps, err := os.ReadDir(specsDir)
+	if err != nil {
+		return "", "", "", "", false
+	}
+	var capNames []string
+	for _, c := range caps {
+		if c.IsDir() {
+			capNames = append(capNames, c.Name())
+		}
+	}
+	sort.Strings(capNames)
+	var parts []string
+	for _, capName := range capNames {
+		raw, err := os.ReadFile(filepath.Join(specsDir, capName, "spec.md"))
+		if err == nil && len(raw) > 0 {
+			parts = append(parts, strings.TrimSpace(string(raw)))
+		}
+	}
+	if len(parts) == 0 {
+		return "", "", "", "", false
+	}
+	combined := strings.Join(parts, "\n\n---\n\n") + "\n"
+	return changeName, "OpenSpec change: " + changeName, store.HashBytes([]byte(combined)), combined, true
+}
+
 // resolveValidLocalOpenSpec finds the first valid active change under openspec/changes/
 // (excluding archive/) so switching a worktree to implement binds an approved spec SHA-256.
 func resolveValidLocalOpenSpec(worktreeRoot string) (slug, title, sha, body string, ok bool) {
@@ -331,33 +374,9 @@ func resolveValidLocalOpenSpec(worktreeRoot string) (slug, title, sha, body stri
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if len(openspec.ValidateChange(worktreeRoot, name)) > 0 {
-			continue
+		if slug, title, sha, body, ok := resolveNamedLocalOpenSpec(worktreeRoot, name); ok {
+			return slug, title, sha, body, true
 		}
-		specsDir := filepath.Join(changesDir, name, "specs")
-		caps, err := os.ReadDir(specsDir)
-		if err != nil {
-			continue
-		}
-		var capNames []string
-		for _, c := range caps {
-			if c.IsDir() {
-				capNames = append(capNames, c.Name())
-			}
-		}
-		sort.Strings(capNames)
-		var parts []string
-		for _, capName := range capNames {
-			raw, err := os.ReadFile(filepath.Join(specsDir, capName, "spec.md"))
-			if err == nil && len(raw) > 0 {
-				parts = append(parts, strings.TrimSpace(string(raw)))
-			}
-		}
-		if len(parts) == 0 {
-			continue
-		}
-		combined := strings.Join(parts, "\n\n---\n\n") + "\n"
-		return name, "OpenSpec change: " + name, store.HashBytes([]byte(combined)), combined, true
 	}
 	return "", "", "", "", false
 }

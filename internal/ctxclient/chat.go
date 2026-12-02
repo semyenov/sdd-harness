@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
@@ -94,6 +95,7 @@ func prepareAgentEnvironment(opts AgentLaunchOptions, agentBinOverride string) (
 	if err := WriteWorktreeMCP(workDir, agent, opts.ControlPlaneURL, opts.Token, ovURL, ovKey); err != nil {
 		return nil, fmt.Errorf("configure %s mcp: %w", agent, err)
 	}
+	reconcileLaunchSession(workDir)
 
 	agentBin := strings.TrimSpace(agentBinOverride)
 	if agentBin == "" {
@@ -338,4 +340,24 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 		return os.WriteFile(cfgPath, append(raw, '\n'), 0o600)
 	}
 	return fmt.Errorf("unsupported agent %q", agent)
+}
+
+// reconcileLaunchSession ensures launching an agent in a worktree stuck in implement
+// phase without an approved spec either binds a valid local OpenSpec change or falls
+// back to spec phase when no spec slug is pinned at all.
+func reconcileLaunchSession(workDir string) {
+	b, err := LoadSessionBinding(workDir)
+	if err != nil || b == nil {
+		return
+	}
+	if b.Phase != contracts.PhaseImplement || (b.SpecApproved && b.SpecSlug != "" && b.SpecSHA256 != "") {
+		return
+	}
+	updated, err := UpdateWorktreePhase(workDir, contracts.PhaseImplement)
+	if err == nil && updated != nil && updated.SpecApproved && updated.SpecSlug != "" && updated.SpecSHA256 != "" {
+		return
+	}
+	if strings.TrimSpace(b.SpecSlug) == "" {
+		_, _ = UpdateWorktreePhase(workDir, contracts.PhaseSpec)
+	}
 }

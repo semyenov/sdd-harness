@@ -148,6 +148,69 @@ func TestPolicySDDPhasesAndSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestPolicyAllowsReadOnlyMCPSchemaMetadataAndBlocksWritesOrEscapes(t *testing.T) {
+	root := initTempGitRepo(t)
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+
+	mcpDir := filepath.Join(fakeHome, ".gemini", "antigravity-cli", "mcp", "sdd-control-plane")
+	if err := os.MkdirAll(mcpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	schemaFile := filepath.Join(mcpDir, "sdd_get_context_pack.json")
+	if err := os.WriteFile(schemaFile, []byte(`{"name":"sdd_get_context_pack"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(fakeHome, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("top-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	escapeInMCP := filepath.Join(mcpDir, "escape.json")
+	if err := os.Symlink(outsideFile, escapeInMCP); err != nil {
+		t.Fatal(err)
+	}
+
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	// Read-only access to local MCP tool schema descriptors is allowed in spec and implement phases.
+	for _, phase := range []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseImplement} {
+		r := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        phase,
+			WorktreeRoot: root,
+			ToolName:     "read_file",
+			ToolArgs:     map[string]any{"Path": schemaFile},
+		})
+		if r.Decision != hookwire.DecisionAllow {
+			t.Fatalf("phase %s: expected MCP schema read to be allowed, got %+v", phase, r)
+		}
+	}
+
+	// Writes to MCP metadata paths MUST stay denied.
+	r := pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseImplement,
+		WorktreeRoot: root,
+		ToolName:     "write_file",
+		ToolArgs:     map[string]any{"Path": schemaFile},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected MCP schema write to be denied, got %+v", r)
+	}
+
+	// Symlink escape inside MCP dir MUST stay denied.
+	r = pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseImplement,
+		WorktreeRoot: root,
+		ToolName:     "read_file",
+		ToolArgs:     map[string]any{"Path": escapeInMCP},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected symlink escape inside MCP dir to be denied, got %+v", r)
+	}
+}
+
 func TestContextMaterializerShardingAndGitClean(t *testing.T) {
 	root := initTempGitRepo(t)
 	largeDoc := "## Intro\n" + strings.Repeat("alpha ", 1500) + "\n## Architecture\n" + strings.Repeat("beta ", 1500)
@@ -436,5 +499,33 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 	}
 	if !strings.Contains(turnResp.InjectContext, "RISKINT-168 BKI Contract") || !strings.Contains(turnResp.InjectContext, "viking://resources/git/analytics/RISKINT-168/changelog.md") {
 		t.Fatalf("expected ticket lookup hint in BeforeTurn InjectContext, got %q", turnResp.InjectContext)
+	}
+
+	// In spec phase, SessionStart surfaces existing openspec/specs/* capabilities.
+	if err := os.MkdirAll(filepath.Join(root, "openspec", "specs", "operator-tui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "openspec", "specs", "team-context-hub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-spec-caps",
+		ActorID:      "dev-1",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "fix-tui",
+	})
+	specStart := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentAgy,
+		Event: hookwire.EventSessionStart,
+		CWD:   root,
+	})
+	if specStart.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected spec SessionStart allow, got %+v", specStart)
+	}
+	for _, want := range []string{"Existing OpenSpec capabilities", "operator-tui", "team-context-hub"} {
+		if !strings.Contains(specStart.InjectContext, want) {
+			t.Fatalf("expected %q in spec SessionStart InjectContext, got:\n%s", want, specStart.InjectContext)
+		}
 	}
 }

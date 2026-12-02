@@ -696,8 +696,8 @@ func TestTasksHomeNavigationStagePipelineAddToggleAndTransitions(t *testing.T) {
 	_ = os.WriteFile(specFile, validSpecBytes, 0o644)
 	runCmd(app, clickRegionByID("stage-action:move_implement"))
 	bImpl, _ := ctxclient.LoadSessionBinding(env.git)
-	if bImpl.Phase != contracts.PhaseImplement {
-		t.Fatalf("expected phase=implement after valid Move to Implement, got %s", bImpl.Phase)
+	if bImpl.Phase != contracts.PhaseImplement || !bImpl.SpecApproved || bImpl.SpecSHA256 == "" {
+		t.Fatalf("expected phase=implement with approved spec SHA after valid Move to Implement, got %+v", bImpl)
 	}
 
 	// Scenario 8: Click analytics task in Left Rail and transition to code implementation.
