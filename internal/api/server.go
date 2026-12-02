@@ -315,6 +315,14 @@ type ApproveProposalInput struct {
 	}
 }
 
+type RejectProposalInput struct {
+	ID   string `path:"id"`
+	Body struct {
+		ExpectedSHA256 string `json:"expected_sha256" minLength:"8"`
+		Reason         string `json:"reason,omitempty"`
+	}
+}
+
 func registerProposalRoutes(api huma.API, deps Dependencies) {
 	huma.Register(api, huma.Operation{
 		OperationID: "create-proposal",
@@ -381,12 +389,20 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
 		}
 
-		vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s.md", pr.ID)
+		shortID := pr.ID[:min(8, len(pr.ID))]
+		vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s-%s.md", openviking.Slugify(pr.Title), shortID)
 		prov := map[string]any{
 			"kind":        "team_proposal",
 			"proposal_id": pr.ID,
 			"author":      pr.AuthorActorID,
 			"approved_by": a.ID,
+		}
+		// Publish to OpenViking BEFORE writing active material so a 502 never leaks
+		// an unapproved proposal into Postgres search.
+		if deps.OV != nil {
+			if err := deps.OV.PutResource(ctx, vikingURI, pr.Title, pr.BodyText, prov); err != nil {
+				return nil, huma.Error502BadGateway("publish to openviking failed", err)
+			}
 		}
 		mat, _, err := deps.Repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
 			ExternalKey:   "team:proposal:" + pr.ID,
@@ -401,11 +417,6 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("publish team material failed", err)
 		}
-		if deps.OV != nil {
-			if err := deps.OV.PutResource(ctx, vikingURI, pr.Title, pr.BodyText, prov); err != nil {
-				return nil, huma.Error502BadGateway("publish to openviking failed", err)
-			}
-		}
 
 		approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, in.Body.ExpectedSHA256, a.ID, mat.ID)
 		if errors.Is(err, store.ErrConflict) {
@@ -413,6 +424,18 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("approve proposal failed", err)
+		}
+
+		if deps.OV != nil {
+			if teamMats, lErr := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneTeam}); lErr == nil {
+				entries := make([]openviking.DirectoryEntry, 0, len(teamMats))
+				for _, m := range teamMats {
+					entries = append(entries, openviking.DirectoryEntry{
+						URI: m.VikingURI, Title: m.Title, Zone: string(m.Zone), SourceVersion: m.SourceVersion,
+					})
+				}
+				_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
+			}
 		}
 
 		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
@@ -425,6 +448,59 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		})
 		return &ProposalOutput{Body: *approved}, nil
 	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "reject-proposal",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/proposals/{id}/reject",
+		Summary:     "Reject a pending proposal by exact SHA-256 without publishing (admin only)",
+	}, func(ctx context.Context, in *RejectProposalInput) (*ProposalOutput, error) {
+		a := actorFromCtx(ctx)
+		if a == nil || a.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("admin role required to reject proposals")
+		}
+		rejected, err := deps.Repo.RejectProposal(ctx, in.ID, in.Body.ExpectedSHA256, a.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("proposal not found")
+		}
+		if errors.Is(err, store.ErrConflict) {
+			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("reject proposal failed", err)
+		}
+		summary := fmt.Sprintf("Rejected team %s: %s", rejected.Kind, rejected.Title)
+		if reason := strings.TrimSpace(in.Body.Reason); reason != "" {
+			summary += " (" + reason + ")"
+		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventProposalRejected,
+			EntityID: rejected.ID,
+			SpecID:   rejected.SpecID,
+			Summary:  summary,
+			Payload: map[string]any{
+				"proposal_id": rejected.ID,
+				"sha256":      rejected.BlobSHA256,
+				"reason":      strings.TrimSpace(in.Body.Reason),
+				"reviewed_by": a.ID,
+			},
+		})
+		return &ProposalOutput{Body: *rejected}, nil
+	})
+}
+
+type UpsertSourceInput struct {
+	Body struct {
+		Name    string         `json:"name" minLength:"1"`
+		Kind    string         `json:"kind" enum:"git,confluence_dc"`
+		Config  map[string]any `json:"config"`
+		Enabled *bool          `json:"enabled,omitempty"`
+		SyncNow bool           `json:"sync_now,omitempty"`
+	}
+}
+
+type SourceOutput struct {
+	Body store.Source
 }
 
 type SyncSourceInput struct {
@@ -464,6 +540,48 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "upsert-source",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/sources",
+		Summary:     "Register or update a Git or Confluence Data Center source (admin only)",
+	}, func(ctx context.Context, in *UpsertSourceInput) (*SourceOutput, error) {
+		a := actorFromCtx(ctx)
+		if a == nil || a.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("admin role required to manage sources")
+		}
+		enabled := true
+		if in.Body.Enabled != nil {
+			enabled = *in.Body.Enabled
+		}
+		src := store.Source{
+			Name:    strings.TrimSpace(in.Body.Name),
+			Kind:    in.Body.Kind,
+			Config:  in.Body.Config,
+			Enabled: enabled,
+		}
+		if src.Name == "" {
+			return nil, huma.Error400BadRequest("source name is required")
+		}
+		if err := deps.Repo.UpsertSource(ctx, src); err != nil {
+			return nil, huma.Error500InternalServerError("upsert source failed", err)
+		}
+		saved, err := deps.Repo.GetSourceByName(ctx, src.Name)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("load saved source failed", err)
+		}
+		if in.Body.SyncNow && saved.Enabled {
+			enqueue := deps.Enqueue
+			if enqueue == nil {
+				enqueue = func(c context.Context, name string) error {
+					return jobs.RunSourceSyncByName(c, deps.Repo, deps.OV, deps.Scanner, name)
+				}
+			}
+			_ = enqueue(ctx, saved.Name)
+		}
+		return &SourceOutput{Body: *saved}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "sync-sources",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/sources/sync",
@@ -475,13 +593,21 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 			if err != nil {
 				return nil, huma.Error500InternalServerError("list active materials failed", err)
 			}
+			entries := make([]openviking.DirectoryEntry, 0, len(mats))
 			for _, m := range mats {
 				if deps.OV != nil {
 					if err := deps.OV.PutResource(ctx, m.VikingURI, m.Title, m.BodyText, m.Provenance); err != nil {
 						return nil, huma.Error502BadGateway("republish to openviking failed", err)
 					}
 				}
+				entries = append(entries, openviking.DirectoryEntry{
+					URI: m.VikingURI, Title: m.Title, Zone: string(m.Zone), SourceVersion: m.SourceVersion,
+				})
 				out.Body.Republished++
+			}
+			if deps.OV != nil {
+				_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
+				_ = openviking.PublishBuiltinSkills(ctx, deps.OV)
 			}
 			return out, nil
 		}
@@ -523,6 +649,17 @@ type AdmissionOutput struct {
 	Body contracts.Admission
 }
 
+type ListAdmissionsInput struct {
+	SpecID string `query:"spec_id"`
+	Limit  int    `query:"limit" default:"20"`
+}
+
+type ListAdmissionsOutput struct {
+	Body struct {
+		Admissions []contracts.Admission `json:"admissions"`
+	}
+}
+
 type AuditBatchInput struct {
 	Body struct {
 		Events []contracts.AuditEvent `json:"events"`
@@ -535,7 +672,34 @@ type AuditBatchOutput struct {
 	}
 }
 
+type ListAuditInput struct {
+	SessionID string `query:"session_id"`
+	Decision  string `query:"decision"`
+	Limit     int    `query:"limit" default:"50"`
+}
+
+type ListAuditOutput struct {
+	Body struct {
+		Events []contracts.AuditEvent `json:"events"`
+	}
+}
+
 func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "list-admissions",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admissions",
+		Summary:     "List recent deterministic Stop-gate admissions ordered newest-first",
+	}, func(ctx context.Context, in *ListAdmissionsInput) (*ListAdmissionsOutput, error) {
+		items, err := deps.Repo.ListAdmissionsBySpec(ctx, strings.TrimSpace(in.SpecID), in.Limit)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list admissions failed", err)
+		}
+		out := &ListAdmissionsOutput{}
+		out.Body.Admissions = items
+		return out, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "record-admission",
 		Method:      http.MethodPost,
@@ -572,6 +736,21 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		}
 		out := &AuditBatchOutput{}
 		out.Body.Accepted = len(in.Body.Events)
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "list-audit-events",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/audit",
+		Summary:     "List redacted hook audit telemetry ordered newest-first",
+	}, func(ctx context.Context, in *ListAuditInput) (*ListAuditOutput, error) {
+		items, err := deps.Repo.ListAuditEvents(ctx, strings.TrimSpace(in.SessionID), strings.TrimSpace(in.Decision), in.Limit)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list audit events failed", err)
+		}
+		out := &ListAuditOutput{}
+		out.Body.Events = items
 		return out, nil
 	})
 }

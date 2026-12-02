@@ -70,6 +70,7 @@ func Sync(
 	}
 
 	summary := &SyncSummary{CommitSHA: commitSHA}
+	var syncedEntries []openviking.DirectoryEntry
 	for _, rel := range strings.Split(treeOut, "\n") {
 		rel = strings.TrimSpace(rel)
 		if rel == "" || !strings.HasSuffix(strings.ToLower(rel), ".md") {
@@ -133,6 +134,12 @@ func Sync(
 			return nil, err
 		}
 		summary.SyncedFiles++
+		syncedEntries = append(syncedEntries, openviking.DirectoryEntry{
+			URI:           vikingURI,
+			Title:         title,
+			Zone:          string(contracts.ZoneConfirmed),
+			SourceVersion: commitSHA,
+		})
 
 		if changed && ov != nil {
 			if err := ov.PutResource(ctx, vikingURI, title, sanitized, prov); err != nil {
@@ -176,13 +183,20 @@ func Sync(
 		}
 	}
 
+	if ov != nil && len(syncedEntries) > 0 {
+		_ = openviking.PublishDirectoryOverviews(ctx, ov, syncedEntries)
+	}
 	_ = repo.RecordSourceSyncResult(ctx, sourceID, "")
 	return summary, nil
 }
 
 func matchesAllowlist(rel string, allowlist []string) bool {
 	for _, entry := range allowlist {
-		entry = strings.TrimPrefix(strings.TrimSpace(entry), "./")
+		entry = strings.TrimSpace(entry)
+		if entry == "*" || entry == "." || entry == "./" {
+			return true
+		}
+		entry = strings.TrimPrefix(entry, "./")
 		if entry == "" {
 			continue
 		}

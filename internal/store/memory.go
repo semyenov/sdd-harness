@@ -439,6 +439,25 @@ func (m *MemoryStore) ApproveProposal(_ context.Context, id, expectedSHA256, rev
 	return &cp, nil
 }
 
+func (m *MemoryStore) RejectProposal(_ context.Context, id, expectedSHA256, reviewerID string) (*ProposalRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.proposals[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if rec.Status != contracts.ProposalPending || rec.BlobSHA256 != expectedSHA256 {
+		return nil, ErrConflict
+	}
+	now := time.Now().UTC()
+	rec.Status = contracts.ProposalRejected
+	rec.ReviewedBy = reviewerID
+	rec.ReviewedAt = &now
+	m.proposals[id] = rec
+	cp := rec
+	return &cp, nil
+}
+
 func (m *MemoryStore) RecordAdmission(_ context.Context, adm contracts.Admission) (*contracts.Admission, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -527,6 +546,29 @@ func (m *MemoryStore) InsertAuditEvents(_ context.Context, events []contracts.Au
 	defer m.mu.Unlock()
 	m.auditEvents = append(m.auditEvents, events...)
 	return nil
+}
+
+func (m *MemoryStore) ListAuditEvents(_ context.Context, sessionID, decision string, limit int) ([]contracts.AuditEvent, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	out := make([]contracts.AuditEvent, 0)
+	for i := len(m.auditEvents) - 1; i >= 0; i-- {
+		ev := m.auditEvents[i]
+		if sessionID != "" && ev.SessionID != sessionID {
+			continue
+		}
+		if decision != "" && ev.Decision != decision {
+			continue
+		}
+		out = append(out, ev)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 // AuditEvents returns a snapshot of recorded audit events (for tests).

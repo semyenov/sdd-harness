@@ -69,3 +69,60 @@ func TestClientRefusesNonResourceURI(t *testing.T) {
 		t.Fatal("expected error for non-resource URI")
 	}
 }
+
+func TestSlugifyAndPublishDirectoryOverviewsAndSkills(t *testing.T) {
+	if got := Slugify("Spec ctx-operator-tui (proposal.md)"); got != "spec-ctx-operator-tui-proposal-md" {
+		t.Fatalf("unexpected slug: %q", got)
+	}
+	if got := Slugify("Только кириллица"); got != "item" {
+		t.Fatalf("expected fallback slug 'item', got %q", got)
+	}
+
+	written := make(map[string]string)
+	var skills []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch r.URL.Path {
+		case "/api/v1/content/write":
+			uri, _ := body["uri"].(string)
+			content, _ := body["content"].(string)
+			written[uri] = content
+		case "/api/v1/skills":
+			data, _ := body["data"].(string)
+			skills = append(skills, data)
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "ov-secret")
+	if err := PublishDirectoryOverviews(context.Background(), c, []DirectoryEntry{
+		{URI: "viking://resources/specs/team-context-hub/spec.md", Title: "Team Context Hub", SourceVersion: "abcdef1234567890"},
+		{URI: "viking://resources/team/decisions/adr-1.md", Title: "ADR 1", SourceVersion: "112233445566"},
+	}); err != nil {
+		t.Fatalf("PublishDirectoryOverviews: %v", err)
+	}
+	for _, want := range []string{
+		"viking://resources/.abstract.md",
+		"viking://resources/.overview.md",
+		"viking://resources/specs/.abstract.md",
+		"viking://resources/specs/team-context-hub/.overview.md",
+		"viking://resources/team/decisions/.abstract.md",
+	} {
+		if _, ok := written[want]; !ok {
+			t.Fatalf("expected overview file %s to be written; got keys %v", want, written)
+		}
+	}
+
+	if err := PublishBuiltinSkills(context.Background(), c); err != nil {
+		t.Fatalf("PublishBuiltinSkills: %v", err)
+	}
+	if len(skills) != 3 {
+		t.Fatalf("expected 3 builtin skills published, got %d", len(skills))
+	}
+}

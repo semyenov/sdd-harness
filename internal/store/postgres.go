@@ -680,6 +680,26 @@ func (s *PGStore) ApproveProposal(ctx context.Context, id, expectedSHA256, revie
 	return s.GetProposal(ctx, id)
 }
 
+func (s *PGStore) RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string) (*ProposalRecord, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE proposals
+		SET status = 'rejected',
+		    reviewed_by = $3,
+		    reviewed_at = NOW()
+		WHERE id = $1 AND blob_sha256 = $2 AND status = 'pending'
+	`, id, expectedSHA256, reviewerID)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := s.GetProposal(ctx, id); errors.Is(err, ErrNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, ErrConflict
+	}
+	return s.GetProposal(ctx, id)
+}
+
 func (s *PGStore) RecordAdmission(ctx context.Context, adm contracts.Admission) (*contracts.Admission, error) {
 	if adm.ID == "" {
 		adm.ID = uuid.NewString()
@@ -844,4 +864,38 @@ func (s *PGStore) InsertAuditEvents(ctx context.Context, events []contracts.Audi
 		}
 	}
 	return nil
+}
+
+func (s *PGStore) ListAuditEvents(ctx context.Context, sessionID, decision string, limit int) ([]contracts.AuditEvent, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
+		       COALESCE(tool_name, ''), decision, COALESCE(reason, ''),
+		       COALESCE(file_path, ''), COALESCE(file_sha256, ''), COALESCE(command_sha256, ''), duration_ms
+		FROM audit_events
+		WHERE ($1 = '' OR session_id = $1)
+		  AND ($2 = '' OR decision = $2)
+		ORDER BY occurred_at DESC, id DESC
+		LIMIT $3
+	`, sessionID, decision, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]contracts.AuditEvent, 0)
+	for rows.Next() {
+		var ev contracts.AuditEvent
+		var phase string
+		if err := rows.Scan(
+			&ev.OccurredAt, &ev.ActorID, &ev.AgentKind, &ev.SessionID, &phase, &ev.HookEvent,
+			&ev.ToolName, &ev.Decision, &ev.Reason, &ev.FilePath, &ev.FileSHA256, &ev.CommandSHA256, &ev.DurationMS,
+		); err != nil {
+			return nil, err
+		}
+		ev.Phase = contracts.SDDPhase(phase)
+		out = append(out, ev)
+	}
+	return out, rows.Err()
 }

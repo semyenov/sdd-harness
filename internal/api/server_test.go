@@ -108,7 +108,7 @@ func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&pr)
 	_ = resp.Body.Close()
 
-	expectedURI := "viking://resources/team/decisions/" + pr.ID + ".md"
+	expectedURI := "viking://resources/team/decisions/use-pg17-" + pr.ID[:min(8, len(pr.ID))] + ".md"
 	if _, exists := ov.get(expectedURI); exists {
 		t.Fatal("pending proposal must NOT be published to OpenViking before admin approval")
 	}
@@ -283,4 +283,115 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 	if _, ok := ov.get("viking://resources/confluence/ARCH/12345.md"); !ok {
 		t.Fatal("expected OpenViking projection to be rebuilt after wipe")
 	}
+}
+
+func TestRejectProposalAndListAdmissionsAndAuditAndSources(t *testing.T) {
+	ts, repo, ov, _ := setupTestServer(t)
+	ctx := context.Background()
+
+	// Create proposal for reject flow.
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals", strings.NewReader(`{"kind":"note","title":"Draft Idea","body":"Not ready yet."}`))
+	req.Header.Set("Authorization", "Bearer tok-member")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("create proposal: %d %v", resp.StatusCode, err)
+	}
+	var pr store.ProposalRecord
+	_ = json.NewDecoder(resp.Body).Decode(&pr)
+	_ = resp.Body.Close()
+
+	// Non-admin reject -> 403.
+	rejBody, _ := json.Marshal(map[string]string{"expected_sha256": pr.BlobSHA256, "reason": "incomplete"})
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(rejBody))
+	req.Header.Set("Authorization", "Bearer tok-member")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for member reject, got %d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	// Stale SHA reject -> 409.
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", strings.NewReader(`{"expected_sha256":"00000000deadbeef"}`))
+	req.Header.Set("Authorization", "Bearer tok-admin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 for stale sha reject, got %d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	// Admin reject with exact SHA -> 200, rejected, nothing published to OpenViking/materials.
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(rejBody))
+	req.Header.Set("Authorization", "Bearer tok-admin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 rejecting proposal, got %d", resp.StatusCode)
+	}
+	var rejected store.ProposalRecord
+	_ = json.NewDecoder(resp.Body).Decode(&rejected)
+	_ = resp.Body.Close()
+	if rejected.Status != contracts.ProposalRejected || rejected.ReviewedBy != "admin-1" {
+		t.Fatalf("unexpected rejected proposal: %+v", rejected)
+	}
+	if _, ok := ov.get("viking://resources/team/decisions/draft-idea-" + pr.ID[:8] + ".md"); ok {
+		t.Fatal("rejected proposal must NOT be published to OpenViking")
+	}
+
+	// Record admissions and query GET /api/v1/admissions?spec_id=spec-a.
+	_, _ = repo.RecordAdmission(ctx, contracts.Admission{
+		SessionID: "s1", ActorID: "dev-1", RepoName: "sdd-harness", BranchName: "feat/a",
+		CommitSHA: "aaaa1111bbbb2222", SpecID: "spec-a", SpecSHA256: "h1", ChecksPassed: true,
+		Checks: []contracts.CheckResult{{Name: "go test", Passed: true, ExitCode: 0, DurationMS: 42}},
+	})
+	_, _ = repo.RecordAdmission(ctx, contracts.Admission{
+		SessionID: "s2", ActorID: "dev-1", RepoName: "sdd-harness", BranchName: "feat/b",
+		CommitSHA: "cccc3333dddd4444", SpecID: "spec-b", SpecSHA256: "h2", ChecksPassed: false,
+	})
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/admissions?spec_id=spec-a&limit=10", nil)
+	req.Header.Set("Authorization", "Bearer tok-viewer")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/admissions: %d %v", resp.StatusCode, err)
+	}
+	var admOut struct {
+		Admissions []contracts.Admission `json:"admissions"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&admOut)
+	_ = resp.Body.Close()
+	if len(admOut.Admissions) != 1 || admOut.Admissions[0].SpecID != "spec-a" {
+		t.Fatalf("unexpected admissions: %+v", admOut.Admissions)
+	}
+
+	// Insert audit events and query GET /api/v1/audit?decision=deny.
+	_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{
+		{ActorID: "dev-1", AgentKind: "agy", SessionID: "s1", Phase: contracts.PhaseSpec, HookEvent: "BeforeTool", Decision: "allow", FilePath: "openspec/a.md"},
+		{ActorID: "dev-1", AgentKind: "agy", SessionID: "s1", Phase: contracts.PhaseSpec, HookEvent: "BeforeTool", Decision: "deny", Reason: "spec phase blocks code", FilePath: "main.go"},
+	})
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/audit?decision=deny&limit=10", nil)
+	req.Header.Set("Authorization", "Bearer tok-member")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/audit: %d %v", resp.StatusCode, err)
+	}
+	var audOut struct {
+		Events []contracts.AuditEvent `json:"events"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&audOut)
+	_ = resp.Body.Close()
+	if len(audOut.Events) != 1 || audOut.Events[0].Decision != "deny" || audOut.Events[0].FilePath != "main.go" {
+		t.Fatalf("unexpected audit events: %+v", audOut.Events)
+	}
+
+	// Admin registers a source via POST /api/v1/sources.
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/sources", strings.NewReader(`{"name":"extra-docs","kind":"git","config":{"repo_name":"extra-docs","local_path":"/tmp/none","branch":"main"}}`))
+	req.Header.Set("Authorization", "Bearer tok-admin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/sources: %d %v", resp.StatusCode, err)
+	}
+	_ = resp.Body.Close()
 }

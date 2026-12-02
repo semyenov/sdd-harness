@@ -150,6 +150,7 @@ type Repository interface {
 	GetProposal(ctx context.Context, id string) (*ProposalRecord, error)
 	ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error)
 	ApproveProposal(ctx context.Context, id, expectedSHA256, reviewerID, publishedMaterialID string) (*ProposalRecord, error)
+	RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string) (*ProposalRecord, error)
 
 	RecordAdmission(ctx context.Context, adm contracts.Admission) (*contracts.Admission, error)
 	ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error)
@@ -159,6 +160,7 @@ type Repository interface {
 	SubscribeEvents(ctx context.Context) (<-chan int64, func(), error)
 
 	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error
+	ListAuditEvents(ctx context.Context, sessionID, decision string, limit int) ([]contracts.AuditEvent, error)
 }
 
 // HashToken hashes a bearer token deterministically with SHA-256 hex.

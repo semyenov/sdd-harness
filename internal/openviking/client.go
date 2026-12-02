@@ -90,7 +90,57 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/content/write", bytes.NewReader(raw))
+	var lastStatus int
+	var lastBody string
+	for attempt := 0; attempt < 4; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(150*(1<<(attempt-1))) * time.Millisecond):
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/content/write", bytes.NewReader(raw))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		c.applyAuth(req)
+
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return fmt.Errorf("openviking put %s: %w", vikingURI, err)
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		_ = resp.Body.Close()
+		if resp.StatusCode < 400 {
+			return nil
+		}
+		lastStatus = resp.StatusCode
+		lastBody = strings.TrimSpace(string(body))
+		if resp.StatusCode == http.StatusConflict && strings.Contains(lastBody, "path_busy") {
+			continue
+		}
+		break
+	}
+	return fmt.Errorf("openviking put %s: HTTP %d: %s", vikingURI, lastStatus, lastBody)
+}
+
+// PutSkill installs an inline SKILL.md document into viking://agent/skills/.
+func (c *Client) PutSkill(ctx context.Context, skillMarkdown string) error {
+	if c.baseURL == "" {
+		return nil
+	}
+	payload := map[string]any{
+		"data":       skillMarkdown,
+		"target_uri": "viking://agent/skills",
+		"wait":       false,
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/skills", bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
@@ -99,12 +149,12 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("openviking put %s: %w", vikingURI, err)
+		return fmt.Errorf("openviking put skill: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("openviking put %s: HTTP %d: %s", vikingURI, resp.StatusCode, strings.TrimSpace(string(body)))
+		return fmt.Errorf("openviking put skill: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
 }
