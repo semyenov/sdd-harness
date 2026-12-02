@@ -148,6 +148,69 @@ func TestPolicySDDPhasesAndSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestPolicyAllowsReadOnlyMCPSchemaMetadataAndBlocksWritesOrEscapes(t *testing.T) {
+	root := initTempGitRepo(t)
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+
+	mcpDir := filepath.Join(fakeHome, ".gemini", "antigravity-cli", "mcp", "sdd-control-plane")
+	if err := os.MkdirAll(mcpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	schemaFile := filepath.Join(mcpDir, "sdd_get_context_pack.json")
+	if err := os.WriteFile(schemaFile, []byte(`{"name":"sdd_get_context_pack"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(fakeHome, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("top-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	escapeInMCP := filepath.Join(mcpDir, "escape.json")
+	if err := os.Symlink(outsideFile, escapeInMCP); err != nil {
+		t.Fatal(err)
+	}
+
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	// Read-only access to local MCP tool schema descriptors is allowed in spec and implement phases.
+	for _, phase := range []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseImplement} {
+		r := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        phase,
+			WorktreeRoot: root,
+			ToolName:     "read_file",
+			ToolArgs:     map[string]any{"Path": schemaFile},
+		})
+		if r.Decision != hookwire.DecisionAllow {
+			t.Fatalf("phase %s: expected MCP schema read to be allowed, got %+v", phase, r)
+		}
+	}
+
+	// Writes to MCP metadata paths MUST stay denied.
+	r := pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseImplement,
+		WorktreeRoot: root,
+		ToolName:     "write_file",
+		ToolArgs:     map[string]any{"Path": schemaFile},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected MCP schema write to be denied, got %+v", r)
+	}
+
+	// Symlink escape inside MCP dir MUST stay denied.
+	r = pol.Evaluate(harness.ToolCheckInput{
+		Phase:        contracts.PhaseImplement,
+		WorktreeRoot: root,
+		ToolName:     "read_file",
+		ToolArgs:     map[string]any{"Path": escapeInMCP},
+	})
+	if r.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected symlink escape inside MCP dir to be denied, got %+v", r)
+	}
+}
+
 func TestContextMaterializerShardingAndGitClean(t *testing.T) {
 	root := initTempGitRepo(t)
 	largeDoc := "## Intro\n" + strings.Repeat("alpha ", 1500) + "\n## Architecture\n" + strings.Repeat("beta ", 1500)

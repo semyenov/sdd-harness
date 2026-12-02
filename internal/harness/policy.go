@@ -2,6 +2,7 @@ package harness
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -109,16 +110,21 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 	if rawPath != "" {
 		resolvedRel, err := resolveInsideWorktree(in.WorktreeRoot, rawPath)
 		if err != nil {
-			return hookwire.Response{
-				Decision: hookwire.DecisionDeny,
-				Reason:   fmt.Sprintf("path boundary violation: %v", err),
+			if !isWrite && !isShell && isAllowedAgentMetadataRead(rawPath) {
+				relPath = ""
+			} else {
+				return hookwire.Response{
+					Decision: hookwire.DecisionDeny,
+					Reason:   fmt.Sprintf("path boundary violation: %v", err),
+				}
 			}
-		}
-		relPath = filepath.ToSlash(resolvedRel)
-		if isSensitiveFile(relPath) {
-			return hookwire.Response{
-				Decision: hookwire.DecisionDeny,
-				Reason:   fmt.Sprintf("access to sensitive file %q is blocked by policy", relPath),
+		} else {
+			relPath = filepath.ToSlash(resolvedRel)
+			if isSensitiveFile(relPath) {
+				return hookwire.Response{
+					Decision: hookwire.DecisionDeny,
+					Reason:   fmt.Sprintf("access to sensitive file %q is blocked by policy", relPath),
+				}
 			}
 		}
 	}
@@ -268,6 +274,24 @@ func extractPath(args map[string]any) string {
 		}
 	}
 	return ""
+}
+
+// isAllowedAgentMetadataRead permits read-only file tools to inspect local CLI
+// MCP tool schema descriptors while rejecting writes, escapes, and sensitive files.
+func isAllowedAgentMetadataRead(target string) bool {
+	if !filepath.IsAbs(target) {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return false
+	}
+	mcpRoot := filepath.Join(home, ".gemini", "antigravity-cli", "mcp")
+	rel, err := resolveInsideWorktree(mcpRoot, target)
+	if err != nil {
+		return false
+	}
+	return !isSensitiveFile(filepath.ToSlash(rel))
 }
 
 func isSensitiveFile(relSlash string) bool {

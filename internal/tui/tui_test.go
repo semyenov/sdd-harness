@@ -501,8 +501,8 @@ func TestWorkNextStepExecutionTasksFilesSpec(t *testing.T) {
 	_, cmd := app.Update(keyMsg("enter"))
 	runCmd(app, cmd)
 	bAfter, err := ctxclient.LoadSessionBinding(env.git)
-	if err != nil || bAfter.Phase != contracts.PhaseImplement {
-		t.Fatalf("expected phase=implement after Enter, got %+v err=%v", bAfter, err)
+	if err != nil || bAfter.Phase != contracts.PhaseImplement || !bAfter.SpecApproved || bAfter.SpecSHA256 == "" {
+		t.Fatalf("expected phase=implement with approved spec SHA after Enter, got %+v err=%v", bAfter, err)
 	}
 	briefRaw, err := os.ReadFile(filepath.Join(env.git, ".context", "brief.md"))
 	if err != nil || !strings.Contains(string(briefRaw), "implement") {

@@ -403,3 +403,49 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("RemoveWorktree clean failed: %v", err)
 	}
 }
+
+func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-tui", "fix-tui", "Fix TUI", "Improve operator UX"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseSpec); err != nil {
+		t.Fatalf("UpdateWorktreePhase spec: %v", err)
+	}
+	b, err := ctxclient.LoadSessionBinding(repoDir)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding: %v", err)
+	}
+	b.SpecSlug = "fix-tui"
+	b.SpecApproved = false
+	b.SpecSHA256 = ""
+	if err := ctxclient.SaveSessionBinding(repoDir, *b); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	updated, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement)
+	if err != nil {
+		t.Fatalf("UpdateWorktreePhase implement: %v", err)
+	}
+	if !updated.SpecApproved || updated.SpecSHA256 == "" || updated.SpecSlug != "fix-tui" {
+		t.Fatalf("expected named local OpenSpec fix-tui to be approved and bound, got %+v", updated)
+	}
+	if raw, err := os.ReadFile(filepath.Join(repoDir, ".context", "spec.md")); err != nil || len(raw) == 0 {
+		t.Fatalf("expected .context/spec.md to be materialized, err=%v len=%d", err, len(raw))
+	}
+
+	// Hub-pinned slug without a matching local openspec/changes/<slug> must not be overwritten.
+	b.SpecSlug = "auth"
+	b.SpecApproved = false
+	b.SpecSHA256 = ""
+	if err := ctxclient.SaveSessionBinding(repoDir, *b); err != nil {
+		t.Fatalf("SaveSessionBinding hub slug: %v", err)
+	}
+	hubUpdated, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement)
+	if err != nil {
+		t.Fatalf("UpdateWorktreePhase hub: %v", err)
+	}
+	if hubUpdated.SpecSlug != "auth" {
+		t.Fatalf("expected hub SpecSlug auth to be preserved, got %+v", hubUpdated)
+	}
+}
