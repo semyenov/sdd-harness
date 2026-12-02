@@ -163,7 +163,14 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 	runGit := func(args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = gitDir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@e.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@e.com")
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=T",
+			"GIT_AUTHOR_EMAIL=t@e.com",
+			"GIT_COMMITTER_NAME=T",
+			"GIT_COMMITTER_EMAIL=t@e.com",
+		)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, string(out))
 		}

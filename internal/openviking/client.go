@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -56,7 +57,8 @@ func (c *Client) Health(ctx context.Context) error {
 	return nil
 }
 
-// PutResource publishes a sanitized Markdown resource into a viking://resources/... URI.
+// PutResource publishes a sanitized Markdown resource into a viking://resources/... URI
+// via OpenViking's POST /api/v1/content/write endpoint.
 func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown string, meta map[string]any) error {
 	if c.baseURL == "" {
 		return nil
@@ -64,17 +66,31 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 	if !strings.HasPrefix(vikingURI, "viking://resources/") {
 		return fmt.Errorf("refusing non-resource URI %q", vikingURI)
 	}
+	content := markdown
+	if title != "" && !strings.HasPrefix(strings.TrimSpace(markdown), "#") {
+		content = "# " + title + "\n\n" + markdown
+	}
+	var tags []string
+	for k, v := range meta {
+		if s, ok := v.(string); ok && isSafeTagToken(k) && isSafeTagToken(s) {
+			tags = append(tags, k+"="+s)
+		}
+	}
+	sort.Strings(tags)
 	payload := map[string]any{
-		"uri":      vikingURI,
-		"title":    title,
-		"content":  markdown,
-		"metadata": meta,
+		"uri":     vikingURI,
+		"content": content,
+		"mode":    "replace",
+		"wait":    false,
+	}
+	if len(tags) > 0 {
+		payload["tags"] = tags
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/resources", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/content/write", bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
@@ -95,6 +111,23 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 
 func (c *Client) applyAuth(req *http.Request) {
 	if c.apiKey != "" {
+		req.Header.Set("X-API-Key", c.apiKey)
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
+	req.Header.Set("X-OpenViking-Account", "default")
+	req.Header.Set("X-OpenViking-User", "control-plane")
+	req.Header.Set("X-OpenViking-Role", "admin")
+}
+
+func isSafeTagToken(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
 }
