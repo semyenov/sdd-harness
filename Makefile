@@ -21,7 +21,7 @@ build:
 
 build-linux:
 	mkdir -p .runtime/linux-bin
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) $(GO) build -trimpath -ldflags="-s -w" -o .runtime/linux-bin/control-plane ./cmd/control-plane
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) $(GO) build -trimpath -ldflags="-s -w" -o .runtime/linux-bin/ ./cmd/...
 
 reload-cp: build-linux
 	cd deploy/docker && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build control-plane
