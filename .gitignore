@@ -1,0 +1,20 @@
+# Build outputs and binaries
+/bin/
+*.exe
+*.out
+*.test
+coverage.out
+
+# Local runtime state and secrets
+/.runtime/
+/.worktrees/
+/.context/
+.env
+.env.local
+*.local.yaml
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
