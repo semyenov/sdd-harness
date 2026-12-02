@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -224,6 +227,7 @@ func PrepareWorktree(ctx context.Context, client *Client, opts PrepareWorktreeOp
 		specBody = sp.BodyText
 	}
 
+	materials := fetchContextMaterials(ctx, client, targetDir, binding.SpecSlug, binding.SpecTitle, opts.Branch)
 	if _, err := harness.MaterializeContext(harness.BriefInput{
 		WorktreeRoot: targetDir,
 		SessionID:    binding.SessionID,
@@ -232,6 +236,7 @@ func PrepareWorktree(ctx context.Context, client *Client, opts PrepareWorktreeOp
 		SpecTitle:    binding.SpecTitle,
 		SpecSHA256:   binding.SpecSHA256,
 		SpecBody:     specBody,
+		Materials:    materials,
 	}); err != nil {
 		return nil, err
 	}
@@ -275,6 +280,16 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 	if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
 		specBody = string(raw)
 	}
+	if phase == contracts.PhaseImplement && binding.SpecSlug == "" {
+		if slug, title, sha, body, ok := resolveValidLocalOpenSpec(absRoot); ok {
+			binding.SpecSlug = slug
+			binding.SpecTitle = title
+			binding.SpecSHA256 = sha
+			binding.SpecApproved = true
+			binding.SpecDrifted = false
+			specBody = body
+		}
+	}
 	if _, err := harness.MaterializeContext(harness.BriefInput{
 		WorktreeRoot: absRoot,
 		SessionID:    binding.SessionID,
@@ -292,6 +307,53 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 		return nil, err
 	}
 	return binding, nil
+}
+
+// resolveValidLocalOpenSpec finds the first valid active change under openspec/changes/
+// (excluding archive/) so switching a worktree to implement binds an approved spec SHA-256.
+func resolveValidLocalOpenSpec(worktreeRoot string) (slug, title, sha, body string, ok bool) {
+	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
+	entries, err := os.ReadDir(changesDir)
+	if err != nil {
+		return "", "", "", "", false
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != "archive" {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if len(openspec.ValidateChange(worktreeRoot, name)) > 0 {
+			continue
+		}
+		specsDir := filepath.Join(changesDir, name, "specs")
+		caps, err := os.ReadDir(specsDir)
+		if err != nil {
+			continue
+		}
+		var capNames []string
+		for _, c := range caps {
+			if c.IsDir() {
+				capNames = append(capNames, c.Name())
+			}
+		}
+		sort.Strings(capNames)
+		var parts []string
+		for _, capName := range capNames {
+			raw, err := os.ReadFile(filepath.Join(specsDir, capName, "spec.md"))
+			if err == nil && len(raw) > 0 {
+				parts = append(parts, strings.TrimSpace(string(raw)))
+			}
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		combined := strings.Join(parts, "\n\n---\n\n") + "\n"
+		return name, "OpenSpec change: " + name, store.HashBytes([]byte(combined)), combined, true
+	}
+	return "", "", "", "", false
 }
 
 // SyncWorktreeContext fetches the pinned (or explicitly requested) spec from control-plane,
@@ -324,14 +386,21 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 	if slug != "" && client != nil {
 		sp, err := client.GetSpec(ctx, slug)
 		if err != nil {
-			return nil, fmt.Errorf("fetch spec %q: %w", slug, err)
+			if !(IsStatus(err, 404) && specSlug == "") {
+				return nil, fmt.Errorf("fetch spec %q: %w", slug, err)
+			}
+		} else {
+			applySpecToBinding(binding, sp)
+			specBody = sp.BodyText
 		}
-		applySpecToBinding(binding, sp)
-		specBody = sp.BodyText
-	} else if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
-		specBody = string(raw)
+	}
+	if specBody == "" {
+		if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
+			specBody = string(raw)
+		}
 	}
 
+	materials := fetchContextMaterials(ctx, client, absRoot, binding.SpecSlug, binding.SpecTitle, "")
 	binding.SpecDrifted = false
 	binding.WorktreeRoot = absRoot
 	if _, err := harness.MaterializeContext(harness.BriefInput{
@@ -344,6 +413,7 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 		SpecBody:     specBody,
 		SpecDrifted:  false,
 		LatestSeq:    binding.LastSeenSeq,
+		Materials:    materials,
 	}); err != nil {
 		return nil, err
 	}
@@ -351,6 +421,75 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 		return nil, err
 	}
 	return binding, nil
+}
+
+// fetchContextMaterials requests a hybrid Task Context Pack from control-plane (best-effort)
+// and adapts it into harness.ContextMaterial items for .context/materials/ materialization.
+func fetchContextMaterials(ctx context.Context, client *Client, worktreeRoot, specSlug, specTitle, branch string) []harness.ContextMaterial {
+	if client == nil || strings.TrimSpace(client.BaseURL) == "" {
+		return nil
+	}
+	query := deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch)
+	pack, err := client.BuildContextPack(ctx, contextpack.Request{
+		Query:    query,
+		SpecSlug: specSlug,
+		Limit:    contextpack.DefaultLimit,
+		MaxBytes: contextpack.DefaultMaxBytes,
+	})
+	if err != nil || pack == nil || len(pack.Materials) == 0 {
+		return nil
+	}
+	out := make([]harness.ContextMaterial, 0, len(pack.Materials))
+	for _, m := range pack.Materials {
+		out = append(out, harness.ContextMaterial{
+			Ref:       m.MaterialID,
+			Title:     m.Title,
+			Source:    fmt.Sprintf("%s (%s)", m.Zone, m.Reason),
+			VikingURI: m.VikingURI,
+			SHA256:    m.BlobSHA256,
+			Body:      m.BodyText,
+		})
+	}
+	return out
+}
+
+func deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch string) string {
+	var parts []string
+	if s := strings.TrimSpace(specSlug); s != "" {
+		parts = append(parts, s)
+	}
+	if s := strings.TrimSpace(specTitle); s != "" && !strings.EqualFold(s, specSlug) {
+		parts = append(parts, s)
+	}
+	if b := strings.TrimSpace(branch); b != "" && b != "main" && b != "master" && b != "HEAD" {
+		parts = append(parts, strings.NewReplacer("/", " ", "-", " ", "_", " ").Replace(b))
+	}
+	// Pull title / first lines from active openspec/changes/*/proposal.md if present.
+	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
+	if entries, err := os.ReadDir(changesDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() == "archive" {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(changesDir, e.Name(), "proposal.md"))
+			if err != nil {
+				continue
+			}
+			for _, line := range strings.Split(string(raw), "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "# ") {
+					parts = append(parts, strings.TrimSpace(strings.TrimPrefix(line, "# ")))
+					break
+				}
+			}
+			break
+		}
+	}
+	q := strings.TrimSpace(strings.Join(parts, " "))
+	if len(q) > 240 {
+		q = q[:240]
+	}
+	return q
 }
 
 // RemoveWorktree safely removes a linked git worktree after verifying it is not the main

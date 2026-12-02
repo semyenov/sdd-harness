@@ -12,16 +12,18 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
-// AgentLaunchOptions configures preparing hooks, harnessd, and building an interactive agent command.
+// AgentLaunchOptions configures preparing hooks, MCP configs, harnessd, and building an interactive agent command.
 type AgentLaunchOptions struct {
-	Agent           string // agy | codex | pigo
-	WorkDir         string
-	SockPath        string
-	ControlPlaneURL string
-	Token           string
-	HarnessDBin     string
-	HookBin         string
-	NoAutoStart     bool
+	Agent            string // agy | codex | pigo
+	WorkDir          string
+	SockPath         string
+	ControlPlaneURL  string
+	Token            string
+	OpenVikingURL    string
+	OpenVikingAPIKey string
+	HarnessDBin      string
+	HookBin          string
+	NoAutoStart      bool
 }
 
 // BuildAgentCommand auto-starts harnessd (unless NoAutoStart), writes git-excluded worktree
@@ -73,6 +75,21 @@ func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
 		return nil, fmt.Errorf("configure %s hooks: %w", agent, err)
 	}
 
+	ovURL := strings.TrimSpace(opts.OpenVikingURL)
+	if ovURL == "" {
+		ovURL = strings.TrimSpace(os.Getenv("OPENVIKING_URL"))
+	}
+	if ovURL == "" {
+		ovURL = "http://127.0.0.1:1933"
+	}
+	ovKey := strings.TrimSpace(opts.OpenVikingAPIKey)
+	if ovKey == "" {
+		ovKey = strings.TrimSpace(os.Getenv("OPENVIKING_API_KEY"))
+	}
+	if err := WriteWorktreeMCP(workDir, agent, opts.ControlPlaneURL, opts.Token, ovURL, ovKey); err != nil {
+		return nil, fmt.Errorf("configure %s mcp: %w", agent, err)
+	}
+
 	agentBin := agent
 	if agent == "pigo" {
 		localPi := filepath.Join(binDir, "pi-go")
@@ -89,6 +106,8 @@ func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
 		"SDD_HARNESS_SOCK="+sockPath,
 		"CONTROL_PLANE_URL="+opts.ControlPlaneURL,
 		"CONTROL_PLANE_TOKEN="+opts.Token,
+		"OPENVIKING_URL="+ovURL,
+		"OPENVIKING_API_KEY="+ovKey,
 	)
 	return cmd, nil
 }
@@ -190,6 +209,108 @@ func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 		}
 		raw, _ := json.MarshalIndent(cfg, "", "  ")
 		return os.WriteFile(filepath.Join(dir, "config.json"), append(raw, '\n'), 0o644)
+	}
+	return fmt.Errorf("unsupported agent %q", agent)
+}
+
+// WriteWorktreeMCP writes git-excluded Streamable HTTP MCP configurations pointing to
+// control-plane (/mcp) and OpenViking (/mcp) for agy, codex, or pigo.
+func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) error {
+	cpURL = strings.TrimRight(strings.TrimSpace(cpURL), "/")
+	ovURL = strings.TrimRight(strings.TrimSpace(ovURL), "/")
+	if cpURL == "" && ovURL == "" {
+		return nil
+	}
+
+	switch agent {
+	case "agy":
+		if err := harness.EnsureGitExclude(workDir, ".agents/mcp_config.json"); err != nil {
+			return err
+		}
+		dir := filepath.Join(workDir, ".agents")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		servers := map[string]any{}
+		if cpURL != "" {
+			entry := map[string]any{"url": cpURL + "/mcp"}
+			if cpToken != "" {
+				entry["headers"] = map[string]string{"Authorization": "Bearer " + cpToken}
+			}
+			servers["sdd-control-plane"] = entry
+		}
+		if ovURL != "" {
+			headers := map[string]string{
+				"X-OpenViking-Account": "default",
+				"X-OpenViking-User":    "control-plane",
+				"X-OpenViking-Role":    "admin",
+			}
+			if ovAPIKey != "" {
+				headers["X-API-Key"] = ovAPIKey
+			}
+			servers["openviking"] = map[string]any{
+				"url":     ovURL + "/mcp",
+				"headers": headers,
+			}
+		}
+		raw, _ := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
+		return os.WriteFile(filepath.Join(dir, "mcp_config.json"), append(raw, '\n'), 0o600)
+
+	case "codex":
+		if err := harness.EnsureGitExclude(workDir, ".codex/config.toml"); err != nil {
+			return err
+		}
+		dir := filepath.Join(workDir, ".codex")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		var b strings.Builder
+		b.WriteString("# Managed by sdd-harness (git-excluded)\n")
+		if cpURL != "" {
+			fmt.Fprintf(&b, "\n[mcp_servers.sdd_control_plane]\nurl = %q\nbearer_token_env_var = \"CONTROL_PLANE_TOKEN\"\n", cpURL+"/mcp")
+		}
+		if ovURL != "" {
+			fmt.Fprintf(&b, "\n[mcp_servers.openviking]\nurl = %q\n", ovURL+"/mcp")
+			b.WriteString("http_headers = { \"X-OpenViking-Account\" = \"default\", \"X-OpenViking-User\" = \"control-plane\", \"X-OpenViking-Role\" = \"admin\" }\n")
+			b.WriteString("env_http_headers = { \"X-API-Key\" = \"OPENVIKING_API_KEY\" }\n")
+		}
+		return os.WriteFile(filepath.Join(dir, "config.toml"), []byte(b.String()), 0o600)
+
+	case "pigo":
+		if err := harness.EnsureGitExclude(workDir, ".pi/config.json"); err != nil {
+			return err
+		}
+		cfgPath := filepath.Join(workDir, ".pi", "config.json")
+		cfg := map[string]any{}
+		if existing, err := os.ReadFile(cfgPath); err == nil {
+			_ = json.Unmarshal(existing, &cfg)
+		}
+		var servers []map[string]any
+		if cpURL != "" {
+			entry := map[string]any{"name": "sdd-control-plane", "url": cpURL + "/mcp"}
+			if cpToken != "" {
+				entry["headers"] = map[string]string{"Authorization": "Bearer " + cpToken}
+			}
+			servers = append(servers, entry)
+		}
+		if ovURL != "" {
+			headers := map[string]string{
+				"X-OpenViking-Account": "default",
+				"X-OpenViking-User":    "control-plane",
+				"X-OpenViking-Role":    "admin",
+			}
+			if ovAPIKey != "" {
+				headers["X-API-Key"] = ovAPIKey
+			}
+			servers = append(servers, map[string]any{
+				"name":    "openviking",
+				"url":     ovURL + "/mcp",
+				"headers": headers,
+			})
+		}
+		cfg["mcp"] = map[string]any{"servers": servers}
+		raw, _ := json.MarshalIndent(cfg, "", "  ")
+		return os.WriteFile(cfgPath, append(raw, '\n'), 0o600)
 	}
 	return fmt.Errorf("unsupported agent %q", agent)
 }

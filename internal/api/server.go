@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/sse"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
@@ -80,7 +81,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			return
 		}
 		method := ctx.Method()
-		if actor.Role == contracts.RoleViewer && method != http.MethodGet && method != http.MethodHead {
+		if actor.Role == contracts.RoleViewer && method != http.MethodGet && method != http.MethodHead && ctx.URL().Path != "/api/v1/context/pack" {
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "viewer role is read-only")
 			return
 		}
@@ -90,13 +91,14 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerActorRoutes(humaAPI)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
+	registerContextPackRoutes(humaAPI, deps)
 	registerProposalRoutes(humaAPI, deps)
 	registerSourceRoutes(humaAPI, deps)
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
 	registerSSERoutes(humaAPI, deps)
 
 	// Mount Streamable HTTP MCP at /mcp with the same token auth.
-	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.Scanner)
+	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)
 	r.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		actor, err := authenticateRequest(req.Context(), deps.Repo, req.Header.Get("Authorization"), req.Header.Get("X-Workspace-Token"))
 		if err != nil {
@@ -282,6 +284,29 @@ func registerSearchRoutes(api huma.API, deps Dependencies) {
 		out := &SearchOutput{}
 		out.Body.Hits = hits
 		return out, nil
+	})
+}
+
+type ContextPackInput struct {
+	Body contextpack.Request
+}
+
+type ContextPackOutput struct {
+	Body contextpack.Response
+}
+
+func registerContextPackRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "assemble-context-pack",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/context/pack",
+		Summary:     "Assemble a deduplicated, budgeted task context pack (pinned + team decisions + FTS + OpenViking semantic)",
+	}, func(ctx context.Context, in *ContextPackInput) (*ContextPackOutput, error) {
+		pack, err := contextpack.Assemble(ctx, deps.Repo, deps.OV, in.Body)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("assemble context pack failed", err)
+		}
+		return &ContextPackOutput{Body: *pack}, nil
 	})
 }
 
@@ -606,8 +631,23 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 			if err != nil {
 				return nil, huma.Error500InternalServerError("list active materials failed", err)
 			}
-			entries := make([]openviking.DirectoryEntry, 0, len(mats))
+			// Deduplicate by VikingURI (preferring canonical openspec/specs/ and newest UpdatedAt)
+			// so OpenViking never receives back-to-back writes to the same URI.
+			byURI := make(map[string]store.MaterialRecord, len(mats))
 			for _, m := range mats {
+				prev, exists := byURI[m.VikingURI]
+				if !exists {
+					byURI[m.VikingURI] = m
+					continue
+				}
+				curCanonical := strings.Contains(m.ExternalKey, ":openspec/specs/")
+				prevCanonical := strings.Contains(prev.ExternalKey, ":openspec/specs/")
+				if (curCanonical && !prevCanonical) || (curCanonical == prevCanonical && m.UpdatedAt.After(prev.UpdatedAt)) {
+					byURI[m.VikingURI] = m
+				}
+			}
+			entries := make([]openviking.DirectoryEntry, 0, len(byURI))
+			for _, m := range byURI {
 				if deps.OV != nil {
 					if err := deps.OV.PutResource(ctx, m.VikingURI, m.Title, m.BodyText, m.Provenance); err != nil {
 						return nil, huma.Error502BadGateway("republish to openviking failed", err)

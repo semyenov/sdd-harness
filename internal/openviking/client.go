@@ -20,6 +20,19 @@ type Publisher interface {
 	PutResource(ctx context.Context, vikingURI, title, markdown string, meta map[string]any) error
 }
 
+// SemanticHit represents one ranked resource returned by OpenViking semantic retrieval.
+type SemanticHit struct {
+	URI      string  `json:"uri"`
+	Score    float64 `json:"score"`
+	Abstract string  `json:"abstract,omitempty"`
+	Level    int     `json:"level,omitempty"`
+}
+
+// Searcher is an optional OpenViking capability for semantic vector retrieval.
+type Searcher interface {
+	Find(ctx context.Context, query string, limit int) ([]SemanticHit, error)
+}
+
 // Client talks to an unmodified OpenViking Docker container over HTTP.
 type Client struct {
 	baseURL string
@@ -157,6 +170,49 @@ func (c *Client) PutSkill(ctx context.Context, skillMarkdown string) error {
 		return fmt.Errorf("openviking put skill: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
+}
+
+// Find executes semantic vector search against OpenViking POST /api/v1/search/find.
+func (c *Client) Find(ctx context.Context, query string, limit int) ([]SemanticHit, error) {
+	if c.baseURL == "" || strings.TrimSpace(query) == "" {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 25 {
+		limit = 10
+	}
+	payload := map[string]any{
+		"query": strings.TrimSpace(query),
+		"limit": limit,
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/search/find", bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c.applyAuth(req)
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("openviking find: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return nil, fmt.Errorf("openviking find: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var decoded struct {
+		Result struct {
+			Resources []SemanticHit `json:"resources"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+		return nil, fmt.Errorf("decode openviking find: %w", err)
+	}
+	return decoded.Result.Resources, nil
 }
 
 func (c *Client) applyAuth(req *http.Request) {

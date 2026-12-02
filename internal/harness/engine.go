@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -38,11 +40,21 @@ type SessionBinding struct {
 	MaxStopRetries int                `json:"max_stop_retries,omitempty"`
 }
 
-// EngineCallbacks allows harnessd to upload audit events and admissions to control-plane.
-type EngineCallbacks struct {
-	OnAudit     func(ctx context.Context, ev contracts.AuditEvent)
-	OnAdmission func(ctx context.Context, adm contracts.Admission) error
+// ContextHint is a concise reference returned by Just-in-Time ticket lookup on BeforeTurn.
+type ContextHint struct {
+	Title     string `json:"title"`
+	VikingURI string `json:"viking_uri"`
+	Zone      string `json:"zone,omitempty"`
 }
+
+// EngineCallbacks allows harnessd to upload audit events, admissions, and run fast context lookups.
+type EngineCallbacks struct {
+	OnAudit         func(ctx context.Context, ev contracts.AuditEvent)
+	OnAdmission     func(ctx context.Context, adm contracts.Admission) error
+	OnLookupContext func(ctx context.Context, query string) ([]ContextHint, error)
+}
+
+var ticketRefRe = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
 
 // Engine processes canonical hookwire.Request messages deterministically.
 type Engine struct {
@@ -127,7 +139,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	case hookwire.EventSessionStart:
 		resp = e.handleSessionStart(sess)
 	case hookwire.EventBeforeTurn:
-		resp = e.handleBeforeTurn(sess, req)
+		resp = e.handleBeforeTurn(ctx, sess, req)
 	case hookwire.EventPreTool:
 		resp = e.handlePreTool(sess, req)
 		if cmd := extractCommand(req.ToolArgs); cmd != "" {
@@ -169,9 +181,24 @@ func (e *Engine) handleSessionStart(sess *SessionBinding) hookwire.Response {
 			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx worktree prepare --phase implement --spec <slug>`",
 		}
 	}
-	msg := fmt.Sprintf("SDD harness active (phase=%s, worktree=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot)
+	var b strings.Builder
+	fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot)
 	if sess.SpecSlug != "" {
-		msg += fmt.Sprintf(" Pinned spec: %s (sha256=%s, see `.context/spec.md`).", sess.SpecSlug, shortSHA(sess.SpecSHA256))
+		fmt.Fprintf(&b, " Pinned spec: %s (sha256=%s, see `.context/spec.md`).", sess.SpecSlug, shortSHA(sess.SpecSHA256))
+	}
+	if tasks := readOpenTasksSummary(sess.WorktreeRoot, 8); len(tasks) > 0 {
+		b.WriteString("\nOpen tasks:\n")
+		for _, t := range tasks {
+			fmt.Fprintf(&b, "  %s\n", t)
+		}
+	}
+	if mats := listMaterializedContextFiles(sess.WorktreeRoot, 8); len(mats) > 0 {
+		fmt.Fprintf(&b, "\nMaterialized `.context/materials/`: %s", strings.Join(mats, ", "))
+	}
+	b.WriteString("\nMCP tools: sdd-control-plane (sdd_get_spec, sdd_search_context, sdd_get_context_pack, sdd_list_decisions, sdd_propose_note) & openviking (find, search, read, tree).")
+	msg := b.String()
+	if len(msg) > 1800 {
+		msg = truncateUTF8(msg, 1780)
 	}
 	return hookwire.Response{
 		Decision:      hookwire.DecisionAllow,
@@ -179,7 +206,7 @@ func (e *Engine) handleSessionStart(sess *SessionBinding) hookwire.Response {
 	}
 }
 
-func (e *Engine) handleBeforeTurn(sess *SessionBinding, req hookwire.Request) hookwire.Response {
+func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
 	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
@@ -210,10 +237,125 @@ func (e *Engine) handleBeforeTurn(sess *SessionBinding, req hookwire.Request) ho
 		}
 		parts = append(parts, "Team context updated in `.context/brief.md`: "+delta)
 	}
+	if e.cb.OnLookupContext != nil && strings.TrimSpace(req.Prompt) != "" {
+		if hintLine := e.lookupPromptTickets(ctx, req.Prompt); hintLine != "" {
+			parts = append(parts, hintLine)
+		}
+	}
 	return hookwire.Response{
 		Decision:      hookwire.DecisionAllow,
 		InjectContext: strings.Join(parts, "\n"),
 	}
+}
+
+func (e *Engine) lookupPromptTickets(ctx context.Context, prompt string) string {
+	rawIDs := ticketRefRe.FindAllString(prompt, 6)
+	if len(rawIDs) == 0 {
+		return ""
+	}
+	seenID := make(map[string]bool)
+	var ids []string
+	for _, id := range rawIDs {
+		if seenID[id] {
+			continue
+		}
+		seenID[id] = true
+		ids = append(ids, id)
+		if len(ids) >= 3 {
+			break
+		}
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer cancel()
+
+	seenURI := make(map[string]bool)
+	var hints []string
+	for _, id := range ids {
+		if lookupCtx.Err() != nil {
+			break
+		}
+		res, err := e.cb.OnLookupContext(lookupCtx, id)
+		if err != nil {
+			continue
+		}
+		for _, h := range res {
+			if h.VikingURI == "" || seenURI[h.VikingURI] {
+				continue
+			}
+			seenURI[h.VikingURI] = true
+			hints = append(hints, fmt.Sprintf("%s: %s (%s)", id, h.Title, h.VikingURI))
+			if len(hints) >= 4 {
+				break
+			}
+		}
+		if len(hints) >= 4 {
+			break
+		}
+	}
+	if len(hints) == 0 {
+		return ""
+	}
+	return "Relevant shared context (use MCP to read full text): " + strings.Join(hints, "; ")
+}
+
+func readOpenTasksSummary(worktreeRoot string, maxItems int) []string {
+	if worktreeRoot == "" || maxItems <= 0 {
+		return nil
+	}
+	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
+	entries, err := os.ReadDir(changesDir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != "archive" {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	var out []string
+	for _, name := range names {
+		raw, err := os.ReadFile(filepath.Join(changesDir, name, "tasks.md"))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "- [ ] ") {
+				if len(trimmed) > 100 {
+					trimmed = trimmed[:97] + "..."
+				}
+				out = append(out, trimmed)
+				if len(out) >= maxItems {
+					return out
+				}
+			}
+		}
+	}
+	return out
+}
+
+func listMaterializedContextFiles(worktreeRoot string, maxItems int) []string {
+	if worktreeRoot == "" || maxItems <= 0 {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(worktreeRoot, ".context", "materials"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		out = append(out, e.Name())
+		if len(out) >= maxItems {
+			break
+		}
+	}
+	return out
 }
 
 func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookwire.Response {

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -74,6 +75,9 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 		},
 		OnAdmission: func(ctx context.Context, adm contracts.Admission) error {
 			return d.postAdmission(ctx, adm)
+		},
+		OnLookupContext: func(ctx context.Context, query string) ([]ContextHint, error) {
+			return d.lookupContextHints(ctx, query)
 		},
 	})
 	if err != nil {
@@ -311,6 +315,35 @@ func (d *Daemon) postAdmission(ctx context.Context, adm contracts.Admission) err
 		return fmt.Errorf("post admission HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func (d *Daemon) lookupContextHints(ctx context.Context, query string) ([]ContextHint, error) {
+	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" || strings.TrimSpace(query) == "" {
+		return nil, nil
+	}
+	u := strings.TrimRight(d.cfg.ControlPlaneURL, "/") + "/api/v1/search?limit=3&q=" + url.QueryEscape(query)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	if d.cfg.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
+	}
+	resp, err := d.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("lookup context HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		Hits []ContextHint `json:"hits"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out.Hits, nil
 }
 
 func (d *Daemon) seqPath() string {

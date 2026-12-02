@@ -69,9 +69,18 @@ func Sync(
 		allowlist = []string{"AGENTS.md", "README.md", "docs/", "openspec/", "specs/"}
 	}
 
+	rawRels := strings.Split(treeOut, "\n")
+	baselineSlugs := make(map[string]bool)
+	for _, r := range rawRels {
+		r = strings.TrimSpace(r)
+		if slug := detectBaselineSpecSlug(r); slug != "" {
+			baselineSlugs[slug] = true
+		}
+	}
+
 	summary := &SyncSummary{CommitSHA: commitSHA}
 	var syncedEntries []openviking.DirectoryEntry
-	for _, rel := range strings.Split(treeOut, "\n") {
+	for _, rel := range rawRels {
 		rel = strings.TrimSpace(rel)
 		if rel == "" || !strings.HasSuffix(strings.ToLower(rel), ".md") {
 			continue
@@ -104,7 +113,7 @@ func Sync(
 
 		title := extractFirstHeading(sanitized, path.Base(rel))
 		toc := harness.ExtractMarkdownTOC(sanitized)
-		specSlug := detectOpenSpecSlug(rel)
+		specSlug := detectActiveSpecSlug(rel, baselineSlugs)
 
 		vikingURI := fmt.Sprintf("viking://resources/git/%s/%s", cfg.RepoName, rel)
 		if specSlug != "" {
@@ -211,13 +220,32 @@ func matchesAllowlist(rel string, allowlist []string) bool {
 	return false
 }
 
-// detectOpenSpecSlug extracts "<capability>" from openspec/specs/<capability>/spec.md
-// or openspec/changes/<change>/specs/<capability>/spec.md.
-func detectOpenSpecSlug(rel string) string {
+// detectBaselineSpecSlug returns "<capability>" for canonical openspec/specs/<capability>/spec.md.
+func detectBaselineSpecSlug(rel string) string {
+	parts := strings.Split(rel, "/")
+	if len(parts) == 4 && parts[0] == "openspec" && parts[1] == "specs" && parts[3] == "spec.md" {
+		return parts[2]
+	}
+	return ""
+}
+
+// detectActiveSpecSlug returns "<capability>" for canonical openspec/specs/<capability>/spec.md
+// or active (non-archived) openspec/changes/<change>/specs/<capability>/spec.md when no baseline exists.
+func detectActiveSpecSlug(rel string, baselineSlugs map[string]bool) string {
+	if strings.HasPrefix(rel, "openspec/changes/archive/") {
+		return ""
+	}
+	if slug := detectBaselineSpecSlug(rel); slug != "" {
+		return slug
+	}
 	parts := strings.Split(rel, "/")
 	for i := 0; i+2 < len(parts); i++ {
 		if parts[i] == "specs" && parts[i+2] == "spec.md" {
-			return parts[i+1]
+			slug := parts[i+1]
+			if baselineSlugs[slug] {
+				return ""
+			}
+			return slug
 		}
 	}
 	return ""
