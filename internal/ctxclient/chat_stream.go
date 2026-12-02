@@ -40,6 +40,7 @@ type AgentStreamEvent struct {
 	ToolStatus     string
 	Err            error
 	ExitCode       int
+	finalFallback  bool
 }
 
 // AgentTurnOptions configures one non-interactive streaming turn executed inside ctx tui.
@@ -76,11 +77,11 @@ func BuildAgentTurnArgs(agent, prompt, conversationID string) ([]string, error) 
 	}
 	switch agent {
 	case "agy":
-		args := []string{"--print", "--output-format", "stream-json"}
+		args := []string{"--output-format", "stream-json"}
 		if convID != "" {
 			args = append(args, "--conversation", convID)
 		}
-		args = append(args, prompt)
+		args = append(args, "--print="+prompt)
 		return args, nil
 
 	case "codex":
@@ -192,7 +193,16 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 		defer cancel()
 
 		capturedConvID := strings.TrimSpace(opts.ConversationID)
+		sawAssistantDelta := false
 		emit := func(ev AgentStreamEvent) {
+			if ev.Kind == AgentEventAssistantDelta {
+				if ev.finalFallback && sawAssistantDelta {
+					return
+				}
+				if ev.Text != "" {
+					sawAssistantDelta = true
+				}
+			}
 			if ev.Text != "" {
 				ev.Text = redact(ev.Text)
 			}
@@ -443,11 +453,98 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 		}
 		return out
 
+	case "step_update":
+		su, ok := obj["step_update"].(map[string]any)
+		if !ok {
+			return out
+		}
+		stepType := strings.ToLower(strings.TrimSpace(firstString(su, "step_type", "type")))
+		state := strings.ToUpper(strings.TrimSpace(firstString(su, "state", "status")))
+		switch stepType {
+		case "agent_response", "assistant_response", "assistant":
+			if rawDelta, ok := su["text_delta"].(string); ok && rawDelta != "" {
+				out = append(out, AgentStreamEvent{
+					Kind: AgentEventAssistantDelta,
+					Text: rawDelta,
+				})
+			} else if txt := extractTextField(su); txt != "" {
+				out = append(out, AgentStreamEvent{
+					Kind: AgentEventAssistantDelta,
+					Text: txt,
+				})
+			}
+		case "tool", "tool_call", "tool_use":
+			name := firstString(su, "tool_name", "name")
+			status := ""
+			if ti, ok := su["tool_info"].(map[string]any); ok {
+				if name == "" {
+					name = firstString(ti, "name", "tool")
+				}
+				if params, ok := ti["parameters"].(map[string]any); ok {
+					status = firstString(params, "CommandLine", "command", "Path", "path", "TargetFile", "query", "toolSummary")
+				}
+			}
+			if state == "DONE" || state == "COMPLETED" || state == "FAILED" || state == "ERROR" {
+				if status == "" {
+					status = strings.ToLower(state)
+				}
+				out = append(out, AgentStreamEvent{
+					Kind:       AgentEventToolEnd,
+					ToolName:   name,
+					ToolStatus: status,
+				})
+			} else {
+				out = append(out, AgentStreamEvent{
+					Kind:       AgentEventToolStart,
+					ToolName:   name,
+					ToolStatus: status,
+				})
+			}
+		case "error":
+			if msg := firstString(su, "error", "message", "text"); msg != "" {
+				out = append(out, AgentStreamEvent{
+					Kind: AgentEventError,
+					Err:  errors.New(msg),
+				})
+			}
+		}
+		return out
+
 	case "result", "turn.completed", "done":
+		if resMap, ok := obj["result"].(map[string]any); ok {
+			status := strings.ToUpper(strings.TrimSpace(firstString(resMap, "status")))
+			if errMsg := firstString(resMap, "error", "error_message"); errMsg != "" {
+				out = append(out, AgentStreamEvent{
+					Kind: AgentEventError,
+					Err:  errors.New(errMsg),
+				})
+				return out
+			}
+			if status != "" && status != "SUCCESS" && status != "OK" && status != "COMPLETED" {
+				msg := firstString(resMap, "message", "response")
+				if msg == "" {
+					msg = "agent finished with status " + status
+				}
+				out = append(out, AgentStreamEvent{
+					Kind: AgentEventError,
+					Err:  errors.New(msg),
+				})
+				return out
+			}
+			if resp, ok := resMap["response"].(string); ok && strings.TrimSpace(resp) != "" {
+				out = append(out, AgentStreamEvent{
+					Kind:          AgentEventAssistantDelta,
+					Text:          ensureTrailingNewline(resp),
+					finalFallback: true,
+				})
+			}
+			return out
+		}
 		if txt := firstString(obj, "result", "text", "output"); txt != "" {
 			out = append(out, AgentStreamEvent{
-				Kind: AgentEventAssistantDelta,
-				Text: ensureTrailingNewline(txt),
+				Kind:          AgentEventAssistantDelta,
+				Text:          ensureTrailingNewline(txt),
+				finalFallback: true,
 			})
 		}
 		return out
@@ -467,7 +564,7 @@ func extractConversationID(obj map[string]any) string {
 	if id := firstString(obj, "conversation_id", "conversationId", "session_id", "sessionId", "thread_id", "threadId"); id != "" {
 		return id
 	}
-	for _, nestedKey := range []string{"session", "thread", "conversation"} {
+	for _, nestedKey := range []string{"session", "thread", "conversation", "step_update", "result"} {
 		if m, ok := obj[nestedKey].(map[string]any); ok {
 			if id := firstString(m, "id", "conversation_id", "session_id", "thread_id"); id != "" {
 				return id

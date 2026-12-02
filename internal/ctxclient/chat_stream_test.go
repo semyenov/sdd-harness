@@ -18,8 +18,8 @@ func TestBuildAgentTurnArgs(t *testing.T) {
 		convID string
 		want   []string
 	}{
-		{"agy", "hello", "", []string{"--print", "--output-format", "stream-json", "hello"}},
-		{"agy", "follow up", "conv-123", []string{"--print", "--output-format", "stream-json", "--conversation", "conv-123", "follow up"}},
+		{"agy", "hello", "", []string{"--output-format", "stream-json", "--print=hello"}},
+		{"agy", "follow up", "conv-123", []string{"--output-format", "stream-json", "--conversation", "conv-123", "--print=follow up"}},
 		{"codex", "implement x", "", []string{"exec", "--json", "implement x"}},
 		{"codex", "continue", "thr-9", []string{"exec", "resume", "--json", "thr-9", "continue"}},
 		{"pigo", "check tests", "", []string{"--print", "check tests"}},
@@ -49,6 +49,27 @@ func TestParseAgentStreamLineFormats(t *testing.T) {
 	evs = ParseAgentStreamLine("agy", `{"type":"tool_use","name":"read_file","status":"opening spec.md"}`)
 	if len(evs) != 1 || evs[0].Kind != AgentEventToolStart || evs[0].ToolName != "read_file" {
 		t.Fatalf("unexpected agy tool_use event: %+v", evs)
+	}
+	// Real agy 1.5+ stream-json NDJSON events (init, step_update tool/agent_response, nested result)
+	evs = ParseAgentStreamLine("agy", `{"event":"init","conversation_id":"conv-real-1"}`)
+	if len(evs) != 1 || evs[0].Kind != AgentEventSession || evs[0].ConversationID != "conv-real-1" {
+		t.Fatalf("unexpected real agy init event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("agy", `{"event":"step_update","step_update":{"conversation_id":"conv-real-1","step_type":"tool","state":"ACTIVE","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"go test ./..."}}}}`)
+	if len(evs) < 2 || evs[1].Kind != AgentEventToolStart || evs[1].ToolName != "run_command" || evs[1].ToolStatus != "go test ./..." {
+		t.Fatalf("unexpected real agy tool start event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("agy", `{"event":"step_update","step_update":{"conversation_id":"conv-real-1","step_type":"tool","state":"DONE","tool_name":"run_command"}}`)
+	if len(evs) < 2 || evs[1].Kind != AgentEventToolEnd || evs[1].ToolName != "run_command" {
+		t.Fatalf("unexpected real agy tool end event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("agy", `{"event":"step_update","step_update":{"conversation_id":"conv-real-1","step_type":"agent_response","state":"ACTIVE","text_delta":"Hello "}}`)
+	if len(evs) < 2 || evs[1].Kind != AgentEventAssistantDelta || evs[1].Text != "Hello " {
+		t.Fatalf("unexpected real agy delta event: %+v", evs)
+	}
+	evs = ParseAgentStreamLine("agy", `{"event":"result","result":{"conversation_id":"conv-real-1","status":"SUCCESS","response":"Hello world\n"}}`)
+	if len(evs) < 2 || evs[1].Kind != AgentEventAssistantDelta || !evs[1].finalFallback || evs[1].Text != "Hello world\n" {
+		t.Fatalf("unexpected real agy result fallback event: %+v", evs)
 	}
 
 	// codex exec --json events
