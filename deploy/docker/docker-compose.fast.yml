@@ -1,0 +1,7 @@
+# Fast local compose override: uses host-cross-compiled Linux binary (.runtime/linux-bin/control-plane)
+# so rebuilding sdd-control-plane takes ~2-3s instead of running `go mod download` inside Docker.
+services:
+  control-plane:
+    build:
+      context: ../../.runtime/linux-bin
+      dockerfile: ../../deploy/docker/Dockerfile.control-plane.fast
