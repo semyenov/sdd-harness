@@ -725,9 +725,12 @@ func (s *PGStore) RecordAdmission(ctx context.Context, adm contracts.Admission) 
 	return &adm, nil
 }
 
-func (s *PGStore) ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 20
+func (s *PGStore) ListAdmissions(ctx context.Context, specID string, limit int) ([]contracts.Admission, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, session_id, actor_id, repo_name, branch_name, commit_sha, COALESCE(spec_id, ''),
@@ -755,6 +758,10 @@ func (s *PGStore) ListAdmissionsBySpec(ctx context.Context, specID string, limit
 		out = append(out, adm)
 	}
 	return out, rows.Err()
+}
+
+func (s *PGStore) ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error) {
+	return s.ListAdmissions(ctx, specID, limit)
 }
 
 func (s *PGStore) AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error) {
@@ -866,9 +873,13 @@ func (s *PGStore) InsertAuditEvents(ctx context.Context, events []contracts.Audi
 	return nil
 }
 
-func (s *PGStore) ListAuditEvents(ctx context.Context, sessionID, decision string, limit int) ([]contracts.AuditEvent, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
+func (s *PGStore) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
@@ -876,10 +887,10 @@ func (s *PGStore) ListAuditEvents(ctx context.Context, sessionID, decision strin
 		       COALESCE(file_path, ''), COALESCE(file_sha256, ''), COALESCE(command_sha256, ''), duration_ms
 		FROM audit_events
 		WHERE ($1 = '' OR session_id = $1)
-		  AND ($2 = '' OR decision = $2)
+		  AND ($2 = '' OR LOWER(decision) = LOWER($2))
 		ORDER BY occurred_at DESC, id DESC
 		LIMIT $3
-	`, sessionID, decision, limit)
+	`, filter.SessionID, filter.Decision, limit)
 	if err != nil {
 		return nil, err
 	}

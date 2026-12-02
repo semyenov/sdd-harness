@@ -453,7 +453,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		OperationID: "reject-proposal",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/proposals/{id}/reject",
-		Summary:     "Reject a pending proposal by exact SHA-256 without publishing (admin only)",
+		Summary:     "Reject a pending proposal by exact SHA-256 without publishing to OpenViking (admin only)",
 	}, func(ctx context.Context, in *RejectProposalInput) (*ProposalOutput, error) {
 		a := actorFromCtx(ctx)
 		if a == nil || a.Role != contracts.RoleAdmin {
@@ -469,9 +469,22 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("reject proposal failed", err)
 		}
-		summary := fmt.Sprintf("Rejected team %s: %s", rejected.Kind, rejected.Title)
+		summary := fmt.Sprintf("Proposal %q rejected by %s", rejected.Title, a.Name)
+		safeReason := ""
 		if reason := strings.TrimSpace(in.Body.Reason); reason != "" {
-			summary += " (" + reason + ")"
+			if deps.Scanner != nil {
+				sanitized, findings := deps.Scanner.SanitizeForIngestion(reason)
+				if len(findings) == 0 {
+					reason = sanitized
+				} else {
+					reason = "[REDACTED]"
+				}
+			}
+			if len(reason) > 160 {
+				reason = reason[:160] + "..."
+			}
+			safeReason = reason
+			summary = fmt.Sprintf("%s: %s", summary, reason)
 		}
 		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventProposalRejected,
@@ -481,7 +494,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 			Payload: map[string]any{
 				"proposal_id": rejected.ID,
 				"sha256":      rejected.BlobSHA256,
-				"reason":      strings.TrimSpace(in.Body.Reason),
+				"reason":      safeReason,
 				"reviewed_by": a.ID,
 			},
 		})
@@ -651,7 +664,7 @@ type AdmissionOutput struct {
 
 type ListAdmissionsInput struct {
 	SpecID string `query:"spec_id"`
-	Limit  int    `query:"limit" default:"20"`
+	Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"200"`
 }
 
 type ListAdmissionsOutput struct {
@@ -675,7 +688,7 @@ type AuditBatchOutput struct {
 type ListAuditInput struct {
 	SessionID string `query:"session_id"`
 	Decision  string `query:"decision"`
-	Limit     int    `query:"limit" default:"50"`
+	Limit     int    `query:"limit" default:"100" minimum:"1" maximum:"500"`
 }
 
 type ListAuditOutput struct {
@@ -691,7 +704,7 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/admissions",
 		Summary:     "List recent deterministic Stop-gate admissions ordered newest-first",
 	}, func(ctx context.Context, in *ListAdmissionsInput) (*ListAdmissionsOutput, error) {
-		items, err := deps.Repo.ListAdmissionsBySpec(ctx, strings.TrimSpace(in.SpecID), in.Limit)
+		items, err := deps.Repo.ListAdmissions(ctx, strings.TrimSpace(in.SpecID), in.Limit)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list admissions failed", err)
 		}
@@ -726,6 +739,25 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "list-audit-events",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/audit",
+		Summary:     "List redacted hook audit telemetry ordered newest-first",
+	}, func(ctx context.Context, in *ListAuditInput) (*ListAuditOutput, error) {
+		items, err := deps.Repo.ListAuditEvents(ctx, store.AuditFilter{
+			SessionID: in.SessionID,
+			Decision:  in.Decision,
+			Limit:     in.Limit,
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list audit events failed", err)
+		}
+		out := &ListAuditOutput{}
+		out.Body.Events = items
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "ingest-audit-batch",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/audit/batch",
@@ -736,21 +768,6 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		}
 		out := &AuditBatchOutput{}
 		out.Body.Accepted = len(in.Body.Events)
-		return out, nil
-	})
-
-	huma.Register(api, huma.Operation{
-		OperationID: "list-audit-events",
-		Method:      http.MethodGet,
-		Path:        "/api/v1/audit",
-		Summary:     "List redacted hook audit telemetry ordered newest-first",
-	}, func(ctx context.Context, in *ListAuditInput) (*ListAuditOutput, error) {
-		items, err := deps.Repo.ListAuditEvents(ctx, strings.TrimSpace(in.SessionID), strings.TrimSpace(in.Decision), in.Limit)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("list audit events failed", err)
-		}
-		out := &ListAuditOutput{}
-		out.Body.Events = items
 		return out, nil
 	})
 }

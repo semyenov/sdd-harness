@@ -471,20 +471,33 @@ func (m *MemoryStore) RecordAdmission(_ context.Context, adm contracts.Admission
 	return &adm, nil
 }
 
-func (m *MemoryStore) ListAdmissionsBySpec(_ context.Context, specID string, limit int) ([]contracts.Admission, error) {
+func (m *MemoryStore) ListAdmissions(_ context.Context, specID string, limit int) ([]contracts.Admission, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
 	out := make([]contracts.Admission, 0)
-	for i := len(m.admissions) - 1; i >= 0; i-- {
-		if specID != "" && m.admissions[i].SpecID != specID {
+	for _, adm := range m.admissions {
+		if specID != "" && adm.SpecID != specID {
 			continue
 		}
-		out = append(out, m.admissions[i])
-		if limit > 0 && len(out) >= limit {
-			break
-		}
+		out = append(out, adm)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out, nil
+}
+
+func (m *MemoryStore) ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error) {
+	return m.ListAdmissions(ctx, specID, limit)
 }
 
 func (m *MemoryStore) AppendEvent(_ context.Context, ev contracts.Event) (contracts.Event, error) {
@@ -544,29 +557,41 @@ func (m *MemoryStore) SubscribeEvents(_ context.Context) (<-chan int64, func(), 
 func (m *MemoryStore) InsertAuditEvents(_ context.Context, events []contracts.AuditEvent) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.auditEvents = append(m.auditEvents, events...)
+	for _, ev := range events {
+		if ev.OccurredAt.IsZero() {
+			ev.OccurredAt = time.Now().UTC()
+		}
+		m.auditEvents = append(m.auditEvents, ev)
+	}
 	return nil
 }
 
-func (m *MemoryStore) ListAuditEvents(_ context.Context, sessionID, decision string, limit int) ([]contracts.AuditEvent, error) {
+func (m *MemoryStore) ListAuditEvents(_ context.Context, filter AuditFilter) ([]contracts.AuditEvent, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if limit <= 0 || limit > 200 {
-		limit = 50
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
 	}
 	out := make([]contracts.AuditEvent, 0)
 	for i := len(m.auditEvents) - 1; i >= 0; i-- {
 		ev := m.auditEvents[i]
-		if sessionID != "" && ev.SessionID != sessionID {
+		if filter.SessionID != "" && ev.SessionID != filter.SessionID {
 			continue
 		}
-		if decision != "" && ev.Decision != decision {
+		if filter.Decision != "" && !strings.EqualFold(ev.Decision, filter.Decision) {
 			continue
 		}
 		out = append(out, ev)
-		if len(out) >= limit {
-			break
-		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].OccurredAt.After(out[j].OccurredAt)
+	})
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out, nil
 }
