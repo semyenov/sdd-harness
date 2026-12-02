@@ -1,0 +1,382 @@
+package ctxclient_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/api"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+func setupControlPlane(t *testing.T) (*httptest.Server, *store.MemoryStore) {
+	t.Helper()
+	repo := store.NewMemoryStore()
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("tok-admin"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev", Role: contracts.RoleMember, TokenHash: store.HashToken("tok-member"), Active: true})
+
+	mat, _, _ := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/auth/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/specs/auth/spec.md",
+		Title:       "Auth Spec",
+		BodyText:    "# Auth Spec\n\nRISKINT-99 requirements.",
+	})
+	_, _, _ = repo.UpsertSpec(ctx, "auth", "Auth Spec", mat.ID, mat.BlobSHA256)
+	_ = repo.UpsertSource(ctx, store.Source{ID: "src-1", Kind: "git", Name: "main-repo", Enabled: true})
+
+	router, _ := api.NewRouter(api.Dependencies{
+		Repo:    repo,
+		Scanner: scanner,
+		Enqueue: func(context.Context, string) error { return nil },
+	})
+	ts := httptest.NewServer(router)
+	t.Cleanup(ts.Close)
+	return ts, repo
+}
+
+func TestHTTPClientAllEndpoints(t *testing.T) {
+	ts, repo := setupControlPlane(t)
+	ctx := context.Background()
+	admin := ctxclient.New(ts.URL, "tok-admin")
+
+	health, err := admin.Health(ctx)
+	if err != nil || !health.PostgresOK || health.Status != "ok" {
+		t.Fatalf("health failed: %+v err=%v", health, err)
+	}
+	me, err := admin.Me(ctx)
+	if err != nil || me.Role != contracts.RoleAdmin {
+		t.Fatalf("me failed: %+v err=%v", me, err)
+	}
+
+	specs, err := admin.ListSpecs(ctx)
+	if err != nil || len(specs) != 1 {
+		t.Fatalf("list specs failed: %+v err=%v", specs, err)
+	}
+	sp, err := admin.GetSpec(ctx, "auth")
+	if err != nil || !strings.Contains(sp.BodyText, "RISKINT-99") {
+		t.Fatalf("get spec failed: %+v err=%v", sp, err)
+	}
+	approvedSpec, err := admin.ApproveSpec(ctx, "auth", sp.CurrentSHA256, sp.Revision)
+	if err != nil || approvedSpec.Status != contracts.SpecApproved {
+		t.Fatalf("approve spec failed: %+v err=%v", approvedSpec, err)
+	}
+
+	// Proposal create + reject.
+	pr, err := admin.CreateProposal(ctx, ctxclient.CreateProposalRequest{
+		SpecID: sp.ID,
+		Kind:   contracts.ProposalNote,
+		Title:  "Test note",
+		Body:   "Clean note body.",
+	})
+	if err != nil || pr.Status != contracts.ProposalPending {
+		t.Fatalf("create proposal failed: %+v err=%v", pr, err)
+	}
+	rej, err := admin.RejectProposal(ctx, pr.ID, pr.BlobSHA256, "superseded")
+	if err != nil || rej.Status != contracts.ProposalRejected {
+		t.Fatalf("reject proposal failed: %+v err=%v", rej, err)
+	}
+	listed, err := admin.ListProposals(ctx, contracts.ProposalRejected)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("list proposals failed: %+v err=%v", listed, err)
+	}
+
+	// Search + sources + sync.
+	hits, err := admin.Search(ctx, "RISKINT-99", "confirmed", "", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search failed: %+v err=%v", hits, err)
+	}
+	srcs, err := admin.ListSources(ctx)
+	if err != nil || len(srcs) != 1 {
+		t.Fatalf("list sources failed: %+v err=%v", srcs, err)
+	}
+	syncRes, err := admin.SyncSources(ctx, ctxclient.SyncSourcesRequest{SourceName: "main-repo"})
+	if err != nil || !syncRes.Queued {
+		t.Fatalf("sync sources failed: %+v err=%v", syncRes, err)
+	}
+
+	// Admissions + audit.
+	adm, err := admin.RecordAdmission(ctx, contracts.Admission{
+		SessionID:    "sess-1",
+		RepoName:     "sdd-harness",
+		BranchName:   "main",
+		CommitSHA:    "1234567890ab",
+		SpecID:       sp.ID,
+		SpecSHA256:   sp.CurrentSHA256,
+		ChecksPassed: true,
+		Checks:       []contracts.CheckResult{{Name: "go-test", Passed: true}},
+	})
+	if err != nil || adm.ID == "" {
+		t.Fatalf("record admission failed: %+v err=%v", adm, err)
+	}
+	adms, err := admin.ListAdmissions(ctx, sp.ID, 10)
+	if err != nil || len(adms) != 1 {
+		t.Fatalf("list admissions failed: %+v err=%v", adms, err)
+	}
+
+	_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{
+		{ActorID: "dev-1", AgentKind: "agy", SessionID: "sess-1", Phase: contracts.PhaseImplement, HookEvent: "pre_tool", Decision: "deny", Reason: "blocked"},
+	})
+	audits, err := admin.ListAuditEvents(ctx, "sess-1", "deny", 10)
+	if err != nil || len(audits) != 1 {
+		t.Fatalf("list audit failed: %+v err=%v", audits, err)
+	}
+
+	backlog, err := admin.ListEventsOnce(ctx, 0)
+	if err != nil || len(backlog) == 0 {
+		t.Fatalf("list events once failed: len=%d err=%v", len(backlog), err)
+	}
+}
+
+func TestSSEReconnectWithLastEventID(t *testing.T) {
+	var attempts atomic.Int32
+	var seenLastID string
+	var mu sync.Mutex
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := attempts.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher := w.(http.Flusher)
+		if attempt == 1 {
+			fmt.Fprint(w, "id: 10\nevent: sdd\ndata: {\"seq\":10,\"kind\":\"spec.updated\",\"entity_id\":\"e1\",\"summary\":\"first\"}\n\n")
+			flusher.Flush()
+			return // Drop connection to trigger reconnect.
+		}
+		mu.Lock()
+		seenLastID = r.Header.Get("Last-Event-ID")
+		mu.Unlock()
+		// Re-send seq 10 (should be deduplicated) and send new seq 11.
+		fmt.Fprint(w, "id: 10\nevent: sdd\ndata: {\"seq\":10,\"kind\":\"spec.updated\",\"entity_id\":\"e1\",\"summary\":\"dup\"}\n\n")
+		fmt.Fprint(w, "id: 11\nevent: sdd\ndata: {\"seq\":11,\"kind\":\"proposal.rejected\",\"entity_id\":\"e2\",\"summary\":\"second\"}\n\n")
+		flusher.Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	var evMu sync.Mutex
+	var got []contracts.Event
+	var states []ctxclient.SSEState
+
+	done := make(chan struct{})
+	client := ctxclient.New(srv.URL, "tok")
+	go func() {
+		defer close(done)
+		client.StreamEvents(ctx, ctxclient.SSEOptions{
+			Since:          0,
+			InitialBackoff: 20 * time.Millisecond,
+			MaxBackoff:     50 * time.Millisecond,
+			OnState: func(st ctxclient.SSEState, _ error) {
+				evMu.Lock()
+				states = append(states, st)
+				evMu.Unlock()
+			},
+			OnEvent: func(ev contracts.Event) {
+				evMu.Lock()
+				got = append(got, ev)
+				if len(got) >= 2 {
+					cancel()
+				}
+				evMu.Unlock()
+			},
+		})
+	}()
+	<-done
+
+	evMu.Lock()
+	defer evMu.Unlock()
+	if len(got) != 2 || got[0].Seq != 10 || got[1].Seq != 11 {
+		t.Fatalf("expected deduplicated seqs [10, 11], got %+v", got)
+	}
+	mu.Lock()
+	lastID := seenLastID
+	mu.Unlock()
+	if lastID != "10" {
+		t.Fatalf("expected reconnect Last-Event-ID=10, got %q", lastID)
+	}
+	sawReconnecting := false
+	for _, st := range states {
+		if st == ctxclient.SSEReconnecting {
+			sawReconnecting = true
+		}
+	}
+	if !sawReconnecting {
+		t.Fatalf("expected SSEReconnecting state transition, got %v", states)
+	}
+}
+
+func initTempGitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+	run("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Demo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "README.md")
+	run("commit", "-m", "initial commit")
+	return dir
+}
+
+func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
+	ctx := context.Background()
+	repoDir := initTempGitRepo(t)
+	wtParent := filepath.Join(t.TempDir(), "worktrees")
+
+	// Prepare linked worktree via native git.
+	res, err := ctxclient.PrepareWorktree(ctx, nil, ctxclient.PrepareWorktreeOptions{
+		Repo:    repoDir,
+		Branch:  "feat/tui-test",
+		BaseRef: "main",
+		Dir:     wtParent,
+		Phase:   contracts.PhaseSpec,
+		Actor:   "dev-1",
+	})
+	if err != nil {
+		t.Fatalf("PrepareWorktree: %v", err)
+	}
+
+	// ListWorktrees discovers main + linked worktree with session phase.
+	wts, err := ctxclient.ListWorktrees(ctx, repoDir, "")
+	if err != nil || len(wts) != 2 {
+		t.Fatalf("expected 2 worktrees, got len=%d err=%v", len(wts), err)
+	}
+	var linked *ctxclient.WorktreeInfo
+	for i := range wts {
+		if !wts[i].IsMain {
+			linked = &wts[i]
+		}
+	}
+	if linked == nil || linked.Branch != "feat/tui-test" || linked.Session == nil || linked.Session.Phase != contracts.PhaseSpec {
+		t.Fatalf("unexpected linked worktree metadata: %+v", linked)
+	}
+
+	// Switch phase to implement and verify .context/session.json + clean git status.
+	updated, err := ctxclient.UpdateWorktreePhase(res.TargetDir, contracts.PhaseImplement)
+	if err != nil || updated.Phase != contracts.PhaseImplement {
+		t.Fatalf("UpdateWorktreePhase failed: %+v err=%v", updated, err)
+	}
+	statusFiles, err := ctxclient.GitStatus(ctx, res.TargetDir)
+	if err != nil || len(statusFiles) != 0 {
+		t.Fatalf("expected clean git status after phase switch, got %+v err=%v", statusFiles, err)
+	}
+
+	// SyncWorktreeContext against control-plane pins spec and clears drift.
+	ts, _ := setupControlPlane(t)
+	cl := ctxclient.New(ts.URL, "tok-admin")
+	synced, err := ctxclient.SyncWorktreeContext(ctx, cl, res.TargetDir, "auth")
+	if err != nil || synced.SpecSlug != "auth" || synced.SpecDrifted {
+		t.Fatalf("SyncWorktreeContext failed: %+v err=%v", synced, err)
+	}
+
+	// Scaffold OpenSpec change, validate, parse/toggle tasks.md, archive.
+	changeDir, err := ctxclient.ScaffoldOpenSpecChange(res.TargetDir, "demo-change", "demo-cap", "Demo Capability", "Testing scaffold")
+	if err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if issues := openspec.ValidateChange(res.TargetDir, "demo-change"); len(issues) > 0 {
+		t.Fatalf("scaffolded change invalid: %v", issues)
+	}
+	tasksPath := filepath.Join(changeDir, "tasks.md")
+	tasks, err := ctxclient.ParseTasksFile(tasksPath)
+	if err != nil || len(tasks) != 2 || tasks[0].Checked {
+		t.Fatalf("unexpected parsed tasks: %+v err=%v", tasks, err)
+	}
+	toggled, err := ctxclient.ToggleTaskFile(tasksPath, 0)
+	if err != nil || !toggled[0].Checked {
+		t.Fatalf("toggle task failed: %+v err=%v", toggled, err)
+	}
+
+	// GitStatus + GitDiff + GitCommit + GitMergeTreeCheck.
+	files, err := ctxclient.GitStatus(ctx, res.TargetDir)
+	if err != nil || len(files) == 0 {
+		t.Fatalf("expected modified/untracked files, got %+v err=%v", files, err)
+	}
+	diffText, err := ctxclient.GitDiff(ctx, res.TargetDir, files[0].Path)
+	if err != nil || strings.TrimSpace(diffText) == "" {
+		t.Fatalf("expected non-empty diff/preview, got %q err=%v", diffText, err)
+	}
+
+	// Dirty worktree removal guard blocks without forceDirty.
+	if err := ctxclient.RemoveWorktree(ctx, repoDir, res.TargetDir, false); !errors.Is(err, ctxclient.ErrWorktreeDirty) {
+		t.Fatalf("expected ErrWorktreeDirty, got %v", err)
+	}
+	// Main worktree removal guard always blocks.
+	if err := ctxclient.RemoveWorktree(ctx, repoDir, repoDir, true); !errors.Is(err, ctxclient.ErrMainWorktree) {
+		t.Fatalf("expected ErrMainWorktree, got %v", err)
+	}
+
+	// Commit with explicit author env for temp repo.
+	t.Setenv("GIT_AUTHOR_NAME", "Tester")
+	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Tester")
+	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
+	sha, err := ctxclient.GitCommit(ctx, res.TargetDir, true, nil, "add demo change")
+	if err != nil || len(sha) < 7 {
+		t.Fatalf("GitCommit failed: sha=%q err=%v", sha, err)
+	}
+
+	mt, err := ctxclient.GitMergeTreeCheck(ctx, res.TargetDir, "main")
+	if err != nil || !mt.Clean {
+		t.Fatalf("expected clean merge-tree, got %+v err=%v", mt, err)
+	}
+
+	// BuildAgentCommand writes git-excluded hooks for agy, codex, pigo.
+	for _, agent := range []string{"agy", "codex", "pigo"} {
+		cmd, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
+			Agent:           agent,
+			WorkDir:         res.TargetDir,
+			SockPath:        "/tmp/test-harnessd.sock",
+			ControlPlaneURL: ts.URL,
+			Token:           "tok-admin",
+			HookBin:         "/usr/local/bin/harness-hook",
+			NoAutoStart:     true,
+		})
+		if err != nil || cmd.Dir != res.TargetDir {
+			t.Fatalf("BuildAgentCommand(%s) failed: cmd=%v err=%v", agent, cmd, err)
+		}
+	}
+	// Hooks remain git-excluded.
+	postHookStatus, err := ctxclient.GitStatus(ctx, res.TargetDir)
+	if err != nil || len(postHookStatus) != 0 {
+		t.Fatalf("expected clean git status after writing hooks, got %+v err=%v", postHookStatus, err)
+	}
+
+	// Clean linked worktree removes cleanly.
+	if err := ctxclient.RemoveWorktree(ctx, repoDir, res.TargetDir, false); err != nil {
+		t.Fatalf("RemoveWorktree clean failed: %v", err)
+	}
+}

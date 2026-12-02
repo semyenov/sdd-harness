@@ -277,3 +277,152 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 		t.Fatal("expected OpenViking projection to be rebuilt after wipe")
 	}
 }
+
+func TestProposalRejectAdmissionsAndAuditEndpoints(t *testing.T) {
+	ts, repo, ov, _ := setupTestServer(t)
+
+	// Member creates a pending proposal.
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals", strings.NewReader(`{"kind":"note","title":"Reject me","body":"Draft note for review."}`))
+	req.Header.Set("Authorization", "Bearer tok-member")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 creating proposal, got %v %v", resp, err)
+	}
+	var pr store.ProposalRecord
+	_ = json.NewDecoder(resp.Body).Decode(&pr)
+	_ = resp.Body.Close()
+
+	// Non-admin (member) reject -> 403.
+	body, _ := json.Marshal(map[string]string{"expected_sha256": pr.BlobSHA256, "reason": "nope"})
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer tok-member")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for member reject, got %d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	// Viewer reject -> 403.
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer tok-viewer")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer reject, got %d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	// Admin stale SHA reject -> 409.
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", strings.NewReader(`{"expected_sha256":"00000000deadbeef"}`))
+	req.Header.Set("Authorization", "Bearer tok-admin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 for stale sha reject, got %d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	// Admin exact SHA reject -> 200, no OpenViking publication, proposal.rejected event emitted.
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer tok-admin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 rejecting proposal, got %d", resp.StatusCode)
+	}
+	var rej store.ProposalRecord
+	_ = json.NewDecoder(resp.Body).Decode(&rej)
+	_ = resp.Body.Close()
+	if rej.Status != contracts.ProposalRejected || rej.ReviewedBy != "admin-1" {
+		t.Fatalf("unexpected rejected proposal: %+v", rej)
+	}
+	if _, exists := ov.get("viking://resources/team/decisions/" + pr.ID + ".md"); exists {
+		t.Fatal("rejected proposal must NOT be published to OpenViking")
+	}
+
+	events, err := repo.ListEventsSince(context.Background(), 0, 50)
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	foundRejectEvent := false
+	for _, ev := range events {
+		if ev.Kind == contracts.EventProposalRejected && ev.EntityID == pr.ID {
+			foundRejectEvent = true
+		}
+	}
+	if !foundRejectEvent {
+		t.Fatalf("expected proposal.rejected event, got %+v", events)
+	}
+
+	// Record admissions for spec-a and spec-b, then query GET /api/v1/admissions.
+	for _, adm := range []contracts.Admission{
+		{
+			SessionID: "s1", ActorID: "dev-1", RepoName: "sdd", BranchName: "feat-a",
+			CommitSHA: "111111111111", SpecID: "spec-a", SpecSHA256: "aaa", ChecksPassed: true,
+			Checks: []contracts.CheckResult{{Name: "go-test", Passed: true, ExitCode: 0, DurationMS: 120}},
+		},
+		{
+			SessionID: "s2", ActorID: "dev-1", RepoName: "sdd", BranchName: "feat-b",
+			CommitSHA: "222222222222", SpecID: "spec-b", SpecSHA256: "bbb", ChecksPassed: false,
+			Checks: []contracts.CheckResult{{Name: "go-test", Passed: false, ExitCode: 1, DurationMS: 90}},
+		},
+	} {
+		rawAdm, _ := json.Marshal(adm)
+		req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/admissions", bytes.NewReader(rawAdm))
+		req.Header.Set("Authorization", "Bearer tok-member")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("record admission failed: %v %v", resp, err)
+		}
+		_ = resp.Body.Close()
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/admissions?spec_id=spec-a&limit=10", nil)
+	req.Header.Set("Authorization", "Bearer tok-viewer")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("list admissions failed: %v %v", resp, err)
+	}
+	var admRes struct {
+		Admissions []contracts.Admission `json:"admissions"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&admRes)
+	_ = resp.Body.Close()
+	if len(admRes.Admissions) != 1 || admRes.Admissions[0].SpecID != "spec-a" || len(admRes.Admissions[0].Checks) != 1 {
+		t.Fatalf("unexpected admissions response: %+v", admRes.Admissions)
+	}
+
+	// Upload redacted audit batch and query GET /api/v1/audit with decision filter.
+	auditBatchRaw, _ := json.Marshal(map[string]any{
+		"events": []contracts.AuditEvent{
+			{ActorID: "dev-1", AgentKind: "agy", SessionID: "sess-a", Phase: contracts.PhaseImplement, HookEvent: "pre_tool", ToolName: "read_file", Decision: "allow", FilePath: "README.md", DurationMS: 2},
+			{ActorID: "dev-1", AgentKind: "agy", SessionID: "sess-a", Phase: contracts.PhaseImplement, HookEvent: "pre_tool", ToolName: "write_file", Decision: "deny", Reason: "frozen spec", FilePath: "openspec/specs/auth/spec.md", FileSHA256: "abc123", DurationMS: 3},
+		},
+	})
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/audit/batch", bytes.NewReader(auditBatchRaw))
+	req.Header.Set("Authorization", "Bearer tok-member")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("audit batch upload failed: %v %v", resp, err)
+	}
+	_ = resp.Body.Close()
+
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/audit?decision=deny&limit=50", nil)
+	req.Header.Set("Authorization", "Bearer tok-viewer")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("list audit failed: %v %v", resp, err)
+	}
+	var auditRes struct {
+		Events []contracts.AuditEvent `json:"events"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&auditRes)
+	_ = resp.Body.Close()
+	if len(auditRes.Events) != 1 || auditRes.Events[0].Decision != "deny" || auditRes.Events[0].FileSHA256 != "abc123" {
+		t.Fatalf("unexpected audit response: %+v", auditRes.Events)
+	}
+}

@@ -123,6 +123,13 @@ type SearchQuery struct {
 	Limit      int
 }
 
+// AuditFilter filters redacted hook audit telemetry queries.
+type AuditFilter struct {
+	SessionID string
+	Decision  string
+	Limit     int
+}
+
 // Repository defines all persistence operations required by control-plane.
 type Repository interface {
 	Ping(ctx context.Context) error
@@ -150,8 +157,10 @@ type Repository interface {
 	GetProposal(ctx context.Context, id string) (*ProposalRecord, error)
 	ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error)
 	ApproveProposal(ctx context.Context, id, expectedSHA256, reviewerID, publishedMaterialID string) (*ProposalRecord, error)
+	RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string) (*ProposalRecord, error)
 
 	RecordAdmission(ctx context.Context, adm contracts.Admission) (*contracts.Admission, error)
+	ListAdmissions(ctx context.Context, specID string, limit int) ([]contracts.Admission, error)
 	ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error)
 
 	AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error)
@@ -159,6 +168,7 @@ type Repository interface {
 	SubscribeEvents(ctx context.Context) (<-chan int64, func(), error)
 
 	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error
+	ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error)
 }
 
 // HashToken hashes a bearer token deterministically with SHA-256 hex.

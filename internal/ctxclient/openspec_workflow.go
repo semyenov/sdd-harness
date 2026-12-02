@@ -1,0 +1,261 @@
+package ctxclient
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
+)
+
+// TaskItem represents one Markdown checkbox task inside openspec/changes/<slug>/tasks.md.
+type TaskItem struct {
+	Line    int
+	Checked bool
+	Text    string
+	Section string
+}
+
+// OpenSpecChangeInfo summarizes an active local OpenSpec change directory.
+type OpenSpecChangeInfo struct {
+	Name       string
+	Dir        string
+	Files      []string // relative paths inside change dir
+	Issues     []openspec.Issue
+	Tasks      []TaskItem
+	DoneTasks  int
+	TotalTasks int
+}
+
+var (
+	reSlugClean = regexp.MustCompile(`[^a-z0-9-]+`)
+	reTaskLine  = regexp.MustCompile(`^(\s*-\s+\[)([ xX])(\]\s+)(.*)$`)
+)
+
+// NormalizeSlug cleans a human slug into a lowercase kebab-case identifier.
+func NormalizeSlug(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.ReplaceAll(s, "_", "-")
+	s = strings.ReplaceAll(s, " ", "-")
+	s = reSlugClean.ReplaceAllString(s, "-")
+	for strings.Contains(s, "--") {
+		s = strings.ReplaceAll(s, "--", "-")
+	}
+	return strings.Trim(s, "-")
+}
+
+// ListOpenSpecChanges lists all active (non-archive) changes under <repoRoot>/openspec/changes/.
+func ListOpenSpecChanges(repoRoot string) ([]OpenSpecChangeInfo, error) {
+	changesDir := filepath.Join(repoRoot, "openspec", "changes")
+	entries, err := os.ReadDir(changesDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var out []OpenSpecChangeInfo
+	for _, e := range entries {
+		if !e.IsDir() || e.Name() == "archive" || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		cDir := filepath.Join(changesDir, e.Name())
+		info := OpenSpecChangeInfo{
+			Name:   e.Name(),
+			Dir:    cDir,
+			Issues: openspec.ValidateChange(repoRoot, e.Name()),
+		}
+		_ = filepath.WalkDir(cDir, func(path string, d os.DirEntry, walkErr error) error {
+			if walkErr != nil || d.IsDir() {
+				return nil
+			}
+			if rel, err := filepath.Rel(cDir, path); err == nil {
+				info.Files = append(info.Files, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		sort.Strings(info.Files)
+
+		tasksPath := filepath.Join(cDir, "tasks.md")
+		if tasks, err := ParseTasksFile(tasksPath); err == nil {
+			info.Tasks = tasks
+			info.TotalTasks = len(tasks)
+			for _, t := range tasks {
+				if t.Checked {
+					info.DoneTasks++
+				}
+			}
+		}
+		out = append(out, info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// ScaffoldOpenSpecChange creates a valid OpenSpec change directory containing
+// proposal.md, design.md, tasks.md, and specs/<capability>/spec.md.
+func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string) (string, error) {
+	slug := NormalizeSlug(rawSlug)
+	if slug == "" {
+		return "", errors.New("change slug is required")
+	}
+	capName := NormalizeSlug(rawCapability)
+	if capName == "" {
+		capName = slug
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = slug
+	}
+	why = strings.TrimSpace(why)
+	if why == "" {
+		why = "Introduce capability " + capName + " following Spec-Driven Development."
+	}
+
+	changeDir := filepath.Join(repoRoot, "openspec", "changes", slug)
+	if _, err := os.Stat(changeDir); err == nil {
+		return "", fmt.Errorf("openspec change %q already exists", slug)
+	}
+	specDir := filepath.Join(changeDir, "specs", capName)
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		return "", err
+	}
+
+	// Ensure openspec/config.yaml exists so ValidateAllActive succeeds in fresh repos.
+	cfgPath := filepath.Join(repoRoot, "openspec", "config.yaml")
+	if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
+		_ = os.WriteFile(cfgPath, []byte("schema: spec-driven\n"), 0o644)
+	}
+
+	proposal := fmt.Sprintf(`# Proposal: %s
+
+## Why
+
+%s
+
+## What Changes
+
+- Add capability %s covering %s.
+
+## Non-Goals
+
+- Changes outside the %s capability scope.
+`, title, why, capName, title, capName)
+
+	design := fmt.Sprintf(`# Design: %s
+
+## Architecture
+
+Describe component boundaries, contracts, and persistence for %s.
+
+## Verification Strategy
+
+- Automated unit and integration tests covering every OpenSpec scenario.
+`, title, capName)
+
+	tasks := fmt.Sprintf(`# Tasks: %s
+
+## Phase 1: Implementation
+
+- [ ] **1.1 Implement %s core behavior**
+  - Implement capability according to specs/%s/spec.md.
+- [ ] **1.2 Add automated tests and verify**
+  - Verify all scenarios with go test -race ./...
+`, title, capName, capName)
+
+	spec := fmt.Sprintf(`# Capability: %s
+
+## ADDED Requirements
+
+### Requirement: %s
+The system SHALL implement %s as specified in this change.
+
+#### Scenario: Primary workflow succeeds
+- **GIVEN** the required inputs are configured
+- **WHEN** the %s workflow is executed
+- **THEN** the system produces the expected verified result
+`, capName, title, title, capName)
+
+	files := map[string]string{
+		filepath.Join(changeDir, "proposal.md"): proposal,
+		filepath.Join(changeDir, "design.md"):   design,
+		filepath.Join(changeDir, "tasks.md"):    tasks,
+		filepath.Join(specDir, "spec.md"):       spec,
+	}
+	for p, content := range files {
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			return "", err
+		}
+	}
+	if issues := openspec.ValidateChange(repoRoot, slug); len(issues) > 0 {
+		return "", fmt.Errorf("scaffolded change failed validation: %s", issues[0].String())
+	}
+	return changeDir, nil
+}
+
+// ParseTasks extracts all Markdown checkbox tasks from content.
+func ParseTasks(content string) []TaskItem {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	var items []TaskItem
+	section := ""
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "## ") {
+			section = strings.TrimSpace(strings.TrimPrefix(trimmed, "## "))
+			continue
+		}
+		if m := reTaskLine.FindStringSubmatch(line); m != nil {
+			items = append(items, TaskItem{
+				Line:    i,
+				Checked: m[2] == "x" || m[2] == "X",
+				Text:    strings.TrimSpace(m[4]),
+				Section: section,
+			})
+		}
+	}
+	return items
+}
+
+// ParseTasksFile parses Markdown checkbox tasks from a tasks.md file.
+func ParseTasksFile(path string) ([]TaskItem, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTasks(string(raw)), nil
+}
+
+// ToggleTaskFile toggles the task at taskIndex (0-based among parsed TaskItems)
+// inside path and writes the updated file back to disk.
+func ToggleTaskFile(path string, taskIndex int) ([]TaskItem, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	content := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	items := ParseTasks(content)
+	if taskIndex < 0 || taskIndex >= len(items) {
+		return nil, fmt.Errorf("task index %d out of range (0..%d)", taskIndex, len(items)-1)
+	}
+	target := items[taskIndex]
+	lines := strings.Split(content, "\n")
+	m := reTaskLine.FindStringSubmatch(lines[target.Line])
+	if m == nil {
+		return nil, fmt.Errorf("line %d is no longer a task checkbox", target.Line+1)
+	}
+	mark := "x"
+	if target.Checked {
+		mark = " "
+	}
+	lines[target.Line] = m[1] + mark + m[3] + m[4]
+	updated := strings.Join(lines, "\n")
+	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
+		return nil, err
+	}
+	return ParseTasks(updated), nil
+}

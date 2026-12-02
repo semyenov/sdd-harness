@@ -1,26 +1,19 @@
 // Command ctx is the developer CLI for managing control-plane sync, search,
-// spec/proposal SHA-256 approvals, and SDD worktree preparation.
+// spec/proposal SHA-256 approvals, SDD worktree preparation, and interactive TUI.
 package main
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
-	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/sdd-harness/sdd-harness/internal/tui"
 )
 
 type CLI struct {
@@ -31,21 +24,28 @@ type CLI struct {
 	Sync     SyncCmd     `cmd:"" help:"Trigger Git/Confluence sync or OpenViking rebuild"`
 	Search   SearchCmd   `cmd:"" help:"Search active confirmed and team materials"`
 	Spec     SpecCmd     `cmd:"" help:"Inspect and approve OpenSpec specifications"`
-	Proposal ProposalCmd `cmd:"" help:"Inspect and approve team proposals"`
-	Worktree WorktreeCmd `cmd:"" help:"Prepare an SDD-bound git worktree with .context/"`
+	Proposal ProposalCmd `cmd:"" help:"Inspect, approve, and reject team proposals"`
+	Worktree WorktreeCmd `cmd:"" help:"Manage SDD-bound git worktrees with .context/"`
 	Chat     ChatCmd     `cmd:"" help:"Launch an interactive agent (agy, codex, pigo) wired to harnessd inside a worktree"`
+	Tui      TuiCmd      `cmd:"" help:"Launch the full-lifecycle interactive Operator TUI workbench"`
+}
+
+func (cli *CLI) client() *ctxclient.Client {
+	return ctxclient.New(cli.URL, cli.Token)
 }
 
 type StatusCmd struct{}
 
 func (c *StatusCmd) Run(cli *CLI) error {
-	h, err := cli.doJSON(http.MethodGet, "/health", nil)
+	cl := cli.client()
+	ctx := context.Background()
+	h, err := cl.DoJSON(ctx, http.MethodGet, "/health", nil)
 	if err != nil {
 		return err
 	}
 	fmt.Println("health:", string(h))
 	if cli.Token != "" {
-		me, err := cli.doJSON(http.MethodGet, "/api/v1/me", nil)
+		me, err := cl.DoJSON(ctx, http.MethodGet, "/api/v1/me", nil)
 		if err != nil {
 			return err
 		}
@@ -60,7 +60,7 @@ type SyncCmd struct {
 }
 
 func (c *SyncCmd) Run(cli *CLI) error {
-	out, err := cli.doJSON(http.MethodPost, "/api/v1/sources/sync", map[string]any{
+	out, err := cli.client().DoJSON(context.Background(), http.MethodPost, "/api/v1/sources/sync", map[string]any{
 		"source_name":          c.Source,
 		"republish_openviking": c.RepublishOpenViking,
 	})
@@ -84,7 +84,7 @@ func (c *SearchCmd) Run(cli *CLI) error {
 		q.Set("zone", c.Zone)
 	}
 	q.Set("limit", fmt.Sprintf("%d", c.Limit))
-	out, err := cli.doJSON(http.MethodGet, "/api/v1/search?"+q.Encode(), nil)
+	out, err := cli.client().DoJSON(context.Background(), http.MethodGet, "/api/v1/search?"+q.Encode(), nil)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (c *SpecArchiveCmd) Run(_ *CLI) error {
 type SpecListCmd struct{}
 
 func (c *SpecListCmd) Run(cli *CLI) error {
-	out, err := cli.doJSON(http.MethodGet, "/api/v1/specs", nil)
+	out, err := cli.client().DoJSON(context.Background(), http.MethodGet, "/api/v1/specs", nil)
 	if err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ type SpecApproveCmd struct {
 }
 
 func (c *SpecApproveCmd) Run(cli *CLI) error {
-	out, err := cli.doJSON(http.MethodPost, "/api/v1/specs/"+url.PathEscape(c.Slug)+"/approve", map[string]any{
+	out, err := cli.client().DoJSON(context.Background(), http.MethodPost, "/api/v1/specs/"+url.PathEscape(c.Slug)+"/approve", map[string]any{
 		"expected_sha256":   c.SHA,
 		"expected_revision": c.Rev,
 	})
@@ -167,6 +167,7 @@ func (c *SpecApproveCmd) Run(cli *CLI) error {
 type ProposalCmd struct {
 	List    ProposalListCmd    `cmd:"" help:"List proposals"`
 	Approve ProposalApproveCmd `cmd:"" help:"Approve a pending proposal by exact SHA-256"`
+	Reject  ProposalRejectCmd  `cmd:"" help:"Reject a pending proposal by exact SHA-256"`
 }
 
 type ProposalListCmd struct {
@@ -174,7 +175,7 @@ type ProposalListCmd struct {
 }
 
 func (c *ProposalListCmd) Run(cli *CLI) error {
-	out, err := cli.doJSON(http.MethodGet, "/api/v1/proposals?status="+url.QueryEscape(c.Status), nil)
+	out, err := cli.client().DoJSON(context.Background(), http.MethodGet, "/api/v1/proposals?status="+url.QueryEscape(c.Status), nil)
 	if err != nil {
 		return err
 	}
@@ -188,7 +189,7 @@ type ProposalApproveCmd struct {
 }
 
 func (c *ProposalApproveCmd) Run(cli *CLI) error {
-	out, err := cli.doJSON(http.MethodPost, "/api/v1/proposals/"+url.PathEscape(c.ID)+"/approve", map[string]any{
+	out, err := cli.client().DoJSON(context.Background(), http.MethodPost, "/api/v1/proposals/"+url.PathEscape(c.ID)+"/approve", map[string]any{
 		"expected_sha256": c.SHA,
 	})
 	if err != nil {
@@ -198,78 +199,72 @@ func (c *ProposalApproveCmd) Run(cli *CLI) error {
 	return nil
 }
 
+type ProposalRejectCmd struct {
+	ID     string `arg:"" help:"Proposal ID"`
+	SHA    string `required:"" help:"Expected blob_sha256"`
+	Reason string `help:"Optional rejection rationale"`
+}
+
+func (c *ProposalRejectCmd) Run(cli *CLI) error {
+	payload := map[string]any{
+		"expected_sha256": c.SHA,
+	}
+	if c.Reason != "" {
+		payload["reason"] = c.Reason
+	}
+	out, err := cli.client().DoJSON(context.Background(), http.MethodPost, "/api/v1/proposals/"+url.PathEscape(c.ID)+"/reject", payload)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
+
 type WorktreeCmd struct {
 	Prepare WorktreePrepareCmd `cmd:"" help:"Create a dedicated git worktree with SDD session binding"`
+	Phase   WorktreePhaseCmd   `cmd:"" help:"Update the SDD phase of an existing worktree and refresh .context/brief.md"`
 }
 
 type WorktreePrepareCmd struct {
-	Repo          string `required:"" help:"Path to base git repository"`
-	Branch        string `required:"" help:"New branch name for the task worktree"`
-	BaseRef       string `default:"HEAD" help:"Base commit or branch"`
-	Dir           string `default:"/workspace/worktrees" help:"Parent directory for worktrees"`
-	Phase         string `default:"implement" enum:"spec,implement,review" help:"SDD phase"`
-	Spec          string `help:"Spec slug to pin from control-plane"`
-	PinnedPath    string `help:"Relative path of frozen spec file inside repo"`
-	Actor         string `env:"SDD_ACTOR_ID" default:"dev"`
+	Repo       string `required:"" help:"Path to base git repository"`
+	Branch     string `required:"" help:"New branch name for the task worktree"`
+	BaseRef    string `default:"HEAD" help:"Base commit or branch"`
+	Dir        string `default:"/workspace/worktrees" help:"Parent directory for worktrees"`
+	Phase      string `default:"implement" enum:"spec,implement,review" help:"SDD phase"`
+	Spec       string `help:"Spec slug to pin from control-plane"`
+	PinnedPath string `help:"Relative path of frozen spec file inside repo"`
+	Actor      string `env:"SDD_ACTOR_ID" default:"dev"`
 }
 
 func (c *WorktreePrepareCmd) Run(cli *CLI) error {
-	targetDir := filepath.Join(c.Dir, strings.ReplaceAll(c.Branch, "/", "-"))
-	if err := os.MkdirAll(c.Dir, 0o755); err != nil {
+	res, err := ctxclient.PrepareWorktree(context.Background(), cli.client(), ctxclient.PrepareWorktreeOptions{
+		Repo:       c.Repo,
+		Branch:     c.Branch,
+		BaseRef:    c.BaseRef,
+		Dir:        c.Dir,
+		Phase:      contracts.SDDPhase(c.Phase),
+		SpecSlug:   c.Spec,
+		PinnedPath: c.PinnedPath,
+		Actor:      c.Actor,
+	})
+	if err != nil {
 		return err
 	}
-	cmd := exec.Command("git", "worktree", "add", "-b", c.Branch, targetDir, c.BaseRef)
-	cmd.Dir = c.Repo
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git worktree add: %w\n%s", err, string(out))
-	}
+	fmt.Printf("Prepared SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", res.TargetDir, res.Binding.Phase, res.Binding.SpecSlug, res.Binding.SpecApproved)
+	return nil
+}
 
-	binding := harness.SessionBinding{
-		SessionID:      uuid.NewString(),
-		ActorID:        c.Actor,
-		RepoName:       filepath.Base(c.Repo),
-		WorktreeRoot:   targetDir,
-		Phase:          contracts.SDDPhase(c.Phase),
-		PinnedSpecPath: c.PinnedPath,
-	}
+type WorktreePhaseCmd struct {
+	Dir   string `default:"." help:"Worktree directory to update"`
+	Phase string `arg:"" enum:"spec,implement,review" help:"Target SDD phase: spec, implement, or review"`
+}
 
-	var specBody string
-	if c.Spec != "" {
-		raw, err := cli.doJSON(http.MethodGet, "/api/v1/specs/"+url.PathEscape(c.Spec), nil)
-		if err != nil {
-			return fmt.Errorf("fetch spec %q: %w", c.Spec, err)
-		}
-		var sp store.SpecRecord
-		if err := json.Unmarshal(raw, &sp); err != nil {
-			return err
-		}
-		binding.SpecID = sp.ID
-		binding.SpecSlug = sp.Slug
-		binding.SpecTitle = sp.Title
-		binding.SpecSHA256 = sp.ApprovedSHA256
-		if binding.SpecSHA256 == "" {
-			binding.SpecSHA256 = sp.CurrentSHA256
-		}
-		binding.SpecApproved = sp.Status == contracts.SpecApproved
-		specBody = sp.BodyText
-	}
-
-	if _, err := harness.MaterializeContext(harness.BriefInput{
-		WorktreeRoot: targetDir,
-		SessionID:    binding.SessionID,
-		Phase:        binding.Phase,
-		SpecSlug:     binding.SpecSlug,
-		SpecTitle:    binding.SpecTitle,
-		SpecSHA256:   binding.SpecSHA256,
-		SpecBody:     specBody,
-	}); err != nil {
+func (c *WorktreePhaseCmd) Run(_ *CLI) error {
+	b, err := ctxclient.UpdateWorktreePhase(c.Dir, contracts.SDDPhase(c.Phase))
+	if err != nil {
 		return err
 	}
-	sessBytes, _ := json.MarshalIndent(binding, "", "  ")
-	if err := os.WriteFile(filepath.Join(targetDir, ".context", "session.json"), append(sessBytes, '\n'), 0o600); err != nil {
-		return err
-	}
-	fmt.Printf("Prepared SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", targetDir, binding.Phase, binding.SpecSlug, binding.SpecApproved)
+	fmt.Printf("Updated SDD worktree phase: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
 	return nil
 }
 
@@ -283,197 +278,47 @@ type ChatCmd struct {
 }
 
 func (c *ChatCmd) Run(cli *CLI) error {
-	workDir, err := filepath.Abs(c.Dir)
+	cmd, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
+		Agent:           c.Agent,
+		WorkDir:         c.Dir,
+		SockPath:        c.Sock,
+		ControlPlaneURL: cli.URL,
+		Token:           cli.Token,
+		HarnessDBin:     c.HarnessD,
+		HookBin:         c.HookBin,
+		NoAutoStart:     c.NoAutoD,
+	})
 	if err != nil {
 		return err
 	}
-	selfPath, _ := os.Executable()
-	binDir := filepath.Dir(selfPath)
-
-	hookBin := c.HookBin
-	if hookBin == "" {
-		hookBin = filepath.Join(binDir, "harness-hook")
-		if _, err := os.Stat(hookBin); err != nil {
-			hookBin = "harness-hook"
-		}
-	}
-	daemonBin := c.HarnessD
-	if daemonBin == "" {
-		daemonBin = filepath.Join(binDir, "harnessd")
-		if _, err := os.Stat(daemonBin); err != nil {
-			daemonBin = "harnessd"
-		}
-	}
-
-	// Auto-start harnessd in background if socket is not yet up.
-	if !c.NoAutoD {
-		if _, err := os.Stat(c.Sock); err != nil {
-			if err := startHarnessDaemon(daemonBin, c.Sock, cli.URL, cli.Token); err != nil {
-				return fmt.Errorf("auto-start harnessd: %w", err)
-			}
-		}
-	}
-
-	// Write worktree-scoped hook config (git-excluded so git status stays clean).
-	if err := writeWorktreeHooks(workDir, c.Agent, hookBin, c.Sock); err != nil {
-		return fmt.Errorf("configure %s hooks: %w", c.Agent, err)
-	}
-
-	agentBin := c.Agent
-	if c.Agent == "pigo" {
-		localPi := filepath.Join(binDir, "pi-go")
-		if _, err := os.Stat(localPi); err == nil {
-			agentBin = localPi
-		} else {
-			agentBin = "pi-go"
-		}
-	}
-
-	fmt.Printf("Launching %s in %s (harnessd=%s, control-plane=%s)\n", agentBin, workDir, c.Sock, cli.URL)
-	cmd := exec.Command(agentBin)
-	cmd.Dir = workDir
+	fmt.Printf("Launching %s in %s (harnessd=%s, control-plane=%s)\n", cmd.Path, cmd.Dir, c.Sock, cli.URL)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = append(os.Environ(),
-		"SDD_HARNESS_SOCK="+c.Sock,
-		"CONTROL_PLANE_URL="+cli.URL,
-		"CONTROL_PLANE_TOKEN="+cli.Token,
-	)
 	return cmd.Run()
 }
 
-func startHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
-	logPath := filepath.Join(filepath.Dir(sockPath), "sdd-harnessd.log")
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(daemonBin)
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Env = append(os.Environ(),
-		"SDD_HARNESS_SOCK="+sockPath,
-		"SDD_HARNESS_STATE_DIR="+filepath.Dir(sockPath),
-		"CONTROL_PLANE_URL="+cpURL,
-		"CONTROL_PLANE_TOKEN="+token,
-	)
-	if err := cmd.Start(); err != nil {
-		_ = logFile.Close()
-		return err
-	}
-	_ = logFile.Close()
-
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(sockPath); err == nil {
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return fmt.Errorf("harnessd socket %s did not appear (see %s)", sockPath, logPath)
+type TuiCmd struct {
+	Repo     string `default:"." help:"Repository or worktree directory"`
+	Agent    string `default:"agy" enum:"agy,codex,pigo" help:"Default interactive agent CLI"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
+	HarnessD string `help:"Path to harnessd binary"`
+	HookBin  string `help:"Path to harness-hook binary"`
+	NoAutoD  bool   `help:"Do not auto-start harnessd when launching agents"`
+	Headless bool   `hidden:"" help:"Run headless smoke initialization for automated tests"`
 }
 
-func writeWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
-	hookCmd := func(ev string) string {
-		return fmt.Sprintf("%q --agent=%s --event=%s --sock=%q", hookBin, agent, ev, sockPath)
-	}
-	switch agent {
-	case "agy":
-		if err := harness.EnsureGitExclude(workDir, ".agents/hooks.json"); err != nil {
-			return err
-		}
-		dir := filepath.Join(workDir, ".agents")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		cfg := map[string]any{
-			"sdd-harness": map[string]any{
-				"enabled":       true,
-				"SessionStart":  []map[string]any{{"type": "command", "command": hookCmd("session_start"), "timeout": 15}},
-				"PreInvocation": []map[string]any{{"type": "command", "command": hookCmd("before_turn"), "timeout": 15}},
-				"PreToolUse":    []map[string]any{{"matcher": "*", "hooks": []map[string]any{{"type": "command", "command": hookCmd("pre_tool"), "timeout": 15}}}},
-				"PostToolUse":   []map[string]any{{"matcher": "*", "hooks": []map[string]any{{"type": "command", "command": hookCmd("post_tool"), "timeout": 15}}}},
-				"Stop":          []map[string]any{{"type": "command", "command": hookCmd("stop"), "timeout": 120}},
-			},
-		}
-		raw, _ := json.MarshalIndent(cfg, "", "  ")
-		return os.WriteFile(filepath.Join(dir, "hooks.json"), append(raw, '\n'), 0o644)
-
-	case "codex":
-		if err := harness.EnsureGitExclude(workDir, ".codex/hooks.json"); err != nil {
-			return err
-		}
-		dir := filepath.Join(workDir, ".codex")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		cfg := map[string]any{
-			"hooks": map[string]any{
-				"SessionStart":     []map[string]any{{"hooks": []map[string]any{{"type": "command", "command": hookCmd("session_start")}}}},
-				"UserPromptSubmit": []map[string]any{{"hooks": []map[string]any{{"type": "command", "command": hookCmd("before_turn")}}}},
-				"PreToolUse":       []map[string]any{{"matcher": ".*", "hooks": []map[string]any{{"type": "command", "command": hookCmd("pre_tool")}}}},
-				"PostToolUse":      []map[string]any{{"matcher": ".*", "hooks": []map[string]any{{"type": "command", "command": hookCmd("post_tool")}}}},
-				"Stop":             []map[string]any{{"hooks": []map[string]any{{"type": "command", "command": hookCmd("stop")}}}},
-			},
-		}
-		raw, _ := json.MarshalIndent(cfg, "", "  ")
-		return os.WriteFile(filepath.Join(dir, "hooks.json"), append(raw, '\n'), 0o644)
-
-	case "pigo":
-		if err := harness.EnsureGitExclude(workDir, ".pi/config.json"); err != nil {
-			return err
-		}
-		dir := filepath.Join(workDir, ".pi")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		cfg := map[string]any{
-			"hooks": []map[string]any{
-				{"event": "before_tool", "command": hookCmd("before_tool"), "timeout": 15},
-				{"event": "after_tool", "command": hookCmd("after_tool"), "timeout": 15},
-				{"event": "turn_complete", "command": hookCmd("turn_complete"), "timeout": 120},
-			},
-		}
-		raw, _ := json.MarshalIndent(cfg, "", "  ")
-		return os.WriteFile(filepath.Join(dir, "config.json"), append(raw, '\n'), 0o644)
-	}
-	return nil
-}
-
-func (cli *CLI) doJSON(method, path string, body any) ([]byte, error) {
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, strings.TrimRight(cli.URL, "/")+path, reader)
-	if err != nil {
-		return nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if cli.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+cli.Token)
-	}
-	client := &http.Client{Timeout: 20 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	out, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(out)))
-	}
-	return bytes.TrimSpace(out), nil
+func (c *TuiCmd) Run(cli *CLI) error {
+	return tui.Run(tui.Config{
+		ControlPlaneURL: cli.URL,
+		Token:           cli.Token,
+		RepoDir:         c.Repo,
+		DefaultAgent:    c.Agent,
+		SockPath:        c.Sock,
+		HarnessDBin:     c.HarnessD,
+		HookBin:         c.HookBin,
+		NoAutoDaemon:    c.NoAutoD,
+	}, os.Stdin, os.Stdout, c.Headless)
 }
 
 func main() {

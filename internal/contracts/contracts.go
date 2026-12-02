@@ -72,6 +72,7 @@ const (
 	EventSpecUpdated       EventKind = "spec.updated"
 	EventContextUpdated    EventKind = "context.updated"
 	EventProposalCreated   EventKind = "proposal.created"
+	EventProposalRejected  EventKind = "proposal.rejected"
 	EventAdmissionRecorded EventKind = "admission.recorded"
 )
 

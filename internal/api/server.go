@@ -315,6 +315,14 @@ type ApproveProposalInput struct {
 	}
 }
 
+type RejectProposalInput struct {
+	ID   string `path:"id"`
+	Body struct {
+		ExpectedSHA256 string `json:"expected_sha256" minLength:"8"`
+		Reason         string `json:"reason,omitempty"`
+	}
+}
+
 func registerProposalRoutes(api huma.API, deps Dependencies) {
 	huma.Register(api, huma.Operation{
 		OperationID: "create-proposal",
@@ -425,6 +433,51 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		})
 		return &ProposalOutput{Body: *approved}, nil
 	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "reject-proposal",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/proposals/{id}/reject",
+		Summary:     "Reject a pending proposal by exact SHA-256 without publishing to OpenViking (admin only)",
+	}, func(ctx context.Context, in *RejectProposalInput) (*ProposalOutput, error) {
+		a := actorFromCtx(ctx)
+		if a == nil || a.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("admin role required to reject proposals")
+		}
+		rejected, err := deps.Repo.RejectProposal(ctx, in.ID, in.Body.ExpectedSHA256, a.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("proposal not found")
+		}
+		if errors.Is(err, store.ErrConflict) {
+			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("reject proposal failed", err)
+		}
+		summary := fmt.Sprintf("Proposal %q rejected by %s", rejected.Title, a.Name)
+		if reason := strings.TrimSpace(in.Body.Reason); reason != "" {
+			if deps.Scanner != nil {
+				sanitized, findings := deps.Scanner.SanitizeForIngestion(reason)
+				if len(findings) == 0 {
+					reason = sanitized
+				} else {
+					reason = "[REDACTED]"
+				}
+			}
+			if len(reason) > 160 {
+				reason = reason[:160] + "..."
+			}
+			summary = fmt.Sprintf("%s: %s", summary, reason)
+		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventProposalRejected,
+			EntityID: rejected.ID,
+			SpecID:   rejected.SpecID,
+			Summary:  summary,
+			Payload:  map[string]any{"proposal_id": rejected.ID, "sha256": rejected.BlobSHA256},
+		})
+		return &ProposalOutput{Body: *rejected}, nil
+	})
 }
 
 type SyncSourceInput struct {
@@ -523,6 +576,17 @@ type AdmissionOutput struct {
 	Body contracts.Admission
 }
 
+type ListAdmissionsInput struct {
+	SpecID string `query:"spec_id"`
+	Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"200"`
+}
+
+type ListAdmissionsOutput struct {
+	Body struct {
+		Admissions []contracts.Admission `json:"admissions"`
+	}
+}
+
 type AuditBatchInput struct {
 	Body struct {
 		Events []contracts.AuditEvent `json:"events"`
@@ -535,7 +599,34 @@ type AuditBatchOutput struct {
 	}
 }
 
+type ListAuditInput struct {
+	SessionID string `query:"session_id"`
+	Decision  string `query:"decision"`
+	Limit     int    `query:"limit" default:"100" minimum:"1" maximum:"500"`
+}
+
+type ListAuditOutput struct {
+	Body struct {
+		Events []contracts.AuditEvent `json:"events"`
+	}
+}
+
 func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "list-admissions",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admissions",
+		Summary:     "List recent deterministic Stop-gate admissions ordered newest-first",
+	}, func(ctx context.Context, in *ListAdmissionsInput) (*ListAdmissionsOutput, error) {
+		items, err := deps.Repo.ListAdmissions(ctx, in.SpecID, in.Limit)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list admissions failed", err)
+		}
+		out := &ListAdmissionsOutput{}
+		out.Body.Admissions = items
+		return out, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "record-admission",
 		Method:      http.MethodPost,
@@ -559,6 +650,25 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 			Payload:  map[string]any{"commit_sha": saved.CommitSHA, "spec_sha256": saved.SpecSHA256, "passed": saved.ChecksPassed},
 		})
 		return &AdmissionOutput{Body: *saved}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "list-audit-events",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/audit",
+		Summary:     "List redacted hook audit telemetry ordered newest-first",
+	}, func(ctx context.Context, in *ListAuditInput) (*ListAuditOutput, error) {
+		items, err := deps.Repo.ListAuditEvents(ctx, store.AuditFilter{
+			SessionID: in.SessionID,
+			Decision:  in.Decision,
+			Limit:     in.Limit,
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list audit events failed", err)
+		}
+		out := &ListAuditOutput{}
+		out.Body.Events = items
+		return out, nil
 	})
 
 	huma.Register(api, huma.Operation{

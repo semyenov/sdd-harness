@@ -1,0 +1,414 @@
+package ctxclient
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+var (
+	ErrMainWorktree  = errors.New("cannot remove main git worktree")
+	ErrWorktreeDirty = errors.New("worktree has uncommitted changes")
+)
+
+// WorktreeInfo combines native `git worktree list --porcelain` metadata with
+// local SDD session, drift, git status, and harnessd socket health.
+type WorktreeInfo struct {
+	Path       string
+	Branch     string
+	HeadSHA    string
+	IsMain     bool
+	Bare       bool
+	Detached   bool
+	Session    *harness.SessionBinding
+	Drifted    bool
+	DirtyCount int
+	HarnessdOK bool
+}
+
+// PrepareWorktreeOptions configures creating a new SDD-bound git worktree.
+type PrepareWorktreeOptions struct {
+	Repo       string
+	Branch     string
+	BaseRef    string
+	Dir        string
+	Phase      contracts.SDDPhase
+	SpecSlug   string
+	PinnedPath string
+	Actor      string
+}
+
+// PrepareWorktreeResult reports the prepared worktree path and session binding.
+type PrepareWorktreeResult struct {
+	TargetDir string
+	Binding   harness.SessionBinding
+}
+
+// LoadSessionBinding reads <worktreeRoot>/.context/session.json if present.
+func LoadSessionBinding(worktreeRoot string) (*harness.SessionBinding, error) {
+	p := filepath.Join(worktreeRoot, ".context", "session.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	var b harness.SessionBinding
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+// SaveSessionBinding writes <worktreeRoot>/.context/session.json ensuring .context/ is git-excluded.
+func SaveSessionBinding(worktreeRoot string, b harness.SessionBinding) error {
+	if err := harness.EnsureGitExclude(worktreeRoot, ".context/"); err != nil {
+		return err
+	}
+	ctxDir := filepath.Join(worktreeRoot, ".context")
+	if err := os.MkdirAll(ctxDir, 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(b, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(ctxDir, "session.json"), append(raw, '\n'), 0o600)
+}
+
+// ListWorktrees discovers git worktrees via `git -C <repoDir> worktree list --porcelain`
+// and enriches each entry with .context/session.json, brief drift, dirty count, and harnessd health.
+func ListWorktrees(ctx context.Context, repoDir, sockPath string) ([]WorktreeInfo, error) {
+	if strings.TrimSpace(repoDir) == "" {
+		repoDir = "."
+	}
+	out, stderr, err := runGit(ctx, repoDir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, fmt.Errorf("git worktree list: %w: %s", err, strings.TrimSpace(stderr))
+	}
+
+	sockOK := false
+	if strings.TrimSpace(sockPath) != "" {
+		if _, err := os.Stat(sockPath); err == nil {
+			sockOK = true
+		}
+	}
+
+	var list []WorktreeInfo
+	var cur *WorktreeInfo
+	flush := func() {
+		if cur == nil {
+			return
+		}
+		if len(list) == 0 {
+			cur.IsMain = true
+		}
+		cur.HarnessdOK = sockOK
+		enrichWorktree(ctx, cur)
+		list = append(list, *cur)
+		cur = nil
+	}
+
+	for _, rawLine := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			flush()
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			flush()
+			cur = &WorktreeInfo{Path: strings.TrimSpace(strings.TrimPrefix(line, "worktree "))}
+		case cur == nil:
+			continue
+		case strings.HasPrefix(line, "HEAD "):
+			cur.HeadSHA = strings.TrimSpace(strings.TrimPrefix(line, "HEAD "))
+		case strings.HasPrefix(line, "branch "):
+			ref := strings.TrimSpace(strings.TrimPrefix(line, "branch "))
+			cur.Branch = strings.TrimPrefix(ref, "refs/heads/")
+		case line == "bare":
+			cur.Bare = true
+		case line == "detached":
+			cur.Detached = true
+			if cur.Branch == "" {
+				cur.Branch = "DETACHED"
+			}
+		}
+	}
+	flush()
+	return list, nil
+}
+
+func enrichWorktree(ctx context.Context, wt *WorktreeInfo) {
+	if wt.Path == "" || wt.Bare {
+		return
+	}
+	if sess, err := LoadSessionBinding(wt.Path); err == nil {
+		wt.Session = sess
+		if sess.SpecDrifted {
+			wt.Drifted = true
+		}
+	}
+	if briefBytes, err := os.ReadFile(filepath.Join(wt.Path, ".context", "brief.md")); err == nil {
+		if strings.Contains(string(briefBytes), "SPEC DRIFT DETECTED") {
+			wt.Drifted = true
+		}
+	}
+	if files, err := GitStatus(ctx, wt.Path); err == nil {
+		wt.DirtyCount = len(files)
+	}
+}
+
+// PrepareWorktree creates a new linked git worktree, fetches optional spec metadata from
+// control-plane, materializes .context/, and writes .context/session.json.
+func PrepareWorktree(ctx context.Context, client *Client, opts PrepareWorktreeOptions) (*PrepareWorktreeResult, error) {
+	if strings.TrimSpace(opts.Repo) == "" {
+		return nil, errors.New("repo path is required")
+	}
+	if strings.TrimSpace(opts.Branch) == "" {
+		return nil, errors.New("branch name is required")
+	}
+	baseRef := strings.TrimSpace(opts.BaseRef)
+	if baseRef == "" {
+		baseRef = "HEAD"
+	}
+	parentDir := strings.TrimSpace(opts.Dir)
+	if parentDir == "" {
+		parentDir = filepath.Join(opts.Repo, ".worktrees")
+	}
+	phase := opts.Phase
+	if phase == "" {
+		phase = contracts.PhaseImplement
+	}
+	actor := strings.TrimSpace(opts.Actor)
+	if actor == "" {
+		actor = "dev"
+	}
+
+	targetDir := filepath.Join(parentDir, strings.ReplaceAll(opts.Branch, "/", "-"))
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		return nil, err
+	}
+	if _, stderr, err := runGit(ctx, opts.Repo, "worktree", "add", "-b", opts.Branch, targetDir, baseRef); err != nil {
+		return nil, fmt.Errorf("git worktree add: %w\n%s", err, strings.TrimSpace(stderr))
+	}
+
+	targetDir = canonicalPath(targetDir)
+
+	binding := harness.SessionBinding{
+		SessionID:      uuid.NewString(),
+		ActorID:        actor,
+		RepoName:       filepath.Base(opts.Repo),
+		WorktreeRoot:   targetDir,
+		Phase:          phase,
+		PinnedSpecPath: opts.PinnedPath,
+	}
+
+	var specBody string
+	if strings.TrimSpace(opts.SpecSlug) != "" {
+		if client == nil {
+			return nil, errors.New("control-plane client required to fetch spec")
+		}
+		sp, err := client.GetSpec(ctx, opts.SpecSlug)
+		if err != nil {
+			return nil, fmt.Errorf("fetch spec %q: %w", opts.SpecSlug, err)
+		}
+		applySpecToBinding(&binding, sp)
+		specBody = sp.BodyText
+	}
+
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: targetDir,
+		SessionID:    binding.SessionID,
+		Phase:        binding.Phase,
+		SpecSlug:     binding.SpecSlug,
+		SpecTitle:    binding.SpecTitle,
+		SpecSHA256:   binding.SpecSHA256,
+		SpecBody:     specBody,
+	}); err != nil {
+		return nil, err
+	}
+	if err := SaveSessionBinding(targetDir, binding); err != nil {
+		return nil, err
+	}
+	return &PrepareWorktreeResult{
+		TargetDir: targetDir,
+		Binding:   binding,
+	}, nil
+}
+
+// UpdateWorktreePhase updates the worktree SDD phase in .context/session.json and
+// re-materializes .context/brief.md without corrupting git status.
+func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harness.SessionBinding, error) {
+	switch phase {
+	case contracts.PhaseSpec, contracts.PhaseImplement, contracts.PhaseReview:
+	default:
+		return nil, fmt.Errorf("invalid SDD phase %q", phase)
+	}
+	absRoot, err := filepath.Abs(worktreeRoot)
+	if err != nil {
+		return nil, err
+	}
+	binding, err := LoadSessionBinding(absRoot)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, err
+		}
+		binding = &harness.SessionBinding{
+			SessionID:    uuid.NewString(),
+			ActorID:      "dev",
+			RepoName:     filepath.Base(absRoot),
+			WorktreeRoot: absRoot,
+		}
+	}
+	binding.Phase = phase
+	binding.WorktreeRoot = absRoot
+
+	specBody := ""
+	if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
+		specBody = string(raw)
+	}
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: absRoot,
+		SessionID:    binding.SessionID,
+		Phase:        binding.Phase,
+		SpecSlug:     binding.SpecSlug,
+		SpecTitle:    binding.SpecTitle,
+		SpecSHA256:   binding.SpecSHA256,
+		SpecBody:     specBody,
+		SpecDrifted:  binding.SpecDrifted,
+		LatestSeq:    binding.LastSeenSeq,
+	}); err != nil {
+		return nil, err
+	}
+	if err := SaveSessionBinding(absRoot, *binding); err != nil {
+		return nil, err
+	}
+	return binding, nil
+}
+
+// SyncWorktreeContext fetches the pinned (or explicitly requested) spec from control-plane,
+// clears SpecDrifted, updates .context/session.json, and re-materializes .context/{brief.md,spec.md}.
+func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, specSlug string) (*harness.SessionBinding, error) {
+	absRoot, err := filepath.Abs(worktreeRoot)
+	if err != nil {
+		return nil, err
+	}
+	binding, err := LoadSessionBinding(absRoot)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, err
+		}
+		binding = &harness.SessionBinding{
+			SessionID:    uuid.NewString(),
+			ActorID:      "dev",
+			RepoName:     filepath.Base(absRoot),
+			WorktreeRoot: absRoot,
+			Phase:        contracts.PhaseImplement,
+		}
+	}
+
+	slug := strings.TrimSpace(specSlug)
+	if slug == "" {
+		slug = binding.SpecSlug
+	}
+
+	var specBody string
+	if slug != "" && client != nil {
+		sp, err := client.GetSpec(ctx, slug)
+		if err != nil {
+			return nil, fmt.Errorf("fetch spec %q: %w", slug, err)
+		}
+		applySpecToBinding(binding, sp)
+		specBody = sp.BodyText
+	} else if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
+		specBody = string(raw)
+	}
+
+	binding.SpecDrifted = false
+	binding.WorktreeRoot = absRoot
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: absRoot,
+		SessionID:    binding.SessionID,
+		Phase:        binding.Phase,
+		SpecSlug:     binding.SpecSlug,
+		SpecTitle:    binding.SpecTitle,
+		SpecSHA256:   binding.SpecSHA256,
+		SpecBody:     specBody,
+		SpecDrifted:  false,
+		LatestSeq:    binding.LastSeenSeq,
+	}); err != nil {
+		return nil, err
+	}
+	if err := SaveSessionBinding(absRoot, *binding); err != nil {
+		return nil, err
+	}
+	return binding, nil
+}
+
+// RemoveWorktree safely removes a linked git worktree after verifying it is not the main
+// worktree and checking for uncommitted changes unless forceDirty is true.
+func RemoveWorktree(ctx context.Context, repoDir, targetPath string, forceDirty bool) error {
+	if strings.TrimSpace(targetPath) == "" {
+		return errors.New("worktree path is required")
+	}
+	worktrees, err := ListWorktrees(ctx, repoDir, "")
+	if err != nil {
+		return err
+	}
+	targetClean := canonicalPath(targetPath)
+	var matched *WorktreeInfo
+	for i := range worktrees {
+		if canonicalPath(worktrees[i].Path) == targetClean {
+			matched = &worktrees[i]
+			break
+		}
+	}
+	if matched != nil && matched.IsMain {
+		return ErrMainWorktree
+	}
+	if !forceDirty {
+		if files, err := GitStatus(ctx, targetPath); err == nil && len(files) > 0 {
+			return fmt.Errorf("%w (%d modified/untracked files)", ErrWorktreeDirty, len(files))
+		}
+	}
+	args := []string{"worktree", "remove"}
+	if forceDirty {
+		args = append(args, "--force")
+	}
+	args = append(args, targetPath)
+	if _, stderr, err := runGit(ctx, repoDir, args...); err != nil {
+		return fmt.Errorf("git worktree remove: %w: %s", err, strings.TrimSpace(stderr))
+	}
+	return nil
+}
+
+func applySpecToBinding(b *harness.SessionBinding, sp *store.SpecRecord) {
+	b.SpecID = sp.ID
+	b.SpecSlug = sp.Slug
+	b.SpecTitle = sp.Title
+	b.SpecSHA256 = sp.ApprovedSHA256
+	if b.SpecSHA256 == "" {
+		b.SpecSHA256 = sp.CurrentSHA256
+	}
+	b.SpecApproved = sp.Status == contracts.SpecApproved
+	b.SpecDrifted = false
+}
+
+func canonicalPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = filepath.Clean(p)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
+}
