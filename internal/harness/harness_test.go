@@ -369,3 +369,72 @@ func TestEngineReloadsSessionPhaseFromDiskWithoutRestart(t *testing.T) {
 		t.Fatalf("expected hot-reloaded implement phase to allow main.go write, got %+v", resp)
 	}
 }
+
+func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
+	root := initTempGitRepo(t)
+	changeDir := filepath.Join(root, "openspec", "changes", "demo-feature")
+	if err := os.MkdirAll(changeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("- [x] Done task\n- [ ] Wire MCP servers\n- [ ] Add tests\n"), 0o644)
+	matDir := filepath.Join(root, ".context", "materials")
+	if err := os.MkdirAll(matDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(matDir, "01-riskint-168.md"), []byte("# RISKINT-168\n"), 0o644)
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		OnLookupContext: func(_ context.Context, query string) ([]harness.ContextHint, error) {
+			if query == "RISKINT-168" {
+				return []harness.ContextHint{{
+					Title:     "RISKINT-168 BKI Contract",
+					VikingURI: "viking://resources/git/analytics/RISKINT-168/changelog.md",
+					Zone:      "confirmed",
+				}}, nil
+			}
+			return nil, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-ctx",
+		ActorID:      "dev-1",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo-feature",
+		SpecSHA256:   "abcdef1234567890",
+		SpecApproved: true,
+	})
+
+	startResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentAgy,
+		Event: hookwire.EventSessionStart,
+		CWD:   root,
+	})
+	if startResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected SessionStart allow, got %+v", startResp)
+	}
+	for _, want := range []string{"Wire MCP servers", "01-riskint-168.md", "sdd_get_context_pack", "openviking"} {
+		if !strings.Contains(startResp.InjectContext, want) {
+			t.Fatalf("expected %q in SessionStart InjectContext, got:\n%s", want, startResp.InjectContext)
+		}
+	}
+	if len(startResp.InjectContext) > 1800 {
+		t.Fatalf("expected SessionStart InjectContext <= 1800 bytes, got %d", len(startResp.InjectContext))
+	}
+
+	turnResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentCodex,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "Проверь требования по RISKINT-168 перед правкой адаптера",
+	})
+	if turnResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected BeforeTurn allow, got %+v", turnResp)
+	}
+	if !strings.Contains(turnResp.InjectContext, "RISKINT-168 BKI Contract") || !strings.Contains(turnResp.InjectContext, "viking://resources/git/analytics/RISKINT-168/changelog.md") {
+		t.Fatalf("expected ticket lookup hint in BeforeTurn InjectContext, got %q", turnResp.InjectContext)
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -255,6 +256,19 @@ func (c *Client) RejectProposal(ctx context.Context, id, expectedSHA256, reason 
 		return nil, err
 	}
 	var out store.ProposalRecord
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BuildContextPack requests a hybrid deduplicated context pack from control-plane.
+func (c *Client) BuildContextPack(ctx context.Context, req contextpack.Request) (*contextpack.Response, error) {
+	raw, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/context/pack", req)
+	if err != nil {
+		return nil, err
+	}
+	var out contextpack.Response
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
 	}

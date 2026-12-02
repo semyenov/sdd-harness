@@ -295,7 +295,14 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 	}
 
 	// SyncWorktreeContext against control-plane pins spec and clears drift.
-	ts, _ := setupControlPlane(t)
+	ts, repo := setupControlPlane(t)
+	_, _, _ = repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "team:proposal:adr-007",
+		Zone:        contracts.ZoneTeam,
+		VikingURI:   "viking://resources/team/decisions/adr-007-auth.md",
+		Title:       "ADR-007 Auth Token Rotation",
+		BodyText:    "# ADR-007\n\nRotate bearer tokens quarterly.",
+	})
 	cl := ctxclient.New(ts.URL, "tok-admin")
 	synced, err := ctxclient.SyncWorktreeContext(ctx, cl, res.TargetDir, "auth")
 	if err != nil || synced.SpecSlug != "auth" || synced.SpecDrifted {
@@ -354,25 +361,41 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("expected clean merge-tree, got %+v err=%v", mt, err)
 	}
 
-	// BuildAgentCommand writes git-excluded hooks for agy, codex, pigo.
+	// BuildAgentCommand writes git-excluded hooks and MCP configs for agy, codex, pigo.
 	for _, agent := range []string{"agy", "codex", "pigo"} {
 		cmd, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
-			Agent:           agent,
-			WorkDir:         res.TargetDir,
-			SockPath:        "/tmp/test-harnessd.sock",
-			ControlPlaneURL: ts.URL,
-			Token:           "tok-admin",
-			HookBin:         "/usr/local/bin/harness-hook",
-			NoAutoStart:     true,
+			Agent:            agent,
+			WorkDir:          res.TargetDir,
+			SockPath:         "/tmp/test-harnessd.sock",
+			ControlPlaneURL:  ts.URL,
+			Token:            "tok-admin",
+			OpenVikingURL:    "http://127.0.0.1:1933",
+			OpenVikingAPIKey: "ov-test",
+			HookBin:          "/usr/local/bin/harness-hook",
+			NoAutoStart:      true,
 		})
 		if err != nil || cmd.Dir != res.TargetDir {
 			t.Fatalf("BuildAgentCommand(%s) failed: cmd=%v err=%v", agent, cmd, err)
 		}
 	}
-	// Hooks remain git-excluded.
+	for _, rel := range []string{".agents/mcp_config.json", ".codex/config.toml", ".pi/config.json"} {
+		raw, err := os.ReadFile(filepath.Join(res.TargetDir, rel))
+		if err != nil || !strings.Contains(string(raw), "/mcp") {
+			t.Fatalf("expected MCP config in %s, err=%v body=%q", rel, err, string(raw))
+		}
+	}
+	// SyncWorktreeContext populates .context/materials/ from control-plane context pack.
+	if _, err := ctxclient.SyncWorktreeContext(ctx, cl, res.TargetDir, "auth"); err != nil {
+		t.Fatalf("SyncWorktreeContext: %v", err)
+	}
+	matEntries, err := os.ReadDir(filepath.Join(res.TargetDir, ".context", "materials"))
+	if err != nil || len(matEntries) == 0 {
+		t.Fatalf("expected materialized files in .context/materials, got %v err=%v", matEntries, err)
+	}
+	// Hooks, MCP configs, and .context/materials/ remain git-excluded.
 	postHookStatus, err := ctxclient.GitStatus(ctx, res.TargetDir)
 	if err != nil || len(postHookStatus) != 0 {
-		t.Fatalf("expected clean git status after writing hooks, got %+v err=%v", postHookStatus, err)
+		t.Fatalf("expected clean git status after writing hooks/MCP/context, got %+v err=%v", postHookStatus, err)
 	}
 
 	// Clean linked worktree removes cleanly.

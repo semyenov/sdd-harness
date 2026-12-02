@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -74,9 +76,9 @@ type proposeNoteOut struct {
 	Message    string `json:"message"`
 }
 
-// NewHandler builds a Streamable HTTP MCP handler backed by Repository.
+// NewHandler builds a Streamable HTTP MCP handler backed by Repository and optional OpenViking.
 // Agents can read approved context and file proposals, but NEVER publish directly to shared resources.
-func NewHandler(repo store.Repository, scanner *harness.Scanner) http.Handler {
+func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *harness.Scanner) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "sdd-harness-control-plane",
 		Version: "0.1.0",
@@ -133,6 +135,17 @@ func NewHandler(repo store.Repository, scanner *harness.Scanner) http.Handler {
 			mats = mats[:in.Limit]
 		}
 		return nil, listDecisionsOut{Decisions: mats}, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "sdd_get_context_pack",
+		Description: "Assemble a budgeted hybrid context pack for a task (pinned URIs, team decisions, Postgres FTS, and OpenViking semantic search).",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in contextpack.Request) (*mcp.CallToolResult, contextpack.Response, error) {
+		pack, err := contextpack.Assemble(ctx, repo, ov, in)
+		if err != nil {
+			return nil, contextpack.Response{}, err
+		}
+		return nil, *pack, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
