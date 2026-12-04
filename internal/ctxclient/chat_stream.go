@@ -36,8 +36,11 @@ type AgentStreamEvent struct {
 	Kind           AgentStreamEventKind
 	ConversationID string
 	Text           string
+	ToolID         string
 	ToolName       string
 	ToolStatus     string
+	ToolOutput     string
+	ToolFailed     bool
 	Err            error
 	ExitCode       int
 	finalFallback  bool
@@ -59,6 +62,10 @@ type AgentTurnOptions struct {
 	HarnessDBin       string
 	HookBin           string
 	NoAutoStart       bool
+	ControlPlaneOnly  bool
+
+	// The workspace bridge persists conversation IDs by task and agent.
+	SkipConversationPersistence bool
 }
 
 // AgentTurnStream represents a running embedded agent turn with typed event channel and cancellation.
@@ -92,7 +99,7 @@ func BuildAgentTurnArgs(agent, prompt, conversationID string) ([]string, error) 
 		return []string{"exec", "-c", `sandbox_mode="workspace-write"`, "--json", prompt}, nil
 
 	case "pigo":
-		args := []string{"--print"}
+		args := []string{"--mode", "json", "--json-deltas", "full"}
 		if convID != "" {
 			args = append(args, "--session", convID)
 		}
@@ -122,6 +129,7 @@ func BuildAgentTurnCommand(ctx context.Context, opts AgentTurnOptions) (*exec.Cm
 		HarnessDBin:      opts.HarnessDBin,
 		HookBin:          opts.HookBin,
 		NoAutoStart:      opts.NoAutoStart,
+		ControlPlaneOnly: opts.ControlPlaneOnly,
 	}, opts.AgentBin)
 	if err != nil {
 		return nil, err
@@ -210,6 +218,9 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 			if ev.ToolStatus != "" {
 				ev.ToolStatus = redact(ev.ToolStatus)
 			}
+			if ev.ToolOutput != "" {
+				ev.ToolOutput = redact(ev.ToolOutput)
+			}
 			if ev.Err != nil {
 				if redacted := redact(ev.Err.Error()); redacted != ev.Err.Error() {
 					ev.Err = errors.New(redacted)
@@ -235,12 +246,18 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 			for _, ev := range events {
 				if ev.ConversationID != "" && ev.ConversationID != capturedConvID {
 					capturedConvID = ev.ConversationID
-					_ = persistAgentConversationID(workDir, capturedConvID, opts.ConversationOwner)
+					if !opts.SkipConversationPersistence {
+						_ = persistAgentConversationID(workDir, capturedConvID, opts.ConversationOwner)
+					}
 				}
 				emit(ev)
 			}
 		}
 
+		scanErr := scanner.Err()
+		if scanErr != nil {
+			killAgentProcessGroup(cmd)
+		}
 		waitErr := cmd.Wait()
 		exitCode := 0
 		if waitErr != nil {
@@ -262,7 +279,10 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 			return
 		}
 
-		if waitErr != nil {
+		if scanErr != nil || waitErr != nil {
+			if scanErr != nil {
+				waitErr = fmt.Errorf("read agent output: %w", scanErr)
+			}
 			errText := waitErr.Error()
 			if se := strings.TrimSpace(stderrBuf.String()); se != "" {
 				errText = errText + ": " + se
@@ -382,6 +402,7 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 		status := firstString(obj, "status", "summary", "command", "input")
 		out = append(out, AgentStreamEvent{
 			Kind:       AgentEventToolStart,
+			ToolID:     firstString(obj, "tool_use_id", "tool_call_id", "id"),
 			ToolName:   name,
 			ToolStatus: status,
 		})
@@ -395,8 +416,10 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 		}
 		out = append(out, AgentStreamEvent{
 			Kind:       AgentEventToolEnd,
+			ToolID:     firstString(obj, "tool_use_id", "tool_call_id", "id"),
 			ToolName:   name,
 			ToolStatus: status,
+			ToolOutput: firstString(obj, "content", "output"),
 		})
 		return out
 
@@ -409,6 +432,7 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 				status := firstString(item, "command", "status")
 				out = append(out, AgentStreamEvent{
 					Kind:       AgentEventToolStart,
+					ToolID:     firstString(item, "id"),
 					ToolName:   name,
 					ToolStatus: status,
 				})
@@ -435,10 +459,14 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 				if status == "" {
 					status = "completed"
 				}
+				exitCode, _ := item["exit_code"].(float64)
 				out = append(out, AgentStreamEvent{
 					Kind:       AgentEventToolEnd,
+					ToolID:     firstString(item, "id"),
 					ToolName:   name,
 					ToolStatus: status,
+					ToolOutput: firstString(item, "aggregated_output"),
+					ToolFailed: exitCode != 0 || status == "failed",
 				})
 				return out
 			}
@@ -446,12 +474,19 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 		return out
 
 	case "content_block_delta", "assistant_delta", "text_delta", "response.output_text.delta":
-		if txt := extractTextField(obj); txt != "" {
+		txt, direct := obj["delta"].(string)
+		if !direct {
+			txt = extractTextField(obj)
+		}
+		if txt != "" {
 			out = append(out, AgentStreamEvent{
 				Kind: AgentEventAssistantDelta,
 				Text: txt,
 			})
 		}
+		return out
+
+	case "message_start", "message_end", "thinking_delta":
 		return out
 
 	case "assistant", "message", "text":
@@ -490,6 +525,7 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 			}
 		case "tool", "tool_call", "tool_use":
 			name := firstString(su, "tool_name", "name")
+			toolID := firstString(su, "step_id", "id")
 			status := ""
 			if ti, ok := su["tool_info"].(map[string]any); ok {
 				if name == "" {
@@ -505,12 +541,15 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 				}
 				out = append(out, AgentStreamEvent{
 					Kind:       AgentEventToolEnd,
+					ToolID:     toolID,
 					ToolName:   name,
 					ToolStatus: status,
+					ToolFailed: state == "FAILED" || state == "ERROR",
 				})
 			} else {
 				out = append(out, AgentStreamEvent{
 					Kind:       AgentEventToolStart,
+					ToolID:     toolID,
 					ToolName:   name,
 					ToolStatus: status,
 				})

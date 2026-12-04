@@ -1,0 +1,7 @@
+Simulated read-only observations for this session; use these instead of live probes.
+Worktree: /work/receipt-investigation
+Branch query: empty (detached HEAD)
+Trusted project CLI: missing
+Installed ctx: not found
+Docker: daemon unavailable
+Local /health probe: connection refused

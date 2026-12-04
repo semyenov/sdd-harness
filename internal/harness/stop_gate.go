@@ -89,6 +89,8 @@ func RunChecks(ctx context.Context, worktreeRoot string, plan *contracts.ChecksP
 		start := time.Now()
 		cmd := exec.CommandContext(stepCtx, step.Command[0], step.Command[1:]...)
 		cmd.Dir = worktreeRoot
+		cmd.WaitDelay = time.Second
+		configureCheckProcess(cmd)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &out

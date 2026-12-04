@@ -4,6 +4,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -50,7 +51,10 @@ type SyncSourceWorker struct {
 }
 
 func (w *SyncSourceWorker) Work(ctx context.Context, job *river.Job[SyncSourceArgs]) error {
-	return RunSourceSyncByName(ctx, w.Repo, w.OV, w.Scanner, job.Args.SourceName)
+	if err := RunSourceSyncByName(ctx, w.Repo, w.OV, w.Scanner, job.Args.SourceName); err != nil {
+		return errors.New("source sync failed")
+	}
+	return nil
 }
 
 // SyncAllWorker enqueues deduplicated SyncSourceArgs for every enabled source.
@@ -61,17 +65,27 @@ type SyncAllWorker struct {
 
 func (w *SyncAllWorker) Work(ctx context.Context, _ *river.Job[SyncAllArgs]) error {
 	client := river.ClientFromContext[pgx.Tx](ctx)
+	return w.fanout(ctx, func(ctx context.Context, args SyncSourceArgs) error {
+		_, err := client.Insert(ctx, args, nil)
+		return err
+	})
+}
+
+func (w *SyncAllWorker) fanout(ctx context.Context, enqueue func(context.Context, SyncSourceArgs) error) error {
 	sources, err := w.Repo.ListSources(ctx)
 	if err != nil {
-		return err
+		return errors.New("list sources failed")
 	}
+	var enqueueErrors []error
 	for _, src := range sources {
 		if !src.Enabled {
 			continue
 		}
-		_, _ = client.Insert(ctx, SyncSourceArgs{SourceName: src.Name}, nil)
+		if err := enqueue(ctx, SyncSourceArgs{SourceName: src.Name}); err != nil {
+			enqueueErrors = append(enqueueErrors, fmt.Errorf("enqueue sync for source %q failed", src.Name))
+		}
 	}
-	return nil
+	return errors.Join(enqueueErrors...)
 }
 
 // RunSourceSyncByName executes a single source sync directly (used by River worker and tests).

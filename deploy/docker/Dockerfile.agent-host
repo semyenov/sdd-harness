@@ -41,7 +41,7 @@ ENV GOPATH="/go"
 ENV GOTOOLCHAIN="auto"
 
 RUN useradd -m -u 10001 -s /bin/bash dev && \
-    mkdir -p /run/harness /workspace/worktrees /workspace/repos /go/pkg/mod /go/bin /etc/codex /home/dev/.gemini/config /home/dev/.pi && \
+    mkdir -p /run/harness /workspace/worktrees /workspace/repos /go/pkg/mod /go/bin /etc/codex /home/dev/.gemini/config /home/dev/.pi-go && \
     chown -R dev:dev /run/harness /workspace /go /home/dev
 
 COPY --from=builder /out/harnessd /usr/local/bin/harnessd
@@ -54,7 +54,7 @@ COPY deploy/docker/configs/codex-hooks.json /etc/codex/hooks.json
 COPY deploy/docker/configs/codex-config.toml /etc/codex/config.toml
 COPY --chown=dev:dev deploy/docker/configs/agy-hooks.json /home/dev/.gemini/config/hooks.json
 COPY --chown=dev:dev deploy/docker/configs/agy-mcp-config.json /home/dev/.gemini/config/mcp_config.json
-COPY --chown=dev:dev deploy/docker/configs/pigo-config.json /home/dev/.pi/config.json
+COPY --chown=dev:dev deploy/docker/configs/pigo-config.json /home/dev/.pi-go/config.json
 COPY deploy/docker/configs/agent-entrypoint.sh /usr/local/bin/agent-entrypoint.sh
 RUN chmod +x /usr/local/bin/agent-entrypoint.sh
 

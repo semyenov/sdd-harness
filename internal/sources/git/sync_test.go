@@ -1,0 +1,181 @@
+package gitsource
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+type testPublisher struct {
+	writes map[string]string
+	fail   bool
+}
+
+func (*testPublisher) Health(context.Context) error { return nil }
+func (p *testPublisher) PutResource(_ context.Context, uri, title, body string, _ map[string]any) error {
+	if p.fail {
+		return fmt.Errorf("publisher unavailable")
+	}
+	p.writes[uri] = body
+	return nil
+}
+
+func fixtureGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func fixtureFile(t *testing.T, dir, name, body string) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSyncCommittedSnapshotAndOutage(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	fixtureGit(t, dir, "init")
+	fixtureGit(t, dir, "config", "user.name", "Test")
+	fixtureGit(t, dir, "config", "user.email", "test@example.com")
+	files := map[string]string{
+		"README.md":                       "# Guide\nContact user@example.com\n",
+		"docs/private.md":                 "# Private\n-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----\n",
+		"docs/ignored.txt":                "ignored",
+		"outside.md":                      "# Outside\n",
+		"openspec/specs/payments/spec.md": "# Baseline\n",
+		"openspec/changes/proposal/specs/payments/spec.md": "# Draft\n",
+		"openspec/changes/proposal/specs/search/spec.md":   "# Search\n",
+		"openspec/changes/archive/old/specs/old/spec.md":   "# Archived\n",
+	}
+	for name, body := range files {
+		fixtureFile(t, dir, name, body)
+	}
+	fixtureGit(t, dir, "add", ".")
+	fixtureGit(t, dir, "commit", "-m", "fixture")
+	sha := fixtureGit(t, dir, "rev-parse", "HEAD")
+	fixtureFile(t, dir, "README.md", "# Uncommitted\n")
+	repo := store.NewMemoryStore()
+	if err := repo.UpsertSource(ctx, store.Source{ID: "src", Name: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := &testPublisher{writes: map[string]string{}}
+	cfg := Config{RepoName: "fixture", LocalPath: dir}
+	summary, err := Sync(ctx, repo, pub, scanner, "src", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.CommitSHA != sha || summary.SyncedFiles != 5 || summary.UpdatedSpecs != 2 || summary.BlockedSecret != 1 {
+		t.Fatalf("summary: %+v", summary)
+	}
+	materials, err := repo.ListActiveMaterials(ctx, nil)
+	if err != nil || len(materials) != 5 {
+		t.Fatalf("materials: %+v, %v", materials, err)
+	}
+	byKey := make(map[string]store.MaterialRecord)
+	for _, m := range materials {
+		byKey[m.ExternalKey] = m
+	}
+	readme := byKey["git:fixture:README.md"]
+	if readme.Title != "Guide" || readme.SourceVersion != sha || readme.Provenance["commit_sha"] != sha || readme.Provenance["branch"] != "HEAD" || !strings.Contains(readme.BodyText, "[REDACTED:EMAIL]") || strings.Contains(readme.BodyText, "user@example.com") {
+		t.Fatalf("readme: %+v", readme)
+	}
+	for key, uri := range map[string]string{
+		"git:fixture:openspec/specs/payments/spec.md":                  "viking://resources/specs/payments/spec.md",
+		"git:fixture:openspec/changes/proposal/specs/payments/spec.md": "viking://resources/git/fixture/openspec/changes/proposal/specs/payments/spec.md",
+		"git:fixture:openspec/changes/proposal/specs/search/spec.md":   "viking://resources/specs/search/spec.md",
+		"git:fixture:openspec/changes/archive/old/specs/old/spec.md":   "viking://resources/git/fixture/openspec/changes/archive/old/specs/old/spec.md",
+	} {
+		if byKey[key].VikingURI != uri {
+			t.Errorf("%s URI: %q", key, byKey[key].VikingURI)
+		}
+	}
+	if body := pub.writes[readme.VikingURI]; body != readme.BodyText {
+		t.Fatalf("published readme: %q", body)
+	}
+	audits := repo.AuditEvents()
+	if len(audits) != 1 || audits[0].Decision != "deny" || audits[0].FilePath != "docs/private.md" {
+		t.Fatalf("audits: %+v", audits)
+	}
+	events, err := repo.ListEventsSince(ctx, 0, 100)
+	if err != nil || len(events) != 5 {
+		t.Fatalf("events: %+v, %v", events, err)
+	}
+	summary, err = Sync(ctx, repo, pub, scanner, "src", cfg)
+	if err != nil || summary.UpdatedSpecs != 0 {
+		t.Fatalf("repeat: %+v, %v", summary, err)
+	}
+	events, err = repo.ListEventsSince(ctx, 0, 100)
+	if err != nil || len(events) != 5 {
+		t.Fatalf("repeat events: %+v, %v", events, err)
+	}
+	cfg.Branch = "missing-ref"
+	if _, err := Sync(ctx, repo, pub, scanner, "src", cfg); err == nil {
+		t.Fatal("expected ref resolution error")
+	}
+	after, err := repo.ListActiveMaterials(ctx, nil)
+	if err != nil || len(after) != len(materials) {
+		t.Fatalf("snapshot after outage: %+v, %v", after, err)
+	}
+	for _, m := range after {
+		if old := byKey[m.ExternalKey]; old.Revision != m.Revision || old.BodyText != m.BodyText {
+			t.Fatalf("snapshot changed: %+v", m)
+		}
+	}
+	source, err := repo.GetSourceByName(ctx, "fixture")
+	if err != nil || source.LastError == "" {
+		t.Fatalf("source error: %+v, %v", source, err)
+	}
+}
+
+func TestSyncPublisherOutage(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	fixtureGit(t, dir, "init")
+	fixtureGit(t, dir, "config", "user.name", "Test")
+	fixtureGit(t, dir, "config", "user.email", "test@example.com")
+	fixtureFile(t, dir, "README.md", "# Guide\n")
+	fixtureGit(t, dir, "add", ".")
+	fixtureGit(t, dir, "commit", "-m", "fixture")
+	repo := store.NewMemoryStore()
+	if err := repo.UpsertSource(ctx, store.Source{ID: "src", Name: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Sync(ctx, repo, &testPublisher{fail: true}, scanner, "src", Config{RepoName: "fixture", LocalPath: dir})
+	if err == nil || !strings.Contains(err.Error(), "publisher unavailable") {
+		t.Fatalf("sync error: %v", err)
+	}
+	source, err := repo.GetSourceByName(ctx, "fixture")
+	if err != nil || !strings.Contains(source.LastError, "publisher unavailable") {
+		t.Fatalf("source error: %+v, %v", source, err)
+	}
+	materials, err := repo.ListActiveMaterials(ctx, nil)
+	if err != nil || len(materials) != 1 {
+		t.Fatalf("persisted materials: %+v, %v", materials, err)
+	}
+}

@@ -1,12 +1,38 @@
-GO ?= /Users/aleksandrsemenov/sdk/go1.26.3/bin/go
-ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/arm64/arm64/')
+GO ?= go
+ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
-.PHONY: test build build-linux reload-cp up-local down-local up-full up-full-fast spec-validate tui
+.DEFAULT_GOAL := tui
+.PHONY: check test test-postgres build build-linux reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test
+
+.PHONY: agent-status agent
+agent-status:
+	@printf '%s\n' 'Next step:'
+	@if [ -x ./bin/ctx ]; then ./bin/ctx next --dir . || printf '%s\n' 'Next step unavailable.' >&2; else printf '%s\n' 'Missing bin/ctx; run make build explicitly for next-step status.' >&2; fi
+	@printf '%s\n' 'Local Compose services:'
+	@docker compose -f deploy/docker/docker-compose.local.yml ps --all 2>/dev/null || printf '%s\n' 'Local Compose status unavailable.' >&2
+
+agent: agent-status
+	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
+
+check: test spec-validate opentui-test
+
+test-postgres:
+	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN must point to a disposable PostgreSQL database' >&2; exit 1)
+	$(GO) test -count=1 -run '^TestTaskCollaborationPostgres$$' ./internal/store
 
 tui: build
 	CONTROL_PLANE_URL=$${CONTROL_PLANE_URL:-http://127.0.0.1:8799} \
 	CONTROL_PLANE_TOKEN=$${CONTROL_PLANE_TOKEN:-sdd-admin-change-me} \
 	./bin/ctx tui --repo .
+
+opentui-install:
+	cd ui/opentui && bun install --frozen-lockfile
+
+opentui-test: opentui-install
+	cd ui/opentui && bun run typecheck && bun test
+
+tui-open: build opentui-install
+	./bin/ctx tui --opentui --repo .
 
 test:
 	$(GO) vet ./...

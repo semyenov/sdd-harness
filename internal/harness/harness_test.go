@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
@@ -329,6 +330,19 @@ func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 	}
 	if len(audits) == 0 {
 		t.Fatal("expected redacted audit events to be emitted")
+	}
+}
+
+func TestCancelledCheckStopsChildProcess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	plan := &contracts.ChecksPlan{Steps: []contracts.CheckStep{{Name: "long wait", Command: []string{"sh", "-c", "sleep 30 & wait"}}}}
+	if _, passed := harness.RunChecks(ctx, t.TempDir(), plan); passed {
+		t.Fatal("cancelled check passed")
+	}
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("cancelled check kept the worker waiting for %v", elapsed)
 	}
 }
 

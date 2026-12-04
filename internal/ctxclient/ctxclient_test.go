@@ -378,7 +378,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 			t.Fatalf("BuildAgentCommand(%s) failed: cmd=%v err=%v", agent, cmd, err)
 		}
 	}
-	for _, rel := range []string{".agents/mcp_config.json", ".codex/config.toml", ".pi/config.json"} {
+	for _, rel := range []string{".agents/mcp_config.json", ".codex/config.toml", ".pi-go/config.json"} {
 		raw, err := os.ReadFile(filepath.Join(res.TargetDir, rel))
 		if err != nil || !strings.Contains(string(raw), "/mcp") {
 			t.Fatalf("expected MCP config in %s, err=%v body=%q", rel, err, string(raw))

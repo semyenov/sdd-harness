@@ -515,13 +515,16 @@ func (c *ChatCmd) Run(cli *CLI) error {
 }
 
 type TuiCmd struct {
-	Repo     string `default:"." help:"Repository or worktree directory"`
-	Agent    string `help:"Default interactive agent CLI override (agy, codex, pigo)"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
-	HarnessD string `help:"Path to harnessd binary"`
-	HookBin  string `help:"Path to harness-hook binary"`
-	NoAutoD  bool   `help:"Do not auto-start harnessd when launching agents"`
-	Headless bool   `hidden:"" help:"Run headless smoke initialization for automated tests"`
+	Repo        string `default:"." help:"Repository or worktree directory"`
+	Agent       string `help:"Default interactive agent CLI override (agy, codex, pigo)"`
+	Sock        string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
+	HarnessD    string `help:"Path to harnessd binary"`
+	HookBin     string `help:"Path to harness-hook binary"`
+	NoAutoD     bool   `help:"Do not auto-start harnessd when launching agents"`
+	Headless    bool   `hidden:"" help:"Run headless smoke initialization for automated tests"`
+	OpenTUI     bool   `name:"opentui" help:"Launch the OpenTUI workspace preview"`
+	OpenTUIDir  string `name:"opentui-dir" env:"SDD_OPENTUI_DIR" help:"Directory of the OpenTUI client"`
+	BridgeStdio bool   `hidden:"" help:"Serve the OpenTUI bridge protocol on stdio"`
 }
 
 func (c *TuiCmd) Run(cli *CLI) error {
@@ -536,6 +539,9 @@ func (c *TuiCmd) Run(cli *CLI) error {
 	outFile := os.Stdout
 	if f, ok := cli.out.(*os.File); ok && f != nil {
 		outFile = f
+	}
+	if c.OpenTUI || c.BridgeStdio {
+		return c.runOpenTUI(cli, cfg, inFile, outFile)
 	}
 	return tui.Run(tui.Config{
 		ControlPlaneURL:   cfg.ControlPlaneURL,

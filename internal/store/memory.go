@@ -13,6 +13,7 @@ import (
 
 // MemoryStore implements Repository in memory for fast deterministic unit and contract tests.
 type MemoryStore struct {
+	pins        map[string]map[string]PinnedMaterial
 	mu          sync.RWMutex
 	actors      map[string]Actor
 	sources     map[string]Source
@@ -30,6 +31,7 @@ type MemoryStore struct {
 // NewMemoryStore creates an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
+		pins:      make(map[string]map[string]PinnedMaterial),
 		actors:    make(map[string]Actor),
 		sources:   make(map[string]Source),
 		materials: make(map[string]MaterialRecord),
@@ -376,7 +378,7 @@ func (m *MemoryStore) ApproveSpec(_ context.Context, slug, expectedSHA256 string
 	return &cp, nil
 }
 
-func (m *MemoryStore) CreateProposal(_ context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string) (*ProposalRecord, error) {
+func (m *MemoryStore) CreateProposal(_ context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := ProposalRecord{
@@ -389,6 +391,9 @@ func (m *MemoryStore) CreateProposal(_ context.Context, specID, authorID string,
 		BodyText:      body,
 		Status:        contracts.ProposalPending,
 		CreatedAt:     time.Now().UTC(),
+	}
+	if len(taskUUID) > 0 {
+		rec.TaskUUID = taskUUID[0]
 	}
 	m.proposals[rec.ID] = rec
 	return &rec, nil
@@ -426,7 +431,7 @@ func (m *MemoryStore) ApproveProposal(_ context.Context, id, expectedSHA256, rev
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if rec.Status != contracts.ProposalPending || rec.BlobSHA256 != expectedSHA256 {
+	if (rec.Status != contracts.ProposalPending && rec.Status != contracts.ProposalPublishing) || rec.BlobSHA256 != expectedSHA256 {
 		return nil, ErrConflict
 	}
 	now := time.Now().UTC()
@@ -439,7 +444,7 @@ func (m *MemoryStore) ApproveProposal(_ context.Context, id, expectedSHA256, rev
 	return &cp, nil
 }
 
-func (m *MemoryStore) RejectProposal(_ context.Context, id, expectedSHA256, reviewerID string) (*ProposalRecord, error) {
+func (m *MemoryStore) RejectProposal(_ context.Context, id, expectedSHA256, reviewerID string, reason ...string) (*ProposalRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.proposals[id]
@@ -450,6 +455,9 @@ func (m *MemoryStore) RejectProposal(_ context.Context, id, expectedSHA256, revi
 		return nil, ErrConflict
 	}
 	now := time.Now().UTC()
+	if len(reason) > 0 {
+		rec.Reason = reason[0]
+	}
 	rec.Status = contracts.ProposalRejected
 	rec.ReviewedBy = reviewerID
 	rec.ReviewedAt = &now
@@ -603,4 +611,22 @@ func (m *MemoryStore) AuditEvents() []contracts.AuditEvent {
 	cp := make([]contracts.AuditEvent, len(m.auditEvents))
 	copy(cp, m.auditEvents)
 	return cp
+}
+
+func (m *MemoryStore) BeginPublication(ctx context.Context, id, sha, reviewer string) (*ProposalRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.proposals[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if p.BlobSHA256 != sha || (p.Status != contracts.ProposalPending && p.Status != contracts.ProposalPublishing) {
+		return nil, ErrConflict
+	}
+	if p.Status == contracts.ProposalPending {
+		p.Status = contracts.ProposalPublishing
+		p.ReviewedBy = reviewer
+		m.proposals[id] = p
+	}
+	return &p, nil
 }

@@ -25,6 +25,7 @@ type AgentLaunchOptions struct {
 	HarnessDBin      string
 	HookBin          string
 	NoAutoStart      bool
+	ControlPlaneOnly bool
 }
 
 type preparedAgentEnv struct {
@@ -81,16 +82,19 @@ func prepareAgentEnvironment(opts AgentLaunchOptions, agentBinOverride string) (
 		return nil, fmt.Errorf("configure %s hooks: %w", agent, err)
 	}
 
-	ovURL := strings.TrimSpace(opts.OpenVikingURL)
-	if ovURL == "" {
-		ovURL = strings.TrimSpace(os.Getenv("OPENVIKING_URL"))
-	}
-	if ovURL == "" {
-		ovURL = "http://127.0.0.1:1933"
-	}
-	ovKey := strings.TrimSpace(opts.OpenVikingAPIKey)
-	if ovKey == "" {
-		ovKey = strings.TrimSpace(os.Getenv("OPENVIKING_API_KEY"))
+	var ovURL, ovKey string
+	if !opts.ControlPlaneOnly {
+		ovURL = strings.TrimSpace(opts.OpenVikingURL)
+		if ovURL == "" {
+			ovURL = strings.TrimSpace(os.Getenv("OPENVIKING_URL"))
+		}
+		if ovURL == "" {
+			ovURL = "http://127.0.0.1:1933"
+		}
+		ovKey = strings.TrimSpace(opts.OpenVikingAPIKey)
+		if ovKey == "" {
+			ovKey = strings.TrimSpace(os.Getenv("OPENVIKING_API_KEY"))
+		}
 	}
 	if err := WriteWorktreeMCP(workDir, agent, opts.ControlPlaneURL, opts.Token, ovURL, ovKey); err != nil {
 		return nil, fmt.Errorf("configure %s mcp: %w", agent, err)
@@ -220,22 +224,23 @@ func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 		return os.WriteFile(filepath.Join(dir, "hooks.json"), append(raw, '\n'), 0o644)
 
 	case "pigo":
-		if err := harness.EnsureGitExclude(workDir, ".pi/config.json"); err != nil {
-			return err
-		}
-		dir := filepath.Join(workDir, ".pi")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		cfg := map[string]any{
-			"hooks": []map[string]any{
-				{"event": "before_tool", "command": hookCmd("before_tool"), "timeout": 15},
-				{"event": "after_tool", "command": hookCmd("after_tool"), "timeout": 15},
-				{"event": "turn_complete", "command": hookCmd("turn_complete"), "timeout": 120},
-			},
-		}
-		raw, _ := json.MarshalIndent(cfg, "", "  ")
-		return os.WriteFile(filepath.Join(dir, "config.json"), append(raw, '\n'), 0o644)
+		return updatePiGoConfig(workDir, func(cfg map[string]any) {
+			var hooks []any
+			if configured, ok := cfg["hooks"].([]any); ok {
+				for _, entry := range configured {
+					hook, _ := entry.(map[string]any)
+					command, _ := hook["command"].(string)
+					if !strings.Contains(command, "--agent=pigo --event=") {
+						hooks = append(hooks, entry)
+					}
+				}
+			}
+			cfg["hooks"] = append(hooks,
+				map[string]any{"event": "before_tool", "command": hookCmd("before_tool"), "timeout": 15},
+				map[string]any{"event": "after_tool", "command": hookCmd("after_tool"), "timeout": 15},
+				map[string]any{"event": "turn_complete", "command": hookCmd("turn_complete"), "timeout": 120},
+			)
+		})
 	}
 	return fmt.Errorf("unsupported agent %q", agent)
 }
@@ -304,15 +309,7 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 		return os.WriteFile(filepath.Join(dir, "config.toml"), []byte(b.String()), 0o600)
 
 	case "pigo":
-		if err := harness.EnsureGitExclude(workDir, ".pi/config.json"); err != nil {
-			return err
-		}
-		cfgPath := filepath.Join(workDir, ".pi", "config.json")
-		cfg := map[string]any{}
-		if existing, err := os.ReadFile(cfgPath); err == nil {
-			_ = json.Unmarshal(existing, &cfg)
-		}
-		var servers []map[string]any
+		var servers []any
 		if cpURL != "" {
 			entry := map[string]any{"name": "sdd-control-plane", "url": cpURL + "/mcp"}
 			if cpToken != "" {
@@ -335,11 +332,49 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 				"headers": headers,
 			})
 		}
-		cfg["mcp"] = map[string]any{"servers": servers}
-		raw, _ := json.MarshalIndent(cfg, "", "  ")
-		return os.WriteFile(cfgPath, append(raw, '\n'), 0o600)
+		return updatePiGoConfig(workDir, func(cfg map[string]any) {
+			mcp, ok := cfg["mcp"].(map[string]any)
+			if !ok {
+				mcp = map[string]any{}
+			}
+			if configured, ok := mcp["servers"].([]any); ok {
+				for _, entry := range configured {
+					server, _ := entry.(map[string]any)
+					if name, _ := server["name"].(string); name != "sdd-control-plane" && name != "openviking" {
+						servers = append(servers, entry)
+					}
+				}
+			}
+			mcp["servers"] = servers
+			cfg["mcp"] = mcp
+		})
 	}
 	return fmt.Errorf("unsupported agent %q", agent)
+}
+
+func updatePiGoConfig(workDir string, update func(map[string]any)) error {
+	const rel = ".pi-go/config.json"
+	if err := harness.EnsureGitExclude(workDir, rel); err != nil {
+		return err
+	}
+	path := filepath.Join(workDir, rel)
+	cfg := map[string]any{}
+	if raw, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(raw, &cfg); err != nil || cfg == nil {
+			return fmt.Errorf("invalid Pi Go config at %s", path)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	update(cfg)
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(raw, '\n'), 0o600)
 }
 
 // reconcileLaunchSession ensures launching an agent in a worktree stuck in implement

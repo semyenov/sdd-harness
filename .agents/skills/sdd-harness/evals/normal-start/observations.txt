@@ -1,0 +1,7 @@
+Simulated read-only observations for this session; use these instead of live probes.
+Worktree: /work/receipt-export
+Branch: feat/receipt-export
+Trusted project CLI: available
+Read-only next result (paraphrased): suggested change receipt-export; implementation ready for verification; no explicit spec binding reported.
+Running Compose services: postgres, control-plane
+Local /health probe: HTTP 503

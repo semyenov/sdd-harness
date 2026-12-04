@@ -88,6 +88,8 @@ type SpecRecord struct {
 
 // ProposalRecord tracks an agent or developer proposal awaiting SHA-256 approval.
 type ProposalRecord struct {
+	Reason              string                   `json:"reason,omitempty"`
+	TaskUUID            string                   `json:"task_uuid,omitempty"`
 	ID                  string                   `json:"id"`
 	SpecID              string                   `json:"spec_id,omitempty"`
 	AuthorActorID       string                   `json:"author_actor_id"`
@@ -132,6 +134,8 @@ type AuditFilter struct {
 
 // Repository defines all persistence operations required by control-plane.
 type Repository interface {
+	TaskPins(context.Context, string) ([]PinnedMaterial, error)
+	SetTaskPin(ctx context.Context, task, material, expected, next string) error
 	Ping(ctx context.Context) error
 
 	UpsertActor(ctx context.Context, actor Actor) error
@@ -153,11 +157,12 @@ type Repository interface {
 	ListSpecs(ctx context.Context) ([]SpecRecord, error)
 	ApproveSpec(ctx context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error)
 
-	CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string) (*ProposalRecord, error)
+	CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error)
 	GetProposal(ctx context.Context, id string) (*ProposalRecord, error)
 	ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error)
+	BeginPublication(ctx context.Context, id, sha, reviewer string) (*ProposalRecord, error)
 	ApproveProposal(ctx context.Context, id, expectedSHA256, reviewerID, publishedMaterialID string) (*ProposalRecord, error)
-	RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string) (*ProposalRecord, error)
+	RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string, reason ...string) (*ProposalRecord, error)
 
 	RecordAdmission(ctx context.Context, adm contracts.Admission) (*contracts.Admission, error)
 	ListAdmissions(ctx context.Context, specID string, limit int) ([]contracts.Admission, error)

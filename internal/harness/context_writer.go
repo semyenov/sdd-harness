@@ -2,6 +2,7 @@ package harness
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,6 +29,13 @@ type ContextMaterial struct {
 	VikingURI string
 	SHA256    string
 	Body      string
+}
+
+// MaterialIndex associates automatically selected materials with the originating change.
+type MaterialIndex struct {
+	TaskDocPath string            `json:"task_doc_path"`
+	SpecSlug    string            `json:"spec_slug"`
+	Items       []ContextMaterial `json:"items"`
 }
 
 // BriefInput holds all inputs needed to materialize .context/ inside a worktree.
@@ -174,6 +182,23 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 			return nil, err
 		}
 		indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (%d bytes, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(body), shortSHA(m.SHA256)))
+	}
+
+	// The ownership fields distinguish changes that share a checkout.
+	index := MaterialIndex{TaskDocPath: in.TaskDocPath, SpecSlug: in.SpecSlug}
+	for _, item := range in.Materials {
+		if strings.HasPrefix(item.Ref, "linked-") {
+			continue
+		}
+		item.Body = truncateUTF8(item.Body, maxMaterialBytes)
+		index.Items = append(index.Items, item)
+	}
+	encoded, err := json.Marshal(index)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.WriteFile(filepath.Join(matDir, "index.json"), encoded, 0600); err != nil {
+		return nil, err
 	}
 
 	var brief strings.Builder

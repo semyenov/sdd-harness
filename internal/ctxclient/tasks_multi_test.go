@@ -211,6 +211,14 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 	if trans.Phase != contracts.PhaseImplement || trans.Branch != "feat/privyazka-k-zadache" {
 		t.Fatalf("unexpected transition result: %+v", trans)
 	}
+	origin, e := SharedTaskID(filepath.Join(analyticsDir, "openspec", "changes", created.Slug), false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	copied, e := SharedTaskID(filepath.Join(trans.WorktreeDir, "openspec", "changes", created.Slug), false)
+	if e != nil || origin != copied {
+		t.Fatalf("shared task identity: %v %v", copied, e)
+	}
 	if trans.MaterializedDocs == 0 {
 		t.Fatalf("expected linked task docs materialized into .context/materials/, got 0")
 	}

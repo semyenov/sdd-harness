@@ -60,9 +60,10 @@ const (
 type ProposalStatus string
 
 const (
-	ProposalPending  ProposalStatus = "pending"
-	ProposalApproved ProposalStatus = "approved"
-	ProposalRejected ProposalStatus = "rejected"
+	ProposalPublishing ProposalStatus = "publishing"
+	ProposalPending    ProposalStatus = "pending"
+	ProposalApproved   ProposalStatus = "approved"
+	ProposalRejected   ProposalStatus = "rejected"
 )
 
 // EventKind identifies real-time SSE events emitted by control-plane.

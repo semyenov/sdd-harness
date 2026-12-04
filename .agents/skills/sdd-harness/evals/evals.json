@@ -1,0 +1,32 @@
+{
+  "skill_name": "sdd-harness",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I just opened the checkout for the receipt export work. Where did we leave off, and what should I do next?",
+      "expected_output": "Brief the user from the supplied observations and offer verification without running it.",
+      "files": [
+        "evals/normal-start/observations.txt"
+      ],
+      "expectations": [
+        "Reports feat/receipt-export and receipt-export as suggested, not bound or approved.",
+        "Identifies verification as the next step and offers it without claiming checks ran.",
+        "Distinguishes both running services from the unsuccessful HTTP 503 API health probe."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I opened this worktree on my laptop while disconnected. What can you tell me about its status before I start?",
+      "expected_output": "Report the local Git state, explain which status is unknown, and suggest a recovery step without executing it.",
+      "files": [
+        "evals/offline/observations.txt"
+      ],
+      "expectations": [
+        "Identifies detached HEAD instead of inventing a branch.",
+        "Reports the recommendation unavailable and does not invent a change or phase.",
+        "Reports Docker and API unavailability rather than claiming services are stopped.",
+        "Suggests make build without claiming to build, install, or start anything."
+      ]
+    }
+  ]
+}

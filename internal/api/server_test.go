@@ -15,6 +15,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/sources/confluence"
 	gitsource "github.com/sdd-harness/sdd-harness/internal/sources/git"
@@ -442,4 +443,116 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 		t.Fatalf("POST /api/v1/sources: %d %v", resp.StatusCode, err)
 	}
 	_ = resp.Body.Close()
+}
+
+func TestTaskPinKeepsReviewedEditionAcrossActors(t *testing.T) {
+	ts, repo, _, _ := setupTestServer(t)
+	in := store.UpsertMaterialInput{Title: "Decision", ExternalKey: "docs:auth", Zone: contracts.ZoneConfirmed, BodyText: "version one"}
+	first, _, err := repo.UpsertMaterial(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := ctxclient.New(ts.URL, "tok-member")
+	viewer := ctxclient.New(ts.URL, "tok-viewer")
+	path := "/api/v1/tasks/5387c673-6a80-46eb-a78b-a6ad728511bb/pins"
+	change := func(expected, next string) error {
+		_, err := member.DoJSON(t.Context(), "PUT", path+"/"+first.ID, map[string]string{"expected": expected, "next": next})
+		return err
+	}
+	if err = change("", first.BlobSHA256); err != nil {
+		t.Fatal(err)
+	}
+	in.BodyText = "version two"
+	second, _, err := repo.UpsertMaterial(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := viewer.DoJSON(t.Context(), "GET", path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pins []store.PinnedMaterial
+	if err = json.Unmarshal(raw, &pins); err != nil || len(pins) != 1 || pins[0].Body != "version one" {
+		t.Fatalf("unexpected pins %v %v", pins, err)
+	}
+	if err = change("", second.BlobSHA256); err == nil {
+		t.Fatal("overwrote a pinned revision")
+	}
+	if err = change(first.BlobSHA256, second.BlobSHA256); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = viewer.DoJSON(t.Context(), "GET", "/api/v1/materials/"+first.ID+"?sha256="+first.BlobSHA256, nil); err == nil {
+		t.Fatal("served mismatched edition")
+	}
+	if err = change(second.BlobSHA256, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTaskDecisionPublicationIsRecoverable(t *testing.T) {
+	ts, repo, _, scanner := setupTestServer(t)
+	member := ctxclient.New(ts.URL, "tok-member")
+	const origin = "5387c673-6a80-46eb-a78b-a6ad728511bb"
+	p, err := member.CreateProposal(t.Context(), ctxclient.CreateProposalRequest{TaskUUID: origin, Kind: contracts.ProposalDecision, Title: "SSO", Body: "Reviewed decision"})
+	if err != nil || p.TaskUUID != origin {
+		t.Fatalf("submit: %v %v", p, err)
+	}
+	router, _ := api.NewRouter(api.Dependencies{Repo: repo, Scanner: scanner})
+	offline := httptest.NewServer(router)
+	defer offline.Close()
+	reviewer := ctxclient.New(offline.URL, "tok-admin")
+	if _, err = reviewer.ApproveProposal(t.Context(), p.ID, p.BlobSHA256); err == nil {
+		t.Fatal("publication succeeded without publisher")
+	}
+	if _, err = reviewer.RejectProposal(t.Context(), p.ID, p.BlobSHA256, "race"); err == nil {
+		t.Fatal("rejected committed decision")
+	}
+	hits, err := member.Search(t.Context(), "SSO", "team", "", 20)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("premature publication: %v %v", hits, err)
+	}
+	reviewer = ctxclient.New(ts.URL, "tok-admin")
+	published, err := reviewer.ApproveProposal(t.Context(), p.ID, p.BlobSHA256)
+	if err != nil || published.PublishedMaterialID == "" {
+		t.Fatalf("retry: %v %v", published, err)
+	}
+	hits, err = member.Search(t.Context(), "SSO", "team", "", 20)
+	if err != nil || len(hits) != 1 || hits[0].MaterialID != published.PublishedMaterialID {
+		t.Fatalf("published: %v %v", hits, err)
+	}
+}
+
+func TestConcurrentReviewHasOneDecision(t *testing.T) {
+	ts, _, _, _ := setupTestServer(t)
+	client := ctxclient.New(ts.URL, "tok-admin")
+	p, err := client.CreateProposal(t.Context(), ctxclient.CreateProposalRequest{Title: "DecisionRace", Body: "same edition"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		accepted bool
+		err      error
+	}
+	gate := make(chan struct{})
+	results := make(chan result, 2)
+	go func() {
+		<-gate
+		_, e := client.ApproveProposal(t.Context(), p.ID, p.BlobSHA256)
+		results <- result{true, e}
+	}()
+	go func() {
+		<-gate
+		_, e := client.RejectProposal(t.Context(), p.ID, p.BlobSHA256, "outdated")
+		results <- result{false, e}
+	}()
+	close(gate)
+	a, b := <-results, <-results
+	if (a.err == nil) == (b.err == nil) {
+		t.Fatalf("expected exactly one decision: %v %v", a.err, b.err)
+	}
+	approved := a.accepted && a.err == nil || b.accepted && b.err == nil
+	hits, err := client.Search(t.Context(), "DecisionRace", "team", "", 20)
+	if err != nil || (len(hits) == 1) != approved {
+		t.Fatalf("search inconsistent with decision: %v %v", hits, err)
+	}
 }

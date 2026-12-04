@@ -1,0 +1,39 @@
+-- name: InsertProposal :exec
+INSERT INTO proposals (task_uuid, id, spec_id, author_actor_id, kind, title, blob_sha256, status)
+VALUES (NULLIF($7, '')::uuid, $1, $2, $3, $4, $5, $6, 'pending');
+
+-- name: GetProposal :one
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
+       b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
+FROM proposals pr
+JOIN blobs b ON b.sha256 = pr.blob_sha256
+WHERE pr.id = $1;
+
+-- name: ListProposals :many
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
+       b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
+FROM proposals pr
+JOIN blobs b ON b.sha256 = pr.blob_sha256
+WHERE ($1 = '' OR pr.status = $1)
+ORDER BY pr.created_at DESC;
+
+-- name: ApproveProposal :execrows
+UPDATE proposals
+SET status = 'approved',
+    reviewed_by = $3,
+    reviewed_at = NOW(),
+    published_material_id = $4
+WHERE id = $1 AND blob_sha256 = $2 AND status IN ('pending', 'publishing');
+
+-- name: RejectProposal :execrows
+UPDATE proposals
+SET status = 'rejected',
+    rejection_reason = $4,
+    reviewed_by = $3,
+    reviewed_at = NOW()
+WHERE id = $1 AND blob_sha256 = $2 AND status = 'pending';
+
+-- name: BeginPublication :execrows
+UPDATE proposals
+SET status = 'publishing', reviewed_by = COALESCE(reviewed_by, $3)
+WHERE id = $1 AND blob_sha256 = $2 AND status IN ('pending', 'publishing');

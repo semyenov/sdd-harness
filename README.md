@@ -24,7 +24,73 @@ All changes start in `openspec/`:
 - `openspec/specs/` -- living baseline capability specifications (populated when changes are archived).
 - `openspec/changes/` -- active change proposals (`proposal.md`, `design.md`, `tasks.md`, and delta `specs/`).
 
-Current active initial change:
-- `openspec/changes/v1-team-context-and-remote-harness/proposal.md`
-- `openspec/changes/v1-team-context-and-remote-harness/design.md`
-- `openspec/changes/v1-team-context-and-remote-harness/tasks.md`
+Browse `openspec/changes/` for current proposals and `openspec/changes/archive/` for archived changes.
+
+## Local quickstart
+
+Install Go 1.26.10 or newer, Make, and Docker with the Compose plugin. From the repository root:
+
+```sh
+make up-local
+CONTROL_PLANE_TOKEN=sdd-admin-dev-token make tui
+# When finished:
+make down-local
+```
+
+`up-local` builds host and Linux binaries, then starts PostgreSQL and the control plane. The local Compose stack listens on `127.0.0.1:8799` (control plane) and `127.0.0.1:5439` (PostgreSQL); its default bootstrap admin token is `sdd-admin-dev-token`. These credentials are for local development only. The local stack does not start OpenViking; configure `OPENVIKING_URL` to use an existing instance. `down-local` stops the services but retains the PostgreSQL volume. For the Bun-based task workspace, see OpenTUI below.
+
+### Optional agent startup
+
+From the repository root, run `make agent` to print the recommended next step and local Compose service status **before the first agent prompt**, then launch `agy --dangerously-skip-permissions`. This automatically approves all tool permission requests; run `agy` directly to keep permission prompts. To choose another trusted local executable, use `SDD_AGENT=codex make agent` (one executable name or path, not a shell command). Use `make agent-status` for the same report without launching an agent.
+
+The report uses the existing `./bin/ctx next --dir .` without `--run` and queries the local stack with `docker compose ps --all`. It makes no model call, starts no services, and does not install or rebuild anything. Missing status sources do not prevent agent launch. If `bin/ctx` is missing, build it explicitly when ready. Launching the agent directly bypasses this terminal report: the repository workflow in `.agents/skills/sdd-harness/SKILL.md` guides the agent’s **first response** after user input, not output before the prompt.
+
+## Development checks
+
+Use Go 1.26.10 or newer (as specified in `go.mod`), a C compiler for the race detector, and Bun for the OpenTUI checks. `make check` runs Go vet and race tests, OpenSpec validation, and OpenTUI typechecking and tests (including a frozen Bun dependency install). Run these individually with `make test`, `make spec-validate`, or `make opentui-test`. Set `GO` to override the Go executable; set `ARCH` to override the target architecture for `make build-linux`.
+
+### PostgreSQL integration test
+
+`make test` skips the PostgreSQL integration test unless `SDD_TEST_POSTGRES_DSN` is set. To run it explicitly, provide a **disposable** PostgreSQL database: the test runs migrations and writes data without cleaning it up. For example, with Docker:
+
+```sh
+docker run --rm -d --name sdd-test-postgres -e POSTGRES_PASSWORD=test -e POSTGRES_DB=sdd_test -p 127.0.0.1:55432:5432 postgres:17
+# Wait until ready:
+until docker exec sdd-test-postgres pg_isready -U postgres -d sdd_test; do sleep 1; done
+SDD_TEST_POSTGRES_DSN='postgres://postgres:test@127.0.0.1:55432/sdd_test?sslmode=disable' make test-postgres
+docker stop sdd-test-postgres
+```
+
+`make test-postgres` fails if the DSN is missing and disables test caching. Stop the container even if the test fails.
+
+## Go TUI chat migration
+
+Before migrating to a new release, retain the existing Go TUI and its chat until the release is available. While the task is active, choose **Export chat** in the Chat view or open **Commands -> Export Chat**, enter a new private file path, and confirm the export. Relative paths are resolved from the directory where the TUI was launched. The export is an opt-in JSON snapshot of the current in-memory draft and transcript entries (roles and text); it does not change the chat or session.
+
+The file may contain secrets or other sensitive conversation content. It is created with private permissions (`0600`) and will not overwrite an existing file or symlink; store and handle it securely. The task's `.context/session.json` contains sensitive conversation references, not a transcript. History recovery is not guaranteed, and already lost in-memory content cannot be recovered by exporting.
+
+## OpenTUI Task Workspace
+
+From the checkout, run `make tui-open` to build `ctx`, install the pinned Bun dependencies, and open the task workspace. After the first build, launch it with `./bin/ctx tui --opentui --repo .` or pass the path to another configured repository. The command uses the existing `ctx` user configuration and workspace registry. Agent turns require a configured Codex, Antigravity, or harness-patched Pi Go executable.
+
+- `Ctrl+P` opens commands, `Ctrl+O` switches tasks, and `Ctrl+X` then `N` creates a task.
+- Type `/` in the composer for commands such as `/spec`, `/checklist`, `/diff`, `/checks`, `/verify`, and `/home`.
+- `Tab` cycles agents when typing, `Enter` sends a message, `Alt+Enter` inserts a newline, and `Esc` cancels an active operation.
+- The footer shows the next task action. Click it or press `Ctrl+R` to follow it. After a failed check it opens the failing output. On a completed task it opens the verification results.
+- `Ctrl+X` then `B` toggles the context sidebar. `F2`, `F3`, `F4`, and `F5` open Documents, Changes, Checks, and Checklist. In Documents, `/` filters by file path and `Esc` backs out one level. `Ctrl+T` runs the selected step from either the Checks list or its output pane. The pane updates when the run reports its result.
+- `Ctrl+Tab` and `Ctrl+Shift+Tab` move between open task tabs. `Ctrl+X` then `W` closes the active tab and `/reopen` restores it. Click a tool row or use `/tools` to expand its details.
+- `Ctrl+L` refreshes the workspace. `Ctrl+C` exits.
+
+Use `make opentui-test` for the terminal component tests. The default `ctx tui` is the Go client with Team and System views.
+
+### Задача и команда
+
+Запустите `make tui-open`. На экране задачи видны её цель, этап и следующее действие. Через `F6` можно перейти в общую базу и вернуться к черновику. В задаче команда `/materials` открывает закрепления и автоматическую подборку.
+
+В разделе «Команда» введите поисковый запрос и нажмите Enter. Откройте результат, выберите задачу через Ctrl+O и закрепите просмотренную редакцию через Ctrl+S. Для коллег включите файл `.task-id` из каталога изменения в Git. При обновлении источника Ctrl+U открывает сравнение версий. Закреплённые материалы для агента сохраняются в `.context/tasks/<uuid>/pins.json`.
+
+Ctrl+N открывает черновик предложения, F2 выбирает тип, Tab меняет поле, Ctrl+S отправляет. Ревьюер открывает «На согласовании» через Tab. Стрелки вправо и влево меняют фильтр. Ctrl+A или Ctrl+R открывает решение по просмотренной редакции; Ctrl+S подтверждает его. Если публикация прервана, администратор может повторить её из фильтра «Публикация». Для общей базы нужен настроенный control-plane с миграциями 00002 и 00003.
+
+### Окна чтения
+
+F7 открывает снимок текущего содержимого в отдельном окне внутри TUI. Так можно читать документ, diff, результат проверки, переписку или материал команды. Esc возвращает к исходному экрану, F8 снова показывает окна. Tab и Shift+Tab переключают их. От 100 колонок F2 ставит рядом два окна; при сужении терминала остаётся видно выбранное. В каждом окне свой поиск по строкам: / вводит запрос, Enter завершает ввод, n и Shift+N перемещают между найденными строками. Ctrl+W закрывает текущее окно. Снимки хранятся до выхода из TUI.

@@ -65,6 +65,7 @@ func (a *App) commands() []command {
 				a.pages = nil
 				return a.viewTask(chatView, "composer")
 			}},
+			command{"Export Chat", "save draft transcript migration private", func() tea.Cmd { return a.exportChatForm(s) }},
 			command{"Spec & Tasks", "open local specification checklist", func() tea.Cmd { return openView(specView) }},
 			command{"Files & Checks", "open changes git diff verify", func() tea.Cmd { return openView(filesView) }},
 			command{"Open External Agent Terminal", "agy codex pigo interactive", func() tea.Cmd {

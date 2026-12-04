@@ -117,10 +117,11 @@ type ActorInfo struct {
 
 // CreateProposalRequest is sent to POST /api/v1/proposals.
 type CreateProposalRequest struct {
-	SpecID string                 `json:"spec_id,omitempty"`
-	Kind   contracts.ProposalKind `json:"kind"`
-	Title  string                 `json:"title"`
-	Body   string                 `json:"body"`
+	TaskUUID string                 `json:"task_uuid,omitempty"`
+	SpecID   string                 `json:"spec_id,omitempty"`
+	Kind     contracts.ProposalKind `json:"kind"`
+	Title    string                 `json:"title"`
+	Body     string                 `json:"body"`
 }
 
 // SyncSourcesRequest is sent to POST /api/v1/sources/sync.

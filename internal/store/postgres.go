@@ -13,16 +13,18 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store/dbgen"
 )
 
 // PGStore implements Repository backed by PostgreSQL 17 (pgx/v5 + LISTEN/NOTIFY).
 type PGStore struct {
 	pool *pgxpool.Pool
+	q    *dbgen.Queries
 }
 
 // NewPGStore wraps an initialized pgxpool.Pool.
 func NewPGStore(pool *pgxpool.Pool) *PGStore {
-	return &PGStore{pool: pool}
+	return &PGStore{pool: pool, q: dbgen.New(pool)}
 }
 
 // Pool exposes the underlying pgxpool for River worker wiring.
@@ -35,34 +37,28 @@ func (s *PGStore) Ping(ctx context.Context) error {
 }
 
 func (s *PGStore) UpsertActor(ctx context.Context, actor Actor) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO actors (id, name, role, token_hash, active)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO UPDATE
-		SET name = EXCLUDED.name,
-		    role = EXCLUDED.role,
-		    token_hash = EXCLUDED.token_hash,
-		    active = EXCLUDED.active
-	`, actor.ID, actor.Name, string(actor.Role), actor.TokenHash, actor.Active)
-	return err
+	return s.q.UpsertActor(ctx, dbgen.UpsertActorParams{
+		ID:        actor.ID,
+		Name:      actor.Name,
+		Role:      string(actor.Role),
+		TokenHash: actor.TokenHash,
+		Active:    actor.Active,
+	})
 }
 
 func (s *PGStore) GetActorByTokenHash(ctx context.Context, tokenHash string) (*Actor, error) {
-	var a Actor
-	var role string
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, role, token_hash, active, created_at
-		FROM actors
-		WHERE token_hash = $1 AND active = TRUE
-	`, tokenHash).Scan(&a.ID, &a.Name, &role, &a.TokenHash, &a.Active, &a.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	row, err := s.q.GetActorByTokenHash(ctx, tokenHash)
 	if err != nil {
-		return nil, err
+		return nil, missing(err)
 	}
-	a.Role = contracts.Role(role)
-	return &a, nil
+	return &Actor{
+		ID:        row.ID,
+		Name:      row.Name,
+		Role:      contracts.Role(row.Role),
+		TokenHash: row.TokenHash,
+		Active:    row.Active,
+		CreatedAt: row.CreatedAt,
+	}, nil
 }
 
 func (s *PGStore) UpsertSource(ctx context.Context, src Source) error {
@@ -73,78 +69,43 @@ func (s *PGStore) UpsertSource(ctx context.Context, src Source) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `
-		INSERT INTO sources (id, kind, name, config_json, enabled)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (name) DO UPDATE
-		SET kind = EXCLUDED.kind,
-		    config_json = EXCLUDED.config_json,
-		    enabled = EXCLUDED.enabled,
-		    updated_at = NOW()
-	`, src.ID, src.Kind, src.Name, cfgBytes, src.Enabled)
-	return err
+	return s.q.UpsertSource(ctx, dbgen.UpsertSourceParams{
+		ID:         src.ID,
+		Kind:       src.Kind,
+		Name:       src.Name,
+		ConfigJson: cfgBytes,
+		Enabled:    src.Enabled,
+	})
 }
 
 func (s *PGStore) GetSourceByName(ctx context.Context, name string) (*Source, error) {
-	var src Source
-	var cfgBytes []byte
-	var lastErr *string
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, kind, name, config_json, last_synced_at, last_error, enabled
-		FROM sources WHERE name = $1
-	`, name).Scan(&src.ID, &src.Kind, &src.Name, &cfgBytes, &src.LastSyncedAt, &lastErr, &src.Enabled)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	row, err := s.q.GetSourceByName(ctx, name)
 	if err != nil {
-		return nil, err
+		return nil, missing(err)
 	}
-	if lastErr != nil {
-		src.LastError = *lastErr
-	}
-	_ = json.Unmarshal(cfgBytes, &src.Config)
-	return &src, nil
+	return sourceFromRow(row.ID, row.Kind, row.Name, row.ConfigJson, row.LastSyncedAt, row.LastError, row.Enabled), nil
 }
 
 func (s *PGStore) ListSources(ctx context.Context) ([]Source, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, kind, name, config_json, last_synced_at, last_error, enabled
-		FROM sources ORDER BY name
-	`)
+	rows, err := s.q.ListSources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]Source, 0)
-	for rows.Next() {
-		var src Source
-		var cfgBytes []byte
-		var lastErr *string
-		if err := rows.Scan(&src.ID, &src.Kind, &src.Name, &cfgBytes, &src.LastSyncedAt, &lastErr, &src.Enabled); err != nil {
-			return nil, err
-		}
-		if lastErr != nil {
-			src.LastError = *lastErr
-		}
-		_ = json.Unmarshal(cfgBytes, &src.Config)
-		out = append(out, src)
+	out := make([]Source, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *sourceFromRow(row.ID, row.Kind, row.Name, row.ConfigJson, row.LastSyncedAt, row.LastError, row.Enabled))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) RecordSourceSyncResult(ctx context.Context, sourceID string, syncErr string) error {
 	if syncErr == "" {
-		_, err := s.pool.Exec(ctx, `
-			UPDATE sources SET last_synced_at = NOW(), last_error = NULL, updated_at = NOW()
-			WHERE id = $1
-		`, sourceID)
-		return err
+		return s.q.RecordSourceSyncSuccess(ctx, sourceID)
 	}
-	_, err := s.pool.Exec(ctx, `
-		UPDATE sources SET last_error = $2, updated_at = NOW()
-		WHERE id = $1
-	`, sourceID, syncErr)
-	return err
+	return s.q.RecordSourceSyncError(ctx, dbgen.RecordSourceSyncErrorParams{
+		ID:        sourceID,
+		LastError: &syncErr,
+	})
 }
 
 func (s *PGStore) UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*MaterialRecord, bool, error) {
@@ -167,13 +128,14 @@ func (s *PGStore) UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*
 		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
 
-	_, err = tx.Exec(ctx, `
-		INSERT INTO blobs (sha256, content_type, byte_size, body_text)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (sha256) DO NOTHING
-	`, sha, contentType, len(in.BodyText), in.BodyText)
-	if err != nil {
+	if err := q.InsertBlob(ctx, dbgen.InsertBlobParams{
+		Sha256:      sha,
+		ContentType: contentType,
+		ByteSize:    int64(len(in.BodyText)),
+		BodyText:    in.BodyText,
+	}); err != nil {
 		return nil, false, err
 	}
 
@@ -181,68 +143,49 @@ func (s *PGStore) UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*
 	if in.SourceID != "" {
 		sourceIDPtr = &in.SourceID
 	}
-
-	var existingID string
-	var currentSHA string
-	var currentRev int64
-	if sourceIDPtr != nil {
-		err = tx.QueryRow(ctx, `
-			SELECT m.id, COALESCE(v.blob_sha256, ''), m.revision
-			FROM materials m
-			LEFT JOIN material_versions v ON v.id = m.current_version_id
-			WHERE m.source_id = $1 AND m.external_key = $2
-		`, *sourceIDPtr, in.ExternalKey).Scan(&existingID, &currentSHA, &currentRev)
-	} else {
-		err = tx.QueryRow(ctx, `
-			SELECT m.id, COALESCE(v.blob_sha256, ''), m.revision
-			FROM materials m
-			LEFT JOIN material_versions v ON v.id = m.current_version_id
-			WHERE m.source_id IS NULL AND m.external_key = $1
-		`, in.ExternalKey).Scan(&existingID, &currentSHA, &currentRev)
-	}
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := q.LockMaterialKey(ctx, in.ExternalKey); err != nil {
 		return nil, false, err
 	}
 
-	changed := errors.Is(err, pgx.ErrNoRows) || currentSHA != sha
-	matID := existingID
-	if matID == "" {
-		matID = uuid.NewString()
-		_, err = tx.Exec(ctx, `
-			INSERT INTO materials (id, source_id, external_key, zone, exposure, viking_uri, revision)
-			VALUES ($1, $2, $3, $4, 'active', $5, 1)
-		`, matID, sourceIDPtr, in.ExternalKey, string(in.Zone), in.VikingURI)
+	var existingID, currentSHA string
+	var currentRev int64
+	if sourceIDPtr != nil {
+		row, err := q.GetMaterialBySourceAndKey(ctx, dbgen.GetMaterialBySourceAndKeyParams{
+			SourceID:    sourceIDPtr,
+			ExternalKey: in.ExternalKey,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, err
+		}
+		if err == nil {
+			existingID, currentSHA, currentRev = row.ID, row.BlobSha256, row.Revision
+		} else {
+			err = pgx.ErrNoRows
+		}
+		changed, matID, _, err := s.writeMaterial(ctx, q, err, existingID, currentSHA, currentRev, sha, sourceIDPtr, in, provBytes, tocBytes)
 		if err != nil {
 			return nil, false, err
 		}
-		currentRev = 1
+		if err := tx.Commit(ctx); err != nil {
+			return nil, false, err
+		}
+		rec, err := s.GetMaterial(ctx, matID)
+		return rec, changed, err
 	}
 
-	if changed {
-		verID := uuid.NewString()
-		_, err = tx.Exec(ctx, `
-			INSERT INTO material_versions (id, material_id, blob_sha256, title, search_body, provenance_json, source_version, toc_json)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		`, verID, matID, sha, in.Title, in.BodyText, provBytes, in.SourceVersion, tocBytes)
-		if err != nil {
-			return nil, false, err
-		}
-		err = tx.QueryRow(ctx, `
-			UPDATE materials
-			SET current_version_id = $2,
-			    viking_uri = $3,
-			    zone = $4,
-			    exposure = 'active',
-			    revision = revision + 1,
-			    updated_at = NOW()
-			WHERE id = $1
-			RETURNING revision
-		`, matID, verID, in.VikingURI, string(in.Zone)).Scan(&currentRev)
-		if err != nil {
-			return nil, false, err
-		}
+	row, err := q.GetMaterialByExternalKey(ctx, in.ExternalKey)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
 	}
-
+	if err == nil {
+		existingID, currentSHA, currentRev = row.ID, row.BlobSha256, row.Revision
+	} else {
+		err = pgx.ErrNoRows
+	}
+	changed, matID, _, err := s.writeMaterial(ctx, q, err, existingID, currentSHA, currentRev, sha, nil, in, provBytes, tocBytes)
+	if err != nil {
+		return nil, false, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, false, err
 	}
@@ -250,38 +193,56 @@ func (s *PGStore) UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*
 	return rec, changed, err
 }
 
+func (s *PGStore) writeMaterial(ctx context.Context, q *dbgen.Queries, lookupErr error, existingID, currentSHA string, currentRev int64, sha string, sourceID *string, in UpsertMaterialInput, provBytes, tocBytes []byte) (bool, string, int64, error) {
+	changed := errors.Is(lookupErr, pgx.ErrNoRows) || currentSHA != sha
+	matID := existingID
+	if matID == "" {
+		matID = uuid.NewString()
+		if err := q.InsertMaterial(ctx, dbgen.InsertMaterialParams{
+			ID:          matID,
+			SourceID:    sourceID,
+			ExternalKey: in.ExternalKey,
+			Zone:        string(in.Zone),
+			VikingUri:   in.VikingURI,
+		}); err != nil {
+			return false, "", 0, err
+		}
+		currentRev = 1
+	}
+	if changed {
+		verID := uuid.NewString()
+		if err := q.InsertMaterialVersion(ctx, dbgen.InsertMaterialVersionParams{
+			ID:             verID,
+			MaterialID:     matID,
+			BlobSha256:     sha,
+			Title:          in.Title,
+			SearchBody:     in.BodyText,
+			ProvenanceJson: provBytes,
+			SourceVersion:  in.SourceVersion,
+			TocJson:        tocBytes,
+		}); err != nil {
+			return false, "", 0, err
+		}
+		rev, err := q.UpdateMaterialCurrentVersion(ctx, dbgen.UpdateMaterialCurrentVersionParams{
+			ID:               matID,
+			CurrentVersionID: &verID,
+			VikingUri:        in.VikingURI,
+			Zone:             string(in.Zone),
+		})
+		if err != nil {
+			return false, "", 0, err
+		}
+		currentRev = rev
+	}
+	return changed, matID, currentRev, nil
+}
+
 func (s *PGStore) GetMaterial(ctx context.Context, id string) (*MaterialRecord, error) {
-	var rec MaterialRecord
-	var sourceID *string
-	var zone, exposure string
-	var provBytes, tocBytes []byte
-	err := s.pool.QueryRow(ctx, `
-		SELECT m.id, m.source_id, m.external_key, m.zone, m.exposure, m.viking_uri,
-		       COALESCE(m.current_version_id, ''), m.revision, m.updated_at,
-		       v.blob_sha256, v.title, b.body_text, v.provenance_json, v.source_version, v.toc_json
-		FROM materials m
-		JOIN material_versions v ON v.id = m.current_version_id
-		JOIN blobs b ON b.sha256 = v.blob_sha256
-		WHERE m.id = $1
-	`, id).Scan(
-		&rec.ID, &sourceID, &rec.ExternalKey, &zone, &exposure, &rec.VikingURI,
-		&rec.CurrentVersionID, &rec.Revision, &rec.UpdatedAt,
-		&rec.BlobSHA256, &rec.Title, &rec.BodyText, &provBytes, &rec.SourceVersion, &tocBytes,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	row, err := s.q.GetMaterial(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, missing(err)
 	}
-	if sourceID != nil {
-		rec.SourceID = *sourceID
-	}
-	rec.Zone = contracts.ContextZone(zone)
-	rec.Exposure = contracts.ExposureState(exposure)
-	_ = json.Unmarshal(provBytes, &rec.Provenance)
-	_ = json.Unmarshal(tocBytes, &rec.TOC)
-	return &rec, nil
+	return materialRecord(row.ID, row.SourceID, row.ExternalKey, row.Zone, row.Exposure, row.VikingUri, row.CurrentVersionID, row.Revision, row.UpdatedAt, row.BlobSha256, row.Title, row.BodyText, row.SourceVersion, row.ProvenanceJson, row.TocJson), nil
 }
 
 func (s *PGStore) ListActiveMaterials(ctx context.Context, zones []contracts.ContextZone) ([]MaterialRecord, error) {
@@ -292,55 +253,23 @@ func (s *PGStore) ListActiveMaterials(ctx context.Context, zones []contracts.Con
 	if len(zStrs) == 0 {
 		zStrs = []string{string(contracts.ZoneConfirmed), string(contracts.ZoneTeam)}
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT m.id, m.source_id, m.external_key, m.zone, m.exposure, m.viking_uri,
-		       COALESCE(m.current_version_id, ''), m.revision, m.updated_at,
-		       v.blob_sha256, v.title, b.body_text, v.provenance_json, v.source_version, v.toc_json
-		FROM materials m
-		JOIN material_versions v ON v.id = m.current_version_id
-		JOIN blobs b ON b.sha256 = v.blob_sha256
-		WHERE m.exposure = 'active' AND m.zone = ANY($1)
-		ORDER BY m.updated_at DESC
-	`, zStrs)
+	rows, err := s.q.ListActiveMaterials(ctx, zStrs)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	out := make([]MaterialRecord, 0)
-	for rows.Next() {
-		var rec MaterialRecord
-		var sourceID *string
-		var zone, exposure string
-		var provBytes, tocBytes []byte
-		if err := rows.Scan(
-			&rec.ID, &sourceID, &rec.ExternalKey, &zone, &exposure, &rec.VikingURI,
-			&rec.CurrentVersionID, &rec.Revision, &rec.UpdatedAt,
-			&rec.BlobSHA256, &rec.Title, &rec.BodyText, &provBytes, &rec.SourceVersion, &tocBytes,
-		); err != nil {
-			return nil, err
-		}
-		if sourceID != nil {
-			rec.SourceID = *sourceID
-		}
-		rec.Zone = contracts.ContextZone(zone)
-		rec.Exposure = contracts.ExposureState(exposure)
-		_ = json.Unmarshal(provBytes, &rec.Provenance)
-		_ = json.Unmarshal(tocBytes, &rec.TOC)
-		out = append(out, rec)
+	out := make([]MaterialRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *materialRecord(row.ID, row.SourceID, row.ExternalKey, row.Zone, row.Exposure, row.VikingUri, row.CurrentVersionID, row.Revision, row.UpdatedAt, row.BlobSha256, row.Title, row.BodyText, row.SourceVersion, row.ProvenanceJson, row.TocJson))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) RevokeMaterial(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE materials SET exposure = 'revoked', revision = revision + 1, updated_at = NOW()
-		WHERE id = $1
-	`, id)
+	n, err := s.q.RevokeMaterial(ctx, id)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil
@@ -355,54 +284,31 @@ func (s *PGStore) SearchMaterials(ctx context.Context, q SearchQuery) ([]SearchH
 	if query == "" {
 		return []SearchHit{}, nil
 	}
-	likePattern := "%" + query + "%"
-
-	rows, err := s.pool.Query(ctx, `
-		SELECT m.id, m.external_key, m.zone, m.viking_uri, v.title,
-		       LEFT(b.body_text, 400) AS snippet,
-		       v.blob_sha256, v.source_version,
-		       (
-		         CASE WHEN m.external_key ILIKE $2 OR v.title ILIKE $2 THEN 10.0 ELSE 0.0 END
-		         + COALESCE(ts_rank_cd(v.search_vec, plainto_tsquery('russian', $1)), 0.0) * 5.0
-		         + GREATEST(similarity(v.title, $1), similarity(m.external_key, $1)) * 3.0
-		       ) AS score
-		FROM materials m
-		JOIN material_versions v ON v.id = m.current_version_id
-		JOIN blobs b ON b.sha256 = v.blob_sha256
-		LEFT JOIN sources src ON src.id = m.source_id
-		WHERE m.exposure = 'active'
-		  AND m.zone IN ('confirmed', 'team')
-		  AND ($3 = '' OR m.zone = $3)
-		  AND ($4 = '' OR COALESCE(src.kind, '') = $4)
-		  AND (
-		      v.search_vec @@ plainto_tsquery('russian', $1)
-		      OR m.external_key ILIKE $2
-		      OR v.title ILIKE $2
-		      OR b.body_text ILIKE $2
-		      OR similarity(v.title, $1) > 0.2
-		  )
-		ORDER BY score DESC, m.updated_at DESC
-		LIMIT $5
-	`, query, likePattern, string(q.Zone), q.SourceKind, limit)
+	rows, err := s.q.SearchMaterials(ctx, dbgen.SearchMaterialsParams{
+		PlaintoTsquery: query,
+		ExternalKey:    "%" + query + "%",
+		Column3:        string(q.Zone),
+		Column4:        q.SourceKind,
+		Limit:          int32(limit),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	hits := make([]SearchHit, 0)
-	for rows.Next() {
-		var h SearchHit
-		var zone string
-		if err := rows.Scan(
-			&h.MaterialID, &h.ExternalKey, &zone, &h.VikingURI, &h.Title,
-			&h.Snippet, &h.BlobSHA256, &h.SourceVersion, &h.Score,
-		); err != nil {
-			return nil, err
-		}
-		h.Zone = contracts.ContextZone(zone)
-		hits = append(hits, h)
+	hits := make([]SearchHit, 0, len(rows))
+	for _, row := range rows {
+		hits = append(hits, SearchHit{
+			MaterialID:    row.MaterialID,
+			ExternalKey:   row.ExternalKey,
+			Zone:          contracts.ContextZone(row.Zone),
+			VikingURI:     row.VikingUri,
+			Title:         row.Title,
+			Snippet:       row.Snippet,
+			BlobSHA256:    row.BlobSha256,
+			SourceVersion: row.SourceVersion,
+			Score:         row.Score,
+		})
 	}
-	return hits, rows.Err()
+	return hits, nil
 }
 
 func (s *PGStore) UpsertSpec(ctx context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error) {
@@ -410,15 +316,15 @@ func (s *PGStore) UpsertSpec(ctx context.Context, slug, title, materialID, sha25
 	if materialID != "" {
 		matPtr = &materialID
 	}
-	var existingID, existingSHA string
-	err := s.pool.QueryRow(ctx, `SELECT id, current_sha256 FROM specs WHERE slug = $1`, slug).Scan(&existingID, &existingSHA)
+	existing, err := s.q.GetSpecIdentity(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
-		id := uuid.NewString()
-		_, err = s.pool.Exec(ctx, `
-			INSERT INTO specs (id, slug, title, source_material_id, current_sha256, status, revision)
-			VALUES ($1, $2, $3, $4, $5, 'draft', 1)
-		`, id, slug, title, matPtr, sha256Hex)
-		if err != nil {
+		if err := s.q.InsertSpec(ctx, dbgen.InsertSpecParams{
+			ID:               uuid.NewString(),
+			Slug:             slug,
+			Title:            title,
+			SourceMaterialID: matPtr,
+			CurrentSha256:    sha256Hex,
+		}); err != nil {
 			return nil, false, err
 		}
 		rec, err := s.GetSpecBySlug(ctx, slug)
@@ -427,19 +333,14 @@ func (s *PGStore) UpsertSpec(ctx context.Context, slug, title, materialID, sha25
 	if err != nil {
 		return nil, false, err
 	}
-
-	changed := existingSHA != sha256Hex
+	changed := existing.CurrentSha256 != sha256Hex
 	if changed {
-		_, err = s.pool.Exec(ctx, `
-			UPDATE specs
-			SET title = $2,
-			    source_material_id = COALESCE($3, source_material_id),
-			    current_sha256 = $4,
-			    revision = revision + 1,
-			    updated_at = NOW()
-			WHERE slug = $1
-		`, slug, title, matPtr, sha256Hex)
-		if err != nil {
+		if err := s.q.UpdateSpec(ctx, dbgen.UpdateSpecParams{
+			Slug:             slug,
+			Title:            title,
+			SourceMaterialID: matPtr,
+			CurrentSha256:    sha256Hex,
+		}); err != nil {
 			return nil, false, err
 		}
 	}
@@ -448,96 +349,40 @@ func (s *PGStore) UpsertSpec(ctx context.Context, slug, title, materialID, sha25
 }
 
 func (s *PGStore) GetSpecBySlug(ctx context.Context, slug string) (*SpecRecord, error) {
-	var rec SpecRecord
-	var matID, appSHA, appBy *string
-	var status string
-	var body *string
-	err := s.pool.QueryRow(ctx, `
-		SELECT sp.id, sp.slug, sp.title, sp.source_material_id, sp.current_sha256, sp.status,
-		       sp.approved_sha256, sp.approved_by, sp.approved_at, sp.revision, sp.updated_at,
-		       b.body_text
-		FROM specs sp
-		LEFT JOIN materials m ON m.id = sp.source_material_id
-		LEFT JOIN material_versions v ON v.id = m.current_version_id
-		LEFT JOIN blobs b ON b.sha256 = v.blob_sha256
-		WHERE sp.slug = $1
-	`, slug).Scan(
-		&rec.ID, &rec.Slug, &rec.Title, &matID, &rec.CurrentSHA256, &status,
-		&appSHA, &appBy, &rec.ApprovedAt, &rec.Revision, &rec.UpdatedAt, &body,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	row, err := s.q.GetSpecBySlug(ctx, slug)
 	if err != nil {
-		return nil, err
+		return nil, missing(err)
 	}
-	if matID != nil {
-		rec.SourceMaterialID = *matID
+	rec := specRecord(row.ID, row.Slug, row.Title, row.SourceMaterialID, row.CurrentSha256, row.Status, row.ApprovedSha256, row.ApprovedBy, row.ApprovedAt, row.Revision, row.UpdatedAt)
+	if row.BodyText != nil {
+		rec.BodyText = *row.BodyText
 	}
-	if appSHA != nil {
-		rec.ApprovedSHA256 = *appSHA
-	}
-	if appBy != nil {
-		rec.ApprovedBy = *appBy
-	}
-	if body != nil {
-		rec.BodyText = *body
-	}
-	rec.Status = contracts.SpecStatus(status)
-	return &rec, nil
+	return rec, nil
 }
 
 func (s *PGStore) ListSpecs(ctx context.Context) ([]SpecRecord, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, slug, title, source_material_id, current_sha256, status,
-		       approved_sha256, approved_by, approved_at, revision, updated_at
-		FROM specs ORDER BY updated_at DESC
-	`)
+	rows, err := s.q.ListSpecs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]SpecRecord, 0)
-	for rows.Next() {
-		var rec SpecRecord
-		var matID, appSHA, appBy *string
-		var status string
-		if err := rows.Scan(
-			&rec.ID, &rec.Slug, &rec.Title, &matID, &rec.CurrentSHA256, &status,
-			&appSHA, &appBy, &rec.ApprovedAt, &rec.Revision, &rec.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		if matID != nil {
-			rec.SourceMaterialID = *matID
-		}
-		if appSHA != nil {
-			rec.ApprovedSHA256 = *appSHA
-		}
-		if appBy != nil {
-			rec.ApprovedBy = *appBy
-		}
-		rec.Status = contracts.SpecStatus(status)
-		out = append(out, rec)
+	out := make([]SpecRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *specRecord(row.ID, row.Slug, row.Title, row.SourceMaterialID, row.CurrentSha256, row.Status, row.ApprovedSha256, row.ApprovedBy, row.ApprovedAt, row.Revision, row.UpdatedAt))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) ApproveSpec(ctx context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error) {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE specs
-		SET status = 'approved',
-		    approved_sha256 = current_sha256,
-		    approved_by = $4,
-		    approved_at = NOW(),
-		    revision = revision + 1,
-		    updated_at = NOW()
-		WHERE slug = $1 AND current_sha256 = $2 AND revision = $3
-	`, slug, expectedSHA256, expectedRevision, approverID)
+	n, err := s.q.ApproveSpec(ctx, dbgen.ApproveSpecParams{
+		Slug:          slug,
+		CurrentSha256: expectedSHA256,
+		Revision:      expectedRevision,
+		ApprovedBy:    &approverID,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		if _, err := s.GetSpecBySlug(ctx, slug); errors.Is(err, ErrNotFound) {
 			return nil, ErrNotFound
 		}
@@ -546,7 +391,7 @@ func (s *PGStore) ApproveSpec(ctx context.Context, slug, expectedSHA256 string, 
 	return s.GetSpecBySlug(ctx, slug)
 }
 
-func (s *PGStore) CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string) (*ProposalRecord, error) {
+func (s *PGStore) CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {
 	sha := HashBytes([]byte(body))
 	id := uuid.NewString()
 	tx, err := s.pool.Begin(ctx)
@@ -554,25 +399,33 @@ func (s *PGStore) CreateProposal(ctx context.Context, specID, authorID string, k
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
 
-	_, err = tx.Exec(ctx, `
-		INSERT INTO blobs (sha256, content_type, byte_size, body_text)
-		VALUES ($1, 'text/markdown', $2, $3)
-		ON CONFLICT (sha256) DO NOTHING
-	`, sha, len(body), body)
-	if err != nil {
+	if err := q.InsertBlob(ctx, dbgen.InsertBlobParams{
+		Sha256:      sha,
+		ContentType: "text/markdown",
+		ByteSize:    int64(len(body)),
+		BodyText:    body,
+	}); err != nil {
 		return nil, err
 	}
-
+	origin := ""
+	if len(taskUUID) > 0 {
+		origin = taskUUID[0]
+	}
 	var specPtr *string
 	if specID != "" {
 		specPtr = &specID
 	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO proposals (id, spec_id, author_actor_id, kind, title, blob_sha256, status)
-		VALUES ($1, $2, $3, $4, $5, $6, 'pending')
-	`, id, specPtr, authorID, string(kind), title, sha)
-	if err != nil {
+	if err := q.InsertProposal(ctx, dbgen.InsertProposalParams{
+		ID:            id,
+		SpecID:        specPtr,
+		AuthorActorID: authorID,
+		Kind:          string(kind),
+		Title:         title,
+		BlobSha256:    sha,
+		Column7:       origin,
+	}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -582,77 +435,23 @@ func (s *PGStore) CreateProposal(ctx context.Context, specID, authorID string, k
 }
 
 func (s *PGStore) GetProposal(ctx context.Context, id string) (*ProposalRecord, error) {
-	var p ProposalRecord
-	var specID, revBy, pubMatID *string
-	var kind, status string
-	err := s.pool.QueryRow(ctx, `
-		SELECT pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
-		       b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
-		FROM proposals pr
-		JOIN blobs b ON b.sha256 = pr.blob_sha256
-		WHERE pr.id = $1
-	`, id).Scan(
-		&p.ID, &specID, &p.AuthorActorID, &kind, &p.Title, &p.BlobSHA256,
-		&p.BodyText, &status, &revBy, &p.ReviewedAt, &pubMatID, &p.CreatedAt,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	row, err := s.q.GetProposal(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, missing(err)
 	}
-	if specID != nil {
-		p.SpecID = *specID
-	}
-	if revBy != nil {
-		p.ReviewedBy = *revBy
-	}
-	if pubMatID != nil {
-		p.PublishedMaterialID = *pubMatID
-	}
-	p.Kind = contracts.ProposalKind(kind)
-	p.Status = contracts.ProposalStatus(status)
-	return &p, nil
+	return proposalRecord(row.RejectionReason, row.TaskUuid, row.ID, row.SpecID, row.AuthorActorID, row.Kind, row.Title, row.BlobSha256, row.BodyText, row.Status, row.ReviewedBy, row.ReviewedAt, row.PublishedMaterialID, row.CreatedAt), nil
 }
 
 func (s *PGStore) ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
-		       b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
-		FROM proposals pr
-		JOIN blobs b ON b.sha256 = pr.blob_sha256
-		WHERE ($1 = '' OR pr.status = $1)
-		ORDER BY pr.created_at DESC
-	`, string(status))
+	rows, err := s.q.ListProposals(ctx, string(status))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]ProposalRecord, 0)
-	for rows.Next() {
-		var p ProposalRecord
-		var specID, revBy, pubMatID *string
-		var kind, st string
-		if err := rows.Scan(
-			&p.ID, &specID, &p.AuthorActorID, &kind, &p.Title, &p.BlobSHA256,
-			&p.BodyText, &st, &revBy, &p.ReviewedAt, &pubMatID, &p.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		if specID != nil {
-			p.SpecID = *specID
-		}
-		if revBy != nil {
-			p.ReviewedBy = *revBy
-		}
-		if pubMatID != nil {
-			p.PublishedMaterialID = *pubMatID
-		}
-		p.Kind = contracts.ProposalKind(kind)
-		p.Status = contracts.ProposalStatus(st)
-		out = append(out, p)
+	out := make([]ProposalRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *proposalRecord(row.RejectionReason, row.TaskUuid, row.ID, row.SpecID, row.AuthorActorID, row.Kind, row.Title, row.BlobSha256, row.BodyText, row.Status, row.ReviewedBy, row.ReviewedAt, row.PublishedMaterialID, row.CreatedAt))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) ApproveProposal(ctx context.Context, id, expectedSHA256, reviewerID, publishedMaterialID string) (*ProposalRecord, error) {
@@ -660,18 +459,16 @@ func (s *PGStore) ApproveProposal(ctx context.Context, id, expectedSHA256, revie
 	if publishedMaterialID != "" {
 		pubPtr = &publishedMaterialID
 	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE proposals
-		SET status = 'approved',
-		    reviewed_by = $3,
-		    reviewed_at = NOW(),
-		    published_material_id = $4
-		WHERE id = $1 AND blob_sha256 = $2 AND status = 'pending'
-	`, id, expectedSHA256, reviewerID, pubPtr)
+	n, err := s.q.ApproveProposal(ctx, dbgen.ApproveProposalParams{
+		ID:                  id,
+		BlobSha256:          expectedSHA256,
+		ReviewedBy:          &reviewerID,
+		PublishedMaterialID: pubPtr,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		if _, err := s.GetProposal(ctx, id); errors.Is(err, ErrNotFound) {
 			return nil, ErrNotFound
 		}
@@ -680,18 +477,21 @@ func (s *PGStore) ApproveProposal(ctx context.Context, id, expectedSHA256, revie
 	return s.GetProposal(ctx, id)
 }
 
-func (s *PGStore) RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string) (*ProposalRecord, error) {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE proposals
-		SET status = 'rejected',
-		    reviewed_by = $3,
-		    reviewed_at = NOW()
-		WHERE id = $1 AND blob_sha256 = $2 AND status = 'pending'
-	`, id, expectedSHA256, reviewerID)
+func (s *PGStore) RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string, reason ...string) (*ProposalRecord, error) {
+	why := ""
+	if len(reason) > 0 {
+		why = reason[0]
+	}
+	n, err := s.q.RejectProposal(ctx, dbgen.RejectProposalParams{
+		ID:              id,
+		BlobSha256:      expectedSHA256,
+		ReviewedBy:      &reviewerID,
+		RejectionReason: why,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		if _, err := s.GetProposal(ctx, id); errors.Is(err, ErrNotFound) {
 			return nil, ErrNotFound
 		}
@@ -715,10 +515,19 @@ func (s *PGStore) RecordAdmission(ctx context.Context, adm contracts.Admission) 
 	if adm.SpecID != "" {
 		specPtr = &adm.SpecID
 	}
-	_, err = s.pool.Exec(ctx, `
-		INSERT INTO admissions (id, session_id, actor_id, repo_name, branch_name, commit_sha, spec_id, spec_sha256, checks_passed, checks_summary_json, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-	`, adm.ID, adm.SessionID, adm.ActorID, adm.RepoName, adm.BranchName, adm.CommitSHA, specPtr, adm.SpecSHA256, adm.ChecksPassed, checksBytes, adm.CreatedAt)
+	err = s.q.InsertAdmission(ctx, dbgen.InsertAdmissionParams{
+		ID:                adm.ID,
+		SessionID:         adm.SessionID,
+		ActorID:           adm.ActorID,
+		RepoName:          adm.RepoName,
+		BranchName:        adm.BranchName,
+		CommitSha:         adm.CommitSHA,
+		SpecID:            specPtr,
+		SpecSha256:        adm.SpecSHA256,
+		ChecksPassed:      adm.ChecksPassed,
+		ChecksSummaryJson: checksBytes,
+		CreatedAt:         adm.CreatedAt,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -732,32 +541,28 @@ func (s *PGStore) ListAdmissions(ctx context.Context, specID string, limit int) 
 	if limit > 200 {
 		limit = 200
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, session_id, actor_id, repo_name, branch_name, commit_sha, COALESCE(spec_id, ''),
-		       spec_sha256, checks_passed, checks_summary_json, created_at
-		FROM admissions
-		WHERE ($1 = '' OR spec_id = $1)
-		ORDER BY created_at DESC
-		LIMIT $2
-	`, specID, limit)
+	rows, err := s.q.ListAdmissions(ctx, dbgen.ListAdmissionsParams{Column1: specID, Limit: int32(limit)})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]contracts.Admission, 0)
-	for rows.Next() {
-		var adm contracts.Admission
-		var checksBytes []byte
-		if err := rows.Scan(
-			&adm.ID, &adm.SessionID, &adm.ActorID, &adm.RepoName, &adm.BranchName,
-			&adm.CommitSHA, &adm.SpecID, &adm.SpecSHA256, &adm.ChecksPassed, &checksBytes, &adm.CreatedAt,
-		); err != nil {
-			return nil, err
+	out := make([]contracts.Admission, 0, len(rows))
+	for _, row := range rows {
+		adm := contracts.Admission{
+			ID:           row.ID,
+			SessionID:    row.SessionID,
+			ActorID:      row.ActorID,
+			RepoName:     row.RepoName,
+			BranchName:   row.BranchName,
+			CommitSHA:    row.CommitSha,
+			SpecID:       row.SpecID,
+			SpecSHA256:   row.SpecSha256,
+			ChecksPassed: row.ChecksPassed,
+			CreatedAt:    row.CreatedAt,
 		}
-		_ = json.Unmarshal(checksBytes, &adm.Checks)
+		_ = json.Unmarshal(row.ChecksSummaryJson, &adm.Checks)
 		out = append(out, adm)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error) {
@@ -773,42 +578,45 @@ func (s *PGStore) AppendEvent(ctx context.Context, ev contracts.Event) (contract
 	if ev.SpecID != "" {
 		specPtr = &ev.SpecID
 	}
-	err = s.pool.QueryRow(ctx, `
-		INSERT INTO events (kind, entity_id, spec_id, revision, summary, payload_json)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING seq, created_at
-	`, string(ev.Kind), ev.EntityID, specPtr, ev.Revision, ev.Summary, payloadBytes).Scan(&ev.Seq, &ev.CreatedAt)
-	return ev, err
+	row, err := s.q.AppendEvent(ctx, dbgen.AppendEventParams{
+		Kind:        string(ev.Kind),
+		EntityID:    ev.EntityID,
+		SpecID:      specPtr,
+		Revision:    ev.Revision,
+		Summary:     ev.Summary,
+		PayloadJson: payloadBytes,
+	})
+	if err != nil {
+		return ev, err
+	}
+	ev.Seq = row.Seq
+	ev.CreatedAt = row.CreatedAt
+	return ev, nil
 }
 
 func (s *PGStore) ListEventsSince(ctx context.Context, sinceSeq int64, limit int) ([]contracts.Event, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT seq, kind, entity_id, COALESCE(spec_id, ''), revision, summary, payload_json, created_at
-		FROM events
-		WHERE seq > $1
-		ORDER BY seq ASC
-		LIMIT $2
-	`, sinceSeq, limit)
+	rows, err := s.q.ListEventsSince(ctx, dbgen.ListEventsSinceParams{Seq: sinceSeq, Limit: int32(limit)})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]contracts.Event, 0)
-	for rows.Next() {
-		var ev contracts.Event
-		var kind string
-		var payloadBytes []byte
-		if err := rows.Scan(&ev.Seq, &kind, &ev.EntityID, &ev.SpecID, &ev.Revision, &ev.Summary, &payloadBytes, &ev.CreatedAt); err != nil {
-			return nil, err
+	out := make([]contracts.Event, 0, len(rows))
+	for _, row := range rows {
+		ev := contracts.Event{
+			Seq:       row.Seq,
+			Kind:      contracts.EventKind(row.Kind),
+			EntityID:  row.EntityID,
+			SpecID:    row.SpecID,
+			Revision:  row.Revision,
+			Summary:   row.Summary,
+			CreatedAt: row.CreatedAt,
 		}
-		ev.Kind = contracts.EventKind(kind)
-		_ = json.Unmarshal(payloadBytes, &ev.Payload)
+		_ = json.Unmarshal(row.PayloadJson, &ev.Payload)
 		out = append(out, ev)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) SubscribeEvents(ctx context.Context) (<-chan int64, func(), error) {
@@ -816,7 +624,7 @@ func (s *PGStore) SubscribeEvents(ctx context.Context) (<-chan int64, func(), er
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := conn.Exec(ctx, "LISTEN sdd_events"); err != nil {
+	if err := dbgen.New(conn).ListenSDDEvents(ctx); err != nil {
 		conn.Release()
 		return nil, nil, fmt.Errorf("listen sdd_events: %w", err)
 	}
@@ -849,28 +657,35 @@ func (s *PGStore) InsertAuditEvents(ctx context.Context, events []contracts.Audi
 	if len(events) == 0 {
 		return nil
 	}
-	batch := &pgx.Batch{}
+	params := make([]dbgen.InsertAuditEventParams, 0, len(events))
 	for _, ev := range events {
 		at := ev.OccurredAt
 		if at.IsZero() {
 			at = time.Now().UTC()
 		}
-		batch.Queue(`
-			INSERT INTO audit_events (
-				occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
-				tool_name, decision, reason, file_path, file_sha256, command_sha256, duration_ms
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-		`, at, ev.ActorID, ev.AgentKind, ev.SessionID, string(ev.Phase), ev.HookEvent,
-			ev.ToolName, ev.Decision, ev.Reason, ev.FilePath, ev.FileSHA256, ev.CommandSHA256, ev.DurationMS)
+		params = append(params, dbgen.InsertAuditEventParams{
+			OccurredAt:    at,
+			ActorID:       ev.ActorID,
+			AgentKind:     ev.AgentKind,
+			SessionID:     ev.SessionID,
+			Phase:         string(ev.Phase),
+			HookEvent:     ev.HookEvent,
+			ToolName:      ev.ToolName,
+			Decision:      ev.Decision,
+			Reason:        ev.Reason,
+			FilePath:      ev.FilePath,
+			FileSha256:    ev.FileSHA256,
+			CommandSha256: ev.CommandSHA256,
+			DurationMs:    ev.DurationMS,
+		})
 	}
-	br := s.pool.SendBatch(ctx, batch)
-	defer func() { _ = br.Close() }()
-	for range events {
-		if _, err := br.Exec(); err != nil {
-			return err
+	var first error
+	s.q.InsertAuditEvent(ctx, params).Exec(func(_ int, err error) {
+		if err != nil && first == nil {
+			first = err
 		}
-	}
-	return nil
+	})
+	return first
 }
 
 func (s *PGStore) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error) {
@@ -881,32 +696,138 @@ func (s *PGStore) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]co
 	if limit > 500 {
 		limit = 500
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
-		       COALESCE(tool_name, ''), decision, COALESCE(reason, ''),
-		       COALESCE(file_path, ''), COALESCE(file_sha256, ''), COALESCE(command_sha256, ''), duration_ms
-		FROM audit_events
-		WHERE ($1 = '' OR session_id = $1)
-		  AND ($2 = '' OR LOWER(decision) = LOWER($2))
-		ORDER BY occurred_at DESC, id DESC
-		LIMIT $3
-	`, filter.SessionID, filter.Decision, limit)
+	rows, err := s.q.ListAuditEvents(ctx, dbgen.ListAuditEventsParams{
+		Column1: filter.SessionID,
+		Column2: filter.Decision,
+		Limit:   int32(limit),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]contracts.AuditEvent, 0)
-	for rows.Next() {
-		var ev contracts.AuditEvent
-		var phase string
-		if err := rows.Scan(
-			&ev.OccurredAt, &ev.ActorID, &ev.AgentKind, &ev.SessionID, &phase, &ev.HookEvent,
-			&ev.ToolName, &ev.Decision, &ev.Reason, &ev.FilePath, &ev.FileSHA256, &ev.CommandSHA256, &ev.DurationMS,
-		); err != nil {
-			return nil, err
-		}
-		ev.Phase = contracts.SDDPhase(phase)
-		out = append(out, ev)
+	out := make([]contracts.AuditEvent, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, contracts.AuditEvent{
+			OccurredAt:    row.OccurredAt,
+			ActorID:       row.ActorID,
+			AgentKind:     row.AgentKind,
+			SessionID:     row.SessionID,
+			Phase:         contracts.SDDPhase(row.Phase),
+			HookEvent:     row.HookEvent,
+			ToolName:      row.ToolName,
+			Decision:      row.Decision,
+			Reason:        row.Reason,
+			FilePath:      row.FilePath,
+			FileSHA256:    row.FileSha256,
+			CommandSHA256: row.CommandSha256,
+			DurationMS:    row.DurationMs,
+		})
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func (s *PGStore) BeginPublication(ctx context.Context, id, sha, reviewer string) (*ProposalRecord, error) {
+	n, err := s.q.BeginPublication(ctx, dbgen.BeginPublicationParams{
+		ID:         id,
+		BlobSha256: sha,
+		ReviewedBy: &reviewer,
+	})
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.GetProposal(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, ErrConflict
+	}
+	return p, nil
+}
+
+func missing(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+func sourceFromRow(id, kind, name string, cfg []byte, synced *time.Time, lastErr *string, enabled bool) *Source {
+	src := &Source{ID: id, Kind: kind, Name: name, LastSyncedAt: synced, Enabled: enabled}
+	if lastErr != nil {
+		src.LastError = *lastErr
+	}
+	_ = json.Unmarshal(cfg, &src.Config)
+	return src
+}
+
+func materialRecord(id string, sourceID *string, externalKey, zone, exposure, vikingURI, currentVersionID string, revision int64, updated time.Time, blob, title, body, sourceVersion string, prov, toc []byte) *MaterialRecord {
+	rec := &MaterialRecord{
+		ID:               id,
+		ExternalKey:      externalKey,
+		Zone:             contracts.ContextZone(zone),
+		Exposure:         contracts.ExposureState(exposure),
+		VikingURI:        vikingURI,
+		CurrentVersionID: currentVersionID,
+		Revision:         revision,
+		UpdatedAt:        updated,
+		BlobSHA256:       blob,
+		Title:            title,
+		BodyText:         body,
+		SourceVersion:    sourceVersion,
+	}
+	if sourceID != nil {
+		rec.SourceID = *sourceID
+	}
+	_ = json.Unmarshal(prov, &rec.Provenance)
+	_ = json.Unmarshal(toc, &rec.TOC)
+	return rec
+}
+
+func specRecord(id, slug, title string, materialID *string, sha, status string, approvedSHA, approvedBy *string, approvedAt *time.Time, revision int64, updated time.Time) *SpecRecord {
+	rec := &SpecRecord{
+		ID:            id,
+		Slug:          slug,
+		Title:         title,
+		CurrentSHA256: sha,
+		Status:        contracts.SpecStatus(status),
+		ApprovedAt:    approvedAt,
+		Revision:      revision,
+		UpdatedAt:     updated,
+	}
+	if materialID != nil {
+		rec.SourceMaterialID = *materialID
+	}
+	if approvedSHA != nil {
+		rec.ApprovedSHA256 = *approvedSHA
+	}
+	if approvedBy != nil {
+		rec.ApprovedBy = *approvedBy
+	}
+	return rec
+}
+
+func proposalRecord(reason, taskUUID, id string, specID *string, author, kind, title, sha, body, status string, reviewedBy *string, reviewedAt *time.Time, publishedID *string, created time.Time) *ProposalRecord {
+	p := &ProposalRecord{
+		Reason:        reason,
+		TaskUUID:      taskUUID,
+		ID:            id,
+		AuthorActorID: author,
+		Kind:          contracts.ProposalKind(kind),
+		Title:         title,
+		BlobSHA256:    sha,
+		BodyText:      body,
+		Status:        contracts.ProposalStatus(status),
+		ReviewedAt:    reviewedAt,
+		CreatedAt:     created,
+	}
+	if specID != nil {
+		p.SpecID = *specID
+	}
+	if reviewedBy != nil {
+		p.ReviewedBy = *reviewedBy
+	}
+	if publishedID != nil {
+		p.PublishedMaterialID = *publishedID
+	}
+	return p
 }

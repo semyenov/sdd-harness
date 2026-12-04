@@ -253,6 +253,10 @@ func CreateRepoTask(ctx context.Context, client *Client, opts CreateRepoTaskOpti
 		return nil, fmt.Errorf("scaffold openspec change %q: %w", slug, err)
 	}
 
+	if _, err := SharedTaskID(changeDir, true); err != nil {
+		return nil, err
+	}
+
 	// Embed task linkage metadata into proposal.md so multi-task repos retain per-change linkage.
 	if err := annotateProposalLinkage(filepath.Join(changeDir, "proposal.md"), taskKey, repo, opts.TaskURI, targetRepoPath); err != nil {
 		return nil, err
@@ -334,6 +338,9 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 				break
 			}
 		}
+		if sourceChange == nil && opts.ValidateFirst {
+			return nil, fmt.Errorf("OpenSpec change %q is no longer active", changeName)
+		}
 	}
 	if sourceChange == nil {
 		sourceChange = ResolveActiveChange(sourceDir, sourceBranch, sourceSession, sourceChanges)
@@ -392,7 +399,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 				}, fmt.Errorf("openspec validation failed with %d issue(s): %s", len(issues), issues[0].String())
 			}
 		}
-		binding, err := UpdateWorktreePhase(sourceDir, targetPhase)
+		binding, err := updateWorktreePhase(sourceDir, targetPhase, changeName)
 		if err != nil {
 			return nil, err
 		}
@@ -427,7 +434,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 	taskDocPath := ""
 	taskURI := ""
 
-	if sourceSession != nil {
+	if sourceSession != nil && (sourceChange == nil || sourceSession.SpecSlug == sourceChange.Name) {
 		taskKey = strings.TrimSpace(sourceSession.TaskKey)
 		taskTitle = strings.TrimSpace(sourceSession.TaskTitle)
 		if taskTitle == "" {
@@ -548,7 +555,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 			Branch:  branch,
 			BaseRef: baseRef,
 			Dir:     parentDir,
-			Phase:   targetPhase,
+			Phase:   contracts.PhaseSpec,
 			Actor:   actor,
 		})
 		if err != nil {
@@ -585,6 +592,29 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		}
 	}
 
+	if sourceChange != nil && sourceChange.Dir != "" {
+		if origin, e := SharedTaskID(sourceChange.Dir, false); e == nil {
+			targetID, e := SharedTaskID(dstChangeDir, false)
+			if errors.Is(e, os.ErrNotExist) {
+				f, openErr := os.OpenFile(filepath.Join(dstChangeDir, ".task-id"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+				if openErr != nil {
+					return nil, openErr
+				}
+				_, writeErr := fmt.Fprintln(f, origin)
+				closeErr := f.Close()
+				if writeErr != nil {
+					return nil, writeErr
+				}
+				if closeErr != nil {
+					return nil, closeErr
+				}
+			} else if e != nil || targetID != origin {
+				return nil, fmt.Errorf("target change belongs to another shared task")
+			}
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return nil, e
+		}
+	}
 	// Build materials: linked task document(s) + best-effort control-plane context pack.
 	var materials []harness.ContextMaterial
 	if taskDocPath != "" {
@@ -620,7 +650,11 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 
 	// Resolve local OpenSpec spec body/SHA if valid.
 	specBody := ""
-	if sSlug, sTitle, sSHA, sBody, ok := resolveValidLocalOpenSpec(targetWorktree); ok {
+	if sSlug, sTitle, sSHA, sBody, ok := resolveNamedLocalOpenSpec(targetWorktree, slug); ok {
+		if binding.SpecSlug != sSlug || binding.SpecSHA256 != sSHA {
+			binding.SpecID = ""
+			binding.PinnedSpecPath = ""
+		}
 		binding.SpecSlug = sSlug
 		binding.SpecTitle = sTitle
 		binding.SpecSHA256 = sSHA
@@ -628,8 +662,14 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		binding.SpecDrifted = false
 		specBody = sBody
 	} else {
+		if opts.ValidateFirst && targetPhase == contracts.PhaseImplement {
+			return nil, fmt.Errorf("cannot pin OpenSpec change %q in target worktree", slug)
+		}
 		binding.SpecSlug = slug
 		binding.SpecTitle = taskTitle
+		binding.SpecID = ""
+		binding.SpecSHA256 = ""
+		binding.SpecApproved = false
 	}
 
 	binding.RepoName = targetRepo.Name

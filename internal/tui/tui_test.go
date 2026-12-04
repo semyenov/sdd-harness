@@ -210,6 +210,39 @@ func TestWorkspaceKeyboardMouseCompactAndOffline(t *testing.T) {
 	}
 }
 
+func TestWorkspaceToolbarAndSpecDocuments(t *testing.T) {
+	root := testRepo(t)
+	task := create(t, root, "Alpha")
+	a := model(t, Config{RepoDir: task.WorkDir})
+	for _, width := range []int{120, 80, 60} {
+		a.Update(tea.WindowSizeMsg{Width: width, Height: 18})
+		screen, hits := a.render(a.scene(), false)
+		bar := ansi.Strip(strings.SplitN(screen, "\n", 2)[0])
+		if !strings.HasPrefix(bar, "ctx  Offline") || !strings.HasSuffix(bar, "[Commands Ctrl+K]") ||
+			strings.Contains(bar, "[Tasks]") == a.wide() || ansi.StringWidth(bar) != width {
+			t.Fatalf("unexpected toolbar at %d columns: %q", width, bar)
+		}
+		documents := make(map[int]int)
+		for _, hit := range hits {
+			switch {
+			case hit.id == "commands":
+				if hit.x != strings.Index(bar, "[Commands Ctrl+K]") || hit.end != width {
+					t.Fatalf("command mouse target does not match label at width %d", width)
+				}
+			case strings.HasPrefix(hit.id, "document:"):
+				documents[hit.y]++
+			}
+		}
+		grouped := false
+		for _, count := range documents {
+			grouped = grouped || count == 3
+		}
+		if !grouped {
+			t.Fatalf("expected a single row of three core documents at width %d", width)
+		}
+	}
+}
+
 func TestPaletteReturnsToOriginAndFormOwnsText(t *testing.T) {
 	root := testRepo(t)
 	task := create(t, root, "Alpha")

@@ -91,6 +91,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerActorRoutes(humaAPI)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
+	registerPinRoutes(humaAPI, deps)
 	registerContextPackRoutes(humaAPI, deps)
 	registerProposalRoutes(humaAPI, deps)
 	registerSourceRoutes(humaAPI, deps)
@@ -265,7 +266,38 @@ type SearchOutput struct {
 	}
 }
 
+type MaterialReadInput struct {
+	ID  string `path:"id"`
+	SHA string `query:"sha256" required:"true" minLength:"64" maxLength:"64"`
+}
+type MaterialReadOutput struct {
+	Body struct {
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	}
+}
+
 func registerSearchRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{OperationID: "read-search-material", Method: http.MethodGet, Path: "/api/v1/materials/{id}", Summary: "Read the selected active material revision"}, func(ctx context.Context, in *MaterialReadInput) (*MaterialReadOutput, error) {
+		m, err := deps.Repo.GetMaterial(ctx, in.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("material unavailable")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("material read failed")
+		}
+		if m.Exposure != contracts.ExposureActive || (m.Zone != contracts.ZoneTeam && m.Zone != contracts.ZoneConfirmed) {
+			return nil, huma.Error404NotFound("material unavailable")
+		}
+		if m.BlobSHA256 != in.SHA {
+			return nil, huma.Error409Conflict("material revision changed")
+		}
+		out := &MaterialReadOutput{}
+		out.Body.Title = m.Title
+		out.Body.Text = m.BodyText
+		return out, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "search-context",
 		Method:      http.MethodGet,
@@ -312,10 +344,11 @@ func registerContextPackRoutes(api huma.API, deps Dependencies) {
 
 type CreateProposalInput struct {
 	Body struct {
-		SpecID string                 `json:"spec_id,omitempty"`
-		Kind   contracts.ProposalKind `json:"kind" default:"note"`
-		Title  string                 `json:"title" minLength:"1"`
-		Body   string                 `json:"body" minLength:"1"`
+		TaskUUID string                 `json:"task_uuid,omitempty" format:"uuid"`
+		SpecID   string                 `json:"spec_id,omitempty"`
+		Kind     contracts.ProposalKind `json:"kind" default:"note"`
+		Title    string                 `json:"title" minLength:"1"`
+		Body     string                 `json:"body" minLength:"1"`
 	}
 }
 
@@ -356,6 +389,10 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Summary:     "Submit a pending team decision, note, or spec_delta proposal",
 	}, func(ctx context.Context, in *CreateProposalInput) (*ProposalOutput, error) {
 		a := actorFromCtx(ctx)
+		title, findTitle := deps.Scanner.SanitizeForIngestion(in.Body.Title)
+		if len(findTitle) > 0 {
+			return nil, huma.Error422UnprocessableEntity("secret detected in proposal title")
+		}
 		sanitized, findings := deps.Scanner.SanitizeForIngestion(in.Body.Body)
 		if len(findings) > 0 {
 			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("secret detected (%s); proposal rejected", findings[0].RuleID))
@@ -364,7 +401,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if kind == "" {
 			kind = contracts.ProposalNote
 		}
-		pr, err := deps.Repo.CreateProposal(ctx, in.Body.SpecID, a.ID, kind, in.Body.Title, sanitized)
+		pr, err := deps.Repo.CreateProposal(ctx, in.Body.SpecID, a.ID, kind, title, sanitized, in.Body.TaskUUID)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("create proposal failed", err)
 		}
@@ -403,24 +440,33 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if a == nil || a.Role != contracts.RoleAdmin {
 			return nil, huma.Error403Forbidden("admin role required to approve proposals")
 		}
-		pr, err := deps.Repo.GetProposal(ctx, in.ID)
+		pr, err := deps.Repo.BeginPublication(ctx, in.ID, in.Body.ExpectedSHA256, a.ID)
+		if errors.Is(err, store.ErrConflict) {
+			if done, e := deps.Repo.GetProposal(ctx, in.ID); e == nil && done.Status == contracts.ProposalApproved && done.BlobSHA256 == in.Body.ExpectedSHA256 {
+				return &ProposalOutput{Body: *done}, nil
+			}
+			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, huma.Error404NotFound("proposal not found")
 		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("get proposal failed", err)
 		}
-		if pr.Status != contracts.ProposalPending || pr.BlobSHA256 != in.Body.ExpectedSHA256 {
+		if pr.Status != contracts.ProposalPublishing || pr.BlobSHA256 != in.Body.ExpectedSHA256 {
 			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
 		}
 
+		if deps.OV == nil {
+			return nil, huma.Error503ServiceUnavailable("publisher unavailable; retry the reviewed revision")
+		}
 		shortID := pr.ID[:min(8, len(pr.ID))]
 		vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s-%s.md", openviking.Slugify(pr.Title), shortID)
 		prov := map[string]any{
 			"kind":        "team_proposal",
 			"proposal_id": pr.ID,
 			"author":      pr.AuthorActorID,
-			"approved_by": a.ID,
+			"approved_by": pr.ReviewedBy,
 		}
 		// Publish to OpenViking BEFORE writing active material so a 502 never leaks
 		// an unapproved proposal into Postgres search.
@@ -443,7 +489,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 			return nil, huma.Error500InternalServerError("publish team material failed", err)
 		}
 
-		approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, in.Body.ExpectedSHA256, a.ID, mat.ID)
+		approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, in.Body.ExpectedSHA256, pr.ReviewedBy, mat.ID)
 		if errors.Is(err, store.ErrConflict) {
 			return nil, huma.Error409Conflict("proposal concurrently modified")
 		}
@@ -484,17 +530,6 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if a == nil || a.Role != contracts.RoleAdmin {
 			return nil, huma.Error403Forbidden("admin role required to reject proposals")
 		}
-		rejected, err := deps.Repo.RejectProposal(ctx, in.ID, in.Body.ExpectedSHA256, a.ID)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, huma.Error404NotFound("proposal not found")
-		}
-		if errors.Is(err, store.ErrConflict) {
-			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
-		}
-		if err != nil {
-			return nil, huma.Error500InternalServerError("reject proposal failed", err)
-		}
-		summary := fmt.Sprintf("Proposal %q rejected by %s", rejected.Title, a.Name)
 		safeReason := ""
 		if reason := strings.TrimSpace(in.Body.Reason); reason != "" {
 			if deps.Scanner != nil {
@@ -509,8 +544,19 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 				reason = reason[:160] + "..."
 			}
 			safeReason = reason
-			summary = fmt.Sprintf("%s: %s", summary, reason)
+
 		}
+		rejected, err := deps.Repo.RejectProposal(ctx, in.ID, in.Body.ExpectedSHA256, a.ID, safeReason)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("proposal not found")
+		}
+		if errors.Is(err, store.ErrConflict) {
+			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("reject proposal failed", err)
+		}
+		summary := fmt.Sprintf("Proposal %q rejected by %s", rejected.Title, a.Name)
 		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventProposalRejected,
 			EntityID: rejected.ID,
@@ -614,7 +660,9 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 					return jobs.RunSourceSyncByName(c, deps.Repo, deps.OV, deps.Scanner, name)
 				}
 			}
-			_ = enqueue(ctx, saved.Name)
+			if err := enqueue(ctx, saved.Name); err != nil {
+				return nil, huma.Error500InternalServerError("source may already be saved; immediate sync failed; retry the named sync")
+			}
 		}
 		return &SourceOutput{Body: *saved}, nil
 	})
@@ -673,20 +721,24 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 		}
 		if in.Body.SourceName != "" {
 			if err := enqueue(ctx, in.Body.SourceName); err != nil {
-				return nil, huma.Error500InternalServerError("sync source failed", err)
+				return nil, huma.Error500InternalServerError("sync source failed")
 			}
 		} else {
 			srcs, err := deps.Repo.ListSources(ctx)
 			if err != nil {
 				return nil, huma.Error500InternalServerError("list sources failed", err)
 			}
+			failed := false
 			for _, s := range srcs {
 				if !s.Enabled {
 					continue
 				}
 				if err := enqueue(ctx, s.Name); err != nil {
-					return nil, huma.Error500InternalServerError("sync source failed", err)
+					failed = true
 				}
+			}
+			if failed {
+				return nil, huma.Error500InternalServerError("one or more source syncs failed; retry sync")
 			}
 		}
 		out.Body.Queued = true

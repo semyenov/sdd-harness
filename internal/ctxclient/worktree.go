@@ -252,6 +252,10 @@ func PrepareWorktree(ctx context.Context, client *Client, opts PrepareWorktreeOp
 // UpdateWorktreePhase updates the worktree SDD phase in .context/session.json and
 // re-materializes .context/brief.md without corrupting git status.
 func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harness.SessionBinding, error) {
+	return updateWorktreePhase(worktreeRoot, phase, "")
+}
+
+func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeName string) (*harness.SessionBinding, error) {
 	switch phase {
 	case contracts.PhaseSpec, contracts.PhaseImplement, contracts.PhaseReview:
 	default:
@@ -283,12 +287,21 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 	if phase == contracts.PhaseImplement {
 		var slug, title, sha, body string
 		var ok bool
-		if strings.TrimSpace(binding.SpecSlug) != "" {
+		if changeName != "" {
+			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, changeName)
+			if !ok {
+				return nil, fmt.Errorf("cannot pin OpenSpec change %q", changeName)
+			}
+		} else if strings.TrimSpace(binding.SpecSlug) != "" {
 			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, binding.SpecSlug)
 		} else if !binding.SpecApproved || binding.SpecSHA256 == "" {
 			slug, title, sha, body, ok = resolveValidLocalOpenSpec(absRoot)
 		}
 		if ok {
+			if binding.SpecSlug != slug || binding.SpecSHA256 != sha {
+				binding.SpecID = ""
+				binding.PinnedSpecPath = ""
+			}
 			binding.SpecSlug = slug
 			binding.SpecTitle = title
 			binding.SpecSHA256 = sha
@@ -320,6 +333,12 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 		return nil, err
 	}
 	return binding, nil
+}
+
+// LocalOpenSpecSHA256 returns the digest used to pin a named local OpenSpec change.
+func LocalOpenSpecSHA256(worktreeRoot, changeName string) (string, bool) {
+	_, _, sha, _, ok := resolveNamedLocalOpenSpec(worktreeRoot, changeName)
+	return sha, ok
 }
 
 // resolveNamedLocalOpenSpec validates a specific active change under openspec/changes/<changeName>

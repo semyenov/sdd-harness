@@ -1,5 +1,9 @@
 # Project Rules (sdd-harness)
 
+## Interactive session startup
+
+On the first interactive turn in this repository or its worktrees, read `.agents/skills/sdd-harness/SKILL.md` and follow its read-only briefing procedure before continuing the user's request. Do not wait for a separate status request. Skip the greeting for scripted exact-output requests and subagent runs.
+
 ## Spec-Driven Development
 
 - Every capability change begins in `openspec/changes/<change-name>/` with `proposal.md`, `design.md`, `tasks.md`, and delta specs under `specs/<capability>/spec.md`.
@@ -8,7 +12,7 @@
 
 ## Architecture and Stack Invariants
 
-- All first-party code in this repository is Go (`go 1.26+`, single `go.mod`). Do not introduce Node.js, TypeScript, or Python runtimes for first-party services or hooks.
+- First-party services, hooks, and CLI code are Go (`go 1.26+`, single `go.mod`). `ui/opentui/` is the approved exception for the optional OpenTUI presentation client and its build tooling. Do not introduce Node.js, TypeScript, or Python runtimes for first-party services or hooks.
 - HTTP API uses `github.com/danielgtaylor/huma/v2` (`humachi` + `huma/v2/sse`) for OpenAPI 3.1 and schema-validated contracts.
 - Primary database is PostgreSQL 17 (`pgvector/pgvector:pg17`) accessed via `jackc/pgx/v5`, `sqlc`, `pressly/goose/v3`, and `riverqueue/river`.
 - Shared hierarchical context is served via OpenViking (`viking://`); agents must never write directly into `viking://resources/` -- shared writes pass through `control-plane` governance (PII redaction, fail-closed secret scan, SHA-256 approval).

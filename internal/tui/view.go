@@ -23,6 +23,7 @@ func action(id, label, group string, run func() tea.Cmd) control {
 }
 
 type row struct {
+	toolbar  bool
 	text     string
 	style    string
 	controls []control
@@ -161,10 +162,14 @@ func (a *App) scene() layout {
 		l.panes = []pane{a.pagePane(p)}
 		notice = p.notice
 	} else {
-		l.header = []row{actions(action("tasks", "Tasks", "", a.showTasks), commands)}
-		if status := a.connectionStatus(); status != "" {
-			l.header = append(l.header, words(status, "secondary"))
+		bar := row{text: "ctx", toolbar: true, controls: []control{commands}}
+		if !a.wide() && !a.listOnly {
+			bar.controls = append([]control{action("tasks", "Tasks", "", a.showTasks)}, commands)
 		}
+		if status := a.connectionStatus(); status != "" {
+			bar.text += "  " + status
+		}
+		l.header = []row{bar}
 		if a.wide() || a.listOnly {
 			rail := a.taskListPane()
 			if a.wide() {
@@ -204,7 +209,7 @@ func (a *App) connectionStatus() string {
 		return "Connecting to control-plane..."
 	}
 	if a.health == nil {
-		return "Offline - local workspace available"
+		return "Offline"
 	}
 	var alerts []string
 	if !a.health.PostgresOK {
@@ -230,6 +235,8 @@ func (a *App) footerHint(l layout) string {
 	}
 	if c, _ := l.control(a.focusID()); strings.HasPrefix(c.id, "field:") {
 		return "Up/Down choose   Tab next field   Esc back"
+	} else if c.group == "views" {
+		return "Left/Right choose view   Enter open   Tab next control"
 	} else if c.group != "" {
 		return "Tab focus   Up/Down choose   Enter open   Esc back"
 	}
@@ -238,7 +245,7 @@ func (a *App) footerHint(l layout) string {
 
 func (a *App) taskListPane() pane {
 	p := pane{width: a.width, scroll: &a.listTop, head: []row{
-		words("Tasks", "title"), actions(action("new-task", "New Task", "", a.newTaskForm)),
+		{text: fmt.Sprintf("Tasks (%d)", len(a.tasks)), toolbar: true, controls: []control{action("new-task", "New Task", "", a.newTaskForm)}},
 	}}
 	if a.discovering && !a.discovered {
 		p.body = []row{words("Loading tasks...", "secondary")}
@@ -287,7 +294,7 @@ func (a *App) taskPane(x int) pane {
 	if branch == "" {
 		branch = s.item.Branch
 	}
-	p.head = []row{words(taskHeading(s.item), "title"), words(strings.Join([]string{s.item.RepoName, branch, s.stage()}, " / "), "secondary")}
+	p.head = []row{words(taskHeading(s.item), "title"), words(strings.Join([]string{s.stage(), s.item.RepoName, branch}, " / "), "secondary")}
 	if s.completed {
 		p.head = append(p.head, words("OpenSpec change archived.", "notice"))
 	} else if s.loaded {
@@ -369,14 +376,24 @@ func (a *App) specRows(s *taskState) []row {
 		return []row{words("No active OpenSpec change.", "secondary")}
 	}
 	root := s.item.WorkDir
+	var documents []control
 	var out []row
 	for _, file := range ch.Files {
 		path, err := filepath.Rel(root, filepath.Join(ch.Dir, filepath.FromSlash(file)))
 		if err == nil {
-			out = append(out, actions(action("document:"+path, file, "documents", func() tea.Cmd {
+			doc := action("document:"+path, file, "documents", func() tea.Cmd {
 				return a.openLocalDocument(root, path)
-			})))
+			})
+			switch file {
+			case "proposal.md", "design.md", "tasks.md":
+				documents = append(documents, doc)
+			default:
+				out = append(out, actions(doc))
+			}
 		}
+	}
+	if len(documents) > 0 {
+		out = append([]row{actions(documents...)}, out...)
 	}
 	if len(ch.Issues) > 0 {
 		out = append(out, actions(action("validation", fmt.Sprintf("Validation issues (%d)", len(ch.Issues)), "", func() tea.Cmd {
@@ -467,7 +484,10 @@ func (a *App) chatRows(s *taskState, width int) ([]row, []row) {
 			tail = append(tail, words(line, "raw"))
 		}
 	}
-	tail = append(tail, actions(action("send", "Send", "", func() tea.Cmd { return a.sendPrompt(s) })))
+	tail = append(tail, actions(
+		action("send", "Send", "", func() tea.Cmd { return a.sendPrompt(s) }),
+		action("export-chat", "Export chat", "", func() tea.Cmd { return a.exportChatForm(s) }),
+	))
 	return body, tail
 }
 
@@ -626,6 +646,21 @@ func (a *App) renderRow(r row, width, x, y int) (string, []location) {
 	var line strings.Builder
 	var hits []location
 	left := x
+	if r.toolbar {
+		// Reserve the right edge for the actions, even on a compact terminal.
+		reserved := len(r.controls) - 1
+		for _, c := range r.controls {
+			reserved += ansi.StringWidth(c.label) + 2 // brackets
+			if c.id == a.focusID() {
+				reserved += 2
+			}
+		}
+		prefixWidth := max(0, width-reserved)
+		prefix := ansi.Truncate(r.text, max(0, prefixWidth-1), "")
+		line.WriteString(a.style("title").Render(prefix))
+		line.WriteString(strings.Repeat(" ", prefixWidth-ansi.StringWidth(prefix)))
+		left += prefixWidth
+	}
 	for i, c := range r.controls {
 		space := width - (left - x)
 		if space <= 0 {
@@ -634,9 +669,12 @@ func (a *App) renderRow(r row, width, x, y int) (string, []location) {
 		label := c.label
 		if !c.raw {
 			label = strings.ReplaceAll(cleanText(a.safe(label)), "\n", " ")
-			if c.group == "" || c.group == "views" {
+			if c.group == "" || c.selected {
 				label = "[" + label + "]"
 			}
+		}
+		if !c.raw && c.id == a.focusID() {
+			label = "> " + label
 		}
 		remaining := len(r.controls) - i
 		limit := space
@@ -657,7 +695,7 @@ func (a *App) renderRow(r row, width, x, y int) (string, []location) {
 		}
 		line.WriteString(style.Render(label))
 		end := left + ansi.StringWidth(label)
-		if len(r.controls) == 1 {
+		if len(r.controls) == 1 && (c.raw || c.group != "") {
 			end = x + width
 		}
 		if c.run != nil {
