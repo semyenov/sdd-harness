@@ -40,11 +40,13 @@ func (c *Client) ListEventsOnce(ctx context.Context, since int64) ([]contracts.E
 		return nil, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Recovery-Version", "recovery.v1")
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	if since > 0 {
 		req.Header.Set("Last-Event-ID", strconv.FormatInt(since, 10))
+		req.Header.Set("Stream-Epoch", "e1")
 	}
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
@@ -145,11 +147,13 @@ func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, onConnected fun
 		return err
 	}
 	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Recovery-Version", "recovery.v1")
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	if *lastSeq > 0 {
 		req.Header.Set("Last-Event-ID", strconv.FormatInt(*lastSeq, 10))
+		req.Header.Set("Stream-Epoch", "e1")
 	}
 
 	sseClient := &http.Client{Timeout: 0}

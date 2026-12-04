@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -139,9 +140,11 @@ func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 		t.Fatalf("expected approved proposal in OpenViking %s, got exists=%v", expectedURI, exists)
 	}
 
-	// SSE Last-Event-ID replay returns missed events in order.
+	// SSE Last-Event-ID replay returns missed events in order under recovery.v1.
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/events?once=true", nil)
 	req.Header.Set("Authorization", "Bearer tok-member")
+	req.Header.Set("Recovery-Version", api.RecoveryV1Version)
+	req.Header.Set("Stream-Epoch", "e1")
 	req.Header.Set("Last-Event-ID", "1")
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
@@ -403,11 +406,24 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 		t.Fatalf("unexpected admissions response: %+v", admRes.Admissions)
 	}
 
-	// Upload redacted audit batch and query GET /api/v1/audit with decision filter.
+	// Upload redacted audit batch via audit.v1 and query GET /api/v1/audit with decision filter.
+	producerID := "11111111-1111-4111-8111-111111111111"
+	if err := repo.ProvisionAuditProducer(context.Background(), producerID, "dev-1", true); err != nil {
+		t.Fatalf("provision producer: %v", err)
+	}
+	ev1 := contracts.AuditEvent{OccurredAt: time.Date(2025, 1, 1, 0, 0, 1, 0, time.UTC), ActorID: "dev-1", AgentKind: "agy", SessionID: "sess-a", Phase: contracts.PhaseImplement, HookEvent: "pre_tool", ToolName: "read_file", Decision: "allow", FilePath: "README.md", DurationMS: 2}
+	ev2 := contracts.AuditEvent{OccurredAt: time.Date(2025, 1, 1, 0, 0, 2, 0, time.UTC), ActorID: "dev-1", AgentKind: "agy", SessionID: "sess-a", Phase: contracts.PhaseImplement, HookEvent: "pre_tool", ToolName: "write_file", Decision: "deny", Reason: "frozen spec", FilePath: "openspec/specs/auth/spec.md", FileSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", DurationMS: 3}
+	m1, _ := contracts.CanonicalAuditPayloadMap(ev1)
+	_, h1, _ := contracts.CanonicalAuditPayloadBytes(ev1)
+	m2, _ := contracts.CanonicalAuditPayloadMap(ev2)
+	_, h2, _ := contracts.CanonicalAuditPayloadBytes(ev2)
 	auditBatchRaw, _ := json.Marshal(map[string]any{
-		"events": []contracts.AuditEvent{
-			{ActorID: "dev-1", AgentKind: "agy", SessionID: "sess-a", Phase: contracts.PhaseImplement, HookEvent: "pre_tool", ToolName: "read_file", Decision: "allow", FilePath: "README.md", DurationMS: 2},
-			{ActorID: "dev-1", AgentKind: "agy", SessionID: "sess-a", Phase: contracts.PhaseImplement, HookEvent: "pre_tool", ToolName: "write_file", Decision: "deny", Reason: "frozen spec", FilePath: "openspec/specs/auth/spec.md", FileSHA256: "abc123", DurationMS: 3},
+		"version":     contracts.AuditV1Version,
+		"producer_id": producerID,
+		"batch_id":    "22222222-2222-4222-8222-222222222222",
+		"events": []contracts.AuditV1WireEvent{
+			{EventID: "33333333-3333-4333-8333-333333333333", PayloadHash: h1, Payload: m1},
+			{EventID: "44444444-4444-4444-8444-444444444444", PayloadHash: h2, Payload: m2},
 		},
 	})
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/audit/batch", bytes.NewReader(auditBatchRaw))
@@ -430,7 +446,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&auditRes)
 	_ = resp.Body.Close()
-	if len(auditRes.Events) != 1 || auditRes.Events[0].Decision != "deny" || auditRes.Events[0].FileSHA256 != "abc123" {
+	if len(auditRes.Events) != 1 || auditRes.Events[0].Decision != "deny" || auditRes.Events[0].FileSHA256 != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 		t.Fatalf("unexpected audit response: %+v", auditRes.Events)
 	}
 

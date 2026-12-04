@@ -83,6 +83,12 @@ func FormatResponse(resp hookwire.Response) (stdout []byte, stderr string, exitC
 			reason = "blocked by sdd-harness policy"
 		}
 		return nil, reason, 2
+	case hookwire.DecisionAuditUnavailable:
+		reason := resp.Reason
+		if reason == "" {
+			reason = "audit_unavailable: durable audit failed"
+		}
+		return nil, "audit_unavailable: " + reason, 2
 	default:
 		if resp.InjectContext != "" {
 			return []byte(resp.InjectContext + "\n"), "", 0

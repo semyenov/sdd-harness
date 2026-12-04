@@ -26,18 +26,43 @@ type MemoryStore struct {
 	nextSeq     int64
 	subs        map[int]chan int64
 	nextSubID   int
+
+	// Reliability state (Slices 1-3)
+	nowFn            func() time.Time
+	ownership        map[string]URIOwnership
+	intents          map[string]PublicationIntent
+	intentByTransKey map[string]string
+	eventByTransKey  map[string]int64
+	conflicts        []URIOwnershipConflict
+	nextConflictID   int64
+	auditProducers   map[string]AuditProducerBinding
+	auditByProdEvent map[string]string // "producer::event" -> payload_hash
+	streamEpoch      string
+	retentionBound   int64
+	snapshots        map[string]*memRecoverySnapshot
+	activePins       map[string]int64 // pinID -> cursor
+	nextPinID        int64
 }
 
 // NewMemoryStore creates an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		pins:      make(map[string]map[string]PinnedMaterial),
-		actors:    make(map[string]Actor),
-		sources:   make(map[string]Source),
-		materials: make(map[string]MaterialRecord),
-		specs:     make(map[string]SpecRecord),
-		proposals: make(map[string]ProposalRecord),
-		subs:      make(map[int]chan int64),
+		pins:             make(map[string]map[string]PinnedMaterial),
+		actors:           make(map[string]Actor),
+		sources:          make(map[string]Source),
+		materials:        make(map[string]MaterialRecord),
+		specs:            make(map[string]SpecRecord),
+		proposals:        make(map[string]ProposalRecord),
+		subs:             make(map[int]chan int64),
+		ownership:        make(map[string]URIOwnership),
+		intents:          make(map[string]PublicationIntent),
+		intentByTransKey: make(map[string]string),
+		eventByTransKey:  make(map[string]int64),
+		auditProducers:   make(map[string]AuditProducerBinding),
+		auditByProdEvent: make(map[string]string),
+		streamEpoch:      "e1",
+		snapshots:        make(map[string]*memRecoverySnapshot),
+		activePins:       make(map[string]int64),
 	}
 }
 

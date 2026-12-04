@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -29,22 +30,31 @@ type DaemonConfig struct {
 	ControlPlaneURL string
 	Token           string
 	ActorID         string
+	ProducerID      string
 	StateDir        string
 }
 
-// Daemon runs the local Unix socket hook server, SSE subscriber, and audit uploader.
+// Daemon runs the local Unix socket hook server, SSE subscriber, and durable audit uploader.
 type Daemon struct {
 	cfg     DaemonConfig
 	engine  *Engine
+	spool   *AuditSpool
 	http    *http.Client
 	logger  *slog.Logger
-	auditCh chan contracts.AuditEvent
 	ln      net.Listener
 	mu      sync.Mutex
 	lastSeq int64
+	cursor  CursorCheckpoint
+
+	// Fault-injection hooks for deterministic recovery and crash tests.
+	beforeEffectFail          func(contracts.Event) error
+	beforeCheckpointFail      func(contracts.Event) error
+	beforeSnapshotInstallFail func() error
+	afterSnapshotInstallHook  func() error
 }
 
-// NewDaemon initializes a Daemon wired to control-plane.
+// NewDaemon initializes a Daemon wired to control-plane with a restricted durable audit spool
+// and durable recovery.v1 SSE cursor checkpoint.
 func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	if logger == nil {
 		logger = slog.Default()
@@ -55,24 +65,26 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	if cfg.StateDir == "" {
 		cfg.StateDir = filepath.Dir(cfg.SocketPath)
 	}
-	d := &Daemon{
-		cfg:     cfg,
-		http:    &http.Client{Timeout: 15 * time.Second},
-		logger:  logger,
-		auditCh: make(chan contracts.AuditEvent, 256),
+	spool, err := OpenAuditSpool(cfg.StateDir, cfg.ProducerID)
+	if err != nil {
+		return nil, fmt.Errorf("open audit spool: %w", err)
 	}
-	d.lastSeq = d.loadLastSeq()
+
+	d := &Daemon{
+		cfg:    cfg,
+		spool:  spool,
+		http:   &http.Client{Timeout: 15 * time.Second},
+		logger: logger,
+	}
+	if cp, err := d.LoadCursorCheckpoint(); err == nil {
+		d.cursor = cp
+		d.lastSeq = cp.Cursor
+	} else {
+		d.lastSeq = d.loadLastSeq()
+	}
 
 	eng, err := NewEngine(EngineCallbacks{
-		OnAudit: func(_ context.Context, ev contracts.AuditEvent) {
-			if ev.ActorID == "" || ev.ActorID == "unknown" {
-				ev.ActorID = cfg.ActorID
-			}
-			select {
-			case d.auditCh <- ev:
-			default:
-			}
-		},
+		AuditSpool: spool,
 		OnAdmission: func(ctx context.Context, adm contracts.Admission) error {
 			return d.postAdmission(ctx, adm)
 		},
@@ -85,6 +97,34 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	}
 	d.engine = eng
 	return d, nil
+}
+
+// AuditSpool returns the daemon's durable audit spool.
+func (d *Daemon) AuditSpool() *AuditSpool { return d.spool }
+
+// Cursor returns a copy of the daemon's current durable cursor checkpoint.
+func (d *Daemon) Cursor() CursorCheckpoint {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cursor
+}
+
+// SetFaultHooks installs optional failure hooks for crash/fault-injection tests.
+func (d *Daemon) SetFaultHooks(
+	beforeEffect func(contracts.Event) error,
+	beforeCheckpoint func(contracts.Event) error,
+	beforeInstall func() error,
+	afterInstall func() error,
+) {
+	d.beforeEffectFail = beforeEffect
+	d.beforeCheckpointFail = beforeCheckpoint
+	d.beforeSnapshotInstallFail = beforeInstall
+	d.afterSnapshotInstallHook = afterInstall
+}
+
+// ConsumeSSEOnce runs one recovery.v1 SSE connection pass (exported for tests).
+func (d *Daemon) ConsumeSSEOnce(ctx context.Context, streamURL string) error {
+	return d.consumeSSEOnce(ctx, streamURL)
 }
 
 // Engine returns the underlying deterministic hook engine.
@@ -174,20 +214,35 @@ func (d *Daemon) sseLoop(ctx context.Context) {
 }
 
 func (d *Daemon) consumeSSEOnce(ctx context.Context, streamURL string) error {
+	d.mu.Lock()
+	cp := d.cursor
+	d.mu.Unlock()
+
+	// If a previous recovery installed state but crashed before handoff, attempt handoff first.
+	if cp.RecoveryPending {
+		if err := d.CompleteRecoveryHandoff(ctx, false); err != nil {
+			var recErr *RecoveryError
+			if errors.As(err, &recErr) && (recErr.Code == "recovery_expired" || recErr.Code == "stream_reset" || recErr.Code == "invalid_recovery") {
+				return d.RunRecoverySnapshot(ctx)
+			}
+			return err
+		}
+		return nil
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Recovery-Version", RecoveryV1Version)
 	if d.cfg.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
 	}
-	d.mu.Lock()
-	since := d.lastSeq
-	d.mu.Unlock()
-	if since > 0 {
-		req.Header.Set("Last-Event-ID", strconv.FormatInt(since, 10))
+	if cp.Epoch != "" {
+		req.Header.Set("Stream-Epoch", cp.Epoch)
 	}
+	req.Header.Set("Last-Event-ID", strconv.FormatInt(cp.Cursor, 10))
 
 	sseClient := &http.Client{Timeout: 0}
 	resp, err := sseClient.Do(req)
@@ -195,8 +250,18 @@ func (d *Daemon) consumeSSEOnce(ctx context.Context, streamURL string) error {
 		return err
 	}
 	defer resp.Body.Close()
+
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("SSE HTTP %d", resp.StatusCode)
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return parseRecoveryHTTPError(resp.StatusCode, raw)
+	}
+	if resp.Header.Get("Recovery-Version") != RecoveryV1Version {
+		return errors.New("incompatible server: missing Recovery-Version recovery.v1 header")
+	}
+	streamEpoch := strings.TrimSpace(resp.Header.Get("Stream-Epoch"))
+	replayBoundary := strings.TrimSpace(resp.Header.Get("Replay-Boundary"))
+	if streamEpoch == "" || replayBoundary == "" {
+		return errors.New("incompatible server: missing Stream-Epoch or Replay-Boundary header")
 	}
 
 	readCfg := &sse.ReadConfig{MaxEventSize: 2 << 20}
@@ -204,88 +269,48 @@ func (d *Daemon) consumeSSEOnce(ctx context.Context, streamURL string) error {
 		if err != nil {
 			return err
 		}
-		var ce contracts.Event
-		if err := json.Unmarshal([]byte(ev.Data), &ce); err != nil {
+		if strings.TrimSpace(ev.Data) == "" {
 			continue
 		}
-		d.handleRemoteEvent(ctx, ce)
+		if err := d.ProcessSSEStreamFrame(ctx, streamEpoch, ev); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (d *Daemon) handleRemoteEvent(ctx context.Context, ev contracts.Event) {
-	d.mu.Lock()
-	if ev.Seq > d.lastSeq {
-		d.lastSeq = ev.Seq
-		d.saveLastSeq(ev.Seq)
-	}
-	d.mu.Unlock()
-
-	if ev.Kind != contracts.EventSpecUpdated && ev.Kind != contracts.EventContextUpdated {
-		return
-	}
-	for _, sess := range d.engine.SessionsSnapshot() {
-		drifted := false
-		if ev.Kind == contracts.EventSpecUpdated && sess.SpecSlug != "" {
-			if slug, ok := ev.Payload["slug"].(string); ok && slug == sess.SpecSlug {
-				if curSHA, ok := ev.Payload["current_sha256"].(string); ok && curSHA != "" && curSHA != sess.SpecSHA256 {
-					drifted = true
-				}
-			}
-		}
-		d.engine.MarkContextDelta(sess.WorktreeRoot, ev.Seq, ev.Summary, drifted)
-		_, _ = MaterializeContext(BriefInput{
-			WorktreeRoot: sess.WorktreeRoot,
-			SessionID:    sess.SessionID,
-			Phase:        sess.Phase,
-			SpecSlug:     sess.SpecSlug,
-			SpecTitle:    sess.SpecTitle,
-			SpecSHA256:   sess.SpecSHA256,
-			SpecDrifted:  drifted || sess.SpecDrifted,
-			LatestSeq:    ev.Seq,
-			DeltaSummary: ev.Summary,
-		})
-	}
-}
-
 func (d *Daemon) auditLoop(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	var buf []contracts.AuditEvent
-
-	flush := func() {
-		if len(buf) == 0 || strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
-			buf = buf[:0]
-			return
-		}
-		payload, _ := json.Marshal(map[string]any{"events": buf})
-		reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, strings.TrimRight(d.cfg.ControlPlaneURL, "/")+"/api/v1/audit/batch", bytes.NewReader(payload))
-		if err == nil {
-			req.Header.Set("Content-Type", "application/json")
-			if d.cfg.Token != "" {
-				req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
-			}
-			if resp, err := d.http.Do(req); err == nil {
-				resp.Body.Close()
-			}
-		}
-		buf = buf[:0]
-	}
+	backoff := 2 * time.Second
+	const maxBackoff = 30 * time.Second
 
 	for {
+		timer := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
-			flush()
+			timer.Stop()
+			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, _ = d.spool.FlushOnce(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, 20)
+			cancel()
 			return
-		case ev := <-d.auditCh:
-			buf = append(buf, ev)
-			if len(buf) >= 20 {
-				flush()
+		case <-timer.C:
+			if d.spool.PendingCount() == 0 {
+				backoff = 2 * time.Second
+				continue
 			}
-		case <-ticker.C:
-			flush()
+			flushCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			_, err := d.spool.FlushOnce(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, 20)
+			cancel()
+			if err != nil {
+				d.logger.Warn("audit.v1 spool flush failed; retaining batch", "err", err, "pending", d.spool.PendingCount())
+				if backoff < maxBackoff {
+					backoff *= 2
+					if backoff > maxBackoff {
+						backoff = maxBackoff
+					}
+				}
+			} else {
+				backoff = 2 * time.Second
+			}
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,13 +19,18 @@ import (
 
 // PGStore implements Repository backed by PostgreSQL 17 (pgx/v5 + LISTEN/NOTIFY).
 type PGStore struct {
-	pool *pgxpool.Pool
-	q    *dbgen.Queries
+	pool           *pgxpool.Pool
+	q              *dbgen.Queries
+	nowFn          func() time.Time
+	pinMu          sync.Mutex
+	activePins     map[string]int64
+	nextPinID      int64
+	beforeCommitFn func(ctx context.Context) error // test hook for pause/fault injection
 }
 
 // NewPGStore wraps an initialized pgxpool.Pool.
 func NewPGStore(pool *pgxpool.Pool) *PGStore {
-	return &PGStore{pool: pool, q: dbgen.New(pool)}
+	return &PGStore{pool: pool, q: dbgen.New(pool), activePins: make(map[string]int64)}
 }
 
 // Pool exposes the underlying pgxpool for River worker wiring.
@@ -570,28 +576,25 @@ func (s *PGStore) ListAdmissionsBySpec(ctx context.Context, specID string, limit
 }
 
 func (s *PGStore) AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error) {
-	payloadBytes, err := json.Marshal(ev.Payload)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return ev, err
 	}
-	var specPtr *string
-	if ev.SpecID != "" {
-		specPtr = &ev.SpecID
-	}
-	row, err := s.q.AppendEvent(ctx, dbgen.AppendEventParams{
-		Kind:        string(ev.Kind),
-		EntityID:    ev.EntityID,
-		SpecID:      specPtr,
-		Revision:    ev.Revision,
-		Summary:     ev.Summary,
-		PayloadJson: payloadBytes,
-	})
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	inserted, err := s.appendEventTx(ctx, tx, ev, "")
 	if err != nil {
 		return ev, err
 	}
-	ev.Seq = row.Seq
-	ev.CreatedAt = row.CreatedAt
-	return ev, nil
+	if s.beforeCommitFn != nil {
+		if err := s.beforeCommitFn(ctx); err != nil {
+			return ev, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ev, err
+	}
+	return inserted, nil
 }
 
 func (s *PGStore) ListEventsSince(ctx context.Context, sinceSeq int64, limit int) ([]contracts.Event, error) {

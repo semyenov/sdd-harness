@@ -1,0 +1,169 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+// ReconcileSummary reports the outcome of a publication retry/reconciliation sweep.
+type ReconcileSummary struct {
+	Attempted int
+	Confirmed int
+	Degraded  int
+	Blocked   int
+}
+
+// ReconcilePendingPublications retries all pending or degraded publication intents
+// independently of source change detection. It enforces fail-closed secret scanning
+// before every remote write and records only sanitized errors.
+func ReconcilePendingPublications(
+	ctx context.Context,
+	repo store.Repository,
+	ov openviking.Publisher,
+	scanner *harness.Scanner,
+	limit int,
+) (*ReconcileSummary, error) {
+	rel, ok := repo.(store.ReliabilityRepository)
+	if !ok {
+		return &ReconcileSummary{}, nil
+	}
+	intents, err := rel.ListPendingPublicationIntents(ctx, limit)
+	if err != nil {
+		return nil, errors.New("list pending publication intents failed")
+	}
+
+	summary := &ReconcileSummary{}
+	var errs []error
+	for _, intent := range intents {
+		summary.Attempted++
+		mat, err := repo.GetMaterial(ctx, intent.MaterialID)
+		if err != nil {
+			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "authoritative material unavailable")
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("intent %s: material lookup failed", intent.ID))
+			continue
+		}
+
+		// Fail-closed secret check before remote publication.
+		if scanner == nil {
+			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "secret scanner unavailable")
+			summary.Blocked++
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("intent %s: secret scanner unavailable", intent.ID))
+			continue
+		}
+		sanitized, findings := scanner.SanitizeForIngestion(mat.BodyText)
+		if len(findings) > 0 {
+			reason := fmt.Sprintf("secret blocked during publication (%s)", findings[0].RuleID)
+			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, reason)
+			summary.Blocked++
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, reason))
+			continue
+		}
+
+		if ov == nil {
+			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "openviking publisher unavailable")
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("intent %s: openviking publisher unavailable", intent.ID))
+			continue
+		}
+
+		if err := ov.PutResource(ctx, intent.VikingURI, mat.Title, sanitized, mat.Provenance); err != nil {
+			sanitizedErr := sanitizePublicationError(err)
+			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, sanitizedErr)
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, sanitizedErr))
+			continue
+		}
+		if err := rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationConfirmed, ""); err != nil {
+			errs = append(errs, fmt.Errorf("intent %s: mark confirmed failed", intent.ID))
+			continue
+		}
+		summary.Confirmed++
+	}
+	return summary, errors.Join(errs...)
+}
+
+// ReconcileAuthoritativeProjections periodically republishes the latest authoritative
+// sanitized version for every owned URI so eventual convergence heals delayed older
+// remote writes without claiming strong remote conditional-write fencing.
+func ReconcileAuthoritativeProjections(
+	ctx context.Context,
+	repo store.Repository,
+	ov openviking.Publisher,
+	scanner *harness.Scanner,
+) (*ReconcileSummary, error) {
+	rel, ok := repo.(store.ReliabilityRepository)
+	if !ok {
+		return &ReconcileSummary{}, nil
+	}
+	if _, err := ReconcilePendingPublications(ctx, repo, ov, scanner, 200); err != nil {
+		// Continue attempting convergence for remaining owned URIs.
+	}
+
+	owners, err := rel.ListURIOwnership(ctx)
+	if err != nil {
+		return nil, errors.New("list uri ownership failed")
+	}
+	summary := &ReconcileSummary{}
+	var errs []error
+	for _, own := range owners {
+		summary.Attempted++
+		mat, err := repo.GetMaterial(ctx, own.MaterialID)
+		if err != nil {
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("uri %s: authoritative material unavailable", own.VikingURI))
+			continue
+		}
+		if scanner == nil {
+			summary.Blocked++
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("uri %s: secret scanner unavailable", own.VikingURI))
+			continue
+		}
+		sanitized, findings := scanner.SanitizeForIngestion(mat.BodyText)
+		if len(findings) > 0 {
+			summary.Blocked++
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("uri %s: secret blocked (%s)", own.VikingURI, findings[0].RuleID))
+			continue
+		}
+		if ov == nil {
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("uri %s: openviking publisher unavailable", own.VikingURI))
+			continue
+		}
+		if err := ov.PutResource(ctx, own.VikingURI, mat.Title, sanitized, mat.Provenance); err != nil {
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("uri %s: %s", own.VikingURI, sanitizePublicationError(err)))
+			continue
+		}
+		summary.Confirmed++
+	}
+	return summary, errors.Join(errs...)
+}
+
+func sanitizePublicationError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "remote publication outcome unknown (timeout)"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline"):
+		return "remote publication outcome unknown (timeout)"
+	case strings.Contains(msg, "connection refused") || strings.Contains(msg, "unreachable"):
+		return "remote publication unavailable"
+	default:
+		return "remote publication failed (outcome unknown)"
+	}
+}

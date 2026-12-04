@@ -62,17 +62,19 @@ type EngineCallbacks struct {
 	OnAudit         func(ctx context.Context, ev contracts.AuditEvent)
 	OnAdmission     func(ctx context.Context, adm contracts.Admission) error
 	OnLookupContext func(ctx context.Context, query string) ([]ContextHint, error)
+	AuditSpool      *AuditSpool
 }
 
 var ticketRefRe = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
 
 // Engine processes canonical hookwire.Request messages deterministically.
 type Engine struct {
-	mu       sync.Mutex
-	scanner  *Scanner
-	policy   *PolicyEngine
-	sessions map[string]*SessionBinding // keyed by cleaned real worktree path
-	cb       EngineCallbacks
+	mu             sync.Mutex
+	scanner        *Scanner
+	policy         *PolicyEngine
+	sessions       map[string]*SessionBinding // keyed by cleaned real worktree path
+	pendingActions map[string]string          // correlation key -> actionID
+	cb             EngineCallbacks
 }
 
 // NewEngine constructs a ready-to-use Engine with secret scanner and CEL policy engine.
@@ -86,11 +88,19 @@ func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		scanner:  scanner,
-		policy:   policy,
-		sessions: make(map[string]*SessionBinding),
-		cb:       cb,
+		scanner:        scanner,
+		policy:         policy,
+		sessions:       make(map[string]*SessionBinding),
+		pendingActions: make(map[string]string),
+		cb:             cb,
 	}, nil
+}
+
+// SetAuditSpool attaches a durable AuditSpool for marker and fail-closed audit enforcement.
+func (e *Engine) SetAuditSpool(spool *AuditSpool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cb.AuditSpool = spool
 }
 
 // RegisterSession registers (or updates) an active worktree SDD binding.
@@ -141,9 +151,22 @@ func (e *Engine) MarkContextDelta(worktreeRoot string, seq int64, summary string
 func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Response {
 	start := time.Now()
 	sess := e.resolveSession(req.CWD, req.SessionID)
+	spool := e.cb.AuditSpool
+
+	// Fail-closed gate when unresolved pre-action markers or post-action audit gaps exist.
+	if spool != nil && (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventStop) {
+		if blocked, reason := spool.CheckGateBlocked(sess.SessionID); blocked {
+			return hookwire.Response{
+				Decision: hookwire.DecisionDeny,
+				Status:   "audit_unavailable",
+				Reason:   reason,
+			}
+		}
+	}
 
 	var resp hookwire.Response
 	var filePath, fileSHA, cmdSHA string
+	var markerActionID string
 
 	switch req.Event {
 	case hookwire.EventSessionStart:
@@ -156,6 +179,28 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			sum := sha256.Sum256([]byte(cmd))
 			cmdSHA = hex.EncodeToString(sum[:])
 		}
+		if spool != nil && resp.Decision == hookwire.DecisionAllow {
+			actionID := strings.ToLower(uuid.NewString())
+			if err := spool.WritePendingMarker(PendingActionMarker{
+				ActionID:     actionID,
+				SessionID:    sess.SessionID,
+				WorktreeRoot: sess.WorktreeRoot,
+				ActorID:      sess.ActorID,
+				AgentKind:    string(req.Agent),
+				Phase:        sess.Phase,
+				ToolName:     req.ToolName,
+				HookEvent:    string(req.Event),
+			}); err != nil {
+				resp = hookwire.Response{
+					Decision: hookwire.DecisionDeny,
+					Status:   "audit_unavailable",
+					Reason:   "durable pre-action audit marker unavailable; pending action denied",
+				}
+			} else {
+				markerActionID = actionID
+				e.rememberPendingAction(sess.SessionID, req.ToolCallID, req.ToolName, actionID)
+			}
+		}
 	case hookwire.EventPostTool:
 		resp, filePath, fileSHA = e.handlePostTool(sess, req)
 	case hookwire.EventStop:
@@ -164,24 +209,91 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		resp = hookwire.Response{Decision: hookwire.DecisionAllow}
 	}
 
+	auditEv := contracts.AuditEvent{
+		OccurredAt:    time.Now().UTC(),
+		ActorID:       sess.ActorID,
+		AgentKind:     string(req.Agent),
+		SessionID:     sess.SessionID,
+		Phase:         sess.Phase,
+		HookEvent:     string(req.Event),
+		ToolName:      req.ToolName,
+		Decision:      string(resp.Decision),
+		Reason:        resp.Reason,
+		FilePath:      filePath,
+		FileSHA256:    fileSHA,
+		CommandSHA256: cmdSHA,
+		DurationMS:    time.Since(start).Milliseconds(),
+	}
+
+	if spool != nil {
+		switch req.Event {
+		case hookwire.EventPostTool:
+			actionID := e.consumePendingAction(sess.SessionID, req.ToolCallID, req.ToolName)
+			if _, err := spool.ResolvePendingMarker(actionID, auditEv); err != nil {
+				spool.MarkSessionBlocked(sess.SessionID, "post-action audit failed; action completed without durable audit; operator reconciliation required")
+				resp = hookwire.Response{
+					Decision: hookwire.DecisionAuditUnavailable,
+					Status:   "audit_unavailable",
+					Reason:   "post-action audit could not be persisted after action completed (action was not undone); subsequent gated actions and admissions are blocked until operator reconciliation",
+				}
+			}
+		case hookwire.EventPreTool:
+			if resp.Decision == hookwire.DecisionAllow {
+				if _, err := spool.EnqueueEvent(auditEv); err != nil {
+					if markerActionID != "" {
+						// Clean up unused pre-action marker since we are denying before execution.
+						_ = os.Remove(filepath.Join(spool.markersDir, markerActionID+".json"))
+						e.consumePendingAction(sess.SessionID, req.ToolCallID, req.ToolName)
+					}
+					resp = hookwire.Response{
+						Decision: hookwire.DecisionDeny,
+						Status:   "audit_unavailable",
+						Reason:   "durable pre-action audit spool unavailable; pending action denied",
+					}
+				}
+			} else {
+				_, _ = spool.EnqueueEvent(auditEv)
+			}
+		default:
+			_, _ = spool.EnqueueEvent(auditEv)
+		}
+	}
+
 	if e.cb.OnAudit != nil {
-		e.cb.OnAudit(ctx, contracts.AuditEvent{
-			OccurredAt:    time.Now().UTC(),
-			ActorID:       sess.ActorID,
-			AgentKind:     string(req.Agent),
-			SessionID:     sess.SessionID,
-			Phase:         sess.Phase,
-			HookEvent:     string(req.Event),
-			ToolName:      req.ToolName,
-			Decision:      string(resp.Decision),
-			Reason:        resp.Reason,
-			FilePath:      filePath,
-			FileSHA256:    fileSHA,
-			CommandSHA256: cmdSHA,
-			DurationMS:    time.Since(start).Milliseconds(),
-		})
+		e.cb.OnAudit(ctx, auditEv)
 	}
 	return resp
+}
+
+func (e *Engine) rememberPendingAction(sessionID, toolCallID, toolName, actionID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if toolCallID != "" {
+		e.pendingActions[sessionID+":call:"+toolCallID] = actionID
+	}
+	if toolName != "" {
+		e.pendingActions[sessionID+":tool:"+toolName] = actionID
+	}
+}
+
+func (e *Engine) consumePendingAction(sessionID, toolCallID, toolName string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if toolCallID != "" {
+		k := sessionID + ":call:" + toolCallID
+		if id, ok := e.pendingActions[k]; ok {
+			delete(e.pendingActions, k)
+			return id
+		}
+	}
+	if toolName != "" {
+		k := sessionID + ":tool:" + toolName
+		if id, ok := e.pendingActions[k]; ok {
+			delete(e.pendingActions, k)
+			return id
+		}
+	}
+	return ""
 }
 
 func (e *Engine) handleSessionStart(sess *SessionBinding) hookwire.Response {

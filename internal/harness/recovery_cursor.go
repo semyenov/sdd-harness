@@ -1,0 +1,517 @@
+package harness
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/tmaxmax/go-sse"
+)
+
+const RecoveryV1Version = "recovery.v1"
+
+// CursorCheckpoint is the durable SSE cursor + recovery state stored on the daemon's state volume.
+type CursorCheckpoint struct {
+	ControlPlaneURL   string            `json:"control_plane_url"`
+	Epoch             string            `json:"epoch"`
+	Cursor            int64             `json:"cursor"`
+	RecoveryPending   bool              `json:"recovery_pending"`
+	PendingSnapshotID string            `json:"pending_snapshot_id,omitempty"`
+	PendingLeaseToken string            `json:"pending_lease_token,omitempty"`
+	PendingWork       map[string]string `json:"pending_work,omitempty"` // worktreeRoot -> pending summary
+}
+
+// InstalledSnapshot represents the complete locally installed recovery.v1 state.
+type InstalledSnapshot struct {
+	Version    string                     `json:"version"`
+	SnapshotID string                     `json:"snapshot_id"`
+	Epoch      string                     `json:"epoch"`
+	Cursor     int64                      `json:"cursor"`
+	Items      map[string]map[string]any  `json:"items"` // "kind::uri" -> authoritative value
+	InstalledAt time.Time                 `json:"installed_at"`
+}
+
+// RecoveryError surfaces explicit protocol failures (426, 409 replay_gap, stream_reset, recovery_expired).
+type RecoveryError struct {
+	StatusCode int
+	Code       string
+	Epoch      string
+	Boundary   string
+}
+
+func (e *RecoveryError) Error() string {
+	return fmt.Sprintf("recovery.v1 HTTP %d (%s epoch=%s boundary=%s)", e.StatusCode, e.Code, e.Epoch, e.Boundary)
+}
+
+func (d *Daemon) cursorPath() string {
+	return filepath.Join(d.cfg.StateDir, "sse_cursor.json")
+}
+
+func (d *Daemon) snapshotStatePath() string {
+	return filepath.Join(d.cfg.StateDir, "recovery_snapshot.json")
+}
+
+// LoadCursorCheckpoint loads the durable cursor checkpoint scoped to control-plane.
+func (d *Daemon) LoadCursorCheckpoint() (CursorCheckpoint, error) {
+	raw, err := os.ReadFile(d.cursorPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return CursorCheckpoint{
+				ControlPlaneURL: strings.TrimRight(d.cfg.ControlPlaneURL, "/"),
+				PendingWork:     make(map[string]string),
+			}, nil
+		}
+		return CursorCheckpoint{}, err
+	}
+	var cp CursorCheckpoint
+	if err := json.Unmarshal(raw, &cp); err != nil {
+		return CursorCheckpoint{}, fmt.Errorf("corrupt cursor checkpoint: %w", err)
+	}
+	if cp.PendingWork == nil {
+		cp.PendingWork = make(map[string]string)
+	}
+	return cp, nil
+}
+
+// SaveCursorCheckpoint atomically writes and fsyncs the cursor checkpoint with 0600 permissions.
+func (d *Daemon) SaveCursorCheckpoint(cp CursorCheckpoint) error {
+	if err := os.MkdirAll(d.cfg.StateDir, 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(cp, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileDurable(d.cursorPath(), append(raw, '\n'), 0o600)
+}
+
+// LoadInstalledSnapshot returns the last atomically installed recovery.v1 snapshot state.
+func (d *Daemon) LoadInstalledSnapshot() (*InstalledSnapshot, error) {
+	raw, err := os.ReadFile(d.snapshotStatePath())
+	if err != nil {
+		return nil, err
+	}
+	var snap InstalledSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return nil, err
+	}
+	return &snap, nil
+}
+
+// ApplyEventEffectsDurably applies idempotent context/drift effects BEFORE advancing the cursor.
+// If any required materialization fails, it returns an error so the caller does NOT advance cursor.
+func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Event) error {
+	if d.beforeEffectFail != nil {
+		if err := d.beforeEffectFail(ev); err != nil {
+			return err
+		}
+	}
+	if ev.Kind != contracts.EventSpecUpdated && ev.Kind != contracts.EventContextUpdated {
+		return nil
+	}
+	for _, sess := range d.engine.SessionsSnapshot() {
+		drifted := false
+		if ev.Kind == contracts.EventSpecUpdated && sess.SpecSlug != "" {
+			if slug, ok := ev.Payload["slug"].(string); ok && slug == sess.SpecSlug {
+				if curSHA, ok := ev.Payload["current_sha256"].(string); ok && curSHA != "" && curSHA != sess.SpecSHA256 {
+					drifted = true
+				}
+			}
+		}
+		if _, err := MaterializeContext(BriefInput{
+			WorktreeRoot: sess.WorktreeRoot,
+			SessionID:    sess.SessionID,
+			Phase:        sess.Phase,
+			SpecSlug:     sess.SpecSlug,
+			SpecTitle:    sess.SpecTitle,
+			SpecSHA256:   sess.SpecSHA256,
+			SpecDrifted:  drifted || sess.SpecDrifted,
+			LatestSeq:    ev.Seq,
+			DeltaSummary: ev.Summary,
+		}); err != nil {
+			return fmt.Errorf("materialize context for %s: %w", sess.WorktreeRoot, err)
+		}
+		d.engine.MarkContextDelta(sess.WorktreeRoot, ev.Seq, ev.Summary, drifted)
+	}
+	return nil
+}
+
+// ProcessSSEStreamFrame validates an incoming recovery.v1 SSE frame (id, epoch, cursor monotonicity),
+// applies idempotent effects durably, and checkpoints the cursor ONLY after effects succeed.
+func (d *Daemon) ProcessSSEStreamFrame(ctx context.Context, streamEpoch string, frame sse.Event) error {
+	idStr := strings.TrimSpace(frame.LastEventID)
+	if idStr == "" {
+		return errors.New("SSE frame missing id")
+	}
+	frameSeq, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || frameSeq <= 0 {
+		return fmt.Errorf("malformed SSE frame id %q", idStr)
+	}
+
+	var envelope struct {
+		Version   string              `json:"version"`
+		Epoch     string              `json:"epoch"`
+		Cursor    string              `json:"cursor"`
+		Seq       int64               `json:"seq"`
+		Kind      contracts.EventKind `json:"kind"`
+		EntityID  string              `json:"entity_id"`
+		SpecID    string              `json:"spec_id"`
+		Revision  int64               `json:"revision"`
+		Summary   string              `json:"summary"`
+		Payload   map[string]any      `json:"payload"`
+		CreatedAt time.Time           `json:"created_at"`
+	}
+	if err := json.Unmarshal([]byte(frame.Data), &envelope); err != nil {
+		return fmt.Errorf("malformed SSE frame data: %w", err)
+	}
+	if envelope.Version != RecoveryV1Version {
+		return fmt.Errorf("incompatible SSE frame version %q", envelope.Version)
+	}
+	if envelope.Epoch != streamEpoch || envelope.Cursor != idStr {
+		return fmt.Errorf("SSE frame header/data mismatch (epoch=%q vs %q, cursor=%q vs %q)", envelope.Epoch, streamEpoch, envelope.Cursor, idStr)
+	}
+
+	d.mu.Lock()
+	curCP := d.cursor
+	d.mu.Unlock()
+
+	if curCP.RecoveryPending {
+		return errors.New("incremental processing blocked while recovery handoff is pending")
+	}
+	if curCP.Epoch != "" && curCP.Epoch != streamEpoch {
+		return fmt.Errorf("stream epoch mismatch (%q vs %q)", streamEpoch, curCP.Epoch)
+	}
+	if frameSeq <= curCP.Cursor {
+		return fmt.Errorf("non-increasing or duplicate SSE cursor %d <= %d", frameSeq, curCP.Cursor)
+	}
+
+	ev := contracts.Event{
+		Seq:       frameSeq,
+		Kind:      envelope.Kind,
+		EntityID:  envelope.EntityID,
+		SpecID:    envelope.SpecID,
+		Revision:  envelope.Revision,
+		Summary:   envelope.Summary,
+		Payload:   envelope.Payload,
+		CreatedAt: envelope.CreatedAt,
+	}
+	if err := d.ApplyEventEffectsDurably(ctx, ev); err != nil {
+		return err
+	}
+
+	if d.beforeCheckpointFail != nil {
+		if err := d.beforeCheckpointFail(ev); err != nil {
+			return err
+		}
+	}
+
+	nextCP := curCP
+	nextCP.ControlPlaneURL = strings.TrimRight(d.cfg.ControlPlaneURL, "/")
+	nextCP.Epoch = streamEpoch
+	nextCP.Cursor = frameSeq
+	if err := d.SaveCursorCheckpoint(nextCP); err != nil {
+		return fmt.Errorf("checkpoint cursor %d: %w", frameSeq, err)
+	}
+	d.mu.Lock()
+	d.cursor = nextCP
+	d.lastSeq = frameSeq
+	d.mu.Unlock()
+	return nil
+}
+
+// RunRecoverySnapshot executes full recovery.v1 snapshot acquisition, strict pagination validation,
+// atomic installation of the complete replacement state + recovery-pending checkpoint, and leased
+// replay handoff. If lease expires or validation fails, the previous state and cursor remain intact.
+func (d *Daemon) RunRecoverySnapshot(ctx context.Context) error {
+	base := strings.TrimRight(d.cfg.ControlPlaneURL, "/")
+	if base == "" {
+		return errors.New("control-plane URL not configured")
+	}
+
+	// 1. Create snapshot + bounded lease.
+	snapReqBody := []byte(`{"scope":"all"}`)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/recovery/snapshots", bytes.NewReader(snapReqBody))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Recovery-Version", RecoveryV1Version)
+	if d.cfg.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
+	}
+	resp, err := d.http.Do(req)
+	if err != nil {
+		return err
+	}
+	rawSnap, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	resp.Body.Close()
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusCreated {
+		return parseRecoveryHTTPError(resp.StatusCode, rawSnap)
+	}
+	if resp.Header.Get("Recovery-Version") != RecoveryV1Version {
+		return errors.New("snapshot response missing Recovery-Version recovery.v1")
+	}
+
+	var meta struct {
+		Version      string `json:"version"`
+		SnapshotID   string `json:"snapshot_id"`
+		LeaseToken   string `json:"lease_token"`
+		Epoch        string `json:"epoch"`
+		Cursor       string `json:"cursor"`
+		Boundary     string `json:"boundary"`
+		ExpiresAt    string `json:"expires_at"`
+		MaxExpiresAt string `json:"max_expires_at"`
+		PageToken    string `json:"page_token"`
+	}
+	if err := json.Unmarshal(rawSnap, &meta); err != nil || meta.Version != RecoveryV1Version || meta.SnapshotID == "" || meta.LeaseToken == "" || meta.Epoch == "" || meta.PageToken == "" {
+		return errors.New("malformed recovery.v1 snapshot metadata")
+	}
+	snapCursor, err := strconv.ParseInt(meta.Cursor, 10, 64)
+	if err != nil || snapCursor < 0 {
+		return errors.New("invalid recovery.v1 snapshot cursor")
+	}
+
+	// 2. Stage and strictly validate every page before touching installed state.
+	staged := make(map[string]map[string]any)
+	seenKeys := make(map[string]bool)
+	seenTokens := make(map[string]bool)
+	curToken := meta.PageToken
+
+	for {
+		if seenTokens[curToken] {
+			return errors.New("recovery.v1 pagination cycle detected")
+		}
+		seenTokens[curToken] = true
+
+		pageReqRaw, _ := json.Marshal(map[string]any{
+			"snapshot_id": meta.SnapshotID,
+			"lease_token": meta.LeaseToken,
+			"page_token":  curToken,
+		})
+		pReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/recovery/pages", bytes.NewReader(pageReqRaw))
+		if err != nil {
+			return err
+		}
+		pReq.Header.Set("Content-Type", "application/json")
+		pReq.Header.Set("Recovery-Version", RecoveryV1Version)
+		if d.cfg.Token != "" {
+			pReq.Header.Set("Authorization", "Bearer "+d.cfg.Token)
+		}
+		pResp, err := d.http.Do(pReq)
+		if err != nil {
+			return err
+		}
+		pRaw, err := io.ReadAll(io.LimitReader(pResp.Body, 8<<20))
+		pResp.Body.Close()
+		if err != nil {
+			return err
+		}
+		if pResp.StatusCode != http.StatusOK {
+			return parseRecoveryHTTPError(pResp.StatusCode, pRaw)
+		}
+		if pResp.Header.Get("Recovery-Version") != RecoveryV1Version {
+			return errors.New("page response missing Recovery-Version recovery.v1")
+		}
+
+		var page struct {
+			Version       string `json:"version"`
+			SnapshotID    string `json:"snapshot_id"`
+			Epoch         string `json:"epoch"`
+			Cursor        string `json:"cursor"`
+			NextPageToken *string `json:"next_page_token"`
+			Items         []struct {
+				Kind  string         `json:"kind"`
+				URI   string         `json:"uri"`
+				State string         `json:"state"`
+				Value map[string]any `json:"value"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(pRaw, &page); err != nil {
+			return fmt.Errorf("malformed recovery page JSON: %w", err)
+		}
+		if page.Version != RecoveryV1Version || page.SnapshotID != meta.SnapshotID || page.Epoch != meta.Epoch || page.Cursor != meta.Cursor {
+			return errors.New("recovery page metadata mismatch (mixed snapshot/epoch/cursor)")
+		}
+		for _, it := range page.Items {
+			if (it.Kind != "context" && it.Kind != "spec") || it.URI == "" {
+				return errors.New("invalid recovery item kind or uri")
+			}
+			key := it.Kind + "::" + it.URI
+			if seenKeys[key] {
+				return fmt.Errorf("duplicate recovery item key %s", key)
+			}
+			seenKeys[key] = true
+			switch it.State {
+			case "present":
+				if it.Value == nil {
+					return fmt.Errorf("present recovery item %s missing value", key)
+				}
+				staged[key] = it.Value
+			case "deleted":
+				// Tombstone: ensure absent from complete replacement state.
+				delete(staged, key)
+			default:
+				return fmt.Errorf("invalid recovery item state %q", it.State)
+			}
+		}
+
+		if page.NextPageToken == nil {
+			break
+		}
+		if *page.NextPageToken == "" {
+			return errors.New("empty non-null next_page_token")
+		}
+		curToken = *page.NextPageToken
+	}
+
+	// 3. Crash hook before atomic install (tests verify no partial state or cursor change).
+	if d.beforeSnapshotInstallFail != nil {
+		if err := d.beforeSnapshotInstallFail(); err != nil {
+			return err
+		}
+	}
+
+	// 4. Atomically install complete replacement snapshot + recovery_pending checkpoint.
+	if err := os.MkdirAll(d.cfg.StateDir, 0o700); err != nil {
+		return err
+	}
+	installed := InstalledSnapshot{
+		Version:     RecoveryV1Version,
+		SnapshotID:  meta.SnapshotID,
+		Epoch:       meta.Epoch,
+		Cursor:      snapCursor,
+		Items:       staged,
+		InstalledAt: time.Now().UTC(),
+	}
+	snapBytes, err := json.MarshalIndent(installed, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeFileDurable(d.snapshotStatePath(), append(snapBytes, '\n'), 0o600); err != nil {
+		return fmt.Errorf("install recovery snapshot: %w", err)
+	}
+
+	pendingCP := CursorCheckpoint{
+		ControlPlaneURL:   base,
+		Epoch:             meta.Epoch,
+		Cursor:            snapCursor,
+		RecoveryPending:   true,
+		PendingSnapshotID: meta.SnapshotID,
+		PendingLeaseToken: meta.LeaseToken,
+		PendingWork:       make(map[string]string),
+	}
+	if err := d.SaveCursorCheckpoint(pendingCP); err != nil {
+		return fmt.Errorf("persist recovery-pending checkpoint: %w", err)
+	}
+	d.mu.Lock()
+	d.cursor = pendingCP
+	d.lastSeq = snapCursor
+	d.mu.Unlock()
+
+	if d.afterSnapshotInstallHook != nil {
+		if err := d.afterSnapshotInstallHook(); err != nil {
+			return err
+		}
+	}
+
+	// 5. Perform leased replay handoff on GET /api/v1/events.
+	return d.CompleteRecoveryHandoff(ctx, true)
+}
+
+// CompleteRecoveryHandoff validates and completes a pending recovery handoff using the stored
+// snapshot_id and lease_token. If once=true, replays backlog events and returns after handoff acceptance.
+func (d *Daemon) CompleteRecoveryHandoff(ctx context.Context, once bool) error {
+	d.mu.Lock()
+	cp := d.cursor
+	d.mu.Unlock()
+	if !cp.RecoveryPending || cp.PendingSnapshotID == "" || cp.PendingLeaseToken == "" {
+		return errors.New("no pending recovery handoff")
+	}
+
+	endpoint := strings.TrimRight(d.cfg.ControlPlaneURL, "/") + "/api/v1/events"
+	if once {
+		endpoint += "?once=true"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Recovery-Version", RecoveryV1Version)
+	req.Header.Set("Stream-Epoch", cp.Epoch)
+	req.Header.Set("Last-Event-ID", strconv.FormatInt(cp.Cursor, 10))
+	req.Header.Set("Recovery-Snapshot", cp.PendingSnapshotID)
+	req.Header.Set("Recovery-Lease", cp.PendingLeaseToken)
+	if d.cfg.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
+	}
+
+	sseClient := &http.Client{Timeout: 0}
+	resp, err := sseClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return parseRecoveryHTTPError(resp.StatusCode, raw)
+	}
+	if resp.Header.Get("Recovery-Version") != RecoveryV1Version || resp.Header.Get("Stream-Epoch") != cp.Epoch || resp.Header.Get("Replay-Boundary") == "" {
+		return errors.New("handoff response missing required recovery.v1 headers")
+	}
+
+	// Handoff accepted by server: clear recovery_pending so incremental processing may resume.
+	cp.RecoveryPending = false
+	cp.PendingSnapshotID = ""
+	cp.PendingLeaseToken = ""
+	if err := d.SaveCursorCheckpoint(cp); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	d.cursor = cp
+	d.mu.Unlock()
+
+	readCfg := &sse.ReadConfig{MaxEventSize: 2 << 20}
+	for ev, err := range sse.Read(resp.Body, readCfg) {
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(ev.Data) == "" {
+			continue
+		}
+		if err := d.ProcessSSEStreamFrame(ctx, cp.Epoch, ev); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func parseRecoveryHTTPError(status int, raw []byte) error {
+	var body struct {
+		Version  string `json:"version"`
+		Error    string `json:"error"`
+		Epoch    string `json:"epoch"`
+		Boundary string `json:"boundary"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	return &RecoveryError{
+		StatusCode: status,
+		Code:       body.Error,
+		Epoch:      body.Epoch,
+		Boundary:   body.Boundary,
+	}
+}

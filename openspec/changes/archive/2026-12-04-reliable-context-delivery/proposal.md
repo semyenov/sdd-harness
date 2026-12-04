@@ -1,5 +1,7 @@
 # Proposal: Reliable Context Delivery
 
+Status: approved. Implementation authorized across all four slices (publication recovery, durable audit.v1, durable SSE/recovery.v1, scheduling reliability).
+
 ## Why
 
 A source can be stored before its OpenViking publication succeeds, audit uploads can be discarded after failures, and the harness can checkpoint an SSE event before applying it. Periodic fanout and source registration also ignore enqueue errors. These windows can silently lose shared context, audit evidence, or drift notifications.

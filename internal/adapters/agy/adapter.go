@@ -94,7 +94,7 @@ func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byt
 	case hookwire.EventPreTool:
 		decision := "allow"
 		switch resp.Decision {
-		case hookwire.DecisionDeny:
+		case hookwire.DecisionDeny, hookwire.DecisionAuditUnavailable:
 			decision = "deny"
 		case hookwire.DecisionAsk:
 			decision = "ask"
@@ -111,6 +111,17 @@ func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byt
 		payload = map[string]any{}
 		if resp.OverwriteResult != nil {
 			payload["overwriteResult"] = *resp.OverwriteResult
+		}
+		if resp.Decision == hookwire.DecisionAuditUnavailable || resp.Status == "audit_unavailable" {
+			msg := resp.Reason
+			if msg == "" {
+				msg = "audit_unavailable: post-action audit failed; action was not undone; subsequent gated actions blocked until reconciliation"
+			}
+			payload["status"] = "audit_unavailable"
+			payload["reason"] = msg
+			payload["injectSteps"] = []map[string]any{
+				{"errorMessage": map[string]any{"userMessage": msg}},
+			}
 		}
 
 	case hookwire.EventSessionStart:

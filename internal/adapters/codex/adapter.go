@@ -81,6 +81,12 @@ func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byt
 			reason = "blocked by sdd-harness policy"
 		}
 		return nil, reason, 2
+	case hookwire.DecisionAuditUnavailable:
+		reason := resp.Reason
+		if reason == "" {
+			reason = "audit_unavailable: durable audit failed"
+		}
+		return nil, "audit_unavailable: " + reason, 2
 	default:
 		if resp.InjectContext != "" {
 			out, _ := json.Marshal(map[string]any{

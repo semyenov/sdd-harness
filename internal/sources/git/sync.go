@@ -27,10 +27,11 @@ type Config struct {
 
 // SyncSummary reports files processed during one Git sync run.
 type SyncSummary struct {
-	CommitSHA     string
-	SyncedFiles   int
-	UpdatedSpecs  int
-	BlockedSecret int
+	CommitSHA          string
+	SyncedFiles        int
+	UpdatedSpecs       int
+	BlockedSecret      int
+	OwnershipConflicts int
 }
 
 // Sync reads allowlisted files at the target branch's exact commit_sha,
@@ -94,6 +95,11 @@ func Sync(
 			continue
 		}
 
+		if scanner == nil {
+			summary.BlockedSecret++
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, "secret scanner unavailable")
+			return summary, fmt.Errorf("secret scanner unavailable")
+		}
 		sanitized, findings := scanner.SanitizeForIngestion(rawBody)
 		if len(findings) > 0 {
 			summary.BlockedSecret++
@@ -127,7 +133,7 @@ func Sync(
 			"commit_sha": commitSHA,
 		}
 
-		mat, changed, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		matInput := store.UpsertMaterialInput{
 			SourceID:      sourceID,
 			ExternalKey:   fmt.Sprintf("git:%s:%s", cfg.RepoName, rel),
 			Zone:          contracts.ZoneConfirmed,
@@ -137,7 +143,64 @@ func Sync(
 			Provenance:    prov,
 			SourceVersion: commitSHA,
 			TOC:           toc,
-		})
+		}
+
+		if relRepo, ok := repo.(store.ReliabilityRepository); ok {
+			sha := store.HashBytes([]byte(sanitized))
+			tKey := fmt.Sprintf("git:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
+			ingestIn := store.AtomicIngestInput{
+				TransitionKey: tKey,
+				Material:      matInput,
+				EventKind:     contracts.EventContextUpdated,
+				EventSummary:  fmt.Sprintf("Git doc %s/%s updated (%s)", cfg.RepoName, rel, commitSHA[:min(12, len(commitSHA))]),
+				EventPayload: map[string]any{
+					"viking_uri": vikingURI,
+					"commit_sha": commitSHA,
+				},
+			}
+			if specSlug != "" && strings.HasSuffix(rel, "/spec.md") {
+				ingestIn.SpecSlug = specSlug
+				ingestIn.SpecTitle = title
+				ingestIn.EventKind = contracts.EventSpecUpdated
+				ingestIn.EventSummary = fmt.Sprintf("Spec %q updated at commit %s", specSlug, commitSHA[:min(12, len(commitSHA))])
+				ingestIn.EventPayload = map[string]any{
+					"slug":           specSlug,
+					"current_sha256": sha,
+					"commit_sha":     commitSHA,
+					"viking_uri":     vikingURI,
+				}
+			}
+			res, err := relRepo.CommitSourceVersion(ctx, ingestIn)
+			if err != nil {
+				if err == store.ErrOwnershipConflict {
+					summary.OwnershipConflicts++
+					continue
+				}
+				_ = repo.RecordSourceSyncResult(ctx, sourceID, "source version commit failed")
+				return nil, err
+			}
+			summary.SyncedFiles++
+			if res.Spec != nil && !res.Deduplicated {
+				summary.UpdatedSpecs++
+			}
+			syncedEntries = append(syncedEntries, openviking.DirectoryEntry{
+				URI:           vikingURI,
+				Title:         title,
+				Zone:          string(contracts.ZoneConfirmed),
+				SourceVersion: commitSHA,
+			})
+			if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
+				if err := ov.PutResource(ctx, vikingURI, title, sanitized, prov); err != nil {
+					_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+					_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+					return nil, fmt.Errorf("publish to openviking: %w", err)
+				}
+				_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+			}
+			continue
+		}
+
+		mat, changed, err := repo.UpsertMaterial(ctx, matInput)
 		if err != nil {
 			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
 			return nil, err

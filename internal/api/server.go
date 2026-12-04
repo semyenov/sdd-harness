@@ -30,11 +30,14 @@ type SyncEnqueuer func(ctx context.Context, sourceName string) error
 
 // Dependencies holds wired collaborators for the control-plane HTTP server.
 type Dependencies struct {
-	Repo    store.Repository
-	OV      openviking.Publisher
-	Scanner *harness.Scanner
-	Enqueue SyncEnqueuer
-	Version string
+	Repo                store.Repository
+	OV                  openviking.Publisher
+	Scanner             *harness.Scanner
+	Enqueue             SyncEnqueuer
+	Version             string
+	RecoveryPageSize    int
+	RecoveryLeaseTTL    time.Duration
+	RecoveryMaxLeaseTTL time.Duration
 }
 
 type actorCtxKey struct{}
@@ -93,10 +96,16 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerSearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)
 	registerContextPackRoutes(humaAPI, deps)
+	registerOwnershipRoutes(humaAPI, deps)
 	registerProposalRoutes(humaAPI, deps)
 	registerSourceRoutes(humaAPI, deps)
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
-	registerSSERoutes(humaAPI, deps)
+	if _, ok := deps.Repo.(store.ReliabilityRepository); ok {
+		registerAuditV1Route(r, deps)
+		registerRecoveryAndSSERoutes(r, deps)
+	} else {
+		registerSSERoutes(humaAPI, deps)
+	}
 
 	// Mount Streamable HTTP MCP at /mcp with the same token auth.
 	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)
@@ -126,6 +135,11 @@ func authenticateRequest(ctx context.Context, repo store.Repository, authHeader,
 func actorFromCtx(ctx context.Context) *store.Actor {
 	a, _ := ctx.Value(actorCtxKey{}).(*store.Actor)
 	return a
+}
+
+// ActorFromContext extracts the authenticated actor placed by Huma or HTTP auth middleware.
+func ActorFromContext(ctx context.Context) *store.Actor {
+	return actorFromCtx(ctx)
 }
 
 // --- DTOs & Routes ---
@@ -849,19 +863,21 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		return out, nil
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "ingest-audit-batch",
-		Method:      http.MethodPost,
-		Path:        "/api/v1/audit/batch",
-		Summary:     "Ingest redacted hook audit telemetry from harnessd",
-	}, func(ctx context.Context, in *AuditBatchInput) (*AuditBatchOutput, error) {
-		if err := deps.Repo.InsertAuditEvents(ctx, in.Body.Events); err != nil {
-			return nil, huma.Error500InternalServerError("insert audit events failed", err)
-		}
-		out := &AuditBatchOutput{}
-		out.Body.Accepted = len(in.Body.Events)
-		return out, nil
-	})
+	if _, ok := deps.Repo.(store.ReliabilityRepository); !ok {
+		huma.Register(api, huma.Operation{
+			OperationID: "ingest-audit-batch",
+			Method:      http.MethodPost,
+			Path:        "/api/v1/audit/batch",
+			Summary:     "Ingest redacted hook audit telemetry from harnessd",
+		}, func(ctx context.Context, in *AuditBatchInput) (*AuditBatchOutput, error) {
+			if err := deps.Repo.InsertAuditEvents(ctx, in.Body.Events); err != nil {
+				return nil, huma.Error500InternalServerError("insert audit events failed", err)
+			}
+			out := &AuditBatchOutput{}
+			out.Body.Accepted = len(in.Body.Events)
+			return out, nil
+		})
+	}
 }
 
 type EventsStreamInput struct {

@@ -205,8 +205,9 @@ func ConvertHTMLToMarkdown(html string) (string, error) {
 
 // SyncSummary reports pages synced in one Confluence DC pass.
 type SyncSummary struct {
-	SyncedPages   int
-	BlockedSecret int
+	SyncedPages        int
+	BlockedSecret      int
+	OwnershipConflicts int
 }
 
 // Sync pulls configured Confluence Data Center pages, converts HTML to Markdown,
@@ -251,6 +252,11 @@ func Sync(
 			continue
 		}
 		fullMD := fmt.Sprintf("# %s\n\n%s", p.Title, md)
+		if scanner == nil {
+			summary.BlockedSecret++
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, "secret scanner unavailable")
+			return summary, fmt.Errorf("secret scanner unavailable")
+		}
 		sanitized, findings := scanner.SanitizeForIngestion(fullMD)
 		if len(findings) > 0 {
 			summary.BlockedSecret++
@@ -280,7 +286,7 @@ func Sync(
 			"version": p.Version,
 			"url":     p.WebURL,
 		}
-		mat, changed, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		matInput := store.UpsertMaterialInput{
 			SourceID:      sourceID,
 			ExternalKey:   fmt.Sprintf("confluence:%s:%s", space, p.ID),
 			Zone:          contracts.ZoneConfirmed,
@@ -290,7 +296,42 @@ func Sync(
 			Provenance:    prov,
 			SourceVersion: strconv.Itoa(p.Version),
 			TOC:           harness.ExtractMarkdownTOC(sanitized),
-		})
+		}
+		if relRepo, ok := repo.(store.ReliabilityRepository); ok {
+			sha := store.HashBytes([]byte(sanitized))
+			tKey := fmt.Sprintf("confluence:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
+			res, err := relRepo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+				TransitionKey: tKey,
+				Material:      matInput,
+				EventKind:     contracts.EventContextUpdated,
+				EventSummary:  fmt.Sprintf("Confluence page %s (v%d) updated", p.Title, p.Version),
+				EventPayload: map[string]any{
+					"page_id":    p.ID,
+					"version":    p.Version,
+					"viking_uri": vikingURI,
+				},
+			})
+			if err != nil {
+				if err == store.ErrOwnershipConflict {
+					summary.OwnershipConflicts++
+					continue
+				}
+				_ = repo.RecordSourceSyncResult(ctx, sourceID, "source version commit failed")
+				return nil, err
+			}
+			summary.SyncedPages++
+			if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
+				if err := ov.PutResource(ctx, vikingURI, p.Title, sanitized, prov); err != nil {
+					_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+					_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
+					return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
+				}
+				_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+			}
+			continue
+		}
+
+		mat, changed, err := repo.UpsertMaterial(ctx, matInput)
 		if err != nil {
 			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
 			return nil, err

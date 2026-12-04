@@ -26,10 +26,11 @@ const (
 type DecisionKind string
 
 const (
-	DecisionAllow    DecisionKind = "allow"
-	DecisionDeny     DecisionKind = "deny"
-	DecisionContinue DecisionKind = "continue"
-	DecisionAsk      DecisionKind = "ask"
+	DecisionAllow            DecisionKind = "allow"
+	DecisionDeny             DecisionKind = "deny"
+	DecisionContinue         DecisionKind = "continue"
+	DecisionAsk              DecisionKind = "ask"
+	DecisionAuditUnavailable DecisionKind = "audit_unavailable"
 )
 
 // Request is the normalized JSON envelope sent from harness-hook to harnessd.
