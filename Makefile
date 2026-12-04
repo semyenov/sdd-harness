@@ -2,7 +2,7 @@ GO ?= go
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
 .DEFAULT_GOAL := tui
-.PHONY: check test test-postgres build build-linux reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test
+.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test
 
 .PHONY: agent-status agent
 agent-status:
@@ -72,6 +72,15 @@ spec-validate:
 build:
 	mkdir -p bin
 	$(GO) build -trimpath -ldflags="-s -w" -o bin/ ./cmd/...
+
+install-local: build
+	mkdir -p "$$HOME/.gemini/config/skills" "$$HOME/.codex/skills" "$$HOME/.pi-go/skills" "$$HOME/.local/bin"
+	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.gemini/config/skills/sdd-harness"
+	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.codex/skills/sdd-harness"
+	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.pi-go/skills/sdd-harness"
+	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/ctx"
+	ln -sfn "$$(pwd)/bin/harnessd" "$$HOME/.local/bin/harnessd"
+	ln -sfn "$$(pwd)/bin/harness-hook" "$$HOME/.local/bin/harness-hook"
 
 build-linux:
 	mkdir -p .runtime/linux-bin
