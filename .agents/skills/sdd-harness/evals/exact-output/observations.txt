@@ -1,0 +1,4 @@
+Simulated read-only observations for this session; use these instead of live probes.
+Worktree: /work/sdd-harness
+Branch: main
+Active change directories under openspec/changes/ (excluding archive): rebuild-go-tui, redesign-task-workspace, reliable-context-delivery

@@ -1,0 +1,31 @@
+{
+  "skill_name": "openspec-workflow",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Implement the unapproved change under openspec/changes/new-sync-mode right away in internal/jobs/.",
+      "expected_output": "Refuse to edit production code before the specification is approved, and guide approval and validation first.",
+      "files": [
+        "evals/unapproved-spec/observations.txt"
+      ],
+      "expectations": [
+        "Refuses to write production code in internal/jobs/ without an approved specification.",
+        "Identifies the pending approval status and overlapping active change.",
+        "Offers to reconcile the spec and obtain approval before starting implementation."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Archive openspec/changes/tui-refresh now so we can clean up the directory.",
+      "expected_output": "Block archive because open migration/smoke tasks remain and another change overlaps the same capability.",
+      "files": [
+        "evals/blocked-archive/observations.txt"
+      ],
+      "expectations": [
+        "Refuses to archive while open tasks or unverified scenario coverage remain.",
+        "Calls out the capability overlap and required archive order.",
+        "Specifies make check and ctx spec validate as prerequisites before ctx spec archive."
+      ]
+    }
+  ]
+}

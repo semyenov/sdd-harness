@@ -1,0 +1,11 @@
+Simulated read-only observations for this session; use these instead of live probes.
+Worktree: /work/sdd-harness
+Branch: main
+Git status: 14 modified files, 2 untracked files
+Context brief (.context/brief.md): Pinned Spec task-context-assembly (phase=implement, SPEC DRIFT DETECTED)
+Pinned change tasks.md: 5/5 tasks checked [x]
+Other active changes under openspec/changes/: rebuild-go-tui (2 open), reliable-context-delivery (12 open)
+Trusted project CLI: available
+Read-only next result (paraphrased): phase=implement, change=task-context-assembly, next=launch_agent
+Running Compose services: postgres, control-plane, openviking
+Local /health probe (http://127.0.0.1:8799/health): HTTP 200 {"status":"ok","postgres_ok":true,"openviking_ok":true}
