@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -533,5 +534,218 @@ func TestScaffoldOpenSpecChangeInfersUnambiguousExistingCapability(t *testing.T)
 	}
 	if _, err := os.Stat(filepath.Join(dir2, "specs", "fix-tui", "spec.md")); err != nil {
 		t.Fatalf("expected ambiguous slug to keep fix-tui fallback, err=%v", err)
+	}
+}
+
+func TestUpdateWorktreePhaseRebindsArchivedSpecAndHandlesAmbiguity(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	if err := os.MkdirAll(filepath.Join(repoDir, "openspec", "changes", "archive", "2026-12-04-old-spec"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "new-spec", "new-spec", "New Spec", "Add feature"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange new-spec: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repoDir, harness.SessionBinding{
+		SessionID:    "sess-arch",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoDir,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "old-spec",
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	// Единственное активное изменение автоматически заменяет архивный slug.
+	updated, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement)
+	if err != nil {
+		t.Fatalf("UpdateWorktreePhase rebind: %v", err)
+	}
+	if updated.SpecSlug != "new-spec" || !updated.SpecApproved || updated.SpecSHA256 == "" {
+		t.Fatalf("expected auto-rebind to new-spec, got %+v", updated)
+	}
+
+	// При нескольких активных изменениях и архивном slug требуется явный --spec.
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "second-spec", "second-spec", "Second Spec", "Add second"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange second-spec: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repoDir, harness.SessionBinding{
+		SessionID:    "sess-arch",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoDir,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "old-spec",
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding ambiguous: %v", err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement); err == nil || !strings.Contains(err.Error(), "--spec") {
+		t.Fatalf("expected ambiguity error mentioning --spec, got %v", err)
+	}
+	stillSpec, err := ctxclient.LoadSessionBinding(repoDir)
+	if err != nil || stillSpec.Phase != contracts.PhaseSpec {
+		t.Fatalf("expected session phase to stay spec after error, got %+v err=%v", stillSpec, err)
+	}
+
+	// Явный --spec выбирает запрошенное активное изменение.
+	chosen, err := ctxclient.UpdateWorktreePhaseWithSpec(repoDir, contracts.PhaseImplement, "second-spec")
+	if err != nil {
+		t.Fatalf("UpdateWorktreePhaseWithSpec: %v", err)
+	}
+	if chosen.SpecSlug != "second-spec" || !chosen.SpecApproved || chosen.Phase != contracts.PhaseImplement {
+		t.Fatalf("expected explicit second-spec binding, got %+v", chosen)
+	}
+}
+
+func TestClearArchivedSpecBindingAndPreserveMaterials(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "demo-spec", "demo-spec", "Demo Spec", "Test"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repoDir, harness.SessionBinding{
+		SessionID:    "sess-mat",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoDir,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "demo-spec",
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: repoDir,
+		SessionID:    "sess-mat",
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "demo-spec",
+		SpecTitle:    "Demo Spec",
+		SpecBody:     "# Demo\n",
+		Materials: []harness.ContextMaterial{
+			{Ref: "m1", Title: "Guide", Source: "git", SHA256: "1234567890abcdef", Body: "content"},
+		},
+	}); err != nil {
+		t.Fatalf("MaterializeContext: %v", err)
+	}
+
+	// Переключение фазы на той же спецификации сохраняет .context/materials/.
+	if _, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement); err != nil {
+		t.Fatalf("UpdateWorktreePhase implement: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repoDir, ".context", "materials", "01-guide.md")); err != nil {
+		t.Fatalf("expected preserved material after phase switch: %v", err)
+	}
+
+	// ClearArchivedSpecBinding игнорирует несовпадающий slug.
+	cleared, err := ctxclient.ClearArchivedSpecBinding(repoDir, "other-spec")
+	if err != nil || cleared {
+		t.Fatalf("expected non-matching archive clear to be no-op, cleared=%v err=%v", cleared, err)
+	}
+
+	// ClearArchivedSpecBinding сбрасывает совпадающий архивный slug в фазу spec.
+	cleared, err = ctxclient.ClearArchivedSpecBinding(repoDir, "demo-spec")
+	if err != nil || !cleared {
+		t.Fatalf("expected matching archive clear to succeed, cleared=%v err=%v", cleared, err)
+	}
+	after, err := ctxclient.LoadSessionBinding(repoDir)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding: %v", err)
+	}
+	if after.Phase != contracts.PhaseSpec || after.SpecSlug != "" || after.SpecApproved || after.SpecSHA256 != "" {
+		t.Fatalf("expected cleared spec binding in spec phase, got %+v", after)
+	}
+}
+
+func TestHelperHarnessSocketListener(t *testing.T) {
+	if os.Getenv("SDD_TEST_HELPER_SOCKET") != "1" {
+		return
+	}
+	sock := os.Getenv("SDD_HARNESS_SOCK")
+	_ = os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatalf("listen %s: %v", sock, err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	time.Sleep(2 * time.Second)
+}
+
+func TestBuildAgentCommandRestartsStaleHarnessSocket(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	sockDir, err := os.MkdirTemp("/tmp", "sdd-sock-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+
+	sockPath := filepath.Join(sockDir, "harnessd.sock")
+	if err := os.WriteFile(sockPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ctxclient.IsHarnessDaemonReachable(sockPath) {
+		t.Fatal("expected stale socket file to be unreachable")
+	}
+
+	helperScript := filepath.Join(sockDir, "fake-harnessd.sh")
+	script := fmt.Sprintf("#!/bin/sh\nSDD_TEST_HELPER_SOCKET=1 exec %q -test.run=^TestHelperHarnessSocketListener$\n", os.Args[0])
+	if err := os.WriteFile(helperScript, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
+		Agent:       "agy",
+		WorkDir:     repoDir,
+		SockPath:    sockPath,
+		HarnessDBin: helperScript,
+		HookBin:     "/usr/local/bin/harness-hook",
+		NoAutoStart: false,
+	}); err != nil {
+		t.Fatalf("BuildAgentCommand should restart stale harnessd socket: %v", err)
+	}
+	if !ctxclient.IsHarnessDaemonReachable(sockPath) {
+		t.Fatal("expected restarted harnessd socket to be reachable")
+	}
+}
+
+func TestWriteWorktreeMCPPreservesExistingCredentials(t *testing.T) {
+	repoDir := initTempGitRepo(t)
+	if err := ctxclient.WriteWorktreeMCP(repoDir, "pigo", "http://127.0.0.1:8799", "tok-cp", "http://127.0.0.1:1933", "tok-ov"); err != nil {
+		t.Fatalf("initial WriteWorktreeMCP(pigo): %v", err)
+	}
+	if err := ctxclient.WriteWorktreeMCP(repoDir, "pigo", "http://127.0.0.1:8799", "", "http://127.0.0.1:1933", ""); err != nil {
+		t.Fatalf("second WriteWorktreeMCP(pigo): %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(repoDir, ".pi-go", "config.json"))
+	if err != nil {
+		t.Fatalf("read .pi-go/config.json: %v", err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "Bearer tok-cp") || !strings.Contains(text, "tok-ov") {
+		t.Fatalf("expected WriteWorktreeMCP(pigo) to preserve existing credentials, got:\n%s", text)
+	}
+
+	if err := ctxclient.WriteWorktreeMCP(repoDir, "agy", "http://127.0.0.1:8799", "tok-cp", "http://127.0.0.1:1933", "tok-ov"); err != nil {
+		t.Fatalf("initial WriteWorktreeMCP(agy): %v", err)
+	}
+	if err := ctxclient.WriteWorktreeMCP(repoDir, "agy", "http://127.0.0.1:8799", "", "http://127.0.0.1:1933", ""); err != nil {
+		t.Fatalf("second WriteWorktreeMCP(agy): %v", err)
+	}
+	agyRaw, err := os.ReadFile(filepath.Join(repoDir, ".agents", "mcp_config.json"))
+	if err != nil {
+		t.Fatalf("read .agents/mcp_config.json: %v", err)
+	}
+	agyText := string(agyRaw)
+	if !strings.Contains(agyText, "Bearer tok-cp") || !strings.Contains(agyText, "tok-ov") {
+		t.Fatalf("expected WriteWorktreeMCP(agy) to preserve existing credentials, got:\n%s", agyText)
 	}
 }

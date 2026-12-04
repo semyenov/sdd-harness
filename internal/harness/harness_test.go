@@ -254,6 +254,60 @@ func TestContextMaterializerShardingAndGitClean(t *testing.T) {
 	}
 }
 
+func TestMaterializeContextPreservesExistingMaterials(t *testing.T) {
+	root := initTempGitRepo(t)
+
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: root,
+		SessionID:    "sess-preserve",
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "demo",
+		SpecTitle:    "Demo Spec",
+		SpecSHA256:   "sha-demo",
+		SpecBody:     "# Demo\n",
+		Materials: []harness.ContextMaterial{
+			{
+				Ref:       "mat-1",
+				Title:     "Runbook",
+				Source:    "git",
+				VikingURI: "viking://resources/git/runbook.md",
+				SHA256:    "abcdef1234567890",
+				Body:      "runbook body",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("initial MaterializeContext: %v", err)
+	}
+
+	res, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot:      root,
+		SessionID:         "sess-preserve",
+		Phase:             contracts.PhaseImplement,
+		SpecSlug:          "demo",
+		SpecTitle:         "Demo Spec",
+		SpecSHA256:        "sha-demo",
+		SpecBody:          "# Demo\n",
+		PreserveMaterials: true,
+	})
+	if err != nil {
+		t.Fatalf("preserve MaterializeContext: %v", err)
+	}
+	if res.MaterialCount != 1 {
+		t.Fatalf("expected 1 preserved material, got %d", res.MaterialCount)
+	}
+	matFile := filepath.Join(root, ".context", "materials", "01-runbook.md")
+	if _, err := os.Stat(matFile); err != nil {
+		t.Fatalf("expected preserved material file %s: %v", matFile, err)
+	}
+	briefRaw, err := os.ReadFile(res.BriefPath)
+	if err != nil {
+		t.Fatalf("read brief.md: %v", err)
+	}
+	if !strings.Contains(string(briefRaw), ".context/materials/01-runbook.md") || strings.Contains(string(briefRaw), "(none)") {
+		t.Fatalf("expected brief.md to retain material index, got:\n%s", string(briefRaw))
+	}
+}
+
 func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 	root := initTempGitRepo(t)
 	if err := os.MkdirAll(filepath.Join(root, ".harness"), 0o755); err != nil {

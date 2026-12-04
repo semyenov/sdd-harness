@@ -3,6 +3,7 @@ package ctxclient
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,7 +72,7 @@ func prepareAgentEnvironment(opts AgentLaunchOptions, agentBinOverride string) (
 	}
 
 	if !opts.NoAutoStart {
-		if _, err := os.Stat(sockPath); err != nil {
+		if !IsHarnessDaemonReachable(sockPath) {
 			if err := EnsureHarnessDaemon(daemonBin, sockPath, opts.ControlPlaneURL, opts.Token); err != nil {
 				return nil, fmt.Errorf("auto-start harnessd: %w", err)
 			}
@@ -143,7 +144,21 @@ func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-// EnsureHarnessDaemon запускает harnessd в фоне и кратковременно ожидает появления его Unix-сокета.
+// IsHarnessDaemonReachable проверяет Unix-сокет подключением, чтобы убедиться в работе harnessd.
+func IsHarnessDaemonReachable(sockPath string) bool {
+	sockPath = strings.TrimSpace(sockPath)
+	if sockPath == "" {
+		return false
+	}
+	conn, err := net.DialTimeout("unix", sockPath, 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// EnsureHarnessDaemon запускает harnessd в фоне и кратковременно ожидает готовности его Unix-сокета.
 func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
 	logPath := filepath.Join(filepath.Dir(sockPath), "sdd-harnessd.log")
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -167,12 +182,12 @@ func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(sockPath); err == nil {
+		if IsHarnessDaemonReachable(sockPath) {
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return fmt.Errorf("harnessd socket %s did not appear (see %s)", sockPath, logPath)
+	return fmt.Errorf("harnessd socket %s did not become reachable (see %s)", sockPath, logPath)
 }
 
 // WriteWorktreeHooks записывает конфигурацию хуков уровня worktree для agy, codex или pigo
@@ -263,15 +278,20 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
+		existingAgy := loadExistingAgyMCPHeaders(filepath.Join(dir, "mcp_config.json"))
 		servers := map[string]any{}
 		if cpURL != "" {
-			entry := map[string]any{"url": cpURL + "/mcp"}
+			targetURL := cpURL + "/mcp"
+			entry := map[string]any{"url": targetURL}
 			if cpToken != "" {
 				entry["headers"] = map[string]string{"Authorization": "Bearer " + cpToken}
+			} else if prevAuth := existingAgy["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
+				entry["headers"] = map[string]string{"Authorization": prevAuth}
 			}
 			servers["sdd-control-plane"] = entry
 		}
 		if ovURL != "" {
+			targetURL := ovURL + "/mcp"
 			headers := map[string]string{
 				"X-OpenViking-Account": "default",
 				"X-OpenViking-User":    "control-plane",
@@ -279,9 +299,11 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 			}
 			if ovAPIKey != "" {
 				headers["X-API-Key"] = ovAPIKey
+			} else if prevKey := existingAgy["openviking"][targetURL]["X-API-Key"]; prevKey != "" {
+				headers["X-API-Key"] = prevKey
 			}
 			servers["openviking"] = map[string]any{
-				"url":     ovURL + "/mcp",
+				"url":     targetURL,
 				"headers": headers,
 			}
 		}
@@ -309,47 +331,99 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 		return os.WriteFile(filepath.Join(dir, "config.toml"), []byte(b.String()), 0o600)
 
 	case "pigo":
-		var servers []any
-		if cpURL != "" {
-			entry := map[string]any{"name": "sdd-control-plane", "url": cpURL + "/mcp"}
-			if cpToken != "" {
-				entry["headers"] = map[string]string{"Authorization": "Bearer " + cpToken}
-			}
-			servers = append(servers, entry)
-		}
-		if ovURL != "" {
-			headers := map[string]string{
-				"X-OpenViking-Account": "default",
-				"X-OpenViking-User":    "control-plane",
-				"X-OpenViking-Role":    "admin",
-			}
-			if ovAPIKey != "" {
-				headers["X-API-Key"] = ovAPIKey
-			}
-			servers = append(servers, map[string]any{
-				"name":    "openviking",
-				"url":     ovURL + "/mcp",
-				"headers": headers,
-			})
-		}
 		return updatePiGoConfig(workDir, func(cfg map[string]any) {
 			mcp, ok := cfg["mcp"].(map[string]any)
 			if !ok {
 				mcp = map[string]any{}
 			}
+			existingHeaders := map[string]map[string]map[string]string{}
+			var preservedOthers []any
 			if configured, ok := mcp["servers"].([]any); ok {
 				for _, entry := range configured {
 					server, _ := entry.(map[string]any)
-					if name, _ := server["name"].(string); name != "sdd-control-plane" && name != "openviking" {
-						servers = append(servers, entry)
+					name, _ := server["name"].(string)
+					if name != "sdd-control-plane" && name != "openviking" {
+						preservedOthers = append(preservedOthers, entry)
+						continue
+					}
+					srvURL, _ := server["url"].(string)
+					if hdrs, ok := server["headers"].(map[string]any); ok && srvURL != "" {
+						if existingHeaders[name] == nil {
+							existingHeaders[name] = map[string]map[string]string{}
+						}
+						m := map[string]string{}
+						for k, v := range hdrs {
+							if s, ok := v.(string); ok && s != "" {
+								m[k] = s
+							}
+						}
+						existingHeaders[name][srvURL] = m
 					}
 				}
 			}
+
+			var servers []any
+			if cpURL != "" {
+				targetURL := cpURL + "/mcp"
+				entry := map[string]any{"name": "sdd-control-plane", "url": targetURL}
+				if cpToken != "" {
+					entry["headers"] = map[string]string{"Authorization": "Bearer " + cpToken}
+				} else if prevAuth := existingHeaders["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
+					entry["headers"] = map[string]string{"Authorization": prevAuth}
+				}
+				servers = append(servers, entry)
+			}
+			if ovURL != "" {
+				targetURL := ovURL + "/mcp"
+				headers := map[string]string{
+					"X-OpenViking-Account": "default",
+					"X-OpenViking-User":    "control-plane",
+					"X-OpenViking-Role":    "admin",
+				}
+				if ovAPIKey != "" {
+					headers["X-API-Key"] = ovAPIKey
+				} else if prevKey := existingHeaders["openviking"][targetURL]["X-API-Key"]; prevKey != "" {
+					headers["X-API-Key"] = prevKey
+				}
+				servers = append(servers, map[string]any{
+					"name":    "openviking",
+					"url":     targetURL,
+					"headers": headers,
+				})
+			}
+			servers = append(servers, preservedOthers...)
 			mcp["servers"] = servers
 			cfg["mcp"] = mcp
 		})
 	}
 	return fmt.Errorf("unsupported agent %q", agent)
+}
+
+func loadExistingAgyMCPHeaders(path string) map[string]map[string]map[string]string {
+	out := map[string]map[string]map[string]string{}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	var parsed struct {
+		MCPServers map[string]struct {
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return out
+	}
+	for name, srv := range parsed.MCPServers {
+		if srv.URL == "" || len(srv.Headers) == 0 {
+			continue
+		}
+		if out[name] == nil {
+			out[name] = map[string]map[string]string{}
+		}
+		out[name][srv.URL] = srv.Headers
+	}
+	return out
 }
 
 func updatePiGoConfig(workDir string, update func(map[string]any)) error {

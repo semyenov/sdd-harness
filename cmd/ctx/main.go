@@ -341,6 +341,13 @@ func (c *SpecArchiveCmd) Run(cli *CLI) error {
 		return err
 	}
 	fmt.Fprintln(cli.stdout(), "Изменение архивировано в:", dst)
+	cleared, err := ctxclient.ClearArchivedSpecBinding(c.Dir, c.Change)
+	if err != nil {
+		return fmt.Errorf("очистка архивной привязки сессии: %w", err)
+	}
+	if cleared {
+		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .context/session.json (phase=spec)\n", c.Change)
+	}
 	return nil
 }
 
@@ -465,15 +472,19 @@ func (c *WorktreePrepareCmd) Run(cli *CLI) error {
 
 type WorktreePhaseCmd struct {
 	Dir   string `default:"." help:"Каталог worktree для обновления"`
+	Spec  string `help:"Опциональное имя активного изменения OpenSpec для закрепления в фазе implement"`
 	Phase string `arg:"" enum:"spec,implement,review" help:"Целевая фаза SDD: spec, implement или review"`
 }
 
 func (c *WorktreePhaseCmd) Run(cli *CLI) error {
-	b, err := ctxclient.UpdateWorktreePhase(c.Dir, contracts.SDDPhase(c.Phase))
+	b, err := ctxclient.UpdateWorktreePhaseWithSpec(c.Dir, contracts.SDDPhase(c.Phase), c.Spec)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
+	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", b.WorktreeRoot, b.Phase, b.SpecSlug, b.SpecApproved)
+	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
+		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; harnessd отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
+	}
 	return nil
 }
 

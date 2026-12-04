@@ -220,3 +220,56 @@ func TestCLIStartNextJSONAndRunAdvance(t *testing.T) {
 		t.Fatalf("expected ctx go to validate agent via ChatCmd, got err=%v", err)
 	}
 }
+
+func TestCLISpecArchiveClearsSessionAndWorktreePhaseSpecFlag(t *testing.T) {
+	repo := initCLITestRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repo, "alpha", "alpha", "Alpha", "Первое изменение"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange alpha: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"worktree", "phase", "implement", "--dir", repo, "--spec", "alpha"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx worktree phase --spec alpha failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "spec=alpha, approved=true") {
+		t.Fatalf("expected approved=true output, got:\n%s", stdout.String())
+	}
+
+	// Архивация alpha очищает привязку в .context/session.json и сбрасывает phase=spec.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"spec", "archive", "alpha", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx spec archive alpha failed: %v\nstderr=%s", err, stderr.String())
+	}
+	sess, err := ctxclient.LoadSessionBinding(repo)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding after archive: %v", err)
+	}
+	if sess.Phase != contracts.PhaseSpec || sess.SpecSlug != "" || sess.SpecApproved {
+		t.Fatalf("expected archive to clear binding and reset to spec, got %+v", sess)
+	}
+
+	// При двух активных изменениях phase implement без --spec должен вернуть ошибку, а с --spec -- привязать выбранное.
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repo, "beta", "beta", "Beta", "Второе изменение"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange beta: %v", err)
+	}
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repo, "gamma", "gamma", "Gamma", "Третье изменение"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange gamma: %v", err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"worktree", "phase", "implement", "--dir", repo}, nil, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "--spec") {
+		t.Fatalf("expected ambiguity error mentioning --spec, got err=%v", err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"worktree", "phase", "implement", "--dir", repo, "--spec", "gamma"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx worktree phase --spec gamma failed: %v", err)
+	}
+	sess, err = ctxclient.LoadSessionBinding(repo)
+	if err != nil || sess.Phase != contracts.PhaseImplement || sess.SpecSlug != "gamma" || !sess.SpecApproved {
+		t.Fatalf("expected approved gamma binding, got %+v err=%v", sess, err)
+	}
+}

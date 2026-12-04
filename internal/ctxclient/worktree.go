@@ -255,6 +255,63 @@ func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harnes
 	return updateWorktreePhase(worktreeRoot, phase, "")
 }
 
+// UpdateWorktreePhaseWithSpec обновляет фазу SDD и при необходимости закрепляет указанное
+// активное изменение OpenSpec при переходе в фазу implement.
+func UpdateWorktreePhaseWithSpec(worktreeRoot string, phase contracts.SDDPhase, changeName string) (*harness.SessionBinding, error) {
+	return updateWorktreePhase(worktreeRoot, phase, changeName)
+}
+
+// ClearArchivedSpecBinding очищает поля спецификации в .context/session.json и возвращает
+// фазу spec, если worktree был привязан к заархивированному изменению OpenSpec.
+func ClearArchivedSpecBinding(worktreeRoot, archivedChange string) (bool, error) {
+	archivedChange = strings.TrimSpace(archivedChange)
+	if archivedChange == "" {
+		return false, nil
+	}
+	absRoot, err := filepath.Abs(worktreeRoot)
+	if err != nil {
+		return false, err
+	}
+	binding, err := LoadSessionBinding(absRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if strings.TrimSpace(binding.SpecSlug) != archivedChange {
+		return false, nil
+	}
+	binding.Phase = contracts.PhaseSpec
+	binding.WorktreeRoot = absRoot
+	binding.SpecSlug = ""
+	binding.SpecID = ""
+	binding.SpecTitle = ""
+	binding.SpecSHA256 = ""
+	binding.PinnedSpecPath = ""
+	binding.SpecApproved = false
+	binding.SpecDrifted = false
+	_ = os.Remove(filepath.Join(absRoot, ".context", "spec.md"))
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: absRoot,
+		SessionID:    binding.SessionID,
+		Phase:        binding.Phase,
+		LatestSeq:    binding.LastSeenSeq,
+		TaskKey:      binding.TaskKey,
+		TaskTitle:    binding.TaskTitle,
+		TaskRepoName: binding.TaskRepoName,
+		TaskRepoRole: binding.TaskRepoRole,
+		TaskDocPath:  binding.TaskDocPath,
+		TaskURI:      binding.TaskURI,
+	}); err != nil {
+		return false, err
+	}
+	if err := SaveSessionBinding(absRoot, *binding); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeName string) (*harness.SessionBinding, error) {
 	switch phase {
 	case contracts.PhaseSpec, contracts.PhaseImplement, contracts.PhaseReview:
@@ -277,6 +334,7 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 			WorktreeRoot: absRoot,
 		}
 	}
+	prevSlug := strings.TrimSpace(binding.SpecSlug)
 	binding.Phase = phase
 	binding.WorktreeRoot = absRoot
 
@@ -287,15 +345,35 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 	if phase == contracts.PhaseImplement {
 		var slug, title, sha, body string
 		var ok bool
-		if changeName != "" {
-			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, changeName)
+		trimmedChange := strings.TrimSpace(changeName)
+		if trimmedChange != "" {
+			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, trimmedChange)
 			if !ok {
-				return nil, fmt.Errorf("cannot pin OpenSpec change %q", changeName)
+				return nil, fmt.Errorf("cannot pin OpenSpec change %q", trimmedChange)
 			}
-		} else if strings.TrimSpace(binding.SpecSlug) != "" {
-			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, binding.SpecSlug)
+		} else if prevSlug != "" {
+			slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, prevSlug)
+			if !ok && isArchivedLocalOpenSpec(absRoot, prevSlug) {
+				active := listValidLocalOpenSpecs(absRoot)
+				switch len(active) {
+				case 0:
+					return nil, fmt.Errorf("pinned spec %q was archived and no valid active OpenSpec change exists under openspec/changes/", prevSlug)
+				case 1:
+					slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, active[0])
+				default:
+					return nil, fmt.Errorf("pinned spec %q was archived and multiple active OpenSpec changes exist (%s); specify --spec <change>", prevSlug, strings.Join(active, ", "))
+				}
+			}
 		} else if !binding.SpecApproved || binding.SpecSHA256 == "" {
-			slug, title, sha, body, ok = resolveValidLocalOpenSpec(absRoot)
+			active := listValidLocalOpenSpecs(absRoot)
+			switch len(active) {
+			case 1:
+				slug, title, sha, body, ok = resolveNamedLocalOpenSpec(absRoot, active[0])
+			default:
+				if len(active) > 1 {
+					return nil, fmt.Errorf("multiple active OpenSpec changes exist (%s); specify --spec <change>", strings.Join(active, ", "))
+				}
+			}
 		}
 		if ok {
 			if binding.SpecSlug != slug || binding.SpecSHA256 != sha {
@@ -310,22 +388,24 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 			specBody = body
 		}
 	}
+	preserveMaterials := prevSlug == strings.TrimSpace(binding.SpecSlug)
 	if _, err := harness.MaterializeContext(harness.BriefInput{
-		WorktreeRoot: absRoot,
-		SessionID:    binding.SessionID,
-		Phase:        binding.Phase,
-		SpecSlug:     binding.SpecSlug,
-		SpecTitle:    binding.SpecTitle,
-		SpecSHA256:   binding.SpecSHA256,
-		SpecBody:     specBody,
-		SpecDrifted:  binding.SpecDrifted,
-		LatestSeq:    binding.LastSeenSeq,
-		TaskKey:      binding.TaskKey,
-		TaskTitle:    binding.TaskTitle,
-		TaskRepoName: binding.TaskRepoName,
-		TaskRepoRole: binding.TaskRepoRole,
-		TaskDocPath:  binding.TaskDocPath,
-		TaskURI:      binding.TaskURI,
+		WorktreeRoot:      absRoot,
+		SessionID:         binding.SessionID,
+		Phase:             binding.Phase,
+		SpecSlug:          binding.SpecSlug,
+		SpecTitle:         binding.SpecTitle,
+		SpecSHA256:        binding.SpecSHA256,
+		SpecBody:          specBody,
+		SpecDrifted:       binding.SpecDrifted,
+		LatestSeq:         binding.LastSeenSeq,
+		TaskKey:           binding.TaskKey,
+		TaskTitle:         binding.TaskTitle,
+		TaskRepoName:      binding.TaskRepoName,
+		TaskRepoRole:      binding.TaskRepoRole,
+		TaskDocPath:       binding.TaskDocPath,
+		TaskURI:           binding.TaskURI,
+		PreserveMaterials: preserveMaterials,
 	}); err != nil {
 		return nil, err
 	}
@@ -377,27 +457,48 @@ func resolveNamedLocalOpenSpec(worktreeRoot, changeName string) (slug, title, sh
 	return changeName, "OpenSpec change: " + changeName, store.HashBytes([]byte(combined)), combined, true
 }
 
-// resolveValidLocalOpenSpec находит первое валидное активное изменение в openspec/changes/
-// (исключая archive/), чтобы при переключении worktree в implement привязывался утвержденный SHA-256 спецификации.
-func resolveValidLocalOpenSpec(worktreeRoot string) (slug, title, sha, body string, ok bool) {
+func listValidLocalOpenSpecs(worktreeRoot string) []string {
 	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
 	entries, err := os.ReadDir(changesDir)
 	if err != nil {
-		return "", "", "", "", false
+		return nil
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != "archive" {
+		if e.IsDir() && e.Name() != "archive" && !strings.HasPrefix(e.Name(), ".") {
 			names = append(names, e.Name())
 		}
 	}
 	sort.Strings(names)
+	var valid []string
 	for _, name := range names {
-		if slug, title, sha, body, ok := resolveNamedLocalOpenSpec(worktreeRoot, name); ok {
-			return slug, title, sha, body, true
+		if _, _, _, _, ok := resolveNamedLocalOpenSpec(worktreeRoot, name); ok {
+			valid = append(valid, name)
 		}
 	}
-	return "", "", "", "", false
+	return valid
+}
+
+func isArchivedLocalOpenSpec(worktreeRoot, slug string) bool {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return false
+	}
+	archiveDir := filepath.Join(worktreeRoot, "openspec", "changes", "archive")
+	entries, err := os.ReadDir(archiveDir)
+	if err != nil {
+		return false
+	}
+	suffix := "-" + slug
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if e.Name() == slug || strings.HasSuffix(e.Name(), suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // SyncWorktreeContext загружает закрепленную (или явно запрошенную) спецификацию из control-plane,

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -54,9 +55,10 @@ type BriefInput struct {
 	TaskTitle    string
 	TaskRepoName string
 	TaskRepoRole string
-	TaskDocPath  string
-	TaskURI      string
-	Materials    []ContextMaterial
+	TaskDocPath       string
+	TaskURI           string
+	Materials         []ContextMaterial
+	PreserveMaterials bool
 }
 
 // BriefResult суммирует записанные файлы .context/.
@@ -127,8 +129,11 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 
 	ctxDir := filepath.Join(in.WorktreeRoot, ".context")
 	matDir := filepath.Join(ctxDir, "materials")
-	if err := os.RemoveAll(matDir); err != nil {
-		return nil, err
+	preserve := in.PreserveMaterials && len(in.Materials) == 0
+	if !preserve {
+		if err := os.RemoveAll(matDir); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.MkdirAll(matDir, 0o755); err != nil {
 		return nil, err
@@ -141,64 +146,69 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 		}
 	}
 
+	materialCount := len(in.Materials)
 	shardedCount := 0
 	var indexLines []string
-	for i, m := range in.Materials {
-		num := fmt.Sprintf("%02d", i+1)
-		base := fmt.Sprintf("%s-%s", num, slugify(m.Title))
-		body := truncateUTF8(m.Body, maxMaterialBytes)
-		relFile := filepath.Join(".context", "materials", base+".md")
-		absFile := filepath.Join(in.WorktreeRoot, relFile)
+	if preserve {
+		indexLines, materialCount, shardedCount = collectExistingMaterialIndex(in.WorktreeRoot, ctxDir, matDir)
+	} else {
+		for i, m := range in.Materials {
+			num := fmt.Sprintf("%02d", i+1)
+			base := fmt.Sprintf("%s-%s", num, slugify(m.Title))
+			body := truncateUTF8(m.Body, maxMaterialBytes)
+			relFile := filepath.Join(".context", "materials", base+".md")
+			absFile := filepath.Join(in.WorktreeRoot, relFile)
 
-		header := fmt.Sprintf("# %s\n\n- Source: %s\n- Viking URI: %s\n- SHA-256: %s\n\n", m.Title, m.Source, m.VikingURI, m.SHA256)
-		if len(body) > shardThresholdBytes {
-			shards := splitByH2(body)
-			if len(shards) > 1 {
-				shardedCount++
-				shardDir := filepath.Join(matDir, base+".shards")
-				if err := os.MkdirAll(shardDir, 0o755); err != nil {
-					return nil, err
-				}
-				var tocBuf strings.Builder
-				tocBuf.WriteString(header)
-				tocBuf.WriteString("## Shards (L1 Index)\n\n")
-				for si, sh := range shards {
-					sName := fmt.Sprintf("%02d-%s.md", si+1, slugify(sh.title))
-					sAbs := filepath.Join(shardDir, sName)
-					if err := os.WriteFile(sAbs, []byte(sh.content), 0o644); err != nil {
+			header := fmt.Sprintf("# %s\n\n- Source: %s\n- Viking URI: %s\n- SHA-256: %s\n\n", m.Title, m.Source, m.VikingURI, m.SHA256)
+			if len(body) > shardThresholdBytes {
+				shards := splitByH2(body)
+				if len(shards) > 1 {
+					shardedCount++
+					shardDir := filepath.Join(matDir, base+".shards")
+					if err := os.MkdirAll(shardDir, 0o755); err != nil {
 						return nil, err
 					}
-					fmt.Fprintf(&tocBuf, "- [%s](%s/%s) (%d bytes)\n", sh.title, base+".shards", sName, len(sh.content))
+					var tocBuf strings.Builder
+					tocBuf.WriteString(header)
+					tocBuf.WriteString("## Shards (L1 Index)\n\n")
+					for si, sh := range shards {
+						sName := fmt.Sprintf("%02d-%s.md", si+1, slugify(sh.title))
+						sAbs := filepath.Join(shardDir, sName)
+						if err := os.WriteFile(sAbs, []byte(sh.content), 0o644); err != nil {
+							return nil, err
+						}
+						fmt.Fprintf(&tocBuf, "- [%s](%s/%s) (%d bytes)\n", sh.title, base+".shards", sName, len(sh.content))
+					}
+					if err := os.WriteFile(absFile, []byte(tocBuf.String()), 0o644); err != nil {
+						return nil, err
+					}
+					indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (sharded: %d sections, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(shards), shortSHA(m.SHA256)))
+					continue
 				}
-				if err := os.WriteFile(absFile, []byte(tocBuf.String()), 0o644); err != nil {
-					return nil, err
-				}
-				indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (sharded: %d sections, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(shards), shortSHA(m.SHA256)))
+			}
+
+			if err := os.WriteFile(absFile, []byte(header+body+"\n"), 0o644); err != nil {
+				return nil, err
+			}
+			indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (%d bytes, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(body), shortSHA(m.SHA256)))
+		}
+
+		// Поля принадлежности позволяют различать изменения, использующие общий checkout.
+		index := MaterialIndex{TaskDocPath: in.TaskDocPath, SpecSlug: in.SpecSlug}
+		for _, item := range in.Materials {
+			if strings.HasPrefix(item.Ref, "linked-") {
 				continue
 			}
+			item.Body = truncateUTF8(item.Body, maxMaterialBytes)
+			index.Items = append(index.Items, item)
 		}
-
-		if err := os.WriteFile(absFile, []byte(header+body+"\n"), 0o644); err != nil {
+		encoded, err := json.Marshal(index)
+		if err != nil {
 			return nil, err
 		}
-		indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (%d bytes, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(body), shortSHA(m.SHA256)))
-	}
-
-	// Поля принадлежности позволяют различать изменения, использующие общий checkout.
-	index := MaterialIndex{TaskDocPath: in.TaskDocPath, SpecSlug: in.SpecSlug}
-	for _, item := range in.Materials {
-		if strings.HasPrefix(item.Ref, "linked-") {
-			continue
+		if err = os.WriteFile(filepath.Join(matDir, "index.json"), encoded, 0600); err != nil {
+			return nil, err
 		}
-		item.Body = truncateUTF8(item.Body, maxMaterialBytes)
-		index.Items = append(index.Items, item)
-	}
-	encoded, err := json.Marshal(index)
-	if err != nil {
-		return nil, err
-	}
-	if err = os.WriteFile(filepath.Join(matDir, "index.json"), encoded, 0600); err != nil {
-		return nil, err
 	}
 
 	var brief strings.Builder
@@ -249,9 +259,65 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 		BriefPath:     briefPath,
 		SpecPath:      specPath,
 		MaterialsDir:  matDir,
-		MaterialCount: len(in.Materials),
+		MaterialCount: materialCount,
 		ShardedCount:  shardedCount,
 	}, nil
+}
+
+func collectExistingMaterialIndex(worktreeRoot, ctxDir, matDir string) ([]string, int, int) {
+	existingByRel := map[string]string{}
+	if raw, err := os.ReadFile(filepath.Join(ctxDir, "brief.md")); err == nil {
+		inSection := false
+		for _, line := range strings.Split(string(raw), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "## Materialized Context Files" {
+				inSection = true
+				continue
+			}
+			if inSection && strings.HasPrefix(trimmed, "## ") {
+				break
+			}
+			if !inSection || !strings.HasPrefix(trimmed, "- `") {
+				continue
+			}
+			rest := strings.TrimPrefix(trimmed, "- `")
+			end := strings.IndexByte(rest, '`')
+			if end > 0 {
+				existingByRel[rest[:end]] = trimmed
+			}
+		}
+	}
+
+	entries, err := os.ReadDir(matDir)
+	if err != nil {
+		return nil, 0, 0
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+
+	lines := make([]string, 0, len(names))
+	shardedCount := 0
+	for _, name := range names {
+		rel := filepath.ToSlash(filepath.Join(".context", "materials", name))
+		if line, ok := existingByRel[rel]; ok {
+			lines = append(lines, line)
+			if strings.Contains(line, "(sharded:") {
+				shardedCount++
+			}
+			continue
+		}
+		size := int64(0)
+		if fi, err := os.Stat(filepath.Join(worktreeRoot, rel)); err == nil {
+			size = fi.Size()
+		}
+		lines = append(lines, fmt.Sprintf("- `%s` (%d bytes)", rel, size))
+	}
+	return lines, len(names), shardedCount
 }
 
 // EnsureGitExclude добавляет запись в файл info/exclude репозитория или связанного worktree.

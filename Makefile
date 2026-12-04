@@ -12,6 +12,34 @@ agent-status:
 	@docker compose -f deploy/docker/docker-compose.local.yml ps --all 2>/dev/null || printf '%s\n' 'Статус локального Compose недоступен.' >&2
 
 agent: agent-status
+	@sock="$${SDD_HARNESS_SOCK:-/tmp/sdd-harnessd.sock}"; \
+	if [ -x ./bin/harnessd ] && { [ -f .agents/hooks.json ] || [ -f .codex/hooks.json ]; }; then \
+		ready=0; \
+		if [ -S "$$sock" ]; then \
+			if command -v curl >/dev/null 2>&1; then \
+				curl -s --unix-socket "$$sock" --max-time 1 http://localhost/ >/dev/null 2>&1; \
+				[ "$$?" -ne 7 ] && ready=1; \
+			else \
+				ready=1; \
+			fi; \
+		fi; \
+		if [ "$$ready" -eq 0 ]; then \
+			state_dir=$$(dirname "$$sock"); \
+			SDD_HARNESS_SOCK="$$sock" \
+			SDD_HARNESS_STATE_DIR="$${SDD_HARNESS_STATE_DIR:-$$state_dir}" \
+			CONTROL_PLANE_URL="$${CONTROL_PLANE_URL:-http://127.0.0.1:8799}" \
+			CONTROL_PLANE_TOKEN="$${CONTROL_PLANE_TOKEN:-sdd-admin-change-me}" \
+			nohup ./bin/harnessd </dev/null >>"$$state_dir/sdd-harnessd.log" 2>&1 & \
+			i=0; while [ "$$i" -lt 60 ]; do \
+				if [ -S "$$sock" ]; then \
+					if ! command -v curl >/dev/null 2>&1; then break; fi; \
+					curl -s --unix-socket "$$sock" --max-time 1 http://localhost/ >/dev/null 2>&1; \
+					[ "$$?" -ne 7 ] && break; \
+				fi; \
+				sleep 0.05; i=$$((i + 1)); \
+			done; \
+		fi; \
+	fi
 	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
 
 check: test spec-validate opentui-test
