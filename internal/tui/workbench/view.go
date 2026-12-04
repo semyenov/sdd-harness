@@ -138,10 +138,10 @@ func (m *Model) styleFor(name string) lipgloss.Style {
 
 func (m *Model) connectionBadge() string {
 	if m.connecting {
-		return "[CONNECTING]"
+		return "[ПОДКЛЮЧЕНИЕ]"
 	}
 	if !m.online() {
-		return "[OFFLINE]"
+		return "[ОФЛАЙН]"
 	}
 	var alerts []string
 	if !m.health.PostgresOK {
@@ -155,9 +155,9 @@ func (m *Model) connectionBadge() string {
 		role = ":" + string(m.actor.Role)
 	}
 	if len(alerts) > 0 {
-		return "[DEGRADED " + strings.Join(alerts, ",") + role + "]"
+		return "[ДЕГРАДАЦИЯ " + strings.Join(alerts, ",") + role + "]"
 	}
-	return "[ONLINE" + role + "]"
+	return "[ОНЛАЙН" + role + "]"
 }
 
 func (m *Model) buildScene() sceneLayout {
@@ -167,19 +167,19 @@ func (m *Model) buildScene() sceneLayout {
 	}
 
 	toolbarControls := []control{
-		{id: "nav-team", label: "Team", run: func() tea.Cmd { return m.openTeam(TeamSpecs) }},
-		{id: "nav-system", label: "System", run: func() tea.Cmd { return m.openSystem(SystemHealth) }},
-		{id: "nav-commands", label: "Commands Ctrl+K", run: m.openPalette},
+		{id: "nav-team", label: "Команда", run: func() tea.Cmd { return m.openTeam(TeamSpecs) }},
+		{id: "nav-system", label: "Система", run: func() tea.Cmd { return m.openSystem(SystemHealth) }},
+		{id: "nav-commands", label: "Команды Ctrl+K", run: m.openPalette},
 	}
 	if len(m.stack) > 1 {
 		toolbarControls = append([]control{
-			{id: "back", label: "Back Esc", run: m.pop},
+			{id: "back", label: "Назад Esc", run: m.pop},
 		}, toolbarControls...)
 	}
 
 	prefix := "ctx  " + m.connectionBadge()
 	if m.nativeSelect {
-		prefix += "  [SELECT-TEXT]"
+		prefix += "  [ВЫДЕЛЕНИЕ]"
 	}
 	l.header = []viewRow{
 		{
@@ -192,28 +192,28 @@ func (m *Model) buildScene() sceneLayout {
 	switch f.Kind {
 	case ScreenHome:
 		l.panes = m.homePanes()
-		l.footer = "Up/Down preview   Enter open task   Tab focus   Ctrl+K commands   F9 select-text   q quit"
+		l.footer = "Up/Down предпросмотр   Enter открыть   Tab фокус   Ctrl+K команды   F9 выделение   q выход"
 	case ScreenTask:
 		l.panes = []pane{m.taskPane(f)}
-		l.footer = "Tab focus   Left/Right tabs   Enter activate   Esc home   Ctrl+K commands   F9 select-text"
+		l.footer = "Tab фокус   Left/Right вкладки   Enter выбрать   Esc главная   Ctrl+K команды   F9 выделение"
 	case ScreenChooser:
 		l.panes = []pane{m.chooserPane(f)}
-		l.footer = "Up/Down choose client   Enter launch   Esc back   Ctrl+K commands"
+		l.footer = "Up/Down клиент   Enter запустить   Esc назад   Ctrl+K команды"
 	case ScreenTeam:
 		l.panes = []pane{m.teamPane(f)}
-		l.footer = "Left/Right tabs   Tab focus   Enter open   Esc back   Ctrl+K commands"
+		l.footer = "Left/Right вкладки   Tab фокус   Enter открыть   Esc назад   Ctrl+K команды"
 	case ScreenSystem:
 		l.panes = []pane{m.systemPane(f)}
-		l.footer = "Left/Right tabs   Tab focus   Enter open   Esc back   Ctrl+K commands"
+		l.footer = "Left/Right вкладки   Tab фокус   Enter открыть   Esc назад   Ctrl+K команды"
 	case ScreenPalette:
 		l.panes = []pane{m.palettePane(f)}
-		l.footer = "Type to filter   Up/Down select   Enter run   Esc back"
+		l.footer = "Ввод фильтр   Up/Down выбор   Enter выполнить   Esc назад"
 	case ScreenDocument:
 		l.panes = []pane{m.documentPane(f)}
-		l.footer = "Up/Down or PgUp/PgDn scroll   Tab actions   Esc back"
+		l.footer = "Up/Down или PgUp/PgDn прокрутка   Tab действия   Esc назад"
 	case ScreenForm:
 		l.panes = []pane{m.formPane(f)}
-		l.footer = "Tab next field   Up/Down options   Enter submit   Esc cancel"
+		l.footer = "Tab след. поле   Up/Down варианты   Enter отправить   Esc отмена"
 	}
 	return l
 }
@@ -229,10 +229,10 @@ func (m *Model) homePanes() []pane {
 		head: []viewRow{
 			{
 				toolbar: true,
-				text:    fmt.Sprintf("Tasks (%d)  Repos (%d)", len(m.tasks), len(m.repos)),
+				text:    fmt.Sprintf("Задачи (%d)  Репо (%d)", len(m.tasks), len(m.repos)),
 				controls: []control{
-					{id: "new-task", label: "New task", run: m.openNewTaskForm},
-					{id: "add-repo", label: "Add repo", run: m.openAddRepoForm},
+					{id: "new-task", label: "Новая задача", run: m.openNewTaskForm},
+					{id: "add-repo", label: "+ Репо", run: m.openAddRepoForm},
 				},
 			},
 		},
@@ -240,11 +240,11 @@ func (m *Model) homePanes() []pane {
 
 	switch {
 	case m.discovering && !m.discovered:
-		listPane.body = []viewRow{textRow("Discovering repositories and tasks...", "secondary")}
+		listPane.body = []viewRow{textRow("Поиск репозиториев и задач...", "secondary")}
 	case len(m.tasks) == 0:
 		listPane.body = []viewRow{
-			textRow("No active tasks found in configured repositories.", "secondary"),
-			textRow("Use [New task] to start a feature or [Add repo] to register a repository.", "secondary"),
+			textRow("В настроенных репозиториях активных задач не найдено.", "secondary"),
+			textRow("Используйте [Новая задача] для старта или [+ Репо] для добавления репозитория.", "secondary"),
 		}
 	default:
 		for _, item := range m.tasks {
@@ -260,12 +260,12 @@ func (m *Model) homePanes() []pane {
 			}
 			flags := ""
 			if it.Drifted {
-				flags += " [DRIFT]"
+				flags += " [ДРЕЙФ]"
 			}
 			if it.DirtyCount > 0 {
-				flags += fmt.Sprintf(" [%d mod]", it.DirtyCount)
+				flags += fmt.Sprintf(" [%d изм.]", it.DirtyCount)
 			}
-			label := fmt.Sprintf("%s  (%s%s)%s", taskHeading(it), stage, prog, flags)
+			label := fmt.Sprintf("%s  (%s%s)%s", taskHeading(it), pipelineStageLabel(stage), prog, flags)
 			sub := fmt.Sprintf("  %s / %s", it.RepoName, it.Branch)
 			listPane.body = append(listPane.body,
 				actionRow(control{
@@ -288,36 +288,36 @@ func (m *Model) homePanes() []pane {
 	previewPane := pane{width: previewWidth}
 	e := m.previewEntry()
 	if e == nil {
-		previewPane.head = []viewRow{textRow("Task Preview", "title")}
+		previewPane.head = []viewRow{textRow("Предпросмотр задачи", "title")}
 		previewPane.body = []viewRow{
-			textRow("Select a task on the left to preview it, or press Enter to open.", "secondary"),
+			textRow("Выберите задачу слева для предпросмотра или нажмите Enter для открытия.", "secondary"),
 		}
 		return []pane{listPane, previewPane}
 	}
 
 	stage := ComputePipelineStage(e.Item, e.Snapshot, e.Checks, e.Archived)
 	previewPane.head = []viewRow{
-		textRow("Preview: "+taskHeading(e.Item), "title"),
+		textRow("Предпросмотр: "+taskHeading(e.Item), "title"),
 		textRow(renderPipeline(stage), "selected"),
 	}
 	origin := OriginFromItem(e.Item)
 	previewPane.body = []viewRow{
-		textRow("Repository: "+origin.RepoName+" ("+origin.RepoRole+")", ""),
-		textRow("Worktree:   "+origin.WorkDir, "secondary"),
-		textRow("Branch:     "+origin.Branch, ""),
-		textRow("Change:     "+nonEmpty(origin.ChangeName, "(none)"), ""),
+		textRow("Репозиторий: "+origin.RepoName+" ("+origin.RepoRole+")", ""),
+		textRow("Worktree:    "+origin.WorkDir, "secondary"),
+		textRow("Ветка:       "+origin.Branch, ""),
+		textRow("Изменение:   "+nonEmpty(origin.ChangeName, "(нет)"), ""),
 	}
 	if e.Item.TotalTasks > 0 {
-		previewPane.body = append(previewPane.body, textRow(fmt.Sprintf("Checklist:  %d/%d complete", e.Item.DoneTasks, e.Item.TotalTasks), ""))
+		previewPane.body = append(previewPane.body, textRow(fmt.Sprintf("Чек-лист:    %d/%d выполнено", e.Item.DoneTasks, e.Item.TotalTasks), ""))
 	}
 	if e.StatusNote != "" {
-		previewPane.body = append(previewPane.body, textRow("Last status: "+e.StatusNote, "notice"))
+		previewPane.body = append(previewPane.body, textRow("Последний статус: "+e.StatusNote, "notice"))
 	}
 	nextLabel, nextReason, _ := nextActionFor(e)
 	previewPane.body = append(previewPane.body,
-		textRow("Next action: "+nextLabel, "ok"),
+		textRow("Следующее действие: "+nextLabel, "ok"),
 		textRow(nextReason, "secondary"),
-		textRow("Press Enter on the task list to open task detail.", "secondary"),
+		textRow("Нажмите Enter на списке задач, чтобы открыть карточку задачи.", "secondary"),
 	)
 	return []pane{listPane, previewPane}
 }
@@ -326,7 +326,7 @@ func (m *Model) taskPane(f *RouteFrame) pane {
 	p := pane{width: m.width, scroll: &f.Scroll}
 	e := m.entries[f.TaskID]
 	if e == nil {
-		p.head = []viewRow{textRow("Task no longer available.", "notice")}
+		p.head = []viewRow{textRow("Задача больше недоступна.", "notice")}
 		return p
 	}
 	origin := OriginFromItem(e.Item)
@@ -335,56 +335,56 @@ func (m *Model) taskPane(f *RouteFrame) pane {
 
 	p.head = []viewRow{
 		textRow(taskHeading(e.Item), "title"),
-		textRow(fmt.Sprintf("Repo: %s (%s) | Branch: %s | Change: %s", origin.RepoName, origin.RepoRole, branch, nonEmpty(origin.ChangeName, "(none)")), "secondary"),
+		textRow(fmt.Sprintf("Репо: %s (%s) | Ветка: %s | Изменение: %s", origin.RepoName, origin.RepoRole, branch, nonEmpty(origin.ChangeName, "(нет)")), "secondary"),
 		textRow("Worktree: "+origin.WorkDir, "secondary"),
 		textRow(renderPipeline(stage), "selected"),
 	}
 
 	var blockers []string
 	if e.Snapshot.Drifted {
-		blockers = append(blockers, "[DRIFT] context needs sync")
+		blockers = append(blockers, "[ДРЕЙФ] требуется синхронизация контекста")
 	}
 	if e.Snapshot.Change != nil && len(e.Snapshot.Change.Issues) > 0 {
-		blockers = append(blockers, fmt.Sprintf("[INVALID SPEC] %d issue(s)", len(e.Snapshot.Change.Issues)))
+		blockers = append(blockers, fmt.Sprintf("[ОШИБКА СПЕЦ.] проблем: %d", len(e.Snapshot.Change.Issues)))
 	}
 	if e.Checks != nil && !e.Checks.Running && !e.Checks.Passed {
-		blockers = append(blockers, "[CHECKS FAILED]")
+		blockers = append(blockers, "[ПРОВЕРКИ НЕ ПРОЙДЕНЫ]")
 	}
 	if e.Snapshot.Err != nil {
-		blockers = append(blockers, "[WORKTREE ERR] "+e.Snapshot.Err.Error())
+		blockers = append(blockers, "[ОШИБКА WORKTREE] "+e.Snapshot.Err.Error())
 	}
 	if len(blockers) > 0 {
-		p.head = append(p.head, textRow("Blockers: "+strings.Join(blockers, " | "), "err"))
+		p.head = append(p.head, textRow("Блокеры: "+strings.Join(blockers, " | "), "err"))
 	}
 	if e.StatusNote != "" {
-		p.head = append(p.head, textRow("Status: "+e.StatusNote, "notice"))
+		p.head = append(p.head, textRow("Статус: "+e.StatusNote, "notice"))
 	}
 	if busy, ok := m.pending[origin.WorkDir]; ok {
-		p.head = append(p.head, textRow("[PENDING] "+busy+"...", "notice"))
+		p.head = append(p.head, textRow("[В РАБОТЕ] "+busy+"...", "notice"))
 	}
 
 	nextLabel, nextReason, nextRun := nextActionFor(e)
 	primaryRow := []control{
 		{id: "next-action", label: nextLabel, run: func() tea.Cmd { return nextRun(m) }},
 	}
-	if !strings.HasPrefix(nextLabel, "Launch local client") {
-		primaryRow = append(primaryRow, control{id: "launch-client", label: "Launch local client", run: func() tea.Cmd { return m.openChooser(origin) }})
+	if !strings.HasPrefix(nextLabel, "Запустить локальный клиент") {
+		primaryRow = append(primaryRow, control{id: "launch-client", label: "Запустить локальный клиент", run: func() tea.Cmd { return m.openChooser(origin) }})
 	}
-	primaryRow = append(primaryRow, control{id: "sync-context", label: "Sync context", run: func() tea.Cmd { return m.syncContext(origin) }})
+	primaryRow = append(primaryRow, control{id: "sync-context", label: "Синхронизировать контекст", run: func() tea.Cmd { return m.syncContext(origin) }})
 	p.head = append(p.head,
 		actionRow(primaryRow...),
 		textRow(nextReason, "secondary"),
 		actionRow(
 			control{
 				id:       "tab:spec",
-				label:    "Spec & Tasks",
+				label:    "Спецификация и задачи",
 				group:    "tabs",
 				selected: f.TaskTab == TabSpec,
 				run:      func() tea.Cmd { f.TaskTab = TabSpec; f.FocusID = "tab:spec"; return nil },
 			},
 			control{
 				id:       "tab:files",
-				label:    "Files & Checks",
+				label:    "Файлы и проверки",
 				group:    "tabs",
 				selected: f.TaskTab == TabFiles,
 				run:      func() tea.Cmd { f.TaskTab = TabFiles; f.FocusID = "tab:files"; return nil },
@@ -405,14 +405,14 @@ func (m *Model) taskSpecRows(origin TaskOrigin, e *taskEntry) []viewRow {
 	ch := e.Snapshot.Change
 	if ch == nil || e.Archived {
 		if e.Archived {
-			rows = append(rows, textRow("[OK] OpenSpec change archived.", "ok"))
+			rows = append(rows, textRow("[OK] Изменение OpenSpec архивировано.", "ok"))
 		} else {
-			rows = append(rows, textRow("No active OpenSpec change in this worktree.", "secondary"))
+			rows = append(rows, textRow("В этом worktree нет активного изменения OpenSpec.", "secondary"))
 		}
 		rows = append(rows, actionRow(
-			control{id: "scaffold", label: "Scaffold change", run: func() tea.Cmd { return m.openScaffoldForm(origin) }},
-			control{id: "baseline", label: "Baseline specs", run: func() tea.Cmd { return m.browseBaselineSpecs(origin) }},
-			control{id: "switch-phase", label: "Switch phase", run: func() tea.Cmd { return m.openSwitchPhaseForm(origin) }},
+			control{id: "scaffold", label: "Создать шаблон", run: func() tea.Cmd { return m.openScaffoldForm(origin) }},
+			control{id: "baseline", label: "Базовые спецификации", run: func() tea.Cmd { return m.browseBaselineSpecs(origin) }},
+			control{id: "switch-phase", label: "Сменить фазу", run: func() tea.Cmd { return m.openSwitchPhaseForm(origin) }},
 		))
 		return rows
 	}
@@ -432,22 +432,22 @@ func (m *Model) taskSpecRows(origin TaskOrigin, e *taskEntry) []viewRow {
 		})
 	}
 	if len(docCtrls) > 0 {
-		rows = append(rows, textRow("Documents:", "title"))
+		rows = append(rows, textRow("Документы:", "title"))
 		rows = append(rows, actionRow(docCtrls...))
 	}
 
 	rows = append(rows, actionRow(
-		control{id: "validate-one", label: "Validate change", run: func() tea.Cmd { return m.validateChange(origin, false) }},
-		control{id: "validate-all", label: "Validate all", run: func() tea.Cmd { return m.validateChange(origin, true) }},
-		control{id: "baseline", label: "Baseline specs", run: func() tea.Cmd { return m.browseBaselineSpecs(origin) }},
-		control{id: "switch-phase", label: "Switch phase", run: func() tea.Cmd { return m.openSwitchPhaseForm(origin) }},
-		control{id: "archive-change", label: "Archive change", run: func() tea.Cmd { return m.openArchiveConfirm(origin) }},
+		control{id: "validate-one", label: "Проверить изменение", run: func() tea.Cmd { return m.validateChange(origin, false) }},
+		control{id: "validate-all", label: "Проверить все", run: func() tea.Cmd { return m.validateChange(origin, true) }},
+		control{id: "baseline", label: "Базовые спецификации", run: func() tea.Cmd { return m.browseBaselineSpecs(origin) }},
+		control{id: "switch-phase", label: "Сменить фазу", run: func() tea.Cmd { return m.openSwitchPhaseForm(origin) }},
+		control{id: "archive-change", label: "Архивировать изменение", run: func() tea.Cmd { return m.openArchiveConfirm(origin) }},
 	))
 
 	tasksPath := filepath.Join(ch.Dir, "tasks.md")
 	rows = append(rows,
-		textRow(fmt.Sprintf("Checklist (%d/%d complete):", ch.DoneTasks, ch.TotalTasks), "title"),
-		actionRow(control{id: "add-checklist", label: "Add checklist item", run: func() tea.Cmd { return m.openAddChecklistForm(origin, tasksPath) }}),
+		textRow(fmt.Sprintf("Чек-лист (%d/%d выполнено):", ch.DoneTasks, ch.TotalTasks), "title"),
+		actionRow(control{id: "add-checklist", label: "Добавить пункт чек-листа", run: func() tea.Cmd { return m.openAddChecklistForm(origin, tasksPath) }}),
 	)
 	for i, t := range ch.Tasks {
 		idx := i
@@ -468,14 +468,14 @@ func (m *Model) taskSpecRows(origin TaskOrigin, e *taskEntry) []viewRow {
 func (m *Model) taskFilesRows(origin TaskOrigin, e *taskEntry) []viewRow {
 	var rows []viewRow
 	rows = append(rows, actionRow(
-		control{id: "git-diff-all", label: "View full diff", run: func() tea.Cmd { return m.openDiff(origin, "") }},
-		control{id: "git-commit", label: "Commit changes", run: func() tea.Cmd { return m.openCommitForm(origin) }},
-		control{id: "git-merge", label: "Preview merge", run: func() tea.Cmd { return m.openMergePreviewForm(origin) }},
+		control{id: "git-diff-all", label: "Полный diff", run: func() tea.Cmd { return m.openDiff(origin, "") }},
+		control{id: "git-commit", label: "Зафиксировать изменения", run: func() tea.Cmd { return m.openCommitForm(origin) }},
+		control{id: "git-merge", label: "Предпросмотр слияния", run: func() tea.Cmd { return m.openMergePreviewForm(origin) }},
 	))
 
-	rows = append(rows, textRow(fmt.Sprintf("Git status (%d file(s)):", len(e.Snapshot.Files)), "title"))
+	rows = append(rows, textRow(fmt.Sprintf("Git status (файлов: %d):", len(e.Snapshot.Files)), "title"))
 	if len(e.Snapshot.Files) == 0 {
-		rows = append(rows, textRow("Working tree clean.", "secondary"))
+		rows = append(rows, textRow("Рабочее дерево чистое.", "secondary"))
 	} else {
 		for i, f := range e.Snapshot.Files {
 			path := f.Path
@@ -488,19 +488,19 @@ func (m *Model) taskFilesRows(origin TaskOrigin, e *taskEntry) []viewRow {
 		}
 	}
 
-	rows = append(rows, textRow("Checks & verification:", "title"))
+	rows = append(rows, textRow("Проверки и верификация:", "title"))
 	if e.Snapshot.Plan == nil || len(e.Snapshot.Plan.Steps) == 0 {
-		rows = append(rows, textRow("No checks plan configured (.harness/checks.json).", "secondary"))
+		rows = append(rows, textRow("План проверок не настроен (.harness/checks.json).", "secondary"))
 		return rows
 	}
 
 	checkCtrls := []control{
-		{id: "run-checks-all", label: "Run all checks", run: func() tea.Cmd { return m.runChecks(origin, -1) }},
+		{id: "run-checks-all", label: "Запустить все проверки", run: func() tea.Cmd { return m.runChecks(origin, -1) }},
 	}
 	if e.Checks != nil && !e.Checks.Running && e.Checks.Full && e.Checks.Passed && e.Checks.Fingerprint == e.Snapshot.Fingerprint {
 		checkCtrls = append(checkCtrls, control{
 			id:       "record-admission",
-			label:    "Record admission",
+			label:    "Записать допуск",
 			disabled: !m.roleAllowed(false),
 			run:      func() tea.Cmd { return m.recordAdmission(origin) },
 		})
@@ -511,7 +511,7 @@ func (m *Model) taskFilesRows(origin TaskOrigin, e *taskEntry) []viewRow {
 		idx := i
 		rows = append(rows, actionRow(control{
 			id:    fmt.Sprintf("run-step:%d", idx),
-			label: "Run: " + step.Name,
+			label: "Запуск: " + step.Name,
 			group: "steps",
 			run:   func() tea.Cmd { return m.runChecks(origin, idx) },
 		}))
@@ -519,31 +519,31 @@ func (m *Model) taskFilesRows(origin TaskOrigin, e *taskEntry) []viewRow {
 
 	if e.Checks != nil {
 		if e.Checks.Running {
-			rows = append(rows, textRow("[PENDING] Checks running for "+origin.WorkDir+"...", "notice"))
+			rows = append(rows, textRow("[В РАБОТЕ] Выполнение проверок для "+origin.WorkDir+"...", "notice"))
 		} else {
-			summary := "[PASS] Checks passed"
+			summary := "[OK] Проверки пройдены"
 			style := "ok"
 			if !e.Checks.Passed {
-				summary = "[FAIL] Checks failed"
+				summary = "[ОШИБКА] Проверки не пройдены"
 				style = "err"
 			}
 			if e.Checks.Fingerprint != e.Snapshot.Fingerprint {
-				summary += " (stale for current files)"
+				summary += " (устарели для текущих файлов)"
 			}
 			rows = append(rows, textRow(summary, style))
 			for i, res := range e.Checks.Results {
 				r := res
-				badge := "[PASS]"
+				badge := "[OK]"
 				if r.ExitCode != 0 {
-					badge = fmt.Sprintf("[FAIL exit=%d]", r.ExitCode)
+					badge = fmt.Sprintf("[ОШИБКА exit=%d]", r.ExitCode)
 				}
 				rows = append(rows, actionRow(control{
 					id:    fmt.Sprintf("evidence:%d", i),
-					label: fmt.Sprintf("%s %s (%dms)", badge, r.Name, r.DurationMS),
+					label: fmt.Sprintf("%s %s (%d мс)", badge, r.Name, r.DurationMS),
 					group: "evidence",
 					run: func() tea.Cmd {
-						body := fmt.Sprintf("Step: %s\nExit code: %d\nDuration: %dms\n\nOutput:\n%s", r.Name, r.ExitCode, r.DurationMS, r.Output)
-						m.openDocument("Check output: "+r.Name, body, "")
+						body := fmt.Sprintf("Шаг: %s\nКод возврата: %d\nДлительность: %d мс\n\nВывод:\n%s", r.Name, r.ExitCode, r.DurationMS, r.Output)
+						m.openDocument("Вывод проверки: "+r.Name, body, "")
 						return nil
 					},
 				}))
@@ -561,53 +561,53 @@ func (m *Model) chooserPane(f *RouteFrame) pane {
 	}
 	rep := ch.Report
 	p.head = []viewRow{
-		textRow("Launch Local Interactive Client", "title"),
-		textRow(fmt.Sprintf("Task: %s | Repo: %s", rep.Origin.TaskID, rep.Origin.RepoName), "secondary"),
+		textRow("Запуск локального интерактивного клиента", "title"),
+		textRow(fmt.Sprintf("Задача: %s | Репо: %s", rep.Origin.TaskID, rep.Origin.RepoName), "secondary"),
 		textRow("Worktree: "+rep.Origin.WorkDir, "secondary"),
-		textRow("Exact change: "+nonEmpty(rep.Origin.ChangeName, "(none)"), ""),
-		textRow("The chosen local client owns interactive agent work in this worktree. Terminal returns here on exit.", "secondary"),
+		textRow("Точное изменение: "+nonEmpty(rep.Origin.ChangeName, "(нет)"), ""),
+		textRow("Выбранный локальный клиент берет на себя интерактивную работу агента в этом worktree. После выхода терминал вернется сюда.", "secondary"),
 	}
 
-	sessionLine := "[OK] Explicit session binding matches selected worktree and change."
+	sessionLine := "[OK] Явная привязка сессии соответствует выбранному worktree и изменению."
 	sessionStyle := "ok"
 	if !rep.SessionOK {
-		sessionLine = "[BLOCKED] " + rep.SessionReason
+		sessionLine = "[БЛОК] " + rep.SessionReason
 		sessionStyle = "err"
 	}
-	ctxLine := "[OK] Materialized context (.context/brief.md) is fresh."
+	ctxLine := "[OK] Материализованный контекст (.context/brief.md) актуален."
 	ctxStyle := "ok"
 	if !rep.ContextFresh {
-		ctxLine = "[BLOCKED] " + rep.ContextReason
+		ctxLine = "[БЛОК] " + rep.ContextReason
 		ctxStyle = "err"
 	}
 	p.body = append(p.body, textRow(sessionLine, sessionStyle), textRow(ctxLine, ctxStyle))
 
 	if rep.Remediation != "" {
 		p.body = append(p.body,
-			textRow("Remediation: "+rep.Remediation, "notice"),
+			textRow("Исправление: "+rep.Remediation, "notice"),
 			actionRow(
-				control{id: "repair-sync", label: "Sync context now", run: func() tea.Cmd { return m.syncContext(ch.Origin) }},
-				control{id: "repair-phase", label: "Switch phase / bind session", run: func() tea.Cmd { return m.openSwitchPhaseForm(ch.Origin) }},
+				control{id: "repair-sync", label: "Синхронизировать контекст", run: func() tea.Cmd { return m.syncContext(ch.Origin) }},
+				control{id: "repair-phase", label: "Сменить фазу / привязать сессию", run: func() tea.Cmd { return m.openSwitchPhaseForm(ch.Origin) }},
 			),
 		)
 	}
 
 	if ch.Outcome != "" {
-		p.body = append(p.body, textRow("Last handoff outcome: "+ch.Outcome, "notice"))
+		p.body = append(p.body, textRow("Последний результат запуска: "+ch.Outcome, "notice"))
 	}
 
-	p.body = append(p.body, textRow("Supported local clients:", "title"))
+	p.body = append(p.body, textRow("Поддерживаемые локальные клиенты:", "title"))
 	for _, c := range rep.Clients {
 		cl := c
-		tag := "[BLOCKED]"
+		tag := "[БЛОК]"
 		if cl.Eligible {
-			tag = "[READY]"
+			tag = "[ГОТОВ]"
 		} else if !cl.Installed {
-			tag = "[MISSING]"
+			tag = "[НЕ УСТАНОВЛЕН]"
 		}
 		def := ""
 		if cl.IsDefault {
-			def = " (preferred)"
+			def = " (по умолчанию)"
 		}
 		p.body = append(p.body,
 			actionRow(control{
@@ -620,7 +620,7 @@ func (m *Model) chooserPane(f *RouteFrame) pane {
 			textRow("  "+cl.Reason, "secondary"),
 		)
 		if !cl.Eligible && cl.Remediation != "" {
-			p.body = append(p.body, textRow("  Fix: "+cl.Remediation, "secondary"))
+			p.body = append(p.body, textRow("  Решение: "+cl.Remediation, "secondary"))
 		}
 	}
 	return p
@@ -629,26 +629,26 @@ func (m *Model) chooserPane(f *RouteFrame) pane {
 func (m *Model) teamPane(f *RouteFrame) pane {
 	p := pane{width: m.width, scroll: &f.Scroll}
 	p.head = []viewRow{
-		textRow("Team Context & Governance", "title"),
+		textRow("Командный контекст и согласование", "title"),
 		actionRow(
-			control{id: "team-tab:specs", label: "Specs", group: "team-tabs", selected: f.TeamTab == TeamSpecs, run: func() tea.Cmd { return m.openTeam(TeamSpecs) }},
-			control{id: "team-tab:proposals", label: "Proposals", group: "team-tabs", selected: f.TeamTab == TeamProposals, run: func() tea.Cmd { return m.openTeam(TeamProposals) }},
-			control{id: "team-tab:search", label: "Search", group: "team-tabs", selected: f.TeamTab == TeamSearch, run: func() tea.Cmd { return m.openTeam(TeamSearch) }},
-			control{id: "team-tab:sources", label: "Sources", group: "team-tabs", selected: f.TeamTab == TeamSources, run: func() tea.Cmd { return m.openTeam(TeamSources) }},
+			control{id: "team-tab:specs", label: "Спецификации", group: "team-tabs", selected: f.TeamTab == TeamSpecs, run: func() tea.Cmd { return m.openTeam(TeamSpecs) }},
+			control{id: "team-tab:proposals", label: "Предложения", group: "team-tabs", selected: f.TeamTab == TeamProposals, run: func() tea.Cmd { return m.openTeam(TeamProposals) }},
+			control{id: "team-tab:search", label: "Поиск", group: "team-tabs", selected: f.TeamTab == TeamSearch, run: func() tea.Cmd { return m.openTeam(TeamSearch) }},
+			control{id: "team-tab:sources", label: "Источники", group: "team-tabs", selected: f.TeamTab == TeamSources, run: func() tea.Cmd { return m.openTeam(TeamSources) }},
 		),
 	}
 	if !m.online() {
 		p.body = []viewRow{
-			textRow("[OFFLINE] Team screens require a control-plane connection.", "notice"),
-			textRow("Local task inspection, specs, files, checks, and eligible local client handoff remain available.", "secondary"),
-			actionRow(control{id: "retry-health", label: "Reconnect", run: m.refreshHealth}),
+			textRow("[ОФЛАЙН] Для экранов команды требуется подключение к control-plane.", "notice"),
+			textRow("Локальный просмотр задач, спецификаций, файлов, проверок и запуск доступных локальных клиентов остаются доступны.", "secondary"),
+			actionRow(control{id: "retry-health", label: "Переподключиться", run: m.refreshHealth}),
 		}
 		return p
 	}
 	b := m.bucket(string(f.TeamTab))
 	switch f.TeamTab {
 	case TeamSpecs:
-		p.body = append(p.body, actionRow(control{id: "refresh-specs", label: "Refresh specs", run: func() tea.Cmd { return m.refreshTeamTab(TeamSpecs) }}))
+		p.body = append(p.body, actionRow(control{id: "refresh-specs", label: "Обновить спецификации", run: func() tea.Cmd { return m.refreshTeamTab(TeamSpecs) }}))
 		if list, ok := b.Value.([]store.SpecRecord); ok {
 			for _, sp := range list {
 				rec := sp
@@ -661,13 +661,12 @@ func (m *Model) teamPane(f *RouteFrame) pane {
 			}
 		}
 	case TeamProposals:
-		filter := nonEmpty(b.Filter, "all")
 		p.body = append(p.body, actionRow(
-			control{id: "new-proposal", label: "New proposal", disabled: !m.roleAllowed(false), run: m.openCreateProposalForm},
-			control{id: "filter-pending", label: "Pending", group: "pfilter", selected: b.Filter == string(contracts.ProposalPending), run: func() tea.Cmd { b.Filter = string(contracts.ProposalPending); return m.refreshTeamTab(TeamProposals) }},
-			control{id: "filter-approved", label: "Approved", group: "pfilter", selected: b.Filter == string(contracts.ProposalApproved), run: func() tea.Cmd { b.Filter = string(contracts.ProposalApproved); return m.refreshTeamTab(TeamProposals) }},
-			control{id: "filter-all", label: "All", group: "pfilter", selected: b.Filter == "", run: func() tea.Cmd { b.Filter = ""; return m.refreshTeamTab(TeamProposals) }},
-		), textRow("Showing filter: "+filter, "secondary"))
+			control{id: "new-proposal", label: "Новое предложение", disabled: !m.roleAllowed(false), run: m.openCreateProposalForm},
+			control{id: "filter-pending", label: "На рассмотрении", group: "pfilter", selected: b.Filter == string(contracts.ProposalPending), run: func() tea.Cmd { b.Filter = string(contracts.ProposalPending); return m.refreshTeamTab(TeamProposals) }},
+			control{id: "filter-approved", label: "Утвержденные", group: "pfilter", selected: b.Filter == string(contracts.ProposalApproved), run: func() tea.Cmd { b.Filter = string(contracts.ProposalApproved); return m.refreshTeamTab(TeamProposals) }},
+			control{id: "filter-all", label: "Все", group: "pfilter", selected: b.Filter == "", run: func() tea.Cmd { b.Filter = ""; return m.refreshTeamTab(TeamProposals) }},
+		), textRow("Фильтр: "+proposalFilterLabel(b.Filter), "secondary"))
 		if list, ok := b.Value.([]store.ProposalRecord); ok {
 			for _, prop := range list {
 				rec := prop
@@ -680,9 +679,9 @@ func (m *Model) teamPane(f *RouteFrame) pane {
 			}
 		}
 	case TeamSearch:
-		p.body = append(p.body, actionRow(control{id: "run-search", label: "Search query...", run: m.openSearchForm}))
+		p.body = append(p.body, actionRow(control{id: "run-search", label: "Поисковый запрос...", run: m.openSearchForm}))
 		if b.Query != "" {
-			p.body = append(p.body, textRow("Query: "+b.Query, "secondary"))
+			p.body = append(p.body, textRow("Запрос: "+b.Query, "secondary"))
 		}
 		if hits, ok := b.Value.([]store.SearchHit); ok {
 			for i, h := range hits {
@@ -692,7 +691,7 @@ func (m *Model) teamPane(f *RouteFrame) pane {
 					label: fmt.Sprintf("%s  [%s]", hit.Title, hit.VikingURI),
 					group: "hits",
 					run: func() tea.Cmd {
-						m.openDocument(hit.Title, fmt.Sprintf("URI: %s\nZone: %s\n\n%s", hit.VikingURI, hit.Zone, hit.Snippet), "markdown")
+						m.openDocument(hit.Title, fmt.Sprintf("URI: %s\nЗона: %s\n\n%s", hit.VikingURI, hit.Zone, hit.Snippet), "markdown")
 						return nil
 					},
 				}))
@@ -700,26 +699,26 @@ func (m *Model) teamPane(f *RouteFrame) pane {
 		}
 	case TeamSources:
 		p.body = append(p.body, actionRow(
-			control{id: "sync-sources", label: "Sync sources", disabled: !m.roleAllowed(true), run: m.syncSources},
-			control{id: "refresh-sources", label: "Refresh", run: func() tea.Cmd { return m.refreshTeamTab(TeamSources) }},
+			control{id: "sync-sources", label: "Синхронизировать источники", disabled: !m.roleAllowed(true), run: m.syncSources},
+			control{id: "refresh-sources", label: "Обновить", run: func() tea.Cmd { return m.refreshTeamTab(TeamSources) }},
 		))
 		if list, ok := b.Value.([]store.Source); ok {
 			for _, src := range list {
-				status := "enabled"
+				status := "включен"
 				if !src.Enabled {
-					status = "disabled"
+					status = "отключен"
 				}
 				if src.LastError != "" {
-					status = "error: " + src.LastError
+					status = "ошибка: " + src.LastError
 				}
 				p.body = append(p.body, textRow(fmt.Sprintf("- %s (%s) %s", src.Name, src.Kind, status), ""))
 			}
 		}
 	}
 	if b.Loading {
-		p.body = append(p.body, textRow("Loading...", "secondary"))
+		p.body = append(p.body, textRow("Загрузка...", "secondary"))
 	} else if b.Err != nil {
-		p.body = append(p.body, textRow("Error: "+m.safe(b.Err.Error()), "err"))
+		p.body = append(p.body, textRow("Ошибка: "+m.safe(b.Err.Error()), "err"))
 	}
 	return p
 }
@@ -727,20 +726,20 @@ func (m *Model) teamPane(f *RouteFrame) pane {
 func (m *Model) systemPane(f *RouteFrame) pane {
 	p := pane{width: m.width, scroll: &f.Scroll}
 	p.head = []viewRow{
-		textRow("System Diagnostics & Worktrees", "title"),
+		textRow("Диагностика системы и worktree", "title"),
 		actionRow(
-			control{id: "sys-tab:health", label: "Health", group: "sys-tabs", selected: f.SystemTab == SystemHealth, run: func() tea.Cmd { return m.openSystem(SystemHealth) }},
-			control{id: "sys-tab:worktrees", label: "Worktrees", group: "sys-tabs", selected: f.SystemTab == SystemWorktrees, run: func() tea.Cmd { return m.openSystem(SystemWorktrees) }},
-			control{id: "sys-tab:admissions", label: "Admissions", group: "sys-tabs", selected: f.SystemTab == SystemAdmissions, run: func() tea.Cmd { return m.openSystem(SystemAdmissions) }},
-			control{id: "sys-tab:events", label: "Events", group: "sys-tabs", selected: f.SystemTab == SystemEvents, run: func() tea.Cmd { return m.openSystem(SystemEvents) }},
-			control{id: "sys-tab:audit", label: "Audit", group: "sys-tabs", selected: f.SystemTab == SystemAudit, run: func() tea.Cmd { return m.openSystem(SystemAudit) }},
+			control{id: "sys-tab:health", label: "Состояние", group: "sys-tabs", selected: f.SystemTab == SystemHealth, run: func() tea.Cmd { return m.openSystem(SystemHealth) }},
+			control{id: "sys-tab:worktrees", label: "Worktree", group: "sys-tabs", selected: f.SystemTab == SystemWorktrees, run: func() tea.Cmd { return m.openSystem(SystemWorktrees) }},
+			control{id: "sys-tab:admissions", label: "Допуски", group: "sys-tabs", selected: f.SystemTab == SystemAdmissions, run: func() tea.Cmd { return m.openSystem(SystemAdmissions) }},
+			control{id: "sys-tab:events", label: "События", group: "sys-tabs", selected: f.SystemTab == SystemEvents, run: func() tea.Cmd { return m.openSystem(SystemEvents) }},
+			control{id: "sys-tab:audit", label: "Аудит", group: "sys-tabs", selected: f.SystemTab == SystemAudit, run: func() tea.Cmd { return m.openSystem(SystemAudit) }},
 		),
 	}
 	switch f.SystemTab {
 	case SystemHealth:
 		p.body = append(p.body,
-			actionRow(control{id: "refresh-health", label: "Refresh health", run: m.refreshHealth}),
-			textRow("Status: "+m.connectionBadge(), ""),
+			actionRow(control{id: "refresh-health", label: "Обновить состояние", run: m.refreshHealth}),
+			textRow("Статус: "+m.connectionBadge(), ""),
 		)
 		if m.health != nil {
 			p.body = append(p.body,
@@ -749,10 +748,10 @@ func (m *Model) systemPane(f *RouteFrame) pane {
 			)
 		}
 		if m.actor != nil {
-			p.body = append(p.body, textRow(fmt.Sprintf("Actor: %s (role: %s)", m.actor.ID, m.actor.Role), ""))
+			p.body = append(p.body, textRow(fmt.Sprintf("Актор: %s (роль: %s)", m.actor.ID, m.actor.Role), ""))
 		}
 	case SystemWorktrees:
-		p.body = append(p.body, actionRow(control{id: "prepare-wt", label: "Prepare worktree", run: m.openPrepareWorktreeForm}))
+		p.body = append(p.body, actionRow(control{id: "prepare-wt", label: "Подготовить worktree", run: m.openPrepareWorktreeForm}))
 		seen := make(map[string]bool)
 		for _, item := range m.tasks {
 			if seen[item.WorkDir] {
@@ -762,13 +761,13 @@ func (m *Model) systemPane(f *RouteFrame) pane {
 			it := item
 			tag := ""
 			if it.IsMain {
-				tag = " [MAIN]"
+				tag = " [ОСНОВНОЙ]"
 			}
 			if it.Drifted {
-				tag += " [DRIFT]"
+				tag += " [ДРЕЙФ]"
 			}
 			ctrls := []control{
-				{id: "wt-open:" + it.WorkDir, label: fmt.Sprintf("Open %s/%s%s", it.RepoName, it.Branch, tag), group: "worktrees", run: func() tea.Cmd {
+				{id: "wt-open:" + it.WorkDir, label: fmt.Sprintf("Открыть %s/%s%s", it.RepoName, it.Branch, tag), group: "worktrees", run: func() tea.Cmd {
 					m.stack = m.stack[:1]
 					return m.openTaskScreen(it.ID, "")
 				}},
@@ -776,20 +775,20 @@ func (m *Model) systemPane(f *RouteFrame) pane {
 			if !it.IsMain {
 				ctrls = append(ctrls, control{
 					id:    "wt-remove:" + it.WorkDir,
-					label: "Remove",
+					label: "Удалить",
 					run:   func() tea.Cmd { return m.openRemoveWorktreeForm(it) },
 				})
 			}
 			p.body = append(p.body, actionRow(ctrls...))
 		}
 	case SystemEvents:
-		p.body = append(p.body, textRow(fmt.Sprintf("SSE state: %s | Events: %d", nonEmpty(string(m.sseState), "idle"), len(m.events)), "secondary"))
+		p.body = append(p.body, textRow(fmt.Sprintf("Состояние SSE: %s | Событий: %d", nonEmpty(string(m.sseState), "idle"), len(m.events)), "secondary"))
 		for _, ev := range m.events {
 			p.body = append(p.body, textRow(fmt.Sprintf("#%d  %s  entity=%s  %s", ev.Seq, ev.Kind, ev.EntityID, ev.Summary), ""))
 		}
 	case SystemAdmissions:
 		if !m.online() {
-			p.body = append(p.body, textRow("[OFFLINE] Admissions require control-plane connection.", "notice"))
+			p.body = append(p.body, textRow("[ОФЛАЙН] Для просмотра допусков требуется подключение к control-plane.", "notice"))
 			return p
 		}
 		b := m.bucket(string(SystemAdmissions))
@@ -800,13 +799,13 @@ func (m *Model) systemPane(f *RouteFrame) pane {
 		}
 	case SystemAudit:
 		if !m.online() {
-			p.body = append(p.body, textRow("[OFFLINE] Redacted audit log requires control-plane connection.", "notice"))
+			p.body = append(p.body, textRow("[ОФЛАЙН] Для просмотра обезличенного журнала аудита требуется подключение к control-plane.", "notice"))
 			return p
 		}
 		b := m.bucket(string(SystemAudit))
 		if list, ok := b.Value.([]contracts.AuditEvent); ok {
 			for _, ev := range list {
-				// Redacted summary only: never raw prompts, PII, or credentials.
+				// Только обезличенная сводка: никогда не показываем сырые промпты, PII или учетные данные.
 				p.body = append(p.body, textRow(fmt.Sprintf("%s  [%s] tool=%s actor=%s path=%s", ev.OccurredAt.Format("15:04:05"), ev.Decision, ev.ToolName, ev.ActorID, ev.FilePath), ""))
 			}
 		}
@@ -820,12 +819,12 @@ func (m *Model) palettePane(f *RouteFrame) pane {
 		return p
 	}
 	p.head = []viewRow{
-		textRow("Command Palette", "title"),
+		textRow("Палитра команд", "title"),
 		textRow(f.Palette.Input.View(), "raw"),
 	}
 	cmds := m.matchingCommands(f.Palette.Input.Value())
 	if len(cmds) == 0 {
-		p.body = []viewRow{textRow("No matching commands.", "secondary")}
+		p.body = []viewRow{textRow("Подходящих команд не найдено.", "secondary")}
 		return p
 	}
 	for i, c := range cmds {
@@ -930,7 +929,7 @@ func (m *Model) formPane(f *RouteFrame) pane {
 		}
 	}
 	if f.Form.Pending {
-		p.body = append(p.body, textRow("[PENDING] Submitting...", "notice"))
+		p.body = append(p.body, textRow("[В РАБОТЕ] Отправка...", "notice"))
 	} else {
 		p.body = append(p.body, actionRow(control{
 			id:    "submit",
@@ -941,7 +940,7 @@ func (m *Model) formPane(f *RouteFrame) pane {
 	return p
 }
 
-// View renders the full Bubble Tea v2 terminal view.
+// View отрисовывает полное представление терминала Bubble Tea v2.
 func (m *Model) View() tea.View {
 	screen, hits := m.RenderScreen()
 	m.lastHits = hits
@@ -955,7 +954,7 @@ func (m *Model) View() tea.View {
 	return v
 }
 
-// RenderScreen produces the rendered terminal text and clickable hit targets.
+// RenderScreen формирует отрендеренный текст терминала и кликабельные области управления.
 func (m *Model) RenderScreen() (string, []hitBox) {
 	l := m.buildScene()
 	width := max(40, m.width)
@@ -1131,13 +1130,27 @@ func sanitizeText(s string) string {
 func renderPipeline(active PipelineStage) string {
 	parts := make([]string, 0, len(PipelineOrder))
 	for _, st := range PipelineOrder {
+		label := pipelineStageLabel(st)
 		if st == active {
-			parts = append(parts, "["+string(st)+"]")
+			parts = append(parts, "["+label+"]")
 		} else {
-			parts = append(parts, string(st))
+			parts = append(parts, label)
 		}
 	}
 	return strings.Join(parts, " -> ")
+}
+
+func proposalFilterLabel(filter string) string {
+	switch filter {
+	case string(contracts.ProposalPending):
+		return "на рассмотрении"
+	case string(contracts.ProposalApproved):
+		return "утвержденные"
+	case "":
+		return "все"
+	default:
+		return filter
+	}
 }
 
 func nonEmpty(v, fallback string) string {

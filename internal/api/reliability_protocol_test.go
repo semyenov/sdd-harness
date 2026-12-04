@@ -75,7 +75,7 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Positive normative vector from audit-v1-fixture.md.
+	// 1. Позитивный нормативный вектор из audit-v1-fixture.md.
 	const expectedHash = "8d6b3c1878a4a3feed77e0d5d4b5e3ce01d465ce3478633663a6bb089d762c50"
 	positiveReq := `{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0}}]}`
 	resp, body := doHTTP(t, http.MethodPost, ts.URL+"/api/v1/audit/batch", "tok-dev1", map[string]string{"Content-Type": "application/json"}, positiveReq)
@@ -88,7 +88,7 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 		t.Fatalf("ack validation failed: %v", err)
 	}
 
-	// 2. Reordered fields + \u0061llow escape => identical hash & idempotent retry (1 stored row).
+	// 2. Переставленные поля + escape-последовательность \u0061llow => идентичный хеш и идемпотентный повтор (1 сохраненная строка).
 	escapedRetry := `{"batch_id":"66666666-6666-4666-8666-666666666666","events":[{"payload":{"decision":"\u0061llow","duration_ms":0,"hook_event":"pre","occurred_at":"2025-01-01T00:00:00Z","phase":"implementation","session_id":"s","actor_id":"a","agent_kind":"x"},"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `"}],"producer_id":"11111111-1111-4111-8111-111111111111","version":"audit.v1"}`
 	resp, body = doHTTP(t, http.MethodPost, ts.URL+"/api/v1/audit/batch", "tok-dev1", map[string]string{"Content-Type": "application/json"}, escapedRetry)
 	if resp.StatusCode != http.StatusOK {
@@ -99,7 +99,7 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 		t.Fatalf("expected exactly 1 stored audit row after idempotent retry, got %d", len(stored))
 	}
 
-	// 3. Different authorized producer uses same event_id with different payload => succeeds without collision.
+	// 3. Другой авторизованный producer использует тот же event_id с другим payload => успешно без коллизии.
 	evOther := contracts.AuditEvent{
 		OccurredAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
 		ActorID:    "b", AgentKind: "x", SessionID: "s2", Phase: "implementation", HookEvent: "pre", Decision: "deny", DurationMS: 1,
@@ -115,7 +115,7 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 		t.Fatalf("different producer same event_id failed: %d %s", resp.StatusCode, body)
 	}
 
-	// 4. Same producer reuses event_id with different payload inside multi-event batch => 409 & FULL rollback!
+	// 4. Тот же producer повторно использует event_id с другим payload в пакетном запросе => 409 и ПОЛНЫЙ откат!
 	evFresh := contracts.AuditEvent{
 		OccurredAt: time.Date(2025, 1, 1, 0, 0, 5, 0, time.UTC),
 		ActorID:    "a", AgentKind: "x", SessionID: "s", Phase: "implementation", HookEvent: "post", Decision: "allow", DurationMS: 2,
@@ -138,13 +138,13 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 		t.Fatalf("collision batch must roll back new event too; expected 2 total rows, got %d", len(stored))
 	}
 
-	// 5. Reject malformed requests with HTTP 400 (no legacy downgrade, duplicate keys, unknown fields, empty optional, nulls, bad hash).
+	// 5. Отклоняем некорректные запросы с HTTP 400 (без даунгрейда на legacy, дубликаты ключей, неизвестные поля, пустые опциональные поля, null, неверный хеш).
 	badPayloads := []string{
-		`{"events":[]}`, // legacy
-		`{"version":"audit.v1","version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[]}`, // duplicate key
-		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"deny","duration_ms":0}}]}`, // tampered decision
-		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00.100Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0}}]}`, // trailing zero timestamp
-		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0,"tool_name":""}}]}`, // empty optional string
+		`{"events":[]}`, // legacy-формат
+		`{"version":"audit.v1","version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[]}`, // дублирующийся ключ
+		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"deny","duration_ms":0}}]}`, // подмененное решение
+		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00.100Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0}}]}`, // хвостовой ноль в метке времени
+		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0,"tool_name":""}}]}`, // пустая опциональная строка
 	}
 	for i, bad := range badPayloads {
 		resp, body = doHTTP(t, http.MethodPost, ts.URL+"/api/v1/audit/batch", "tok-dev1", map[string]string{"Content-Type": "application/json"}, bad)
@@ -153,7 +153,7 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 		}
 	}
 
-	// 6. Auth/RBAC/Revocation: missing token -> 401; viewer -> 403; wrong actor -> 403; revoked producer -> 403.
+	// 6. Auth/RBAC/Отзыв: нет токена -> 401; viewer -> 403; чужой актор -> 403; отозванный producer -> 403.
 	resp, _ = doHTTP(t, http.MethodPost, ts.URL+"/api/v1/audit/batch", "", map[string]string{"Content-Type": "application/json"}, positiveReq)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("missing token expected 401, got %d", resp.StatusCode)
@@ -166,7 +166,7 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("wrong actor expected 403, got %d", resp.StatusCode)
 	}
-	_ = repo.ProvisionAuditProducer(ctx, prod1, "dev-1", false) // revoke
+	_ = repo.ProvisionAuditProducer(ctx, prod1, "dev-1", false) // отзываем producer
 	resp, _ = doHTTP(t, http.MethodPost, ts.URL+"/api/v1/audit/batch", "tok-dev1", map[string]string{"Content-Type": "application/json"}, positiveReq)
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("revoked producer expected 403, got %d", resp.StatusCode)
@@ -174,12 +174,12 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 }
 
 func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
-	ts, repo := setupReliabilityServer(t, 1) // page_size=1 forces multi-page chains
+	ts, repo := setupReliabilityServer(t, 1) // page_size=1 принудительно создает многостраничные цепочки
 	ctx := context.Background()
 	now := time.Date(2026, 4, 12, 12, 0, 0, 0, time.UTC)
 	repo.SetClock(func() time.Time { return now })
 
-	// Seed 2 materials + 1 ownership conflict + test explicit admin ownership transfer API.
+	// Заполняем 2 материала + 1 конфликт владения + проверяем явный админский API передачи владения.
 	uri := "viking://resources/git/team/a.md"
 	_, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "k1",
@@ -188,14 +188,14 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Conflicting source B rejected without changing owner.
+	// Конфликтующий источник B отклоняется без смены владельца.
 	if _, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "k2-conflict",
 		Material:      store.UpsertMaterialInput{SourceID: "src-b", ExternalKey: "k2", Zone: contracts.ZoneConfirmed, VikingURI: uri, Title: "B", BodyText: "beta"},
 	}); err != store.ErrOwnershipConflict {
 		t.Fatalf("expected ownership conflict, got %v", err)
 	}
-	// Non-admin transfer -> 403; admin transfer -> 200.
+	// Передача не от админа -> 403; передача от админа -> 200.
 	matB, _, _ := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{SourceID: "src-b", ExternalKey: "k2", Zone: contracts.ZoneConfirmed, VikingURI: "viking://resources/git/team/b.md", Title: "B", BodyText: "beta"})
 	transferBody, _ := json.Marshal(map[string]any{
 		"viking_uri": uri, "new_source_id": "src-b", "new_external_key": "k2", "new_material_id": matB.ID,
@@ -209,18 +209,18 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 		t.Fatalf("admin ownership transfer failed: %d %s", resp.StatusCode, body)
 	}
 
-	// Vector 1: Missing Recovery-Version -> 426 unsupported_version.
+	// Вектор 1: отсутствует Recovery-Version -> 426 unsupported_version.
 	resp, body = doHTTP(t, http.MethodGet, ts.URL+"/api/v1/events?once=true", "tok-dev1", nil, "")
 	if resp.StatusCode != http.StatusUpgradeRequired || !strings.Contains(body, `"unsupported_version"`) {
 		t.Fatalf("expected 426 unsupported_version, got %d %s", resp.StatusCode, body)
 	}
 
-	// Append events 2, 3 and prune through 1 -> boundary=1.
+	// Добавляем события 2, 3 и обрезаем до 1 включительно -> boundary=1.
 	ev2, _ := repo.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "e2", Summary: "two"})
 	_, _ = repo.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "e3", Summary: "three"})
 	_, _ = repo.PruneEvents(ctx, 1)
 
-	// Vector 2: cursor below boundary -> 409 replay_gap; future cursor -> 400 invalid_cursor; wrong epoch -> 409 stream_reset.
+	// Вектор 2: курсор ниже границы -> 409 replay_gap; курсор из будущего -> 400 invalid_cursor; неверная эпоха -> 409 stream_reset.
 	resp, body = doHTTP(t, http.MethodGet, ts.URL+"/api/v1/events?once=true", "tok-dev1", map[string]string{
 		"Recovery-Version": "recovery.v1", "Stream-Epoch": "e1", "Last-Event-ID": "0",
 	}, "")
@@ -240,7 +240,7 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 		t.Fatalf("expected 409 stream_reset taking precedence over gap, got %d %s", resp.StatusCode, body)
 	}
 
-	// Vector 3 & 4: Create snapshot at cursor=3, fetch page 1, mutate (event 4) while paging, finish pages, hand off.
+	// Векторы 3 и 4: создаем снапшот на cursor=3, запрашиваем страницу 1, вносим изменение (событие 4) во время пагинации, завершаем страницы, выполняем handoff.
 	resp, body = doHTTP(t, http.MethodPost, ts.URL+"/api/v1/recovery/snapshots", "tok-dev1", map[string]string{
 		"Recovery-Version": "recovery.v1", "Content-Type": "application/json",
 	}, `{"scope":"all"}`)
@@ -256,7 +256,7 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 	}
 	_ = json.Unmarshal([]byte(body), &snap)
 
-	// Replay page 1 twice -> identical bytes.
+	// Повторный запрос страницы 1 дважды -> идентичные байты.
 	p1Req, _ := json.Marshal(map[string]any{"snapshot_id": snap.SnapshotID, "lease_token": snap.LeaseToken, "page_token": snap.PageToken})
 	r1, b1 := doHTTP(t, http.MethodPost, ts.URL+"/api/v1/recovery/pages", "tok-dev1", map[string]string{"Recovery-Version": "recovery.v1", "Content-Type": "application/json"}, string(p1Req))
 	r2, b2 := doHTTP(t, http.MethodPost, ts.URL+"/api/v1/recovery/pages", "tok-dev1", map[string]string{"Recovery-Version": "recovery.v1", "Content-Type": "application/json"}, string(p1Req))
@@ -264,17 +264,17 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 		t.Fatalf("replayed page mismatch: %d/%d", r1.StatusCode, r2.StatusCode)
 	}
 
-	// Commit event 4 while paging; snapshot stays at cursor=3, handoff delivers event 4!
+	// Фиксируем событие 4 во время пагинации; снапшот остается на cursor=3, handoff доставляет событие 4!
 	ev4, _ := repo.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "e4", Summary: "after-snapshot"})
 	_ = ev2
 
-	// Another principal cannot use dev-1's lease token.
+	// Другой субъект не может использовать lease-токен dev-1.
 	rOther, _ := doHTTP(t, http.MethodPost, ts.URL+"/api/v1/recovery/pages", "tok-dev2", map[string]string{"Recovery-Version": "recovery.v1", "Content-Type": "application/json"}, string(p1Req))
 	if rOther.StatusCode != http.StatusBadRequest {
 		t.Fatalf("other principal must not read dev-1 snapshot, got %d", rOther.StatusCode)
 	}
 
-	// Handoff at cursor=3 delivers event 4.
+	// Handoff с cursor=3 доставляет событие 4.
 	rHandoff, bHandoff := doHTTP(t, http.MethodGet, ts.URL+"/api/v1/events?once=true", "tok-dev1", map[string]string{
 		"Recovery-Version":  "recovery.v1",
 		"Stream-Epoch":      snap.Epoch,
@@ -286,7 +286,7 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 		t.Fatalf("handoff failed to deliver post-snapshot event: %d %s", rHandoff.StatusCode, bHandoff)
 	}
 
-	// Vector 5: Repeated authorized release returns 204, then page/renew/handoff return 409 recovery_expired.
+	// Вектор 5: повторное авторизованное освобождение возвращает 204, затем page/renew/handoff возвращают 409 recovery_expired.
 	relBody, _ := json.Marshal(map[string]any{"snapshot_id": snap.SnapshotID, "lease_token": snap.LeaseToken})
 	for i := 0; i < 2; i++ {
 		rRel, _ := doHTTP(t, http.MethodPost, ts.URL+"/api/v1/recovery/leases/release", "tok-dev1", map[string]string{"Recovery-Version": "recovery.v1", "Content-Type": "application/json"}, string(relBody))
@@ -300,5 +300,5 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 	}
 }
 
-// Keep bytes import used cleanly.
+// Сохраняем импорт bytes используемым без предупреждений.
 var _ = bytes.NewReader

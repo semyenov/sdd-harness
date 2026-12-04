@@ -1,128 +1,128 @@
 ## MODIFIED Requirements
 
-### Requirement: Charm v2 Interactive TUI Workbench, Adaptive Styling, and Command Palette
-The Go `ctx tui` SHALL provide an adaptive Charm v2 task workspace with readable Markdown, keyboard navigation, discoverable commands and mouse activation and scrolling. It SHALL provide a discoverable native-selection mode that disables application mouse reporting so ordinary terminal drag selection and copy work without a terminal-specific modifier; returning to mouse mode SHALL restore click and scroll support. Keyboard access to all actions SHALL remain available in both modes. Local workflows SHALL remain available offline, and non-interactive invocation SHALL exit with guidance to scripted commands.
+### Requirement: Интерактивный рабочий стенд TUI на Charm v2, адаптивная стилизация и палитра команд
+Go-клиент `ctx tui` SHALL предоставлять адаптивное рабочее пространство задач на Charm v2 с читаемым Markdown, навигацией с клавиатуры, обнаруживаемыми командами, а также активацией и прокруткой мышью. Он SHALL предоставлять обнаруживаемый режим нативного выделения текста, отключающий репортинг мыши приложения, чтобы обычное выделение мышью и копирование в терминале работали без специфичных для терминала клавиш-модификаторов; возврат в режим мыши SHALL восстанавливать поддержку кликов и прокрутки. Доступ с клавиатуры ко всем действиям SHALL оставаться доступным в обоих режимах. Локальные рабочие процессы SHALL оставаться доступными в офлайне, а неинтерактивный запуск SHALL завершаться с подсказкой к скриптовым командам.
 
-#### Scenario: Switch between mouse interaction and native text selection
-- **GIVEN** the Go TUI is open with mouse interaction enabled
-- **WHEN** the operator enables native-selection mode using a discoverable keyboard control and drags text
-- **THEN** application mouse reporting is disabled and the terminal can select and copy text normally
-- **AND** keyboard navigation remains usable and the operator can restore mouse activation and scrolling using the same discoverable control
+#### Scenario: Переключение между взаимодействием с мышью и нативным выделением текста
+- **GIVEN** Go TUI открыт с включенным взаимодействием с мышью
+- **WHEN** оператор включает режим нативного выделения через обнаруживаемый клавиатурный элемент управления и выделяет текст мышью
+- **THEN** репортинг мыши приложения отключается, и терминал может нормально выделять и копировать текст
+- **AND** навигация с клавиатуры остается работоспособной, а оператор может восстановить активацию кликами и прокрутку мышью тем же обнаруживаемым элементом управления
 
-#### Scenario: Offline and non-interactive operation
-- **GIVEN** the control-plane is unavailable or the terminal is non-interactive
-- **WHEN** the operator invokes `ctx tui`
-- **THEN** an interactive session retains local workflows and identifies remote actions as unavailable, while a non-interactive invocation exits non-zero with scripted-command guidance
+#### Scenario: Работа в офлайне и неинтерактивный запуск
+- **GIVEN** `control-plane` недоступен или терминал неинтерактивен
+- **WHEN** оператор запускает `ctx tui`
+- **THEN** интерактивная сессия сохраняет локальные рабочие процессы и помечает удаленные действия как недоступные, тогда как неинтерактивный запуск завершается с ненулевым кодом и подсказкой по скриптовым командам
 
-### Requirement: Task-Centric Home Screen, Stage Pipeline, and Predictable Navigation
-The Go TUI SHALL present a task list and task detail with task identity, repository, branch, stage, checklist progress, and a contextual recommended action when applicable. It SHALL expose Spec & Tasks and Files & Checks as visible peer controls and a discoverable local-client action in place of embedded Chat. Task activation and controls SHALL behave consistently by keyboard and mouse; Enter SHALL activate the focused element, not an unrelated global action. Spec & Tasks SHALL expose documents, validation issues, and checklist editing; Files & Checks SHALL expose local changed files, diffs, and checks.
+### Requirement: Задачно-ориентированный главный экран, конвейер стадий и предсказуемая навигация
+Go TUI SHALL отображать список задач и детальный вид задачи с идентификатором задачи, репозиторием, веткой, стадией, прогрессом чеклиста и контекстным рекомендуемым действием, когда оно применимо. Он SHALL показывать Spec & Tasks и Files & Checks как видимые равноправные элементы управления и обнаруживаемое действие локального клиента вместо встроенного Chat. Активация задач и элементов управления SHALL работать согласованно с клавиатуры и мышью; Enter SHALL активировать элемент в фокусе, а не постороннее глобальное действие. Spec & Tasks SHALL открывать доступ к документам, проблемам валидации и редактированию чеклиста; Files & Checks SHALL показывать локально измененные файлы, диффы и проверки.
 
-#### Scenario: Select a task and launch a local client
-- **GIVEN** task A is open and task B is available
-- **WHEN** the operator activates B by keyboard or mouse and chooses the local-client action
-- **THEN** B opens and the operator can choose an available supported client for B's worktree without opening an embedded chat
-- **AND** moving the task cursor alone does not run the primary action
+#### Scenario: Выбор задачи и запуск локального клиента
+- **GIVEN** открыта задача A и доступна задача B
+- **WHEN** оператор активирует B с клавиатуры или мышью и выбирает действие локального клиента
+- **THEN** открывается B, и оператор может выбрать доступный поддерживаемый клиент для worktree задачи B без открытия встроенного чата
+- **AND** само перемещение курсора по списку задач не запускает основное действие
 
-#### Scenario: Inspect task work at compact size
-- **GIVEN** a selected task has a validation issue and a failing check
-- **WHEN** the operator narrows the terminal and opens the issue and check details
-- **THEN** the relevant document and check output remain accessible and the selected task and navigation state are preserved
+#### Scenario: Просмотр работы по задаче в компактном размере
+- **GIVEN** у выбранной задачи есть ошибка валидации и упавшая проверка
+- **WHEN** оператор сужает терминал и открывает подробности ошибки и проверки
+- **THEN** соответствующий документ и вывод проверки остаются доступными, а выбранная задача и состояние навигации сохраняются
 
-### Requirement: Guided Next-Step Action Bar and Branch-Aware Active Change Resolution
-The Go TUI primary action SHALL use `ctxclient.ComputeNextStep` for the selected task, resolving the active change by session slug, branch or worktree name, then most recently modified active change. It SHALL display the action and reason, invoke the existing workflow, and distinguish readiness to archive from completed archive.
+### Requirement: Панель направляемого следующего шага и разрешение активного изменения с учетом ветки
+Основное действие Go TUI SHALL использовать `ctxclient.ComputeNextStep` для выбранной задачи, определяя активное изменение по slug в сессии, имени ветки или worktree, а затем по наиболее недавно измененному активному изменению. Оно SHALL отображать действие и причину, вызывать существующий рабочий процесс и отличать готовность к архивированию от завершенного архивирования.
 
-#### Scenario: Ready specification advances to implementation
-- **GIVEN** the selected task is in `spec` with a valid authored change
-- **WHEN** the operator activates Start Implementation
-- **THEN** the TUI revalidates the change, sets the phase to `implement`, refreshes the context brief, and offers local-client handoff for that task rather than opening embedded chat
-- **AND** failed validation keeps the phase at `spec` and displays actionable issues
+#### Scenario: Готовая спецификация переходит к реализации
+- **GIVEN** выбранная задача находится в фазе `spec` с валидным оформленным изменением
+- **WHEN** оператор активирует Start Implementation
+- **THEN** TUI повторно валидирует изменение, устанавливает фазу `implement`, обновляет context brief и предлагает передачу управления локальному клиенту для этой задачи вместо открытия встроенного чата
+- **AND** при неуспешной валидации фаза остается `spec` и отображаются конкретные проблемы
 
-### Requirement: One-Key Default Agent Launch and Non-Secret Local UX Preferences
-The Go TUI SHALL offer a discoverable choice of available supported local interactive clients, including the configured default when available, and SHALL retain an explicit default-client preference in the existing non-secret configuration file. A shortcut MAY launch the configured default directly if a discoverable client choice remains available. Launch SHALL preserve hooks and terminal handoff. Bearer tokens and secrets MUST NOT be persisted in preferences.
+### Requirement: Запуск агента по умолчанию одной клавишей и локальные UX-настройки без секретов
+Go TUI SHALL предлагать обнаруживаемый выбор доступных поддерживаемых локальных интерактивных клиентов, включая настроенный клиент по умолчанию, если он доступен, и SHALL сохранять явное предпочтение клиента по умолчанию в существующем конфигурационном файле без секретов. Горячая клавиша MAY запускать настроенный клиент по умолчанию напрямую, если при этом остается доступным обнаруживаемый выбор клиента. Запуск SHALL сохранять хуки и передачу управления терминалом. Bearer-токены и секреты MUST NOT сохраняться в файле настроек.
 
-#### Scenario: Choose a client without exposing secrets
-- **GIVEN** a default client is configured and a bearer token is held in memory
-- **WHEN** the operator chooses another available client for a selected worktree
-- **THEN** the chosen client launches with the worktree hooks and the preference file contains no bearer token
+#### Scenario: Выбор клиента без раскрытия секретов
+- **GIVEN** настроен клиент по умолчанию и в памяти хранится bearer-токен
+- **WHEN** оператор выбирает другой доступный клиент для выбранного worktree
+- **THEN** выбранный клиент запускается с хуками worktree, а файл настроек не содержит bearer-токен
 
-### Requirement: Guided Transition from Analytics/Architecture Task to Code Implementation
-The Go TUI SHALL identify an eligible code target, validate the source change, and use the existing linked-task transition including task context materialization before offering local-client handoff for the resulting code worktree.
+### Requirement: Направляемый переход от задачи аналитики или архитектуры к реализации кода
+Go TUI SHALL определять подходящую кодовую цель, валидировать исходное изменение и использовать существующий переход связанных задач, включая материализацию контекста задачи, перед тем как предложить передачу управления локальному клиенту для созданного кодового worktree.
 
-#### Scenario: Transitioning an analytics or architecture task into code implementation
-- **GIVEN** a task created in an analytics or architecture repository has a valid OpenSpec change and linked task metadata
-- **WHEN** the operator selects a code repository and confirms Start Implementation
-- **THEN** the TUI creates or activates the linked code worktree, preserves `task_key`, `task_repo_role`, `task_doc_path`, and `task_uri` in `.context/session.json`, materializes the task document and available context pack into `.context/materials/`, and offers local-client handoff in implementation phase
-- **AND** a failure is reported against the source task
+#### Scenario: Переход задачи аналитики или архитектуры к реализации кода
+- **GIVEN** задача, созданная в репозитории аналитики или архитектуры, имеет валидное изменение OpenSpec и метаданные связанной задачи
+- **WHEN** оператор выбирает кодовый репозиторий и подтверждает Start Implementation
+- **THEN** TUI создает или активирует связанный кодовый worktree, сохраняет `task_key`, `task_repo_role`, `task_doc_path` и `task_uri` в `.context/session.json`, материализует документ задачи и доступный пакет контекста в `.context/materials/` и предлагает передачу управления локальному клиенту в фазе реализации
+- **AND** сбой отображается в контексте исходной задачи
 
-#### Scenario: Transitioning a code task from spec phase to implement phase validates OpenSpec
-- **GIVEN** a code worktree in `phase = spec` with an active OpenSpec change
-- **WHEN** the operator triggers Move to Implement
-- **THEN** the TUI validates the change, blocks invalid transitions with actionable issues, or sets `phase = implement` and updates the stage when valid
+#### Scenario: Переход кодовой задачи из фазы spec в фазу implement валидирует OpenSpec
+- **GIVEN** кодовый worktree находится в `phase = spec` с активным изменением OpenSpec
+- **WHEN** оператор запускает Move to Implement
+- **THEN** TUI валидирует изменение, блокирует некорректные переходы с понятными ошибками или устанавливает `phase = implement` и обновляет стадию, если изменение валидно
 
 ## REMOVED Requirements
 
-### Requirement: Embedded In-TUI Agent Chat Without External Terminal Switch
-**Reason**: The Go TUI replaces embedded agent turns with operator-selected local interactive clients; OpenTUI chat is unaffected.
-**Migration**: The Go TUI SHALL inventory entry points, prompt screening, hooks, cancellation and task/agent-owned conversation data; map workflows to client handoff and document data access and disposition without silent deletion. Resolve unsupported workflows before implementation.
+### Requirement: Встроенный чат с агентом внутри TUI без переключения во внешний терминал
+**Reason**: Go TUI заменяет встроенные ходы агента на выбираемые оператором локальные интерактивные клиенты; чат OpenTUI не затрагивается.
+**Migration**: Go TUI SHALL провести инвентаризацию точек входа, проверки промптов, хуков, отмены и данных переписок, принадлежащих задачам и агентам; сопоставить рабочие процессы с передачей управления клиенту и задокументировать доступ к данным и их дальнейшую судьбу без молчаливого удаления. Разрешить неподдерживаемые рабочие процессы до реализации.
 
-#### Scenario: Retire Go embedded chat safely
-- **GIVEN** the replacement handoff and migration safeguards are available
-- **WHEN** embedded chat is removed from the Go TUI
-- **THEN** its workflows are mapped to local clients and OpenTUI chat remains unchanged
+#### Scenario: Безопасный вывод из эксплуатации встроенного чата Go
+- **GIVEN** доступны замещающий механизм передачи управления и защитные меры миграции
+- **WHEN** встроенный чат удаляется из Go TUI
+- **THEN** его рабочие процессы сопоставлены с локальными клиентами, а чат OpenTUI остается без изменений
 
 ## ADDED Requirements
 
-### Requirement: Discoverable and Recoverable Go TUI Actions
-The existing Go `ctx tui` SHALL expose context-appropriate actions with discoverable labels and shortcuts, keyboard navigation, visible focus, and a consistent way to cancel overlays. Cancellation SHALL return focus to the originating context without discarding an unsubmitted draft. Existing workflows and documented shortcuts SHALL remain available or have a discoverable compatibility mapping.
+### Requirement: Обнаруживаемые и восстанавливаемые действия Go TUI
+Существующий Go `ctx tui` SHALL предоставлять контекстно уместные действия с понятными подписями и горячими клавишами, навигацию с клавиатуры, видимый фокус и единый способ отмены всплывающих слоев. Отмена SHALL возвращать фокус в исходный контекст без потери неотправленного черновика. Существующие рабочие процессы и задокументированные горячие клавиши SHALL оставаться доступными или иметь обнаруживаемую таблицу совместимости.
 
-#### Scenario: Find and cancel an action
-- **GIVEN** an operator has an unsubmitted proposal draft and opens the action surface
-- **WHEN** the operator searches actions and cancels without executing one
-- **THEN** focus returns to the draft with its text intact and no mutation is sent
+#### Scenario: Поиск и отмена действия
+- **GIVEN** у оператора есть неотправленный черновик предложения, и он открывает поверхность действий
+- **WHEN** оператор ищет действия и отменяет выбор без выполнения команды
+- **THEN** фокус возвращается к черновику с сохранением текста, и никакая мутация не отправляется
 
-#### Scenario: Existing workflow remains reachable
-- **GIVEN** an operator needs to validate an OpenSpec change or manage a worktree
-- **WHEN** the operator navigates using documented shortcuts or the action surface
-- **THEN** the existing operation is reachable and invokes the same underlying workflow with the selected worktree
+#### Scenario: Существующий рабочий процесс остается доступным
+- **GIVEN** оператору нужно провалидировать изменение OpenSpec или управлять worktree
+- **WHEN** оператор перемещается с помощью задокументированных горячих клавиш или поверхности действий
+- **THEN** существующая операция остается достижимой и вызывает тот же базовый рабочий процесс для выбранного worktree
 
-### Requirement: Responsive and Accessible Operator Presentation
-The TUI SHALL adapt to terminal resizing while preserving task context, focus, and drafts, and SHALL provide access to the same actions on narrow and wide terminals. Focus and operation status MUST be distinguishable without relying on color alone.
+### Requirement: Адаптивное и доступное представление для оператора
+TUI SHALL адаптироваться к изменению размера терминала с сохранением контекста задачи, фокуса и черновиков, а также SHALL обеспечивать доступ к тем же действиям на узких и широких терминалах. Фокус и статус операции MUST быть различимы без опоры только на цвет.
 
-#### Scenario: Resize during a draft
-- **GIVEN** an operator is editing a task-scoped draft in a wide terminal
-- **WHEN** the terminal becomes narrow and then wide again
-- **THEN** the draft and task selection remain intact, focus is identifiable without color, and the same actions remain reachable
+#### Scenario: Изменение размера во время редактирования черновика
+- **GIVEN** оператор редактирует черновик задачи в широком терминале
+- **WHEN** терминал становится узким, а затем снова широким
+- **THEN** черновик и выбор задачи остаются нетронутыми, фокус различим без цвета, а те же действия остаются доступными
 
-### Requirement: Task-Scoped Operation Feedback
-The TUI SHALL keep navigation responsive while remote requests and local checks run, identify the originating task and worktree for their results, and show running, success, failure, cancellation, and unknown-outcome states. It MUST NOT silently replay a non-idempotent operation after an unknown outcome.
+### Requirement: Обратная связь по операциям в контексте задачи
+TUI SHALL сохранять отзывчивость навигации во время выполнения удаленных запросов и локальных проверок, указывать исходную задачу и worktree для их результатов и отображать состояния выполнения, успеха, ошибки, отмены и неизвестного исхода. Он MUST NOT молча повторять неидемпотентную операцию после неизвестного исхода.
 
-#### Scenario: Switch tasks while checks run
-- **GIVEN** checks start for worktree A and the operator switches to worktree B before they complete
-- **WHEN** the checks finish
-- **THEN** the UI remains responsive and attributes the result to A without changing B's state
+#### Scenario: Переключение задач во время выполнения проверок
+- **GIVEN** проверки запущены для worktree A, и оператор переключается на worktree B до их завершения
+- **WHEN** проверки завершаются
+- **THEN** UI остается отзывчивым и относит результат к A без изменения состояния B
 
-#### Scenario: Mutation outcome is unknown
-- **GIVEN** an approval request was sent and the connection drops before a response
-- **WHEN** the TUI reports the outcome
-- **THEN** it displays an unknown-outcome notice and a way to refresh authoritative state without silently resending approval
+#### Scenario: Исход мутации неизвестен
+- **GIVEN** запрос на утверждение отправлен, и соединение обрывается до получения ответа
+- **WHEN** TUI сообщает об исходе
+- **THEN** он показывает уведомление о неизвестном исходе и способ обновить авторитетное состояние без молчаливой повторной отправки утверждения
 
-### Requirement: Preserve Offline and Governance Safety
-The TUI SHALL preserve local SDD operations in offline mode and clearly identify unavailable remote actions. It MUST retain role restrictions and explicit exact-hash and revision confirmations for governance actions, and MUST NOT expose bearer tokens or raw secrets in UI status or logs.
+### Requirement: Сохранение офлайн-режима и безопасности управления
+TUI SHALL сохранять локальные операции SDD в офлайн-режиме и явно помечать недоступные удаленные действия. Он MUST сохранять ограничения по ролям и явные подтверждения точного хеша и ревизии для действий управления (governance) и MUST NOT раскрывать bearer-токены или сырые секреты в статусах UI или логах.
 
-#### Scenario: Offline and role-restricted actions
-- **GIVEN** the control-plane is offline or the actor lacks the required role
-- **WHEN** the operator navigates local workflows and attempts a remote governance action
-- **THEN** local operations remain usable, the remote action is clearly unavailable or fails visibly, and no unauthorized approval is sent
+#### Scenario: Офлайн-режим и действия, ограниченные ролью
+- **GIVEN** `control-plane` находится в офлайне или у актора отсутствует требуемая роль
+- **WHEN** оператор работает с локальными процессами и пытается выполнить удаленное действие управления
+- **THEN** локальные операции остаются работоспособными, удаленное действие явно помечается как недоступное или завершается видимой ошибкой, и неавторизованное утверждение не отправляется
 
-#### Scenario: Approval retains exact confirmation
-- **GIVEN** an authorized admin selects a specification revision and hash
-- **WHEN** the admin approves it through the improved interface
-- **THEN** the UI requires explicit confirmation of the selected exact hash and revision before sending the existing approval request
+#### Scenario: Утверждение сохраняет точное подтверждение
+- **GIVEN** авторизованный администратор выбирает ревизию и хеш спецификации
+- **WHEN** администратор утверждает ее через улучшенный интерфейс
+- **THEN** UI требует явного подтверждения выбранного точного хеша и ревизии перед отправкой существующего запроса утверждения
 
-### Requirement: Independent UX Implementation
-The Go TUI MAY use Crush as high-level UX inspiration but MUST be independently implemented without copying Crush FSL-licensed source, tests, assets, or branding. A Crush fork or incorporation of its code MUST require separate license review and approval before work begins.
+### Requirement: Независимая реализация UX
+Go TUI MAY использовать Crush как источник высокоуровневого UX-вдохновения, но MUST быть реализован независимо без копирования исходного кода, тестов, ресурсов или брендинга Crush под лицензией FSL. Форк Crush или включение его кода MUST требовать отдельного лицензионного анализа и утверждения до начала работ.
 
-#### Scenario: Implementation provenance review
-- **GIVEN** an implementation change proposes TUI improvements inspired by Crush
-- **WHEN** the change is reviewed before merge
-- **THEN** reviewers verify the implementation is independent and contains no copied Crush code or assets, or block the change pending separate license review and approval for a proposed fork or incorporation
+#### Scenario: Проверка происхождения реализации
+- **GIVEN** изменение реализации предлагает улучшения TUI, вдохновленные Crush
+- **WHEN** изменение проверяется перед слиянием
+- **THEN** ревьюеры подтверждают, что реализация независима и не содержит скопированного кода или ресурсов Crush, либо блокируют изменение до отдельного лицензионного анализа и утверждения предлагаемого форка или включения кода

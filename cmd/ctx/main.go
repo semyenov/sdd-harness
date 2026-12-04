@@ -1,11 +1,12 @@
-// Command ctx is the developer CLI for managing control-plane sync, search,
-// spec/proposal SHA-256 approvals, SDD worktree preparation, guided workflow steps,
-// and the interactive Operator TUI.
+// Команда ctx -- CLI разработчика для управления синхронизацией control-plane,
+// поиском, подтверждением спецификаций и предложений по SHA-256, подготовкой
+// SDD-worktree, пошаговыми подсказками workflow и интерактивным Operator TUI.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,20 +22,20 @@ import (
 )
 
 type CLI struct {
-	URL   string `env:"CONTROL_PLANE_URL" help:"Control plane base URL (default http://127.0.0.1:8799)"`
-	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer authentication token"`
+	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
+	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer-токен аутентификации"`
 
-	Start    StartCmd    `cmd:"" help:"Create a linked feat/<slug> worktree (phase=spec) and valid OpenSpec change in one step"`
-	Next     NextCmd     `cmd:"" help:"Inspect the active worktree and show or execute the single recommended next step"`
-	Go       ChatCmd     `cmd:"" name:"go" help:"Launch the configured default agent in the active worktree (alias for chat)"`
-	Status   StatusCmd   `cmd:"" help:"Check control-plane health and current actor"`
-	Sync     SyncCmd     `cmd:"" help:"Trigger Git/Confluence sync or OpenViking rebuild"`
-	Search   SearchCmd   `cmd:"" help:"Search active confirmed and team materials"`
-	Spec     SpecCmd     `cmd:"" help:"Inspect and approve OpenSpec specifications"`
-	Proposal ProposalCmd `cmd:"" help:"Inspect, approve, and reject team proposals"`
-	Worktree WorktreeCmd `cmd:"" help:"Manage SDD-bound git worktrees with .context/"`
-	Chat     ChatCmd     `cmd:"" help:"Launch an interactive agent (agy, codex, pigo) wired to harnessd inside a worktree"`
-	Tui      TuiCmd      `cmd:"" name:"tui" help:"Launch the streamlined interactive Operator TUI workbench"`
+	Start    StartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и валидное изменение OpenSpec за один шаг"`
+	Next     NextCmd     `cmd:"" help:"Проверить активный worktree и показать или выполнить рекомендуемый следующий шаг"`
+	Go       ChatCmd     `cmd:"" name:"go" help:"Запустить агента по умолчанию в активном worktree (псевдоним для chat)"`
+	Status   StatusCmd   `cmd:"" help:"Проверить состояние control-plane и текущего пользователя"`
+	Sync     SyncCmd     `cmd:"" help:"Запустить синхронизацию Git/Confluence или пересборку OpenViking"`
+	Search   SearchCmd   `cmd:"" help:"Поиск по активным подтвержденным и командным материалам"`
+	Spec     SpecCmd     `cmd:"" help:"Просмотр, валидация, архивирование и подтверждение спецификаций OpenSpec"`
+	Proposal ProposalCmd `cmd:"" help:"Просмотр, подтверждение и отклонение командных предложений"`
+	Worktree WorktreeCmd `cmd:"" help:"Управление git worktree с привязкой к SDD и каталогом .context/"`
+	Chat     ChatCmd     `cmd:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
+	Tui      TuiCmd      `cmd:"" name:"tui" help:"Запустить интерактивный Operator TUI workbench"`
 
 	in     *os.File
 	out    io.Writer
@@ -76,17 +77,17 @@ func (cli *CLI) client() *ctxclient.Client {
 }
 
 type StartCmd struct {
-	Slug     string `arg:"" help:"Feature name or slug (e.g. simplify-ux)"`
-	Why      string `help:"Short problem statement or summary"`
-	BaseRef  string `default:"HEAD" help:"Base commit or branch"`
-	Dir      string `help:"Parent directory for linked worktrees"`
-	Repo     string `default:"." help:"Path to git repository"`
-	Agent    string `help:"Interactive agent CLI to launch with --open (agy, codex, pigo)"`
-	Open     bool   `help:"Launch the configured default agent inside the new worktree"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
-	HarnessD string `help:"Path to harnessd binary"`
-	HookBin  string `help:"Path to harness-hook binary"`
-	NoAutoD  bool   `help:"Do not auto-start harnessd"`
+	Slug     string `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
+	Why      string `help:"Краткое описание проблемы или задачи"`
+	BaseRef  string `default:"HEAD" help:"Базовый коммит или ветка"`
+	Dir      string `help:"Родительский каталог для связанных worktree"`
+	Repo     string `default:"." help:"Путь к git-репозиторию"`
+	Agent    string `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
+	Open     bool   `help:"Запустить агента по умолчанию внутри нового worktree"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	HarnessD string `help:"Путь к бинарному файлу harnessd"`
+	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
+	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
 	Actor    string `env:"SDD_ACTOR_ID" default:"dev"`
 }
 
@@ -108,7 +109,7 @@ func (c *StartCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Worktree: %s (%s, phase=spec)\n", res.WorktreeDir, res.Branch)
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
-	fmt.Fprintf(cli.stdout(), "Next:     cd %s && ctx go\n", res.WorktreeDir)
+	fmt.Fprintf(cli.stdout(), "Далее:    cd %s && ctx go\n", res.WorktreeDir)
 
 	if c.Open {
 		chat := ChatCmd{
@@ -125,14 +126,14 @@ func (c *StartCmd) Run(cli *CLI) error {
 }
 
 type NextCmd struct {
-	Dir      string `default:"." help:"Worktree directory to inspect"`
-	RunStep  bool   `name:"run" help:"Execute the recommended next step when automatable"`
-	JSON     bool   `name:"json" help:"Output machine-readable NextStep JSON"`
-	Agent    string `help:"Interactive agent CLI override when --run launches an agent"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
-	HarnessD string `help:"Path to harnessd binary"`
-	HookBin  string `help:"Path to harness-hook binary"`
-	NoAutoD  bool   `help:"Do not auto-start harnessd"`
+	Dir      string `default:"." help:"Каталог worktree для проверки"`
+	RunStep  bool   `name:"run" help:"Выполнить рекомендуемый следующий шаг, если он автоматизируется"`
+	JSON     bool   `name:"json" help:"Вывести машиночитаемый NextStep в формате JSON"`
+	Agent    string `help:"Переопределение интерактивного агента CLI при запуске агента через --run"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	HarnessD string `help:"Путь к бинарному файлу harnessd"`
+	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
+	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
 }
 
 func (c *NextCmd) Run(cli *CLI) error {
@@ -152,12 +153,12 @@ func (c *NextCmd) Run(cli *CLI) error {
 
 	changeLabel := step.ChangeName
 	if changeLabel == "" {
-		changeLabel = "(none)"
+		changeLabel = "(нет)"
 	}
-	fmt.Fprintf(cli.stdout(), "Phase:   %s | Change: %s\n", step.Phase, changeLabel)
-	fmt.Fprintf(cli.stdout(), "Next:    %s (%s)\n", step.Title, step.ID)
-	fmt.Fprintf(cli.stdout(), "Why:     %s\n", step.Reason)
-	fmt.Fprintf(cli.stdout(), "Command: %s\n", step.CLICommand)
+	fmt.Fprintf(cli.stdout(), "Фаза:      %s | Изменение: %s\n", step.Phase, changeLabel)
+	fmt.Fprintf(cli.stdout(), "Следующий: %s (%s)\n", step.Title, step.ID)
+	fmt.Fprintf(cli.stdout(), "Причина:   %s\n", step.Reason)
+	fmt.Fprintf(cli.stdout(), "Команда:   %s\n", step.CLICommand)
 
 	if !c.RunStep {
 		return nil
@@ -169,32 +170,32 @@ func (c *NextCmd) Run(cli *CLI) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cli.stdout(), "Synced .context/ (spec=%s, drift cleared)\n", b.SpecSlug)
+		fmt.Fprintf(cli.stdout(), "Каталог .context/ синхронизирован (spec=%s, рассинхронизация устранена)\n", b.SpecSlug)
 		return nil
 
 	case ctxclient.NextStepAdvanceImpl:
 		if step.ChangeName != "" {
 			if issues := openspec.ValidateChange(c.Dir, step.ChangeName); len(issues) > 0 {
 				for _, is := range issues {
-					fmt.Fprintln(cli.stderr(), "INVALID:", is.String())
+					fmt.Fprintln(cli.stderr(), "ОШИБКА:", is.String())
 				}
-				return fmt.Errorf("openspec validation failed with %d issue(s)", len(issues))
+				return fmt.Errorf("проверка OpenSpec завершилась с ошибками (%d)", len(issues))
 			}
 		}
 		b, err := ctxclient.UpdateWorktreePhase(c.Dir, contracts.PhaseImplement)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cli.stdout(), "Advanced %s to phase=%s\n", b.WorktreeRoot, b.Phase)
+		fmt.Fprintf(cli.stdout(), "Рабочее дерево %s переведено в phase=%s\n", b.WorktreeRoot, b.Phase)
 		return nil
 
 	case ctxclient.NextStepFixSpec:
 		issues := openspec.ValidateChange(c.Dir, step.ChangeName)
 		for _, is := range issues {
-			fmt.Fprintln(cli.stderr(), "INVALID:", is.String())
+			fmt.Fprintln(cli.stderr(), "ОШИБКА:", is.String())
 		}
 		if len(issues) > 0 {
-			return fmt.Errorf("openspec validation failed with %d issue(s)", len(issues))
+			return fmt.Errorf("проверка OpenSpec завершилась с ошибками (%d)", len(issues))
 		}
 		fmt.Fprintln(cli.stdout(), "openspec validation OK")
 		return nil
@@ -221,10 +222,10 @@ func (c *NextCmd) Run(cli *CLI) error {
 			if !r.Passed {
 				status = "FAIL"
 			}
-			fmt.Fprintf(cli.stdout(), "[%s] %s (%dms, exit=%d)\n", status, r.Name, r.DurationMS, r.ExitCode)
+			fmt.Fprintf(cli.stdout(), "[%s] %s (%d мс, exit=%d)\n", status, r.Name, r.DurationMS, r.ExitCode)
 		}
 		if !passed {
-			return fmt.Errorf("verification checks failed")
+			return fmt.Errorf("проверки верификации не пройдены")
 		}
 		return nil
 
@@ -233,11 +234,11 @@ func (c *NextCmd) Run(cli *CLI) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cli.stdout(), "Archived change to: %s\n", dst)
+		fmt.Fprintf(cli.stdout(), "Изменение архивировано в: %s\n", dst)
 		return nil
 
 	default:
-		fmt.Fprintf(cli.stdout(), "Action requires manual input; run: %s\n", step.CLICommand)
+		fmt.Fprintf(cli.stdout(), "Действие требует ручного выполнения; запустите: %s\n", step.CLICommand)
 		return nil
 	}
 }
@@ -251,20 +252,20 @@ func (c *StatusCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cli.stdout(), "health:", string(h))
+	fmt.Fprintln(cli.stdout(), "состояние:", string(h))
 	if cli.Token != "" {
 		me, err := cl.DoJSON(ctx, http.MethodGet, "/api/v1/me", nil)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cli.stdout(), "me:", string(me))
+		fmt.Fprintln(cli.stdout(), "пользователь:", string(me))
 	}
 	return nil
 }
 
 type SyncCmd struct {
-	Source              string `help:"Specific source name to sync (empty = all enabled)"`
-	RepublishOpenViking bool   `help:"Rebuild OpenViking viking://resources/ from Postgres"`
+	Source              string `help:"Имя конкретного источника для синхронизации (пусто = все включенные)"`
+	RepublishOpenViking bool   `help:"Пересобрать OpenViking viking://resources/ из PostgreSQL"`
 }
 
 func (c *SyncCmd) Run(cli *CLI) error {
@@ -280,9 +281,9 @@ func (c *SyncCmd) Run(cli *CLI) error {
 }
 
 type SearchCmd struct {
-	Query string `arg:"" help:"Search query (exact ID or Russian/English terms)"`
-	Zone  string `help:"Filter by zone: confirmed or team"`
-	Limit int    `default:"10"`
+	Query string `arg:"" help:"Поисковый запрос (точный ID или термины на русском/английском)"`
+	Zone  string `help:"Фильтр по зоне: confirmed или team"`
+	Limit int    `default:"10" help:"Максимальное число результатов"`
 }
 
 func (c *SearchCmd) Run(cli *CLI) error {
@@ -301,15 +302,15 @@ func (c *SearchCmd) Run(cli *CLI) error {
 }
 
 type SpecCmd struct {
-	List     SpecListCmd     `cmd:"" help:"List specifications from control-plane"`
-	Approve  SpecApproveCmd  `cmd:"" help:"Approve a spec at an exact SHA-256 and revision"`
-	Validate SpecValidateCmd `cmd:"" help:"Strictly validate local openspec/ files (pure Go)"`
-	Archive  SpecArchiveCmd  `cmd:"" help:"Validate and archive a completed OpenSpec change into openspec/specs/"`
+	List     SpecListCmd     `cmd:"" help:"Показать список спецификаций из control-plane"`
+	Approve  SpecApproveCmd  `cmd:"" help:"Подтвердить спецификацию по точному SHA-256 и ревизии"`
+	Validate SpecValidateCmd `cmd:"" help:"Строго проверить локальные файлы openspec/ (чистый Go)"`
+	Archive  SpecArchiveCmd  `cmd:"" help:"Проверить и архивировать завершенное изменение OpenSpec в openspec/specs/"`
 }
 
 type SpecValidateCmd struct {
-	Dir    string `default:"." help:"Repository root containing openspec/"`
-	Change string `help:"Optional single change name under openspec/changes/"`
+	Dir    string `default:"." help:"Корень репозитория с каталогом openspec/"`
+	Change string `help:"Необязательное имя одного изменения в openspec/changes/"`
 }
 
 func (c *SpecValidateCmd) Run(cli *CLI) error {
@@ -321,17 +322,17 @@ func (c *SpecValidateCmd) Run(cli *CLI) error {
 	}
 	if len(issues) > 0 {
 		for _, is := range issues {
-			fmt.Fprintln(cli.stderr(), "INVALID:", is.String())
+			fmt.Fprintln(cli.stderr(), "ОШИБКА:", is.String())
 		}
-		return fmt.Errorf("openspec validation failed with %d issue(s)", len(issues))
+		return fmt.Errorf("проверка OpenSpec завершилась с ошибками (%d)", len(issues))
 	}
 	fmt.Fprintln(cli.stdout(), "openspec validation OK")
 	return nil
 }
 
 type SpecArchiveCmd struct {
-	Change string `arg:"" help:"Change name under openspec/changes/"`
-	Dir    string `default:"." help:"Repository root containing openspec/"`
+	Change string `arg:"" help:"Имя изменения в openspec/changes/"`
+	Dir    string `default:"." help:"Корень репозитория с каталогом openspec/"`
 }
 
 func (c *SpecArchiveCmd) Run(cli *CLI) error {
@@ -339,7 +340,7 @@ func (c *SpecArchiveCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cli.stdout(), "Archived change to:", dst)
+	fmt.Fprintln(cli.stdout(), "Изменение архивировано в:", dst)
 	return nil
 }
 
@@ -355,9 +356,9 @@ func (c *SpecListCmd) Run(cli *CLI) error {
 }
 
 type SpecApproveCmd struct {
-	Slug string `arg:"" help:"Spec slug"`
-	SHA  string `required:"" help:"Expected current_sha256"`
-	Rev  int64  `required:"" help:"Expected revision"`
+	Slug string `arg:"" help:"Slug спецификации"`
+	SHA  string `required:"" help:"Ожидаемый current_sha256"`
+	Rev  int64  `required:"" help:"Ожидаемая ревизия"`
 }
 
 func (c *SpecApproveCmd) Run(cli *CLI) error {
@@ -373,13 +374,13 @@ func (c *SpecApproveCmd) Run(cli *CLI) error {
 }
 
 type ProposalCmd struct {
-	List    ProposalListCmd    `cmd:"" help:"List proposals"`
-	Approve ProposalApproveCmd `cmd:"" help:"Approve a pending proposal by exact SHA-256"`
-	Reject  ProposalRejectCmd  `cmd:"" help:"Reject a pending proposal by exact SHA-256"`
+	List    ProposalListCmd    `cmd:"" help:"Показать список предложений"`
+	Approve ProposalApproveCmd `cmd:"" help:"Подтвердить ожидающее предложение по точному SHA-256"`
+	Reject  ProposalRejectCmd  `cmd:"" help:"Отклонить ожидающее предложение по точному SHA-256"`
 }
 
 type ProposalListCmd struct {
-	Status string `default:"pending" help:"Filter status: pending, approved, rejected"`
+	Status string `default:"pending" help:"Фильтр по статусу: pending, approved, rejected"`
 }
 
 func (c *ProposalListCmd) Run(cli *CLI) error {
@@ -392,8 +393,8 @@ func (c *ProposalListCmd) Run(cli *CLI) error {
 }
 
 type ProposalApproveCmd struct {
-	ID  string `arg:"" help:"Proposal ID"`
-	SHA string `required:"" help:"Expected blob_sha256"`
+	ID  string `arg:"" help:"Идентификатор предложения"`
+	SHA string `required:"" help:"Ожидаемый blob_sha256"`
 }
 
 func (c *ProposalApproveCmd) Run(cli *CLI) error {
@@ -408,9 +409,9 @@ func (c *ProposalApproveCmd) Run(cli *CLI) error {
 }
 
 type ProposalRejectCmd struct {
-	ID     string `arg:"" help:"Proposal ID"`
-	SHA    string `required:"" help:"Expected blob_sha256"`
-	Reason string `help:"Optional rejection rationale"`
+	ID     string `arg:"" help:"Идентификатор предложения"`
+	SHA    string `required:"" help:"Ожидаемый blob_sha256"`
+	Reason string `help:"Необязательная причина отклонения"`
 }
 
 func (c *ProposalRejectCmd) Run(cli *CLI) error {
@@ -429,18 +430,18 @@ func (c *ProposalRejectCmd) Run(cli *CLI) error {
 }
 
 type WorktreeCmd struct {
-	Prepare WorktreePrepareCmd `cmd:"" help:"Create a dedicated git worktree with SDD session binding"`
-	Phase   WorktreePhaseCmd   `cmd:"" help:"Update the SDD phase of an existing worktree and refresh .context/brief.md"`
+	Prepare WorktreePrepareCmd `cmd:"" help:"Создать отдельный git worktree с привязкой к SDD-сессии"`
+	Phase   WorktreePhaseCmd   `cmd:"" help:"Обновить SDD-фазу существующего worktree и пересобрать .context/brief.md"`
 }
 
 type WorktreePrepareCmd struct {
-	Repo       string `required:"" help:"Path to base git repository"`
-	Branch     string `required:"" help:"New branch name for the task worktree"`
-	BaseRef    string `default:"HEAD" help:"Base commit or branch"`
-	Dir        string `default:"/workspace/worktrees" help:"Parent directory for worktrees"`
-	Phase      string `default:"implement" enum:"spec,implement,review" help:"SDD phase"`
-	Spec       string `help:"Spec slug to pin from control-plane"`
-	PinnedPath string `help:"Relative path of frozen spec file inside repo"`
+	Repo       string `required:"" help:"Путь к базовому git-репозиторию"`
+	Branch     string `required:"" help:"Имя новой ветки для worktree задачи"`
+	BaseRef    string `default:"HEAD" help:"Базовый коммит или ветка"`
+	Dir        string `default:"/workspace/worktrees" help:"Родительский каталог для worktree"`
+	Phase      string `default:"implement" enum:"spec,implement,review" help:"Фаза SDD"`
+	Spec       string `help:"Slug спецификации для закрепления из control-plane"`
+	PinnedPath string `help:"Относительный путь к замороженному файлу спецификации в репозитории"`
 	Actor      string `env:"SDD_ACTOR_ID" default:"dev"`
 }
 
@@ -458,13 +459,13 @@ func (c *WorktreePrepareCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Prepared SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", res.TargetDir, res.Binding.Phase, res.Binding.SpecSlug, res.Binding.SpecApproved)
+	fmt.Fprintf(cli.stdout(), "Подготовлен SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", res.TargetDir, res.Binding.Phase, res.Binding.SpecSlug, res.Binding.SpecApproved)
 	return nil
 }
 
 type WorktreePhaseCmd struct {
-	Dir   string `default:"." help:"Worktree directory to update"`
-	Phase string `arg:"" enum:"spec,implement,review" help:"Target SDD phase: spec, implement, or review"`
+	Dir   string `default:"." help:"Каталог worktree для обновления"`
+	Phase string `arg:"" enum:"spec,implement,review" help:"Целевая фаза SDD: spec, implement или review"`
 }
 
 func (c *WorktreePhaseCmd) Run(cli *CLI) error {
@@ -472,17 +473,17 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Updated SDD worktree phase: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
+	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
 	return nil
 }
 
 type ChatCmd struct {
-	Agent    string `help:"Interactive agent CLI to launch: agy, codex, or pigo (defaults to saved preference)"`
-	Dir      string `default:"." help:"Worktree directory to run the agent in"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
-	HarnessD string `help:"Path to harnessd binary (auto-detected next to ctx)"`
-	HookBin  string `help:"Path to harness-hook binary (auto-detected next to ctx)"`
-	NoAutoD  bool   `help:"Do not auto-start harnessd if socket is missing"`
+	Agent    string `help:"Интерактивный агент CLI для запуска: agy, codex или pigo (по умолчанию из настроек)"`
+	Dir      string `default:"." help:"Каталог worktree для запуска агента"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	HarnessD string `help:"Путь к бинарному файлу harnessd (определяется автоматически рядом с ctx)"`
+	HookBin  string `help:"Путь к бинарному файлу harness-hook (определяется автоматически рядом с ctx)"`
+	NoAutoD  bool   `help:"Не запускать harnessd автоматически, если сокет отсутствует"`
 }
 
 func (c *ChatCmd) Run(cli *CLI) error {
@@ -503,7 +504,7 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Launching %s in %s (harnessd=%s, control-plane=%s)\n", cmd.Path, cmd.Dir, c.Sock, cfg.ControlPlaneURL)
+	fmt.Fprintf(cli.stdout(), "Запуск %s в %s (harnessd=%s, control-plane=%s)\n", cmd.Path, cmd.Dir, c.Sock, cfg.ControlPlaneURL)
 	if cli.in != nil {
 		cmd.Stdin = cli.in
 	} else {
@@ -515,16 +516,16 @@ func (c *ChatCmd) Run(cli *CLI) error {
 }
 
 type TuiCmd struct {
-	Repo        string `default:"." help:"Repository or worktree directory"`
-	Agent       string `help:"Default interactive agent CLI override (agy, codex, pigo)"`
-	Sock        string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"harnessd Unix socket path"`
-	HarnessD    string `help:"Path to harnessd binary"`
-	HookBin     string `help:"Path to harness-hook binary"`
-	NoAutoD     bool   `help:"Do not auto-start harnessd when launching agents"`
-	Headless    bool   `hidden:"" help:"Run headless smoke initialization for automated tests"`
-	OpenTUI     bool   `name:"opentui" help:"Launch the OpenTUI workspace preview"`
-	OpenTUIDir  string `name:"opentui-dir" env:"SDD_OPENTUI_DIR" help:"Directory of the OpenTUI client"`
-	BridgeStdio bool   `hidden:"" help:"Serve the OpenTUI bridge protocol on stdio"`
+	Repo        string `default:"." help:"Каталог репозитория или worktree"`
+	Agent       string `help:"Переопределение интерактивного агента CLI по умолчанию (agy, codex, pigo)"`
+	Sock        string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	HarnessD    string `help:"Путь к бинарному файлу harnessd"`
+	HookBin     string `help:"Путь к бинарному файлу harness-hook"`
+	NoAutoD     bool   `help:"Не запускать harnessd автоматически при запуске агентов"`
+	Headless    bool   `hidden:"" help:"Запустить headless-инициализацию для автоматических тестов"`
+	OpenTUI     bool   `name:"opentui" help:"Запустить рабочее пространство OpenTUI"`
+	OpenTUIDir  string `name:"opentui-dir" env:"SDD_OPENTUI_DIR" help:"Каталог клиента OpenTUI"`
+	BridgeStdio bool   `hidden:"" help:"Обслуживать протокол bridge OpenTUI через stdio"`
 }
 
 func (c *TuiCmd) Run(cli *CLI) error {
@@ -543,7 +544,7 @@ func (c *TuiCmd) Run(cli *CLI) error {
 	if c.OpenTUI || c.BridgeStdio {
 		return c.runOpenTUI(cli, cfg, inFile, outFile)
 	}
-	return workbench.Run(workbench.Config{
+	err = workbench.Run(workbench.Config{
 		ControlPlaneURL:   cfg.ControlPlaneURL,
 		Token:             cli.Token,
 		RepoDir:           c.Repo,
@@ -555,19 +556,23 @@ func (c *TuiCmd) Run(cli *CLI) error {
 		HookBin:           c.HookBin,
 		NoAutoDaemon:      c.NoAutoD,
 	}, inFile, outFile, c.Headless)
+	if errors.Is(err, workbench.ErrNoTTY) {
+		_, _ = io.WriteString(cli.stderr(), conciseUsage)
+	}
+	return err
 }
 
-const conciseUsage = `ctx - sdd-harness developer CLI
+const conciseUsage = `ctx - CLI разработчика sdd-harness
 
-Quick workflow:
-  ctx                     Launch interactive Operator TUI (TTY)
-  ctx start <slug>        Create feat/<slug> worktree + OpenSpec skeleton
-  ctx next [--run|--json] Show or run the single recommended next step
-  ctx go                  Launch your default coding agent wired to harnessd
+Быстрый старт:
+  ctx                     Запустить интерактивный Operator TUI (TTY)
+  ctx start <slug>        Создать worktree feat/<slug> и каркас OpenSpec
+  ctx next [--run|--json] Показать или выполнить рекомендуемый следующий шаг
+  ctx go                  Запустить агента по умолчанию с подключением к harnessd
 
-Additional commands:
+Дополнительные команды:
   status, sync, search, spec, proposal, worktree, chat, tui
-Run "ctx --help" for full flags and subcommands.
+Выполните "ctx --help", чтобы увидеть полный список флагов и подкоманд.
 `
 
 func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
@@ -586,16 +591,24 @@ func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	cli.out = out
 	cli.errOut = errOut
 
+	var exited bool
+	var exitCode int
 	parser, err := kong.New(&cli,
 		kong.Name("ctx"),
-		kong.Description("sdd-harness developer CLI"),
+		kong.Description("CLI разработчика sdd-harness"),
 		kong.Writers(out, errOut),
-		kong.Exit(func(int) {}),
+		kong.Exit(func(code int) {
+			exited = true
+			exitCode = code
+		}),
 	)
 	if err != nil {
 		return err
 	}
 	kctx, err := parser.Parse(args)
+	if exited && exitCode == 0 {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -604,7 +617,7 @@ func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 
 func main() {
 	if err := runCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "ошибка: %v\n", err)
 		os.Exit(1)
 	}
 }

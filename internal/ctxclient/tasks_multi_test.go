@@ -139,7 +139,7 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 	archRepo := ManagedRepo{Name: "rint-docs", Path: archDir, Role: RepoRoleArchitecture}
 	codeRepo := ManagedRepo{Name: "service-api", Path: codeDir, Role: RepoRoleCode, DefaultBaseRef: "main"}
 
-	// Create task in analytics repo with Cyrillic title and external ticket key.
+	// Создаем задачу в репозитории аналитики с кириллическим названием и внешним ключом тикета.
 	created, err := CreateRepoTask(ctx, nil, CreateRepoTaskOptions{
 		Repo:           analyticsRepo,
 		Title:          "Привязка к задаче",
@@ -159,7 +159,7 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 		t.Fatalf("expected valid analytics openspec change, got issues: %v", issues)
 	}
 
-	// Verify session.json linkage fields in analytics repo.
+	// Проверяем поля привязки в session.json репозитория аналитики.
 	aSess, err := LoadSessionBinding(analyticsDir)
 	if err != nil {
 		t.Fatalf("LoadSessionBinding analytics: %v", err)
@@ -168,7 +168,7 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 		t.Fatalf("unexpected analytics session linkage: %+v", aSess)
 	}
 
-	// Create task in architecture repo too.
+	// Создаем задачу также в репозитории архитектуры.
 	if _, err := CreateRepoTask(ctx, nil, CreateRepoTaskOptions{
 		Repo:    archRepo,
 		Title:   "Схема взаимодействия",
@@ -177,7 +177,7 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 		t.Fatalf("CreateRepoTask architecture: %v", err)
 	}
 
-	// DiscoverManagedTasks lists all repos and their describing tasks.
+	// DiscoverManagedTasks перечисляет все репозитории и их описывающие задачи.
 	discovered := DiscoverManagedTasks(ctx, []ManagedRepo{analyticsRepo, archRepo, codeRepo}, "")
 	foundAnalytics, foundArch, foundCode := false, false, false
 	for _, it := range discovered {
@@ -195,7 +195,7 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 		t.Fatalf("expected analytics, architecture, and code tasks discovered, got: %+v", discovered)
 	}
 
-	// Transition analytics task to code implementation.
+	// Переводим задачу аналитики в реализацию кода.
 	wtParent := filepath.Join(t.TempDir(), "wts")
 	trans, err := TransitionTaskToImplement(ctx, nil, TransitionTaskOptions{
 		SourceDir:     analyticsDir,
@@ -223,7 +223,7 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 		t.Fatalf("expected linked task docs materialized into .context/materials/, got 0")
 	}
 
-	// Verify code worktree session preserves linkage metadata and .context/materials/ contains linked doc.
+	// Проверяем, что сессия worktree кода сохраняет метаданные привязки и .context/materials/ содержит связанный документ.
 	cSess, err := LoadSessionBinding(trans.WorktreeDir)
 	if err != nil {
 		t.Fatalf("LoadSessionBinding code worktree: %v", err)
@@ -258,7 +258,7 @@ func TestTransitionCodeSpecToImplementValidatesOpenSpec(t *testing.T) {
 		t.Fatalf("CreateRepoTask code: %v", err)
 	}
 
-	// Break spec.md to verify validation blocks transition with actionable issues.
+	// Повреждаем spec.md, чтобы убедиться, что валидация блокирует переход с понятными замечаниями.
 	specFile := filepath.Join(created.ChangeDir, "specs", created.Slug, "spec.md")
 	validSpec, err := os.ReadFile(specFile)
 	if err != nil {
@@ -282,7 +282,7 @@ func TestTransitionCodeSpecToImplementValidatesOpenSpec(t *testing.T) {
 		t.Fatalf("expected phase to remain spec when blocked, got %s", sessAfterBlock.Phase)
 	}
 
-	// Restore valid spec and verify transition succeeds.
+	// Восстанавливаем валидную спецификацию и проверяем успешный переход.
 	if err := os.WriteFile(specFile, validSpec, 0o644); err != nil {
 		t.Fatal(err)
 	}

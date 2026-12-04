@@ -11,7 +11,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// ReconcileSummary reports the outcome of a publication retry/reconciliation sweep.
+// ReconcileSummary сообщает итог прохода повторной публикации и согласования.
 type ReconcileSummary struct {
 	Attempted int
 	Confirmed int
@@ -19,9 +19,9 @@ type ReconcileSummary struct {
 	Blocked   int
 }
 
-// ReconcilePendingPublications retries all pending or degraded publication intents
-// independently of source change detection. It enforces fail-closed secret scanning
-// before every remote write and records only sanitized errors.
+// ReconcilePendingPublications повторно пытается опубликовать все ожидающие или деградировавшие намерения публикации
+// независимо от обнаружения изменений в источнике. Перед каждой удаленной записью выполняет fail-closed сканирование секретов
+// и фиксирует только очищенные ошибки.
 func ReconcilePendingPublications(
 	ctx context.Context,
 	repo store.Repository,
@@ -50,7 +50,7 @@ func ReconcilePendingPublications(
 			continue
 		}
 
-		// Fail-closed secret check before remote publication.
+		// Fail-closed проверка на секреты перед удаленной публикацией.
 		if scanner == nil {
 			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "secret scanner unavailable")
 			summary.Blocked++
@@ -91,9 +91,9 @@ func ReconcilePendingPublications(
 	return summary, errors.Join(errs...)
 }
 
-// ReconcileAuthoritativeProjections periodically republishes the latest authoritative
-// sanitized version for every owned URI so eventual convergence heals delayed older
-// remote writes without claiming strong remote conditional-write fencing.
+// ReconcileAuthoritativeProjections периодически повторно публикует последнюю авторитетную
+// очищенную версию для каждого принадлежащего URI, чтобы итоговая сходимость исправляла задержанные старые
+// удаленные записи без заявления о строгом удаленном условном fencing.
 func ReconcileAuthoritativeProjections(
 	ctx context.Context,
 	repo store.Repository,
@@ -105,7 +105,7 @@ func ReconcileAuthoritativeProjections(
 		return &ReconcileSummary{}, nil
 	}
 	if _, err := ReconcilePendingPublications(ctx, repo, ov, scanner, 200); err != nil {
-		// Continue attempting convergence for remaining owned URIs.
+		// Продолжить попытки сходимости для оставшихся принадлежащих URI.
 	}
 
 	owners, err := rel.ListURIOwnership(ctx)

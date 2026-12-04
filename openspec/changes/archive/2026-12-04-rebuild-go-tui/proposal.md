@@ -1,12 +1,12 @@
-# Rebuild the default Go task workbench
+# Пересборка стандартного Go-стенда задач
 
-Status: approved. Supersedes the incremental implementation strategy in `improve-go-tui-experience`; carries forward its behavioral parity, migration export release, and verified handoff safety contracts. `simplify-ux`, `task-context-assembly`, `task-team-workspace`, and `reading-windows` were reconciled and archived first.
+Статус: утверждено. Заменяет инкрементальную стратегию реализации из `improve-go-tui-experience`; переносит ее поведенческий паритет, миграционный релиз с экспортом и проверенные контракты безопасности передачи управления. Изменения `simplify-ux`, `task-context-assembly`, `task-team-workspace` и `reading-windows` были согласованы и архивированы первыми.
 
-## Why
-The operator needs one place to choose a task, inspect its evidence and take the next SDD action. A visual refresh of the current model leaves two competing owners of the terminal: the workbench and an embedded conversation. The replacement owns task navigation; an explicitly selected local client owns interactive agent work.
+## Зачем
+Оператору нужно единое место, где можно выбрать задачу, проверить ее доказательства и выполнить следующее действие SDD. Визуальное обновление текущей модели оставляет двух конкурирующих владельцев терминала: рабочий стенд и встроенную переписку. Заменяющее решение владеет навигацией по задачам; явно выбранный локальный клиент владеет интерактивной работой агента.
 
-## What changes
-Build a new Go/Charm v2 presentation from scratch, not a reskin, fork, or OpenTUI port. Keep the existing workflow services, CLI contracts, hook adapters and on-disk state. Change only the default Go presentation; the optional OpenTUI preview retains its own behavior.
+## Что изменяется
+Построить новое представление на Go и Charm v2 с нуля, а не рескин, форк или порт OpenTUI. Сохранить существующие сервисы рабочих процессов, контракты CLI, адаптеры хуков и состояние на диске. Изменить только стандартное Go-представление; опциональный предпросмотр OpenTUI сохраняет собственное поведение.
 
-## Precedence
-Target the reconciled post-improve-go-tui-experience baseline, not a competing removal of the same chat requirement. That approved change owns behavioral parity, the chat migration and its tui-cli delta. This proposal replaces its incremental implementation strategy only upon separate approval; do not build two production workbenches. Before implementation record owner agreement to reconcile simplify-ux first, carry forward the improve change contracts and use this rebuild to deliver the final UI. Archive improve only once its gates and scenarios are satisfied, then rebase and archive this delta last. If owners cannot agree or baseline changes, stop for spec review. Neither proposal substitutes for evidence of a shipped migration release.
+## Приоритет и порядок
+Ориентироваться на согласованную базовую линию после `improve-go-tui-experience`, а не на конкурирующее удаление того же требования по чату. То утвержденное изменение владеет поведенческим паритетом, миграцией чата и своей дельтой `tui-cli`. Данное предложение заменяет его инкрементальную стратегию реализации только после отдельного утверждения; нельзя строить два промышленных рабочих стенда. До начала реализации зафиксировать согласие владельцев сначала согласовать `simplify-ux`, перенести контракты изменения `improve` и использовать данную пересборку для поставки финального UI. Архивировать `improve` только после выполнения всех его ограничений и сценариев, затем перебазировать и архивировать данную дельту последней. Если владельцы не могут договориться или базовая линия меняется, остановиться на пересмотр спецификации. Ни одно из этих предложений не заменяет свидетельств выпущенного миграционного релиза.

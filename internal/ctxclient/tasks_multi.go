@@ -16,7 +16,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// TaskStage represents the explicit 5-stage SDD pipeline shown in the TUI.
+// TaskStage представляет явный 5-этапный конвейер SDD, отображаемый в TUI.
 type TaskStage string
 
 const (
@@ -27,16 +27,16 @@ const (
 	StageDone   TaskStage = "DONE"
 )
 
-// WorkspaceTaskItem represents one active task or worktree across the managed multi-repo portfolio.
+// WorkspaceTaskItem представляет одну активную задачу или worktree в управляемом мультирепозиторном портфеле.
 type WorkspaceTaskItem struct {
-	ID             string // stable unique key (canonical workDir + "::" + changeName)
+	ID             string // стабильный уникальный ключ (канонический workDir + "::" + changeName)
 	Title          string
 	Slug           string
 	TaskKey        string
 	RepoName       string
 	RepoRole       string // analytics | architecture | code
 	RepoPath       string
-	WorkDir        string // worktree dir (code) or repo dir (analytics/architecture)
+	WorkDir        string // директория worktree (code) или директория репозитория (analytics/architecture)
 	Branch         string
 	IsMain         bool
 	DirtyCount     int
@@ -54,7 +54,7 @@ type WorkspaceTaskItem struct {
 	Session        *harness.SessionBinding
 }
 
-// CreateRepoTaskOptions configures creating a task/OpenSpec change inside any managed repository.
+// CreateRepoTaskOptions настраивает создание задачи/изменения OpenSpec в любом управляемом репозитории.
 type CreateRepoTaskOptions struct {
 	Repo           ManagedRepo
 	Title          string
@@ -67,7 +67,7 @@ type CreateRepoTaskOptions struct {
 	Actor          string
 }
 
-// CreateRepoTaskResult describes the created task, work directory, and persisted session binding.
+// CreateRepoTaskResult описывает созданную задачу, рабочую директорию и сохраненную привязку сессии.
 type CreateRepoTaskResult struct {
 	Slug        string
 	TaskKey     string
@@ -80,7 +80,7 @@ type CreateRepoTaskResult struct {
 	Binding     harness.SessionBinding
 }
 
-// TransitionTaskOptions configures transitioning a task into code implementation.
+// TransitionTaskOptions настраивает перевод задачи в реализацию кода.
 type TransitionTaskOptions struct {
 	SourceDir     string
 	ChangeName    string
@@ -92,7 +92,7 @@ type TransitionTaskOptions struct {
 	ValidateFirst bool
 }
 
-// TransitionTaskResult summarizes a completed or blocked transition to implementation.
+// TransitionTaskResult описывает завершенный или заблокированный переход к реализации.
 type TransitionTaskResult struct {
 	WorktreeDir      string
 	Branch           string
@@ -103,7 +103,7 @@ type TransitionTaskResult struct {
 	ValidationIssues []openspec.Issue
 }
 
-// ComputeTaskStage maps worktree/repo state into one of the 5 explicit SDD pipeline stages.
+// ComputeTaskStage отображает состояние worktree/репозитория на один из 5 явных этапов конвейера SDD.
 func ComputeTaskStage(role string, phase contracts.SDDPhase, change *OpenSpecChangeInfo, dirtyCount int, checksPassed bool) TaskStage {
 	if role == RepoRoleAnalytics || role == RepoRoleArchitecture {
 		if change == nil {
@@ -150,9 +150,9 @@ func ComputeTaskStage(role string, phase contracts.SDDPhase, change *OpenSpecCha
 	}
 }
 
-// CreateRepoTask creates a task/OpenSpec change inside any configured managed repository
-// (`analytics`, `architecture`, or `code`) with Cyrillic-safe slug transliteration and
-// persisted task linkage metadata in `.context/session.json` and `proposal.md`.
+// CreateRepoTask создает задачу/изменение OpenSpec в любом настроенном управляемом репозитории
+// (`analytics`, `architecture` или `code`) с безопасной для кириллицы транслитерацией slug и
+// сохранением метаданных привязки задачи в `.context/session.json` и `proposal.md`.
 func CreateRepoTask(ctx context.Context, client *Client, opts CreateRepoTaskOptions) (*CreateRepoTaskResult, error) {
 	repo, err := NormalizeManagedRepo(opts.Repo)
 	if err != nil {
@@ -257,7 +257,7 @@ func CreateRepoTask(ctx context.Context, client *Client, opts CreateRepoTaskOpti
 		return nil, err
 	}
 
-	// Embed task linkage metadata into proposal.md so multi-task repos retain per-change linkage.
+	// Встраиваем метаданные привязки задачи в proposal.md, чтобы многозадачные репозитории сохраняли привязку для каждого изменения.
 	if err := annotateProposalLinkage(filepath.Join(changeDir, "proposal.md"), taskKey, repo, opts.TaskURI, targetRepoPath); err != nil {
 		return nil, err
 	}
@@ -313,11 +313,11 @@ func CreateRepoTask(ctx context.Context, client *Client, opts CreateRepoTaskOpti
 	}, nil
 }
 
-// TransitionTaskToImplement transitions either:
-//  1. A code worktree from phase=spec to phase=implement after validating its OpenSpec change, OR
-//  2. An analytics/architecture repository task into a linked worktree in the target code repository,
-//     preserving task linkage metadata and materializing the linked task document + context pack
-//     into .context/materials/.
+// TransitionTaskToImplement выполняет один из двух переходов:
+//  1. Переводит worktree кода из phase=spec в phase=implement после валидации его изменения OpenSpec, ИЛИ
+//  2. Переводит задачу репозитория analytics/architecture в связанный worktree целевого репозитория кода,
+//     сохраняя метаданные привязки задачи и материализуя связанный документ задачи и пакет контекста
+//     в .context/materials/.
 func TransitionTaskToImplement(ctx context.Context, client *Client, opts TransitionTaskOptions) (*TransitionTaskResult, error) {
 	sourceDir := strings.TrimSpace(opts.SourceDir)
 	if sourceDir == "" {
@@ -357,8 +357,8 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		targetPhase = contracts.PhaseImplement
 	}
 
-	// Determine whether this is a cross-repo transition (analytics/architecture -> code)
-	// or an in-place code worktree transition (spec -> implement).
+	// Определяем, является ли это межрепозиторным переходом (analytics/architecture -> code)
+	// или переходом на месте в worktree кода (spec -> implement).
 	targetRepoPath := strings.TrimSpace(opts.TargetRepo.Path)
 	if targetRepoPath == "" && sourceSession != nil {
 		targetRepoPath = strings.TrimSpace(sourceSession.TargetRepoPath)
@@ -371,7 +371,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 	if targetRepoPath != "" {
 		canonTarget := canonicalPath(targetRepoPath)
 		if sourceRole == RepoRoleAnalytics || sourceRole == RepoRoleArchitecture || canonTarget != sourceDir {
-			// Check if sourceDir is already a worktree of targetRepoPath.
+			// Проверяем, не является ли sourceDir уже worktree репозитория targetRepoPath.
 			isWorktreeOfTarget := false
 			if wts, err := ListWorktrees(ctx, canonTarget, ""); err == nil {
 				for _, wt := range wts {
@@ -387,7 +387,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		}
 	}
 
-	// Case 1: In-place code worktree spec -> implement transition.
+	// Случай 1: переход spec -> implement на месте в worktree кода.
 	if !isCrossRepo {
 		if opts.ValidateFirst && changeName != "" {
 			if issues := openspec.ValidateChange(sourceDir, changeName); len(issues) > 0 {
@@ -412,7 +412,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		}, nil
 	}
 
-	// Case 2: Cross-repo analytics/architecture -> code repository transition.
+	// Случай 2: межрепозиторный переход analytics/architecture -> репозиторий кода.
 	targetRepoInput := opts.TargetRepo
 	if strings.TrimSpace(targetRepoInput.Path) == "" {
 		targetRepoInput.Path = targetRepoPath
@@ -425,7 +425,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		return nil, fmt.Errorf("invalid target code repository: %w", err)
 	}
 
-	// Extract task linkage metadata from source session and/or proposal.md.
+	// Извлекаем метаданные привязки задачи из исходной сессии и/или proposal.md.
 	taskKey := ""
 	taskTitle := ""
 	taskRepoName := filepath.Base(sourceDir)
@@ -495,7 +495,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		taskDocPath = filepath.ToSlash(filepath.Join("openspec", "changes", sourceChange.Name, "proposal.md"))
 	}
 
-	// Validate source OpenSpec if requested and present.
+	// Валидируем исходный OpenSpec, если запрошено и изменение присутствует.
 	if opts.ValidateFirst && sourceChange != nil {
 		if issues := openspec.ValidateChange(sourceDir, sourceChange.Name); len(issues) > 0 {
 			return &TransitionTaskResult{
@@ -517,7 +517,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		}
 	}
 
-	// Activate existing code worktree for feat/<slug> if it already exists, otherwise create it.
+	// Активируем существующий worktree кода для feat/<slug>, если он уже есть, иначе создаем новый.
 	var targetWorktree string
 	var binding harness.SessionBinding
 	existingWTs, _ := ListWorktrees(ctx, targetRepo.Path, "")
@@ -572,7 +572,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		}
 	}
 
-	// Ensure code worktree has the OpenSpec change (copying from source change if available, or scaffolding).
+	// Гарантируем наличие изменения OpenSpec в worktree кода (копируя исходное изменение при наличии или создавая каркас).
 	dstChangeDir := filepath.Join(targetWorktree, "openspec", "changes", slug)
 	if _, statErr := os.Stat(dstChangeDir); os.IsNotExist(statErr) {
 		if sourceChange != nil && sourceChange.Dir != "" {
@@ -615,7 +615,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 			return nil, e
 		}
 	}
-	// Build materials: linked task document(s) + best-effort control-plane context pack.
+	// Собираем материалы: связанные документы задачи + best-effort пакет контекста от control-plane.
 	var materials []harness.ContextMaterial
 	if taskDocPath != "" {
 		srcDocAbs := filepath.Join(taskRepoPath, filepath.FromSlash(taskDocPath))
@@ -648,7 +648,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 	cpMaterials := fetchContextMaterials(ctx, client, targetWorktree, slug, taskTitle, branch)
 	materials = append(materials, cpMaterials...)
 
-	// Resolve local OpenSpec spec body/SHA if valid.
+	// Определяем тело и SHA локальной спецификации OpenSpec, если она валидна.
 	specBody := ""
 	if sSlug, sTitle, sSHA, sBody, ok := resolveNamedLocalOpenSpec(targetWorktree, slug); ok {
 		if binding.SpecSlug != sSlug || binding.SpecSHA256 != sSHA {
@@ -709,7 +709,7 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 		return nil, fmt.Errorf("save target session binding: %w", err)
 	}
 
-	// Record target code repo linkage back on the source session if present.
+	// Записываем обратную привязку целевого репозитория кода в исходную сессию, если она есть.
 	if sourceSession != nil && sourceSession.TargetRepoPath == "" {
 		sourceSession.TargetRepoPath = targetRepo.Path
 		_ = SaveSessionBinding(sourceDir, *sourceSession)
@@ -725,9 +725,9 @@ func TransitionTaskToImplement(ctx context.Context, client *Client, opts Transit
 	}, nil
 }
 
-// DiscoverManagedTasks scans all managed repositories (`analytics`, `architecture`, `code`)
-// and returns a unified list of WorkspaceTaskItem entries surfacing each repository's
-// worktrees, active changes, describing tasks, stage badges, and checklist progress.
+// DiscoverManagedTasks сканирует все управляемые репозитории (`analytics`, `architecture`, `code`)
+// и возвращает единый список записей WorkspaceTaskItem с worktree, активными изменениями,
+// описывающими задачами, бейджами этапов и прогрессом чек-листов каждого репозитория.
 func DiscoverManagedTasks(ctx context.Context, repos []ManagedRepo, sockPath string) []WorkspaceTaskItem {
 	var items []WorkspaceTaskItem
 	seenID := make(map[string]bool)
@@ -861,10 +861,10 @@ func DiscoverManagedTasks(ctx context.Context, repos []ManagedRepo, sockPath str
 			continue
 		}
 
-		// Code repository: discover all git worktrees.
+		// Репозиторий кода: обнаруживаем все git worktree.
 		wts, err := ListWorktrees(ctx, repo.Path, sockPath)
 		if err != nil {
-			// Fallback if directory is not a git repo yet.
+			// Фоллбэк, если директория еще не является git-репозиторием.
 			sess, _ := LoadSessionBinding(repo.Path)
 			changes, _ := ListOpenSpecChanges(repo.Path)
 			active := ResolveActiveChange(repo.Path, "", sess, changes)
@@ -881,9 +881,9 @@ func DiscoverManagedTasks(ctx context.Context, repos []ManagedRepo, sockPath str
 		}
 	}
 
-	// Deterministic ordering: linked feature worktrees & analytics/arch tasks first, then main worktrees, sorted by repo+title.
+	// Детерминированный порядок: сначала связанные feature worktree и задачи analytics/arch, затем основные worktree, с сортировкой по repo+title.
 	sort.SliceStable(items, func(i, j int) bool {
-		// Keep non-main code worktrees and analytics/arch tasks ahead of bare main repos without active change.
+		// Держим неосновные worktree кода и задачи analytics/arch выше пустых основных репозиториев без активного изменения.
 		iScore := itemPriority(items[i])
 		jScore := itemPriority(items[j])
 		if iScore != jScore {

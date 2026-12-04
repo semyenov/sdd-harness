@@ -1,32 +1,32 @@
 ## ADDED Requirements
 
-### Requirement: Independent default Go task workbench
-The default interactive workbench SHALL use a newly implemented Go presentation and existing workflow operations; only explicit OpenTUI selection SHALL launch the unchanged preview. The Go UI SHALL contain no embedded conversation or prompt submission route.
+### Requirement: Независимый стандартный Go-стенд задач
+Стандартный интерактивный рабочий стенд SHALL использовать заново реализованное Go-представление и существующие операции рабочих процессов; только явный выбор OpenTUI SHALL запускать неизмененный предпросмотр. Go UI SHALL NOT содержать встроенную переписку или маршрут отправки промпта.
 
-#### Scenario: Choose default or preview
-- **WHEN** an operator invokes `ctx tui` or explicitly invokes `ctx tui --opentui`
-- **THEN** the former opens Go Home without requiring Bun and the latter invokes the existing preview launcher; failure of either does not silently select the other.
+#### Scenario: Выбор стандартного интерфейса или предпросмотра
+- **WHEN** оператор запускает `ctx tui` или явно запускает `ctx tui --opentui`
+- **THEN** первый открывает Go Home без требования Bun, а второй вызывает существующий лаунчер предпросмотра; сбой любого из них не выбирает молча другой вариант.
 
-#### Scenario: Follow a task through review
-- **GIVEN** two tasks in different worktrees
-- **WHEN** the operator opens one task, checks its spec and checklist, runs its checks, then navigates back while checks complete
-- **THEN** detail shows the selected stage and next action, Back restores focus and results belong only to the originating task. Team and System remain reachable without changing that task binding.
+#### Scenario: Сопровождение задачи до ревью
+- **GIVEN** две задачи в разных worktree
+- **WHEN** оператор открывает одну задачу, проверяет ее спецификацию и чеклист, запускает ее проверки, а затем возвращается назад, пока проверки завершаются
+- **THEN** детальный экран показывает выбранную стадию и следующее действие, Back восстанавливает фокус, а результаты относятся только к исходной задаче. Разделы Team и System остаются доступными без изменения привязки этой задачи.
 
-### Requirement: Verified local terminal handoff
-The chooser SHALL identify the selected task, worktree, exact change and availability of Codex, agy and pigo. Handoff SHALL require explicit matching session bindings, fresh required context, an installed executable and verified required hooks. Discovery guesses MUST NOT authorize launch.
+### Requirement: Проверенная передача управления локальному терминалу
+Окно выбора SHALL указывать выбранную задачу, worktree, точное изменение и доступность Codex, agy и pigo. Передача управления SHALL требовать явных совпадающих привязок сессии, свежего обязательного контекста, установленного исполняемого файла и проверенных обязательных хуков. Предположения обнаружения MUST NOT авторизовывать запуск.
 
-#### Scenario: Block unsafe or unavailable launch
-- **WHEN** the executable is missing, a binding is missing, ambiguous or stale, harness setup fails, or required SessionStart/BeforeTurn delivery lacks a verified equivalent (including for pigo)
-- **THEN** no client starts; display the specific reason and allow repair or another eligible choice without altering task ownership.
+#### Scenario: Блокировка небезопасного или недоступного запуска
+- **WHEN** исполняемый файл отсутствует, привязка отсутствует, неоднозначна или устарела, настройка harness завершается сбоем или обязательная доставка `SessionStart`/`BeforeTurn` не имеет проверенного эквивалента (включая `pigo`)
+- **THEN** ни один клиент не запускается; отображается конкретная причина и предоставляется возможность исправления или выбора другого подходящего клиента без изменения принадлежности задачи.
 
-#### Scenario: Restore terminal after local client
-- **WHEN** the operator confirms an eligible client
-- **THEN** launch with existing SDD hooks in the bound worktree, giving the child the terminal; on spawn failure, cancellation or exit restore the workbench, show outcome and refresh originating state without submitting a turn or automatically retrying.
+#### Scenario: Восстановление терминала после локального клиента
+- **WHEN** оператор подтверждает подходящий клиент
+- **THEN** выполняется запуск с существующими SDD-хуками в привязанном worktree с передачей терминала дочернему процессу; при ошибке запуска, отмене или выходе рабочий стенд восстанавливается, отображает исход и обновляет состояние исходной задачи без отправки хода и без автоматического повтора.
 
-### Requirement: Reversible cutover without chat data migration
-Replacement rollout SHALL preserve task, worktree and session metadata, shared clients and the separate export window required by improve-go-tui-experience.
+### Requirement: Обратимое переключение без миграции данных чата
+Выкатка замены SHALL сохранять метаданные задач, worktree и сессий, общие клиенты и отдельное окно экспорта, требуемое изменением `improve-go-tui-experience`.
 
-#### Scenario: Replace and roll back the default
-- **GIVEN** operators have had the documented migration release and export opportunity and parity tests pass
-- **WHEN** the rebuilt binary is deployed and then reverted to the prior migration release
-- **THEN** the same task bindings and session owners remain readable without conversion or automatic resume and explicit preview routing remains unchanged.
+#### Scenario: Замена и откат клиента по умолчанию
+- **GIVEN** операторы получили задокументированный миграционный релиз и возможность экспорта, а тесты паритета пройдены
+- **WHEN** пересобранный бинарный файл развертывается, а затем выполняется откат к предыдущему миграционному релизу
+- **THEN** те же привязки задач и владельцы сессий остаются читаемыми без конвертации и автоматического возобновления, а явная маршрутизация предпросмотра остается без изменений.

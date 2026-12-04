@@ -23,8 +23,8 @@ var (
 	ErrWorktreeDirty = errors.New("worktree has uncommitted changes")
 )
 
-// WorktreeInfo combines native `git worktree list --porcelain` metadata with
-// local SDD session, drift, git status, and harnessd socket health.
+// WorktreeInfo объединяет метаданные нативного `git worktree list --porcelain` с
+// локальной сессией SDD, дрейфом, статусом git и состоянием сокета harnessd.
 type WorktreeInfo struct {
 	Path       string
 	Branch     string
@@ -38,7 +38,7 @@ type WorktreeInfo struct {
 	HarnessdOK bool
 }
 
-// PrepareWorktreeOptions configures creating a new SDD-bound git worktree.
+// PrepareWorktreeOptions настраивает создание нового git worktree, привязанного к SDD.
 type PrepareWorktreeOptions struct {
 	Repo       string
 	Branch     string
@@ -50,13 +50,13 @@ type PrepareWorktreeOptions struct {
 	Actor      string
 }
 
-// PrepareWorktreeResult reports the prepared worktree path and session binding.
+// PrepareWorktreeResult сообщает путь к подготовленному worktree и привязку сессии.
 type PrepareWorktreeResult struct {
 	TargetDir string
 	Binding   harness.SessionBinding
 }
 
-// LoadSessionBinding reads <worktreeRoot>/.context/session.json if present.
+// LoadSessionBinding читает <worktreeRoot>/.context/session.json, если файл существует.
 func LoadSessionBinding(worktreeRoot string) (*harness.SessionBinding, error) {
 	p := filepath.Join(worktreeRoot, ".context", "session.json")
 	raw, err := os.ReadFile(p)
@@ -70,7 +70,7 @@ func LoadSessionBinding(worktreeRoot string) (*harness.SessionBinding, error) {
 	return &b, nil
 }
 
-// SaveSessionBinding writes <worktreeRoot>/.context/session.json ensuring .context/ is git-excluded.
+// SaveSessionBinding записывает <worktreeRoot>/.context/session.json, гарантируя исключение .context/ из git.
 func SaveSessionBinding(worktreeRoot string, b harness.SessionBinding) error {
 	if err := harness.EnsureGitExclude(worktreeRoot, ".context/"); err != nil {
 		return err
@@ -86,8 +86,8 @@ func SaveSessionBinding(worktreeRoot string, b harness.SessionBinding) error {
 	return os.WriteFile(filepath.Join(ctxDir, "session.json"), append(raw, '\n'), 0o600)
 }
 
-// ListWorktrees discovers git worktrees via `git -C <repoDir> worktree list --porcelain`
-// and enriches each entry with .context/session.json, brief drift, dirty count, and harnessd health.
+// ListWorktrees обнаруживает git worktree через `git -C <repoDir> worktree list --porcelain`
+// и обогащает каждую запись данными .context/session.json, дрейфом брифа, числом изменений и статусом harnessd.
 func ListWorktrees(ctx context.Context, repoDir, sockPath string) ([]WorktreeInfo, error) {
 	if strings.TrimSpace(repoDir) == "" {
 		repoDir = "."
@@ -169,8 +169,8 @@ func enrichWorktree(ctx context.Context, wt *WorktreeInfo) {
 	}
 }
 
-// PrepareWorktree creates a new linked git worktree, fetches optional spec metadata from
-// control-plane, materializes .context/, and writes .context/session.json.
+// PrepareWorktree создает новый связанный git worktree, загружает опциональные метаданные спецификации из
+// control-plane, материализует .context/ и записывает .context/session.json.
 func PrepareWorktree(ctx context.Context, client *Client, opts PrepareWorktreeOptions) (*PrepareWorktreeResult, error) {
 	if strings.TrimSpace(opts.Repo) == "" {
 		return nil, errors.New("repo path is required")
@@ -249,8 +249,8 @@ func PrepareWorktree(ctx context.Context, client *Client, opts PrepareWorktreeOp
 	}, nil
 }
 
-// UpdateWorktreePhase updates the worktree SDD phase in .context/session.json and
-// re-materializes .context/brief.md without corrupting git status.
+// UpdateWorktreePhase обновляет фазу SDD для worktree в .context/session.json и
+// повторно материализует .context/brief.md, не нарушая git status.
 func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harness.SessionBinding, error) {
 	return updateWorktreePhase(worktreeRoot, phase, "")
 }
@@ -335,14 +335,14 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 	return binding, nil
 }
 
-// LocalOpenSpecSHA256 returns the digest used to pin a named local OpenSpec change.
+// LocalOpenSpecSHA256 возвращает дайджест, используемый для закрепления именованного локального изменения OpenSpec.
 func LocalOpenSpecSHA256(worktreeRoot, changeName string) (string, bool) {
 	_, _, sha, _, ok := resolveNamedLocalOpenSpec(worktreeRoot, changeName)
 	return sha, ok
 }
 
-// resolveNamedLocalOpenSpec validates a specific active change under openspec/changes/<changeName>
-// and returns its combined capability spec body and SHA-256 digest.
+// resolveNamedLocalOpenSpec валидирует конкретное активное изменение в openspec/changes/<changeName>
+// и возвращает объединенное тело спецификации возможностей и дайджест SHA-256.
 func resolveNamedLocalOpenSpec(worktreeRoot, changeName string) (slug, title, sha, body string, ok bool) {
 	changeName = strings.TrimSpace(changeName)
 	if changeName == "" || changeName == "archive" || strings.Contains(changeName, "/") || strings.Contains(changeName, "\\") {
@@ -377,8 +377,8 @@ func resolveNamedLocalOpenSpec(worktreeRoot, changeName string) (slug, title, sh
 	return changeName, "OpenSpec change: " + changeName, store.HashBytes([]byte(combined)), combined, true
 }
 
-// resolveValidLocalOpenSpec finds the first valid active change under openspec/changes/
-// (excluding archive/) so switching a worktree to implement binds an approved spec SHA-256.
+// resolveValidLocalOpenSpec находит первое валидное активное изменение в openspec/changes/
+// (исключая archive/), чтобы при переключении worktree в implement привязывался утвержденный SHA-256 спецификации.
 func resolveValidLocalOpenSpec(worktreeRoot string) (slug, title, sha, body string, ok bool) {
 	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
 	entries, err := os.ReadDir(changesDir)
@@ -400,8 +400,8 @@ func resolveValidLocalOpenSpec(worktreeRoot string) (slug, title, sha, body stri
 	return "", "", "", "", false
 }
 
-// SyncWorktreeContext fetches the pinned (or explicitly requested) spec from control-plane,
-// clears SpecDrifted, updates .context/session.json, and re-materializes .context/{brief.md,spec.md}.
+// SyncWorktreeContext загружает закрепленную (или явно запрошенную) спецификацию из control-plane,
+// сбрасывает SpecDrifted, обновляет .context/session.json и повторно материализует .context/{brief.md,spec.md}.
 func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, specSlug string) (*harness.SessionBinding, error) {
 	absRoot, err := filepath.Abs(worktreeRoot)
 	if err != nil {
@@ -473,8 +473,8 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 	return binding, nil
 }
 
-// fetchContextMaterials requests a hybrid Task Context Pack from control-plane (best-effort)
-// and adapts it into harness.ContextMaterial items for .context/materials/ materialization.
+// fetchContextMaterials запрашивает гибридный пакет контекста задачи у control-plane (best-effort)
+// и адаптирует его в элементы harness.ContextMaterial для материализации в .context/materials/.
 func fetchContextMaterials(ctx context.Context, client *Client, worktreeRoot, specSlug, specTitle, branch string) []harness.ContextMaterial {
 	if client == nil || strings.TrimSpace(client.BaseURL) == "" {
 		return nil
@@ -514,7 +514,7 @@ func deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch string) string {
 	if b := strings.TrimSpace(branch); b != "" && b != "main" && b != "master" && b != "HEAD" {
 		parts = append(parts, strings.NewReplacer("/", " ", "-", " ", "_", " ").Replace(b))
 	}
-	// Pull title / first lines from active openspec/changes/*/proposal.md if present.
+	// Извлекаем заголовок / первые строки из активного openspec/changes/*/proposal.md, если он есть.
 	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
 	if entries, err := os.ReadDir(changesDir); err == nil {
 		for _, e := range entries {
@@ -542,8 +542,8 @@ func deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch string) string {
 	return q
 }
 
-// RemoveWorktree safely removes a linked git worktree after verifying it is not the main
-// worktree and checking for uncommitted changes unless forceDirty is true.
+// RemoveWorktree безопасно удаляет связанный git worktree после проверки, что это не основной
+// worktree, и проверки отсутствия незафиксированных изменений, если не задан forceDirty.
 func RemoveWorktree(ctx context.Context, repoDir, targetPath string, forceDirty bool) error {
 	if strings.TrimSpace(targetPath) == "" {
 		return errors.New("worktree path is required")

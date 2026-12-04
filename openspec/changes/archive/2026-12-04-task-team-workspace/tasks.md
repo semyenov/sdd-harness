@@ -1,8 +1,8 @@
-# Tasks
-- [x] Russian task-first navigation and session restoration
-- [x] Team search, material reading and review queue
-- [x] Versioned identity, shared pins and local material preparation
-- [x] Task-linked proposals, review and recoverable publication
-- [x] Verify two actors and checkouts, offline and concurrency scenarios
+# Задачи
+- [x] Русскоязычная задачно-ориентированная навигация и восстановление сессии
+- [x] Поиск по Team, чтение материалов и очередь ревью
+- [x] Версионированная идентичность, общие закрепления и локальная подготовка материалов
+- [x] Предложения, привязанные к задачам, ревью и восстанавливаемая публикация
+- [x] Верификация сценариев с двумя акторами и копиями репозитория, офлайном и конкурентностью
 
-Verified with terminal frames at 64 and 120 columns, two actors across Git clones, an offline snapshot, concurrent decisions, publication retry, and a disposable PostgreSQL 17 cluster. Publication tests use an OpenViking test publisher.
+Проверено с терминальными фреймами шириной 64 и 120 столбцов, двумя акторами в разных Git-клонах, офлайн-снимком, конкурентными решениями, повтором публикации и временным кластером PostgreSQL 17. В тестах публикации используется тестовый публикатор OpenViking.

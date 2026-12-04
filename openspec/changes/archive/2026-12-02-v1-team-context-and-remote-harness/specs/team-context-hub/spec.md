@@ -2,75 +2,75 @@
 
 ## ADDED Requirements
 
-### Requirement: Git Repository Sync and Spec Discovery
-The `control-plane` SHALL synchronize registered Git repositories using the native `git` CLI and River periodic unique jobs, recording exact `repo`, `branch`, `path`, and `commit_sha` provenance for every allowlisted file and discovering OpenSpec bundles under `openspec/`.
+### Requirement: Синхронизация Git-репозиториев и обнаружение спецификаций
+`control-plane` SHALL синхронизировать зарегистрированные Git-репозитории с использованием нативного CLI `git` и периодических уникальных задач River, фиксируя точное происхождение `repo`, `branch`, `path` и `commit_sha` для каждого разрешенного файла и обнаруживая пакеты OpenSpec в каталоге `openspec/`.
 
-#### Scenario: New Git commit updates spec and emits drift event
-- **GIVEN** a registered Git source containing `openspec/specs/auth/spec.md` with an approved `spec_sha256`
-- **WHEN** a new commit modifies `openspec/specs/auth/spec.md` and the River Git sync job runs
-- **THEN** `control-plane` stores the new blob and `material_version` with the exact `commit_sha`, publishes the updated Markdown to `viking://resources/specs/auth/`, updates the spec revision, and appends a `spec.updated` event to PostgreSQL `events` triggering `pg_notify`
+#### Scenario: Новый коммит Git обновляет спецификацию и порождает событие дрейфа
+- **GIVEN** зарегистрированный источник Git, содержащий `openspec/specs/auth/spec.md` с утвержденным `spec_sha256`
+- **WHEN** новый коммит изменяет `openspec/specs/auth/spec.md` и выполняется задача синхронизации Git в River
+- **THEN** `control-plane` сохраняет новый blob и `material_version` с точным `commit_sha`, публикует обновленный Markdown в `viking://resources/specs/auth/`, обновляет ревизию спецификации и добавляет событие `spec.updated` в таблицу `events` PostgreSQL, вызывая `pg_notify`
 
-#### Scenario: Concurrent sync requests are deduplicated
-- **GIVEN** a Git sync job is already queued or running for repository `service-a`
-- **WHEN** another sync is requested via `POST /api/v1/sources/sync` or the periodic schedule
-- **THEN** River uniqueness constraints prevent duplicate concurrent execution for `service-a`
+#### Scenario: Одновременные запросы синхронизации дедуплицируются
+- **GIVEN** задача синхронизации Git уже стоит в очереди или выполняется для репозитория `service-a`
+- **WHEN** запрашивается еще одна синхронизация через `POST /api/v1/sources/sync` или периодическое расписание
+- **THEN** ограничения уникальности River предотвращают дублирующее параллельное выполнение для `service-a`
 
-### Requirement: Confluence Data Center Synchronization
-The `control-plane` SHALL synchronize configured Confluence Data Center spaces or root pages using internal HTTPS URLs, PAT or Basic authentication, optional custom CA certificates, and `body.view` conversion to GitHub Flavored Markdown via `html-to-markdown/v2`.
+### Requirement: Синхронизация Confluence Data Center
+`control-plane` SHALL синхронизировать настроенные пространства или корневые страницы Confluence Data Center по внутренним HTTPS URL с аутентификацией PAT или Basic, опциональными пользовательскими сертификатами CA и преобразованием `body.view` в GitHub Flavored Markdown через `html-to-markdown/v2`.
 
-#### Scenario: Confluence DC page update is synced with version provenance
-- **GIVEN** a Confluence Data Center source configured with PAT authentication and a custom CA bundle
-- **WHEN** page `12345` advances from version `4` to version `5`
-- **THEN** `control-plane` fetches `body.view`, converts it to Markdown preserving tables and code blocks, records `page_id=12345` and `version=5` in `material_versions`, and updates `viking://resources/confluence/<space>/12345.md`
+#### Scenario: Обновление страницы Confluence DC синхронизируется с происхождением версии
+- **GIVEN** источник Confluence Data Center, настроенный с PAT-аутентификацией и пользовательским CA bundle
+- **WHEN** страница `12345` обновляется с версии `4` до версии `5`
+- **THEN** `control-plane` запрашивает `body.view`, преобразует его в Markdown с сохранением таблиц и блоков кода, записывает `page_id=12345` и `version=5` в `material_versions` и обновляет `viking://resources/confluence/<space>/12345.md`
 
-#### Scenario: Confluence DC outage preserves last verified snapshot
-- **GIVEN** page `12345` was previously synchronized
-- **WHEN** Confluence Data Center returns `503` or times out during periodic sync
-- **THEN** `control-plane` records `last_error` on the source without deleting or corrupting existing `material_versions` or OpenViking resources, and River retries with backoff
+#### Scenario: Сбой Confluence DC сохраняет последний подтвержденный снимок
+- **GIVEN** страница `12345` была ранее синхронизирована
+- **WHEN** Confluence Data Center возвращает `503` или превышает таймаут во время периодической синхронизации
+- **THEN** `control-plane` записывает `last_error` в источнике без удаления или повреждения существующих `material_versions` или ресурсов OpenViking, а River повторяет попытку с backoff
 
-### Requirement: Fail-Closed Secret Scanning and PII Redaction
-Before persisting or publishing any synced document or proposal into `viking://resources/`, `control-plane` MUST scan the content with `gitleaks/v8/detect` and redact configured PII patterns (Russian INN, OGRN, SNILS, passport, 20-digit account, payment card, email, phone).
+### Requirement: Отказобезопасное сканирование секретов и редакция PII
+Перед сохранением или публикацией любого синхронизированного документа или предложения в `viking://resources/` сервис `control-plane` MUST просканировать содержимое с помощью `gitleaks/v8/detect` и отредактировать настроенные шаблоны PII (российские ИНН, ОГРН, СНИЛС, паспорт, 20-значный счет, платежная карта, email, телефон).
 
-#### Scenario: Secret detected blocks OpenViking ingestion
-- **GIVEN** a synced file or agent proposal containing a private key or bearer API token
-- **WHEN** `control-plane` validates the payload prior to ingestion
-- **THEN** ingestion fails closed, the raw content is NOT written to OpenViking or `blobs`, and a redacted audit event records the rule ID and source path without the secret value
+#### Scenario: Обнаруженный секрет блокирует загрузку в OpenViking
+- **GIVEN** синхронизированный файл или предложение агента, содержащие приватный ключ или bearer API-токен
+- **WHEN** `control-plane` проверяет полезную нагрузку перед загрузкой
+- **THEN** загрузка завершается с отказом (fail-closed), сырое содержимое НЕ записывается в OpenViking или `blobs`, а отредактированное событие аудита фиксирует идентификатор правила и путь источника без значения секрета
 
-#### Scenario: PII is masked before publication
-- **GIVEN** a Confluence page containing a 12-digit INN and an email address
-- **WHEN** `control-plane` ingests the page
-- **THEN** both values are replaced with deterministic redaction placeholders in the stored Markdown and OpenViking resource
+#### Scenario: PII маскируется перед публикацией
+- **GIVEN** страница Confluence, содержащая 12-значный ИНН и адрес email
+- **WHEN** `control-plane` загружает страницу
+- **THEN** оба значения заменяются детерминированными заполнителями редакции в сохраненном Markdown и ресурсе OpenViking
 
-### Requirement: Proposal Governance and Explicit SHA-256 Approval
-Agents MUST NOT write directly to shared `viking://resources/` paths. Agent-authored findings, decisions, or spec-delta notes MUST enter as `pending` proposals and move into `viking://resources/team/` only after an `admin` approves the exact `sha256`.
+### Requirement: Управление предложениями и явное утверждение по SHA-256
+Агенты MUST NOT писать напрямую в общие пути `viking://resources/`. Находки, решения или заметки `spec_delta`, созданные агентами, MUST поступать как предложения в статусе `pending` и переходить в `viking://resources/team/` только после утверждения точного `sha256` ролью `admin`.
 
-#### Scenario: Agent proposes a team decision via MCP and admin approves exact hash
-- **GIVEN** an authenticated agent calls MCP tool `sdd_propose_note`
-- **WHEN** the proposal is created with `blob_sha256 = H1`
-- **THEN** it is NOT visible in `viking://resources/team/` until an `admin` calls `POST /api/v1/proposals/{id}/approve` with `expected_sha256 = H1`, which publishes it to `viking://resources/team/decisions/` and emits a `context.updated` SSE event
+#### Scenario: Агент предлагает командное решение через MCP, и администратор утверждает точный хеш
+- **GIVEN** аутентифицированный агент вызывает MCP-инструмент `sdd_propose_note`
+- **WHEN** создается предложение с `blob_sha256 = H1`
+- **THEN** оно НЕ отображается в `viking://resources/team/` до тех пор, пока `admin` не вызовет `POST /api/v1/proposals/{id}/approve` с `expected_sha256 = H1`, что публикует его в `viking://resources/team/decisions/` и порождает SSE-событие `context.updated`
 
-#### Scenario: Stale hash or revision approval is rejected
-- **GIVEN** a spec or proposal whose current revision or `sha256` differs from the caller's request
-- **WHEN** `POST /api/v1/specs/{slug}/approve` or `POST /api/v1/proposals/{id}/approve` is called with stale values
-- **THEN** `control-plane` returns HTTP `409 Conflict` with the current revision and makes no state change
+#### Scenario: Утверждение с устаревшим хешем или ревизией отклоняется
+- **GIVEN** спецификация или предложение, чья текущая ревизия или `sha256` отличается от запроса вызывающего
+- **WHEN** `POST /api/v1/specs/{slug}/approve` или `POST /api/v1/proposals/{id}/approve` вызывается с устаревшими значениями
+- **THEN** `control-plane` возвращает HTTP `409 Conflict` с текущей ревизией и не вносит изменений в состояние
 
-### Requirement: Persistent SSE Replay and Multi-Role RBAC
-The `control-plane` SHALL expose an OpenAPI 3.1 API (Huma v2), a persistent SSE stream (`huma/v2/sse` at `/api/v1/events`), and Streamable HTTP MCP (`/mcp`), enforcing token authentication and `admin`/`member`/`viewer` RBAC.
+### Requirement: Постоянное воспроизведение SSE и многоролевой RBAC
+`control-plane` SHALL предоставлять OpenAPI 3.1 API (Huma v2), постоянный поток SSE (`huma/v2/sse` по `/api/v1/events`) и Streamable HTTP MCP (`/mcp`), обеспечивая токенную аутентификацию и RBAC для ролей `admin`/`member`/`viewer`.
 
-#### Scenario: Reconnecting client replays missed events after hub restart
-- **GIVEN** `control-plane` emitted events `seq 1..10`, restarted, and emitted `seq 11..12`
-- **WHEN** `harnessd` reconnects to `GET /api/v1/events` with `Last-Event-ID: 10`
-- **THEN** `control-plane` replays events `11` and `12` in order from PostgreSQL `events` before streaming live `LISTEN/NOTIFY` updates
+#### Scenario: Переподключающийся клиент воспроизводит пропущенные события после перезапуска хаба
+- **GIVEN** `control-plane` отправил события `seq 1..10`, перезапустился и отправил `seq 11..12`
+- **WHEN** `harnessd` переподключается к `GET /api/v1/events` с заголовком `Last-Event-ID: 10`
+- **THEN** `control-plane` воспроизводит события `11` и `12` по порядку из таблицы `events` PostgreSQL перед трансляцией живых обновлений `LISTEN/NOTIFY`
 
-#### Scenario: Viewer token is blocked from mutating endpoints
-- **GIVEN** an actor with role `viewer`
-- **WHEN** the actor calls any `POST`, `PUT`, `PATCH`, or `DELETE` endpoint under `/api/v1/`
-- **THEN** `control-plane` returns HTTP `403 Forbidden`
+#### Scenario: Токен viewer блокируется на мутирующих эндпоинтах
+- **GIVEN** актор с ролью `viewer`
+- **WHEN** актор вызывает любой `POST`, `PUT`, `PATCH` или `DELETE` эндпоинт в `/api/v1/`
+- **THEN** `control-plane` возвращает HTTP `403 Forbidden`
 
-### Requirement: Search Combining Exact IDs and Russian FTS
-The `control-plane` SHALL provide search across active `confirmed` and `team` materials combining PostgreSQL Russian `tsvector` ranking and `pg_trgm` matching for exact identifiers (such as `RISKINT-168` or spec slugs), excluding `revoked` or `private` materials.
+### Requirement: Поиск, сочетающий точные идентификаторы и русский FTS
+`control-plane` SHALL предоставлять поиск по активным материалам зон `confirmed` и `team`, сочетающий ранжирование русского `tsvector` в PostgreSQL и сопоставление `pg_trgm` для точных идентификаторов (таких как `RISKINT-168` или slug спецификаций), исключая материалы со статусом `revoked` или зоной `private`.
 
-#### Scenario: Exact ticket identifier ranks first alongside Russian query
-- **GIVEN** active materials mentioning `RISKINT-168` and Russian domain terms, plus a `revoked` material containing `RISKINT-168`
-- **WHEN** a `member` queries `GET /api/v1/search?q=RISKINT-168` or MCP `sdd_search_context`
-- **THEN** only active authorized materials are returned with exact identifier matches ranked first, and the `revoked` material is omitted
+#### Scenario: Точный идентификатор тикета ранжируется первым наряду с запросом на русском языке
+- **GIVEN** активные материалы, упоминающие `RISKINT-168` и доменные термины на русском языке, а также материал со статусом `revoked`, содержащий `RISKINT-168`
+- **WHEN** `member` выполняет запрос `GET /api/v1/search?q=RISKINT-168` или MCP `sdd_search_context`
+- **THEN** возвращаются только активные авторизованные материалы с точными совпадениями идентификаторов на первых позициях, а материал со статусом `revoked` исключен

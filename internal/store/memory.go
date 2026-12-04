@@ -11,14 +11,14 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
-// MemoryStore implements Repository in memory for fast deterministic unit and contract tests.
+// MemoryStore реализует Repository в памяти для быстрых детерминированных модульных и контрактных тестов.
 type MemoryStore struct {
 	pins        map[string]map[string]PinnedMaterial
 	mu          sync.RWMutex
 	actors      map[string]Actor
 	sources     map[string]Source
 	materials   map[string]MaterialRecord
-	specs       map[string]SpecRecord // keyed by slug
+	specs       map[string]SpecRecord // ключ -- slug
 	proposals   map[string]ProposalRecord
 	admissions  []contracts.Admission
 	events      []contracts.Event
@@ -27,7 +27,7 @@ type MemoryStore struct {
 	subs        map[int]chan int64
 	nextSubID   int
 
-	// Reliability state (Slices 1-3)
+	// Состояние надежности (срезы 1-3)
 	nowFn            func() time.Time
 	ownership        map[string]URIOwnership
 	intents          map[string]PublicationIntent
@@ -44,7 +44,7 @@ type MemoryStore struct {
 	nextPinID        int64
 }
 
-// NewMemoryStore creates an empty MemoryStore.
+// NewMemoryStore создает пустой MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
 		pins:             make(map[string]map[string]PinnedMaterial),
@@ -629,7 +629,7 @@ func (m *MemoryStore) ListAuditEvents(_ context.Context, filter AuditFilter) ([]
 	return out, nil
 }
 
-// AuditEvents returns a snapshot of recorded audit events (for tests).
+// AuditEvents возвращает снимок записанных событий аудита (для тестов).
 func (m *MemoryStore) AuditEvents() []contracts.AuditEvent {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

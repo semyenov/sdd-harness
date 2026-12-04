@@ -1,21 +1,8 @@
-# Tasks: Rebuild the Operator TUI
+# Задачи: Пересборка Operator TUI
 
-- [x] Build the new Bubble Tea application and task workspace behind
-  `tui.Run`. Cover startup, empty and offline states, focus, mouse, compact
-  layout, and back navigation. Verify with `go test ./internal/tui ./cmd/ctx`.
-- [x] Connect managed task discovery and creation, worktree switching, local
-  OpenSpec and Git, lifecycle transitions, and verification. Cover delayed
-  results, the analytics-to-code workflow, and confirmation targets. Verify
-  with `go test ./internal/tui ./internal/ctxclient ./internal/openspec`.
-- [x] Build embedded chat and the explicit external agent action. Cover
-  drafts, isolation, resume, cancellation during startup and streaming, and
-  state refresh. Verify with `go test -race ./internal/tui ./internal/ctxclient`.
-- [x] Build palette destinations for Team and System. Cover role enforcement,
-  exact-hash confirmation, conflict and secret-scan feedback, SSE replay, and
-  offline behavior. Verify with `go test -race ./internal/tui`.
-- [x] Validate the change with
-  `go run ./cmd/ctx spec validate --change simplify-ux`. Smoke test startup,
-  command search, back navigation, and quitting offline at 120x30, 80x24,
-  and 60x18.
-- [x] Run the unfiltered `go test -race ./...` before archive. The suite
-  passed in this checkout without excluding listener-dependent tests.
+- [x] Построить новое приложение Bubble Tea и рабочее пространство задачи за `tui.Run`. Покрыть запуск, пустое и офлайн-состояния, фокус, мышь, компактную разметку и возврат назад. Проверить с помощью `go test ./internal/tui ./cmd/ctx`.
+- [x] Подключить обнаружение и создание управляемых задач, переключение worktree, локальные OpenSpec и Git, переходы жизненного цикла и верификацию. Покрыть задержанные результаты, переход из аналитики в код и цели подтверждения. Проверить с помощью `go test ./internal/tui ./internal/ctxclient ./internal/openspec`.
+- [x] Реализовать встроенный чат и явное действие запуска внешнего агента. Покрыть черновики, изоляцию, возобновление разговора, отмену во время запуска и стриминга и обновление состояния. Проверить с помощью `go test -race ./internal/tui ./internal/ctxclient`.
+- [x] Реализовать экраны палитры команд для Team и System. Покрыть проверку ролей, подтверждение по точному хешу, обратную связь при конфликтах и сканировании секретов, воспроизведение SSE и офлайн-поведение. Проверить с помощью `go test -race ./internal/tui`.
+- [x] Провалидировать изменение с помощью `go run ./cmd/ctx spec validate --change simplify-ux`. Провести smoke-тест запуска, поиска команд, возврата назад и выхода в офлайне при 120x30, 80x24 и 60x18.
+- [x] Запустить полный `go test -race ./...` перед архивацией. Набор тестов прошел в этой копии репозитория без исключения тестов, зависящих от слушателей.

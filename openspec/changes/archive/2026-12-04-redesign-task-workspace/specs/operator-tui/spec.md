@@ -2,110 +2,110 @@
 
 ## ADDED Requirements
 
-### Requirement: Opt-In OpenTUI Task Workspace
-The project SHALL provide an opt-in OpenTUI client for the selected task with a transcript, composer, task picker, and specification, changes, and checks inspector. Local worktree and agent operations SHALL be performed through the Go CLI boundary.
+### Requirement: Опциональное рабочее пространство задач OpenTUI
+Проект SHALL предоставлять опциональный клиент OpenTUI для выбранной задачи с транскриптом, полем ввода, выборщиком задач и инспектором спецификации, изменений и проверок. Локальные операции с worktree и агентами SHALL выполняться через границу Go CLI.
 
-#### Scenario: Operator starts from the composer and discovers commands
-- **GIVEN** the client has selected its initial task
-- **WHEN** the operator opens the command palette with Ctrl+P or types a slash command in the focused homepage composer
-- **THEN** the client shows matching actions in place and executes the selected action locally. An ordinary prompt opens the task session, and Ctrl+O opens the separate task picker
+#### Scenario: Оператор начинает из поля ввода и находит команды
+- **GIVEN** клиент выбрал начальную задачу
+- **WHEN** оператор открывает палитру команд через Ctrl+P или вводит slash-команду в сфокусированном поле ввода на главном экране
+- **THEN** клиент показывает подходящие действия на месте и выполняет выбранное действие локально. Обычный промпт открывает сессию задачи, а Ctrl+O открывает отдельный выборщик задач
 
-#### Scenario: Operator finds a task and keeps context on resize
-- **GIVEN** multiple managed tasks and a terminal wide enough for a split view
-- **WHEN** the operator selects a task, opens its inspector, and resizes to a narrower terminal
-- **THEN** the selected task and inspector section stay visible, and the operator can return to the same transcript and composer with one Escape
+#### Scenario: Оператор находит задачу и сохраняет контекст при изменении размера
+- **GIVEN** несколько управляемых задач и терминал, достаточно широкий для разделенного вида
+- **WHEN** оператор выбирает задачу, открывает ее инспектор и сужает терминал
+- **THEN** выбранная задача и раздел инспектора остаются видимыми, а оператор может вернуться к тому же транскрипту и полю ввода одним нажатием Escape
 
-#### Scenario: Typing in the composer preserves navigation and draft state
-- **GIVEN** the composer has focus and contains a draft for task A
-- **WHEN** the operator types ordinary letters, switches to task B through the picker, and returns to A
-- **THEN** letters stay in the composer, each task has an independent draft, and the current focus is visible
+#### Scenario: Ввод текста в поле ввода сохраняет навигацию и состояние черновика
+- **GIVEN** поле ввода находится в фокусе и содержит черновик для задачи A
+- **WHEN** оператор вводит обычные буквы, переключается на задачу B через выборщик и возвращается к A
+- **THEN** буквы остаются в поле ввода, у каждой задачи есть независимый черновик, а текущий фокус виден
 
-#### Scenario: Operator switches, closes, and restores session tabs
-- **GIVEN** multiple task sessions are open with independent drafts or live operations
-- **WHEN** the operator cycles between tabs, closes one, and restores it
-- **THEN** the selected task changes without opening a picker, and restoring a tab recovers its draft, transcript, and latest activity
+#### Scenario: Оператор переключает, закрывает и восстанавливает вкладки сессий
+- **GIVEN** открыто несколько сессий задач с независимыми черновиками или активными операциями
+- **WHEN** оператор циклически переключает вкладки, закрывает одну и восстанавливает ее
+- **THEN** выбранная задача меняется без открытия выборщика, а восстановление вкладки возвращает ее черновик, транскрипт и последнюю активность
 
-#### Scenario: Operator reads a diff and inspects a finished tool call
-- **GIVEN** a task has a changed file and a tool invocation is streaming in the transcript
-- **WHEN** the operator opens the changed file or expands the completed tool row
-- **THEN** the file uses the main reading pane with additions and deletions distinguished, and the tool row expands its details without duplicating the invocation
+#### Scenario: Оператор читает дифф и изучает завершенный вызов инструмента
+- **GIVEN** у задачи есть измененный файл, а в транскрипте идет потоковый вызов инструмента
+- **WHEN** оператор открывает измененный файл или разворачивает завершенную строку инструмента
+- **THEN** файл открывается в основной панели чтения с различением добавлений и удалений, а строка инструмента раскрывает подробности без дублирования вызова
 
-#### Scenario: Operator creates a task and inspects its actual files
-- **GIVEN** a managed repository is available in the workspace
-- **WHEN** the operator creates a task, opens its specification, and toggles a checklist item
-- **THEN** the Go bridge creates the OpenSpec artifacts, returns the task as the active selection, and refreshes the specification and Git panes with that task's changes
+#### Scenario: Оператор создает задачу и просматривает ее реальные файлы
+- **GIVEN** в рабочем пространстве доступен управляемый репозиторий
+- **WHEN** оператор создает задачу, открывает ее спецификацию и переключает пункт чеклиста
+- **THEN** мост Go создает артефакты OpenSpec, возвращает задачу как активный выбор и обновляет панели спецификации и Git изменениями этой задачи
 
-#### Scenario: Operator opens documents and works through the checklist independently
-- **GIVEN** a selected OpenSpec task has documents and unchecked items in `tasks.md`
-- **WHEN** the operator opens Documents and then opens Checklist
-- **THEN** Documents offers files to read, Checklist offers items to toggle and shows progress, and the portfolio task picker lists tasks independently of both views
+#### Scenario: Оператор открывает документы и работает с чеклистом независимо
+- **GIVEN** у выбранной задачи OpenSpec есть документы и неотмеченные пункты в `tasks.md`
+- **WHEN** оператор открывает Documents, а затем открывает Checklist
+- **THEN** Documents предлагает файлы для чтения, Checklist предлагает пункты для переключения и показывает прогресс, а портфельный выборщик задач перечисляет задачи независимо от обоих представлений
 
-#### Scenario: Find a document by its parent directory
-- **GIVEN** multiple documents with the same basename in the selected task
-- **WHEN** the operator filters Documents by a directory, opens a match, and returns
-- **THEN** the filtered list and selection are restored, and Escape clears the filter before leaving Documents
+#### Scenario: Поиск документа по родительской директории
+- **GIVEN** несколько документов с одинаковым базовым именем в выбранной задаче
+- **WHEN** оператор фильтрует Documents по директории, открывает совпадение и возвращается
+- **THEN** отфильтрованный список и выделение восстанавливаются, а Escape очищает фильтр перед выходом из Documents
 
-#### Scenario: Background work finishes during navigation
-- **WHEN** a task operation fails after the operator switches tasks
-- **THEN** its error remains with the originating task and is discoverable in the task picker, including when its tab is closed
+#### Scenario: Фоновая работа завершается во время навигации
+- **WHEN** операция задачи завершается с ошибкой после того, как оператор переключил задачу
+- **THEN** ее ошибка остается у исходной задачи и видна в выборщике задач, в том числе когда ее вкладка закрыта
 
-#### Scenario: A late discovery reply respects a newer selection
-- **WHEN** task creation or transition triggers discovery and the operator selects another task before discovery returns
-- **THEN** the newer selection, draft, and open view remain active
+#### Scenario: Запоздалый ответ обнаружения уважает более новый выбор
+- **WHEN** создание или переход задачи запускает обнаружение, и оператор выбирает другую задачу до возврата ответа обнаружения
+- **THEN** более новый выбор, черновик и открытое представление остаются активными
 
-#### Scenario: Rerun a check from its output
-- **WHEN** the operator opens a step and invokes Ctrl+T in its output pane
-- **THEN** the workspace runs only this step, displays its reported result, exit code and elapsed time in place, and Escape returns to the selected step
+#### Scenario: Повторный запуск проверки из ее вывода
+- **WHEN** оператор открывает шаг и нажимает Ctrl+T в панели его вывода
+- **THEN** рабочее пространство запускает только этот шаг, отображает на месте его результат, код выхода и затраченное время, а Escape возвращает к выбранному шагу
 
-#### Scenario: Discover actions for the current view
-- **WHEN** the operator opens the command palette in Documents or in a check output
-- **THEN** the palette offers the document path filter or the available single-step run action for that view
+#### Scenario: Обнаружение действий для текущего представления
+- **WHEN** оператор открывает палитру команд в Documents или в выводе проверки
+- **THEN** палитра предлагает фильтр путей документов или доступное действие запуска одного шага для этого представления
 
-#### Scenario: An empty workspace leads to task creation
-- **WHEN** discovery succeeds with zero tasks
-- **THEN** the home panel offers task creation and opens the repository and title flow
+#### Scenario: Пустое рабочее пространство ведет к созданию задачи
+- **WHEN** обнаружение завершается успешно с нулем задач
+- **THEN** главная панель предлагает создание задачи и открывает поток выбора репозитория и ввода названия
 
-#### Scenario: Create a task without losing form entries
-- **GIVEN** one managed repository, creation opens the title field directly; with several, the operator chooses a repository
-- **WHEN** the operator returns to the repository picker or corrects a missing title
-- **THEN** the form retains the title, ticket, and rationale during the session, focuses the missing title on validation, and clears the draft after successful creation
+#### Scenario: Создание задачи без потери введенных данных формы
+- **GIVEN** при одном управляемом репозитории создание сразу открывает поле названия; при нескольких оператор выбирает репозиторий
+- **WHEN** оператор возвращается к выборщику репозиториев или исправляет отсутствующее название
+- **THEN** форма сохраняет название, тикет и обоснование на время сессии, переводит фокус на отсутствующее название при валидации и очищает черновик после успешного создания
 
-#### Scenario: Next action follows the current task
-- **WHEN** the operator invokes the next action
-- **THEN** specification issues open Documents, failed verification opens the failing output, and a completed verification opens Checks for review without rerunning the plan
+#### Scenario: Следующее действие следует за текущей задачей
+- **WHEN** оператор вызывает следующее действие
+- **THEN** проблемы спецификации открывают Documents, неуспешная верификация открывает вывод упавшего шага, а завершенная верификация открывает Checks для ревью без повторного запуска плана
 
-### Requirement: Task-Scoped Agent Turns
-The preview client SHALL associate messages, draft input, conversation identifiers, and operations with the selected task and associate each agent conversation identifier with its agent. Cancellation SHALL stop the operation through Go and report one terminal outcome.
+### Requirement: Ходы агента в контексте задачи
+Клиент предпросмотра SHALL связывать сообщения, черновик ввода, идентификаторы переписок и операции с выбранной задачей, а также связывать каждый идентификатор переписки агента с его агентом. Отмена SHALL останавливать операцию через Go и сообщать ровно один терминальный исход.
 
-#### Scenario: Background response stays with its task
-- **GIVEN** tasks A and B share one repository directory and A has a streaming turn
-- **WHEN** the operator selects B while A keeps producing events and later returns to A
-- **THEN** only A receives those events, B has its own conversation and draft, and cancelling from A ends A's operation
+#### Scenario: Фоновый ответ остается у своей задачи
+- **GIVEN** задачи A и B разделяют одну директорию репозитория, и у A выполняется потоковый ход
+- **WHEN** оператор выбирает B, пока A продолжает генерировать события, а позже возвращается к A
+- **THEN** только A получает эти события, у B своя переписка и черновик, а отмена из A завершает операцию A
 
-#### Scenario: Interrupted bridge leaves mutation outcome unknown
-- **GIVEN** the client has sent a mutation to the Go bridge and has not received its terminal outcome
-- **WHEN** the bridge exits and the client reconnects
-- **THEN** the client shows the unknown outcome, reloads affected task state, and waits for an explicit operator retry before resubmitting the mutation
+#### Scenario: Прерывание моста оставляет исход мутации неизвестным
+- **GIVEN** клиент отправил мутацию в мост Go и не получил ее терминальный исход
+- **WHEN** мост завершается и клиент переподключается
+- **THEN** клиент показывает неизвестный исход, перезагружает состояние затронутой задачи и ждет явного повторного запуска от оператора перед повторной отправкой мутации
 
-#### Scenario: Pi Go emits resumable embedded turns
-- **GIVEN** the harness-patched Pi Go executable is installed
-- **WHEN** an embedded turn runs and exposes its JSON session and text events
-- **THEN** the Go adapter consumes those events, stores the session reference for that task and agent, and wires hooks using the executable's project configuration path
+#### Scenario: Pi Go выдает возобновляемые встроенные ходы
+- **GIVEN** установлен пропатченный для harness исполняемый файл Pi Go
+- **WHEN** выполняется встроенный ход и выдает JSON-события сессии и текста
+- **THEN** адаптер Go потребляет эти события, сохраняет ссылку сессии для этой задачи и агента и подключает хуки через путь проектной конфигурации исполняемого файла
 
-### Requirement: Task-Scoped Transition and Verification Results
-The preview SHALL advance the exact selected and validated change. It SHALL show completion only when a passing full verification result matches the active task, plan digest, commit SHA, and pinned spec SHA.
+### Requirement: Переходы и результаты верификации в контексте задачи
+Предпросмотр SHALL продвигать точно выбранное и прошедшее валидацию изменение. Он SHALL показывать завершенность только тогда, когда успешный результат полной верификации соответствует активной задаче, дайджесту плана, SHA коммита и SHA закрепленной спецификации.
 
-#### Scenario: Transition pins the explicitly selected change
-- **GIVEN** the target worktree contains multiple valid OpenSpec changes, including one before the selected change in sort order
-- **WHEN** the operator advances the selected change to implementation
-- **THEN** the resulting worktree binding identifies the selected change and its digest
+#### Scenario: Переход закрепляет явно выбранное изменение
+- **GIVEN** целевой worktree содержит несколько валидных изменений OpenSpec, включая одно, идущее раньше выбранного в порядке сортировки
+- **WHEN** оператор продвигает выбранное изменение к реализации
+- **THEN** результирующая привязка worktree указывает именно выбранное изменение и его дайджест
 
-#### Scenario: An archived pinned change keeps its own specification visible
-- **GIVEN** a worktree is pinned to a former local change and contains a different active change
-- **WHEN** the operator opens the spec inspector for the pinned task
-- **THEN** the inspector shows its pinned materialized spec and omits the unrelated active change and checklist
+#### Scenario: Архивированное закрепленное изменение сохраняет видимость своей спецификации
+- **GIVEN** worktree закреплен за прежним локальным изменением и содержит другое активное изменение
+- **WHEN** оператор открывает инспектор спецификации для закрепленной задачи
+- **THEN** инспектор показывает ее закрепленную материализованную спецификацию и опускает несвязанное активное изменение и чеклист
 
-#### Scenario: Partial or stale checks do not complete the task
-- **GIVEN** a task with multiple checks and an active commit and pinned specification
-- **WHEN** the operator runs only one passing check, or a full run finishes after its commit, plan, or specification changes
-- **THEN** the results are displayed as partial or stale and the preview keeps the completion action unavailable
+#### Scenario: Частичные или устаревшие проверки не завершают задачу
+- **GIVEN** задача с несколькими проверками, активным коммитом и закрепленной спецификацией
+- **WHEN** оператор запускает только одну проходящую проверку или полный прогон завершается после изменения коммита, плана или спецификации
+- **THEN** результаты отображаются как частичные или устаревшие, и предпросмотр оставляет действие завершения недоступным

@@ -20,7 +20,7 @@ import (
 
 const RecoveryV1Version = "recovery.v1"
 
-// CursorCheckpoint is the durable SSE cursor + recovery state stored on the daemon's state volume.
+// CursorCheckpoint -- надежный курсор SSE и состояние восстановления, сохраняемые на томе состояния демона.
 type CursorCheckpoint struct {
 	ControlPlaneURL   string            `json:"control_plane_url"`
 	Epoch             string            `json:"epoch"`
@@ -28,20 +28,20 @@ type CursorCheckpoint struct {
 	RecoveryPending   bool              `json:"recovery_pending"`
 	PendingSnapshotID string            `json:"pending_snapshot_id,omitempty"`
 	PendingLeaseToken string            `json:"pending_lease_token,omitempty"`
-	PendingWork       map[string]string `json:"pending_work,omitempty"` // worktreeRoot -> pending summary
+	PendingWork       map[string]string `json:"pending_work,omitempty"` // worktreeRoot -> ожидающая сводка
 }
 
-// InstalledSnapshot represents the complete locally installed recovery.v1 state.
+// InstalledSnapshot представляет полное локально установленное состояние recovery.v1.
 type InstalledSnapshot struct {
 	Version    string                     `json:"version"`
 	SnapshotID string                     `json:"snapshot_id"`
 	Epoch      string                     `json:"epoch"`
 	Cursor     int64                      `json:"cursor"`
-	Items      map[string]map[string]any  `json:"items"` // "kind::uri" -> authoritative value
+	Items      map[string]map[string]any  `json:"items"` // "kind::uri" -> авторитетное значение
 	InstalledAt time.Time                 `json:"installed_at"`
 }
 
-// RecoveryError surfaces explicit protocol failures (426, 409 replay_gap, stream_reset, recovery_expired).
+// RecoveryError отражает явные ошибки протокола (426, 409 replay_gap, stream_reset, recovery_expired).
 type RecoveryError struct {
 	StatusCode int
 	Code       string
@@ -61,7 +61,7 @@ func (d *Daemon) snapshotStatePath() string {
 	return filepath.Join(d.cfg.StateDir, "recovery_snapshot.json")
 }
 
-// LoadCursorCheckpoint loads the durable cursor checkpoint scoped to control-plane.
+// LoadCursorCheckpoint загружает надежную контрольную точку курсора, привязанную к control-plane.
 func (d *Daemon) LoadCursorCheckpoint() (CursorCheckpoint, error) {
 	raw, err := os.ReadFile(d.cursorPath())
 	if err != nil {
@@ -83,7 +83,7 @@ func (d *Daemon) LoadCursorCheckpoint() (CursorCheckpoint, error) {
 	return cp, nil
 }
 
-// SaveCursorCheckpoint atomically writes and fsyncs the cursor checkpoint with 0600 permissions.
+// SaveCursorCheckpoint атомарно записывает и вызывает fsync для контрольной точки курсора с правами 0600.
 func (d *Daemon) SaveCursorCheckpoint(cp CursorCheckpoint) error {
 	if err := os.MkdirAll(d.cfg.StateDir, 0o700); err != nil {
 		return err
@@ -95,7 +95,7 @@ func (d *Daemon) SaveCursorCheckpoint(cp CursorCheckpoint) error {
 	return writeFileDurable(d.cursorPath(), append(raw, '\n'), 0o600)
 }
 
-// LoadInstalledSnapshot returns the last atomically installed recovery.v1 snapshot state.
+// LoadInstalledSnapshot возвращает последнее атомарно установленное состояние снимка recovery.v1.
 func (d *Daemon) LoadInstalledSnapshot() (*InstalledSnapshot, error) {
 	raw, err := os.ReadFile(d.snapshotStatePath())
 	if err != nil {
@@ -108,8 +108,8 @@ func (d *Daemon) LoadInstalledSnapshot() (*InstalledSnapshot, error) {
 	return &snap, nil
 }
 
-// ApplyEventEffectsDurably applies idempotent context/drift effects BEFORE advancing the cursor.
-// If any required materialization fails, it returns an error so the caller does NOT advance cursor.
+// ApplyEventEffectsDurably применяет идемпотентные эффекты контекста и дрейфа ДО продвижения курсора.
+// Если любая обязательная материализация завершается ошибкой, возвращается ошибка, чтобы вызывающий код НЕ продвигал курсор.
 func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Event) error {
 	if d.beforeEffectFail != nil {
 		if err := d.beforeEffectFail(ev); err != nil {
@@ -146,8 +146,8 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	return nil
 }
 
-// ProcessSSEStreamFrame validates an incoming recovery.v1 SSE frame (id, epoch, cursor monotonicity),
-// applies idempotent effects durably, and checkpoints the cursor ONLY after effects succeed.
+// ProcessSSEStreamFrame проверяет входящий кадр SSE recovery.v1 (id, epoch, монотонность курсора),
+// надежно применяет идемпотентные эффекты и сохраняет контрольную точку курсора ТОЛЬКО после успеха эффектов.
 func (d *Daemon) ProcessSSEStreamFrame(ctx context.Context, streamEpoch string, frame sse.Event) error {
 	idStr := strings.TrimSpace(frame.LastEventID)
 	if idStr == "" {
@@ -229,16 +229,16 @@ func (d *Daemon) ProcessSSEStreamFrame(ctx context.Context, streamEpoch string, 
 	return nil
 }
 
-// RunRecoverySnapshot executes full recovery.v1 snapshot acquisition, strict pagination validation,
-// atomic installation of the complete replacement state + recovery-pending checkpoint, and leased
-// replay handoff. If lease expires or validation fails, the previous state and cursor remain intact.
+// RunRecoverySnapshot выполняет полное получение снимка recovery.v1, строгую проверку пагинации,
+// атомарную установку полного замещающего состояния и контрольной точки recovery-pending, а также
+// передачу воспроизведения с арендой (leased replay handoff). При истечении аренды или сбое проверки предыдущее состояние и курсор остаются неизменными.
 func (d *Daemon) RunRecoverySnapshot(ctx context.Context) error {
 	base := strings.TrimRight(d.cfg.ControlPlaneURL, "/")
 	if base == "" {
 		return errors.New("control-plane URL not configured")
 	}
 
-	// 1. Create snapshot + bounded lease.
+	// 1. Создать снимок и ограниченную аренду (lease).
 	snapReqBody := []byte(`{"scope":"all"}`)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/recovery/snapshots", bytes.NewReader(snapReqBody))
 	if err != nil {
@@ -284,7 +284,7 @@ func (d *Daemon) RunRecoverySnapshot(ctx context.Context) error {
 		return errors.New("invalid recovery.v1 snapshot cursor")
 	}
 
-	// 2. Stage and strictly validate every page before touching installed state.
+	// 2. Буферизовать и строго проверить каждую страницу до изменения установленного состояния.
 	staged := make(map[string]map[string]any)
 	seenKeys := make(map[string]bool)
 	seenTokens := make(map[string]bool)
@@ -361,7 +361,7 @@ func (d *Daemon) RunRecoverySnapshot(ctx context.Context) error {
 				}
 				staged[key] = it.Value
 			case "deleted":
-				// Tombstone: ensure absent from complete replacement state.
+				// Маркер удаления (tombstone): гарантировать отсутствие в полном замещающем состоянии.
 				delete(staged, key)
 			default:
 				return fmt.Errorf("invalid recovery item state %q", it.State)
@@ -377,14 +377,14 @@ func (d *Daemon) RunRecoverySnapshot(ctx context.Context) error {
 		curToken = *page.NextPageToken
 	}
 
-	// 3. Crash hook before atomic install (tests verify no partial state or cursor change).
+	// 3. Хук падения до атомарной установки (тесты проверяют отсутствие частичного состояния и изменения курсора).
 	if d.beforeSnapshotInstallFail != nil {
 		if err := d.beforeSnapshotInstallFail(); err != nil {
 			return err
 		}
 	}
 
-	// 4. Atomically install complete replacement snapshot + recovery_pending checkpoint.
+	// 4. Атомарно установить полный замещающий снимок и контрольную точку recovery_pending.
 	if err := os.MkdirAll(d.cfg.StateDir, 0o700); err != nil {
 		return err
 	}
@@ -427,12 +427,12 @@ func (d *Daemon) RunRecoverySnapshot(ctx context.Context) error {
 		}
 	}
 
-	// 5. Perform leased replay handoff on GET /api/v1/events.
+	// 5. Выполнить передачу воспроизведения с арендой (leased replay handoff) через GET /api/v1/events.
 	return d.CompleteRecoveryHandoff(ctx, true)
 }
 
-// CompleteRecoveryHandoff validates and completes a pending recovery handoff using the stored
-// snapshot_id and lease_token. If once=true, replays backlog events and returns after handoff acceptance.
+// CompleteRecoveryHandoff проверяет и завершает ожидающую передачу восстановления с использованием сохраненных
+// snapshot_id и lease_token. Если once=true, воспроизводит накопленные события и возвращается после принятия handoff.
 func (d *Daemon) CompleteRecoveryHandoff(ctx context.Context, once bool) error {
 	d.mu.Lock()
 	cp := d.cursor
@@ -474,7 +474,7 @@ func (d *Daemon) CompleteRecoveryHandoff(ctx context.Context, once bool) error {
 		return errors.New("handoff response missing required recovery.v1 headers")
 	}
 
-	// Handoff accepted by server: clear recovery_pending so incremental processing may resume.
+	// Handoff принят сервером: сбросить recovery_pending, чтобы возобновить инкрементальную обработку.
 	cp.RecoveryPending = false
 	cp.PendingSnapshotID = ""
 	cp.PendingLeaseToken = ""

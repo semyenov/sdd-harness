@@ -1,4 +1,4 @@
-// Command harnessd runs the local Unix-socket SDD policy/context daemon inside agent-host.
+// Команда harnessd запускает локальный демон политик и контекста SDD на Unix-сокете внутри agent-host.
 package main
 
 import (

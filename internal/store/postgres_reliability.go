@@ -14,13 +14,13 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
-// SetClock overrides the clock used by PGStore for lease expiration checks (tests).
+// SetClock переопределяет часы, используемые PGStore для проверок истечения аренды (для тестов).
 func (s *PGStore) SetClock(fn func() time.Time) {
 	s.nowFn = fn
 }
 
-// SetBeforeCommitHook installs a test hook invoked inside write transactions right before commit
-// (used to pause transactions or inject commit failures in PostgreSQL integration tests).
+// SetBeforeCommitHook устанавливает тестовый хук, вызываемый внутри записывающих транзакций прямо перед коммитом
+// (используется для паузы транзакций или инъекции сбоев коммита в интеграционных тестах PostgreSQL).
 func (s *PGStore) SetBeforeCommitHook(fn func(ctx context.Context) error) {
 	s.beforeCommitFn = fn
 }
@@ -32,7 +32,7 @@ func (s *PGStore) now() time.Time {
 	return time.Now().UTC()
 }
 
-// lockStreamStateTx acquires the transaction-scoped ordering lock on stream_state (id=1).
+// lockStreamStateTx захватывает блокировку упорядочивания уровня транзакции на строке stream_state (id=1).
 func (s *PGStore) lockStreamStateTx(ctx context.Context, tx pgx.Tx) (StreamState, error) {
 	var st StreamState
 	err := tx.QueryRow(ctx, `
@@ -89,7 +89,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Idempotent deduplication by transition_key.
+	// Идемпотентная дедупликация по transition_key.
 	if in.TransitionKey != "" {
 		var intent PublicationIntent
 		err := tx.QueryRow(ctx, `
@@ -137,7 +137,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		}
 	}
 
-	// Lock or check URI ownership deterministically.
+	// Детерминированно заблокировать или проверить владение URI.
 	var own URIOwnership
 	ownErr := tx.QueryRow(ctx, `
 		SELECT viking_uri, source_id, external_key, material_id, desired_generation, confirmed_generation,
@@ -155,7 +155,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		return nil, ownErr
 	}
 	if hasOwn && (own.SourceID != in.Material.SourceID || own.ExternalKey != in.Material.ExternalKey) {
-		// Record sanitized conflict outside rolled-back ingest transaction.
+		// Записать очищенный конфликт вне откатываемой транзакции загрузки.
 		_ = tx.Rollback(ctx)
 		_, _ = s.pool.Exec(ctx, `
 			INSERT INTO uri_ownership_conflicts (viking_uri, owner_source_id, owner_external_key, claimant_source_id, claimant_external_key, reason)
@@ -164,7 +164,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		return nil, ErrOwnershipConflict
 	}
 
-	// Upsert blob + material + material_version inside tx.
+	// Выполнить upsert для blob, material и material_version внутри транзакции.
 	sha := HashBytes([]byte(in.Material.BodyText))
 	contentType := in.Material.ContentType
 	if contentType == "" {
@@ -237,7 +237,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		}
 	}
 
-	// Optional spec revision inside same transaction.
+	// Опциональное обновление ревизии спецификации в той же транзакции.
 	var specPtr *SpecRecord
 	if strings.TrimSpace(in.SpecSlug) != "" {
 		var sp SpecRecord
@@ -288,7 +288,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		specPtr = &sp
 	}
 
-	// Upsert URI ownership and queue publication intent.
+	// Выполнить upsert владения URI и поставить в очередь намерение публикации.
 	gen := int64(1)
 	if hasOwn {
 		gen = own.DesiredGeneration + 1
@@ -352,7 +352,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		return nil, err
 	}
 
-	// Emit exactly one logical event under stream_state lock (pg_notify fires only after commit).
+	// Создать ровно одно логическое событие под блокировкой stream_state (pg_notify срабатывает только после коммита).
 	evKind := in.EventKind
 	if evKind == "" {
 		if specPtr != nil {
@@ -649,7 +649,7 @@ func (s *PGStore) MarkPublicationIntentResult(ctx context.Context, intentID stri
 	return tx.Commit(ctx)
 }
 
-// Slice 2: audit.v1
+// Срез 2: audit.v1
 
 func (s *PGStore) ProvisionAuditProducer(ctx context.Context, producerID, actorID string, active bool) error {
 	tx, err := s.pool.Begin(ctx)
@@ -768,7 +768,7 @@ func (s *PGStore) InsertAuditV1Batch(ctx context.Context, producerID, actorID st
 	return acks, nil
 }
 
-// Slice 3: Stream state, retention pruning, and recovery.v1
+// Срез 3: состояние потока, обрезка по сроку хранения и recovery.v1
 
 func (s *PGStore) GetStreamState(ctx context.Context) (StreamState, error) {
 	var st StreamState
@@ -891,7 +891,7 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 		return nil, ErrForbiddenScope
 	}
 
-	// Acquire stream_state ordering lock so snapshot state and cursor represent the exact same commit-visible prefix.
+	// Захватить блокировку упорядочивания stream_state, чтобы состояние снимка и курсор соответствовали одному и тому же видимому после коммита префиксу.
 	st, err := s.lockStreamStateTx(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -923,7 +923,7 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 		return nil, err
 	}
 
-	// Capture immutable snapshot items inside the same locked transaction.
+	// Зафиксировать неизменяемые элементы снимка внутри той же заблокированной транзакции.
 	var items []RecoveryItem
 	mRows, err := tx.Query(ctx, `
 		SELECT m.id, m.viking_uri, m.zone, m.exposure, m.revision,
@@ -1189,7 +1189,7 @@ func (s *PGStore) ValidateRecoveryHandoff(ctx context.Context, actorID, snapshot
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Lock stream_state so concurrent pruning cannot cross cursor before replay pin is established.
+	// Заблокировать stream_state, чтобы параллельная обрезка не пересекла курсор до установки закрепления воспроизведения.
 	st, err := s.lockStreamStateTx(ctx, tx)
 	if err != nil {
 		return st, nil, err

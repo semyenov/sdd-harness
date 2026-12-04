@@ -1,51 +1,51 @@
-# Design: Simplified Guided UX for Operator TUI and `ctx` CLI
+# Проектирование: Упрощенный направляемый UX для Operator TUI и `ctx` CLI
 
-## 1. Architecture and Package Boundaries
+## 1. Архитектура и границы пакетов
 
-All UX logic is shared between `cmd/ctx` and `internal/tui` through `internal/ctxclient`, keeping `cmd/harness-hook` strictly Go standard library only and leaving `control-plane` / PostgreSQL / OpenViking contracts untouched:
+Вся UX-логика является общей для `cmd/ctx` и `internal/tui` через `internal/ctxclient`, при этом `cmd/harness-hook` остается строго на стандартной библиотеке Go, а контракты `control-plane` / PostgreSQL / OpenViking не затрагиваются:
 
 ```
 cmd/ctx/main.go
-  |-- default (no args, TTY) -> ctx tui
-  |-- ctx start <slug>       -> ctxclient.StartFeature
-  |-- ctx next [--run|--json]-> ctxclient.ComputeNextStep (+ optional executor)
-  |-- ctx go                 -> alias for ctx chat (uses saved default_agent)
-  |-- existing subcommands   -> status, sync, search, spec, proposal, worktree, chat, tui
+  |-- default (без аргументов, TTY) -> ctx tui
+  |-- ctx start <slug>              -> ctxclient.StartFeature
+  |-- ctx next [--run|--json]       -> ctxclient.ComputeNextStep (+ опциональный исполнитель)
+  |-- ctx go                        -> алиас для ctx chat (использует сохраненный default_agent)
+  |-- существующие подкоманды       -> status, sync, search, spec, proposal, worktree, chat, tui
   v
 internal/ctxclient/
-  |-- config.go              # Non-secret local UX preferences (~/.config/sdd-harness/config.json)
-  |-- workflow.go            # StartFeature (1-step worktree + OpenSpec) & ComputeNextStep engine
-  |-- worktree.go            # Existing git worktree + .context/ management (reused)
-  |-- openspec_workflow.go   # Existing OpenSpec scaffold/tasks + branch-aware change resolver
-  |-- chat.go                # Existing harnessd auto-start + hook config + exec.Cmd builder
+  |-- config.go              # Локальные UX-настройки без секретов (~/.config/sdd-harness/config.json)
+  |-- workflow.go            # StartFeature (1-шаговый worktree + OpenSpec) и движок ComputeNextStep
+  |-- worktree.go            # Существующее управление git worktree + .context/ (переиспользуется)
+  |-- openspec_workflow.go   # Существующий каркас/задачи OpenSpec + определитель изменения с учетом ветки
+  |-- chat.go                # Существующий автозапуск harnessd + конфиг хуков + сборщик exec.Cmd
   v
 internal/tui/
-  |-- app.go                 # 3-workspace router (Work, Team, System), quiet header, MouseModeNone
-  |-- keymap.go              # Minimal conflict-free global keymap (~10 core bindings)
-  |-- palette.go             # Ctrl+K Command Palette (secondary + admin actions, default agent switch)
-  |-- modals.go              # Simplified 1-step New Feature wizard, Quick Worktree Switcher (w), etc.
-  |-- tab_work.go            # [1] Work: Next Step Action Bar, Tasks / Files / Spec sub-views
-  |-- tab_team.go            # [2] Team: Search + Pending Review Queue (Proposals & Remote Specs)
+  |-- app.go                 # Маршрутизатор 3 рабочих пространств (Work, Team, System), спокойная шапка, MouseModeNone
+  |-- keymap.go              # Минимальная бесконфликтная глобальная раскладка (~10 базовых клавиш)
+  |-- palette.go             # Палитра команд Ctrl+K (вторичные + админ-действия, смена агента по умолчанию)
+  |-- modals.go              # Упрощенный 1-шаговый мастер New Feature, Quick Worktree Switcher (w) и др.
+  |-- tab_work.go            # [1] Work: панель Next Step Action Bar, подпредставления Tasks / Files / Spec
+  |-- tab_team.go            # [2] Team: Search + очередь ожидающих ревью (Proposals & Remote Specs)
   |-- tab_system.go          # [3] System: Worktrees, Checks, Admissions, Live Events, Audit, Sources
 ```
 
-Strict isolation guarantees:
-- `cmd/harness-hook`, `internal/hookwire`, and `internal/adapters/*` NEVER import `internal/ctxclient`, `internal/tui`, or `charm.land/*`.
-- All Git operations continue using native `git` via `os/exec.Command("git", ...)` with explicit argument slices.
-- OpenViking remains strictly behind `control-plane` HTTP/MCP boundaries; `ctx` never writes to `viking://resources/` directly.
+Строгие гарантии изоляции:
+- `cmd/harness-hook`, `internal/hookwire` и `internal/adapters/*` НИКОГДА не импортируют `internal/ctxclient`, `internal/tui` или `charm.land/*`.
+- Все операции Git продолжают использовать нативный бинарник `git` через `os/exec.Command("git", ...)` с явными срезами аргументов.
+- OpenViking остается строго за границами HTTP/MCP сервиса `control-plane`; `ctx` никогда не пишет в `viking://resources/` напрямую.
 
-## 2. Shared Guided Workflow Engine (`internal/ctxclient/workflow.go`)
+## 2. Общий движок направляемого рабочего процесса (`internal/ctxclient/workflow.go`)
 
-### 2.1 Branch-Aware Active Change Resolution
+### 2.1 Определение активного изменения с учетом ветки
 
-`ResolveActiveChange(worktreePath, branch string, session *harness.SessionBinding, changes []OpenSpecChangeInfo) *OpenSpecChangeInfo` resolves the active OpenSpec change in strict priority order:
-1. Exact match against `session.SpecSlug` (when non-empty).
-2. Match against normalized branch/worktree slug: strip common prefixes (`feat/`, `fix/`, `chore/`, `feat-`, `fix-`, `chore-`) from `branch` and `filepath.Base(worktreePath)` and match against `change.Name`.
-3. Most recently modified change directory (`os.Stat` mtime) as deterministic fallback when multiple active changes exist and none matches the branch/session.
+`ResolveActiveChange(worktreePath, branch string, session *harness.SessionBinding, changes []OpenSpecChangeInfo) *OpenSpecChangeInfo` определяет активное изменение OpenSpec в строгом порядке приоритета:
+1. Точное совпадение с `session.SpecSlug` (если поле не пустое).
+2. Совпадение с нормализованным slug ветки/worktree: удаление стандартных префиксов (`feat/`, `fix/`, `chore/`, `feat-`, `fix-`, `chore-`) из `branch` и `filepath.Base(worktreePath)` и сопоставление с `change.Name`.
+3. Наиболее недавно измененный каталог изменения (время модификации mtime из `os.Stat`) как детерминированный запасной вариант, когда существует несколько активных изменений и ни одно не совпадает с веткой/сессией.
 
-### 2.2 Next-Step Computation (`ComputeNextStep`)
+### 2.2 Вычисление следующего шага (`ComputeNextStep`)
 
-`NextStep` represents the single highest-priority lifecycle action for the active worktree:
+`NextStep` представляет единственное действие жизненного цикла с наивысшим приоритетом для активного worktree:
 
 ```go
 type NextStepID string
@@ -64,37 +64,37 @@ const (
 
 type NextStep struct {
     ID          NextStepID `json:"id"`
-    Title       string     `json:"title"`       // Short action label, e.g. "Approve & start implementing"
-    Reason      string     `json:"reason"`      // Concise explanation of why this is next
+    Title       string     `json:"title"`       // Короткая метка действия, например "Approve & start implementing"
+    Reason      string     `json:"reason"`      // Краткое объяснение, почему это следующий шаг
     Phase       string     `json:"phase"`
     ChangeName  string     `json:"change_name,omitempty"`
-    CLICommand  string     `json:"cli_command"` // Equivalent command for non-interactive users
+    CLICommand  string     `json:"cli_command"` // Эквивалентная команда для неинтерактивных пользователей
 }
 ```
 
-Deterministic evaluation rules (evaluated top-to-bottom):
-1. **Spec drifted (`session.SpecDrifted == true`):** `sync_drift` ("Sync spec drift into .context").
-2. **No active OpenSpec change:** `start_feature` ("Start a new feature (worktree + OpenSpec)").
-3. **Active change has validation issues (`len(change.Issues) > 0`):** `fix_spec` ("Fix N OpenSpec validation issue(s)").
-4. **Active change is still unmodified scaffold placeholder (e.g., `proposal.md` matches untouched template) in `phase=spec`:** `write_spec` ("Open agent to write specification").
-5. **Spec valid and `phase == spec`:** `advance_implement` ("Validate spec & switch to implement").
-6. **`phase == implement` and (`TotalTasks > 0 && DoneTasks < TotalTasks` or (`len(gitFiles) == 0 && !checksPassed`)):** `launch_agent` ("Continue implementation with agent").
-7. **Tasks complete (or changes exist) and latest checks have not passed:** `run_checks` ("Run .harness/checks.json verification").
-8. **Checks passed and `len(gitFiles) > 0`:** `commit_changes` ("Commit verified changes").
-9. **Checks passed and git tree clean:** `archive_change` ("Archive completed OpenSpec change").
+Детерминированные правила оценки (вычисляются сверху вниз):
+1. **Дрейф спецификации (`session.SpecDrifted == true`):** `sync_drift` ("Sync spec drift into .context").
+2. **Нет активного изменения OpenSpec:** `start_feature` ("Start a new feature (worktree + OpenSpec)").
+3. **В активном изменении есть ошибки валидации (`len(change.Issues) > 0`):** `fix_spec` ("Fix N OpenSpec validation issue(s)").
+4. **Активное изменение все еще является неизмененным шаблонным каркасом (например, `proposal.md` совпадает с нетронутым шаблоном) в `phase=spec`:** `write_spec` ("Open agent to write specification").
+5. **Спецификация валидна и `phase == spec`:** `advance_implement` ("Validate spec & switch to implement").
+6. **`phase == implement` и (`TotalTasks > 0 && DoneTasks < TotalTasks` или (`len(gitFiles) == 0 && !checksPassed`)):** `launch_agent` ("Continue implementation with agent").
+7. **Задачи завершены (или есть изменения), а последние проверки не пройдены:** `run_checks` ("Run .harness/checks.json verification").
+8. **Проверки пройдены и `len(gitFiles) > 0`:** `commit_changes` ("Commit verified changes").
+9. **Проверки пройдены и дерево git чистое:** `archive_change` ("Archive completed OpenSpec change").
 
-### 2.3 One-Step Feature Start (`StartFeature`)
+### 2.3 Одношаговый запуск фичи (`StartFeature`)
 
-`StartFeature(ctx, client, StartFeatureOptions)` executes atomically (best-effort rollback info on failure):
-1. Normalizes `Name` into a kebab-case `slug` (e.g., `"Simplify UX"` -> `simplify-ux`, rejecting empty or path-traversal inputs).
-2. Defaults `Branch = "feat/" + slug`, `BaseRef = "HEAD"`, `ParentDir = filepath.Join(repoRoot, ".worktrees")`, `Phase = contracts.PhaseSpec`.
-3. Calls `PrepareWorktree` to create `<ParentDir>/feat-<slug>` with `.context/{session.json,brief.md}` and `SpecSlug = slug`.
-4. Calls `ScaffoldOpenSpecChange` inside the new worktree creating `openspec/changes/<slug>/{proposal.md,design.md,tasks.md,specs/<slug>/spec.md}` that passes `openspec.ValidateChange`.
-5. Returns `{WorktreeDir, Branch, ChangeDir, Slug}` so both `ctx start` and the TUI immediately activate the new worktree and focus `[1] Work`.
+`StartFeature(ctx, client, StartFeatureOptions)` выполняется атомарно (с информацией для наилучшего возможного отката при ошибке):
+1. Нормализует `Name` в kebab-case `slug` (например, `"Simplify UX"` -> `simplify-ux`, отклоняя пустой ввод или попытки обхода пути).
+2. Задает значения по умолчанию: `Branch = "feat/" + slug`, `BaseRef = "HEAD"`, `ParentDir = filepath.Join(repoRoot, ".worktrees")`, `Phase = contracts.PhaseSpec`.
+3. Вызывает `PrepareWorktree` для создания `<ParentDir>/feat-<slug>` с `.context/{session.json,brief.md}` и `SpecSlug = slug`.
+4. Вызывает `ScaffoldOpenSpecChange` внутри нового worktree, создавая `openspec/changes/<slug>/{proposal.md,design.md,tasks.md,specs/<slug>/spec.md}`, проходящий `openspec.ValidateChange`.
+5. Возвращает `{WorktreeDir, Branch, ChangeDir, Slug}`, чтобы и `ctx start`, и TUI немедленно активировали новый worktree и сфокусировались на `[1] Work`.
 
-## 3. Local Non-Secret UX Preferences (`internal/ctxclient/config.go`)
+## 3. Локальные UX-настройки без секретов (`internal/ctxclient/config.go`)
 
-Preferences are stored as JSON at `$XDG_CONFIG_HOME/sdd-harness/config.json` (defaulting to `~/.config/sdd-harness/config.json`, or overridden by `SDD_CONFIG_PATH` for tests):
+Настройки хранятся в формате JSON по пути `$XDG_CONFIG_HOME/sdd-harness/config.json` (по умолчанию `~/.config/sdd-harness/config.json`, или переопределяются через `SDD_CONFIG_PATH` для тестов):
 
 ```json
 {
@@ -104,24 +104,24 @@ Preferences are stored as JSON at `$XDG_CONFIG_HOME/sdd-harness/config.json` (de
 }
 ```
 
-Security and precedence rules:
-- **Never stores secrets:** `Token` / `CONTROL_PLANE_TOKEN` is intentionally omitted from the struct and never written to disk.
-- **Precedence:** Explicit CLI flag > environment variable (`CONTROL_PLANE_URL`, `SDD_DEFAULT_AGENT`) > saved config file > built-in default (`http://127.0.0.1:8799`, `agy`).
-- **Failure behavior:** Missing config file returns built-in defaults without error; unreadable/corrupt config falls back safely to defaults with a non-fatal warning.
+Правила безопасности и приоритетов:
+- **Никогда не хранит секреты:** `Token` / `CONTROL_PLANE_TOKEN` намеренно исключен из структуры и никогда не записывается на диск.
+- **Приоритет:** Явный флаг CLI > переменная окружения (`CONTROL_PLANE_URL`, `SDD_DEFAULT_AGENT`) > сохраненный файл конфигурации > встроенное значение по умолчанию (`http://127.0.0.1:8799`, `agy`).
+- **Поведение при сбоях:** Отсутствие файла конфигурации возвращает встроенные значения по умолчанию без ошибки; нечитаемый/поврежденный файл безопасно откатывается к значениям по умолчанию с нефатальным предупреждением.
 
-## 4. Streamlined 3-Workspace TUI Design (`internal/tui`)
+## 4. Оптимизированный дизайн TUI с 3 рабочими пространствами (`internal/tui`)
 
-### 4.1 Visual System (Crush / OpenCode / gh-dash Ergonomics)
+### 4.1 Визуальная система (эргономика в стиле Crush / OpenCode / gh-dash)
 
-To eliminate boxed-in visual clutter and achieve modern terminal craft on Lip Gloss v2:
-- **Single-line unified top bar:** Combines the 3 workspace tabs on the left (`[1] Work  [2] Team (2)  [3] System`) with compact active worktree/phase and health state on the right (`feat-next [spec] | online`), separated from the workspace by a single subtle horizontal rule. This replaces the previous 3-row chrome stack (`HeaderBar` + `TabBar` + `PipelineBar`).
-- **Border discipline (negative space over nested boxes):** Remove double full-box borders around the master list and detail viewport. Use generous inner padding (`Padding(0, 1)` / `Padding(1, 2)`), a single subtle vertical divider between panes (or subtle horizontal divider when stacked below 108 cols), and a clean left-border accent rail on the active pane / selected row / Next Step callout. Reserve full rounded borders (`lipgloss.RoundedBorder()`) exclusively for floating overlays (`Ctrl+K` Command Palette, `w` Worktree Switcher, Huh v2 modals, and `?` Help).
-- **4-tier adaptive color hierarchy (`theme.go`):**
-  1. Canvas / elevated surface (calm dark charcoal `#0E1116` / `#161B22` or light equivalent via `tea.BackgroundColorMsg`).
-  2. Subtle structural dividers (`#2A2E37` dark / `#D1D5DB` light).
-  3. Text hierarchy: high-contrast primary foreground + muted secondary metadata.
-  4. Single focus accent (used for active workspace tab, active left-rail indicator, and primary `Next` callout), reserving green/amber/red strictly for semantic statuses (`PASS`, `FAIL`, `DRIFT`, `offline`, `OV degraded`).
-- **Command Palette (`Ctrl+K`) right-aligned shortcuts:** Each action row renders `Title` on the left, concise description in muted text, and its single-key shortcut right-aligned on the right (Zed/Crush style).
+Чтобы устранить визуальный шум из вложенных рамок и достичь современного качества терминального интерфейса на Lip Gloss v2:
+- **Однострочная единая верхняя панель:** Объединяет 3 вкладки рабочих пространств слева (`[1] Work  [2] Team (2)  [3] System`) с компактным отображением активного worktree/фазы и состояния здоровья справа (`feat-next [spec] | online`), отделенную от рабочей области одной тонкой горизонтальной линией. Это заменяет прежний 3-строчный стек элементов (`HeaderBar` + `TabBar` + `PipelineBar`).
+- **Дисциплина границ (свободное пространство вместо вложенных рамок):** Убрать двойные полные рамки вокруг списка и панели деталей. Использовать щедрые внутренние отступы (`Padding(0, 1)` / `Padding(1, 2)`), один тонкий вертикальный разделитель между панелями (или тонкий горизонтальный разделитель при вертикальной компоновке на ширине ниже 108 колонок) и аккуратную акцентную полосу слева у активной панели / выбранной строки / блока Next Step. Оставить полные скругленные рамки (`lipgloss.RoundedBorder()`) исключительно для всплывающих оверлеев (палитра команд `Ctrl+K`, переключатель worktree `w`, модальные окна Huh v2 и справка `?`).
+- **4-уровневая адаптивная цветовая иерархия (`theme.go`):**
+  1. Холст / приподнятая поверхность (спокойный темно-угольный `#0E1116` / `#161B22` или светлый эквивалент через `tea.BackgroundColorMsg`).
+  2. Ненавязчивые структурные разделители (`#2A2E37` для темной темы / `#D1D5DB` для светлой).
+  3. Иерархия текста: высококонтрастный основной цвет текста + приглушенные вторичные метаданные.
+  4. Единый акцент фокуса (используется для активной вкладки рабочего пространства, левого индикатора активного элемента и основного блока `Next`), при этом зеленый/янтарный/красный резервируются строго для семантических статусов (`PASS`, `FAIL`, `DRIFT`, `offline`, `OV degraded`).
+- **Выровненные по правому краю горячие клавиши в палитре команд (`Ctrl+K`):** Каждая строка действия выводит `Title` слева, краткое описание приглушенным текстом и одиночное сочетание клавиш, выровненное по правому краю (в стиле Zed/Crush).
 
 ```
 +------------------------------------------------------------------------------+
@@ -134,79 +134,79 @@ To eliminate boxed-in visual clutter and achieve modern terminal craft on Lip Gl
 | | [ ] 1.1 Local preferences      |  All UX logic is shared between cmd/ctx   |
 |   [ ] 1.2 Next-step engine       |  and internal/tui through ctxclient...    |
 |   [ ] 2.1 3-workspace TUI        |                                           |
-|                                                                              |
+|                                  |                                           |
 |------------------------------------------------------------------------------|
 | Enter next | a agent (agy) | w switch | n new | Ctrl+K more | ? help | q quit|
 +------------------------------------------------------------------------------+
 ```
 
-Header rules:
-- Healthy state: single top bar with `[1] Work  [2] Team  [3] System` on the left and `<branch-or-wt> [<phase>] | online` on the right.
-- Alert state (appended only when non-OK): `offline`, `PG err`, `OV degraded`, or `DRIFT (d sync)`.
-- Pending governance count badge `(N)` appears on `[2] Team` whenever `pendingProposals > 0`.
-- `tea.View.MouseMode` is set to `tea.MouseModeNone` so native terminal text selection and copy-paste work without interception.
+Правила шапки:
+- Здоровое состояние: одна верхняя строка с `[1] Work  [2] Team  [3] System` слева и `<branch-or-wt> [<phase>] | online` справа.
+- Состояние тревоги (добавляется только при отклонении от нормы): `offline`, `PG err`, `OV degraded` или `DRIFT (d sync)`.
+- Бейдж счетчика ожидающих элементов управления `(N)` появляется на `[2] Team` всякий раз, когда `pendingProposals > 0`.
+- `tea.View.MouseMode` установлен в `tea.MouseModeNone`, чтобы нативное выделение текста и копирование-вставка в терминале работали без перехвата.
 
-### 4.2 Workspaces
+### 4.2 Рабочие пространства
 
 1. **`[1] Work`:**
-   - Displays the interactive **Next Step Action Bar** driven by `ctxclient.ComputeNextStep`. Pressing `Enter` when focused on the action bar (or pressing `Enter` on an empty list / pressing `g`/`Enter` contextual trigger) executes the recommended step directly.
-   - Left pane switches cleanly between 3 local work views via `[` / `]`:
-     - **Tasks**: `tasks.md` progress bar + `Space` checkbox toggle.
-     - **Files**: `git status` changed files + colored diff preview (`c` or `Ctrl+K` commit).
-     - **Spec**: active OpenSpec change documents (`proposal.md`, `design.md`, `tasks.md`, `spec.md`) with validation badge (`v` validate, `x` archive via `Ctrl+K`).
-   - Quick Worktree Switcher (`w`): floating Lip Gloss v2 overlay listing worktrees with branch, phase, dirty count, and drift marker; `Enter` switches active worktree immediately without leaving `[1] Work`.
-   - One-key agent launch (`a`): immediately runs `BuildAgentCommand` with the saved `default_agent` via `tea.ExecProcess` without opening a redundant selection modal. Changing the default agent is exposed via `Ctrl+K -> Change Default Agent` and persisted to local preferences.
+   - Отображает интерактивную панель **Next Step Action Bar**, управляемую `ctxclient.ComputeNextStep`. Нажатие `Enter` при фокусе на панели действий (или нажатие `Enter` на пустом списке / контекстный триггер `g`/`Enter`) напрямую выполняет рекомендованный шаг.
+   - Левая панель чисто переключается между 3 локальными рабочими представлениями клавишами `[` / `]`:
+     - **Tasks**: индикатор прогресса `tasks.md` + переключение чекбокса по `Space`.
+     - **Files**: измененные файлы из `git status` + цветной предпросмотр diff (`c` или коммит через `Ctrl+K`).
+     - **Spec**: документы активного изменения OpenSpec (`proposal.md`, `design.md`, `tasks.md`, `spec.md`) с бейджем валидации (`v` для валидации, `x` для архивации через `Ctrl+K`).
+   - Quick Worktree Switcher (`w`): всплывающий оверлей Lip Gloss v2 со списком worktree с указанием ветки, фазы, количества несохраненных изменений и маркера дрейфа; `Enter` немедленно переключает активный worktree, не покидая `[1] Work`.
+   - Запуск агента одной клавишей (`a`): немедленно запускает `BuildAgentCommand` с сохраненным `default_agent` через `tea.ExecProcess` без открытия лишнего модального окна выбора. Смена агента по умолчанию доступна через `Ctrl+K -> Change Default Agent` и сохраняется в локальных настройках.
 
 2. **`[2] Team`:**
-   - Unified view with 3 sub-views (`[` / `]`):
-     - **Queue** (default when pending proposals exist): Proposals list with status filter (`f`), Glamour preview, Create Proposal (`n`), and admin SHA-256 Approve (`A`) / Reject (`X`).
-     - **Search** (`/` focuses query immediately): `GET /api/v1/search` with zone cycle (`z`: `all`/`confirmed`/`team`) and Glamour snippet preview.
-     - **Remote Specs**: `GET /api/v1/specs` with Glamour preview, admin SHA-256 Approve (`A`), and Pin to active worktree (`P`).
+   - Единое представление с 3 подпредставлениями (`[` / `]`):
+     - **Queue** (по умолчанию при наличии ожидающих предложений): список предложений с фильтром по статусу (`f`), предпросмотром Glamour, созданием предложения (`n`) и админскими действиями SHA-256 Approve (`A`) / Reject (`X`).
+     - **Search** (`/` немедленно переводит фокус на поле запроса): `GET /api/v1/search` с переключением зоны (`z`: `all`/`confirmed`/`team`) и предпросмотром фрагментов через Glamour.
+     - **Remote Specs**: `GET /api/v1/specs` с предпросмотром Glamour, админским SHA-256 Approve (`A`) и привязкой к активному worktree (`P`).
 
 3. **`[3] System`:**
-   - Operational and admin sub-views (`[` / `]`):
-     - **Worktrees**: full table with `Enter` activate, `n` prepare/start, `p` phase switch, `a` launch agent, `D` safe remove.
-     - **Checks**: `.harness/checks.json` runner (`t` run all, `Enter` run step, `R` record admission).
+   - Операционные и административные подпредставления (`[` / `]`):
+     - **Worktrees**: полная таблица с активацией (`Enter`), подготовкой/запуском (`n`), сменой фазы (`p`), запуском агента (`a`) и безопасным удалением (`D`).
+     - **Checks**: запуск проверок `.harness/checks.json` (`t` запустить все, `Enter` запустить шаг, `R` записать admission).
      - **Admissions**: `GET /api/v1/admissions`.
-     - **Live Events**: SSE ring buffer with `Last-Event-ID` reconnect status.
-     - **Audit**: `GET /api/v1/audit` redacted telemetry with decision filter (`f`).
-     - **Sources**: `GET /api/v1/sources` with sync (`S`), sync all (`A`), and confirmed OpenViking republish (`R`).
+     - **Live Events**: кольцевой буфер SSE со статусом переподключения по `Last-Event-ID`.
+     - **Audit**: `GET /api/v1/audit` с редактированной телеметрией и фильтром по решениям (`f`).
+     - **Sources**: `GET /api/v1/sources` с синхронизацией (`S`), синхронизацией всех (`A`) и повторной публикацией подтвержденных материалов в OpenViking (`R`).
 
-### 4.3 Conflict-Free Core Keymap
+### 4.3 Бесконфликтная базовая раскладка клавиш
 
-Global keys (never overloaded across tabs):
-- `1`, `2`, `3`: switch workspace (`Work`, `Team`, `System`).
-- `j`/`k` or `Up`/`Down`: move cursor or scroll detail pane.
-- `Tab`: switch focus between master list and detail viewport.
-- `[` / `]`: cycle sub-views within the current workspace.
-- `a`: launch default agent in active worktree (immediate `tea.ExecProcess`).
-- `w`: open Quick Worktree Switcher overlay.
-- `n`: open contextual 1-step creation modal (`New Feature` on Work/System, `New Proposal` on Team).
-- `d`: sync spec drift into `.context/` (when drifted or anytime on Work).
-- `Ctrl+K`: Command Palette with all lifecycle, git, spec, governance, and preference actions (including `Change Default Agent`, `Switch Worktree Phase`, `Run Checks`, `Git Commit`, `Merge Conflict Preview`, `Validate OpenSpec`, `Archive OpenSpec Change`, `Sync Sources`).
-- `r`: refresh workspace and retry `control-plane` connection.
-- `?`: compact help overlay.
-- `Esc`: close modal/palette/toast or return focus to master list.
-- `q` / `Ctrl+C`: quit.
+Глобальные клавиши (никогда не перегружаются по-разному на вкладках):
+- `1`, `2`, `3`: переключение рабочего пространства (`Work`, `Team`, `System`).
+- `j`/`k` или `Up`/`Down`: перемещение курсора или прокрутка панели деталей.
+- `Tab`: переключение фокуса между списком и панелью деталей.
+- `[` / `]`: циклическое переключение подпредставлений в текущем рабочем пространстве.
+- `a`: запуск агента по умолчанию в активном worktree (немедленный `tea.ExecProcess`).
+- `w`: открытие всплывающего окна Quick Worktree Switcher.
+- `n`: открытие контекстного 1-шагового модального окна создания (`New Feature` в Work/System, `New Proposal` в Team).
+- `d`: синхронизация дрейфа спецификации в `.context/` (при наличии дрейфа или в любое время в Work).
+- `Ctrl+K`: палитра команд со всеми действиями жизненного цикла, git, спецификаций, управления и настроек (включая `Change Default Agent`, `Switch Worktree Phase`, `Run Checks`, `Git Commit`, `Merge Conflict Preview`, `Validate OpenSpec`, `Archive OpenSpec Change`, `Sync Sources`).
+- `r`: обновление рабочего пространства и повторная попытка подключения к `control-plane`.
+- `?`: компактный оверлей справки.
+- `Esc`: закрытие модального окна/палитры/уведомления или возврат фокуса в список.
+- `q` / `Ctrl+C`: выход.
 
-## 5. Ergonomic `cmd/ctx` CLI Enhancements
+## 5. Эргономичные улучшения `cmd/ctx` CLI
 
-- **No-arg default:** When `ctx` is executed with no subcommand and stdout/stdin are a TTY, it invokes `TuiCmd.Run` directly. In non-TTY contexts (pipes, CI), it prints concise usage help and exits cleanly.
-- **`ctx start <slug>`:** Accepts positional `<slug>`, optional `--why`, `--base-ref`, `--dir`, `--agent`, and `--open` (launches agent immediately after setup). Prints a concise 3-line summary (`Worktree`, `OpenSpec`, `Next`).
-- **`ctx next`:** Accepts `--dir` (default `.`), `--run` (executes the recommended step when automatable, such as `advance_implement`, `run_checks`, `sync_drift`, or `launch_agent`), and `--json` (machine-readable `NextStep` payload).
-- **`ctx go`:** Alias for `ctx chat` honoring saved `default_agent`.
-- **Unified default URL:** Default `CONTROL_PLANE_URL` in `cmd/ctx` changes from `http://127.0.0.1:8080` to `http://127.0.0.1:8799` (matching `Makefile` and local docker-compose port), overridable via saved config, `CONTROL_PLANE_URL`, or `--url`.
+- **Поведение без аргументов по умолчанию:** Когда `ctx` вызывается без подкоманды и stdout/stdin подключены к TTY, напрямую вызывается `TuiCmd.Run`. В не-TTY окружениях (конвейеры, CI) выводится краткая справка по использованию и выполняется корректный выход.
+- **`ctx start <slug>`:** Принимает позиционный аргумент `<slug>`, опциональные `--why`, `--base-ref`, `--dir`, `--agent` и `--open` (немедленно запускает агента после настройки). Выводит краткую сводку из 3 строк (`Worktree`, `OpenSpec`, `Next`).
+- **`ctx next`:** Принимает `--dir` (по умолчанию `.`), `--run` (выполняет рекомендованный шаг, если его можно автоматизировать, например `advance_implement`, `run_checks`, `sync_drift` или `launch_agent`) и `--json` (машиночитаемый объект `NextStep`).
+- **`ctx go`:** Алиас для `ctx chat`, учитывающий сохраненный `default_agent`.
+- **Единый URL по умолчанию:** Значение по умолчанию `CONTROL_PLANE_URL` в `cmd/ctx` изменяется с `http://127.0.0.1:8080` на `http://127.0.0.1:8799` (соответствуя `Makefile` и локальному порту docker-compose) и может быть переопределено через сохраненный конфиг, `CONTROL_PLANE_URL` или `--url`.
 
-## 6. Verification Strategy
+## 6. Стратегия верификации
 
-- **Unit tests (`internal/ctxclient/`):**
-  - `config_test.go`: save/load local preferences via `SDD_CONFIG_PATH`, verify precedence (flag > env > file > default), verify tokens are never persisted, verify graceful fallback on missing/corrupt files.
-  - `workflow_test.go`: test `ResolveActiveChange` (spec slug match, `feat/<slug>` branch match, `feat-<slug>` dir match, mtime fallback), test every branch of `ComputeNextStep` (`sync_drift` through `archive_change`), and test `StartFeature` end-to-end against a real temporary git repo (creating linked worktree + valid OpenSpec passing `openspec.ValidateChange`).
-- **TUI tests (`internal/tui/tui_test.go`):**
-  - Verify 3-workspace navigation (`1`-`3`), quiet header when healthy vs alert badges when degraded/drifted, `tea.MouseModeNone` on rendered `tea.View`, and non-truncated concise footer at 80 and 120 cols.
-  - Verify `[1] Work` Next Step bar computation and `Enter` execution, branch-aware active change resolution, `w` Quick Worktree Switcher overlay, `a` one-key default agent launch without picker modal, and `Ctrl+K` `Change Default Agent` persistence.
-  - Verify `[2] Team` unified Search / Proposals / Remote Specs flows including RBAC and SHA-256 approve/reject modals.
-  - Verify `[3] System` Worktrees / Checks / Admissions / Live Events / Audit / Sources flows and offline degraded mode.
-- **CLI tests (`cmd/ctx/main_test.go`):**
-  - Verify `ctx start`, `ctx next --json`, `ctx go` routing, non-TTY no-arg help behavior, unified `8799` default URL, and backward compatibility of legacy subcommands.
-- **Architecture guard:** `go test -race ./...` including `cmd/harness-hook/stdlib_guard_test.go` and `make spec-validate`.
+- **Модульные тесты (`internal/ctxclient/`):**
+  - `config_test.go`: сохранение/загрузка локальных настроек через `SDD_CONFIG_PATH`, проверка приоритетов (`flag > env > file > default`), проверка того, что токены никогда не сохраняются, проверка корректного отката при отсутствии/повреждении файла.
+  - `workflow_test.go`: тестирование `ResolveActiveChange` (совпадение по spec slug, совпадение по ветке `feat/<slug>`, совпадение по каталогу `feat-<slug>`, откат по mtime), тестирование каждой ветки `ComputeNextStep` (от `sync_drift` до `archive_change`) и сквозное тестирование `StartFeature` на реальном временном git-репозитории (создание связанного worktree + валидный OpenSpec, проходящий `openspec.ValidateChange`).
+- **Тесты TUI (`internal/tui/tui_test.go`):**
+  - Проверка навигации по 3 рабочим пространствам (`1`-`3`), спокойной шапки в здоровом состоянии и бейджей тревоги при деградации/дрейфе, `tea.MouseModeNone` на отрисованном `tea.View` и необрезанной компактной нижней панели на ширине 80 и 120 колонок.
+  - Проверка вычисления панели Next Step в `[1] Work` и выполнения по `Enter`, определения активного изменения с учетом ветки, всплывающего окна Quick Worktree Switcher (`w`), запуска агента по умолчанию одной клавишей `a` без окна выбора и сохранения настройки через `Ctrl+K` `Change Default Agent`.
+  - Проверка единых сценариев `[2] Team` (Search / Proposals / Remote Specs), включая RBAC и модальные окна подтверждения/отклонения по SHA-256.
+  - Проверка сценариев `[3] System` (Worktrees / Checks / Admissions / Live Events / Audit / Sources) и автономного режима деградации.
+- **Тесты CLI (`cmd/ctx/main_test.go`):**
+  - Проверка маршрутизации `ctx start`, `ctx next --json`, `ctx go`, вывода справки без аргументов в не-TTY, единого порта по умолчанию `8799` и обратной совместимости прежних подкоманд.
+- **Архитектурная проверка:** `go test -race ./...`, включая `cmd/harness-hook/stdlib_guard_test.go`, а также `make spec-validate`.

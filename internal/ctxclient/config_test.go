@@ -17,7 +17,7 @@ func TestUserConfigLoadSavePrecedenceAndNoSecrets(t *testing.T) {
 	t.Setenv("SDD_WORKTREE_PARENT_DIR", "")
 	t.Setenv("CONTROL_PLANE_TOKEN", "super-secret-token-never-persist")
 
-	// Missing config file returns built-in defaults without error.
+	// Отсутствующий файл конфигурации возвращает встроенные значения по умолчанию без ошибки.
 	cfg, err := ctxclient.LoadUserConfig()
 	if err != nil {
 		t.Fatalf("expected nil error for missing config, got %v", err)
@@ -26,7 +26,7 @@ func TestUserConfigLoadSavePrecedenceAndNoSecrets(t *testing.T) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 
-	// Save custom preferences and verify reload + zero secret leakage.
+	// Сохраняем пользовательские настройки и проверяем повторную загрузку + отсутствие утечки секретов.
 	err = ctxclient.SaveUserConfig(ctxclient.UserConfig{
 		DefaultAgent:      "pigo",
 		ControlPlaneURL:   "http://127.0.0.1:9999",
@@ -52,7 +52,7 @@ func TestUserConfigLoadSavePrecedenceAndNoSecrets(t *testing.T) {
 		t.Fatalf("unexpected loaded config: %+v", loaded)
 	}
 
-	// Precedence: flag > env > config > default.
+	// Приоритет: flag > env > config > default.
 	t.Setenv("CONTROL_PLANE_URL", "http://127.0.0.1:7777")
 	t.Setenv("SDD_DEFAULT_AGENT", "codex")
 	resolvedEnv, err := ctxclient.ResolveUserConfig(ctxclient.UserConfig{})
@@ -74,7 +74,7 @@ func TestUserConfigLoadSavePrecedenceAndNoSecrets(t *testing.T) {
 		t.Fatalf("expected flags to override env, got %+v", resolvedFlag)
 	}
 
-	// Corrupt config falls back safely to defaults with a non-fatal error.
+	// Поврежденная конфигурация безопасно откатывается к значениям по умолчанию с некритичной ошибкой.
 	if err := os.WriteFile(cfgPath, []byte("{not-json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestUserConfigLoadSavePrecedenceAndNoSecrets(t *testing.T) {
 		t.Fatalf("expected built-in defaults on corrupt config, got %+v", fallback)
 	}
 
-	// Invalid agent rejected on save.
+	// Недопустимый агент отклоняется при сохранении.
 	if err := ctxclient.SaveUserConfig(ctxclient.UserConfig{DefaultAgent: "unknown"}); err == nil {
 		t.Fatalf("expected error for unsupported agent")
 	}

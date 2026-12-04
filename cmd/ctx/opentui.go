@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -35,21 +36,22 @@ func (c *TuiCmd) runOpenTUI(cli *CLI, cfg ctxclient.UserConfig, stdin, stdout *o
 		return server.Serve(ctx, stdin, cli.stdout())
 	}
 	if !workbench.IsTerminal(stdin) || !workbench.IsTerminal(stdout) {
+		_, _ = io.WriteString(cli.stderr(), conciseUsage)
 		return workbench.ErrNoTTY
 	}
 	bun, err := exec.LookPath("bun")
 	if err != nil {
-		return errors.New("the OpenTUI preview requires Bun. Install Bun, then run make opentui-install")
+		return errors.New("для OpenTUI требуется Bun. Установите Bun и выполните make opentui-install")
 	}
 	uiDir, err := openTUIDirectory(c.OpenTUIDir)
 	if err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(uiDir, "node_modules", "@opentui", "solid")); err != nil {
-		return errors.New("OpenTUI dependencies are missing. Run make opentui-install")
+		return errors.New("зависимости OpenTUI не установлены. Выполните make opentui-install")
 	}
 
-	// Keep the socket path below the Unix sockaddr length limit on macOS and Linux.
+	// Ограничиваем длину пути сокета лимитом Unix sockaddr в macOS и Linux.
 	socketDir, err := os.MkdirTemp("/tmp", "sdd-tui-")
 	if err != nil {
 		return err
@@ -84,7 +86,7 @@ func (c *TuiCmd) runOpenTUI(cli *CLI, cfg ctxclient.UserConfig, stdin, stdout *o
 	cmd.Env = openTUIEnvironment(socket, os.Environ())
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, cli.stderr()
 	if err := cmd.Run(); err != nil && ctx.Err() == nil {
-		return fmt.Errorf("OpenTUI exited: %w", err)
+		return fmt.Errorf("OpenTUI завершился с ошибкой: %w", err)
 	}
 	return nil
 }
@@ -113,7 +115,7 @@ func openTUIDirectory(override string) (string, error) {
 			return filepath.Abs(dir)
 		}
 	}
-	return "", errors.New("OpenTUI client not found. Launch from the sdd-harness checkout or set --opentui-dir")
+	return "", errors.New("клиент OpenTUI не найден. Запустите команду из репозитория sdd-harness или задайте --opentui-dir")
 }
 
 func openTUIEnvironment(socket string, parent []string) []string {

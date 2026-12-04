@@ -1,37 +1,26 @@
-# Proposal: Rebuild the Operator TUI
+# Предложение: Пересборка Operator TUI
 
-## Task Linkage
+## Привязка задачи
 
 - Task Key: `simplify-ux`
 - Source Repo: `sdd-harness` (`code`)
 - Target Repo: `/Users/aleksandrsemenov/Alfa/work/sdd-harness`
 
-## Why
+## Зачем
 
-An operator opening `ctx` needs to see the current task, its worktree, and
-the next action. Today the task workspace, stage actions, and administration
-share a navigation model with nested views and focus-dependent shortcuts.
-The same workflow can start from several places, and switching tasks during
-chat, validation, or checks makes it hard to see which worktree owns a result.
+Оператору, открывающему `ctx`, нужно сразу видеть текущую задачу, ее worktree и следующее действие. Сейчас рабочее пространство задачи, действия этапов и администрирование делят одну модель навигации с вложенными представлениями и горячими клавишами, зависящими от фокуса. Один и тот же рабочий процесс можно запустить из нескольких мест, а переключение задач во время чата, валидации или проверок затрудняет понимание того, какому worktree принадлежит результат.
 
-## What Changes
+## Что меняется
 
-- Replace the `internal/tui` presentation layer with a new Bubble Tea
-  application. Rebuild the state model, navigation, layout, forms, command
-  palette, chat, and secondary screens.
-- Open directly into a task workspace with the task list, one recommended
-  action, and visible Chat, Spec & Tasks, and Files & Checks views.
-- Give keyboard and mouse controls the same activation behavior. Use a
-  responsive list and detail layout and restore the task view on back
-  navigation.
-- Use the command palette to reach team governance, context search, system
-  diagnostics, and advanced local actions by name.
-- Scope drafts, agent turns, local results, and mutations to their originating
-  task and worktree.
+- Заменить слой представления `internal/tui` новым приложением на Bubble Tea. Пересобрать модель состояния, навигацию, разметку, формы, палитру команд, чат и вторичные экраны.
+- Открываться напрямую в рабочее пространство задачи со списком задач, одним рекомендованным действием и видимыми представлениями Chat, Spec & Tasks и Files & Checks.
+- Дать элементам управления клавиатуры и мыши одинаковое поведение активации. Использовать адаптивную разметку "список и детали" и восстанавливать представление задачи при возврате назад.
+- Использовать палитру команд для перехода по имени к командному управлению, поиску по контексту, системной диагностике и расширенным локальным действиям.
+- Привязать черновики, ходы агента, локальные результаты и мутации к породившей их задаче и worktree.
 
-The `operator-tui` and `tui-cli` deltas define the new interaction contract.
+Дельты `operator-tui` и `tui-cli` определяют новый контракт взаимодействия.
 
-## Non-Goals
+## Вне рамок (Non-Goals)
 
-- Redesign of scripted CLI commands, control-plane APIs, or governance policy.
-- Redesign of Git workflow operations, worktree sessions, or agent adapters.
+- Перепроектирование скриптовых CLI-команд, API `control-plane` или политик управления.
+- Перепроектирование операций Git-воркфлоу, сессий worktree или адаптеров агентов.

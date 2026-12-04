@@ -15,41 +15,41 @@ type paletteCmd struct {
 
 func (m *Model) allCommands() []paletteCmd {
 	cmds := []paletteCmd{
-		{"New Task", "create feature openspec", m.openNewTaskForm},
-		{"Add Managed Repository", "register repo portfolio", m.openAddRepoForm},
-		{"Refresh Workspace", "reload discover health", func() tea.Cmd { return tea.Batch(m.discover(nil), m.refreshHealth()) }},
-		{"Default Local Client Preference", "codex agy pigo preference", m.openDefaultAgentForm},
-		{"Prepare Worktree", "create branch git worktree", m.openPrepareWorktreeForm},
-		{"Team: Specs", "remote specs approve", func() tea.Cmd { return m.openTeam(TeamSpecs) }},
-		{"Team: Proposals", "proposals governance review", func() tea.Cmd { return m.openTeam(TeamProposals) }},
-		{"Team: Context Search", "search viking context", func() tea.Cmd { return m.openTeam(TeamSearch) }},
-		{"Team: Sources", "sources sync", func() tea.Cmd { return m.openTeam(TeamSources) }},
-		{"System: Health", "control-plane postgres openviking", func() tea.Cmd { return m.openSystem(SystemHealth) }},
-		{"System: Worktrees", "switch remove worktree", func() tea.Cmd { return m.openSystem(SystemWorktrees) }},
-		{"System: Admissions", "verification admissions", func() tea.Cmd { return m.openSystem(SystemAdmissions) }},
-		{"System: Live Events", "sse events stream", func() tea.Cmd { return m.openSystem(SystemEvents) }},
-		{"System: Redacted Audit", "audit log policy", func() tea.Cmd { return m.openSystem(SystemAudit) }},
-		{"Toggle Native Text Selection", "mouse copy select f9", m.toggleNativeSelect},
+		{"Новая задача", "новая задача create feature openspec", m.openNewTaskForm},
+		{"Добавить управляемый репозиторий", "добавить репозиторий register repo portfolio", m.openAddRepoForm},
+		{"Обновить рабочее пространство", "обновить reload discover health", func() tea.Cmd { return tea.Batch(m.discover(nil), m.refreshHealth()) }},
+		{"Локальный клиент по умолчанию", "клиент codex agy pigo preference default", m.openDefaultAgentForm},
+		{"Подготовить worktree", "подготовить ветка create branch git worktree", m.openPrepareWorktreeForm},
+		{"Команда: Спецификации", "команда спецификации remote specs approve", func() tea.Cmd { return m.openTeam(TeamSpecs) }},
+		{"Команда: Предложения", "команда предложения proposals governance review", func() tea.Cmd { return m.openTeam(TeamProposals) }},
+		{"Команда: Поиск контекста", "команда поиск search viking context", func() tea.Cmd { return m.openTeam(TeamSearch) }},
+		{"Команда: Источники", "команда источники sources sync", func() tea.Cmd { return m.openTeam(TeamSources) }},
+		{"Система: Состояние", "система состояние health control-plane postgres openviking", func() tea.Cmd { return m.openSystem(SystemHealth) }},
+		{"Система: Worktree", "система worktrees switch remove worktree", func() tea.Cmd { return m.openSystem(SystemWorktrees) }},
+		{"Система: Допуски", "система допуски admissions verification", func() tea.Cmd { return m.openSystem(SystemAdmissions) }},
+		{"Система: События (SSE)", "система события sse events stream live", func() tea.Cmd { return m.openSystem(SystemEvents) }},
+		{"Система: Обезличенный аудит", "система аудит audit log policy redacted", func() tea.Cmd { return m.openSystem(SystemAudit) }},
+		{"Переключить нативное выделение текста", "выделение текст мышь mouse copy select f9", m.toggleNativeSelect},
 	}
 
 	if origin, ok := m.ActiveTaskOrigin(); ok {
 		o := origin
 		cmds = append(cmds,
-			paletteCmd{"Launch Local Client", "codex agy pigo handoff terminal", func() tea.Cmd { return m.openChooser(o) }},
-			paletteCmd{"Spec & Tasks", "openspec checklist documents", func() tea.Cmd { return m.openTaskScreen(o.TaskID, TabSpec) }},
-			paletteCmd{"Files & Checks", "git diff status checks verify", func() tea.Cmd { return m.openTaskScreen(o.TaskID, TabFiles) }},
-			paletteCmd{"Scaffold OpenSpec Change", "create spec", func() tea.Cmd { return m.openScaffoldForm(o) }},
-			paletteCmd{"Validate OpenSpec Change", "validate spec", func() tea.Cmd { return m.validateChange(o, false) }},
-			paletteCmd{"Validate All OpenSpec Changes", "validate all", func() tea.Cmd { return m.validateChange(o, true) }},
-			paletteCmd{"Browse Baseline Specs", "openspec specs baseline", func() tea.Cmd { return m.browseBaselineSpecs(o) }},
-			paletteCmd{"Start Implementation", "transition implement", func() tea.Cmd { return m.startImplementation(o) }},
-			paletteCmd{"Switch SDD Phase", "phase spec implement review", func() tea.Cmd { return m.openSwitchPhaseForm(o) }},
-			paletteCmd{"Sync Context", "drift brief materialize", func() tea.Cmd { return m.syncContext(o) }},
-			paletteCmd{"Archive OpenSpec Change", "archive finish", func() tea.Cmd { return m.openArchiveConfirm(o) }},
-			paletteCmd{"Commit Changes", "git commit stage", func() tea.Cmd { return m.openCommitForm(o) }},
-			paletteCmd{"Preview Merge Conflicts", "git merge tree", func() tea.Cmd { return m.openMergePreviewForm(o) }},
-			paletteCmd{"Run Checks", "verify test plan", func() tea.Cmd { return m.runChecks(o, -1) }},
-			paletteCmd{"Record Admission", "admission verification", func() tea.Cmd { return m.recordAdmission(o) }},
+			paletteCmd{"Запустить локальный клиент", "запустить клиент codex agy pigo handoff terminal", func() tea.Cmd { return m.openChooser(o) }},
+			paletteCmd{"Спецификация и задачи", "спецификация задачи openspec checklist documents", func() tea.Cmd { return m.openTaskScreen(o.TaskID, TabSpec) }},
+			paletteCmd{"Файлы и проверки", "файлы проверки git diff status checks verify", func() tea.Cmd { return m.openTaskScreen(o.TaskID, TabFiles) }},
+			paletteCmd{"Создать шаблон изменения OpenSpec", "шаблон scaffold create spec", func() tea.Cmd { return m.openScaffoldForm(o) }},
+			paletteCmd{"Проверить изменение OpenSpec", "проверить валидация validate spec", func() tea.Cmd { return m.validateChange(o, false) }},
+			paletteCmd{"Проверить все изменения OpenSpec", "проверить все validate all", func() tea.Cmd { return m.validateChange(o, true) }},
+			paletteCmd{"Базовые спецификации", "базовые openspec specs baseline", func() tea.Cmd { return m.browseBaselineSpecs(o) }},
+			paletteCmd{"Начать реализацию", "реализация transition implement", func() tea.Cmd { return m.startImplementation(o) }},
+			paletteCmd{"Сменить фазу SDD", "фаза phase spec implement review", func() tea.Cmd { return m.openSwitchPhaseForm(o) }},
+			paletteCmd{"Синхронизировать контекст", "синхронизировать контекст drift brief materialize sync", func() tea.Cmd { return m.syncContext(o) }},
+			paletteCmd{"Архивировать изменение OpenSpec", "архивировать archive finish", func() tea.Cmd { return m.openArchiveConfirm(o) }},
+			paletteCmd{"Зафиксировать изменения (commit)", "коммит commit git stage", func() tea.Cmd { return m.openCommitForm(o) }},
+			paletteCmd{"Предпросмотр конфликтов слияния", "слияние конфликты git merge tree preview", func() tea.Cmd { return m.openMergePreviewForm(o) }},
+			paletteCmd{"Запустить проверки", "проверки verify test plan checks", func() tea.Cmd { return m.runChecks(o, -1) }},
+			paletteCmd{"Записать допуск", "допуск admission verification", func() tea.Cmd { return m.recordAdmission(o) }},
 		)
 	}
 	return cmds
@@ -77,14 +77,14 @@ func (m *Model) matchingCommands(query string) []paletteCmd {
 func (m *Model) toggleNativeSelect() tea.Cmd {
 	m.nativeSelect = !m.nativeSelect
 	if m.nativeSelect {
-		m.inform("Native text selection ON (mouse capture paused; press F9 to restore clicks).")
+		m.inform("Нативное выделение текста ВКЛ (захват мыши приостановлен; нажмите F9, чтобы вернуть клики).")
 	} else {
-		m.inform("Native text selection OFF (mouse clicks enabled).")
+		m.inform("Нативное выделение текста ВЫКЛ (клики мышью включены).")
 	}
 	return nil
 }
 
-// Update handles Bubble Tea v2 messages, keyboard/mouse input, and async effects.
+// Update обрабатывает сообщения Bubble Tea v2, ввод с клавиатуры и мыши и асинхронные эффекты.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -145,17 +145,17 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	f := m.top()
 
-	// Palette owns text input.
+	// Палитра команд полностью владеет текстовым вводом.
 	if f.Kind == ScreenPalette && f.Palette != nil {
 		return m.handlePaletteKey(f, msg)
 	}
 
-	// Form owns literal text input when a text/multiline field is focused.
+	// Форма полностью владеет текстовым вводом при фокусе на текстовом или многострочном поле.
 	if f.Kind == ScreenForm && f.Form != nil {
 		return m.handleFormKey(f, msg)
 	}
 
-	// Global shortcuts outside text editing.
+	// Глобальные горячие клавиши вне редактирования текста.
 	switch key {
 	case "ctrl+k":
 		return m.openPalette()
@@ -186,7 +186,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	// Ensure current focus points to a real control.
+	// Гарантируем, что текущий фокус указывает на существующий элемент управления.
 	curIdx := -1
 	for i, c := range ctrls {
 		if c.id == f.FocusID {
@@ -221,7 +221,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 				return m.moveFocus(f, next)
 			}
 		}
-		// On Home, Up/Down should preview tasks directly if task list exists.
+		// На главном экране Up/Down сразу переключает предпросмотр задач, если список задач не пуст.
 		if f.Kind == ScreenHome && len(m.tasks) > 0 {
 			for _, c := range ctrls {
 				if strings.HasPrefix(c.id, "task:") {
@@ -258,7 +258,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) moveFocus(f *RouteFrame, target control) tea.Cmd {
 	f.FocusID = target.id
-	// On Home, moving focus to a task previews it WITHOUT opening ScreenTask.
+	// На главном экране перемещение фокуса на задачу показывает предпросмотр БЕЗ открытия ScreenTask.
 	if f.Kind == ScreenHome && strings.HasPrefix(target.id, "task:") {
 		taskID := strings.TrimPrefix(target.id, "task:")
 		m.previewTaskID = taskID

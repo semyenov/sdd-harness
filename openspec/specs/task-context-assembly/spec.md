@@ -2,44 +2,44 @@
 
 ## Requirements
 
-### Requirement: Hybrid Task Context Pack Assembly API and MCP Tool
-The `control-plane` SHALL expose `POST /api/v1/context/pack` and MCP tool `sdd_get_context_pack` that assemble a deduplicated, byte-budgeted set of active `confirmed` and `team` materials combining pinned URIs, active team decisions, Postgres FTS/exact-ID search, and best-effort OpenViking semantic search.
+### Requirement: API и MCP-инструмент гибридной сборки Task Context Pack
+`control-plane` SHALL предоставлять `POST /api/v1/context/pack` и MCP-инструмент `sdd_get_context_pack`, которые собирают дедуплицированный, ограниченный по бюджету байтов набор активных материалов зон `confirmed` и `team`, объединяя закрепленные URI, активные командные решения, поиск Postgres FTS / по точному ID и семантический поиск OpenViking в режиме best-effort.
 
-#### Scenario: Hybrid context pack merges team decisions, Postgres FTS, and OpenViking semantic hits
-- **GIVEN** active `confirmed` materials and an approved `team` decision exist in `control-plane` and OpenViking returns a semantic hit
-- **WHEN** an authenticated actor calls `POST /api/v1/context/pack` with a query and `max_bytes` budget
-- **THEN** `control-plane` returns HTTP `200 OK` with deduplicated materials ordered by priority (pinned, team decisions, hybrid search) whose cumulative size respects `max_bytes`
+#### Scenario: Гибридный пакет контекста объединяет командные решения, Postgres FTS и семантические совпадения OpenViking
+- **GIVEN** в `control-plane` существуют активные материалы `confirmed` и утвержденное решение `team`, а OpenViking возвращает семантическое совпадение
+- **WHEN** аутентифицированный актор вызывает `POST /api/v1/context/pack` с запросом и бюджетом `max_bytes`
+- **THEN** `control-plane` возвращает HTTP `200 OK` с дедуплицированными материалами, упорядоченными по приоритету (закрепленные, командные решения, гибридный поиск), суммарный размер которых соблюдает `max_bytes`
 
-#### Scenario: Context pack degrades cleanly when OpenViking semantic search is unavailable
-- **GIVEN** OpenViking semantic search returns an error or is unconfigured
-- **WHEN** an authenticated actor calls `POST /api/v1/context/pack`
-- **THEN** `control-plane` returns HTTP `200 OK` with Postgres FTS and team decision materials and sets `semantic_used = false`
+#### Scenario: Пакет контекста корректно деградирует при недоступности семантического поиска OpenViking
+- **GIVEN** семантический поиск OpenViking возвращает ошибку или не настроен
+- **WHEN** аутентифицированный актор вызывает `POST /api/v1/context/pack`
+- **THEN** `control-plane` возвращает HTTP `200 OK` с материалами из Postgres FTS и командных решений и устанавливает `semantic_used = false`
 
-### Requirement: Local Worktree MCP Auto-Wiring for SDD Agents
-`ctxclient.BuildAgentCommand` SHALL generate git-excluded MCP configurations pointing to `control-plane` (`/mcp`) and `OpenViking` (`/mcp`) alongside hook configurations for `agy`, `codex`, and `pigo` without dirtying `git status`.
+### Requirement: Локальная автонастройка MCP в worktree для SDD-агентов
+`ctxclient.BuildAgentCommand` SHALL генерировать исключенные из Git конфигурации MCP, указывающие на `control-plane` (`/mcp`) и `OpenViking` (`/mcp`), наряду с конфигурациями хуков для `agy`, `codex` и `pigo` без загрязнения `git status`.
 
-#### Scenario: Launching agy, codex, or pigo configures hooks and MCP excluded from git
-- **GIVEN** a clean git worktree and `CONTROL_PLANE_URL`
-- **WHEN** `ctxclient.BuildAgentCommand` prepares `agy`, `codex`, or `pigo`
-- **THEN** the corresponding MCP config file is written under `.agents/mcp_config.json`, `.codex/config.toml`, or `.pi-go/config.json`, registered in `.git/info/exclude`, and `git status --porcelain` remains empty
+#### Scenario: Запуск agy, codex или pigo настраивает хуки и MCP с исключением из git
+- **GIVEN** чистый git worktree и `CONTROL_PLANE_URL`
+- **WHEN** `ctxclient.BuildAgentCommand` подготавливает `agy`, `codex` или `pigo`
+- **THEN** соответствующий файл конфигурации MCP записывается в `.agents/mcp_config.json`, `.codex/config.toml` или `.pi-go/config.json`, регистрируется в `.git/info/exclude`, и `git status --porcelain` остается пустым
 
-### Requirement: Automatic Worktree Materialization of Task Context Pack
-`ctxclient.PrepareWorktree` and `ctxclient.SyncWorktreeContext` SHALL fetch a Task Context Pack from `control-plane` when reachable and materialize it into `.context/{brief.md,spec.md,materials/}` with automatic H2 sharding for large documents.
+### Requirement: Автоматическая материализация Task Context Pack в worktree
+`ctxclient.PrepareWorktree` и `ctxclient.SyncWorktreeContext` SHALL запрашивать Task Context Pack из `control-plane`, когда он доступен, и материализовать его в `.context/{brief.md,spec.md,materials/}` с автоматическим шардированием по заголовкам H2 для крупных документов.
 
-#### Scenario: SyncWorktreeContext populates .context/materials/ from control-plane context pack
-- **GIVEN** a worktree with `.context/session.json` and reachable `control-plane` containing relevant materials
-- **WHEN** `SyncWorktreeContext` runs
-- **THEN** `.context/materials/` is populated with sanitized Markdown files referenced in `.context/brief.md` while keeping `git status` clean
+#### Scenario: SyncWorktreeContext наполняет .context/materials/ из пакета контекста control-plane
+- **GIVEN** worktree с `.context/session.json` и доступный `control-plane`, содержащий релевантные материалы
+- **WHEN** выполняется `SyncWorktreeContext`
+- **THEN** `.context/materials/` наполняется очищенными Markdown-файлами, на которые есть ссылки в `.context/brief.md`, при сохранении чистого `git status`
 
-### Requirement: Rich SessionStart Orientation and Just-in-Time BeforeTurn Ticket Hints
-The `harnessd` engine SHALL inject a bounded `SessionStart` orientation summary (phase, pinned spec, open `tasks.md` items, `.context/materials/` index, and MCP hints) and perform a bounded (<= 150 ms) ticket-ID context lookup on `BeforeTurn` when the prompt mentions a ticket or ADR identifier.
+### Requirement: Расширенная сводка SessionStart и оперативные подсказки по тикетам на BeforeTurn
+Движок `harnessd` SHALL внедрять ограниченную по размеру ориентировочную сводку на `SessionStart` (фаза, закрепленная спецификация, открытые пункты `tasks.md`, индекс `.context/materials/` и подсказки по MCP) и выполнять ограниченный по времени (<= 150 ms) поиск контекста по ID тикета на `BeforeTurn`, когда в промпте упоминается идентификатор тикета или ADR.
 
-#### Scenario: SessionStart surfaces open tasks.md items and materialized context index
-- **GIVEN** a worktree containing an active OpenSpec `tasks.md` with unchecked items and materialized files in `.context/materials/`
-- **WHEN** `SessionStart` fires
-- **THEN** `harnessd` returns `InjectContext` containing the active phase, unchecked task lines, materialized file names, and MCP guidance within the size budget
+#### Scenario: SessionStart отображает открытые пункты tasks.md и индекс материализованного контекста
+- **GIVEN** worktree, содержащий активный OpenSpec-файл `tasks.md` с невыполненными пунктами и материализованные файлы в `.context/materials/`
+- **WHEN** срабатывает `SessionStart`
+- **THEN** `harnessd` возвращает `InjectContext`, содержащий активную фазу, строки невыполненных задач, имена материализованных файлов и инструкции по MCP в пределах бюджета размера
 
-#### Scenario: BeforeTurn injects concise context hints for ticket IDs in prompt
-- **GIVEN** `harnessd` is configured with a context lookup callback returning matching materials for `RISKINT-168`
-- **WHEN** `BeforeTurn` receives a prompt mentioning `RISKINT-168`
-- **THEN** `harnessd` injects concise matching titles and `viking://` URIs into `InjectContext` without blocking the turn
+#### Scenario: BeforeTurn внедряет краткие подсказки контекста для ID тикетов в промпте
+- **GIVEN** `harnessd` настроен с обратным вызовом поиска контекста, возвращающим совпадающие материалы для `RISKINT-168`
+- **WHEN** `BeforeTurn` получает промпт с упоминанием `RISKINT-168`
+- **THEN** `harnessd` внедряет краткие заголовки совпадений и URI `viking://` в `InjectContext` без блокировки хода

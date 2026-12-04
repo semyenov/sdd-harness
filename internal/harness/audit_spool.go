@@ -19,7 +19,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
-// SpooledAuditRecord is one durable redacted record awaiting exact audit.v1 acknowledgement.
+// SpooledAuditRecord представляет одну надежно сохраненную отредактированную запись, ожидающую точного подтверждения audit.v1.
 type SpooledAuditRecord struct {
 	EventID     string         `json:"event_id"`
 	PayloadHash string         `json:"payload_hash"`
@@ -27,7 +27,7 @@ type SpooledAuditRecord struct {
 	EnqueuedAt  time.Time      `json:"enqueued_at"`
 }
 
-// PendingActionMarker records a durable pre-action intent before a post-action-audited operation executes.
+// PendingActionMarker фиксирует надежное намерение перед выполнением операции с последующим пост-аудитом.
 type PendingActionMarker struct {
 	ActionID     string             `json:"action_id"`
 	SessionID    string             `json:"session_id"`
@@ -40,8 +40,8 @@ type PendingActionMarker struct {
 	CreatedAt    time.Time          `json:"created_at"`
 }
 
-// AuditSpool manages the access-restricted durable audit spool, producer identity,
-// pending-action markers, and fail-closed session/global gap state on disk.
+// AuditSpool управляет защищенным от несанкционированного доступа надежным буфером аудита, идентификатором producer,
+// маркерами ожидающих действий и fail-closed состоянием пробелов аудита для сессий и глобально на диске.
 type AuditSpool struct {
 	mu              sync.Mutex
 	rootDir         string
@@ -49,14 +49,14 @@ type AuditSpool struct {
 	markersDir      string
 	producerPath    string
 	producerID      string
-	blockedSessions map[string]string // sessionID -> sanitized reason
+	blockedSessions map[string]string // sessionID -> очищенная причина блокировки
 	globalBlocked   bool
 	globalReason    string
 }
 
-// OpenAuditSpool initializes or reloads a durable audit spool on stateDir (0700).
-// If producerID is provided it is persisted/verified; otherwise a stable UUIDv4 is loaded or generated.
-// It scans unresolved pending-action markers immediately so startup is fail-closed.
+// OpenAuditSpool инициализирует или загружает надежный буфер аудита в stateDir (0700).
+// Если передан producerID, он сохраняется и проверяется; иначе загружается или генерируется стабильный UUIDv4.
+// Сразу сканирует неразрешенные маркеры ожидающих действий, обеспечивая fail-closed запуск.
 func OpenAuditSpool(stateDir, configuredProducerID string) (*AuditSpool, error) {
 	if strings.TrimSpace(stateDir) == "" {
 		return nil, errors.New("audit spool stateDir is required")
@@ -116,15 +116,15 @@ func (s *AuditSpool) loadOrPersistProducerID(configured string) error {
 	return nil
 }
 
-// ProducerID returns the stable UUIDv4 producer identity for this spool.
+// ProducerID возвращает стабильный идентификатор UUIDv4 producer для этого буфера.
 func (s *AuditSpool) ProducerID() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.producerID
 }
 
-// ScanUnresolvedMarkers inspects marker storage before accepting gated actions or admissions.
-// Any unresolved marker blocks its session; unreadable/corrupt marker storage blocks all sessions.
+// ScanUnresolvedMarkers проверяет хранилище маркеров до приема контролируемых действий или admissions.
+// Любой неразрешенный маркер блокирует свою сессию; нечитаемое или поврежденное хранилище маркеров блокирует все сессии.
 func (s *AuditSpool) ScanUnresolvedMarkers() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -155,7 +155,7 @@ func (s *AuditSpool) ScanUnresolvedMarkers() {
 	}
 }
 
-// CheckGateBlocked reports whether gated actions or admissions must be denied due to audit gaps.
+// CheckGateBlocked сообщает, должны ли контролируемые действия или admissions отклоняться из-за пробелов аудита.
 func (s *AuditSpool) CheckGateBlocked(sessionID string) (bool, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -168,7 +168,7 @@ func (s *AuditSpool) CheckGateBlocked(sessionID string) (bool, string) {
 	return false, ""
 }
 
-// MarkSessionBlocked records an in-memory and durable audit gap when post-action spooling fails.
+// MarkSessionBlocked фиксирует пробел аудита в памяти и в хранилище при сбое записи пост-аудита в буфер.
 func (s *AuditSpool) MarkSessionBlocked(sessionID, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -180,7 +180,7 @@ func (s *AuditSpool) MarkSessionBlocked(sessionID, reason string) {
 	s.blockedSessions[sessionID] = reason
 }
 
-// WritePendingMarker durably persists and fsyncs a pre-action marker before a gated action executes.
+// WritePendingMarker надежно сохраняет и вызывает fsync для pre-action маркера до выполнения контролируемого действия.
 func (s *AuditSpool) WritePendingMarker(m PendingActionMarker) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -201,8 +201,8 @@ func (s *AuditSpool) WritePendingMarker(m PendingActionMarker) error {
 	return nil
 }
 
-// EnqueueEvent durably appends one redacted audit event with a stable UUIDv4 event_id
-// and verified canonical RFC 8785 payload hash.
+// EnqueueEvent надежно добавляет одно отредактированное событие аудита со стабильным UUIDv4 event_id
+// и проверенным каноническим хешем payload по RFC 8785.
 func (s *AuditSpool) EnqueueEvent(ev contracts.AuditEvent) (*SpooledAuditRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -261,15 +261,15 @@ func (s *AuditSpool) enqueueLocked(ev contracts.AuditEvent) (*SpooledAuditRecord
 	return rec, nil
 }
 
-// ResolvePendingMarker durably spools the final audit event FIRST and removes the marker ONLY
-// after the audit event is durable on disk.
+// ResolvePendingMarker СНАЧАЛА надежно записывает итоговое событие аудита в буфер и удаляет маркер ТОЛЬКО
+// после того, как событие аудита надежно сохранено на диске.
 func (s *AuditSpool) ResolvePendingMarker(actionID string, finalEvent contracts.AuditEvent) (*SpooledAuditRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	rec, err := s.enqueueLocked(finalEvent)
 	if err != nil {
-		// Leave marker unresolved and block session fail-closed.
+		// Оставить маркер неразрешенным и заблокировать сессию в режиме fail-closed.
 		if finalEvent.SessionID != "" {
 			s.blockedSessions[finalEvent.SessionID] = "post-action audit failed; action completed without durable audit; operator reconciliation required"
 		}
@@ -285,8 +285,8 @@ func (s *AuditSpool) ResolvePendingMarker(actionID string, finalEvent contracts.
 	return rec, nil
 }
 
-// ReconcileAuditGap records an explicit operator audit-gap reconciliation event, clears any
-// resolved markers for the session, and lifts the session's fail-closed block.
+// ReconcileAuditGap записывает явное операторское событие согласования пробела аудита, очищает
+// разрешенные маркеры сессии и снимает fail-closed блокировку сессии.
 func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -341,7 +341,7 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 	return nil
 }
 
-// PendingCount returns the number of spooled audit events awaiting exact acknowledgement.
+// PendingCount возвращает количество записей аудита в буфере, ожидающих точного подтверждения.
 func (s *AuditSpool) PendingCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -358,7 +358,7 @@ func (s *AuditSpool) PendingCount() int {
 	return n
 }
 
-// UnresolvedMarkers returns all currently unresolved pre-action markers on disk.
+// UnresolvedMarkers возвращает все текущие неразрешенные pre-action маркеры на диске.
 func (s *AuditSpool) UnresolvedMarkers() ([]PendingActionMarker, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -384,8 +384,8 @@ func (s *AuditSpool) UnresolvedMarkers() ([]PendingActionMarker, error) {
 	return out, nil
 }
 
-// FlushOnce reads up to maxBatch spooled records, submits them as an audit.v1 batch,
-// validates the exact committed acknowledgement, and deletes spooled files ONLY on complete match.
+// FlushOnce читает до maxBatch записей из буфера, отправляет их пакетом audit.v1,
+// проверяет точное подтверждение фиксации и удаляет файлы буфера ТОЛЬКО при полном совпадении.
 func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, controlPlaneURL, token string, maxBatch int) (int, error) {
 	if strings.TrimSpace(controlPlaneURL) == "" {
 		return 0, nil
@@ -488,7 +488,7 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 		return 0, fmt.Errorf("invalid audit.v1 acknowledgement (retaining batch): %w", err)
 	}
 
-	// Only after exact complete match, remove acknowledged files from spool.
+	// Удалять подтвержденные файлы из буфера только после точного полного совпадения.
 	s.mu.Lock()
 	for _, name := range selectedFiles {
 		_ = os.Remove(filepath.Join(s.eventsDir, name))

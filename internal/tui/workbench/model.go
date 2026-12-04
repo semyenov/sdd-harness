@@ -18,16 +18,16 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// ErrNoTTY is returned when the workbench is invoked without an interactive TTY
-// and headless mode is not enabled.
-var ErrNoTTY = errors.New("ctx tui requires an interactive terminal (TTY); use scripted subcommands such as `ctx status`, `ctx spec`, `ctx proposal`, `ctx search`, or `ctx worktree` instead")
+// ErrNoTTY возвращается при запуске стенда без интерактивного TTY,
+// когда не включен режим headless.
+var ErrNoTTY = errors.New("для ctx tui требуется интерактивный терминал (TTY); используйте сценарные подкоманды: `ctx status`, `ctx spec`, `ctx proposal`, `ctx search` или `ctx worktree`")
 
-// IsTerminal reports whether f is attached to an interactive terminal.
+// IsTerminal сообщает, подключен ли файл f к интерактивному терминалу.
 func IsTerminal(f *os.File) bool {
 	return f != nil && term.IsTerminal(f.Fd())
 }
 
-// Config configures the rebuilt Go task workbench.
+// Config задает параметры Go Task Workbench.
 type Config struct {
 	ControlPlaneURL         string
 	Token                   string
@@ -55,7 +55,7 @@ func (c Config) requireContextCallbacks() bool {
 	return *c.RequireContextCallbacks
 }
 
-// ScreenKind identifies a screen in the router stack.
+// ScreenKind определяет тип экрана в стеке навигации.
 type ScreenKind string
 
 const (
@@ -69,7 +69,7 @@ const (
 	ScreenForm     ScreenKind = "form"
 )
 
-// TaskTab identifies the active workspace tab within ScreenTask.
+// TaskTab определяет активную вкладку на экране задачи ScreenTask.
 type TaskTab string
 
 const (
@@ -77,7 +77,7 @@ const (
 	TabFiles TaskTab = "files"
 )
 
-// TeamTab identifies the active sub-view within ScreenTeam.
+// TeamTab определяет активный подраздел на экране команды ScreenTeam.
 type TeamTab string
 
 const (
@@ -87,7 +87,7 @@ const (
 	TeamSources   TeamTab = "sources"
 )
 
-// SystemTab identifies the active sub-view within ScreenSystem.
+// SystemTab определяет активный подраздел на экране системы ScreenSystem.
 type SystemTab string
 
 const (
@@ -98,7 +98,7 @@ const (
 	SystemAudit      SystemTab = "audit"
 )
 
-// RouteFrame stores one entry on the navigation stack so Back restores originating focus.
+// RouteFrame хранит один кадр стека навигации, чтобы возврат восстанавливал исходный фокус.
 type RouteFrame struct {
 	Kind      ScreenKind
 	Title     string
@@ -206,7 +206,7 @@ type openTarget struct {
 	OpenDetail bool
 }
 
-// Model is the independent Bubble Tea v2 root model for the rebuilt Go task workbench.
+// Model -- независимая корневая модель Bubble Tea v2 для Go Task Workbench.
 type Model struct {
 	cfg    Config
 	client *ctxclient.Client
@@ -225,7 +225,7 @@ type Model struct {
 	tasks     []ctxclient.WorkspaceTaskItem
 	entries   map[string]*taskEntry
 
-	// Home preview selection (moving focus previews only; Enter opens ScreenTask).
+	// Выбор предпросмотра на главном экране (перемещение фокуса только показывает предпросмотр; Enter открывает ScreenTask).
 	previewTaskID string
 	homeScroll    int
 
@@ -235,10 +235,10 @@ type Model struct {
 	discovering  bool
 	discovered   bool
 
-	pending map[string]string // canonical workDir (or logical op key) -> active op label
+	pending map[string]string // канонический workDir (или логический ключ операции) -> метка активной операции
 	notice  string
 
-	// Remote state (Team & System).
+	// Удаленное состояние (разделы "Команда" и "Система").
 	health     *ctxclient.HealthStatus
 	actor      *ctxclient.ActorInfo
 	healthGen  uint64
@@ -251,11 +251,11 @@ type Model struct {
 	sseState   ctxclient.SSEState
 	sseStarted bool
 
-	// Cached hit targets from last render for mouse activation.
+	// Кешированные области клика последнего рендера для активации мышью.
 	lastHits []hitBox
 }
 
-// New creates an independent rebuilt Go workbench model.
+// New создает независимую модель Go Task Workbench.
 func New(cfg Config) *Model {
 	dir := cfg.RepoDir
 	if strings.TrimSpace(dir) == "" {
@@ -300,7 +300,7 @@ func New(cfg Config) *Model {
 		stack: []RouteFrame{
 			{
 				Kind:    ScreenHome,
-				Title:   "Home",
+				Title:   "Главная",
 				FocusID: "new-task",
 			},
 		},
@@ -308,7 +308,7 @@ func New(cfg Config) *Model {
 	return m
 }
 
-// Run launches the rebuilt Go workbench, enforcing TTY safety unless headless is true.
+// Run запускает Go Task Workbench с проверкой TTY, если не включен режим headless.
 func Run(cfg Config, in, out *os.File, headless bool) error {
 	if !headless && (!IsTerminal(in) || !IsTerminal(out)) {
 		return ErrNoTTY
@@ -326,14 +326,14 @@ func Run(cfg Config, in, out *os.File, headless bool) error {
 	return err
 }
 
-// Close cancels background contexts owned by the workbench.
+// Close отменяет фоновые контексты, принадлежащие стенду.
 func (m *Model) Close() {
 	if m.cancel != nil {
 		m.cancel()
 	}
 }
 
-// Init kicks off local task discovery, health check, and optional live SSE stream.
+// Init запускает локальное обнаружение задач, проверку состояния и при необходимости поток SSE.
 func (m *Model) Init() tea.Cmd {
 	if m.headless {
 		return tea.Quit
@@ -346,12 +346,12 @@ func (m *Model) Init() tea.Cmd {
 	)
 }
 
-// CurrentScreen returns the active top frame's ScreenKind.
+// CurrentScreen возвращает ScreenKind верхнего активного кадра.
 func (m *Model) CurrentScreen() ScreenKind {
 	return m.top().Kind
 }
 
-// ActiveTaskOrigin returns the immutable TaskOrigin for the current task screen or preview.
+// ActiveTaskOrigin возвращает неизменяемый TaskOrigin для текущего экрана задачи или предпросмотра.
 func (m *Model) ActiveTaskOrigin() (TaskOrigin, bool) {
 	if f := m.top(); f.Chooser != nil {
 		return f.Chooser.Origin, true
@@ -371,7 +371,7 @@ func (m *Model) ActiveTaskOrigin() (TaskOrigin, bool) {
 	return TaskOrigin{}, false
 }
 
-// NativeSelectEnabled reports whether native terminal text selection mode is active.
+// NativeSelectEnabled сообщает, активен ли режим нативного выделения текста терминала.
 func (m *Model) NativeSelectEnabled() bool {
 	return m.nativeSelect
 }
@@ -391,11 +391,11 @@ func (m *Model) pop() tea.Cmd {
 	}
 	f := m.top()
 	if f.Form != nil && f.Form.Pending {
-		m.inform("Wait for the current operation to finish.")
+		m.inform("Дождитесь завершения текущей операции.")
 		return nil
 	}
 	if f.Chooser != nil && f.Chooser.Launching {
-		m.inform("Wait for the local client preflight to finish.")
+		m.inform("Дождитесь завершения предстартовой проверки локального клиента.")
 		return nil
 	}
 	m.blurCurrentInputs()
@@ -478,11 +478,11 @@ func (m *Model) requireRole(adminOnly bool) bool {
 		return true
 	}
 	if !m.online() {
-		m.inform("Offline: this action requires a control-plane connection.")
+		m.inform("Офлайн: для этого действия требуется подключение к control-plane.")
 	} else if adminOnly {
-		m.inform("Insufficient role: this action requires the admin role.")
+		m.inform("Недостаточно прав: для этого действия требуется роль admin.")
 	} else {
-		m.inform("Insufficient role: this action requires the member or admin role.")
+		m.inform("Недостаточно прав: для этого действия требуется роль member или admin.")
 	}
 	return false
 }
@@ -631,7 +631,7 @@ func (m *Model) openTaskScreen(taskID string, tab TaskTab) tea.Cmd {
 	if tab == "" {
 		tab = defaultTabFor(e)
 	}
-	// If already on ScreenTask for this task, just switch tab.
+	// Если экран задачи для этой задачи уже открыт, просто переключаем вкладку.
 	if m.top().Kind == ScreenTask && m.top().TaskID == taskID {
 		m.top().TaskTab = tab
 		m.top().FocusID = "tab:" + string(tab)
@@ -670,7 +670,7 @@ func (m *Model) openChooser(origin TaskOrigin) tea.Cmd {
 	}
 	m.push(RouteFrame{
 		Kind:    ScreenChooser,
-		Title:   "Launch local client",
+		Title:   "Запуск локального клиента",
 		FocusID: focus,
 		Chooser: &chooserState{
 			Origin: origin,
@@ -691,7 +691,7 @@ func (m *Model) openTeam(tab TeamTab) tea.Cmd {
 	}
 	m.push(RouteFrame{
 		Kind:    ScreenTeam,
-		Title:   "Team",
+		Title:   "Команда",
 		TeamTab: tab,
 		FocusID: "team-tab:" + string(tab),
 	})
@@ -709,7 +709,7 @@ func (m *Model) openSystem(tab SystemTab) tea.Cmd {
 	}
 	m.push(RouteFrame{
 		Kind:      ScreenSystem,
-		Title:     "System",
+		Title:     "Система",
 		SystemTab: tab,
 		FocusID:   "sys-tab:" + string(tab),
 	})
@@ -724,13 +724,13 @@ func (m *Model) openPalette() tea.Cmd {
 		return nil
 	}
 	in := textinput.New()
-	in.Placeholder = "Search commands"
+	in.Placeholder = "Поиск команд"
 	in.CharLimit = 200
 	in.SetWidth(max(12, m.width-8))
 	p := &paletteState{Input: in}
 	m.push(RouteFrame{
 		Kind:    ScreenPalette,
-		Title:   "Commands",
+		Title:   "Команды",
 		FocusID: "cmd:0",
 		Palette: p,
 	})
@@ -760,7 +760,7 @@ func taskHeading(item ctxclient.WorkspaceTaskItem) string {
 	}
 }
 
-// SpecsCache returns currently loaded remote specs for test inspection.
+// SpecsCache возвращает текущие загруженные удаленные спецификации для проверки в тестах.
 func (m *Model) SpecsCache() []store.SpecRecord {
 	if b := m.remote[string(TeamSpecs)]; b != nil {
 		if list, ok := b.Value.([]store.SpecRecord); ok {

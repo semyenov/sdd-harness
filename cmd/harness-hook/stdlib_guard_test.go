@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// TestHarnessHookUsesStdlibOnly enforces the OpenSpec architecture invariant
-// that cmd/harness-hook imports only Go standard library packages and stdlib-only
-// internal packages (internal/hookwire, internal/adapters/*).
+// TestHarnessHookUsesStdlibOnly проверяет архитектурный инвариант OpenSpec:
+// cmd/harness-hook импортирует только стандартную библиотеку Go и внутренние
+// пакеты на базе stdlib (internal/hookwire, internal/adapters/*).
 func TestHarnessHookUsesStdlibOnly(t *testing.T) {
 	cmd := exec.Command("go", "list", "-f", "{{join .Deps \"\\n\"}}", ".")
 	out, err := cmd.CombinedOutput()
@@ -25,7 +25,7 @@ func TestHarnessHookUsesStdlibOnly(t *testing.T) {
 		if strings.HasPrefix(dep, modulePrefix) {
 			continue
 		}
-		// Standard library packages do not contain a dot in their first path segment.
+		// Пакеты стандартной библиотеки не содержат точку в первом сегменте пути.
 		firstSeg := strings.Split(dep, "/")[0]
 		if strings.Contains(firstSeg, ".") {
 			t.Errorf("forbidden non-stdlib dependency in cmd/harness-hook: %s", dep)

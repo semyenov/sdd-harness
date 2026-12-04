@@ -42,7 +42,7 @@ func TestAuditSpoolSurvivesRestartAndRejectsInvalidAcknowledgements(t *testing.T
 		t.Fatalf("expected 1 pending event, got %d", spool.PendingCount())
 	}
 
-	// Simulate generic 200 (legacy server), malformed JSON, wrong batch_id, and missing event -> MUST retain!
+	// Смоделировать обычный ответ 200 (устаревший сервер), некорректный JSON, неверный batch_id и отсутствующее событие -> ДОЛЖНО сохраняться в буфере.
 	var mode atomic.Int32
 	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -67,7 +67,7 @@ func TestAuditSpoolSurvivesRestartAndRejectsInvalidAcknowledgements(t *testing.T
 		}
 	}
 
-	// Restart daemon/spool on same stateDir -> same producer_id and pending record survive, then succeed against real audit.v1 server.
+	// Перезапуск демона/буфера на том же stateDir -> тот же producer_id и ожидающая запись сохраняются, затем успешно отправляются на реальный сервер audit.v1.
 	restarted, err := harness.OpenAuditSpool(stateDir, "")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 		SpecApproved: true,
 	})
 
-	// 1. Pre-action allows and writes durable marker; simulate crash BEFORE post-action hook.
+	// 1. Pre-action разрешает действие и записывает надежный маркер; смоделировать падение ДО post-action хука.
 	preResp := eng.Handle(context.Background(), hookwire.Request{
 		Agent:      hookwire.AgentAgy,
 		Event:      hookwire.EventPreTool,
@@ -124,7 +124,7 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 		t.Fatalf("expected pre_tool allow, got %+v", preResp)
 	}
 
-	// Restart spool & engine -> startup marker scan blocks sess-marker fail-closed!
+	// Перезапуск буфера и движка -> сканирование маркеров при запуске блокирует sess-marker в режиме fail-closed.
 	restartedSpool, err := harness.OpenAuditSpool(stateDir, "")
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 		t.Fatalf("expected unresolved marker to block session after restart, got %+v", blockedResp)
 	}
 
-	// Operator reconciles audit gap -> session unblocks!
+	// Оператор согласовывает пробел аудита -> сессия разблокируется.
 	if err := restartedSpool.ReconcileAuditGap("sess-marker", "admin", "verified completed read"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,8 +155,8 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 		t.Fatalf("expected reconciled session to allow, got %+v", unblockedResp)
 	}
 
-	// 2. Make events directory read-only to simulate post-action spool failure -> must report audit_unavailable
-	//    without claiming action was prevented, and block subsequent gated actions.
+	// 2. Сделать каталог events доступным только для чтения, чтобы смоделировать сбой записи пост-аудита -> должно вернуться audit_unavailable
+	//    без утверждения, что действие было предотвращено, и заблокировать последующие контролируемые действия.
 	eventsDir := filepath.Join(stateDir, "audit_spool", "events")
 	if err := os.Chmod(eventsDir, 0o500); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 		t.Fatalf("expected distinct post-action audit_unavailable without claiming undo, got %+v", postResp)
 	}
 
-	// Verify distinct adapter formatting across agy, codex, and pigo.
+	// Проверить корректное форматирование ответа в адаптерах agy, codex и pigo.
 	agyOut, _, _ := agy.FormatResponse(hookwire.EventPostTool, postResp)
 	if !strings.Contains(string(agyOut), `"audit_unavailable"`) {
 		t.Fatalf("agy post_tool formatting missing audit_unavailable: %s", agyOut)
@@ -218,7 +218,7 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 	}
 	d.Engine().RegisterSession(harness.SessionBinding{SessionID: "s1", WorktreeRoot: workDir, Phase: contracts.PhaseImplement})
 
-	// 1. Crash between durable effects and cursor checkpoint -> cursor stays 0, replay is idempotent and advances cleanly.
+	// 1. Падение между надежными эффектами и контрольной точкой курсора -> курсор остается 0, повторное воспроизведение идемпотентно и корректно продвигает курсор.
 	d.SetFaultHooks(nil, func(contracts.Event) error { return errors.New("simulated crash before checkpoint") }, nil, nil)
 	if err := d.ConsumeSSEOnce(ctx, ts.URL+"/api/v1/events?once=true"); err == nil {
 		t.Fatal("expected simulated checkpoint failure")
@@ -230,7 +230,7 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 		t.Fatalf("expected idempotent effect (.context/brief.md) to be materialized before checkpoint: %v", err)
 	}
 
-	// Clear fault hook and replay -> cursor advances to 2.
+	// Сбросить хук сбоя и повторить воспроизведение -> курсор продвигается до 2.
 	d.SetFaultHooks(nil, nil, nil, nil)
 	if err := d.ConsumeSSEOnce(ctx, ts.URL+"/api/v1/events?once=true"); err != nil {
 		t.Fatalf("clean replay failed: %v", err)
@@ -239,7 +239,7 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 		t.Fatalf("expected cursor=2 epoch=e1, got %+v", d.Cursor())
 	}
 
-	// 2. Server prunes history past cursor -> HTTP 409 replay_gap stops incremental processing.
+	// 2. Сервер обрезает историю за пределами курсора -> HTTP 409 replay_gap останавливает инкрементальную обработку.
 	_, _ = repo.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "c", Summary: "c"})
 	_, _ = repo.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "d", Summary: "d"})
 	_, _ = repo.PruneEvents(ctx, 3)
@@ -250,7 +250,7 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 		t.Fatalf("expected 409 replay_gap, got %v", err)
 	}
 
-	// 3. Inject crash before atomic snapshot install -> old cursor (2) unchanged, no partial snapshot exposed.
+	// 3. Инъекция падения до атомарной установки снимка -> старый курсор (2) не изменен, частичный снимок не выставлен.
 	d.SetFaultHooks(nil, nil, func() error { return errors.New("crash before atomic install") }, nil)
 	if err := d.RunRecoverySnapshot(ctx); err == nil {
 		t.Fatal("expected injected crash before install")
@@ -259,7 +259,7 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 		t.Fatalf("old cursor mutated on failed install: %+v", d.Cursor())
 	}
 
-	// 4. Full recovery succeeds: installs complete replacement snapshot (cursor=4) and completes leased handoff!
+	// 4. Полное восстановление успешно: устанавливает полный замещающий снимок (cursor=4) и завершает handoff с арендой.
 	d.SetFaultHooks(nil, nil, nil, nil)
 	if err := d.RunRecoverySnapshot(ctx); err != nil {
 		t.Fatalf("recovery snapshot failed: %v", err)
@@ -272,7 +272,7 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 		t.Fatalf("expected completed handoff at cursor=4, got %+v", d.Cursor())
 	}
 
-	// 5. Generic 200 SSE lacking recovery.v1 headers is rejected without advancing cursor.
+	// 5. Обычный SSE-ответ 200 без заголовков recovery.v1 отклоняется без продвижения курсора.
 	legacySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("id: 99\ndata: {\"seq\":99}\n\n"))
@@ -285,6 +285,6 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 		t.Fatalf("cursor advanced on incompatible server: %+v", d.Cursor())
 	}
 
-	// Ensure unused json import check stays clean.
+	// Убедиться, что импорт json остается используемым.
 	_ = json.Valid
 }

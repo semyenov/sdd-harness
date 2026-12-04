@@ -9,18 +9,18 @@ import (
 )
 
 const (
-	// DefaultControlPlaneURL is the unified local control-plane base URL across CLI, TUI, and Makefile.
+	// DefaultControlPlaneURL -- единый локальный базовый URL control-plane для CLI, TUI и Makefile.
 	DefaultControlPlaneURL = "http://127.0.0.1:8799"
-	// DefaultAgent is the built-in default interactive agent CLI.
+	// DefaultAgent -- встроенный интерактивный CLI-агент по умолчанию.
 	DefaultAgent = "agy"
 
-	// Managed repository roles for multi-repository SDD portfolios.
+	// Роли управляемых репозиториев для мультирепозиторных портфелей SDD.
 	RepoRoleAnalytics    = "analytics"
 	RepoRoleArchitecture = "architecture"
 	RepoRoleCode         = "code"
 )
 
-// ManagedRepo describes one non-secret local repository managed by ctx tui.
+// ManagedRepo описывает один локальный репозиторий без секретов, управляемый ctx tui.
 type ManagedRepo struct {
 	Name           string `json:"name"`
 	Path           string `json:"path"`
@@ -28,14 +28,14 @@ type ManagedRepo struct {
 	DefaultBaseRef string `json:"default_base_ref,omitempty"`
 }
 
-// WorkspaceConfig stores optional repository-local managed portfolio configuration
-// at <repo>/.harness/workspace.json (never stores tokens or secrets).
+// WorkspaceConfig хранит опциональную локальную конфигурацию управляемого портфеля репозиториев
+// по пути <repo>/.harness/workspace.json (никогда не хранит токены и секреты).
 type WorkspaceConfig struct {
 	ManagedRepos []ManagedRepo `json:"managed_repos,omitempty"`
 }
 
-// UserConfig stores non-secret local developer UX preferences.
-// Bearer tokens, API keys, and other secrets are intentionally excluded and MUST NEVER be persisted here.
+// UserConfig хранит локальные UX-настройки разработчика без секретов.
+// Bearer-токены, API-ключи и другие секреты намеренно исключены и НИКОГДА не должны сохраняться здесь.
 type UserConfig struct {
 	DefaultAgent      string        `json:"default_agent,omitempty"`
 	ControlPlaneURL   string        `json:"control_plane_url,omitempty"`
@@ -43,7 +43,7 @@ type UserConfig struct {
 	ManagedRepos      []ManagedRepo `json:"managed_repos,omitempty"`
 }
 
-// DefaultUserConfig returns the built-in UX defaults.
+// DefaultUserConfig возвращает встроенные UX-настройки по умолчанию.
 func DefaultUserConfig() UserConfig {
 	return UserConfig{
 		DefaultAgent:    DefaultAgent,
@@ -51,7 +51,7 @@ func DefaultUserConfig() UserConfig {
 	}
 }
 
-// IsValidAgent reports whether agent is one of the supported interactive agent CLIs.
+// IsValidAgent сообщает, является ли agent одним из поддерживаемых интерактивных CLI-агентов.
 func IsValidAgent(agent string) bool {
 	switch strings.TrimSpace(agent) {
 	case "agy", "codex", "pigo":
@@ -61,7 +61,7 @@ func IsValidAgent(agent string) bool {
 	}
 }
 
-// IsValidRepoRole reports whether role is a supported managed repository role.
+// IsValidRepoRole сообщает, является ли role поддерживаемой ролью управляемого репозитория.
 func IsValidRepoRole(role string) bool {
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case RepoRoleAnalytics, RepoRoleArchitecture, RepoRoleCode:
@@ -71,7 +71,7 @@ func IsValidRepoRole(role string) bool {
 	}
 }
 
-// NormalizeManagedRepo validates and normalizes a ManagedRepo entry.
+// NormalizeManagedRepo валидирует и нормализует запись ManagedRepo.
 func NormalizeManagedRepo(r ManagedRepo) (ManagedRepo, error) {
 	p := strings.TrimSpace(r.Path)
 	if p == "" {
@@ -102,7 +102,7 @@ func NormalizeManagedRepo(r ManagedRepo) (ManagedRepo, error) {
 	}, nil
 }
 
-// sanitizeManagedRepos normalizes and deduplicates managed repos by canonical path.
+// sanitizeManagedRepos нормализует и дедуплицирует управляемые репозитории по каноническому пути.
 func sanitizeManagedRepos(in []ManagedRepo) []ManagedRepo {
 	if len(in) == 0 {
 		return nil
@@ -124,7 +124,7 @@ func sanitizeManagedRepos(in []ManagedRepo) []ManagedRepo {
 	return out
 }
 
-// UpsertManagedRepo adds or updates a managed repository entry keyed by canonical path.
+// UpsertManagedRepo добавляет или обновляет запись управляемого репозитория по каноническому пути.
 func UpsertManagedRepo(repos []ManagedRepo, entry ManagedRepo) ([]ManagedRepo, error) {
 	norm, err := NormalizeManagedRepo(entry)
 	if err != nil {
@@ -140,7 +140,7 @@ func UpsertManagedRepo(repos []ManagedRepo, entry ManagedRepo) ([]ManagedRepo, e
 	return append(out, norm), nil
 }
 
-// RemoveManagedRepo removes a managed repository matching path.
+// RemoveManagedRepo удаляет управляемый репозиторий, совпадающий по пути.
 func RemoveManagedRepo(repos []ManagedRepo, path string) []ManagedRepo {
 	target := canonicalPath(path)
 	var out []ManagedRepo
@@ -153,13 +153,13 @@ func RemoveManagedRepo(repos []ManagedRepo, path string) []ManagedRepo {
 	return out
 }
 
-// WorkspaceConfigPath returns <repoDir>/.harness/workspace.json.
+// WorkspaceConfigPath возвращает <repoDir>/.harness/workspace.json.
 func WorkspaceConfigPath(repoDir string) string {
 	return filepath.Join(repoDir, ".harness", "workspace.json")
 }
 
-// LoadWorkspaceConfig reads optional .harness/workspace.json from repoDir.
-// Missing files return an empty WorkspaceConfig with nil error.
+// LoadWorkspaceConfig читает опциональный .harness/workspace.json из repoDir.
+// Отсутствующие файлы возвращают пустой WorkspaceConfig без ошибки.
 func LoadWorkspaceConfig(repoDir string) (WorkspaceConfig, error) {
 	if strings.TrimSpace(repoDir) == "" {
 		return WorkspaceConfig{}, nil
@@ -180,7 +180,7 @@ func LoadWorkspaceConfig(repoDir string) (WorkspaceConfig, error) {
 	return cfg, nil
 }
 
-// SaveWorkspaceConfig writes non-secret .harness/workspace.json inside repoDir.
+// SaveWorkspaceConfig записывает .harness/workspace.json без секретов внутрь repoDir.
 func SaveWorkspaceConfig(repoDir string, cfg WorkspaceConfig) error {
 	if strings.TrimSpace(repoDir) == "" {
 		return fmt.Errorf("repo directory is required")
@@ -199,8 +199,8 @@ func SaveWorkspaceConfig(repoDir string, cfg WorkspaceConfig) error {
 	return os.WriteFile(p, append(raw, '\n'), 0o644)
 }
 
-// ResolveManagedRepos merges UserConfig.ManagedRepos, .harness/workspace.json ManagedRepos,
-// and ensures the current repository is always present (defaulting to role=code if unlisted).
+// ResolveManagedRepos объединяет UserConfig.ManagedRepos и ManagedRepos из .harness/workspace.json,
+// гарантируя присутствие текущего репозитория (с ролью code по умолчанию, если его нет в списке).
 func ResolveManagedRepos(repoDir string, userCfg UserConfig) []ManagedRepo {
 	var merged []ManagedRepo
 	merged = append(merged, userCfg.ManagedRepos...)
@@ -231,8 +231,8 @@ func ResolveManagedRepos(repoDir string, userCfg UserConfig) []ManagedRepo {
 	return result
 }
 
-// UserConfigPath returns the local configuration file path, honoring SDD_CONFIG_PATH
-// first, then XDG_CONFIG_HOME/sdd-harness/config.json, then ~/.config/sdd-harness/config.json.
+// UserConfigPath возвращает путь к локальному файлу конфигурации: сначала SDD_CONFIG_PATH,
+// затем XDG_CONFIG_HOME/sdd-harness/config.json, затем ~/.config/sdd-harness/config.json.
 func UserConfigPath() (string, error) {
 	if p := strings.TrimSpace(os.Getenv("SDD_CONFIG_PATH")); p != "" {
 		return p, nil
@@ -247,9 +247,9 @@ func UserConfigPath() (string, error) {
 	return filepath.Join(home, ".config", "sdd-harness", "config.json"), nil
 }
 
-// LoadUserConfig reads non-secret local UX preferences from disk, merging missing fields
-// with built-in defaults. Missing files return built-in defaults with a nil error.
-// Corrupt or unreadable files still return safe built-in defaults alongside a non-fatal error.
+// LoadUserConfig читает локальные UX-настройки без секретов с диска, дополняя отсутствующие поля
+// встроенными значениями по умолчанию. Отсутствующие файлы возвращают значения по умолчанию без ошибки.
+// Поврежденные или нечитаемые файлы все равно возвращают безопасные значения по умолчанию вместе с некритичной ошибкой.
 func LoadUserConfig() (UserConfig, error) {
 	cfg := DefaultUserConfig()
 	path, err := UserConfigPath()
@@ -282,9 +282,9 @@ func LoadUserConfig() (UserConfig, error) {
 	return cfg, nil
 }
 
-// ResolveUserConfig resolves effective non-secret UX preferences with strict precedence:
-// explicit flag overrides > environment variables (CONTROL_PLANE_URL, SDD_DEFAULT_AGENT,
-// SDD_WORKTREE_PARENT_DIR) > saved config file > built-in defaults.
+// ResolveUserConfig вычисляет итоговые UX-настройки без секретов со строгим приоритетом:
+// явные переопределения флагов > переменные окружения (CONTROL_PLANE_URL, SDD_DEFAULT_AGENT,
+// SDD_WORKTREE_PARENT_DIR) > сохраненный файл конфигурации > встроенные значения по умолчанию.
 func ResolveUserConfig(overrides UserConfig) (UserConfig, error) {
 	cfg, warnErr := LoadUserConfig()
 
@@ -316,8 +316,8 @@ func ResolveUserConfig(overrides UserConfig) (UserConfig, error) {
 	return cfg, warnErr
 }
 
-// SaveUserConfig persists non-secret UX preferences to the resolved config path.
-// It validates default_agent and never writes tokens or secrets.
+// SaveUserConfig сохраняет UX-настройки без секретов по вычисленному пути конфигурации.
+// Валидирует default_agent и никогда не записывает токены или секреты.
 func SaveUserConfig(cfg UserConfig) error {
 	clean := UserConfig{
 		ControlPlaneURL:   strings.TrimSpace(cfg.ControlPlaneURL),

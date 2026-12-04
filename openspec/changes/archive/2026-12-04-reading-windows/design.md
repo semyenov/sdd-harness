@@ -1,2 +1,2 @@
-# Design
-F7 takes a snapshot from the current view. F8 and Escape return between the reader and workspace. Tab cycles windows. On wide terminals F2 toggles a two-pane comparison. Each reader owns its scroll and search. Close only the focused reader with Ctrl+W. Keep the underlying task and team navigation mounted.
+# Проектирование
+F7 снимает снимок текущего представления. F8 и Escape переключают фокус между окном чтения и рабочим пространством. Tab циклически переключает окна. На широких терминалах F2 включает и отключает двухпанельное сравнение. Каждое окно чтения владеет собственной прокруткой и поиском. Ctrl+W закрывает только окно чтения в фокусе. Базовая навигация по задачам и команде остается смонтированной.

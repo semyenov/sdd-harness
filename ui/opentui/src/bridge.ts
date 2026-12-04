@@ -125,7 +125,7 @@ export class Bridge implements Transport {
             if (message.error) waiter.reject(new Error(message.error.message))
             else waiter.resolve(message.result)
           } else {
-            // Let the acknowledgement register its operation before dispatching events from this chunk.
+            // Даем подтверждению зарегистрировать операцию до обработки событий из этого фрагмента.
             queueMicrotask(() => { if (this.socket === socket) this.onEvent(message as BridgeEvent) })
           }
         }

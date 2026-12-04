@@ -9,7 +9,7 @@ import (
 )
 
 func TestValidateThisRepositoryOpenSpec(t *testing.T) {
-	// Validates our own sdd-harness openspec/ directory!
+	// Валидирует собственный каталог openspec/ репозитория sdd-harness.
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestValidateRejectsMalformedSpecAndArchivesValidChange(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "add-demo", "proposal.md"), []byte("# Demo\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "add-demo", "tasks.md"), []byte("- [ ] task 1\n"), 0o644)
 
-	// Invalid spec (no RFC 2119 verb, no Scenario).
+	// Некорректная спецификация (нет глагола RFC 2119, нет Scenario).
 	badSpec := "# Capability: demo\n\n## ADDED Requirements\n\n### Requirement: Weak\nDoes something.\n"
 	specPath := filepath.Join(root, "openspec", "changes", "add-demo", "specs", "demo", "spec.md")
 	_ = os.WriteFile(specPath, []byte(badSpec), 0o644)
@@ -37,7 +37,7 @@ func TestValidateRejectsMalformedSpecAndArchivesValidChange(t *testing.T) {
 		t.Fatalf("expected >=2 validation issues on bad spec, got %+v", issues)
 	}
 
-	// Valid spec passes and archives cleanly into openspec/specs/demo/spec.md.
+	// Корректная спецификация проходит проверку и чисто архивируется в openspec/specs/demo/spec.md.
 	goodSpec := "# Capability: demo\n\n## ADDED Requirements\n\n### Requirement: Strong\nThe system SHALL greet users.\n\n#### Scenario: Greeting\n- **WHEN** called\n- **THEN** returns hello\n"
 	_ = os.WriteFile(specPath, []byte(goodSpec), 0o644)
 	if issues := openspec.ValidateChange(root, "add-demo"); len(issues) != 0 {

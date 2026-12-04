@@ -108,7 +108,7 @@ test("streamed events from a different task stay off the active screen", async (
   bridge.onDisconnect()
   await view.waitForFrame(frame => frame.includes("Результат операции неизвестен"))
   view.mockInput.pressKey("l", { ctrl: true })
-  await view.waitForFrame(frame => !frame.includes("offline") && frame.includes("Продолжить разговор"))
+  await view.waitForFrame(frame => !frame.includes("нет связи") && frame.includes("Продолжить разговор"))
   expect(bridge.calls.filter(call => call[0] === "agent.start")).toHaveLength(1)
 })
 
@@ -409,12 +409,14 @@ for (const width of [64, 124]) {
     await using cleanup = view
     await view.waitForFrame(frame => frame.includes("Wire task context"))
     view.mockInput.pressKey(KeyCodes.F4)
-    await view.waitForFrame(frame => frame.includes("Enter вывод"))
+    const checksBefore = await view.waitForFrame(frame => frame.includes("Enter вывод"))
+    expect(checksBefore).toContain("СБОЙ")
     view.mockInput.pressArrow("down")
     view.mockInput.pressEnter()
     const before = await view.waitForFrame(frame => frame.includes("previous failure") && frame.includes("Повторить шаг"))
-    expect(before).toContain("exit 3")
-    expect(before).toContain("1.4 s")
+    expect(before).toContain("Ошибка")
+    expect(before).toContain("код 3")
+    expect(before).toContain("1.4 с")
     view.mockInput.pressKey("t", { ctrl: true })
     await view.waitForFrame(frame => frame.includes("выполняется"))
     view.mockInput.pressKey("t", { ctrl: true })
@@ -426,12 +428,14 @@ for (const width of [64, 124]) {
     bridge.onEvent({ ...op, seq: 1, kind: "checks", payload: data.verification })
     bridge.onEvent({ ...op, seq: 2, kind: "finished", payload: { status: "ok" } })
     const after = await view.waitForFrame(frame => frame.includes("new output") && frame.includes("Повторить шаг"))
-    expect(after).toContain("exit 0")
-    expect(after).toContain("52 ms")
+    expect(after).toContain("Пройдена")
+    expect(after).toContain("код 0")
+    expect(after).toContain("52 мс")
     expect(after).not.toContain("previous failure")
     view.mockInput.pressEscape()
     await Bun.sleep(65)
-    await view.waitForFrame(frame => frame.includes("Enter вывод"))
+    const checksAfter = await view.waitForFrame(frame => frame.includes("Enter вывод"))
+    expect(checksAfter).toContain("ОК")
     view.mockInput.pressEnter()
     await view.waitForFrame(frame => frame.includes("new output"))
   })
@@ -563,4 +567,60 @@ test("reading windows compare two sources and keep the query and task draft", as
   view.mockInput.pressEscape()
   await Bun.sleep(65)
   await view.waitForFrame(f=>f.includes("unsent draft"))
+})
+
+test("workspace renders Russian labels across inspector, pickers, checks, and reading windows", async () => {
+  const data = structuredClone(details)
+  data.stage = ""
+  data.pinned_spec_sha = "abcdef1234567890"
+  data.admission = { passed: true, created_at: "2026-01-01T00:00:00Z" }
+  data.steps = []
+  const taskList = [{ ...tasks[0]!, Stage: "", Phase: "review" as const }, tasks[1]!]
+  const bridge = new TestBridge(taskList, data, [
+    { name: "architecture", path: "/repo", role: "architecture" },
+    { name: "service", path: "/service", role: "code" },
+  ])
+  const view = await testRender(() => <Workspace bridge={bridge} />, { width: 120, height: 28 })
+  await using cleanup = view
+  await view.waitForFrame(frame => frame.includes("Ревью") && frame.includes("Спросите о задаче"))
+
+  view.mockInput.pressKey(KeyCodes.F2)
+  await view.waitForFrame(frame => frame.includes("Закреплено abcdef123456"))
+
+  view.mockInput.pressKey(KeyCodes.F4)
+  const checks = await view.waitForFrame(frame => frame.includes("Файл .harness/checks.json") && frame.includes("найден."))
+  expect(checks).toContain("Локальный допуск пройден")
+
+  view.mockInput.pressKey("n", { ctrl: true })
+  const repoPicker = await view.waitForFrame(frame => frame.includes("Поиск репозиториев"))
+  expect(repoPicker).toContain("архитектура / /repo")
+  expect(repoPicker).toContain("код / /service")
+  view.mockInput.pressEscape()
+  await Bun.sleep(65)
+
+  view.mockInput.pressEscape()
+  await Bun.sleep(65)
+  await view.mockInput.typeText("Run checks")
+  view.mockInput.pressEnter()
+  await view.waitForFrame(frame => frame.includes("В работе..."))
+
+  view.mockInput.pressKey("o", { ctrl: true })
+  await view.waitForFrame(frame => frame.includes("Поиск задач") && frame.includes("в работе"))
+  view.mockInput.pressEscape()
+  await Bun.sleep(65)
+
+  const op = { operation_id: "operation-1", task_id: taskList[0]!.ID }
+  bridge.onEvent({ ...op, seq: 1, kind: "tool", payload: { id: "t1", name: "", status: "custom step", state: "tool_start" } })
+  bridge.onEvent({ ...op, seq: 2, kind: "checks", payload: { status: "failed", results: [
+    { name: "go vet", passed: false, exit_code: 1, duration_ms: 15, output: "vet error" },
+  ] } })
+  bridge.onEvent({ ...op, seq: 3, kind: "assistant", payload: { text: "Done reviewing" } })
+  const sessionFrame = await view.waitForFrame(frame => frame.includes("Не пройдены проверки: go vet"))
+  expect(sessionFrame).toContain("Инструмент")
+
+  view.mockInput.pressKey(KeyCodes.F7)
+  const readerFrame = await view.waitForFrame(frame => frame.includes("Окна 1/1") && frame.includes("Done reviewing"))
+  expect(readerFrame).toContain("Вы")
+  expect(readerFrame).toContain("Агент")
+  expect(readerFrame).toContain("Система")
 })

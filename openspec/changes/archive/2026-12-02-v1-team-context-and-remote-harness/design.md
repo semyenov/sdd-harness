@@ -1,8 +1,8 @@
-# Technical Design: v1 Team Context Hub and Remote SDD Harness
+# Технический дизайн: v1 Team Context Hub и Remote SDD Harness
 
-## 1. System Topology
+## 1. Топология системы
 
-All five services run in a single `docker-compose.yml` stack on an internal bridge network (`sdd-net`), portable without code changes to a remote Linux VM:
+Все пять сервисов работают в едином стеке `docker-compose.yml` во внутренней bridge-сети (`sdd-net`), переносимом без изменений кода на удаленную Linux VM:
 
 ```text
                        [ Developer Laptop ]
@@ -38,119 +38,119 @@ All five services run in a single `docker-compose.yml` stack on an internal brid
 +------------------------------------------------------------------+
 ```
 
-### Proxy Routing Boundaries
+### Границы маршрутизации прокси
 
-- `pi-go`: routes all providers (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GEMINI_BASE_URL`) through `http://llm-proxy:4000/v1` using virtual keys.
-- `codex`: routes through `http://llm-proxy:4000/v1` via `OPENAI_BASE_URL` (fallback to LiteLLM image if `/v1/responses` requires it).
-- `openviking`: configures `embedding.dense.api_base` and `vlm.api_base` in `ov.conf` to `http://llm-proxy:4000/v1`, placing indexing token spend under the same proxy budget.
-- `agy`: authenticates to Google's native backend (not OpenAI-compatible); governed via container egress proxy (`HTTPS_PROXY` allowlist when enabled) plus `harnessd` invocation/turn/time circuit breakers and audit hooks.
+- `pi-go`: направляет всех провайдеров (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GEMINI_BASE_URL`) через `http://llm-proxy:4000/v1` с использованием виртуальных ключей.
+- `codex`: направляет запросы через `http://llm-proxy:4000/v1` с помощью `OPENAI_BASE_URL` (откат на образ LiteLLM, если этого потребует `/v1/responses`).
+- `openviking`: настраивает `embedding.dense.api_base` и `vlm.api_base` в `ov.conf` на `http://llm-proxy:4000/v1`, подчиняя расход токенов на индексацию тому же бюджету прокси.
+- `agy`: аутентифицируется на нативном бэкенде Google (не совместимом с OpenAI); регулируется через egress-прокси контейнера (allowlist `HTTPS_PROXY`, когда включен) плюс автоматические выключатели `harnessd` по числу вызовов/ходов/времени и хуки аудита.
 
-## 2. Data Model and Authority Boundaries
+## 2. Модель данных и границы авторитетности
 
-### Single-Writer Ownership
+### Владение по принципу единственного писателя (Single-Writer Ownership)
 
-| Domain Entity | Authoritative Owner | Projection / Mirror |
+| Доменная сущность | Авторитетный владелец | Проекция / Зеркало |
 | :--- | :--- | :--- |
-| Source specs & code docs in Git | Git repository (`repo + path + commit_sha`) | Postgres `materials` + `specs` -> OpenViking `viking://resources/git/...` and `viking://resources/specs/...` |
-| Confluence Data Center pages | Confluence DC (`page_id + version`) | Postgres `materials` -> OpenViking `viking://resources/confluence/<space>/...` |
-| Team decisions, approved notes, spec approvals | Postgres (`control-plane`) | OpenViking `viking://resources/team/...` (written ONLY by `control-plane` after SHA-256 approval) |
-| Agent personal session memories | OpenViking `viking://user/<actor>/memories/...` | Never promoted to `viking://resources/` automatically |
-| Active worktree `.context/` files | `harnessd` (derived from `control-plane` + OpenViking) | Hidden via `.git/info/exclude`; disposable and rebuildable |
-| Code admission and verification proofs | Postgres `admissions` + worktree `.context/admission.json` | Bound to immutable `(spec_id, spec_sha256, commit_sha)` |
+| Исходные спецификации и документация кода в Git | Git-репозиторий (`repo + path + commit_sha`) | Postgres `materials` + `specs` -> OpenViking `viking://resources/git/...` и `viking://resources/specs/...` |
+| Страницы Confluence Data Center | Confluence DC (`page_id + version`) | Postgres `materials` -> OpenViking `viking://resources/confluence/<space>/...` |
+| Командные решения, утвержденные заметки, утверждения спецификаций | Postgres (`control-plane`) | OpenViking `viking://resources/team/...` (записывается ТОЛЬКО сервисом `control-plane` после утверждения по SHA-256) |
+| Личная сессионная память агента | OpenViking `viking://user/<actor>/memories/...` | Никогда не продвигается в `viking://resources/` автоматически |
+| Файлы `.context/` активного worktree | `harnessd` (формируется из `control-plane` + OpenViking) | Скрыты через `.git/info/exclude`; одноразовые и пересобираемые |
+| Допуски кода (admissions) и доказательства верификации | Postgres `admissions` + `.context/admission.json` в worktree | Привязаны к неизменяемой тройке `(spec_id, spec_sha256, commit_sha)` |
 
-### PostgreSQL 17 Schema (`internal/store/migrations/`)
+### Схема PostgreSQL 17 (`internal/store/migrations/`)
 
-Managed by `pressly/goose/v3` and queried via `sqlc` + `jackc/pgx/v5`:
+Управляется через `pressly/goose/v3` и опрашивается через `sqlc` + `jackc/pgx/v5`:
 
 - `actors (id, name, role CHECK (role IN ('admin','member','viewer')), token_hash, active, created_at)`
 - `sources (id, kind CHECK (kind IN ('git','confluence_dc')), name, config_json JSONB, last_synced_at, last_error, enabled)`
 - `blobs (sha256 TEXT PRIMARY KEY, content_type, byte_size, body_text, created_at)`
 - `materials (id, source_id, external_key, zone CHECK (zone IN ('confirmed','team','private')), exposure CHECK (exposure IN ('active','revoked')), viking_uri, current_version_id, revision BIGINT NOT NULL DEFAULT 1, updated_at)`
-- `material_versions (id, material_id, blob_sha256 REFERENCES blobs, title, provenance_json JSONB, source_version, toc_json JSONB, search_vec TSVECTOR GENERATED ALWAYS AS (... 'russian' ...) STORED, created_at)` + GIN index on `search_vec` + `pg_trgm` GIN index on `title` and `external_key`
+- `material_versions (id, material_id, blob_sha256 REFERENCES blobs, title, provenance_json JSONB, source_version, toc_json JSONB, search_vec TSVECTOR GENERATED ALWAYS AS (... 'russian' ...) STORED, created_at)` + GIN-индекс на `search_vec` + `pg_trgm` GIN-индекс на `title` и `external_key`
 - `specs (id, slug UNIQUE, title, source_material_id REFERENCES materials, status CHECK (status IN ('draft','approved','superseded')), approved_sha256, approved_by REFERENCES actors, approved_at, revision BIGINT NOT NULL DEFAULT 1, updated_at)`
 - `proposals (id, spec_id REFERENCES specs, author_actor_id REFERENCES actors, kind CHECK (kind IN ('decision','note','spec_delta')), title, blob_sha256 REFERENCES blobs, status CHECK (status IN ('pending','approved','rejected')), reviewed_by REFERENCES actors, reviewed_at, created_at)`
 - `admissions (id, session_id, actor_id, repo_name, branch_name, commit_sha, spec_id, spec_sha256, checks_passed BOOLEAN, checks_summary_json JSONB, created_at)`
-- `events (seq BIGSERIAL PRIMARY KEY, kind, entity_id, spec_id, revision, summary, payload_json JSONB, created_at)` + trigger `pg_notify('sdd_events', seq::text)`
+- `events (seq BIGSERIAL PRIMARY KEY, kind, entity_id, spec_id, revision, summary, payload_json JSONB, created_at)` + триггер `pg_notify('sdd_events', seq::text)`
 - `audit_events (id BIGSERIAL PRIMARY KEY, occurred_at, actor_id, agent_kind, session_id, phase, hook_event, tool_name, decision, reason, file_path, file_sha256, command_sha256, duration_ms)`
-- River tables migrated via `rivermigrate` inside the same `context_hub` database.
+- Таблицы River мигрируются через `rivermigrate` внутри той же базы данных `context_hub`.
 
-### OpenViking Namespace Contract
+### Контракт пространств имен OpenViking
 
 ```text
 viking://resources/
-├── specs/<slug>/              # Approved & active OpenSpec bundles (synced by control-plane)
-├── git/<repo>/<path>          # Allowlisted Git docs, ADRs, AGENTS.md (synced by control-plane)
-├── confluence/<space>/<id>    # Converted Confluence DC Markdown pages (synced by control-plane)
-└── team/decisions/<id>.md     # Human-approved team decisions/notes (published on ctx approve)
+├── specs/<slug>/              # Утвержденные и активные пакеты OpenSpec (синхронизируются control-plane)
+├── git/<repo>/<path>          # Разрешенные документы Git, ADR, AGENTS.md (синхронизируются control-plane)
+├── confluence/<space>/<id>    # Преобразованные Markdown-страницы Confluence DC (синхронизируются control-plane)
+└── team/decisions/<id>.md     # Утвержденные человеком командные решения/заметки (публикуются по ctx approve)
 
-viking://agent/skills/         # Shared SDD & engineering skills
-viking://user/<actor>/         # Personal agent memories & session logs (isolated per actor)
+viking://agent/skills/         # Общие SDD и инженерные навыки
+viking://user/<actor>/         # Личная память агента и логи сессий (изолированы по актору)
 ```
 
-`control-plane` is the sole writer to `viking://resources/`. Before any write to OpenViking, `control-plane` runs:
-1. Secret scanning via `gitleaks/v8/detect` (fail-closed: a detected secret rejects ingestion and logs a redacted alert without storing the secret).
-2. Deterministic PII redaction (Russian INN, OGRN, SNILS, passport numbers, 20-digit bank accounts, payment cards, emails, phone numbers).
+`control-plane` является единственным писателем в `viking://resources/`. Перед любой записью в OpenViking сервис `control-plane` выполняет:
+1. Сканирование секретов через `gitleaks/v8/detect` (fail-closed: обнаруженный секрет отклоняет загрузку и записывает отредактированное предупреждение без сохранения самого секрета).
+2. Детерминированную редакцию PII (российские ИНН, ОГРН, СНИЛС, номера паспортов, 20-значные банковские счета, платежные карты, адреса email, номера телефонов).
 
-## 3. Control Plane API, SSE, and MCP (`cmd/control-plane`)
+## 3. API Control Plane, SSE и MCP (`cmd/control-plane`)
 
-Mounted on a single `chi.Router`:
+Смонтированы на одном `chi.Router`:
 
-- **Huma v2 REST API (OpenAPI 3.1 at `/openapi.json`, interactive docs at `/docs`):**
-  - `GET /health` (liveness + readiness for Postgres and OpenViking)
-  - `GET /api/v1/me` (authenticated actor + role)
-  - `GET /api/v1/specs`, `GET /api/v1/specs/{slug}`, `POST /api/v1/specs/{slug}/approve` (requires `expected_revision` and `sha256`, returns `409` on conflict)
-  - `GET /api/v1/search?q=...&zone=...&source=...` (combines Postgres Russian FTS + `pg_trgm` exact ID matching; optional OpenViking L0/L1 lookup)
-  - `POST /api/v1/proposals`, `GET /api/v1/proposals`, `POST /api/v1/proposals/{id}/approve` (validates `expected_sha256`, promotes to `viking://resources/team/`, emits `context.updated`)
-  - `POST /api/v1/sources/sync` (enqueues unique River sync job for Git or Confluence DC)
-  - `POST /api/v1/admissions` (records verified `(spec_id, spec_sha256, commit_sha)` from `harnessd`)
-  - `POST /api/v1/audit/batch` (ingests redacted hook telemetry from `harnessd`)
-- **Persistent SSE (`huma/v2/sse` at `GET /api/v1/events`):**
-  - Reads `Last-Event-ID` (or `?since=<seq>`), replays missed rows from `events` table, then subscribes to Postgres `LISTEN sdd_events` with 25-second heartbeats.
-  - Emits `spec.updated`, `context.updated`, `proposal.created`, `admission.recorded`.
-- **Streamable HTTP MCP (`github.com/modelcontextprotocol/go-sdk` mounted at `/mcp`):**
-  - Tools exposed to `pi-go`, `codex`, and `agy`: `sdd_get_spec`, `sdd_search_context`, `sdd_list_decisions`, `sdd_propose_note`.
-  - Agents also connect directly to OpenViking's native `/mcp` (`:1933/mcp`) for hierarchical `viking://` L0/L1/L2 navigation.
-- **Auth & RBAC:** Bearer token (`Authorization: Bearer <token>` or `X-Workspace-Token`) verified with `crypto/subtle.ConstantTimeCompare` against salted SHA-256 hashes in `actors`. `viewer` is GET-only (`403` on mutations); `member` can propose, emit audit/admissions, and read; `admin` can approve specs/proposals and trigger/configure sources.
+- **REST API на Huma v2 (OpenAPI 3.1 по `/openapi.json`, интерактивная документация по `/docs`):**
+  - `GET /health` (liveness + readiness для Postgres и OpenViking)
+  - `GET /api/v1/me` (аутентифицированный актор + роль)
+  - `GET /api/v1/specs`, `GET /api/v1/specs/{slug}`, `POST /api/v1/specs/{slug}/approve` (требует `expected_revision` и `sha256`, возвращает `409` при конфликте)
+  - `GET /api/v1/search?q=...&zone=...&source=...` (объединяет русский FTS в Postgres + точное совпадение идентификаторов через `pg_trgm`; опциональный поиск OpenViking L0/L1)
+  - `POST /api/v1/proposals`, `GET /api/v1/proposals`, `POST /api/v1/proposals/{id}/approve` (проверяет `expected_sha256`, публикует в `viking://resources/team/`, отправляет `context.updated`)
+  - `POST /api/v1/sources/sync` (ставит в очередь уникальную задачу синхронизации River для Git или Confluence DC)
+  - `POST /api/v1/admissions` (записывает подтвержденную тройку `(spec_id, spec_sha256, commit_sha)` от `harnessd`)
+  - `POST /api/v1/audit/batch` (принимает отредактированную телеметрию хуков от `harnessd`)
+- **Постоянный SSE (`huma/v2/sse` по `GET /api/v1/events`):**
+  - Читает `Last-Event-ID` (или `?since=<seq>`), воспроизводит пропущенные строки из таблицы `events`, затем подписывается на Postgres `LISTEN sdd_events` с heartbeat-сигналами каждые 25 секунд.
+  - Отправляет события `spec.updated`, `context.updated`, `proposal.created`, `admission.recorded`.
+- **Streamable HTTP MCP (`github.com/modelcontextprotocol/go-sdk`, смонтирован по `/mcp`):**
+  - Инструменты, доступные `pi-go`, `codex` и `agy`: `sdd_get_spec`, `sdd_search_context`, `sdd_list_decisions`, `sdd_propose_note`.
+  - Агенты также подключаются напрямую к нативному `/mcp` OpenViking (`:1933/mcp`) для иерархической навигации `viking://` L0/L1/L2.
+- **Аутентификация и RBAC:** Bearer-токен (`Authorization: Bearer <token>` или `X-Workspace-Token`) проверяется через `crypto/subtle.ConstantTimeCompare` по соленым SHA-256 хешам в `actors`. Роль `viewer` допускает только GET (`403` на мутации); `member` может создавать предложения, отправлять аудит/admissions и читать; `admin` может утверждать спецификации/предложения и запускать/настраивать источники.
 
-## 4. Remote SDD Harness (`cmd/harnessd` and `cmd/harness-hook`)
+## 4. Удаленный SDD Harness (`cmd/harnessd` и `cmd/harness-hook`)
 
-### Fast IPC Split
+### Быстрое разделение IPC
 
-- `cmd/harness-hook`: **Go stdlib only** (`encoding/json`, `net`, `os`, `io`, `time`). Reads stdin JSON, wraps it with `--agent=pigo|codex|agy` and `--event=...`, sends a single length-delimited or NDJSON request to `/run/harness/harnessd.sock` (Unix domain socket), receives the normalized verdict, and translates it into the exact native JSON stdout and exit code expected by the calling agent. Cold start + IPC target: **<5 ms**.
-- `cmd/harnessd`: Long-lived daemon inside `agent-host`. Owns:
-  1. SSE subscription (`tmaxmax/go-sse`, `MaxEventSize >= 1 MiB`) to `control-plane` `/api/v1/events`, persisting `last_seq` locally so restarts resume without missing events.
-  2. Active session registry mapping `worktree_path -> {session_id, phase, spec_id, spec_sha256, last_seen_seq, stop_retries}`.
-  3. `.context/` materializer: writes `.context/brief.md`, `.context/spec.md`, `.context/materials/` (auto-sharding Markdown >12 KiB by `## ` headings via `yuin/goldmark`), and ensures `.context/` is listed in the worktree's `.git/info/exclude`.
-  4. Policy evaluator (`google/cel-go`): evaluates deterministic phase rules + path bounds (`filepath.EvalSymlinks` inside worktree root) + destructive command denylist (`rm -rf`, `git push --force`, `DROP TABLE`, reading `.env`/private keys).
-  5. Secret scanner (`gitleaks/v8/detect`) + PII redactor on prompts and tool audit metadata.
-  6. File-write SHA-256 capture (`O_NOFOLLOW`, bounded to 32 MiB) on `PostToolUse`.
-  7. Deterministic `Stop` verifier: runs native `git status --porcelain` and `git rev-parse HEAD`, executes repo `.harness/checks.json` commands with timeouts, enforces circuit breaker (default max 3 consecutive stop denials per turn), writes `.context/admission.json`, and posts `POST /api/v1/admissions`.
+- `cmd/harness-hook`: **только стандартная библиотека Go** (`encoding/json`, `net`, `os`, `io`, `time`). Читает JSON из stdin, оборачивает его параметрами `--agent=pigo|codex|agy` и `--event=...`, отправляет один запрос с префиксом длины или NDJSON в `/run/harness/harnessd.sock` (Unix domain socket), получает нормализованный вердикт и преобразует его в точный нативный JSON в stdout и код возврата, ожидаемые вызывающим агентом. Целевой показатель холодного старта + IPC: **<5 ms**.
+- `cmd/harnessd`: Долгоживущий демон внутри `agent-host`. Владеет следующими компонентами:
+  1. Подписка SSE (`tmaxmax/go-sse`, `MaxEventSize >= 1 MiB`) на `/api/v1/events` в `control-plane` с локальным сохранением `last_seq`, чтобы перезапуски продолжались без потери событий.
+  2. Реестр активных сессий, сопоставляющий `worktree_path -> {session_id, phase, spec_id, spec_sha256, last_seen_seq, stop_retries}`.
+  3. Материализатор `.context/`: записывает `.context/brief.md`, `.context/spec.md`, `.context/materials/` (автоматически разбивая Markdown >12 KiB по заголовкам `## ` через `yuin/goldmark`) и гарантирует наличие `.context/` в `.git/info/exclude` данного worktree.
+  4. Вычислитель политик (`google/cel-go`): проверяет детерминированные правила фаз + границы путей (`filepath.EvalSymlinks` внутри корня worktree) + черный список разрушительных команд (`rm -rf`, `git push --force`, `DROP TABLE`, чтение `.env`/приватных ключей).
+  5. Сканер секретов (`gitleaks/v8/detect`) + редактор PII для промптов и метаданных аудита инструментов.
+  6. Фиксация SHA-256 записи файлов (`O_NOFOLLOW`, ограничена 32 MiB) на `PostToolUse`.
+  7. Детерминированный верификатор `Stop`: выполняет нативные `git status --porcelain` и `git rev-parse HEAD`, запускает команды `.harness/checks.json` репозитория с таймаутами, применяет автоматический выключатель (по умолчанию максимум 3 последовательных отказа Stop за ход), записывает `.context/admission.json` и отправляет `POST /api/v1/admissions`.
 
-### Native Hook Adapter Matrix (Verified in Phase 0 Spike)
+### Матрица нативных адаптеров хуков (подтверждена в Phase 0 Spike)
 
-| Canonical Event | `pi-go` (`internal/extension/hooks.go`) | `codex` (`/etc/codex/hooks.json`) | `agy` (`~/.gemini/config/hooks.json`) | Deny / Continue Wire Signal |
+| Каноническое событие | `pi-go` (`internal/extension/hooks.go`) | `codex` (`/etc/codex/hooks.json`) | `agy` (`~/.gemini/config/hooks.json`) | Сигнал Deny / Continue |
 | :--- | :--- | :--- | :--- | :--- |
-| `session_start` | Wrapper / startup script (`ctx worktree prepare`) | `SessionStart` (`snake_case`) | `SessionStart` (`camelCase`) | Inject `.context/brief.md` pointer (`injectSteps` for `agy`, stdout context for `codex`) |
-| `before_turn` | `user_input_required` (`{"event":"...","data":{...}}`) | `UserPromptSubmit` | `PreInvocation` | `agy`: `terminationBehavior: "terminate"` + `errorMessage`; `codex`: exit `2` + stderr reason |
-| `pre_tool` | `before_tool` (`{"tool":"...","data":{...}}`) | `PreToolUse` | `PreToolUse` | `agy`: `{"decision":"deny","reason":"..."}`; `codex` & patched `pi-go`: exit `2` + stderr reason |
-| `post_tool` | `after_tool` (`{"tool":"...","data":{...}}`) | `PostToolUse` | `PostToolUse` | Record SHA-256 + redacted audit; return `{}` |
-| `stop` | `turn_complete` (`{"event":"turn_complete","data":{...}}`) | `Stop` | `Stop` (checks `continuationActive`) | `agy`: `{"decision":"continue","reason":"..."}`; `codex` & patched `pi-go`: exit `2` + failing check summary |
+| `session_start` | Обертка / скрипт запуска (`ctx worktree prepare`) | `SessionStart` (`snake_case`) | `SessionStart` (`camelCase`) | Инъекция указателя на `.context/brief.md` (`injectSteps` для `agy`, контекст в stdout для `codex`) |
+| `before_turn` | `user_input_required` (`{"event":"...","data":{...}}`) | `UserPromptSubmit` | `PreInvocation` | `agy`: `terminationBehavior: "terminate"` + `errorMessage`; `codex`: exit `2` + причина в stderr |
+| `pre_tool` | `before_tool` (`{"tool":"...","data":{...}}`) | `PreToolUse` | `PreToolUse` | `agy`: `{"decision":"deny","reason":"..."}`; `codex` и пропатченный `pi-go`: exit `2` + причина в stderr |
+| `post_tool` | `after_tool` (`{"tool":"...","data":{...}}`) | `PostToolUse` | `PostToolUse` | Запись SHA-256 + отредактированный аудит; возврат `{}` |
+| `stop` | `turn_complete` (`{"event":"turn_complete","data":{...}}`) | `Stop` | `Stop` (проверяет `continuationActive`) | `agy`: `{"decision":"continue","reason":"..."}`; `codex` и пропатченный `pi-go`: exit `2` + сводка упавших проверок |
 
-### Phase 0 Spike Findings (Recorded Constraints)
+### Выводы Phase 0 Spike (зафиксированные ограничения)
 
-1. **`dimetron/pi-go` upstream hook non-fatality:** Verified in `internal/extension/hooks.go` (`BuildBeforeToolCallbacks`, lines 152-156, and `RunLifecycleHook`, line 470): upstream `pi-go` currently logs non-zero hook exits and continues without blocking the tool call, and uses `{"tool","data"}` / `{"event","data"}` stdin payloads. Therefore:
-   - `internal/adapters/pigo` MUST parse exact `{"tool","data"}` and `{"event","data"}` payloads AND emit exit code `2` + stderr reason on deny/continue.
-   - `Dockerfile.agent-host` applies a small MIT patch (`deploy/docker/patches/pigo-enforcing-hooks.patch`) when building `pi-go` so exit code `2` from `before_tool` returns a tool error to the ADK loop and hard-blocks execution.
-   - `codex` (0.172.0, `hooks: stable true`) and `agy` (1.5.22) enforce hard blocking natively without patches.
-2. **`maximhq/bifrost` `/v1/responses` caveats:** Bifrost exposes `/v1/responses` and `/openai/v1/responses`, but upstream issues (`#8616`, `#4608`) report occasional field stripping on Codex `configuration_update` reasoning items and multi-agent metadata. `docker-compose.yml` uses `maximhq/bifrost` as the default Go proxy (ideal for `pi-go` and OpenViking `embedding`/`vlm`), with an optional Compose profile `litellm` documented as a drop-in fallback if Codex triggers `/v1/responses` schema incompatibilities.
+1. **Нефатальность хуков в upstream `dimetron/pi-go`:** Подтверждено по `internal/extension/hooks.go` (`BuildBeforeToolCallbacks`, строки 152-156, и `RunLifecycleHook`, строка 470): upstream `pi-go` в текущей версии логирует ненулевой код выхода хука и продолжает выполнение без блокировки вызова инструмента, а также использует stdin-полезные нагрузки `{"tool","data"}` / `{"event","data"}`. Следовательно:
+   - `internal/adapters/pigo` MUST разбирать точные нагрузки `{"tool","data"}` и `{"event","data"}` И возвращать код выхода `2` + причину в stderr при deny/continue.
+   - `Dockerfile.agent-host` применяет небольшой MIT-патч (`deploy/docker/patches/pigo-enforcing-hooks.patch`) при сборке `pi-go`, чтобы код выхода `2` из `before_tool` возвращал ошибку инструмента в цикл ADK и жестко блокировал выполнение.
+   - `codex` (0.172.0, `hooks: stable true`) и `agy` (1.5.22) поддерживают жесткую блокировку нативно без патчей.
+2. **Оговорки `maximhq/bifrost` по `/v1/responses`:** Bifrost предоставляет `/v1/responses` и `/openai/v1/responses`, но в upstream-задачах (`#8616`, `#4608`) отмечаются периодические случаи удаления полей в элементах reasoning `configuration_update` у Codex и метаданных мультиагентов. `docker-compose.yml` использует `maximhq/bifrost` как Go-прокси по умолчанию (идеально подходит для `pi-go` и вызовов `embedding`/`vlm` OpenViking), а опциональный профиль Compose `litellm` задокументирован как drop-in запасной вариант, если Codex столкнется с несовместимостью схемы `/v1/responses`.
 
-### SDD Phase Policy Matrix
+### Матрица политик фаз SDD
 
-- `spec`: write/edit allowed ONLY under `openspec/`, `specs/`, `docs/`; writes to code paths (`cmd/`, `internal/`, `pkg/`, `src/`) return `deny`.
-- `implement`: requires `spec_id` with `status == 'approved'` and matching `spec_sha256`; writes allowed inside worktree code/test paths; writes to approved spec files under `openspec/specs/` or the pinned spec file return `deny` (forces explicit spec change proposal rather than silent spec mutation).
-- `review`: all write/edit tools and mutating shell commands return `deny`; `Stop` records review receipt bound to `(spec_sha256, commit_sha)`.
+- `spec`: запись/редактирование разрешены ТОЛЬКО в `openspec/`, `specs/`, `docs/`; запись в пути кода (`cmd/`, `internal/`, `pkg/`, `src/`) возвращает `deny`.
+- `implement`: требует `spec_id` со `status == 'approved'` и совпадающим `spec_sha256`; запись разрешена в пути кода/тестов внутри worktree; запись в утвержденные файлы спецификаций в `openspec/specs/` или в закрепленный файл спецификации возвращает `deny` (принуждая оформить явное предложение изменения спецификации вместо скрытой правки).
+- `review`: все инструменты записи/редактирования и мутирующие команды оболочки возвращают `deny`; `Stop` записывает квитанцию ревью, привязанную к `(spec_sha256, commit_sha)`.
 
-## 5. Planned Go Repository Layout
+## 5. Планируемая структура Go-репозитория
 
 ```text
 sdd-harness/
@@ -160,7 +160,7 @@ sdd-harness/
 ├── cmd/
 │   ├── control-plane/
 │   ├── harnessd/
-│   ├── harness-hook/         # stdlib-only imports enforced by test
+│   ├── harness-hook/         # импорты только из stdlib проверяются тестом
 │   └── ctx/
 ├── internal/
 │   ├── contracts/

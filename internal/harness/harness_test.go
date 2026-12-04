@@ -86,7 +86,7 @@ func TestPolicySDDPhasesAndSymlinkEscape(t *testing.T) {
 		t.Fatalf("NewPolicyEngine: %v", err)
 	}
 
-	// Spec phase: block code edits, allow openspec/ edits.
+	// Фаза spec: запретить правки кода, разрешить правки в openspec/.
 	r := pol.Evaluate(harness.ToolCheckInput{
 		Phase:        contracts.PhaseSpec,
 		WorktreeRoot: root,
@@ -106,7 +106,7 @@ func TestPolicySDDPhasesAndSymlinkEscape(t *testing.T) {
 		t.Fatalf("expected spec phase to allow openspec write, got %+v", r)
 	}
 
-	// Implement phase: allow code write, deny frozen spec mutation.
+	// Фаза implement: разрешить правки кода, запретить изменение замороженной спецификации.
 	r = pol.Evaluate(harness.ToolCheckInput{
 		Phase:          contracts.PhaseImplement,
 		WorktreeRoot:   root,
@@ -128,7 +128,7 @@ func TestPolicySDDPhasesAndSymlinkEscape(t *testing.T) {
 		t.Fatalf("expected implement phase to allow code edit, got %+v", r)
 	}
 
-	// Symlink traversal outside worktree MUST be denied.
+	// Выход за пределы worktree через симлинк ДОЛЖЕН отклоняться.
 	r = pol.Evaluate(harness.ToolCheckInput{
 		Phase:        contracts.PhaseImplement,
 		WorktreeRoot: root,
@@ -139,7 +139,7 @@ func TestPolicySDDPhasesAndSymlinkEscape(t *testing.T) {
 		t.Fatalf("expected symlink escape to be denied, got %+v", r)
 	}
 
-	// Review phase: strict read-only.
+	// Фаза review: строго только чтение.
 	r = pol.Evaluate(harness.ToolCheckInput{
 		Phase:        contracts.PhaseReview,
 		WorktreeRoot: root,
@@ -178,7 +178,7 @@ func TestPolicyAllowsReadOnlyMCPSchemaMetadataAndBlocksWritesOrEscapes(t *testin
 		t.Fatalf("NewPolicyEngine: %v", err)
 	}
 
-	// Read-only access to local MCP tool schema descriptors is allowed in spec and implement phases.
+	// Доступ только на чтение к локальным дескрипторам схем MCP-инструментов разрешен в фазах spec и implement.
 	for _, phase := range []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseImplement} {
 		r := pol.Evaluate(harness.ToolCheckInput{
 			Phase:        phase,
@@ -191,7 +191,7 @@ func TestPolicyAllowsReadOnlyMCPSchemaMetadataAndBlocksWritesOrEscapes(t *testin
 		}
 	}
 
-	// Writes to MCP metadata paths MUST stay denied.
+	// Запись в пути метаданных MCP ДОЛЖНА оставаться запрещенной.
 	r := pol.Evaluate(harness.ToolCheckInput{
 		Phase:        contracts.PhaseImplement,
 		WorktreeRoot: root,
@@ -202,7 +202,7 @@ func TestPolicyAllowsReadOnlyMCPSchemaMetadataAndBlocksWritesOrEscapes(t *testin
 		t.Fatalf("expected MCP schema write to be denied, got %+v", r)
 	}
 
-	// Symlink escape inside MCP dir MUST stay denied.
+	// Выход через симлинк внутри каталога MCP ДОЛЖЕН оставаться запрещенным.
 	r = pol.Evaluate(harness.ToolCheckInput{
 		Phase:        contracts.PhaseImplement,
 		WorktreeRoot: root,
@@ -288,7 +288,7 @@ func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 		MaxStopRetries: 2,
 	})
 
-	// 1. Failing check triggers Continue until circuit breaker triggers on attempt 3 (> 2).
+	// 1. Падающая проверка вызывает Continue до срабатывания circuit breaker на 3-й попытке (> 2).
 	failPlan := contracts.ChecksPlan{
 		MaxStopRetries: 2,
 		Steps:          []contracts.CheckStep{{Name: "fail-step", Command: []string{"sh", "-c", "echo boom >&2; exit 1"}}},
@@ -309,7 +309,7 @@ func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 		t.Fatalf("attempt 3: expected circuit breaker allow, got %+v", resp)
 	}
 
-	// 2. Green check produces admission.json bound to exact spec SHA and commit HEAD.
+	// 2. Успешная проверка создает admission.json, привязанный к точному SHA спецификации и HEAD коммита.
 	passPlan := contracts.ChecksPlan{
 		MaxStopRetries: 2,
 		Steps:          []contracts.CheckStep{{Name: "ok-step", Command: []string{"sh", "-c", "echo ok"}}},
@@ -318,7 +318,7 @@ func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".harness", "checks.json"), rawPlan, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// New turn resets stop retry counter.
+	// Новый ход сбрасывает счетчик повторных попыток остановки.
 	eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentAgy, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "fix done"})
 	resp := eng.Handle(context.Background(), req)
 	if resp.Decision != hookwire.DecisionAllow || resp.Status != "admitted" {
@@ -374,7 +374,7 @@ func TestPostToolEvidenceAndPromptSecretBlocking(t *testing.T) {
 		SpecApproved: true,
 	})
 
-	// Secret in prompt blocked fail-closed.
+	// Секрет в промпте блокируется в режиме fail-closed.
 	resp := eng.Handle(context.Background(), hookwire.Request{
 		Agent:  hookwire.AgentCodex,
 		Event:  hookwire.EventBeforeTurn,
@@ -385,7 +385,7 @@ func TestPostToolEvidenceAndPromptSecretBlocking(t *testing.T) {
 		t.Fatalf("expected secret prompt to be denied, got %+v", resp)
 	}
 
-	// PostToolUse hashes written file.
+	// PostToolUse вычисляет хеш записанного файла.
 	eng.Handle(context.Background(), hookwire.Request{
 		Agent:    hookwire.AgentPiGo,
 		Event:    hookwire.EventPostTool,
@@ -423,7 +423,7 @@ func TestEngineReloadsSessionPhaseFromDiskWithoutRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// In spec phase, writing code is denied.
+	// В фазе spec запись кода запрещена.
 	resp := eng.Handle(context.Background(), hookwire.Request{
 		Agent:    hookwire.AgentAgy,
 		Event:    hookwire.EventPreTool,
@@ -435,7 +435,7 @@ func TestEngineReloadsSessionPhaseFromDiskWithoutRestart(t *testing.T) {
 		t.Fatalf("expected spec phase to deny main.go write, got %+v", resp)
 	}
 
-	// Update .context/session.json on disk to implement without restarting engine.
+	// Обновить .context/session.json на диске до implement без перезапуска движка.
 	writeSess(contracts.PhaseImplement, true)
 	resp = eng.Handle(context.Background(), hookwire.Request{
 		Agent:    hookwire.AgentAgy,
@@ -517,7 +517,7 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 		t.Fatalf("expected ticket lookup hint in BeforeTurn InjectContext, got %q", turnResp.InjectContext)
 	}
 
-	// In spec phase, SessionStart surfaces existing openspec/specs/* capabilities.
+	// В фазе spec SessionStart выводит существующие возможности из openspec/specs/*.
 	if err := os.MkdirAll(filepath.Join(root, "openspec", "specs", "operator-tui"), 0o755); err != nil {
 		t.Fatal(err)
 	}

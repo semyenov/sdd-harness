@@ -59,15 +59,15 @@ func taskSnapshot(task ctxclient.WorkspaceTaskItem, head string, clean bool) (sn
 		return snap, nil, nil
 	}
 	if err != nil {
-		return snap, nil, errors.New("Cannot read .harness/checks.json.")
+		return snap, nil, errors.New("Не удалось прочитать .harness/checks.json.")
 	}
 	var plan contracts.ChecksPlan
 	if json.Unmarshal(raw, &plan) != nil || len(plan.Steps) == 0 {
-		return snap, nil, errors.New("Define at least one valid step in .harness/checks.json.")
+		return snap, nil, errors.New("Определите хотя бы один корректный шаг в .harness/checks.json.")
 	}
 	for i, step := range plan.Steps {
 		if strings.TrimSpace(step.Name) == "" || len(step.Command) == 0 || strings.TrimSpace(step.Command[0]) == "" {
-			return snap, nil, fmt.Errorf("Check step %d requires a name and a command.", i+1)
+			return snap, nil, fmt.Errorf("Для шага проверки %d требуются название и команда.", i+1)
 		}
 	}
 	snap.PlanSHA = store.HashBytes(raw)
@@ -90,11 +90,11 @@ func (c *connection) startChecks(req request, task ctxclient.WorkspaceTaskItem, 
 			return s.failed(err)
 		}
 		if plan == nil {
-			return s.failed(errors.New("No .harness/checks.json found in this worktree."))
+			return s.failed(errors.New("В этом рабочем дереве не найден .harness/checks.json."))
 		}
 		if idx != nil {
 			if *idx < 0 || *idx >= len(plan.Steps) {
-				return s.failed(errors.New("The selected check is no longer available."))
+				return s.failed(errors.New("Выбранная проверка больше недоступна."))
 			}
 			plan.Steps = []contracts.CheckStep{plan.Steps[*idx]}
 		}
@@ -157,7 +157,7 @@ func (c *connection) startAgent(req request, task ctxclient.WorkspaceTaskItem, a
 		return
 	}
 	if task.ChangeName != "" {
-		prompt = fmt.Sprintf("Active OpenSpec task: %s. Use openspec/changes/%s/ for this task.\n\n%s", task.ChangeName, task.ChangeName, prompt)
+		prompt = fmt.Sprintf("Активная задача OpenSpec: %s. Используйте openspec/changes/%s/ для этой задачи.\n\n%s", task.ChangeName, task.ChangeName, prompt)
 	}
 	if len(s.scanner.DetectSecrets(prompt)) != 0 {
 		c.fail(req, "secret_detected", "Сообщение заблокировано: удалите секреты перед отправкой.")
@@ -192,11 +192,11 @@ func (c *connection) startAgent(req request, task ctxclient.WorkspaceTaskItem, a
 		if err != nil {
 			return s.failed(err)
 		}
-		result := outcome{Status: "unknown", Message: "Agent stream closed before it reported an outcome."}
+		result := outcome{Status: "unknown", Message: "Поток агента закрылся до передачи результата."}
 		for entry := range stream.Events {
 			if id := entry.ConversationID; id != "" && id != conversation {
 				if err := saveConversationID(task, agent, id); err != nil {
-					emit("notice", map[string]string{"text": "Could not save the conversation reference."})
+					emit("notice", map[string]string{"text": "Не удалось сохранить идентификатор диалога."})
 				}
 				conversation = id
 			}

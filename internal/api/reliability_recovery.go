@@ -240,8 +240,8 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	// GET /api/v1/events with strict recovery.v1 negotiation, epoch/boundary validation,
-	// leased recovery handoff, listener-before-query ordering, and active replay pinning.
+	// GET /api/v1/events со строгим согласованием recovery.v1, проверкой epoch/boundary,
+	// передачей арендованного восстановления (leased recovery handoff), порядком listener-before-query и закреплением активного воспроизведения.
 	r.Get("/api/v1/events", func(w http.ResponseWriter, req *http.Request) {
 		if !requireRecoveryV1Header(w, req) {
 			return
@@ -309,8 +309,8 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 			}
 		}
 
-		// Register PostgreSQL LISTEN/subscription BEFORE querying backlog so no event between
-		// listener registration and first query can be missed.
+		// Регистрируем PostgreSQL LISTEN/подписку ДО запроса накопленных событий, чтобы ни одно событие
+		// между регистрацией слушателя и первым запросом не могло быть потеряно.
 		subCh, cancelSub, subErr := deps.Repo.SubscribeEvents(ctx)
 		if subErr == nil {
 			defer cancelSub()
@@ -333,8 +333,8 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 		}
 
 		sendPending := func() bool {
-			// Verify epoch and retention boundary before each query so slow readers
-			// cannot silently miss pruned events; disconnect to force explicit gap recovery.
+			// Проверяем эпоху и границу хранения перед каждым запросом, чтобы медленные читатели
+			// не могли незаметно пропустить удаленные события; отключаем их для явного восстановления разрыва.
 			curSt, curErr := rel.GetStreamState(ctx)
 			if curErr != nil || curSt.Epoch != st.Epoch || since < curSt.RetentionBoundary {
 				return false
@@ -377,8 +377,8 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 			return
 		}
 
-		// After initial replay catch-up, release the handoff pin if present; subsequent checks
-		// detect any pruning overrun and disconnect the slow reader explicitly.
+		// После начального догона воспроизведения снимаем закрепление handoff, если оно есть; последующие
+		// проверки выявят переполнение обрезки и явно отключат медленного читателя.
 		if releasePin != nil {
 			releasePin()
 			releasePin = nil

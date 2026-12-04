@@ -4,7 +4,7 @@ import { Workspace } from "./workspace"
 
 const socket = process.env.SDD_WORKSPACE_SOCKET
 if (!socket || !process.stdin.isTTY || !process.stdout.isTTY) {
-  console.error("Launch the workspace from a terminal with ctx tui --opentui.")
+  console.error("Запустите рабочую область из терминала командой ctx tui --opentui.")
   process.exitCode = 1
 } else {
   const bridge = new Bridge(socket)

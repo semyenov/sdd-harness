@@ -1,41 +1,41 @@
-# Proposal: Simplified Guided UX for Operator TUI and `ctx` CLI
+# Предложение: Упрощенный направляемый UX для Operator TUI и `ctx` CLI
 
-## Why
+## Зачем
 
-After shipping the initial 6-tab Operator TUI (`ctx-operator-tui`) and raw `ctx` CLI subcommands, everyday SDD usage still suffers from unnecessary friction and cognitive overhead:
+После выпуска первоначального 6-вкладочного Operator TUI (`ctx-operator-tui`) и базовых подкоманд `ctx` CLI повседневное использование SDD все еще сопровождается лишним трением и когнитивной нагрузкой:
 
-1. **Admin console overload for daily development:** Six top-level tabs (`Workbench`, `Specs`, `Proposals`, `Verify`, `Search`, `Worktrees`), nested sub-views, 36 keybindings with cross-tab key conflicts (`m`, `z`, `A`, `R`), truncated footer hints, and noisy infrastructure status pills (`CP OK PG OK OV OK | SSE live #N`) force developers to remember dozens of shortcuts for routine feature work.
-2. **Multi-step ceremony to start and advance a feature:** Starting a new task currently requires two separate multi-field wizards totaling nine inputs (`Prepare Worktree` + `Scaffold OpenSpec`), launching an agent repeatedly prompts to pick `agy`/`codex`/`pigo`, and the Workbench pipeline bar is passive -- it does not tell the developer what single action moves the task forward.
-3. **Broken terminal ergonomics and subtle defaults bugs:** `tea.MouseModeCellMotion` is enabled without mouse handlers (breaking native terminal text selection and copy-paste), `activeLocalChange()` falls back alphabetically to the first change instead of matching the current branch/worktree, and default `CONTROL_PLANE_URL` differs between `cmd/ctx` (`8080`) and `Makefile` (`8799`).
+1. **Перегруженность админ-консолью в повседневной разработке:** Шесть вкладок верхнего уровня (`Workbench`, `Specs`, `Proposals`, `Verify`, `Search`, `Worktrees`), вложенные подпредставления, 36 горячих клавиш с конфликтами между вкладками (`m`, `z`, `A`, `R`), обрезанные подсказки в нижней панели и шумные индикаторы состояния инфраструктуры (`CP OK PG OK OV OK | SSE live #N`) заставляют разработчиков запоминать десятки сочетаний клавиш для рутинной работы над фичами.
+2. **Многошаговые церемонии для запуска и продвижения фичи:** Запуск новой задачи сейчас требует прохождения двух отдельных многопольных мастеров с девятью полями ввода в сумме (`Prepare Worktree` + `Scaffold OpenSpec`), запуск агента каждый раз просит выбрать `agy`/`codex`/`pigo`, а панель конвейера Workbench пассивна -- она не подсказывает разработчику, какое именно действие продвинет задачу дальше.
+3. **Сломанная эргономика терминала и неочевидные баги значений по умолчанию:** Режим `tea.MouseModeCellMotion` включен без обработчиков мыши (что ломает нативное выделение текста и копирование-вставку в терминале), функция `activeLocalChange()` откатывается к первому изменению по алфавиту вместо сопоставления с текущей веткой/worktree, а значение по умолчанию для `CONTROL_PLANE_URL` различается между `cmd/ctx` (`8080`) и `Makefile` (`8799`).
 
-## What Changes
+## Что меняется
 
-Streamline both `ctx tui` and `cmd/ctx` around a **guided "one task, one next step" workflow** while preserving full power-user/admin governance and backward compatibility for all existing scripted `ctx` commands:
+Упростить `ctx tui` и `cmd/ctx` вокруг **направляемого рабочего процесса "одна задача, один следующий шаг"**, сохранив при этом все возможности администрирования/управления для опытных пользователей и обратную совместимость со всеми существующими сценарными командами `ctx`:
 
-1. **Three-Workspace TUI Architecture (`internal/tui`):**
-   - Consolidate the 6 tabs into 3 focused workspaces:
-     - **`[1] Work`**: Guided SDD workspace with an interactive **Next Step** action bar (executable with `Enter`), a unified `Tasks / Files / Spec` view, and quick worktree switching via a lightweight `w` popover.
-     - **`[2] Team`**: Unified team context hub combining Context Search (`/`), Pending Review Queue (Proposals + Remote Specs with a pending count badge), and SHA-256 governance actions.
-     - **`[3] System`**: Operational and admin tooling (`Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit`, `Sources`), keeping daily work clutter-free while retaining every operator capability.
-   - Simplify header chrome to show only `sdd-harness | <worktree> [<phase>] | online` when healthy, surfacing `offline`, `PG err`, `OV degraded`, or `DRIFT` badges only when action is required.
-   - Replace the 36 conflicting keybindings with a compact, conflict-free core keymap (`1-3`, `j/k`, `Tab`, `Enter`, `a`, `n`, `w`, `Ctrl+K`, `r`, `?`, `q`) so the footer never truncates, while routing secondary and admin actions through the `Ctrl+K` Command Palette.
-   - Disable terminal mouse capture (`tea.MouseModeNone`) so native terminal text selection and copy-paste work reliably.
-   - Fix `activeLocalChange()` to match `session.SpecSlug`, then the active branch/worktree slug (e.g., `feat/next` or `feat-next` -> `next`), before falling back to the most recently modified active change.
+1. **Архитектура TUI с тремя рабочими пространствами (`internal/tui`):**
+   - Объединить 6 вкладок в 3 сфокусированных рабочих пространства:
+     - **`[1] Work`**: Направляемое рабочее пространство SDD с интерактивной панелью **Next Step** (выполняется по `Enter`), единым представлением `Tasks / Files / Spec` и быстрым переключением worktree через легкое всплывающее окно `w`.
+     - **`[2] Team`**: Единый хаб командного контекста, объединяющий Context Search (`/`), очередь ожидающих ревью (Proposals + Remote Specs со счетчиком ожидающих элементов) и действия управления SHA-256.
+     - **`[3] System`**: Операционные и административные инструменты (`Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit`, `Sources`), не загромождающие повседневную работу, но сохраняющие все возможности оператора.
+   - Упростить шапку так, чтобы в здоровом состоянии отображалось только `sdd-harness | <worktree> [<phase>] | online`, а бейджи `offline`, `PG err`, `OV degraded` или `DRIFT` появлялись только тогда, когда требуется вмешательство.
+   - Заменить 36 конфликтующих горячих клавиш компактной бесконфликтной базовой раскладкой (`1-3`, `j/k`, `Tab`, `Enter`, `a`, `n`, `w`, `Ctrl+K`, `r`, `?`, `q`), чтобы нижняя панель никогда не обрезалась, а вторичные и административные действия вынести в палитру команд `Ctrl+K`.
+   - Отключить захват мыши терминалом (`tea.MouseModeNone`), чтобы нативное выделение текста и копирование-вставка в терминале работали надежно.
+   - Исправить `activeLocalChange()` так, чтобы сначала искалось совпадение с `session.SpecSlug`, затем со slug активной ветки/worktree (например, `feat/next` или `feat-next` -> `next`), и только потом происходил откат к наиболее недавно измененному активному изменению.
 
-2. **One-Step Flows and Guided Next-Step Engine (`internal/ctxclient`):**
-   - Introduce `ctxclient.ComputeNextStep(...)` shared between `ctx tui` and `ctx next` to determine the single recommended next lifecycle action (sync drift, start/write spec, fix validation issues, advance `spec -> implement`, continue with agent, run checks, commit, or archive).
-   - Introduce `ctxclient.StartFeature(...)` to create a linked `feat/<slug>` worktree in `phase=spec`, initialize `.context/` bound to `<slug>`, and scaffold a valid `openspec/changes/<slug>/` skeleton in a single step requiring only a feature name/slug (with optional short why summary).
-   - Add one-key default agent launch (`a` in `[1] Work`) backed by a non-secret local user preferences file (`~/.config/sdd-harness/config.json`, overridable via `SDD_CONFIG_PATH`) storing `default_agent`, `control_plane_url`, and `worktree_parent_dir`.
+2. **Одношаговые сценарии и движок направляемого следующего шага (`internal/ctxclient`):**
+   - Ввести `ctxclient.ComputeNextStep(...)`, общий для `ctx tui` и `ctx next`, для определения одного рекомендованного следующего действия жизненного цикла (синхронизация дрейфа, запуск/написание спецификации, исправление ошибок валидации, переход `spec -> implement`, продолжение с агентом, запуск проверок, коммит или архивация).
+   - Ввести `ctxclient.StartFeature(...)`, который создает связанный worktree `feat/<slug>` в `phase=spec`, инициализирует `.context/` с привязкой к `<slug>` и формирует валидный каркас `openspec/changes/<slug>/` за один шаг, требуя только имя/slug фичи (и опционально краткое обоснование `why`).
+   - Добавить запуск агента по умолчанию одной клавишей (`a` в `[1] Work`) на основе локального файла пользовательских настроек без секретов (`~/.config/sdd-harness/config.json`, переопределяемого через `SDD_CONFIG_PATH`), хранящего `default_agent`, `control_plane_url` и `worktree_parent_dir`.
 
-3. **Ergonomic `ctx` CLI Entrypoints (`cmd/ctx`):**
-   - Invoking `ctx` with no arguments in an interactive TTY launches `ctx tui` directly (printing concise help in non-TTY).
-   - Add `ctx start <slug>` (one-command feature start), `ctx next` (human-readable status + next step, with `--run` and `--json`), and `ctx go` (short alias for `ctx chat`).
-   - Align the default `CONTROL_PLANE_URL` fallback to `http://127.0.0.1:8799` across `cmd/ctx` and `Makefile`, while keeping `CONTROL_PLANE_URL` env/flag and all existing subcommands fully backward-compatible.
+3. **Эргономичные точки входа `ctx` CLI (`cmd/ctx`):**
+   - Вызов `ctx` без аргументов в интерактивном TTY запускает `ctx tui` напрямую (а в не-TTY выводит краткую справку).
+   - Добавить `ctx start <slug>` (запуск фичи одной командой), `ctx next` (человекочитаемый статус + следующий шаг, с флагами `--run` и `--json`) и `ctx go` (короткий алиас для `ctx chat`).
+   - Выровнять резервное значение по умолчанию `CONTROL_PLANE_URL` к `http://127.0.0.1:8799` в `cmd/ctx` и `Makefile`, сохранив при этом переменную окружения/флаг `CONTROL_PLANE_URL` и полную обратную совместимость всех существующих подкоманд.
 
-## Non-Goals
+## Не входит в цели
 
-- No changes to `control-plane` HTTP API contracts, PostgreSQL schema, or OpenViking governance boundaries.
-- No removal of any existing admin/operator capability (`Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit`, `Sources`, SHA-256 approvals/rejections remain available in `[2] Team`, `[3] System`, and `Ctrl+K`).
-- No storing bearer tokens, API keys, or secrets in the local UX preferences file.
-- No web dashboard, embedded PTY multiplexer, or non-Go runtime dependencies.
-- No changes to `cmd/harness-hook` stdlib-only isolation.
+- Никаких изменений контрактов HTTP API `control-plane`, схемы PostgreSQL или границ управления OpenViking.
+- Никакого удаления существующих возможностей администратора/оператора (`Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit`, `Sources`, утверждения/отклонения по SHA-256 остаются доступными в `[2] Team`, `[3] System` и `Ctrl+K`).
+- Никакого хранения bearer-токенов, API-ключей или секретов в локальном файле UX-настроек.
+- Никакой веб-панели, встроенного PTY-мультиплексора или зависимостей от не-Go сред выполнения.
+- Никаких изменений в изоляции `cmd/harness-hook` на базе исключительно стандартной библиотеки Go.

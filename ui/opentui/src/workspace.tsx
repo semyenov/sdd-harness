@@ -24,8 +24,10 @@ const agents = [
   { value: "pigo", title: "Pi Go", description: "pi-go" },
 ]
 const emptySession: Session = { draft: "", messages: [], agent: "" }
-const phaseLabels = { spec: "Spec", implement: "Implement", review: "Review" }
+const phaseLabels = { spec: "Спецификация", implement: "Реализация", review: "Ревью" }
 const stageLabels: Record<string, string> = { TASK: "Постановка", SPEC: "Спецификация", IMPL: "Реализация", VERIFY: "Проверка", DONE: "Готово" }
+const repoRoleLabels: Record<string, string> = { code: "код", architecture: "архитектура" }
+const senderLabels: Record<string, string> = { You: "Вы", Agent: "Агент", Workspace: "Система", Tool: "Инструмент" }
 const backdrop = RGBA.fromInts(0, 0, 0, 150)
 
 function errorText(error: unknown) {
@@ -182,14 +184,14 @@ export function Workspace(props: { bridge: Transport }) {
       case "new-repo":
       case "target":
         list = repos().filter(repo => overlay() !== "target" || repo.role === "code")
-          .map(repo => ({ value: repo.path, title: repo.name, description: repo.role + " / " + repo.path }))
+          .map(repo => ({ value: repo.path, title: repo.name, description: (repoRoleLabels[repo.role] ?? repo.role) + " / " + repo.path }))
         break
       default:
         list = tasks().map(task => ({
           value: task.ID,
           title: taskLabel(task),
           description: [sessions[task.ID]?.attention ? "требует внимания" : "",task.RepoName, task.Branch, stageLabels[sessions[task.ID]?.detail?.stage ?? task.Stage],
-            sessions[task.ID]?.running ? "running" : ""].filter(Boolean).join("  /  "),
+            sessions[task.ID]?.running ? "в работе" : ""].filter(Boolean).join("  /  "),
         }))
     }
     const terms = query().toLowerCase().trim().split(/\s+/)
@@ -443,7 +445,7 @@ export function Workspace(props: { bridge: Transport }) {
       case "checks":
         if (["failed", "step_failed"].includes(event.payload.status)) {
           const failed = event.payload.results.filter(step => !step.passed).map(step => step.name)
-          reportOperation(id, failed.length ? "Failed checks: " + failed.join(", ") : "Проверка завершилась ошибкой.", true)
+          reportOperation(id, failed.length ? "Не пройдены проверки: " + failed.join(", ") : "Проверка завершилась ошибкой.", true)
         }
         if (sessions[id]?.detail) setSessions(id, "detail", "verification", event.payload)
         break
@@ -735,7 +737,7 @@ export function Workspace(props: { bridge: Transport }) {
       openWindow(doc.title,source,result ? [detail()?.verification?.status==="stale"?"Предыдущий результат":"",result.passed?"Пройдена":"Ошибка","Код "+result.exit_code+" / "+result.duration_ms+" мс",result.output || "Вывод пуст."].filter(Boolean).join("\n") : "Шаг ещё не выполнялся")
     }else if(doc) openWindow(doc.title,source,doc.body)
     else if(showInspector())openWindow(sectionLabels[section()],source,inspectorRows().map(row=>row.type==="task"?(row.checked?"[x] ":"[ ] ")+row.label:row.label).join("\n") || "Список пуст.")
-    else openWindow(taskLabel(task),source,[detail()?.summary,...session().messages.map(m=>[m.from,m.text,m.tool?.output].filter(Boolean).join("\n"))].filter(Boolean).join("\n\n") || task.Title)
+    else openWindow(taskLabel(task),source,[detail()?.summary,...session().messages.map(m=>[senderLabels[m.from] ?? m.from,m.text,m.tool?.output].filter(Boolean).join("\n"))].filter(Boolean).join("\n\n") || task.Title)
   }
 
   useKeyboard(event => {

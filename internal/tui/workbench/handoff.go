@@ -11,18 +11,18 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 )
 
-// SupportedClients lists supported local interactive clients in chooser display order.
+// SupportedClients перечисляет поддерживаемые локальные интерактивные клиенты в порядке отображения в окне выбора.
 var SupportedClients = []string{"codex", "agy", "pigo"}
 
-// CallbackVerification reports whether an installed client has verified callback support
-// for the active harness and context-delivery policies.
+// CallbackVerification сообщает, подтверждена ли у установленного клиента поддержка коллбэков
+// для активных политик harness и доставки контекста.
 type CallbackVerification struct {
 	Verified bool
 	Reason   string
 	Missing  []string
 }
 
-// ClientStatus describes availability and eligibility for one supported client in the chooser.
+// ClientStatus описывает доступность и пригодность одного поддерживаемого клиента в окне выбора.
 type ClientStatus struct {
 	Client      string
 	Label       string
@@ -34,7 +34,7 @@ type ClientStatus struct {
 	Remediation string
 }
 
-// PreflightReport captures all prerequisite checks immediately before client handoff.
+// PreflightReport фиксирует результаты всех обязательных проверок непосредственно перед передачей управления клиенту.
 type PreflightReport struct {
 	Origin        TaskOrigin
 	SessionOK     bool
@@ -45,7 +45,7 @@ type PreflightReport struct {
 	Clients       []ClientStatus
 }
 
-// PreflightOptions configures executable lookup and callback verification policies.
+// PreflightOptions задает настройки поиска исполняемых файлов и политики проверки коллбэков.
 type PreflightOptions struct {
 	DefaultAgent            string
 	RequireContextCallbacks bool
@@ -83,92 +83,92 @@ func resolveClientBinary(client string, lookPath func(string) (string, error)) (
 	return lookPath(client)
 }
 
-// DefaultCallbackVerifier enforces documented runtime hook callback support.
-// Generated configuration files alone are never treated as runtime proof.
+// DefaultCallbackVerifier проверяет задокументированную поддержку runtime-коллбэков хуков.
+// Наличие сгенерированных файлов конфигурации само по себе не считается подтверждением поддержки в runtime.
 func DefaultCallbackVerifier(client, binaryPath, _ string) CallbackVerification {
 	if strings.TrimSpace(binaryPath) == "" {
 		return CallbackVerification{
 			Verified: false,
-			Reason:   "Client executable is not installed.",
+			Reason:   "Исполняемый файл клиента не установлен.",
 		}
 	}
 	switch client {
 	case "agy":
-		// agy wires SessionStart, PreInvocation (before_turn), PreToolUse, PostToolUse, Stop.
+		// agy подключает SessionStart, PreInvocation (before_turn), PreToolUse, PostToolUse, Stop.
 		return CallbackVerification{Verified: true}
 	case "codex":
-		// codex wires SessionStart, UserPromptSubmit (before_turn), PreToolUse, PostToolUse, Stop.
+		// codex подключает SessionStart, UserPromptSubmit (before_turn), PreToolUse, PostToolUse, Stop.
 		return CallbackVerification{Verified: true}
 	case "pigo":
-		// pigo currently declares only before_tool, after_tool, and turn_complete;
-		// it lacks verified SessionStart and BeforeTurn delivery equivalents.
+		// pigo сейчас объявляет только before_tool, after_tool и turn_complete;
+		// подтвержденные аналоги доставки SessionStart и BeforeTurn отсутствуют.
 		return CallbackVerification{
 			Verified: false,
-			Reason:   "pigo/pi-go lacks verified SessionStart and BeforeTurn callback equivalents (only tool and turn_complete hooks are defined).",
+			Reason:   "Для pigo/pi-go нет подтвержденных аналогов коллбэков SessionStart и BeforeTurn (определены только хуки инструментов и turn_complete).",
 			Missing:  []string{"SessionStart", "BeforeTurn"},
 		}
 	default:
 		return CallbackVerification{
 			Verified: false,
-			Reason:   fmt.Sprintf("Unsupported client %q.", client),
+			Reason:   fmt.Sprintf("Неподдерживаемый клиент %q.", client),
 		}
 	}
 }
 
-// PreflightLocalClients validates task/worktree/change identity, explicit session binding
-// (rejecting discovery-only fallbacks), context freshness, installed executables, and
-// required harness callback verification.
+// PreflightLocalClients проверяет идентификацию задачи/worktree/изменения, явную привязку сессии
+// (отклоняя автообнаружение без привязки), свежесть контекста, установленные бинарные файлы и
+// обязательную проверку коллбэков harness.
 func PreflightLocalClients(origin TaskOrigin, opts PreflightOptions) PreflightReport {
 	report := PreflightReport{Origin: origin}
 	origin.WorkDir = CanonicalPath(origin.WorkDir)
 	origin.ChangeName = strings.TrimSpace(origin.ChangeName)
 	report.Origin = origin
 
-	// 1. Validate canonical worktree and exact change directory membership.
+	// 1. Проверяем канонический worktree и принадлежность каталога изменения.
 	if origin.WorkDir == "" {
-		report.SessionReason = "Task worktree path is missing."
-		report.Remediation = "Select a valid task worktree before launching a local client."
+		report.SessionReason = "Не указан путь к worktree задачи."
+		report.Remediation = "Выберите корректный worktree задачи перед запуском локального клиента."
 	} else if origin.ChangeName == "" {
-		report.SessionReason = "No exact OpenSpec change is selected for this task."
-		report.Remediation = "Create or select a specific OpenSpec change and bind it via Sync context or Switch phase."
+		report.SessionReason = "Для этой задачи не выбрано конкретное изменение OpenSpec."
+		report.Remediation = "Создайте или выберите изменение OpenSpec и привяжите его через \"Синхронизировать контекст\" или \"Сменить фазу\"."
 	} else {
 		changeDir := filepath.Join(origin.WorkDir, "openspec", "changes", origin.ChangeName)
 		if info, err := os.Stat(changeDir); err != nil || !info.IsDir() {
-			report.SessionReason = fmt.Sprintf("Change %q does not belong to worktree %s.", origin.ChangeName, origin.WorkDir)
-			report.Remediation = "Refresh tasks or scaffold the OpenSpec change in this worktree."
+			report.SessionReason = fmt.Sprintf("Изменение %q не относится к worktree %s.", origin.ChangeName, origin.WorkDir)
+			report.Remediation = "Обновите список задач или создайте шаблон изменения OpenSpec в этом worktree."
 		} else {
-			// 2. Require explicit session binding in .context/session.json.
-			// Discovery guesses from branch name or recency never authorize handoff.
+			// 2. Требуем явную привязку сессии в .context/session.json.
+			// Догадки автообнаружения по имени ветки или давности никогда не разрешают передачу управления.
 			sess, err := ctxclient.LoadSessionBinding(origin.WorkDir)
 			switch {
 			case err != nil:
-				report.SessionReason = "Missing or unreadable .context/session.json binding; discovery inference cannot authorize launch."
-				report.Remediation = "Run Sync context or Switch phase to bind this worktree and exact change explicitly."
+				report.SessionReason = "Отсутствует или не читается привязка .context/session.json; автообнаружение не дает права на запуск."
+				report.Remediation = "Выполните \"Синхронизировать контекст\" или \"Сменить фазу\" для явной привязки этого worktree и изменения."
 			case CanonicalPath(sess.WorktreeRoot) != origin.WorkDir:
-				report.SessionReason = fmt.Sprintf("Session worktree binding mismatch (bound to %q, selected %q).", sess.WorktreeRoot, origin.WorkDir)
-				report.Remediation = "Run Sync context in the selected worktree to repair the session binding."
+				report.SessionReason = fmt.Sprintf("Несовпадение привязки worktree в сессии (привязан %q, выбран %q).", sess.WorktreeRoot, origin.WorkDir)
+				report.Remediation = "Выполните \"Синхронизировать контекст\" в выбранном worktree, чтобы исправить привязку сессии."
 			case strings.TrimSpace(sess.SpecSlug) == "":
-				report.SessionReason = "Session has no explicit change binding (spec_slug is empty); discovery fallback is blocked."
-				report.Remediation = fmt.Sprintf("Run Sync context or Switch phase to bind %q explicitly.", origin.ChangeName)
+				report.SessionReason = "В сессии нет явной привязки изменения (spec_slug пуст); автоподстановка заблокирована."
+				report.Remediation = fmt.Sprintf("Выполните \"Синхронизировать контекст\" или \"Сменить фазу\" для явной привязки %q.", origin.ChangeName)
 			case strings.TrimSpace(sess.SpecSlug) != origin.ChangeName:
-				report.SessionReason = fmt.Sprintf("Session is bound to %q, not selected change %q.", sess.SpecSlug, origin.ChangeName)
-				report.Remediation = fmt.Sprintf("Reconcile or switch session binding to %q before launching a local client.", origin.ChangeName)
+				report.SessionReason = fmt.Sprintf("Сессия привязана к %q, а не к выбранному изменению %q.", sess.SpecSlug, origin.ChangeName)
+				report.Remediation = fmt.Sprintf("Синхронизируйте или переключите привязку сессии на %q перед запуском локального клиента.", origin.ChangeName)
 			default:
 				report.SessionOK = true
 			}
 
-			// 3. Verify fresh materialized context (.context/brief.md present and not drifted).
+			// 3. Проверяем актуальность материализованного контекста (.context/brief.md существует и без дрейфа).
 			briefExists, drifted := worktreeBriefDrifted(origin.WorkDir, sess)
 			switch {
 			case !briefExists:
-				report.ContextReason = "Materialized context (.context/brief.md) is missing."
+				report.ContextReason = "Отсутствует материализованный контекст (.context/brief.md)."
 				if report.Remediation == "" {
-					report.Remediation = "Run Sync context to materialize .context/brief.md before launch."
+					report.Remediation = "Выполните \"Синхронизировать контекст\" для создания .context/brief.md перед запуском."
 				}
 			case drifted:
-				report.ContextReason = "Worktree context has specification drift."
+				report.ContextReason = "В контексте worktree обнаружен дрейф спецификации."
 				if report.Remediation == "" {
-					report.Remediation = "Run Sync context to refresh drifted specification context."
+					report.Remediation = "Выполните \"Синхронизировать контекст\" для обновления устаревшего контекста спецификации."
 				}
 			default:
 				report.ContextFresh = true
@@ -181,7 +181,7 @@ func PreflightLocalClients(origin TaskOrigin, opts PreflightOptions) PreflightRe
 		verifier = DefaultCallbackVerifier
 	}
 
-	// 4. Evaluate each supported client independently.
+	// 4. Оцениваем каждый поддерживаемый клиент независимо.
 	for _, client := range SupportedClients {
 		st := ClientStatus{
 			Client:    client,
@@ -192,8 +192,8 @@ func PreflightLocalClients(origin TaskOrigin, opts PreflightOptions) PreflightRe
 		if err != nil || strings.TrimSpace(binPath) == "" {
 			st.Installed = false
 			st.Eligible = false
-			st.Reason = fmt.Sprintf("Executable for %s is not installed on PATH.", st.Label)
-			st.Remediation = fmt.Sprintf("Install %s or choose another eligible client.", st.Label)
+			st.Reason = fmt.Sprintf("Исполняемый файл для %s не найден в PATH.", st.Label)
+			st.Remediation = fmt.Sprintf("Установите %s или выберите другой доступный клиент.", st.Label)
 			report.Clients = append(report.Clients, st)
 			continue
 		}
@@ -206,9 +206,9 @@ func PreflightLocalClients(origin TaskOrigin, opts PreflightOptions) PreflightRe
 				st.Eligible = false
 				st.Reason = cb.Reason
 				if st.Reason == "" {
-					st.Reason = "Required harness callbacks are not verified for this client."
+					st.Reason = "Обязательные коллбэки harness не подтверждены для этого клиента."
 				}
-				st.Remediation = "Use a client with verified SessionStart and BeforeTurn hook support, or verify hook integration."
+				st.Remediation = "Используйте клиент с подтвержденной поддержкой хуков SessionStart и BeforeTurn или проверьте интеграцию хуков."
 				report.Clients = append(report.Clients, st)
 				continue
 			}
@@ -224,16 +224,16 @@ func PreflightLocalClients(origin TaskOrigin, opts PreflightOptions) PreflightRe
 			st.Remediation = report.Remediation
 		} else {
 			st.Eligible = true
-			st.Reason = "Ready (explicit binding, fresh context, verified hooks)"
+			st.Reason = "Готов (явная привязка, свежий контекст, проверенные хуки)"
 		}
 		report.Clients = append(report.Clients, st)
 	}
 	return report
 }
 
-// PrepareClientLaunch re-runs preflight immediately before process handoff, prepares
-// worktree hooks/MCP/harnessd via existing ctxclient operations, and returns the child
-// command scoped to origin.WorkDir without copying prompts or secrets into arguments.
+// PrepareClientLaunch повторно выполняет предстартовую проверку перед передачей процесса, подготавливает
+// хуки worktree, MCP и harnessd через операции ctxclient и возвращает дочернюю команду,
+// ограниченную origin.WorkDir без передачи промптов или секретов в аргументах.
 func PrepareClientLaunch(origin TaskOrigin, client string, preflightOpts PreflightOptions, launchOpts ctxclient.AgentLaunchOptions) (*exec.Cmd, error) {
 	report := PreflightLocalClients(origin, preflightOpts)
 	if !report.SessionOK {
@@ -250,7 +250,7 @@ func PrepareClientLaunch(origin TaskOrigin, client string, preflightOpts Preflig
 		}
 	}
 	if chosen == nil {
-		return nil, fmt.Errorf("unsupported local client %q", client)
+		return nil, fmt.Errorf("неподдерживаемый локальный клиент %q", client)
 	}
 	if !chosen.Eligible {
 		return nil, errors.New(chosen.Reason)
@@ -264,12 +264,12 @@ func PrepareClientLaunch(origin TaskOrigin, client string, preflightOpts Preflig
 	}
 	cmd, err := builder(launchOpts)
 	if err != nil {
-		return nil, fmt.Errorf("prepare %s hooks/harness: %w", client, err)
+		return nil, fmt.Errorf("подготовка хуков/harness для %s: %w", client, err)
 	}
 	if cmd == nil {
-		return nil, fmt.Errorf("prepare %s command: nil command returned", client)
+		return nil, fmt.Errorf("подготовка команды %s: получена пустая команда", client)
 	}
-	// Ensure resolved executable and worktree root are explicit without adding prompt args.
+	// Явно фиксируем найденный исполняемый файл и корень worktree без добавления аргументов промпта.
 	if chosen.BinaryPath != "" && (cmd.Path == client || filepath.Base(cmd.Path) == client || (client == "pigo" && filepath.Base(cmd.Path) == "pi-go")) {
 		cmd.Path = chosen.BinaryPath
 		if len(cmd.Args) > 0 {

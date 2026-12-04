@@ -246,8 +246,8 @@ func (c *connection) handle(req request) {
 			repoPath = real
 		}
 		for i := range items {
-			// Task discovery also finds unpinned local changes. A code worktree already
-			// bound to a different spec must never borrow their documents and checklist.
+			// Поиск задач также находит незакрепленные локальные изменения. Рабочее дерево кода,
+			// уже привязанное к другой спецификации, не должно заимствовать их документы и чеклист.
 			if binding := items[i].Session; items[i].RepoRole == ctxclient.RepoRoleCode &&
 				binding != nil && binding.SpecApproved && binding.SpecSlug != "" && binding.SpecSlug != items[i].ChangeName {
 				items[i].ID = items[i].WorkDir + "::" + binding.SpecSlug
@@ -491,7 +491,7 @@ func (c *connection) toggle(req request, task ctxclient.WorkspaceTaskItem, args 
 		}
 		path := filepath.Join(change.Dir, "tasks.md")
 		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-			return c.server.failed(errors.New("Cannot edit the task checklist."))
+			return c.server.failed(errors.New("Не удалось изменить чеклист задачи."))
 		}
 		if _, err := ctxclient.ToggleTaskFile(path, *args.Index); err != nil {
 			return c.server.failed(err)
@@ -513,7 +513,7 @@ func selectedChange(task ctxclient.WorkspaceTaskItem) (*ctxclient.OpenSpecChange
 			return &changes[i], nil
 		}
 	}
-	return nil, fmt.Errorf("OpenSpec change %q is no longer active. Refresh the workspace.", task.ChangeName)
+	return nil, fmt.Errorf("Изменение OpenSpec %q больше не активно. Обновите рабочую область.", task.ChangeName)
 }
 
 func managedRepo(repos []ctxclient.ManagedRepo, path string) (ctxclient.ManagedRepo, bool) {
@@ -536,7 +536,7 @@ func contains(values []string, value string) bool {
 
 func readFile(dir, path string, limit int64) ([]byte, error) {
 	if !filepath.IsLocal(path) {
-		return nil, errors.New("invalid file path")
+		return nil, errors.New("некорректный путь к файлу")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -548,7 +548,7 @@ func readFile(dir, path string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("not a regular file")
+		return nil, errors.New("указанный путь не является обычным файлом")
 	}
 	file, err := root.Open(path)
 	if err != nil {
@@ -560,7 +560,7 @@ func readFile(dir, path string, limit int64) ([]byte, error) {
 
 func fileDiff(ctx context.Context, dir, path string) (string, error) {
 	if !filepath.IsLocal(path) {
-		return "", errors.New("Invalid Git path.")
+		return "", errors.New("Некорректный путь Git.")
 	}
 	files, err := ctxclient.GitStatus(ctx, dir)
 	if err != nil {
@@ -573,16 +573,16 @@ func fileDiff(ctx context.Context, dir, path string) (string, error) {
 		if file.Untracked {
 			raw, err := readFile(dir, path, maxDisplayBytes)
 			if err != nil {
-				return "", errors.New("This untracked file has no text preview.")
+				return "", errors.New("Для этого неотслеживаемого файла нет текстового предпросмотра.")
 			}
 			if strings.ContainsRune(string(raw), 0) {
-				return "Binary file", nil
+				return "Бинарный файл", nil
 			}
 			return "+++ " + path + "\n+" + strings.ReplaceAll(string(raw), "\n", "\n+"), nil
 		}
 		return ctxclient.GitDiff(ctx, dir, path)
 	}
-	return "", errors.New("The file is no longer changed. Refresh the task.")
+	return "", errors.New("Файл больше не содержит изменений. Обновите задачу.")
 }
 
 func (s *Server) failed(err error) outcome {
@@ -596,7 +596,7 @@ func (s *Server) clean(text string) string {
 		}
 	}
 	if len(text) > maxDisplayBytes {
-		text = text[:maxDisplayBytes] + "\n[Output truncated]"
+		text = text[:maxDisplayBytes] + "\n[Вывод обрезан]"
 	}
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {

@@ -2,211 +2,173 @@
 
 ## MODIFIED Requirements
 
-### Requirement: Charm v2 Interactive TUI Workbench, Adaptive Styling, and Command Palette
+### Requirement: Интерактивная среда Charm v2 TUI, адаптивное оформление и палитра команд
 
-`ctx tui` SHALL open a full-screen Go and Charm v2 task workspace with
-adaptive terminal styling, readable Markdown, keyboard navigation, and mouse
-activation and scrolling. This requirement and the task workspace below govern
-screen names, layout, navigation, and shortcuts throughout `operator-tui`.
-The visible Commands control and Ctrl+K SHALL open one searchable command
-palette on any screen. The footer SHALL show bindings for the focused control.
+`ctx tui` SHALL открывать полноэкранное рабочее пространство задач на Go и Charm v2 с адаптивным оформлением терминала, читаемым Markdown, клавиатурной навигацией, а также активацией и прокруткой мышью. Это требование и рабочее пространство задачи ниже определяют названия экранов, разметку, навигацию и сочетания клавиш во всем `operator-tui`. Видимый элемент Commands и Ctrl+K SHALL открывать единую палитру команд с поиском на любом экране. Футер SHALL отображать привязки клавиш для сфокусированного элемента управления.
 
-#### Scenario: Operator finds a destination while working on a task
+#### Scenario: Оператор находит раздел во время работы над задачей
 
-- **GIVEN** a task is open in Spec & Tasks
-- **WHEN** the operator invokes Commands, searches for Audit, and activates the result
-- **THEN** the TUI opens Audit directly
-- **AND** back navigation restores the task, view, focus, and scroll position
+- **GIVEN** задача открыта в Spec & Tasks
+- **WHEN** оператор вызывает Commands, ищет Audit и активирует результат
+- **THEN** TUI напрямую открывает Audit
+- **AND** возврат назад восстанавливает задачу, представление, фокус и позицию прокрутки
 
-#### Scenario: Forms own their input and confirmation
+#### Scenario: Формы владеют своим вводом и подтверждением
 
-- **GIVEN** the operator is editing a form or a palette query
-- **WHEN** the operator types printable characters, navigates the form, or presses Esc
-- **THEN** the form receives those characters as text, navigation stays within the form, and Esc returns one level
-- **AND** Enter activates only the focused input or control
+- **GIVEN** оператор редактирует форму или поисковый запрос палитры
+- **WHEN** оператор вводит печатные символы, перемещается по форме или нажимает Esc
+- **THEN** форма получает эти символы как текст, навигация остается внутри формы, а Esc возвращает на один уровень назад
+- **AND** Enter активирует только сфокусированное поле или элемент управления
 
-#### Scenario: Local work remains available offline
+#### Scenario: Локальная работа остается доступной в офлайне
 
-- **GIVEN** control-plane is unreachable
-- **WHEN** the operator starts `ctx tui` in a terminal
-- **THEN** the task workspace opens, explains the offline status on remote actions, and supports local task, OpenSpec, Git, and check operations
-- **AND** the operator can retry the connection from Commands
+- **GIVEN** `control-plane` недоступен
+- **WHEN** оператор запускает `ctx tui` в терминале
+- **THEN** открывается рабочее пространство задачи, объясняется статус офлайн на удаленных действиях и поддерживаются локальные операции с задачами, OpenSpec, Git и проверками
+- **AND** оператор может повторить подключение из Commands
 
-#### Scenario: Non-interactive invocation provides guidance
+#### Scenario: Неинтерактивный запуск выдает подсказку
 
-- **GIVEN** standard input or output is not attached to a TTY
-- **WHEN** the operator invokes `ctx tui` outside headless test mode
-- **THEN** the command exits non-zero with guidance to use scripted `ctx` commands
+- **GIVEN** стандартный ввод или вывод не подключен к TTY
+- **WHEN** оператор запускает `ctx tui` вне headless-режима тестирования
+- **THEN** команда завершается с ненулевым кодом и подсказкой использовать скриптовые команды `ctx`
 
-### Requirement: Task-Centric Home Screen, Stage Pipeline, and Predictable Navigation
+### Requirement: Задачно-ориентированный главный экран, конвейер этапов и предсказуемая навигация
 
-The TUI SHALL present a task list and a task detail with a title, repository,
-branch, current stage, and one recommended action when applicable. It SHALL
-show Chat, Spec & Tasks, and Files & Checks as visible peer controls. Spec &
-Tasks SHALL expose documents, validation issues, and checklist editing. Files
-& Checks SHALL expose local changed files, diffs, and checks. The task list
-SHALL show available ticket linkage, repository, stage, checklist progress,
-and active agent state.
+TUI SHALL отображать список задач и детали задачи с названием, репозиторием, веткой, текущим этапом и одним рекомендованным действием, когда оно применимо. Он SHALL показывать Chat, Spec & Tasks и Files & Checks как видимые равноправные элементы управления. Spec & Tasks SHALL предоставлять доступ к документам, ошибкам валидации и редактированию чеклиста. Files & Checks SHALL предоставлять доступ к локальным измененным файлам, diff и проверкам. Список задач SHALL показывать доступную привязку к тикету, репозиторий, этап, прогресс чеклиста и статус активного агента.
 
-#### Scenario: Startup selects the launch worktree
+#### Scenario: Запуск выбирает worktree запуска
 
-- **GIVEN** linked worktrees exist in managed repositories
-- **WHEN** `ctx tui` starts in one of those worktrees
-- **THEN** the task for that worktree opens with its identity and primary action
-- **AND** starting at the repository root focuses the task list
+- **GIVEN** в управляемых репозиториях существуют связанные worktree
+- **WHEN** `ctx tui` запускается в одном из этих worktree
+- **THEN** открывается задача этого worktree с ее идентичностью и основным действием
+- **AND** запуск в корне репозитория переводит фокус на список задач
 
-#### Scenario: Operator activates a row or a button
+#### Scenario: Оператор активирует строку или кнопку
 
-- **GIVEN** task A is open and the task-list cursor can move to task B
-- **WHEN** the operator moves the cursor to task B and presses Enter or clicks task B
-- **THEN** either activation opens task B and restores its saved view
-- **AND** navigation alone keeps task A open
-- **AND** the primary action runs only if the operator activates that control
+- **GIVEN** открыта задача A, и курсор списка задач может переместиться на задачу B
+- **WHEN** оператор перемещает курсор на задачу B и нажимает Enter или кликает по задаче B
+- **THEN** любая из этих активаций открывает задачу B и восстанавливает ее сохраненное представление
+- **AND** сама по себе навигация оставляет задачу A открытой
+- **AND** основное действие выполняется только если оператор активирует этот элемент управления
 
-#### Scenario: Compact layout preserves navigation
+#### Scenario: Компактная разметка сохраняет навигацию
 
-- **GIVEN** the operator has opened a document or scrolled a task view
-- **WHEN** the terminal narrows, the operator opens Tasks and returns to the same task, and the terminal widens
-- **THEN** the TUI renders one pane at a time when compact and a side-by-side layout when space allows
-- **AND** the active task, view, and scroll position are preserved
+- **GIVEN** оператор открыл документ или прокрутил представление задачи
+- **WHEN** терминал сужается, оператор открывает Tasks и возвращается к той же задаче, а затем терминал расширяется
+- **THEN** TUI отображает по одной панели за раз в компактном режиме и две панели рядом, когда позволяет ширина
+- **AND** активная задача, представление и позиция прокрутки сохраняются
 
-#### Scenario: Operator opens validation and check details
+#### Scenario: Оператор открывает детали валидации и проверок
 
-- **GIVEN** the active OpenSpec change contains a validation issue and the selected worktree has a failing check
-- **WHEN** the operator selects the issue and then opens the failing check in Files & Checks
-- **THEN** the TUI exposes the affected document and the failing command output in the respective views
+- **GIVEN** активное изменение OpenSpec содержит ошибку валидации, а выбранный worktree имеет упавшую проверку
+- **WHEN** оператор выбирает ошибку валидации, а затем открывает упавшую проверку в Files & Checks
+- **THEN** TUI показывает затронутый документ и вывод упавшей команды в соответствующих представлениях
 
-### Requirement: Guided Next-Step Action Bar and Branch-Aware Active Change Resolution
+### Requirement: Панель рекомендованного следующего шага и разрешение активного изменения с учетом ветки
 
-The primary action SHALL use `ctxclient.ComputeNextStep` with the selected
-task's state. Active OpenSpec resolution SHALL use the session slug, the
-branch or worktree name, then the most recently modified active change.
-The TUI SHALL show the action and its reason and invoke the existing workflow
-for that target. It SHALL use distinct states for readiness to archive and
-confirmed completion.
+Основное действие SHALL использовать `ctxclient.ComputeNextStep` с состоянием выбранной задачи. Разрешение активного изменения OpenSpec SHALL использовать slug сессии, имя ветки или worktree, а затем наиболее недавно измененное активное изменение. TUI SHALL отображать действие и его причину и вызывать существующий рабочий процесс для этой цели. Он SHALL использовать отдельные состояния для готовности к архивации и подтвержденного завершения.
 
-#### Scenario: Ready specification advances to implementation
+#### Scenario: Готовая спецификация переходит к реализации
 
-- **GIVEN** the current task is in `spec` and its authored change passes validation
-- **WHEN** the operator activates Start Implementation
-- **THEN** the TUI revalidates the change, sets the phase to `implement`, refreshes the context brief, and opens Chat
-- **AND** if revalidation fails, it keeps the phase at `spec` and opens the validation issues
+- **GIVEN** текущая задача находится на этапе `spec` и ее подготовленное изменение проходит валидацию
+- **WHEN** оператор активирует Start Implementation
+- **THEN** TUI повторно валидирует изменение, переводит фазу в `implement`, обновляет бриф контекста и открывает Chat
+- **AND** если повторная валидация не удается, фаза остается `spec` и открываются ошибки валидации
 
-#### Scenario: Drift takes precedence within its originating worktree
+#### Scenario: Дрейф имеет приоритет в породившем его worktree
 
-- **GIVEN** task A has spec drift and task B is ready for implementation
-- **WHEN** task A's refresh completes after the operator switches to task B
-- **THEN** A's recommended action is context synchronization and B's is Start Implementation
-- **AND** the late result leaves task B's snapshot and focus intact
+- **GIVEN** задача A имеет дрейф спецификации, а задача B готова к реализации
+- **WHEN** обновление задачи A завершается после того, как оператор переключился на задачу B
+- **THEN** рекомендованным действием для A является синхронизация контекста, а для B -- Start Implementation
+- **AND** запоздавший результат не нарушает снимок и фокус задачи B
 
-#### Scenario: Verification and archive have distinct outcomes
+#### Scenario: Верификация и архивация имеют раздельные исходы
 
-- **GIVEN** the operator runs checks for a task with an active change
-- **WHEN** a check fails or the workflow later recommends archive
-- **THEN** failure output is available in Files & Checks, and an archive recommendation is labeled Ready to Archive
-- **AND** a successful archive marks the originating task Completed
+- **GIVEN** оператор запускает проверки для задачи с активным изменением
+- **WHEN** проверка падает или рабочий процесс позже рекомендует архивацию
+- **THEN** вывод сбоя доступен в Files & Checks, а рекомендация архивации помечена как Ready to Archive
+- **AND** успешная архивация помечает исходную задачу как Completed
 
-### Requirement: One-Step Feature Start and Quick Worktree Switcher
+### Requirement: Запуск фичи в один шаг и быстрый переключатель worktree
 
-New Task SHALL be accessible from the task list and the command palette.
-It SHALL collect a title, a selected repository, and optional ticket linkage,
-and display the normalized branch or destination before submission. The
-palette SHALL offer a worktree switcher across managed repositories. The
-scripted `ctx start` command SHALL retain its feature creation contract.
+New Task SHALL быть доступен из списка задач и из палитры команд. Он SHALL собирать название, выбранный репозиторий и опциональную привязку к тикету, а также отображать нормализованную ветку или место назначения перед отправкой. Палитра SHALL предлагать переключатель worktree по управляемым репозиториям. Скриптовая команда `ctx start` SHALL сохранять свой контракт создания фичи.
 
-#### Scenario: Operator creates a task from an empty workspace
+#### Scenario: Оператор создает задачу из пустого рабочего пространства
 
-- **GIVEN** a managed code repository has no active task
-- **WHEN** the operator enters a Cyrillic title and an optional ticket key in New Task and submits
-- **THEN** the TUI creates the linked worktree with a valid slug and OpenSpec scaffold, persists the task linkage, and opens its Spec & Tasks view
-- **AND** a failed creation leaves the form values available for correction
+- **GIVEN** в управляемом кодовом репозитории нет активной задачи
+- **WHEN** оператор вводит кириллическое название и опциональный ключ тикета в New Task и отправляет форму
+- **THEN** TUI создает связанный worktree с валидным slug и каркасом OpenSpec, сохраняет привязку задачи и открывает ее представление Spec & Tasks
+- **AND** неудавшееся создание оставляет значения формы доступными для исправления
 
-#### Scenario: Operator switches worktree from a secondary screen
+#### Scenario: Оператор переключает worktree со вторичного экрана
 
-- **GIVEN** another managed worktree is available
-- **WHEN** the operator opens Switch Worktree from Commands and selects it
-- **THEN** its task opens and the TUI loads its local changes, Git state, and check plan
+- **GIVEN** доступен другой управляемый worktree
+- **WHEN** оператор открывает Switch Worktree из Commands и выбирает его
+- **THEN** открывается его задача, и TUI загружает ее локальные изменения, состояние Git и план проверок
 
-### Requirement: Embedded In-TUI Agent Chat Without External Terminal Switch
+### Requirement: Встроенный чат агента в TUI без переключения во внешний терминал
 
-Chat SHALL run `agy`, `codex`, and `pigo` through the embedded streaming
-workflow with existing hook preparation and fail-closed prompt screening.
-The composer SHALL identify the task, worktree, and agent. A turn SHALL own a
-task-scoped transcript, status, and cancellable lifetime. The TUI SHALL resume
-the saved conversation when its task and agent ownership can be established.
+Chat SHALL запускать `agy`, `codex` и `pigo` через встроенный потоковый рабочий процесс с существующей подготовкой хуков и fail-closed проверкой промптов. Поле ввода SHALL указывать задачу, worktree и агента. Ход (turn) SHALL владеть стенограммой в области задачи, статусом и отменяемым жизненным циклом. TUI SHALL возобновлять сохраненный разговор, когда можно установить его принадлежность задаче и агенту.
 
-#### Scenario: Operator switches tasks while an agent streams
+#### Scenario: Оператор переключает задачи во время стриминга агента
 
-- **GIVEN** an agent is streaming for task A and task B is also openable
-- **WHEN** the operator visits B, then returns to A
-- **THEN** A shows its own transcript, draft, status, and scroll position, and B has received no events from A
-- **AND** completion refreshes the originating specification, checklist, and Git state without redirecting the operator
+- **GIVEN** агент ведет стриминг для задачи A, и задача B также доступна для открытия
+- **WHEN** оператор переходит в B, а затем возвращается в A
+- **THEN** A показывает собственную стенограмму, черновик, статус и позицию прокрутки, а B не получает никаких событий от A
+- **AND** завершение обновляет исходную спецификацию, чеклист и состояние Git без перенаправления оператора
 
-#### Scenario: Operator cancels a starting or streaming turn
+#### Scenario: Оператор отменяет запускающийся или стримящийся ход
 
-- **GIVEN** an agent turn is starting or streaming
-- **WHEN** the operator activates Stop in the originating task's chat
-- **THEN** the TUI requests cancellation, cleans up any resulting child process, and retains received output
-- **AND** another turn for the task can start after cleanup
+- **GIVEN** ход агента запускается или ведет стриминг
+- **WHEN** оператор активирует Stop в чате исходной задачи
+- **THEN** TUI запрашивает отмену, очищает любой возникший дочерний процесс и сохраняет полученный вывод
+- **AND** после очистки можно запустить новый ход для этой задачи
 
-#### Scenario: Operator resumes the conversation for the matching task and agent
+#### Scenario: Оператор возобновляет разговор для совпадающей задачи и агента
 
-- **GIVEN** a saved conversation belongs to the selected task and agent
-- **WHEN** the operator sends a new prompt after reopening the task
-- **THEN** the TUI resumes the saved conversation
-- **AND** selecting another task or agent cannot reuse that conversation
+- **GIVEN** сохраненный разговор принадлежит выбранной задаче и агенту
+- **WHEN** оператор отправляет новый промпт после повторного открытия задачи
+- **THEN** TUI возобновляет сохраненный разговор
+- **AND** выбор другой задачи или другого агента не может повторно использовать этот разговор
 
-### Requirement: One-Key Default Agent Launch and Non-Secret Local UX Preferences
+### Requirement: Запуск агента по умолчанию одной клавишей и локальные несекретные UX-настройки
 
-Open Chat SHALL use the configured default agent. Commands SHALL offer
-changing the default agent and explicitly opening an external agent terminal.
-The TUI SHALL persist non-secret preferences in the existing configuration
-file. External launch SHALL use the configured agent with hooks and
-`tea.ExecProcess` for terminal handoff.
+Open Chat SHALL использовать настроенного агента по умолчанию. Commands SHALL предлагать смену агента по умолчанию и явное открытие внешнего терминала агента. TUI SHALL сохранять несекретные настройки в существующем файле конфигурации. Внешний запуск SHALL использовать настроенного агента с хуками и `tea.ExecProcess` для передачи управления терминалом.
 
-#### Scenario: Operator picks a default agent
+#### Scenario: Оператор выбирает агента по умолчанию
 
-- **GIVEN** a temporary preferences file and a bearer token in memory
-- **WHEN** the operator sets `pigo` as default and submits a prompt in Chat
-- **THEN** the turn runs with `pigo` in the active worktree and the preferences file contains the selected agent without the token
+- **GIVEN** временный файл настроек и bearer-токен в памяти
+- **WHEN** оператор устанавливает `pigo` по умолчанию и отправляет промпт в Chat
+- **THEN** ход выполняется с `pigo` в активном worktree, а файл настроек содержит выбранного агента без токена
 
-### Requirement: Guided Transition from Analytics/Architecture Task to Code Implementation
+### Requirement: Направляемый переход от задачи аналитики/архитектуры к реализации кода
 
-For analytics and architecture tasks, Start Implementation SHALL identify the
-eligible code target before dispatch, validate the source change, and use the
-existing linked-task transition, including task context materialization.
+Для задач аналитики и архитектуры Start Implementation SHALL определять подходящую кодовую цель перед диспетчеризацией, валидировать исходное изменение и использовать существующий переход связанной задачи, включая материализацию контекста задачи.
 
-#### Scenario: Operator transitions a linked task to code
+#### Scenario: Оператор переводит связанную задачу в код
 
-- **GIVEN** an architecture or analytics task has a valid OpenSpec change and linked task metadata
-- **WHEN** the operator selects a code repository and confirms Start Implementation
-- **THEN** the resulting code worktree opens in Chat with the original task linkage, materialized context, and implementation phase
-- **AND** a failed transition reports the issue against the source task
+- **GIVEN** задача архитектуры или аналитики имеет валидное изменение OpenSpec и метаданные связанной задачи
+- **WHEN** оператор выбирает кодовый репозиторий и подтверждает Start Implementation
+- **THEN** созданный кодовый worktree открывается в Chat с исходной привязкой задачи, материализованным контекстом и фазой реализации
+- **AND** неудачный переход сообщает о проблеме для исходной задачи
 
-### Requirement: Unified Team and System Workspaces with Ergonomic CLI Entrypoints
+### Requirement: Единые рабочие пространства Team и System с эргономичными CLI-точками входа
 
-Commands SHALL expose Proposals, Remote Specs, and Context Search in Team and
-Worktrees, Checks, Admissions, Live Events, Audit, and Sources in System.
-It SHALL expose existing advanced operations for repository management,
-local OpenSpec scaffold, validation and archive, context sync, phase
-changes, Git commit and merge preview, worktree preparation and removal,
-remote spec pinning, and source synchronization. The TUI SHALL scope
-mutations to the target displayed at activation. Commit, archive, worktree
-removal, remote governance decisions, and confirmed-zone republish SHALL
-identify their target in a confirmation form.
+Commands SHALL предоставлять доступ к Proposals, Remote Specs и Context Search в разделе Team и к Worktrees, Checks, Admissions, Live Events, Audit и Sources в разделе System. Она SHALL предоставлять существующие расширенные операции для управления репозиториями, локального создания каркаса OpenSpec, валидации и архивации, синхронизации контекста, смены фаз, Git-коммита и предпросмотра слияния, подготовки и удаления worktree, закрепления удаленных спецификаций и синхронизации источников. TUI SHALL ограничивать мутации целью, отображаемой на момент активации. Commit, archive, удаление worktree, удаленные решения управления и перепубликация в подтвержденной зоне SHALL указывать свою цель в форме подтверждения.
 
-#### Scenario: Admin confirms a governance decision on the reviewed version
+#### Scenario: Администратор подтверждает решение управления для просмотренной версии
 
-- **GIVEN** an admin has selected a pending proposal or an approvable remote spec
-- **WHEN** the admin confirms the displayed decision
-- **THEN** the request carries the exact displayed SHA-256 and, for specs, revision
-- **AND** on conflict the TUI reloads the record and requires a fresh confirmation
-- **AND** a non-admin cannot submit that decision
+- **GIVEN** администратор выбрал ожидающее предложение или утверждаемую удаленную спецификацию
+- **WHEN** администратор подтверждает отображаемое решение
+- **THEN** запрос несет точный отображаемый SHA-256 и, для спецификаций, ревизию
+- **AND** при конфликте TUI перезагружает запись и требует свежего подтверждения
+- **AND** пользователь без прав администратора не может отправить это решение
 
-#### Scenario: Operator sees the exact target before a local mutation
+#### Scenario: Оператор видит точную цель перед локальной мутацией
 
-- **GIVEN** the operator opens a commit, archive, or worktree removal form
-- **WHEN** the operator reviews the form and confirms once
-- **THEN** the form identifies the branch and files, change, or worktree path as appropriate
-- **AND** the action runs once against that target and refreshes the affected state
-- **AND** on a recoverable failure the error and editable inputs remain visible
+- **GIVEN** оператор открывает форму коммита, архивации или удаления worktree
+- **WHEN** оператор проверяет форму и подтверждает один раз
+- **THEN** форма указывает ветку и файлы, изменение или путь к worktree соответственно
+- **AND** действие выполняется один раз для этой цели и обновляет затронутое состояние
+- **AND** при устранимом сбое ошибка и редактируемые поля остаются видимыми

@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-// DirectoryEntry summarizes one published resource for deterministic L0/L1 folder generation.
+// DirectoryEntry описывает один опубликованный ресурс для детерминированной генерации каталогов L0/L1.
 type DirectoryEntry struct {
 	URI           string
 	Title         string
@@ -17,12 +17,12 @@ type DirectoryEntry struct {
 	SourceVersion string
 }
 
-// SkillPublisher is an optional OpenViking capability for installing SKILL.md entries.
+// SkillPublisher -- опциональная возможность OpenViking для установки записей SKILL.md.
 type SkillPublisher interface {
 	PutSkill(ctx context.Context, skillMarkdown string) error
 }
 
-// Slugify produces a lowercase ASCII filename slug suitable for viking:// paths.
+// Slugify формирует ASCII-слаг имени файла в нижнем регистре, подходящий для путей viking://.
 func Slugify(input string) string {
 	var b strings.Builder
 	lastDash := false
@@ -31,7 +31,7 @@ func Slugify(input string) string {
 			b.WriteRune(r)
 			lastDash = false
 		} else if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			// Skip non-ASCII letters to keep URI path segments portable.
+			// Пропускать не-ASCII буквы, чтобы сегменты пути URI оставались переносимыми.
 			continue
 		} else if !lastDash && b.Len() > 0 {
 			b.WriteByte('-')
@@ -48,9 +48,9 @@ func Slugify(input string) string {
 	return out
 }
 
-// PublishDirectoryOverviews writes deterministic L0 (.abstract.md) and L1 (.overview.md)
-// summaries for every directory containing published resources under viking://resources/.
-// This makes OpenViking Studio immediately informative even when no VLM key is configured.
+// PublishDirectoryOverviews записывает детерминированные сводки L0 (.abstract.md) и L1 (.overview.md)
+// для каждого каталога с опубликованными ресурсами в viking://resources/.
+// Это делает OpenViking Studio сразу информативным, даже если ключ VLM не настроен.
 func PublishDirectoryOverviews(ctx context.Context, pub Publisher, entries []DirectoryEntry) error {
 	if pub == nil || len(entries) == 0 {
 		return nil
@@ -74,7 +74,7 @@ func PublishDirectoryOverviews(ctx context.Context, pub Publisher, entries []Dir
 		}
 		dirFiles[dir] = append(dirFiles[dir], e)
 
-		// Register ancestor folders up to viking://resources.
+		// Зарегистрировать родительские каталоги вплоть до viking://resources.
 		cur := dir
 		for cur != "" {
 			parent := path.Dir(cur)
@@ -191,7 +191,7 @@ func buildDirectoryOverview(dirURI, dir string, files []DirectoryEntry, subdirs 
 	return b.String()
 }
 
-// BuiltinSkills returns reusable SDD/OpenSpec agent skills installed into viking://agent/skills/.
+// BuiltinSkills возвращает переиспользуемые навыки агентов SDD/OpenSpec, устанавливаемые в viking://agent/skills/.
 func BuiltinSkills() []string {
 	return []string{
 		`---
@@ -234,7 +234,7 @@ description: Query shared team context via MCP and propose verified architecture
 	}
 }
 
-// PublishBuiltinSkills installs the default SDD/OpenSpec skills if pub supports PutSkill.
+// PublishBuiltinSkills устанавливает встроенные навыки SDD/OpenSpec, если pub поддерживает PutSkill.
 func PublishBuiltinSkills(ctx context.Context, pub Publisher) error {
 	sp, ok := pub.(SkillPublisher)
 	if !ok || sp == nil {

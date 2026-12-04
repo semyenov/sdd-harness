@@ -81,7 +81,7 @@ func TestHTTPClientAllEndpoints(t *testing.T) {
 		t.Fatalf("approve spec failed: %+v err=%v", approvedSpec, err)
 	}
 
-	// Proposal create + reject.
+	// Создание и отклонение предложения.
 	pr, err := admin.CreateProposal(ctx, ctxclient.CreateProposalRequest{
 		SpecID: sp.ID,
 		Kind:   contracts.ProposalNote,
@@ -100,7 +100,7 @@ func TestHTTPClientAllEndpoints(t *testing.T) {
 		t.Fatalf("list proposals failed: %+v err=%v", listed, err)
 	}
 
-	// Search + sources + sync.
+	// Поиск + источники + синхронизация.
 	hits, err := admin.Search(ctx, "RISKINT-99", "confirmed", "", 10)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("search failed: %+v err=%v", hits, err)
@@ -114,7 +114,7 @@ func TestHTTPClientAllEndpoints(t *testing.T) {
 		t.Fatalf("sync sources failed: %+v err=%v", syncRes, err)
 	}
 
-	// Admissions + audit.
+	// Admissions + аудит.
 	adm, err := admin.RecordAdmission(ctx, contracts.Admission{
 		SessionID:    "sess-1",
 		RepoName:     "sdd-harness",
@@ -159,12 +159,12 @@ func TestSSEReconnectWithLastEventID(t *testing.T) {
 		if attempt == 1 {
 			fmt.Fprint(w, "id: 10\nevent: sdd\ndata: {\"seq\":10,\"kind\":\"spec.updated\",\"entity_id\":\"e1\",\"summary\":\"first\"}\n\n")
 			flusher.Flush()
-			return // Drop connection to trigger reconnect.
+			return // Разрываем соединение, чтобы инициировать переподключение.
 		}
 		mu.Lock()
 		seenLastID = r.Header.Get("Last-Event-ID")
 		mu.Unlock()
-		// Re-send seq 10 (should be deduplicated) and send new seq 11.
+		// Повторно отправляем seq 10 (должно быть дедуплицировано) и отправляем новое seq 11.
 		fmt.Fprint(w, "id: 10\nevent: sdd\ndata: {\"seq\":10,\"kind\":\"spec.updated\",\"entity_id\":\"e1\",\"summary\":\"dup\"}\n\n")
 		fmt.Fprint(w, "id: 11\nevent: sdd\ndata: {\"seq\":11,\"kind\":\"proposal.rejected\",\"entity_id\":\"e2\",\"summary\":\"second\"}\n\n")
 		flusher.Flush()
@@ -258,7 +258,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 	repoDir := initTempGitRepo(t)
 	wtParent := filepath.Join(t.TempDir(), "worktrees")
 
-	// Prepare linked worktree via native git.
+	// Подготавливаем связанный worktree через нативный git.
 	res, err := ctxclient.PrepareWorktree(ctx, nil, ctxclient.PrepareWorktreeOptions{
 		Repo:    repoDir,
 		Branch:  "feat/tui-test",
@@ -271,7 +271,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("PrepareWorktree: %v", err)
 	}
 
-	// ListWorktrees discovers main + linked worktree with session phase.
+	// ListWorktrees обнаруживает основной + связанный worktree с фазой сессии.
 	wts, err := ctxclient.ListWorktrees(ctx, repoDir, "")
 	if err != nil || len(wts) != 2 {
 		t.Fatalf("expected 2 worktrees, got len=%d err=%v", len(wts), err)
@@ -286,7 +286,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("unexpected linked worktree metadata: %+v", linked)
 	}
 
-	// Switch phase to implement and verify .context/session.json + clean git status.
+	// Переключаем фазу в implement и проверяем .context/session.json + чистый git status.
 	updated, err := ctxclient.UpdateWorktreePhase(res.TargetDir, contracts.PhaseImplement)
 	if err != nil || updated.Phase != contracts.PhaseImplement {
 		t.Fatalf("UpdateWorktreePhase failed: %+v err=%v", updated, err)
@@ -296,7 +296,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("expected clean git status after phase switch, got %+v err=%v", statusFiles, err)
 	}
 
-	// SyncWorktreeContext against control-plane pins spec and clears drift.
+	// SyncWorktreeContext с control-plane закрепляет спецификацию и сбрасывает дрейф.
 	ts, repo := setupControlPlane(t)
 	_, _, _ = repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
 		ExternalKey: "team:proposal:adr-007",
@@ -311,7 +311,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("SyncWorktreeContext failed: %+v err=%v", synced, err)
 	}
 
-	// Scaffold OpenSpec change, validate, parse/toggle tasks.md, archive.
+	// Генерируем каркас изменения OpenSpec, валидируем, разбираем/переключаем tasks.md, архивируем.
 	changeDir, err := ctxclient.ScaffoldOpenSpecChange(res.TargetDir, "demo-change", "demo-cap", "Demo Capability", "Testing scaffold")
 	if err != nil {
 		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
@@ -329,7 +329,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("toggle task failed: %+v err=%v", toggled, err)
 	}
 
-	// GitStatus + GitDiff + GitCommit + GitMergeTreeCheck.
+	// Проверка GitStatus + GitDiff + GitCommit + GitMergeTreeCheck.
 	files, err := ctxclient.GitStatus(ctx, res.TargetDir)
 	if err != nil || len(files) == 0 {
 		t.Fatalf("expected modified/untracked files, got %+v err=%v", files, err)
@@ -339,16 +339,16 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("expected non-empty diff/preview, got %q err=%v", diffText, err)
 	}
 
-	// Dirty worktree removal guard blocks without forceDirty.
+	// Защита удаления грязного worktree блокирует без forceDirty.
 	if err := ctxclient.RemoveWorktree(ctx, repoDir, res.TargetDir, false); !errors.Is(err, ctxclient.ErrWorktreeDirty) {
 		t.Fatalf("expected ErrWorktreeDirty, got %v", err)
 	}
-	// Main worktree removal guard always blocks.
+	// Защита удаления основного worktree блокирует всегда.
 	if err := ctxclient.RemoveWorktree(ctx, repoDir, repoDir, true); !errors.Is(err, ctxclient.ErrMainWorktree) {
 		t.Fatalf("expected ErrMainWorktree, got %v", err)
 	}
 
-	// Commit with explicit author env for temp repo.
+	// Коммит с явным окружением автора для временного репозитория.
 	t.Setenv("GIT_AUTHOR_NAME", "Tester")
 	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
 	t.Setenv("GIT_COMMITTER_NAME", "Tester")
@@ -363,7 +363,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("expected clean merge-tree, got %+v err=%v", mt, err)
 	}
 
-	// BuildAgentCommand writes git-excluded hooks and MCP configs for agy, codex, pigo.
+	// BuildAgentCommand записывает исключенные из git хуки и конфиги MCP для agy, codex, pigo.
 	for _, agent := range []string{"agy", "codex", "pigo"} {
 		cmd, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
 			Agent:            agent,
@@ -386,7 +386,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 			t.Fatalf("expected MCP config in %s, err=%v body=%q", rel, err, string(raw))
 		}
 	}
-	// SyncWorktreeContext populates .context/materials/ from control-plane context pack.
+	// SyncWorktreeContext наполняет .context/materials/ из пакета контекста control-plane.
 	if _, err := ctxclient.SyncWorktreeContext(ctx, cl, res.TargetDir, "auth"); err != nil {
 		t.Fatalf("SyncWorktreeContext: %v", err)
 	}
@@ -394,13 +394,13 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 	if err != nil || len(matEntries) == 0 {
 		t.Fatalf("expected materialized files in .context/materials, got %v err=%v", matEntries, err)
 	}
-	// Hooks, MCP configs, and .context/materials/ remain git-excluded.
+	// Хуки, конфиги MCP и .context/materials/ остаются исключенными из git.
 	postHookStatus, err := ctxclient.GitStatus(ctx, res.TargetDir)
 	if err != nil || len(postHookStatus) != 0 {
 		t.Fatalf("expected clean git status after writing hooks/MCP/context, got %+v err=%v", postHookStatus, err)
 	}
 
-	// Clean linked worktree removes cleanly.
+	// Чистый связанный worktree удаляется без ошибок.
 	if err := ctxclient.RemoveWorktree(ctx, repoDir, res.TargetDir, false); err != nil {
 		t.Fatalf("RemoveWorktree clean failed: %v", err)
 	}
@@ -436,7 +436,7 @@ func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *
 		t.Fatalf("expected .context/spec.md to be materialized, err=%v len=%d", err, len(raw))
 	}
 
-	// Hub-pinned slug without a matching local openspec/changes/<slug> must not be overwritten.
+	// Закрепленный в хабе slug без соответствующего локального openspec/changes/<slug> не должен перезаписываться.
 	b.SpecSlug = "auth"
 	b.SpecApproved = false
 	b.SpecSHA256 = ""
@@ -453,7 +453,7 @@ func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *
 }
 
 func TestBuildAgentCommandReconcilesStaleImplementSession(t *testing.T) {
-	// Case 1: stale implement session with valid local OpenSpec auto-binds spec SHA.
+	// Случай 1: устаревшая сессия implement с валидным локальным OpenSpec автоматически привязывает SHA спецификации.
 	repoWithSpec := initTempGitRepo(t)
 	if _, err := ctxclient.ScaffoldOpenSpecChange(repoWithSpec, "task-ctx", "task-ctx", "Task Context", "Test"); err != nil {
 		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
@@ -482,7 +482,7 @@ func TestBuildAgentCommandReconcilesStaleImplementSession(t *testing.T) {
 		t.Fatalf("expected stale implement session to auto-bind local spec, got %+v err=%v", b1, err)
 	}
 
-	// Case 2: stale implement session with no spec at all falls back cleanly to spec phase.
+	// Случай 2: устаревшая сессия implement вообще без спецификации безопасно откатывается в фазу spec.
 	repoNoSpec := initTempGitRepo(t)
 	if err := ctxclient.SaveSessionBinding(repoNoSpec, harness.SessionBinding{
 		SessionID:    "sess-stale-2",
@@ -517,7 +517,7 @@ func TestScaffoldOpenSpecChangeInfersUnambiguousExistingCapability(t *testing.T)
 		}
 	}
 
-	// Unambiguous match ("docker") maps to existing capability docker-runtime-and-proxy.
+	// Однозначное совпадение ("docker") сопоставляется с существующей возможностью docker-runtime-and-proxy.
 	dir1, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-docker", "", "Fix Docker", "Improve cache")
 	if err != nil {
 		t.Fatalf("ScaffoldOpenSpecChange fix-docker: %v", err)
@@ -526,7 +526,7 @@ func TestScaffoldOpenSpecChangeInfersUnambiguousExistingCapability(t *testing.T)
 		t.Fatalf("expected inferred capability docker-runtime-and-proxy, err=%v", err)
 	}
 
-	// Ambiguous match ("tui" matches both operator-tui and tui-cli) falls back to slug.
+	// Неоднозначное совпадение ("tui" подходит и для operator-tui, и для tui-cli) откатывается к slug.
 	dir2, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-tui", "", "Fix TUI", "Improve UX")
 	if err != nil {
 		t.Fatalf("ScaffoldOpenSpecChange fix-tui: %v", err)

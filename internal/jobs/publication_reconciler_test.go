@@ -57,7 +57,7 @@ func TestPublicationRecoveryUnchangedVersionAndDelayedOldWriteConvergence(t *tes
 	}
 	ov := &faultPublisher{failErr: context.DeadlineExceeded}
 
-	// 1. Commit version A while OpenViking times out (unknown outcome).
+	// 1. Зафиксировать версию A во время таймаута OpenViking (неизвестный исход).
 	uri := "viking://resources/git/repo/docs/arch.md"
 	resA, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "git:src1:doc:vA",
@@ -82,8 +82,8 @@ func TestPublicationRecoveryUnchangedVersionAndDelayedOldWriteConvergence(t *tes
 		t.Fatalf("expected degraded status on unknown outcome, got %+v err=%v", own, err)
 	}
 
-	// 2. Retrying the exact same unchanged transition key must deduplicate (no duplicate event/version)
-	//    and once OpenViking recovers, reconciliation completes publication.
+	// 2. Повтор того же неизмененного ключа перехода должен дедуплицироваться (без дубликата события/версии),
+	//    а после восстановления OpenViking согласование завершает публикацию.
 	resADup, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "git:src1:doc:vA",
 		Material: store.UpsertMaterialInput{
@@ -113,7 +113,7 @@ func TestPublicationRecoveryUnchangedVersionAndDelayedOldWriteConvergence(t *tes
 		t.Fatalf("unexpected remote body after recovery: %q", ov.get(uri))
 	}
 
-	// 3. Commit authoritative version B and publish it; then simulate delayed old write A landing late.
+	// 3. Зафиксировать авторитетную версию B и опубликовать ее; затем смоделировать запоздалую старую запись A.
 	_, err = repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "git:src1:doc:vB",
 		Material: store.UpsertMaterialInput{
@@ -136,13 +136,13 @@ func TestPublicationRecoveryUnchangedVersionAndDelayedOldWriteConvergence(t *tes
 		t.Fatalf("expected B published, got %q", ov.get(uri))
 	}
 
-	// Delayed old write A overwrites remote projection temporarily (no strong remote fencing claimed).
+	// Запоздалая старая запись A временно перезаписывает удаленную проекцию (строгий удаленный fencing не заявлен).
 	_ = ov.PutResource(ctx, uri, "Arch", "# Version A\n", nil)
 	if ov.get(uri) != "# Version A\n" {
 		t.Fatalf("expected simulated delayed write A")
 	}
 
-	// Periodic reconciliation converges remote projection back to authoritative version B.
+	// Периодическое согласование возвращает удаленную проекцию к авторитетной версии B.
 	if _, err := ReconcileAuthoritativeProjections(ctx, repo, ov, scanner); err != nil {
 		t.Fatal(err)
 	}
@@ -177,13 +177,13 @@ func TestPublicationReconcilerFailClosedSecretScan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Nil scanner must fail closed.
+	// Отсутствующий (nil) сканер должен завершаться отказом (fail-closed).
 	sum, err := ReconcilePendingPublications(ctx, repo, ov, nil, 10)
 	if err == nil || sum.Blocked != 1 || ov.get(uri) != "" {
 		t.Fatalf("nil scanner must block publication fail-closed: sum=%+v err=%v", sum, err)
 	}
 
-	// Real scanner detects secret, blocks publication, and never leaks secret into sanitized error status.
+	// Реальный сканер обнаруживает секрет, блокирует публикацию и не допускает утечки секрета в очищенный статус ошибки.
 	sum, err = ReconcilePendingPublications(ctx, repo, ov, scanner, 10)
 	if err == nil || sum.Blocked != 1 || ov.get(uri) != "" {
 		t.Fatalf("secret must block publication fail-closed: sum=%+v err=%v", sum, err)
@@ -193,7 +193,7 @@ func TestPublicationReconcilerFailClosedSecretScan(t *testing.T) {
 		t.Fatalf("secret leaked into sanitized error status: own=%q err=%v", own.LastError, err)
 	}
 
-	// Verify SyncAllWorker fanout error wrapping remains sanitized.
+	// Проверить, что обертывание ошибок fanout в SyncAllWorker остается очищенным.
 	w := &SyncAllWorker{Repo: repo}
 	_ = repo.UpsertSource(ctx, store.Source{Name: "s1", Kind: "git", Enabled: true})
 	_ = repo.UpsertSource(ctx, store.Source{Name: "s2", Kind: "git", Enabled: true})

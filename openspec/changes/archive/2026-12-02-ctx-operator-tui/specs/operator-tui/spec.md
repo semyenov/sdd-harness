@@ -2,151 +2,151 @@
 
 ## ADDED Requirements
 
-### Requirement: Charm v2 Interactive TUI Workbench, Adaptive Styling, and Command Palette
-The `ctx` CLI SHALL provide a `ctx tui` subcommand built in pure Go on the Charm v2 (`charm.land`) ecosystem (`charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `charm.land/glamour/v2`, `charm.land/huh/v2`) that launches a full-screen keyboard-driven workbench with six top-level tabs (`Workbench`, `Specs`, `Proposals`, `Verify`, `Search`, `Worktrees`), adaptive dark/light theming driven by `tea.BackgroundColorMsg`, Glamour v2 Markdown rendering, Lip Gloss v2 composited floating overlays including a `Ctrl+K` Command Palette, responsive split-pane layout, and offline degraded mode.
+### Requirement: Интерактивное рабочее место TUI на Charm v2, адаптивная стилизация и палитра команд
+CLI `ctx` SHALL предоставлять подкоманду `ctx tui`, построенную на чистом Go на базе экосистемы Charm v2 (`charm.land`) (`charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `charm.land/glamour/v2`, `charm.land/huh/v2`), которая запускает полноэкранное рабочее место с управлением с клавиатуры, шестью вкладками верхнего уровня (`Workbench`, `Specs`, `Proposals`, `Verify`, `Search`, `Worktrees`), адаптивной темной/светлой темой на основе `tea.BackgroundColorMsg`, рендерингом Markdown через Glamour v2, композитными плавающими оверлеями на Lip Gloss v2, включая палитру команд `Ctrl+K`, адаптивной разделенной компоновкой панелей и офлайн-режимом деградации.
 
-#### Scenario: TUI starts cleanly against a reachable control-plane with adaptive Charm v2 styling
-- **GIVEN** `control-plane` is running and a valid bearer token is supplied via `--token` or `CONTROL_PLANE_TOKEN`
-- **WHEN** the operator runs `ctx tui` in an interactive terminal and Bubble Tea v2 reports terminal size and background luminance (`tea.BackgroundColorMsg`)
-- **THEN** the TUI renders a `tea.View` with adaptive dark or light palette, header health indicators (`control-plane`, PostgreSQL, OpenViking), authenticated actor name and role, SSE connection status, active worktree/phase pill, and the six selectable tabs without printing or logging the raw bearer token
+#### Scenario: TUI чисто запускается при доступном control-plane с адаптивной стилизацией Charm v2
+- **GIVEN** `control-plane` запущен и действительный bearer-токен передан через `--token` или `CONTROL_PLANE_TOKEN`
+- **WHEN** оператор запускает `ctx tui` в интерактивном терминале, а Bubble Tea v2 сообщает размер терминала и яркость фона (`tea.BackgroundColorMsg`)
+- **THEN** TUI отрисовывает `tea.View` с адаптивной темной или светлой палитрой, индикаторами состояния в шапке (`control-plane`, PostgreSQL, OpenViking), именем и ролью аутентифицированного актора, статусом подключения SSE, плашкой активного worktree/фазы и шестью выбираемыми вкладками без вывода или логирования сырого bearer-токена
 
-#### Scenario: Command Palette filters and executes lifecycle actions via composited overlay
-- **GIVEN** `ctx tui` is open on any tab
-- **WHEN** the operator presses `Ctrl+K`, types a partial action query (such as `phase` or `checks`), and presses `Enter`
-- **THEN** the TUI renders the Command Palette as a Lip Gloss v2 composited layer over the active screen, filters matching lifecycle actions live, and triggers the selected action
+#### Scenario: Палитра команд фильтрует и выполняет действия жизненного цикла через композитный оверлей
+- **GIVEN** `ctx tui` открыт на любой вкладке
+- **WHEN** оператор нажимает `Ctrl+K`, вводит частичный запрос действия (например `phase` или `checks`) и нажимает `Enter`
+- **THEN** TUI отрисовывает палитру команд как композитный слой Lip Gloss v2 поверх активного экрана, в реальном времени фильтрует подходящие действия жизненного цикла и запускает выбранное действие
 
-#### Scenario: TUI degrades gracefully when control-plane is offline
-- **GIVEN** `control-plane` is unreachable or returns a connection error
-- **WHEN** the operator runs `ctx tui`
-- **THEN** the TUI opens with an offline status indicator instead of crashing, permits full local SDD workflow operations (OpenSpec authoring/validation/archiving, `tasks.md` tracking, git status/diff/commit, `.harness/checks.json`, worktree management, and agent launch), and allows retrying the connection via the refresh shortcut
+#### Scenario: TUI корректно деградирует при недоступности control-plane
+- **GIVEN** `control-plane` недоступен или возвращает ошибку соединения
+- **WHEN** оператор запускает `ctx tui`
+- **THEN** TUI открывается с индикатором офлайн-статуса вместо аварийного завершения, позволяет выполнять полный набор локальных операций рабочего процесса SDD (создание/валидация/архивирование OpenSpec, отслеживание `tasks.md`, `git status`/diff/commit, `.harness/checks.json`, управление worktree и запуск агента) и позволяет повторить подключение с помощью горячей клавиши обновления
 
-#### Scenario: Non-interactive terminal exits with guidance
-- **GIVEN** standard input or standard output is not attached to a TTY
-- **WHEN** `ctx tui` is invoked outside headless test mode
-- **THEN** `ctx tui` exits with a non-zero status and an error message directing the caller to scripted `ctx` subcommands
+#### Scenario: Неинтерактивный терминал завершает работу с подсказкой
+- **GIVEN** стандартный ввод или стандартный вывод не подключен к TTY
+- **WHEN** `ctx tui` вызывается вне headless-режима тестирования
+- **THEN** `ctx tui` завершается с ненулевым кодом возврата и сообщением об ошибке, направляющим вызывающего к скриптовым подкомандам `ctx`
 
-### Requirement: End-to-End SDD Workbench Pipeline, Tasks Tracking, and Native Git Controls
-The `Workbench` tab SHALL display an end-to-end SDD lifecycle pipeline stepper (`Spec -> Approve -> Implement -> Verify -> Review -> Archive`) for the active worktree, interactive `tasks.md` checklist and progress tracking, native `git status` / `git diff` / stage-and-commit / `git merge-tree` conflict preview, worktree SDD phase switching (`spec` / `implement` / `review`), and one-key `.context/` synchronization to clear spec drift.
+### Requirement: Сквозной конвейер SDD на вкладке Workbench, отслеживание задач и нативное управление Git
+Вкладка `Workbench` SHALL отображать сквозной степпер конвейера жизненного цикла SDD (`Spec -> Approve -> Implement -> Verify -> Review -> Archive`) для активного worktree, интерактивный чек-лист `tasks.md` и отслеживание прогресса, нативные `git status` / `git diff` / индексацию и коммит / предпросмотр конфликтов `git merge-tree`, переключение SDD-фазы worktree (`spec` / `implement` / `review`) и синхронизацию `.context/` одной клавишей для снятия дрейфа спецификации.
 
-#### Scenario: Workbench renders live SDD pipeline state and toggles tasks.md progress
-- **GIVEN** an active worktree bound to an OpenSpec change containing `tasks.md` with unchecked and checked items
-- **WHEN** the operator opens the `Workbench` tab and toggles a task item in the Tasks panel
-- **THEN** `ctx tui` updates the corresponding checkbox line in `tasks.md`, recalculates the completion progress bar, and updates the SDD pipeline stepper state
+#### Scenario: Workbench отображает актуальное состояние конвейера SDD и переключает прогресс tasks.md
+- **GIVEN** активный worktree привязан к OpenSpec-изменению, содержащему `tasks.md` с невыполненными и выполненными пунктами
+- **WHEN** оператор открывает вкладку `Workbench` и переключает пункт задачи на панели Tasks
+- **THEN** `ctx tui` обновляет соответствующую строку чекбокса в `tasks.md`, пересчитывает индикатор прогресса выполнения и обновляет состояние степпера конвейера SDD
 
-#### Scenario: Operator switches worktree SDD phase and resolves spec drift from the Workbench
-- **GIVEN** a worktree currently in `phase = spec` or flagged with `spec_drifted = true`
-- **WHEN** the operator invokes phase switch (`p`) selecting `implement` (or `review`) or invokes sync context (`d`)
-- **THEN** `ctx tui` updates `.context/session.json` and re-materializes `.context/{brief.md,spec.md}` with the latest spec SHA-256 and cleared drift flag without corrupting git status
+#### Scenario: Оператор переключает SDD-фазу worktree и устраняет дрейф спецификации из Workbench
+- **GIVEN** worktree в данный момент находится в `phase = spec` или помечен флагом `spec_drifted = true`
+- **WHEN** оператор вызывает переключение фазы (`p`), выбирая `implement` (или `review`), либо вызывает синхронизацию контекста (`d`)
+- **THEN** `ctx tui` обновляет `.context/session.json` и повторно материализует `.context/{brief.md,spec.md}` с актуальным SHA-256 спецификации и сброшенным флагом дрейфа без повреждения состояния git
 
-#### Scenario: Operator inspects git diff, previews merge conflicts, and commits via native git
-- **GIVEN** the active worktree has modified files
-- **WHEN** the operator views the Git panel, selects a changed file, runs merge conflict preview (`m`), or submits the Commit wizard (`g`)
-- **THEN** `ctx tui` invokes native `git` with explicit argument slices (`git status --porcelain=v1`, `git diff`, `git merge-tree --write-tree`, `git add`/`git commit`), displays colored diff or conflict results in the viewport, and refreshes worktree status
+#### Scenario: Оператор просматривает git diff, предпросмотр конфликтов слияния и делает коммит через нативный git
+- **GIVEN** в активном worktree имеются измененные файлы
+- **WHEN** оператор открывает панель Git, выбирает измененный файл, запускает предпросмотр конфликтов слияния (`m`) или отправляет мастер Commit (`g`)
+- **THEN** `ctx tui` вызывает нативный `git` с явными срезами аргументов (`git status --porcelain=v1`, `git diff`, `git merge-tree --write-tree`, `git add`/`git commit`), отображает подсвеченный diff или результаты проверки конфликтов в viewport и обновляет статус worktree
 
-### Requirement: Local OpenSpec Authoring, Validation, Archiving, and Remote SHA-256 Spec Approval
-The `Specs` tab SHALL support a local OpenSpec mode for scaffolding new OpenSpec changes, rendering change Markdown with Glamour v2, validating via `openspec.ValidateAllActive`/`ValidateChange`, and archiving via `openspec.ArchiveChange`, alongside a remote Specs mode listing `GET /api/v1/specs`, rendering Markdown bodies, pinning specs to the active worktree, and requiring an explicit SHA-256 and revision confirmation modal for `admin` approvals.
+### Requirement: Локальное создание, валидация, архивирование OpenSpec и удаленное утверждение спецификаций по SHA-256
+Вкладка `Specs` SHALL поддерживать локальный режим OpenSpec для создания каркаса новых изменений OpenSpec, рендеринга Markdown изменения через Glamour v2, валидации через `openspec.ValidateAllActive`/`ValidateChange` и архивирования через `openspec.ArchiveChange`, наряду с удаленным режимом Specs, отображающим список `GET /api/v1/specs`, рендерящим тела Markdown, закрепляющим спецификации за активным worktree и требующим явного модального подтверждения SHA-256 и ревизии для утверждений ролью `admin`.
 
-#### Scenario: Operator scaffolds, validates, and archives a local OpenSpec change inside Specs tab
-- **GIVEN** a repository with `openspec/config.yaml`
-- **WHEN** the operator triggers new change (`n`) in local OpenSpec mode supplying a change slug, capability name, and summary, then runs validate (`v`) and confirms archive (`x`)
-- **THEN** `ctx tui` scaffolds `openspec/changes/<slug>/{proposal.md,design.md,tasks.md,specs/<capability>/spec.md}` that passes `openspec.ValidateChange`, displays Glamour-rendered Markdown and validation results, and archives the change into `openspec/specs/` and `openspec/changes/archive/` upon confirmation
+#### Scenario: Оператор создает каркас, валидирует и архивирует локальное OpenSpec-изменение на вкладке Specs
+- **GIVEN** репозиторий содержит `openspec/config.yaml`
+- **WHEN** оператор запускает создание нового изменения (`n`) в локальном режиме OpenSpec, указывая slug изменения, имя capability и описание, затем запускает валидацию (`v`) и подтверждает архивирование (`x`)
+- **THEN** `ctx tui` создает каркас `openspec/changes/<slug>/{proposal.md,design.md,tasks.md,specs/<capability>/spec.md}`, проходящий `openspec.ValidateChange`, отображает отрендеренный через Glamour Markdown и результаты валидации и после подтверждения архивирует изменение в `openspec/specs/` и `openspec/changes/archive/`
 
-#### Scenario: Admin approves a remote spec via explicit SHA-256 confirmation modal
-- **GIVEN** an authenticated `admin` selects a draft or drifted remote specification with `revision = 3` and `current_sha256 = H3`
-- **WHEN** the admin triggers approve (`A`) and confirms the modal displaying `slug`, `revision = 3`, and full `H3`
-- **THEN** `ctx tui` sends `POST /api/v1/specs/{slug}/approve` with `expected_sha256 = H3` and `expected_revision = 3`, updates the spec status to `approved`, and displays a confirmation banner
+#### Scenario: Администратор утверждает удаленную спецификацию через явное модальное окно подтверждения SHA-256
+- **GIVEN** аутентифицированный `admin` выбирает черновую или разошедшуюся удаленную спецификацию с `revision = 3` и `current_sha256 = H3`
+- **WHEN** администратор вызывает утверждение (`A`) и подтверждает модальное окно, отображающее `slug`, `revision = 3` и полный `H3`
+- **THEN** `ctx tui` отправляет `POST /api/v1/specs/{slug}/approve` с `expected_sha256 = H3` и `expected_revision = 3`, обновляет статус спецификации на `approved` и показывает баннер с подтверждением
 
-#### Scenario: Concurrent spec update surfaces conflict and reloads latest hash
-- **GIVEN** an `admin` confirms approval for a specification whose revision has changed on `control-plane`
-- **WHEN** `POST /api/v1/specs/{slug}/approve` returns HTTP `409 Conflict`
-- **THEN** `ctx tui` closes the modal with a clear conflict notice and reloads the latest specification revision and SHA-256 so stale content cannot be approved
+#### Scenario: Конкурентное обновление спецификации отображает конфликт и перезагружает последний хеш
+- **GIVEN** `admin` подтверждает утверждение спецификации, ревизия которой уже изменилась на `control-plane`
+- **WHEN** `POST /api/v1/specs/{slug}/approve` возвращает HTTP `409 Conflict`
+- **THEN** `ctx tui` закрывает модальное окно с понятным уведомлением о конфликте и перезагружает актуальную ревизию и SHA-256 спецификации, чтобы устаревшее содержимое не могло быть утверждено
 
-### Requirement: Team Proposal Creation, Review, and SHA-256 Approve or Reject
-The `Proposals` tab SHALL list team proposals with status filtering (`pending`, `approved`, `rejected`, `all`), render sanitized Markdown bodies via Glamour v2 alongside `blob_sha256`, allow non-viewer actors to compose and submit new proposals (`POST /api/v1/proposals`) with fail-closed secret-scan error handling, and allow `admin` actors to approve or reject pending proposals via explicit SHA-256 confirmation modals.
+### Requirement: Создание, ревью и утверждение или отклонение командных предложений по SHA-256
+Вкладка `Proposals` SHALL выводить список командных предложений с фильтрацией по статусу (`pending`, `approved`, `rejected`, `all`), отрисовывать очищенные тела Markdown через Glamour v2 вместе с `blob_sha256`, позволять акторам не с ролью `viewer` составлять и отправлять новые предложения (`POST /api/v1/proposals`) с обработкой fail-closed ошибок сканера секретов, а также позволять акторам `admin` утверждать или отклонять ожидающие предложения через явные модальные окна подтверждения SHA-256.
 
-#### Scenario: Member submits a new team proposal and sees fail-closed secret feedback on violation
-- **GIVEN** an authenticated `member` or `admin` opens the Create Proposal wizard (`n`) in the `Proposals` tab
-- **WHEN** the actor submits a valid proposal (or submits text containing a secret rejected with HTTP `422`)
-- **THEN** `ctx tui` calls `POST /api/v1/proposals`, adds the newly created `pending` proposal to the list on success, or displays the HTTP `422` secret-scan rejection notice without crashing or discarding the draft
+#### Scenario: Участник отправляет новое командное предложение и видит fail-closed обратную связь при нарушении проверки секретов
+- **GIVEN** аутентифицированный `member` или `admin` открывает мастер Create Proposal (`n`) на вкладке `Proposals`
+- **WHEN** актор отправляет валидное предложение (или отправляет текст, содержащий секрет, отклоненный с HTTP `422`)
+- **THEN** `ctx tui` вызывает `POST /api/v1/proposals`, добавляет вновь созданное предложение со статусом `pending` в список при успехе либо отображает уведомление об отклонении сканером секретов HTTP `422` без падения и без потери черновика
 
-#### Scenario: Admin approves a pending proposal from the TUI
-- **GIVEN** an authenticated `admin` selects a `pending` proposal with `blob_sha256 = P1`
-- **WHEN** the admin triggers approve (`A`) and confirms the SHA-256 modal
-- **THEN** `ctx tui` calls `POST /api/v1/proposals/{id}/approve` with `expected_sha256 = P1`, refreshes the list, and confirms publication to shared team context
+#### Scenario: Администратор утверждает ожидающее предложение из TUI
+- **GIVEN** аутентифицированный `admin` выбирает предложение со статусом `pending` и `blob_sha256 = P1`
+- **WHEN** администратор запускает утверждение (`A`) и подтверждает модальное окно SHA-256
+- **THEN** `ctx tui` вызывает `POST /api/v1/proposals/{id}/approve` с `expected_sha256 = P1`, обновляет список и подтверждает публикацию в общий командный контекст
 
-#### Scenario: Admin rejects a pending proposal with an optional reason
-- **GIVEN** an authenticated `admin` selects a `pending` proposal with `blob_sha256 = P1`
-- **WHEN** the admin triggers reject (`X`), enters a rejection reason, and confirms the SHA-256 modal
-- **THEN** `ctx tui` calls `POST /api/v1/proposals/{id}/reject` with `expected_sha256 = P1` and the reason, transitions the proposal to `rejected`, and keeps it excluded from shared team context
+#### Scenario: Администратор отклоняет ожидающее предложение с опциональной причиной
+- **GIVEN** аутентифицированный `admin` выбирает предложение со статусом `pending` и `blob_sha256 = P1`
+- **WHEN** администратор запускает отклонение (`X`), вводит причину отклонения и подтверждает модальное окно SHA-256
+- **THEN** `ctx tui` вызывает `POST /api/v1/proposals/{id}/reject` с `expected_sha256 = P1` и причиной, переводит предложение в статус `rejected` и оставляет его исключенным из общего командного контекста
 
-#### Scenario: Non-admin actor cannot invoke proposal or spec approval actions
-- **GIVEN** an authenticated `member` or `viewer` opens the `Specs` or `Proposals` tab
-- **WHEN** the actor views or presses approve/reject keybindings
-- **THEN** mutating governance actions are marked unavailable for the actor's role and no approval or rejection request is sent
+#### Scenario: Актор без роли admin не может вызывать действия утверждения предложений или спецификаций
+- **GIVEN** аутентифицированный `member` или `viewer` открывает вкладку `Specs` или `Proposals`
+- **WHEN** актор просматривает экран или нажимает горячие клавиши утверждения/отклонения
+- **THEN** изменяющие управляющие действия помечаются как недоступные для роли актора, и запрос на утверждение или отклонение не отправляется
 
-### Requirement: Local Verification Runner, Admissions, Live SSE Stream, and Redacted Audit
-The `Verify` tab MUST support running `.harness/checks.json` steps asynchronously inside the active worktree (and optionally recording a `control-plane` admission), displaying recent Stop-gate admissions (`GET /api/v1/admissions`), streaming real-time SSE events from `GET /api/v1/events` with `Last-Event-ID` replay and exponential-backoff reconnection, and inspecting redacted hook audit telemetry (`GET /api/v1/audit`).
+### Requirement: Локальный раннер верификации, Admissions, живой поток SSE и отредактированный аудит
+Вкладка `Verify` MUST поддерживать асинхронный запуск шагов `.harness/checks.json` внутри активного worktree (и опциональную запись admission в `control-plane`), отображение последних Stop-gate admissions (`GET /api/v1/admissions`), потоковое чтение SSE-событий в реальном времени из `GET /api/v1/events` с воспроизведением через `Last-Event-ID` и переподключением с экспоненциальной задержкой, а также просмотр отредактированной телеметрии аудита хуков (`GET /api/v1/audit`).
 
-#### Scenario: Operator runs local .harness/checks.json steps inside Verify tab
-- **GIVEN** the active worktree contains `.harness/checks.json` defining deterministic check steps
-- **WHEN** the operator triggers run checks (`t`)
-- **THEN** `ctx tui` executes the steps asynchronously via `harness.RunChecks`, displays per-step pass/fail badges, exit codes, durations, and scrollable command output, and allows recording an admission against the current git `HEAD` and pinned spec SHA when online
+#### Scenario: Оператор запускает локальные шаги .harness/checks.json на вкладке Verify
+- **GIVEN** активный worktree содержит `.harness/checks.json`, определяющий детерминированные шаги проверки
+- **WHEN** оператор запускает выполнение проверок (`t`)
+- **THEN** `ctx tui` асинхронно выполняет шаги через `harness.RunChecks`, отображает бейджи pass/fail по каждому шагу, коды возврата, длительности и прокручиваемый вывод команд, а также позволяет записать admission для текущего git `HEAD` и SHA закрепленной спецификации при наличии соединения
 
-#### Scenario: Live SSE event updates Verify feed and triggers targeted refresh
-- **GIVEN** `ctx tui` is connected to `GET /api/v1/events`
-- **WHEN** `control-plane` emits a `spec.updated`, `proposal.created`, `proposal.rejected`, or `admission.recorded` SSE event
-- **THEN** the event appears immediately in the live event feed with its sequence number, kind, and summary, and the corresponding Specs, Proposals, or Admissions view refreshes automatically
+#### Scenario: Живое SSE-событие обновляет ленту Verify и запускает целевое обновление
+- **GIVEN** `ctx tui` подключен к `GET /api/v1/events`
+- **WHEN** `control-plane` отправляет SSE-событие `spec.updated`, `proposal.created`, `proposal.rejected` или `admission.recorded`
+- **THEN** событие немедленно появляется в ленте живых событий с порядковым номером, типом и сводкой, а соответствующее представление Specs, Proposals или Admissions автоматически обновляется
 
-#### Scenario: SSE reconnects with Last-Event-ID after transient disconnect
-- **GIVEN** `ctx tui` has received events up to `seq = 10`
-- **WHEN** the SSE stream drops and `control-plane` emits `seq = 11` before reconnection
-- **THEN** the TUI displays a reconnecting status indicator, reconnects sending `Last-Event-ID: 10`, and appends event `11` without duplicating events `1..10`
+#### Scenario: SSE переподключается с Last-Event-ID после временного разрыва
+- **GIVEN** `ctx tui` получил события вплоть до `seq = 10`
+- **WHEN** поток SSE разрывается и `control-plane` отправляет `seq = 11` до переподключения
+- **THEN** TUI отображает индикатор переподключения, переподключается с заголовком `Last-Event-ID: 10` и добавляет событие `11` без дублирования событий `1..10`
 
-#### Scenario: Admissions and Audit views inspect details without exposing secrets
-- **GIVEN** recorded admissions with per-step check results and redacted hook audit events exist in `control-plane`
-- **WHEN** the operator switches to the `Admissions` or `Audit` sub-view and selects an entry
-- **THEN** the detail pane renders check pass/fail outcomes, durations, hook decisions, paths, and SHA-256 hashes while never displaying raw secrets, bearer tokens, or unredacted prompts
+#### Scenario: Представления Admissions и Audit показывают детали без раскрытия секретов
+- **GIVEN** в `control-plane` существуют записанные admissions с результатами проверок по шагам и отредактированные события аудита хуков
+- **WHEN** оператор переключается на подпредставление `Admissions` или `Audit` и выбирает запись
+- **THEN** панель деталей отображает статусы pass/fail проверок, длительности, решения хуков, пути и SHA-256 хеши, никогда не отображая сырые секреты, bearer-токены или неотредактированные промпты
 
-### Requirement: Interactive Context Search and Source Synchronization
-The `Search` tab SHALL provide interactive querying against `GET /api/v1/search` with zone filtering (`all`, `confirmed`, `team`) and Glamour snippet inspection, alongside a registered sources panel (`GET /api/v1/sources`) allowing non-viewer actors to trigger per-source sync, full sync, or confirmed OpenViking republish (`POST /api/v1/sources/sync`).
+### Requirement: Интерактивный поиск по контексту и синхронизация источников
+Вкладка `Search` SHALL обеспечивать интерактивные запросы к `GET /api/v1/search` с фильтрацией по зонам (`all`, `confirmed`, `team`) и просмотром фрагментов через Glamour, наряду с панелью зарегистрированных источников (`GET /api/v1/sources`), позволяющей акторам не с ролью `viewer` запускать синхронизацию отдельного источника, полную синхронизацию или подтверждаемую повторную публикацию в OpenViking (`POST /api/v1/sources/sync`).
 
-#### Scenario: Operator searches team and confirmed materials with zone filter
-- **GIVEN** active materials exist in `confirmed` and `team` zones
-- **WHEN** the operator enters a query (such as an exact ticket ID or Russian search terms), selects zone `confirmed`, and submits
-- **THEN** `ctx tui` calls `GET /api/v1/search` with the query and `zone=confirmed` and displays ranked hits with title, zone, `viking_uri`, `source_version`, and Glamour-rendered snippet preview
+#### Scenario: Оператор ищет командные и подтвержденные материалы с фильтром по зоне
+- **GIVEN** активные материалы существуют в зонах `confirmed` и `team`
+- **WHEN** оператор вводит запрос (например точный ID тикета или русскоязычные поисковые термины), выбирает зону `confirmed` и отправляет запрос
+- **THEN** `ctx tui` вызывает `GET /api/v1/search` с запросом и `zone=confirmed` и отображает ранжированные совпадения с заголовком, зоной, `viking_uri`, `source_version` и предпросмотром фрагмента в рендеринге Glamour
 
-#### Scenario: Non-viewer triggers source sync and confirmed OpenViking republish
-- **GIVEN** an authenticated `admin` or `member` views registered Git and Confluence sources
-- **WHEN** the actor triggers sync on a selected source or confirms OpenViking republish in the confirmation modal
-- **THEN** `ctx tui` sends `POST /api/v1/sources/sync` with the matching payload and displays queued or republished status feedback
+#### Scenario: Актор не с ролью viewer запускает синхронизацию источника и подтвержденную повторную публикацию в OpenViking
+- **GIVEN** аутентифицированный `admin` или `member` просматривает зарегистрированные источники Git и Confluence
+- **WHEN** актор запускает синхронизацию выбранного источника или подтверждает повторную публикацию в OpenViking в модальном окне подтверждения
+- **THEN** `ctx tui` отправляет `POST /api/v1/sources/sync` с соответствующей полезной нагрузкой и отображает статус постановки в очередь или повторной публикации
 
-### Requirement: Git Worktree Lifecycle, Safe Cleanup, and Interactive Agent Session Handoff
-The `Worktrees` tab SHALL discover git worktrees via native `git worktree list --porcelain`, enrich each worktree with `.context/session.json`, `.context/brief.md` drift status, and dirty file counts, provide Huh v2 wizards to prepare new SDD-bound worktrees and switch phases, safely remove finished worktrees via native `git worktree remove`, and launch interactive agents (`agy`, `codex`, `pigo`) via full-screen `tea.ExecProcess` handoff.
+### Requirement: Жизненный цикл Git worktree, безопасная очистка и передача управления интерактивной сессии агента
+Вкладка `Worktrees` SHALL обнаруживать git worktree через нативный `git worktree list --porcelain`, обогащать каждый worktree данными `.context/session.json`, статусом дрейфа `.context/brief.md` и числом измененных файлов, предоставлять мастера Huh v2 для подготовки новых worktree с привязкой к SDD и переключения фаз, безопасно удалять завершенные worktree через нативный `git worktree remove` и запускать интерактивных агентов (`agy`, `codex`, `pigo`) через полноэкранную передачу управления `tea.ExecProcess`.
 
-#### Scenario: Worktrees view shows SDD phase, pinned spec, dirty state, and drift warning
-- **GIVEN** a git repository with a linked worktree containing `.context/session.json` and `.context/brief.md` with a `SPEC DRIFT DETECTED` warning
-- **WHEN** the operator opens the `Worktrees` tab
-- **THEN** the TUI lists the worktree using native `git worktree list --porcelain` and displays its branch, SDD phase, pinned spec slug, dirty count, and drift indicator without modifying git state
+#### Scenario: Представление Worktrees показывает SDD-фазу, закрепленную спецификацию, состояние изменений и предупреждение о дрейфе
+- **GIVEN** git-репозиторий со связанным worktree, содержащим `.context/session.json` и `.context/brief.md` с предупреждением `SPEC DRIFT DETECTED`
+- **WHEN** оператор открывает вкладку `Worktrees`
+- **THEN** TUI перечисляет worktree с помощью нативного `git worktree list --porcelain` и отображает его ветку, SDD-фазу, slug закрепленной спецификации, число измененных файлов и индикатор дрейфа без изменения состояния git
 
-#### Scenario: Operator prepares a new SDD worktree from the TUI wizard
-- **GIVEN** the operator opens the prepare worktree wizard (`n`) in the `Worktrees` tab
-- **WHEN** the operator enters a branch name, base ref, SDD phase, and optional spec slug and submits
-- **THEN** `ctx tui` creates the worktree via native `git worktree add`, writes `.context/{brief.md,spec.md,session.json}` with `.git/info/exclude`, and refreshes the worktrees list
+#### Scenario: Оператор подготавливает новый SDD worktree из мастера TUI
+- **GIVEN** оператор открывает мастер подготовки worktree (`n`) на вкладке `Worktrees`
+- **WHEN** оператор вводит имя ветки, базовую ссылку, SDD-фазу и опциональный slug спецификации и отправляет форму
+- **THEN** `ctx tui` создает worktree через нативный `git worktree add`, записывает `.context/{brief.md,spec.md,session.json}` с настройкой `.git/info/exclude` и обновляет список worktree
 
-#### Scenario: Launching an agent suspends TUI via tea.ExecProcess, wires hooks, and resumes on exit
-- **GIVEN** the operator selects a worktree in the `Worktrees` or `Workbench` tab and triggers launch agent (`c`) choosing `agy`, `codex`, or `pigo`
-- **WHEN** the launch is confirmed
-- **THEN** `ctx tui` ensures `harnessd` is running, writes git-excluded worktree hook config for the chosen agent, hands terminal control to the agent via `tea.ExecProcess`, and cleanly restores the TUI and refreshes worktree, git, tasks, and verification state when the agent process exits
+#### Scenario: Запуск агента приостанавливает TUI через tea.ExecProcess, подключает хуки и возобновляет работу после выхода
+- **GIVEN** оператор выбирает worktree на вкладке `Worktrees` или `Workbench` и вызывает запуск агента (`c`), выбирая `agy`, `codex` или `pigo`
+- **WHEN** запуск подтвержден
+- **THEN** `ctx tui` убеждается, что `harnessd` запущен, записывает исключенную из git конфигурацию хуков worktree для выбранного агента, передает управление терминалом агенту через `tea.ExecProcess`, а после завершения процесса агента чисто восстанавливает TUI и обновляет состояние worktree, git, задач и верификации
 
-#### Scenario: Safe worktree removal guards against deleting the main or dirty worktree
-- **GIVEN** a repository with a linked worktree
-- **WHEN** the operator triggers remove worktree (`D`) on a clean linked worktree (or attempts to remove the main or dirty worktree)
-- **THEN** `ctx tui` blocks removal of the main worktree, warns on uncommitted changes before requiring explicit confirmation, and removes confirmed linked worktrees via native `git worktree remove`
+#### Scenario: Безопасное удаление worktree защищает от удаления основного или грязного worktree
+- **GIVEN** репозиторий со связанным worktree
+- **WHEN** оператор вызывает удаление worktree (`D`) для чистого связанного worktree (или пытается удалить основной либо грязный worktree)
+- **THEN** `ctx tui` блокирует удаление основного worktree, предупреждает о незакоммиченных изменениях и требует явного подтверждения, а подтвержденные связанные worktree удаляет через нативный `git worktree remove`
 
-### Requirement: Stdlib Isolation of Harness Hook Binary
-Adding `ctx tui` and Charm v2 (`charm.land/*`) dependencies MUST NOT introduce any third-party imports into `cmd/harness-hook`, `internal/hookwire`, or `internal/adapters/*`.
+### Requirement: Изоляция бинарного файла harness-hook в рамках stdlib
+Добавление `ctx tui` и зависимостей Charm v2 (`charm.land/*`) MUST NOT привносить никаких сторонних импортов в `cmd/harness-hook`, `internal/hookwire` или `internal/adapters/*`.
 
-#### Scenario: Harness hook remains Go standard library only
-- **GIVEN** `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `charm.land/glamour/v2`, and `charm.land/huh/v2` are added to `go.mod` for `ctx tui`
-- **WHEN** `go test ./cmd/harness-hook/...` runs
-- **THEN** `stdlib_guard_test.go` passes confirming `cmd/harness-hook` imports only Go standard library packages
+#### Scenario: Harness hook остается исключительно на стандартной библиотеке Go
+- **GIVEN** `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `charm.land/glamour/v2` и `charm.land/huh/v2` добавлены в `go.mod` для `ctx tui`
+- **WHEN** выполняется `go test ./cmd/harness-hook/...`
+- **THEN** тест `stdlib_guard_test.go` проходит успешно, подтверждая, что `cmd/harness-hook` импортирует только пакеты стандартной библиотеки Go

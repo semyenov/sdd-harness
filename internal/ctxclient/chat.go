@@ -13,7 +13,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
-// AgentLaunchOptions configures preparing hooks, MCP configs, harnessd, and building an interactive agent command.
+// AgentLaunchOptions настраивает подготовку хуков, конфигов MCP, harnessd и сборку команды интерактивного агента.
 type AgentLaunchOptions struct {
 	Agent            string // agy | codex | pigo
 	WorkDir          string
@@ -130,8 +130,8 @@ func prepareAgentEnvironment(opts AgentLaunchOptions, agentBinOverride string) (
 	}, nil
 }
 
-// BuildAgentCommand auto-starts harnessd (unless NoAutoStart), writes git-excluded worktree
-// hook config for the chosen agent, and returns an *exec.Cmd ready for Run() or tea.ExecProcess().
+// BuildAgentCommand автоматически запускает harnessd (если не задан NoAutoStart), записывает
+// исключенную из git конфигурацию хуков worktree для выбранного агента и возвращает *exec.Cmd для Run() или tea.ExecProcess().
 func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
 	prep, err := prepareAgentEnvironment(opts, "")
 	if err != nil {
@@ -143,7 +143,7 @@ func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-// EnsureHarnessDaemon launches harnessd in the background and waits briefly for its Unix socket.
+// EnsureHarnessDaemon запускает harnessd в фоне и кратковременно ожидает появления его Unix-сокета.
 func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
 	logPath := filepath.Join(filepath.Dir(sockPath), "sdd-harnessd.log")
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -175,8 +175,8 @@ func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
 	return fmt.Errorf("harnessd socket %s did not appear (see %s)", sockPath, logPath)
 }
 
-// WriteWorktreeHooks writes worktree-scoped hook configuration for agy, codex, or pigo
-// and adds it to .git/info/exclude so git status remains clean.
+// WriteWorktreeHooks записывает конфигурацию хуков уровня worktree для agy, codex или pigo
+// и добавляет ее в .git/info/exclude, чтобы git status оставался чистым.
 func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 	hookCmd := func(ev string) string {
 		return fmt.Sprintf("%q --agent=%s --event=%s --sock=%q", hookBin, agent, ev, sockPath)
@@ -245,8 +245,8 @@ func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 	return fmt.Errorf("unsupported agent %q", agent)
 }
 
-// WriteWorktreeMCP writes git-excluded Streamable HTTP MCP configurations pointing to
-// control-plane (/mcp) and OpenViking (/mcp) for agy, codex, or pigo.
+// WriteWorktreeMCP записывает исключенные из git конфигурации Streamable HTTP MCP, указывающие на
+// control-plane (/mcp) и OpenViking (/mcp) для agy, codex или pigo.
 func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) error {
 	cpURL = strings.TrimRight(strings.TrimSpace(cpURL), "/")
 	ovURL = strings.TrimRight(strings.TrimSpace(ovURL), "/")
@@ -377,9 +377,9 @@ func updatePiGoConfig(workDir string, update func(map[string]any)) error {
 	return os.WriteFile(path, append(raw, '\n'), 0o600)
 }
 
-// reconcileLaunchSession ensures launching an agent in a worktree stuck in implement
-// phase without an approved spec either binds a valid local OpenSpec change or falls
-// back to spec phase when no spec slug is pinned at all.
+// reconcileLaunchSession гарантирует, что при запуске агента в worktree, застрявшем в фазе implement
+// без утвержденной спецификации, либо привязывается валидное локальное изменение OpenSpec, либо выполняется
+// откат в фазу spec, если slug спецификации вообще не закреплен.
 func reconcileLaunchSession(workDir string) {
 	b, err := LoadSessionBinding(workDir)
 	if err != nil || b == nil {

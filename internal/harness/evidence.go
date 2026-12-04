@@ -12,15 +12,15 @@ import (
 
 const maxEvidenceBytes = 32 * 1024 * 1024
 
-// FileEvidence captures canonical path, size, and SHA-256 of a written file.
+// FileEvidence фиксирует канонический путь, размер и SHA-256 записанного файла.
 type FileEvidence struct {
 	RelPath string
 	SHA256  string
 	Size    int64
 }
 
-// CaptureFileEvidence safely hashes a file inside worktreeRoot using O_NOFOLLOW
-// and a strict 32 MiB cap, failing closed on symlinks or paths escaping root.
+// CaptureFileEvidence безопасно вычисляет хеш файла внутри worktreeRoot с флагом O_NOFOLLOW
+// и строгим лимитом 32 MiB, завершаясь отказом (fail-closed) на симлинках или путях вне корня.
 func CaptureFileEvidence(worktreeRoot, targetPath string) (*FileEvidence, error) {
 	rel, err := resolveInsideWorktree(worktreeRoot, targetPath)
 	if err != nil {

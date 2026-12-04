@@ -31,7 +31,7 @@ type memRecoverySnapshot struct {
 	Items          []RecoveryItem
 }
 
-// SetClock overrides the clock used by MemoryStore (for deterministic expiry tests).
+// SetClock переопределяет часы, используемые MemoryStore (для детерминированных тестов истечения срока).
 func (m *MemoryStore) SetClock(fn func() time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -116,7 +116,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 		}
 	}
 
-	// Deterministic canonical URI ownership check.
+	// Детерминированная проверка владения каноническим URI.
 	uri := strings.TrimSpace(in.Material.VikingURI)
 	if uri == "" {
 		return nil, errors.New("viking_uri is required")
@@ -138,7 +138,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 		}
 	}
 
-	// Material upsert.
+	// Вставка или обновление материала.
 	sha := HashBytes([]byte(in.Material.BodyText))
 	var mat MaterialRecord
 	var found bool
@@ -185,7 +185,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 	}
 	m.materials[mat.ID] = mat
 
-	// Optional spec revision update in same atomic lock.
+	// Опциональное обновление ревизии спецификации под той же атомарной блокировкой.
 	var specPtr *SpecRecord
 	if strings.TrimSpace(in.SpecSlug) != "" {
 		sp, exists := m.specs[in.SpecSlug]
@@ -219,7 +219,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 		specPtr = &cp
 	}
 
-	// Ownership + desired generation + publication intent.
+	// Владение, целевое поколение и намерение публикации.
 	own, hasOwn := m.ownership[uri]
 	gen := int64(1)
 	if hasOwn {
@@ -240,7 +240,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 	}
 	m.ownership[uri] = own
 
-	// Mark earlier pending intents for this URI superseded.
+	// Пометить более ранние ожидающие намерения для этого URI как замещенные (superseded).
 	for id, it := range m.intents {
 		if it.VikingURI == uri && (it.Status == PublicationPending || it.Status == PublicationDegraded) {
 			it.Status = PublicationSuperseded
@@ -268,7 +268,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 	m.intents[intent.ID] = intent
 	m.intentByTransKey[tKey] = intent.ID
 
-	// Exactly one logical event.
+	// Ровно одно логическое событие.
 	evKind := in.EventKind
 	if evKind == "" {
 		if specPtr != nil {
@@ -455,7 +455,7 @@ func (m *MemoryStore) MarkPublicationIntentResult(_ context.Context, intentID st
 	return nil
 }
 
-// Slice 2: audit.v1
+// Срез 2: audit.v1
 
 func (m *MemoryStore) ProvisionAuditProducer(_ context.Context, producerID, actorID string, active bool) error {
 	m.mu.Lock()
@@ -467,7 +467,7 @@ func (m *MemoryStore) ProvisionAuditProducer(_ context.Context, producerID, acto
 	now := m.now()
 	if existing, exists := m.auditProducers[producerID]; exists {
 		if existing.ActorID != actorID {
-			return ErrConflict // producer IDs are never reassigned to another actor
+			return ErrConflict // идентификаторы producer никогда не переназначаются другому актору
 		}
 		existing.Active = active
 		existing.UpdatedAt = now
@@ -508,7 +508,7 @@ func (m *MemoryStore) InsertAuditV1Batch(_ context.Context, producerID, actorID 
 		return nil, ErrProducerForbidden
 	}
 
-	// Validate all items before writing anything (atomic batch).
+	// Проверить все элементы до записи каких-либо данных (атомарный пакет).
 	seenInBatch := make(map[string]string, len(items))
 	for _, it := range items {
 		if _, dup := seenInBatch[it.EventID]; dup {
@@ -533,7 +533,7 @@ func (m *MemoryStore) InsertAuditV1Batch(_ context.Context, producerID, actorID 
 	return acks, nil
 }
 
-// Slice 3: Stream state, retention pruning, and recovery.v1 snapshots/leases
+// Срез 3: состояние потока, обрезка по сроку хранения и снимки/аренды recovery.v1
 
 func (m *MemoryStore) GetStreamState(_ context.Context) (StreamState, error) {
 	m.mu.RLock()
@@ -858,7 +858,7 @@ func (m *MemoryStore) ValidateRecoveryHandoff(_ context.Context, actorID, snapsh
 	if cursor < m.retentionBound {
 		return st, nil, ErrReplayGap
 	}
-	// Atomically transfer retention protection from lease to an independent active replay pin.
+	// Атомарно перенести защиту хранения с аренды на независимое активное закрепление воспроизведения.
 	m.nextPinID++
 	pinID := fmt.Sprintf("pin-%d", m.nextPinID)
 	m.activePins[pinID] = cursor

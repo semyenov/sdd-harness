@@ -1,5 +1,5 @@
-# Task and team workspace
-## Why
-Operators need to distinguish task documents from shared knowledge and track a decision from discovery through publication.
-## What Changes
-Introduce Russian Task and Team views, shared version pins and proposal review through the authenticated control-plane.
+# Рабочее пространство задач и команды
+## Зачем
+Операторам нужно отличать документы задачи от общих знаний и отслеживать решение от обнаружения до публикации.
+## Что меняется
+Ввести русскоязычные представления Task и Team, общие закрепления версий и ревью предложений через аутентифицированный `control-plane`.

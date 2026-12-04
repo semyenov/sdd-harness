@@ -1,28 +1,15 @@
-# Design: Rebuild the Operator TUI
+# Дизайн: Пересборка Operator TUI
 
-## Architecture
+## Архитектура
 
-Build a new Go Bubble Tea model behind the existing `tui.Run` entry point.
-Own layout, input routing, commands, forms, and view state in `internal/tui`.
-Use `ctxclient`, `openspec`, and `harness` for repository operations,
-validation, agent execution, and checks. Use the existing control-plane client
-for remote reads, mutations, and SSE. Scripted entry points keep their current
-arguments, output formats, and workflow semantics.
+Построить новую модель Go Bubble Tea за существующей точкой входа `tui.Run`.
+Сосредоточить разметку (layout), маршрутизацию ввода, команды, формы и состояние представлений в `internal/tui`.
+Использовать `ctxclient`, `openspec` и `harness` для операций с репозиторием, валидации, запуска агентов и проверок. Использовать существующий клиент `control-plane` для удаленных чтений, мутаций и SSE. Скриптовые точки входа сохраняют свои текущие аргументы, форматы вывода и семантику рабочих процессов.
 
-## Task Workspace
+## Рабочее пространство задачи (Task Workspace)
 
-Launching in a managed worktree opens its task. Launching in a repository
-root focuses the task list. Highlight the focused row independently from the
-active task. The task detail starts with the title, repository, branch, stage,
-and one recommended action with its reason. Chat, Spec & Tasks, and Files &
-Checks sit on the same level. On a wide terminal, show the list at the left
-with a single divider. When the detail would have fewer than 48 columns,
-show one pane at a time and provide a visible Tasks control in the detail.
-Keep connection status and Commands on a single toolbar. Put New Task beside
-the list heading. Show the Tasks switch in the single-pane detail. Mark the
-selected view with brackets and the keyboard cursor with a separate pointer.
-Use text as well as color to indicate the active view, focus, and errors.
-Prefer the task title and action label when space is limited.
+Запуск в управляемом worktree открывает его задачу. Запуск в корне репозитория переводит фокус на список задач. Подсвечивать сфокусированную строку независимо от активной задачи. Детали задачи начинаются с названия, репозитория, ветки, этапа и одного рекомендованного действия с его причиной. Вкладки Chat, Spec & Tasks и Files & Checks находятся на одном уровне. На широком терминале показывать список слева с одним разделителем. Когда для деталей остается меньше 48 столбцов, показывать по одной панели за раз и предоставлять видимый элемент управления Tasks в деталях.
+Разместить статус подключения и Commands на одной панели инструментов. Поместить New Task рядом с заголовком списка. Показывать переключатель Tasks в однопанельном режиме деталей. Отмечать выбранное представление квадратными скобками, а курсор клавиатуры отдельным указателем. Использовать текст наряду с цветом для обозначения активного представления, фокуса и ошибок. При нехватке места отдавать приоритет названию задачи и подписи действия.
 
     ctx  Offline                                       [Commands Ctrl+K]
     Tasks (2)  [New Task] | Simplify TUI
@@ -35,78 +22,27 @@ Prefer the task title and action label when space is limited.
                           | [Add checklist item]
                           | [ ] Build task workspace
 
-When opening a task for the first time, select Spec & Tasks for authoring,
-Chat for implementation, or Files & Checks for verification. A worktree
-without an active change can open its local files and Git status. With no
-discovered tasks, focus New Task. Use one creation form with a required title,
-a preselected repository, an optional ticket key, and a branch or destination
-preview. Open Spec & Tasks after successful creation.
+При первом открытии задачи выбирать Spec & Tasks для написания спецификации, Chat для реализации или Files & Checks для верификации. Worktree без активного изменения может открывать свои локальные файлы и статус Git. Если задачи не обнаружены, переводить фокус на New Task. Использовать одну форму создания с обязательным названием, предвыбранным репозиторием, опциональным ключом тикета и предпросмотром ветки или места назначения. Открывать Spec & Tasks после успешного создания.
 
-Tab and Shift+Tab move between controls. Arrow keys move within the focused
-list or selector. Enter activates the focused control. Esc leaves a text field
-or returns one level. A form owns its text input and submission. For chat,
-Enter inserts a newline in the composer, and Tab followed by Enter activates
-Send. Support keyboard and mouse through the same action dispatch. Display
-key hints for the focused control in the footer.
+Tab и Shift+Tab перемещают фокус между элементами управления. Клавиши со стрелками перемещают выбор внутри сфокусированного списка или селектора. Enter активирует сфокусированный элемент управления. Esc выходит из текстового поля или возвращает на один уровень назад. Форма владеет своим текстовым вводом и отправкой. В чате Enter вставляет перевод строки в поле ввода, а Tab с последующим Enter активирует Send. Поддерживать клавиатуру и мышь через единую диспетчеризацию действий. Отображать подсказки клавиш для сфокусированного элемента управления в футере.
 
-## Lifecycle and Secondary Screens
+## Жизненный цикл и вторичные экраны
 
-Call `ctxclient.ComputeNextStep` with the selected task's snapshot. Give
-context drift first priority. Use the action result to open the relevant view
-and show its outcome. An invalid change opens the validation issues list.
-An issue opens its affected document. Checks run in Files & Checks, where the
-first failing step is focused only if the operator is still in that task and
-view when the run finishes. Keep the output accessible when returning later.
-Show Ready to archive when the lifecycle engine recommends archive. Show
-Completed after a confirmed successful archive.
+Вызывать `ctxclient.ComputeNextStep` со снимком выбранной задачи. Отдавать наивысший приоритет дрейфу контекста. Использовать результат действия, чтобы открыть нужное представление и показать итог. Невалидное изменение открывает список ошибок валидации. Выбор ошибки открывает затронутый документ. Проверки запускаются в Files & Checks, где первый упавший шаг получает фокус только если оператор все еще находится в этой задаче и представлении к моменту завершения прогона. Сохранять вывод доступным при более позднем возврате.
+Показывать Ready to archive, когда движок жизненного цикла рекомендует архивацию. Показывать Completed после подтвержденной успешной архивации.
 
-The visible Commands control and Ctrl+K open the same palette. The palette
-finds named destinations and actions by label and keyword. Selecting a result
-opens the requested section directly. Return to the originating task, view,
-focus, and scroll position when leaving a secondary screen. Use state and
-connection reasons to explain unavailable actions. Confirm commit, archive,
-worktree removal, remote decisions, and confirmed-zone republish with the
-exact target visible in the form. Keep editable fields after recoverable
-errors.
+Видимый элемент Commands и Ctrl+K открывают одну и ту же палитру команд. Палитра ищет именованные экраны и действия по подписи и ключевому слову. Выбор результата открывает запрошенный раздел напрямую. При выходе со вторичного экрана возвращаться к исходной задаче, представлению, фокусу и позиции прокрутки. Использовать причины состояния и подключения для объяснения недоступных действий. Подтверждать commit, archive, удаление worktree, удаленные решения и перепубликацию в подтвержденной зоне с отображением точной цели в форме. Сохранять редактируемые поля после устранимых ошибок.
 
-## State and Operations
+## Состояние и операции
 
-Key task view state by the repository, canonical work directory, and change
-identity. Keep active task, row cursor, view, and focused control separate.
-Carry target identity and request generation with asynchronous results.
-Apply data to its originating snapshot, ignoring older responses for that
-snapshot. A completion for another task updates its status without redirecting
-focus. No key or pointer action obtains a new worktree target after dispatch.
+Ключевать состояние представления задачи по репозиторию, каноническому рабочему каталогу и идентификатору изменения. Хранить отдельно активную задачу, курсор строки, представление и сфокусированный элемент управления. Передавать идентификатор цели и поколение запроса вместе с асинхронными результатами. Применять данные к породившему их снимку, игнорируя более старые ответы для этого снимка. Завершение операции для другой задачи обновляет ее статус без переключения фокуса. Ни одно действие клавиатуры или указателя не получает новую цель worktree после диспетчеризации.
 
-Run local mutations and network operations asynchronously. Revalidate the
-target and relevant inputs before writing. Disable duplicate submissions
-while an operation is pending. Refresh the affected snapshot after success or
-failure. After an unknown remote outcome, reload the record before enabling
-retry. Associate check results with their input snapshot. Re-evaluate the
-lifecycle action when files, HEAD, or pinned spec changes.
+Выполнять локальные мутации и сетевые операции асинхронно. Перепроверять цель и релевантные входные данные перед записью. Блокировать дублирующие отправки, пока операция выполняется. Обновлять затронутый снимок после успеха или сбоя. После неизвестного удаленного исхода перезагружать запись перед разблокировкой повтора. Связывать результаты проверок с их входным снимком. Переоценивать действие жизненного цикла при изменении файлов, HEAD или закрепленной спецификации.
 
-Use `ctxclient.StartAgentTurn` with a cancellable context from submission.
-Route events by task, worktree, and turn. The task owns its scroll position,
-transcript, and draft for the current TUI session. Show the agent and target
-branch beside the composer. Retain received output after cancellation and
-keep Send unavailable until the cancelled turn is cleaned up. Use the existing
-worktree conversation ID only when it belongs to the selected task and agent.
-When tasks share a directory, keep their active conversations separate and
-resume a saved ID only when its ownership can be resolved. Exit cancels active
-turns and subscriptions.
+Использовать `ctxclient.StartAgentTurn` с отменяемым контекстом при отправке. Маршрутизировать события по задаче, worktree и ходу (turn). Задача владеет своей позицией прокрутки, стенограммой и черновиком на время текущей сессии TUI. Показывать агента и целевую ветку рядом с полем ввода. Сохранять полученный вывод после отмены и оставлять Send недоступным до очистки отмененного хода. Использовать существующий идентификатор разговора worktree только когда он принадлежит выбранной задаче и агенту. Когда задачи делят один каталог, хранить их активные разговоры отдельно и возобновлять сохраненный идентификатор только при однозначном определении владения. Выход отменяет активные ходы и подписки.
 
-Use the existing control-plane client for authorized remote operations. Send
-governed shared OpenViking writes through control-plane. Approval confirmation
-captures the displayed SHA-256 and, for specs, revision. Report sanitized
-errors and keep raw prompts, credentials, and PII out of ordinary logs and
-audit events. With control-plane offline, keep local workflows available and
-show the reason on actions that require a connection.
+Использовать существующий клиент `control-plane` для авторизованных удаленных операций. Отправлять управляемые общие записи в OpenViking через `control-plane`. Подтверждение одобрения фиксирует отображаемый SHA-256 и, для спецификаций, ревизию. Сообщать очищенные ошибки и не допускать попадания сырых промптов, учетных данных и PII в обычные логи и события аудита. Когда `control-plane` в офлайне, оставлять локальные рабочие процессы доступными и показывать причину на действиях, требующих подключения.
 
-## Verification Strategy
+## Стратегия верификации
 
-Drive the Bubble Tea model with keyboard, mouse, resize, and asynchronous
-messages. Use temporary Git worktrees for mutations, a fake agent stream for
-turn lifecycle tests, and an HTTP test server for remote requests and errors.
-Smoke test at 120x30 and 80x24, and check a compact layout at 60x18. Verify
-the keyboard path from task selection through spec inspection, chat, diff,
-and failure output. Verify the offline path in the same terminal layouts.
+Управлять моделью Bubble Tea через сообщения клавиатуры, мыши, изменения размера и асинхронные сообщения. Использовать временные Git worktrees для мутаций, фейковый поток агента для тестов жизненного цикла хода и тестовый HTTP-сервер для удаленных запросов и ошибок. Проводить smoke-тесты при 120x30 и 80x24 и проверять компактную разметку при 60x18. Проверять клавиатурный путь от выбора задачи через просмотр спецификации, чат, diff и вывод ошибок. Проверять офлайн-сценарий в тех же размерах терминала.

@@ -19,7 +19,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
-// AgentStreamEventKind classifies streaming events emitted during an embedded agent turn.
+// AgentStreamEventKind классифицирует потоковые события, генерируемые в течение хода встроенного агента.
 type AgentStreamEventKind string
 
 const (
@@ -31,7 +31,7 @@ const (
 	AgentEventDone           AgentStreamEventKind = "done"
 )
 
-// AgentStreamEvent is a normalized streaming message delivered from an embedded agent CLI.
+// AgentStreamEvent представляет нормализованное потоковое сообщение от встроенного CLI-агента.
 type AgentStreamEvent struct {
 	Kind           AgentStreamEventKind
 	ConversationID string
@@ -46,14 +46,14 @@ type AgentStreamEvent struct {
 	finalFallback  bool
 }
 
-// AgentTurnOptions configures one non-interactive streaming turn executed inside ctx tui.
+// AgentTurnOptions настраивает один неинтерактивный потоковый ход, выполняемый внутри ctx tui.
 type AgentTurnOptions struct {
 	Agent             string // agy | codex | pigo
-	AgentBin          string // optional explicit binary path override (e.g. for tests)
+	AgentBin          string // необязательное явное переопределение пути к бинарнику (например, для тестов)
 	WorkDir           string
 	Prompt            string
 	ConversationID    string
-	ConversationOwner string // identity of the TUI task and agent that own the persisted ID
+	ConversationOwner string // идентификатор задачи TUI и агента, которым принадлежит сохраненный ID
 	SockPath          string
 	ControlPlaneURL   string
 	Token             string
@@ -64,18 +64,18 @@ type AgentTurnOptions struct {
 	NoAutoStart       bool
 	ControlPlaneOnly  bool
 
-	// The workspace bridge persists conversation IDs by task and agent.
+	// Мост рабочего пространства сохраняет идентификаторы диалогов по задаче и агенту.
 	SkipConversationPersistence bool
 }
 
-// AgentTurnStream represents a running embedded agent turn with typed event channel and cancellation.
+// AgentTurnStream представляет выполняющийся ход встроенного агента с типизированным каналом событий и отменой.
 type AgentTurnStream struct {
 	Events <-chan AgentStreamEvent
 	Cancel context.CancelFunc
 }
 
-// BuildAgentTurnArgs returns the explicit argument slice for a streaming agent turn
-// (never using shell interpolation).
+// BuildAgentTurnArgs возвращает явный срез аргументов для потокового хода агента
+// (без использования shell-интерполяции).
 func BuildAgentTurnArgs(agent, prompt, conversationID string) ([]string, error) {
 	agent = strings.TrimSpace(agent)
 	prompt = strings.TrimSpace(prompt)
@@ -111,8 +111,8 @@ func BuildAgentTurnArgs(agent, prompt, conversationID string) ([]string, error) 
 	}
 }
 
-// BuildAgentTurnCommand prepares harnessd, hooks, and MCP configs for opts.WorkDir and constructs
-// a non-interactive streaming *exec.Cmd bound to ctx.
+// BuildAgentTurnCommand подготавливает harnessd, хуки и конфиги MCP для opts.WorkDir и собирает
+// неинтерактивный потоковый *exec.Cmd, привязанный к ctx.
 func BuildAgentTurnCommand(ctx context.Context, opts AgentTurnOptions) (*exec.Cmd, error) {
 	args, err := BuildAgentTurnArgs(opts.Agent, opts.Prompt, opts.ConversationID)
 	if err != nil {
@@ -146,9 +146,9 @@ func BuildAgentTurnCommand(ctx context.Context, opts AgentTurnOptions) (*exec.Cm
 	return cmd, nil
 }
 
-// StartAgentTurn spawns the configured streaming agent CLI in opts.WorkDir, emits normalized
-// AgentStreamEvent messages on the returned channel, persists any captured conversation ID
-// into <WorkDir>/.context/session.json, and terminates the child process on Cancel().
+// StartAgentTurn запускает настроенный потоковый CLI-агент в opts.WorkDir, отправляет нормализованные
+// сообщения AgentStreamEvent в возвращаемый канал, сохраняет перехваченный ID диалога
+// в <WorkDir>/.context/session.json и завершает дочерний процесс при вызове Cancel().
 func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStream, error) {
 	turnCtx, cancel := context.WithCancel(ctx)
 	cmd, err := BuildAgentTurnCommand(turnCtx, opts)
@@ -309,8 +309,8 @@ func StartAgentTurn(ctx context.Context, opts AgentTurnOptions) (*AgentTurnStrea
 	}, nil
 }
 
-// PersistAgentConversationID updates agent_conversation_id in <workDir>/.context/session.json
-// without overwriting other session or task linkage fields.
+// PersistAgentConversationID обновляет agent_conversation_id в <workDir>/.context/session.json,
+// не перезаписывая остальные поля сессии или привязки задачи.
 func PersistAgentConversationID(workDir, conversationID string) error {
 	return persistAgentConversationID(workDir, conversationID, "")
 }
@@ -345,8 +345,8 @@ func persistAgentConversationID(workDir, conversationID, owner string) error {
 	return SaveSessionBinding(absRoot, *binding)
 }
 
-// ParseAgentStreamLine parses a single NDJSON or plain-text stdout line from agy, codex, or pigo
-// into zero or more normalized AgentStreamEvent values.
+// ParseAgentStreamLine разбирает одну строку NDJSON или обычного текста из stdout agy, codex или pigo
+// в ноль или более нормализованных значений AgentStreamEvent.
 func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 	trimmed := strings.TrimSpace(rawLine)
 	if trimmed == "" {
@@ -378,7 +378,7 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 	evType := strings.ToLower(strings.TrimSpace(firstString(obj, "type", "event", "kind")))
 	switch evType {
 	case "system", "init", "session", "session.started", "thread.started":
-		// Session event already emitted above if conversation ID was present.
+		// Событие сессии уже отправлено выше, если присутствовал идентификатор диалога.
 		return out
 
 	case "error", "turn.failed", "failed":
@@ -490,7 +490,7 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 		return out
 
 	case "assistant", "message", "text":
-		// Check for nested tool_use blocks inside message.content array as well as text blocks.
+		// Проверяем вложенные блоки tool_use внутри массива message.content, а также текстовые блоки.
 		if msgMap, ok := obj["message"].(map[string]any); ok {
 			out = append(out, extractContentBlocks(msgMap["content"])...)
 		} else if _, hasContent := obj["content"]; hasContent {
@@ -604,7 +604,7 @@ func ParseAgentStreamLine(agent, rawLine string) []AgentStreamEvent {
 		return out
 	}
 
-	// Generic JSON fallback: if text/delta/content is present, stream it as assistant text.
+	// Обобщенный JSON-фоллбэк: если присутствует text/delta/content, передаем как текст ассистента.
 	if txt := extractTextField(obj); txt != "" {
 		out = append(out, AgentStreamEvent{
 			Kind: AgentEventAssistantDelta,

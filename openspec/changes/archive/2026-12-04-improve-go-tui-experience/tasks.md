@@ -1,29 +1,29 @@
-# Tasks
+# Задачи
 
-## 1. Baseline and independent design
+## 1. Базовая линия и независимое проектирование
 
-- [x] 1.1 Inventory existing Go TUI workflows, keybindings and overlapping active specs; record a compatibility and conflict-resolution checklist as the test artifact `workflow-compatibility.md` within this change.
-- [x] 1.2 Document independently designed interaction states and Crush no-copy boundaries, and verify any proposed fork is blocked pending separate license review; review artifact `design.md`.
+- [x] 1.1 Провести инвентаризацию существующих рабочих процессов Go TUI, горячих клавиш и пересекающихся активных спецификаций; зафиксировать чеклист совместимости и разрешения конфликтов в виде тестового артефакта `workflow-compatibility.md` внутри этого изменения.
+- [x] 1.2 Задокументировать независимо спроектированные состояния взаимодействия и границы запрета копирования Crush, а также убедиться, что любой предлагаемый форк заблокирован до отдельного лицензионного анализа; проверить артефакт `design.md`.
 
-- [x] 1.3 Inventory embedded-chat entry points, SDD hooks, supported local clients and any persisted conversation data; document workflow and data migration, including operator access and unresolved incompatibilities, in `workflow-compatibility.md`.
-- [x] 1.4 Obtain explicit approval of this change.
-- [x] 1.5 Coordinate simplify-ux integration and archive order and resolve remaining callback and migration gates before production implementation (reconciled via approved `rebuild-go-tui`).
+- [x] 1.3 Провести инвентаризацию точек входа встроенного чата, SDD-хуков, поддерживаемых локальных клиентов и любых сохраняемых данных переписок; задокументировать миграцию рабочих процессов и данных, включая доступ оператора и неразрешенные несовместимости, в `workflow-compatibility.md`.
+- [x] 1.4 Получить явное утверждение этого изменения.
+- [x] 1.5 Согласовать порядок интеграции и архивирования `simplify-ux` и закрыть оставшиеся ограничения по коллбэкам и миграции до промышленной реализации (согласовано через утвержденное изменение `rebuild-go-tui`).
 
-## 2. Contextual navigation and layout
+## 2. Контекстная навигация и верстка
 
-- [x] 2.1 Implement discoverable actions, keyboard focus and cancellation while preserving documented workflows (delivered via `internal/tui/workbench`).
-- [x] 2.2 Implement responsive and non-color-only focus/state cues, preserving task and draft on resize (delivered and verified in `internal/tui/workbench`).
+- [x] 2.1 Реализовать обнаруживаемые действия, фокус с клавиатуры и отмену при сохранении задокументированных рабочих процессов (поставлено через `internal/tui/workbench`).
+- [x] 2.2 Реализовать адаптивные и не зависящие только от цвета индикаторы фокуса и состояния с сохранением задачи и черновика при изменении размера (поставлено и проверено в `internal/tui/workbench`).
 
-## 3. Safe asynchronous workflows
+## 3. Безопасные асинхронные рабочие процессы
 
-- [x] 3.1 Add progress, failure and unknown-outcome feedback with task/worktree-scoped results (delivered and verified in `internal/tui/workbench`).
-- [x] 3.2 Preserve agent terminal handoff, offline local operations and role/hash approval guards (delivered and verified in `internal/tui/workbench`).
+- [x] 3.1 Добавить обратную связь по прогрессу, ошибкам и неизвестным исходам с результатами, привязанными к задаче и worktree (поставлено и проверено в `internal/tui/workbench`).
+- [x] 3.2 Сохранить передачу управления терминалом агенту, офлайн-операции на локальной стороне и проверки ролей и хеша при утверждении (поставлено и проверено в `internal/tui/workbench`).
 
-- [x] 3.3 Deliver a separate migration release retaining Go embedded chat and adding explicit private-file export with secret warning (verified migration artifact sha256 `ebfea252a055c59a55a869796c90a5e4b3933d79ee23ebcaeeeca63a3fe1950b`).
-- [x] 3.3a After operator authorization, remove embedded chat from the Go TUI and route default `ctx tui` to `internal/tui/workbench` with verified local-client selection and preserved OpenTUI/streaming APIs.
-- [x] 3.4 Test client choice, explicit task/change binding and rejection of discovery-only fallbacks, selected worktree and context, required actual hook invocation, normal and unsuccessful exit refresh, missing client and failed launch recovery, terminal restoration, and task attribution.
+- [x] 3.3 Выпустить отдельный миграционный релиз, сохраняющий встроенный чат Go и добавляющий явный экспорт в приватный файл с предупреждением о секретах (проверенный артефакт миграции sha256 `ebfea252a055c59a55a869796c90a5e4b3933d79ee23ebcaeeeca63a3fe1950b`).
+- [x] 3.3a После разрешения оператора удалить встроенный чат из Go TUI и перенаправить `ctx tui` по умолчанию на `internal/tui/workbench` с проверенным выбором локального клиента и сохранением OpenTUI и потоковых API.
+- [x] 3.4 Протестировать выбор клиента, явную привязку задачи и изменения и отклонение резервного обнаружения, выбранный worktree и контекст, обязательный фактический вызов хуков, обновление при нормальном и неуспешном завершении, восстановление при отсутствии клиента и ошибке запуска, восстановление терминала и атрибуцию задачи.
 
-## 4. Regression and validation
+## 4. Регрессия и валидация
 
-- [x] 4.1 Add automated coverage for every delta scenario and run `go test -race ./...`.
-- [x] 4.2 Run `go run ./cmd/ctx spec validate --dir .` and review the workflow compatibility checklist before archive.
+- [x] 4.1 Добавить автоматическое покрытие для каждого дельта-сценария и выполнить `go test -race ./...`.
+- [x] 4.2 Выполнить `go run ./cmd/ctx spec validate --dir .` и проверить чеклист совместимости рабочих процессов перед архивированием.

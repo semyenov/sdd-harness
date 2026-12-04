@@ -83,7 +83,7 @@ export function Inspector(props: {
             <Show when={props.section === "Documents"}>
               <text fg={colors.text}>{detail().change?.Name ?? detail().pinned_spec_slug ?? "Нет активного изменения OpenSpec."}</text>
               <Show when={detail().pinned_spec_sha}>
-                <text fg={colors.muted}>Pinned {detail().pinned_spec_sha?.slice(0, 12)}</text>
+                <text fg={colors.muted}>Закреплено {detail().pinned_spec_sha?.slice(0, 12)}</text>
               </Show>
               <Show when={detail().drifted}><text fg={colors.warning}>Закреплённая редакция отличается от текущей.</text></Show>
               <For each={detail().change?.Issues ?? []}>{issue => (
@@ -102,10 +102,10 @@ export function Inspector(props: {
             <Show when={props.section === "Checks"}>
               <text fg={detail().check_error ? colors.error : colors.text}>
                 {detail().check_error || verificationLabels[detail().verification?.status ?? ""] ||
-                  (detail().steps.length ? "Проверки ожидают запуска" : "No .harness/checks.json found.")}
+                  (detail().steps.length ? "Проверки ожидают запуска" : "Файл .harness/checks.json не найден.")}
               </text>
               <Show when={detail().admission}><text fg={colors.muted}>
-                Local admission {detail().admission?.passed ? "passed" : "failed"}
+                Локальный допуск {detail().admission?.passed ? "пройден" : "не пройден"}
               </text></Show>
             </Show>
             <box height={1} flexShrink={0} />
@@ -134,7 +134,7 @@ export function Inspector(props: {
                           <text width={4} flexShrink={0}
                             fg={props.detail?.verification?.status === "stale" ? colors.muted :
                               check().result ? check().result!.passed ? colors.added : colors.error : colors.muted}>
-                            {check().result ? check().result!.passed ? "PASS" : "FAIL" : "-"}
+                            {check().result ? check().result!.passed ? "ОК" : "СБОЙ" : "-"}
                           </text>
                         )}</Show>
                         <text fg={selected() ? colors.accent : row.type === "task" && row.checked ? colors.added : colors.text}

@@ -20,7 +20,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
-// SessionBinding persists SDD session metadata inside a worktree (.context/session.json).
+// SessionBinding сохраняет метаданные SDD-сессии внутри worktree (.context/session.json).
 type SessionBinding struct {
 	SessionID              string             `json:"session_id"`
 	ActorID                string             `json:"actor_id"`
@@ -50,14 +50,14 @@ type SessionBinding struct {
 	AgentConversationOwner string             `json:"agent_conversation_owner,omitempty"`
 }
 
-// ContextHint is a concise reference returned by Just-in-Time ticket lookup on BeforeTurn.
+// ContextHint -- краткая ссылка, возвращаемая при Just-in-Time поиске тикетов на BeforeTurn.
 type ContextHint struct {
 	Title     string `json:"title"`
 	VikingURI string `json:"viking_uri"`
 	Zone      string `json:"zone,omitempty"`
 }
 
-// EngineCallbacks allows harnessd to upload audit events, admissions, and run fast context lookups.
+// EngineCallbacks позволяет harnessd загружать события аудита, admissions и выполнять быстрый поиск контекста.
 type EngineCallbacks struct {
 	OnAudit         func(ctx context.Context, ev contracts.AuditEvent)
 	OnAdmission     func(ctx context.Context, adm contracts.Admission) error
@@ -67,17 +67,17 @@ type EngineCallbacks struct {
 
 var ticketRefRe = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
 
-// Engine processes canonical hookwire.Request messages deterministically.
+// Engine детерминированно обрабатывает канонические сообщения hookwire.Request.
 type Engine struct {
 	mu             sync.Mutex
 	scanner        *Scanner
 	policy         *PolicyEngine
-	sessions       map[string]*SessionBinding // keyed by cleaned real worktree path
-	pendingActions map[string]string          // correlation key -> actionID
+	sessions       map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
+	pendingActions map[string]string          // ключ корреляции -> actionID
 	cb             EngineCallbacks
 }
 
-// NewEngine constructs a ready-to-use Engine with secret scanner and CEL policy engine.
+// NewEngine создает готовый к работе Engine со сканером секретов и движком CEL-политик.
 func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 	scanner, err := NewScanner()
 	if err != nil {
@@ -96,14 +96,14 @@ func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 	}, nil
 }
 
-// SetAuditSpool attaches a durable AuditSpool for marker and fail-closed audit enforcement.
+// SetAuditSpool подключает надежный AuditSpool для маркеров и fail-closed контроля аудита.
 func (e *Engine) SetAuditSpool(spool *AuditSpool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cb.AuditSpool = spool
 }
 
-// RegisterSession registers (or updates) an active worktree SDD binding.
+// RegisterSession регистрирует (или обновляет) активную SDD-привязку worktree.
 func (e *Engine) RegisterSession(b SessionBinding) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -118,7 +118,7 @@ func (e *Engine) RegisterSession(b SessionBinding) {
 	e.sessions[key] = &b
 }
 
-// SessionsSnapshot returns all active registered sessions for SSE refresh propagation.
+// SessionsSnapshot возвращает все активные зарегистрированные сессии для распространения обновлений SSE.
 func (e *Engine) SessionsSnapshot() []SessionBinding {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -129,7 +129,7 @@ func (e *Engine) SessionsSnapshot() []SessionBinding {
 	return out
 }
 
-// MarkContextDelta records an incoming team context/spec update for a matching worktree session.
+// MarkContextDelta фиксирует входящее обновление командного контекста или спецификации для соответствующей сессии worktree.
 func (e *Engine) MarkContextDelta(worktreeRoot string, seq int64, summary string, specDrifted bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -147,13 +147,13 @@ func (e *Engine) MarkContextDelta(worktreeRoot string, seq int64, summary string
 	}
 }
 
-// Handle evaluates a single normalized hook request and emits redacted audit telemetry.
+// Handle оценивает один нормализованный запрос хука и отправляет отредактированную телеметрию аудита.
 func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Response {
 	start := time.Now()
 	sess := e.resolveSession(req.CWD, req.SessionID)
 	spool := e.cb.AuditSpool
 
-	// Fail-closed gate when unresolved pre-action markers or post-action audit gaps exist.
+	// Fail-closed блокировка при наличии неразрешенных pre-action маркеров или пробелов пост-аудита.
 	if spool != nil && (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventStop) {
 		if blocked, reason := spool.CheckGateBlocked(sess.SessionID); blocked {
 			return hookwire.Response{
@@ -241,7 +241,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			if resp.Decision == hookwire.DecisionAllow {
 				if _, err := spool.EnqueueEvent(auditEv); err != nil {
 					if markerActionID != "" {
-						// Clean up unused pre-action marker since we are denying before execution.
+						// Удалить неиспользованный pre-action маркер, так как действие отклоняется до выполнения.
 						_ = os.Remove(filepath.Join(spool.markersDir, markerActionID+".json"))
 						e.consumePendingAction(sess.SessionID, req.ToolCallID, req.ToolName)
 					}
@@ -646,7 +646,7 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 		refreshSessionFromDisk(s)
 		return s
 	}
-	// Check ancestor worktrees or .context/session.json on disk.
+	// Проверить родительские worktree или .context/session.json на диске.
 	for root, s := range e.sessions {
 		if strings.HasPrefix(key, root+string(filepath.Separator)) {
 			refreshSessionFromDisk(s)
@@ -661,7 +661,7 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 		e.sessions[key] = loaded
 		return loaded
 	}
-	// Default safe fallback: review (read-only) if no explicit SDD session was prepared.
+	// Безопасный режим по умолчанию: review (только чтение), если явная SDD-сессия не была подготовлена.
 	s := &SessionBinding{
 		SessionID:      firstNonEmpty(sessionID, uuid.NewString()),
 		ActorID:        "unknown",
@@ -673,8 +673,8 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 	return s
 }
 
-// refreshSessionFromDisk reloads mutable session metadata from .context/session.json
-// so phase switches or spec approvals take effect immediately without restarting harnessd.
+// refreshSessionFromDisk перезагружает изменяемые метаданные сессии из .context/session.json,
+// чтобы переключения фаз или утверждения спецификаций вступали в силу немедленно без перезапуска harnessd.
 func refreshSessionFromDisk(s *SessionBinding) {
 	if s == nil || s.WorktreeRoot == "" {
 		return

@@ -1,4 +1,4 @@
-// Package codex adapts OpenAI Codex CLI hooks.json (snake_case) payloads to hookwire.
+// Пакет codex адаптирует snake_case-payload из hooks.json OpenAI Codex CLI к формату hookwire.
 package codex
 
 import (
@@ -22,7 +22,7 @@ type rawPayload struct {
 	StopHookAct   bool           `json:"stop_hook_active"`
 }
 
-// ParseRequest decodes Codex CLI snake_case stdin JSON into hookwire.Request.
+// ParseRequest декодирует snake_case JSON из stdin Codex CLI в hookwire.Request.
 func ParseRequest(raw []byte, eventFlag string, cwd string) (hookwire.Request, error) {
 	var p rawPayload
 	if len(strings.TrimSpace(string(raw))) > 0 {
@@ -72,7 +72,7 @@ func mapEvent(flagEv, bodyEv string) hookwire.EventKind {
 	}
 }
 
-// FormatResponse converts a canonical verdict into Codex CLI stdout, stderr, and exit code.
+// FormatResponse преобразует канонический вердикт в stdout, stderr и код возврата Codex CLI.
 func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byte, stderr string, exitCode int) {
 	switch resp.Decision {
 	case hookwire.DecisionDeny, hookwire.DecisionContinue:

@@ -13,7 +13,7 @@ import (
 	"github.com/tmaxmax/go-sse"
 )
 
-// SSEState tracks the connection lifecycle of the live event stream.
+// SSEState отслеживает жизненный цикл подключения потока событий реального времени.
 type SSEState string
 
 const (
@@ -23,7 +23,7 @@ const (
 	SSEReconnecting SSEState = "reconnecting"
 )
 
-// SSEOptions configures StreamEvents reconnection and callbacks.
+// SSEOptions настраивает переподключение и обработчики StreamEvents.
 type SSEOptions struct {
 	Since          int64
 	InitialBackoff time.Duration
@@ -32,7 +32,7 @@ type SSEOptions struct {
 	OnState        func(SSEState, error)
 }
 
-// ListEventsOnce fetches backlog events from GET /api/v1/events?since=<n>&once=true.
+// ListEventsOnce загружает накопленные события из GET /api/v1/events?since=<n>&once=true.
 func (c *Client) ListEventsOnce(ctx context.Context, since int64) ([]contracts.Event, error) {
 	url := fmt.Sprintf("%s/api/v1/events?since=%d&once=true", strings.TrimRight(c.BaseURL, "/"), since)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -72,8 +72,8 @@ func (c *Client) ListEventsOnce(ctx context.Context, since int64) ([]contracts.E
 	return events, nil
 }
 
-// StreamEvents maintains a persistent SSE connection to GET /api/v1/events with
-// Last-Event-ID replay and exponential backoff until ctx is cancelled.
+// StreamEvents поддерживает постоянное SSE-соединение с GET /api/v1/events с
+// воспроизведением по Last-Event-ID и экспоненциальным backoff до отмены ctx.
 func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 	backoff := opts.InitialBackoff
 	if backoff <= 0 {

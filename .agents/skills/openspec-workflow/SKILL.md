@@ -1,48 +1,48 @@
 ---
 name: openspec-workflow
-description: Use when creating, updating, reconciling, implementing, or archiving an OpenSpec change in sdd-harness under openspec/changes/ or openspec/specs/.
+description: Используйте при создании, обновлении, сверке, реализации или архивации изменения OpenSpec в sdd-harness в каталогах openspec/changes/ или openspec/specs/.
 ---
 
-# OpenSpec lifecycle in sdd-harness
+# Жизненный цикл OpenSpec в sdd-harness
 
-Follow this workflow for every capability change in `sdd-harness`.
+Следуйте этому рабочему процессу для каждого изменения возможностей в `sdd-harness`.
 
-## 1. Author or inspect the change
+## 1. Создание или проверка изменения
 
-- Every capability change begins under `openspec/changes/<change-name>/` with:
-  - `proposal.md` (why, scope, precedence/overlap, approval status)
-  - `design.md` (architecture, boundaries, failure modes, rollout/rollback)
-  - `tasks.md` (ordered implementation and verification checklist)
-  - `specs/<capability>/spec.md` (delta requirements using `## ADDED Requirements`, `## MODIFIED Requirements`, or `## REMOVED Requirements`, each with `### Requirement:` and `#### Scenario:`)
-- Use `go run ./cmd/ctx spec validate --dir .` after creating or editing any OpenSpec document.
+- Каждое изменение возможностей начинается в `openspec/changes/<change-name>/` с файлов:
+  - `proposal.md` (обоснование, область охвата, приоритет/пересечения, статус утверждения)
+  - `design.md` (архитектура, границы, режимы отказов, план раскатки и отката)
+  - `tasks.md` (упорядоченный чеклист реализации и верификации)
+  - `specs/<capability>/spec.md` (дельта-требования с разделами `## ADDED Requirements`, `## MODIFIED Requirements` или `## REMOVED Requirements`, каждый с `### Requirement:` и `#### Scenario:`)
+- Запускайте `go run ./cmd/ctx spec validate --dir .` после создания или редактирования любого документа OpenSpec.
 
-## 2. Check approval and resolve conflicts before coding
+## 2. Проверка утверждения и разрешение конфликтов до написания кода
 
-- Do not write or modify production code in `cmd/` or `internal/` without an approved specification covering the capability.
-- Before editing code or archiving, inspect sibling directories in `openspec/changes/` for overlapping capability specs (for example, two changes touching `operator-tui` or `tui-cli`).
-- When two active changes conflict, do not implement both strategies or silently archive a conflict: clarify precedence, record owner approval and archive order in `proposal.md` / `review-evidence.md` / `tasks.md`, and mark any superseded change explicitly.
-- When observed code or test behavior diverges from an approved specification, resolve the specification first rather than silently adapting code or tests.
+- Не пишите и не изменяйте production-код в `cmd/` или `internal/` без утвержденной спецификации, покрывающей эту возможность.
+- Перед редактированием кода или архивацией проверьте соседние каталоги в `openspec/changes/` на пересекающиеся спецификации возможностей (например, два изменения, затрагивающие `operator-tui` или `tui-cli`).
+- Когда два активных изменения конфликтуют, не реализуйте обе стратегии и не архивируйте конфликт молча: уточните приоритет, зафиксируйте утверждение владельца и порядок архивации в `proposal.md` / `review-evidence.md` / `tasks.md`, а замененное изменение пометьте явно.
+- Если наблюдаемое поведение кода или тестов расходится с утвержденной спецификацией, сначала устраните расхождение в спецификации, а не молча подгоняйте код или тесты.
 
-## 3. Implement against the spec
+## 3. Реализация по спецификации
 
-- Keep every task in `tasks.md` traceable to concrete verification commands.
-- Never claim a manual or live-client check passed unless it was actually executed and observed; keep unverified cutover or migration gates open and explicitly documented.
-- Respect any staged migration or rollback boundary defined in `design.md` (for example, retaining a migration release until its export window completes).
+- Каждую задачу в `tasks.md` связывайте с конкретными командами проверки.
+- Никогда не утверждайте, что ручная проверка или проверка с живым клиентом пройдена, если она не была реально выполнена и пронаблюдена; оставляйте непроверенные этапы переключения (cutover) или миграции открытыми и явно документируйте их.
+- Соблюдайте любые поэтапные границы миграции или отката, заданные в `design.md` (например, сохранение миграционного релиза до завершения окна экспорта).
 
-## 4. Verify and archive
+## 4. Верификация и архивация
 
-Before archiving `<change-name>`:
-1. Confirm every `Scenario:` in `openspec/changes/<change-name>/specs/*/spec.md` has automated test coverage.
-2. Confirm every affected hook adapter (`pi-go`, `codex`, `agy`) has automated tests.
-3. Confirm all tasks in `openspec/changes/<change-name>/tasks.md` are checked `[x]` (do not archive changes with open delivery or migration gates).
-4. Run `make check` (`go vet ./...`, `go test -race ./...`, `make spec-validate`, `make opentui-test`).
-5. Archive in agreed dependency order with:
+Перед архивацией `<change-name>`:
+1. Убедитесь, что каждый `Scenario:` в `openspec/changes/<change-name>/specs/*/spec.md` покрыт автоматизированными тестами.
+2. Убедитесь, что каждый затронутый адаптер хуков (`pi-go`, `codex`, `agy`) имеет автоматизированные тесты.
+3. Убедитесь, что все задачи в `openspec/changes/<change-name>/tasks.md` отмечены как `[x]` (не архивируйте изменения с открытыми этапами поставки или миграции).
+4. Выполните `make check` (`go vet ./...`, `go test -race ./...`, `make spec-validate`, `make opentui-test`).
+5. Заархивируйте в согласованном порядке зависимостей командами:
    ```sh
    go run ./cmd/ctx spec archive <change-name> --dir .
    go run ./cmd/ctx spec validate --dir .
    ```
 
-## Style and hygiene
+## Стиль и гигиена
 
-- Use ordinary keyboard punctuation in specs, code, docs, and commits. Do not add decorative symbols or attribution trailers.
-- Never include raw credentials, tokens, PII, or raw session IDs in specs, review evidence, or test fixtures.
+- Используйте обычную клавиатурную пунктуацию в спецификациях, коде, документации и коммитах. Не добавляйте декоративные символы или attribution trailers.
+- Никогда не включайте сырые учетные данные, токены, PII или сырые идентификаторы сессий в спецификации, свидетельства ревью (review evidence) или тестовые фикстуры.

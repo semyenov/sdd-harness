@@ -1,9 +1,9 @@
 ## ADDED Requirements
-### Requirement: Independent reading windows
-Operators SHALL open read-only snapshots and keep reading windows when returning to the workspace.
-#### Scenario: Compare two sources
-- **WHEN** an operator opens two sources and enables comparison on a wide terminal
-- **THEN** both are visible, and narrowing the terminal shows the focused window
-#### Scenario: Return to work
-- **WHEN** an operator searches a window and returns to the workspace
-- **THEN** the draft remains intact and reopening the reader retains its search
+### Requirement: Независимые окна чтения
+Операторы SHALL открывать снимки только для чтения и сохранять окна чтения при возврате в рабочее пространство.
+#### Scenario: Сравнение двух источников
+- **WHEN** оператор открывает два источника и включает сравнение на широком терминале
+- **THEN** видны оба источника, а при сужении терминала отображается окно в фокусе
+#### Scenario: Возврат к работе
+- **WHEN** оператор выполняет поиск в окне чтения и возвращается в рабочее пространство
+- **THEN** черновик остается нетронутым, а повторное открытие окна чтения сохраняет его поиск

@@ -1,5 +1,5 @@
-// Package gitsource synchronizes allowlisted Markdown documentation and OpenSpec
-// specifications from Git repositories using the native git CLI.
+// Package gitsource синхронизирует разрешенную Markdown-документацию и спецификации OpenSpec
+// из Git-репозиториев с использованием нативного git CLI.
 package gitsource
 
 import (
@@ -17,15 +17,15 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// Config describes a registered Git repository source.
+// Config описывает зарегистрированный источник Git-репозитория.
 type Config struct {
 	RepoName  string   `json:"repo_name"`
 	LocalPath string   `json:"local_path"`
 	Branch    string   `json:"branch"`
-	Allowlist []string `json:"allowlist"` // e.g. ["AGENTS.md", "docs/", "openspec/"]
+	Allowlist []string `json:"allowlist"` // например ["AGENTS.md", "docs/", "openspec/"]
 }
 
-// SyncSummary reports files processed during one Git sync run.
+// SyncSummary сообщает о файлах, обработанных за один запуск синхронизации Git.
 type SyncSummary struct {
 	CommitSHA          string
 	SyncedFiles        int
@@ -34,9 +34,9 @@ type SyncSummary struct {
 	OwnershipConflicts int
 }
 
-// Sync reads allowlisted files at the target branch's exact commit_sha,
-// runs fail-closed secret scanning and PII redaction, persists versions in Postgres,
-// publishes to OpenViking viking://resources/{git,specs}/, and emits drift events.
+// Sync читает файлы из allowlist на точном commit_sha целевой ветки,
+// выполняет fail-closed сканирование секретов и маскирование PII, сохраняет версии в Postgres,
+// публикует в OpenViking viking://resources/{git,specs}/ и отправляет события дрейфа.
 func Sync(
 	ctx context.Context,
 	repo store.Repository,
@@ -283,7 +283,7 @@ func matchesAllowlist(rel string, allowlist []string) bool {
 	return false
 }
 
-// detectBaselineSpecSlug returns "<capability>" for canonical openspec/specs/<capability>/spec.md.
+// detectBaselineSpecSlug возвращает "<capability>" для канонического openspec/specs/<capability>/spec.md.
 func detectBaselineSpecSlug(rel string) string {
 	parts := strings.Split(rel, "/")
 	if len(parts) == 4 && parts[0] == "openspec" && parts[1] == "specs" && parts[3] == "spec.md" {
@@ -292,8 +292,8 @@ func detectBaselineSpecSlug(rel string) string {
 	return ""
 }
 
-// detectActiveSpecSlug returns "<capability>" for canonical openspec/specs/<capability>/spec.md
-// or active (non-archived) openspec/changes/<change>/specs/<capability>/spec.md when no baseline exists.
+// detectActiveSpecSlug возвращает "<capability>" для канонического openspec/specs/<capability>/spec.md
+// или активного (неархивного) openspec/changes/<change>/specs/<capability>/spec.md, если базовая спецификация отсутствует.
 func detectActiveSpecSlug(rel string, baselineSlugs map[string]bool) string {
 	if strings.HasPrefix(rel, "openspec/changes/archive/") {
 		return ""

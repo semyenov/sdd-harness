@@ -21,7 +21,7 @@ const (
 	maxMaterialBytes    = 120 * 1024
 )
 
-// ContextMaterial is a materialized document placed under .context/materials/.
+// ContextMaterial -- материализованный документ, размещенный в .context/materials/.
 type ContextMaterial struct {
 	Ref       string
 	Title     string
@@ -31,14 +31,14 @@ type ContextMaterial struct {
 	Body      string
 }
 
-// MaterialIndex associates automatically selected materials with the originating change.
+// MaterialIndex связывает автоматически выбранные материалы с исходным изменением.
 type MaterialIndex struct {
 	TaskDocPath string            `json:"task_doc_path"`
 	SpecSlug    string            `json:"spec_slug"`
 	Items       []ContextMaterial `json:"items"`
 }
 
-// BriefInput holds all inputs needed to materialize .context/ inside a worktree.
+// BriefInput содержит все входные данные, необходимые для материализации .context/ внутри worktree.
 type BriefInput struct {
 	WorktreeRoot string
 	SessionID    string
@@ -59,7 +59,7 @@ type BriefInput struct {
 	Materials    []ContextMaterial
 }
 
-// BriefResult summarizes the written .context/ files.
+// BriefResult суммирует записанные файлы .context/.
 type BriefResult struct {
 	BriefPath     string
 	SpecPath      string
@@ -70,7 +70,7 @@ type BriefResult struct {
 
 var nonSlugRe = regexp.MustCompile(`[^a-z0-9а-яё_-]+`)
 
-// ExtractMarkdownTOC parses headings via goldmark to build an L1 navigation TOC.
+// ExtractMarkdownTOC разбирает заголовки через goldmark для построения оглавления навигации уровня L1.
 func ExtractMarkdownTOC(markdown string) []contracts.TOCEntry {
 	src := []byte(markdown)
 	doc := goldmark.DefaultParser().Parse(text.NewReader(src))
@@ -115,8 +115,8 @@ func ExtractMarkdownTOC(markdown string) []contracts.TOCEntry {
 	return entries
 }
 
-// MaterializeContext writes .context/{brief.md,spec.md,materials/} inside the worktree
-// and registers .context/ in .git/info/exclude so git status remains clean.
+// MaterializeContext записывает .context/{brief.md,spec.md,materials/} внутри worktree
+// и регистрирует .context/ в .git/info/exclude, чтобы git status оставался чистым.
 func MaterializeContext(in BriefInput) (*BriefResult, error) {
 	if in.WorktreeRoot == "" {
 		return nil, fmt.Errorf("worktree root is required")
@@ -184,7 +184,7 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 		indexLines = append(indexLines, fmt.Sprintf("- `%s` -- %s (%d bytes, sha: `%s`)", filepath.ToSlash(relFile), m.Title, len(body), shortSHA(m.SHA256)))
 	}
 
-	// The ownership fields distinguish changes that share a checkout.
+	// Поля принадлежности позволяют различать изменения, использующие общий checkout.
 	index := MaterialIndex{TaskDocPath: in.TaskDocPath, SpecSlug: in.SpecSlug}
 	for _, item := range in.Materials {
 		if strings.HasPrefix(item.Ref, "linked-") {
@@ -254,7 +254,7 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 	}, nil
 }
 
-// EnsureGitExclude appends an entry to the repository or linked worktree's info/exclude file.
+// EnsureGitExclude добавляет запись в файл info/exclude репозитория или связанного worktree.
 func EnsureGitExclude(worktreeRoot, entry string) error {
 	excludePath, err := resolveGitExcludePath(worktreeRoot)
 	if err != nil || excludePath == "" {

@@ -1,5 +1,5 @@
-// Package contextpack assembles bounded, deduplicated task context packs
-// combining pinned URIs, approved team decisions, Postgres FTS, and OpenViking semantic search.
+// Пакет contextpack собирает ограниченные по бюджету, дедуплицированные пакеты контекста задачи,
+// объединяя закрепленные URI, утвержденные командные решения, Postgres FTS и семантический поиск OpenViking.
 package contextpack
 
 import (
@@ -20,7 +20,7 @@ const (
 	MaxAllowedBytes = 400 * 1024
 )
 
-// Request specifies inputs for hybrid task context assembly.
+// Request задает входные параметры для гибридной сборки контекста задачи.
 type Request struct {
 	Query                string   `json:"query,omitempty"`
 	SpecSlug             string   `json:"spec_slug,omitempty"`
@@ -30,7 +30,7 @@ type Request struct {
 	MaxBytes             int      `json:"max_bytes,omitempty"`
 }
 
-// MaterialItem represents one deduplicated document inside a ContextPack.
+// MaterialItem представляет один дедуплицированный документ внутри ContextPack.
 type MaterialItem struct {
 	MaterialID    string                `json:"material_id"`
 	Title         string                `json:"title"`
@@ -43,7 +43,7 @@ type MaterialItem struct {
 	BodyText      string                `json:"body_text"`
 }
 
-// Response is returned by POST /api/v1/context/pack and MCP sdd_get_context_pack.
+// Response возвращается эндпоинтом POST /api/v1/context/pack и MCP-инструментом sdd_get_context_pack.
 type Response struct {
 	Spec         *store.SpecRecord `json:"spec,omitempty"`
 	Materials    []MaterialItem    `json:"materials"`
@@ -51,8 +51,8 @@ type Response struct {
 	SemanticUsed bool              `json:"semantic_used"`
 }
 
-// Assemble merges pinned URIs, active team decisions, Postgres FTS hits, and best-effort
-// OpenViking semantic hits into a byte-budgeted, deduplicated context pack.
+// Assemble объединяет закрепленные URI, активные командные решения, результаты Postgres FTS и best-effort
+// семантические совпадения OpenViking в дедуплицированный пакет контекста с ограничением по байтам.
 func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publisher, req Request) (*Response, error) {
 	limit := req.Limit
 	if limit <= 0 {
@@ -89,7 +89,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
-	// Preload active confirmed + team materials indexed by VikingURI and ID for fast lookup.
+	// Предзагружаем активные материалы зон confirmed и team, индексируя по VikingURI и ID для быстрого поиска.
 	activeMats, err := repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
 	if err != nil {
 		return nil, err
@@ -144,7 +144,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		return true
 	}
 
-	// 1. Pinned URIs (highest priority).
+	// 1. Закрепленные URI (наивысший приоритет).
 	for _, u := range req.PinnedURIs {
 		u = strings.TrimSpace(u)
 		if m, ok := byURI[u]; ok {
@@ -152,7 +152,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
-	// 2. Approved team decisions (up to 3 slots so search hits still have room).
+	// 2. Утвержденные командные решения (до 3 слотов, чтобы оставалось место для результатов поиска).
 	if includeTeam {
 		teamCap := min(3, limit)
 		addedTeam := 0
@@ -171,7 +171,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		query = strings.TrimSpace(out.Spec.Slug + " " + out.Spec.Title)
 	}
 
-	// 3. Postgres FTS + exact-ID search.
+	// 3. Поиск Postgres FTS + точное совпадение по ID.
 	if query != "" && len(out.Materials) < limit {
 		if hits, err := repo.SearchMaterials(ctx, store.SearchQuery{
 			Query: query,
@@ -187,7 +187,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
-	// 4. Best-effort OpenViking semantic search (bge-m3).
+	// 4. Best-effort семантический поиск OpenViking (bge-m3).
 	if query != "" && ov != nil {
 		if searcher, ok := ov.(openviking.Searcher); ok {
 			semCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -204,8 +204,8 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 						tryAdd(m, "semantic", h.Score)
 						continue
 					}
-					// If OpenViking returned a directory L0/L1 file (.overview.md/.abstract.md),
-					// map it to active materials directly under that directory.
+					// Если OpenViking вернул файл директории L0/L1 (.overview.md/.abstract.md),
+					// сопоставляем его с активными материалами непосредственно в этой директории.
 					base := path.Base(uri)
 					if strings.HasPrefix(base, ".") {
 						prefix := strings.TrimSuffix(uri, base)

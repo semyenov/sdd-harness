@@ -17,7 +17,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store/dbgen"
 )
 
-// PGStore implements Repository backed by PostgreSQL 17 (pgx/v5 + LISTEN/NOTIFY).
+// PGStore реализует Repository поверх PostgreSQL 17 (pgx/v5 + LISTEN/NOTIFY).
 type PGStore struct {
 	pool           *pgxpool.Pool
 	q              *dbgen.Queries
@@ -25,15 +25,15 @@ type PGStore struct {
 	pinMu          sync.Mutex
 	activePins     map[string]int64
 	nextPinID      int64
-	beforeCommitFn func(ctx context.Context) error // test hook for pause/fault injection
+	beforeCommitFn func(ctx context.Context) error // тестовый хук для паузы и инъекции сбоев
 }
 
-// NewPGStore wraps an initialized pgxpool.Pool.
+// NewPGStore оборачивает инициализированный pgxpool.Pool.
 func NewPGStore(pool *pgxpool.Pool) *PGStore {
 	return &PGStore{pool: pool, q: dbgen.New(pool), activePins: make(map[string]int64)}
 }
 
-// Pool exposes the underlying pgxpool for River worker wiring.
+// Pool предоставляет базовый pgxpool для подключения воркеров River.
 func (s *PGStore) Pool() *pgxpool.Pool {
 	return s.pool
 }

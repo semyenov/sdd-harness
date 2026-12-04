@@ -2,84 +2,84 @@
 
 ## MODIFIED Requirements
 
-### Requirement: Charm v2 Interactive TUI Workbench, Adaptive Styling, and Command Palette
-The `ctx` CLI SHALL provide a `ctx tui` subcommand built in pure Go on the Charm v2 (`charm.land`) ecosystem (`charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `charm.land/glamour/v2`, `charm.land/huh/v2`) organized into three focused top-level workspaces (`[1] Work`, `[2] Team`, `[3] System`) with adaptive 4-tier dark/light theming driven by `tea.BackgroundColorMsg`, a single-line unified top bar that surfaces infrastructure badges only on degradation or drift, border-disciplined split panes using subtle dividers and left-rail focus indicators instead of nested full boxes, a minimal conflict-free core keymap, Glamour v2 Markdown rendering, Lip Gloss v2 composited floating overlays (`Ctrl+K` Command Palette with right-aligned shortcut hints and `w` Worktree Switcher), native terminal text selection (`tea.MouseModeNone`), responsive split-pane layout, and offline degraded mode.
+### Requirement: Интерактивная рабочая среда TUI на Charm v2, адаптивная стилизация и палитра команд
+CLI `ctx` SHALL предоставлять подкоманду `ctx tui`, написанную на чистом Go на базе экосистемы Charm v2 (`charm.land`: `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `charm.land/glamour/v2`, `charm.land/huh/v2`), организованную в три сфокусированных рабочих пространства верхнего уровня (`[1] Work`, `[2] Team`, `[3] System`) с адаптивной 4-уровневой темной/светлой темой на основе `tea.BackgroundColorMsg`, однострочной единой верхней панелью, отображающей бейджи инфраструктуры только при деградации или дрейфе, разделенными панелями с дисциплиной границ на основе тонких разделителей и левых индикаторов фокуса вместо вложенных полных рамок, минимальной бесконфликтной базовой раскладкой клавиш, рендерингом Markdown через Glamour v2, композитными всплывающими оверлеями Lip Gloss v2 (палитра команд `Ctrl+K` с выровненными по правому краю подсказками клавиш и переключатель worktree `w`), нативным выделением текста в терминале (`tea.MouseModeNone`), адаптивной двухпанельной компоновкой и автономным режимом деградации.
 
-#### Scenario: TUI starts cleanly with three workspaces, single-line quiet top bar, and native terminal mouse selection
-- **GIVEN** `control-plane` is healthy and a valid bearer token is supplied via `--token` or `CONTROL_PLANE_TOKEN`
-- **WHEN** the operator runs `ctx tui` in an interactive terminal and Bubble Tea v2 reports terminal size and background luminance
-- **THEN** the TUI renders a `tea.View` with `MouseMode == tea.MouseModeNone`, adaptive dark/light styling, a single-line unified top bar containing the three workspaces (`[1] Work`, `[2] Team`, `[3] System`) alongside active worktree, phase, and `online` (omitting redundant healthy DB/OpenViking pills and raw SSE sequence counters), border-disciplined split panes, and a compact footer that fits without truncation while never printing the raw bearer token
+#### Scenario: TUI чисто запускается с тремя рабочими пространствами, однострочной спокойной верхней панелью и нативным выделением мышью в терминале
+- **GIVEN** `control-plane` здоров и передан валидный bearer-токен через `--token` или `CONTROL_PLANE_TOKEN`
+- **WHEN** оператор запускает `ctx tui` в интерактивном терминале и Bubble Tea v2 сообщает размер терминала и яркость фона
+- **THEN** TUI отрисовывает `tea.View` с `MouseMode == tea.MouseModeNone`, адаптивной темной/светлой стилизацией, однострочной единой верхней панелью, содержащей три рабочих пространства (`[1] Work`, `[2] Team`, `[3] System`) вместе с активным worktree, фазой и статусом `online` (без избыточных здоровых бейджей БД/OpenViking и сырых счетчиков последовательности SSE), разделенными панелями с дисциплиной границ и компактной нижней панелью, которая помещается без обрезки, и при этом никогда не выводит сырой bearer-токен
 
-#### Scenario: Header surfaces concise alert pills only when degraded, offline, or drifted
-- **GIVEN** `control-plane` is unreachable, OpenViking is degraded, or the active worktree has `spec_drifted = true`
-- **WHEN** the TUI renders the header bar
-- **THEN** the header explicitly displays the relevant alert indicator (`offline`, `OV degraded`, `PG err`, or `DRIFT`) and remains fully functional for local SDD workflows when offline
+#### Scenario: Шапка отображает лаконичные бейджи тревоги только при деградации, офлайне или дрейфе
+- **GIVEN** `control-plane` недоступен, OpenViking деградировал или у активного worktree установлено `spec_drifted = true`
+- **WHEN** TUI отрисовывает верхнюю панель
+- **THEN** шапка явно отображает соответствующий индикатор тревоги (`offline`, `OV degraded`, `PG err` или `DRIFT`) и остается полностью работоспособной для локальных SDD-сценариев в офлайне
 
-#### Scenario: Core keymap avoids cross-workspace conflicts and Command Palette exposes secondary actions
-- **GIVEN** `ctx tui` is open on any of the three workspaces
-- **WHEN** the operator presses `1`-`3`, `w`, `a`, `n`, or opens `Ctrl+K` to search for a secondary action (such as `phase`, `checks`, `merge`, `archive`, or `default agent`)
-- **THEN** global shortcuts behave consistently across workspaces without conflicting key meanings, and `Ctrl+K` filters and executes matching lifecycle and admin actions via a Lip Gloss v2 composited overlay
+#### Scenario: Базовая раскладка клавиш избегает конфликтов между рабочими пространствами, а палитра команд предоставляет вторичные действия
+- **GIVEN** `ctx tui` открыт в любом из трех рабочих пространств
+- **WHEN** оператор нажимает `1`-`3`, `w`, `a`, `n` или открывает `Ctrl+K` для поиска вторичного действия (например, `phase`, `checks`, `merge`, `archive` или `default agent`)
+- **THEN** глобальные сочетания клавиш работают единообразно во всех рабочих пространствах без конфликтующих значений, а `Ctrl+K` фильтрует и выполняет подходящие действия жизненного цикла и администрирования через композитный оверлей Lip Gloss v2
 
-#### Scenario: Non-interactive terminal exits with guidance for ctx tui
-- **GIVEN** standard input or standard output is not attached to a TTY
-- **WHEN** `ctx tui` is invoked outside headless test mode
-- **THEN** `ctx tui` exits with a non-zero status and an error message directing the caller to scripted `ctx` subcommands
+#### Scenario: Неинтерактивный терминал завершается с подсказкой для ctx tui
+- **GIVEN** стандартный ввод или стандартный вывод не подключен к TTY
+- **WHEN** `ctx tui` вызывается вне headless-режима тестирования
+- **THEN** `ctx tui` завершается с ненулевым кодом возврата и сообщением об ошибке, направляющим вызывающего к сценарным подкомандам `ctx`
 
 ## ADDED Requirements
 
-### Requirement: Guided Next-Step Action Bar and Branch-Aware Active Change Resolution
-The `[1] Work` workspace and `ctx next` command SHALL share a deterministic next-step engine (`ctxclient.ComputeNextStep`) that resolves the active OpenSpec change from `session.SpecSlug`, then the active git branch/worktree name, then the most recently modified active change, and presents a single actionable **Next Step** executable with `Enter` in the TUI or `--run` in the CLI.
+### Requirement: Направляемая панель Next-Step и определение активного изменения с учетом ветки
+Рабочее пространство `[1] Work` и команда `ctx next` SHALL разделять детерминированный движок следующего шага (`ctxclient.ComputeNextStep`), который определяет активное изменение OpenSpec по `session.SpecSlug`, затем по имени активной git-ветки/worktree, затем по наиболее недавно измененному активному изменению, и представляет единственный действенный **Next Step**, выполняемый по `Enter` в TUI или по `--run` в CLI.
 
-#### Scenario: Active OpenSpec change resolves from branch or worktree name when SpecSlug is empty
-- **GIVEN** a repository with multiple active changes (`add-bubbletea-tui`, `next`) and a worktree on branch `feat/next` whose `.context/session.json` has an empty `spec_slug`
-- **WHEN** `[1] Work` or `ctx next` resolves the active change
-- **THEN** the system selects `openspec/changes/next` instead of alphabetically falling back to `add-bubbletea-tui`
+#### Scenario: Активное изменение OpenSpec определяется по имени ветки или worktree при пустом SpecSlug
+- **GIVEN** репозиторий с несколькими активными изменениями (`add-bubbletea-tui`, `next`) и worktree на ветке `feat/next`, в `.context/session.json` которого `spec_slug` пуст
+- **WHEN** `[1] Work` или `ctx next` определяет активное изменение
+- **THEN** система выбирает `openspec/changes/next` вместо алфавитного отката к `add-bubbletea-tui`
 
-#### Scenario: Next Step bar recommends and executes advancing from valid spec to implement phase
-- **GIVEN** an active worktree in `phase = spec` whose active OpenSpec change has authored content and passes `openspec.ValidateChange`
-- **WHEN** the operator views `[1] Work` and triggers the Next Step action (`Enter`)
-- **THEN** the Next Step bar displays advancing to `implement`, validates the OpenSpec change, switches `.context/session.json` to `phase = implement`, refreshes `.context/brief.md`, and updates the next recommendation to implementation
+#### Scenario: Панель Next Step рекомендует и выполняет переход от валидной спецификации к фазе implement
+- **GIVEN** активный worktree в `phase = spec`, чье активное изменение OpenSpec содержит написанный контент и проходит `openspec.ValidateChange`
+- **WHEN** оператор просматривает `[1] Work` и запускает действие Next Step (`Enter`)
+- **THEN** панель Next Step отображает переход в `implement`, валидирует изменение OpenSpec, переключает `.context/session.json` в `phase = implement`, обновляет `.context/brief.md` и обновляет следующую рекомендацию на реализацию
 
-#### Scenario: Spec drift takes top priority in the Next Step bar
-- **GIVEN** an active worktree flagged with `spec_drifted = true`
-- **WHEN** `ComputeNextStep` evaluates the worktree state
-- **THEN** the highest-priority Next Step is `sync_drift` prompting the operator to synchronize `.context/` before further edits
+#### Scenario: Дрейф спецификации имеет высший приоритет в панели Next Step
+- **GIVEN** активный worktree с флагом `spec_drifted = true`
+- **WHEN** `ComputeNextStep` оценивает состояние worktree
+- **THEN** шагом Next Step с наивысшим приоритетом является `sync_drift`, предлагающий оператору синхронизировать `.context/` до дальнейших правок
 
-### Requirement: One-Step Feature Start and Quick Worktree Switcher
-The system SHALL provide a single-step feature start workflow (`n` in `[1] Work` and `ctx start <slug>` in CLI) that accepts a feature name/slug (and optional short summary) to create a linked `feat/<slug>` worktree in `phase = spec` and scaffold a valid `openspec/changes/<slug>/` skeleton in one action, alongside a floating Quick Worktree Switcher (`w`) accessible from any workspace.
+### Requirement: Одношаговый запуск фичи и быстрый переключатель Worktree
+Система SHALL предоставлять одношаговый рабочий процесс запуска фичи (`n` в `[1] Work` и `ctx start <slug>` в CLI), принимающий имя/slug фичи (и опционально краткое описание) для создания связанного worktree `feat/<slug>` в `phase = spec` и генерации валидного каркаса `openspec/changes/<slug>/` за одно действие, а также всплывающий Quick Worktree Switcher (`w`), доступный из любого рабочего пространства.
 
-#### Scenario: One-step feature start creates worktree and valid OpenSpec change
-- **GIVEN** a git repository with `openspec/config.yaml`
-- **WHEN** the developer invokes `ctx start simplify-ux --why "Reduce workflow friction"` or submits the 1-step New Feature modal (`n`) in `[1] Work`
-- **THEN** the system creates the linked worktree `.worktrees/feat-simplify-ux` on branch `feat/simplify-ux` in `phase = spec` with `spec_slug = simplify-ux` and scaffolds `openspec/changes/simplify-ux/{proposal.md,design.md,tasks.md,specs/simplify-ux/spec.md}` passing `openspec.ValidateChange`
+#### Scenario: Одношаговый запуск фичи создает worktree и валидное изменение OpenSpec
+- **GIVEN** git-репозиторий с `openspec/config.yaml`
+- **WHEN** разработчик вызывает `ctx start simplify-ux --why "Reduce workflow friction"` или отправляет 1-шаговое модальное окно New Feature (`n`) в `[1] Work`
+- **THEN** система создает связанный worktree `.worktrees/feat-simplify-ux` на ветке `feat/simplify-ux` в `phase = spec` с `spec_slug = simplify-ux` и генерирует `openspec/changes/simplify-ux/{proposal.md,design.md,tasks.md,specs/simplify-ux/spec.md}`, проходящий `openspec.ValidateChange`
 
-#### Scenario: Quick Worktree Switcher changes active worktree without leaving current flow
-- **GIVEN** a repository with two or more linked worktrees
-- **WHEN** the operator presses `w`, selects another worktree, and presses `Enter`
-- **THEN** the TUI closes the floating switcher overlay, activates the selected worktree, reloads its local changes, git status, and checks plan, and updates the header and `[1] Work` view
+#### Scenario: Quick Worktree Switcher меняет активный worktree без выхода из текущего сценария
+- **GIVEN** репозиторий с двумя или более связанными worktree
+- **WHEN** оператор нажимает `w`, выбирает другой worktree и нажимает `Enter`
+- **THEN** TUI закрывает всплывающий оверлей переключателя, активирует выбранный worktree, перезагружает его локальные изменения, статус git и план проверок, а также обновляет шапку и представление `[1] Work`
 
-### Requirement: One-Key Default Agent Launch and Non-Secret Local UX Preferences
-The system SHALL persist non-secret developer UX preferences (`default_agent`, `control_plane_url`, `worktree_parent_dir`) in a local configuration file (`~/.config/sdd-harness/config.json`, overridable via `SDD_CONFIG_PATH`), launch the saved default agent in one keypress (`a`) without prompting a redundant picker modal, and NEVER persist bearer tokens or secrets to disk.
+### Requirement: Запуск агента по умолчанию одной клавишей и локальные UX-настройки без секретов
+Система SHALL сохранять несекретные UX-настройки разработчика (`default_agent`, `control_plane_url`, `worktree_parent_dir`) в локальном файле конфигурации (`~/.config/sdd-harness/config.json`, переопределяемом через `SDD_CONFIG_PATH`), запускать сохраненного агента по умолчанию одним нажатием (`a`) без лишнего модального окна выбора и MUST NOT сохранять bearer-токены или секреты на диск.
 
-#### Scenario: Pressing a launches the configured default agent immediately via tea.ExecProcess
-- **GIVEN** local preferences configure `default_agent = "codex"` (or built-in default `"agy"`)
-- **WHEN** the operator presses `a` on `[1] Work`
-- **THEN** `ctx tui` wires `harnessd` and git-excluded hooks and hands terminal control to the configured default agent via `tea.ExecProcess` immediately without opening an intermediate agent-selection modal
+#### Scenario: Нажатие a немедленно запускает настроенного агента по умолчанию через tea.ExecProcess
+- **GIVEN** локальные настройки задают `default_agent = "codex"` (или встроенное значение по умолчанию `"agy"`)
+- **WHEN** оператор нажимает `a` в `[1] Work`
+- **THEN** `ctx tui` подключает `harnessd` и исключенные из git хуки и немедленно передает управление терминалом настроенному агенту по умолчанию через `tea.ExecProcess` без открытия промежуточного модального окна выбора агента
 
-#### Scenario: Changing default agent via Command Palette persists preference without saving secrets
-- **GIVEN** `SDD_CONFIG_PATH` points to a temporary config path and `CONTROL_PLANE_TOKEN` is set in memory
-- **WHEN** the operator selects `Change Default Agent` in `Ctrl+K` and picks `pigo`
-- **THEN** the config file is written with `"default_agent": "pigo"`, subsequent `a` presses launch `pigo`, and the raw bearer token does not appear anywhere in the written config file
+#### Scenario: Смена агента по умолчанию через палитру команд сохраняет настройку без записи секретов
+- **GIVEN** `SDD_CONFIG_PATH` указывает на временный путь конфигурации, а `CONTROL_PLANE_TOKEN` установлен в памяти
+- **WHEN** оператор выбирает `Change Default Agent` в `Ctrl+K` и указывает `pigo`
+- **THEN** файл конфигурации записывается с `"default_agent": "pigo"`, последующие нажатия `a` запускают `pigo`, а сырой bearer-токен нигде не появляется в записанном файле конфигурации
 
-### Requirement: Unified Team and System Workspaces with Ergonomic CLI Entrypoints
-The `[2] Team` workspace SHALL unify pending governance review (`Proposals` and `Remote Specs` with a pending count badge on the tab) and `Context Search` while preserving RBAC and exact SHA-256 approval/rejection modals, `[3] System` SHALL host `Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit`, and `Sources`, and the `ctx` CLI SHALL default to launching `ctx tui` when invoked with no arguments in an interactive TTY while providing `ctx start`, `ctx next`, `ctx go`, and a unified default `CONTROL_PLANE_URL` (`http://127.0.0.1:8799`).
+### Requirement: Единые рабочие пространства Team и System с эргономичными точками входа CLI
+Рабочее пространство `[2] Team` SHALL объединять очередь ожидающего ревью управления (`Proposals` и `Remote Specs` со счетчиком ожидающих элементов на вкладке) и `Context Search` с сохранением RBAC и модальных окон утверждения/отклонения по точному SHA-256, `[3] System` SHALL размещать `Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit` и `Sources`, а CLI `ctx` SHALL по умолчанию запускать `ctx tui` при вызове без аргументов в интерактивном TTY, предоставляя при этом `ctx start`, `ctx next`, `ctx go` и единый URL по умолчанию `CONTROL_PLANE_URL` (`http://127.0.0.1:8799`).
 
-#### Scenario: Team tab displays pending governance count and unifies proposals, search, and remote specs
-- **GIVEN** two `pending` team proposals exist on `control-plane`
-- **WHEN** the operator opens `ctx tui` and switches to `[2] Team`
-- **THEN** the tab bar shows a pending count badge `[2] Team (2)`, `[2] Team` provides `Queue`, `Search`, and `Remote Specs` sub-views with Glamour rendering and admin SHA-256 approve/reject confirmation modals, and `[3] System` exposes `Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit`, and `Sources`
+#### Scenario: Вкладка Team отображает счетчик ожидающих элементов управления и объединяет предложения, поиск и удаленные спецификации
+- **GIVEN** в `control-plane` существуют два командных предложения в статусе `pending`
+- **WHEN** оператор открывает `ctx tui` и переключается на `[2] Team`
+- **THEN** панель вкладок показывает счетчик ожидающих элементов `[2] Team (2)`, `[2] Team` предоставляет подпредставления `Queue`, `Search` и `Remote Specs` с рендерингом Glamour и админскими модальными окнами подтверждения/отклонения по SHA-256, а `[3] System` предоставляет `Worktrees`, `Checks`, `Admissions`, `Live Events`, `Audit` и `Sources`
 
-#### Scenario: CLI provides ctx start, ctx next --json, ctx go, and unified default port without breaking legacy commands
-- **GIVEN** `ctx` is compiled with no `CONTROL_PLANE_URL` environment variable set
-- **WHEN** a user runs `ctx next --json` inside a worktree or inspects the default CLI configuration
-- **THEN** `ctx` uses `http://127.0.0.1:8799` as the default control-plane URL, `ctx next --json` outputs valid JSON describing the current `NextStep`, `ctx` with no args in non-TTY prints concise usage instead of hanging, and all existing subcommands (`status`, `sync`, `search`, `spec`, `proposal`, `worktree`, `chat`, `tui`) remain operational
+#### Scenario: CLI предоставляет ctx start, ctx next --json, ctx go и единый порт по умолчанию без поломки прежних команд
+- **GIVEN** `ctx` скомпилирован и переменная окружения `CONTROL_PLANE_URL` не задана
+- **WHEN** пользователь запускает `ctx next --json` внутри worktree или проверяет конфигурацию CLI по умолчанию
+- **THEN** `ctx` использует `http://127.0.0.1:8799` как URL `control-plane` по умолчанию, `ctx next --json` выводит валидный JSON с описанием текущего `NextStep`, вызов `ctx` без аргументов в не-TTY печатает краткую справку вместо зависания, а все существующие подкоманды (`status`, `sync`, `search`, `spec`, `proposal`, `worktree`, `chat`, `tui`) остаются работоспособными

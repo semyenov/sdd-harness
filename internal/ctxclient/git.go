@@ -14,7 +14,7 @@ import (
 
 const maxUntrackedPreviewBytes = 64 * 1024
 
-// GitFileStatus represents one entry from `git status --porcelain=v1`.
+// GitFileStatus представляет одну запись из `git status --porcelain=v1`.
 type GitFileStatus struct {
 	Code      string
 	Path      string
@@ -24,7 +24,7 @@ type GitFileStatus struct {
 	Unstaged  bool
 }
 
-// MergeTreeResult captures a read-only `git merge-tree --write-tree` conflict preview.
+// MergeTreeResult сохраняет результат предпросмотра конфликтов read-only команды `git merge-tree --write-tree`.
 type MergeTreeResult struct {
 	BaseRef string
 	HeadRef string
@@ -43,7 +43,7 @@ func runGit(ctx context.Context, dir string, args ...string) (string, string, er
 	return stdout.String(), stderr.String(), err
 }
 
-// GitCurrentBranch returns the current branch name or HEAD if detached.
+// GitCurrentBranch возвращает имя текущей ветки или HEAD в состоянии detached.
 func GitCurrentBranch(ctx context.Context, dir string) (string, error) {
 	out, stderr, err := runGit(ctx, dir, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
@@ -52,7 +52,7 @@ func GitCurrentBranch(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// GitHeadSHA returns the current HEAD commit SHA.
+// GitHeadSHA возвращает SHA текущего коммита HEAD.
 func GitHeadSHA(ctx context.Context, dir string) (string, error) {
 	out, stderr, err := runGit(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
@@ -61,7 +61,7 @@ func GitHeadSHA(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// GitStatus parses Git's NUL-delimited status so paths can be passed back to Git verbatim.
+// GitStatus разбирает вывод статуса Git с разделителем NUL, чтобы пути можно было передавать обратно в Git без искажений.
 func GitStatus(ctx context.Context, dir string) ([]GitFileStatus, error) {
 	out, stderr, err := runGit(ctx, dir, "status", "--porcelain=v1", "-z", "-uall")
 	if err != nil {
@@ -94,8 +94,8 @@ func GitStatus(ctx context.Context, dir string) ([]GitFileStatus, error) {
 	return items, nil
 }
 
-// GitDiff returns the unified diff for a tracked file (falling back to staged diff)
-// or a preview for an untracked file.
+// GitDiff возвращает unified diff для отслеживаемого файла (с откатом на staged diff)
+// или предпросмотр для неотслеживаемого файла.
 func GitDiff(ctx context.Context, dir, filePath string) (string, error) {
 	if strings.TrimSpace(filePath) == "" {
 		out, stderr, err := runGit(ctx, dir, "diff")
@@ -127,7 +127,7 @@ func GitDiff(ctx context.Context, dir, filePath string) (string, error) {
 		return staged, nil
 	}
 
-	// Fallback: untracked file preview.
+	// Фоллбэк: предпросмотр неотслеживаемого файла.
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return "", err
@@ -167,7 +167,7 @@ func GitDiff(ctx context.Context, dir, filePath string) (string, error) {
 	return b.String(), nil
 }
 
-// GitCommit stages files (all if stageAll is true, or explicit paths) and creates a commit.
+// GitCommit индексирует файлы (все при stageAll=true или явно указанные пути) и создает коммит.
 func GitCommit(ctx context.Context, dir string, stageAll bool, paths []string, message string) (string, error) {
 	msg := strings.TrimSpace(message)
 	if msg == "" {
@@ -190,7 +190,7 @@ func GitCommit(ctx context.Context, dir string, stageAll bool, paths []string, m
 	return GitHeadSHA(ctx, dir)
 }
 
-// GitMergeTreeCheck runs a read-only `git merge-tree --write-tree <base> HEAD` check.
+// GitMergeTreeCheck выполняет read-only проверку `git merge-tree --write-tree <base> HEAD`.
 func GitMergeTreeCheck(ctx context.Context, dir, baseRef string) (*MergeTreeResult, error) {
 	base := strings.TrimSpace(baseRef)
 	if base == "" {

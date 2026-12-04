@@ -2,59 +2,59 @@
 
 ## ADDED Requirements
 
-### Requirement: Task-Centric Home Screen, Stage Pipeline, and Predictable Navigation
-The `ctx tui` application SHALL open directly into a task-centric workspace displaying an always-visible list of active tasks and worktrees, an explicit SDD stage pipeline (`Task -> Spec -> Implement -> Verify -> Done`), contextual labeled actions for transitioning between stages, single-level workspace views (`Chat`, `Spec & Tasks`, `Files & Checks`), mouse click/scroll support, and predictable `Enter` behavior that acts on the focused element rather than invoking an unrelated global shortcut.
+### Requirement: Домашний экран, ориентированный на задачи, конвейер стадий и предсказуемая навигация
+Приложение `ctx tui` SHALL открываться непосредственно в рабочем пространстве, ориентированном на задачи, отображая всегда видимый список активных задач и worktree, явный конвейер стадий SDD (`Task -> Spec -> Implement -> Verify -> Done`), контекстные подписанные действия для переходов между стадиями, одноуровневые представления рабочего пространства (`Chat`, `Spec & Tasks`, `Files & Checks`), поддержку кликов и прокрутки мышью, а также предсказуемое поведение клавиши `Enter`, которая действует на сфокусированный элемент, а не вызывает несвязанную глобальную команду.
 
-#### Scenario: Opening TUI immediately shows active tasks, stages, and linked task badges
-- **GIVEN** a repository with one or more linked worktrees or tasks bound to task keys and SDD phases
-- **WHEN** the developer launches `ctx tui`
-- **THEN** the home screen displays all active tasks in the left rail with their stage badge, linked task key, checklist progress, and active worktree indicator alongside the stage pipeline bar and contextual actions
+#### Scenario: Открытие TUI сразу показывает активные задачи, стадии и бейджи связанных задач
+- **GIVEN** репозиторий с одним или несколькими связанными worktree или задачами, привязанными к ключам задач и SDD-фазам
+- **WHEN** разработчик запускает `ctx tui`
+- **THEN** домашний экран отображает все активные задачи в левой панели с их бейджем стадии, ключом связанной задачи, прогрессом чек-листа и индикатором активного worktree наряду с панелью конвейера стадий и контекстными действиями
 
-#### Scenario: Predictable keyboard and mouse navigation without hidden sub-tabs
-- **GIVEN** `ctx tui` is open on the Tasks workspace
-- **WHEN** the developer clicks a task in the left rail or selects it with arrow keys and presses `Enter`, or clicks between `Chat`, `Spec & Tasks`, and `Files & Checks`
-- **THEN** the TUI switches focus or activates the selected task/view directly without relying on `[` / `]` sub-tab cycling or triggering an unexpected global `Next Step`
+#### Scenario: Предсказуемая навигация с клавиатуры и мышью без скрытых подвкладок
+- **GIVEN** `ctx tui` открыт в рабочем пространстве Tasks
+- **WHEN** разработчик кликает по задаче в левой панели или выбирает ее стрелками и нажимает `Enter`, либо переключается кликами между `Chat`, `Spec & Tasks` и `Files & Checks`
+- **THEN** TUI напрямую переключает фокус или активирует выбранную задачу/представление, не полагаясь на циклическое переключение подвкладок `[` / `]` и не вызывая неожиданный глобальный `Next Step`
 
-### Requirement: Embedded In-TUI Agent Chat Without External Terminal Switch
-The `ctx tui` application MUST execute agent turns (`agy`, `codex`, `pigo`) inside an embedded `Chat` view with live streaming output, per-task conversation persistence, and cancellation support without suspending the TUI or forcing the developer into an external CLI chat session.
+### Requirement: Встроенный чат агента внутри TUI без переключения во внешний терминал
+Приложение `ctx tui` MUST выполнять ходы агента (`agy`, `codex`, `pigo`) внутри встроенного представления `Chat` с потоковым выводом в реальном времени, сохранением диалога по каждой задаче и поддержкой отмены без приостановки TUI и без принудительного перевода разработчика во внешнюю сессию CLI-чата.
 
-#### Scenario: Developer chats with agent inside TUI during spec and implementation
-- **GIVEN** an active task worktree in `ctx tui` and a configured agent CLI (`agy`, `codex`, or `pigo`)
-- **WHEN** the developer enters a prompt in the embedded `Chat` composer and submits it
-- **THEN** `ctx tui` prepares worktree hooks and MCP configs, streams agent response chunks and tool status directly into the `Chat` viewport without calling `tea.ExecProcess`, persists the conversation ID for the task, and refreshes local tasks/spec/git state upon completion
+#### Scenario: Разработчик общается с агентом внутри TUI во время спецификации и реализации
+- **GIVEN** активный worktree задачи в `ctx tui` и настроенный CLI агента (`agy`, `codex` или `pigo`)
+- **WHEN** разработчик вводит промпт во встроенном редакторе `Chat` и отправляет его
+- **THEN** `ctx tui` подготавливает хуки worktree и конфигурации MCP, потоково выводит фрагменты ответа агента и статус инструментов непосредственно во viewport `Chat` без вызова `tea.ExecProcess`, сохраняет идентификатор диалога для задачи и обновляет локальное состояние задач/спецификации/git по завершении
 
-#### Scenario: Developer switches views or cancels an active agent turn inside TUI
-- **GIVEN** an embedded agent turn is currently streaming in the `Chat` view
-- **WHEN** the developer switches to `Spec & Tasks` or `Files & Checks`, or triggers cancel
-- **THEN** the TUI remains responsive, preserves the streamed transcript across views, and cleanly terminates the child process on cancellation
+#### Scenario: Разработчик переключает представления или отменяет активный ход агента внутри TUI
+- **GIVEN** встроенный ход агента в данный момент потоково выполняется в представлении `Chat`
+- **WHEN** разработчик переключается на `Spec & Tasks` или `Files & Checks`, либо запускает отмену
+- **THEN** TUI остается отзывчивым, сохраняет потоковую стенограмму при переключении представлений и корректно завершает дочерний процесс при отмене
 
-### Requirement: Managed Multi-Repository Portfolio, Task Linkage, and Task Authoring
-The `ctx tui` application and `ctxclient` SHALL support managing an arbitrary configured set of repositories (`analytics`, `architecture`, and `code` roles), surfacing the describing task(s) bound to each repository in the workspace overview, creating or linking tasks inside any managed repository with explicit task linkage metadata, transliterating Cyrillic titles safely into valid slugs, and adding checklist items directly to `tasks.md`.
+### Requirement: Портфель управляемых репозиториев, привязка задач и создание задач
+Приложение `ctx tui` и `ctxclient` SHALL поддерживать управление произвольным настроенным набором репозиториев (роли `analytics`, `architecture` и `code`), отображать описывающую задачу (или задачи), привязанную к каждому репозиторию, в обзоре рабочего пространства, создавать или привязывать задачи внутри любого управляемого репозитория с явными метаданными привязки задачи, безопасно транслитерировать кириллические заголовки в валидные slug и добавлять пункты чек-листа непосредственно в `tasks.md`.
 
-#### Scenario: TUI lists managed repositories alongside each repository's describing task
-- **GIVEN** `UserConfig` or `.harness/workspace.json` configures multiple repositories across `analytics`, `architecture`, and `code` roles, each linked to a describing task
-- **WHEN** the developer opens `ctx tui`
-- **THEN** the left rail surfaces the managed repositories and their linked tasks with repository role tags, task keys, stage badges, and progress so the developer sees which task describes each repository
+#### Scenario: TUI выводит список управляемых репозиториев вместе с описывающей задачей каждого репозитория
+- **GIVEN** `UserConfig` или `.harness/workspace.json` настраивает несколько репозиториев в ролях `analytics`, `architecture` и `code`, каждый из которых привязан к описывающей задаче
+- **WHEN** разработчик открывает `ctx tui`
+- **THEN** левая панель отображает управляемые репозитории и их связанные задачи с тегами ролей репозиториев, ключами задач, бейджами стадий и прогрессом, чтобы разработчик видел, какая задача описывает каждый репозиторий
 
-#### Scenario: Creating a task with a Cyrillic title and external ticket linkage succeeds
-- **GIVEN** the developer opens the New Task modal in `ctx tui`
-- **WHEN** the developer enters a Cyrillic title, an optional external task key (such as `RISKINT-168`), and selects a managed repository (`code`, `analytics`, or `architecture`)
-- **THEN** `ctxclient` transliterates the title into a valid kebab-case slug, creates the task/OpenSpec structure in the selected repository, persists `task_key`, `task_repo_name`, `task_repo_role`, `task_repo_path`, and `task_doc_path` in `.context/session.json`, and displays the linked task immediately in the TUI
+#### Scenario: Создание задачи с кириллическим заголовком и привязкой к внешнему тикету завершается успешно
+- **GIVEN** разработчик открывает модальное окно New Task в `ctx tui`
+- **WHEN** разработчик вводит кириллический заголовок, опциональный внешний ключ задачи (например `RISKINT-168`) и выбирает управляемый репозиторий (`code`, `analytics` или `architecture`)
+- **THEN** `ctxclient` транслитерирует заголовок в валидный kebab-case slug, создает структуру задачи/OpenSpec в выбранном репозитории, сохраняет `task_key`, `task_repo_name`, `task_repo_role`, `task_repo_path` и `task_doc_path` в `.context/session.json` и немедленно отображает связанную задачу в TUI
 
-#### Scenario: Developer adds and toggles checklist items in tasks.md inside the TUI
-- **GIVEN** an active OpenSpec change displayed in the `Spec & Tasks` view
-- **WHEN** the developer triggers Add Task Item with a description and toggles a task item
-- **THEN** `ctx tui` appends the new `- [ ]` item to `tasks.md`, toggles completion state accurately, and updates the task progress counter in both the left rail and detail view
+#### Scenario: Разработчик добавляет и переключает пункты чек-листа в tasks.md внутри TUI
+- **GIVEN** активное OpenSpec-изменение отображается в представлении `Spec & Tasks`
+- **WHEN** разработчик вызывает Add Task Item с описанием и переключает пункт задачи
+- **THEN** `ctx tui` добавляет новый пункт `- [ ]` в `tasks.md`, точно переключает состояние выполнения и обновляет счетчик прогресса задач как в левой панели, так и в детальном представлении
 
-### Requirement: Guided Transition from Analytics/Architecture Task to Code Implementation
-The `ctx tui` application SHALL provide an explicit transition action that moves a task from task/spec authoring (including tasks created in `analytics` or `architecture` repositories) into active code implementation with validated OpenSpec artifacts and materialized task context.
+### Requirement: Направляемый переход от задачи analytics/architecture к реализации кода
+Приложение `ctx tui` SHALL предоставлять явное действие перехода, которое переводит задачу из этапа проработки задачи/спецификации (включая задачи, созданные в репозиториях `analytics` или `architecture`) в активную реализацию кода с провалидированными артефактами OpenSpec и материализованным контекстом задачи.
 
-#### Scenario: Transitioning an analytics or architecture task into code implementation
-- **GIVEN** a task created inside a configured `analytics` or `architecture` repository with linked task metadata and documentation
-- **WHEN** the developer invokes the transition to implementation from the TUI stage bar
-- **THEN** `ctx tui` creates or activates the corresponding linked worktree in the `code` repository, preserves the task linkage (`task_key`, `task_repo_role`, `task_doc_path`, `task_uri`) in `.context/session.json`, materializes the linked task document and available context pack into `.context/materials/`, and transitions the workspace ready for implementation inside the embedded chat
+#### Scenario: Перевод задачи analytics или architecture в реализацию кода
+- **GIVEN** задача, созданная внутри настроенного репозитория `analytics` или `architecture` с метаданными привязки задачи и документацией
+- **WHEN** разработчик вызывает переход к реализации из панели стадий TUI
+- **THEN** `ctx tui` создает или активирует соответствующий связанный worktree в репозитории `code`, сохраняет привязку задачи (`task_key`, `task_repo_role`, `task_doc_path`, `task_uri`) в `.context/session.json`, материализует связанный документ задачи и доступный пакет контекста в `.context/materials/` и переводит рабочее пространство в состояние готовности к реализации во встроенном чате
 
-#### Scenario: Transitioning a code task from spec phase to implement phase validates OpenSpec
-- **GIVEN** a code worktree in `phase = spec` with an active OpenSpec change
-- **WHEN** the developer triggers `Move to Implement` in the TUI stage bar
-- **THEN** `ctx tui` validates the OpenSpec change, blocks the transition with actionable issues if invalid, or switches `.context/session.json` to `phase = implement` and updates the stage pipeline when valid
+#### Scenario: Перевод кодовой задачи из фазы spec в фазу implement валидирует OpenSpec
+- **GIVEN** worktree кода в фазе `phase = spec` с активным OpenSpec-изменением
+- **WHEN** разработчик запускает `Move to Implement` на панели стадий TUI
+- **THEN** `ctx tui` валидирует OpenSpec-изменение, блокирует переход с указанием конкретных проблем при невалидности либо переключает `.context/session.json` в `phase = implement` и обновляет конвейер стадий при валидности

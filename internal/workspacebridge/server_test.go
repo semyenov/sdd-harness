@@ -387,3 +387,24 @@ func TestArchivedPinDoesNotBorrowOtherChange(t *testing.T) {
 		t.Fatalf("wrong pinned spec: %v", doc)
 	}
 }
+
+func TestBridgeLocalizedOperatorErrorsPreserveErrorCodes(t *testing.T) {
+	repo := repository(t)
+	s := newServer(t, Config{RepoDir: repo})
+	peer := connectTest(t, s, 1)
+	listed := resultAs[struct{ Tasks []ctxclient.WorkspaceTaskItem }](t, peer.call("tasks.list", nil))
+	taskID := listed.Tasks[0].ID
+
+	// Отсутствующий .harness/checks.json возвращает статус error с русскоязычным сообщением.
+	op := resultAs[operation](t, peer.call("checks.run", map[string]any{"task_id": taskID}))
+	res := peer.untilFinished(op.ID, nil)
+	if res.Status != "error" || !strings.Contains(res.Message, ".harness/checks.json") || !strings.Contains(res.Message, "не найден") {
+		t.Fatalf("unexpected missing checks.json outcome: %+v", res)
+	}
+
+	// Некорректный путь diff сохраняет код ошибки diff_failed и русскоязычное сообщение.
+	diffRes := peer.call("git.diff", map[string]any{"task_id": taskID, "path": "../escape"})
+	if diffRes.Error == nil || diffRes.Error.Code != "diff_failed" || !strings.Contains(diffRes.Error.Message, "Некорректный путь Git") {
+		t.Fatalf("unexpected invalid diff error: %+v", diffRes.Error)
+	}
+}

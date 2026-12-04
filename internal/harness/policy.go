@@ -12,7 +12,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
 )
 
-// PolicyRule defines a single declarative CEL deny rule evaluated on PreToolUse.
+// PolicyRule определяет одно декларативное правило запрета CEL, вычисляемое на PreToolUse.
 type PolicyRule struct {
 	Name   string `yaml:"name" json:"name"`
 	Expr   string `yaml:"expr" json:"expr"`
@@ -25,17 +25,17 @@ type compiledRule struct {
 	prg    cel.Program
 }
 
-// PolicyEngine enforces SDD phases, worktree boundaries, and custom CEL deny rules.
+// PolicyEngine контролирует фазы SDD, границы worktree и пользовательские правила запрета CEL.
 type PolicyEngine struct {
 	env   *cel.Env
 	rules []compiledRule
 }
 
-// ToolCheckInput describes a single PreToolUse call in the context of a bound SDD session.
+// ToolCheckInput описывает один вызов PreToolUse в контексте привязанной SDD-сессии.
 type ToolCheckInput struct {
 	Phase          contracts.SDDPhase
 	WorktreeRoot   string
-	PinnedSpecPath string // relative to worktree root, e.g. openspec/specs/auth/spec.md
+	PinnedSpecPath string // путь относительно корня worktree, например openspec/specs/auth/spec.md
 	ToolName       string
 	ToolArgs       map[string]any
 }
@@ -46,7 +46,7 @@ var (
 	reMutatingCmd    = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase)|\s>\s|\s>>\s)`)
 )
 
-// DefaultCELRules provides baseline CEL guardrails compiled into every PolicyEngine.
+// DefaultCELRules задает базовые защитные правила CEL, компилируемые в каждый PolicyEngine.
 func DefaultCELRules() []PolicyRule {
 	return []PolicyRule{
 		{
@@ -67,7 +67,7 @@ func DefaultCELRules() []PolicyRule {
 	}
 }
 
-// NewPolicyEngine compiles default and extra CEL rules.
+// NewPolicyEngine компилирует базовые и дополнительные правила CEL.
 func NewPolicyEngine(extraRules ...PolicyRule) (*PolicyEngine, error) {
 	env, err := cel.NewEnv(
 		cel.Variable("phase", cel.StringType),
@@ -98,7 +98,7 @@ func NewPolicyEngine(extraRules ...PolicyRule) (*PolicyEngine, error) {
 	return &PolicyEngine{env: env, rules: compiled}, nil
 }
 
-// Evaluate checks worktree path boundaries, destructive shell patterns, and CEL SDD rules.
+// Evaluate проверяет границы путей worktree, опасные шаблоны shell-команд и CEL-правила SDD.
 func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 	toolLower := strings.ToLower(strings.TrimSpace(in.ToolName))
 	isWrite := isWriteTool(toolLower)
@@ -183,7 +183,7 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 	return hookwire.Response{Decision: hookwire.DecisionAllow}
 }
 
-// resolveInsideWorktree ensures target stays inside root even across symlinks and non-existent leaf files.
+// resolveInsideWorktree гарантирует, что target остается внутри root даже через симлинки и для еще не созданных файлов.
 func resolveInsideWorktree(root, target string) (string, error) {
 	if root == "" {
 		return "", fmt.Errorf("worktree root is empty")
@@ -203,7 +203,7 @@ func resolveInsideWorktree(root, target string) (string, error) {
 	}
 	candidate = filepath.Clean(candidate)
 
-	// Walk upward until an existing ancestor can be resolved through symlinks.
+	// Подниматься вверх по дереву, пока не найдется существующий предок для разрешения симлинков.
 	resolved, err := resolvePathWithMissingLeaf(candidate)
 	if err != nil {
 		return "", err
@@ -276,8 +276,8 @@ func extractPath(args map[string]any) string {
 	return ""
 }
 
-// isAllowedAgentMetadataRead permits read-only file tools to inspect local CLI
-// MCP tool schema descriptors while rejecting writes, escapes, and sensitive files.
+// isAllowedAgentMetadataRead разрешает инструментам чтения файлов просматривать локальные дескрипторы
+// схем MCP-инструментов CLI, отклоняя запись, выход за границы и доступ к чувствительным файлам.
 func isAllowedAgentMetadataRead(target string) bool {
 	if !filepath.IsAbs(target) {
 		return false

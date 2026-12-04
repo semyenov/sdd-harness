@@ -1,27 +1,27 @@
-# Project Rules (sdd-harness)
+# Правила проекта (sdd-harness)
 
-## Interactive session startup
+## Старт интерактивной сессии
 
-On the first interactive turn in this repository or its worktrees, read `.agents/skills/sdd-harness/SKILL.md` and follow its read-only briefing procedure before continuing the user's request. Do not wait for a separate status request. Skip the greeting for scripted exact-output requests and subagent runs.
+На первом интерактивном ходе в этом репозитории или его worktree прочитайте `.agents/skills/sdd-harness/SKILL.md` и выполните его процедуру read-only брифинга перед тем, как переходить к запросу пользователя. Не ждите отдельного запроса статуса. Пропускайте приветствие для скриптовых запросов с точным форматом вывода и для запусков субагентов.
 
 ## Spec-Driven Development
 
-- Every capability change begins in `openspec/changes/<change-name>/` with `proposal.md`, `design.md`, `tasks.md`, and delta specs under `specs/<capability>/spec.md`.
-- Do not write or modify production code in `cmd/` or `internal/` without an approved specification covering the capability.
-- When behavior diverges from a specification, resolve the specification first rather than silently adapting code or tests.
+- Каждое изменение возможностей начинается в `openspec/changes/<change-name>/` с файлов `proposal.md`, `design.md`, `tasks.md` и дельта-спецификаций в `specs/<capability>/spec.md`.
+- Не пишите и не изменяйте production-код в `cmd/` или `internal/` без утвержденной спецификации, покрывающей эту возможность.
+- Если поведение расходится со спецификацией, сначала устраните расхождение в спецификации, а не молча подгоняйте код или тесты.
 
-## Architecture and Stack Invariants
+## Инварианты архитектуры и стека
 
-- First-party services, hooks, and CLI code are Go (`go 1.26+`, single `go.mod`). `ui/opentui/` is the approved exception for the optional OpenTUI presentation client and its build tooling. Do not introduce Node.js, TypeScript, or Python runtimes for first-party services or hooks.
-- HTTP API uses `github.com/danielgtaylor/huma/v2` (`humachi` + `huma/v2/sse`) for OpenAPI 3.1 and schema-validated contracts.
-- Primary database is PostgreSQL 17 (`pgvector/pgvector:pg17`) accessed via `jackc/pgx/v5`, `sqlc`, `pressly/goose/v3`, and `riverqueue/river`.
-- Shared hierarchical context is served via OpenViking (`viking://`); agents must never write directly into `viking://resources/` -- shared writes pass through `control-plane` governance (PII redaction, fail-closed secret scan, SHA-256 approval).
-- `cmd/harness-hook` MUST depend only on the Go standard library so hook invocations complete in under 5 ms. Heavy dependencies (`cel-go`, `gitleaks/v8/detect`, SSE client) live in `cmd/harnessd` and `cmd/control-plane`.
-- Git and worktree operations use the native `git` binary via `os/exec` with explicit argument slices (never shell interpolation and never `go-git` for worktrees or `merge-tree`).
+- Собственные сервисы, хуки и код CLI пишутся на Go (`go 1.26+`, единый `go.mod`). `ui/opentui/` -- утвержденное исключение для опционального клиента представления OpenTUI и инструментов его сборки. Не добавляйте среды выполнения Node.js, TypeScript или Python для собственных сервисов или хуков.
+- HTTP API использует `github.com/danielgtaylor/huma/v2` (`humachi` + `huma/v2/sse`) для OpenAPI 3.1 и контрактов с валидацией по схеме.
+- Основная база данных -- PostgreSQL 17 (`pgvector/pgvector:pg17`), доступ к ней осуществляется через `jackc/pgx/v5`, `sqlc`, `pressly/goose/v3` и `riverqueue/river`.
+- Общий иерархический контекст предоставляется через OpenViking (`viking://`); агенты никогда не должны писать напрямую в `viking://resources/` -- все записи в общий контекст проходят через governance-слой `control-plane` (маскирование PII, fail-closed сканирование секретов, утверждение по SHA-256).
+- `cmd/harness-hook` MUST зависеть только от стандартной библиотеки Go, чтобы вызовы хуков выполнялись быстрее 5 ms. Тяжелые зависимости (`cel-go`, `gitleaks/v8/detect`, SSE-клиент) находятся в `cmd/harnessd` и `cmd/control-plane`.
+- Операции с Git и worktree используют нативный бинарник `git` через `os/exec` с явными срезами аргументов (без shell-интерполяции и без `go-git` для worktree или `merge-tree`).
 
-## Security and Verification
+## Безопасность и верификация
 
-- Never log raw PII, credentials, Confluence PATs, or model prompts in ordinary logs or `audit_events`. Record hashes, identifiers, paths, and decisions only.
-- Secret detection is fail-closed: detected secrets block OpenViking ingestion and prompt submission.
-- Every hook adapter (`pi-go`, `codex`, `agy`) and every OpenSpec `Scenario:` must have automated tests before a change is archived.
-- Use ordinary keyboard punctuation in code, docs, and commits. Do not add decorative symbols or attribution trailers.
+- Никогда не логируйте сырые PII, учетные данные, Confluence PAT или промпты моделей в обычных логах или `audit_events`. Записывайте только хэши, идентификаторы, пути и принятые решения.
+- Обнаружение секретов работает в режиме fail-closed: найденные секреты блокируют загрузку в OpenViking и отправку промптов.
+- Каждый адаптер хуков (`pi-go`, `codex`, `agy`) и каждый OpenSpec `Scenario:` должны иметь автоматизированные тесты перед архивацией изменения.
+- Используйте обычную клавиатурную пунктуацию в коде, документации и коммитах. Не добавляйте декоративные символы или attribution trailers.

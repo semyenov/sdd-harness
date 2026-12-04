@@ -1,4 +1,4 @@
-// Package workspacebridge exposes local, task-scoped operations for the OpenTUI client.
+// Пакет workspacebridge предоставляет локальные операции в контексте задачи для клиента OpenTUI.
 package workspacebridge
 
 import (
@@ -121,7 +121,7 @@ func (s *Server) Serve(parent context.Context, input io.Reader, output io.Writer
 		}
 		var req request
 		if err := json.Unmarshal(reader.Bytes(), &req); err != nil || req.ID <= 0 {
-			return errors.New("invalid workspace request")
+			return errors.New("некорректный запрос рабочей области")
 		}
 		if !authorized {
 			var args struct{ Version int }
@@ -196,7 +196,7 @@ func (c *connection) start(req request, taskID, workDir string, duration time.Du
 			}
 		case context.DeadlineExceeded:
 			if result.Status != "ok" {
-				result = outcome{Status: "unknown", Message: "Operation timed out. Refresh the task before retrying."}
+				result = outcome{Status: "unknown", Message: "Время выполнения операции истекло. Обновите задачу перед повтором."}
 			}
 		}
 

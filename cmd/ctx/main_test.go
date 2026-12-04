@@ -55,13 +55,13 @@ func initCLITestRepo(t *testing.T) string {
 func TestCLINoArgsNonTTYPrintsConciseUsageAndUnifiedDefaultPort(t *testing.T) {
 	_ = initCLITestRepo(t)
 
-	// Default control-plane URL is unified to http://127.0.0.1:8799.
+	// URL control-plane по умолчанию унифицирован на http://127.0.0.1:8799.
 	var cli CLI
 	if got := cli.effectiveURL(); got != "http://127.0.0.1:8799" {
 		t.Fatalf("expected unified default URL http://127.0.0.1:8799, got %q", got)
 	}
 
-	// Non-TTY no-arg invocation prints concise usage cleanly without hanging.
+	// Вызов без аргументов в неинтерактивном режиме выводит краткую русскоязычную справку без зависания.
 	rPipe, wPipe, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -74,9 +74,41 @@ func TestCLINoArgsNonTTYPrintsConciseUsageAndUnifiedDefaultPort(t *testing.T) {
 		t.Fatalf("runCLI(no args non-TTY) returned error: %v", err)
 	}
 	out := stdout.String()
-	for _, want := range []string{"ctx start <slug>", "ctx next", "ctx go", "status, sync, search, spec, proposal, worktree, chat, tui"} {
+	for _, want := range []string{
+		"CLI разработчика sdd-harness",
+		"Быстрый старт:",
+		"Дополнительные команды:",
+		"ctx start <slug>",
+		"ctx next",
+		"ctx go",
+		"status, sync, search, spec, proposal, worktree, chat, tui",
+	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in non-TTY concise usage:\n%s", want, out)
+		}
+	}
+}
+
+func TestCLIHelpShowsRussianDescriptionsWithEnglishSubcommands(t *testing.T) {
+	_ = initCLITestRepo(t)
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"--help"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx --help returned error: %v", err)
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"CLI разработчика sdd-harness",
+		"start <slug>",
+		"next",
+		"status",
+		"worktree",
+		"tui",
+		"Базовый URL control-plane",
+		"Проверить активный worktree",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in ctx --help output:\n%s", want, out)
 		}
 	}
 }
@@ -91,29 +123,61 @@ func TestCLIStartNextJSONAndRunAdvance(t *testing.T) {
 		t.Fatalf("ctx start failed: %v\nstderr=%s", err, stderr.String())
 	}
 	wtDir := filepath.Join(repo, ".worktrees", "feat-simplify-ux")
-	if !strings.Contains(stdout.String(), "feat-simplify-ux") || !strings.Contains(stdout.String(), "openspec/changes/simplify-ux") {
+	if !strings.Contains(stdout.String(), "feat-simplify-ux") || !strings.Contains(stdout.String(), "openspec/changes/simplify-ux") || !strings.Contains(stdout.String(), "Далее:") {
 		t.Fatalf("unexpected ctx start output:\n%s", stdout.String())
 	}
 	if issues := openspec.ValidateChange(wtDir, "simplify-ux"); len(issues) > 0 {
 		t.Fatalf("ctx start produced invalid OpenSpec: %v", issues)
 	}
 
-	// 2. ctx next --json outputs valid NextStep JSON (write_spec right after scaffold).
+	// 2a. ctx next без --json выводит русскоязычные метки и описания при неизменной CLI-команде.
+	stdout.Reset()
+	stderr.Reset()
+	err = runCLI([]string{"next", "--dir", wtDir}, nil, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("ctx next failed: %v", err)
+	}
+	humanOut := stdout.String()
+	for _, want := range []string{
+		"Фаза:",
+		"Изменение: simplify-ux",
+		"Следующий: Открыть агента для написания спецификации (write_spec)",
+		"Причина:",
+		"Команда:   ctx go",
+	} {
+		if !strings.Contains(humanOut, want) {
+			t.Fatalf("expected %q in human-readable ctx next output:\n%s", want, humanOut)
+		}
+	}
+
+	// 2b. ctx next --json выводит валидный JSON NextStep с прежней схемой полей и стабильным id.
 	stdout.Reset()
 	stderr.Reset()
 	err = runCLI([]string{"next", "--dir", wtDir, "--json"}, nil, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("ctx next --json failed: %v", err)
 	}
+	var rawMap map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &rawMap); err != nil {
+		t.Fatalf("invalid raw JSON from ctx next --json: %v\nraw=%s", err, stdout.String())
+	}
+	for _, key := range []string{"id", "title", "reason", "phase", "change_name", "cli_command"} {
+		if _, ok := rawMap[key]; !ok {
+			t.Fatalf("expected JSON key %q in ctx next --json output: %v", key, rawMap)
+		}
+	}
 	var step ctxclient.NextStep
 	if err := json.Unmarshal(stdout.Bytes(), &step); err != nil {
 		t.Fatalf("invalid JSON from ctx next --json: %v\nraw=%s", err, stdout.String())
 	}
-	if step.ID != ctxclient.NextStepWriteSpec || step.ChangeName != "simplify-ux" || step.Phase != "spec" {
+	if step.ID != ctxclient.NextStepWriteSpec || step.ChangeName != "simplify-ux" || step.Phase != "spec" || step.CLICommand != "ctx go" {
 		t.Fatalf("unexpected NextStep JSON: %+v", step)
 	}
+	if !strings.Contains(step.Title, "спецификации") {
+		t.Fatalf("expected Russian NextStep title in JSON, got %q", step.Title)
+	}
 
-	// 3. Author design.md, then ctx next --run advances phase spec -> implement.
+	// 3. Заполняем design.md, затем ctx next --run переводит фазу spec -> implement.
 	if err := os.WriteFile(filepath.Join(wtDir, "openspec", "changes", "simplify-ux", "design.md"), []byte("# Design: Simplify UX\n\nAuthored content.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +192,7 @@ func TestCLIStartNextJSONAndRunAdvance(t *testing.T) {
 		t.Fatalf("expected phase=implement after ctx next --run, got %+v err=%v", sess, err)
 	}
 
-	// 4. Legacy subcommands remain operational (spec validate, worktree phase, go routing).
+	// 4. Существующие подкоманды продолжают работать (spec validate, worktree phase, маршрутизация go).
 	stdout.Reset()
 	stderr.Reset()
 	if err := runCLI([]string{"spec", "validate", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
@@ -148,7 +212,7 @@ func TestCLIStartNextJSONAndRunAdvance(t *testing.T) {
 		t.Fatalf("expected review phase, got %+v", sess2)
 	}
 
-	// Verify ctx go routes to ChatCmd (fails cleanly with invalid agent override).
+	// Проверяем, что ctx go маршрутизируется в ChatCmd (корректно отклоняет невалидного агента).
 	stdout.Reset()
 	stderr.Reset()
 	err = runCLI([]string{"go", "--dir", wtDir, "--agent", "invalid-agent", "--no-auto-d"}, nil, &stdout, &stderr)

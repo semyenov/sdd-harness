@@ -1,5 +1,5 @@
-// Package pigo adapts dimetron/pi-go shell hook stdin/stdout payloads to hookwire.
-// Verified against dimetron/pi-go internal/extension/hooks.go.
+// Пакет pigo адаптирует payload stdin/stdout shell-хуков dimetron/pi-go к формату hookwire.
+// Проверено по dimetron/pi-go internal/extension/hooks.go.
 package pigo
 
 import (
@@ -17,7 +17,7 @@ type rawPayload struct {
 	Data  map[string]any `json:"data"`
 }
 
-// ParseRequest converts pi-go's {"tool","data"} or {"event","data"} stdin JSON to hookwire.Request.
+// ParseRequest преобразует JSON из stdin pi-go вида {"tool","data"} или {"event","data"} в hookwire.Request.
 func ParseRequest(raw []byte, eventFlag string, cwd string) (hookwire.Request, error) {
 	var p rawPayload
 	if len(strings.TrimSpace(string(raw))) > 0 {
@@ -74,7 +74,7 @@ func mapEvent(flagEv, bodyEv string) hookwire.EventKind {
 	}
 }
 
-// FormatResponse converts a canonical verdict into pi-go stdout, stderr, and exit code.
+// FormatResponse преобразует канонический вердикт в stdout, stderr и код возврата pi-go.
 func FormatResponse(resp hookwire.Response) (stdout []byte, stderr string, exitCode int) {
 	switch resp.Decision {
 	case hookwire.DecisionDeny, hookwire.DecisionContinue:

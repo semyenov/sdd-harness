@@ -46,7 +46,7 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Atomic rollback leaves zero partial material, spec, event, or intent; retry commits exactly one of each.
+	// 1. Атомарный откат не оставляет частичного материала, спецификации, события или намерения; повтор фиксирует ровно по одному объекту каждого типа.
 	uri := "viking://resources/specs/pg-" + uuid.NewString()[:8] + "/spec.md"
 	slug := "pg-spec-" + uuid.NewString()[:8]
 	tKey := "pg-trans-" + uuid.NewString()
@@ -82,7 +82,7 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 		t.Fatalf("retry commit failed: %+v err=%v", res1, err)
 	}
 
-	// 2. Conflicting source B claim is rejected and recorded; explicit ownership transfer succeeds.
+	// 2. Конфликтующая заявка источника B отклоняется и записывается; явная передача владения завершается успешно.
 	if _, err := s.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "conflict-" + uuid.NewString(),
 		Material: store.UpsertMaterialInput{
@@ -97,7 +97,7 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 		t.Fatalf("expected recorded ownership conflict, got %v err=%v", conflicts, err)
 	}
 
-	// 3. audit.v1 atomic collision rollback in PostgreSQL.
+	// 3. Атомарный откат при коллизии audit.v1 в PostgreSQL.
 	prodID := uuid.NewString()
 	if err := s.ProvisionAuditProducer(ctx, prodID, actorID, true); err != nil {
 		t.Fatal(err)
@@ -115,23 +115,23 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Multi-event batch where evID2 is new and evID1 collides -> entire batch rolled back!
+	// Пакет из нескольких событий, где evID2 новое, а evID1 конфликтует -> весь пакет откатывается.
 	if _, err := s.InsertAuditV1Batch(ctx, prodID, actorID, []store.AuditV1EventItem{
 		{EventID: evID2, PayloadHash: h1, Event: baseEv},
 		{EventID: evID1, PayloadHash: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", Event: baseEv},
 	}); !errors.Is(err, store.ErrAuditCollision) {
 		t.Fatalf("expected ErrAuditCollision, got %v", err)
 	}
-	// Verify evID2 was rolled back (can still be inserted with a different hash now!).
+	// Проверить, что evID2 было откачено (его все еще можно вставить с другим хешем).
 	if _, err := s.InsertAuditV1Batch(ctx, prodID, actorID, []store.AuditV1EventItem{
 		{EventID: evID2, PayloadHash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", Event: baseEv},
 	}); err != nil {
 		t.Fatalf("expected evID2 to have been rolled back, got %v", err)
 	}
 
-	// 4. Commit-visibility ordering lock test (Task 3.1):
-	//    Pause Tx A after acquiring stream_state FOR UPDATE while Tx B attempts to append.
-	//    Tx B MUST block until Tx A commits, so B always receives a strictly higher cursor after A is visible!
+	// 4. Тест блокировки упорядочивания по видимости коммитов (Task 3.1):
+	//    Приостановить Tx A после захвата stream_state FOR UPDATE, пока Tx B пытается добавить событие.
+	//    Tx B ДОЛЖНА блокироваться до коммита Tx A, чтобы B всегда получала строго больший курсор после видимости A.
 	enteredA := make(chan struct{})
 	releaseA := make(chan struct{})
 	storeA := store.NewPGStore(pool)
@@ -167,7 +167,7 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 	case <-bDone:
 		t.Fatal("Tx B committed before paused Tx A; stream_state ordering lock did not serialize commit visibility")
 	case <-time.After(150 * time.Millisecond):
-		// Expected: Tx B is blocked waiting on stream_state FOR UPDATE held by Tx A.
+		// Ожидаемо: Tx B заблокирована в ожидании stream_state FOR UPDATE, удерживаемого Tx A.
 	}
 	close(releaseA)
 	wg.Wait()
@@ -178,7 +178,7 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 		t.Fatalf("expected evB.Seq > evA.Seq, got A=%d B=%d", evA.Seq, evB.Seq)
 	}
 
-	// 5. Recovery snapshot + lease protects retention boundary from concurrent pruning!
+	// 5. Снимок восстановления и аренда защищают границу хранения от параллельной обрезки.
 	meta, err := s.CreateRecoverySnapshot(ctx, actorID, "all", 10, 5*time.Minute, 15*time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 		t.Fatalf("handoff failed: %v", err)
 	}
 	defer releasePin()
-	// Even after releasing lease, active replay pin still protects cursor!
+	// Даже после освобождения аренды активное закрепление воспроизведения продолжает защищать курсор.
 	if err := s.ReleaseRecoveryLease(ctx, actorID, meta.SnapshotID, meta.LeaseToken); err != nil {
 		t.Fatal(err)
 	}

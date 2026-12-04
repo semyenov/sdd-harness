@@ -1,25 +1,25 @@
-# Proposal: Reliable Context Delivery
+# Предложение: Надежная доставка контекста
 
-Status: approved. Implementation authorized across all four slices (publication recovery, durable audit.v1, durable SSE/recovery.v1, scheduling reliability).
+Статус: одобрено. Реализация разрешена по всем четырем срезам (восстановление публикации, долговечный `audit.v1`, долговечный SSE/`recovery.v1`, надежность планирования).
 
-## Why
+## Зачем
 
-A source can be stored before its OpenViking publication succeeds, audit uploads can be discarded after failures, and the harness can checkpoint an SSE event before applying it. Periodic fanout and source registration also ignore enqueue errors. These windows can silently lose shared context, audit evidence, or drift notifications.
+Источник может быть сохранен до того, как завершится его публикация в OpenViking, выгрузки аудита могут отбрасываться после сбоев, а harness может сохранять чекпоинт SSE-события до его применения. Периодический fanout и регистрация источника также игнорируют ошибки постановки в очередь. Эти окна уязвимости могут приводить к тихой потере общего контекста, свидетельств аудита или уведомлений о дрейфе.
 
-## What Changes
+## Что меняется
 
-- Atomically record source versions, spec revisions, events and publication intents; assign explicit per-URI ownership and reconcile remote projections after uncertain publication outcomes.
-- Persist redacted harness audit events locally until the control-plane durably accepts them, with stable IDs for deduplication.
-- Checkpoint the harness SSE cursor only after required event effects are durable, and recover safely after restart or an unknown outcome.
-- Surface and retry source scheduling failures, including partial fanout, without duplicating successful work.
-- Add fault-injection and restart tests for every scenario, including PostgreSQL-backed integration coverage.
+- Атомарно записывать версии источников, ревизии спецификаций, события и намерения публикации; назначать явное владение по каждому URI и выполнять сверку удаленных проекций после неопределенных исходов публикации.
+- Локально сохранять отредактированные (redacted) события аудита harness до тех пор, пока `control-plane` долговечно не примет их, со стабильными идентификаторами для дедупликации.
+- Фиксировать курсор SSE в harness только после того, как необходимые эффекты события стали долговечными, и безопасно восстанавливаться после перезапуска или неизвестного исхода.
+- Выявлять и повторять сбои планирования источников, включая частичный fanout, без дублирования успешно поставленной работы.
+- Добавить тесты с инъекцией сбоев и перезапуском для каждого сценария, включая интеграционное покрытие с PostgreSQL.
 
-## Capabilities
+## Возможности (Capabilities)
 
-### Modified Capabilities
-- `team-context-hub`: source publication, scheduling, and audit ingestion reliability.
-- `remote-sdd-harness`: durable audit delivery and event cursor processing.
+### Изменяемые возможности
+- `team-context-hub`: надежность публикации источников, планирования и приема аудита.
+- `remote-sdd-harness`: долговечная доставка аудита и обработка курсора событий.
 
-## Non-Goals
+## Вне рамок (Non-Goals)
 
-No UI monolith, personal mail or chat feeds, extra trackers, new source types, changes to approval governance, or modifications to upstream OpenViking. This change does not promise exactly-once external delivery or recovery from permanent loss of the local state volume.
+Никакого UI-монолита, личной почты или чат-лент, дополнительных трекеров, новых типов источников, изменений в управлении одобрениями или модификаций upstream OpenViking. Это изменение не обещает внешнюю доставку строго один раз (exactly-once) или восстановление после безвозвратной потери локального тома состояния.

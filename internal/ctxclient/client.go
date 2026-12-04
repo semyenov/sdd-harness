@@ -1,6 +1,6 @@
-// Package ctxclient provides shared control-plane REST/SSE clients, native git
-// operations, OpenSpec workflow helpers, worktree management, and agent launch wiring
-// shared by one-shot ctx CLI commands and the interactive ctx tui workbench.
+// Пакет ctxclient предоставляет общие REST/SSE-клиенты control-plane, нативные операции git,
+// вспомогательные функции рабочего процесса OpenSpec, управление worktree и запуск агентов,
+// используемые разовыми командами ctx CLI и интерактивной средой ctx tui.
 package ctxclient
 
 import (
@@ -21,7 +21,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// APIError represents an HTTP >= 400 response from control-plane.
+// APIError представляет HTTP-ответ со статусом >= 400 от control-plane.
 type APIError struct {
 	StatusCode int
 	Body       string
@@ -31,20 +31,20 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, strings.TrimSpace(e.Body))
 }
 
-// IsStatus reports whether err wraps an APIError with the given HTTP status code.
+// IsStatus сообщает, оборачивает ли err ошибку APIError с указанным кодом статуса HTTP.
 func IsStatus(err error, code int) bool {
 	var ae *APIError
 	return errors.As(err, &ae) && ae.StatusCode == code
 }
 
-// Client is a typed HTTP client for control-plane REST and SSE endpoints.
+// Client -- типизированный HTTP-клиент для REST и SSE эндпоинтов control-plane.
 type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
 }
 
-// New creates a Client with a sensible default timeout.
+// New создает Client с разумным таймаутом по умолчанию.
 func New(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
@@ -60,7 +60,7 @@ func (c *Client) httpClient() *http.Client {
 	return &http.Client{Timeout: 20 * time.Second}
 }
 
-// DoJSON executes a JSON request against control-plane and returns the trimmed raw response body.
+// DoJSON выполняет JSON-запрос к control-plane и возвращает обрезанное от пробелов тело ответа.
 func (c *Client) DoJSON(ctx context.Context, method, path string, body any) ([]byte, error) {
 	if strings.TrimSpace(c.BaseURL) == "" {
 		return nil, errors.New("control-plane URL is empty")
@@ -101,21 +101,21 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, body any) ([]b
 	return bytes.TrimSpace(out), nil
 }
 
-// HealthStatus mirrors GET /health.
+// HealthStatus отражает ответ GET /health.
 type HealthStatus struct {
 	Status       string `json:"status"`
 	PostgresOK   bool   `json:"postgres_ok"`
 	OpenVikingOK bool   `json:"openviking_ok"`
 }
 
-// ActorInfo mirrors GET /api/v1/me.
+// ActorInfo отражает ответ GET /api/v1/me.
 type ActorInfo struct {
 	ID   string         `json:"id"`
 	Name string         `json:"name"`
 	Role contracts.Role `json:"role"`
 }
 
-// CreateProposalRequest is sent to POST /api/v1/proposals.
+// CreateProposalRequest отправляется в POST /api/v1/proposals.
 type CreateProposalRequest struct {
 	TaskUUID string                 `json:"task_uuid,omitempty"`
 	SpecID   string                 `json:"spec_id,omitempty"`
@@ -124,13 +124,13 @@ type CreateProposalRequest struct {
 	Body     string                 `json:"body"`
 }
 
-// SyncSourcesRequest is sent to POST /api/v1/sources/sync.
+// SyncSourcesRequest отправляется в POST /api/v1/sources/sync.
 type SyncSourcesRequest struct {
 	SourceName          string `json:"source_name,omitempty"`
 	RepublishOpenViking bool   `json:"republish_openviking,omitempty"`
 }
 
-// SyncSourcesResult mirrors POST /api/v1/sources/sync.
+// SyncSourcesResult отражает ответ POST /api/v1/sources/sync.
 type SyncSourcesResult struct {
 	Queued      bool `json:"queued"`
 	Republished int  `json:"republished,omitempty"`
@@ -263,7 +263,7 @@ func (c *Client) RejectProposal(ctx context.Context, id, expectedSHA256, reason 
 	return &out, nil
 }
 
-// BuildContextPack requests a hybrid deduplicated context pack from control-plane.
+// BuildContextPack запрашивает гибридный дедуплицированный пакет контекста у control-plane.
 func (c *Client) BuildContextPack(ctx context.Context, req contextpack.Request) (*contextpack.Response, error) {
 	raw, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/context/pack", req)
 	if err != nil {

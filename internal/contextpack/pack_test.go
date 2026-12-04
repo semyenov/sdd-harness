@@ -61,7 +61,7 @@ func TestAssembleMergesPinnedTeamFTSAndSemanticWithBudget(t *testing.T) {
 	ov := fakeSemanticOV{
 		hits: []openviking.SemanticHit{
 			{URI: "viking://resources/git/ri/semantic.md", Score: 0.88},
-			{URI: "viking://resources/git/analytics/RISKINT-168.md", Score: 0.75}, // duplicate of FTS
+			{URI: "viking://resources/git/analytics/RISKINT-168.md", Score: 0.75}, // дубликат из FTS
 		},
 	}
 

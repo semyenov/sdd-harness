@@ -24,7 +24,7 @@ import (
 	"github.com/tmaxmax/go-sse"
 )
 
-// DaemonConfig configures harnessd on the remote/Docker agent host.
+// DaemonConfig задает конфигурацию harnessd на удаленном или Docker-хосте агента.
 type DaemonConfig struct {
 	SocketPath      string
 	ControlPlaneURL string
@@ -34,7 +34,7 @@ type DaemonConfig struct {
 	StateDir        string
 }
 
-// Daemon runs the local Unix socket hook server, SSE subscriber, and durable audit uploader.
+// Daemon запускает локальный сервер хуков на Unix-сокете, подписчик SSE и надежный загрузчик аудита.
 type Daemon struct {
 	cfg     DaemonConfig
 	engine  *Engine
@@ -46,15 +46,15 @@ type Daemon struct {
 	lastSeq int64
 	cursor  CursorCheckpoint
 
-	// Fault-injection hooks for deterministic recovery and crash tests.
+	// Хуки инъекции сбоев для детерминированных тестов восстановления и падений.
 	beforeEffectFail          func(contracts.Event) error
 	beforeCheckpointFail      func(contracts.Event) error
 	beforeSnapshotInstallFail func() error
 	afterSnapshotInstallHook  func() error
 }
 
-// NewDaemon initializes a Daemon wired to control-plane with a restricted durable audit spool
-// and durable recovery.v1 SSE cursor checkpoint.
+// NewDaemon инициализирует Daemon, подключенный к control-plane, с защищенным надежным буфером аудита
+// и надежной контрольной точкой курсора SSE recovery.v1.
 func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	if logger == nil {
 		logger = slog.Default()
@@ -99,17 +99,17 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	return d, nil
 }
 
-// AuditSpool returns the daemon's durable audit spool.
+// AuditSpool возвращает надежный буфер аудита демона.
 func (d *Daemon) AuditSpool() *AuditSpool { return d.spool }
 
-// Cursor returns a copy of the daemon's current durable cursor checkpoint.
+// Cursor возвращает копию текущей надежной контрольной точки курсора демона.
 func (d *Daemon) Cursor() CursorCheckpoint {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.cursor
 }
 
-// SetFaultHooks installs optional failure hooks for crash/fault-injection tests.
+// SetFaultHooks устанавливает необязательные хуки сбоев для тестов падений и инъекции ошибок.
 func (d *Daemon) SetFaultHooks(
 	beforeEffect func(contracts.Event) error,
 	beforeCheckpoint func(contracts.Event) error,
@@ -122,15 +122,15 @@ func (d *Daemon) SetFaultHooks(
 	d.afterSnapshotInstallHook = afterInstall
 }
 
-// ConsumeSSEOnce runs one recovery.v1 SSE connection pass (exported for tests).
+// ConsumeSSEOnce выполняет один проход SSE-соединения recovery.v1 (экспортировано для тестов).
 func (d *Daemon) ConsumeSSEOnce(ctx context.Context, streamURL string) error {
 	return d.consumeSSEOnce(ctx, streamURL)
 }
 
-// Engine returns the underlying deterministic hook engine.
+// Engine возвращает базовый детерминированный движок хуков.
 func (d *Daemon) Engine() *Engine { return d.engine }
 
-// Start opens the Unix socket and launches SSE + audit background goroutines until ctx is cancelled.
+// Start открывает Unix-сокет и запускает фоновые горутины SSE и аудита до отмены ctx.
 func (d *Daemon) Start(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(d.cfg.SocketPath), 0o755); err != nil {
 		return err
@@ -218,7 +218,7 @@ func (d *Daemon) consumeSSEOnce(ctx context.Context, streamURL string) error {
 	cp := d.cursor
 	d.mu.Unlock()
 
-	// If a previous recovery installed state but crashed before handoff, attempt handoff first.
+	// Если предыдущее восстановление установило состояние, но упало до передачи управления, сначала попытаться завершить handoff.
 	if cp.RecoveryPending {
 		if err := d.CompleteRecoveryHandoff(ctx, false); err != nil {
 			var recErr *RecoveryError

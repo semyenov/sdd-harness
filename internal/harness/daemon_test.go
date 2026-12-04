@@ -26,10 +26,10 @@ func (noopOV) PutResource(context.Context, string, string, string, map[string]an
 	return nil
 }
 
-// TestTwoDevelopersLiveSSEDriftPropagation verifies the full E2E loop:
-// Dev A works in a bound worktree under harnessd; Dev B updates the pinned spec
-// in control-plane -> SSE pushes spec.updated -> harnessd updates Dev A's .context/brief.md
-// and injects drift notice on Dev A's next before_turn hook.
+// TestTwoDevelopersLiveSSEDriftPropagation проверяет полный сквозной (E2E) цикл:
+// Dev A работает в привязанном worktree под управлением harnessd; Dev B обновляет закрепленную спецификацию
+// в control-plane -> SSE отправляет spec.updated -> harnessd обновляет .context/brief.md для Dev A
+// и добавляет предупреждение о дрейфе при следующем хуке before_turn у Dev A.
 func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 	repo := store.NewMemoryStore()
 	scanner, err := harness.NewScanner()
@@ -58,7 +58,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 	defer cancel()
 
 	worktree := initTempGitRepo(t)
-	// Use a short directory in /tmp so the Unix socket stays under macOS's 104-byte sun_path limit.
+	// Использовать короткий каталог в /tmp, чтобы путь Unix-сокета укладывался в лимит sun_path 104 байта в macOS.
 	sockDir, err := os.MkdirTemp("/tmp", "sdd-h-*")
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 	errCh := make(chan error, 1)
 	go func() { errCh <- daemon.Start(ctx) }()
 
-	// Wait for socket to come up and SSE to subscribe.
+	// Дождаться поднятия сокета и подписки SSE.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
@@ -106,7 +106,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 
-	// Dev B updates the pinned spec -> control-plane appends spec.updated event.
+	// Dev B обновляет закрепленную спецификацию -> control-plane добавляет событие spec.updated.
 	_, _, _ = repo.UpsertSpec(ctx, "auth", "Auth Spec v2", "", "sha-v2")
 	_, _ = repo.AppendEvent(ctx, contracts.Event{
 		Kind:     contracts.EventSpecUpdated,
@@ -117,7 +117,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 		Payload:  map[string]any{"slug": "auth", "current_sha256": "sha-v2"},
 	})
 
-	// Wait for harnessd to materialize updated .context/brief.md with SPEC DRIFT warning.
+	// Дождаться, пока harnessd материализует обновленный .context/brief.md с предупреждением SPEC DRIFT.
 	briefPath := filepath.Join(worktree, ".context", "brief.md")
 	var briefText string
 	deadline = time.Now().Add(3 * time.Second)
@@ -132,7 +132,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 		t.Fatalf("expected SPEC DRIFT in .context/brief.md after SSE update, got:\n%s", briefText)
 	}
 
-	// Dev A's next before_turn receives the drift warning inline.
+	// Следующий before_turn у Dev A получает предупреждение о дрейфе напрямую.
 	resp := daemon.Engine().Handle(ctx, hookwire.Request{
 		Agent:  hookwire.AgentPiGo,
 		Event:  hookwire.EventBeforeTurn,
@@ -143,7 +143,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 		t.Fatalf("expected SPEC DRIFT in before_turn inject_context, got %+v", resp)
 	}
 
-	// Verify /health still 200 on control-plane.
+	// Проверить, что /health в control-plane по-прежнему возвращает 200.
 	hResp, err := http.Get(ts.URL + "/health")
 	if err != nil || hResp.StatusCode != http.StatusOK {
 		t.Fatalf("health failed: %v", err)

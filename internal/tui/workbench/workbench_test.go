@@ -155,7 +155,7 @@ func TestHomePreviewVsEnterAndTaskFollowThroughWithLateChecksAndTeamSystem(t *te
 		t.Fatalf("expected at least 2 tasks, got %d", len(m.tasks))
 	}
 
-	// Moving focus on Home previews without opening ScreenTask.
+	// Перемещение фокуса на главном экране показывает предпросмотр без открытия ScreenTask.
 	firstPreview := m.previewTaskID
 	pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.CurrentScreen() != ScreenHome {
@@ -165,7 +165,7 @@ func TestHomePreviewVsEnterAndTaskFollowThroughWithLateChecksAndTeamSystem(t *te
 		t.Fatalf("expected previewTaskID to move to another task")
 	}
 
-	// Find taskA and open it explicitly with Enter.
+	// Находим taskA и явно открываем ее по Enter.
 	var taskAID string
 	for _, it := range m.tasks {
 		if it.WorkDir == taskA.WorkDir {
@@ -186,22 +186,22 @@ func TestHomePreviewVsEnterAndTaskFollowThroughWithLateChecksAndTeamSystem(t *te
 	if !ok || originA.WorkDir != taskA.WorkDir {
 		t.Fatalf("unexpected active origin: %+v", originA)
 	}
-	// Verify pipeline and no embedded chat anywhere in the view.
+	// Проверяем 6-этапный конвейер и отсутствие встроенного чата в представлении.
 	v := strippedView(m)
-	if !strings.Contains(v, "[Spec] -> Approve -> Implement -> Verify -> Review -> Archive") {
+	if !strings.Contains(v, "[Спецификация] -> Утверждение -> Реализация -> Проверка -> Ревью -> Архив") {
 		t.Fatalf("expected 6-step pipeline in task detail:\n%s", v)
 	}
-	if strings.Contains(strings.ToLower(v), "message the agent") || strings.Contains(v, "[Send]") {
+	if strings.Contains(strings.ToLower(v), "message the agent") || strings.Contains(v, "[Send]") || strings.Contains(strings.ToLower(v), "сообщение агенту") || strings.Contains(v, "[Отправить]") {
 		t.Fatalf("rebuilt Go workbench must not contain embedded chat composer:\n%s", v)
 	}
 
-	// Reach Team and System without altering task binding; Esc restores originating focus.
+	// Переходим в "Команда" и "Система" без изменения привязки задачи; Esc восстанавливает исходный фокус.
 	m.top().FocusID = "tab:spec"
 	drainCmd(t, m, m.openTeam(TeamSpecs))
 	if m.CurrentScreen() != ScreenTeam {
 		t.Fatalf("expected ScreenTeam")
 	}
-	if !strings.Contains(strippedView(m), "[OFFLINE]") {
+	if !strings.Contains(strippedView(m), "[ОФЛАЙН]") {
 		t.Fatalf("expected explicit offline reason on Team screen")
 	}
 	pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -218,7 +218,7 @@ func TestHomePreviewVsEnterAndTaskFollowThroughWithLateChecksAndTeamSystem(t *te
 		t.Fatalf("expected return to ScreenTask from System")
 	}
 
-	// Start checks for taskA, navigate Back to Home and focus taskB BEFORE checks complete.
+	// Запускаем проверки для taskA, возвращаемся на главный экран и переводим фокус на taskB ДО завершения проверок.
 	checkCmd := m.runChecks(originA, -1)
 	if checkCmd == nil {
 		t.Fatalf("expected non-nil check command for taskA")
@@ -234,7 +234,7 @@ func TestHomePreviewVsEnterAndTaskFollowThroughWithLateChecksAndTeamSystem(t *te
 		}
 	}
 
-	// Deliver delayed check completion now.
+	// Доставляем отложенный результат проверок сейчас.
 	drainCmd(t, m, checkCmd)
 
 	entryA := m.entries[taskAID]
@@ -263,7 +263,7 @@ func TestPreflightBlocksUnsafeDiscoveryFallbackMissingBinAndPigoCallbacks(t *tes
 		Branch:     task.Branch,
 	}
 
-	// 1. Missing session.json (discovery-only fallback) MUST block handoff.
+	// 1. Отсутствие session.json (автообнаружение без явной привязки) ОБЯЗАНО блокировать запуск.
 	_ = os.Remove(filepath.Join(task.WorkDir, ".context", "session.json"))
 	fakeLookPath := func(name string) (string, error) {
 		switch name {
@@ -288,7 +288,7 @@ func TestPreflightBlocksUnsafeDiscoveryFallbackMissingBinAndPigoCallbacks(t *tes
 		}
 	}
 
-	// 2. Ambiguous / mismatched spec_slug in session.json MUST block launch.
+	// 2. Неоднозначный или несовпадающий spec_slug в session.json ОБЯЗАН блокировать запуск.
 	if err := ctxclient.SaveSessionBinding(task.WorkDir, harness.SessionBinding{
 		SessionID:    "sess-1",
 		WorktreeRoot: task.WorkDir,
@@ -305,17 +305,17 @@ func TestPreflightBlocksUnsafeDiscoveryFallbackMissingBinAndPigoCallbacks(t *tes
 		t.Fatalf("expected mismatched spec_slug to block launch, got: %+v", rep)
 	}
 
-	// 3. Valid explicit binding + fresh brief:
-	//    - codex installed + verified callbacks => Eligible
-	//    - agy missing binary => NOT eligible (missing binary reason)
-	//    - pigo installed => NOT eligible (lacks verified SessionStart/BeforeTurn callbacks!)
+	// 3. Корректная явная привязка + свежий brief:
+	//    - codex установлен + коллбэки подтверждены => Eligible
+	//    - бинарный файл agy отсутствует => NOT eligible (причина отсутствия файла)
+	//    - pigo установлен => NOT eligible (нет подтвержденных коллбэков SessionStart/BeforeTurn)
 	if err := ctxclient.SaveSessionBinding(task.WorkDir, harness.SessionBinding{
 		SessionID:              "sess-1",
 		WorktreeRoot:           task.WorkDir,
 		Phase:                  contracts.PhaseImplement,
 		SpecSlug:               task.Slug,
 		AgentConversationID:    "legacy-secret-ref",
-		AgentConversationOwner: "", // ownerless legacy reference must remain untouched
+		AgentConversationOwner: "", // устаревшая ссылка без владельца должна остаться нетронутой
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestPreflightBlocksUnsafeDiscoveryFallbackMissingBinAndPigoCallbacks(t *tes
 		t.Fatalf("expected pigo to be blocked due to missing SessionStart/BeforeTurn callbacks: %+v", byClient["pigo"])
 	}
 
-	// Verify ownerless legacy reference in .context/session.json was NEVER altered or deleted.
+	// Проверяем, что устаревшая ссылка без владельца в .context/session.json НЕ была изменена или удалена.
 	sessAfter, err := ctxclient.LoadSessionBinding(task.WorkDir)
 	if err != nil || sessAfter.AgentConversationID != "legacy-secret-ref" || sessAfter.AgentConversationOwner != "" {
 		t.Fatalf("legacy session reference was modified: %+v err=%v", sessAfter, err)
@@ -356,7 +356,7 @@ func TestLocalClientHandoffTerminalRestoreAndOriginRefreshOnExitAndFailure(t *te
 	taskA := createTestTask(t, repo, "Handoff A")
 	taskB := createTestTask(t, repo, "Handoff B")
 
-	// Prepare explicit session binding + fresh brief + legacy ownerless ref on taskA.
+	// Подготавливаем явную привязку сессии, свежий brief и устаревшую ссылку без владельца на taskA.
 	if err := ctxclient.SaveSessionBinding(taskA.WorkDir, harness.SessionBinding{
 		SessionID:              "sess-a",
 		WorktreeRoot:           taskA.WorkDir,
@@ -412,14 +412,14 @@ func TestLocalClientHandoffTerminalRestoreAndOriginRefreshOnExitAndFailure(t *te
 	}
 	originA := OriginFromItem(m.entries[taskAID].Item)
 
-	// Open chooser for taskA and try blocked agy first: must NOT call ExecProcess.
+	// Открываем окно выбора для taskA и пробуем заблокированный agy: ExecProcess НЕ должен вызываться.
 	drainCmd(t, m, m.openChooser(originA))
 	drainCmd(t, m, m.launchSelectedClient(originA, "agy"))
 	if execCalls.Load() != 0 {
 		t.Fatalf("unavailable client agy must not launch")
 	}
 
-	// Launch eligible codex with nonzero exit; verify terminal restored, no auto-retry, no prompt args, and originA refreshed.
+	// Запускаем доступный codex с ненулевым кодом выхода; проверяем восстановление терминала, отсутствие автоповтора, отсутствие аргументов промпта и обновление originA.
 	execExitErr = errors.New("exit status 2")
 	drainCmd(t, m, m.launchSelectedClient(originA, "codex"))
 	if execCalls.Load() != 1 {
@@ -431,20 +431,20 @@ func TestLocalClientHandoffTerminalRestoreAndOriginRefreshOnExitAndFailure(t *te
 	if len(lastCmdArgs) != 1 {
 		t.Fatalf("must not pass prompt/secret arguments to child process, got args=%v", lastCmdArgs)
 	}
-	if !strings.Contains(m.entries[taskAID].StatusNote, "exited with error") {
+	if !strings.Contains(m.entries[taskAID].StatusNote, "завершился с ошибкой") {
 		t.Fatalf("expected failure outcome attached to taskA, got %q", m.entries[taskAID].StatusNote)
 	}
 	if m.entries[taskBID].StatusNote != "" {
 		t.Fatalf("failure outcome leaked into taskB: %q", m.entries[taskBID].StatusNote)
 	}
 
-	// Launch again succeeding cleanly; verify session reference remains intact.
+	// Запускаем повторно со штатным завершением; проверяем, что ссылка сессии осталась нетронутой.
 	execExitErr = nil
 	drainCmd(t, m, m.launchSelectedClient(originA, "codex"))
 	if execCalls.Load() != 2 {
 		t.Fatalf("expected second explicit launch, got %d", execCalls.Load())
 	}
-	if !strings.Contains(m.entries[taskAID].StatusNote, "exited cleanly") {
+	if !strings.Contains(m.entries[taskAID].StatusNote, "завершился штатно") {
 		t.Fatalf("expected clean exit note on taskA, got %q", m.entries[taskAID].StatusNote)
 	}
 	sessAfter, err := ctxclient.LoadSessionBinding(taskA.WorkDir)
@@ -490,7 +490,7 @@ func TestGovernanceRolesStaleHashConflictSecretScanDraftAndSSEDedup(t *testing.T
 	repo := initTestRepo(t)
 	task := createTestTask(t, repo, "Gov Task")
 
-	// Member cannot approve specs.
+	// Участник с ролью member не может утверждать спецификации.
 	memberModel := New(Config{
 		RepoDir:         repo,
 		ControlPlaneURL: srv.URL,
@@ -509,11 +509,11 @@ func TestGovernanceRolesStaleHashConflictSecretScanDraftAndSSEDedup(t *testing.T
 	if approveCalls.Load() != 0 {
 		t.Fatalf("member must not be allowed to approve specs")
 	}
-	if !strings.Contains(memberModel.activeNotice(), "admin role") {
+	if !strings.Contains(memberModel.activeNotice(), "роль admin") {
 		t.Fatalf("expected admin role denial notice, got %q", memberModel.activeNotice())
 	}
 
-	// Admin hits 409 stale hash conflict -> refreshes specs and reports conflict.
+	// Администратор получает конфликт устаревшего хеша HTTP 409 -> обновляет спецификации и сообщает о конфликте.
 	adminModel := New(Config{
 		RepoDir:         repo,
 		ControlPlaneURL: srv.URL,
@@ -526,7 +526,7 @@ func TestGovernanceRolesStaleHashConflictSecretScanDraftAndSSEDedup(t *testing.T
 	drainCmd(t, adminModel, adminModel.refreshHealth())
 	drainCmd(t, adminModel, adminModel.openTeam(TeamSpecs))
 	drainCmd(t, adminModel, adminModel.approveRemoteSpec(specs[0]))
-	// Submit confirmation form.
+	// Отправляем форму подтверждения.
 	if adminModel.CurrentScreen() != ScreenForm {
 		t.Fatalf("expected confirmation form, got %s", adminModel.CurrentScreen())
 	}
@@ -537,10 +537,10 @@ func TestGovernanceRolesStaleHashConflictSecretScanDraftAndSSEDedup(t *testing.T
 	if !strings.Contains(adminModel.activeNotice(), "409") {
 		t.Fatalf("expected 409 conflict message, got %q", adminModel.activeNotice())
 	}
-	// Close confirm form after error so we can test proposal draft survival.
+	// Закрываем форму подтверждения после ошибки, чтобы проверить сохранение черновика предложения.
 	pressKey(t, adminModel, tea.KeyPressMsg{Code: tea.KeyEscape})
 
-	// Proposal draft survives secret scan rejection.
+	// Черновик предложения сохраняется при отклонении сканером секретов.
 	drainCmd(t, adminModel, adminModel.openCreateProposalForm())
 	form := adminModel.top().Form
 	form.Fields[0].Input.SetValue("Important ADR")
@@ -553,7 +553,7 @@ func TestGovernanceRolesStaleHashConflictSecretScanDraftAndSSEDedup(t *testing.T
 		t.Fatalf("proposal draft was lost after secret-scan rejection")
 	}
 
-	// SSE event refresh deduplicates by Seq and does NOT steal task focus.
+	// События SSE дедуплицируются по Seq и НЕ перехватывают фокус задачи.
 	pressKey(t, adminModel, tea.KeyPressMsg{Code: tea.KeyEscape})
 	pressKey(t, adminModel, tea.KeyPressMsg{Code: tea.KeyEscape})
 	var taskID string
@@ -565,7 +565,7 @@ func TestGovernanceRolesStaleHashConflictSecretScanDraftAndSSEDedup(t *testing.T
 	drainCmd(t, adminModel, adminModel.openTaskScreen(taskID, TabSpec))
 	ev := contracts.Event{Seq: 42, Kind: contracts.EventSpecUpdated, EntityID: "auth", Summary: "approved", CreatedAt: time.Now().UTC()}
 	_, _ = adminModel.Update(sseEventMsg{event: ev})
-	_, _ = adminModel.Update(sseEventMsg{event: ev}) // duplicate
+	_, _ = adminModel.Update(sseEventMsg{event: ev}) // дубликат
 	if len(adminModel.events) != 1 {
 		t.Fatalf("expected SSE deduplication to keep 1 event, got %d", len(adminModel.events))
 	}
@@ -586,14 +586,14 @@ func TestResponsiveLightDarkControlsFormOwnershipMainWorktreeGuardAndNativeSelec
 	defer m.Close()
 	drainCmd(t, m, m.discover(nil))
 
-	// Check wide (120) and narrow (60) in both dark and light modes with non-color cues.
+	// Проверяем широкий (120) и узкий (60) режимы в темной и светлой темах с не зависящими от цвета индикаторами.
 	for _, dark := range []bool{true, false} {
 		m.dark = dark
 		for _, w := range []int{120, 60} {
 			_, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 22})
 			screen, hits := m.RenderScreen()
 			plain := ansi.Strip(screen)
-			if !strings.Contains(plain, "[OFFLINE]") || !strings.Contains(plain, "[Commands Ctrl+K]") {
+			if !strings.Contains(plain, "[ОФЛАЙН]") || !strings.Contains(plain, "[Команды Ctrl+K]") {
 				t.Fatalf("missing non-color toolbar cues at width=%d dark=%t:\n%s", w, dark, plain)
 			}
 			if !strings.Contains(plain, "> ") {
@@ -605,7 +605,7 @@ func TestResponsiveLightDarkControlsFormOwnershipMainWorktreeGuardAndNativeSelec
 		}
 	}
 
-	// Native text selection toggle (F9) switches View().MouseMode cleanly.
+	// Переключатель нативного выделения текста (F9) корректно меняет View().MouseMode.
 	if m.View().MouseMode != tea.MouseModeCellMotion {
 		t.Fatalf("expected MouseModeCellMotion by default")
 	}
@@ -618,7 +618,7 @@ func TestResponsiveLightDarkControlsFormOwnershipMainWorktreeGuardAndNativeSelec
 		t.Fatalf("expected second F9 to restore mouse capture")
 	}
 
-	// Command palette returns focus to origin on Esc; form owns literal 'q', 'c', 'j', 'k'.
+	// Палитра команд возвращает фокус на исходный элемент по Esc; форма владеет буквальным вводом 'q', 'c', 'j', 'k'.
 	m.top().FocusID = "new-task"
 	pressKey(t, m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	if m.CurrentScreen() != ScreenPalette {
@@ -641,7 +641,7 @@ func TestResponsiveLightDarkControlsFormOwnershipMainWorktreeGuardAndNativeSelec
 	}
 	pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 
-	// Main worktree removal is guarded.
+	// Удаление основного worktree заблокировано.
 	var mainItem ctxclient.WorkspaceTaskItem
 	for _, it := range m.tasks {
 		if it.IsMain {
@@ -650,11 +650,11 @@ func TestResponsiveLightDarkControlsFormOwnershipMainWorktreeGuardAndNativeSelec
 	}
 	mainItem.IsMain = true
 	drainCmd(t, m, m.openRemoveWorktreeForm(mainItem))
-	if m.CurrentScreen() == ScreenForm || !strings.Contains(m.activeNotice(), "Cannot remove the main git worktree") {
+	if m.CurrentScreen() == ScreenForm || !strings.Contains(m.activeNotice(), "Нельзя удалить основной git worktree") {
 		t.Fatalf("main worktree removal must be blocked, got screen=%s notice=%q", m.CurrentScreen(), m.activeNotice())
 	}
 
-	// Linked worktree removal requires explicit confirmation before deleting.
+	// Удаление связанного worktree требует явного подтверждения перед удалением.
 	var linkedItem ctxclient.WorkspaceTaskItem
 	for _, it := range m.tasks {
 		if it.WorkDir == task.WorkDir {
@@ -667,5 +667,137 @@ func TestResponsiveLightDarkControlsFormOwnershipMainWorktreeGuardAndNativeSelec
 	}
 	if _, err := os.Stat(task.WorkDir); err != nil {
 		t.Fatalf("worktree removed before confirmation: %v", err)
+	}
+}
+
+// TestRussianLocalizationChromeAndDialogs проверяет сценарий OpenSpec operator-tui:
+// русскоязычный интерфейс Go Task Workbench при сохранении технических идентификаторов,
+// git-команд, путей файлов и горячих клавиш.
+func TestRussianLocalizationChromeAndDialogs(t *testing.T) {
+	repo := initTestRepo(t)
+	task := createTestTask(t, repo, "Локализация стенда")
+
+	m := New(Config{
+		RepoDir:      repo,
+		DisableSSE:   true,
+		NoAutoDaemon: true,
+	})
+	defer m.Close()
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	drainCmd(t, m, m.discover(nil))
+
+	var taskID string
+	for _, it := range m.tasks {
+		if it.WorkDir == task.WorkDir {
+			taskID = it.ID
+			break
+		}
+	}
+	if taskID == "" {
+		t.Fatal("тестовая задача не обнаружена")
+	}
+
+	// 1. Домашний экран: русские заголовки, кнопки, предпросмотр и сохраненные горячие клавиши.
+	homeView := strippedView(m)
+	for _, want := range []string{
+		"[ОФЛАЙН]",
+		"[Команда]",
+		"[Система]",
+		"[Команды Ctrl+K]",
+		"Задачи (",
+		"[Новая задача]",
+		"Предпросмотр:",
+		"Репозиторий:",
+		"Ветка:",
+		"Up/Down предпросмотр",
+		"F9 выделение",
+	} {
+		if !strings.Contains(homeView, want) {
+			t.Fatalf("домашний экран не содержит %q:\n%s", want, homeView)
+		}
+	}
+
+	// 2. Карточка задачи (вкладка "Спецификация и задачи" и вкладка "Файлы и проверки").
+	drainCmd(t, m, m.openTaskScreen(taskID, TabSpec))
+	specView := strippedView(m)
+	for _, want := range []string{
+		"[Назад Esc]",
+		"[Спецификация] -> Утверждение -> Реализация -> Проверка -> Ревью -> Архив",
+		"[Спецификация и задачи]",
+		"Файлы и проверки",
+		"Документы:",
+		"[Проверить изменение]",
+		"[Сменить фазу]",
+		"[Архивировать изменение]",
+		"Чек-лист (",
+	} {
+		if !strings.Contains(specView, want) {
+			t.Fatalf("карточка задачи (Спецификация и задачи) не содержит %q:\n%s", want, specView)
+		}
+	}
+
+	drainCmd(t, m, m.openTaskScreen(taskID, TabFiles))
+	filesView := strippedView(m)
+	for _, want := range []string{
+		"[Файлы и проверки]",
+		"[Полный diff]",
+		"[Зафиксировать изменения]",
+		"[Предпросмотр слияния]",
+		"Git status (файлов:",
+		"Проверки и верификация:",
+		".harness/checks.json",
+	} {
+		if !strings.Contains(filesView, want) {
+			t.Fatalf("карточка задачи (Файлы и проверки) не содержит %q:\n%s", want, filesView)
+		}
+	}
+
+	// 3. Палитра команд: русские названия команд и поиск по ключевым словам.
+	pressKey(t, m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	paletteView := strippedView(m)
+	for _, want := range []string{
+		"Палитра команд",
+		"Новая задача",
+		"Команда: Спецификации",
+		"Система: Состояние",
+		"Ввод фильтр",
+		"Esc назад",
+	} {
+		if !strings.Contains(paletteView, want) {
+			t.Fatalf("палитра команд не содержит %q:\n%s", want, paletteView)
+		}
+	}
+	pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	// 4. Диалог подтверждения архивации и окно выбора локального клиента.
+	origin := OriginFromItem(m.entries[taskID].Item)
+	drainCmd(t, m, m.openArchiveConfirm(origin))
+	confirmView := strippedView(m)
+	for _, want := range []string{
+		"Архивация изменения OpenSpec",
+		"openspec/specs/",
+		"[Архивировать изменение]",
+		"Enter отправить",
+		"Esc отмена",
+	} {
+		if !strings.Contains(confirmView, want) {
+			t.Fatalf("диалог подтверждения архивации не содержит %q:\n%s", want, confirmView)
+		}
+	}
+	pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	drainCmd(t, m, m.openChooser(origin))
+	chooserView := strippedView(m)
+	for _, want := range []string{
+		"Запуск локального интерактивного клиента",
+		"Поддерживаемые локальные клиенты:",
+		"Codex",
+		"Antigravity (agy)",
+		"Pi Go (pi-go)",
+		"Up/Down клиент",
+	} {
+		if !strings.Contains(chooserView, want) {
+			t.Fatalf("окно выбора клиента не содержит %q:\n%s", want, chooserView)
+		}
 	}
 }

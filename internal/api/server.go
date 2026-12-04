@@ -1,5 +1,5 @@
-// Package api builds the control-plane HTTP router using Huma v2 (humachi + huma/v2/sse)
-// with OpenAPI 3.1, RBAC, persistent SSE replay, and Streamable HTTP MCP (/mcp).
+// Пакет api строит HTTP-роутер control-plane на базе Huma v2 (humachi + huma/v2/sse)
+// с OpenAPI 3.1, RBAC, постоянным воспроизведением SSE и Streamable HTTP MCP (/mcp).
 package api
 
 import (
@@ -25,10 +25,10 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// SyncEnqueuer allows control-plane to trigger River unique jobs (or direct sync in tests).
+// SyncEnqueuer позволяет control-plane запускать уникальные задачи River (или прямую синхронизацию в тестах).
 type SyncEnqueuer func(ctx context.Context, sourceName string) error
 
-// Dependencies holds wired collaborators for the control-plane HTTP server.
+// Dependencies хранит подключенные зависимости для HTTP-сервера control-plane.
 type Dependencies struct {
 	Repo                store.Repository
 	OV                  openviking.Publisher
@@ -42,7 +42,7 @@ type Dependencies struct {
 
 type actorCtxKey struct{}
 
-// NewRouter constructs the complete chi.Router with Huma v2 OpenAPI 3.1, SSE, and /mcp.
+// NewRouter собирает полный chi.Router с Huma v2 OpenAPI 3.1, SSE и /mcp.
 func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
@@ -51,7 +51,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	cfg.Info.Description = "Shared Team Context Hub and Remote SDD Harness Control Plane"
 	humaAPI := humachi.New(r, cfg)
 
-	// Public health check.
+	// Публичная проверка работоспособности.
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "health",
 		Method:      http.MethodGet,
@@ -71,7 +71,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		}}, nil
 	})
 
-	// Auth + RBAC middleware on Huma operations under /api/.
+	// Middleware аутентификации и RBAC для операций Huma под /api/.
 	humaAPI.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
 		path := ctx.URL().Path
 		if !strings.HasPrefix(path, "/api/") {
@@ -107,7 +107,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		registerSSERoutes(humaAPI, deps)
 	}
 
-	// Mount Streamable HTTP MCP at /mcp with the same token auth.
+	// Монтируем Streamable HTTP MCP на /mcp с той же токен-аутентификацией.
 	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)
 	r.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		actor, err := authenticateRequest(req.Context(), deps.Repo, req.Header.Get("Authorization"), req.Header.Get("X-Workspace-Token"))
@@ -137,12 +137,12 @@ func actorFromCtx(ctx context.Context) *store.Actor {
 	return a
 }
 
-// ActorFromContext extracts the authenticated actor placed by Huma or HTTP auth middleware.
+// ActorFromContext извлекает аутентифицированного актора, помещенного middleware аутентификации Huma или HTTP.
 func ActorFromContext(ctx context.Context) *store.Actor {
 	return actorFromCtx(ctx)
 }
 
-// --- DTOs & Routes ---
+// --- DTO и маршруты ---
 
 type HealthBody struct {
 	Status       string `json:"status"`
@@ -482,8 +482,8 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 			"author":      pr.AuthorActorID,
 			"approved_by": pr.ReviewedBy,
 		}
-		// Publish to OpenViking BEFORE writing active material so a 502 never leaks
-		// an unapproved proposal into Postgres search.
+		// Публикуем в OpenViking ДО записи активного материала, чтобы ошибка 502
+		// никогда не привела к попаданию неутвержденного предложения в поиск Postgres.
 		if deps.OV != nil {
 			if err := deps.OV.PutResource(ctx, vikingURI, pr.Title, pr.BodyText, prov); err != nil {
 				return nil, huma.Error502BadGateway("publish to openviking failed", err)
@@ -693,8 +693,8 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 			if err != nil {
 				return nil, huma.Error500InternalServerError("list active materials failed", err)
 			}
-			// Deduplicate by VikingURI (preferring canonical openspec/specs/ and newest UpdatedAt)
-			// so OpenViking never receives back-to-back writes to the same URI.
+			// Дедуплицируем по VikingURI (отдавая приоритет каноническому openspec/specs/ и самому свежему UpdatedAt),
+			// чтобы OpenViking никогда не получал последовательные перезаписи одного и того же URI.
 			byURI := make(map[string]store.MaterialRecord, len(mats))
 			for _, m := range mats {
 				prev, exists := byURI[m.VikingURI]
@@ -883,7 +883,7 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 type EventsStreamInput struct {
 	Since       int64  `query:"since"`
 	LastEventID string `header:"Last-Event-ID"`
-	Once        bool   `query:"once"` // test helper: close stream after replaying backlog
+	Once        bool   `query:"once"` // вспомогательный флаг для тестов: закрыть поток после воспроизведения накопленных событий
 }
 
 func registerSSERoutes(api huma.API, deps Dependencies) {
@@ -907,7 +907,7 @@ func registerSSERoutes(api huma.API, deps Dependencies) {
 			defer cancelSub()
 		}
 
-		// Flush HTTP 200 SSE headers immediately so clients do not block on empty backlog.
+		// Сбрасываем заголовки HTTP 200 SSE немедленно, чтобы клиенты не блокировались на пустом списке событий.
 		if !in.Once {
 			if err := send(sse.Message{Comment: "connected"}); err != nil {
 				return

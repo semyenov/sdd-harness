@@ -1,9 +1,9 @@
-// Package contracts defines shared domain types across control-plane, harnessd, and CLI.
+// Пакет contracts определяет общие доменные типы для control-plane, harnessd и CLI.
 package contracts
 
 import "time"
 
-// Role governs access control in control-plane.
+// Role управляет контролем доступа в control-plane.
 type Role string
 
 const (
@@ -12,7 +12,7 @@ const (
 	RoleViewer Role = "viewer"
 )
 
-// SDDPhase governs what an agent is allowed to mutate during a session.
+// SDDPhase определяет, что агенту разрешено изменять в течение сессии.
 type SDDPhase string
 
 const (
@@ -21,7 +21,7 @@ const (
 	PhaseReview    SDDPhase = "review"
 )
 
-// ContextZone separates authoritative, team-approved, and private materials.
+// ContextZone разделяет авторитетные, утвержденные командой и приватные материалы.
 type ContextZone string
 
 const (
@@ -30,7 +30,7 @@ const (
 	ZonePrivate   ContextZone = "private"
 )
 
-// ExposureState controls whether a material is searchable and included in bundles.
+// ExposureState определяет, доступен ли материал для поиска и включения в бандлы.
 type ExposureState string
 
 const (
@@ -38,7 +38,7 @@ const (
 	ExposureRevoked ExposureState = "revoked"
 )
 
-// SpecStatus tracks approval lifecycle of a specification.
+// SpecStatus отслеживает жизненный цикл утверждения спецификации.
 type SpecStatus string
 
 const (
@@ -47,7 +47,7 @@ const (
 	SpecSuperseded SpecStatus = "superseded"
 )
 
-// ProposalKind classifies agent-submitted team knowledge proposals.
+// ProposalKind классифицирует предложения командных знаний, отправленные агентами.
 type ProposalKind string
 
 const (
@@ -56,7 +56,7 @@ const (
 	ProposalSpecDelta ProposalKind = "spec_delta"
 )
 
-// ProposalStatus tracks human review of a proposal.
+// ProposalStatus отслеживает ревью предложения человеком.
 type ProposalStatus string
 
 const (
@@ -66,7 +66,7 @@ const (
 	ProposalRejected   ProposalStatus = "rejected"
 )
 
-// EventKind identifies real-time SSE events emitted by control-plane.
+// EventKind идентифицирует SSE-события реального времени, генерируемые control-plane.
 type EventKind string
 
 const (
@@ -77,7 +77,7 @@ const (
 	EventAdmissionRecorded EventKind = "admission.recorded"
 )
 
-// TOCEntry represents a Markdown heading extracted for L1 navigation.
+// TOCEntry представляет заголовок Markdown, извлеченный для навигации L1.
 type TOCEntry struct {
 	Level int    `json:"level"`
 	Title string `json:"title"`
@@ -85,7 +85,7 @@ type TOCEntry struct {
 	Line  int    `json:"line"`
 }
 
-// Event is persisted in Postgres events and streamed over SSE.
+// Event сохраняется в таблице events Postgres и передается по SSE.
 type Event struct {
 	Seq       int64          `json:"seq"`
 	Kind      EventKind      `json:"kind"`
@@ -97,20 +97,20 @@ type Event struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
-// CheckStep defines a single deterministic check command in .harness/checks.json.
+// CheckStep определяет одну детерминированную команду проверки в .harness/checks.json.
 type CheckStep struct {
 	Name           string   `json:"name"`
 	Command        []string `json:"command"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
 }
 
-// ChecksPlan is loaded from .harness/checks.json inside a repository.
+// ChecksPlan загружается из .harness/checks.json внутри репозитория.
 type ChecksPlan struct {
 	MaxStopRetries int         `json:"max_stop_retries,omitempty"`
 	Steps          []CheckStep `json:"steps"`
 }
 
-// CheckResult records execution of one CheckStep.
+// CheckResult фиксирует результат выполнения одного CheckStep.
 type CheckResult struct {
 	Name       string `json:"name"`
 	Passed     bool   `json:"passed"`
@@ -119,7 +119,7 @@ type CheckResult struct {
 	Output     string `json:"output,omitempty"`
 }
 
-// Admission binds deterministic verification results to an exact spec and commit SHA.
+// Admission связывает результаты детерминированной верификации с конкретной спецификацией и SHA коммита.
 type Admission struct {
 	ID           string        `json:"id"`
 	SessionID    string        `json:"session_id"`
@@ -134,7 +134,7 @@ type Admission struct {
 	CreatedAt    time.Time     `json:"created_at"`
 }
 
-// AuditEvent is redacted hook telemetry uploaded by harnessd to control-plane.
+// AuditEvent -- это очищенная телеметрия аудита хуков, загружаемая harnessd в control-plane.
 type AuditEvent struct {
 	OccurredAt    time.Time `json:"occurred_at"`
 	ActorID       string    `json:"actor_id"`

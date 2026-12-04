@@ -1,25 +1,25 @@
-# Proposal: Improve the Go TUI Experience
+# Предложение: Улучшение пользовательского опыта Go TUI
 
-Status: implementation strategy superseded by approved change `rebuild-go-tui`. Migration export, local-client handoff safety, and regression contracts defined here remain carried forward by `rebuild-go-tui`.
+Статус: стратегия реализации заменена утвержденным изменением `rebuild-go-tui`. Экспорт при миграции, безопасность передачи управления локальному клиенту и регрессионные контракты, определенные здесь, сохраняются и переносятся в `rebuild-go-tui`.
 
-## Why
+## Зачем
 
-Operators need a clearer, more responsive terminal experience without losing the existing SDD, team governance, and worktree workflows. Crush offers useful high-level UX inspiration for discoverability, keyboard navigation, and feedback, but its source is not an implementation dependency or a template for this change.
+Операторам нужен более понятный и отзывчивый терминальный интерфейс без потери существующих рабочих процессов SDD, командного управления и работы с worktree. Crush дает полезные высокоуровневые UX-идеи в части обнаруживаемости действий, навигации с клавиатуры и обратной связи, однако его исходный код не является зависимостью реализации или шаблоном для данного изменения.
 
-## What Changes
+## Что изменяется
 
-- Improve the existing Go `ctx tui` with discoverable contextual actions, clear focus and progress feedback, responsive layout, and predictable cancellation and recovery.
-- Remove embedded chat from the Go TUI and hand off to an operator-selected supported local client instead; do not change OpenTUI or its chat.
-- Preserve task/worktree ownership, contextual handoff, existing SDD hooks and local and remote workflows, refresh on client exit, authorization, confirmations, and offline behavior.
-- Specify migration and regression tests, including unavailable clients and failed launches; record that this change is approved while retaining the coordination and migration gates before production implementation.
-- Specify independent implementation and review boundaries: no copying Crush FSL-licensed code or assets. Any proposal to fork Crush is outside this change and requires separate license review and approval before work begins.
+- Улучшить существующий Go `ctx tui` с помощью обнаруживаемых контекстных действий, понятной индикации фокуса и прогресса, адаптивной верстки, а также предсказуемой отмены и восстановления.
+- Удалить встроенный чат из Go TUI и вместо него передавать управление выбранному оператором поддерживаемому локальному клиенту; не изменять OpenTUI и его чат.
+- Сохранить привязку к задаче и worktree, контекстную передачу управления, существующие SDD-хуки, локальные и удаленные рабочие процессы, обновление состояния после выхода из клиента, авторизацию, подтверждения и работу в офлайн-режиме.
+- Задать тесты миграции и регрессии, включая недоступные клиенты и сбои запуска; зафиксировать, что это изменение утверждено, при сохранении координационных и миграционных ограничений до начала промышленной реализации.
+- Задать границы независимой реализации и ревью: никакого копирования кода или ресурсов Crush под лицензией FSL. Любое предложение по форку Crush выходит за рамки этого изменения и требует отдельного лицензионного анализа и утверждения до начала работ.
 
-## Capabilities
+## Возможности (Capabilities)
 
-### Modified Capabilities
-- `operator-tui`: operator interaction, workflow continuity, accessibility and responsiveness.
-- `tui-cli`: existing navigation, local discovery and interactive agent handoff remain available.
+### Изменяемые возможности
+- `operator-tui`: взаимодействие с оператором, непрерывность рабочих процессов, доступность и адаптивность.
+- `tui-cli`: сохранение существующей навигации, локального обнаружения и интерактивной передачи управления агенту.
 
-## Non-Goals
+## Вне рамок
 
-No fork or incorporation of Crush code, assets, or branding; no replacement of the Go TUI with OpenTUI; no control-plane API, agent adapter, governance, or scripted CLI redesign; no UI monolith, personal mail/chat feeds, or extra trackers. This is a specification only, not a production implementation.
+Никакого форка или включения кода, ресурсов или брендинга Crush; никакой замены Go TUI на OpenTUI; никакого пересмотра API `control-plane`, адаптеров агентов, механизмов управления (governance) или скриптового CLI; никакого монолитного UI, личной почты/чат-лент или дополнительных трекеров. Данный документ является только спецификацией, а не промышленной реализацией.

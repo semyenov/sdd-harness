@@ -74,21 +74,21 @@ func setupTestServer(t *testing.T) (*httptest.Server, *store.MemoryStore, *fakeO
 func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 	ts, _, ov, _ := setupTestServer(t)
 
-	// OpenAPI 3.1 spec served cleanly.
+	// Спецификация OpenAPI 3.1 отдается корректно.
 	resp, err := http.Get(ts.URL + "/openapi.json")
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 on /openapi.json, got %v %v", resp, err)
 	}
 	_ = resp.Body.Close()
 
-	// Missing auth -> 401.
+	// Отсутствие аутентификации -> 401.
 	resp, err = http.Get(ts.URL + "/api/v1/me")
 	if err != nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 without token, got %d", resp.StatusCode)
 	}
 	_ = resp.Body.Close()
 
-	// Viewer mutation -> 403.
+	// Мутация от viewer -> 403.
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals", strings.NewReader(`{"title":"t","body":"b"}`))
 	req.Header.Set("Authorization", "Bearer tok-viewer")
 	req.Header.Set("Content-Type", "application/json")
@@ -98,7 +98,7 @@ func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// Member creates proposal (not yet in OpenViking).
+	// Участник создает предложение (еще не опубликовано в OpenViking).
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals", strings.NewReader(`{"kind":"decision","title":"Use PG17","body":"We standardize on PostgreSQL 17."}`))
 	req.Header.Set("Authorization", "Bearer tok-member")
 	req.Header.Set("Content-Type", "application/json")
@@ -115,7 +115,7 @@ func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 		t.Fatal("pending proposal must NOT be published to OpenViking before admin approval")
 	}
 
-	// Stale SHA approval -> 409.
+	// Утверждение с устаревшим SHA -> 409.
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/approve", strings.NewReader(`{"expected_sha256":"00000000deadbeef"}`))
 	req.Header.Set("Authorization", "Bearer tok-admin")
 	req.Header.Set("Content-Type", "application/json")
@@ -125,7 +125,7 @@ func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// Exact SHA approval -> 200 + published to viking://resources/team/decisions/.
+	// Утверждение с точным SHA -> 200 + публикация в viking://resources/team/decisions/.
 	body, _ := json.Marshal(map[string]string{"expected_sha256": pr.BlobSHA256})
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/approve", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer tok-admin")
@@ -140,7 +140,7 @@ func TestOpenAPIAndRBACAndProposalApproval(t *testing.T) {
 		t.Fatalf("expected approved proposal in OpenViking %s, got exists=%v", expectedURI, exists)
 	}
 
-	// SSE Last-Event-ID replay returns missed events in order under recovery.v1.
+	// Воспроизведение SSE по Last-Event-ID возвращает пропущенные события по порядку в рамках recovery.v1.
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/events?once=true", nil)
 	req.Header.Set("Authorization", "Bearer tok-member")
 	req.Header.Set("Recovery-Version", api.RecoveryV1Version)
@@ -162,7 +162,7 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 	ts, repo, ov, scanner := setupTestServer(t)
 	ctx := context.Background()
 
-	// 1. Disposable Git repo with an OpenSpec file and a secret-bearing file.
+	// 1. Временный Git-репозиторий с файлом OpenSpec и файлом, содержащим секрет.
 	gitDir := t.TempDir()
 	runGit := func(args ...string) {
 		cmd := exec.Command("git", args...)
@@ -207,7 +207,7 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 		t.Fatal("secret-bearing doc MUST NOT be published to OpenViking")
 	}
 
-	// 2. Mock Confluence Data Center server (PAT auth + body.view HTML -> Markdown + 503 outage check).
+	// 2. Мок-сервер Confluence Data Center (PAT-аутентификация + body.view HTML -> Markdown + проверка сбоя 503).
 	outage := false
 	confSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer pat-secret" {
@@ -245,7 +245,7 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 		t.Fatalf("expected PII-redacted Confluence markdown in OpenViking, got ok=%v md=%q", ok, confMD)
 	}
 
-	// Outage preserves prior snapshot.
+	// При сбое сохраняется предыдущий снимок.
 	outage = true
 	if _, err := confluence.Sync(ctx, repo, ov, scanner, "src-conf", confluence.Config{
 		BaseURL:  confSrv.URL,
@@ -256,7 +256,7 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 		t.Fatal("expected error during Confluence 503 outage")
 	}
 
-	// 3. Search returns RISKINT-168 hits and excludes revoked material.
+	// 3. Поиск возвращает совпадения по RISKINT-168 и исключает отозванные материалы.
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/search?q=RISKINT-168", nil)
 	req.Header.Set("Authorization", "Bearer tok-member")
 	resp, err := http.DefaultClient.Do(req)
@@ -272,7 +272,7 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 		t.Fatalf("expected 2 search hits for RISKINT-168, got %d", len(searchRes.Hits))
 	}
 
-	// Wipe fake OpenViking and verify republish rebuilds projections from Postgres.
+	// Очищаем мок OpenViking и проверяем, что повторная публикация пересобирает проекции из Postgres.
 	ov.mu.Lock()
 	ov.resources = make(map[string]string)
 	ov.mu.Unlock()
@@ -292,7 +292,7 @@ func TestGitAndConfluenceDCSyncAndSearchAndRebuild(t *testing.T) {
 func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 	ts, repo, ov, _ := setupTestServer(t)
 
-	// Member creates a pending proposal.
+	// Участник создает предложение в статусе pending.
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals", strings.NewReader(`{"kind":"note","title":"Reject me","body":"Draft note for review."}`))
 	req.Header.Set("Authorization", "Bearer tok-member")
 	req.Header.Set("Content-Type", "application/json")
@@ -304,7 +304,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&pr)
 	_ = resp.Body.Close()
 
-	// Non-admin (member) reject -> 403.
+	// Отклонение не-админом (member) -> 403.
 	body, _ := json.Marshal(map[string]string{"expected_sha256": pr.BlobSHA256, "reason": "nope"})
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer tok-member")
@@ -315,7 +315,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// Viewer reject -> 403.
+	// Отклонение от viewer -> 403.
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer tok-viewer")
 	req.Header.Set("Content-Type", "application/json")
@@ -325,7 +325,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// Admin stale SHA reject -> 409.
+	// Отклонение админом с устаревшим SHA -> 409.
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", strings.NewReader(`{"expected_sha256":"00000000deadbeef"}`))
 	req.Header.Set("Authorization", "Bearer tok-admin")
 	req.Header.Set("Content-Type", "application/json")
@@ -335,7 +335,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// Admin exact SHA reject -> 200, no OpenViking publication, proposal.rejected event emitted.
+	// Отклонение админом с точным SHA -> 200, без публикации в OpenViking, генерируется событие proposal.rejected.
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/proposals/"+pr.ID+"/reject", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer tok-admin")
 	req.Header.Set("Content-Type", "application/json")
@@ -367,7 +367,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 		t.Fatalf("expected proposal.rejected event, got %+v", events)
 	}
 
-	// Record admissions for spec-a and spec-b, then query GET /api/v1/admissions.
+	// Записываем admissions для spec-a и spec-b, затем запрашиваем GET /api/v1/admissions.
 	for _, adm := range []contracts.Admission{
 		{
 			SessionID: "s1", ActorID: "dev-1", RepoName: "sdd", BranchName: "feat-a",
@@ -406,7 +406,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 		t.Fatalf("unexpected admissions response: %+v", admRes.Admissions)
 	}
 
-	// Upload redacted audit batch via audit.v1 and query GET /api/v1/audit with decision filter.
+	// Загружаем очищенный пакет аудита через audit.v1 и запрашиваем GET /api/v1/audit с фильтром decision.
 	producerID := "11111111-1111-4111-8111-111111111111"
 	if err := repo.ProvisionAuditProducer(context.Background(), producerID, "dev-1", true); err != nil {
 		t.Fatalf("provision producer: %v", err)
@@ -450,7 +450,7 @@ func TestProposalRejectAdmissionsAuditAndSourcesEndpoints(t *testing.T) {
 		t.Fatalf("unexpected audit response: %+v", auditRes.Events)
 	}
 
-	// Admin registers a source via POST /api/v1/sources.
+	// Админ регистрирует источник через POST /api/v1/sources.
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/sources", strings.NewReader(`{"name":"extra-docs","kind":"git","config":{"repo_name":"extra-docs","local_path":"/tmp/none","branch":"main"}}`))
 	req.Header.Set("Authorization", "Bearer tok-admin")
 	req.Header.Set("Content-Type", "application/json")

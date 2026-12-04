@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// SharedTaskID reads the versioned origin identity, creating it only for an explicit collaboration action.
+// SharedTaskID читает версионируемый идентификатор происхождения задачи, создавая его только при явном действии совместной работы.
 func SharedTaskID(dir string, create bool) (string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {

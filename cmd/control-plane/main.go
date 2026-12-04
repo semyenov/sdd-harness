@@ -1,5 +1,5 @@
-// Command control-plane runs the Huma v2 OpenAPI 3.1 REST API, persistent SSE stream,
-// Streamable HTTP MCP server (/mcp), and River Git/Confluence DC sync workers.
+// Команда control-plane запускает REST API Huma v2 OpenAPI 3.1, постоянный SSE-поток,
+// Streamable HTTP MCP-сервер (/mcp) и воркеры синхронизации River для Git и Confluence DC.
 package main
 
 import (
@@ -30,9 +30,9 @@ type config struct {
 	OpenVikingURL    string        `env:"OPENVIKING_URL"`
 	OpenVikingAPIKey string        `env:"OPENVIKING_API_KEY"`
 	SyncInterval     time.Duration `env:"SYNC_INTERVAL" envDefault:"2m"`
-	BootstrapActors         string        `env:"BOOTSTRAP_ACTORS"`          // JSON array: [{"id","name","role","token"}]
-	BootstrapSources        string        `env:"BOOTSTRAP_SOURCES"`         // JSON array: [{"name","kind","config"}]
-	BootstrapAuditProducers string        `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON array: [{"producer_id","actor_id","active"}]
+	BootstrapActors         string        `env:"BOOTSTRAP_ACTORS"`          // JSON-массив: [{"id","name","role","token"}]
+	BootstrapSources        string        `env:"BOOTSTRAP_SOURCES"`         // JSON-массив: [{"name","kind","config"}]
+	BootstrapAuditProducers string        `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON-массив: [{"producer_id","actor_id","active"}]
 }
 
 type bootstrapAuditProducer struct {

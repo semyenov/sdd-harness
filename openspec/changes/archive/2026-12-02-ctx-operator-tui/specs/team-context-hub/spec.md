@@ -2,28 +2,28 @@
 
 ## ADDED Requirements
 
-### Requirement: Proposal Rejection with Exact SHA-256 Concurrency Guard
-The `control-plane` SHALL expose `POST /api/v1/proposals/{id}/reject` allowing an authenticated `admin` to reject a `pending` proposal only when `expected_sha256` matches the proposal's current `blob_sha256`, without publishing the proposal to `materials` or OpenViking `viking://resources/team/`.
+### Requirement: Отклонение предложения с защитой конкурентного доступа по точному SHA-256
+Сервис `control-plane` SHALL предоставлять эндпоинт `POST /api/v1/proposals/{id}/reject`, позволяющий аутентифицированному `admin` отклонять предложение в статусе `pending` только когда `expected_sha256` совпадает с текущим `blob_sha256` предложения, без публикации предложения в `materials` или OpenViking `viking://resources/team/`.
 
-#### Scenario: Admin rejects a pending proposal at exact SHA-256
-- **GIVEN** a `pending` proposal exists with `id = P1` and `blob_sha256 = H1`
-- **WHEN** an `admin` calls `POST /api/v1/proposals/P1/reject` with `expected_sha256 = H1` and an optional `reason`
-- **THEN** `control-plane` transitions the proposal status to `rejected`, records `reviewed_by` and `reviewed_at`, publishes nothing to OpenViking or `materials`, and appends a `proposal.rejected` event to `events`
+#### Scenario: Администратор отклоняет ожидающее предложение по точному SHA-256
+- **GIVEN** существует предложение в статусе `pending` с `id = P1` и `blob_sha256 = H1`
+- **WHEN** `admin` вызывает `POST /api/v1/proposals/P1/reject` с `expected_sha256 = H1` и опциональным `reason`
+- **THEN** `control-plane` переводит статус предложения в `rejected`, записывает `reviewed_by` и `reviewed_at`, ничего не публикует в OpenViking или `materials` и добавляет событие `proposal.rejected` в `events`
 
-#### Scenario: Stale SHA-256 or non-admin proposal rejection is blocked
-- **GIVEN** a `pending` proposal exists with `id = P1` and `blob_sha256 = H1`
-- **WHEN** a `member` or `viewer` calls `POST /api/v1/proposals/P1/reject`, OR an `admin` supplies `expected_sha256 = H2`
-- **THEN** `control-plane` returns HTTP `403 Forbidden` for non-admin callers or HTTP `409 Conflict` for a mismatched hash and leaves the proposal `pending`
+#### Scenario: Отклонение предложения при устаревшем SHA-256 или без прав admin блокируется
+- **GIVEN** существует предложение в статусе `pending` с `id = P1` и `blob_sha256 = H1`
+- **WHEN** `member` или `viewer` вызывает `POST /api/v1/proposals/P1/reject`, ЛИБО `admin` передает `expected_sha256 = H2`
+- **THEN** `control-plane` возвращает HTTP `403 Forbidden` для вызывающих без прав admin или HTTP `409 Conflict` при несовпадении хеша и оставляет предложение в статусе `pending`
 
-### Requirement: Read Endpoints for Admissions and Redacted Hook Audit Telemetry
-The `control-plane` SHALL expose `GET /api/v1/admissions` (filterable by `spec_id` and `limit`) and `GET /api/v1/audit` (filterable by `session_id`, `decision`, and `limit`) to authenticated actors (`admin`, `member`, `viewer`), returning deterministic verification records and redacted hook audit events ordered newest-first.
+### Requirement: Эндпоинты чтения для Admissions и отредактированной телеметрии аудита хуков
+Сервис `control-plane` SHALL предоставлять эндпоинты `GET /api/v1/admissions` (с фильтрацией по `spec_id` и `limit`) и `GET /api/v1/audit` (с фильтрацией по `session_id`, `decision` и `limit`) для аутентифицированных акторов (`admin`, `member`, `viewer`), возвращая записи детерминированной верификации и отредактированные события аудита хуков в порядке от новых к старым.
 
-#### Scenario: Authenticated actor queries recent Stop-gate admissions
-- **GIVEN** admissions have been recorded via `POST /api/v1/admissions` for specifications `spec-a` and `spec-b`
-- **WHEN** an authenticated actor calls `GET /api/v1/admissions?spec_id=spec-a&limit=10`
-- **THEN** `control-plane` returns HTTP `200 OK` with admissions for `spec-a` ordered by `created_at` descending including per-step check summaries
+#### Scenario: Аутентифицированный актор запрашивает последние Stop-gate admissions
+- **GIVEN** admissions были записаны через `POST /api/v1/admissions` для спецификаций `spec-a` и `spec-b`
+- **WHEN** аутентифицированный актор вызывает `GET /api/v1/admissions?spec_id=spec-a&limit=10`
+- **THEN** `control-plane` возвращает HTTP `200 OK` с записями admissions для `spec-a`, отсортированными по `created_at` по убыванию, включая сводки проверок по шагам
 
-#### Scenario: Authenticated actor queries redacted hook audit telemetry
-- **GIVEN** `harnessd` has uploaded redacted hook audit events via `POST /api/v1/audit/batch`
-- **WHEN** an authenticated actor calls `GET /api/v1/audit?decision=deny&limit=50`
-- **THEN** `control-plane` returns HTTP `200 OK` with matching redacted `AuditEvent` records (hashes, identifiers, paths, decisions, and reasons only) ordered by `occurred_at` descending
+#### Scenario: Аутентифицированный актор запрашивает отредактированную телеметрию аудита хуков
+- **GIVEN** `harnessd` загрузил отредактированные события аудита хуков через `POST /api/v1/audit/batch`
+- **WHEN** аутентифицированный актор вызывает `GET /api/v1/audit?decision=deny&limit=50`
+- **THEN** `control-plane` возвращает HTTP `200 OK` с соответствующими отредактированными записями `AuditEvent` (только хеши, идентификаторы, пути, решения и причины), отсортированными по `occurred_at` по убыванию

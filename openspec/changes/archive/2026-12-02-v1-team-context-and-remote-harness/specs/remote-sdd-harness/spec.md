@@ -2,85 +2,85 @@
 
 ## ADDED Requirements
 
-### Requirement: Stdlib-Only Fast Hook Shim and Local Daemon IPC
-The harness SHALL split into a long-lived daemon (`harnessd` listening on `/run/harness/harnessd.sock`) and a thin `harness-hook` binary using ONLY the Go standard library so every hook invocation completes with minimal latency (<5 ms IPC overhead) and normalizes `pi-go`, `codex`, and `agy` payloads into one canonical contract.
+### Requirement: Быстрая прослойка хуков только на stdlib и локальный IPC с демоном
+Harness SHALL разделяться на долгоживущий демон (`harnessd`, слушающий `/run/harness/harnessd.sock`) и тонкий бинарник `harness-hook`, использующий ТОЛЬКО стандартную библиотеку Go, чтобы каждый вызов хука завершался с минимальной задержкой (<5 ms накладных расходов IPC) и нормализовал полезные нагрузки `pi-go`, `codex` и `agy` в единый канонический контракт.
 
-#### Scenario: Architecture test enforces stdlib-only imports in harness-hook
-- **GIVEN** the Go module dependency graph of `cmd/harness-hook`
-- **WHEN** `go test` runs the dependency guard test
-- **THEN** any non-stdlib external import in `cmd/harness-hook` fails the test
+#### Scenario: Архитектурный тест гарантирует импорты только из stdlib в harness-hook
+- **GIVEN** граф зависимостей Go-модуля `cmd/harness-hook`
+- **WHEN** `go test` запускает тест контроля зависимостей
+- **THEN** любой внешний импорт не из stdlib в `cmd/harness-hook` проваливает тест
 
-#### Scenario: Native agent hook payloads normalize identically
-- **GIVEN** equivalent `PreToolUse` payloads from `pi-go`, `codex` (`snake_case`), and `agy` (`camelCase`) targeting a blocked command
-- **WHEN** `harness-hook` forwards each payload to `harnessd`
-- **THEN** `harnessd` evaluates the exact same policy and `harness-hook` emits native `{"decision":"deny",...}` for `agy` and exit code `2` with stderr reason for `codex` and `pi-go`
+#### Scenario: Нативные полезные нагрузки хуков агентов нормализуются идентично
+- **GIVEN** эквивалентные полезные нагрузки `PreToolUse` от `pi-go`, `codex` (`snake_case`) и `agy` (`camelCase`), нацеленные на заблокированную команду
+- **WHEN** `harness-hook` пересылает каждую полезную нагрузку в `harnessd`
+- **THEN** `harnessd` оценивает точно ту же политику, а `harness-hook` возвращает нативный `{"decision":"deny",...}` для `agy` и код выхода `2` с причиной в stderr для `codex` и `pi-go`
 
-### Requirement: Worktree Binding and Sandbox-Safe Context Materialization
-On `SessionStart` and whenever `harnessd` receives `spec.updated` or `context.updated` over SSE, `harnessd` SHALL verify that the session runs inside a dedicated `git worktree` and materialize `.context/brief.md`, `.context/spec.md`, and `.context/materials/` (sharding Markdown >12 KiB by `## ` headings), registering `.context/` in the worktree's `.git/info/exclude`.
+### Requirement: Привязка к Worktree и безопасная для песочницы материализация контекста
+При `SessionStart` и всякий раз, когда `harnessd` получает `spec.updated` или `context.updated` по SSE, `harnessd` SHALL проверять, что сессия выполняется внутри выделенного `git worktree`, и материализовать `.context/brief.md`, `.context/spec.md` и `.context/materials/` (разбивая Markdown >12 KiB по заголовкам `## `), регистрируя `.context/` в `.git/info/exclude` этого worktree.
 
-#### Scenario: Live team context update refreshes active worktree without dirtying Git
-- **GIVEN** Developer A has an active agent session in `/workspace/worktrees/task-1`
-- **WHEN** Developer B approves a new decision in `control-plane` emitting `context.updated`
-- **THEN** `harnessd` updates `.context/materials/` and `.context/brief.md` inside `/workspace/worktrees/task-1`, `git status --porcelain` remains clean, and the next `before_turn` hook injects a compact (<1 KiB) update notice
+#### Scenario: Живое обновление командного контекста обновляет активный worktree без загрязнения Git
+- **GIVEN** у разработчика A есть активная сессия агента в `/workspace/worktrees/task-1`
+- **WHEN** разработчик B утверждает новое решение в `control-plane`, порождая событие `context.updated`
+- **THEN** `harnessd` обновляет `.context/materials/` и `.context/brief.md` внутри `/workspace/worktrees/task-1`, вывод `git status --porcelain` остается чистым, а следующий хук `before_turn` внедряет компактное (<1 KiB) уведомление об обновлении
 
-#### Scenario: Implement phase refuses unapproved or missing spec
-- **GIVEN** a session configured in SDD phase `implement` without an approved `spec_id` and `spec_sha256`
-- **WHEN** `SessionStart` or `before_turn` runs
-- **THEN** `harnessd` blocks execution with an explicit error explaining that an approved spec binding is required
+#### Scenario: Фаза implement отклоняет неутвержденную или отсутствующую спецификацию
+- **GIVEN** сессия, настроенная на SDD-фазу `implement` без утвержденных `spec_id` и `spec_sha256`
+- **WHEN** запускается `SessionStart` или `before_turn`
+- **THEN** `harnessd` блокирует выполнение с явной ошибкой, объясняющей необходимость привязки к утвержденной спецификации
 
-### Requirement: SDD Phase and Boundary Policy Enforcement on PreToolUse
-`harnessd` MUST evaluate `PreToolUse` calls using `cel-go` rules plus `filepath.EvalSymlinks` boundary checks to enforce SDD phase permissions (`spec`, `implement`, `review`), prevent path escapes outside the worktree, and block destructive or credential-reading commands.
+### Requirement: Принуждение фаз SDD и границ политик на PreToolUse
+`harnessd` MUST оценивать вызовы `PreToolUse` с использованием правил `cel-go` и проверок границ через `filepath.EvalSymlinks`, чтобы обеспечивать права фаз SDD (`spec`, `implement`, `review`), предотвращать выход путей за пределы worktree и блокировать разрушительные команды или команды чтения учетных данных.
 
-#### Scenario: Spec phase blocks code edits
-- **GIVEN** a session in SDD phase `spec`
-- **WHEN** the agent invokes a file write or edit targeting `internal/api/server.go`
-- **THEN** `PreToolUse` denies the tool call and allows writes only under `openspec/`, `specs/`, or `docs/`
+#### Scenario: Фаза spec блокирует правки кода
+- **GIVEN** сессия в SDD-фазе `spec`
+- **WHEN** агент вызывает запись или редактирование файла `internal/api/server.go`
+- **THEN** `PreToolUse` отклоняет вызов инструмента и разрешает запись только внутри `openspec/`, `specs/` или `docs/`
 
-#### Scenario: Implement phase blocks silent edits to frozen approved spec
-- **GIVEN** a session in SDD phase `implement` pinned to approved `openspec/specs/auth/spec.md`
-- **WHEN** the agent attempts to modify `openspec/specs/auth/spec.md` directly
-- **THEN** `PreToolUse` denies the edit and instructs the agent to file a spec-delta proposal instead
+#### Scenario: Фаза implement блокирует скрытые правки замороженной утвержденной спецификации
+- **GIVEN** сессия в SDD-фазе `implement`, привязанная к утвержденной спецификации `openspec/specs/auth/spec.md`
+- **WHEN** агент пытается изменить `openspec/specs/auth/spec.md` напрямую
+- **THEN** `PreToolUse` отклоняет правку и предписывает агенту вместо этого подать предложение `spec_delta`
 
-#### Scenario: Symlink path traversal outside worktree is denied
-- **GIVEN** a symlink inside the worktree pointing to `/etc/passwd` or another repository
-- **WHEN** the agent attempts to write or read through that symlink
-- **THEN** `filepath.EvalSymlinks` detects the root escape and `PreToolUse` denies the call
+#### Scenario: Обход пути через символическую ссылку за пределы worktree отклоняется
+- **GIVEN** символическая ссылка внутри worktree, указывающая на `/etc/passwd` или другой репозиторий
+- **WHEN** агент пытается записать или прочитать файл через эту символическую ссылку
+- **THEN** `filepath.EvalSymlinks` обнаруживает выход за корень и `PreToolUse` отклоняет вызов
 
-#### Scenario: Review phase enforces strict read-only tools
-- **GIVEN** a session in SDD phase `review`
-- **WHEN** the agent invokes `write`, `edit`, or a mutating shell command
-- **THEN** `PreToolUse` denies the call
+#### Scenario: Фаза review принуждает к строгому режиму только для чтения
+- **GIVEN** сессия в SDD-фазе `review`
+- **WHEN** агент вызывает `write`, `edit` или мутирующую команду оболочки
+- **THEN** `PreToolUse` отклоняет вызов
 
-### Requirement: Prompt Secret Blocking on Before-Turn
-On `before_turn` (`UserPromptSubmit` in `codex`, `PreInvocation` in `agy`, pre-turn in `pi-go`), `harnessd` MUST scan the user prompt with `gitleaks/v8/detect` and fail closed if a secret is present.
+### Requirement: Блокировка секретов в промптах на Before-Turn
+На `before_turn` (`UserPromptSubmit` в `codex`, `PreInvocation` в `agy`, pre-turn в `pi-go`) `harnessd` MUST сканировать пользовательский промпт с помощью `gitleaks/v8/detect` и срабатывать по принципу fail-closed при наличии секрета.
 
-#### Scenario: Secret pasted in prompt is blocked before model invocation
-- **GIVEN** an active session for `agy` or `codex`
-- **WHEN** a prompt contains an AWS secret key or private PEM block
-- **THEN** `before_turn` blocks the model call (`terminationBehavior: "terminate"` for `agy`, exit code `2` for `codex`/`pi-go`) without logging the raw secret
+#### Scenario: Секрет, вставленный в промпт, блокируется до вызова модели
+- **GIVEN** активная сессия для `agy` или `codex`
+- **WHEN** промпт содержит секретный ключ AWS или приватный PEM-блок
+- **THEN** `before_turn` блокирует вызов модели (`terminationBehavior: "terminate"` для `agy`, код выхода `2` для `codex`/`pi-go`) без логирования сырого секрета
 
-### Requirement: File-Write SHA-256 Evidence and Redacted Audit on PostToolUse
-On `PostToolUse`, `harnessd` SHALL compute a bounded (<=32 MiB) `O_NOFOLLOW` SHA-256 hash of files written inside the worktree and enqueue a redacted audit event to `control-plane` (never containing raw file bodies or prompts).
+### Requirement: Доказательство SHA-256 записи файлов и отредактированный аудит на PostToolUse
+На `PostToolUse` `harnessd` SHALL вычислять ограниченный (<=32 MiB) SHA-256 хеш файлов, записанных внутри worktree, с флагом `O_NOFOLLOW`, и ставить в очередь отредактированное событие аудита в `control-plane` (никогда не содержащее сырого содержимого файлов или промптов).
 
-#### Scenario: Successful file edit produces verifiable SHA-256 audit record
-- **GIVEN** an agent completes an edit to `internal/harness/policy.go`
-- **WHEN** `PostToolUse` runs
-- **THEN** `harnessd` hashes the canonical file via `O_NOFOLLOW`, records `file_path` and `file_sha256`, and uploads the redacted audit event to `control-plane`
+#### Scenario: Успешная правка файла порождает проверяемую запись аудита с SHA-256
+- **GIVEN** агент завершает редактирование `internal/harness/policy.go`
+- **WHEN** запускается `PostToolUse`
+- **THEN** `harnessd` хеширует канонический файл с `O_NOFOLLOW`, записывает `file_path` и `file_sha256` и загружает отредактированное событие аудита в `control-plane`
 
-### Requirement: Deterministic Stop Verification Gate and Circuit Breaker
-On `Stop` in phase `implement`, `harnessd` MUST inspect actual `git status` and `git diff` (never relying on model claims), verify no unacknowledged spec drift occurred, execute `.harness/checks.json`, force continuation on failure up to a bounded retry limit, and write `.context/admission.json` + submit `POST /api/v1/admissions` on green checks.
+### Requirement: Детерминированный шлюз верификации Stop и автоматический выключатель
+На `Stop` в фазе `implement` `harnessd` MUST проверять фактические `git status` и `git diff` (никогда не полагаясь на заявления модели), убеждаться в отсутствии неподтвержденного дрейфа спецификации, выполнять `.harness/checks.json`, принуждать к продолжению при ошибке вплоть до ограниченного числа попыток и записывать `.context/admission.json` + отправлять `POST /api/v1/admissions` при успешных проверках.
 
-#### Scenario: Failing unit test forces agent to continue and fix
-- **GIVEN** modified Go code in the worktree and `.harness/checks.json` defining `go test ./...`
-- **WHEN** `Stop` fires and `go test ./...` fails on attempt `1` (below circuit breaker limit `3`)
-- **THEN** `harnessd` returns `continue` (`agy`) or exit code `2` (`codex`/`pi-go`) with the truncated failing test output and increments the turn's retry counter
+#### Scenario: Падающий модульный тест заставляет агента продолжить и исправить ошибку
+- **GIVEN** измененный Go-код в worktree и `.harness/checks.json`, определяющий `go test ./...`
+- **WHEN** срабатывает `Stop` и `go test ./...` падает на попытке `1` (ниже лимита автоматического выключателя `3`)
+- **THEN** `harnessd` возвращает `continue` (`agy`) или код выхода `2` (`codex`/`pi-go`) с усеченным выводом упавшего теста и увеличивает счетчик повторов хода
 
-#### Scenario: Circuit breaker halts infinite Stop-fix loop
-- **GIVEN** `Stop` has already forced continuation `3` times in the current turn (`stop_retries >= max_stop_retries`)
-- **WHEN** `Stop` fires again with failing checks
-- **THEN** `harnessd` allows termination with an explicit `checks_failed_limit_reached` status, writes no passing `admission.json`, and records the failed state in `control-plane`
+#### Scenario: Автоматический выключатель останавливает бесконечный цикл Stop-исправлений
+- **GIVEN** `Stop` уже принудительно вызывал продолжение `3` раза в текущем ходе (`stop_retries >= max_stop_retries`)
+- **WHEN** `Stop` срабатывает снова с падающими проверками
+- **THEN** `harnessd` разрешает завершение с явным статусом `checks_failed_limit_reached`, не записывает успешный `admission.json` и фиксирует неуспешное состояние в `control-plane`
 
-#### Scenario: Green checks produce immutable SHA-bound admission
-- **GIVEN** clean tracked state or committed branch `HEAD = C1`, pinned approved `spec_sha256 = S1` with no drift, and all `.harness/checks.json` commands passing
-- **WHEN** `Stop` runs
-- **THEN** `harnessd` writes `.context/admission.json` binding `(spec_id, spec_sha256=S1, commit_sha=C1, checks_passed=true)` and posts the admission to `control-plane`
+#### Scenario: Успешные проверки создают неизменяемый допуск с привязкой к SHA
+- **GIVEN** чистое отслеживаемое состояние или закоммиченная ветка `HEAD = C1`, привязанный утвержденный `spec_sha256 = S1` без дрейфа и все команды `.harness/checks.json` успешно выполнены
+- **WHEN** запускается `Stop`
+- **THEN** `harnessd` записывает `.context/admission.json`, связывающий `(spec_id, spec_sha256=S1, commit_sha=C1, checks_passed=true)`, и отправляет admission в `control-plane`

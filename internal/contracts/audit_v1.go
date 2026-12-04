@@ -27,14 +27,14 @@ var (
 	rfc3339ZRe  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)
 )
 
-// AuditV1WireEvent represents one event inside an audit.v1 batch request.
+// AuditV1WireEvent представляет одно событие внутри пакетного запроса audit.v1.
 type AuditV1WireEvent struct {
 	EventID     string         `json:"event_id"`
 	PayloadHash string         `json:"payload_hash"`
 	Payload     map[string]any `json:"payload"`
 }
 
-// AuditV1ParsedEvent holds a strictly validated audit.v1 event along with its canonical bytes.
+// AuditV1ParsedEvent хранит строго провалидированное событие audit.v1 вместе с его каноническими байтами.
 type AuditV1ParsedEvent struct {
 	EventID        string
 	PayloadHash    string
@@ -42,7 +42,7 @@ type AuditV1ParsedEvent struct {
 	Event          AuditEvent
 }
 
-// AuditV1BatchRequest is a strictly validated audit.v1 batch request.
+// AuditV1BatchRequest представляет строго провалидированный пакетный запрос audit.v1.
 type AuditV1BatchRequest struct {
 	Version    string
 	ProducerID string
@@ -50,13 +50,13 @@ type AuditV1BatchRequest struct {
 	Events     []AuditV1ParsedEvent
 }
 
-// AuditV1AckEvent is one acknowledged event in an audit.v1 response.
+// AuditV1AckEvent представляет одно подтвержденное событие в ответе audit.v1.
 type AuditV1AckEvent struct {
 	EventID     string `json:"event_id"`
 	PayloadHash string `json:"payload_hash"`
 }
 
-// AuditV1AckResponse is the committed HTTP 200 response for POST /api/v1/audit/batch.
+// AuditV1AckResponse -- это подтвержденный HTTP 200 ответ на POST /api/v1/audit/batch.
 type AuditV1AckResponse struct {
 	Version    string            `json:"version"`
 	ProducerID string            `json:"producer_id"`
@@ -64,17 +64,17 @@ type AuditV1AckResponse struct {
 	Events     []AuditV1AckEvent `json:"events"`
 }
 
-// IsLowerUUIDv4 checks that s is a lowercase hyphenated UUIDv4 string.
+// IsLowerUUIDv4 проверяет, что s является строкой UUIDv4 в нижнем регистре с дефисами.
 func IsLowerUUIDv4(s string) bool {
 	return uuidV4Re.MatchString(s)
 }
 
-// IsLowerHex64 checks that s is a 64-character lowercase hexadecimal digest.
+// IsLowerHex64 проверяет, что s является 64-символьным шестнадцатеричным дайджестом в нижнем регистре.
 func IsLowerHex64(s string) bool {
 	return hex64Re.MatchString(s)
 }
 
-// FormatAuditV1Timestamp formats t in UTC RFC 3339 with Z and no trailing fractional zeroes.
+// FormatAuditV1Timestamp форматирует t в UTC RFC 3339 с суффиксом Z и без хвостовых нулей в дробной части.
 func FormatAuditV1Timestamp(t time.Time) string {
 	u := t.UTC()
 	if u.Nanosecond() == 0 {
@@ -102,8 +102,8 @@ func validateAuditV1Timestamp(s string) (time.Time, error) {
 	return t.UTC(), nil
 }
 
-// CanonicalAuditPayloadMap converts an AuditEvent into the validated map representation
-// omitting empty optional fields.
+// CanonicalAuditPayloadMap преобразует AuditEvent в провалидированное отображение map,
+// опуская пустые необязательные поля.
 func CanonicalAuditPayloadMap(ev AuditEvent) (map[string]any, error) {
 	if ev.OccurredAt.IsZero() {
 		return nil, errors.New("occurred_at is required")
@@ -139,7 +139,7 @@ func CanonicalAuditPayloadMap(ev AuditEvent) (map[string]any, error) {
 	return m, nil
 }
 
-// CanonicalAuditPayloadBytes returns RFC 8785 JCS canonical UTF-8 bytes and lowercase SHA-256 hex.
+// CanonicalAuditPayloadBytes возвращает канонические UTF-8 байты по RFC 8785 JCS и SHA-256 hex в нижнем регистре.
 func CanonicalAuditPayloadBytes(ev AuditEvent) ([]byte, string, error) {
 	m, err := CanonicalAuditPayloadMap(ev)
 	if err != nil {
@@ -153,8 +153,8 @@ func CanonicalAuditPayloadBytes(ev AuditEvent) ([]byte, string, error) {
 	return raw, hex.EncodeToString(sum[:]), nil
 }
 
-// ParseAndValidateAuditV1Request strictly parses raw JSON bytes enforcing duplicate-key detection,
-// exact member sets, UTF-8/Unicode validity, RFC 8785 JCS hashing, and audit.v1 invariants.
+// ParseAndValidateAuditV1Request строго разбирает сырые байты JSON с проверкой дублирующихся ключей,
+// точных наборов полей, корректности UTF-8/Unicode, хеширования RFC 8785 JCS и инвариантов audit.v1.
 func ParseAndValidateAuditV1Request(raw []byte) (*AuditV1BatchRequest, error) {
 	if !utf8.Valid(raw) {
 		return nil, errors.New("request body is not valid UTF-8")
@@ -242,8 +242,8 @@ func ParseAndValidateAuditV1Request(raw []byte) (*AuditV1BatchRequest, error) {
 	}, nil
 }
 
-// ValidateAuditV1Ack strictly verifies a server acknowledgement against the submitted batch.
-// Generic 2xx responses, missing/extra/duplicate events, wrong producer/batch, or hash mismatches fail.
+// ValidateAuditV1Ack строго проверяет подтверждение сервера относительно отправленного пакета.
+// Обобщенные 2xx-ответы, отсутствующие/лишние/дублирующиеся события, неверный producer/batch или несовпадение хеша приводят к ошибке.
 func ValidateAuditV1Ack(raw []byte, expectedProducerID, expectedBatchID string, expected []AuditV1AckEvent) error {
 	if !utf8.Valid(raw) {
 		return errors.New("ack is not valid UTF-8")
@@ -334,7 +334,7 @@ func validateAndCanonicalizePayload(payload map[string]any) (AuditEvent, []byte,
 		return ev, nil, errors.New("empty payload")
 	}
 
-	// Check every key is allowed and non-null.
+	// Проверяем, что каждый ключ разрешен и не равен null.
 	for k, v := range payload {
 		if v == nil {
 			return ev, nil, fmt.Errorf("null value not allowed for %q", k)
@@ -347,7 +347,7 @@ func validateAndCanonicalizePayload(payload map[string]any) (AuditEvent, []byte,
 		}
 	}
 
-	// Validate required strings.
+	// Проверяем обязательные строки.
 	for k := range auditRequiredStrings {
 		rawVal, ok := payload[k]
 		if !ok {
@@ -362,7 +362,7 @@ func validateAndCanonicalizePayload(payload map[string]any) (AuditEvent, []byte,
 		}
 	}
 
-	// Validate optional strings (must be non-empty if present).
+	// Проверяем необязательные строки (если присутствуют, должны быть непустыми).
 	for k := range auditOptionalStrings {
 		rawVal, exists := payload[k]
 		if !exists {
@@ -380,7 +380,7 @@ func validateAndCanonicalizePayload(payload map[string]any) (AuditEvent, []byte,
 		}
 	}
 
-	// Validate duration_ms integer in [0, 2^53 - 1].
+	// Проверяем целое duration_ms в диапазоне [0, 2^53 - 1].
 	durRaw, ok := payload["duration_ms"]
 	if !ok {
 		return ev, nil, errors.New("missing required payload field duration_ms")
@@ -421,7 +421,7 @@ func validateAndCanonicalizePayload(payload map[string]any) (AuditEvent, []byte,
 		ev.CommandSHA256 = s
 	}
 
-	// Emit RFC 8785 JCS canonical JSON bytes (sorted keys, exact string escaping, integer duration_ms).
+	// Формируем канонические байты JSON по RFC 8785 JCS (отсортированные ключи, точное экранирование строк, целое duration_ms).
 	keys := make([]string, 0, len(payload))
 	for k := range payload {
 		keys = append(keys, k)
@@ -508,8 +508,8 @@ func requireExactKeys(m map[string]any, allowed []string) error {
 	return nil
 }
 
-// parseStrictJSON decodes JSON while rejecting duplicate object member names, trailing tokens,
-// and lone UTF-16 surrogates (which encoding/json otherwise silently replaces with U+FFFD).
+// parseStrictJSON декодирует JSON, отклоняя дублирующиеся имена полей объекта, хвостовые токены
+// и одиночные суррогаты UTF-16 (которые encoding/json иначе молча заменяет на U+FFFD).
 func parseStrictJSON(raw []byte) (any, error) {
 	if containsInvalidSurrogateEscape(raw) {
 		return nil, errors.New("invalid Unicode surrogate escape in JSON")
@@ -581,7 +581,7 @@ func parseStrictValue(dec *json.Decoder) (any, error) {
 	}
 }
 
-// containsInvalidSurrogateEscape scans raw JSON strings for unpaired \uD800-\uDFFF escapes.
+// containsInvalidSurrogateEscape сканирует сырые JSON-строки на предмет непарных escape-последовательностей \uD800-\uDFFF.
 func containsInvalidSurrogateEscape(raw []byte) bool {
 	inStr := false
 	for i := 0; i < len(raw); i++ {
@@ -616,10 +616,10 @@ func containsInvalidSurrogateEscape(raw []byte) bool {
 		}
 		i += 5
 		if code >= 0xDC00 && code <= 0xDFFF {
-			return true // lone low surrogate
+			return true // одиночный младший суррогат
 		}
 		if code >= 0xD800 && code <= 0xDBFF {
-			// Must be immediately followed by \uDC00-\uDFFF.
+			// Сразу за ним должен следовать \uDC00-\uDFFF.
 			if i+7 > len(raw) || raw[i+1] != '\\' || raw[i+2] != 'u' {
 				return true
 			}

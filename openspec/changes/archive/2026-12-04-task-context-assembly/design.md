@@ -1,36 +1,36 @@
-# Design: Task Context Assembly (`task-context-assembly`)
+# Дизайн: Сборка контекста задачи (`task-context-assembly`)
 
-## Architecture Overview
+## Обзор архитектуры
 
-Context flows through four bounded layers:
+Контекст проходит через четыре ограниченных слоя:
 
-1. **Push L0/L1 at `SessionStart` (`internal/harness/engine.go`):**
-   - Reads `.context/session.json`, active change `tasks.md` open `- [ ]` lines (up to 10), and `.context/materials/` filenames.
-   - Injects a compact orientation block (<= 1800 bytes) reminding the agent of phase constraints, open tasks, materialized files, and available MCP servers (`sdd-control-plane`, `openviking`).
-2. **Hybrid Context Pack (`POST /api/v1/context/pack` + MCP `sdd_get_context_pack`):**
-   - Request fields: `query`, `spec_slug`, `pinned_uris`, `include_team_decisions` (default true), `limit` (default 8, max 16), `max_bytes` (default 120000).
-   - Candidate sources merged and deduplicated by `viking_uri`:
-     1. Explicit `pinned_uris` (highest priority)
-     2. Active `zone=team` decisions (`ListActiveMaterials([ZoneTeam])`)
-     3. Postgres FTS + exact-ID hits (`SearchMaterials`)
-     4. OpenViking semantic hits (`Searcher.Find`, best-effort with graceful fallback if OpenViking is offline or returns an error) resolved to full active materials in Postgres by `viking_uri`.
-   - Applies strict item count (`limit`) and cumulative byte budget (`max_bytes`) before returning `ContextPack` (`spec`, `materials`, `total_bytes`, `semantic_used`).
-3. **Worktree Materialization (`internal/ctxclient/worktree.go`):**
-   - Extracts task query from `specSlug`, branch name, and active `openspec/changes/*/proposal.md` heading/ticket IDs.
-   - Calls `Client.BuildContextPack` when `control-plane` is reachable and passes resulting `[]harness.ContextMaterial` into `harness.MaterializeContext` (preserving `.git/info/exclude` cleanliness and automatic >12 KB H2 sharding).
-   - Degrades gracefully when offline (keeps existing `.context/spec.md` and writes `.context/brief.md` without failing).
-4. **Local Agent MCP Auto-Wiring (`internal/ctxclient/chat.go`):**
-   - Writes git-excluded, `0600`-permissioned MCP configurations alongside hooks:
+1. **Push L0/L1 на `SessionStart` (`internal/harness/engine.go`):**
+   - Читает `.context/session.json`, открытые строки `- [ ]` из `tasks.md` активного изменения (до 10) и имена файлов из `.context/materials/`.
+   - Инжектирует компактный блок ориентации (<= 1800 байт), напоминающий агенту об ограничениях фазы, открытых задачах, материализованных файлах и доступных MCP-серверах (`sdd-control-plane`, `openviking`).
+2. **Гибридный пакет контекста (`POST /api/v1/context/pack` + MCP `sdd_get_context_pack`):**
+   - Поля запроса: `query`, `spec_slug`, `pinned_uris`, `include_team_decisions` (по умолчанию true), `limit` (по умолчанию 8, максимум 16), `max_bytes` (по умолчанию 120000).
+   - Источники кандидатов объединяются и дедуплицируются по `viking_uri`:
+     1. Явные `pinned_uris` (наивысший приоритет)
+     2. Активные решения `zone=team` (`ListActiveMaterials([ZoneTeam])`)
+     3. Совпадения Postgres FTS + точные совпадения по ID (`SearchMaterials`)
+     4. Семантические совпадения OpenViking (`Searcher.Find`, по принципу best-effort с плавным откатом, если OpenViking недоступен или возвращает ошибку), разрешаемые в полные активные материалы в Postgres по `viking_uri`.
+   - Применяет строгий лимит количества элементов (`limit`) и суммарный бюджет байт (`max_bytes`) перед возвратом `ContextPack` (`spec`, `materials`, `total_bytes`, `semantic_used`).
+3. **Материализация в worktree (`internal/ctxclient/worktree.go`):**
+   - Извлекает поисковый запрос задачи из `specSlug`, имени ветки и заголовка/идентификаторов тикетов активного `openspec/changes/*/proposal.md`.
+   - Вызывает `Client.BuildContextPack`, когда `control-plane` доступен, и передает полученный `[]harness.ContextMaterial` в `harness.MaterializeContext` (сохраняя чистоту `.git/info/exclude` и автоматическое разбиение по заголовкам H2 для документов >12 КБ).
+   - Плавно деградирует в офлайне (сохраняет существующий `.context/spec.md` и записывает `.context/brief.md` без ошибки).
+4. **Автоподключение MCP для локальных агентов (`internal/ctxclient/chat.go`):**
+   - Записывает исключенные из git конфигурации MCP с правами `0600` рядом с хуками:
      - `agy`: `.agents/mcp_config.json`
-     - `codex`: `.codex/config.toml` (only if absent or managed by `sdd-harness`, using `bearer_token_env_var = "CONTROL_PLANE_TOKEN"` so no raw token is written to TOML)
-     - `pigo`: `mcp.servers` merged into `.pi/config.json`
-   - Passes `OPENVIKING_URL`, `OPENVIKING_API_KEY`, `CONTROL_PLANE_URL`, and `CONTROL_PLANE_TOKEN` in child env.
-5. **Just-in-Time Ticket Lookup on `BeforeTurn` (`internal/harness/daemon.go`, `internal/harness/engine.go`):**
-   - Extracts unique ticket/ADR identifiers (`\b[A-Z]{2,12}-\d+\b`) from `req.Prompt` (max 3 per turn).
-   - Invokes optional `OnLookupContext(ctx, query)` callback with a strict 150 ms deadline; if hits are returned, appends compact `Relevant context for <ID>: <title> (<viking_uri>)` hints to `InjectContext`.
+     - `codex`: `.codex/config.toml` (только если отсутствует или управляется `sdd-harness`, с использованием `bearer_token_env_var = "CONTROL_PLANE_TOKEN"`, чтобы в TOML не записывался сырой токен)
+     - `pigo`: секция `mcp.servers` объединяется в `.pi/config.json`
+   - Передает `OPENVIKING_URL`, `OPENVIKING_API_KEY`, `CONTROL_PLANE_URL` и `CONTROL_PLANE_TOKEN` в окружение дочернего процесса.
+5. **Just-in-Time поиск тикетов на `BeforeTurn` (`internal/harness/daemon.go`, `internal/harness/engine.go`):**
+   - Извлекает уникальные идентификаторы тикетов/ADR (`\b[A-Z]{2,12}-\d+\b`) из `req.Prompt` (не более 3 за ход).
+   - Вызывает опциональный callback `OnLookupContext(ctx, query)` со строгим дедлайном 150 ms; если возвращены совпадения, добавляет компактные подсказки `Relevant context for <ID>: <title> (<viking_uri>)` в `InjectContext`.
 
-## Safety & Invariants
+## Безопасность и инварианты
 
-- `cmd/harness-hook`, `internal/hookwire`, and `internal/adapters/*` remain 100% Go standard library.
-- All generated `.context/`, `.agents/`, `.codex/`, and `.pi/` files are registered in `.git/info/exclude` so `git status` remains clean.
-- Secret scanning and PII redaction remain fail-closed at ingestion and prompt boundaries; context packs only serve active, already-sanitized `confirmed` and `team` materials.
+- `cmd/harness-hook`, `internal/hookwire` и `internal/adapters/*` остаются на 100% написанными на стандартной библиотеке Go.
+- Все сгенерированные файлы `.context/`, `.agents/`, `.codex/` и `.pi/` регистрируются в `.git/info/exclude`, чтобы `git status` оставался чистым.
+- Сканирование секретов и редактирование PII остаются fail-closed на границах приема данных и промптов; пакеты контекста отдают только активные, уже очищенные материалы `confirmed` и `team`.

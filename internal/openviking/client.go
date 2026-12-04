@@ -1,5 +1,5 @@
-// Package openviking provides an HTTP client for volcengine/OpenViking (:1933)
-// managing viking://resources/ publishing and L0/L1/L2 retrieval.
+// Package openviking предоставляет HTTP-клиент для volcengine/OpenViking (:1933),
+// управляющий публикацией viking://resources/ и выборкой уровней L0/L1/L2.
 package openviking
 
 import (
@@ -14,13 +14,13 @@ import (
 	"time"
 )
 
-// Publisher defines the minimal OpenViking contract required by control-plane.
+// Publisher определяет минимальный контракт OpenViking, требуемый control-plane.
 type Publisher interface {
 	Health(ctx context.Context) error
 	PutResource(ctx context.Context, vikingURI, title, markdown string, meta map[string]any) error
 }
 
-// SemanticHit represents one ranked resource returned by OpenViking semantic retrieval.
+// SemanticHit представляет один ранжированный ресурс, возвращенный семантическим поиском OpenViking.
 type SemanticHit struct {
 	URI      string  `json:"uri"`
 	Score    float64 `json:"score"`
@@ -28,19 +28,19 @@ type SemanticHit struct {
 	Level    int     `json:"level,omitempty"`
 }
 
-// Searcher is an optional OpenViking capability for semantic vector retrieval.
+// Searcher -- опциональная возможность OpenViking для семантического векторного поиска.
 type Searcher interface {
 	Find(ctx context.Context, query string, limit int) ([]SemanticHit, error)
 }
 
-// Client talks to an unmodified OpenViking Docker container over HTTP.
+// Client взаимодействует с немодифицированным Docker-контейнером OpenViking по HTTP.
 type Client struct {
 	baseURL string
 	apiKey  string
 	http    *http.Client
 }
 
-// NewClient creates an OpenViking HTTP client.
+// NewClient создает HTTP-клиент OpenViking.
 func NewClient(baseURL, apiKey string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
@@ -49,7 +49,7 @@ func NewClient(baseURL, apiKey string) *Client {
 	}
 }
 
-// Health verifies OpenViking HTTP reachability.
+// Health проверяет доступность OpenViking по HTTP.
 func (c *Client) Health(ctx context.Context) error {
 	if c.baseURL == "" {
 		return nil
@@ -70,8 +70,8 @@ func (c *Client) Health(ctx context.Context) error {
 	return nil
 }
 
-// PutResource publishes a sanitized Markdown resource into a viking://resources/... URI
-// via OpenViking's POST /api/v1/content/write endpoint.
+// PutResource публикует очищенный Markdown-ресурс по URI viking://resources/...
+// через эндпоинт OpenViking POST /api/v1/content/write.
 func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown string, meta map[string]any) error {
 	if c.baseURL == "" {
 		return nil
@@ -139,7 +139,7 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 	return fmt.Errorf("openviking put %s: HTTP %d: %s", vikingURI, lastStatus, lastBody)
 }
 
-// PutSkill installs an inline SKILL.md document into viking://agent/skills/.
+// PutSkill устанавливает встроенный документ SKILL.md в viking://agent/skills/.
 func (c *Client) PutSkill(ctx context.Context, skillMarkdown string) error {
 	if c.baseURL == "" {
 		return nil
@@ -172,7 +172,7 @@ func (c *Client) PutSkill(ctx context.Context, skillMarkdown string) error {
 	return nil
 }
 
-// Find executes semantic vector search against OpenViking POST /api/v1/search/find.
+// Find выполняет семантический векторный поиск через OpenViking POST /api/v1/search/find.
 func (c *Client) Find(ctx context.Context, query string, limit int) ([]SemanticHit, error) {
 	if c.baseURL == "" || strings.TrimSpace(query) == "" {
 		return nil, nil

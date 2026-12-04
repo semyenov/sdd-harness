@@ -72,19 +72,19 @@ func TestSmokeWideNarrowLightDarkKeyboardMouseAndSelection(t *testing.T) {
 		t.Fatal("fixture task not discovered")
 	}
 
-	// Verify wide (120x30) and narrow (60x20) in both dark and light modes on Home, Task, and Chooser.
+	// Проверяем широкий (120x30) и узкий (60x20) режимы в темной и светлой темах на Home, Task и Chooser.
 	for _, dark := range []bool{true, false} {
 		m.dark = dark
 		for _, dims := range [][2]int{{120, 30}, {60, 20}} {
 			_, _ = m.Update(tea.WindowSizeMsg{Width: dims[0], Height: dims[1]})
 			plain := ansi.Strip(func() string { s, _ := m.RenderScreen(); return s }())
-			if !strings.Contains(plain, "Tasks (") || !strings.Contains(plain, "[Commands Ctrl+K]") {
+			if !strings.Contains(plain, "Задачи (") || !strings.Contains(plain, "[Команды Ctrl+K]") {
 				t.Fatalf("Home missing expected controls at %dx%d dark=%t:\n%s", dims[0], dims[1], dark, plain)
 			}
 		}
 	}
 
-	// Mouse click opens task, switches to Files & Checks, opens Team, and returns via Back.
+	// Клик мышью открывает задачу, переключает на "Файлы и проверки", открывает "Команда" и возвращается через "Назад".
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	clickControl(t, m, "task:"+taskID)
 	if m.CurrentScreen() != ScreenTask {
@@ -103,7 +103,7 @@ func TestSmokeWideNarrowLightDarkKeyboardMouseAndSelection(t *testing.T) {
 		t.Fatalf("expected Back click to return to ScreenTask, got %s", m.CurrentScreen())
 	}
 
-	// While native text selection (F9) is active, mouse clicks must not hijack selection.
+	// Пока активно нативное выделение текста (F9), клики мышью не должны перехватывать выделение.
 	pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyF9})
 	if !m.NativeSelectEnabled() || m.View().MouseMode != tea.MouseModeNone {
 		t.Fatalf("expected native text selection ON")
@@ -175,7 +175,7 @@ exit 7`)
 		DisableSSE:      true,
 		LookPath:        lookPath,
 		ExecProcess: func(cmd *exec.Cmd, cb tea.ExecCallback) tea.Cmd {
-			// Run the actual prepared subprocess synchronously in the test.
+			// Запускаем реально подготовленный дочерний процесс синхронно в тесте.
 			return func() tea.Msg {
 				return cb(cmd.Run())
 			}
@@ -192,32 +192,32 @@ exit 7`)
 	}
 	origin := OriginFromItem(m.entries[taskID].Item)
 
-	// Open chooser and verify pigo is still blocked despite installed pi-go binary.
+	// Открываем окно выбора и проверяем, что pigo остается заблокированным даже при установленном бинарном файле pi-go.
 	drainCmd(t, m, m.openChooser(origin))
 	drainCmd(t, m, m.launchSelectedClient(origin, "pigo"))
 	if !strings.Contains(m.activeNotice(), "SessionStart") {
 		t.Fatalf("expected pigo callback block notice, got %q", m.activeNotice())
 	}
 
-	// Launch codex (real subprocess, exits 0) -> hooks written & git-excluded.
+	// Запускаем codex (реальный дочерний процесс, код выхода 0) -> хуки записаны и исключены из git.
 	drainCmd(t, m, m.launchSelectedClient(origin, "codex"))
-	if !strings.Contains(m.entries[taskID].StatusNote, "exited cleanly") {
+	if !strings.Contains(m.entries[taskID].StatusNote, "завершился штатно") {
 		t.Fatalf("expected clean exit for codex, got %q", m.entries[taskID].StatusNote)
 	}
 	if _, err := os.Stat(filepath.Join(task.WorkDir, ".codex", "hooks.json")); err != nil {
 		t.Fatalf("expected .codex/hooks.json to be written: %v", err)
 	}
 
-	// Launch agy (real subprocess, exits 7) -> hooks written, failure surfaced, no auto-retry.
+	// Запускаем agy (реальный дочерний процесс, код выхода 7) -> хуки записаны, ошибка показана, без автоповтора.
 	drainCmd(t, m, m.launchSelectedClient(origin, "agy"))
-	if !strings.Contains(m.entries[taskID].StatusNote, "exited with error") {
+	if !strings.Contains(m.entries[taskID].StatusNote, "завершился с ошибкой") {
 		t.Fatalf("expected nonzero exit note for agy, got %q", m.entries[taskID].StatusNote)
 	}
 	if _, err := os.Stat(filepath.Join(task.WorkDir, ".agents", "hooks.json")); err != nil {
 		t.Fatalf("expected .agents/hooks.json to be written: %v", err)
 	}
 
-	// Verify exact invocations recorded by both real child processes (cwd == worktree, 0 prompt args).
+	// Проверяем точные вызовы, записанные обоими реальными дочерними процессами (cwd == worktree, 0 аргументов промпта).
 	logBytes, err := os.ReadFile(markerPath)
 	if err != nil {
 		t.Fatalf("read invocation log: %v", err)
@@ -233,7 +233,7 @@ exit 7`)
 		t.Fatalf("unexpected agy invocation: %q", lines[1])
 	}
 
-	// Verify git working tree remains clean (generated hooks/MCP files are git-excluded).
+	// Проверяем, что рабочее дерево git остается чистым (сгенерированные файлы хуков/MCP исключены из git).
 	files, err := ctxclient.GitStatus(m.ctx, task.WorkDir)
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestSmokeFixtureRollbackPreservesMetadataAndSessionOwners(t *testing.T) {
 	beforeOwnedSHA := sha256File(t, ownedSessPath)
 	beforeOwnerlessSHA := sha256File(t, ownerlessSessPath)
 
-	// Exercise the rebuilt workbench over both fixture tasks.
+	// Прогоняем Go Task Workbench по обеим тестовым задачам.
 	m := New(Config{
 		RepoDir:      repo,
 		DisableSSE:   true,
@@ -316,8 +316,8 @@ func TestSmokeFixtureRollbackPreservesMetadataAndSessionOwners(t *testing.T) {
 		}
 	}
 
-	// Verify byte-for-byte unchanged session metadata after rebuilt workbench interaction,
-	// confirming rollback to the prior migration binary reads identical bindings and owners.
+	// Проверяем побайтовую неизменность метаданных сессии после взаимодействия с Go Task Workbench,
+	// подтверждая, что откат на предыдущий бинарный файл прочитает те же привязки и владельцев.
 	if got := sha256File(t, ownedSessPath); got != beforeOwnedSHA {
 		t.Fatalf("owned session.json mutated: before=%s after=%s", beforeOwnedSHA, got)
 	}
@@ -325,7 +325,7 @@ func TestSmokeFixtureRollbackPreservesMetadataAndSessionOwners(t *testing.T) {
 		t.Fatalf("ownerless session.json mutated: before=%s after=%s", beforeOwnerlessSHA, got)
 	}
 
-	// Verify both sessions still load cleanly via shared ctxclient loader without conversion.
+	// Проверяем, что обе сессии корректно загружаются через общий загрузчик ctxclient без конвертации.
 	s1, err := ctxclient.LoadSessionBinding(taskOwned.WorkDir)
 	if err != nil || s1.AgentConversationID != "conv-owned-do-not-mutate" || !strings.HasSuffix(s1.AgentConversationOwner, "::codex") {
 		t.Fatalf("owned session corrupted on rollback check: %+v err=%v", s1, err)

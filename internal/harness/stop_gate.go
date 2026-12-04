@@ -21,7 +21,7 @@ const (
 	maxCheckOutputTruncByte = 4096
 )
 
-// GitSnapshot captures authoritative worktree Git state observed outside the LLM.
+// GitSnapshot фиксирует авторитетное состояние Git worktree, наблюдаемое вне LLM.
 type GitSnapshot struct {
 	Branch     string
 	HeadSHA    string
@@ -29,7 +29,7 @@ type GitSnapshot struct {
 	StatusText string
 }
 
-// InspectGit inspects actual git branch, HEAD SHA, and working tree status via native git CLI.
+// InspectGit проверяет текущую ветку git, SHA HEAD и статус рабочего дерева через нативный git CLI.
 func InspectGit(ctx context.Context, dir string) (*GitSnapshot, error) {
 	head, err := runGit(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
@@ -51,7 +51,7 @@ func InspectGit(ctx context.Context, dir string) (*GitSnapshot, error) {
 	}, nil
 }
 
-// LoadChecksPlan reads .harness/checks.json from a worktree. Returns nil, nil if absent.
+// LoadChecksPlan читает .harness/checks.json из worktree. Возвращает nil, nil при отсутствии файла.
 func LoadChecksPlan(worktreeRoot string) (*contracts.ChecksPlan, error) {
 	p := filepath.Join(worktreeRoot, ".harness", "checks.json")
 	raw, err := os.ReadFile(p)
@@ -71,7 +71,7 @@ func LoadChecksPlan(worktreeRoot string) (*contracts.ChecksPlan, error) {
 	return &plan, nil
 }
 
-// RunChecks executes each step in ChecksPlan sequentially, stopping on first failure.
+// RunChecks последовательно выполняет каждый шаг в ChecksPlan, останавливаясь при первом сбое.
 func RunChecks(ctx context.Context, worktreeRoot string, plan *contracts.ChecksPlan) ([]contracts.CheckResult, bool) {
 	if plan == nil || len(plan.Steps) == 0 {
 		return nil, true
@@ -127,7 +127,7 @@ func RunChecks(ctx context.Context, worktreeRoot string, plan *contracts.ChecksP
 	return results, true
 }
 
-// WriteAdmission persists .context/admission.json inside the worktree.
+// WriteAdmission сохраняет .context/admission.json внутри worktree.
 func WriteAdmission(worktreeRoot string, adm contracts.Admission) (string, error) {
 	if err := EnsureGitExclude(worktreeRoot, ".context/"); err != nil {
 		return "", err

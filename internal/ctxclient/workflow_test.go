@@ -6,12 +6,22 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
+
+func hasCyrillic(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Cyrillic, r) {
+			return true
+		}
+	}
+	return false
+}
 
 func TestResolveActiveChangePriority(t *testing.T) {
 	root := t.TempDir()
@@ -37,7 +47,7 @@ func TestResolveActiveChangePriority(t *testing.T) {
 		{Name: "next", Dir: dirB},
 	}
 
-	// 1. SpecSlug takes highest priority.
+	// 1. SpecSlug имеет наивысший приоритет.
 	got := ctxclient.ResolveActiveChange(
 		"/repo/.worktrees/feat-next",
 		"feat/next",
@@ -48,7 +58,7 @@ func TestResolveActiveChangePriority(t *testing.T) {
 		t.Fatalf("expected SpecSlug match add-bubbletea-tui, got %+v", got)
 	}
 
-	// 2. Branch/worktree name resolves when SpecSlug is empty (must not fall back alphabetically).
+	// 2. Имя ветки/worktree используется, если SpecSlug пуст (без алфавитного отката).
 	got = ctxclient.ResolveActiveChange(
 		"/repo/.worktrees/feat-next",
 		"feat/next",
@@ -59,7 +69,7 @@ func TestResolveActiveChangePriority(t *testing.T) {
 		t.Fatalf("expected branch/worktree match next, got %+v", got)
 	}
 
-	// 3. Worktree directory basename matches even if branch is detached.
+	// 3. Базовое имя каталога worktree совпадает даже при detached HEAD.
 	got = ctxclient.ResolveActiveChange(
 		"/repo/.worktrees/feat-next",
 		"HEAD",
@@ -70,7 +80,7 @@ func TestResolveActiveChangePriority(t *testing.T) {
 		t.Fatalf("expected worktree dir match next, got %+v", got)
 	}
 
-	// 4. Fallback picks most recently modified change when neither SpecSlug nor branch matches.
+	// 4. Запасной вариант выбирает последнее измененное изменение, если ни SpecSlug, ни ветка не совпали.
 	got = ctxclient.ResolveActiveChange(
 		"/repo",
 		"main",
@@ -83,7 +93,7 @@ func TestResolveActiveChangePriority(t *testing.T) {
 }
 
 func TestComputeNextStepAllBranches(t *testing.T) {
-	// Prepare a scaffolded placeholder change and an authored change.
+	// Подготавливаем изменение-шаблон и заполненное изменение.
 	repo := t.TempDir()
 	scaffoldDir, err := ctxclient.ScaffoldOpenSpecChange(repo, "alpha", "alpha", "Alpha Feature", "Test scaffold")
 	if err != nil {
@@ -93,7 +103,7 @@ func TestComputeNextStepAllBranches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Replace scaffold boilerplate in beta/design.md so it counts as authored.
+	// Заменяем заготовку в beta/design.md, чтобы изменение считалось заполненным.
 	if err := os.WriteFile(filepath.Join(authoredDir, "design.md"), []byte("# Design: Beta\n\nCustom architecture.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -106,60 +116,64 @@ func TestComputeNextStepAllBranches(t *testing.T) {
 		Issues: []openspec.Issue{{Path: "proposal.md", Message: "missing ## Why"}},
 	}
 
-	// 1. Drift always wins.
+	assertLocalized := func(step ctxclient.NextStep, wantID ctxclient.NextStepID, wantCmd string, checkReasonCyrillic bool) {
+		t.Helper()
+		if step.ID != wantID {
+			t.Fatalf("expected %s, got %+v", wantID, step)
+		}
+		if step.CLICommand != wantCmd {
+			t.Fatalf("expected CLICommand %q for %s, got %q", wantCmd, wantID, step.CLICommand)
+		}
+		if !hasCyrillic(step.Title) {
+			t.Fatalf("expected Russian Title for %s, got %q", wantID, step.Title)
+		}
+		if checkReasonCyrillic && !hasCyrillic(step.Reason) {
+			t.Fatalf("expected Russian Reason for %s, got %q", wantID, step.Reason)
+		}
+	}
+
+	// 1. Рассинхронизация спецификации всегда имеет высший приоритет.
 	step := ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session: &harness.SessionBinding{Phase: contracts.PhaseImplement, SpecDrifted: true},
 		Changes: []ctxclient.OpenSpecChangeInfo{authoredChange},
 	})
-	if step.ID != ctxclient.NextStepSyncDrift {
-		t.Fatalf("expected sync_drift, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepSyncDrift, "ctx next --run", true)
 
-	// 2. No active change -> start_feature.
+	// 2. Нет активного изменения -> start_feature.
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session: &harness.SessionBinding{Phase: contracts.PhaseSpec},
 	})
-	if step.ID != ctxclient.NextStepStartFeature {
-		t.Fatalf("expected start_feature, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepStartFeature, "ctx start <slug>", true)
 
-	// 3. Invalid change -> fix_spec.
+	// 3. Невалидное изменение -> fix_spec.
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session: &harness.SessionBinding{Phase: contracts.PhaseSpec},
 		Changes: []ctxclient.OpenSpecChangeInfo{invalidChange},
 	})
-	if step.ID != ctxclient.NextStepFixSpec {
-		t.Fatalf("expected fix_spec, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepFixSpec, "ctx spec validate --change broken", false)
 
-	// 4. Untouched scaffold in spec phase -> write_spec.
+	// 4. Незаполненный шаблон в фазе spec -> write_spec.
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session: &harness.SessionBinding{Phase: contracts.PhaseSpec, SpecSlug: "alpha"},
 		Changes: []ctxclient.OpenSpecChangeInfo{scaffoldChange},
 	})
-	if step.ID != ctxclient.NextStepWriteSpec {
-		t.Fatalf("expected write_spec, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepWriteSpec, "ctx go", true)
 
-	// 5. Authored valid spec in spec phase -> advance_implement.
+	// 5. Заполненная валидная спецификация в фазе spec -> advance_implement.
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session: &harness.SessionBinding{Phase: contracts.PhaseSpec, SpecSlug: "beta"},
 		Changes: []ctxclient.OpenSpecChangeInfo{authoredChange},
 	})
-	if step.ID != ctxclient.NextStepAdvanceImpl {
-		t.Fatalf("expected advance_implement, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepAdvanceImpl, "ctx worktree phase implement", true)
 
-	// 6. Implement phase with incomplete tasks -> launch_agent.
+	// 6. Фаза implement с незавершенными задачами -> launch_agent.
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session: &harness.SessionBinding{Phase: contracts.PhaseImplement, SpecSlug: "beta"},
 		Changes: []ctxclient.OpenSpecChangeInfo{authoredChange},
 	})
-	if step.ID != ctxclient.NextStepLaunchAgent {
-		t.Fatalf("expected launch_agent, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepLaunchAgent, "ctx go", true)
 
-	// 7. All tasks done, checks not passed -> run_checks.
+	// 7. Все задачи выполнены, проверки не пройдены -> run_checks.
 	doneChange := authoredChange
 	doneChange.DoneTasks = 2
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
@@ -168,30 +182,24 @@ func TestComputeNextStepAllBranches(t *testing.T) {
 		GitFiles:     []ctxclient.GitFileStatus{{Code: " M", Path: "main.go"}},
 		ChecksPassed: false,
 	})
-	if step.ID != ctxclient.NextStepRunChecks {
-		t.Fatalf("expected run_checks, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepRunChecks, "ctx next --run", true)
 
-	// 8. Checks passed with dirty git tree -> commit_changes.
+	// 8. Проверки пройдены, в дереве git есть незакоммиченные правки -> commit_changes.
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session:      &harness.SessionBinding{Phase: contracts.PhaseImplement, SpecSlug: "beta"},
 		Changes:      []ctxclient.OpenSpecChangeInfo{doneChange},
 		GitFiles:     []ctxclient.GitFileStatus{{Code: " M", Path: "main.go"}},
 		ChecksPassed: true,
 	})
-	if step.ID != ctxclient.NextStepCommitChanges {
-		t.Fatalf("expected commit_changes, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepCommitChanges, "git status", true)
 
-	// 9. Checks passed and git tree clean -> archive_change.
+	// 9. Проверки пройдены и дерево git чистое -> archive_change.
 	step = ctxclient.ComputeNextStep(ctxclient.NextStepInput{
 		Session:      &harness.SessionBinding{Phase: contracts.PhaseImplement, SpecSlug: "beta"},
 		Changes:      []ctxclient.OpenSpecChangeInfo{doneChange},
 		ChecksPassed: true,
 	})
-	if step.ID != ctxclient.NextStepArchiveChange {
-		t.Fatalf("expected archive_change, got %+v", step)
-	}
+	assertLocalized(step, ctxclient.NextStepArchiveChange, "ctx spec archive beta", true)
 }
 
 func TestStartFeatureCreatesWorktreeAndValidOpenSpec(t *testing.T) {
@@ -204,7 +212,7 @@ func TestStartFeatureCreatesWorktreeAndValidOpenSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reject path traversal / invalid names.
+	// Отклоняем path traversal и недопустимые имена.
 	if _, err := ctxclient.StartFeature(ctx, nil, ctxclient.StartFeatureOptions{
 		Repo: repoDir,
 		Name: "../escape",
@@ -252,7 +260,7 @@ func TestStartFeatureCreatesWorktreeAndValidOpenSpec(t *testing.T) {
 		t.Fatalf("scaffolded change failed validation: %v", issues)
 	}
 
-	// InspectNextStep inside the new worktree recommends write_spec right after start.
+	// InspectNextStep внутри нового worktree рекомендует write_spec сразу после старта.
 	step, active, err := ctxclient.InspectNextStep(ctx, res.WorktreeDir, false)
 	if err != nil {
 		t.Fatalf("InspectNextStep: %v", err)

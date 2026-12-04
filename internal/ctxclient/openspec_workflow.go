@@ -12,7 +12,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
-// TaskItem represents one Markdown checkbox task inside openspec/changes/<slug>/tasks.md.
+// TaskItem представляет один пункт чек-листа Markdown внутри openspec/changes/<slug>/tasks.md.
 type TaskItem struct {
 	Line    int
 	Checked bool
@@ -20,11 +20,11 @@ type TaskItem struct {
 	Section string
 }
 
-// OpenSpecChangeInfo summarizes an active local OpenSpec change directory.
+// OpenSpecChangeInfo описывает сводку по активной локальной директории изменения OpenSpec.
 type OpenSpecChangeInfo struct {
 	Name       string
 	Dir        string
-	Files      []string // relative paths inside change dir
+	Files      []string // относительные пути внутри директории изменения
 	Issues     []openspec.Issue
 	Tasks      []TaskItem
 	DoneTasks  int
@@ -44,11 +44,11 @@ var cyrillicTranslit = map[rune]string{
 	'у': "u", 'ф': "f", 'х': "kh", 'ц': "ts", 'ч': "ch",
 	'ш': "sh", 'щ': "shch", 'ъ': "", 'ы': "y", 'ь': "",
 	'э': "e", 'ю': "yu", 'я': "ya",
-	// Common Ukrainian/Belarusian Cyrillic letters
+	// Распространенные украинские и белорусские буквы кириллицы
 	'і': "i", 'ї': "yi", 'є': "ye", 'ґ': "g", 'ў': "u",
 }
 
-// transliterateCyrillic converts Cyrillic runes into deterministic Latin ASCII equivalents.
+// transliterateCyrillic преобразует руны кириллицы в детерминированные ASCII-эквиваленты латиницы.
 func transliterateCyrillic(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -62,7 +62,7 @@ func transliterateCyrillic(s string) string {
 	return b.String()
 }
 
-// NormalizeSlug cleans a human slug (Latin or Cyrillic) into a lowercase kebab-case identifier.
+// NormalizeSlug преобразует произвольный slug (латиница или кириллица) в идентификатор kebab-case в нижнем регистре.
 func NormalizeSlug(raw string) string {
 	s := transliterateCyrillic(strings.TrimSpace(raw))
 	s = strings.ReplaceAll(s, "_", "-")
@@ -74,7 +74,7 @@ func NormalizeSlug(raw string) string {
 	return strings.Trim(s, "-")
 }
 
-// ListOpenSpecChanges lists all active (non-archive) changes under <repoRoot>/openspec/changes/.
+// ListOpenSpecChanges перечисляет все активные (неархивные) изменения в <repoRoot>/openspec/changes/.
 func ListOpenSpecChanges(repoRoot string) ([]OpenSpecChangeInfo, error) {
 	changesDir := filepath.Join(repoRoot, "openspec", "changes")
 	entries, err := os.ReadDir(changesDir)
@@ -123,8 +123,8 @@ func ListOpenSpecChanges(repoRoot string) ([]OpenSpecChangeInfo, error) {
 	return out, nil
 }
 
-// ScaffoldOpenSpecChange creates a valid OpenSpec change directory containing
-// proposal.md, design.md, tasks.md, and specs/<capability>/spec.md.
+// ScaffoldOpenSpecChange создает валидную директорию изменения OpenSpec с файлами
+// proposal.md, design.md, tasks.md и specs/<capability>/spec.md.
 func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string) (string, error) {
 	slug := NormalizeSlug(rawSlug)
 	if slug == "" {
@@ -155,7 +155,7 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 		return "", err
 	}
 
-	// Ensure openspec/config.yaml exists so ValidateAllActive succeeds in fresh repos.
+	// Убеждаемся, что openspec/config.yaml существует, чтобы ValidateAllActive проходила в новых репозиториях.
 	cfgPath := filepath.Join(repoRoot, "openspec", "config.yaml")
 	if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
 		_ = os.WriteFile(cfgPath, []byte("schema: spec-driven\n"), 0o644)
@@ -227,7 +227,7 @@ The system SHALL implement %s as specified in this change.
 	return changeDir, nil
 }
 
-// ParseTasks extracts all Markdown checkbox tasks from content.
+// ParseTasks извлекает все задачи с чекбоксами Markdown из content.
 func ParseTasks(content string) []TaskItem {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	var items []TaskItem
@@ -250,7 +250,7 @@ func ParseTasks(content string) []TaskItem {
 	return items
 }
 
-// ParseTasksFile parses Markdown checkbox tasks from a tasks.md file.
+// ParseTasksFile разбирает задачи с чекбоксами Markdown из файла tasks.md.
 func ParseTasksFile(path string) ([]TaskItem, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -259,8 +259,8 @@ func ParseTasksFile(path string) ([]TaskItem, error) {
 	return ParseTasks(string(raw)), nil
 }
 
-// ToggleTaskFile toggles the task at taskIndex (0-based among parsed TaskItems)
-// inside path and writes the updated file back to disk.
+// ToggleTaskFile переключает состояние задачи с индексом taskIndex (с нуля среди разобранных TaskItem)
+// внутри path и записывает обновленный файл обратно на диск.
 func ToggleTaskFile(path string, taskIndex int) ([]TaskItem, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -289,8 +289,8 @@ func ToggleTaskFile(path string, taskIndex int) ([]TaskItem, error) {
 	return ParseTasks(updated), nil
 }
 
-// AddTaskItem appends a new unchecked Markdown checklist entry (`- [ ] <text>`) to tasksPath
-// and returns the updated parsed TaskItem slice.
+// AddTaskItem добавляет новую неотмеченную запись чек-листа Markdown (`- [ ] <text>`) в tasksPath
+// и возвращает обновленный срез разобранных TaskItem.
 func AddTaskItem(tasksPath, text string) ([]TaskItem, error) {
 	if strings.TrimSpace(tasksPath) == "" {
 		return nil, errors.New("tasks file path is required")
@@ -334,8 +334,8 @@ func AddTaskItem(tasksPath, text string) ([]TaskItem, error) {
 	return ParseTasks(updated), nil
 }
 
-// inferCapabilityFromExistingSpecs picks an existing capability under openspec/specs/
-// when the change slug matches it unambiguously; otherwise returns empty string.
+// inferCapabilityFromExistingSpecs выбирает существующую возможность в openspec/specs/,
+// если slug изменения однозначно с ней совпадает; иначе возвращает пустую строку.
 func inferCapabilityFromExistingSpecs(repoRoot, slug string) string {
 	entries, err := os.ReadDir(filepath.Join(repoRoot, "openspec", "specs"))
 	if err != nil {

@@ -1,26 +1,26 @@
 schema: spec-driven
 
 context: |
-  Project: sdd-harness (Shared Team Context + Remote SDD Harness with Hooks)
-  Language: Go 1.26+ for services, hooks and CLI. The harness-hook binary uses the standard library only. The optional OpenTUI presentation client under ui/opentui is TypeScript.
-  API: Huma v2 (humachi + huma/v2/sse) with OpenAPI 3.1 and Streamable HTTP MCP (modelcontextprotocol/go-sdk)
-  Database: PostgreSQL 17 (pgvector/pgvector:pg17) with pgx/v5, sqlc, goose/v3, riverqueue/river, pg_trgm, Russian FTS, LISTEN/NOTIFY
-  Context Engine: volcengine/OpenViking (Docker, port 1933, viking:// L0/L1/L2, Go SDK)
-  LLM Proxy: maximhq/bifrost (Go, Docker, backed by Postgres 17)
-  Sources (v1): Git repositories and Confluence Data Center (internal URL + PAT/Basic + custom CA)
-  Supported Agents: pi-go (dimetron/pi-go, primary pure-Go agent), codex CLI, agy (Antigravity CLI)
-  Runtime Environment: Docker Compose (portable to remote Linux VM)
+  Проект: sdd-harness (Shared Team Context + Remote SDD Harness с хуками)
+  Язык: Go 1.26+ для сервисов, хуков и CLI. Бинарник harness-hook использует только стандартную библиотеку Go. Опциональный клиент представления OpenTUI в ui/opentui написан на TypeScript.
+  API: Huma v2 (humachi + huma/v2/sse) с OpenAPI 3.1 и Streamable HTTP MCP (modelcontextprotocol/go-sdk)
+  База данных: PostgreSQL 17 (pgvector/pgvector:pg17) с pgx/v5, sqlc, goose/v3, riverqueue/river, pg_trgm, Russian FTS, LISTEN/NOTIFY
+  Движок контекста: volcengine/OpenViking (Docker, порт 1933, viking:// L0/L1/L2, Go SDK)
+  LLM Proxy: maximhq/bifrost (Go, Docker, на базе Postgres 17)
+  Источники (v1): Git-репозитории и Confluence Data Center (внутренний URL + PAT/Basic + кастомный CA)
+  Поддерживаемые агенты: pi-go (dimetron/pi-go, основной pure-Go агент), codex CLI, agy (Antigravity CLI)
+  Среда исполнения: Docker Compose (переносится на удаленную Linux VM)
 
 rules:
   proposal:
-    - Keep scope strictly within the two v1 pillars (shared team context and remote SDD harness).
-    - State explicit non-goals so UI monoliths, personal mail/chat feeds, and extra trackers stay out of v1.
+    - Сохранять область изменений строго в рамках двух опор v1 (shared team context и remote SDD harness).
+    - Явно указывать non-goals, чтобы UI-монолиты, личные почтовые/чат-ленты и сторонние трекеры оставались вне v1.
   specs:
-    - Use ADDED, MODIFIED, REMOVED requirement sections and RFC 2119 verbs (SHALL, MUST, MAY).
-    - Every requirement must include at least one verifiable GIVEN / WHEN / THEN Scenario.
+    - Использовать секции требований ADDED, MODIFIED, REMOVED и глаголы RFC 2119 (SHALL, MUST, MAY).
+    - Каждое требование должно включать как минимум один проверяемый сценарий GIVEN / WHEN / THEN.
   design:
-    - Document exact data ownership, wire contracts, security boundaries, and failure/unknown-outcome behavior.
-    - Keep OpenViking AGPL-3.0 boundary explicit (unmodified container, accessed over HTTP/MCP only).
+    - Документировать точное владение данными, wire-контракты, границы безопасности и поведение при ошибках или неизвестном исходе.
+    - Сохранять границу OpenViking AGPL-3.0 явной (немодифицированный контейнер, доступ только по HTTP/MCP).
   tasks:
-    - Order tasks by verifiable vertical slices; start with spikes for external runtime contracts (pi-go hooks, Bifrost /v1/responses).
-    - Every task must name its verification command or test artifact.
+    - Упорядочивать задачи по проверяемым вертикальным срезам; начинать со спайков для внешних runtime-контрактов (pi-go hooks, Bifrost /v1/responses).
+    - Каждая задача должна указывать команду проверки или тестовый артефакт.

@@ -1,4 +1,4 @@
-// Package agy adapts Antigravity CLI (agy) camelCase hooks.json payloads to hookwire.
+// Пакет agy адаптирует camelCase-payload из hooks.json Antigravity CLI (agy) к формату hookwire.
 package agy
 
 import (
@@ -28,7 +28,7 @@ type rawPayload struct {
 	TerminationReason  string       `json:"terminationReason"`
 }
 
-// ParseRequest decodes agy camelCase stdin JSON into hookwire.Request.
+// ParseRequest декодирует camelCase JSON из stdin agy в hookwire.Request.
 func ParseRequest(raw []byte, eventFlag string, cwd string) (hookwire.Request, error) {
 	var p rawPayload
 	if len(strings.TrimSpace(string(raw))) > 0 {
@@ -86,7 +86,7 @@ func mapEvent(flagEv, bodyEv string) hookwire.EventKind {
 	}
 }
 
-// FormatResponse converts a canonical verdict into agy camelCase JSON stdout (exit 0).
+// FormatResponse преобразует канонический вердикт в camelCase JSON для stdout agy (код возврата 0).
 func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byte, stderr string, exitCode int) {
 	var payload map[string]any
 

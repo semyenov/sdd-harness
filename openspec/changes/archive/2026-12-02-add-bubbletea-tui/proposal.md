@@ -1,21 +1,21 @@
-# Proposal: Bubble Tea TUI CLI (`ctx tui`)
+# Предложение: Bubble Tea TUI CLI (`ctx tui`)
 
-## Why
+## Зачем это нужно
 
-Developers working inside `sdd-harness` need a fast, keyboard-driven terminal cockpit to inspect team specs, approve proposals by SHA-256, search PostgreSQL/OpenViking context, watch live SSE team events, and jump directly into interactive agent chats (`agy`, `codex`, `pi-go`) without manually assembling CLI flags or switching to a web browser.
+Разработчикам, работающим внутри `sdd-harness`, нужен быстрый, управляемый с клавиатуры терминальный пульт для просмотра командных спецификаций, утверждения предложений по SHA-256, поиска по контексту PostgreSQL/OpenViking, наблюдения за живым потоком командных SSE-событий и прямого перехода в интерактивные чаты агентов (`agy`, `codex`, `pi-go`) без ручной сборки флагов CLI и переключения в веб-браузер.
 
-## What Changes
+## Что меняется
 
-Add a pure-Go terminal UI built with `github.com/charmbracelet/bubbletea`, `bubbles`, and `lipgloss` under `internal/tui/`, exposed via `ctx tui` (and `make tui`):
+Добавляется терминальный UI на чистом Go, построенный на `github.com/charmbracelet/bubbletea`, `bubbles` и `lipgloss` в `internal/tui/` и доступный через `ctx tui` (и `make tui`):
 
-- **Four keyboard-driven views (`1`-`4` / `Tab`):**
-  1. `Specs` -- lists specifications from `control-plane`, displays local pure-Go `openspec` validation status and Markdown body preview, supports admin SHA-256 approval (`a`), worktree preparation (`w`), and direct agent chat launch (`c`).
-  2. `Proposals` -- lists pending/approved proposals with `blob_sha256` and author, supports admin SHA-256 approval (`a`) and inline creation of a new proposal (`n`).
-  3. `Search` -- interactive search bar querying `GET /api/v1/search` (Russian FTS + exact IDs) with split-pane hit list and snippet/URI preview.
-  4. `Live` -- live SSE feed from `GET /api/v1/events` + active worktree list (`.worktrees/*`) showing SDD phase, pinned spec, drift status, and one-key jump (`c` / `Enter`) into interactive agent chat via `tea.ExecProcess`.
-- **Seamless agent handoff:** Pressing `c` suspends Bubble Tea via `tea.ExecProcess`, auto-starts `harnessd` if needed, wires git-excluded hook config for the selected agent (`g` toggles `agy` / `codex` / `pigo`), opens the interactive agent TUI, and resumes Bubble Tea on exit.
+- **Четыре представления с навигацией с клавиатуры (`1`-`4` / `Tab`):**
+  1. `Specs` -- выводит список спецификаций из `control-plane`, отображает локальный статус валидации `openspec` на чистом Go и предпросмотр тела Markdown, поддерживает административное утверждение по SHA-256 (`a`), подготовку worktree (`w`) и прямой запуск чата агента (`c`).
+  2. `Proposals` -- выводит список ожидающих и утвержденных предложений с `blob_sha256` и автором, поддерживает административное утверждение по SHA-256 (`a`) и встроенное создание нового предложения (`n`).
+  3. `Search` -- интерактивная строка поиска с запросами к `GET /api/v1/search` (русскоязычный FTS + точные идентификаторы), списком совпадений в разделенной панели и предпросмотром фрагмента/URI.
+  4. `Live` -- живая лента SSE из `GET /api/v1/events` и список активных worktree (`.worktrees/*`) с отображением SDD-фазы, закрепленной спецификации, статуса дрейфа и переходом по одной клавише (`c` / `Enter`) в интерактивный чат агента через `tea.ExecProcess`.
+- **Бесшовная передача управления агенту:** нажатие `c` приостанавливает Bubble Tea через `tea.ExecProcess`, при необходимости автоматически запускает `harnessd`, настраивает исключенную из git конфигурацию хуков для выбранного агента (`g` переключает `agy` / `codex` / `pigo`), открывает интерактивный TUI агента и возобновляет работу Bubble Tea после выхода.
 
-## Non-Goals
+## Вне рамок
 
-- No web UI, Electron wrapper, or custom PTY multiplexer inside Bubble Tea (`tea.ExecProcess` delegates TTY ownership cleanly to the native agent CLI).
-- No extra dependencies in `cmd/harness-hook` (remains 100% Go stdlib).
+- Без веб-интерфейса, обертки Electron или собственного PTY-мультиплексора внутри Bubble Tea (`tea.ExecProcess` чисто передает владение TTY нативному CLI агента).
+- Без дополнительных зависимостей в `cmd/harness-hook` (остается на 100% в рамках Go stdlib).

@@ -1,97 +1,97 @@
 # sdd-harness
 
-Team context platform and remote hook-enforced Spec-Driven Development (SDD) harness written in Go.
+Платформа общего командного контекста и удаленный harness для Spec-Driven Development (SDD) с принудительной проверкой через хуки, написанный на Go.
 
-## Scope
+## Область применения
 
-The project focuses strictly on two pillars:
+Проект сфокусирован строго на двух направлениях:
 
-1. **Shared Team Context (`control-plane` + OpenViking):**
-   - Deterministic Git and Confluence Data Center synchronization via River jobs on PostgreSQL 17.
-   - Hierarchical context storage (`viking://`) with L0/L1/L2 progressive loading via OpenViking.
-   - Explicit governance boundary: agents propose notes/decisions; humans approve exact SHA-256 versions before publication to shared team context.
-   - OpenAPI 3.1 REST API (Huma v2), persistent SSE stream (`LISTEN/NOTIFY`), and Streamable HTTP MCP (`/mcp`).
-2. **Remote SDD Harness (`harnessd` + `harness-hook`):**
-   - Runs inside a Docker container (portable to any remote Linux VM) alongside `pi-go` (primary pure-Go runtime), `codex`, and `agy`.
-   - Enforces SDD phases (`spec`, `implement`, `review`), `git worktree` isolation, `cel-go` policy gates, secret/PII redaction, SHA-256 file write evidence, and deterministic `Stop` verification (`checks.json` + circuit breaker + `admission.json`).
-   - Routes model traffic and OpenViking indexing calls through a unified Go LLM proxy (`maximhq/bifrost`).
+1. **Общий командный контекст (`control-plane` + OpenViking):**
+   - Детерминированная синхронизация с Git и Confluence Data Center через задачи River в PostgreSQL 17.
+   - Иерархическое хранилище контекста (`viking://`) с поэтапной загрузкой уровней L0/L1/L2 через OpenViking.
+   - Явная граница управления (governance): агенты предлагают заметки и решения, а люди утверждают точные SHA-256 версии перед публикацией в общий командный контекст.
+   - REST API OpenAPI 3.1 (Huma v2), постоянный SSE-поток (`LISTEN/NOTIFY`) и Streamable HTTP MCP (`/mcp`).
+2. **Удаленный SDD Harness (`harnessd` + `harness-hook`):**
+   - Работает внутри Docker-контейнера (переносится на любую удаленную Linux VM) вместе с `pi-go` (основной pure-Go runtime), `codex` и `agy`.
+   - Обеспечивает соблюдение фаз SDD (`spec`, `implement`, `review`), изоляцию через `git worktree`, policy gates на базе `cel-go`, маскирование секретов и PII, SHA-256 подтверждение записи файлов и детерминированную проверку `Stop` (`checks.json` + circuit breaker + `admission.json`).
+   - Маршрутизирует трафик моделей и вызовы индексации OpenViking через единый Go LLM proxy (`maximhq/bifrost`).
 
-## Spec-Driven Workflow (OpenSpec)
+## Рабочий процесс Spec-Driven (OpenSpec)
 
-All changes start in `openspec/`:
+Все изменения начинаются в `openspec/`:
 
-- `openspec/config.yaml` -- project OpenSpec configuration and rules.
-- `openspec/specs/` -- living baseline capability specifications (populated when changes are archived).
-- `openspec/changes/` -- active change proposals (`proposal.md`, `design.md`, `tasks.md`, and delta `specs/`).
+- `openspec/config.yaml` -- конфигурация и правила OpenSpec для проекта.
+- `openspec/specs/` -- актуальные базовые спецификации возможностей (заполняются при архивации изменений).
+- `openspec/changes/` -- активные предложения изменений (`proposal.md`, `design.md`, `tasks.md` и дельта-спецификации в `specs/`).
 
-Browse `openspec/changes/` for current proposals and `openspec/changes/archive/` for archived changes.
+Смотрите `openspec/changes/` для текущих предложений и `openspec/changes/archive/` для архивированных изменений.
 
-## Local quickstart
+## Локальный быстрый старт
 
-Install Go 1.26.10 or newer, Make, and Docker with the Compose plugin. From the repository root:
+Установите Go 1.26.10 или новее, Make и Docker с плагином Compose. Из корня репозитория выполните:
 
 ```sh
 make up-local
 CONTROL_PLANE_TOKEN=sdd-admin-dev-token make tui
-# When finished:
+# По завершении:
 make down-local
 ```
 
-`up-local` builds host and Linux binaries, then starts PostgreSQL and the control plane. The local Compose stack listens on `127.0.0.1:8799` (control plane) and `127.0.0.1:5439` (PostgreSQL); its default bootstrap admin token is `sdd-admin-dev-token`. These credentials are for local development only. The local stack does not start OpenViking; configure `OPENVIKING_URL` to use an existing instance. `down-local` stops the services but retains the PostgreSQL volume. For the Bun-based task workspace, see OpenTUI below.
+`up-local` собирает бинарные файлы для хоста и Linux, а затем запускает PostgreSQL и control plane. Локальный Compose-стек слушает на `127.0.0.1:8799` (control plane) и `127.0.0.1:5439` (PostgreSQL); его bootstrap-токен администратора по умолчанию -- `sdd-admin-dev-token`. Эти учетные данные предназначены только для локальной разработки. Локальный стек не запускает OpenViking; чтобы использовать существующий экземпляр, задайте `OPENVIKING_URL`. `down-local` останавливает сервисы, но сохраняет том PostgreSQL. Для рабочего пространства задач на базе Bun смотрите раздел OpenTUI ниже.
 
-### Optional agent startup
+### Опциональный запуск агента
 
-From the repository root, run `make agent` to print the recommended next step and local Compose service status **before the first agent prompt**, then launch `agy --dangerously-skip-permissions`. This automatically approves all tool permission requests; run `agy` directly to keep permission prompts. To choose another trusted local executable, use `SDD_AGENT=codex make agent` (one executable name or path, not a shell command). Use `make agent-status` for the same report without launching an agent.
+Из корня репозитория выполните `make agent`, чтобы вывести рекомендуемый следующий шаг и статус локальных сервисов Compose **до первого промпта агента**, а затем запустить `agy --dangerously-skip-permissions`. Этот флаг автоматически одобряет все запросы разрешений инструментов; запускайте `agy` напрямую, чтобы сохранить запросы подтверждения. Чтобы выбрать другой доверенный локальный исполняемый файл, используйте `SDD_AGENT=codex make agent` (имя или путь одного исполняемого файла, а не shell-команда). Используйте `make agent-status` для вывода того же отчета без запуска агента.
 
-The report uses the existing `./bin/ctx next --dir .` without `--run` and queries the local stack with `docker compose ps --all`. It makes no model call, starts no services, and does not install or rebuild anything. Missing status sources do not prevent agent launch. If `bin/ctx` is missing, build it explicitly when ready. Launching the agent directly bypasses this terminal report: the repository workflow in `.agents/skills/sdd-harness/SKILL.md` guides the agent’s **first response** after user input, not output before the prompt.
+Отчет использует существующий `./bin/ctx next --dir .` без `--run` и запрашивает статус локального стека командой `docker compose ps --all`. Он не делает вызовов моделей, не запускает сервисы и ничего не устанавливает и не пересобирает. Отсутствие источников статуса не мешает запуску агента. Если `bin/ctx` отсутствует, соберите его явно, когда будете готовы. Прямой запуск агента обходит этот терминальный отчет: рабочий процесс репозитория в `.agents/skills/sdd-harness/SKILL.md` управляет **первым ответом** агента после ввода пользователя, а не выводом до промпта.
 
-## Development checks
+## Проверки при разработке
 
-Use Go 1.26.10 or newer (as specified in `go.mod`), a C compiler for the race detector, and Bun for the OpenTUI checks. `make check` runs Go vet and race tests, OpenSpec validation, and OpenTUI typechecking and tests (including a frozen Bun dependency install). Run these individually with `make test`, `make spec-validate`, or `make opentui-test`. Set `GO` to override the Go executable; set `ARCH` to override the target architecture for `make build-linux`.
+Используйте Go 1.26.10 или новее (как указано в `go.mod`), компилятор C для race detector и Bun для проверок OpenTUI. `make check` запускает `go vet` и тесты с `-race`, валидацию OpenSpec, а также проверку типов и тесты OpenTUI (включая установку зависимостей Bun с frozen lockfile). Запускайте их по отдельности через `make test`, `make spec-validate` или `make opentui-test`. Задайте `GO`, чтобы переопределить исполняемый файл Go; задайте `ARCH`, чтобы переопределить целевую архитектуру для `make build-linux`.
 
-### PostgreSQL integration test
+### Интеграционный тест PostgreSQL
 
-`make test` skips the PostgreSQL integration test unless `SDD_TEST_POSTGRES_DSN` is set. To run it explicitly, provide a **disposable** PostgreSQL database: the test runs migrations and writes data without cleaning it up. For example, with Docker:
+`make test` пропускает интеграционный тест PostgreSQL, если не задана переменная `SDD_TEST_POSTGRES_DSN`. Чтобы запустить его явно, укажите **одноразовую** базу данных PostgreSQL: тест применяет миграции и записывает данные без последующей очистки. Например, с помощью Docker:
 
 ```sh
 docker run --rm -d --name sdd-test-postgres -e POSTGRES_PASSWORD=test -e POSTGRES_DB=sdd_test -p 127.0.0.1:55432:5432 postgres:17
-# Wait until ready:
+# Дождитесь готовности:
 until docker exec sdd-test-postgres pg_isready -U postgres -d sdd_test; do sleep 1; done
 SDD_TEST_POSTGRES_DSN='postgres://postgres:test@127.0.0.1:55432/sdd_test?sslmode=disable' make test-postgres
 docker stop sdd-test-postgres
 ```
 
-`make test-postgres` fails if the DSN is missing and disables test caching. Stop the container even if the test fails.
+`make test-postgres` завершается с ошибкой, если DSN не задан, и отключает кэширование тестов. Остановите контейнер даже в случае сбоя теста.
 
-## Default Go Task Workbench (`ctx tui`)
+## Go Task Workbench по умолчанию (`ctx tui`)
 
-`ctx tui` launches the rebuilt Go task workbench (`internal/tui/workbench`) without requiring Bun. It owns task navigation, OpenSpec inspection, checklist updates, Git diff/commit/merge preview, checks, Team governance, and System diagnostics, and hands off interactive agent work to an explicitly selected local client (`codex`, `agy`, or `pigo` when verified callbacks are supported).
+`ctx tui` запускает переработанный Go Task Workbench (`internal/tui/workbench`) без требования Bun. Он отвечает за навигацию по задачам, просмотр OpenSpec, обновление чеклиста, предпросмотр Git diff/commit/merge, проверки, командное управление (Team governance) и диагностику системы (System diagnostics), а интерактивную работу агента передает явно выбранному локальному клиенту (`codex`, `agy` или `pigo`, когда поддерживаются проверенные callbacks).
 
-- **Home & Task detail:** `Up`/`Down` previews tasks; `Enter` opens task detail (`Spec -> Approve -> Implement -> Verify -> Review -> Archive`). `Esc` returns to the originating screen and focus. `Ctrl+K` opens contextual commands; `F9` toggles native terminal text selection.
-- **Verified local client handoff:** Before launching a local client, the chooser checks canonical worktree membership, explicit `.context/session.json` task/change binding (never authorizing discovery-only fallbacks), fresh `.context/brief.md`, installed executable, and verified required callbacks. On exit or failure, terminal control returns to the workbench and only the originating task refreshes without auto-retrying.
-- **Migration & rollback:** Existing `.context/session.json` conversation references (owned and ownerless) remain untouched without conversion or automatic resume. If rollback to the prior embedded-chat migration binary (`Export chat`) is required, redeploy the verified prior migration binary without modifying task data or falling back to OpenTUI. The optional OpenTUI preview (`ctx tui --opentui`) retains its own chat and bridge behavior.
+- **Домашний экран и карточка задачи:** `Up`/`Down` показывает предпросмотр задач; `Enter` открывает карточку задачи (`Spec -> Approve -> Implement -> Verify -> Review -> Archive`). `Esc` возвращает на исходный экран и восстанавливает фокус. `Ctrl+K` открывает контекстные команды; `F9` переключает нативное выделение текста в терминале.
+- **Проверенная передача управления локальному клиенту:** перед запуском локального клиента окно выбора проверяет принадлежность к каноническому worktree, явную привязку задачи/изменения в `.context/session.json` (без авторизации fallback-обнаружения), актуальность `.context/brief.md`, наличие установленного исполняемого файла и проверенные обязательные callbacks. При выходе или ошибке управление терминалом возвращается в workbench, и без автоматических повторов обновляется только исходная задача.
+- **Миграция и откат:** существующие ссылки на переписки в `.context/session.json` (как с владельцем, так и без владельца) остаются нетронутыми без конвертации и автоматического возобновления. Если требуется откат на предыдущий миграционный бинарный файл со встроенным чатом (`Export chat`), повторно разверните проверенный предыдущий миграционный бинарник без изменения данных задач и без возврата на OpenTUI. Опциональный режим OpenTUI (`ctx tui --opentui`) сохраняет собственное поведение чата и bridge.
 
-## OpenTUI Task Workspace
+## Рабочее пространство задач OpenTUI
 
-From the checkout, run `make tui-open` to build `ctx`, install the pinned Bun dependencies, and open the task workspace. After the first build, launch it with `./bin/ctx tui --opentui --repo .` or pass the path to another configured repository. The command uses the existing `ctx` user configuration and workspace registry. Agent turns require a configured Codex, Antigravity, or harness-patched Pi Go executable.
+Из рабочей копии выполните `make tui-open`, чтобы собрать `ctx`, установить зафиксированные зависимости Bun и открыть рабочее пространство задач. После первой сборки запускайте его через `./bin/ctx tui --opentui --repo .` или передайте путь к другому настроенному репозиторию. Команда использует существующую пользовательскую конфигурацию `ctx` и реестр рабочих пространств. Для ходов агента требуется настроенный исполняемый файл Codex, Antigravity или пропатченный для harness Pi Go.
 
-- `Ctrl+P` opens commands, `Ctrl+O` switches tasks, and `Ctrl+X` then `N` creates a task.
-- Type `/` in the composer for commands such as `/spec`, `/checklist`, `/diff`, `/checks`, `/verify`, and `/home`.
-- `Tab` cycles agents when typing, `Enter` sends a message, `Alt+Enter` inserts a newline, and `Esc` cancels an active operation.
-- The footer shows the next task action. Click it or press `Ctrl+R` to follow it. After a failed check it opens the failing output. On a completed task it opens the verification results.
-- `Ctrl+X` then `B` toggles the context sidebar. `F2`, `F3`, `F4`, and `F5` open Documents, Changes, Checks, and Checklist. In Documents, `/` filters by file path and `Esc` backs out one level. `Ctrl+T` runs the selected step from either the Checks list or its output pane. The pane updates when the run reports its result.
-- `Ctrl+Tab` and `Ctrl+Shift+Tab` move between open task tabs. `Ctrl+X` then `W` closes the active tab and `/reopen` restores it. Click a tool row or use `/tools` to expand its details.
-- `Ctrl+L` refreshes the workspace. `Ctrl+C` exits.
+- `Ctrl+P` открывает команды, `Ctrl+O` переключает задачи, а `Ctrl+X`, затем `N` создает задачу.
+- Введите `/` в поле ввода для команд вроде `/spec`, `/checklist`, `/diff`, `/checks`, `/verify` и `/home`.
+- `Tab` циклически переключает агентов при вводе, `Enter` отправляет сообщение, `Alt+Enter` вставляет перенос строки, а `Esc` отменяет активную операцию.
+- Нижняя панель показывает следующее действие по задаче. Нажмите на него или нажмите `Ctrl+R`, чтобы выполнить его. После неудачной проверки оно открывает вывод с ошибкой. Для завершенной задачи оно открывает результаты верификации.
+- `Ctrl+X`, затем `B` переключает боковую панель контекста. `F2`, `F3`, `F4` и `F5` открывают разделы Documents, Changes, Checks и Checklist. В Documents `/` фильтрует по пути файла, а `Esc` возвращает на один уровень назад. `Ctrl+T` запускает выбранный шаг либо из списка Checks, либо из панели его вывода. Панель обновляется, когда запуск сообщает результат.
+- `Ctrl+Tab` и `Ctrl+Shift+Tab` переключают открытые вкладки задач. `Ctrl+X`, затем `W` закрывает активную вкладку, а `/reopen` восстанавливает ее. Нажмите на строку инструмента или используйте `/tools`, чтобы раскрыть его детали.
+- `Ctrl+L` обновляет рабочее пространство. `Ctrl+C` завершает работу.
 
-Use `make opentui-test` for the terminal component tests. The default `ctx tui` is the Go client with Team and System views.
+Для компонентных тестов терминала используйте `make opentui-test`. По умолчанию `ctx tui` запускает Go-клиент с экранами Team и System.
 
 ### Задача и команда
 
 Запустите `make tui-open`. На экране задачи видны её цель, этап и следующее действие. Через `F6` можно перейти в общую базу и вернуться к черновику. В задаче команда `/materials` открывает закрепления и автоматическую подборку.
 
-В разделе «Команда» введите поисковый запрос и нажмите Enter. Откройте результат, выберите задачу через Ctrl+O и закрепите просмотренную редакцию через Ctrl+S. Для коллег включите файл `.task-id` из каталога изменения в Git. При обновлении источника Ctrl+U открывает сравнение версий. Закреплённые материалы для агента сохраняются в `.context/tasks/<uuid>/pins.json`.
+В разделе "Команда" введите поисковый запрос и нажмите Enter. Откройте результат, выберите задачу через Ctrl+O и закрепите просмотренную редакцию через Ctrl+S. Для коллег включите файл `.task-id` из каталога изменения в Git. При обновлении источника Ctrl+U открывает сравнение версий. Закреплённые материалы для агента сохраняются в `.context/tasks/<uuid>/pins.json`.
 
-Ctrl+N открывает черновик предложения, F2 выбирает тип, Tab меняет поле, Ctrl+S отправляет. Ревьюер открывает «На согласовании» через Tab. Стрелки вправо и влево меняют фильтр. Ctrl+A или Ctrl+R открывает решение по просмотренной редакции; Ctrl+S подтверждает его. Если публикация прервана, администратор может повторить её из фильтра «Публикация». Для общей базы нужен настроенный control-plane с миграциями 00002 и 00003.
+Ctrl+N открывает черновик предложения, F2 выбирает тип, Tab меняет поле, Ctrl+S отправляет. Ревьюер открывает "На согласовании" через Tab. Стрелки вправо и влево меняют фильтр. Ctrl+A или Ctrl+R открывает решение по просмотренной редакции; Ctrl+S подтверждает его. Если публикация прервана, администратор может повторить её из фильтра "Публикация". Для общей базы нужен настроенный control-plane с миграциями 00002 и 00003.
 
 ### Окна чтения
 

@@ -1,4 +1,4 @@
-// Package store defines persistence contracts for control-plane over PostgreSQL 17.
+// Package store определяет контракты персистентности для control-plane поверх PostgreSQL 17.
 package store
 
 import (
@@ -16,7 +16,7 @@ var (
 	ErrConflict = errors.New("revision or hash conflict")
 )
 
-// Actor represents an authenticated teammate or service principal.
+// Actor представляет аутентифицированного участника команды или сервисного принципала.
 type Actor struct {
 	ID        string         `json:"id"`
 	Name      string         `json:"name"`
@@ -26,7 +26,7 @@ type Actor struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
-// Source represents a registered Git or Confluence Data Center source.
+// Source представляет зарегистрированный источник Git или Confluence Data Center.
 type Source struct {
 	ID           string         `json:"id"`
 	Kind         string         `json:"kind"` // "git" | "confluence_dc"
@@ -37,7 +37,7 @@ type Source struct {
 	Enabled      bool           `json:"enabled"`
 }
 
-// MaterialRecord combines a material header with its current version and content.
+// MaterialRecord объединяет заголовок материала с его текущей версией и содержимым.
 type MaterialRecord struct {
 	ID               string                  `json:"id"`
 	SourceID         string                  `json:"source_id,omitempty"`
@@ -56,7 +56,7 @@ type MaterialRecord struct {
 	UpdatedAt        time.Time               `json:"updated_at"`
 }
 
-// UpsertMaterialInput describes a synced or published document version.
+// UpsertMaterialInput описывает синхронизированную или опубликованную версию документа.
 type UpsertMaterialInput struct {
 	SourceID      string
 	ExternalKey   string
@@ -70,7 +70,7 @@ type UpsertMaterialInput struct {
 	TOC           []contracts.TOCEntry
 }
 
-// SpecRecord tracks an OpenSpec specification and its approved hash.
+// SpecRecord отслеживает спецификацию OpenSpec и ее утвержденный хеш.
 type SpecRecord struct {
 	ID               string               `json:"id"`
 	Slug             string               `json:"slug"`
@@ -86,7 +86,7 @@ type SpecRecord struct {
 	BodyText         string               `json:"body_text,omitempty"`
 }
 
-// ProposalRecord tracks an agent or developer proposal awaiting SHA-256 approval.
+// ProposalRecord отслеживает предложение агента или разработчика, ожидающее утверждения по SHA-256.
 type ProposalRecord struct {
 	Reason              string                   `json:"reason,omitempty"`
 	TaskUUID            string                   `json:"task_uuid,omitempty"`
@@ -104,7 +104,7 @@ type ProposalRecord struct {
 	CreatedAt           time.Time                `json:"created_at"`
 }
 
-// SearchHit is returned by full-text and exact-ID search.
+// SearchHit возвращается полнотекстовым поиском и поиском по точному ID.
 type SearchHit struct {
 	MaterialID    string                `json:"material_id"`
 	ExternalKey   string                `json:"external_key"`
@@ -117,7 +117,7 @@ type SearchHit struct {
 	Score         float64               `json:"score"`
 }
 
-// SearchQuery filters material search.
+// SearchQuery фильтрует поиск материалов.
 type SearchQuery struct {
 	Query      string
 	Zone       contracts.ContextZone
@@ -125,14 +125,14 @@ type SearchQuery struct {
 	Limit      int
 }
 
-// AuditFilter filters redacted hook audit telemetry queries.
+// AuditFilter фильтрует запросы отредактированной телеметрии аудита хуков.
 type AuditFilter struct {
 	SessionID string
 	Decision  string
 	Limit     int
 }
 
-// Repository defines all persistence operations required by control-plane.
+// Repository определяет все операции персистентности, необходимые control-plane.
 type Repository interface {
 	TaskPins(context.Context, string) ([]PinnedMaterial, error)
 	SetTaskPin(ctx context.Context, task, material, expected, next string) error
@@ -176,13 +176,13 @@ type Repository interface {
 	ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error)
 }
 
-// HashToken hashes a bearer token deterministically with SHA-256 hex.
+// HashToken детерминированно хеширует bearer-токен в SHA-256 hex.
 func HashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
 
-// HashBytes computes SHA-256 hex for arbitrary content.
+// HashBytes вычисляет SHA-256 hex для произвольных данных.
 func HashBytes(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])

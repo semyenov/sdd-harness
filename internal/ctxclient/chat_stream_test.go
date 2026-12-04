@@ -37,7 +37,7 @@ func TestBuildAgentTurnArgs(t *testing.T) {
 }
 
 func TestParseAgentStreamLineFormats(t *testing.T) {
-	// agy stream-json init + delta + tool
+	// События agy stream-json: init + delta + tool
 	evs := ParseAgentStreamLine("agy", `{"type":"system","conversation_id":"conv-abc-1"}`)
 	if len(evs) != 1 || evs[0].Kind != AgentEventSession || evs[0].ConversationID != "conv-abc-1" {
 		t.Fatalf("unexpected agy session event: %+v", evs)
@@ -50,7 +50,7 @@ func TestParseAgentStreamLineFormats(t *testing.T) {
 	if len(evs) != 1 || evs[0].Kind != AgentEventToolStart || evs[0].ToolName != "read_file" {
 		t.Fatalf("unexpected agy tool_use event: %+v", evs)
 	}
-	// Real agy 1.5+ stream-json NDJSON events (init, step_update tool/agent_response, nested result)
+	// Реальные NDJSON-события agy 1.5+ stream-json (init, step_update tool/agent_response, вложенный result)
 	evs = ParseAgentStreamLine("agy", `{"event":"init","conversation_id":"conv-real-1"}`)
 	if len(evs) != 1 || evs[0].Kind != AgentEventSession || evs[0].ConversationID != "conv-real-1" {
 		t.Fatalf("unexpected real agy init event: %+v", evs)
@@ -72,7 +72,7 @@ func TestParseAgentStreamLineFormats(t *testing.T) {
 		t.Fatalf("unexpected real agy result fallback event: %+v", evs)
 	}
 
-	// codex exec --json events
+	// События codex exec --json
 	evs = ParseAgentStreamLine("codex", `{"type":"thread.started","thread_id":"thr-42"}`)
 	if len(evs) != 1 || evs[0].Kind != AgentEventSession || evs[0].ConversationID != "thr-42" {
 		t.Fatalf("unexpected codex thread.started event: %+v", evs)
@@ -90,7 +90,7 @@ func TestParseAgentStreamLineFormats(t *testing.T) {
 		t.Fatalf("unexpected codex item.completed event: %+v", evs)
 	}
 
-	// Pi Go JSON events, including whitespace-only deltas needed for full streaming.
+	// JSON-события Pi Go, включая дельты из одних пробелов, необходимые для полного стриминга.
 	evs = ParseAgentStreamLine("pigo", `{"type":"message_start","role":"model","session_id":"pi-1"}`)
 	if len(evs) != 1 || evs[0].Kind != AgentEventSession || evs[0].ConversationID != "pi-1" {
 		t.Fatalf("unexpected Pi Go session event: %+v", evs)
@@ -103,7 +103,7 @@ func TestParseAgentStreamLineFormats(t *testing.T) {
 		t.Fatalf("unexpected Pi Go thinking event: %+v", evs)
 	}
 
-	// Plain line fallback for adapter diagnostics.
+	// Откат на обычную текстовую строку для диагностики адаптера.
 	evs = ParseAgentStreamLine("pigo", "Plain streaming line from pi-go")
 	if len(evs) != 1 || evs[0].Kind != AgentEventAssistantDelta || !strings.Contains(evs[0].Text, "Plain streaming line") {
 		t.Fatalf("unexpected pigo fallback event: %+v", evs)
@@ -166,7 +166,7 @@ echo '{"type":"content_block_delta","delta":{"text":"Working on spec with token 
 		t.Fatalf("expected [REDACTED] placeholder in streamed text: %q", fullText.String())
 	}
 
-	// Hooks and MCP configs must have been written in worktree.
+	// Конфиги хуков и MCP должны быть записаны в worktree.
 	if _, err := os.Stat(filepath.Join(workDir, ".agents", "hooks.json")); err != nil {
 		t.Fatalf("expected .agents/hooks.json configured: %v", err)
 	}
@@ -174,13 +174,13 @@ echo '{"type":"content_block_delta","delta":{"text":"Working on spec with token 
 		t.Fatalf("expected .agents/mcp_config.json configured: %v", err)
 	}
 
-	// Conversation ID must be persisted in .context/session.json.
+	// Идентификатор диалога должен быть сохранен в .context/session.json.
 	sess, err := LoadSessionBinding(workDir)
 	if err != nil || sess.AgentConversationID != "conv-persisted-77" {
 		t.Fatalf("expected persisted agent_conversation_id=conv-persisted-77, got %+v err=%v", sess, err)
 	}
 
-	// Cancellation test with a sleeping mock script.
+	// Тест отмены с мок-скриптом, выполняющим sleep.
 	slowAgent := filepath.Join(t.TempDir(), "slow-agy.sh")
 	slowScript := `#!/bin/sh
 echo '{"type":"content_block_delta","delta":{"text":"starting..."}}'
@@ -201,7 +201,7 @@ sleep 15
 		t.Fatalf("StartAgentTurn slow: %v", err)
 	}
 
-	// Read first event, then cancel immediately and verify prompt termination.
+	// Читаем первое событие, затем немедленно отменяем и проверяем быстрое завершение.
 	firstEv := <-slowStream.Events
 	if firstEv.Kind != AgentEventAssistantDelta {
 		t.Fatalf("expected initial delta before cancel, got %+v", firstEv)

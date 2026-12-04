@@ -15,7 +15,7 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// RunMigrations applies goose SQL migrations and River queue migrations against PostgreSQL 17.
+// RunMigrations применяет SQL-миграции goose и миграции очереди River к PostgreSQL 17.
 func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	goose.SetBaseFS(migrationsFS)
 	if err := goose.SetDialect("postgres"); err != nil {

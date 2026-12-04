@@ -12,8 +12,8 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
-// TaskOrigin is an immutable snapshot of task identity captured before issuing an effect.
-// Asynchronous results attach exclusively to this origin rather than current UI focus.
+// TaskOrigin -- неизменяемый снимок идентификации задачи, фиксируемый перед запуском эффекта.
+// Асинхронные результаты привязываются строго к этому исходному контексту, а не к текущему фокусу UI.
 type TaskOrigin struct {
 	TaskID     string
 	RepoPath   string
@@ -24,7 +24,7 @@ type TaskOrigin struct {
 	Branch     string
 }
 
-// OriginFromItem captures an immutable TaskOrigin from a discovered workspace task.
+// OriginFromItem формирует неизменяемый TaskOrigin из обнаруженной задачи рабочего пространства.
 func OriginFromItem(item ctxclient.WorkspaceTaskItem) TaskOrigin {
 	return TaskOrigin{
 		TaskID:     item.ID,
@@ -37,7 +37,7 @@ func OriginFromItem(item ctxclient.WorkspaceTaskItem) TaskOrigin {
 	}
 }
 
-// CanonicalPath resolves symlinks and returns a clean absolute path where possible.
+// CanonicalPath раскрывает символические ссылки и по возможности возвращает чистый абсолютный путь.
 func CanonicalPath(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -53,7 +53,7 @@ func CanonicalPath(path string) string {
 	return filepath.Clean(abs)
 }
 
-// InsidePath reports whether target is equal to or nested inside root.
+// InsidePath сообщает, совпадает ли target с root или находится внутри него.
 func InsidePath(root, target string) bool {
 	if root == "" || target == "" {
 		return false
@@ -62,7 +62,7 @@ func InsidePath(root, target string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// PipelineStage represents the 6-step SDD lifecycle shown on Task detail.
+// PipelineStage представляет 6-этапный жизненный цикл SDD на карточке задачи.
 type PipelineStage string
 
 const (
@@ -74,7 +74,7 @@ const (
 	PipelineArchive   PipelineStage = "Archive"
 )
 
-// PipelineOrder lists all lifecycle stages in progression order.
+// PipelineOrder перечисляет все этапы жизненного цикла в порядке прохождения.
 var PipelineOrder = []PipelineStage{
 	PipelineSpec,
 	PipelineApprove,
@@ -84,7 +84,26 @@ var PipelineOrder = []PipelineStage{
 	PipelineArchive,
 }
 
-// TaskSnapshot holds local filesystem/git/session state loaded for one TaskOrigin.
+func pipelineStageLabel(stage PipelineStage) string {
+	switch stage {
+	case PipelineSpec:
+		return "Спецификация"
+	case PipelineApprove:
+		return "Утверждение"
+	case PipelineImplement:
+		return "Реализация"
+	case PipelineVerify:
+		return "Проверка"
+	case PipelineReview:
+		return "Ревью"
+	case PipelineArchive:
+		return "Архив"
+	default:
+		return string(stage)
+	}
+}
+
+// TaskSnapshot хранит локальное состояние файловой системы, git и сессии для одного TaskOrigin.
 type TaskSnapshot struct {
 	Change      *ctxclient.OpenSpecChangeInfo
 	Files       []ctxclient.GitFileStatus
@@ -97,7 +116,7 @@ type TaskSnapshot struct {
 	Err         error
 }
 
-// CheckRun records a check execution bound to an immutable origin and snapshot fingerprint.
+// CheckRun фиксирует выполнение проверок, привязанное к неизменяемому TaskOrigin и отпечатку снимка.
 type CheckRun struct {
 	Origin      TaskOrigin
 	Generation  uint64
@@ -109,7 +128,7 @@ type CheckRun struct {
 	Err         error
 }
 
-// ComputePipelineStage maps task state into the 6-step SDD pipeline.
+// ComputePipelineStage отображает состояние задачи на 6-этапный конвейер SDD.
 func ComputePipelineStage(item ctxclient.WorkspaceTaskItem, snap TaskSnapshot, checks *CheckRun, archived bool) PipelineStage {
 	if archived {
 		return PipelineArchive

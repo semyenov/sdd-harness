@@ -41,9 +41,9 @@ export function DocumentView(props: { doc: Document; focused: boolean; onClose: 
           <Show when={props.result} fallback={<text fg={colors.muted}>Шаг ещё не выполнялся</text>}>{result => (
             <>
               <text fg={props.stale ? colors.warning : result().passed ? colors.added : colors.error}
-                attributes={TextAttributes.BOLD}>{props.stale ? "Предыдущий результат: " : ""}{result().passed ? "PASS" : "FAIL"}</text>
-              <text fg={colors.muted}>exit {result().exit_code}</text>
-              <text fg={colors.muted}>{result().duration_ms < 1000 ? result().duration_ms + " ms" : (result().duration_ms / 1000).toFixed(1) + " s"}</text>
+                attributes={TextAttributes.BOLD}>{props.stale ? "Предыдущий результат: " : ""}{result().passed ? "Пройдена" : "Ошибка"}</text>
+              <text fg={colors.muted}>код {result().exit_code}</text>
+              <text fg={colors.muted}>{result().duration_ms < 1000 ? result().duration_ms + " мс" : (result().duration_ms / 1000).toFixed(1) + " с"}</text>
             </>
           )}</Show>
         </box>
@@ -72,7 +72,7 @@ export function DocumentView(props: { doc: Document; focused: boolean; onClose: 
         <Show when={!props.busy && props.canRun} fallback={
           <text fg={colors.muted}>{props.busy ? "Операция выполняется..." : "Шаг недоступен"}</text>
         }>
-          <text fg={colors.accent} onMouseDown={props.onRun}>ctrl+t  {props.result ? "Повторить шаг" : "Запустить шаг"}</text>
+          <text fg={colors.accent} onMouseDown={props.onRun}>Ctrl+T  {props.result ? "Повторить шаг" : "Запустить шаг"}</text>
         </Show>
       </Show>
     </box>

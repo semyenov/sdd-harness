@@ -1,3 +1,3 @@
-# Tasks
-- [x] Connect task and team views to session reading windows.
-- [x] Verify keyboard navigation, search, closing, and adaptive comparison.
+# Задачи
+- [x] Подключить представления задач и команды к сессионным окнам чтения.
+- [x] Проверить навигацию с клавиатуры, поиск, закрытие и адаптивное сравнение.

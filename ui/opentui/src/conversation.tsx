@@ -116,7 +116,7 @@ export function Transcript(props: { messages: Message[]; running: boolean; onPro
           <box paddingX={1} backgroundColor={tool().expanded ? colors.panel : colors.background}>
             <box flexDirection="row" gap={1} onMouseDown={() => props.onToggleTool(index())}>
               <text fg={tool().state === "failed" ? colors.error : tool().state === "running" ? colors.accent : colors.muted} flexShrink={0}>
-                {tool().expanded ? "-" : "+"} {toolLabels[tool().name] ?? (tool().name.replaceAll("_", " ") || "Tool")}
+                {tool().expanded ? "-" : "+"} {toolLabels[tool().name] ?? (tool().name.replaceAll("_", " ") || "Инструмент")}
               </text>
               <text fg={colors.muted} flexGrow={1} truncate>{message.text.split("\n", 1)[0]}</text>
               <text fg={tool().state === "failed" ? colors.error : colors.muted} flexShrink={0}>{{running:"в работе",finished:"готово",failed:"ошибка",stopped:"остановлено"}[tool().state]}</text>

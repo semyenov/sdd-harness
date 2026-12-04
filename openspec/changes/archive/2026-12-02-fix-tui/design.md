@@ -1,89 +1,89 @@
-# Design: Task-Centric Operator TUI (`fix-tui`)
+# Проектирование: Операторский TUI, ориентированный на задачи (`fix-tui`)
 
-## Architecture
+## Архитектура
 
-### 1. Screen Layout and Navigation Model (`internal/tui`)
+### 1. Компоновка экрана и модель навигации (`internal/tui`)
 
-The TUI uses a calm, predictable layout optimized for immediate situational awareness:
+TUI использует спокойную, предсказуемую компоновку, оптимизированную для мгновенной ситуационной осведомленности:
 
-- **Top Navigation Bar:** Primary workspace switcher (`Tasks` [default], `Team`, `System`), active repository/branch indicator, online/offline status, and `+ New Task` trigger.
-- **Tasks Workspace (Default View):**
-  - **Left Column -- Task List:** Displays all discovered local tasks/worktrees plus configured `analytics` / `architecture` repository tasks. Each item shows:
-    - Task title / slug and linked task badge (`task_key`, e.g. `RISKINT-168`)
-    - Repo role tag (`analytics`, `arch`, `code`)
-    - Stage pill (`TASK`, `SPEC`, `IMPL`, `VERIFY`, `DONE`)
-    - Checklist progress (`done/total`) and live agent spinner when an embedded turn is running
-  - **Right Column -- Active Task Stage & Workspace:**
-    - **Stage Pipeline Bar:** `Task -> Spec -> Implement -> Verify -> Done` showing the active stage, linked task reference (`task_key` / repo path), and explicit primary transition button(s) (e.g. `Move to Implement`, `Create Code Worktree`, `Run Checks`, `Commit`, `Archive`).
-    - **View Switcher (3 explicit tabs, clickable + single-key):**
-      1. `Chat`: Embedded agent conversation viewport + multi-line/single-line prompt composer + streaming status + cancel (`Esc`/`Ctrl+X`) + agent selector (`agy`/`codex`/`pigo`).
-      2. `Spec & Tasks`: Split or stacked view of the linked task/OpenSpec documents (`proposal.md`, `design.md`, `spec.md`, plus linked analytics/architecture task file) and interactive `tasks.md` checklist with `+ Add Task Item` and toggle (`Space`/`Enter`).
-      3. `Files & Checks`: Changed files with native git diff, `.harness/checks.json` runner with live step badges/output, git commit, and merge-tree preview.
-- **Mouse and Keyboard Discipline:**
-  - Enable `tea.MouseModeCellMotion` so clicking tasks in the left rail, view tabs, stage transition buttons, and scrolling viewports work naturally.
-  - Reserve `Enter` strictly for acting on the currently focused element (selecting a task, submitting a chat message, toggling/opening a focused item, or triggering a focused button) rather than firing an unexpected global action.
-  - Eliminate `[` / `]` sub-view cycling and reduce case-sensitive shortcuts to a minimal, discoverable set shown explicitly in the contextual action bar.
+- **Верхняя панель навигации:** основной переключатель рабочих пространств (`Tasks` [по умолчанию], `Team`, `System`), индикатор активного репозитория/ветки, статус онлайн/офлайн и кнопка `+ New Task`.
+- **Рабочее пространство Tasks (представление по умолчанию):**
+  - **Левая колонка -- Список задач:** отображает все обнаруженные локальные задачи/worktree, а также задачи настроенных репозиториев `analytics` / `architecture`. Каждый элемент показывает:
+    - Заголовок / slug задачи и бейдж связанной задачи (`task_key`, например `RISKINT-168`)
+    - Тег роли репозитория (`analytics`, `arch`, `code`)
+    - Плашку стадии (`TASK`, `SPEC`, `IMPL`, `VERIFY`, `DONE`)
+    - Прогресс чек-листа (`done/total`) и живой спиннер агента во время выполнения встроенного хода
+  - **Правая колонка -- Стадия активной задачи и рабочая область:**
+    - **Панель конвейера стадий:** `Task -> Spec -> Implement -> Verify -> Done`, показывающая активную стадию, ссылку на связанную задачу (`task_key` / путь к репозиторию) и явные основные кнопки переходов (например `Move to Implement`, `Create Code Worktree`, `Run Checks`, `Commit`, `Archive`).
+    - **Переключатель представлений (3 явные вкладки, кликабельные + одна клавиша):**
+      1. `Chat`: встроенный viewport диалога с агентом + однострочный/многострочный редактор промпта + статус потокового вывода + отмена (`Esc`/`Ctrl+X`) + выбор агента (`agy`/`codex`/`pigo`).
+      2. `Spec & Tasks`: разделенное или вертикальное представление документов связанной задачи/OpenSpec (`proposal.md`, `design.md`, `spec.md`, а также связанного файла задачи из analytics/architecture) и интерактивного чек-листа `tasks.md` с `+ Add Task Item` и переключением (`Space`/`Enter`).
+      3. `Files & Checks`: измененные файлы с нативным `git diff`, раннер `.harness/checks.json` с живыми бейджами и выводом шагов, `git commit` и предпросмотр `merge-tree`.
+- **Дисциплина мыши и клавиатуры:**
+  - Включить `tea.MouseModeCellMotion`, чтобы клики по задачам в левой панели, вкладкам представлений, кнопкам переходов стадий и прокрутка viewport работали естественно.
+  - Закрепить `Enter` строго за действием над текущим сфокусированным элементом (выбор задачи, отправка сообщения в чат, переключение/открытие сфокусированного элемента или нажатие сфокусированной кнопки), а не за неожиданным глобальным действием.
+  - Убрать циклическое переключение подпредставлений `[` / `]` и сократить число регистрозависимых горячих клавиш до минимального, наглядного набора, явно показанного в контекстной панели действий.
 
-### 2. Embedded In-TUI Agent Runner (`internal/ctxclient/chat_stream.go`, `internal/tui/chat_pane.go`)
+### 2. Встроенный раннер агента внутри TUI (`internal/ctxclient/chat_stream.go`, `internal/tui/chat_pane.go`)
 
-Instead of suspending Bubble Tea with `tea.ExecProcess`, the TUI executes agent turns asynchronously inside the TUI event loop:
+Вместо приостановки Bubble Tea через `tea.ExecProcess` TUI выполняет ходы агента асинхронно внутри цикла событий TUI:
 
-- **Unified Runner Contract (`ctxclient.AgentTurnOptions`, `ctxclient.AgentStreamEvent`):**
-  - Reuses `WriteWorktreeHooks`, `WriteWorktreeMCP`, and `EnsureHarnessDaemon` so all SDD guardrails (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`) and MCP servers remain active.
-  - Builds agent-specific streaming commands with explicit argument slices (never shell interpolation):
+- **Единый контракт раннера (`ctxclient.AgentTurnOptions`, `ctxclient.AgentStreamEvent`):**
+  - Переиспользует `WriteWorktreeHooks`, `WriteWorktreeMCP` и `EnsureHarnessDaemon`, чтобы все защитные механизмы SDD (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`) и MCP-серверы оставались активными.
+  - Строит специфичные для агента потоковые команды с явными срезами аргументов (без интерполяции в shell):
     - `agy`: `agy --print --output-format stream-json [--conversation <id>] <prompt>`
     - `codex`: `codex exec --json [resume <id>] <prompt>`
-    - `pigo`: `pi-go --print <prompt>` (or JSON/line-stream fallback)
-  - Emits typed `AgentStreamEvent` messages (`EventSession`, `EventAssistantDelta`, `EventToolStart`, `EventToolEnd`, `EventError`, `EventDone`) over a Go channel bridged into Bubble Tea `tea.Msg`.
-- **Per-Task Session Persistence:**
-  - Persists `agent_conversation_id` (non-secret identifier) in `.context/session.json` so switching between tasks in the left rail preserves separate chat threads and resumes the exact conversation for each task.
-  - Supports running/cancelling an active turn with `context.CancelFunc` while allowing the user to inspect `Spec & Tasks` or `Files & Checks` without interrupting the stream.
-  - Automatically refreshes git status, `tasks.md`, OpenSpec validation, and `.context/` when a turn completes.
-  - Keeps launching an external full-screen agent (`tea.ExecProcess`) only as an optional Command Palette command ("Open External Agent Terminal").
+    - `pigo`: `pi-go --print <prompt>` (или запасной вариант с JSON/построчным потоком)
+  - Отправляет типизированные сообщения `AgentStreamEvent` (`EventSession`, `EventAssistantDelta`, `EventToolStart`, `EventToolEnd`, `EventError`, `EventDone`) через Go-канал, подключенный к `tea.Msg` в Bubble Tea.
+- **Сохранение сессий по каждой задаче:**
+  - Сохраняет `agent_conversation_id` (несекретный идентификатор) в `.context/session.json`, чтобы переключение между задачами в левой панели сохраняло отдельные ветки чата и возобновляло точный диалог для каждой задачи.
+  - Поддерживает выполнение и отмену активного хода через `context.CancelFunc`, позволяя пользователю просматривать `Spec & Tasks` или `Files & Checks` без прерывания потока.
+  - Автоматически обновляет `git status`, `tasks.md`, валидацию OpenSpec и `.context/` по завершении хода.
+  - Оставляет запуск внешнего полноэкранного агента (`tea.ExecProcess`) только в качестве опциональной команды палитры команд ("Open External Agent Terminal").
 
-### 3. Managed Multi-Repository Registry & Task Linkage (`internal/ctxclient`, `internal/harness`)
+### 3. Реестр управляемых репозиториев и привязка задач (`internal/ctxclient`, `internal/harness`)
 
-- **Managed Repository Registry (`UserConfig` and `.harness/workspace.json`):**
-  - Add non-secret `ManagedRepo` entries (`name`, `path`, `role`: `analytics` | `architecture` | `code`, `default_base_ref`) stored in `UserConfig.ManagedRepos` and/or `.harness/workspace.json`.
-  - Automatically includes the current repository if not listed; supports managing an arbitrary set of repositories (e.g. `analytics`, `rint-docs` / `architecture`, `ri-adapter-bki-formats`, `sdd-harness`) with a dedicated `Repos` management modal in the TUI. No tokens or credentials are ever stored.
-  - Each managed repository surfaces its active describing task(s), active worktrees, current stage, and git status in the TUI Left Rail (grouped or filterable by repository).
-- **Session & Task Linkage Metadata (`harness.SessionBinding` in `.context/session.json`):**
-  - Extend `SessionBinding` with optional backward-compatible fields:
-    - `task_key` (e.g. `RISKINT-168` or local task slug)
+- **Реестр управляемых репозиториев (`UserConfig` и `.harness/workspace.json`):**
+  - Добавить несекретные записи `ManagedRepo` (`name`, `path`, `role`: `analytics` | `architecture` | `code`, `default_base_ref`), хранящиеся в `UserConfig.ManagedRepos` и/или `.harness/workspace.json`.
+  - Автоматически включать текущий репозиторий, если он не указан в списке; поддерживать управление произвольным набором репозиториев (например `analytics`, `rint-docs` / `architecture`, `ri-adapter-bki-formats`, `sdd-harness`) через выделенное модальное окно управления `Repos` в TUI. Токены и учетные данные никогда не сохраняются.
+  - Каждый управляемый репозиторий отображает свою активную описывающую задачу (или задачи), активные worktree, текущую стадию и статус git в левой панели TUI (с группировкой или фильтрацией по репозиторию).
+- **Метаданные привязки сессии и задачи (`harness.SessionBinding` в `.context/session.json`):**
+  - Расширить `SessionBinding` опциональными обратно совместимыми полями:
+    - `task_key` (например `RISKINT-168` или локальный slug задачи)
     - `task_title`
-    - `task_repo_name` (logical repo name from the managed registry)
+    - `task_repo_name` (логическое имя репозитория из управляемого реестра)
     - `task_repo_role` (`analytics` | `architecture` | `code`)
-    - `task_repo_path` (source repository path where the task lives)
-    - `task_doc_path` (relative path to linked task document)
-    - `task_uri` (optional `viking://` or external reference URI)
-    - `target_repo_path` (optional linked target code repository path for implementation handoff)
-    - `agent_conversation_id` (embedded chat session ID)
-- **Cyrillic-Safe Slug Transliteration (`ctxclient.NormalizeSlug`):**
-  - Transliterate Russian/Cyrillic letters to Latin ASCII before kebab-case cleanup so titles like `"Привязка к задаче"` become `"privyazka-k-zadache"` instead of failing with an empty slug error.
-- **Task Creation & Transition to Implementation:**
-  1. **Create Task in Any Managed Repository (`analytics`, `architecture`, or `code`):**
-     - Modal collects: Source/Owner Repository (selected from the managed repository registry), optional Target Code Repository (when authoring in `analytics` or `architecture`), Task Key / Ticket ID (optional, e.g. `RISKINT-168`), Title (Latin or Cyrillic), Summary/Why, and optional link to an existing remote spec or control-plane search hit.
-     - For `analytics` or `architecture` repos: creates a structured task/OpenSpec change inside that repository, binds `.context/session.json` with `phase=spec` and task linkage metadata (including target code repo if chosen), and opens it immediately in the TUI.
-     - For `code` repos: creates linked `feat/<slug>` worktree + OpenSpec change + task linkage metadata in `.context/session.json` and `proposal.md`.
-  2. **Seamless Transition to Development (`Task/Spec -> Implement`):**
-     - When viewing a task created in `analytics` or `architecture`, the explicit **"Start Development / Implement"** transition:
-       - Validates the task/OpenSpec artifacts (or warns with actionable issues).
-       - Lets the developer confirm or pick the target `code` repository from the managed registry (pre-filled from `target_repo_path` if already linked).
-       - Creates (or activates) a linked development worktree `feat/<slug>` in the chosen `code` repository.
-       - Copies/references the linked task linkage metadata (`task_key`, `task_repo_name`, `task_repo_role`, `task_repo_path`, `task_doc_path`, `task_uri`) into the code worktree's `.context/session.json`, scaffolds or links the code OpenSpec change, materializes the linked analytics/architecture task document alongside the `control-plane` context pack into `.context/materials/`, and sets `phase=implement` (or `spec` if code-level OpenSpec still needs authoring, clearly indicated in the transition dialog).
-     - When already in a code worktree in `phase=spec`, **"Move to Implement"** validates the active OpenSpec change, updates `.context/session.json` to `phase=implement`, re-materializes `.context/brief.md`, and keeps the user inside the TUI ready to prompt the embedded agent.
-  3. **In-TUI Checklist Task Item Creation (`ctxclient.AddTaskItem`):**
-     - Adds a `- [ ] <text>` entry to the active change's `tasks.md` directly from the `Spec & Tasks` view without leaving the TUI.
+    - `task_repo_path` (путь к исходному репозиторию, в котором находится задача)
+    - `task_doc_path` (относительный путь к связанному документу задачи)
+    - `task_uri` (опциональный `viking://` или внешний URI ссылки)
+    - `target_repo_path` (опциональный путь к связанному целевому `code`-репозиторию для передачи в реализацию)
+    - `agent_conversation_id` (идентификатор сессии встроенного чата)
+- **Безопасная для кириллицы транслитерация slug (`ctxclient.NormalizeSlug`):**
+  - Транслитерировать русские/кириллические буквы в латинский ASCII перед очисткой в kebab-case, чтобы заголовки вроде `"Привязка к задаче"` превращались в `"privyazka-k-zadache"`, а не приводили к ошибке пустого slug.
+- **Создание задач и переход к реализации:**
+  1. **Создание задачи в любом управляемом репозитории (`analytics`, `architecture` или `code`):**
+     - Модальное окно собирает: исходный/владеющий репозиторий (выбираемый из реестра управляемых репозиториев), опциональный целевой `code`-репозиторий (при создании в `analytics` или `architecture`), ключ задачи / ID тикета (опционально, например `RISKINT-168`), заголовок (латиницей или кириллицей), краткое описание/обоснование и опциональную ссылку на существующую удаленную спецификацию или результат поиска `control-plane`.
+     - Для репозиториев `analytics` или `architecture`: создает структурированную задачу/OpenSpec-изменение внутри этого репозитория, привязывает `.context/session.json` с `phase=spec` и метаданными привязки задачи (включая целевой `code`-репозиторий, если он выбран) и сразу открывает ее в TUI.
+     - Для репозиториев `code`: создает связанный worktree `feat/<slug>` + OpenSpec-изменение + метаданные привязки задачи в `.context/session.json` и `proposal.md`.
+  2. **Бесшовный переход к разработке (`Task/Spec -> Implement`):**
+     - При просмотре задачи, созданной в `analytics` или `architecture`, явный переход **"Start Development / Implement"**:
+       - Валидирует артефакты задачи/OpenSpec (или предупреждает с указанием конкретных проблем).
+       - Позволяет разработчику подтвердить или выбрать целевой `code`-репозиторий из управляемого реестра (предзаполненный из `target_repo_path`, если связь уже задана).
+       - Создает (или активирует) связанный worktree разработки `feat/<slug>` в выбранном `code`-репозитории.
+       - Копирует/ссылается на метаданные привязки задачи (`task_key`, `task_repo_name`, `task_repo_role`, `task_repo_path`, `task_doc_path`, `task_uri`) в `.context/session.json` worktree кода, создает каркас или связывает OpenSpec-изменение кода, материализует связанный документ задачи из analytics/architecture наряду с пакетом контекста из `control-plane` в `.context/materials/` и устанавливает `phase=implement` (или `spec`, если спецификация OpenSpec уровня кода еще требует проработки, что явно указывается в диалоге перехода).
+     - Когда разработчик уже находится в worktree кода в `phase=spec`, действие **"Move to Implement"** валидирует активное OpenSpec-изменение, обновляет `.context/session.json` до `phase=implement`, повторно материализует `.context/brief.md` и оставляет пользователя внутри TUI готовым к работе со встроенным агентом.
+  3. **Создание пунктов чек-листа внутри TUI (`ctxclient.AddTaskItem`):**
+     - Добавляет запись `- [ ] <text>` в `tasks.md` активного изменения прямо из представления `Spec & Tasks` без выхода из TUI.
 
-## Security and Compatibility
+## Безопасность и совместимость
 
-- All git worktree, status, diff, merge-tree, and commit operations continue using native `git` via `os/exec` with explicit argument slices.
-- Embedded agent commands never use shell interpolation and never print or log raw `CONTROL_PLANE_TOKEN`, `OPENVIKING_API_KEY`, or secrets in chat transcripts or audit logs.
-- Existing offline mode remains fully functional: local task creation, Cyrillic transliteration, analytics/architecture local repo linking, checklist editing, spec validation, embedded agent chat, checks, and git operations work when `control-plane` is unreachable.
+- Все операции с git worktree, status, diff, merge-tree и commit продолжают использовать нативный `git` через `os/exec` с явными срезами аргументов.
+- Команды встроенного агента никогда не используют интерполяцию в shell и никогда не печатают и не логируют сырые `CONTROL_PLANE_TOKEN`, `OPENVIKING_API_KEY` или секреты в стенограммах чата или журналах аудита.
+- Существующий офлайн-режим остается полностью работоспособным: локальное создание задач, транслитерация кириллицы, привязка локальных репозиториев analytics/architecture, редактирование чек-листа, валидация спецификаций, встроенный чат агента, проверки и операции git работают даже при недоступности `control-plane`.
 
-## Verification Strategy
+## Стратегия верификации
 
-- Unit tests in `internal/ctxclient` for Cyrillic slug transliteration, `AddTaskItem`, `SessionBinding` task linkage persistence, analytics/architecture repo task creation, and transition to code worktree with materialized linked context.
-- Unit tests in `internal/ctxclient` for streaming agent runner command construction and NDJSON event parsing (`agy`, `codex`, `pigo`) with mock executable scripts (zero network dependencies).
-- Bubble Tea v2 headless model tests in `internal/tui` covering every OpenSpec scenario: left-rail task overview, stage pipeline rendering, mouse + keyboard navigation, embedded chat streaming without `tea.ExecProcess`, task creation/linkage across repos, checklist item addition, and `Spec -> Implement` transition.
-- Full verification via `go test -race ./...` and `openspec.ValidateChange`.
+- Модульные тесты в `internal/ctxclient` для транслитерации кириллических slug, `AddTaskItem`, сохранения привязки задач в `SessionBinding`, создания задач в репозиториях analytics/architecture и перехода в worktree кода с материализацией связанного контекста.
+- Модульные тесты в `internal/ctxclient` для построения команд потокового раннера агента и разбора NDJSON-событий (`agy`, `codex`, `pigo`) с мок-скриптами исполняемых файлов (нулевые сетевые зависимости).
+- Headless-тесты модели Bubble Tea v2 в `internal/tui`, покрывающие каждый сценарий OpenSpec: обзор задач в левой панели, отрисовку конвейера стадий, навигацию мышью и с клавиатуры, потоковый встроенный чат без `tea.ExecProcess`, создание и привязку задач между репозиториями, добавление пунктов чек-листа и переход `Spec -> Implement`.
+- Полная проверка через `go test -race ./...` и `openspec.ValidateChange`.

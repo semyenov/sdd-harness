@@ -6,10 +6,10 @@ ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
 .PHONY: agent-status agent
 agent-status:
-	@printf '%s\n' 'Next step:'
-	@if [ -x ./bin/ctx ]; then ./bin/ctx next --dir . || printf '%s\n' 'Next step unavailable.' >&2; else printf '%s\n' 'Missing bin/ctx; run make build explicitly for next-step status.' >&2; fi
-	@printf '%s\n' 'Local Compose services:'
-	@docker compose -f deploy/docker/docker-compose.local.yml ps --all 2>/dev/null || printf '%s\n' 'Local Compose status unavailable.' >&2
+	@printf '%s\n' 'Следующий шаг:'
+	@if [ -x ./bin/ctx ]; then ./bin/ctx next --dir . || printf '%s\n' 'Следующий шаг недоступен.' >&2; else printf '%s\n' 'Отсутствует bin/ctx; выполните make build для получения статуса следующего шага.' >&2; fi
+	@printf '%s\n' 'Локальные сервисы Compose:'
+	@docker compose -f deploy/docker/docker-compose.local.yml ps --all 2>/dev/null || printf '%s\n' 'Статус локального Compose недоступен.' >&2
 
 agent: agent-status
 	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
@@ -17,7 +17,7 @@ agent: agent-status
 check: test spec-validate opentui-test
 
 test-postgres:
-	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN must point to a disposable PostgreSQL database' >&2; exit 1)
+	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN должен указывать на одноразовую базу данных PostgreSQL' >&2; exit 1)
 	$(GO) test -count=1 -run '^TestTaskCollaborationPostgres$$' ./internal/store
 
 tui: build

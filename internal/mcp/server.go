@@ -1,4 +1,4 @@
-// Package sddmcp exposes control-plane SDD capabilities over Streamable HTTP MCP (/mcp).
+// Package sddmcp предоставляет SDD-возможности control-plane через Streamable HTTP MCP (/mcp).
 package sddmcp
 
 import (
@@ -17,7 +17,7 @@ import (
 
 type actorContextKey struct{}
 
-// WithActor attaches an authenticated actor to the request context for MCP tool calls.
+// WithActor прикрепляет аутентифицированного актора к контексту запроса для вызовов MCP-инструментов.
 func WithActor(ctx context.Context, actor *store.Actor) context.Context {
 	return context.WithValue(ctx, actorContextKey{}, actor)
 }
@@ -76,8 +76,8 @@ type proposeNoteOut struct {
 	Message    string `json:"message"`
 }
 
-// NewHandler builds a Streamable HTTP MCP handler backed by Repository and optional OpenViking.
-// Agents can read approved context and file proposals, but NEVER publish directly to shared resources.
+// NewHandler создает обработчик Streamable HTTP MCP поверх Repository и опционального OpenViking.
+// Агенты могут читать утвержденный контекст и подавать предложения, но НИКОГДА не публикуют напрямую в общие ресурсы.
 func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *harness.Scanner) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "sdd-harness-control-plane",

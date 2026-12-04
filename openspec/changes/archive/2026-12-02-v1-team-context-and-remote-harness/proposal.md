@@ -1,40 +1,40 @@
-# Proposal: v1 Team Context Hub and Remote SDD Harness
+# Предложение: v1 Team Context Hub и Remote SDD Harness
 
-## Why
+## Зачем
 
-Engineering teams using AI coding agents suffer from two recurring failure modes observed across earlier local workspace prototypes (`rint-workspace-new` and `herdr-workspace`):
+Инженерные команды, использующие ИИ-агентов для написания кода, сталкиваются с двумя повторяющимися режимами сбоев, наблюдавшимися в более ранних локальных прототипах рабочих пространств (`rint-workspace-new` и `herdr-workspace`):
 
-1. **Fragmented and unverified team context:** Specifications, architecture decisions, Git documentation, and Confluence Data Center pages live in disconnected tools. Agents either miss current decisions, suffer prompt bloat from manual copy-paste, or risk mixing private drafts with authoritative team truth.
-2. **Unenforced SDD discipline on remote/containerized agents:** Prompt-only instructions cannot guarantee that an agent stays inside its assigned `git worktree`, respects Spec-Driven Development phase boundaries (`spec` vs `implement` vs `review`), avoids leaking secrets, or passes deterministic tests before claiming completion.
+1. **Фрагментированный и неверифицированный командный контекст:** Спецификации, архитектурные решения, документация в Git и страницы Confluence Data Center живут в разрозненных инструментах. Агенты либо пропускают актуальные решения, либо страдают от раздувания промптов из-за ручного копирования-вставки, либо рискуют смешать личные черновики с авторитетной командной истиной.
+2. **Непринудительная дисциплина SDD для удаленных/контейнеризированных агентов:** Инструкции только в промпте не могут гарантировать, что агент останется внутри назначенного ему `git worktree`, будет соблюдать границы фаз Spec-Driven Development (`spec`, `implement`, `review`), избежит утечки секретов или пройдет детерминированные тесты перед заявлением о завершении задачи.
 
-Previous prototypes also grew to 60k+ LOC because UI layers, personal mail/chat feeds, and multi-store synchronization eclipsed the core infrastructure.
+Предыдущие прототипы также разрослись до 60k+ LOC из-за того, что слои UI, ленты личной почты/чатов и синхронизация множества хранилищ заслонили собой базовую инфраструктуру.
 
-## What Changes
+## Что меняется
 
-Introduce a clean, 100% Go platform (`sdd-harness`) deployed via Docker Compose (and portable directly to a remote Linux VM) that implements **strictly two capabilities** plus their Docker runtime/proxy foundation:
+Внедрить чистую платформу на 100% Go (`sdd-harness`), разворачиваемую через Docker Compose (и переносимую напрямую на удаленную Linux VM), которая реализует **строго две возможности** плюс их основу в виде Docker-рантайма и прокси:
 
-1. **Shared Team Context (`team-context-hub`):**
-   - `control-plane` service in Go (Huma v2 OpenAPI 3.1 + `humachi` + `huma/v2/sse`, PostgreSQL 17 with `pgvector`/`pg_trgm`/Russian FTS/`LISTEN/NOTIFY`, `riverqueue/river` background jobs, and Streamable HTTP MCP `/mcp`).
-   - Deterministic synchronization of **Git repositories** (code docs, ADRs, `openspec/` specs with exact `commit_sha`) and **Confluence Data Center** (internal URL, PAT/Basic auth, custom CA support, `body.view` HTML-to-Markdown via `html-to-markdown/v2`, `page_id + version`).
-   - Integration with **OpenViking** (`ghcr.io/volcengine/openviking:latest`, `viking://` virtual filesystem with L0/L1/L2 progressive loading and `/mcp`) using its Go HTTP client, behind strict PII redaction, fail-closed secret scanning, and explicit human SHA-256 approval for agent proposals.
-2. **Remote SDD Harness (`remote-sdd-harness`):**
-   - Local daemon `harnessd` (Unix domain socket `/run/harness/harnessd.sock`) and stdlib-only `harness-hook` binary (<5 ms startup) running inside the `agent-host` container.
-   - Unified hook protocol with native adapters for **`pi-go`** (`dimetron/pi-go`, primary pure-Go agent), **`codex` CLI**, and **`agy` (Antigravity CLI)**.
-   - Deterministic enforcement of SDD phases (`spec`, `implement`, `review`), `git worktree` isolation, `cel-go` policy rules, secret blocking, SHA-256 file write provenance (`O_NOFOLLOW`), live `.context/` worktree synchronization on SSE `spec.updated` / `context.updated` events, and a `Stop` verification gate (`.harness/checks.json` + circuit breaker + `admission.json`).
-3. **Docker Runtime and LLM Proxy (`docker-runtime-and-proxy`):**
-   - Five-service `docker-compose.yml`: `postgres` (PG 17 + `pgvector`), `llm-proxy` (`maximhq/bifrost`, Go), `openviking`, `control-plane`, and `agent-host` (with `pi-go`, `codex`, `agy`, `herdr-core` `hc`, `harnessd`, `harness-hook`).
-   - Unified LLM virtual keys and budget caps through `llm-proxy` covering `pi-go`, `codex`, and OpenViking's `embedding`/`vlm` calls.
+1. **Общий командный контекст (`team-context-hub`):**
+   - Сервис `control-plane` на Go (Huma v2 OpenAPI 3.1 + `humachi` + `huma/v2/sse`, PostgreSQL 17 с `pgvector`/`pg_trgm`/русским FTS/`LISTEN/NOTIFY`, фоновые задачи `riverqueue/river` и Streamable HTTP MCP `/mcp`).
+   - Детерминированная синхронизация **Git-репозиториев** (документация кода, ADR, спецификации `openspec/` с точным `commit_sha`) и **Confluence Data Center** (внутренний URL, авторизация PAT/Basic, поддержка пользовательского CA, преобразование HTML `body.view` в Markdown через `html-to-markdown/v2`, `page_id + version`).
+   - Интеграция с **OpenViking** (`ghcr.io/volcengine/openviking:latest`, виртуальная файловая система `viking://` с прогрессивной загрузкой L0/L1/L2 и `/mcp`) через его Go HTTP-клиент, за строгой редакцией PII, отказобезопасным (fail-closed) сканированием секретов и явным утверждением предложений агентов человеком по SHA-256.
+2. **Удаленный SDD Harness (`remote-sdd-harness`):**
+   - Локальный демон `harnessd` (Unix domain socket `/run/harness/harnessd.sock`) и бинарник `harness-hook` только на стандартной библиотеке Go (<5 ms время запуска), работающие внутри контейнера `agent-host`.
+   - Единый протокол хуков с нативными адаптерами для **`pi-go`** (`dimetron/pi-go`, основной агент на чистом Go), **`codex` CLI** и **`agy` (Antigravity CLI)**.
+   - Детерминированное принуждение фаз SDD (`spec`, `implement`, `review`), изоляция `git worktree`, правила политик `cel-go`, блокировка секретов, фиксация SHA-256 записи файлов (`O_NOFOLLOW`), живая синхронизация `.context/` в worktree по событиям SSE `spec.updated` / `context.updated` и шлюз верификации `Stop` (`.harness/checks.json` + автоматический выключатель circuit breaker + `admission.json`).
+3. **Docker-рантайм и LLM-прокси (`docker-runtime-and-proxy`):**
+   - Пятисервисный `docker-compose.yml`: `postgres` (PG 17 + `pgvector`), `llm-proxy` (`maximhq/bifrost`, Go), `openviking`, `control-plane` и `agent-host` (с `pi-go`, `codex`, `agy`, `herdr-core` `hc`, `harnessd`, `harness-hook`).
+   - Единые виртуальные LLM-ключи и бюджетные лимиты через `llm-proxy`, покрывающие `pi-go`, `codex`, а также вызовы `embedding`/`vlm` из OpenViking.
 
-## Non-Goals (Explicitly Excluded from v1)
+## Не входит в цели (явно исключено из v1)
 
-- No custom desktop app, GPUI mod, React SPA, or SSR web workbench (operators use CLI `ctx`, OpenAPI `/docs`, and native agent terminals via `hc` / SSH).
-- No personal mail (OWA), corporate chat archives, calendars, daily timeline feeds, or people dossiers.
-- No custom issue tracker or bidirectional Jira/Plane status synchronization (external trackers remain out of v1; Git + Confluence Data Center are the authoritative sources).
-- No TypeScript, Node.js, or Python code in first-party binaries or hooks.
-- No migration tooling for historical SQLite v3, Gel, or Archon databases in v1.
+- Никакого кастомного десктопного приложения, мода GPUI, React SPA или SSR веб-интерфейса (операторы используют CLI `ctx`, OpenAPI `/docs` и нативные терминалы агентов через `hc` / SSH).
+- Никакой личной почты (OWA), архивов корпоративных чатов, календарей, лент ежедневных событий или досье на сотрудников.
+- Никакого собственного трекера задач или двусторонней синхронизации статусов Jira/Plane (внешние трекеры остаются вне v1; Git и Confluence Data Center являются авторитетными источниками).
+- Никакого кода на TypeScript, Node.js или Python в бинарниках или хуках первой стороны.
+- Никаких инструментов миграции для исторических баз данных SQLite v3, Gel или Archon в v1.
 
-## Risks and Early Spikes
+## Риски и ранние исследования (Spikes)
 
-1. **`pi-go` hook semantics:** Verify in `dimetron/pi-go` source whether shell hooks natively support hard tool denial (`exit 2`) and stop-continuation forcing; record exact config format before implementing the `pigo` adapter.
-2. **Bifrost compatibility with `codex` `/v1/responses`:** Verify `maximhq/bifrost` routing for OpenAI Responses API used by `codex` CLI; keep LiteLLM documented as a drop-in Compose fallback if needed.
-3. **OpenViking AGPL-3.0 boundary:** Run OpenViking strictly as an unmodified internal Docker container accessed over HTTP/MCP; do not fork or statically link AGPL code into Go binaries.
+1. **Семантика хуков `pi-go`:** Проверить в исходном коде `dimetron/pi-go`, поддерживают ли shell-хуки нативно жесткий запрет вызова инструмента (`exit 2`) и принудительное продолжение на `Stop`; зафиксировать точный формат конфигурации перед реализацией адаптера `pigo`.
+2. **Совместимость Bifrost с `/v1/responses` в `codex`:** Проверить маршрутизацию `maximhq/bifrost` для OpenAI Responses API, используемого `codex` CLI; оставить LiteLLM задокументированным в качестве запасного drop-in варианта в Compose при необходимости.
+3. **Граница лицензии OpenViking AGPL-3.0:** Запускать OpenViking строго как немодифицированный внутренний Docker-контейнер с доступом по HTTP/MCP; не форкать и не линковать статически AGPL-код в Go-бинарники.

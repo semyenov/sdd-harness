@@ -1,5 +1,5 @@
-// Package openspec implements a native pure-Go OpenSpec validator and archiver
-// compatible with the Fission-AI/OpenSpec directory layout (openspec/specs/ and openspec/changes/).
+// Package openspec реализует нативный валидатор и архиватор OpenSpec на чистом Go,
+// совместимый со структурой каталогов Fission-AI/OpenSpec (openspec/specs/ и openspec/changes/).
 package openspec
 
 import (
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Issue describes a structural or semantic OpenSpec validation error.
+// Issue описывает структурную или семантическую ошибку валидации OpenSpec.
 type Issue struct {
 	Path    string `json:"path"`
 	Message string `json:"message"`
@@ -29,7 +29,7 @@ var (
 	reRFC2119      = regexp.MustCompile(`\b(SHALL|MUST|SHOULD|MAY)\b`)
 )
 
-// ValidateChange strictly validates a single change directory under <root>/openspec/changes/<changeName>.
+// ValidateChange строго валидирует один каталог изменения в <root>/openspec/changes/<changeName>.
 func ValidateChange(repoRoot, changeName string) []Issue {
 	changeDir := filepath.Join(repoRoot, "openspec", "changes", changeName)
 	var issues []Issue
@@ -73,7 +73,7 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 	return issues
 }
 
-// ValidateAllActive validates openspec/config.yaml and every active (non-archive) change under openspec/changes/.
+// ValidateAllActive валидирует openspec/config.yaml и каждое активное (неархивное) изменение в openspec/changes/.
 func ValidateAllActive(repoRoot string) []Issue {
 	var issues []Issue
 	cfgPath := filepath.Join(repoRoot, "openspec", "config.yaml")
@@ -99,7 +99,7 @@ func ValidateAllActive(repoRoot string) []Issue {
 	return issues
 }
 
-// ValidateSpecMarkdown checks OpenSpec requirement/scenario formatting rules.
+// ValidateSpecMarkdown проверяет правила форматирования требований и сценариев OpenSpec.
 func ValidateSpecMarkdown(relPath, content string, isDelta bool) []Issue {
 	var issues []Issue
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
@@ -185,8 +185,8 @@ func ValidateSpecMarkdown(relPath, content string, isDelta bool) []Issue {
 	return issues
 }
 
-// ArchiveChange validates a change strictly, merges its delta specs into openspec/specs/,
-// and moves the change folder into openspec/changes/archive/YYYY-MM-DD-<changeName>/.
+// ArchiveChange строго валидирует изменение, сливает его delta-спецификации в openspec/specs/
+// и переносит каталог изменения в openspec/changes/archive/YYYY-MM-DD-<changeName>/.
 func ArchiveChange(repoRoot, changeName string) (string, error) {
 	if issues := ValidateChange(repoRoot, changeName); len(issues) > 0 {
 		var msgs []string
@@ -241,8 +241,8 @@ func ArchiveChange(repoRoot, changeName string) (string, error) {
 }
 
 func mergeDeltaIntoBaseline(existing, delta, capName string) string {
-	// Convert "## ADDED Requirements" into "## Requirements" for a new baseline,
-	// or append delta sections cleanly when baseline already exists.
+	// Преобразовать "## ADDED Requirements" в "## Requirements" для новой базовой спецификации
+	// или аккуратно дописать delta-разделы, если базовая спецификация уже существует.
 	cleaned := strings.ReplaceAll(delta, "## ADDED Requirements", "## Requirements")
 	if strings.TrimSpace(existing) == "" {
 		if !strings.HasPrefix(strings.TrimSpace(cleaned), "# ") {

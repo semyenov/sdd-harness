@@ -1,4 +1,4 @@
-// Package jobs implements River PostgreSQL-backed unique sync workers for Git and Confluence DC.
+// Package jobs реализует уникальные воркеры синхронизации на базе River и PostgreSQL для Git и Confluence DC.
 package jobs
 
 import (
@@ -19,14 +19,14 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// SyncSourceArgs enqueues a deduplicated sync run for a single named source.
+// SyncSourceArgs ставит в очередь дедуплицированный запуск синхронизации для одного именованного источника.
 type SyncSourceArgs struct {
 	SourceName string `json:"source_name" river:"unique"`
 }
 
 func (SyncSourceArgs) Kind() string { return "source_sync" }
 
-// InsertOpts enforces River uniqueness so concurrent syncs of the same source collapse.
+// InsertOpts задает уникальность River, чтобы параллельные синхронизации одного источника схлопывались.
 func (SyncSourceArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{
 		MaxAttempts: 5,
@@ -37,12 +37,12 @@ func (SyncSourceArgs) InsertOpts() river.InsertOpts {
 	}
 }
 
-// SyncAllArgs fans out sync jobs for every enabled source on a periodic schedule.
+// SyncAllArgs распределяет задачи синхронизации по всем включенным источникам по расписанию.
 type SyncAllArgs struct{}
 
 func (SyncAllArgs) Kind() string { return "source_sync_all" }
 
-// ReconcilePublicationsArgs retries pending intents and periodically reconciles authoritative projections.
+// ReconcilePublicationsArgs повторяет ожидающие намерения и периодически согласует авторитетные проекции.
 type ReconcilePublicationsArgs struct{}
 
 func (ReconcilePublicationsArgs) Kind() string { return "publication_reconcile" }
@@ -56,7 +56,7 @@ func (ReconcilePublicationsArgs) InsertOpts() river.InsertOpts {
 	}
 }
 
-// ReconcilePublicationsWorker executes eventual convergence for owned OpenViking projections.
+// ReconcilePublicationsWorker выполняет итоговую сходимость для принадлежащих проекций OpenViking.
 type ReconcilePublicationsWorker struct {
 	river.WorkerDefaults[ReconcilePublicationsArgs]
 	Repo    store.Repository
@@ -71,7 +71,7 @@ func (w *ReconcilePublicationsWorker) Work(ctx context.Context, _ *river.Job[Rec
 	return nil
 }
 
-// SyncSourceWorker executes Git or Confluence Data Center sync jobs.
+// SyncSourceWorker выполняет задачи синхронизации Git и Confluence Data Center.
 type SyncSourceWorker struct {
 	river.WorkerDefaults[SyncSourceArgs]
 	Repo    store.Repository
@@ -86,7 +86,7 @@ func (w *SyncSourceWorker) Work(ctx context.Context, job *river.Job[SyncSourceAr
 	return nil
 }
 
-// SyncAllWorker enqueues deduplicated SyncSourceArgs for every enabled source.
+// SyncAllWorker ставит в очередь дедуплицированные SyncSourceArgs для каждого включенного источника.
 type SyncAllWorker struct {
 	river.WorkerDefaults[SyncAllArgs]
 	Repo store.Repository
@@ -117,7 +117,7 @@ func (w *SyncAllWorker) fanout(ctx context.Context, enqueue func(context.Context
 	return errors.Join(enqueueErrors...)
 }
 
-// RunSourceSyncByName executes a single source sync directly (used by River worker and tests).
+// RunSourceSyncByName напрямую запускает синхронизацию одного источника (используется воркером River и тестами).
 func RunSourceSyncByName(
 	ctx context.Context,
 	repo store.Repository,
@@ -156,7 +156,7 @@ func RunSourceSyncByName(
 	}
 }
 
-// NewRiverClient configures River over PostgreSQL 17 with periodic sync every 2 minutes.
+// NewRiverClient настраивает River поверх PostgreSQL 17 с периодической синхронизацией каждые 2 минуты.
 func NewRiverClient(pool *pgxpool.Pool, repo store.Repository, ov openviking.Publisher, scanner *harness.Scanner, syncInterval time.Duration) (*river.Client[pgx.Tx], error) {
 	if syncInterval <= 0 {
 		syncInterval = 2 * time.Minute

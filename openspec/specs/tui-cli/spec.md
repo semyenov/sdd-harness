@@ -2,201 +2,218 @@
 
 ## Requirements
 
-### Requirement: Multi-Tab Bubble Tea Terminal Interface
-The `ctx tui` command SHALL launch a Bubble Tea (`github.com/charmbracelet/bubbletea`) terminal interface connecting to `control-plane` and presenting four keyboard-navigable views: `Specs`, `Proposals`, `Search`, and `Live`.
+### Requirement: Многовкладочный терминальный интерфейс на Bubble Tea
+Команда `ctx tui` SHALL запускать терминальный интерфейс на Bubble Tea (`github.com/charmbracelet/bubbletea`), подключающийся к `control-plane` и предоставляющий четыре представления с навигацией с клавиатуры: `Specs`, `Proposals`, `Search` и `Live`.
 
-#### Scenario: User switches tabs and inspects specs and proposals
-- **GIVEN** `ctx tui` is running against a healthy `control-plane`
-- **WHEN** the user presses keys `1`, `2`, `3`, and `4` (or `Tab`)
-- **THEN** the TUI switches active view without blocking the UI loop and renders list and detail panes adapted to the current terminal size
+#### Scenario: Пользователь переключает вкладки и просматривает спецификации и предложения
+- **GIVEN** `ctx tui` запущен и подключен к исправному `control-plane`
+- **WHEN** пользователь нажимает клавиши `1`, `2`, `3` и `4` (или `Tab`)
+- **THEN** TUI переключает активное представление без блокировки цикла UI и отрисовывает панели списка и деталей, адаптированные к текущему размеру терминала
 
-### Requirement: Local and Worktree OpenSpec Discovery
-The `Specs` tab SHALL discover and display local OpenSpec active changes (`openspec/changes/<name>/`) and baseline specs (`openspec/specs/<cap>/spec.md`) across both the repository root and all active worktrees under `.worktrees/*`, alongside specs synced from `control-plane`, allowing file switching (`h`/`l`) and direct chat launch in the spec's worktree.
+### Requirement: Обнаружение локальных и worktree-спецификаций OpenSpec
+Вкладка `Specs` SHALL обнаруживать и отображать локальные активные изменения OpenSpec (`openspec/changes/<name>/`) и базовые спецификации (`openspec/specs/<cap>/spec.md`) как в корне репозитория, так и во всех активных worktree под `.worktrees/*`, наряду со спецификациями, синхронизированными из `control-plane`, позволяя переключать файлы (`h`/`l`) и запускать чат напрямую в worktree этой спецификации.
 
-#### Scenario: Uncommitted spec written inside a worktree appears in Specs tab
-- **GIVEN** an agent authored `openspec/changes/ctx-operator-tui/{proposal.md,tasks.md,specs/operator-tui/spec.md}` inside `.worktrees/feat-next-change`
-- **WHEN** `ctx tui` loads or refreshes snapshots
-- **THEN** `[wt:feat-next-change] ctx-operator-tui` appears at the top of the `Specs` tab with its OpenSpec validation status, file switcher tabs (`proposal.md`, `tasks.md`, `specs/operator-tui/spec.md`), and `c`/`Enter` launches chat inside `.worktrees/feat-next-change`
+#### Scenario: Незакоммиченная спецификация внутри worktree отображается на вкладке Specs
+- **GIVEN** агент создал `openspec/changes/ctx-operator-tui/{proposal.md,tasks.md,specs/operator-tui/spec.md}` внутри `.worktrees/feat-next-change`
+- **WHEN** `ctx tui` загружает или обновляет снимки
+- **THEN** `[wt:feat-next-change] ctx-operator-tui` появляется вверху вкладки `Specs` со своим статусом валидации OpenSpec, вкладками переключения файлов (`proposal.md`, `tasks.md`, `specs/operator-tui/spec.md`), а `c`/`Enter` запускает чат внутри `.worktrees/feat-next-change`
 
-### Requirement: Interactive SHA-256 Approval and Proposal Authoring
-The TUI SHALL allow an `admin` to approve a selected spec or pending proposal by its exact loaded SHA-256 (and revision for specs), and SHALL allow a `member` or `admin` to submit a new proposal inline.
+### Requirement: Интерактивное утверждение по SHA-256 и создание предложений
+TUI SHALL позволять роли `admin` утверждать выбранную спецификацию или ожидающее предложение по его точному загруженному SHA-256 (и ревизии для спецификаций), а также SHALL позволять роли `member` или `admin` отправлять новое предложение прямо из интерфейса.
 
-#### Scenario: Admin approves a pending proposal from the Proposals tab
-- **GIVEN** a pending proposal is selected on the `Proposals` tab
-- **WHEN** the admin presses `a`
-- **THEN** the TUI calls `POST /api/v1/proposals/{id}/approve` with the proposal's exact `blob_sha256`, refreshes the list, and displays a confirmation status message
+#### Scenario: Admin утверждает ожидающее предложение на вкладке Proposals
+- **GIVEN** на вкладке `Proposals` выбрано ожидающее предложение
+- **WHEN** `admin` нажимает `a`
+- **THEN** TUI вызывает `POST /api/v1/proposals/{id}/approve` с точным `blob_sha256` предложения, обновляет список и показывает статусное сообщение с подтверждением
 
-#### Scenario: Member submits a new proposal inline
-- **GIVEN** the user opens the proposal modal with `n` on the `Proposals` tab
-- **WHEN** the user enters a title and body and submits
-- **THEN** the TUI calls `POST /api/v1/proposals` and refreshes the pending list
+#### Scenario: Member отправляет новое предложение прямо из интерфейса
+- **GIVEN** пользователь открывает модальное окно предложения клавишей `n` на вкладке `Proposals`
+- **WHEN** пользователь вводит заголовок и текст и отправляет форму
+- **THEN** TUI вызывает `POST /api/v1/proposals` и обновляет список ожидающих предложений
 
-### Requirement: Live Search and Real-Time SSE Event Stream
-The TUI SHALL execute queries against `GET /api/v1/search` from the `Search` tab and maintain a background SSE subscription to `GET /api/v1/events` updating the `Live` tab and triggering state refresh on `spec.updated` or `context.updated`.
+### Requirement: Интерактивный поиск и поток SSE-событий в реальном времени
+TUI SHALL выполнять запросы к `GET /api/v1/search` со вкладки `Search` и поддерживать фоновую SSE-подписку на `GET /api/v1/events`, обновляя вкладку `Live` и инициируя обновление состояния при получении `spec.updated` или `context.updated`.
 
-#### Scenario: Incoming SSE event updates Live feed automatically
-- **GIVEN** `ctx tui` has an active SSE subscription to `control-plane`
-- **WHEN** `control-plane` emits a `spec.updated` or `context.updated` event
-- **THEN** the event appears at the top of the `Live` feed and the TUI triggers a background refresh
+#### Scenario: Входящее SSE-событие автоматически обновляет ленту Live
+- **GIVEN** у `ctx tui` есть активная SSE-подписка на `control-plane`
+- **WHEN** `control-plane` порождает событие `spec.updated` или `context.updated`
+- **THEN** событие появляется вверху ленты `Live`, и TUI запускает фоновое обновление
 
-### Requirement: Seamless Interactive Agent Chat Handoff
-Pressing `c` on a worktree or spec SHALL suspend the Bubble Tea TUI via `tea.ExecProcess`, auto-start `harnessd` if needed, wire git-excluded hooks for the active agent (`agy`, `codex`, or `pigo`), launch the interactive agent CLI, and cleanly resume the TUI when the agent exits.
+### Requirement: Бесшовная передача управления в интерактивный чат агента
+Нажатие `c` на worktree или спецификации SHALL приостанавливать Bubble Tea TUI через `tea.ExecProcess`, при необходимости автоматически запускать `harnessd`, настраивать исключенные из Git хуки для активного агента (`agy`, `codex` или `pigo`), запускать интерактивный CLI агента и корректно возобновлять TUI после завершения работы агента.
 
-#### Scenario: Switching target agent and launching chat prepares ExecProcess
-- **GIVEN** the TUI has a discovered worktree selected on the `Live` tab
-- **WHEN** the user cycles the agent selector with `g` and presses `c`
-- **THEN** the TUI builds an interactive launch command for the chosen agent bound to that worktree and hands TTY control over via `tea.ExecProcess`
+#### Scenario: Переключение целевого агента и запуск чата подготавливают ExecProcess
+- **GIVEN** в TUI выбран обнаруженный worktree на вкладке `Live`
+- **WHEN** пользователь переключает выбор агента клавишей `g` и нажимает `c`
+- **THEN** TUI формирует команду интерактивного запуска выбранного агента с привязкой к этому worktree и передает управление TTY через `tea.ExecProcess`
 
 # Capability: tui-cli
 
 ## MODIFIED Requirements
 
-### Requirement: Multi-Tab Bubble Tea Terminal Interface
+### Requirement: Многовкладочный терминальный интерфейс на Bubble Tea
 
-The `ctx tui` entry point SHALL launch the task workspace defined in
-`operator-tui`. The workspace and its command palette SHALL provide access
-to local work, remote governance, context search, and live events. `ctx`
-without arguments SHALL open the TUI in an interactive terminal and print
-concise usage when non-interactive.
+Точка входа `ctx tui` SHALL запускать рабочее пространство задач, определенное в
+`operator-tui`. Рабочее пространство и его палитра команд SHALL предоставлять доступ
+к локальной работе, удаленному управлению (governance), поиску контекста и живым событиям. `ctx`
+без аргументов SHALL открывать TUI в интерактивном терминале и печатать
+краткую справку по использованию в неинтерактивном режиме.
 
-#### Scenario: Operator opens live events from a task
+#### Scenario: Оператор открывает живые события из задачи
 
-- **GIVEN** `ctx` opened interactively on a selected task
-- **WHEN** the operator selects Live Events from Commands and then returns
-- **THEN** the live feed opens and back navigation returns to the original task view
+- **GIVEN** `ctx` открыт интерактивно на выбранной задаче
+- **WHEN** оператор выбирает Live Events в Commands и затем возвращается назад
+- **THEN** открывается лента живых событий, а возврат восстанавливает исходное представление задачи
 
-### Requirement: Local and Worktree OpenSpec Discovery
+### Requirement: Обнаружение локальных и worktree-спецификаций OpenSpec
 
-The TUI SHALL discover local active changes and baseline specs across the
-repository and its linked worktrees. It SHALL show local documents in
-Spec & Tasks for their worktree and synced specs in Remote Specs.
+TUI SHALL обнаруживать локальные активные изменения и базовые спецификации в
+репозитории и его связанных worktree. Он SHALL отображать локальные документы в
+Spec & Tasks для их worktree и синхронизированные спецификации в Remote Specs.
 
-#### Scenario: Uncommitted worktree specification is discoverable
+#### Scenario: Незакоммиченная спецификация в worktree обнаруживается
 
-- **GIVEN** an active change exists only in a linked worktree
-- **WHEN** the operator refreshes and opens the task's Spec & Tasks view
-- **THEN** its documents and validation state are displayed and Chat targets the same worktree
+- **GIVEN** активное изменение существует только в связанном worktree
+- **WHEN** оператор обновляет данные и открывает представление Spec & Tasks этой задачи
+- **THEN** отображаются его документы и состояние валидации, а Chat нацелен на тот же worktree
 
-### Requirement: Interactive SHA-256 Approval and Proposal Authoring
+### Requirement: Интерактивное утверждение по SHA-256 и создание предложений
 
-Proposals SHALL allow members and admins to submit proposals and admins to
-confirm approval or rejection by exact SHA-256. Remote Specs SHALL allow
-admins to confirm approval by exact SHA-256 and revision.
+Proposals SHALL позволять ролям `member` и `admin` отправлять предложения, а `admin` --
+подтверждать утверждение или отклонение по точному SHA-256. Remote Specs SHALL позволять
+роли `admin` подтверждать утверждение по точному SHA-256 и ревизии.
 
-#### Scenario: Operator submits and reviews a proposal
+#### Scenario: Оператор отправляет и рассматривает предложение
 
-- **GIVEN** a member has a valid proposal draft
-- **WHEN** the member submits it and an admin later confirms approval
-- **THEN** the proposal appears in the queue and the approval request uses the exact hash reviewed by the admin
+- **GIVEN** у `member` есть валидный черновик предложения
+- **WHEN** `member` отправляет его, а `admin` позже подтверждает утверждение
+- **THEN** предложение появляется в очереди, а запрос на утверждение использует точный хеш, просмотренный `admin`
 
-### Requirement: Live Search and Real-Time SSE Event Stream
+### Requirement: Интерактивный поиск и поток SSE-событий в реальном времени
 
-The TUI SHALL run remote context queries from Context Search and keep a
-background SSE subscription. Live Events SHALL show received events, and
-relevant remote lists SHALL refresh on updates without moving task focus.
+TUI SHALL выполнять удаленные запросы контекста из Context Search и поддерживать
+фоновую SSE-подписку. Live Events SHALL показывать полученные события, а
+соответствующие удаленные списки SHALL обновляться при получении обновлений без смещения фокуса задачи.
 
-#### Scenario: Updated specification arrives while the operator is on a task
+#### Scenario: Обновленная спецификация приходит, пока оператор работает с задачей
 
-- **GIVEN** the TUI is subscribed and the operator is viewing a task
-- **WHEN** a `spec.updated` or `context.updated` event arrives
-- **THEN** the event is available in Live Events and relevant remote data refreshes without changing the active screen
+- **GIVEN** TUI подписан на события, а оператор просматривает задачу
+- **WHEN** приходит событие `spec.updated` или `context.updated`
+- **THEN** событие доступно в Live Events, а соответствующие удаленные данные обновляются без смены активного экрана
 
-### Requirement: Seamless Interactive Agent Chat Handoff
+### Requirement: Бесшовная передача управления в интерактивный чат агента
 
-Chat SHALL open an embedded session for the selected worktree. The
-Open External Agent Terminal command SHALL support explicit
-`tea.ExecProcess` handoff for `agy`, `codex`, and `pigo`.
+Chat SHALL открывать встроенную сессию для выбранного worktree. Команда
+Open External Agent Terminal SHALL поддерживать явную передачу управления через
+`tea.ExecProcess` для `agy`, `codex` и `pigo`.
 
-#### Scenario: Operator explicitly opens and exits an external agent
+#### Scenario: Оператор явно открывает и завершает внешний агент
 
-- **GIVEN** the operator has selected a worktree with a configured agent
-- **WHEN** the operator chooses Open External Agent Terminal and later exits the agent
-- **THEN** the TUI wires the hooks for that worktree, hands off terminal control, and resumes with refreshed state for that worktree
+- **GIVEN** оператор выбрал worktree с настроенным агентом
+- **WHEN** оператор выбирает Open External Agent Terminal и позже выходит из агента
+- **THEN** TUI настраивает хуки для этого worktree, передает управление терминалом и возобновляется с обновленным состоянием для этого worktree
 
 ## MODIFIED Requirements
 
-### Requirement: Local and Worktree OpenSpec Discovery
-The Go TUI SHALL discover local active changes and baseline specs in the repository and linked worktrees, display documents and validation state in the owning worktree, and support switching available change files and a discoverable local-client handoff for that worktree. Synced specs remain available through Remote Specs.
+### Requirement: Обнаружение локальных и worktree-спецификаций OpenSpec
+Go TUI SHALL обнаруживать локальные активные изменения и базовые спецификации в репозитории и связанных worktree, отображать документы и состояние валидации в worktree-владельце, а также поддерживать переключение доступных файлов изменения и явно обнаруживаемую передачу управления локальному клиенту для этого worktree. Синхронизированные спецификации остаются доступными через Remote Specs.
 
-#### Scenario: Uncommitted worktree specification is discoverable
-- **GIVEN** an active change exists only in a linked worktree
-- **WHEN** the operator refreshes and opens its documents
-- **THEN** the TUI displays its validation status and available files, and offers a local-client handoff targeting that same worktree
+#### Scenario: Незакоммиченная спецификация в worktree обнаруживается
+- **GIVEN** активное изменение существует только в связанном worktree
+- **WHEN** оператор обновляет данные и открывает его документы
+- **THEN** TUI отображает статус валидации и доступные файлы и предлагает передачу управления локальному клиенту, нацеленную на тот же worktree
 
-### Requirement: Seamless Interactive Agent Chat Handoff
-The Go TUI SHALL offer a choice of available supported local interactive clients for the selected task worktree instead of embedded chat. It SHALL prepare existing hooks and harness services, pass relevant task and change context, suspend terminal ownership for the client and restore it on exit, and refresh the originating worktree. OpenTUI and its chat remain unchanged.
+### Requirement: Бесшовная передача управления в интерактивный чат агента
+Go TUI SHALL предлагать выбор из доступных поддерживаемых локальных интерактивных клиентов для выбранного worktree задачи вместо встроенного чата. Он SHALL подготавливать существующие хуки и сервисы harness, передавать релевантный контекст задачи и изменения, приостанавливать владение терминалом на время работы клиента, восстанавливать его после выхода и обновлять исходный worktree. OpenTUI и его чат остаются без изменений.
 
-#### Scenario: Choose and exit a local interactive client
-- **GIVEN** an operator selects a worktree and an available supported client
-- **WHEN** the operator launches the client and it exits
-- **THEN** the TUI prepares hooks, launches it in that worktree with task and change context, restores terminal control, and refreshes the originating worktree
+#### Scenario: Выбор и выход из локального интерактивного клиента
+- **GIVEN** оператор выбирает worktree и доступный поддерживаемый клиент
+- **WHEN** оператор запускает клиент и тот завершает работу
+- **THEN** TUI подготавливает хуки, запускает клиент в этом worktree с контекстом задачи и изменения, восстанавливает управление терминалом и обновляет исходный worktree
 
 ## ADDED Requirements
 
-### Requirement: Preserve Local Discovery and Agent Handoff
-The improved Go TUI SHALL preserve local and worktree OpenSpec discovery and switching between available change files. It SHALL remove embedded chat from the Go TUI only and instead let the operator choose an available supported local interactive client. It SHALL launch that client in the selected task worktree with relevant task and change context and existing SDD hooks preserved. It SHALL restore terminal control and refresh the originating worktree after normal or unsuccessful client exit, without attributing the result to another task. OpenTUI and its chat SHALL remain unchanged.
+### Requirement: Сохранение локального обнаружения и передачи управления агенту
+Улучшенный Go TUI SHALL сохранять локальное и worktree-обнаружение OpenSpec и переключение между доступными файлами изменений. Он SHALL удалить встроенный чат только из Go TUI и вместо этого позволять оператору выбирать доступный поддерживаемый локальный интерактивный клиент. Он SHALL запускать этот клиент в выбранном worktree задачи с релевантным контекстом задачи и изменения при сохранении существующих SDD-хуков. Он SHALL восстанавливать управление терминалом и обновлять исходный worktree после штатного или неуспешного завершения клиента, не приписывая результат другой задаче. OpenTUI и его чат SHALL оставаться без изменений.
 
-#### Scenario: Launch and return to selected worktree
-- **GIVEN** an operator selects a locally discovered OpenSpec change in a linked worktree
-- **WHEN** the operator launches a supported interactive agent and the agent exits
-- **THEN** the chosen client receives the task and change context in that worktree with existing SDD hooks preserved, terminal control returns to the TUI, the originating worktree is refreshed, and the operator can still inspect the change files
+#### Scenario: Запуск и возврат к выбранному worktree
+- **GIVEN** оператор выбирает локально обнаруженное изменение OpenSpec в связанном worktree
+- **WHEN** оператор запускает поддерживаемого интерактивного агента и агент завершает работу
+- **THEN** выбранный клиент получает контекст задачи и изменения в этом worktree с сохраненными SDD-хуками, управление терминалом возвращается в TUI, исходный worktree обновляется, и оператор по-прежнему может просматривать файлы изменения
 
-#### Scenario: Local client is unavailable or fails to launch
-- **GIVEN** an operator selects a task and a supported local client is missing or fails to start
-- **WHEN** the handoff is attempted
-- **THEN** the TUI restores terminal control and the selected task context, reports an actionable error, and allows selection of another available client
+#### Scenario: Локальный клиент недоступен или не удается запустить
+- **GIVEN** оператор выбирает задачу, а поддерживаемый локальный клиент отсутствует или не запускается
+- **WHEN** предпринимается попытка передачи управления
+- **THEN** TUI восстанавливает управление терминалом и контекст выбранной задачи, сообщает понятную ошибку с рекомендацией и позволяет выбрать другой доступный клиент
 
-#### Scenario: Client exits unsuccessfully
-- **GIVEN** a local client was launched for worktree A
-- **WHEN** it exits unsuccessfully after the selected task changes
-- **THEN** the TUI restores terminal control, reports the failure and refreshes A without attributing its result to another worktree
+#### Scenario: Клиент завершается с ошибкой
+- **GIVEN** локальный клиент был запущен для worktree A
+- **WHEN** он завершается с ошибкой после того, как выбранная задача сменилась
+- **THEN** TUI восстанавливает управление терминалом, сообщает о сбое и обновляет A, не приписывая результат другому worktree
 
-#### Scenario: Migrate embedded chat workflows
-- **GIVEN** the Go TUI has embedded chat workflows or persisted conversation data
-- **WHEN** the migration is reviewed before production implementation
-- **THEN** entry points and SDD hooks are mapped to local-client handoff, data disposition and operator access are documented without silent deletion, and unresolved incompatibilities block implementation
+#### Scenario: Миграция сценариев встроенного чата
+- **GIVEN** в Go TUI есть сценарии встроенного чата или сохраненные данные переписок
+- **WHEN** миграция рассматривается перед реализацией в продакшен-коде
+- **THEN** точки входа и SDD-хуки сопоставлены с передачей управления локальному клиенту, судьба данных и доступ оператора задокументированы без молчаливого удаления, а неразрешенные несовместимости блокируют реализацию
 
-#### Scenario: Scope and approval before implementation
-- **GIVEN** this change proposes removing embedded chat from the Go TUI
-- **WHEN** production implementation is considered
-- **THEN** the existing approval is recorded, unresolved coordination and migration gates still apply, and OpenTUI and its chat remain unchanged
+#### Scenario: Область изменений и утверждение перед реализацией
+- **GIVEN** данное изменение предлагает удалить встроенный чат из Go TUI
+- **WHEN** рассматривается реализация в продакшен-коде
+- **THEN** существующее утверждение зафиксировано, неразрешенные ворота координации и миграции продолжают действовать, а OpenTUI и его чат остаются без изменений
 
-### Requirement: Safe Local Client Handoff Boundaries
-The Go TUI SHALL snapshot the selected task identity, absolute worktree and exact change slug at activation. Before launching, it SHALL verify that the task and change belong to that worktree and that the existing session explicitly binds the same task and exact change slug; an inferred branch/worktree or most-recent-change discovery fallback is insufficient authorization. If the explicit binding is missing, mismatched, or ambiguous, it SHALL block with a corrective action rather than fall back to another change. It SHALL use the existing session and materialized context and SHALL NOT place prompts or secrets in arguments, logs, or new handoff files. It SHALL preserve the existing harness and MCP preparation, phase gates, stop/check/admission controls, and worktree concurrency guards.
+### Requirement: Безопасные границы передачи управления локальному клиенту
+Go TUI SHALL снимать снимок выбранного идентификатора задачи, абсолютного пути worktree и точного slug изменения в момент активации. Перед запуском он SHALL проверять, что задача и изменение принадлежат этому worktree и что существующая сессия явно привязана к той же задаче и точному slug изменения; выведенный из ветки/worktree или из наиболее свежего изменения fallback обнаружения недостаточен для авторизации. Если явная привязка отсутствует, не совпадает или неоднозначна, он SHALL блокировать запуск с предложением корректирующего действия вместо отката к другому изменению. Он SHALL использовать существующую сессию и материализованный контекст и SHALL NOT помещать промпты или секреты в аргументы, логи или новые файлы передачи. Он SHALL сохранять существующую подготовку harness и MCP, ворота фаз, элементы управления stop/check/admission и защиты конкурентности worktree.
 
-A client is available for handoff only when its executable is present and its installed integration has been verified to invoke all callbacks required by the active harness and context-delivery policies. In particular, `pigo`/`pi-go` SHALL NOT be offered when SessionStart or BeforeTurn delivery is required unless an independently verified equivalent is supported; generated configuration alone is insufficient. If no client qualifies, explain the missing prerequisites and leave local work usable. The change SHALL NOT modify OpenTUI, its conversation store, or shared streaming APIs.
+Клиент доступен для передачи управления только тогда, когда его исполняемый файл присутствует, а его установленная интеграция проверена на вызов всех обратных вызовов (callbacks), требуемых активными политиками harness и доставки контекста. В частности, `pigo`/`pi-go` SHALL NOT предлагаться, когда требуется доставка `SessionStart` или `BeforeTurn`, если не поддерживается независимо проверенный эквивалент; одной лишь сгенерированной конфигурации недостаточно. Если ни один клиент не соответствует требованиям, необходимо объяснить недостающие предпосылки и оставить локальную работу доступной. Изменение SHALL NOT модифицировать OpenTUI, его хранилище переписок или общие потоковые API.
 
-#### Scenario: Ambiguous change blocks handoff
-- **GIVEN** multiple changes share a worktree and its session does not resolve to the selected change
-- **WHEN** the operator launches a client
-- **THEN** no client is launched and the TUI explains how to select or reconcile the correct session and change
+#### Scenario: Неоднозначное изменение блокирует передачу управления
+- **GIVEN** несколько изменений разделяют один worktree, а его сессия не разрешается в выбранное изменение
+- **WHEN** оператор запускает клиент
+- **THEN** ни один клиент не запускается, а TUI объясняет, как выбрать или согласовать правильную сессию и изменение
 
-#### Scenario: Missing required callback blocks client
-- **GIVEN** an installed client has not demonstrated a callback required by active harness policy
-- **WHEN** the operator opens client selection
-- **THEN** that client is unavailable with an actionable explanation, even if its configuration file was generated
+#### Scenario: Отсутствующий обязательный callback блокирует клиент
+- **GIVEN** установленный клиент не продемонстрировал callback, требуемый активной политикой harness
+- **WHEN** оператор открывает выбор клиента
+- **THEN** этот клиент недоступен с понятным объяснением, даже если его файл конфигурации был сгенерирован
 
-### Requirement: Preserve Go TUI Conversation References
-A separately delivered migration release SHALL retain embedded chat and offer a local operator-controlled export of current in-memory draft and transcript to a user-selected private file, warn that it may contain secrets, and never export automatically. The removal release SHALL NOT ship until the migration release has been made available to operators, its export and guidance verified, and operators have had a communicated opportunity to use it while their existing session is still running; a single release that adds export and removes chat does not satisfy this requirement. In-memory content lost before the migration release cannot be recovered. The Go TUI SHALL preserve existing `.context/session.json` conversation IDs and owners, including ownerless references, without overwriting or deleting them as a migration. It SHALL document local access to that private file and session reference, including its sensitivity and that a reference is not a transcript. It SHALL NOT automatically resume any old reference; client-specific manual resume MAY be documented only after verifying ownership and actual client support. Where no verified resume exists, explicitly state that history recovery is not guaranteed. Already lost in-memory content SHALL NOT be represented as recoverable.
+### Requirement: Сохранение ссылок на переписки Go TUI
+Отдельно поставляемый миграционный релиз SHALL сохранять встроенный чат и предлагать локальный управляемый оператором экспорт текущего черновика и транскрипта из памяти в выбранный пользователем приватный файл, предупреждать, что он может содержать секреты, и никогда не выполнять экспорт автоматически. Релиз с удалением SHALL NOT выходить до тех пор, пока миграционный релиз не станет доступен операторам, его экспорт и руководство не будут проверены, а операторы не получат уведомление и возможность воспользоваться им, пока их существующая сессия еще работает; единый релиз, одновременно добавляющий экспорт и удаляющий чат, не удовлетворяет этому требованию. Содержимое в памяти, утраченное до миграционного релиза, восстановлению не подлежит. Go TUI SHALL сохранять существующие идентификаторы переписок и владельцев в `.context/session.json`, включая ссылки без владельца, без их перезаписи или удаления в рамках миграции. Он SHALL документировать локальный доступ к этому приватному файлу и ссылке сессии, включая его чувствительность и то, что ссылка не является транскриптом. Он SHALL NOT автоматически возобновлять какую-либо старую ссылку; ручное возобновление, специфичное для клиента, MAY быть задокументировано только после проверки владения и фактической поддержки клиентом. Там, где проверенного возобновления не существует, необходимо явно указать, что восстановление истории не гарантируется. Уже утраченное содержимое в памяти SHALL NOT представляться как подлежащее восстановлению.
 
-#### Scenario: Export and retain existing references
-- **GIVEN** an operator has an in-memory transcript and an existing task-owned or ownerless session reference
-- **WHEN** the operator opts to export before removal
-- **THEN** the TUI warns about secrets, writes only to the selected private local file, and leaves the existing reference unchanged
-- **AND** no automatic resume or history conversion is claimed
+#### Scenario: Экспорт и сохранение существующих ссылок
+- **GIVEN** у оператора есть транскрипт в памяти и существующая ссылка сессии с владельцем-задачей или без владельца
+- **WHEN** оператор выбирает экспорт перед удалением
+- **THEN** TUI предупреждает о секретах, записывает данные только в выбранный приватный локальный файл и оставляет существующую ссылку без изменений
+- **AND** автоматическое возобновление или конвертация истории не заявляются
 
-#### Scenario: Export is available before chat removal
-- **GIVEN** operators are using a Go TUI version with embedded chat
-- **WHEN** the migration release is delivered
-- **THEN** embedded chat remains available with a documented export action and operators receive notice and an opportunity to export before a later removal release
-- **AND** the removal release is blocked until that delivery, verification and communication have occurred
+#### Scenario: Экспорт доступен до удаления чата
+- **GIVEN** операторы используют версию Go TUI со встроенным чатом
+- **WHEN** поставляется миграционный релиз
+- **THEN** встроенный чат остается доступен с задокументированным действием экспорта, а операторы получают уведомление и возможность выполнить экспорт до последующего релиза с удалением
+- **AND** релиз с удалением заблокирован до тех пор, пока не выполнены эта поставка, проверка и оповещение
 
-#### Scenario: Discovery fallback cannot authorize handoff
-- **GIVEN** discovery infers a change from the branch or most recently modified change but the session lacks an explicit matching task and change binding
-- **WHEN** the operator attempts client handoff
-- **THEN** the launch is blocked with an actionable binding correction rather than treating discovery inference as authorization
+#### Scenario: Fallback обнаружения не может авторизовать передачу управления
+- **GIVEN** обнаружение выводит изменение по ветке или по наиболее недавно измененному изменению, но в сессии отсутствует явная совпадающая привязка задачи и изменения
+- **WHEN** оператор пытается выполнить передачу управления клиенту
+- **THEN** запуск блокируется с понятной инструкцией по исправлению привязки вместо того, чтобы трактовать вывод обнаружения как авторизацию
 
-#### Scenario: No verified history access
-- **GIVEN** a preserved reference has no verified client-specific resume path or has no owner
-- **WHEN** the operator inspects migration guidance
-- **THEN** the guidance identifies the limitation without exposing the reference in logs or automatically attaching it to a task or client
+#### Scenario: Нет проверенного доступа к истории
+- **GIVEN** сохраненная ссылка не имеет проверенного пути возобновления для конкретного клиента или не имеет владельца
+- **WHEN** оператор просматривает руководство по миграции
+- **THEN** руководство указывает на это ограничение, не раскрывая ссылку в логах и не привязывая ее автоматически к задаче или клиенту
+
+# Capability: tui-cli
+
+## ADDED Requirements
+
+### Requirement: Локализация справки и человекочитаемого вывода CLI на русский язык
+Интерфейс `ctx` CLI (`cmd/ctx`) и подсказки рабочего процесса (`internal/ctxclient/workflow.go`) SHALL выводить описания `--help`, заголовки и причины следующего шага workflow, а также человекочитаемые сообщения о статусе и действиях на русском языке, сохраняя имена подкоманд, флаги, технические идентификаторы и машиночитаемые `--json` схемы без изменений.
+
+#### Scenario: Оператор запускает ctx next в человекочитаемом и JSON режимах
+- **GIVEN** worktree репозитория проверяется командой `ctx next --dir .`
+- **WHEN** оператор запускает `ctx next` без `--json` и с `--json`
+- **THEN** человекочитаемый вывод показывает русскоязычные описания и метки при неизменных CLI-командах, а режим `--json` продолжает возвращать прежние имена JSON-полей и стабильные значения `id`
+
+#### Scenario: Неинтерактивный вызов ctx выводит русскоязычную подсказку по использованию
+- **GIVEN** стандартный ввод или вывод не подключен к TTY
+- **WHEN** оператор запускает `ctx` или `ctx tui` в неинтерактивном режиме
+- **THEN** CLI выводит краткую русскоязычную подсказку со ссылкой на неизменные англоязычные подкоманды `ctx`

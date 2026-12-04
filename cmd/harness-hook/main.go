@@ -1,6 +1,6 @@
-// Command harness-hook is a stdlib-only thin hook shim (<5 ms startup) that
-// normalizes pi-go, codex, and agy lifecycle hook payloads, queries harnessd
-// over a local Unix domain socket, and emits native wire responses.
+// Команда harness-hook -- это тонкая прослойка хуков только на stdlib (запуск <5 ms),
+// которая нормализует payload хуков жизненного цикла pi-go, codex и agy, обращается к harnessd
+// по локальному Unix-сокету и возвращает нативные ответы протокола.
 package main
 
 import (
@@ -20,11 +20,11 @@ import (
 )
 
 func main() {
-	agentFlag := flag.String("agent", "", "agent dialect: pigo, codex, agy")
-	eventFlag := flag.String("event", "", "lifecycle event name")
-	sockFlag := flag.String("sock", envOrDefault("SDD_HARNESS_SOCK", "/run/harness/harnessd.sock"), "harnessd Unix socket path")
-	cwdFlag := flag.String("cwd", "", "optional working directory override")
-	timeoutFlag := flag.Duration("timeout", 25*time.Second, "IPC timeout")
+	agentFlag := flag.String("agent", "", "диалект агента: pigo, codex, agy")
+	eventFlag := flag.String("event", "", "имя события жизненного цикла")
+	sockFlag := flag.String("sock", envOrDefault("SDD_HARNESS_SOCK", "/run/harness/harnessd.sock"), "путь к Unix-сокету harnessd")
+	cwdFlag := flag.String("cwd", "", "необязательное переопределение рабочей директории")
+	timeoutFlag := flag.Duration("timeout", 25*time.Second, "таймаут IPC")
 	flag.Parse()
 
 	os.Exit(run(*agentFlag, *eventFlag, *sockFlag, *cwdFlag, *timeoutFlag, os.Stdin, os.Stdout, os.Stderr))
@@ -56,7 +56,7 @@ func run(agent, event, sockPath, cwd string, timeout time.Duration, stdin io.Rea
 
 	resp, err := callDaemon(sockPath, req, timeout)
 	if err != nil {
-		// Fail closed on security-critical hooks if daemon is unreachable.
+		// Для критичных к безопасности хуков работаем в режиме fail-closed, если демон недоступен.
 		if req.Event == hookwire.EventPreTool || req.Event == hookwire.EventBeforeTurn {
 			resp = hookwire.Response{
 				Decision: hookwire.DecisionDeny,

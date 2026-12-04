@@ -2,64 +2,52 @@
 
 ## MODIFIED Requirements
 
-### Requirement: Multi-Tab Bubble Tea Terminal Interface
+### Requirement: Многовкладочный терминальный интерфейс на Bubble Tea
 
-The `ctx tui` entry point SHALL launch the task workspace defined in
-`operator-tui`. The workspace and its command palette SHALL provide access
-to local work, remote governance, context search, and live events. `ctx`
-without arguments SHALL open the TUI in an interactive terminal and print
-concise usage when non-interactive.
+Точка входа `ctx tui` SHALL запускать рабочее пространство задач, определенное в `operator-tui`. Рабочее пространство и его палитра команд SHALL обеспечивать доступ к локальной работе, удаленному управлению, поиску по контексту и живым событиям. `ctx` без аргументов SHALL открывать TUI в интерактивном терминале и печатать краткую справку по использованию в неинтерактивном режиме.
 
-#### Scenario: Operator opens live events from a task
+#### Scenario: Оператор открывает живые события из задачи
 
-- **GIVEN** `ctx` opened interactively on a selected task
-- **WHEN** the operator selects Live Events from Commands and then returns
-- **THEN** the live feed opens and back navigation returns to the original task view
+- **GIVEN** `ctx` открыт интерактивно на выбранной задаче
+- **WHEN** оператор выбирает Live Events из Commands, а затем возвращается назад
+- **THEN** открывается живая лента, а возврат назад возвращает к исходному представлению задачи
 
-### Requirement: Local and Worktree OpenSpec Discovery
+### Requirement: Локальное и worktree-обнаружение OpenSpec
 
-The TUI SHALL discover local active changes and baseline specs across the
-repository and its linked worktrees. It SHALL show local documents in
-Spec & Tasks for their worktree and synced specs in Remote Specs.
+TUI SHALL обнаруживать локальные активные изменения и базовые спецификации в репозитории и его связанных worktree. Он SHALL отображать локальные документы в Spec & Tasks для их worktree и синхронизированные спецификации в Remote Specs.
 
-#### Scenario: Uncommitted worktree specification is discoverable
+#### Scenario: Незакоммиченная спецификация в worktree обнаруживается
 
-- **GIVEN** an active change exists only in a linked worktree
-- **WHEN** the operator refreshes and opens the task's Spec & Tasks view
-- **THEN** its documents and validation state are displayed and Chat targets the same worktree
+- **GIVEN** активное изменение существует только в связанном worktree
+- **WHEN** оператор обновляет список и открывает представление Spec & Tasks этой задачи
+- **THEN** отображаются его документы и состояние валидации, а Chat нацелен на тот же worktree
 
-### Requirement: Interactive SHA-256 Approval and Proposal Authoring
+### Requirement: Интерактивное одобрение по SHA-256 и создание предложений
 
-Proposals SHALL allow members and admins to submit proposals and admins to
-confirm approval or rejection by exact SHA-256. Remote Specs SHALL allow
-admins to confirm approval by exact SHA-256 and revision.
+Proposals SHALL позволять участникам (members) и администраторам отправлять предложения, а администраторам -- подтверждать одобрение или отклонение по точному SHA-256. Remote Specs SHALL позволять администраторам подтверждать одобрение по точному SHA-256 и ревизии.
 
-#### Scenario: Operator submits and reviews a proposal
+#### Scenario: Оператор отправляет и ревьюит предложение
 
-- **GIVEN** a member has a valid proposal draft
-- **WHEN** the member submits it and an admin later confirms approval
-- **THEN** the proposal appears in the queue and the approval request uses the exact hash reviewed by the admin
+- **GIVEN** у участника есть валидный черновик предложения
+- **WHEN** участник отправляет его, а администратор позже подтверждает одобрение
+- **THEN** предложение появляется в очереди, а запрос одобрения использует точный хеш, просмотренный администратором
 
-### Requirement: Live Search and Real-Time SSE Event Stream
+### Requirement: Живой поиск и поток событий SSE в реальном времени
 
-The TUI SHALL run remote context queries from Context Search and keep a
-background SSE subscription. Live Events SHALL show received events, and
-relevant remote lists SHALL refresh on updates without moving task focus.
+TUI SHALL выполнять удаленные запросы поиска по контексту из Context Search и поддерживать фоновую подписку SSE. Live Events SHALL отображать полученные события, а соответствующие удаленные списки SHALL обновляться при получении обновлений без смещения фокуса задачи.
 
-#### Scenario: Updated specification arrives while the operator is on a task
+#### Scenario: Обновленная спецификация приходит, пока оператор работает над задачей
 
-- **GIVEN** the TUI is subscribed and the operator is viewing a task
-- **WHEN** a `spec.updated` or `context.updated` event arrives
-- **THEN** the event is available in Live Events and relevant remote data refreshes without changing the active screen
+- **GIVEN** TUI подписан на события, и оператор просматривает задачу
+- **WHEN** приходит событие `spec.updated` или `context.updated`
+- **THEN** событие доступно в Live Events, а соответствующие удаленные данные обновляются без смены активного экрана
 
-### Requirement: Seamless Interactive Agent Chat Handoff
+### Requirement: Бесшовная передача управления интерактивному чату агента
 
-Chat SHALL open an embedded session for the selected worktree. The
-Open External Agent Terminal command SHALL support explicit
-`tea.ExecProcess` handoff for `agy`, `codex`, and `pigo`.
+Chat SHALL открывать встроенную сессию для выбранного worktree. Команда Open External Agent Terminal SHALL поддерживать явную передачу управления через `tea.ExecProcess` для `agy`, `codex` и `pigo`.
 
-#### Scenario: Operator explicitly opens and exits an external agent
+#### Scenario: Оператор явно открывает и закрывает внешнего агента
 
-- **GIVEN** the operator has selected a worktree with a configured agent
-- **WHEN** the operator chooses Open External Agent Terminal and later exits the agent
-- **THEN** the TUI wires the hooks for that worktree, hands off terminal control, and resumes with refreshed state for that worktree
+- **GIVEN** оператор выбрал worktree с настроенным агентом
+- **WHEN** оператор выбирает Open External Agent Terminal и позже выходит из агента
+- **THEN** TUI подключает хуки для этого worktree, передает управление терминалом и возвращается с обновленным состоянием для этого worktree

@@ -1,5 +1,5 @@
-// Package confluence implements a Confluence Data Center REST client
-// (internal URL, PAT or Basic auth, custom CA PEM) with HTML-to-Markdown conversion.
+// Package confluence реализует REST-клиент Confluence Data Center
+// (внутренний URL, PAT или Basic auth, пользовательский CA PEM) с преобразованием HTML в Markdown.
 package confluence
 
 import (
@@ -23,10 +23,10 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// Config configures a Confluence Data Center source.
+// Config задает конфигурацию источника Confluence Data Center.
 type Config struct {
 	BaseURL   string   `json:"base_url"`
-	AuthMode  string   `json:"auth_mode"` // "pat" (default) | "basic"
+	AuthMode  string   `json:"auth_mode"` // "pat" (по умолчанию) | "basic"
 	PAT       string   `json:"pat,omitempty"`
 	Username  string   `json:"username,omitempty"`
 	Password  string   `json:"password,omitempty"`
@@ -36,7 +36,7 @@ type Config struct {
 	MaxPages  int      `json:"max_pages,omitempty"`
 }
 
-// Page represents a fetched Confluence Data Center page.
+// Page представляет загруженную страницу Confluence Data Center.
 type Page struct {
 	ID      string
 	Space   string
@@ -46,13 +46,13 @@ type Page struct {
 	HTML    string
 }
 
-// Client fetches Confluence Data Center pages over REST API v1 (/rest/api/content).
+// Client загружает страницы Confluence Data Center через REST API v1 (/rest/api/content).
 type Client struct {
 	cfg  Config
 	http *http.Client
 }
 
-// NewClient initializes a Confluence DC client with optional custom corporate CA bundle.
+// NewClient инициализирует клиент Confluence DC с опциональным корпоративным набором CA-сертификатов.
 func NewClient(cfg Config) (*Client, error) {
 	if strings.TrimSpace(cfg.BaseURL) == "" {
 		return nil, fmt.Errorf("confluence base_url is required")
@@ -110,7 +110,7 @@ type dcListResponse struct {
 	Results []dcPageResponse `json:"results"`
 }
 
-// FetchPage retrieves a single Confluence Data Center page with rendered body.view.
+// FetchPage загружает одну страницу Confluence Data Center с отрендеренным body.view.
 func (c *Client) FetchPage(ctx context.Context, pageID string) (*Page, error) {
 	u := fmt.Sprintf("%s/rest/api/content/%s?expand=body.view,body.storage,version,space", c.cfg.BaseURL, url.PathEscape(pageID))
 	raw, err := c.doGet(ctx, u)
@@ -124,7 +124,7 @@ func (c *Client) FetchPage(ctx context.Context, pageID string) (*Page, error) {
 	return c.toPage(item), nil
 }
 
-// FetchSpacePages lists pages in a Confluence Data Center space.
+// FetchSpacePages возвращает список страниц в пространстве Confluence Data Center.
 func (c *Client) FetchSpacePages(ctx context.Context, spaceKey string, limit int) ([]Page, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -194,7 +194,7 @@ func (c *Client) doGet(ctx context.Context, targetURL string) ([]byte, error) {
 	return body, nil
 }
 
-// ConvertHTMLToMarkdown converts Confluence body.view HTML into clean GFM Markdown.
+// ConvertHTMLToMarkdown преобразует HTML из body.view Confluence в чистый GFM Markdown.
 func ConvertHTMLToMarkdown(html string) (string, error) {
 	md, err := htmltomarkdown.ConvertString(html)
 	if err != nil {
@@ -203,16 +203,16 @@ func ConvertHTMLToMarkdown(html string) (string, error) {
 	return strings.TrimSpace(md) + "\n", nil
 }
 
-// SyncSummary reports pages synced in one Confluence DC pass.
+// SyncSummary сообщает о страницах, синхронизированных за один проход Confluence DC.
 type SyncSummary struct {
 	SyncedPages        int
 	BlockedSecret      int
 	OwnershipConflicts int
 }
 
-// Sync pulls configured Confluence Data Center pages, converts HTML to Markdown,
-// enforces fail-closed secret detection & PII redaction, persists to Postgres,
-// publishes to OpenViking, and preserves prior snapshots on transient outages.
+// Sync загружает настроенные страницы Confluence Data Center, преобразует HTML в Markdown,
+// выполняет fail-closed обнаружение секретов и маскирование PII, сохраняет данные в Postgres,
+// публикует в OpenViking и сохраняет предыдущие снимки при временных сбоях.
 func Sync(
 	ctx context.Context,
 	repo store.Repository,

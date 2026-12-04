@@ -1,5 +1,5 @@
-// Package harness implements the SDD policy engine, secret/PII redaction,
-// worktree context materialization, file provenance, and deterministic Stop gates.
+// Package harness реализует движок SDD-политик, редактирование секретов и PII,
+// материализацию контекста worktree, фиксацию происхождения файлов и детерминированные Stop-гейты.
 package harness
 
 import (
@@ -10,14 +10,14 @@ import (
 	"github.com/zricethezav/gitleaks/v8/detect"
 )
 
-// SecretFinding describes a detected secret without exposing the secret value.
+// SecretFinding описывает обнаруженный секрет без раскрытия его значения.
 type SecretFinding struct {
 	RuleID      string
 	Description string
 	Line        int
 }
 
-// Scanner detects secrets (fail-closed) and redacts Russian PII deterministically.
+// Scanner обнаруживает секреты (в режиме fail-closed) и детерминированно маскирует российские PII.
 type Scanner struct {
 	detector *detect.Detector
 }
@@ -27,7 +27,7 @@ var (
 	reBearerToken    = regexp.MustCompile(`(?i)\b(authorization\s*:\s*bearer|bearer)\s+[A-Za-z0-9._\-]{20,}`)
 	reExplicitSecret = regexp.MustCompile(`(?i)\b(api[_-]?key|secret[_-]?key|access[_-]?token|password|passwd|private[_-]?token)\s*[:=]\s*["']?[A-Za-z0-9._\-/+]{12,}["']?`)
 
-	// Russian & standard PII patterns.
+	// Шаблоны российских и стандартных PII.
 	reEmail     = regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)
 	rePhoneRU   = regexp.MustCompile(`(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}\b`)
 	reAccount20 = regexp.MustCompile(`\b[43]\d{19}\b`)
@@ -38,7 +38,7 @@ var (
 	reINN       = regexp.MustCompile(`(?i)(?:инн|inn)[^\d]{0,8}\d{10,12}`)
 )
 
-// NewScanner initializes a Scanner backed by gitleaks default rules.
+// NewScanner инициализирует Scanner на базе стандартных правил gitleaks.
 func NewScanner() (*Scanner, error) {
 	det, err := detect.NewDetectorDefaultConfig()
 	if err != nil {
@@ -47,7 +47,7 @@ func NewScanner() (*Scanner, error) {
 	return &Scanner{detector: det}, nil
 }
 
-// DetectSecrets returns all secret rule hits (without raw secret values).
+// DetectSecrets возвращает все срабатывания правил поиска секретов (без исходных значений секретов).
 func (s *Scanner) DetectSecrets(text string) []SecretFinding {
 	if strings.TrimSpace(text) == "" {
 		return nil
@@ -80,7 +80,7 @@ func (s *Scanner) DetectSecrets(text string) []SecretFinding {
 	return findings
 }
 
-// RedactPII replaces Russian personal identifiers and contact details with stable placeholders.
+// RedactPII заменяет российские персональные идентификаторы и контактные данные на стабильные заглушки.
 func RedactPII(text string) string {
 	out := reAccount20.ReplaceAllString(text, "[REDACTED:ACCOUNT]")
 	out = reCard16.ReplaceAllString(out, "[REDACTED:CARD]")
@@ -93,7 +93,7 @@ func RedactPII(text string) string {
 	return out
 }
 
-// SanitizeForIngestion enforces fail-closed secret detection and masks PII.
+// SanitizeForIngestion обеспечивает fail-closed обнаружение секретов и маскирует PII.
 func (s *Scanner) SanitizeForIngestion(text string) (string, []SecretFinding) {
 	if findings := s.DetectSecrets(text); len(findings) > 0 {
 		return "", findings

@@ -8,7 +8,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
-// PublicationStatus tracks remote projection publication state separately from PostgreSQL commit.
+// PublicationStatus отслеживает состояние публикации удаленной проекции отдельно от коммита в PostgreSQL.
 type PublicationStatus string
 
 const (
@@ -30,7 +30,7 @@ var (
 	ErrForbiddenScope    = errors.New("principal not authorized for recovery scope")
 )
 
-// URIOwnership records the single authoritative owner and publication convergence state for a canonical URI.
+// URIOwnership фиксирует единственного авторитетного владельца и состояние сходимости публикации для канонического URI.
 type URIOwnership struct {
 	VikingURI           string            `json:"viking_uri"`
 	SourceID            string            `json:"source_id"`
@@ -45,7 +45,7 @@ type URIOwnership struct {
 	UpdatedAt           time.Time         `json:"updated_at"`
 }
 
-// PublicationIntent tracks one durable remote publication attempt for a committed material version.
+// PublicationIntent отслеживает одну надежную попытку удаленной публикации для зафиксированной версии материала.
 type PublicationIntent struct {
 	ID                string            `json:"id"`
 	TransitionKey     string            `json:"transition_key"`
@@ -61,7 +61,7 @@ type PublicationIntent struct {
 	UpdatedAt         time.Time         `json:"updated_at"`
 }
 
-// URIOwnershipConflict records a sanitized ownership rejection without exposing content or secrets.
+// URIOwnershipConflict фиксирует очищенный отказ по владению без раскрытия содержимого или секретов.
 type URIOwnershipConflict struct {
 	ID                  int64     `json:"id"`
 	VikingURI           string    `json:"viking_uri"`
@@ -73,19 +73,19 @@ type URIOwnershipConflict struct {
 	CreatedAt           time.Time `json:"created_at"`
 }
 
-// AtomicIngestInput commits a sanitized material version, optional spec revision,
-// exactly one logical event, URI ownership check, and durable publication intent in one transaction.
+// AtomicIngestInput фиксирует очищенную версию материала, опциональную ревизию спецификации,
+// ровно одно логическое событие, проверку владения URI и надежное намерение публикации в одной транзакции.
 type AtomicIngestInput struct {
 	TransitionKey string
 	Material      UpsertMaterialInput
-	SpecSlug      string // optional: when non-empty, updates specs table atomically
+	SpecSlug      string // опционально: если не пусто, атомарно обновляет таблицу specs
 	SpecTitle     string
 	EventKind     contracts.EventKind
 	EventSummary  string
 	EventPayload  map[string]any
 }
 
-// AtomicIngestResult reports the outcome of CommitSourceVersion.
+// AtomicIngestResult сообщает результат CommitSourceVersion.
 type AtomicIngestResult struct {
 	Material    *MaterialRecord
 	Spec        *SpecRecord
@@ -95,7 +95,7 @@ type AtomicIngestResult struct {
 	Deduplicated bool
 }
 
-// OwnershipTransferInput explicitly reassigns a canonical URI to a new owner and version.
+// OwnershipTransferInput явно переназначает канонический URI новому владельцу и версии.
 type OwnershipTransferInput struct {
 	VikingURI         string
 	NewSourceID       string
@@ -105,7 +105,7 @@ type OwnershipTransferInput struct {
 	ActorID           string
 }
 
-// AuditProducerBinding binds a UUIDv4 producer_id to a single non-viewer actor_id.
+// AuditProducerBinding привязывает UUIDv4 producer_id к единственному актору с ролью, отличной от viewer.
 type AuditProducerBinding struct {
 	ProducerID string    `json:"producer_id"`
 	ActorID    string    `json:"actor_id"`
@@ -114,20 +114,20 @@ type AuditProducerBinding struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-// AuditV1EventItem represents a validated audit.v1 event ready for atomic storage.
+// AuditV1EventItem представляет проверенное событие audit.v1, готовое к атомарному сохранению.
 type AuditV1EventItem struct {
 	EventID     string
 	PayloadHash string
 	Event       contracts.AuditEvent
 }
 
-// AuditV1AckItem is returned for each committed or idempotently matched event.
+// AuditV1AckItem возвращается для каждого зафиксированного или идемпотентно совпавшего события.
 type AuditV1AckItem struct {
 	EventID     string `json:"event_id"`
 	PayloadHash string `json:"payload_hash"`
 }
 
-// StreamState captures the durable SSE epoch, retention boundary, and commit-visible high watermark.
+// StreamState фиксирует надежную эпоху SSE, границу хранения и видимую после коммита верхнюю отметку (high watermark).
 type StreamState struct {
 	Epoch             string    `json:"epoch"`
 	RetentionBoundary int64     `json:"retention_boundary"`
@@ -135,7 +135,7 @@ type StreamState struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 }
 
-// RecoveryItem represents one immutable item in a recovery.v1 snapshot page.
+// RecoveryItem представляет один неизменяемый элемент на странице снимка recovery.v1.
 type RecoveryItem struct {
 	Kind  string         `json:"kind"` // "context" | "spec"
 	URI   string         `json:"uri"`
@@ -143,7 +143,7 @@ type RecoveryItem struct {
 	Value map[string]any `json:"value,omitempty"`
 }
 
-// RecoverySnapshotMeta describes a created recovery.v1 snapshot and its initial bounded lease.
+// RecoverySnapshotMeta описывает созданный снимок recovery.v1 и его начальную ограниченную аренду.
 type RecoverySnapshotMeta struct {
 	SnapshotID   string    `json:"snapshot_id"`
 	LeaseToken   string    `json:"lease_token"`
@@ -155,7 +155,7 @@ type RecoverySnapshotMeta struct {
 	PageToken    string    `json:"page_token"`
 }
 
-// RecoveryPage holds one immutable page returned by POST /api/v1/recovery/pages.
+// RecoveryPage содержит одну неизменяемую страницу, возвращаемую POST /api/v1/recovery/pages.
 type RecoveryPage struct {
 	SnapshotID    string         `json:"snapshot_id"`
 	Epoch         string         `json:"epoch"`
@@ -164,7 +164,7 @@ type RecoveryPage struct {
 	NextPageToken *string        `json:"next_page_token"`
 }
 
-// RecoveryLeaseInfo reports renewed lease bounds.
+// RecoveryLeaseInfo сообщает обновленные границы аренды.
 type RecoveryLeaseInfo struct {
 	SnapshotID   string    `json:"snapshot_id"`
 	Epoch        string    `json:"epoch"`
@@ -173,10 +173,10 @@ type RecoveryLeaseInfo struct {
 	MaxExpiresAt time.Time `json:"max_expires_at"`
 }
 
-// ReliabilityRepository extends Repository with durable publication, audit.v1, and recovery.v1 operations.
-// Both MemoryStore and PGStore implement this interface.
+// ReliabilityRepository расширяет Repository надежными операциями публикации, audit.v1 и recovery.v1.
+// Этот интерфейс реализуют как MemoryStore, так и PGStore.
 type ReliabilityRepository interface {
-	// Slice 1: Atomic publication recovery and URI ownership
+	// Срез 1: атомарное восстановление публикаций и владение URI
 	CommitSourceVersion(ctx context.Context, in AtomicIngestInput) (*AtomicIngestResult, error)
 	TransferURIOwnership(ctx context.Context, in OwnershipTransferInput) (*URIOwnership, *PublicationIntent, error)
 	GetURIOwnership(ctx context.Context, vikingURI string) (*URIOwnership, error)
@@ -185,12 +185,12 @@ type ReliabilityRepository interface {
 	ListPendingPublicationIntents(ctx context.Context, limit int) ([]PublicationIntent, error)
 	MarkPublicationIntentResult(ctx context.Context, intentID string, status PublicationStatus, sanitizedErr string) error
 
-	// Slice 2: audit.v1 producer provisioning and atomic idempotent batch ingestion
+	// Срез 2: регистрация producer audit.v1 и атомарная идемпотентная пакетная запись
 	ProvisionAuditProducer(ctx context.Context, producerID, actorID string, active bool) error
 	GetAuditProducer(ctx context.Context, producerID string) (*AuditProducerBinding, error)
 	InsertAuditV1Batch(ctx context.Context, producerID, actorID string, items []AuditV1EventItem) ([]AuditV1AckItem, error)
 
-	// Slice 3: Commit-visible SSE ordering, retention boundary, and recovery.v1 snapshots/leases
+	// Срез 3: порядок SSE по видимости коммитов, граница хранения и снимки/аренды recovery.v1
 	GetStreamState(ctx context.Context) (StreamState, error)
 	ValidateStreamCursor(ctx context.Context, epoch string, cursor int64) (StreamState, error)
 	PruneEvents(ctx context.Context, upToCursor int64) (StreamState, error)

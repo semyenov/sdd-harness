@@ -15,7 +15,7 @@ import (
 
 func pinSnapshot(id string) string { return filepath.Join(".context", "tasks", id, "pins.json") }
 
-// refreshPins publishes one complete snapshot so readers never combine different revisions.
+// refreshPins публикует единый согласованный снимок, чтобы читатели не смешивали разные ревизии.
 func (s *Server) refreshPins(ctx context.Context, task ctxclient.WorkspaceTaskItem, id string) ([]store.PinnedMaterial, error) {
 	raw, err := s.client.DoJSON(ctx, "GET", "/api/v1/tasks/"+id+"/pins", nil)
 	if err != nil {
