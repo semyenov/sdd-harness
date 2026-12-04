@@ -700,3 +700,71 @@ func TestBeforeTurnGuidanceDeduplicationActionablePolicyAndSessionSync(t *testin
 		t.Fatalf("expected materialized file in SessionStart InjectContext, got:\n%s", startResp.InjectContext)
 	}
 }
+
+func TestNestedWorktreeSessionResolutionFromParentCWD(t *testing.T) {
+	parentRoot := initTempGitRepo(t)
+	nestedRoot := filepath.Join(parentRoot, ".worktrees", "feat-demo")
+	if err := os.MkdirAll(filepath.Join(nestedRoot, ".context"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(nestedRoot, "openspec", "changes", "demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nestedSess, _ := json.Marshal(harness.SessionBinding{
+		SessionID:    "sess-nested",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: nestedRoot,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "demo",
+	})
+	if err := os.WriteFile(filepath.Join(nestedRoot, ".context", "session.json"), nestedSess, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	// Регистрируем родительский репозиторий в фазе review (read-only), чтобы проверить, что вложенный worktree не перехватывается.
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-parent",
+		ActorID:      "dev",
+		WorktreeRoot: parentRoot,
+		Phase:        contracts.PhaseReview,
+	})
+
+	// 1. Запись в openspec/ вложенного worktree из CWD родительского репозитория разрешена (phase=spec у вложенного worktree).
+	allowResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPreTool,
+		CWD:      parentRoot,
+		ToolName: "write",
+		ToolArgs: map[string]any{"path": filepath.Join(nestedRoot, "openspec", "changes", "demo", "proposal.md")},
+	})
+	if allowResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected write to nested worktree openspec/ to be allowed, got %+v", allowResp)
+	}
+
+	// 2. Запись в production-код вложенного worktree в фазе spec по-прежнему отклоняется.
+	denyResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPreTool,
+		CWD:      parentRoot,
+		ToolName: "write",
+		ToolArgs: map[string]any{"path": filepath.Join(nestedRoot, "internal", "app.go")},
+	})
+	if denyResp.Decision != hookwire.DecisionDeny || !strings.Contains(denyResp.Reason, "SDD spec phase allows writes only") {
+		t.Fatalf("expected spec-phase deny for nested production code, got %+v", denyResp)
+	}
+
+	// 3. Работа с CWD внутри вложенного worktree также использует сессию вложенного worktree, а не родителя.
+	nestedStart := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentPiGo,
+		Event: hookwire.EventSessionStart,
+		CWD:   filepath.Join(nestedRoot, "openspec"),
+	})
+	if nestedStart.Decision != hookwire.DecisionAllow || !strings.Contains(nestedStart.InjectContext, "phase=spec") {
+		t.Fatalf("expected nested worktree SessionStart in phase=spec, got %+v", nestedStart)
+	}
+}

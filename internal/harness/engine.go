@@ -154,7 +154,13 @@ func (e *Engine) MarkContextDelta(worktreeRoot string, seq int64, summary string
 // Handle оценивает один нормализованный запрос хука и отправляет отредактированную телеметрию аудита.
 func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Response {
 	start := time.Now()
-	sess := e.resolveSession(req.CWD, req.SessionID)
+	effectiveCWD := req.CWD
+	if req.Event == hookwire.EventPreTool || req.Event == hookwire.EventPostTool {
+		if nested := findNestedSessionRootForTool(req.CWD, req.ToolArgs); nested != "" {
+			effectiveCWD = nested
+		}
+	}
+	sess := e.resolveSession(effectiveCWD, req.SessionID)
 	spool := e.cb.AuditSpool
 
 	// Fail-closed блокировка при наличии неразрешенных pre-action маркеров или пробелов пост-аудита.
@@ -812,26 +818,44 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	key := canonicalDir(cwd)
+
+	// 1. Сначала ищем ближайший .context/session.json вверх от cwd, чтобы вложенный worktree
+	// (.worktrees/<name>) никогда не перехватывался сессией родительского репозитория.
+	if nearest := findNearestSessionRoot(key); nearest != "" {
+		if s, ok := e.sessions[nearest]; ok {
+			refreshSessionFromDisk(s)
+			return s
+		}
+		if loaded, ok := loadSessionFile(nearest); ok {
+			loaded.WorktreeRoot = nearest
+			if loaded.MaxStopRetries <= 0 {
+				loaded.MaxStopRetries = defaultMaxStopRetries
+			}
+			e.sessions[nearest] = loaded
+			return loaded
+		}
+	}
+
 	if s, ok := e.sessions[key]; ok {
 		refreshSessionFromDisk(s)
 		return s
 	}
-	// Проверить родительские worktree или .context/session.json на диске.
+
+	// 2. Если .context/session.json не найден, ищем самый длинный родительский префикс в кэше.
+	var bestRoot string
+	var bestSession *SessionBinding
 	for root, s := range e.sessions {
-		if strings.HasPrefix(key, root+string(filepath.Separator)) {
-			refreshSessionFromDisk(s)
-			return s
+		if strings.HasPrefix(key, root+string(filepath.Separator)) && len(root) > len(bestRoot) {
+			bestRoot = root
+			bestSession = s
 		}
 	}
-	if loaded, ok := loadSessionFile(key); ok {
-		loaded.WorktreeRoot = key
-		if loaded.MaxStopRetries <= 0 {
-			loaded.MaxStopRetries = defaultMaxStopRetries
-		}
-		e.sessions[key] = loaded
-		return loaded
+	if bestSession != nil {
+		refreshSessionFromDisk(bestSession)
+		return bestSession
 	}
-	// Безопасный режим по умолчанию: review (только чтение), если явная SDD-сессия не была подготовлена.
+
+	// 3. Безопасный режим по умолчанию: review (только чтение), если явная SDD-сессия не была подготовлена.
 	s := &SessionBinding{
 		SessionID:      firstNonEmpty(sessionID, uuid.NewString()),
 		ActorID:        "unknown",
@@ -843,6 +867,50 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 	return s
 }
 
+func findNearestSessionRoot(dir string) string {
+	cur := canonicalDir(dir)
+	for cur != "" {
+		if _, err := os.Stat(filepath.Join(cur, ".context", "session.json")); err == nil {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return ""
+}
+
+func findNestedSessionRootForTool(cwd string, toolArgs map[string]any) string {
+	rawPath := extractPath(toolArgs)
+	if rawPath == "" {
+		return ""
+	}
+	cwdRoot := canonicalDir(cwd)
+	rel, err := resolveInsideWorktree(cwdRoot, rawPath)
+	if err != nil || rel == "" {
+		return ""
+	}
+	candidate := filepath.Join(cwdRoot, filepath.FromSlash(rel))
+	info, statErr := os.Stat(candidate)
+	dir := candidate
+	if statErr != nil || !info.IsDir() {
+		dir = filepath.Dir(candidate)
+	}
+	for dir != "" && dir != cwdRoot && strings.HasPrefix(dir, cwdRoot+string(filepath.Separator)) {
+		if _, err := os.Stat(filepath.Join(dir, ".context", "session.json")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
+}
+
 // refreshSessionFromDisk перезагружает изменяемые метаданные сессии из .context/session.json,
 // чтобы переключения фаз или утверждения спецификаций вступали в силу немедленно без перезапуска harnessd.
 func refreshSessionFromDisk(s *SessionBinding) {
@@ -852,6 +920,9 @@ func refreshSessionFromDisk(s *SessionBinding) {
 	loaded, ok := loadSessionFile(s.WorktreeRoot)
 	if !ok {
 		return
+	}
+	if loaded.SessionID != "" && (s.SessionID == "" || s.ActorID == "unknown") {
+		s.SessionID = loaded.SessionID
 	}
 	if loaded.Phase != "" {
 		s.Phase = loaded.Phase
