@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
-	"github.com/sdd-harness/sdd-harness/internal/tui"
+	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
 	"github.com/sdd-harness/sdd-harness/internal/workspacebridge"
 )
 
@@ -34,8 +34,8 @@ func (c *TuiCmd) runOpenTUI(cli *CLI, cfg ctxclient.UserConfig, stdin, stdout *o
 	if c.BridgeStdio {
 		return server.Serve(ctx, stdin, cli.stdout())
 	}
-	if !tui.IsTerminal(stdin) || !tui.IsTerminal(stdout) {
-		return tui.ErrNoTTY
+	if !workbench.IsTerminal(stdin) || !workbench.IsTerminal(stdout) {
+		return workbench.ErrNoTTY
 	}
 	bun, err := exec.LookPath("bun")
 	if err != nil {

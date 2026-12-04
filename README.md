@@ -63,11 +63,13 @@ docker stop sdd-test-postgres
 
 `make test-postgres` fails if the DSN is missing and disables test caching. Stop the container even if the test fails.
 
-## Go TUI chat migration
+## Default Go Task Workbench (`ctx tui`)
 
-Before migrating to a new release, retain the existing Go TUI and its chat until the release is available. While the task is active, choose **Export chat** in the Chat view or open **Commands -> Export Chat**, enter a new private file path, and confirm the export. Relative paths are resolved from the directory where the TUI was launched. The export is an opt-in JSON snapshot of the current in-memory draft and transcript entries (roles and text); it does not change the chat or session.
+`ctx tui` launches the rebuilt Go task workbench (`internal/tui/workbench`) without requiring Bun. It owns task navigation, OpenSpec inspection, checklist updates, Git diff/commit/merge preview, checks, Team governance, and System diagnostics, and hands off interactive agent work to an explicitly selected local client (`codex`, `agy`, or `pigo` when verified callbacks are supported).
 
-The file may contain secrets or other sensitive conversation content. It is created with private permissions (`0600`) and will not overwrite an existing file or symlink; store and handle it securely. The task's `.context/session.json` contains sensitive conversation references, not a transcript. History recovery is not guaranteed, and already lost in-memory content cannot be recovered by exporting.
+- **Home & Task detail:** `Up`/`Down` previews tasks; `Enter` opens task detail (`Spec -> Approve -> Implement -> Verify -> Review -> Archive`). `Esc` returns to the originating screen and focus. `Ctrl+K` opens contextual commands; `F9` toggles native terminal text selection.
+- **Verified local client handoff:** Before launching a local client, the chooser checks canonical worktree membership, explicit `.context/session.json` task/change binding (never authorizing discovery-only fallbacks), fresh `.context/brief.md`, installed executable, and verified required callbacks. On exit or failure, terminal control returns to the workbench and only the originating task refreshes without auto-retrying.
+- **Migration & rollback:** Existing `.context/session.json` conversation references (owned and ownerless) remain untouched without conversion or automatic resume. If rollback to the prior embedded-chat migration binary (`Export chat`) is required, redeploy the verified prior migration binary without modifying task data or falling back to OpenTUI. The optional OpenTUI preview (`ctx tui --opentui`) retains its own chat and bridge behavior.
 
 ## OpenTUI Task Workspace
 

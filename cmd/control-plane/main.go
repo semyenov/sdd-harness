@@ -30,8 +30,15 @@ type config struct {
 	OpenVikingURL    string        `env:"OPENVIKING_URL"`
 	OpenVikingAPIKey string        `env:"OPENVIKING_API_KEY"`
 	SyncInterval     time.Duration `env:"SYNC_INTERVAL" envDefault:"2m"`
-	BootstrapActors  string        `env:"BOOTSTRAP_ACTORS"`  // JSON array: [{"id","name","role","token"}]
-	BootstrapSources string        `env:"BOOTSTRAP_SOURCES"` // JSON array: [{"name","kind","config"}]
+	BootstrapActors         string        `env:"BOOTSTRAP_ACTORS"`          // JSON array: [{"id","name","role","token"}]
+	BootstrapSources        string        `env:"BOOTSTRAP_SOURCES"`         // JSON array: [{"name","kind","config"}]
+	BootstrapAuditProducers string        `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON array: [{"producer_id","actor_id","active"}]
+}
+
+type bootstrapAuditProducer struct {
+	ProducerID string `json:"producer_id"`
+	ActorID    string `json:"actor_id"`
+	Active     *bool  `json:"active,omitempty"`
 }
 
 type bootstrapActor struct {
@@ -177,6 +184,28 @@ func seedBootstrap(ctx context.Context, logger *slog.Logger, repo store.Reposito
 					Enabled: true,
 				}); err != nil {
 					logger.Warn("seed source failed", "name", s.Name, "err", err)
+				}
+			}
+		}
+	}
+
+	if cfg.BootstrapAuditProducers != "" {
+		if rel, ok := repo.(store.ReliabilityRepository); ok {
+			var producers []bootstrapAuditProducer
+			if err := json.Unmarshal([]byte(cfg.BootstrapAuditProducers), &producers); err != nil {
+				logger.Warn("parse BOOTSTRAP_AUDIT_PRODUCERS failed", "err", err)
+			} else {
+				for _, p := range producers {
+					if p.ProducerID == "" || p.ActorID == "" {
+						continue
+					}
+					active := true
+					if p.Active != nil {
+						active = *p.Active
+					}
+					if err := rel.ProvisionAuditProducer(ctx, p.ProducerID, p.ActorID, active); err != nil {
+						logger.Warn("seed audit producer failed", "producer_id", p.ProducerID, "actor_id", p.ActorID, "err", err)
+					}
 				}
 			}
 		}

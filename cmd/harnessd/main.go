@@ -17,6 +17,7 @@ type config struct {
 	ControlPlaneURL string `env:"CONTROL_PLANE_URL" envDefault:"http://control-plane:8080"`
 	Token           string `env:"CONTROL_PLANE_TOKEN"`
 	ActorID         string `env:"SDD_ACTOR_ID" envDefault:"agent-host"`
+	ProducerID      string `env:"SDD_AUDIT_PRODUCER_ID"`
 	StateDir        string `env:"SDD_HARNESS_STATE_DIR" envDefault:"/run/harness"`
 }
 
@@ -36,6 +37,7 @@ func main() {
 		ControlPlaneURL: cfg.ControlPlaneURL,
 		Token:           cfg.Token,
 		ActorID:         cfg.ActorID,
+		ProducerID:      cfg.ProducerID,
 		StateDir:        cfg.StateDir,
 	}, logger)
 	if err != nil {

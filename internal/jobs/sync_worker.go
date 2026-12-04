@@ -42,6 +42,35 @@ type SyncAllArgs struct{}
 
 func (SyncAllArgs) Kind() string { return "source_sync_all" }
 
+// ReconcilePublicationsArgs retries pending intents and periodically reconciles authoritative projections.
+type ReconcilePublicationsArgs struct{}
+
+func (ReconcilePublicationsArgs) Kind() string { return "publication_reconcile" }
+
+func (ReconcilePublicationsArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		MaxAttempts: 3,
+		UniqueOpts: river.UniqueOpts{
+			ByPeriod: 30 * time.Second,
+		},
+	}
+}
+
+// ReconcilePublicationsWorker executes eventual convergence for owned OpenViking projections.
+type ReconcilePublicationsWorker struct {
+	river.WorkerDefaults[ReconcilePublicationsArgs]
+	Repo    store.Repository
+	OV      openviking.Publisher
+	Scanner *harness.Scanner
+}
+
+func (w *ReconcilePublicationsWorker) Work(ctx context.Context, _ *river.Job[ReconcilePublicationsArgs]) error {
+	if _, err := ReconcileAuthoritativeProjections(ctx, w.Repo, w.OV, w.Scanner); err != nil {
+		return errors.New("publication reconciliation failed")
+	}
+	return nil
+}
+
 // SyncSourceWorker executes Git or Confluence Data Center sync jobs.
 type SyncSourceWorker struct {
 	river.WorkerDefaults[SyncSourceArgs]
@@ -135,6 +164,7 @@ func NewRiverClient(pool *pgxpool.Pool, repo store.Repository, ov openviking.Pub
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &SyncSourceWorker{Repo: repo, OV: ov, Scanner: scanner})
 	river.AddWorker(workers, &SyncAllWorker{Repo: repo})
+	river.AddWorker(workers, &ReconcilePublicationsWorker{Repo: repo, OV: ov, Scanner: scanner})
 
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues: map[string]river.QueueConfig{
@@ -146,6 +176,13 @@ func NewRiverClient(pool *pgxpool.Pool, repo store.Repository, ov openviking.Pub
 				river.PeriodicInterval(syncInterval),
 				func() (river.JobArgs, *river.InsertOpts) {
 					return SyncAllArgs{}, nil
+				},
+				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+			river.NewPeriodicJob(
+				river.PeriodicInterval(syncInterval),
+				func() (river.JobArgs, *river.InsertOpts) {
+					return ReconcilePublicationsArgs{}, nil
 				},
 				&river.PeriodicJobOpts{RunOnStart: false},
 			),

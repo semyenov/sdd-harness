@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdd-harness/sdd-harness/internal/tui"
+	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
 )
 
 func TestTuiRoutingDefaultVsExplicitOpenTUIHasNoSilentFallback(t *testing.T) {
@@ -25,7 +25,7 @@ func TestTuiRoutingDefaultVsExplicitOpenTUIHasNoSilentFallback(t *testing.T) {
 	var out, errOut bytes.Buffer
 	t.Setenv("PATH", "")
 	err = runCLI([]string{"tui", "--repo", repo}, r, w, &errOut)
-	if !errors.Is(err, tui.ErrNoTTY) {
+	if !errors.Is(err, workbench.ErrNoTTY) {
 		t.Fatalf("expected ErrNoTTY for default ctx tui without Bun, got %v", err)
 	}
 
@@ -34,7 +34,7 @@ func TestTuiRoutingDefaultVsExplicitOpenTUIHasNoSilentFallback(t *testing.T) {
 	out.Reset()
 	errOut.Reset()
 	err = runCLI([]string{"tui", "--opentui", "--repo", repo}, r, w, &errOut)
-	if !errors.Is(err, tui.ErrNoTTY) {
+	if !errors.Is(err, workbench.ErrNoTTY) {
 		t.Fatalf("expected ErrNoTTY for explicit ctx tui --opentui, got %v", err)
 	}
 

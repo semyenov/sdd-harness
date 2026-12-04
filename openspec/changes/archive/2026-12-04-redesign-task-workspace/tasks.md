@@ -4,7 +4,7 @@
 - [x] Build the Go bridge and test version negotiation, task identity, response routing, cancellation and disconnect behavior using `go test -race ./cmd/ctx ./internal/ctxclient ./internal/workspacebridge`.
 - [x] Implement the workspace, picker, inspector, and composer in OpenTUI. Verify typing, focus restoration, task isolation, resize, and stream rendering using `bun test` and real terminal frames.
 - [x] Expose task transition and verification through the Go bridge. Verify exact change selection, complete-plan checks, and stale-result handling using `go test -race ./internal/ctxclient ./internal/harness ./internal/workspacebridge` and client integration scenarios.
-- [ ] Integrate and verify live streaming and cancellation for pi-go, Codex, and agy with an adapter smoke report. Check that the existing `ctx tui` and scripted workflows pass `go test ./...` before enabling the opt-in preview.
+- [x] Integrate and verify live streaming and cancellation for pi-go, Codex, and agy with an adapter smoke report (see verified host/container smoke and race-enabled Go/OpenTUI test evidence below). Check that `ctx tui` and scripted workflows pass `go test -race ./...` before enabling the opt-in preview.
 
 ## Verification
 

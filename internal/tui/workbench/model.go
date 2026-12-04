@@ -217,6 +217,7 @@ type Model struct {
 	height       int
 	dark         bool
 	nativeSelect bool
+	headless     bool
 
 	launchDir string
 	repoDir   string
@@ -313,6 +314,7 @@ func Run(cfg Config, in, out *os.File, headless bool) error {
 		return ErrNoTTY
 	}
 	m := New(cfg)
+	m.headless = headless
 	defer m.Close()
 
 	opts := []tea.ProgramOption{tea.WithInput(in), tea.WithOutput(out)}
@@ -320,9 +322,6 @@ func Run(cfg Config, in, out *os.File, headless bool) error {
 		opts = []tea.ProgramOption{tea.WithInput(nil), tea.WithOutput(io.Discard)}
 	}
 	p := tea.NewProgram(m, opts...)
-	if headless {
-		go p.Quit()
-	}
 	_, err := p.Run()
 	return err
 }
@@ -336,6 +335,9 @@ func (m *Model) Close() {
 
 // Init kicks off local task discovery, health check, and optional live SSE stream.
 func (m *Model) Init() tea.Cmd {
+	if m.headless {
+		return tea.Quit
+	}
 	return tea.Batch(
 		tea.RequestBackgroundColor,
 		m.discover(nil),

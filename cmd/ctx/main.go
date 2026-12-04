@@ -17,7 +17,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
-	"github.com/sdd-harness/sdd-harness/internal/tui"
+	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
 )
 
 type CLI struct {
@@ -543,7 +543,7 @@ func (c *TuiCmd) Run(cli *CLI) error {
 	if c.OpenTUI || c.BridgeStdio {
 		return c.runOpenTUI(cli, cfg, inFile, outFile)
 	}
-	return tui.Run(tui.Config{
+	return workbench.Run(workbench.Config{
 		ControlPlaneURL:   cfg.ControlPlaneURL,
 		Token:             cli.Token,
 		RepoDir:           c.Repo,
@@ -573,7 +573,7 @@ Run "ctx --help" for full flags and subcommands.
 func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	if len(args) == 0 {
 		outFile, isOutFile := out.(*os.File)
-		if tui.IsTerminal(in) && isOutFile && tui.IsTerminal(outFile) {
+		if workbench.IsTerminal(in) && isOutFile && workbench.IsTerminal(outFile) {
 			args = []string{"tui"}
 		} else {
 			_, err := io.WriteString(out, conciseUsage)
