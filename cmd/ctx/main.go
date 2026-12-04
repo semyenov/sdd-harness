@@ -34,6 +34,7 @@ type CLI struct {
 	Spec     SpecCmd     `cmd:"" help:"Просмотр, валидация, архивирование и подтверждение спецификаций OpenSpec"`
 	Proposal ProposalCmd `cmd:"" help:"Просмотр, подтверждение и отклонение командных предложений"`
 	Worktree WorktreeCmd `cmd:"" help:"Управление git worktree с привязкой к SDD и каталогом .context/"`
+	Audit    AuditCmd    `cmd:"" help:"Диагностика и операторская сверка буфера аудита harnessd"`
 	Chat     ChatCmd     `cmd:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
 	Tui      TuiCmd      `cmd:"" name:"tui" help:"Запустить интерактивный Operator TUI workbench"`
 
@@ -485,6 +486,56 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
 		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; harnessd отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
 	}
+	return nil
+}
+
+type AuditCmd struct {
+	Status    AuditStatusCmd    `cmd:"" help:"Показать состояние буфера аудита и неразрешенные маркеры"`
+	Reconcile AuditReconcileCmd `cmd:"" help:"Зафиксировать операторскую сверку пробела аудита и снять fail-closed блокировку"`
+}
+
+type AuditStatusCmd struct {
+	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+}
+
+func (c *AuditStatusCmd) Run(cli *CLI) error {
+	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	if err != nil {
+		return err
+	}
+	markers, err := spool.UnresolvedMarkers()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cli.stdout(), "Producer ID: %s\n", spool.ProducerID())
+	fmt.Fprintf(cli.stdout(), "Ожидающих событий в буфере: %d\n", spool.PendingCount())
+	fmt.Fprintf(cli.stdout(), "Неразрешенных маркеров: %d\n", len(markers))
+	for _, m := range markers {
+		fmt.Fprintf(cli.stdout(), "- action=%s session=%s agent=%s tool=%s phase=%s\n", m.ActionID, m.SessionID, m.AgentKind, m.ToolName, m.Phase)
+	}
+	return nil
+}
+
+type AuditReconcileCmd struct {
+	Session  string `help:"Идентификатор сессии для сверки (пусто = все сессии)"`
+	Reason   string `required:"" help:"Причина операторской сверки пробела аудита"`
+	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
+	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+}
+
+func (c *AuditReconcileCmd) Run(cli *CLI) error {
+	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	if err != nil {
+		return err
+	}
+	if err := spool.ReconcileAuditGap(c.Session, c.Operator, c.Reason); err != nil {
+		return err
+	}
+	scope := c.Session
+	if scope == "" {
+		scope = "all"
+	}
+	fmt.Fprintf(cli.stdout(), "Операторская сверка аудита выполнена (session=%s, operator=%s)\n", scope, c.Operator)
 	return nil
 }
 

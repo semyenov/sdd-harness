@@ -71,12 +71,13 @@ var ticketRefRe = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
 
 // Engine детерминированно обрабатывает канонические сообщения hookwire.Request.
 type Engine struct {
-	mu             sync.Mutex
-	scanner        *Scanner
-	policy         *PolicyEngine
-	sessions       map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
-	pendingActions map[string]string          // ключ корреляции -> actionID
-	cb             EngineCallbacks
+	mu            sync.Mutex
+	scanner       *Scanner
+	policy        *PolicyEngine
+	sessions      map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
+	pendingByCall map[string]string          // ключ sessionID:call:toolCallID -> actionID
+	pendingByTool map[string][]string        // FIFO-очередь sessionID:tool:toolName -> []actionID
+	cb            EngineCallbacks
 }
 
 // NewEngine создает готовый к работе Engine со сканером секретов и движком CEL-политик.
@@ -90,11 +91,12 @@ func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		scanner:        scanner,
-		policy:         policy,
-		sessions:       make(map[string]*SessionBinding),
-		pendingActions: make(map[string]string),
-		cb:             cb,
+		scanner:       scanner,
+		policy:        policy,
+		sessions:      make(map[string]*SessionBinding),
+		pendingByCall: make(map[string]string),
+		pendingByTool: make(map[string][]string),
+		cb:            cb,
 	}, nil
 }
 
@@ -271,10 +273,11 @@ func (e *Engine) rememberPendingAction(sessionID, toolCallID, toolName, actionID
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if toolCallID != "" {
-		e.pendingActions[sessionID+":call:"+toolCallID] = actionID
+		e.pendingByCall[sessionID+":call:"+toolCallID] = actionID
 	}
 	if toolName != "" {
-		e.pendingActions[sessionID+":tool:"+toolName] = actionID
+		k := sessionID + ":tool:" + toolName
+		e.pendingByTool[k] = append(e.pendingByTool[k], actionID)
 	}
 }
 
@@ -283,15 +286,36 @@ func (e *Engine) consumePendingAction(sessionID, toolCallID, toolName string) st
 	defer e.mu.Unlock()
 	if toolCallID != "" {
 		k := sessionID + ":call:" + toolCallID
-		if id, ok := e.pendingActions[k]; ok {
-			delete(e.pendingActions, k)
+		if id, ok := e.pendingByCall[k]; ok {
+			delete(e.pendingByCall, k)
+			if toolName != "" {
+				tk := sessionID + ":tool:" + toolName
+				q := e.pendingByTool[tk]
+				for i, qid := range q {
+					if qid == id {
+						q = append(q[:i], q[i+1:]...)
+						break
+					}
+				}
+				if len(q) == 0 {
+					delete(e.pendingByTool, tk)
+				} else {
+					e.pendingByTool[tk] = q
+				}
+			}
 			return id
 		}
 	}
 	if toolName != "" {
-		k := sessionID + ":tool:" + toolName
-		if id, ok := e.pendingActions[k]; ok {
-			delete(e.pendingActions, k)
+		tk := sessionID + ":tool:" + toolName
+		q := e.pendingByTool[tk]
+		if len(q) > 0 {
+			id := q[0]
+			if len(q) == 1 {
+				delete(e.pendingByTool, tk)
+			} else {
+				e.pendingByTool[tk] = q[1:]
+			}
 			return id
 		}
 	}

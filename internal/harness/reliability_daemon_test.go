@@ -288,3 +288,99 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 	// Убедиться, что импорт json остается используемым.
 	_ = json.Valid
 }
+
+func TestParallelToolCallsWithoutCallIDResolveAllMarkersAndLiveReconcile(t *testing.T) {
+	ctx := context.Background()
+	stateDir := t.TempDir()
+	worktree := initTempGitRepo(t)
+
+	spool, err := harness.OpenAuditSpool(stateDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	eng, err := harness.NewEngine(harness.EngineCallbacks{AuditSpool: spool})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-parallel",
+		ActorID:      "dev",
+		WorktreeRoot: worktree,
+		Phase:        contracts.PhaseSpec,
+	})
+
+	// 3 параллельных pre_tool без ToolCallID (как в pi-go).
+	for i := 0; i < 3; i++ {
+		resp := eng.Handle(ctx, hookwire.Request{
+			Agent:    hookwire.AgentPiGo,
+			Event:    hookwire.EventPreTool,
+			CWD:      worktree,
+			ToolName: "bash",
+			ToolArgs: map[string]any{"command": "echo ok"},
+		})
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("pre_tool %d denied: %+v", i, resp)
+		}
+	}
+	markers, err := spool.UnresolvedMarkers()
+	if err != nil || len(markers) != 3 {
+		t.Fatalf("expected 3 pending markers before post_tool, got %d err=%v", len(markers), err)
+	}
+
+	// 3 соответствующих post_tool без ToolCallID должны закрыть все 3 маркера по FIFO.
+	for i := 0; i < 3; i++ {
+		resp := eng.Handle(ctx, hookwire.Request{
+			Agent:    hookwire.AgentPiGo,
+			Event:    hookwire.EventPostTool,
+			CWD:      worktree,
+			ToolName: "bash",
+		})
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("post_tool %d failed: %+v", i, resp)
+		}
+	}
+	markers, err = spool.UnresolvedMarkers()
+	if err != nil || len(markers) != 0 {
+		t.Fatalf("expected 0 unresolved markers after 3 parallel post_tool calls, got %d err=%v", len(markers), err)
+	}
+
+	// Перезапуск AuditSpool не должен блокировать сессию.
+	reopened, err := harness.OpenAuditSpool(stateDir, spool.ProducerID())
+	if err != nil {
+		t.Fatalf("reopen spool: %v", err)
+	}
+	if blocked, reason := reopened.CheckGateBlocked("sess-parallel"); blocked {
+		t.Fatalf("expected unblocked session after parallel tool cleanup, got %q", reason)
+	}
+
+	// Проверка живого снятия блокировки через внешний вызов ReconcileAuditGap (как из ctx audit reconcile).
+	if err := reopened.WritePendingMarker(harness.PendingActionMarker{
+		SessionID:    "sess-live-rec",
+		WorktreeRoot: worktree,
+		ActorID:      "dev",
+		AgentKind:    "pigo",
+		Phase:        contracts.PhaseSpec,
+		ToolName:     "bash",
+		HookEvent:    "pre_tool",
+	}); err != nil {
+		t.Fatalf("WritePendingMarker: %v", err)
+	}
+	daemonSpool, err := harness.OpenAuditSpool(stateDir, spool.ProducerID())
+	if err != nil {
+		t.Fatalf("OpenAuditSpool daemon: %v", err)
+	}
+	if blocked, _ := daemonSpool.CheckGateBlocked("sess-live-rec"); !blocked {
+		t.Fatal("expected daemonSpool to block sess-live-rec on startup marker")
+	}
+
+	cliSpool, err := harness.OpenAuditSpool(stateDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool cli: %v", err)
+	}
+	if err := cliSpool.ReconcileAuditGap("sess-live-rec", "operator-1", "verified"); err != nil {
+		t.Fatalf("ReconcileAuditGap: %v", err)
+	}
+	if blocked, reason := daemonSpool.CheckGateBlocked("sess-live-rec"); blocked {
+		t.Fatalf("expected running daemonSpool to lift block after external ReconcileAuditGap, got %q", reason)
+	}
+}

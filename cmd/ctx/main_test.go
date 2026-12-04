@@ -11,6 +11,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
@@ -271,5 +272,51 @@ func TestCLISpecArchiveClearsSessionAndWorktreePhaseSpecFlag(t *testing.T) {
 	sess, err = ctxclient.LoadSessionBinding(repo)
 	if err != nil || sess.Phase != contracts.PhaseImplement || sess.SpecSlug != "gamma" || !sess.SpecApproved {
 		t.Fatalf("expected approved gamma binding, got %+v err=%v", sess, err)
+	}
+}
+
+func TestCLIAuditStatusAndReconcile(t *testing.T) {
+	stateDir := t.TempDir()
+	spool, err := harness.OpenAuditSpool(stateDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	if err := spool.WritePendingMarker(harness.PendingActionMarker{
+		ActionID:     "act-1",
+		SessionID:    "sess-cli-rec",
+		WorktreeRoot: stateDir,
+		ActorID:      "dev",
+		AgentKind:    "pigo",
+		Phase:        contracts.PhaseSpec,
+		ToolName:     "bash",
+		HookEvent:    "pre_tool",
+	}); err != nil {
+		t.Fatalf("WritePendingMarker: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"audit", "status", "--state-dir", stateDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx audit status failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Неразрешенных маркеров: 1") || !strings.Contains(stdout.String(), "act-1") {
+		t.Fatalf("unexpected audit status output:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"audit", "reconcile", "--session", "sess-cli-rec", "--reason", "verified", "--state-dir", stateDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx audit reconcile failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "session=sess-cli-rec") {
+		t.Fatalf("unexpected audit reconcile output:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"audit", "status", "--state-dir", stateDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx audit status after reconcile failed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "Неразрешенных маркеров: 0") {
+		t.Fatalf("expected 0 unresolved markers after reconcile, got:\n%s", stdout.String())
 	}
 }

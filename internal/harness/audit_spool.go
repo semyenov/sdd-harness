@@ -3,6 +3,8 @@ package harness
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,11 +49,21 @@ type AuditSpool struct {
 	rootDir         string
 	eventsDir       string
 	markersDir      string
+	reconciledDir   string
 	producerPath    string
 	producerID      string
-	blockedSessions map[string]string // sessionID -> очищенная причина блокировки
+	blockedSessions map[string]string    // sessionID -> очищенная причина блокировки
+	blockedSince    map[string]time.Time // sessionID -> время постановки блокировки
 	globalBlocked   bool
+	globalBlockedAt time.Time
 	globalReason    string
+}
+
+type reconciliationStamp struct {
+	SessionID    string    `json:"session_id"`
+	OperatorID   string    `json:"operator_id"`
+	Reason       string    `json:"reason"`
+	ReconciledAt time.Time `json:"reconciled_at"`
 }
 
 // OpenAuditSpool инициализирует или загружает надежный буфер аудита в stateDir (0700).
@@ -64,7 +76,8 @@ func OpenAuditSpool(stateDir, configuredProducerID string) (*AuditSpool, error) 
 	root := filepath.Join(stateDir, "audit_spool")
 	eventsDir := filepath.Join(root, "events")
 	markersDir := filepath.Join(root, "markers")
-	for _, dir := range []string{root, eventsDir, markersDir} {
+	reconciledDir := filepath.Join(root, "reconciled")
+	for _, dir := range []string{root, eventsDir, markersDir, reconciledDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create audit spool dir: %w", err)
 		}
@@ -75,8 +88,10 @@ func OpenAuditSpool(stateDir, configuredProducerID string) (*AuditSpool, error) 
 		rootDir:         root,
 		eventsDir:       eventsDir,
 		markersDir:      markersDir,
+		reconciledDir:   reconciledDir,
 		producerPath:    filepath.Join(root, "producer_id"),
 		blockedSessions: make(map[string]string),
+		blockedSince:    make(map[string]time.Time),
 	}
 
 	if err := sp.loadOrPersistProducerID(strings.TrimSpace(configuredProducerID)); err != nil {
@@ -129,9 +144,11 @@ func (s *AuditSpool) ScanUnresolvedMarkers() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	now := time.Now().UTC()
 	entries, err := os.ReadDir(s.markersDir)
 	if err != nil {
 		s.globalBlocked = true
+		s.globalBlockedAt = now
 		s.globalReason = "audit marker storage unreadable at startup; fail-closed until storage is restored and reconciled"
 		return
 	}
@@ -142,16 +159,19 @@ func (s *AuditSpool) ScanUnresolvedMarkers() {
 		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
 		if err != nil {
 			s.globalBlocked = true
+			s.globalBlockedAt = now
 			s.globalReason = "unresolved audit marker unreadable; all sessions blocked until reconciled"
 			return
 		}
 		var m PendingActionMarker
 		if err := json.Unmarshal(raw, &m); err != nil || strings.TrimSpace(m.SessionID) == "" {
 			s.globalBlocked = true
+			s.globalBlockedAt = now
 			s.globalReason = "corrupt unresolved audit marker; all sessions blocked until reconciled"
 			return
 		}
 		s.blockedSessions[m.SessionID] = fmt.Sprintf("unresolved pre-action audit marker %s requires operator reconciliation", m.ActionID)
+		s.blockedSince[m.SessionID] = now
 	}
 }
 
@@ -160,9 +180,22 @@ func (s *AuditSpool) CheckGateBlocked(sessionID string) (bool, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.globalBlocked {
-		return true, s.globalReason
+		if s.hasValidReconcileStampLocked("", s.globalBlockedAt) && !s.hasUnresolvedMarkersLocked("") {
+			s.globalBlocked = false
+			s.globalReason = ""
+			s.blockedSessions = make(map[string]string)
+			s.blockedSince = make(map[string]time.Time)
+		} else {
+			return true, s.globalReason
+		}
 	}
 	if reason, ok := s.blockedSessions[sessionID]; ok {
+		since := s.blockedSince[sessionID]
+		if (s.hasValidReconcileStampLocked(sessionID, since) || s.hasValidReconcileStampLocked("", since)) && !s.hasUnresolvedMarkersLocked(sessionID) {
+			delete(s.blockedSessions, sessionID)
+			delete(s.blockedSince, sessionID)
+			return false, ""
+		}
 		return true, reason
 	}
 	return false, ""
@@ -172,12 +205,15 @@ func (s *AuditSpool) CheckGateBlocked(sessionID string) (bool, string) {
 func (s *AuditSpool) MarkSessionBlocked(sessionID, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now().UTC()
 	if strings.TrimSpace(sessionID) == "" {
 		s.globalBlocked = true
+		s.globalBlockedAt = now
 		s.globalReason = reason
 		return
 	}
 	s.blockedSessions[sessionID] = reason
+	s.blockedSince[sessionID] = now
 }
 
 // WritePendingMarker надежно сохраняет и вызывает fsync для pre-action маркера до выполнения контролируемого действия.
@@ -272,6 +308,7 @@ func (s *AuditSpool) ResolvePendingMarker(actionID string, finalEvent contracts.
 		// Оставить маркер неразрешенным и заблокировать сессию в режиме fail-closed.
 		if finalEvent.SessionID != "" {
 			s.blockedSessions[finalEvent.SessionID] = "post-action audit failed; action completed without durable audit; operator reconciliation required"
+			s.blockedSince[finalEvent.SessionID] = time.Now().UTC()
 		}
 		return nil, err
 	}
@@ -322,23 +359,87 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 			continue
 		}
 		var m PendingActionMarker
-		if json.Unmarshal(raw, &m) == nil && (sessionID == "" || m.SessionID == sessionID) {
+		if sessionID == "" {
+			_ = os.Remove(p)
+		} else if json.Unmarshal(raw, &m) == nil && m.SessionID == sessionID {
 			_ = os.Remove(p)
 		}
 	}
 	syncDir(s.markersDir)
+	stamp := reconciliationStamp{
+		SessionID:    sessionID,
+		OperatorID:   operatorID,
+		Reason:       reason,
+		ReconciledAt: time.Now().UTC(),
+	}
+	if stampRaw, err := json.Marshal(stamp); err == nil {
+		_ = os.MkdirAll(s.reconciledDir, 0o700)
+		_ = writeFileDurable(s.reconcileStampPath(sessionID), append(stampRaw, '\n'), 0o600)
+	}
 	if sessionID == "" {
 		s.blockedSessions = make(map[string]string)
+		s.blockedSince = make(map[string]time.Time)
 		s.globalBlocked = false
 		s.globalReason = ""
 	} else {
 		delete(s.blockedSessions, sessionID)
+		delete(s.blockedSince, sessionID)
 		if len(s.blockedSessions) == 0 {
 			s.globalBlocked = false
 			s.globalReason = ""
 		}
 	}
 	return nil
+}
+
+func (s *AuditSpool) reconcileStampPath(sessionID string) string {
+	if strings.TrimSpace(sessionID) == "" {
+		return filepath.Join(s.reconciledDir, "global.json")
+	}
+	sum := sha256.Sum256([]byte(sessionID))
+	return filepath.Join(s.reconciledDir, "session_"+hex.EncodeToString(sum[:8])+".json")
+}
+
+func (s *AuditSpool) hasValidReconcileStampLocked(sessionID string, since time.Time) bool {
+	raw, err := os.ReadFile(s.reconcileStampPath(sessionID))
+	if err != nil {
+		return false
+	}
+	var stamp reconciliationStamp
+	if err := json.Unmarshal(raw, &stamp); err != nil || stamp.ReconciledAt.IsZero() {
+		return false
+	}
+	if sessionID != "" && stamp.SessionID != sessionID {
+		return false
+	}
+	return !stamp.ReconciledAt.Before(since)
+}
+
+func (s *AuditSpool) hasUnresolvedMarkersLocked(sessionID string) bool {
+	entries, err := os.ReadDir(s.markersDir)
+	if err != nil {
+		return true
+	}
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		if sessionID == "" {
+			return true
+		}
+		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		if err != nil {
+			return true
+		}
+		var m PendingActionMarker
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return true
+		}
+		if m.SessionID == sessionID {
+			return true
+		}
+	}
+	return false
 }
 
 // PendingCount возвращает количество записей аудита в буфере, ожидающих точного подтверждения.
