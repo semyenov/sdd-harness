@@ -946,13 +946,21 @@ func (m *Model) openArchiveConfirm(origin TaskOrigin) tea.Cmd {
 	preview := fmt.Sprintf("Архивировать изменение OpenSpec %q в каталог openspec/specs/?\nWorktree: %s\nАрхивация не заменяет верификацию.", origin.ChangeName, origin.WorkDir)
 	return m.openConfirm("Архивация изменения OpenSpec", preview, "Архивировать изменение", func() tea.Cmd {
 		o := origin
-		return m.operate(o.WorkDir, &o, "Архивация изменения", 20*time.Second, func(context.Context) (func(*Model) tea.Cmd, error) {
-			if _, err := openspec.ArchiveChange(o.WorkDir, o.ChangeName); err != nil {
+		cl := m.client
+		return m.operate(o.WorkDir, &o, "Архивация изменения", 20*time.Second, func(ctx context.Context) (func(*Model) tea.Cmd, error) {
+			res, err := ctxclient.ArchiveChange(ctx, cl, ctxclient.ArchiveChangeOptions{
+				WorktreeDir: o.WorkDir,
+				ChangeName:  o.ChangeName,
+			})
+			if err != nil {
 				return nil, err
 			}
 			return func(m *Model) tea.Cmd {
 				if e := m.entries[o.TaskID]; e != nil {
 					e.Archived = true
+				}
+				if res.SyncError != "" {
+					m.inform("Изменение архивировано, но синхронизация control-plane не удалась: " + res.SyncError)
 				}
 				return tea.Batch(m.discover(nil), m.reloadOrigin(o))
 			}, nil

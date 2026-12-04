@@ -41,9 +41,10 @@ type ToolCheckInput struct {
 }
 
 var (
-	reDestructiveCmd = regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f|\bgit\s+push\s+.*--force|\bgit\s+push\s+-f\b|\bgit\s+reset\s+--hard\b|\bdrop\s+(table|database)\b|\bterraform\s+destroy\b|\bmkfs\b|\bdd\s+if=)`)
-	reCredReadCmd    = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|credentials\.json)`)
-	reMutatingCmd    = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase)|\s>\s|\s>>\s)`)
+	reDestructiveCmd      = regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f|\bgit\s+push\s+.*--force|\bgit\s+push\s+-f\b|\bgit\s+reset\s+--hard\b|\bdrop\s+(table|database)\b|\bterraform\s+destroy\b|\bmkfs\b|\bdd\s+if=)`)
+	reCredReadCmd         = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|credentials\.json)`)
+	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase)|\s>\s|\s>>\s)`)
+	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
 )
 
 // DefaultCELRules задает базовые защитные правила CEL, компилируемые в каждый PolicyEngine.
@@ -140,6 +141,12 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Reason:   "credential/secret file read blocked by policy",
+			}
+		}
+		if reGovernanceBypassCmd.MatchString(cmdText) {
+			return hookwire.Response{
+				Decision: hookwire.DecisionDeny,
+				Reason:   "governance approval and audit reconciliation commands require manual operator execution outside agent hooks",
 			}
 		}
 		if in.Phase == contracts.PhaseReview && reMutatingCmd.MatchString(cmdText) {

@@ -382,7 +382,7 @@ func (d *Daemon) fetchContextPack(ctx context.Context, sess SessionBinding) ([]C
 	if query == "" && strings.TrimSpace(sess.SpecSlug) == "" {
 		return nil, nil
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	body, err := json.Marshal(map[string]any{
@@ -394,7 +394,7 @@ func (d *Daemon) fetchContextPack(ctx context.Context, sess SessionBinding) ([]C
 	if err != nil {
 		return nil, err
 	}
-	endpoint := strings.TrimRight(d.cfg.ControlPlaneURL, "/") + "/api/v1/context-pack"
+	endpoint := strings.TrimRight(d.cfg.ControlPlaneURL, "/") + "/api/v1/context/pack"
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -466,6 +466,15 @@ func buildContextPackQuery(sess SessionBinding) string {
 			}
 		}
 		break
+	}
+	if len(parts) == 0 {
+		if repo := strings.TrimSpace(sess.RepoName); repo != "" {
+			parts = append(parts, repo)
+		} else if sess.WorktreeRoot != "" {
+			if base := strings.TrimSpace(filepath.Base(sess.WorktreeRoot)); base != "" && base != "." && base != string(filepath.Separator) {
+				parts = append(parts, base)
+			}
+		}
 	}
 	return strings.TrimSpace(strings.Join(parts, " "))
 }

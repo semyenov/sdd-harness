@@ -13,6 +13,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 func initTempGitRepo(t *testing.T) string {
@@ -766,5 +767,290 @@ func TestNestedWorktreeSessionResolutionFromParentCWD(t *testing.T) {
 	})
 	if nestedStart.Decision != hookwire.DecisionAllow || !strings.Contains(nestedStart.InjectContext, "phase=spec") {
 		t.Fatalf("expected nested worktree SessionStart in phase=spec, got %+v", nestedStart)
+	}
+}
+
+func TestLocalSpecChangeDetectedOnBeforeTurnAndBlocksStopAdmission(t *testing.T) {
+	root := initTempGitRepo(t)
+	specPath := filepath.Join(root, "openspec", "changes", "demo", "specs", "demo", "spec.md")
+	if err := os.MkdirAll(filepath.Dir(specPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(root, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "demo", "proposal.md"), []byte("# Demo\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "demo", "tasks.md"), []byte("- [x] done\n"), 0o644)
+	origSpec := "# Capability: demo\n\n## ADDED Requirements\n\n### Requirement: Demo v1\nThe system SHALL support v1.\n\n#### Scenario: Works\n- **WHEN** called\n- **THEN** works\n"
+	_ = os.WriteFile(specPath, []byte(origSpec), 0o644)
+
+	_, origSHA, ok := openspec.ChangeSpecBundle(root, "demo")
+	if !ok {
+		t.Fatal("expected valid ChangeSpecBundle")
+	}
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-realign",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo",
+		SpecSHA256:   origSHA,
+		SpecApproved: true,
+	})
+
+	// 1. Обновляем локальную спецификацию вслед за реализацией без переприкрепления.
+	updatedSpec := "# Capability: demo\n\n## ADDED Requirements\n\n### Requirement: Demo v2\nThe system SHALL support v2.\n\n#### Scenario: Works v2\n- **WHEN** called\n- **THEN** works v2\n"
+	_ = os.WriteFile(specPath, []byte(updatedSpec), 0o644)
+
+	turnResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentPiGo,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "continue",
+	})
+	if turnResp.Decision != hookwire.DecisionAllow || !strings.Contains(turnResp.InjectContext, "LOCAL SPEC CHANGED") || !strings.Contains(turnResp.InjectContext, "ctx spec repin demo") {
+		t.Fatalf("expected LOCAL SPEC CHANGED notice on BeforeTurn, got %+v", turnResp)
+	}
+
+	stopResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentPiGo,
+		Event: hookwire.EventStop,
+		CWD:   root,
+	})
+	if stopResp.Status != "local_spec_changed_blocks_admission" {
+		t.Fatalf("expected local_spec_changed_blocks_admission on Stop, got %+v", stopResp)
+	}
+
+	// 2. После переприкрепления с новым SHA-256 Stop-шлюз снова выпускает admission.
+	_, newSHA, ok := openspec.ChangeSpecBundle(root, "demo")
+	if !ok || newSHA == origSHA {
+		t.Fatalf("expected updated SHA, got %q", newSHA)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-realign",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo",
+		SpecSHA256:   newSHA,
+		SpecApproved: true,
+	})
+	stopOK := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentPiGo,
+		Event: hookwire.EventStop,
+		CWD:   root,
+	})
+	if stopOK.Status != "admitted" {
+		t.Fatalf("expected admitted after repin, got %+v", stopOK)
+	}
+}
+
+func TestPostToolClosesNestedSessionMarkerWithoutPathAndShellNestedResolution(t *testing.T) {
+	parentRoot := initTempGitRepo(t)
+	nestedRoot := filepath.Join(parentRoot, ".worktrees", "feat-demo")
+	if err := os.MkdirAll(filepath.Join(nestedRoot, ".context"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nestedSess, _ := json.Marshal(harness.SessionBinding{
+		SessionID:    "sess-nested-impl",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: nestedRoot,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo",
+		SpecSHA256:   "sha-demo",
+		SpecApproved: true,
+	})
+	if err := os.WriteFile(filepath.Join(nestedRoot, ".context", "session.json"), nestedSess, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	spoolDir := t.TempDir()
+	spool, err := harness.OpenAuditSpool(spoolDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	eng, err := harness.NewEngine(harness.EngineCallbacks{AuditSpool: spool})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-parent-spec",
+		ActorID:      "dev",
+		WorktreeRoot: parentRoot,
+		Phase:        contracts.PhaseSpec,
+	})
+
+	// 1. PreToolUse с путем внутри вложенного worktree + PostToolUse без пути (как в старом pi-go).
+	pre := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPreTool,
+		CWD:      parentRoot,
+		ToolName: "read",
+		ToolArgs: map[string]any{"path": filepath.Join(nestedRoot, "README.md")},
+	})
+	if pre.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected pre_tool allow, got %+v", pre)
+	}
+	post := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPostTool,
+		CWD:      parentRoot,
+		ToolName: "read",
+		ToolArgs: map[string]any{},
+	})
+	if post.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected post_tool allow, got %+v", post)
+	}
+	markers, err := spool.UnresolvedMarkers()
+	if err != nil || len(markers) != 0 {
+		t.Fatalf("expected 0 unresolved markers after nested post_tool without path, got %d (err=%v)", len(markers), err)
+	}
+
+	// 2. Shell-команда git -C во вложенный worktree (phase=implement) разрешается несмотря на phase=spec в корне.
+	gitCommitResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPreTool,
+		CWD:      parentRoot,
+		ToolName: "bash",
+		ToolArgs: map[string]any{"command": "git -C .worktrees/feat-demo commit -m \"feat: demo\""},
+	})
+	if gitCommitResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected git -C nested worktree commit to be allowed in nested implement phase, got %+v", gitCommitResp)
+	}
+
+	// 3. Команда с .. traversal не повышается до вложенной сессии и блокируется в корневой фазе spec.
+	traversalResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPreTool,
+		CWD:      parentRoot,
+		ToolName: "bash",
+		ToolArgs: map[string]any{"command": "cd .worktrees/feat-demo && git commit -m x && touch ../../evil"},
+	})
+	if traversalResp.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected .. traversal command to remain blocked by parent spec phase, got %+v", traversalResp)
+	}
+}
+
+func TestPolicyBlocksGovernanceBypassCommands(t *testing.T) {
+	root := initTempGitRepo(t)
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	blocked := []string{
+		"ctx spec approve demo --sha abc --rev 1",
+		"./bin/ctx proposal approve p1 --sha abc",
+		"ctx proposal reject p1 --sha abc",
+		"ctx audit reconcile --reason auto",
+	}
+	for _, cmd := range blocked {
+		resp := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			WorktreeRoot: root,
+			ToolName:     "bash",
+			ToolArgs:     map[string]any{"command": cmd},
+		})
+		if resp.Decision != hookwire.DecisionDeny || !strings.Contains(resp.Reason, "manual operator") {
+			t.Fatalf("expected governance bypass %q to be denied, got %+v", cmd, resp)
+		}
+	}
+}
+
+func TestGuidanceIncludesLinkedWorktreesAndAutoFetchesOnFirstBeforeTurn(t *testing.T) {
+	root := initTempGitRepo(t)
+	linkedPath := filepath.Join(root, ".worktrees", "feat-demo")
+	cmd := exec.Command("git", "worktree", "add", "-b", "feat/demo", linkedPath, "HEAD")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git worktree add failed: %v\n%s", err, string(out))
+	}
+	if err := os.MkdirAll(filepath.Join(linkedPath, "openspec", "changes", "demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(linkedPath, "openspec", "changes", "demo", "tasks.md"), []byte("- [x] one\n- [ ] two\n- [ ] three\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(linkedPath, ".context"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkedSess, _ := json.Marshal(harness.SessionBinding{
+		SessionID:    "sess-linked",
+		ActorID:      "dev",
+		WorktreeRoot: linkedPath,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "demo",
+	})
+	if err := os.WriteFile(filepath.Join(linkedPath, ".context", "session.json"), linkedSess, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	fetched := 0
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		OnFetchContextPack: func(ctx context.Context, sess harness.SessionBinding) ([]harness.ContextMaterial, error) {
+			fetched++
+			return []harness.ContextMaterial{{
+				Ref:   "m1",
+				Title: "Team Overview",
+				Body:  "team brief content",
+			}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-main",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+	})
+
+	// Первый BeforeTurn без SessionStart: должен автоподгрузить материалы и показать связанный worktree с 1/3 задач.
+	resp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentPiGo,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "покажи статус",
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected allow, got %+v", resp)
+	}
+	if fetched == 0 {
+		t.Fatal("expected OnFetchContextPack to run on first BeforeTurn when materials are empty")
+	}
+	if len(resp.InjectContext) > 1800 {
+		t.Fatalf("expected InjectContext <= 1800 bytes, got %d", len(resp.InjectContext))
+	}
+	for _, want := range []string{"Linked worktrees/tasks:", "feat/demo", "change=demo", "tasks=1/3", "01-team-overview.md"} {
+		if !strings.Contains(resp.InjectContext, want) {
+			t.Fatalf("expected %q in InjectContext, got:\n%s", want, resp.InjectContext)
+		}
+	}
+}
+
+func TestMaterializeContextLongCyrillicTitleValidUTF8Filename(t *testing.T) {
+	root := initTempGitRepo(t)
+	res, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: root,
+		SessionID:    "sess-cyr",
+		Phase:        contracts.PhaseSpec,
+		Materials: []harness.ContextMaterial{{
+			Ref:   "m-ru",
+			Title: "Предложение: Принудительное ведение агентов и автосинхронизация контекста",
+			Body:  "Текст на русском языке.",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("MaterializeContext with long Cyrillic title failed: %v", err)
+	}
+	if res.MaterialCount != 1 {
+		t.Fatalf("expected 1 materialized file, got %d", res.MaterialCount)
 	}
 }

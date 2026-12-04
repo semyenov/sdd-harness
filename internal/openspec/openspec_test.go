@@ -54,3 +54,32 @@ func TestValidateRejectsMalformedSpecAndArchivesValidChange(t *testing.T) {
 		t.Fatalf("expected merged baseline spec: %v", err)
 	}
 }
+
+func TestChangeSpecBundleDeterministicHash(t *testing.T) {
+	root := t.TempDir()
+	specA := filepath.Join(root, "openspec", "changes", "demo", "specs", "alpha", "spec.md")
+	specB := filepath.Join(root, "openspec", "changes", "demo", "specs", "beta", "spec.md")
+	if err := os.MkdirAll(filepath.Dir(specA), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(specB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(specA, []byte("# Alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(specB, []byte("# Beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body1, sha1, ok := openspec.ChangeSpecBundle(root, "demo")
+	if !ok || sha1 == "" || body1 != "# Alpha\n\n---\n\n# Beta\n" {
+		t.Fatalf("unexpected bundle: ok=%v sha=%q body=%q", ok, sha1, body1)
+	}
+	if err := os.WriteFile(specB, []byte("# Beta v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, sha2, ok := openspec.ChangeSpecBundle(root, "demo")
+	if !ok || sha2 == sha1 {
+		t.Fatalf("expected sha to change after spec edit: sha1=%q sha2=%q", sha1, sha2)
+	}
+}

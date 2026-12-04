@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/yuin/goldmark"
@@ -427,7 +428,11 @@ func slugify(s string) string {
 	s = nonSlugRe.ReplaceAllString(s, "-")
 	s = strings.Trim(s, "-")
 	if len(s) > 48 {
-		s = s[:48]
+		end := 48
+		for end > 0 && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		s = strings.TrimRight(s[:end], "-")
 	}
 	if s == "" {
 		return "item"
@@ -446,5 +451,9 @@ func truncateUTF8(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
 	}
-	return s[:maxBytes] + "\n\n... (truncated)\n"
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end] + "\n\n... (truncated)\n"
 }

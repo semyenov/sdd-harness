@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
@@ -293,16 +294,17 @@ func ClearArchivedSpecBinding(worktreeRoot, archivedChange string) (bool, error)
 	binding.SpecDrifted = false
 	_ = os.Remove(filepath.Join(absRoot, ".context", "spec.md"))
 	if _, err := harness.MaterializeContext(harness.BriefInput{
-		WorktreeRoot: absRoot,
-		SessionID:    binding.SessionID,
-		Phase:        binding.Phase,
-		LatestSeq:    binding.LastSeenSeq,
-		TaskKey:      binding.TaskKey,
-		TaskTitle:    binding.TaskTitle,
-		TaskRepoName: binding.TaskRepoName,
-		TaskRepoRole: binding.TaskRepoRole,
-		TaskDocPath:  binding.TaskDocPath,
-		TaskURI:      binding.TaskURI,
+		WorktreeRoot:      absRoot,
+		SessionID:         binding.SessionID,
+		Phase:             binding.Phase,
+		LatestSeq:         binding.LastSeenSeq,
+		TaskKey:           binding.TaskKey,
+		TaskTitle:         binding.TaskTitle,
+		TaskRepoName:      binding.TaskRepoName,
+		TaskRepoRole:      binding.TaskRepoRole,
+		TaskDocPath:       binding.TaskDocPath,
+		TaskURI:           binding.TaskURI,
+		PreserveMaterials: true,
 	}); err != nil {
 		return false, err
 	}
@@ -415,6 +417,137 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 	return binding, nil
 }
 
+// ArchiveChangeOptions управляет единой архивацией OpenSpec, сбросом привязки сессии и синхронизацией контекста.
+type ArchiveChangeOptions struct {
+	WorktreeDir string
+	ChangeName  string
+	NoSync      bool
+}
+
+// ArchiveChangeResult содержит итоги архивации OpenSpec, очистки привязки и синхронизации control-plane.
+type ArchiveChangeResult struct {
+	ArchiveDir     string
+	BindingCleared bool
+	SyncTriggered  bool
+	SyncError      string
+}
+
+// ArchiveChange выполняет единый сценарий архивации изменения OpenSpec:
+// переносит изменение в openspec/changes/archive/ и вливает дельты в openspec/specs/,
+// очищает архивную привязку в .context/session.json (сохраняя .context/materials/)
+// и инициирует синхронизацию источников control-plane (если не задан NoSync).
+func ArchiveChange(ctx context.Context, client *Client, opts ArchiveChangeOptions) (*ArchiveChangeResult, error) {
+	dir := strings.TrimSpace(opts.WorktreeDir)
+	if dir == "" {
+		dir = "."
+	}
+	change := strings.TrimSpace(opts.ChangeName)
+	if change == "" {
+		return nil, errors.New("change name is required")
+	}
+	dst, err := openspec.ArchiveChange(dir, change)
+	if err != nil {
+		return nil, err
+	}
+	cleared, err := ClearArchivedSpecBinding(dir, change)
+	if err != nil {
+		return nil, fmt.Errorf("очистка архивной привязки сессии: %w", err)
+	}
+	res := &ArchiveChangeResult{
+		ArchiveDir:     dst,
+		BindingCleared: cleared,
+	}
+	if !opts.NoSync && client != nil && strings.TrimSpace(client.BaseURL) != "" {
+		syncCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if _, syncErr := client.SyncSources(syncCtx, SyncSourcesRequest{}); syncErr != nil {
+			res.SyncError = syncErr.Error()
+		} else {
+			res.SyncTriggered = true
+		}
+	}
+	return res, nil
+}
+
+// RepinLocalSpec валидирует обновленное локальное изменение OpenSpec, обновляет .context/spec.md
+// и закрепленный SpecSHA256 в .context/session.json с сохранением существующих .context/materials/.
+// Возвращает обновленную привязку и прежний SpecSHA256.
+func RepinLocalSpec(worktreeRoot, changeName string) (*harness.SessionBinding, string, error) {
+	absRoot, err := filepath.Abs(worktreeRoot)
+	if err != nil {
+		return nil, "", err
+	}
+	binding, err := LoadSessionBinding(absRoot)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, "", err
+		}
+		binding = &harness.SessionBinding{
+			SessionID:    uuid.NewString(),
+			ActorID:      "dev",
+			RepoName:     filepath.Base(absRoot),
+			WorktreeRoot: absRoot,
+			Phase:        contracts.PhaseImplement,
+		}
+	}
+	target := strings.TrimSpace(changeName)
+	if target == "" {
+		target = strings.TrimSpace(binding.SpecSlug)
+	}
+	if target == "" {
+		active := listValidLocalOpenSpecs(absRoot)
+		switch len(active) {
+		case 0:
+			return nil, "", errors.New("не найдено валидных активных изменений в openspec/changes/")
+		case 1:
+			target = active[0]
+		default:
+			return nil, "", fmt.Errorf("найдено несколько активных изменений OpenSpec (%s); укажите <change> явно", strings.Join(active, ", "))
+		}
+	}
+	if issues := openspec.ValidateChange(absRoot, target); len(issues) > 0 {
+		return nil, "", fmt.Errorf("изменение OpenSpec %q не прошло валидацию (%d ошибок): %s", target, len(issues), issues[0].String())
+	}
+	slug, title, sha, body, ok := resolveNamedLocalOpenSpec(absRoot, target)
+	if !ok {
+		return nil, "", fmt.Errorf("не удалось переприкрепить изменение OpenSpec %q", target)
+	}
+	prevSHA := binding.SpecSHA256
+	binding.WorktreeRoot = absRoot
+	binding.SpecID = ""
+	binding.PinnedSpecPath = ""
+	binding.SpecSlug = slug
+	binding.SpecTitle = title
+	binding.SpecSHA256 = sha
+	binding.SpecApproved = true
+	binding.SpecDrifted = false
+
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot:      absRoot,
+		SessionID:         binding.SessionID,
+		Phase:             binding.Phase,
+		SpecSlug:          binding.SpecSlug,
+		SpecTitle:         binding.SpecTitle,
+		SpecSHA256:        binding.SpecSHA256,
+		SpecBody:          body,
+		SpecDrifted:       false,
+		LatestSeq:         binding.LastSeenSeq,
+		TaskKey:           binding.TaskKey,
+		TaskTitle:         binding.TaskTitle,
+		TaskRepoName:      binding.TaskRepoName,
+		TaskRepoRole:      binding.TaskRepoRole,
+		TaskDocPath:       binding.TaskDocPath,
+		TaskURI:           binding.TaskURI,
+		PreserveMaterials: true,
+	}); err != nil {
+		return nil, "", err
+	}
+	if err := SaveSessionBinding(absRoot, *binding); err != nil {
+		return nil, "", err
+	}
+	return binding, prevSHA, nil
+}
+
 // LocalOpenSpecSHA256 возвращает дайджест, используемый для закрепления именованного локального изменения OpenSpec.
 func LocalOpenSpecSHA256(worktreeRoot, changeName string) (string, bool) {
 	_, _, sha, _, ok := resolveNamedLocalOpenSpec(worktreeRoot, changeName)
@@ -431,30 +564,11 @@ func resolveNamedLocalOpenSpec(worktreeRoot, changeName string) (slug, title, sh
 	if len(openspec.ValidateChange(worktreeRoot, changeName)) > 0 {
 		return "", "", "", "", false
 	}
-	specsDir := filepath.Join(worktreeRoot, "openspec", "changes", changeName, "specs")
-	caps, err := os.ReadDir(specsDir)
-	if err != nil {
+	combined, digest, ok := openspec.ChangeSpecBundle(worktreeRoot, changeName)
+	if !ok {
 		return "", "", "", "", false
 	}
-	var capNames []string
-	for _, c := range caps {
-		if c.IsDir() {
-			capNames = append(capNames, c.Name())
-		}
-	}
-	sort.Strings(capNames)
-	var parts []string
-	for _, capName := range capNames {
-		raw, err := os.ReadFile(filepath.Join(specsDir, capName, "spec.md"))
-		if err == nil && len(raw) > 0 {
-			parts = append(parts, strings.TrimSpace(string(raw)))
-		}
-	}
-	if len(parts) == 0 {
-		return "", "", "", "", false
-	}
-	combined := strings.Join(parts, "\n\n---\n\n") + "\n"
-	return changeName, "OpenSpec change: " + changeName, store.HashBytes([]byte(combined)), combined, true
+	return changeName, "OpenSpec change: " + changeName, digest, combined, true
 }
 
 func listValidLocalOpenSpecs(worktreeRoot string) []string {

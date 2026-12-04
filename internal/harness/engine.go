@@ -67,7 +67,10 @@ type EngineCallbacks struct {
 	AuditSpool         *AuditSpool
 }
 
-var ticketRefRe = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
+var (
+	ticketRefRe    = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
+	nestedShellRe  = regexp.MustCompile(`^(?:cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*&&|git\s+-C\s+("[^"]+"|'[^']+'|[^\s;&|]+)\b)`)
+)
 
 // Engine детерминированно обрабатывает канонические сообщения hookwire.Request.
 type Engine struct {
@@ -156,7 +159,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	start := time.Now()
 	effectiveCWD := req.CWD
 	if req.Event == hookwire.EventPreTool || req.Event == hookwire.EventPostTool {
-		if nested := findNestedSessionRootForTool(req.CWD, req.ToolArgs); nested != "" {
+		if nested := findNestedSessionRootForTool(req.CWD, req.ToolName, req.ToolArgs); nested != "" {
 			effectiveCWD = nested
 		}
 	}
@@ -238,9 +241,12 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	if spool != nil {
 		switch req.Event {
 		case hookwire.EventPostTool:
-			actionID := e.consumePendingAction(sess.SessionID, req.ToolCallID, req.ToolName)
+			actionID, matchedSessID := e.consumePendingAction(sess, req.ToolCallID, req.ToolName)
+			if matchedSessID != "" {
+				auditEv.SessionID = matchedSessID
+			}
 			if _, err := spool.ResolvePendingMarker(actionID, auditEv); err != nil {
-				spool.MarkSessionBlocked(sess.SessionID, "post-action audit failed; action completed without durable audit; operator reconciliation required")
+				spool.MarkSessionBlocked(auditEv.SessionID, "post-action audit failed; action completed without durable audit; operator reconciliation required")
 				resp = hookwire.Response{
 					Decision: hookwire.DecisionAuditUnavailable,
 					Status:   "audit_unavailable",
@@ -253,7 +259,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 					if markerActionID != "" {
 						// Удалить неиспользованный pre-action маркер, так как действие отклоняется до выполнения.
 						_ = os.Remove(filepath.Join(spool.markersDir, markerActionID+".json"))
-						e.consumePendingAction(sess.SessionID, req.ToolCallID, req.ToolName)
+						e.consumePendingAction(sess, req.ToolCallID, req.ToolName)
 					}
 					resp = hookwire.Response{
 						Decision: hookwire.DecisionDeny,
@@ -287,9 +293,37 @@ func (e *Engine) rememberPendingAction(sessionID, toolCallID, toolName, actionID
 	}
 }
 
-func (e *Engine) consumePendingAction(sessionID, toolCallID, toolName string) string {
+func (e *Engine) consumePendingAction(sess *SessionBinding, toolCallID, toolName string) (string, string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if sess == nil {
+		return "", ""
+	}
+	if id := e.popPendingForSessionLocked(sess.SessionID, toolCallID, toolName); id != "" {
+		return id, sess.SessionID
+	}
+	// Резервный поиск во вложенных сессиях worktree, если клиент (например, старый pi-go)
+	// не передал целевой путь в событии after_tool.
+	if sess.WorktreeRoot != "" {
+		prefix := sess.WorktreeRoot + string(filepath.Separator)
+		nestedRoots := make([]string, 0)
+		for root, s := range e.sessions {
+			if s != nil && s.SessionID != sess.SessionID && strings.HasPrefix(root, prefix) {
+				nestedRoots = append(nestedRoots, root)
+			}
+		}
+		sort.Strings(nestedRoots)
+		for _, root := range nestedRoots {
+			ns := e.sessions[root]
+			if id := e.popPendingForSessionLocked(ns.SessionID, toolCallID, toolName); id != "" {
+				return id, ns.SessionID
+			}
+		}
+	}
+	return "", ""
+}
+
+func (e *Engine) popPendingForSessionLocked(sessionID, toolCallID, toolName string) string {
 	if toolCallID != "" {
 		k := sessionID + ":call:" + toolCallID
 		if id, ok := e.pendingByCall[k]; ok {
@@ -337,12 +371,13 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 	}
 	e.ensureSessionMaterials(ctx, sess)
 	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
-	fp := guidanceFingerprint(sess, activeChanges)
+	localSpec := detectLocalSpecChange(sess)
+	fp := guidanceFingerprint(sess, activeChanges, localSpec)
 	e.mu.Lock()
 	sess.LastGuidedFingerprint = fp
 	e.mu.Unlock()
 
-	msg := buildGuidanceBlock(ctx, sess, activeChanges)
+	msg := buildGuidanceBlock(ctx, sess, activeChanges, localSpec)
 	return hookwire.Response{
 		Decision:      hookwire.DecisionAllow,
 		InjectContext: msg,
@@ -359,7 +394,7 @@ func (e *Engine) ensureSessionMaterials(ctx context.Context, sess *SessionBindin
 	if briefErr == nil && len(existingMats) > 0 {
 		return
 	}
-	syncCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	syncCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	materials, err := e.cb.OnFetchContextPack(syncCtx, *sess)
 	if err != nil || len(materials) == 0 {
@@ -404,7 +439,8 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	}
 
 	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
-	fp := guidanceFingerprint(sess, activeChanges)
+	localSpec := detectLocalSpecChange(sess)
+	fp := guidanceFingerprint(sess, activeChanges, localSpec)
 
 	e.mu.Lock()
 	sess.StopRetries = 0
@@ -417,17 +453,24 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	}
 	e.mu.Unlock()
 
+	if needFullGuidance {
+		e.ensureSessionMaterials(ctx, sess)
+	}
+
 	var parts []string
 	if needFullGuidance {
-		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges))
+		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges, localSpec))
 	} else {
 		specLabel := sess.SpecSlug
 		if specLabel == "" {
 			specLabel = "none"
 		}
 		openTasks := readOpenTasksSummary(sess.WorktreeRoot, 1)
-		nextHint := deriveNextStepHint(sess, activeChanges, len(openTasks))
+		nextHint := deriveNextStepHint(sess, activeChanges, len(openTasks), localSpec)
 		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, next=%s] (follow sdd-harness skill; report observed status & check results)", sess.Phase, specLabel, nextHint))
+	}
+	if localSpec.Changed {
+		parts = append(parts, formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec))
 	}
 	if drifted {
 		parts = append(parts, "SPEC DRIFT: pinned spec has a newer revision in control-plane. Inspect `.context/spec.md` before finishing.")
@@ -467,19 +510,56 @@ func listActiveOpenSpecChanges(worktreeRoot string) []string {
 	return names
 }
 
-func guidanceFingerprint(sess *SessionBinding, activeChanges []string) string {
-	return fmt.Sprintf("%s|%s|%s|%v|%v|%d|%s",
+type localSpecState struct {
+	LiveSHA string
+	Invalid bool
+	Changed bool
+}
+
+func detectLocalSpecChange(sess *SessionBinding) localSpecState {
+	if sess == nil || sess.Phase != contracts.PhaseImplement || sess.SpecSlug == "" || sess.SpecSHA256 == "" || sess.SpecID != "" || sess.WorktreeRoot == "" {
+		return localSpecState{}
+	}
+	changeDir := filepath.Join(sess.WorktreeRoot, "openspec", "changes", sess.SpecSlug)
+	if st, err := os.Stat(changeDir); err != nil || !st.IsDir() {
+		return localSpecState{}
+	}
+	if issues := openspec.ValidateChange(sess.WorktreeRoot, sess.SpecSlug); len(issues) > 0 {
+		return localSpecState{Invalid: true, Changed: true}
+	}
+	_, liveSHA, ok := openspec.ChangeSpecBundle(sess.WorktreeRoot, sess.SpecSlug)
+	if !ok {
+		return localSpecState{Invalid: true, Changed: true}
+	}
+	if !strings.EqualFold(liveSHA, sess.SpecSHA256) {
+		return localSpecState{LiveSHA: liveSHA, Changed: true}
+	}
+	return localSpecState{LiveSHA: liveSHA}
+}
+
+func formatLocalSpecChangedNotice(slug, pinnedSHA string, st localSpecState) string {
+	if st.Invalid {
+		return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/` fails validation. Fix and run `ctx spec validate --dir . --change %s`, review with user, and re-pin via `ctx spec repin %s --dir .`.", slug, slug, slug)
+	}
+	return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/specs/*/spec.md` differs from pinned sha256 (%s != %s). Run `ctx spec validate --dir . --change %s`, confirm diff with user, and run `ctx spec repin %s --dir .`.", slug, shortSHA(pinnedSHA), shortSHA(st.LiveSHA), slug, slug)
+}
+
+func guidanceFingerprint(sess *SessionBinding, activeChanges []string, localSpec localSpecState) string {
+	return fmt.Sprintf("%s|%s|%s|%v|%v|%v|%v|%s|%d|%s",
 		sess.Phase,
 		sess.SpecSlug,
 		shortSHA(sess.SpecSHA256),
 		sess.SpecApproved,
 		sess.SpecDrifted,
+		localSpec.Changed,
+		localSpec.Invalid,
+		shortSHA(localSpec.LiveSHA),
 		sess.LastSeenSeq,
 		strings.Join(activeChanges, ","),
 	)
 }
 
-func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksCount int) string {
+func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
 	switch sess.Phase {
 	case contracts.PhaseSpec:
 		switch len(activeChanges) {
@@ -491,6 +571,9 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 			return fmt.Sprintf("choose active change (%s) and run ctx worktree phase implement --dir . --spec <change>", strings.Join(activeChanges, ", "))
 		}
 	case contracts.PhaseImplement:
+		if localSpec.Changed && sess.SpecSlug != "" {
+			return fmt.Sprintf("ctx spec validate --dir . --change %s -> user confirmation -> ctx spec repin %s --dir .", sess.SpecSlug, sess.SpecSlug)
+		}
 		if openTasksCount > 0 {
 			return "implement open tasks in tasks.md and run verification checks"
 		}
@@ -505,7 +588,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 	}
 }
 
-func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string) string {
+func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, localSpec localSpecState) string {
 	var b strings.Builder
 	gitCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	snap, gitErr := InspectGit(gitCtx, sess.WorktreeRoot)
@@ -526,8 +609,26 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 	if len(activeChanges) > 0 {
 		fmt.Fprintf(&b, "\nActive OpenSpec changes: %s", strings.Join(activeChanges, ", "))
 	}
+	wtCtx, wtCancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	linkedWT := InspectLinkedWorktrees(wtCtx, sess.WorktreeRoot, 4)
+	wtCancel()
+	if len(linkedWT) > 0 {
+		items := make([]string, 0, len(linkedWT))
+		for _, wt := range linkedWT {
+			entry := fmt.Sprintf("%s [phase=%s", wt.Branch, wt.Phase)
+			if wt.ChangeName != "" {
+				entry += ", change=" + wt.ChangeName
+				if wt.TotalTasks > 0 {
+					entry += fmt.Sprintf(", tasks=%d/%d", wt.DoneTasks, wt.TotalTasks)
+				}
+			}
+			entry += "]"
+			items = append(items, entry)
+		}
+		fmt.Fprintf(&b, "\nLinked worktrees/tasks: %s", strings.Join(items, "; "))
+	}
 	tasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
-	fmt.Fprintf(&b, "\nNext step: %s", deriveNextStepHint(sess, activeChanges, len(tasks)))
+	fmt.Fprintf(&b, "\nNext step: %s", deriveNextStepHint(sess, activeChanges, len(tasks), localSpec))
 	if len(tasks) > 0 {
 		b.WriteString("\nOpen tasks:\n")
 		for _, t := range tasks {
@@ -543,7 +644,7 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 		}
 	}
 	b.WriteString("\nMCP tools: sdd-control-plane (sdd_get_spec, sdd_search_context, sdd_get_context_pack, sdd_list_decisions, sdd_propose_note) & openviking (find, search, read, tree).")
-	b.WriteString("\nMANDATORY: Follow the sdd-harness skill; never bypass SDD phase gates; report observed status (worktree, branch, phase, spec, materials, next step) on session start or phase change, and report actual verification commands and results when finishing.")
+	b.WriteString("\nMANDATORY: Follow sdd-harness skill; open interactive sessions with active tasks/worktrees + brief summary; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx spec repin` with user confirmation; report actual check results when finishing.")
 	msg := b.String()
 	if len(msg) > 1800 {
 		msg = truncateUTF8(msg, 1780)
@@ -724,6 +825,13 @@ func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookw
 			Reason:   "spec drift detected; admission skipped until re-pinned to latest approved spec",
 		}
 	}
+	if localSpec := detectLocalSpecChange(sess); localSpec.Changed {
+		return hookwire.Response{
+			Decision: hookwire.DecisionAllow,
+			Status:   "local_spec_changed_blocks_admission",
+			Reason:   formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec),
+		}
+	}
 
 	snap, err := InspectGit(ctx, sess.WorktreeRoot)
 	if err != nil {
@@ -882,8 +990,11 @@ func findNearestSessionRoot(dir string) string {
 	return ""
 }
 
-func findNestedSessionRootForTool(cwd string, toolArgs map[string]any) string {
+func findNestedSessionRootForTool(cwd, toolName string, toolArgs map[string]any) string {
 	rawPath := extractPath(toolArgs)
+	if rawPath == "" && isShellTool(strings.ToLower(strings.TrimSpace(toolName))) {
+		rawPath = extractNestedWorktreeFromShell(extractCommand(toolArgs))
+	}
 	if rawPath == "" {
 		return ""
 	}
@@ -909,6 +1020,23 @@ func findNestedSessionRootForTool(cwd string, toolArgs map[string]any) string {
 		dir = parent
 	}
 	return ""
+}
+
+func extractNestedWorktreeFromShell(cmd string) string {
+	trimmed := strings.TrimSpace(cmd)
+	if trimmed == "" || strings.Contains(trimmed, "..") {
+		return ""
+	}
+	m := nestedShellRe.FindStringSubmatch(trimmed)
+	if len(m) == 0 {
+		return ""
+	}
+	target := firstNonEmpty(m[1], m[2])
+	target = strings.Trim(target, `"'`)
+	if target == "" || strings.Contains(target, "..") {
+		return ""
+	}
+	return target
 }
 
 // refreshSessionFromDisk перезагружает изменяемые метаданные сессии из .context/session.json,

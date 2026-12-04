@@ -163,7 +163,7 @@ func TestDaemonSSEContextSyncUpdatesAndPreservesMaterials(t *testing.T) {
 
 	var failPack bool
 	mockCP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/context-pack" {
+		if r.URL.Path != "/api/v1/context/pack" {
 			http.NotFound(w, r)
 			return
 		}

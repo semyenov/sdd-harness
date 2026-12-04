@@ -174,6 +174,14 @@ func (c *NextCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "Каталог .context/ синхронизирован (spec=%s, рассинхронизация устранена)\n", b.SpecSlug)
 		return nil
 
+	case ctxclient.NextStepRepinSpec:
+		b, prevSHA, err := ctxclient.RepinLocalSpec(c.Dir, step.ChangeName)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(cli.stdout(), "Спецификация %s переприкреплена (sha256: %s -> %s)\n", b.SpecSlug, shortHex(prevSHA), shortHex(b.SpecSHA256))
+		return nil
+
 	case ctxclient.NextStepAdvanceImpl:
 		if step.ChangeName != "" {
 			if issues := openspec.ValidateChange(c.Dir, step.ChangeName); len(issues) > 0 {
@@ -231,11 +239,14 @@ func (c *NextCmd) Run(cli *CLI) error {
 		return nil
 
 	case ctxclient.NextStepArchiveChange:
-		dst, err := openspec.ArchiveChange(c.Dir, step.ChangeName)
+		res, err := ctxclient.ArchiveChange(ctx, cli.client(), ctxclient.ArchiveChangeOptions{
+			WorktreeDir: c.Dir,
+			ChangeName:  step.ChangeName,
+		})
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cli.stdout(), "Изменение архивировано в: %s\n", dst)
+		printArchiveResult(cli, step.ChangeName, res)
 		return nil
 
 	default:
@@ -306,6 +317,7 @@ type SpecCmd struct {
 	List     SpecListCmd     `cmd:"" help:"Показать список спецификаций из control-plane"`
 	Approve  SpecApproveCmd  `cmd:"" help:"Подтвердить спецификацию по точному SHA-256 и ревизии"`
 	Validate SpecValidateCmd `cmd:"" help:"Строго проверить локальные файлы openspec/ (чистый Go)"`
+	Repin    SpecRepinCmd    `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить закрепленный SHA-256"`
 	Archive  SpecArchiveCmd  `cmd:"" help:"Проверить и архивировать завершенное изменение OpenSpec в openspec/specs/"`
 }
 
@@ -331,25 +343,60 @@ func (c *SpecValidateCmd) Run(cli *CLI) error {
 	return nil
 }
 
-type SpecArchiveCmd struct {
-	Change string `arg:"" help:"Имя изменения в openspec/changes/"`
-	Dir    string `default:"." help:"Корень репозитория с каталогом openspec/"`
+type SpecRepinCmd struct {
+	Change string `arg:"" optional:"" help:"Имя активного изменения в openspec/changes/ (по умолчанию текущее закрепленное)"`
+	Dir    string `default:"." help:"Каталог worktree с .context/ и openspec/"`
 }
 
-func (c *SpecArchiveCmd) Run(cli *CLI) error {
-	dst, err := openspec.ArchiveChange(c.Dir, c.Change)
+func (c *SpecRepinCmd) Run(cli *CLI) error {
+	b, prevSHA, err := ctxclient.RepinLocalSpec(c.Dir, c.Change)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cli.stdout(), "Изменение архивировано в:", dst)
-	cleared, err := ctxclient.ClearArchivedSpecBinding(c.Dir, c.Change)
-	if err != nil {
-		return fmt.Errorf("очистка архивной привязки сессии: %w", err)
-	}
-	if cleared {
-		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .context/session.json (phase=spec)\n", c.Change)
-	}
+	fmt.Fprintf(cli.stdout(), "Спецификация %s переприкреплена в %s (phase=%s, sha256: %s -> %s, approved=%v)\n",
+		b.SpecSlug, b.WorktreeRoot, b.Phase, shortHex(prevSHA), shortHex(b.SpecSHA256), b.SpecApproved)
 	return nil
+}
+
+type SpecArchiveCmd struct {
+	Change string `arg:"" help:"Имя изменения в openspec/changes/"`
+	Dir    string `default:"." help:"Корень репозитория с каталогом openspec/"`
+	NoSync bool   `name:"no-sync" help:"Не запускать синхронизацию источников control-plane после архивации"`
+}
+
+func (c *SpecArchiveCmd) Run(cli *CLI) error {
+	res, err := ctxclient.ArchiveChange(context.Background(), cli.client(), ctxclient.ArchiveChangeOptions{
+		WorktreeDir: c.Dir,
+		ChangeName:  c.Change,
+		NoSync:      c.NoSync,
+	})
+	if err != nil {
+		return err
+	}
+	printArchiveResult(cli, c.Change, res)
+	return nil
+}
+
+func printArchiveResult(cli *CLI, change string, res *ctxclient.ArchiveChangeResult) {
+	fmt.Fprintln(cli.stdout(), "Изменение архивировано в:", res.ArchiveDir)
+	if res.BindingCleared {
+		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .context/session.json (phase=spec)\n", change)
+	}
+	if res.SyncTriggered {
+		fmt.Fprintln(cli.stdout(), "Запущена синхронизация источников control-plane (POST /api/v1/sources/sync)")
+	} else if res.SyncError != "" {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: архивация выполнена локально, но синхронизация control-plane не удалась: %s\n", res.SyncError)
+	}
+}
+
+func shortHex(s string) string {
+	if len(s) <= 12 {
+		if s == "" {
+			return "none"
+		}
+		return s
+	}
+	return s[:12]
 }
 
 type SpecListCmd struct{}
@@ -440,6 +487,7 @@ func (c *ProposalRejectCmd) Run(cli *CLI) error {
 type WorktreeCmd struct {
 	Prepare WorktreePrepareCmd `cmd:"" help:"Создать отдельный git worktree с привязкой к SDD-сессии"`
 	Phase   WorktreePhaseCmd   `cmd:"" help:"Обновить SDD-фазу существующего worktree и пересобрать .context/brief.md"`
+	Sync    WorktreeSyncCmd    `cmd:"" help:"Обновить .context/{brief.md,spec.md,materials/} worktree из control-plane"`
 }
 
 type WorktreePrepareCmd struct {
@@ -486,6 +534,20 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
 		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; harnessd отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
 	}
+	return nil
+}
+
+type WorktreeSyncCmd struct {
+	Dir  string `default:"." help:"Каталог worktree для обновления контекста"`
+	Spec string `help:"Опциональный slug спецификации в control-plane"`
+}
+
+func (c *WorktreeSyncCmd) Run(cli *CLI) error {
+	b, err := ctxclient.SyncWorktreeContext(context.Background(), cli.client(), c.Dir, c.Spec)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cli.stdout(), "Контекст worktree синхронизирован: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
 	return nil
 }
 

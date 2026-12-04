@@ -3,6 +3,8 @@
 package openspec
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -258,4 +260,39 @@ func relOr(root, p string) string {
 		return filepath.ToSlash(rel)
 	}
 	return filepath.ToSlash(p)
+}
+
+// ChangeSpecBundle собирает каноническое объединенное содержимое всех файлов
+// openspec/changes/<changeName>/specs/<cap>/spec.md в отсортированном порядке и
+// возвращает их текст вместе с нижнерегистровым дайджестом SHA-256.
+func ChangeSpecBundle(repoRoot, changeName string) (body string, sha256Hex string, ok bool) {
+	changeName = strings.TrimSpace(changeName)
+	if changeName == "" || changeName == "archive" || strings.Contains(changeName, "/") || strings.Contains(changeName, "\\") {
+		return "", "", false
+	}
+	specsDir := filepath.Join(repoRoot, "openspec", "changes", changeName, "specs")
+	caps, err := os.ReadDir(specsDir)
+	if err != nil {
+		return "", "", false
+	}
+	capNames := make([]string, 0, len(caps))
+	for _, c := range caps {
+		if c.IsDir() && !strings.HasPrefix(c.Name(), ".") {
+			capNames = append(capNames, c.Name())
+		}
+	}
+	sort.Strings(capNames)
+	var parts []string
+	for _, capName := range capNames {
+		raw, err := os.ReadFile(filepath.Join(specsDir, capName, "spec.md"))
+		if err == nil && len(raw) > 0 {
+			parts = append(parts, strings.TrimSpace(string(raw)))
+		}
+	}
+	if len(parts) == 0 {
+		return "", "", false
+	}
+	combined := strings.Join(parts, "\n\n---\n\n") + "\n"
+	sum := sha256.Sum256([]byte(combined))
+	return combined, hex.EncodeToString(sum[:]), true
 }

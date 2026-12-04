@@ -11,6 +11,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 // NextStepID определяет детерминированное действие пошагового жизненного цикла.
@@ -18,6 +19,7 @@ type NextStepID string
 
 const (
 	NextStepSyncDrift     NextStepID = "sync_drift"
+	NextStepRepinSpec     NextStepID = "repin_spec"
 	NextStepStartFeature  NextStepID = "start_feature"
 	NextStepWriteSpec     NextStepID = "write_spec"
 	NextStepFixSpec       NextStepID = "fix_spec"
@@ -40,13 +42,14 @@ type NextStep struct {
 
 // NextStepInput содержит состояние, оцениваемое функцией ComputeNextStep.
 type NextStepInput struct {
-	WorktreePath string
-	Branch       string
-	Session      *harness.SessionBinding
-	Drifted      bool
-	Changes      []OpenSpecChangeInfo
-	GitFiles     []GitFileStatus
-	ChecksPassed bool
+	WorktreePath     string
+	Branch           string
+	Session          *harness.SessionBinding
+	Drifted          bool
+	LocalSpecDrifted bool
+	Changes          []OpenSpecChangeInfo
+	GitFiles         []GitFileStatus
+	ChecksPassed     bool
 }
 
 // StartFeatureOptions задает параметры создания связанного SDD-worktree и изменения OpenSpec за один шаг.
@@ -254,6 +257,18 @@ func ComputeNextStep(in NextStepInput) NextStep {
 		}
 	}
 
+	// 5b. В фазе implement локальная спецификация изменена вслед за реализацией -> переприкрепить SHA-256.
+	if phase == string(contracts.PhaseImplement) && in.LocalSpecDrifted {
+		return NextStep{
+			ID:         NextStepRepinSpec,
+			Title:      "Переприкрепить обновленную локальную спецификацию",
+			Reason:     fmt.Sprintf("Файлы openspec/changes/%s/specs/ изменены относительно закрепленного SHA-256; проверьте diff и подтвердите переприкрепление", active.Name),
+			Phase:      phase,
+			ChangeName: active.Name,
+			CLICommand: fmt.Sprintf("ctx spec repin %s", active.Name),
+		}
+	}
+
 	// 6. Фаза implement с незавершенными задачами или без изменений кода.
 	if phase == string(contracts.PhaseImplement) {
 		if active.TotalTasks > 0 && active.DoneTasks < active.TotalTasks {
@@ -332,14 +347,21 @@ func InspectNextStep(ctx context.Context, worktreeDir string, checksPassed bool)
 		return NextStep{}, nil, err
 	}
 	gitFiles, _ := GitStatus(ctx, absDir)
+	localDrifted := false
+	if session != nil && session.Phase == contracts.PhaseImplement && session.SpecID == "" && session.SpecSlug != "" && session.SpecSHA256 != "" {
+		if _, liveSHA, ok := openspec.ChangeSpecBundle(absDir, session.SpecSlug); ok && !strings.EqualFold(liveSHA, session.SpecSHA256) {
+			localDrifted = true
+		}
+	}
 	in := NextStepInput{
-		WorktreePath: absDir,
-		Branch:       branch,
-		Session:      session,
-		Drifted:      drifted,
-		Changes:      changes,
-		GitFiles:     gitFiles,
-		ChecksPassed: checksPassed,
+		WorktreePath:     absDir,
+		Branch:           branch,
+		Session:          session,
+		Drifted:          drifted,
+		LocalSpecDrifted: localDrifted,
+		Changes:          changes,
+		GitFiles:         gitFiles,
+		ChecksPassed:     checksPassed,
 	}
 	step := ComputeNextStep(in)
 	active := ResolveActiveChange(absDir, branch, session, changes)

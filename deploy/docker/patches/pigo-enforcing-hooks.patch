@@ -40,7 +40,7 @@ index fd922aa..0ce3eff 100644
  	// Inject image bytes (screenshots) as visible InlineData parts for the model.
  	llmBefore = append(llmBefore, extension.BuildReadImageCallback(sandbox, providerName))
 diff --git a/internal/extension/hooks.go b/internal/extension/hooks.go
-index 2dcd9b0..0b51a2a 100644
+index 2dcd9b0..86d08d5 100644
 --- a/internal/extension/hooks.go
 +++ b/internal/extension/hooks.go
 @@ -6,9 +6,13 @@ import (
@@ -192,3 +192,22 @@ index 2dcd9b0..0b51a2a 100644
  			}
  			return nil, nil
  		})
+@@ -172,7 +287,17 @@ func BuildAfterToolCallbacks(hooks []HookConfig) []llmagent.AfterToolCallback {
+ 			if !hook.matchesTool(t.Name()) {
+ 				return result, nil
+ 			}
+-			if hookErr := runHookCommand(ctx, hook, t.Name(), result); hookErr != nil {
++			payload := make(map[string]any, len(args)+len(result)+1)
++			for k, v := range args {
++				payload[k] = v
++			}
++			for k, v := range result {
++				payload[k] = v
++			}
++			if err != nil && payload["error"] == nil {
++				payload["error"] = err.Error()
++			}
++			if hookErr := runHookCommand(ctx, hook, t.Name(), payload); hookErr != nil {
+ 				hookLogf("hook %q failed for tool %q: %v", hook.Command, t.Name(), hookErr)
+ 			}
+ 			return result, nil

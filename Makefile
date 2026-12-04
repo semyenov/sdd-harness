@@ -75,12 +75,35 @@ build:
 
 install-local: build
 	mkdir -p "$$HOME/.gemini/config/skills" "$$HOME/.codex/skills" "$$HOME/.pi-go/skills" "$$HOME/.local/bin"
+	chmod +x "$$(pwd)/scripts/launch-harnessd-local.sh"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.gemini/config/skills/sdd-harness"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.codex/skills/sdd-harness"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.pi-go/skills/sdd-harness"
 	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/ctx"
 	ln -sfn "$$(pwd)/bin/harnessd" "$$HOME/.local/bin/harnessd"
 	ln -sfn "$$(pwd)/bin/harness-hook" "$$HOME/.local/bin/harness-hook"
+	ln -sfn "$$(pwd)/scripts/launch-harnessd-local.sh" "$$HOME/.local/bin/sdd-harnessd-launch"
+	@if [ "$$(uname -s)" = "Darwin" ]; then \
+		mkdir -p "$$HOME/Library/LaunchAgents"; \
+		plist="$$HOME/Library/LaunchAgents/io.sdd-harness.harnessd.plist"; \
+		printf '%s\n' \
+			'<?xml version="1.0" encoding="UTF-8"?>' \
+			'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+			'<plist version="1.0">' \
+			'<dict>' \
+			'  <key>Label</key><string>io.sdd-harness.harnessd</string>' \
+			'  <key>ProgramArguments</key><array><string>'"$$HOME"'/.local/bin/sdd-harnessd-launch</string></array>' \
+			'  <key>RunAtLoad</key><true/>' \
+			'  <key>KeepAlive</key><true/>' \
+			'  <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>' \
+			'  <key>StandardErrorPath</key><string>/tmp/sdd-harnessd.log</string>' \
+			'</dict>' \
+			'</plist>' > "$$plist"; \
+		launchctl bootout "gui/$$(id -u)/io.sdd-harness.harnessd" >/dev/null 2>&1 || true; \
+		pkill -f '/bin/harnessd' >/dev/null 2>&1 || true; \
+		sleep 0.2; \
+		launchctl bootstrap "gui/$$(id -u)" "$$plist" >/dev/null 2>&1 || launchctl load -w "$$plist" >/dev/null 2>&1 || true; \
+	fi
 
 build-linux:
 	mkdir -p .runtime/linux-bin

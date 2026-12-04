@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -318,5 +321,118 @@ func TestCLIAuditStatusAndReconcile(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "Неразрешенных маркеров: 0") {
 		t.Fatalf("expected 0 unresolved markers after reconcile, got:\n%s", stdout.String())
+	}
+}
+
+func TestCLISpecRepinArchiveSyncAndWorktreeSync(t *testing.T) {
+	repo := initCLITestRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repo, "alpha", "alpha", "Alpha", "Первое изменение"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange alpha: %v", err)
+	}
+	// Сохраняем материализованный файл, чтобы проверить его сохранность при repin и archive.
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: repo,
+		SessionID:    "sess-repin",
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "alpha",
+		Materials: []harness.ContextMaterial{{
+			Ref:   "m1",
+			Title: "Team Guide",
+			Body:  "guide body",
+		}},
+	}); err != nil {
+		t.Fatalf("MaterializeContext: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repo, harness.SessionBinding{
+		SessionID:    "sess-repin",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repo,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "alpha",
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"worktree", "phase", "implement", "--dir", repo, "--spec", "alpha"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("phase implement: %v\nstderr=%s", err, stderr.String())
+	}
+	beforeSess, err := ctxclient.LoadSessionBinding(repo)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding before repin: %v", err)
+	}
+
+	// Меняем локальную спецификацию вслед за реализацией.
+	specFile := filepath.Join(repo, "openspec", "changes", "alpha", "specs", "alpha", "spec.md")
+	updatedSpec := "# Capability: alpha\n\n## ADDED Requirements\n\n### Requirement: Alpha updated\nThe system SHALL support updated alpha.\n\n#### Scenario: Updated\n- **GIVEN** updated code\n- **WHEN** executed\n- **THEN** matches updated spec\n"
+	if err := os.WriteFile(specFile, []byte(updatedSpec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// ctx next должен предложить repin_spec.
+	step, _, err := ctxclient.InspectNextStep(context.Background(), repo, false)
+	if err != nil || step.ID != ctxclient.NextStepRepinSpec {
+		t.Fatalf("expected NextStepRepinSpec, got %+v err=%v", step, err)
+	}
+
+	// Выполняем ctx spec repin и проверяем обновление SHA-256 и сохранность материалов.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"spec", "repin", "alpha", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx spec repin failed: %v\nstderr=%s", err, stderr.String())
+	}
+	afterSess, err := ctxclient.LoadSessionBinding(repo)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding after repin: %v", err)
+	}
+	if afterSess.SpecSHA256 == beforeSess.SpecSHA256 || !afterSess.SpecApproved {
+		t.Fatalf("expected new approved SpecSHA256 after repin, before=%q after=%+v", beforeSess.SpecSHA256, afterSess)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".context", "materials", "01-team-guide.md")); err != nil {
+		t.Fatalf("expected materials preserved after repin: %v", err)
+	}
+
+	// Поднимаем mock control-plane для проверки синхронизации на archive и worktree sync.
+	var syncCalls, packCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/sources/sync":
+			syncCalls++
+			_, _ = w.Write([]byte(`{"queued":true}`))
+		case "/api/v1/context/pack":
+			packCalls++
+			_, _ = w.Write([]byte(`{"materials":[{"material_id":"m2","title":"Synced Note","zone":"team","reason":"fts","viking_uri":"viking://resources/team/note.md","blob_sha256":"deadbeef","body_text":"fresh note"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// ctx spec archive должен очистить привязку, сохранить материалы и вызвать /api/v1/sources/sync.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "spec", "archive", "alpha", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx spec archive failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if syncCalls != 1 {
+		t.Fatalf("expected 1 POST /api/v1/sources/sync call on archive, got %d", syncCalls)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".context", "materials", "01-team-guide.md")); err != nil {
+		t.Fatalf("expected materials preserved after archive: %v", err)
+	}
+
+	// ctx worktree sync должен обновить .context/materials/ из control-plane.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "worktree", "sync", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx worktree sync failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if packCalls != 1 {
+		t.Fatalf("expected 1 POST /api/v1/context/pack call on worktree sync, got %d", packCalls)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".context", "materials", "01-synced-note.md")); err != nil {
+		t.Fatalf("expected synced note materialized by ctx worktree sync: %v", err)
 	}
 }
