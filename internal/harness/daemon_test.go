@@ -156,3 +156,90 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 		t.Fatalf("unexpected health body: %s", buf.String())
 	}
 }
+
+func TestDaemonSSEContextSyncUpdatesAndPreservesMaterials(t *testing.T) {
+	ctx := context.Background()
+	worktree := initTempGitRepo(t)
+
+	var failPack bool
+	mockCP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/context-pack" {
+			http.NotFound(w, r)
+			return
+		}
+		if failPack {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"materials": []map[string]any{
+				{
+					"material_id": "m-fresh",
+					"title":       "Synced Architecture",
+					"zone":        "confirmed",
+					"reason":      "spec_match",
+					"viking_uri":  "viking://resources/git/arch.md",
+					"blob_sha256": "aaaabbbbccccdddd",
+					"body_text":   "fresh architecture doc",
+				},
+			},
+		})
+	}))
+	defer mockCP.Close()
+
+	sockDir := t.TempDir()
+	daemon, err := harness.NewDaemon(harness.DaemonConfig{
+		SocketPath:      filepath.Join(sockDir, "h.sock"),
+		ControlPlaneURL: mockCP.URL,
+		Token:           "tok-dev",
+		ActorID:         "dev-1",
+		StateDir:        sockDir,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewDaemon: %v", err)
+	}
+	daemon.Engine().RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-sync",
+		ActorID:      "dev-1",
+		RepoName:     "demo",
+		WorktreeRoot: worktree,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "auth",
+		SpecSHA256:   "sha-auth-1",
+		SpecApproved: true,
+	})
+
+	// 1. При доступном control-plane SSE context.updated материализует свежие материалы.
+	if err := daemon.ApplyEventEffectsDurably(ctx, contracts.Event{
+		Seq:     10,
+		Kind:    contracts.EventContextUpdated,
+		Summary: "Updated architecture guide",
+	}); err != nil {
+		t.Fatalf("ApplyEventEffectsDurably online: %v", err)
+	}
+	syncedFile := filepath.Join(worktree, ".context", "materials", "01-synced-architecture.md")
+	if _, err := os.Stat(syncedFile); err != nil {
+		t.Fatalf("expected synced material %s: %v", syncedFile, err)
+	}
+
+	// 2. При недоступном control-plane SSE context.updated сохраняет ранее материализованные файлы.
+	failPack = true
+	if err := daemon.ApplyEventEffectsDurably(ctx, contracts.Event{
+		Seq:     11,
+		Kind:    contracts.EventContextUpdated,
+		Summary: "Offline update event",
+	}); err != nil {
+		t.Fatalf("ApplyEventEffectsDurably offline: %v", err)
+	}
+	if _, err := os.Stat(syncedFile); err != nil {
+		t.Fatalf("expected existing material %s to be preserved when control-plane fails: %v", syncedFile, err)
+	}
+	briefRaw, err := os.ReadFile(filepath.Join(worktree, ".context", "brief.md"))
+	if err != nil {
+		t.Fatalf("read brief.md: %v", err)
+	}
+	if !strings.Contains(string(briefRaw), "01-synced-architecture.md") || strings.Contains(string(briefRaw), "(none)") {
+		t.Fatalf("expected brief.md to preserve material index during offline SSE sync, got:\n%s", string(briefRaw))
+	}
+}

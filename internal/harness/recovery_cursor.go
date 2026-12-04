@@ -128,16 +128,33 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 				}
 			}
 		}
+		materials, fetchErr := d.fetchContextPack(ctx, sess)
+		if fetchErr != nil && d.logger != nil {
+			d.logger.Warn("context pack sync failed; preserving existing materials", "worktree", sess.WorktreeRoot, "err", fetchErr)
+		}
+		specBody := ""
+		if raw, err := os.ReadFile(filepath.Join(sess.WorktreeRoot, ".context", "spec.md")); err == nil {
+			specBody = string(raw)
+		}
 		if _, err := MaterializeContext(BriefInput{
-			WorktreeRoot: sess.WorktreeRoot,
-			SessionID:    sess.SessionID,
-			Phase:        sess.Phase,
-			SpecSlug:     sess.SpecSlug,
-			SpecTitle:    sess.SpecTitle,
-			SpecSHA256:   sess.SpecSHA256,
-			SpecDrifted:  drifted || sess.SpecDrifted,
-			LatestSeq:    ev.Seq,
-			DeltaSummary: ev.Summary,
+			WorktreeRoot:      sess.WorktreeRoot,
+			SessionID:         sess.SessionID,
+			Phase:             sess.Phase,
+			SpecSlug:          sess.SpecSlug,
+			SpecTitle:         sess.SpecTitle,
+			SpecSHA256:        sess.SpecSHA256,
+			SpecBody:          specBody,
+			SpecDrifted:       drifted || sess.SpecDrifted,
+			LatestSeq:         ev.Seq,
+			DeltaSummary:      ev.Summary,
+			TaskKey:           sess.TaskKey,
+			TaskTitle:         sess.TaskTitle,
+			TaskRepoName:      sess.TaskRepoName,
+			TaskRepoRole:      sess.TaskRepoRole,
+			TaskDocPath:       sess.TaskDocPath,
+			TaskURI:           sess.TaskURI,
+			Materials:         materials,
+			PreserveMaterials: len(materials) == 0,
 		}); err != nil {
 			return fmt.Errorf("materialize context for %s: %w", sess.WorktreeRoot, err)
 		}

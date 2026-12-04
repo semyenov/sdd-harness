@@ -48,6 +48,7 @@ type SessionBinding struct {
 	TargetRepoPath         string             `json:"target_repo_path,omitempty"`
 	AgentConversationID    string             `json:"agent_conversation_id,omitempty"`
 	AgentConversationOwner string             `json:"agent_conversation_owner,omitempty"`
+	LastGuidedFingerprint  string             `json:"-"`
 }
 
 // ContextHint -- краткая ссылка, возвращаемая при Just-in-Time поиске тикетов на BeforeTurn.
@@ -59,10 +60,11 @@ type ContextHint struct {
 
 // EngineCallbacks позволяет harnessd загружать события аудита, admissions и выполнять быстрый поиск контекста.
 type EngineCallbacks struct {
-	OnAudit         func(ctx context.Context, ev contracts.AuditEvent)
-	OnAdmission     func(ctx context.Context, adm contracts.Admission) error
-	OnLookupContext func(ctx context.Context, query string) ([]ContextHint, error)
-	AuditSpool      *AuditSpool
+	OnAudit            func(ctx context.Context, ev contracts.AuditEvent)
+	OnAdmission        func(ctx context.Context, adm contracts.Admission) error
+	OnLookupContext    func(ctx context.Context, query string) ([]ContextHint, error)
+	OnFetchContextPack func(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error)
+	AuditSpool         *AuditSpool
 }
 
 var ticketRefRe = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
@@ -170,7 +172,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 
 	switch req.Event {
 	case hookwire.EventSessionStart:
-		resp = e.handleSessionStart(sess)
+		resp = e.handleSessionStart(ctx, sess)
 	case hookwire.EventBeforeTurn:
 		resp = e.handleBeforeTurn(ctx, sess, req)
 	case hookwire.EventPreTool:
@@ -296,48 +298,72 @@ func (e *Engine) consumePendingAction(sessionID, toolCallID, toolName string) st
 	return ""
 }
 
-func (e *Engine) handleSessionStart(sess *SessionBinding) hookwire.Response {
+func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) hookwire.Response {
 	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
-			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx worktree prepare --phase implement --spec <slug>`",
+			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx worktree phase implement --dir . --spec <change>` or `ctx worktree prepare --phase implement --spec <slug>`",
 		}
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot)
-	if sess.SpecSlug != "" {
-		fmt.Fprintf(&b, " Pinned spec: %s (sha256=%s, see `.context/spec.md`).", sess.SpecSlug, shortSHA(sess.SpecSHA256))
-	}
-	if tasks := readOpenTasksSummary(sess.WorktreeRoot, 8); len(tasks) > 0 {
-		b.WriteString("\nOpen tasks:\n")
-		for _, t := range tasks {
-			fmt.Fprintf(&b, "  %s\n", t)
-		}
-	}
-	if mats := listMaterializedContextFiles(sess.WorktreeRoot, 8); len(mats) > 0 {
-		fmt.Fprintf(&b, "\nMaterialized `.context/materials/`: %s", strings.Join(mats, ", "))
-	}
-	if sess.Phase == contracts.PhaseSpec {
-		if caps := listExistingCapabilities(sess.WorktreeRoot, 16); len(caps) > 0 {
-			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
-		}
-	}
-	b.WriteString("\nMCP tools: sdd-control-plane (sdd_get_spec, sdd_search_context, sdd_get_context_pack, sdd_list_decisions, sdd_propose_note) & openviking (find, search, read, tree).")
-	msg := b.String()
-	if len(msg) > 1800 {
-		msg = truncateUTF8(msg, 1780)
-	}
+	e.ensureSessionMaterials(ctx, sess)
+	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
+	fp := guidanceFingerprint(sess, activeChanges)
+	e.mu.Lock()
+	sess.LastGuidedFingerprint = fp
+	e.mu.Unlock()
+
+	msg := buildGuidanceBlock(ctx, sess, activeChanges)
 	return hookwire.Response{
 		Decision:      hookwire.DecisionAllow,
 		InjectContext: msg,
 	}
 }
 
+func (e *Engine) ensureSessionMaterials(ctx context.Context, sess *SessionBinding) {
+	if e.cb.OnFetchContextPack == nil || sess == nil || sess.WorktreeRoot == "" {
+		return
+	}
+	briefPath := filepath.Join(sess.WorktreeRoot, ".context", "brief.md")
+	_, briefErr := os.Stat(briefPath)
+	existingMats := listMaterializedContextFiles(sess.WorktreeRoot, 1)
+	if briefErr == nil && len(existingMats) > 0 {
+		return
+	}
+	syncCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	materials, err := e.cb.OnFetchContextPack(syncCtx, *sess)
+	if err != nil || len(materials) == 0 {
+		return
+	}
+	specBody := ""
+	if raw, err := os.ReadFile(filepath.Join(sess.WorktreeRoot, ".context", "spec.md")); err == nil {
+		specBody = string(raw)
+	}
+	_, _ = MaterializeContext(BriefInput{
+		WorktreeRoot: sess.WorktreeRoot,
+		SessionID:    sess.SessionID,
+		Phase:        sess.Phase,
+		SpecSlug:     sess.SpecSlug,
+		SpecTitle:    sess.SpecTitle,
+		SpecSHA256:   sess.SpecSHA256,
+		SpecBody:     specBody,
+		SpecDrifted:  sess.SpecDrifted,
+		LatestSeq:    sess.LastSeenSeq,
+		TaskKey:      sess.TaskKey,
+		TaskTitle:    sess.TaskTitle,
+		TaskRepoName: sess.TaskRepoName,
+		TaskRepoRole: sess.TaskRepoRole,
+		TaskDocPath:  sess.TaskDocPath,
+		TaskURI:      sess.TaskURI,
+		Materials:    materials,
+	})
+}
+
 func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
 	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
-			Reason:   "SDD implement phase requires an approved spec binding before invoking the model",
+			Reason:   "SDD implement phase requires an approved spec binding before invoking the model; run `ctx worktree phase implement --dir . --spec <change>`",
 		}
 	}
 	if findings := e.scanner.DetectSecrets(req.Prompt); len(findings) > 0 {
@@ -347,14 +373,32 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 		}
 	}
 
+	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
+	fp := guidanceFingerprint(sess, activeChanges)
+
 	e.mu.Lock()
 	sess.StopRetries = 0
 	delta := sess.PendingDelta
 	sess.PendingDelta = ""
 	drifted := sess.SpecDrifted
+	needFullGuidance := sess.LastGuidedFingerprint != fp
+	if needFullGuidance {
+		sess.LastGuidedFingerprint = fp
+	}
 	e.mu.Unlock()
 
 	var parts []string
+	if needFullGuidance {
+		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges))
+	} else {
+		specLabel := sess.SpecSlug
+		if specLabel == "" {
+			specLabel = "none"
+		}
+		openTasks := readOpenTasksSummary(sess.WorktreeRoot, 1)
+		nextHint := deriveNextStepHint(sess, activeChanges, len(openTasks))
+		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, next=%s] (follow sdd-harness skill; report observed status & check results)", sess.Phase, specLabel, nextHint))
+	}
 	if drifted {
 		parts = append(parts, "SPEC DRIFT: pinned spec has a newer revision in control-plane. Inspect `.context/spec.md` before finishing.")
 	}
@@ -373,6 +417,108 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 		Decision:      hookwire.DecisionAllow,
 		InjectContext: strings.Join(parts, "\n"),
 	}
+}
+
+func listActiveOpenSpecChanges(worktreeRoot string) []string {
+	if worktreeRoot == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(worktreeRoot, "openspec", "changes"))
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != "archive" && !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func guidanceFingerprint(sess *SessionBinding, activeChanges []string) string {
+	return fmt.Sprintf("%s|%s|%s|%v|%v|%d|%s",
+		sess.Phase,
+		sess.SpecSlug,
+		shortSHA(sess.SpecSHA256),
+		sess.SpecApproved,
+		sess.SpecDrifted,
+		sess.LastSeenSeq,
+		strings.Join(activeChanges, ","),
+	)
+}
+
+func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksCount int) string {
+	switch sess.Phase {
+	case contracts.PhaseSpec:
+		switch len(activeChanges) {
+		case 0:
+			return "ctx start <slug>"
+		case 1:
+			return fmt.Sprintf("ctx spec validate --dir . -> approval -> ctx worktree phase implement --dir . --spec %s", activeChanges[0])
+		default:
+			return fmt.Sprintf("choose active change (%s) and run ctx worktree phase implement --dir . --spec <change>", strings.Join(activeChanges, ", "))
+		}
+	case contracts.PhaseImplement:
+		if openTasksCount > 0 {
+			return "implement open tasks in tasks.md and run verification checks"
+		}
+		if sess.SpecSlug != "" {
+			return fmt.Sprintf("run verification checks -> approval -> ctx spec archive %s --dir .", sess.SpecSlug)
+		}
+		return "run verification checks before stopping"
+	case contracts.PhaseReview:
+		return "read-only review; switch phase via ctx worktree phase if edits are required"
+	default:
+		return "ctx next --dir . --no-auto-d"
+	}
+}
+
+func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string) string {
+	var b strings.Builder
+	gitCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	snap, gitErr := InspectGit(gitCtx, sess.WorktreeRoot)
+	cancel()
+
+	if gitErr == nil && snap != nil {
+		gitState := "clean"
+		if snap.HasChanges {
+			gitState = "dirty"
+		}
+		fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s, branch=%s, git=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot, snap.Branch, gitState)
+	} else {
+		fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot)
+	}
+	if sess.SpecSlug != "" {
+		fmt.Fprintf(&b, " Pinned spec: %s (approved=%v, sha256=%s, see `.context/spec.md`).", sess.SpecSlug, sess.SpecApproved, shortSHA(sess.SpecSHA256))
+	}
+	if len(activeChanges) > 0 {
+		fmt.Fprintf(&b, "\nActive OpenSpec changes: %s", strings.Join(activeChanges, ", "))
+	}
+	tasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
+	fmt.Fprintf(&b, "\nNext step: %s", deriveNextStepHint(sess, activeChanges, len(tasks)))
+	if len(tasks) > 0 {
+		b.WriteString("\nOpen tasks:\n")
+		for _, t := range tasks {
+			fmt.Fprintf(&b, "  %s\n", t)
+		}
+	}
+	if mats := listMaterializedContextFiles(sess.WorktreeRoot, 8); len(mats) > 0 {
+		fmt.Fprintf(&b, "\nMaterialized `.context/materials/` (%d): %s", len(mats), strings.Join(mats, ", "))
+	}
+	if sess.Phase == contracts.PhaseSpec {
+		if caps := listExistingCapabilities(sess.WorktreeRoot, 16); len(caps) > 0 {
+			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
+		}
+	}
+	b.WriteString("\nMCP tools: sdd-control-plane (sdd_get_spec, sdd_search_context, sdd_get_context_pack, sdd_list_decisions, sdd_propose_note) & openviking (find, search, read, tree).")
+	b.WriteString("\nMANDATORY: Follow the sdd-harness skill; never bypass SDD phase gates; report observed status (worktree, branch, phase, spec, materials, next step) on session start or phase change, and report actual verification commands and results when finishing.")
+	msg := b.String()
+	if len(msg) > 1800 {
+		msg = truncateUTF8(msg, 1780)
+	}
+	return msg
 }
 
 func (e *Engine) lookupPromptTickets(ctx context.Context, prompt string) string {

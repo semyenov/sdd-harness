@@ -1,17 +1,184 @@
+diff --git a/internal/acp/server/runtime.go b/internal/acp/server/runtime.go
+index 2222af8..1b5bdad 100644
+--- a/internal/acp/server/runtime.go
++++ b/internal/acp/server/runtime.go
+@@ -499,9 +499,10 @@ func buildSessionResources(rt RuntimeConfig, cfg config.Config, turn PromptTurn,
+ 	afterCBs = append(afterCBs, lsp.BuildLSPAfterToolCallback(lspMgr))
+ 
+ 	// Inject image bytes (screenshots) as visible InlineData parts for the model.
+-	beforeModelCBs := []llmagent.BeforeModelCallback{
++	beforeModelCBs := append(
++		extension.BuildBeforeTurnCallbacks(hooks),
+ 		extension.BuildReadImageCallback(sandbox, providerName),
+-	}
++	)
+ 
+ 	// Fold the after-tool chain into the single callback ADK runs. ADK's
+ 	// Flow.invokeAfterToolCallbacks returns at the first callback that yields a
+diff --git a/internal/cli/cli.go b/internal/cli/cli.go
+index a63c771..9d625bd 100644
+--- a/internal/cli/cli.go
++++ b/internal/cli/cli.go
+@@ -833,6 +833,7 @@ func runNonInteractive(
+ 	beforeCBs = append(beforeCBs, tracingBefore...)
+ 	afterCBs = append(afterCBs, tracingAfter...)
+ 	llmBefore, llmAfter := extension.BuildLLMTracingCallbacks(info.Provider)
++	llmBefore = append(llmBefore, extension.BuildBeforeTurnCallbacks(hooks)...)
+ 	llmBefore = append(llmBefore, extension.BuildReadImageCallback(runtime.sandbox, info.Provider))
+ 
+ 	lspMgr := lsp.NewManager(nil)
+diff --git a/internal/cli/interactive.go b/internal/cli/interactive.go
+index fd922aa..0ce3eff 100644
+--- a/internal/cli/interactive.go
++++ b/internal/cli/interactive.go
+@@ -644,6 +644,7 @@ func buildDeferredCallbacks(
+ 
+ 	// LLM tracing: before/after model callbacks emit spans per LLM invocation.
+ 	llmBefore, llmAfter := extension.BuildLLMTracingCallbacks(providerName)
++	llmBefore = append(llmBefore, extension.BuildBeforeTurnCallbacks(hooks)...)
+ 
+ 	// Inject image bytes (screenshots) as visible InlineData parts for the model.
+ 	llmBefore = append(llmBefore, extension.BuildReadImageCallback(sandbox, providerName))
+diff --git a/internal/extension/hooks.go b/internal/extension/hooks.go
+index 2dcd9b0..0b51a2a 100644
 --- a/internal/extension/hooks.go
 +++ b/internal/extension/hooks.go
-@@ -6,8 +6,10 @@ import (
+@@ -6,9 +6,13 @@ import (
  	"bytes"
  	"context"
  	"encoding/json"
 +	"errors"
  	"fmt"
  	"log"
++	"os"
 +	"os/exec"
  	"slices"
++	"strings"
  	"sync"
  	"sync/atomic"
-@@ -150,7 +152,11 @@ func BuildBeforeToolCallbacks(hooks []HookConfig) []llmagent.BeforeToolCallback
+ 	"time"
+@@ -21,6 +25,7 @@ import (
+ 	"google.golang.org/adk/v2/agent/llmagent"
+ 	"google.golang.org/adk/v2/model"
+ 	"google.golang.org/adk/v2/tool"
++	"google.golang.org/genai"
+ 
+ 	"github.com/dimetron/pi-go/internal/otel"
+ 	"github.com/dimetron/pi-go/internal/procs"
+@@ -136,6 +141,112 @@ func hookLogf(format string, args ...any) {
+ 	log.Print(msg)
+ }
+ 
++// BuildBeforeTurnCallbacks converts HookConfigs with event "before_turn" into
++// ADK BeforeModelCallback functions that fail closed on exit code 2 and inject
++// non-empty stdout into SystemInstruction on exit code 0.
++func BuildBeforeTurnCallbacks(hooks []HookConfig) []llmagent.BeforeModelCallback {
++	var cbs []llmagent.BeforeModelCallback
++	for _, h := range hooks {
++		if h.Event != "before_turn" {
++			continue
++		}
++		hook := h
++		cbs = append(cbs, func(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
++			prompt, ok := extractUserTurnPrompt(req)
++			if !ok {
++				return nil, nil
++			}
++			cwd, _ := os.Getwd()
++			stdout, stderr, err := runLifecycleHookWithOutput(ctx, hook, "before_turn", map[string]any{
++				"cwd":    cwd,
++				"prompt": prompt,
++			})
++			if err != nil {
++				var exitErr *exec.ExitError
++				if errors.As(err, &exitErr) && exitErr.ExitCode() == 2 {
++					reason := strings.TrimSpace(stderr)
++					if reason == "" {
++						reason = err.Error()
++					}
++					return nil, fmt.Errorf("blocked by before_turn hook: %s", reason)
++				}
++				hookLogf("before_turn hook %q failed: %v", hook.Command, err)
++				return nil, nil
++			}
++			injected := strings.TrimSpace(stdout)
++			if injected != "" && injected != "{}" {
++				appendSystemInstruction(req, injected)
++			}
++			return nil, nil
++		})
++	}
++	return cbs
++}
++
++func extractUserTurnPrompt(req *model.LLMRequest) (string, bool) {
++	if req == nil || len(req.Contents) == 0 {
++		return "", false
++	}
++	last := req.Contents[len(req.Contents)-1]
++	if last == nil || last.Role != "user" {
++		return "", false
++	}
++	var parts []string
++	for _, p := range last.Parts {
++		if p == nil {
++			continue
++		}
++		if p.FunctionResponse != nil {
++			return "", false
++		}
++		if t := strings.TrimSpace(p.Text); t != "" {
++			parts = append(parts, t)
++		}
++	}
++	if len(parts) == 0 {
++		return "", false
++	}
++	return strings.Join(parts, "\n"), true
++}
++
++func appendSystemInstruction(req *model.LLMRequest, text string) {
++	if req == nil || text == "" {
++		return
++	}
++	if req.Config == nil {
++		req.Config = &genai.GenerateContentConfig{}
++	}
++	if req.Config.SystemInstruction == nil {
++		req.Config.SystemInstruction = &genai.Content{Role: "system"}
++	}
++	req.Config.SystemInstruction.Parts = append(req.Config.SystemInstruction.Parts, genai.NewPartFromText(text))
++}
++
++func runLifecycleHookWithOutput(ctx context.Context, hook HookConfig, event string, data map[string]any) (string, string, error) {
++	hookCtx, cancel := context.WithTimeout(ctx, hook.timeout())
++	defer cancel()
++
++	cmd := procs.CommandContext(hookCtx, "sh", "-c", hook.Command)
++	input := map[string]any{
++		"event": event,
++		"data":  data,
++	}
++	jsonBytes, err := json.Marshal(input)
++	if err != nil {
++		return "", "", fmt.Errorf("marshaling hook input: %w", err)
++	}
++	cmd.Stdin = bytes.NewReader(jsonBytes)
++
++	var stdout, stderr bytes.Buffer
++	cmd.Stdout = &stdout
++	cmd.Stderr = &stderr
++
++	if err := cmd.Run(); err != nil {
++		return stdout.String(), stderr.String(), fmt.Errorf("command %q: %w (stderr: %s)", hook.Command, err, stderr.String())
++	}
++	return stdout.String(), stderr.String(), nil
++}
++
+ // BuildBeforeToolCallbacks converts HookConfigs with event "before_tool" into
+ // ADK BeforeToolCallback functions.
+ func BuildBeforeToolCallbacks(hooks []HookConfig) []llmagent.BeforeToolCallback {
+@@ -150,8 +261,12 @@ func BuildBeforeToolCallbacks(hooks []HookConfig) []llmagent.BeforeToolCallback
  				return nil, nil
  			}
  			if err := runHookCommand(ctx, hook, t.Name(), args); err != nil {

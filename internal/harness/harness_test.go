@@ -599,3 +599,104 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 		}
 	}
 }
+
+func TestBeforeTurnGuidanceDeduplicationActionablePolicyAndSessionSync(t *testing.T) {
+	root := initTempGitRepo(t)
+	changeDir := filepath.Join(root, "openspec", "changes", "demo-change")
+	if err := os.MkdirAll(filepath.Join(changeDir, "specs", "demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("- [ ] 1. Implement feature\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	syncCalls := 0
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		OnFetchContextPack: func(_ context.Context, _ harness.SessionBinding) ([]harness.ContextMaterial, error) {
+			syncCalls++
+			return []harness.ContextMaterial{
+				{
+					Ref:       "mat-sync-1",
+					Title:     "Team Runbook",
+					Source:    "confirmed (semantic)",
+					VikingURI: "viking://resources/git/runbook.md",
+					SHA256:    "1111222233334444",
+					Body:      "runbook content",
+				},
+			}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-guide",
+		ActorID:      "dev-1",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "demo-change",
+	})
+
+	// 1. BeforeTurn без предшествующего SessionStart инжектирует полный SDD-контракт.
+	turn1 := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentCodex,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "что делаем дальше?",
+	})
+	if turn1.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected turn1 allow, got %+v", turn1)
+	}
+	for _, want := range []string{"SDD harness active", "Next step:", "MANDATORY:", "demo-change", "ctx worktree phase implement"} {
+		if !strings.Contains(turn1.InjectContext, want) {
+			t.Fatalf("expected %q in first BeforeTurn guidance, got:\n%s", want, turn1.InjectContext)
+		}
+	}
+
+	// 2. Повторный BeforeTurn без смены состояния возвращает компактный однострочный якорь.
+	turn2 := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentCodex,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "продолжай",
+	})
+	if !strings.HasPrefix(turn2.InjectContext, "SDD[phase=spec,") || strings.Contains(turn2.InjectContext, "MANDATORY:") {
+		t.Fatalf("expected compact anchor on repeat BeforeTurn, got:\n%s", turn2.InjectContext)
+	}
+
+	// 3. Отказ PreToolUse в фазе spec направляет на ctx spec validate и ctx worktree phase implement.
+	denyResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentAgy,
+		Event:    hookwire.EventPreTool,
+		CWD:      root,
+		ToolName: "write_file",
+		ToolArgs: map[string]any{"path": filepath.Join(root, "internal", "app.go")},
+	})
+	if denyResp.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected PreToolUse deny in spec phase, got %+v", denyResp)
+	}
+	for _, want := range []string{"ctx spec validate", "ctx worktree phase implement"} {
+		if !strings.Contains(denyResp.Reason, want) {
+			t.Fatalf("expected actionable guidance %q in deny reason, got %q", want, denyResp.Reason)
+		}
+	}
+
+	// 4. SessionStart с пустым .context/materials/ автоматически синхронизирует материалы из OnFetchContextPack.
+	startResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentAgy,
+		Event: hookwire.EventSessionStart,
+		CWD:   root,
+	})
+	if startResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected SessionStart allow, got %+v", startResp)
+	}
+	if syncCalls != 1 {
+		t.Fatalf("expected 1 context sync call on SessionStart, got %d", syncCalls)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".context", "materials", "01-team-runbook.md")); err != nil {
+		t.Fatalf("expected SessionStart to materialize 01-team-runbook.md: %v", err)
+	}
+	if !strings.Contains(startResp.InjectContext, "01-team-runbook.md") {
+		t.Fatalf("expected materialized file in SessionStart InjectContext, got:\n%s", startResp.InjectContext)
+	}
+}

@@ -386,6 +386,9 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		if err != nil || !strings.Contains(string(raw), "/mcp") {
 			t.Fatalf("expected MCP config in %s, err=%v body=%q", rel, err, string(raw))
 		}
+		if rel == ".pi-go/config.json" && !strings.Contains(string(raw), "--agent=pigo --event=before_turn") {
+			t.Fatalf("expected before_turn hook in %s, got:\n%s", rel, string(raw))
+		}
 	}
 	// SyncWorktreeContext наполняет .context/materials/ из пакета контекста control-plane.
 	if _, err := ctxclient.SyncWorktreeContext(ctx, cl, res.TargetDir, "auth"); err != nil {

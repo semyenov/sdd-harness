@@ -251,6 +251,7 @@ func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 				}
 			}
 			cfg["hooks"] = append(hooks,
+				map[string]any{"event": "before_turn", "command": hookCmd("before_turn"), "timeout": 15},
 				map[string]any{"event": "before_tool", "command": hookCmd("before_tool"), "timeout": 15},
 				map[string]any{"event": "after_tool", "command": hookCmd("after_tool"), "timeout": 15},
 				map[string]any{"event": "turn_complete", "command": hookCmd("turn_complete"), "timeout": 120},

@@ -91,6 +91,9 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 		OnLookupContext: func(ctx context.Context, query string) ([]ContextHint, error) {
 			return d.lookupContextHints(ctx, query)
 		},
+		OnFetchContextPack: func(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error) {
+			return d.fetchContextPack(ctx, sess)
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -369,6 +372,102 @@ func (d *Daemon) lookupContextHints(ctx context.Context, query string) ([]Contex
 		return nil, err
 	}
 	return out.Hits, nil
+}
+
+func (d *Daemon) fetchContextPack(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error) {
+	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
+		return nil, nil
+	}
+	query := buildContextPackQuery(sess)
+	if query == "" && strings.TrimSpace(sess.SpecSlug) == "" {
+		return nil, nil
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	body, err := json.Marshal(map[string]any{
+		"query":     query,
+		"spec_slug": strings.TrimSpace(sess.SpecSlug),
+		"limit":     8,
+		"max_bytes": 65536,
+	})
+	if err != nil {
+		return nil, err
+	}
+	endpoint := strings.TrimRight(d.cfg.ControlPlaneURL, "/") + "/api/v1/context-pack"
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if d.cfg.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
+	}
+	resp, err := d.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("fetch context pack HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		Materials []struct {
+			MaterialID string `json:"material_id"`
+			Title      string `json:"title"`
+			Zone       string `json:"zone"`
+			Reason     string `json:"reason"`
+			VikingURI  string `json:"viking_uri"`
+			BlobSHA256 string `json:"blob_sha256"`
+			BodyText   string `json:"body_text"`
+		} `json:"materials"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	if len(out.Materials) == 0 {
+		return nil, nil
+	}
+	mats := make([]ContextMaterial, 0, len(out.Materials))
+	for _, m := range out.Materials {
+		mats = append(mats, ContextMaterial{
+			Ref:       m.MaterialID,
+			Title:     m.Title,
+			Source:    fmt.Sprintf("%s (%s)", m.Zone, m.Reason),
+			VikingURI: m.VikingURI,
+			SHA256:    m.BlobSHA256,
+			Body:      m.BodyText,
+		})
+	}
+	return mats, nil
+}
+
+func buildContextPackQuery(sess SessionBinding) string {
+	var parts []string
+	if s := strings.TrimSpace(sess.SpecSlug); s != "" {
+		parts = append(parts, s)
+	}
+	if s := strings.TrimSpace(sess.SpecTitle); s != "" && !strings.EqualFold(s, sess.SpecSlug) {
+		parts = append(parts, s)
+	}
+	if s := strings.TrimSpace(sess.TaskTitle); s != "" {
+		parts = append(parts, s)
+	}
+	for _, name := range listActiveOpenSpecChanges(sess.WorktreeRoot) {
+		raw, err := os.ReadFile(filepath.Join(sess.WorktreeRoot, "openspec", "changes", name, "proposal.md"))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSpace(strings.TrimLeft(line, "#"))
+			if line != "" {
+				parts = append(parts, line)
+				break
+			}
+		}
+		break
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
 }
 
 func (d *Daemon) seqPath() string {

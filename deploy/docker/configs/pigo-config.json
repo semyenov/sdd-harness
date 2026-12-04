@@ -1,6 +1,11 @@
 {
   "hooks": [
     {
+      "event": "before_turn",
+      "command": "/usr/local/bin/harness-hook --agent=pigo --event=before_turn",
+      "timeout": 15
+    },
+    {
       "event": "before_tool",
       "command": "/usr/local/bin/harness-hook --agent=pigo --event=before_tool",
       "timeout": 15
