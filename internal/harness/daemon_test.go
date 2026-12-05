@@ -118,7 +118,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 	})
 
 	// Дождаться, пока harnessd материализует обновленный .context/brief.md с предупреждением SPEC DRIFT.
-	briefPath := filepath.Join(worktree, ".context", "brief.md")
+	briefPath := filepath.Join(worktree, ".ctx", "brief.md")
 	var briefText string
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -218,7 +218,7 @@ func TestDaemonSSEContextSyncUpdatesAndPreservesMaterials(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("ApplyEventEffectsDurably online: %v", err)
 	}
-	syncedFile := filepath.Join(worktree, ".context", "materials", "01-synced-architecture.md")
+	syncedFile := filepath.Join(worktree, ".ctx", "materials", "01-synced-architecture.md")
 	if _, err := os.Stat(syncedFile); err != nil {
 		t.Fatalf("expected synced material %s: %v", syncedFile, err)
 	}
@@ -235,7 +235,7 @@ func TestDaemonSSEContextSyncUpdatesAndPreservesMaterials(t *testing.T) {
 	if _, err := os.Stat(syncedFile); err != nil {
 		t.Fatalf("expected existing material %s to be preserved when control-plane fails: %v", syncedFile, err)
 	}
-	briefRaw, err := os.ReadFile(filepath.Join(worktree, ".context", "brief.md"))
+	briefRaw, err := os.ReadFile(filepath.Join(worktree, ".ctx", "brief.md"))
 	if err != nil {
 		t.Fatalf("read brief.md: %v", err)
 	}

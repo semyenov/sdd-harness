@@ -226,8 +226,8 @@ func TestDaemonDurableSSECursorCrashIdempotencyAndRecoveryInstall(t *testing.T) 
 	if d.Cursor().Cursor != 0 {
 		t.Fatalf("cursor must not advance when checkpoint fails, got %d", d.Cursor().Cursor)
 	}
-	if _, err := os.Stat(filepath.Join(workDir, ".context", "brief.md")); err != nil {
-		t.Fatalf("expected idempotent effect (.context/brief.md) to be materialized before checkpoint: %v", err)
+	if _, err := os.Stat(filepath.Join(workDir, ".ctx", "brief.md")); err != nil {
+		t.Fatalf("expected idempotent effect (.ctx/brief.md) to be materialized before checkpoint: %v", err)
 	}
 
 	// Сбросить хук сбоя и повторить воспроизведение -> курсор продвигается до 2.

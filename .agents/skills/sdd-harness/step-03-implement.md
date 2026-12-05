@@ -11,8 +11,8 @@
 
 ### 1. Подготовка и контекст
 
-1. Проверьте, что `<wt>` находится в `phase=implement` с утвержденной привязкой `<slug>` (`.context/brief.md` и `.context/spec.md`).
-2. Прочитайте релевантные файлы из `.context/materials/` (при необходимости доберите контекст через `ctx agent pack "<запрос>" --full`, `ctx agent search "<запрос>"` или `ctx agent spec get <slug>`).
+1. Проверьте через `ctx agent brief --dir <wt>`, что `<wt>` находится в `phase=implement` с утвержденной привязкой `<slug>`.
+2. При необходимости подтяните дополнительный командный контекст через `ctx agent pack "<запрос>" --full`, `ctx agent search "<запрос>"`, `ctx agent spec get <slug>` или `ctx agent proposal list --status approved`.
 3. Запомните `baseline_commit = $(git -C <wt> rev-parse HEAD)`.
 
 ### 2. Последовательная реализация задач
@@ -43,7 +43,7 @@
      ```bash
      ctx agent spec repin <slug> --dir <wt>
      ```
-     (Команда обновит `SpecSHA256` в `.context/session.json` и `.context/spec.md`, сохранив `.context/materials/`, и снимет блокировку `local_spec_changed_blocks_admission` на `Stop`.)
+     (Команда обновит закрепленный `SpecSHA256` в `.ctx/session.json` и снимет блокировку `local_spec_changed_blocks_admission` на `Stop`.)
    - Повторно прогоните верификацию (`ctx agent check --dir <wt>`).
 
 ### 4. Проверка завершения перед ревью

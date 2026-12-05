@@ -181,7 +181,7 @@ func worktreeBriefDrifted(workDir string, session *harness.SessionBinding) (exis
 	if session != nil && session.SpecDrifted {
 		drifted = true
 	}
-	raw, err := os.ReadFile(filepath.Join(workDir, ".context", "brief.md"))
+	raw, err := os.ReadFile(harness.StateFilePath(workDir, "brief.md"))
 	if err != nil {
 		return false, drifted
 	}

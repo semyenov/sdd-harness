@@ -127,12 +127,12 @@ func RunChecks(ctx context.Context, worktreeRoot string, plan *contracts.ChecksP
 	return results, true
 }
 
-// WriteAdmission сохраняет .context/admission.json внутри worktree.
+// WriteAdmission сохраняет .ctx/admission.json внутри worktree.
 func WriteAdmission(worktreeRoot string, adm contracts.Admission) (string, error) {
-	if err := EnsureGitExclude(worktreeRoot, ".context/"); err != nil {
+	if err := EnsureGitExclude(worktreeRoot, StateDirName+"/"); err != nil {
 		return "", err
 	}
-	ctxDir := filepath.Join(worktreeRoot, ".context")
+	ctxDir := filepath.Join(worktreeRoot, StateDirName)
 	if err := os.MkdirAll(ctxDir, 0o755); err != nil {
 		return "", err
 	}

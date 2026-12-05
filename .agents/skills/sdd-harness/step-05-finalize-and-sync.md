@@ -4,7 +4,7 @@
 
 - Никаких `git push` без отдельного явного запроса пользователя.
 - Никогда не используйте `git add -A` или `git add .` -- индексируйте только точные пути.
-- Никогда не коммитьте `.context/`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.codex/`, `.pi-go/` и секреты.
+- Никогда не коммитьте `.ctx/`, `.context/`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.codex/`, `.pi-go/` и секреты.
 - Показывайте только фактически выполненные команды проверок и их реальные результаты.
 
 ## Инструкции
@@ -39,13 +39,13 @@
    ```bash
    ctx agent finish <slug> --dir <wt>
    ```
-   (Команда проверит отсутствие `LOCAL SPEC CHANGED`, перенесет изменение в `openspec/changes/archive/`, вольет дельты в `openspec/specs/`, сбросит привязку сессии с сохранением `.context/materials/` и прогонит `openspec validate`.)
+   (Команда проверит отсутствие `LOCAL SPEC CHANGED`, перенесет изменение в `openspec/changes/archive/`, вольет дельты в `openspec/specs/`, сбросит привязку сессии в `.ctx/session.json` и прогонит `openspec validate`.)
 3. Проверьте `git -C <wt> status --short`, проиндексируйте **только точные пути** (`git -C <wt> add <path1> <path2> ...`) и создайте коммит в формате Conventional Commits без атрибуции ассистента и без эмодзи.
 4. **Если выбран `[A]` (слияние в `main`, синхронизация и уборка):**
    ```bash
    ctx agent finish <slug> --dir <wt> --merge --cleanup
    ```
-   (Команда безопасно сольет чистую ветку `feat/<slug>` в чистый `main`, запустит `POST /api/v1/sources/sync`, обновит `.context/` основного worktree и удалит чистый связанный worktree и слитую ветку.)
+   (Команда безопасно сольет чистую ветку `feat/<slug>` в чистый `main`, запустит `POST /api/v1/sources/sync` и удалит чистый связанный worktree и слитую ветку.)
 5. Если в ходе задачи появились важные архитектурные решения или отложенные заметки для команды -- предложите их через `ctx agent proposal create --kind decision --title "..." --body "..."` (на утверждение человеку).
 
 ### 4. Итоговый ответ

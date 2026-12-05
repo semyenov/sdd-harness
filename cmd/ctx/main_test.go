@@ -408,7 +408,7 @@ func TestCLISpecRepinArchiveSyncAndWorktreeSync(t *testing.T) {
 	if afterSess.SpecSHA256 == beforeSess.SpecSHA256 || !afterSess.SpecApproved {
 		t.Fatalf("expected new approved SpecSHA256 after repin, before=%q after=%+v", beforeSess.SpecSHA256, afterSess)
 	}
-	if _, err := os.Stat(filepath.Join(repo, ".context", "materials", "01-team-guide.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(repo, ".ctx", "materials", "01-team-guide.md")); err != nil {
 		t.Fatalf("expected materials preserved after repin: %v", err)
 	}
 
@@ -438,11 +438,11 @@ func TestCLISpecRepinArchiveSyncAndWorktreeSync(t *testing.T) {
 	if syncCalls != 1 {
 		t.Fatalf("expected 1 POST /api/v1/sources/sync call on archive, got %d", syncCalls)
 	}
-	if _, err := os.Stat(filepath.Join(repo, ".context", "materials", "01-team-guide.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(repo, ".ctx", "materials", "01-team-guide.md")); err != nil {
 		t.Fatalf("expected materials preserved after archive: %v", err)
 	}
 
-	// ctx worktree sync должен обновить .context/materials/ из control-plane.
+	// ctx worktree sync должен обновить .ctx/materials/ из control-plane.
 	stdout.Reset()
 	stderr.Reset()
 	if err := runCLI([]string{"--url", srv.URL, "worktree", "sync", "--dir", repo}, nil, &stdout, &stderr); err != nil {
@@ -451,7 +451,7 @@ func TestCLISpecRepinArchiveSyncAndWorktreeSync(t *testing.T) {
 	if packCalls != 1 {
 		t.Fatalf("expected 1 POST /api/v1/context/pack call on worktree sync, got %d", packCalls)
 	}
-	if _, err := os.Stat(filepath.Join(repo, ".context", "materials", "01-synced-note.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(repo, ".ctx", "materials", "01-synced-note.md")); err != nil {
 		t.Fatalf("expected synced note materialized by ctx worktree sync: %v", err)
 	}
 }
@@ -817,7 +817,7 @@ func TestCLIHumanSimplifiedVerbsGoStatusApproveRejectSyncSearchWebAndDone(t *tes
 	if err := runCLI([]string{"--url", srv.URL, "sync", "--dir", repo}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx sync failed: %v\nstderr=%s", err, stderr.String())
 	}
-	if syncCalls != 1 || !strings.Contains(stdout.String(), "Локальный .context/ обновлен") {
+	if syncCalls != 1 || !strings.Contains(stdout.String(), "Локальный .ctx/ обновлен") {
 		t.Fatalf("expected unified sync + local refresh, syncCalls=%d out=%s", syncCalls, stdout.String())
 	}
 

@@ -264,6 +264,7 @@ func TestPreflightBlocksUnsafeDiscoveryFallbackMissingBinAndPigoCallbacks(t *tes
 	}
 
 	// 1. Отсутствие session.json (автообнаружение без явной привязки) ОБЯЗАНО блокировать запуск.
+	_ = os.Remove(filepath.Join(task.WorkDir, ".ctx", "session.json"))
 	_ = os.Remove(filepath.Join(task.WorkDir, ".context", "session.json"))
 	fakeLookPath := func(name string) (string, error) {
 		switch name {
@@ -319,7 +320,7 @@ func TestPreflightBlocksUnsafeDiscoveryFallbackMissingBinAndPigoCallbacks(t *tes
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(task.WorkDir, ".context", "brief.md"), []byte("# Brief\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(task.WorkDir, ".ctx", "brief.md"), []byte("# Brief\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -367,7 +368,7 @@ func TestLocalClientHandoffTerminalRestoreAndOriginRefreshOnExitAndFailure(t *te
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(taskA.WorkDir, ".context", "brief.md"), []byte("# Brief A\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskA.WorkDir, ".ctx", "brief.md"), []byte("# Brief A\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

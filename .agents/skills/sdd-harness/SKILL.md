@@ -57,7 +57,7 @@ description: Пошаговый навык (step-file архитектура) д
 ### Команды агента (`ctx agent ...`)
 
 - **Брифинг и контекст (read-only):**
-  - `ctx agent brief [--dir .] [--json]` -- единый брифинг (worktree, ветка, `behind_main`, чистота, фаза, спек/дрейф, задачи, `.context/materials/`, шаг навыка, здоровье `control-plane`/`OpenViking`, Web Portal URL).
+  - `ctx agent brief [--dir .] [--json]` -- единый брифинг (worktree, ветка, `behind_main`, чистота, фаза, спек/дрейф, задачи, шаг навыка, здоровье `control-plane`/`OpenViking`, Web Portal URL).
   - `ctx agent pack "<запрос>" [--spec <slug>] [--limit 8] [--full]` -- гибридный пакет контекста (PostgreSQL + решения + OpenViking).
   - `ctx agent search "<запрос>" [--zone confirmed|team] [--limit 10]` -- компактный поиск по базе знаний.
   - `ctx agent spec list` / `ctx agent spec get <slug>` -- список и текст спецификаций из `control-plane`.
@@ -73,7 +73,7 @@ description: Пошаговый навык (step-file архитектура) д
   - `ctx agent diff [--dir <wt>] [--base <ref>]` -- чистый read-only diff для ревью.
   - `ctx agent proposal create --kind <note|decision|spec_delta> --title "..." --body "..."` -- отправить заметку/решение на ревью команде.
   - `ctx agent finish <slug> --dir <wt> [--merge] [--cleanup]` -- финализация (проверка drift -> архивация -> валидация -> merge в `main` -> sync -> cleanup).
-  - `ctx agent sync [--dir <wt>]` -- синхронизация `control-plane`/OpenViking и локального `.context/`.
+  - `ctx agent sync [--dir <wt>]` -- синхронизация `control-plane`/OpenViking и локального `.ctx/`.
 
 ### Команды строго для человека-оператора (заблокированы для агентов в `PolicyEngine`)
 
@@ -82,7 +82,7 @@ description: Пошаговый навык (step-file архитектура) д
 
 ### Безопасность и типовая диагностика
 
-- Никогда не выводите токены, `.env`, сырой `.context/session.json`, секреты и сырые промпты; не коммитьте `.context/`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.codex/`, `.pi-go/`; никогда не используйте `git add -A` / `git add .` (только точные пути).
+- Никогда не выводите токены, `.env`, сырой `.ctx/session.json`, секреты и сырые промпты; не коммитьте `.ctx/`, `.context/`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.codex/`, `.pi-go/`; никогда не используйте `git add -A` / `git add .` (только точные пути).
 - `harnessd unavailable (fail-closed)` -> проверить `pgrep -fl harnessd` или `launchctl print "gui/$(id -u)/io.sdd-harness.harnessd"` (`make install-local` на macOS).
 - `LOCAL SPEC CHANGED` / `local_spec_changed_blocks_admission` -> `ctx agent spec validate` -> подтверждение человека -> `ctx agent spec repin <slug> --dir <wt>`.
 - `unresolved pre-action audit marker` -> показать пользователю `ctx agent audit`; сверку выполняет человек командой `ctx audit reconcile --reason "..."`.

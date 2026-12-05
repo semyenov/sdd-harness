@@ -94,6 +94,9 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 		OnFetchContextPack: func(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error) {
 			return d.fetchContextPack(ctx, sess)
 		},
+		OnCheckHubUpdates: func(ctx context.Context, sess SessionBinding) (*HubSnapshot, error) {
+			return d.checkHubUpdates(ctx, sess)
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -372,6 +375,77 @@ func (d *Daemon) lookupContextHints(ctx context.Context, query string) ([]Contex
 		return nil, err
 	}
 	return out.Hits, nil
+}
+
+// checkHubUpdates выполняет легкий опрос метаданных control-plane (без эмбеддингов Ollama)
+// для обнаружения новых утвержденных решений и обновленных спецификаций на BeforeTurn.
+func (d *Daemon) checkHubUpdates(ctx context.Context, _ SessionBinding) (*HubSnapshot, error) {
+	base := strings.TrimRight(strings.TrimSpace(d.cfg.ControlPlaneURL), "/")
+	if base == "" {
+		return nil, nil
+	}
+	snap := &HubSnapshot{}
+
+	doGet := func(path string, target any) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+		if err != nil {
+			return err
+		}
+		if d.cfg.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
+		}
+		resp, err := d.http.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return fmt.Errorf("GET %s HTTP %d", path, resp.StatusCode)
+		}
+		return json.NewDecoder(resp.Body).Decode(target)
+	}
+
+	var specsResp struct {
+		Specs []struct {
+			Slug           string `json:"slug"`
+			Status         string `json:"status"`
+			Revision       int64  `json:"revision"`
+			ApprovedSHA256 string `json:"approved_sha256"`
+			CurrentSHA256  string `json:"current_sha256"`
+		} `json:"specs"`
+	}
+	if err := doGet("/api/v1/specs", &specsResp); err != nil {
+		return nil, err
+	}
+	for _, sp := range specsResp.Specs {
+		snap.Specs = append(snap.Specs, HubSpecDigest{
+			Slug:           sp.Slug,
+			Status:         sp.Status,
+			Revision:       sp.Revision,
+			ApprovedSHA256: sp.ApprovedSHA256,
+			CurrentSHA256:  sp.CurrentSHA256,
+		})
+	}
+
+	var propsResp struct {
+		Proposals []struct {
+			ID         string `json:"id"`
+			Kind       string `json:"kind"`
+			Title      string `json:"title"`
+			BlobSHA256 string `json:"blob_sha256"`
+		} `json:"proposals"`
+	}
+	if err := doGet("/api/v1/proposals?status=approved", &propsResp); err == nil {
+		for _, p := range propsResp.Proposals {
+			snap.ApprovedProposals = append(snap.ApprovedProposals, HubProposalDigest{
+				ID:         p.ID,
+				Kind:       p.Kind,
+				Title:      p.Title,
+				BlobSHA256: p.BlobSHA256,
+			})
+		}
+	}
+	return snap, nil
 }
 
 func (d *Daemon) fetchContextPack(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error) {

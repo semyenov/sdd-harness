@@ -296,7 +296,7 @@ func TestMaterializeContextPreservesExistingMaterials(t *testing.T) {
 	if res.MaterialCount != 1 {
 		t.Fatalf("expected 1 preserved material, got %d", res.MaterialCount)
 	}
-	matFile := filepath.Join(root, ".context", "materials", "01-runbook.md")
+	matFile := filepath.Join(root, ".ctx", "materials", "01-runbook.md")
 	if _, err := os.Stat(matFile); err != nil {
 		t.Fatalf("expected preserved material file %s: %v", matFile, err)
 	}
@@ -304,7 +304,7 @@ func TestMaterializeContextPreservesExistingMaterials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read brief.md: %v", err)
 	}
-	if !strings.Contains(string(briefRaw), ".context/materials/01-runbook.md") || strings.Contains(string(briefRaw), "(none)") {
+	if !strings.Contains(string(briefRaw), ".ctx/materials/01-runbook.md") || strings.Contains(string(briefRaw), "(none)") {
 		t.Fatalf("expected brief.md to retain material index, got:\n%s", string(briefRaw))
 	}
 }
@@ -382,8 +382,8 @@ func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 	if len(admissions) < 2 || !admissions[len(admissions)-1].ChecksPassed {
 		t.Fatalf("expected passing admission callback, got %+v", admissions)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".context", "admission.json")); err != nil {
-		t.Fatalf("expected .context/admission.json to exist: %v", err)
+	if _, err := os.Stat(filepath.Join(root, ".ctx", "admission.json")); err != nil {
+		t.Fatalf("expected .ctx/admission.json to exist: %v", err)
 	}
 	if len(audits) == 0 {
 		t.Fatal("expected redacted audit events to be emitted")
@@ -550,7 +550,7 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 	if startResp.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected SessionStart allow, got %+v", startResp)
 	}
-	for _, want := range []string{"Wire MCP servers", "01-riskint-168.md", "CLI (ctx agent):", "brief", "pack"} {
+	for _, want := range []string{"Wire MCP servers", "CLI (ctx agent):", "brief", "pack"} {
 		if !strings.Contains(startResp.InjectContext, want) {
 			t.Fatalf("expected %q in SessionStart InjectContext, got:\n%s", want, startResp.InjectContext)
 		}
@@ -611,20 +611,19 @@ func TestBeforeTurnGuidanceDeduplicationActionablePolicyAndSessionSync(t *testin
 		t.Fatal(err)
 	}
 
-	syncCalls := 0
+	hubChecks := 0
+	currentSnap := &harness.HubSnapshot{
+		Specs: []harness.HubSpecDigest{
+			{Slug: "demo-spec", Status: "approved", Revision: 1, ApprovedSHA256: "sha-v1", CurrentSHA256: "sha-v1"},
+		},
+		ApprovedProposals: []harness.HubProposalDigest{
+			{ID: "prop-1", Kind: "decision", Title: "Use ctx agent", BlobSHA256: "sha-p1"},
+		},
+	}
 	eng, err := harness.NewEngine(harness.EngineCallbacks{
-		OnFetchContextPack: func(_ context.Context, _ harness.SessionBinding) ([]harness.ContextMaterial, error) {
-			syncCalls++
-			return []harness.ContextMaterial{
-				{
-					Ref:       "mat-sync-1",
-					Title:     "Team Runbook",
-					Source:    "confirmed (semantic)",
-					VikingURI: "viking://resources/git/runbook.md",
-					SHA256:    "1111222233334444",
-					Body:      "runbook content",
-				},
-			}, nil
+		OnCheckHubUpdates: func(_ context.Context, _ harness.SessionBinding) (*harness.HubSnapshot, error) {
+			hubChecks++
+			return currentSnap, nil
 		},
 	})
 	if err != nil {
@@ -682,23 +681,50 @@ func TestBeforeTurnGuidanceDeduplicationActionablePolicyAndSessionSync(t *testin
 		}
 	}
 
-	// 4. SessionStart с пустым .context/materials/ автоматически синхронизирует материалы из OnFetchContextPack.
-	startResp := eng.Handle(context.Background(), hookwire.Request{
-		Agent: hookwire.AgentAgy,
-		Event: hookwire.EventSessionStart,
-		CWD:   root,
+	// 4. BeforeTurn всегда проверяет сервер: без изменений — тишина, при новом решении — Team hub updated, без авто-материализации .ctx/materials/.
+	if hubChecks != 2 {
+		t.Fatalf("expected OnCheckHubUpdates called on every BeforeTurn (2), got %d", hubChecks)
+	}
+	if strings.Contains(turn2.InjectContext, "Team hub updated:") {
+		t.Fatalf("expected silent turn2 when server has no updates, got:\n%s", turn2.InjectContext)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".ctx", "materials")); err == nil {
+		t.Fatalf("expected no auto-materialized .ctx/materials/ on BeforeTurn")
+	}
+
+	// Появилось новое утвержденное решение и новая ревизия спека -> следующий BeforeTurn сразу сообщает дельту.
+	currentSnap = &harness.HubSnapshot{
+		Specs: []harness.HubSpecDigest{
+			{Slug: "demo-spec", Status: "approved", Revision: 2, ApprovedSHA256: "sha-v2", CurrentSHA256: "sha-v2"},
+		},
+		ApprovedProposals: []harness.HubProposalDigest{
+			{ID: "prop-1", Kind: "decision", Title: "Use ctx agent", BlobSHA256: "sha-p1"},
+			{ID: "prop-2", Kind: "decision", Title: "Rename .context to .ctx", BlobSHA256: "sha-p2"},
+		},
+	}
+	turn3 := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentCodex,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "продолжай",
 	})
-	if startResp.Decision != hookwire.DecisionAllow {
-		t.Fatalf("expected SessionStart allow, got %+v", startResp)
+	if hubChecks != 3 {
+		t.Fatalf("expected 3rd OnCheckHubUpdates call on turn3, got %d", hubChecks)
 	}
-	if syncCalls != 1 {
-		t.Fatalf("expected 1 context sync call on SessionStart, got %d", syncCalls)
+	for _, want := range []string{"Team hub updated:", "demo-spec (rev=2)", "Rename .context to .ctx"} {
+		if !strings.Contains(turn3.InjectContext, want) {
+			t.Fatalf("expected %q in turn3 InjectContext, got:\n%s", want, turn3.InjectContext)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(root, ".context", "materials", "01-team-runbook.md")); err != nil {
-		t.Fatalf("expected SessionStart to materialize 01-team-runbook.md: %v", err)
-	}
-	if !strings.Contains(startResp.InjectContext, "01-team-runbook.md") {
-		t.Fatalf("expected materialized file in SessionStart InjectContext, got:\n%s", startResp.InjectContext)
+	// Следующий ход при неизменном снимке снова без шума.
+	turn4 := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentCodex,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "дальше",
+	})
+	if strings.Contains(turn4.InjectContext, "Team hub updated:") {
+		t.Fatalf("expected silent turn4 once delta was delivered, got:\n%s", turn4.InjectContext)
 	}
 }
 
@@ -992,15 +1018,16 @@ func TestGuidanceIncludesLinkedWorktreesAndAutoFetchesOnFirstBeforeTurn(t *testi
 		t.Fatal(err)
 	}
 
-	fetched := 0
+	checked := 0
 	eng, err := harness.NewEngine(harness.EngineCallbacks{
-		OnFetchContextPack: func(ctx context.Context, sess harness.SessionBinding) ([]harness.ContextMaterial, error) {
-			fetched++
-			return []harness.ContextMaterial{{
-				Ref:   "m1",
-				Title: "Team Overview",
-				Body:  "team brief content",
-			}}, nil
+		OnCheckHubUpdates: func(ctx context.Context, sess harness.SessionBinding) (*harness.HubSnapshot, error) {
+			checked++
+			return &harness.HubSnapshot{
+				Specs: []harness.HubSpecDigest{{Slug: "demo", Status: "approved", Revision: 1}},
+				ApprovedProposals: []harness.HubProposalDigest{{
+					ID: "p1", Kind: "decision", Title: "Team Overview", BlobSHA256: "sha1",
+				}},
+			}, nil
 		},
 	})
 	if err != nil {
@@ -1014,7 +1041,7 @@ func TestGuidanceIncludesLinkedWorktreesAndAutoFetchesOnFirstBeforeTurn(t *testi
 		Phase:        contracts.PhaseSpec,
 	})
 
-	// Первый BeforeTurn без SessionStart: должен автоподгрузить материалы и показать связанный worktree с 1/3 задач.
+	// Первый BeforeTurn без SessionStart: должен опросить control-plane (без авто-материализации) и показать связанный worktree с 1/3 задач.
 	resp := eng.Handle(context.Background(), hookwire.Request{
 		Agent:  hookwire.AgentPiGo,
 		Event:  hookwire.EventBeforeTurn,
@@ -1024,13 +1051,13 @@ func TestGuidanceIncludesLinkedWorktreesAndAutoFetchesOnFirstBeforeTurn(t *testi
 	if resp.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected allow, got %+v", resp)
 	}
-	if fetched == 0 {
-		t.Fatal("expected OnFetchContextPack to run on first BeforeTurn when materials are empty")
+	if checked == 0 {
+		t.Fatal("expected OnCheckHubUpdates to run on BeforeTurn")
 	}
 	if len(resp.InjectContext) > 1800 {
 		t.Fatalf("expected InjectContext <= 1800 bytes, got %d", len(resp.InjectContext))
 	}
-	for _, want := range []string{"Linked worktrees/tasks:", "feat/demo", "change=demo", "tasks=1/3", "01-team-overview.md"} {
+	for _, want := range []string{"Linked worktrees/tasks:", "feat/demo", "change=demo", "tasks=1/3", "Team hub: 1 specs, 1 approved decisions"} {
 		if !strings.Contains(resp.InjectContext, want) {
 			t.Fatalf("expected %q in InjectContext, got:\n%s", want, resp.InjectContext)
 		}

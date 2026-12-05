@@ -163,9 +163,7 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		}
 	}
 	if len(summary.Materials) > 0 {
-		fmt.Fprintf(cli.stdout(), "Материалы .context/materials/ (%d): %s\n", len(summary.Materials), strings.Join(summary.Materials, ", "))
-	} else {
-		fmt.Fprintln(cli.stdout(), "Материалы .context/materials/: (пусто; выполните ctx agent sync)")
+		fmt.Fprintf(cli.stdout(), "Локальные материалы .ctx/materials/ (%d): %s\n", len(summary.Materials), strings.Join(summary.Materials, ", "))
 	}
 	if summary.ControlPlane.Reachable {
 		fmt.Fprintf(cli.stdout(), "Control Plane: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
@@ -437,10 +435,10 @@ func (c *SyncCmd) Run(cli *CLI) error {
 	if !c.NoLocal {
 		b, err := ctxclient.SyncWorktreeContext(ctx, cl, c.Dir, "")
 		if err != nil {
-			fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .context/ не обновлен: %v\n", err)
+			fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .ctx/ не обновлен: %v\n", err)
 			return nil
 		}
-		fmt.Fprintf(cli.stdout(), "Локальный .context/ обновлен: %s (phase=%s)\n", b.WorktreeRoot, b.Phase)
+		fmt.Fprintf(cli.stdout(), "Локальный .ctx/ обновлен: %s (phase=%s)\n", b.WorktreeRoot, b.Phase)
 	}
 	return nil
 }
@@ -577,7 +575,7 @@ func (c *SpecArchiveCmd) Run(cli *CLI) error {
 func printArchiveResult(cli *CLI, change string, res *ctxclient.ArchiveChangeResult) {
 	fmt.Fprintln(cli.stdout(), "Изменение архивировано в:", res.ArchiveDir)
 	if res.BindingCleared {
-		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .context/session.json (phase=spec)\n", change)
+		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .ctx/session.json (phase=spec)\n", change)
 	}
 	if res.SyncTriggered {
 		fmt.Fprintln(cli.stdout(), "Запущена синхронизация источников control-plane (POST /api/v1/sources/sync)")

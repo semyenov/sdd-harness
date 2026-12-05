@@ -194,6 +194,7 @@ func CleanReviewDiff(ctx context.Context, worktreeDir, baseRef string) (string, 
 
 	args := []string{
 		"diff", base, "--", ".",
+		":(exclude).ctx",
 		":(exclude).context",
 		":(exclude).pi-go",
 		":(exclude).codex",
@@ -213,7 +214,7 @@ func CleanReviewDiff(ctx context.Context, worktreeDir, baseRef string) (string, 
 				continue
 			}
 			p := filepath.ToSlash(strings.TrimSpace(f.Path))
-			if strings.HasPrefix(p, ".context/") || strings.HasPrefix(p, ".pi-go/") ||
+			if strings.HasPrefix(p, ".ctx/") || strings.HasPrefix(p, ".context/") || strings.HasPrefix(p, ".pi-go/") ||
 				strings.HasPrefix(p, ".codex/") || p == ".agents/hooks.json" || p == ".agents/mcp_config.json" {
 				continue
 			}
@@ -346,7 +347,7 @@ func filterUntrackedHarnessDirs(items []GitFileStatus) []GitFileStatus {
 	out := make([]GitFileStatus, 0, len(items))
 	for _, it := range items {
 		p := filepath.ToSlash(strings.TrimSpace(it.Path))
-		if it.Untracked && (p == ".context" || strings.HasPrefix(p, ".context/") || p == ".worktrees" || strings.HasPrefix(p, ".worktrees/")) {
+		if it.Untracked && (p == ".ctx" || strings.HasPrefix(p, ".ctx/") || p == ".context" || strings.HasPrefix(p, ".context/") || p == ".worktrees" || strings.HasPrefix(p, ".worktrees/")) {
 			continue
 		}
 		out = append(out, it)

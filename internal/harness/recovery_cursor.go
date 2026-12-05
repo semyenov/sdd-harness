@@ -133,7 +133,7 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 			d.logger.Warn("context pack sync failed; preserving existing materials", "worktree", sess.WorktreeRoot, "err", fetchErr)
 		}
 		specBody := ""
-		if raw, err := os.ReadFile(filepath.Join(sess.WorktreeRoot, ".context", "spec.md")); err == nil {
+		if raw, err := os.ReadFile(StateFilePath(sess.WorktreeRoot, "spec.md")); err == nil {
 			specBody = string(raw)
 		}
 		if _, err := MaterializeContext(BriefInput{

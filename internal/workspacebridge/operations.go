@@ -47,11 +47,17 @@ func taskSnapshot(task ctxclient.WorkspaceTaskItem, head string, clean bool) (sn
 			actual, ok := ctxclient.LocalOpenSpecSHA256(task.WorkDir, task.ChangeName)
 			snap.Drifted = snap.Drifted || !ok || actual != snap.SpecSHA
 		} else {
-			body, err := readFile(task.WorkDir, ".context/spec.md", 8<<20)
+			body, err := readFile(task.WorkDir, ".ctx/spec.md", 8<<20)
+			if errors.Is(err, os.ErrNotExist) {
+				body, err = readFile(task.WorkDir, ".context/spec.md", 8<<20)
+			}
 			snap.Drifted = snap.Drifted || err != nil || store.HashBytes(body) != snap.SpecSHA
 		}
 	}
-	brief, _ := readFile(task.WorkDir, ".context/brief.md", maxDisplayBytes)
+	brief, err := readFile(task.WorkDir, ".ctx/brief.md", maxDisplayBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		brief, _ = readFile(task.WorkDir, ".context/brief.md", maxDisplayBytes)
+	}
 	snap.Drifted = snap.Drifted || strings.Contains(string(brief), "SPEC DRIFT DETECTED")
 
 	raw, err := readFile(task.WorkDir, ".harness/checks.json", 512<<10)
@@ -134,7 +140,10 @@ func (s *Server) existingAdmission(workDir string, snap snapshot) *admissionSumm
 	if !snap.eligible() {
 		return nil
 	}
-	raw, err := readFile(workDir, ".context/admission.json", 512<<10)
+	raw, err := readFile(workDir, ".ctx/admission.json", 512<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		raw, err = readFile(workDir, ".context/admission.json", 512<<10)
+	}
 	if err != nil {
 		return nil
 	}
@@ -224,7 +233,7 @@ func (c *connection) startAgent(req request, task ctxclient.WorkspaceTaskItem, a
 	})
 }
 
-const conversationDir = ".context/opentui-conversations"
+const conversationDir = ".ctx/opentui-conversations"
 
 func conversationPath(task ctxclient.WorkspaceTaskItem, agent string) string {
 	name := store.HashBytes([]byte(task.ID + "\x00" + agent))
@@ -240,7 +249,7 @@ func conversationID(task ctxclient.WorkspaceTaskItem, agent string) string {
 }
 
 func saveConversationID(task ctxclient.WorkspaceTaskItem, agent, id string) error {
-	if err := harness.EnsureGitExclude(task.WorkDir, ".context/"); err != nil {
+	if err := harness.EnsureGitExclude(task.WorkDir, harness.StateDirName+"/"); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(task.WorkDir)

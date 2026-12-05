@@ -104,7 +104,10 @@ func (c *connection) handle(req request) {
 			return
 		}
 		var index harness.MaterialIndex
-		raw, err := readFile(task.WorkDir, ".context/materials/index.json", 8<<20)
+		raw, err := readFile(task.WorkDir, ".ctx/materials/index.json", 8<<20)
+		if errors.Is(err, os.ErrNotExist) {
+			raw, err = readFile(task.WorkDir, ".context/materials/index.json", 8<<20)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			c.success(req, []any{})
 			return
@@ -304,13 +307,16 @@ func (c *connection) handle(req request) {
 		}
 		c.success(req, detail)
 	case "task.document":
-		if args.Path == ".context/spec.md" && task.ChangeName == "" {
+		if (args.Path == ".ctx/spec.md" || args.Path == ".context/spec.md") && task.ChangeName == "" {
 			binding, err := ctxclient.LoadSessionBinding(task.WorkDir)
 			if err != nil || !binding.SpecApproved || binding.SpecSlug == "" {
 				c.fail(req, "file_missing", "В этом рабочем дереве нет закреплённой спецификации.")
 				return
 			}
-			raw, err := readFile(task.WorkDir, args.Path, maxDisplayBytes)
+			raw, err := readFile(task.WorkDir, ".ctx/spec.md", maxDisplayBytes)
+			if errors.Is(err, os.ErrNotExist) {
+				raw, err = readFile(task.WorkDir, ".context/spec.md", maxDisplayBytes)
+			}
 			if err != nil {
 				c.fail(req, "file_read_failed", "Не удалось прочитать закреплённую спецификацию.")
 				return

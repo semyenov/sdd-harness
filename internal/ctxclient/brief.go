@@ -3,12 +3,12 @@ package ctxclient
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
@@ -103,7 +103,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 			}
 		}
 	}
-	if briefBytes, readErr := os.ReadFile(filepath.Join(absDir, ".context", "brief.md")); readErr == nil {
+	if briefBytes, readErr := os.ReadFile(harness.StateFilePath(absDir, "brief.md")); readErr == nil {
 		if strings.Contains(string(briefBytes), "SPEC DRIFT DETECTED") {
 			specDrifted = true
 		}
@@ -228,7 +228,7 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot string) []Brie
 }
 
 func listBriefMaterialFiles(worktreeRoot string, limit int) []string {
-	entries, err := os.ReadDir(filepath.Join(worktreeRoot, ".context", "materials"))
+	entries, err := os.ReadDir(harness.StateFilePath(worktreeRoot, "materials"))
 	if err != nil {
 		return nil
 	}

@@ -57,9 +57,9 @@ type PrepareWorktreeResult struct {
 	Binding   harness.SessionBinding
 }
 
-// LoadSessionBinding читает <worktreeRoot>/.context/session.json, если файл существует.
+// LoadSessionBinding читает <worktreeRoot>/.ctx/session.json (с fallback на устаревший .context/session.json).
 func LoadSessionBinding(worktreeRoot string) (*harness.SessionBinding, error) {
-	p := filepath.Join(worktreeRoot, ".context", "session.json")
+	p := harness.SessionFilePath(worktreeRoot)
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		return nil, err
@@ -71,12 +71,12 @@ func LoadSessionBinding(worktreeRoot string) (*harness.SessionBinding, error) {
 	return &b, nil
 }
 
-// SaveSessionBinding записывает <worktreeRoot>/.context/session.json, гарантируя исключение .context/ из git.
+// SaveSessionBinding записывает <worktreeRoot>/.ctx/session.json, гарантируя исключение .ctx/ из git.
 func SaveSessionBinding(worktreeRoot string, b harness.SessionBinding) error {
-	if err := harness.EnsureGitExclude(worktreeRoot, ".context/"); err != nil {
+	if err := harness.EnsureGitExclude(worktreeRoot, harness.StateDirName+"/"); err != nil {
 		return err
 	}
-	ctxDir := filepath.Join(worktreeRoot, ".context")
+	ctxDir := filepath.Join(worktreeRoot, harness.StateDirName)
 	if err := os.MkdirAll(ctxDir, 0o755); err != nil {
 		return err
 	}
@@ -84,7 +84,12 @@ func SaveSessionBinding(worktreeRoot string, b harness.SessionBinding) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(ctxDir, "session.json"), append(raw, '\n'), 0o600)
+	if err := os.WriteFile(filepath.Join(ctxDir, "session.json"), append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	// Удаляем устаревший .context/session.json, если он остался от прошлой версии, чтобы не было расхождения.
+	_ = os.Remove(filepath.Join(worktreeRoot, harness.LegacyStateDirName, "session.json"))
+	return nil
 }
 
 // ListWorktrees обнаруживает git worktree через `git -C <repoDir> worktree list --porcelain`
@@ -160,7 +165,7 @@ func enrichWorktree(ctx context.Context, wt *WorktreeInfo) {
 			wt.Drifted = true
 		}
 	}
-	if briefBytes, err := os.ReadFile(filepath.Join(wt.Path, ".context", "brief.md")); err == nil {
+	if briefBytes, err := os.ReadFile(harness.StateFilePath(wt.Path, "brief.md")); err == nil {
 		if strings.Contains(string(briefBytes), "SPEC DRIFT DETECTED") {
 			wt.Drifted = true
 		}
@@ -292,7 +297,8 @@ func ClearArchivedSpecBinding(worktreeRoot, archivedChange string) (bool, error)
 	binding.PinnedSpecPath = ""
 	binding.SpecApproved = false
 	binding.SpecDrifted = false
-	_ = os.Remove(filepath.Join(absRoot, ".context", "spec.md"))
+	_ = os.Remove(filepath.Join(absRoot, harness.StateDirName, "spec.md"))
+	_ = os.Remove(filepath.Join(absRoot, harness.LegacyStateDirName, "spec.md"))
 	if _, err := harness.MaterializeContext(harness.BriefInput{
 		WorktreeRoot:      absRoot,
 		SessionID:         binding.SessionID,
@@ -341,7 +347,7 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 	binding.WorktreeRoot = absRoot
 
 	specBody := ""
-	if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
+	if raw, err := os.ReadFile(harness.StateFilePath(absRoot, "spec.md")); err == nil {
 		specBody = string(raw)
 	}
 	if phase == contracts.PhaseImplement {
@@ -654,7 +660,7 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 		}
 	}
 	if specBody == "" {
-		if raw, err := os.ReadFile(filepath.Join(absRoot, ".context", "spec.md")); err == nil {
+		if raw, err := os.ReadFile(harness.StateFilePath(absRoot, "spec.md")); err == nil {
 			specBody = string(raw)
 		}
 	}

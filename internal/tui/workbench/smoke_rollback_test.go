@@ -140,7 +140,7 @@ func TestSmokeSupportedLocalClientsRealSubprocessExecution(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(task.WorkDir, ".context", "brief.md"), []byte("# Brief\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(task.WorkDir, ".ctx", "brief.md"), []byte("# Brief\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -250,8 +250,8 @@ func TestSmokeFixtureRollbackPreservesMetadataAndSessionOwners(t *testing.T) {
 	taskOwned := createTestTask(t, repo, "Owned Ref Task")
 	taskOwnerless := createTestTask(t, repo, "Ownerless Ref Task")
 
-	ownedSessPath := filepath.Join(taskOwned.WorkDir, ".context", "session.json")
-	ownerlessSessPath := filepath.Join(taskOwnerless.WorkDir, ".context", "session.json")
+	ownedSessPath := filepath.Join(taskOwned.WorkDir, ".ctx", "session.json")
+	ownerlessSessPath := filepath.Join(taskOwnerless.WorkDir, ".ctx", "session.json")
 
 	if err := ctxclient.SaveSessionBinding(taskOwned.WorkDir, harness.SessionBinding{
 		SessionID:              "sess-owned",
@@ -274,7 +274,7 @@ func TestSmokeFixtureRollbackPreservesMetadataAndSessionOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{taskOwned.WorkDir, taskOwnerless.WorkDir} {
-		if err := os.WriteFile(filepath.Join(dir, ".context", "brief.md"), []byte("# Brief\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, ".ctx", "brief.md"), []byte("# Brief\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

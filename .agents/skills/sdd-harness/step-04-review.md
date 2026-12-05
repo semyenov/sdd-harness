@@ -11,7 +11,7 @@
 
 ### 1. Сборка полного diff
 
-Получите чистый read-only diff (исключая `.context/`, `.pi-go/`, `.codex/`, `.agents/hooks.json`, `.agents/mcp_config.json`) одной командой:
+Получите чистый read-only diff (исключая `.ctx/`, `.context/`, `.pi-go/`, `.codex/`, `.agents/hooks.json`, `.agents/mcp_config.json`) одной командой:
 ```bash
 ctx agent diff --dir <wt> --base <baseline_commit>
 ```

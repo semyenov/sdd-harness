@@ -396,9 +396,9 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 	if _, err := ctxclient.SyncWorktreeContext(ctx, cl, res.TargetDir, "auth"); err != nil {
 		t.Fatalf("SyncWorktreeContext: %v", err)
 	}
-	matEntries, err := os.ReadDir(filepath.Join(res.TargetDir, ".context", "materials"))
+	matEntries, err := os.ReadDir(filepath.Join(res.TargetDir, ".ctx", "materials"))
 	if err != nil || len(matEntries) == 0 {
-		t.Fatalf("expected materialized files in .context/materials, got %v err=%v", matEntries, err)
+		t.Fatalf("expected materialized files in .ctx/materials, got %v err=%v", matEntries, err)
 	}
 	// Хуки, конфиги MCP и .context/materials/ остаются исключенными из git.
 	postHookStatus, err := ctxclient.GitStatus(ctx, res.TargetDir)
@@ -438,8 +438,8 @@ func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *
 	if !updated.SpecApproved || updated.SpecSHA256 == "" || updated.SpecSlug != "fix-tui" {
 		t.Fatalf("expected named local OpenSpec fix-tui to be approved and bound, got %+v", updated)
 	}
-	if raw, err := os.ReadFile(filepath.Join(repoDir, ".context", "spec.md")); err != nil || len(raw) == 0 {
-		t.Fatalf("expected .context/spec.md to be materialized, err=%v len=%d", err, len(raw))
+	if raw, err := os.ReadFile(filepath.Join(repoDir, ".ctx", "spec.md")); err != nil || len(raw) == 0 {
+		t.Fatalf("expected .ctx/spec.md to be materialized, err=%v len=%d", err, len(raw))
 	}
 
 	// Закрепленный в хабе slug без соответствующего локального openspec/changes/<slug> не должен перезаписываться.
@@ -638,7 +638,7 @@ func TestClearArchivedSpecBindingAndPreserveMaterials(t *testing.T) {
 	if _, err := ctxclient.UpdateWorktreePhase(repoDir, contracts.PhaseImplement); err != nil {
 		t.Fatalf("UpdateWorktreePhase implement: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(repoDir, ".context", "materials", "01-guide.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(repoDir, ".ctx", "materials", "01-guide.md")); err != nil {
 		t.Fatalf("expected preserved material after phase switch: %v", err)
 	}
 

@@ -337,7 +337,7 @@ func InspectNextStep(ctx context.Context, worktreeDir string, checksPassed bool)
 	branch, _ := GitCurrentBranch(ctx, absDir)
 	session, _ := LoadSessionBinding(absDir)
 	drifted := session != nil && session.SpecDrifted
-	if briefBytes, err := os.ReadFile(filepath.Join(absDir, ".context", "brief.md")); err == nil {
+	if briefBytes, err := os.ReadFile(harness.StateFilePath(absDir, "brief.md")); err == nil {
 		if strings.Contains(string(briefBytes), "SPEC DRIFT DETECTED") {
 			drifted = true
 		}

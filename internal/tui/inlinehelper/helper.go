@@ -428,7 +428,7 @@ func (m *Model) menuActions() []menuAction {
 	}
 	actions = append(actions,
 		menuAction{ID: "search", Label: "Поиск по материалам", Hint: "командная база"},
-		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "control-plane + .context/"},
+		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "control-plane + .ctx/"},
 		menuAction{ID: "web", Label: "Открыть Web Portal", Hint: m.portalURL()},
 	)
 	return actions
@@ -509,7 +509,7 @@ func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
 		m.searchInput.SetValue("")
 		return m, m.searchInput.Focus()
 	case "sync":
-		return m, m.startBusy("Синхронизация control-plane и .context/...", m.syncCmd())
+		return m, m.startBusy("Синхронизация control-plane и .ctx/...", m.syncCmd())
 	case "web":
 		return m.openWebPortal()
 	}
@@ -537,7 +537,7 @@ func (m *Model) runNextStep() (tea.Model, tea.Cmd) {
 		m.cursor = 0
 		return m, nil
 	case ctxclient.NextStepSyncDrift:
-		return m, m.startBusy("Синхронизация .context/...", m.syncCmd())
+		return m, m.startBusy("Синхронизация .ctx/...", m.syncCmd())
 	case ctxclient.NextStepRepinSpec:
 		workDir := m.workDir
 		change := step.ChangeName
@@ -986,9 +986,9 @@ func (m *Model) syncCmd() tea.Cmd {
 			return actionDoneMsg{notice: fmt.Sprintf("Ошибка sync control-plane: %v", err), isErr: true}
 		}
 		if _, err := ctxclient.SyncWorktreeContext(ctx, cl, workDir, ""); err != nil {
-			return actionDoneMsg{notice: fmt.Sprintf("control-plane поставлен в очередь, но .context/ не обновлен: %v", err), refresh: true}
+			return actionDoneMsg{notice: fmt.Sprintf("control-plane поставлен в очередь, но .ctx/ не обновлен: %v", err), refresh: true}
 		}
-		return actionDoneMsg{notice: "Синхронизация control-plane запущена, локальный .context/ обновлен.", refresh: true}
+		return actionDoneMsg{notice: "Синхронизация control-plane запущена, локальный .ctx/ обновлен.", refresh: true}
 	}
 }
 

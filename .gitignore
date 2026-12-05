@@ -11,6 +11,7 @@ coverage.out
 # Local runtime state and secrets
 /.runtime/
 /.worktrees/
+/.ctx/
 /.context/
 .env
 .env.local

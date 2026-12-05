@@ -19,9 +19,44 @@ import (
 )
 
 const (
+	// StateDirName -- канонический локальный каталог состояния worktree (.ctx).
+	StateDirName = ".ctx"
+	// LegacyStateDirName -- устаревший каталог .context для fallback-чтения.
+	LegacyStateDirName  = ".context"
 	shardThresholdBytes = 12 * 1024
 	maxMaterialBytes    = 120 * 1024
 )
+
+// StateFilePath возвращает путь к файлу в .ctx/ (или в устаревшем .context/, если .ctx/ еще не создан).
+func StateFilePath(worktreeRoot string, rel ...string) string {
+	primaryArgs := append([]string{worktreeRoot, StateDirName}, rel...)
+	primary := filepath.Join(primaryArgs...)
+	if _, err := os.Stat(primary); err == nil {
+		return primary
+	}
+	legacyArgs := append([]string{worktreeRoot, LegacyStateDirName}, rel...)
+	legacy := filepath.Join(legacyArgs...)
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return primary
+}
+
+// SessionFilePath возвращает путь к session.json (.ctx/session.json с fallback на .context/session.json).
+func SessionFilePath(worktreeRoot string) string {
+	return StateFilePath(worktreeRoot, "session.json")
+}
+
+// HasSessionFile сообщает, существует ли session.json в .ctx/ или устаревшем .context/.
+func HasSessionFile(worktreeRoot string) bool {
+	if _, err := os.Stat(filepath.Join(worktreeRoot, StateDirName, "session.json")); err == nil {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(worktreeRoot, LegacyStateDirName, "session.json")); err == nil {
+		return true
+	}
+	return false
+}
 
 // ContextMaterial -- материализованный документ, размещенный в .context/materials/.
 type ContextMaterial struct {
@@ -118,17 +153,17 @@ func ExtractMarkdownTOC(markdown string) []contracts.TOCEntry {
 	return entries
 }
 
-// MaterializeContext записывает .context/{brief.md,spec.md,materials/} внутри worktree
-// и регистрирует .context/ в .git/info/exclude, чтобы git status оставался чистым.
+// MaterializeContext записывает .ctx/{brief.md,spec.md,materials/} внутри worktree
+// и регистрирует .ctx/ в .git/info/exclude, чтобы git status оставался чистым.
 func MaterializeContext(in BriefInput) (*BriefResult, error) {
 	if in.WorktreeRoot == "" {
 		return nil, fmt.Errorf("worktree root is required")
 	}
-	if err := EnsureGitExclude(in.WorktreeRoot, ".context/"); err != nil {
+	if err := EnsureGitExclude(in.WorktreeRoot, StateDirName+"/"); err != nil {
 		return nil, fmt.Errorf("ensure git exclude: %w", err)
 	}
 
-	ctxDir := filepath.Join(in.WorktreeRoot, ".context")
+	ctxDir := filepath.Join(in.WorktreeRoot, StateDirName)
 	matDir := filepath.Join(ctxDir, "materials")
 	preserve := in.PreserveMaterials && len(in.Materials) == 0
 	if !preserve {
@@ -157,7 +192,7 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 			num := fmt.Sprintf("%02d", i+1)
 			base := fmt.Sprintf("%s-%s", num, slugify(m.Title))
 			body := truncateUTF8(m.Body, maxMaterialBytes)
-			relFile := filepath.Join(".context", "materials", base+".md")
+			relFile := filepath.Join(StateDirName, "materials", base+".md")
 			absFile := filepath.Join(in.WorktreeRoot, relFile)
 
 			header := fmt.Sprintf("# %s\n\n- Source: %s\n- Viking URI: %s\n- SHA-256: %s\n\n", m.Title, m.Source, m.VikingURI, m.SHA256)
@@ -220,7 +255,7 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 	fmt.Fprintf(&brief, "- Updated At: `%s`\n", time.Now().UTC().Format(time.RFC3339))
 	if in.SpecSlug != "" {
 		fmt.Fprintf(&brief, "- Pinned Spec: `%s` (%s) sha256=`%s`\n", in.SpecSlug, in.SpecTitle, in.SpecSHA256)
-		brief.WriteString("- Spec File: `.context/spec.md`\n")
+		brief.WriteString("- Spec File: `.ctx/spec.md`\n")
 	}
 	if in.TaskKey != "" || in.TaskTitle != "" {
 		taskLabel := strings.TrimSpace(in.TaskKey + " " + in.TaskTitle)
@@ -237,7 +272,7 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 		fmt.Fprintf(&brief, "- Task URI: `%s`\n", in.TaskURI)
 	}
 	if in.SpecDrifted {
-		brief.WriteString("\n## WARNING: SPEC DRIFT DETECTED\n\nThe pinned specification has a newer revision in control-plane. Review `.context/spec.md` and re-align before finalizing implementation.\n")
+		brief.WriteString("\n## WARNING: SPEC DRIFT DETECTED\n\nThe pinned specification has a newer revision in control-plane. Review `.ctx/spec.md` and re-align before finalizing implementation.\n")
 	}
 	if in.DeltaSummary != "" {
 		brief.WriteString("\n## Latest Team Update\n\n")
@@ -304,7 +339,7 @@ func collectExistingMaterialIndex(worktreeRoot, ctxDir, matDir string) ([]string
 	lines := make([]string, 0, len(names))
 	shardedCount := 0
 	for _, name := range names {
-		rel := filepath.ToSlash(filepath.Join(".context", "materials", name))
+		rel := filepath.ToSlash(filepath.Join(StateDirName, "materials", name))
 		if line, ok := existingByRel[rel]; ok {
 			lines = append(lines, line)
 			if strings.Contains(line, "(sharded:") {

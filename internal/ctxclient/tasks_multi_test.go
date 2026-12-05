@@ -231,11 +231,11 @@ func TestCreateRepoTaskDiscoverAndTransitionAnalyticsToCode(t *testing.T) {
 	if cSess.Phase != contracts.PhaseImplement || cSess.TaskKey != "RISKINT-168" || cSess.TaskRepoRole != RepoRoleAnalytics || cSess.TaskURI != "viking://resources/analytics/RISKINT-168.md" {
 		t.Fatalf("code worktree session did not preserve task linkage: %+v", cSess)
 	}
-	matEntries, err := os.ReadDir(filepath.Join(trans.WorktreeDir, ".context", "materials"))
+	matEntries, err := os.ReadDir(filepath.Join(trans.WorktreeDir, ".ctx", "materials"))
 	if err != nil || len(matEntries) == 0 {
-		t.Fatalf("expected materialized files in .context/materials/, got entries=%v err=%v", matEntries, err)
+		t.Fatalf("expected materialized files in .ctx/materials/, got entries=%v err=%v", matEntries, err)
 	}
-	briefRaw, err := os.ReadFile(filepath.Join(trans.WorktreeDir, ".context", "brief.md"))
+	briefRaw, err := os.ReadFile(filepath.Join(trans.WorktreeDir, ".ctx", "brief.md"))
 	if err != nil || !strings.Contains(string(briefRaw), "RISKINT-168") {
 		t.Fatalf("expected RISKINT-168 in code worktree brief.md, got: %s", string(briefRaw))
 	}

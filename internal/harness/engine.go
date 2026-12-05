@@ -49,6 +49,33 @@ type SessionBinding struct {
 	AgentConversationID    string             `json:"agent_conversation_id,omitempty"`
 	AgentConversationOwner string             `json:"agent_conversation_owner,omitempty"`
 	LastGuidedFingerprint  string             `json:"-"`
+	HubChecked             bool               `json:"-"`
+	LastHubSpecs           map[string]string  `json:"-"`
+	LastHubProposals       map[string]string  `json:"-"`
+	LastHubSummary         string             `json:"-"`
+}
+
+// HubSpecDigest содержит легкие метаданные спецификации в control-plane без тела документа.
+type HubSpecDigest struct {
+	Slug           string
+	Status         string
+	Revision       int64
+	ApprovedSHA256 string
+	CurrentSHA256  string
+}
+
+// HubProposalDigest содержит легкие метаданные утвержденного предложения в control-plane.
+type HubProposalDigest struct {
+	ID         string
+	Kind       string
+	Title      string
+	BlobSHA256 string
+}
+
+// HubSnapshot представляет легкий снимок состояния control-plane для проверки обновлений на BeforeTurn.
+type HubSnapshot struct {
+	Specs             []HubSpecDigest
+	ApprovedProposals []HubProposalDigest
 }
 
 // ContextHint -- краткая ссылка, возвращаемая при Just-in-Time поиске тикетов на BeforeTurn.
@@ -64,6 +91,7 @@ type EngineCallbacks struct {
 	OnAdmission        func(ctx context.Context, adm contracts.Admission) error
 	OnLookupContext    func(ctx context.Context, query string) ([]ContextHint, error)
 	OnFetchContextPack func(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error)
+	OnCheckHubUpdates  func(ctx context.Context, sess SessionBinding) (*HubSnapshot, error)
 	AuditSpool         *AuditSpool
 }
 
@@ -409,7 +437,7 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx worktree phase implement --dir . --spec <change>` or `ctx worktree prepare --phase implement --spec <slug>`",
 		}
 	}
-	e.ensureSessionMaterials(ctx, sess)
+	hubDelta, hubSummary := e.checkHubUpdates(ctx, sess)
 	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
 	localSpec := detectLocalSpecChange(sess)
 	openTasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
@@ -418,51 +446,104 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 	sess.LastGuidedFingerprint = fp
 	e.mu.Unlock()
 
-	msg := buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec)
+	msg := buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary)
+	if hubDelta != "" {
+		msg += "\n" + hubDelta
+	}
 	return hookwire.Response{
 		Decision:      hookwire.DecisionAllow,
 		InjectContext: msg,
 	}
 }
 
-func (e *Engine) ensureSessionMaterials(ctx context.Context, sess *SessionBinding) {
-	if e.cb.OnFetchContextPack == nil || sess == nil || sess.WorktreeRoot == "" {
-		return
+// checkHubUpdates выполняет быструю проверку метаданных control-plane без эмбеддингов.
+// При отсутствии изменений возвращает пустой deltaLine; при новых утвержденных решениях
+// или обновленных спецификациях возвращает короткую строку-сигнал для агента.
+func (e *Engine) checkHubUpdates(ctx context.Context, sess *SessionBinding) (deltaLine string, summaryLine string) {
+	if e.cb.OnCheckHubUpdates == nil || sess == nil {
+		return "", ""
 	}
-	briefPath := filepath.Join(sess.WorktreeRoot, ".context", "brief.md")
-	_, briefErr := os.Stat(briefPath)
-	existingMats := listMaterializedContextFiles(sess.WorktreeRoot, 1)
-	if briefErr == nil && len(existingMats) > 0 {
-		return
-	}
-	syncCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	e.mu.Lock()
+	sessCopy := *sess
+	e.mu.Unlock()
+
+	checkCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
 	defer cancel()
-	materials, err := e.cb.OnFetchContextPack(syncCtx, *sess)
-	if err != nil || len(materials) == 0 {
-		return
+	snap, err := e.cb.OnCheckHubUpdates(checkCtx, sessCopy)
+	if err != nil || snap == nil {
+		return "", ""
 	}
-	specBody := ""
-	if raw, err := os.ReadFile(filepath.Join(sess.WorktreeRoot, ".context", "spec.md")); err == nil {
-		specBody = string(raw)
+
+	curSpecs := make(map[string]string, len(snap.Specs))
+	for _, sp := range snap.Specs {
+		curSpecs[sp.Slug] = fmt.Sprintf("%d:%s:%s:%s", sp.Revision, sp.Status, sp.ApprovedSHA256, sp.CurrentSHA256)
 	}
-	_, _ = MaterializeContext(BriefInput{
-		WorktreeRoot: sess.WorktreeRoot,
-		SessionID:    sess.SessionID,
-		Phase:        sess.Phase,
-		SpecSlug:     sess.SpecSlug,
-		SpecTitle:    sess.SpecTitle,
-		SpecSHA256:   sess.SpecSHA256,
-		SpecBody:     specBody,
-		SpecDrifted:  sess.SpecDrifted,
-		LatestSeq:    sess.LastSeenSeq,
-		TaskKey:      sess.TaskKey,
-		TaskTitle:    sess.TaskTitle,
-		TaskRepoName: sess.TaskRepoName,
-		TaskRepoRole: sess.TaskRepoRole,
-		TaskDocPath:  sess.TaskDocPath,
-		TaskURI:      sess.TaskURI,
-		Materials:    materials,
-	})
+	curProps := make(map[string]string, len(snap.ApprovedProposals))
+	for _, p := range snap.ApprovedProposals {
+		curProps[p.ID] = p.BlobSHA256
+	}
+
+	summary := fmt.Sprintf("Team hub: %d specs, %d approved decisions (pull on demand via `ctx agent pack` / `search` / `spec get` / `proposal list`)", len(snap.Specs), len(snap.ApprovedProposals))
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if sess.SpecID != "" && sess.SpecSlug != "" && sess.SpecSHA256 != "" {
+		for _, sp := range snap.Specs {
+			if sp.Slug != sess.SpecSlug {
+				continue
+			}
+			liveSHA := sp.ApprovedSHA256
+			if liveSHA == "" {
+				liveSHA = sp.CurrentSHA256
+			}
+			if liveSHA != "" && !strings.EqualFold(liveSHA, sess.SpecSHA256) {
+				sess.SpecDrifted = true
+			}
+			break
+		}
+	}
+
+	sess.LastHubSummary = summary
+	if !sess.HubChecked {
+		sess.HubChecked = true
+		sess.LastHubSpecs = curSpecs
+		sess.LastHubProposals = curProps
+		return "", summary
+	}
+
+	var changedSpecs []string
+	for _, sp := range snap.Specs {
+		if prev, ok := sess.LastHubSpecs[sp.Slug]; !ok || prev != curSpecs[sp.Slug] {
+			changedSpecs = append(changedSpecs, fmt.Sprintf("%s (rev=%d)", sp.Slug, sp.Revision))
+		}
+	}
+	var newProps []string
+	for _, p := range snap.ApprovedProposals {
+		if prev, ok := sess.LastHubProposals[p.ID]; !ok || prev != p.BlobSHA256 {
+			title := strings.TrimSpace(p.Title)
+			if title == "" {
+				title = p.ID
+			}
+			newProps = append(newProps, title)
+		}
+	}
+
+	sess.LastHubSpecs = curSpecs
+	sess.LastHubProposals = curProps
+
+	if len(changedSpecs) == 0 && len(newProps) == 0 {
+		return "", summary
+	}
+
+	var changes []string
+	if len(changedSpecs) > 0 {
+		changes = append(changes, "specs=["+strings.Join(changedSpecs, ", ")+"]")
+	}
+	if len(newProps) > 0 {
+		changes = append(changes, "approved decisions=["+strings.Join(newProps, ", ")+"]")
+	}
+	return "Team hub updated: " + strings.Join(changes, "; ") + " — pull details via `ctx agent spec get` / `ctx agent proposal list`.", summary
 }
 
 func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
@@ -478,6 +559,9 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 			Reason:   fmt.Sprintf("secret detected in prompt (%s); remove sensitive credentials before sending", findings[0].RuleID),
 		}
 	}
+
+	// На каждом BeforeTurn быстро опрашиваем сервер; если ничего нового нет, ход проходит без лишнего шума.
+	hubDelta, hubSummary := e.checkHubUpdates(ctx, sess)
 
 	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
 	localSpec := detectLocalSpecChange(sess)
@@ -495,13 +579,9 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	}
 	e.mu.Unlock()
 
-	if needFullGuidance {
-		e.ensureSessionMaterials(ctx, sess)
-	}
-
 	var parts []string
 	if needFullGuidance {
-		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec))
+		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary))
 	} else {
 		specLabel := sess.SpecSlug
 		if specLabel == "" {
@@ -515,13 +595,16 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 		parts = append(parts, formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec))
 	}
 	if drifted {
-		parts = append(parts, "SPEC DRIFT: pinned spec has a newer revision in control-plane. Inspect `.context/spec.md` before finishing.")
+		parts = append(parts, "SPEC DRIFT: pinned spec has a newer revision in control-plane. Inspect via `ctx agent spec get` before finishing.")
+	}
+	if hubDelta != "" {
+		parts = append(parts, hubDelta)
 	}
 	if delta != "" {
 		if len(delta) > 700 {
 			delta = delta[:700] + "..."
 		}
-		parts = append(parts, "Team context updated in `.context/brief.md`: "+delta)
+		parts = append(parts, "Team context updated: "+delta)
 	}
 	if e.cb.OnLookupContext != nil && strings.TrimSpace(req.Prompt) != "" {
 		if hintLine := e.lookupPromptTickets(ctx, req.Prompt); hintLine != "" {
@@ -653,7 +736,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 	}
 }
 
-func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState) string {
+func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState, hubSummary string) string {
 	var b strings.Builder
 	gitCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	snap, gitErr := InspectGit(gitCtx, sess.WorktreeRoot)
@@ -664,12 +747,12 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 		if snap.HasChanges {
 			gitState = "dirty"
 		}
-		fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s, branch=%s, git=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot, snap.Branch, gitState)
+		fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s, branch=%s, git=%s).", sess.Phase, sess.WorktreeRoot, snap.Branch, gitState)
 	} else {
-		fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s). Read `.context/brief.md` before editing.", sess.Phase, sess.WorktreeRoot)
+		fmt.Fprintf(&b, "SDD harness active (phase=%s, worktree=%s).", sess.Phase, sess.WorktreeRoot)
 	}
 	if sess.SpecSlug != "" {
-		fmt.Fprintf(&b, " Pinned spec: %s (approved=%v, sha256=%s, see `.context/spec.md`).", sess.SpecSlug, sess.SpecApproved, shortSHA(sess.SpecSHA256))
+		fmt.Fprintf(&b, " Pinned spec: %s (approved=%v, sha256=%s).", sess.SpecSlug, sess.SpecApproved, shortSHA(sess.SpecSHA256))
 	}
 	if len(activeChanges) > 0 {
 		fmt.Fprintf(&b, "\nActive OpenSpec changes: %s", strings.Join(activeChanges, ", "))
@@ -700,8 +783,8 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 			fmt.Fprintf(&b, "  %s\n", t)
 		}
 	}
-	if mats := listMaterializedContextFiles(sess.WorktreeRoot, 8); len(mats) > 0 {
-		fmt.Fprintf(&b, "\nMaterialized `.context/materials/` (%d): %s", len(mats), strings.Join(mats, ", "))
+	if hubSummary != "" {
+		fmt.Fprintf(&b, "\n%s", hubSummary)
 	}
 	if sess.Phase == contracts.PhaseSpec {
 		if caps := listExistingCapabilities(sess.WorktreeRoot, 16); len(caps) > 0 {
@@ -801,27 +884,6 @@ func readOpenTasksSummary(worktreeRoot string, maxItems int) []string {
 					return out
 				}
 			}
-		}
-	}
-	return out
-}
-
-func listMaterializedContextFiles(worktreeRoot string, maxItems int) []string {
-	if worktreeRoot == "" || maxItems <= 0 {
-		return nil
-	}
-	entries, err := os.ReadDir(filepath.Join(worktreeRoot, ".context", "materials"))
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
-			continue
-		}
-		out = append(out, e.Name())
-		if len(out) >= maxItems {
-			break
 		}
 	}
 	return out
@@ -1043,7 +1105,7 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 func findNearestSessionRoot(dir string) string {
 	cur := canonicalDir(dir)
 	for cur != "" {
-		if _, err := os.Stat(filepath.Join(cur, ".context", "session.json")); err == nil {
+		if HasSessionFile(cur) {
 			return cur
 		}
 		parent := filepath.Dir(cur)
@@ -1075,7 +1137,7 @@ func findNestedSessionRootForTool(cwd, toolName string, toolArgs map[string]any)
 		dir = filepath.Dir(candidate)
 	}
 	for dir != "" && dir != cwdRoot && strings.HasPrefix(dir, cwdRoot+string(filepath.Separator)) {
-		if _, err := os.Stat(filepath.Join(dir, ".context", "session.json")); err == nil {
+		if HasSessionFile(dir) {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -1141,7 +1203,7 @@ func refreshSessionFromDisk(s *SessionBinding) {
 }
 
 func loadSessionFile(dir string) (*SessionBinding, bool) {
-	raw, err := os.ReadFile(filepath.Join(dir, ".context", "session.json"))
+	raw, err := os.ReadFile(SessionFilePath(dir))
 	if err != nil {
 		return nil, false
 	}

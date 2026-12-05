@@ -13,7 +13,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-func pinSnapshot(id string) string { return filepath.Join(".context", "tasks", id, "pins.json") }
+func pinSnapshot(id string) string { return filepath.Join(harness.StateDirName, "tasks", id, "pins.json") }
 
 // refreshPins публикует единый согласованный снимок, чтобы читатели не смешивали разные ревизии.
 func (s *Server) refreshPins(ctx context.Context, task ctxclient.WorkspaceTaskItem, id string) ([]store.PinnedMaterial, error) {
@@ -30,7 +30,7 @@ func (s *Server) refreshPins(ctx context.Context, task ctxclient.WorkspaceTaskIt
 			return nil, fmt.Errorf("контрольная сумма материала не совпадает")
 		}
 	}
-	if err = harness.EnsureGitExclude(task.WorkDir, ".context/"); err != nil {
+	if err = harness.EnsureGitExclude(task.WorkDir, harness.StateDirName+"/"); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(task.WorkDir)
