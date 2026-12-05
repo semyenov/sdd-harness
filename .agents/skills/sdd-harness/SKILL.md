@@ -16,13 +16,19 @@ description: Пошаговый навык (step-file архитектура) д
 Спецификация в `openspec/changes/<slug>/` готова к реализации, когда:
 - **Конкретна (Actionable):** каждая задача в `tasks.md` указывает затрагиваемые файлы/пакеты и точное действие.
 - **Логична (Logical):** задачи упорядочены по зависимостям.
-- **Проверяема (Testable):** каждое требование в `specs/<capability>/spec.md` содержит глагол RFC 2119 (`SHALL`/`MUST`/`SHOULD`/`MAY`) и сценарии `GIVEN/WHEN/THEN`.
-- **Полна (Complete):** нет заглушек, `TBD` и незаполненных шаблонов.
-- **Непротиворечива (Coherent):** нет неразрешенных вопросов и внутренних противоречий; проходит `ctx spec validate --dir <wt>`.
+- **Проверяема (Testable):** каждое требование в `specs/<capability>/spec.md` использует четкую формулировку (RFC 2119 `SHALL`/`MUST`/`SHOULD`/`MAY` + стиль EARS: *When/While/If ... the system SHALL ...*) и сценарии `GIVEN/WHEN/THEN`.
+- **Полна (Complete):** нет заглушек, `TBD` и незаполненных шаблонов; заполнены `## Boundaries & Constraints` (`Always` / `Ask First` / `Never`) и `## Code Map`.
+- **Непротиворечива (Coherent):** нет неразрешенных вопросов и внутренних противоречий; каждый сценарий `specs/*/spec.md` покрыт задачей в `tasks.md` и проверкой; проходит `ctx spec validate --dir <wt>`.
+
+### Двухзонная модель контракта и правок
+
+Внутри `openspec/changes/<slug>/` разделяются две зоны ответственности:
+1. **Контракт человека (заморожен после CHECKPOINT 1):** `proposal.md` (`Why`, `What Changes`, `Boundaries & Constraints: Always / Ask First / Never`, `Non-Goals`) и `specs/<capability>/spec.md`. Агент не меняет контракт самовольно; любая правка требует согласования с человеком, `ctx spec validate` и `ctx spec repin` (отслеживается `harnessd` через `LOCAL SPEC CHANGED`).
+2. **Инженерный слой (уточняется в цикле правок):** `design.md` (`Architecture`, `Code Map`, append-only `## Spec Change Log`, append-only `## Review Triage Log`, `Verification Strategy`) и `tasks.md`. Инженерные уточнения на `bad_spec` фиксируются в `## Spec Change Log` вместе с `KEEP`-инструкциями и избегаемым плохим состоянием.
 
 ### Стандарт объема (Scope Standard)
 
-- **Одна цельная пользовательская цель** на изменение OpenSpec (даже если она затрагивает несколько слоев: CLI + daemon + тесты).
+- **Одна цельная пользовательская цель** на изменение OpenSpec (~900–1600 токенов в ядре спека; крупные таблицы/матрицы выносите в отдельные companion-документы, чтобы не вызывать деградацию контекста).
 - **Multi-goal** означает `>= 2` независимых поставляемых результата, каждый из которых можно проверить и влить отдельным PR без поломки остальных. Это предложение, а не жесткий блок -- решение остается за пользователем.
 
 ## Пошаговая архитектура (Step-File Architecture)
@@ -37,11 +43,12 @@ description: Пошаговый навык (step-file архитектура) д
 
 ## Карта шагов
 
-- `./step-01-brief-and-route.md` -- стартовый read-only брифинг (задачи, worktree, `.context/brief.md`, `control-plane`), проверка multi-goal, выбор существующей задачи или `ctx start <slug>`.
-- `./step-02-spec.md` -- исследование кода, написание OpenSpec, самопроверка, `ctx spec validate`, **CHECKPOINT 1 (`[A]` | `[E]`)**, переход в `phase=implement`.
-- `./step-03-implement.md` -- последовательная реализация, обновление `tasks.md`, верификация и **обратная синхронизация спецификации от реализации** (`ctx spec repin`).
-- `./step-04-review.md` -- адверсариальное ревью (**Blind Hunter** + **Edge Case Hunter**), триаж (`intent_gap`, `bad_spec`, `patch`, `defer`, `reject`), правка спека/кода с лимитом циклов (`<= 5`).
-- `./step-05-finalize-and-sync.md` -- **Suggested Review Order**, **CHECKPOINT 2 (`[A]` | `[E]` | `[K]`)**, `ctx spec archive`, коммит, слияние в `main`, обязательный `ctx sync` и `ctx worktree sync`.
+- `./step-01-brief-and-route.md` -- стартовый read-only брифинг (`ctx brief`), проверка multi-goal, выбор маршрута (**One-Shot** vs **Full SDD**), выбор существующей задачи или `ctx start <slug>`.
+- `./step-oneshot.md` -- быстрый маршрут только для правок с нулевым blast radius (реализация -> Blind Hunter -> `ctx check` -> коммит -> `ctx sync`).
+- `./step-02-spec.md` -- исследование кода, написание OpenSpec (`Boundaries Always/Ask First/Never`, `Code Map`, дельты), кросс-проверка покрытия, `ctx spec validate`, **CHECKPOINT 1 (`[A]` | `[E]`)**, переход в `phase=implement`.
+- `./step-03-implement.md` -- последовательная реализация, контроль триггеров `Ask First`, обновление `tasks.md`, верификация (`ctx check`) и разделенная система правок (инженерная в `Spec Change Log` vs контрактная через `ctx spec repin`).
+- `./step-04-review.md` -- адверсариальное ревью (**Blind Hunter** + **Edge Case Hunter**), проверка реальных call sites до оценки severity, каскадный триаж (`intent_gap`, `bad_spec` с `KEEP` + `Spec Change Log`, `patch`, `defer`, `reject`), `## Review Triage Log`, лимит циклов (`<= 5`).
+- `./step-05-finalize-and-sync.md` -- **Suggested Review Order**, **CHECKPOINT 2 (`[A]` | `[K]` | `[E]`)**, `ctx spec archive`, точный коммит, слияние в `main`, обязательный `ctx sync` и `ctx worktree sync`.
 
 ## Быстрый справочник единого CLI `ctx` и границ безопасности
 

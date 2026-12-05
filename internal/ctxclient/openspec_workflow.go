@@ -171,6 +171,12 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 
 - Add capability %s covering %s.
 
+## Boundaries & Constraints
+
+- **Always:** Preserve existing invariants, security boundaries, and deterministic verification checks.
+- **Ask First:** Any public contract change, scope expansion, or breaking migration requires explicit human confirmation.
+- **Never:** Bypass SDD phase gates, leak secrets, or silently alter approved requirements.
+
 ## Non-Goals
 
 - Changes outside the %s capability scope.
@@ -182,10 +188,22 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 
 Describe component boundaries, contracts, and persistence for %s.
 
+## Code Map
+
+- `+"`<path>`"+` -- role and expected change for %s.
+
+## Spec Change Log
+
+<!-- Append-only: record triggering finding, amended section, known-bad state avoided, and KEEP instructions. -->
+
+## Review Triage Log
+
+<!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
+
 ## Verification Strategy
 
 - Automated unit and integration tests covering every OpenSpec scenario.
-`, title, capName)
+`, title, capName, capName)
 
 	tasks := fmt.Sprintf(`# Tasks: %s
 

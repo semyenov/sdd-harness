@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unicode"
@@ -270,5 +271,37 @@ func TestStartFeatureCreatesWorktreeAndValidOpenSpec(t *testing.T) {
 	}
 	if step.ID != ctxclient.NextStepWriteSpec {
 		t.Fatalf("expected write_spec right after StartFeature, got %+v", step)
+	}
+}
+
+func TestScaffoldIncludesBoundariesAndAmendmentLogs(t *testing.T) {
+	repo := t.TempDir()
+	changeDir, err := ctxclient.ScaffoldOpenSpecChange(repo, "amend-demo", "amend-demo", "Amend Demo", "Test boundaries and logs")
+	if err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	proposalRaw, err := os.ReadFile(filepath.Join(changeDir, "proposal.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## Boundaries & Constraints", "**Always:**", "**Ask First:**", "**Never:**"} {
+		if !strings.Contains(string(proposalRaw), want) {
+			t.Fatalf("expected %q in proposal.md, got:\n%s", want, string(proposalRaw))
+		}
+	}
+	designRaw, err := os.ReadFile(filepath.Join(changeDir, "design.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## Code Map", "## Spec Change Log", "## Review Triage Log"} {
+		if !strings.Contains(string(designRaw), want) {
+			t.Fatalf("expected %q in design.md, got:\n%s", want, string(designRaw))
+		}
+	}
+	if issues := openspec.ValidateChange(repo, "amend-demo"); len(issues) > 0 {
+		t.Fatalf("expected valid OpenSpec scaffold, got %+v", issues)
+	}
+	if !ctxclient.IsScaffoldPlaceholder(&ctxclient.OpenSpecChangeInfo{Name: "amend-demo", Dir: changeDir}) {
+		t.Fatal("expected IsScaffoldPlaceholder=true for untouched scaffold")
 	}
 }
