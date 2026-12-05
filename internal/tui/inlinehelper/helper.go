@@ -1,0 +1,1045 @@
+package inlinehelper
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+// ErrNoTTY возвращается при запуске inline-помощника вне интерактивного терминала.
+var ErrNoTTY = errors.New("для inline-помощника ctx требуется интерактивный терминал (TTY)")
+
+// Config задает параметры inline terminal helper.
+type Config struct {
+	WorkDir           string
+	DefaultAgent      string
+	WorktreeParentDir string
+	ControlPlaneURL   string
+	Client            *ctxclient.Client
+	OpenBrowser       func(url string) error
+}
+
+// Result описывает итог завершения inline-помощника (например, передачу TTY агенту).
+type Result struct {
+	LaunchAgent bool
+	Agent       string
+	WorkDir     string
+}
+
+type helperMode int
+
+const (
+	modeMenu helperMode = iota
+	modeWorktrees
+	modeStart
+	modeStartDone
+	modeApproveList
+	modeApproveDetail
+	modeDone
+	modeSearch
+)
+
+type menuAction struct {
+	ID    string
+	Label string
+	Hint  string
+}
+
+type reviewItem struct {
+	IsSpec   bool
+	ID       string // proposal ID или spec slug
+	ShortID  string
+	Kind     string
+	Title    string
+	SHA      string
+	Revision int64
+	Body     string
+}
+
+type snapshotMsg struct {
+	brief       *ctxclient.BriefSummary
+	reviewItems []reviewItem
+	err         error
+}
+
+type actionDoneMsg struct {
+	notice    string
+	detail    []string
+	isErr     bool
+	refresh   bool
+	goToMenu  bool
+	startRes  *ctxclient.StartFeatureResult
+	hits      []store.SearchHit
+	hitsQuery string
+}
+
+var agentCycle = []string{"pigo", "codex", "agy"}
+
+// Model реализует компактный inline terminal helper поверх Bubble Tea v2 (AltScreen=false).
+type Model struct {
+	cfg      Config
+	workDir  string
+	agent    string
+	mode     helperMode
+	cursor   int
+	width    int
+	busy     bool
+	busyText string
+	quitting bool
+	result   Result
+
+	brief       *ctxclient.BriefSummary
+	reviewItems []reviewItem
+	selectedRev *reviewItem
+
+	notice      string
+	noticeIsErr bool
+	detailLines []string
+
+	// Состояние inline-форм (создание фичи и поиск).
+	startStep    int // 0 = slug, 1 = why
+	slugInput    textinput.Model
+	whyInput     textinput.Model
+	createdFeat  *ctxclient.StartFeatureResult
+	searchInput  textinput.Model
+	searchHits   []store.SearchHit
+	searchQuery  string
+	doneChange   string
+}
+
+// New создает модель inline terminal helper для указанного каталога и конфигурации.
+func New(cfg Config) *Model {
+	wd := strings.TrimSpace(cfg.WorkDir)
+	if wd == "" {
+		wd = "."
+	}
+	if abs, err := filepath.Abs(wd); err == nil {
+		wd = abs
+	}
+	agent := normalizeAgent(cfg.DefaultAgent)
+
+	slugIn := textinput.New()
+	slugIn.Placeholder = "например, simplify-cli"
+	slugIn.CharLimit = 80
+	slugIn.SetWidth(42)
+
+	whyIn := textinput.New()
+	whyIn.Placeholder = "необязательно: краткая цель (Enter пропустить)"
+	whyIn.CharLimit = 200
+	whyIn.SetWidth(54)
+
+	searchIn := textinput.New()
+	searchIn.Placeholder = "запрос для поиска по материалам и спецификациям"
+	searchIn.CharLimit = 160
+	searchIn.SetWidth(54)
+
+	return &Model{
+		cfg:         cfg,
+		workDir:     wd,
+		agent:       agent,
+		mode:        modeMenu,
+		width:       88,
+		busy:        true,
+		busyText:    "Загрузка состояния...",
+		slugInput:   slugIn,
+		whyInput:    whyIn,
+		searchInput: searchIn,
+	}
+}
+
+// Run запускает inline terminal helper на интерактивных потоках in/out.
+func Run(cfg Config, in, out *os.File) (Result, error) {
+	if in == nil || out == nil || !term.IsTerminal(in.Fd()) || !term.IsTerminal(out.Fd()) {
+		return Result{}, ErrNoTTY
+	}
+	m := New(cfg)
+	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out))
+	finalModel, err := p.Run()
+	if err != nil {
+		return Result{}, err
+	}
+	if fm, ok := finalModel.(*Model); ok && fm != nil {
+		return fm.Result(), nil
+	}
+	return m.Result(), nil
+}
+
+// Result возвращает итоговое решение после выхода из inline-помощника.
+func (m *Model) Result() Result {
+	return m.result
+}
+
+// Init запускает первоначальную загрузку состояния worktree и control-plane.
+func (m *Model) Init() tea.Cmd {
+	return m.loadSnapshotCmd()
+}
+
+// Update обрабатывает события клавиатуры, изменения размера и завершенные фоновые операции.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		if msg.Width > 0 {
+			m.width = msg.Width
+		}
+		return m, nil
+
+	case snapshotMsg:
+		m.busy = false
+		m.busyText = ""
+		if msg.err != nil {
+			m.notice = fmt.Sprintf("Ошибка чтения состояния: %v", msg.err)
+			m.noticeIsErr = true
+			return m, nil
+		}
+		m.brief = msg.brief
+		m.reviewItems = msg.reviewItems
+		if m.mode == modeApproveList && len(m.reviewItems) == 0 {
+			m.mode = modeMenu
+			m.cursor = 0
+		}
+		m.clampCursor()
+		return m, nil
+
+	case actionDoneMsg:
+		m.busy = false
+		m.busyText = ""
+		if msg.startRes != nil {
+			m.createdFeat = msg.startRes
+			m.mode = modeStartDone
+			m.notice = fmt.Sprintf("Создана фича %s (%s)", msg.startRes.Branch, msg.startRes.WorktreeDir)
+			m.noticeIsErr = false
+			m.detailLines = nil
+			return m, m.loadSnapshotCmd()
+		}
+		if msg.hitsQuery != "" {
+			m.searchHits = msg.hits
+			m.searchQuery = msg.hitsQuery
+			m.notice = fmt.Sprintf("Найдено совпадений по %q: %d", msg.hitsQuery, len(msg.hits))
+			m.noticeIsErr = msg.isErr
+			m.detailLines = nil
+			return m, nil
+		}
+		m.notice = msg.notice
+		m.noticeIsErr = msg.isErr
+		m.detailLines = msg.detail
+		if msg.goToMenu {
+			m.mode = modeMenu
+			m.cursor = 0
+		}
+		if msg.refresh {
+			m.busy = true
+			m.busyText = "Обновление состояния..."
+			return m, m.loadSnapshotCmd()
+		}
+		return m, nil
+
+	case tea.KeyPressMsg:
+		key := msg.String()
+		if key == "ctrl+c" {
+			m.quitting = true
+			return m, tea.Quit
+		}
+		if m.busy {
+			return m, nil
+		}
+		switch m.mode {
+		case modeMenu:
+			return m.updateMenu(key)
+		case modeWorktrees:
+			return m.updateWorktrees(key)
+		case modeStart:
+			return m.updateStart(msg, key)
+		case modeStartDone:
+			return m.updateStartDone(key)
+		case modeApproveList:
+			return m.updateApproveList(key)
+		case modeApproveDetail:
+			return m.updateApproveDetail(key)
+		case modeDone:
+			return m.updateDone(key)
+		case modeSearch:
+			return m.updateSearch(msg, key)
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) menuActions() []menuAction {
+	var actions []menuAction
+	if m.brief != nil && strings.TrimSpace(m.brief.NextStep.Title) != "" {
+		actions = append(actions, menuAction{
+			ID:    "next",
+			Label: "Следующий шаг: " + m.brief.NextStep.Title,
+			Hint:  m.brief.NextStep.CLICommand,
+		})
+	}
+	actions = append(actions, menuAction{
+		ID:    "launch",
+		Label: fmt.Sprintf("Запустить агента [%s]", m.agent),
+		Hint:  "Tab: сменить агента",
+	})
+	if m.brief != nil && len(m.brief.LinkedWorktrees) > 0 {
+		actions = append(actions, menuAction{
+			ID:    "worktrees",
+			Label: fmt.Sprintf("Переключиться на задачу / worktree (%d)", len(m.brief.LinkedWorktrees)),
+			Hint:  "список веток",
+		})
+	}
+	actions = append(actions, menuAction{
+		ID:    "start",
+		Label: "Начать новую фичу",
+		Hint:  "worktree + OpenSpec",
+	})
+	if len(m.reviewItems) > 0 {
+		actions = append(actions, menuAction{
+			ID:    "approve",
+			Label: fmt.Sprintf("Утвердить / отклонить (%d)", len(m.reviewItems)),
+			Hint:  "без копирования SHA",
+		})
+	}
+	if active := m.activeChangeName(); active != "" {
+		actions = append(actions, menuAction{
+			ID:    "done",
+			Label: fmt.Sprintf("Завершить фичу (%s)", active),
+			Hint:  "архив / merge",
+		})
+	}
+	actions = append(actions,
+		menuAction{ID: "search", Label: "Поиск по материалам", Hint: "командная база"},
+		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "control-plane + .context/"},
+		menuAction{ID: "web", Label: "Открыть Web Portal", Hint: m.portalURL()},
+	)
+	return actions
+}
+
+func (m *Model) updateMenu(key string) (tea.Model, tea.Cmd) {
+	actions := m.menuActions()
+	switch key {
+	case "q", "esc":
+		m.quitting = true
+		return m, tea.Quit
+	case "up", "k":
+		if len(actions) > 0 {
+			m.cursor = (m.cursor - 1 + len(actions)) % len(actions)
+		}
+		return m, nil
+	case "down", "j":
+		if len(actions) > 0 {
+			m.cursor = (m.cursor + 1) % len(actions)
+		}
+		return m, nil
+	case "tab":
+		m.cycleAgent()
+		return m, nil
+	case "r":
+		m.busy = true
+		m.busyText = "Обновление состояния..."
+		return m, m.loadSnapshotCmd()
+	case "enter":
+		if m.cursor >= 0 && m.cursor < len(actions) {
+			return m.executeMenuAction(actions[m.cursor].ID)
+		}
+		return m, nil
+	}
+	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+		idx := int(key[0] - '1')
+		if idx < len(actions) {
+			m.cursor = idx
+			return m.executeMenuAction(actions[idx].ID)
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
+	switch id {
+	case "next":
+		return m.runNextStep()
+	case "launch":
+		m.result = Result{LaunchAgent: true, Agent: m.agent, WorkDir: m.workDir}
+		m.quitting = true
+		return m, tea.Quit
+	case "worktrees":
+		m.mode = modeWorktrees
+		m.cursor = 0
+		return m, nil
+	case "start":
+		m.mode = modeStart
+		m.startStep = 0
+		m.slugInput.SetValue("")
+		m.whyInput.SetValue("")
+		m.whyInput.Blur()
+		return m, m.slugInput.Focus()
+	case "approve":
+		m.mode = modeApproveList
+		m.cursor = 0
+		return m, nil
+	case "done":
+		m.doneChange = m.activeChangeName()
+		m.mode = modeDone
+		m.cursor = 0
+		return m, nil
+	case "search":
+		m.mode = modeSearch
+		m.searchHits = nil
+		m.searchQuery = ""
+		m.searchInput.SetValue("")
+		return m, m.searchInput.Focus()
+	case "sync":
+		m.busy = true
+		m.busyText = "Синхронизация control-plane и .context/..."
+		return m, m.syncCmd()
+	case "web":
+		return m.openWebPortal()
+	}
+	return m, nil
+}
+
+func (m *Model) runNextStep() (tea.Model, tea.Cmd) {
+	if m.brief == nil {
+		return m, nil
+	}
+	step := m.brief.NextStep
+	switch step.ID {
+	case ctxclient.NextStepStartFeature:
+		return m.executeMenuAction("start")
+	case ctxclient.NextStepWriteSpec, ctxclient.NextStepLaunchAgent:
+		m.result = Result{LaunchAgent: true, Agent: m.agent, WorkDir: m.workDir}
+		m.quitting = true
+		return m, tea.Quit
+	case ctxclient.NextStepArchiveChange:
+		m.doneChange = step.ChangeName
+		if m.doneChange == "" {
+			m.doneChange = m.activeChangeName()
+		}
+		m.mode = modeDone
+		m.cursor = 0
+		return m, nil
+	case ctxclient.NextStepSyncDrift:
+		m.busy = true
+		m.busyText = "Синхронизация .context/..."
+		return m, m.syncCmd()
+	case ctxclient.NextStepRepinSpec:
+		m.busy = true
+		m.busyText = "Переприкрепление спецификации..."
+		workDir := m.workDir
+		change := step.ChangeName
+		return m, func() tea.Msg {
+			b, _, err := ctxclient.RepinLocalSpec(workDir, change)
+			if err != nil {
+				return actionDoneMsg{notice: err.Error(), isErr: true}
+			}
+			return actionDoneMsg{
+				notice:  fmt.Sprintf("Спецификация %s переприкреплена (sha256=%s).", b.SpecSlug, shortHex(b.SpecSHA256)),
+				refresh: true,
+			}
+		}
+	case ctxclient.NextStepAdvanceImpl:
+		m.busy = true
+		m.busyText = "Проверка OpenSpec и переход в implement..."
+		workDir := m.workDir
+		change := step.ChangeName
+		return m, func() tea.Msg {
+			if change != "" {
+				if issues := openspec.ValidateChange(workDir, change); len(issues) > 0 {
+					return actionDoneMsg{notice: fmt.Sprintf("Ошибки валидации OpenSpec (%d): %s", len(issues), issues[0].String()), isErr: true}
+				}
+			}
+			b, err := ctxclient.UpdateWorktreePhaseWithSpec(workDir, contracts.PhaseImplement, change)
+			if err != nil {
+				return actionDoneMsg{notice: err.Error(), isErr: true}
+			}
+			return actionDoneMsg{
+				notice:  fmt.Sprintf("Фаза переключена на %s (spec=%s).", b.Phase, b.SpecSlug),
+				refresh: true,
+			}
+		}
+	case ctxclient.NextStepRunChecks:
+		m.busy = true
+		m.busyText = "Запуск проверок .harness/checks.json..."
+		workDir := m.workDir
+		return m, func() tea.Msg {
+			plan, err := harness.LoadChecksPlan(workDir)
+			if err != nil {
+				return actionDoneMsg{notice: err.Error(), isErr: true}
+			}
+			results, passed := harness.RunChecks(context.Background(), workDir, plan)
+			lines := make([]string, 0, len(results))
+			for _, r := range results {
+				st := "PASS"
+				if !r.Passed {
+					st = "FAIL"
+				}
+				lines = append(lines, fmt.Sprintf("[%s] %s (%d мс)", st, r.Name, r.DurationMS))
+			}
+			if !passed {
+				return actionDoneMsg{notice: "Проверки верификации не пройдены.", detail: lines, isErr: true, refresh: true}
+			}
+			if len(lines) == 0 {
+				return actionDoneMsg{notice: "Проверки пройдены (.harness/checks.json пуст).", refresh: true}
+			}
+			return actionDoneMsg{notice: "Все проверки пройдены.", detail: lines, refresh: true}
+		}
+	case ctxclient.NextStepFixSpec:
+		m.busy = true
+		m.busyText = "Валидация OpenSpec..."
+		workDir := m.workDir
+		change := step.ChangeName
+		return m, func() tea.Msg {
+			issues := openspec.ValidateChange(workDir, change)
+			if len(issues) == 0 {
+				return actionDoneMsg{notice: "OpenSpec валидация пройдена.", refresh: true}
+			}
+			lines := make([]string, 0, min(5, len(issues)))
+			for i := 0; i < len(issues) && i < 5; i++ {
+				lines = append(lines, issues[i].String())
+			}
+			return actionDoneMsg{notice: fmt.Sprintf("Ошибки OpenSpec (%d):", len(issues)), detail: lines, isErr: true, refresh: true}
+		}
+	default:
+		m.notice = fmt.Sprintf("Рекомендуемый шаг: %s (%s)", step.Title, step.CLICommand)
+		m.noticeIsErr = false
+		return m, nil
+	}
+}
+
+func (m *Model) updateWorktrees(key string) (tea.Model, tea.Cmd) {
+	if m.brief == nil || len(m.brief.LinkedWorktrees) == 0 {
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	}
+	wts := m.brief.LinkedWorktrees
+	switch key {
+	case "esc", "q":
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	case "up", "k":
+		m.cursor = (m.cursor - 1 + len(wts)) % len(wts)
+		return m, nil
+	case "down", "j":
+		m.cursor = (m.cursor + 1) % len(wts)
+		return m, nil
+	case "tab":
+		m.cycleAgent()
+		return m, nil
+	case "enter":
+		wt := wts[m.cursor]
+		m.result = Result{LaunchAgent: true, Agent: m.agent, WorkDir: wt.Path}
+		m.quitting = true
+		return m, tea.Quit
+	case "f":
+		wt := wts[m.cursor]
+		m.workDir = wt.Path
+		m.mode = modeMenu
+		m.cursor = 0
+		m.notice = fmt.Sprintf("Фокус переключен на %s (%s)", wt.Branch, wt.Path)
+		m.noticeIsErr = false
+		m.busy = true
+		m.busyText = "Загрузка состояния worktree..."
+		return m, m.loadSnapshotCmd()
+	}
+	return m, nil
+}
+
+func (m *Model) updateStart(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	if key == "esc" {
+		m.slugInput.Blur()
+		m.whyInput.Blur()
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	}
+	if key == "enter" {
+		if m.startStep == 0 {
+			slug := strings.TrimSpace(m.slugInput.Value())
+			if slug == "" {
+				m.notice = "Введите название или slug фичи."
+				m.noticeIsErr = true
+				return m, nil
+			}
+			m.startStep = 1
+			m.slugInput.Blur()
+			return m, m.whyInput.Focus()
+		}
+		slug := strings.TrimSpace(m.slugInput.Value())
+		why := strings.TrimSpace(m.whyInput.Value())
+		m.slugInput.Blur()
+		m.whyInput.Blur()
+		m.busy = true
+		m.busyText = fmt.Sprintf("Создание worktree feat/%s и OpenSpec...", slug)
+		return m, m.startFeatureCmd(slug, why)
+	}
+	var cmd tea.Cmd
+	if m.startStep == 0 {
+		m.slugInput, cmd = m.slugInput.Update(msg)
+	} else {
+		m.whyInput, cmd = m.whyInput.Update(msg)
+	}
+	return m, cmd
+}
+
+func (m *Model) updateStartDone(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "enter":
+		if m.createdFeat != nil {
+			m.result = Result{LaunchAgent: true, Agent: m.agent, WorkDir: m.createdFeat.WorktreeDir}
+			m.quitting = true
+			return m, tea.Quit
+		}
+		m.mode = modeMenu
+		return m, nil
+	case "tab":
+		m.cycleAgent()
+		return m, nil
+	case "esc", "q":
+		if m.createdFeat != nil {
+			m.workDir = m.createdFeat.WorktreeDir
+		}
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, m.loadSnapshotCmd()
+	}
+	return m, nil
+}
+
+func (m *Model) updateApproveList(key string) (tea.Model, tea.Cmd) {
+	if len(m.reviewItems) == 0 {
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	}
+	switch key {
+	case "esc", "q":
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	case "up", "k":
+		m.cursor = (m.cursor - 1 + len(m.reviewItems)) % len(m.reviewItems)
+		return m, nil
+	case "down", "j":
+		m.cursor = (m.cursor + 1) % len(m.reviewItems)
+		return m, nil
+	case "enter":
+		item := m.reviewItems[m.cursor]
+		m.selectedRev = &item
+		m.mode = modeApproveDetail
+		return m, nil
+	}
+	return m, nil
+}
+
+func (m *Model) updateApproveDetail(key string) (tea.Model, tea.Cmd) {
+	if m.selectedRev == nil {
+		m.mode = modeApproveList
+		return m, nil
+	}
+	item := *m.selectedRev
+	switch key {
+	case "esc", "q":
+		m.selectedRev = nil
+		m.mode = modeApproveList
+		return m, nil
+	case "a", "y":
+		m.busy = true
+		m.busyText = "Отправка утверждения..."
+		return m, m.approveItemCmd(item)
+	case "r", "x":
+		if item.IsSpec {
+			m.notice = "Черновики спецификаций нельзя отклонить через reject (обновите спецификацию или утвердите ее)."
+			m.noticeIsErr = true
+			return m, nil
+		}
+		m.busy = true
+		m.busyText = "Отклонение предложения..."
+		return m, m.rejectProposalCmd(item)
+	}
+	return m, nil
+}
+
+func (m *Model) updateDone(key string) (tea.Model, tea.Cmd) {
+	const numOptions = 3
+	switch key {
+	case "esc", "q":
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	case "up", "k":
+		m.cursor = (m.cursor - 1 + numOptions) % numOptions
+		return m, nil
+	case "down", "j":
+		m.cursor = (m.cursor + 1) % numOptions
+		return m, nil
+	case "1":
+		m.cursor = 0
+		return m.runDoneOption(0)
+	case "2":
+		m.cursor = 1
+		return m.runDoneOption(1)
+	case "3":
+		m.cursor = 2
+		return m.runDoneOption(2)
+	case "enter":
+		return m.runDoneOption(m.cursor)
+	}
+	return m, nil
+}
+
+func (m *Model) runDoneOption(idx int) (tea.Model, tea.Cmd) {
+	merge := idx == 1 || idx == 2
+	cleanup := idx == 1
+	m.busy = true
+	m.busyText = fmt.Sprintf("Финализация %s...", m.doneChange)
+	workDir := m.workDir
+	change := m.doneChange
+	cl := m.cfg.Client
+	return m, func() tea.Msg {
+		res, err := ctxclient.FinishChange(context.Background(), cl, ctxclient.FinishChangeOptions{
+			WorktreeDir: workDir,
+			ChangeName:  change,
+			Merge:       merge,
+			Cleanup:     cleanup,
+		})
+		if err != nil {
+			return actionDoneMsg{notice: err.Error(), isErr: true, goToMenu: true}
+		}
+		parts := []string{}
+		if res.ArchiveDir != "" {
+			parts = append(parts, "архивировано")
+		}
+		if res.Merged {
+			parts = append(parts, "слито в "+res.MergedInto)
+		}
+		if res.SyncTriggered {
+			parts = append(parts, "sync запущен")
+		}
+		if res.CleanedUp {
+			parts = append(parts, "worktree удален")
+		}
+		if len(parts) == 0 {
+			parts = append(parts, "готово")
+		}
+		return actionDoneMsg{
+			notice:   fmt.Sprintf("Фича %s завершена: %s.", change, strings.Join(parts, ", ")),
+			refresh:  !res.CleanedUp,
+			goToMenu: true,
+		}
+	}
+}
+
+func (m *Model) updateSearch(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	if key == "esc" {
+		m.searchInput.Blur()
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	}
+	if key == "enter" {
+		q := strings.TrimSpace(m.searchInput.Value())
+		if q == "" {
+			return m, nil
+		}
+		m.busy = true
+		m.busyText = fmt.Sprintf("Поиск %q...", q)
+		cl := m.cfg.Client
+		return m, func() tea.Msg {
+			if cl == nil {
+				return actionDoneMsg{notice: "control-plane не настроен.", isErr: true}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			hits, err := cl.Search(ctx, q, "", "", 5)
+			if err != nil {
+				return actionDoneMsg{notice: fmt.Sprintf("Ошибка поиска: %v", err), isErr: true}
+			}
+			return actionDoneMsg{hits: hits, hitsQuery: q}
+		}
+	}
+	var cmd tea.Cmd
+	m.searchInput, cmd = m.searchInput.Update(msg)
+	return m, cmd
+}
+
+func (m *Model) loadSnapshotCmd() tea.Cmd {
+	workDir := m.workDir
+	cl := m.cfg.Client
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		brief, err := ctxclient.BuildBrief(ctx, cl, workDir)
+		if err != nil {
+			return snapshotMsg{err: err}
+		}
+		var items []reviewItem
+		if cl != nil && brief.ControlPlane.Reachable {
+			if props, pErr := cl.ListProposals(ctx, contracts.ProposalPending); pErr == nil {
+				for _, p := range props {
+					items = append(items, reviewItem{
+						IsSpec:  false,
+						ID:      p.ID,
+						ShortID: shortID(p.ID),
+						Kind:    string(p.Kind),
+						Title:   p.Title,
+						SHA:     p.BlobSHA256,
+						Body:    p.BodyText,
+					})
+				}
+			}
+			if specs, sErr := cl.ListSpecs(ctx); sErr == nil {
+				for _, sp := range specs {
+					if sp.Status != contracts.SpecApproved {
+						items = append(items, reviewItem{
+							IsSpec:   true,
+							ID:       sp.Slug,
+							ShortID:  sp.Slug,
+							Kind:     "spec/" + string(sp.Status),
+							Title:    sp.Title,
+							SHA:      sp.CurrentSHA256,
+							Revision: sp.Revision,
+							Body:     sp.BodyText,
+						})
+					}
+				}
+			}
+		}
+		return snapshotMsg{brief: brief, reviewItems: items}
+	}
+}
+
+func (m *Model) startFeatureCmd(slug, why string) tea.Cmd {
+	workDir := m.workDir
+	parentDir := m.cfg.WorktreeParentDir
+	cl := m.cfg.Client
+	return func() tea.Msg {
+		res, err := ctxclient.StartFeature(context.Background(), cl, ctxclient.StartFeatureOptions{
+			Repo:      workDir,
+			Name:      slug,
+			Why:       why,
+			BaseRef:   "HEAD",
+			ParentDir: parentDir,
+		})
+		if err != nil {
+			return actionDoneMsg{notice: err.Error(), isErr: true, goToMenu: true}
+		}
+		return actionDoneMsg{startRes: res}
+	}
+}
+
+func (m *Model) syncCmd() tea.Cmd {
+	workDir := m.workDir
+	cl := m.cfg.Client
+	return func() tea.Msg {
+		if cl == nil {
+			return actionDoneMsg{notice: "control-plane не настроен.", isErr: true}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if _, err := cl.SyncSources(ctx, ctxclient.SyncSourcesRequest{}); err != nil {
+			return actionDoneMsg{notice: fmt.Sprintf("Ошибка sync control-plane: %v", err), isErr: true}
+		}
+		if _, err := ctxclient.SyncWorktreeContext(ctx, cl, workDir, ""); err != nil {
+			return actionDoneMsg{notice: fmt.Sprintf("control-plane поставлен в очередь, но .context/ не обновлен: %v", err), refresh: true}
+		}
+		return actionDoneMsg{notice: "Синхронизация control-plane запущена, локальный .context/ обновлен.", refresh: true}
+	}
+}
+
+func (m *Model) approveItemCmd(item reviewItem) tea.Cmd {
+	cl := m.cfg.Client
+	return func() tea.Msg {
+		if cl == nil {
+			return actionDoneMsg{notice: "control-plane не настроен.", isErr: true, goToMenu: true}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if item.IsSpec {
+			sp, err := cl.GetSpec(ctx, item.ID)
+			if err != nil {
+				return actionDoneMsg{notice: err.Error(), isErr: true}
+			}
+			approved, err := cl.ApproveSpec(ctx, sp.Slug, sp.CurrentSHA256, sp.Revision)
+			if err != nil {
+				return actionDoneMsg{notice: err.Error(), isErr: true}
+			}
+			return actionDoneMsg{
+				notice:   fmt.Sprintf("Утверждена спецификация %s (rev=%d).", approved.Slug, approved.Revision),
+				refresh:  true,
+				goToMenu: true,
+			}
+		}
+		approved, err := cl.ApproveProposal(ctx, item.ID, item.SHA)
+		if err != nil {
+			return actionDoneMsg{notice: err.Error(), isErr: true}
+		}
+		return actionDoneMsg{
+			notice:   fmt.Sprintf("Утверждено предложение %s (%s).", shortID(approved.ID), approved.Title),
+			refresh:  true,
+			goToMenu: true,
+		}
+	}
+}
+
+func (m *Model) rejectProposalCmd(item reviewItem) tea.Cmd {
+	cl := m.cfg.Client
+	return func() tea.Msg {
+		if cl == nil {
+			return actionDoneMsg{notice: "control-plane не настроен.", isErr: true, goToMenu: true}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		rejected, err := cl.RejectProposal(ctx, item.ID, item.SHA, "")
+		if err != nil {
+			return actionDoneMsg{notice: err.Error(), isErr: true}
+		}
+		return actionDoneMsg{
+			notice:   fmt.Sprintf("Отклонено предложение %s (%s).", shortID(rejected.ID), rejected.Title),
+			refresh:  true,
+			goToMenu: true,
+		}
+	}
+}
+
+func (m *Model) openWebPortal() (tea.Model, tea.Cmd) {
+	url := m.portalURL()
+	opener := m.cfg.OpenBrowser
+	if opener == nil {
+		opener = defaultOpenBrowser
+	}
+	if err := opener(url); err != nil {
+		m.notice = fmt.Sprintf("Web Portal: %s (откройте вручную: %v)", url, err)
+		m.noticeIsErr = false
+		return m, nil
+	}
+	m.notice = fmt.Sprintf("Открыт Web Portal: %s", url)
+	m.noticeIsErr = false
+	return m, nil
+}
+
+func defaultOpenBrowser(portalURL string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", portalURL)
+	case "linux":
+		cmd = exec.Command("xdg-open", portalURL)
+	default:
+		return errors.New("автозапуск браузера не поддерживается на этой ОС")
+	}
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	return cmd.Start()
+}
+
+func (m *Model) activeChangeName() string {
+	if m.brief == nil {
+		return ""
+	}
+	if strings.TrimSpace(m.brief.NextStep.ChangeName) != "" {
+		return strings.TrimSpace(m.brief.NextStep.ChangeName)
+	}
+	if len(m.brief.ActiveChanges) == 1 {
+		return m.brief.ActiveChanges[0].Name
+	}
+	return ""
+}
+
+func (m *Model) portalURL() string {
+	if m.brief != nil && strings.TrimSpace(m.brief.ControlPlane.WebUIURL) != "" {
+		return m.brief.ControlPlane.WebUIURL
+	}
+	base := strings.TrimSpace(m.cfg.ControlPlaneURL)
+	if base == "" {
+		base = ctxclient.DefaultControlPlaneURL
+	}
+	return strings.TrimRight(base, "/") + "/"
+}
+
+func (m *Model) cycleAgent() {
+	for i, a := range agentCycle {
+		if a == m.agent {
+			m.agent = agentCycle[(i+1)%len(agentCycle)]
+			return
+		}
+	}
+	m.agent = agentCycle[0]
+}
+
+func (m *Model) clampCursor() {
+	maxIdx := 0
+	switch m.mode {
+	case modeMenu:
+		maxIdx = len(m.menuActions()) - 1
+	case modeWorktrees:
+		if m.brief != nil {
+			maxIdx = len(m.brief.LinkedWorktrees) - 1
+		}
+	case modeApproveList:
+		maxIdx = len(m.reviewItems) - 1
+	case modeDone:
+		maxIdx = 2
+	}
+	if maxIdx < 0 {
+		m.cursor = 0
+		return
+	}
+	if m.cursor > maxIdx {
+		m.cursor = maxIdx
+	}
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+}
+
+func normalizeAgent(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "agy", "codex", "pigo":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "pigo"
+	}
+}
+
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+func shortHex(s string) string {
+	if len(s) <= 12 {
+		if s == "" {
+			return "none"
+		}
+		return s
+	}
+	return s[:12]
+}
+
+func truncateRunes(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	if limit <= 3 {
+		return string(r[:limit])
+	}
+	return string(r[:limit-3]) + "..."
+}

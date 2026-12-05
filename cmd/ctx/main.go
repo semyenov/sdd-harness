@@ -20,6 +20,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
+	"github.com/sdd-harness/sdd-harness/internal/tui/inlinehelper"
 	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
 )
 
@@ -53,6 +54,7 @@ type CLI struct {
 	Worktree WorktreeCmd `cmd:"" hidden:"" help:"Управление git worktree с привязкой к SDD и каталогом .context/"`
 	Audit    AuditCmd    `cmd:"" hidden:"" help:"Диагностика и операторская сверка буфера аудита harnessd"`
 	Chat     ChatCmd     `cmd:"" hidden:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
+	Helper   HelperCmd   `cmd:"" hidden:"" help:"Запустить компактный inline-помощник в терминале (действие по умолчанию для ctx в TTY)"`
 	Tui      TuiCmd      `cmd:"" name:"tui" hidden:"" help:"Запустить интерактивный Operator TUI workbench"`
 
 	in     *os.File
@@ -936,10 +938,60 @@ func (c *TuiCmd) Run(cli *CLI) error {
 	return err
 }
 
+type HelperCmd struct {
+	Dir      string `default:"." help:"Каталог репозитория или worktree"`
+	Agent    string `help:"Агент по умолчанию (agy, codex, pigo)"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	HarnessD string `help:"Путь к бинарному файлу harnessd"`
+	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
+	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
+}
+
+func (c *HelperCmd) Run(cli *CLI) error {
+	cfg, err := cli.resolvedConfig(c.Agent, "")
+	if err != nil && c.Agent != "" && !ctxclient.IsValidAgent(c.Agent) {
+		return err
+	}
+	inFile := cli.in
+	if inFile == nil {
+		inFile = os.Stdin
+	}
+	outFile := os.Stdout
+	if f, ok := cli.out.(*os.File); ok && f != nil {
+		outFile = f
+	}
+	res, err := inlinehelper.Run(inlinehelper.Config{
+		WorkDir:           c.Dir,
+		DefaultAgent:      cfg.DefaultAgent,
+		WorktreeParentDir: cfg.WorktreeParentDir,
+		ControlPlaneURL:   cfg.ControlPlaneURL,
+		Client:            cli.clientForDir(c.Dir),
+	}, inFile, outFile)
+	if errors.Is(err, inlinehelper.ErrNoTTY) {
+		_, _ = io.WriteString(cli.stderr(), conciseUsage)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if res.LaunchAgent {
+		chat := ChatCmd{
+			Agent:    res.Agent,
+			Dir:      res.WorkDir,
+			Sock:     c.Sock,
+			HarnessD: c.HarnessD,
+			HookBin:  c.HookBin,
+			NoAutoD:  c.NoAutoD,
+		}
+		return chat.Run(cli)
+	}
+	return nil
+}
+
 const conciseUsage = `ctx - CLI разработчика sdd-harness
 
 Быстрый старт:
-  ctx                     Открыть интерактивный TUI (в терминале)
+  ctx                     Открыть inline-помощник в терминале (без захвата экрана)
   ctx go [agy|codex|pigo] Запустить агента в текущем worktree
   ctx start <slug> [-o]   Начать фичу: создать worktree и OpenSpec (-o сразу откроет агента)
   ctx status              Показать сводку: задачи, worktree, Web Portal и следующий шаг
@@ -960,7 +1012,7 @@ func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	if len(args) == 0 {
 		outFile, isOutFile := out.(*os.File)
 		if workbench.IsTerminal(in) && isOutFile && workbench.IsTerminal(outFile) {
-			args = []string{"tui"}
+			args = []string{"helper"}
 		} else {
 			_, err := io.WriteString(out, conciseUsage)
 			return err
