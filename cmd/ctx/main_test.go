@@ -544,3 +544,124 @@ func TestCLISingleAgentInterfaceBriefPackSpecGetProposalCreateAndCheck(t *testin
 		t.Fatalf("unexpected ctx check output:\n%s", stdout.String())
 	}
 }
+
+func TestCLIAgentNamespaceTasksDiffCompactReadsAndFinishMergeCleanup(t *testing.T) {
+	repo := initCLITestRepo(t)
+	var syncCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/health":
+			_, _ = w.Write([]byte(`{"status":"ok","postgres_ok":true,"openviking_ok":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/search":
+			_, _ = w.Write([]byte(`{"hits":[{"material_id":"m1","title":"Compact Hit","zone":"confirmed","viking_uri":"viking://resources/hit.md","snippet":"short snippet"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/specs":
+			_, _ = w.Write([]byte(`{"specs":[{"slug":"demo","title":"Demo Spec","status":"approved","revision":1,"current_sha256":"abcdef1234567890"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/proposals":
+			_, _ = w.Write([]byte(`{"proposals":[{"id":"p1","kind":"decision","title":"Use ctx agent","status":"approved","blob_sha256":"1234567890abcdef"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/sources/sync":
+			syncCalls++
+			_, _ = w.Write([]byte(`{"queued":true}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/context/pack":
+			_, _ = w.Write([]byte(`{"materials":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. ctx agent start создает связанный worktree feat/agent-demo.
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"--url", srv.URL, "agent", "start", "agent-demo", "--why", "Тест ctx agent", "--repo", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent start failed: %v\nstderr=%s", err, stderr.String())
+	}
+	wtDir := filepath.Join(repo, ".worktrees", "feat-agent-demo")
+
+	// 2. ctx agent task list / done.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "task", "list", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent task list failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "1. [ ]") {
+		t.Fatalf("expected unchecked task #1, got:\n%s", stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "task", "done", "1", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent task done 1 failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "(1/2)") {
+		t.Fatalf("expected 1/2 tasks done, got:\n%s", stdout.String())
+	}
+
+	// 3. Компактные чтения без $schema: search, spec list, proposal list.
+	for _, args := range [][]string{
+		{"--url", srv.URL, "agent", "search", "Compact"},
+		{"--url", srv.URL, "agent", "spec", "list"},
+		{"--url", srv.URL, "agent", "proposal", "list"},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		if err := runCLI(args, nil, &stdout, &stderr); err != nil {
+			t.Fatalf("%v failed: %v\nstderr=%s", args, err, stderr.String())
+		}
+		if strings.Contains(stdout.String(), "$schema") {
+			t.Fatalf("expected compact output without $schema for %v, got:\n%s", args, stdout.String())
+		}
+	}
+
+	// 4. ctx agent diff исключает .context/.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "diff", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent diff failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if strings.Contains(stdout.String(), ".context/") {
+		t.Fatalf("expected .context/ excluded from ctx agent diff, got:\n%s", stdout.String())
+	}
+
+	// 5. ctx agent phase implement + проверка блокировки ctx agent finish при LOCAL SPEC CHANGED.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "phase", "implement", "--dir", wtDir, "--spec", "agent-demo"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent phase implement failed: %v\nstderr=%s", err, stderr.String())
+	}
+	specFile := filepath.Join(wtDir, "openspec", "changes", "agent-demo", "specs", "agent-demo", "spec.md")
+	_ = os.WriteFile(specFile, []byte("# Capability: agent-demo\n\n## ADDED Requirements\n\n### Requirement: Changed\nThe system SHALL reflect change.\n\n#### Scenario: Works\n- **WHEN** called\n- **THEN** works\n"), 0o644)
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "agent-demo", "--dir", wtDir}, nil, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "ctx agent spec repin") {
+		t.Fatalf("expected finish blocked on LOCAL SPEC CHANGED with repin hint, got err=%v", err)
+	}
+
+	// После repin -> finish (архивация) -> коммит -> finish --merge --cleanup.
+	if err := runCLI([]string{"agent", "spec", "repin", "agent-demo", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent spec repin failed: %v\nstderr=%s", err, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "agent-demo", "--dir", wtDir, "--no-sync"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent finish archive failed: %v\nstderr=%s", err, stderr.String())
+	}
+	// Коммитим архив в ветке фичи.
+	t.Setenv("GIT_AUTHOR_NAME", "Tester")
+	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Tester")
+	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
+	if _, err := ctxclient.GitCommit(context.Background(), wtDir, true, nil, "feat: archive agent-demo"); err != nil {
+		t.Fatalf("GitCommit wtDir: %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "agent-demo", "--dir", wtDir, "--merge", "--cleanup"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent finish --merge --cleanup failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if syncCalls != 1 {
+		t.Fatalf("expected 1 control-plane sync after merge, got %d", syncCalls)
+	}
+	if _, err := os.Stat(wtDir); !os.IsNotExist(err) {
+		t.Fatalf("expected linked worktree %s removed after --cleanup", wtDir)
+	}
+}

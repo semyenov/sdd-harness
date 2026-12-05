@@ -29,11 +29,13 @@ type BriefWorktreeSummary struct {
 	DoneTasks  int    `json:"done_tasks,omitempty"`
 	TotalTasks int    `json:"total_tasks,omitempty"`
 	DirtyCount int    `json:"dirty_count"`
+	BehindMain int    `json:"behind_main,omitempty"`
 }
 
 // BriefControlPlaneSummary описывает доступность control-plane и его хранилищ в сводке ctx brief.
 type BriefControlPlaneSummary struct {
 	URL          string `json:"url"`
+	WebUIURL     string `json:"web_ui_url,omitempty"`
 	Reachable    bool   `json:"reachable"`
 	Status       string `json:"status,omitempty"`
 	PostgresOK   bool   `json:"postgres_ok"`
@@ -136,6 +138,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 			cpSummary.Status = h.Status
 			cpSummary.PostgresOK = h.PostgresOK
 			cpSummary.OpenVikingOK = h.OpenVikingOK
+			cpSummary.WebUIURL = strings.TrimRight(client.BaseURL, "/") + "/"
 		}
 	}
 
@@ -212,6 +215,7 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot string) []Brie
 			DoneTasks:  doneTasks,
 			TotalTasks: totalTasks,
 			DirtyCount: wt.DirtyCount,
+			BehindMain: countCommitsBehindMain(ctx, wt.Path),
 		})
 	}
 	return out

@@ -45,6 +45,7 @@ var (
 	reCredReadCmd         = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|credentials\.json)`)
 	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase)|\s>\s|\s>>\s)`)
 	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
+	reInteractiveTTYCmd   = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:tui|go|chat|start\s+[^;&|]*--open)\b`)
 )
 
 // DefaultCELRules задает базовые защитные правила CEL, компилируемые в каждый PolicyEngine.
@@ -147,6 +148,12 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Reason:   "governance approval and audit reconciliation commands require manual operator execution outside agent hooks",
+			}
+		}
+		if reInteractiveTTYCmd.MatchString(cmdText) {
+			return hookwire.Response{
+				Decision: hookwire.DecisionDeny,
+				Reason:   "interactive TTY ctx commands (tui, go, chat, start --open) are for human operators only; use non-interactive `ctx agent ...` commands",
 			}
 		}
 		if in.Phase == contracts.PhaseReview && reMutatingCmd.MatchString(cmdText) {
@@ -267,7 +274,7 @@ func isShellTool(tool string) bool {
 
 func isOrchestrationTool(tool string) bool {
 	switch strings.ToLower(strings.TrimSpace(tool)) {
-	case "subagent", "invoke_subagent":
+	case "subagent", "invoke_subagent", "ask_question", "update_steps", "manage_task":
 		return true
 	default:
 		return false

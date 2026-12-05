@@ -550,7 +550,7 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 	if startResp.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected SessionStart allow, got %+v", startResp)
 	}
-	for _, want := range []string{"Wire MCP servers", "01-riskint-168.md", "CLI (ctx):", "ctx brief", "ctx pack"} {
+	for _, want := range []string{"Wire MCP servers", "01-riskint-168.md", "CLI (ctx agent):", "brief", "pack"} {
 		if !strings.Contains(startResp.InjectContext, want) {
 			t.Fatalf("expected %q in SessionStart InjectContext, got:\n%s", want, startResp.InjectContext)
 		}
@@ -1093,7 +1093,7 @@ func TestGuidanceRoutesSkillStepFilesAcrossPhasesAndTasks(t *testing.T) {
 
 	// Повторный BeforeTurn без смены состояния -> компактный якорь с step=step-02-spec.md.
 	compact := eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "more"})
-	if !strings.Contains(compact.InjectContext, "step=step-02-spec.md") || strings.Contains(compact.InjectContext, "CLI (ctx):") {
+	if !strings.Contains(compact.InjectContext, "step=step-02-spec.md") || strings.Contains(compact.InjectContext, "CLI (ctx agent):") {
 		t.Fatalf("expected compact anchor with step=step-02-spec.md, got:\n%s", compact.InjectContext)
 	}
 
@@ -1122,5 +1122,85 @@ func TestGuidanceRoutesSkillStepFilesAcrossPhasesAndTasks(t *testing.T) {
 	resp = eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "review"})
 	if !strings.Contains(resp.InjectContext, "Skill step: step-04-review.md") {
 		t.Fatalf("expected step-04-review.md once all tasks are checked, got:\n%s", resp.InjectContext)
+	}
+}
+
+func TestPolicyBlocksInteractiveTTYCtxCommandsAndRefreshClearsArchivedSpec(t *testing.T) {
+	root := initTempGitRepo(t)
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	for _, cmd := range []string{"ctx tui", "./bin/ctx go", "ctx chat --agent pigo", "ctx start demo --open"} {
+		resp := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			WorktreeRoot: root,
+			ToolName:     "bash",
+			ToolArgs:     map[string]any{"command": cmd},
+		})
+		if resp.Decision != hookwire.DecisionDeny || !strings.Contains(resp.Reason, "ctx agent") {
+			t.Fatalf("expected interactive TTY command %q to be denied with ctx agent hint, got %+v", cmd, resp)
+		}
+	}
+
+	// ask_question не должен создавать crash-маркер в AuditSpool.
+	spoolDir := t.TempDir()
+	spool, err := harness.OpenAuditSpool(spoolDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	eng, err := harness.NewEngine(harness.EngineCallbacks{AuditSpool: spool})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".context"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	initialSess, _ := json.Marshal(harness.SessionBinding{
+		SessionID:    "sess-clear-spec",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo-spec",
+		SpecSHA256:   "deadbeef1234",
+		SpecApproved: true,
+	})
+	if err := os.WriteFile(filepath.Join(root, ".context", "session.json"), initialSess, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	askResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:    hookwire.AgentAgy,
+		Event:    hookwire.EventPreTool,
+		CWD:      root,
+		ToolName: "ask_question",
+		ToolArgs: map[string]any{"question": "proceed?"},
+	})
+	if askResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected ask_question allow, got %+v", askResp)
+	}
+	if markers, err := spool.UnresolvedMarkers(); err != nil || len(markers) != 0 {
+		t.Fatalf("expected 0 markers for ask_question, got %d err=%v", len(markers), err)
+	}
+
+	// После очистки spec_slug на диске (как после ctx agent finish / archive) Engine должен очистить SpecSlug в памяти.
+	clearedSess, _ := json.Marshal(harness.SessionBinding{
+		SessionID:    "sess-clear-spec",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+	})
+	if err := os.WriteFile(filepath.Join(root, ".context", "session.json"), clearedSess, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	turn := eng.Handle(context.Background(), hookwire.Request{
+		Agent:  hookwire.AgentAgy,
+		Event:  hookwire.EventBeforeTurn,
+		CWD:    root,
+		Prompt: "status",
+	})
+	if turn.Decision != hookwire.DecisionAllow || strings.Contains(turn.InjectContext, "demo-spec") {
+		t.Fatalf("expected cleared SpecSlug not to appear after disk refresh, got:\n%s", turn.InjectContext)
 	}
 }

@@ -1,0 +1,321 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+)
+
+// AgentCmd объединяет все неинтерактивные команды для ИИ-агентов под единым префиксом `ctx agent`.
+// Интерактивные TTY-команды (tui, go, chat, --open) и операторские команды утверждения/сверки
+// (spec approve, proposal approve/reject, audit reconcile) намеренно исключены из этого пространства.
+type AgentCmd struct {
+	Brief    BriefCmd         `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
+	Start    AgentStartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
+	Phase    WorktreePhaseCmd `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`
+	Task     AgentTaskCmd     `cmd:"" help:"Просмотр и отметка задач в openspec/changes/<slug>/tasks.md"`
+	Spec     AgentSpecCmd     `cmd:"" help:"Чтение, валидация, переприкрепление и архивация спецификаций OpenSpec"`
+	Pack     PackCmd          `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking)"`
+	Search   AgentSearchCmd   `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
+	Proposal AgentProposalCmd `cmd:"" help:"Просмотр и создание командных предложений (note, decision, spec_delta)"`
+	Check    CheckCmd         `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
+	Diff     AgentDiffCmd     `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
+	Finish   AgentFinishCmd   `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
+	Sync     AgentSyncCmd     `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .context/"`
+	Audit    AuditStatusCmd   `cmd:"" help:"Показать read-only статус маркеров аудита harnessd"`
+}
+
+type AgentStartCmd struct {
+	Slug    string `arg:"" help:"Название или slug фичи (например, team-web-ui)"`
+	Why     string `help:"Краткое описание проблемы или задачи"`
+	BaseRef string `default:"HEAD" help:"Базовый коммит или ветка"`
+	Dir     string `help:"Родительский каталог для связанных worktree"`
+	Repo    string `default:"." help:"Путь к git-репозиторию"`
+	Actor   string `env:"SDD_ACTOR_ID" default:"dev"`
+}
+
+func (c *AgentStartCmd) Run(cli *CLI) error {
+	cfg, _ := cli.resolvedConfig("", c.Dir)
+	res, err := ctxclient.StartFeature(context.Background(), cli.clientForDir(c.Repo), ctxclient.StartFeatureOptions{
+		Repo:      c.Repo,
+		Name:      c.Slug,
+		Why:       c.Why,
+		BaseRef:   c.BaseRef,
+		ParentDir: cfg.WorktreeParentDir,
+		Actor:     c.Actor,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cli.stdout(), "Worktree: %s (%s, phase=spec)\n", res.WorktreeDir, res.Branch)
+	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
+	fmt.Fprintf(cli.stdout(), "Далее:    заполните спецификацию и выполните `ctx agent spec validate --dir %s --change %s`\n", res.WorktreeDir, res.Slug)
+	return nil
+}
+
+type AgentTaskCmd struct {
+	List AgentTaskListCmd `cmd:"" help:"Показать список задач tasks.md активного изменения OpenSpec"`
+	Done AgentTaskDoneCmd `cmd:"" help:"Отметить задачу с номером N (1-based) в tasks.md как выполненную"`
+}
+
+type AgentTaskListCmd struct {
+	Dir    string `default:"." help:"Каталог worktree"`
+	Change string `help:"Необязательное имя изменения OpenSpec"`
+	JSON   bool   `name:"json" help:"Вывести задачи в формате JSON"`
+}
+
+func (c *AgentTaskListCmd) Run(cli *CLI) error {
+	name, items, err := ctxclient.ListChangeTasks(c.Dir, c.Change)
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(map[string]any{
+			"change": name,
+			"tasks":  items,
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	done := 0
+	for _, it := range items {
+		if it.Checked {
+			done++
+		}
+	}
+	fmt.Fprintf(cli.stdout(), "Задачи %s (%d/%d):\n", name, done, len(items))
+	for i, it := range items {
+		mark := " "
+		if it.Checked {
+			mark = "x"
+		}
+		fmt.Fprintf(cli.stdout(), "  %d. [%s] %s\n", i+1, mark, it.Text)
+	}
+	return nil
+}
+
+type AgentTaskDoneCmd struct {
+	Number int    `arg:"" help:"Номер задачи (начиная с 1) из вывода ctx agent task list"`
+	Dir    string `default:"." help:"Каталог worktree"`
+	Change string `help:"Необязательное имя изменения OpenSpec"`
+}
+
+func (c *AgentTaskDoneCmd) Run(cli *CLI) error {
+	name, items, err := ctxclient.MarkTaskDone(c.Dir, c.Change, c.Number)
+	if err != nil {
+		return err
+	}
+	done := 0
+	for _, it := range items {
+		if it.Checked {
+			done++
+		}
+	}
+	fmt.Fprintf(cli.stdout(), "Задача #%d отмечена выполненной в %s (%d/%d)\n", c.Number, name, done, len(items))
+	return nil
+}
+
+type AgentSpecCmd struct {
+	List     AgentSpecListCmd `cmd:"" help:"Компактный список спецификаций в control-plane"`
+	Get      SpecGetCmd       `cmd:"" help:"Прочитать спецификацию из control-plane по slug"`
+	Validate SpecValidateCmd  `cmd:"" help:"Строго проверить локальные файлы openspec/"`
+	Repin    SpecRepinCmd     `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить SHA-256"`
+	Archive  SpecArchiveCmd   `cmd:"" help:"Проверить и архивировать изменение OpenSpec"`
+}
+
+type AgentSpecListCmd struct {
+	JSON bool `name:"json" help:"Вывести полный JSON"`
+}
+
+func (c *AgentSpecListCmd) Run(cli *CLI) error {
+	specs, err := cli.client().ListSpecs(context.Background())
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(map[string]any{"specs": specs}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	if len(specs) == 0 {
+		fmt.Fprintln(cli.stdout(), "Спецификаций в control-plane нет.")
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Спецификации (%d):\n", len(specs))
+	for _, sp := range specs {
+		fmt.Fprintf(cli.stdout(), "  - %s [%s, rev=%d, sha=%s] %s\n", sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256), sp.Title)
+	}
+	return nil
+}
+
+type AgentSearchCmd struct {
+	Query string `arg:"" help:"Поисковый запрос (точный ID или термины)"`
+	Zone  string `help:"Фильтр по зоне: confirmed или team"`
+	Limit int    `default:"10" help:"Максимальное число результатов"`
+	JSON  bool   `name:"json" help:"Вывести полный JSON"`
+}
+
+func (c *AgentSearchCmd) Run(cli *CLI) error {
+	hits, err := cli.client().Search(context.Background(), c.Query, c.Zone, "", c.Limit)
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(map[string]any{"hits": hits}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	if len(hits) == 0 {
+		fmt.Fprintln(cli.stdout(), "Совпадений не найдено.")
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Результаты поиска (%d):\n", len(hits))
+	for i, h := range hits {
+		snippet := strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " "))
+		if len(snippet) > 140 {
+			snippet = snippet[:137] + "..."
+		}
+		fmt.Fprintf(cli.stdout(), "  %d. [%s] %s (%s)\n", i+1, h.Zone, h.Title, h.VikingURI)
+		if snippet != "" {
+			fmt.Fprintf(cli.stdout(), "     %s\n", snippet)
+		}
+	}
+	return nil
+}
+
+type AgentProposalCmd struct {
+	List   AgentProposalListCmd `cmd:"" help:"Компактный список командных предложений и решений"`
+	Create ProposalCreateCmd    `cmd:"" help:"Создать командное предложение (note, decision или spec_delta)"`
+}
+
+type AgentProposalListCmd struct {
+	Status string `default:"approved" help:"Фильтр по статусу: approved, pending, rejected, all"`
+	JSON   bool   `name:"json" help:"Вывести полный JSON"`
+}
+
+func (c *AgentProposalListCmd) Run(cli *CLI) error {
+	props, err := cli.client().ListProposals(context.Background(), contracts.ProposalStatus(c.Status))
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(map[string]any{"proposals": props}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	if len(props) == 0 {
+		fmt.Fprintf(cli.stdout(), "Предложений со статусом %q нет.\n", c.Status)
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Предложения [%s] (%d):\n", c.Status, len(props))
+	for _, p := range props {
+		fmt.Fprintf(cli.stdout(), "  - %s [%s/%s, sha=%s] %s\n", p.ID, p.Kind, p.Status, shortHex(p.BlobSHA256), p.Title)
+	}
+	return nil
+}
+
+type AgentDiffCmd struct {
+	Dir  string `default:"." help:"Каталог worktree"`
+	Base string `help:"Базовый ref или коммит (по умолчанию merge-base с main/master или HEAD)"`
+}
+
+func (c *AgentDiffCmd) Run(cli *CLI) error {
+	out, err := ctxclient.CleanReviewDiff(context.Background(), c.Dir, c.Base)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(out) == "" {
+		fmt.Fprintln(cli.stdout(), "Изменений в diff нет.")
+		return nil
+	}
+	fmt.Fprint(cli.stdout(), out)
+	return nil
+}
+
+type AgentFinishCmd struct {
+	Change  string `arg:"" help:"Имя изменения OpenSpec"`
+	Dir     string `default:"." help:"Каталог worktree"`
+	Merge   bool   `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
+	Cleanup bool   `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
+	NoSync  bool   `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
+	JSON    bool   `name:"json" help:"Вывести итог финализации в формате JSON"`
+}
+
+func (c *AgentFinishCmd) Run(cli *CLI) error {
+	res, err := ctxclient.FinishChange(context.Background(), cli.clientForDir(c.Dir), ctxclient.FinishChangeOptions{
+		WorktreeDir: c.Dir,
+		ChangeName:  c.Change,
+		Merge:       c.Merge,
+		Cleanup:     c.Cleanup,
+		NoSync:      c.NoSync,
+	})
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(res, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	if res.ArchiveDir != "" {
+		fmt.Fprintln(cli.stdout(), "Изменение архивировано в:", res.ArchiveDir)
+	} else if res.AlreadyArchive {
+		fmt.Fprintf(cli.stdout(), "Изменение %q уже архивировано ранее.\n", c.Change)
+	}
+	if res.BindingCleared {
+		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .context/session.json (phase=spec)\n", c.Change)
+	}
+	if res.Merged {
+		fmt.Fprintf(cli.stdout(), "Ветка %s слита в %s.\n", res.Branch, res.MergedInto)
+	}
+	if res.SyncTriggered {
+		fmt.Fprintln(cli.stdout(), "Запущена синхронизация control-plane (POST /api/v1/sources/sync) и обновлен .context/.")
+	} else if res.SyncError != "" {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация control-plane не удалась: %s\n", res.SyncError)
+	}
+	if res.CleanedUp {
+		fmt.Fprintf(cli.stdout(), "Связанный worktree и ветка %s удалены.\n", res.Branch)
+	}
+	return nil
+}
+
+type AgentSyncCmd struct {
+	Dir    string `default:"." help:"Каталог worktree для обновления локального .context/"`
+	Source string `help:"Имя конкретного источника для синхронизации (пусто = все включенные)"`
+}
+
+func (c *AgentSyncCmd) Run(cli *CLI) error {
+	cl := cli.clientForDir(c.Dir)
+	ctx := context.Background()
+	res, err := cl.SyncSources(ctx, ctxclient.SyncSourcesRequest{SourceName: c.Source})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cli.stdout(), "Синхронизация control-plane поставлена в очередь (queued=%v).\n", res.Queued)
+	b, err := ctxclient.SyncWorktreeContext(ctx, cl, c.Dir, "")
+	if err != nil {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .context/ не обновлен: %s\n", err)
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Локальный .context/ обновлен: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
+	return nil
+}

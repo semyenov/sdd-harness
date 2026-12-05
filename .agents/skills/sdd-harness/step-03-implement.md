@@ -2,7 +2,7 @@
 
 ## Правила
 
-- Базовый каталог `<wt>/openspec/specs/` заморожен политикой `harnessd` -- не редактируйте его напрямую (он обновляется только через `ctx spec archive`).
+- Базовый каталог `<wt>/openspec/specs/` заморожен политикой `harnessd` -- не редактируйте его напрямую (он обновляется только через `ctx agent finish` / `ctx agent spec archive`).
 - Никаких `git push` и удаленных операций без отдельного запроса пользователя.
 - Зафиксируйте `baseline_commit` (текущий `HEAD` в `<wt>` через `git -C <wt> rev-parse HEAD`) до начала правок кода -- он понадобится на Шаге 4 для полного diff.
 - Не помечайте проверки зелеными без реального запуска команд.
@@ -12,15 +12,15 @@
 ### 1. Подготовка и контекст
 
 1. Проверьте, что `<wt>` находится в `phase=implement` с утвержденной привязкой `<slug>` (`.context/brief.md` и `.context/spec.md`).
-2. Прочитайте релевантные файлы из `.context/materials/` (при необходимости доберите контекст через `ctx pack "<запрос>" --full`, `ctx search "<запрос>"` или `ctx spec get <slug>`).
+2. Прочитайте релевантные файлы из `.context/materials/` (при необходимости доберите контекст через `ctx agent pack "<запрос>" --full`, `ctx agent search "<запрос>"` или `ctx agent spec get <slug>`).
 3. Запомните `baseline_commit = $(git -C <wt> rev-parse HEAD)`.
 
 ### 2. Последовательная реализация задач
 
-1. Проходите пункты `<wt>/openspec/changes/<slug>/tasks.md` по порядку, соблюдая архитектуру и соглашения репозитория.
+1. Проходите пункты `tasks.md` по порядку (`ctx agent task list --dir <wt>`), соблюдая архитектуру и соглашения репозитория.
 2. Для каждого нового сценария OpenSpec пишите соответствующие автоматические тесты.
-3. По мере выполнения отмечайте задачи `- [x]` в `tasks.md`.
-4. Прогоняйте детерминированные проверки через `ctx check --dir <wt>`, а также профильные и полные тесты проекта (например, `make check`, `go test -race ./...`).
+3. По мере выполнения отмечайте задачи через `ctx agent task done <N> --dir <wt>`.
+4. Прогоняйте детерминированные проверки через `ctx agent check --dir <wt>`, а также профильные и полные тесты проекта (например, `make check`, `go test -race ./...`).
 
 ### 3. Двухзонная система правок во время реализации (Spec Realignment)
 
@@ -29,29 +29,29 @@
 Если реализация потребовала правки спецификации, различайте два типа правок:
 
 1. **Инженерная правка (контракт поведения не меняется -- только `design.md` / `tasks.md`):**
-   - Обновите `design.md` (`Architecture`/`Code Map`) и `tasks.md`, добавив append-only запись в `## Spec Change Log` (причина, что изменено, чего избегаем, что сохранить/`KEEP`). `ctx spec repin` не требуется, если `specs/*/spec.md` не менялся.
+   - Обновите `design.md` (`Architecture`/`Code Map`) и `tasks.md`, добавив append-only запись в `## Spec Change Log` (причина, что изменено, чего избегаем, что сохранить/`KEEP`). `ctx agent spec repin` не требуется, если `specs/*/spec.md` не менялся.
 2. **Контрактная правка (меняется поведение, границы `Always`/`Ask First`/`Never` или `specs/*/spec.md`, либо `harnessd` выдал `LOCAL SPEC CHANGED`):**
    - **Не оставляйте скрытый дрейф** между кодом и спецификацией и не трогайте `<wt>/openspec/specs/`.
    - Объясните пользователю причину отклонения и согласуйте новое поведение (предложите 2–3 варианта с рекомендацией, если есть развилка).
    - Обновите `openspec/changes/<slug>/{proposal.md,design.md,tasks.md,specs/<capability>/spec.md}` и допишите запись в `## Spec Change Log` (включая `KEEP`).
    - Проверьте валидность:
      ```bash
-     ctx spec validate --dir <wt> --change <slug>
+     ctx agent spec validate --dir <wt> --change <slug>
      ```
    - Покажите пользователю diff обновленной спецификации (`git -C <wt> diff -- openspec/changes/<slug>/`) и **ОСТАНОВИТЕСЬ (HALT)** для подтверждения.
    - После подтверждения человеком выполните переприкрепление SHA-256:
      ```bash
-     ctx spec repin <slug> --dir <wt>
+     ctx agent spec repin <slug> --dir <wt>
      ```
      (Команда обновит `SpecSHA256` в `.context/session.json` и `.context/spec.md`, сохранив `.context/materials/`, и снимет блокировку `local_spec_changed_blocks_admission` на `Stop`.)
-   - Повторно прогоните верификацию (`ctx check --dir <wt>`).
+   - Повторно прогоните верификацию (`ctx agent check --dir <wt>`).
 
 ### 4. Проверка завершения перед ревью
 
 Перед переходом к Шагу 4 убедитесь, что:
-- все задачи реализации в `tasks.md` отмечены `- [x]` (кроме финальных задач архивации/слияния, если они вынесены отдельно);
+- все задачи реализации в `tasks.md` отмечены `- [x]` (`ctx agent task list --dir <wt>`);
 - нет `LOCAL SPEC CHANGED` / `SPEC DRIFT`;
-- локальные проверки верификации (тесты, линтеры, `ctx spec validate --dir <wt>`) пройдены без ошибок.
+- локальные проверки верификации (`ctx agent check --dir <wt>`, `ctx agent spec validate --dir <wt>`) пройдены без ошибок.
 
 ## ДАЛЕЕ
 

@@ -27,6 +27,7 @@ type CLI struct {
 	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
 	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer-токен аутентификации"`
 
+	Agent    AgentCmd    `cmd:"" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`
 	Brief    BriefCmd    `cmd:"" help:"Показать единый read-only брифинг: worktree, задачи, .context/ и состояние control-plane"`
 	Start    StartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и валидное изменение OpenSpec за один шаг"`
 	Next     NextCmd     `cmd:"" help:"Проверить активный worktree и показать или выполнить рекомендуемый следующий шаг"`
@@ -141,6 +142,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			if wt.DirtyCount > 0 {
 				line += fmt.Sprintf(", dirty=%d", wt.DirtyCount)
 			}
+			if wt.BehindMain > 0 {
+				line += fmt.Sprintf(", behind_main=%d", wt.BehindMain)
+			}
 			line += "] " + wt.Path
 			fmt.Fprintln(cli.stdout(), line)
 		}
@@ -148,10 +152,13 @@ func (c *BriefCmd) Run(cli *CLI) error {
 	if len(summary.Materials) > 0 {
 		fmt.Fprintf(cli.stdout(), "Материалы .context/materials/ (%d): %s\n", len(summary.Materials), strings.Join(summary.Materials, ", "))
 	} else {
-		fmt.Fprintln(cli.stdout(), "Материалы .context/materials/: (пусто; выполните ctx worktree sync)")
+		fmt.Fprintln(cli.stdout(), "Материалы .context/materials/: (пусто; выполните ctx agent sync)")
 	}
 	if summary.ControlPlane.Reachable {
 		fmt.Fprintf(cli.stdout(), "Control Plane: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
+		if summary.ControlPlane.WebUIURL != "" {
+			fmt.Fprintf(cli.stdout(), "Web Portal:    %s\n", summary.ControlPlane.WebUIURL)
+		}
 	} else {
 		fmt.Fprintf(cli.stdout(), "Control Plane: недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)
 	}
@@ -910,14 +917,17 @@ const conciseUsage = `ctx - CLI разработчика sdd-harness
 
 Быстрый старт:
   ctx                     Запустить интерактивный Operator TUI (TTY)
+  ctx go                  Запустить агента по умолчанию с подключением к harnessd
   ctx brief [--json]      Показать единый брифинг: задачи, worktree, .context/ и control-plane
   ctx start <slug>        Создать worktree feat/<slug> и каркас OpenSpec
   ctx next [--run|--json] Показать или выполнить рекомендуемый следующий шаг
-  ctx go                  Запустить агента по умолчанию с подключением к harnessd
+
+Команды для ИИ-агентов (единый неинтерактивный неймспейс):
+  ctx agent <brief|start|phase|task|spec|pack|search|proposal|check|diff|finish|sync|audit>
 
 Дополнительные команды:
-  status, sync, search, spec, proposal, worktree, chat, tui, brief, pack, check, audit
-Выполните "ctx --help", чтобы увидеть полный список флагов и подкоманд.
+  status, sync, search, spec, proposal, worktree, chat, tui, brief, pack, check, audit, agent
+Выполните "ctx --help" или "ctx agent --help", чтобы увидеть полный список флагов и подкоманд.
 `
 
 func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
