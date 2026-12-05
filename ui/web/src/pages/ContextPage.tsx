@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ControlPlaneClient } from "../api/client";
 import type {
   ContextLayer,
@@ -10,25 +10,30 @@ import type {
   SearchHit,
   Task,
 } from "../api/types";
+import { CopyButton } from "../components/CopyButton";
+import { IconAlert, IconFile, IconFolder, IconRefresh, IconSearch } from "../components/Icons";
 import { MarkdownView } from "../components/MarkdownView";
+import type { ToastKind } from "../components/ToastStack";
+import { buildBreadcrumbs, collectDirUris, filterContextTree } from "../utils/contextTree";
 
 interface ContextPageProps {
   client: ControlPlaneClient;
   me: MeProfile;
   refreshSignal: number;
   activeTaskId: string;
+  onNotify?: (kind: ToastKind, text: string) => void;
 }
 
 type ContextTab = "tree" | "search" | "skills";
 
-export function ContextPage({ client, me, refreshSignal, activeTaskId }: ContextPageProps) {
+export function ContextPage({ client, me, refreshSignal, activeTaskId, onNotify }: ContextPageProps) {
   const canEdit = me.role === "admin" || me.role === "member";
   const [tab, setTab] = useState<ContextTab>("tree");
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Проводник OpenViking
   const [treeData, setTreeData] = useState<ContextTreeResponse | null>(null);
+  const [treeFilter, setTreeFilter] = useState("");
   const [selectedURI, setSelectedURI] = useState<string>("viking://resources");
   const [layer, setLayer] = useState<ContextLayer>("l1");
   const [nodeData, setNodeData] = useState<ContextNodeResponse | null>(null);
@@ -64,19 +69,18 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
       ]);
       setTreeData(tree);
       setTasks(taskList);
-      if (!targetTaskId && taskList.length > 0) {
-        setTargetTaskId(taskList[0].id);
-      }
+      setTargetTaskId((cur) => cur || (taskList.length > 0 ? taskList[0].id : ""));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить дерево контекста");
     }
-  }, [client, targetTaskId]);
+  }, [client]);
 
   const loadNode = useCallback(
     async (uri: string, targetLayer: ContextLayer) => {
       if (!uri) return;
       const reqId = ++nodeReqSeqRef.current;
       setError(null);
+      setNodeData((prev) => (prev && prev.uri === uri ? prev : null));
       try {
         const res = await client.getContextNode(uri, targetLayer);
         if (reqId === nodeReqSeqRef.current) {
@@ -84,6 +88,7 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
         }
       } catch (err) {
         if (reqId === nodeReqSeqRef.current) {
+          setNodeData(null);
           setError(err instanceof Error ? err.message : "Не удалось загрузить узел контекста");
         }
       }
@@ -96,13 +101,16 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
       const res = await client.listContextSkills();
       setSkills(res.skills);
       setSkillsDegraded(res.degraded);
-      if (!selectedSkill && res.skills.length > 0) {
-        setSelectedSkill(res.skills[0]);
-      }
+      setSelectedSkill((cur) => {
+        if (cur) {
+          return res.skills.find((s) => s.uri === cur.uri) ?? res.skills[0] ?? null;
+        }
+        return res.skills[0] ?? null;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить навыки OpenViking");
     }
-  }, [client, selectedSkill]);
+  }, [client]);
 
   useEffect(() => {
     void loadTree();
@@ -119,6 +127,24 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
       void loadSkills();
     }
   }, [tab, loadSkills, refreshSignal]);
+
+  const visibleNodes = useMemo(
+    () => (treeData ? filterContextTree(treeData.nodes, treeFilter) : []),
+    [treeData, treeFilter],
+  );
+
+  const breadcrumbs = useMemo(() => buildBreadcrumbs(selectedURI), [selectedURI]);
+  const activeNodeData = nodeData && nodeData.uri === selectedURI ? nodeData : null;
+
+  const handleExpandAll = () => setCollapsedDirs({});
+  const handleCollapseAll = () => {
+    if (!treeData) return;
+    const next: Record<string, boolean> = {};
+    for (const uri of collectDirUris(treeData.nodes)) {
+      next[uri] = true;
+    }
+    setCollapsedDirs(next);
+  };
 
   const handleSearch = async (e: FormEvent) => {
     e.preventDefault();
@@ -138,22 +164,24 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
   const handlePinToTask = async (materialId: string, blobSha: string) => {
     if (!canEdit || !targetTaskId) return;
     setError(null);
-    setNotice(null);
     try {
       await client.setTaskPin(targetTaskId, materialId, "", blobSha);
-      setNotice("Материал закреплен за выбранной задачей");
+      onNotify?.("ok", "Материал закреплен за выбранной задачей");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось закрепить материал (возможно, он уже закреплен)");
+      const msg = err instanceof Error ? err.message : "Не удалось закрепить материал";
+      setError(msg);
+      onNotify?.("error", msg);
     }
   };
 
   const renderTreeNodes = (nodes: ContextTreeNode[]) =>
     nodes.map((n) => {
-      const isCollapsed = collapsedDirs[n.uri];
+      const isCollapsed = treeFilter.trim() ? false : Boolean(collapsedDirs[n.uri]);
       return (
         <div key={n.uri} className="tree-node">
           <button
             type="button"
+            title={n.uri}
             className={selectedURI === n.uri ? "tree-row selected" : "tree-row"}
             onClick={() => {
               setSelectedURI(n.uri);
@@ -163,9 +191,11 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
               }
             }}
           >
-            <span>{n.is_dir ? (isCollapsed ? "[+]" : "[-]") : "-"}</span>
-            <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{n.name}</span>
-            {n.zone && <span className="badge">{n.zone}</span>}
+            {n.is_dir ? <IconFolder size={14} /> : <IconFile size={14} />}
+            <span className="tree-name">{n.name}</span>
+            {n.zone && (
+              <span className={n.zone === "team" ? "badge badge-purple" : "badge"}>{n.zone}</span>
+            )}
           </button>
           {n.is_dir && !isCollapsed && n.children && n.children.length > 0 && (
             <div className="tree-children">{renderTreeNodes(n.children)}</div>
@@ -176,36 +206,47 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
 
   return (
     <div className="stack">
-      {error && <div className="alert alert-error">{error}</div>}
-      {notice && <div className="alert alert-ok">{notice}</div>}
+      {error && (
+        <div className="alert alert-error">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
 
       {(treeData?.degraded || nodeData?.degraded || skillsDegraded) && (
         <div className="alert alert-warn">
-          Режим деградации OpenViking: отображается авторитетная проекция PostgreSQL (`postgres_fallback`).
+          <IconAlert size={16} />
+          <span>
+            Режим деградации OpenViking: отображается авторитетная проекция PostgreSQL (
+            <code className="inline-code">postgres_fallback</code>).
+          </span>
         </div>
       )}
 
       <div className="subtabs">
         <button
           type="button"
-          className={tab === "tree" ? "nav-tab active" : "nav-tab"}
+          className={tab === "tree" ? "subtab active" : "subtab"}
           onClick={() => setTab("tree")}
         >
-          Проводник `viking://resources`
+          <IconFolder size={14} />
+          <span>Проводник ресурсов</span>
         </button>
         <button
           type="button"
-          className={tab === "search" ? "nav-tab active" : "nav-tab"}
+          className={tab === "search" ? "subtab active" : "subtab"}
           onClick={() => setTab("search")}
         >
-          Гибридный поиск
+          <IconSearch size={14} />
+          <span>Гибридный поиск</span>
         </button>
         <button
           type="button"
-          className={tab === "skills" ? "nav-tab active" : "nav-tab"}
+          className={tab === "skills" ? "subtab active" : "subtab"}
           onClick={() => setTab("skills")}
         >
-          Навыки `viking://agent/skills` (read-only)
+          <IconFile size={14} />
+          <span>Навыки агентов (read-only)</span>
         </button>
       </div>
 
@@ -214,61 +255,144 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
           <div className="panel stack">
             <div className="panel-header">
               <h2>Дерево OpenViking</h2>
-              <span className={treeData?.degraded ? "badge badge-warn" : "badge badge-ok"}>
-                {treeData?.source ?? "..."}
-              </span>
+              <div className="row">
+                <span className={treeData?.degraded ? "badge badge-warn" : "badge badge-ok"}>
+                  {treeData?.source === "openviking" ? "OpenViking" : treeData?.source ?? "..."}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-sm"
+                  title="Обновить дерево"
+                  onClick={() => void loadTree()}
+                >
+                  <IconRefresh size={13} />
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              className={selectedURI === "viking://resources" ? "tree-row selected" : "tree-row"}
-              onClick={() => setSelectedURI("viking://resources")}
-            >
-              <strong>viking://resources</strong>
-            </button>
+            <input
+              value={treeFilter}
+              onChange={(e) => setTreeFilter(e.target.value)}
+              placeholder="Фильтр по дереву (имя файла, тикет, путь)..."
+              aria-label="Фильтр дерева контекста"
+            />
 
-            {treeData && treeData.nodes.length > 0 ? (
-              <div className="tree-children">{renderTreeNodes(treeData.nodes)}</div>
-            ) : (
-              <div className="muted">В `viking://resources/` пока нет опубликованных материалов.</div>
-            )}
+            <div className="row-between">
+              <button
+                type="button"
+                className={selectedURI === "viking://resources" ? "btn btn-sm btn-primary" : "btn btn-sm"}
+                onClick={() => {
+                  setSelectedURI("viking://resources");
+                  setLayer("l1");
+                }}
+              >
+                Корень ресурсов
+              </button>
+              <div className="row">
+                <button type="button" className="btn-ghost btn-sm" onClick={handleExpandAll}>
+                  Развернуть все
+                </button>
+                <button type="button" className="btn-ghost btn-sm" onClick={handleCollapseAll}>
+                  Свернуть
+                </button>
+              </div>
+            </div>
+
+            <div className="tree-scroll">
+              {visibleNodes.length > 0 ? (
+                renderTreeNodes(visibleNodes)
+              ) : (
+                <div className="empty-state">
+                  {treeFilter.trim()
+                    ? `Ничего не найдено по фильтру "${treeFilter}".`
+                    : "В viking://resources пока нет опубликованных материалов."}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="panel stack">
+            <nav className="breadcrumbs" aria-label="Путь ресурса">
+              {breadcrumbs.map((crumb, idx) => (
+                <span key={crumb.uri} className="row" style={{ gap: "4px" }}>
+                  {idx > 0 && <span className="crumb-sep">/</span>}
+                  <button
+                    type="button"
+                    className={idx === breadcrumbs.length - 1 ? "crumb-btn current" : "crumb-btn"}
+                    onClick={() => {
+                      setSelectedURI(crumb.uri);
+                      if (idx < breadcrumbs.length - 1) {
+                        setLayer("l1");
+                      }
+                    }}
+                  >
+                    {crumb.label}
+                  </button>
+                </span>
+              ))}
+            </nav>
+
             <div className="panel-header">
               <div>
-                <h2>{nodeData?.material?.title || selectedURI}</h2>
-                <div className="muted">
-                  <code>{selectedURI}</code>
+                <h2 className="break-anywhere">{activeNodeData?.material?.title || selectedURI}</h2>
+                <div className="row" style={{ marginTop: "6px" }}>
+                  <code className="inline-code">{selectedURI}</code>
+                  <CopyButton value={selectedURI} label="URI" title="Копировать viking:// URI" />
                 </div>
               </div>
-              <div className="row">
-                {(["l0", "l1", "l2"] as ContextLayer[]).map((l) => (
+
+              <div className="segmented" role="tablist" aria-label="Слой детализации OpenViking">
+                {(
+                  [
+                    { id: "l0", label: "L0 Сводка" },
+                    { id: "l1", label: "L1 Обзор" },
+                    { id: "l2", label: "L2 Документ" },
+                  ] as const
+                ).map((item) => (
                   <button
-                    key={l}
+                    key={item.id}
                     type="button"
-                    className={layer === l ? "btn btn-primary btn-sm" : "btn btn-sm"}
-                    onClick={() => setLayer(l)}
+                    role="tab"
+                    aria-selected={layer === item.id}
+                    className={layer === item.id ? "seg-btn active" : "seg-btn"}
+                    onClick={() => setLayer(item.id)}
                   >
-                    {l === "l0" ? "L0 Abstract" : l === "l1" ? "L1 Overview" : "L2 Markdown"}
+                    {item.label}
                   </button>
                 ))}
               </div>
             </div>
 
-            {nodeData?.material && (
-              <div className="row-between">
+            {activeNodeData?.material && (
+              <div className="panel-subtle row-between">
                 <div className="row">
-                  <span className="badge badge-accent">zone: {nodeData.material.zone}</span>
-                  <span className="badge">rev #{nodeData.material.revision}</span>
-                  {nodeData.material.source_version && (
-                    <span className="badge">ver: {nodeData.material.source_version.slice(0, 12)}</span>
+                  <span
+                    className={
+                      activeNodeData.material.zone === "team" ? "badge badge-purple" : "badge badge-accent"
+                    }
+                  >
+                    зона: {activeNodeData.material.zone}
+                  </span>
+                  <span className="badge">ревизия #{activeNodeData.material.revision}</span>
+                  {activeNodeData.material.source_version && (
+                    <span className="badge">
+                      версия: {activeNodeData.material.source_version.slice(0, 12)}
+                    </span>
                   )}
-                  <span className="badge">sha: {nodeData.material.blob_sha256.slice(0, 12)}</span>
+                  <CopyButton
+                    value={activeNodeData.material.blob_sha256}
+                    label={`SHA ${activeNodeData.material.blob_sha256.slice(0, 8)}`}
+                    title="Копировать полный SHA-256 материала"
+                  />
                 </div>
+
                 {canEdit && tasks.length > 0 && (
                   <div className="row">
-                    <select value={targetTaskId} onChange={(e) => setTargetTaskId(e.target.value)}>
+                    <select
+                      value={targetTaskId}
+                      onChange={(e) => setTargetTaskId(e.target.value)}
+                      aria-label="Целевая задача для закрепления"
+                    >
                       {tasks.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.ticket_key ? `${t.ticket_key}: ` : ""}
@@ -280,7 +404,10 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
                       type="button"
                       className="btn btn-sm btn-primary"
                       onClick={() =>
-                        void handlePinToTask(nodeData.material!.id, nodeData.material!.blob_sha256)
+                        void handlePinToTask(
+                          activeNodeData.material!.id,
+                          activeNodeData.material!.blob_sha256,
+                        )
                       }
                     >
                       Закрепить к задаче
@@ -290,7 +417,25 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
               </div>
             )}
 
-            <MarkdownView content={nodeData?.content || "_Содержимое слоя пусто._"} />
+            {activeNodeData?.material?.toc && activeNodeData.material.toc.length > 0 && (
+              <div className="toc-box">
+                <div className="muted" style={{ fontWeight: 600 }}>
+                  Оглавление документа ({activeNodeData.material.toc.length} секций)
+                </div>
+                <div className="toc-list">
+                  {activeNodeData.material.toc.slice(0, 16).map((item, idx) => (
+                    <span key={`${item.slug}-${item.line}-${idx}`} className="badge">
+                      {item.title}
+                    </span>
+                  ))}
+                  {activeNodeData.material.toc.length > 16 && (
+                    <span className="muted">+{activeNodeData.material.toc.length - 16} еще</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <MarkdownView content={activeNodeData?.content || "_Содержимое слоя пусто._"} />
           </div>
         </div>
       )}
@@ -299,37 +444,41 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
         <div className="panel stack">
           <form className="row" onSubmit={handleSearch}>
             <input
-              style={{ flex: 1 }}
+              style={{ flex: 1, minWidth: "220px" }}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Точный ID тикета (RISKINT-168) или запрос на русском..."
             />
             <select value={searchZone} onChange={(e) => setSearchZone(e.target.value)}>
               <option value="all">Все зоны</option>
-              <option value="confirmed">confirmed</option>
-              <option value="team">team</option>
+              <option value="confirmed">Подтвержденные (confirmed)</option>
+              <option value="team">Командные решения (team)</option>
             </select>
             <button type="submit" className="btn btn-primary" disabled={searching}>
-              {searching ? "Поиск..." : "Найти"}
+              <IconSearch size={14} />
+              <span>{searching ? "Поиск..." : "Найти"}</span>
             </button>
           </form>
 
           {searchHits.length === 0 ? (
-            <div className="muted">Введите запрос для поиска по подтвержденным и командным материалам.</div>
+            <div className="empty-state">
+              Введите запрос для гибридного поиска по подтвержденным и командным материалам.
+            </div>
           ) : (
             <div className="stack">
               {searchHits.map((hit) => (
-                <div key={hit.material_id} className="panel stack" style={{ background: "var(--bg)" }}>
+                <div key={hit.material_id} className="panel-subtle stack-sm">
                   <div className="row-between">
-                    <div>
+                    <div className="break-anywhere">
                       <strong>{hit.title}</strong>
-                      <div className="muted">
-                        <code>{hit.viking_uri}</code> | версия: <code>{hit.source_version.slice(0, 12)}</code> | score:{" "}
-                        {hit.score.toFixed(2)}
+                      <div className="muted break-anywhere">
+                        <code className="inline-code">{hit.viking_uri}</code> | версия:{" "}
+                        {hit.source_version.slice(0, 12)} | релевантность: {hit.score.toFixed(2)}
                       </div>
                     </div>
                     <div className="row">
-                      <span className="badge">{hit.zone}</span>
+                      <span className={hit.zone === "team" ? "badge badge-purple" : "badge"}>{hit.zone}</span>
+                      <CopyButton value={hit.viking_uri} title="Копировать URI" />
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -352,7 +501,7 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
                       )}
                     </div>
                   </div>
-                  <div className="muted">{hit.snippet}</div>
+                  <div className="muted break-anywhere">{hit.snippet}</div>
                 </div>
               ))}
             </div>
@@ -366,17 +515,21 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
             <div className="panel-header">
               <h2>Общие навыки агентов ({skills.length})</h2>
             </div>
-            {skills.map((sk) => (
-              <button
-                key={sk.uri}
-                type="button"
-                className={selectedSkill?.uri === sk.uri ? "list-item selected" : "list-item"}
-                onClick={() => setSelectedSkill(sk)}
-              >
-                <strong>{sk.name}</strong>
-                <div className="muted">{sk.description}</div>
-              </button>
-            ))}
+            {skills.length === 0 ? (
+              <div className="empty-state">Навыки не найдены.</div>
+            ) : (
+              skills.map((sk) => (
+                <button
+                  key={sk.uri}
+                  type="button"
+                  className={selectedSkill?.uri === sk.uri ? "list-item selected" : "list-item"}
+                  onClick={() => setSelectedSkill(sk)}
+                >
+                  <strong>{sk.name}</strong>
+                  <div className="muted">{sk.description}</div>
+                </button>
+              ))
+            )}
           </div>
           <div className="panel stack">
             {selectedSkill ? (
@@ -384,15 +537,16 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId }: Context
                 <div className="panel-header">
                   <div>
                     <h2>{selectedSkill.name}</h2>
-                    <div className="muted">
-                      <code>{selectedSkill.uri}</code>
+                    <div className="row" style={{ marginTop: "6px" }}>
+                      <code className="inline-code">{selectedSkill.uri}</code>
+                      <CopyButton value={selectedSkill.uri} label="URI" />
                     </div>
                   </div>
                 </div>
                 <MarkdownView content={selectedSkill.content} />
               </>
             ) : (
-              <div className="muted">Выберите навык для просмотра.</div>
+              <div className="empty-state">Выберите навык слева для просмотра.</div>
             )}
           </div>
         </div>

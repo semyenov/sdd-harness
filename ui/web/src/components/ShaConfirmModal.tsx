@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CopyButton } from "./CopyButton";
 
 export interface ShaConfirmModalProps {
   title: string;
@@ -30,12 +31,31 @@ export function ShaConfirmModal({
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, onCancel]);
+
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="modal-card">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={() => {
+        if (!busy) onCancel();
+      }}
+    >
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>{title}</h3>
-          <button type="button" className="btn-ghost" onClick={onCancel} disabled={busy}>
+          <button type="button" autoFocus className="btn-ghost" onClick={onCancel} disabled={busy}>
             Закрыть
           </button>
         </div>
@@ -43,17 +63,20 @@ export function ShaConfirmModal({
         <div className="modal-body">
           <div className="kv-row">
             <span className="kv-key">Объект:</span>
-            <strong>{targetLabel}</strong>
+            <strong className="break-anywhere">{targetLabel}</strong>
           </div>
           {revision !== undefined && (
             <div className="kv-row">
               <span className="kv-key">Ревизия:</span>
-              <code>#{revision}</code>
+              <code className="inline-code">#{revision}</code>
             </div>
           )}
           <div className="kv-block">
             <span className="kv-key">Ожидаемый SHA-256 (полный хеш):</span>
-            <code className="sha-full">{sha256}</code>
+            <div className="sha-box">
+              <code className="sha-full">{sha256}</code>
+              <CopyButton value={sha256} title="Копировать SHA-256" />
+            </div>
           </div>
 
           {requireReason && (
