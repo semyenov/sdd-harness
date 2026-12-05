@@ -312,6 +312,11 @@ func (m *Model) renderUnlock(b *strings.Builder) {
 		b.WriteString(fmt.Sprintf("  - %s  agent=%s  tool=%s  phase=%s\n",
 			shortID(mk.ActionID), mk.AgentKind, mk.ToolName, mk.Phase))
 	}
+	label := "Пояснение: "
+	if m.unlockNote != nil && strings.TrimSpace(m.unlockNote.Explanation) != "" {
+		label = "Пояснение агента: "
+	}
+	b.WriteString("  " + m.theme.Strong.Render(label) + truncateRunes(m.suggestedUnlockReason(), max(40, m.width-24)) + "\n")
 	b.WriteString("  " + m.theme.Cursor.Render("[Enter / u] Снять блокировку аудита") + "  " + m.theme.Muted.Render("[Esc] назад") + "\n")
 }
 

@@ -505,15 +505,118 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 		s.blockedSince = make(map[string]time.Time)
 		s.globalBlocked = false
 		s.globalReason = ""
+		_ = os.Remove(s.unlockNotePath())
 	} else {
 		delete(s.blockedSessions, sessionID)
 		delete(s.blockedSince, sessionID)
 		if len(s.blockedSessions) == 0 {
 			s.globalBlocked = false
 			s.globalReason = ""
+			_ = os.Remove(s.unlockNotePath())
 		}
 	}
 	return nil
+}
+
+// UnlockNote хранит черновик пояснения, подготовленный локальным агентом для оператора
+// перед выполнением `ctx unlock`. Сохранение заметки не снимает fail-closed блокировку.
+type UnlockNote struct {
+	Explanation string    `json:"explanation"`
+	Author      string    `json:"author,omitempty"`
+	MarkerIDs   []string  `json:"marker_ids,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (s *AuditSpool) unlockNotePath() string {
+	return filepath.Join(s.rootDir, "unlock_note.json")
+}
+
+// SaveUnlockNote сохраняет черновик пояснения для текущих неразрешенных маркеров аудита.
+// Метод никогда не удаляет маркеры и не снимает блокировку сессий.
+func (s *AuditSpool) SaveUnlockNote(explanation, author string) (*UnlockNote, error) {
+	text := strings.TrimSpace(explanation)
+	if text == "" {
+		return nil, errors.New("пояснение не может быть пустым")
+	}
+	if r := []rune(text); len(r) > 400 {
+		text = string(r[:397]) + "..."
+	}
+	markers, err := s.UnresolvedMarkers()
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(markers))
+	for _, m := range markers {
+		ids = append(ids, m.ActionID)
+	}
+	sort.Strings(ids)
+	if strings.TrimSpace(author) == "" {
+		author = "agent"
+	}
+	note := &UnlockNote{
+		Explanation: text,
+		Author:      strings.TrimSpace(author),
+		MarkerIDs:   ids,
+		CreatedAt:   time.Now().UTC(),
+	}
+	raw, err := json.MarshalIndent(note, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFileDurable(s.unlockNotePath(), append(raw, '\n'), 0o600); err != nil {
+		return nil, err
+	}
+	return note, nil
+}
+
+// LoadUnlockNote возвращает сохраненный черновик пояснения, если он актуален для текущих маркеров.
+func (s *AuditSpool) LoadUnlockNote() *UnlockNote {
+	raw, err := os.ReadFile(s.unlockNotePath())
+	if err != nil {
+		return nil
+	}
+	var note UnlockNote
+	if err := json.Unmarshal(raw, &note); err != nil || strings.TrimSpace(note.Explanation) == "" {
+		return nil
+	}
+	markers, err := s.UnresolvedMarkers()
+	if err != nil || len(markers) == 0 {
+		return nil
+	}
+	if len(note.MarkerIDs) > 0 {
+		active := make(map[string]bool, len(markers))
+		for _, m := range markers {
+			active[m.ActionID] = true
+		}
+		matched := false
+		for _, id := range note.MarkerIDs {
+			if active[id] {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return nil
+		}
+	}
+	return &note
+}
+
+// BuildDefaultUnlockReason формирует понятное русскоязычное пояснение по текущим маркерам аудита.
+func BuildDefaultUnlockReason(markers []PendingActionMarker) string {
+	if len(markers) == 0 {
+		return "разблокировка оператором (ctx unlock)"
+	}
+	if len(markers) == 1 {
+		m := markers[0]
+		wt := filepath.Base(strings.TrimSpace(m.WorktreeRoot))
+		if wt == "" || wt == "." {
+			return fmt.Sprintf("Незавершенный вызов %s агента %s в фазе %s; проверено оператором", m.ToolName, m.AgentKind, m.Phase)
+		}
+		return fmt.Sprintf("Незавершенный вызов %s агента %s в фазе %s (worktree %s); проверено оператором", m.ToolName, m.AgentKind, m.Phase, wt)
+	}
+	m := markers[0]
+	return fmt.Sprintf("Незавершенные вызовы инструментов (%d, включая %s агента %s); проверено оператором", len(markers), m.ToolName, m.AgentKind)
 }
 
 func (s *AuditSpool) reconcileStampPath(sessionID string) string {

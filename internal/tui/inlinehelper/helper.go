@@ -82,6 +82,7 @@ type snapshotMsg struct {
 	brief             *ctxclient.BriefSummary
 	reviewItems       []reviewItem
 	unresolvedMarkers []harness.PendingActionMarker
+	unlockNote        *harness.UnlockNote
 	err               error
 }
 
@@ -127,6 +128,7 @@ type Model struct {
 	reviewItems       []reviewItem
 	selectedRev       *reviewItem
 	unresolvedMarkers []harness.PendingActionMarker
+	unlockNote        *harness.UnlockNote
 
 	notice      string
 	noticeIsErr bool
@@ -276,6 +278,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.brief = msg.brief
 		m.reviewItems = msg.reviewItems
 		m.unresolvedMarkers = msg.unresolvedMarkers
+		m.unlockNote = msg.unlockNote
 		if m.mode == modeApproveList && len(m.reviewItems) == 0 {
 			m.mode = modeMenu
 			m.cursor = 0
@@ -938,6 +941,7 @@ func (m *Model) updateUnlock(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter", "u", "y":
 		stateDir := m.effectiveStateDir()
+		reason := m.suggestedUnlockReason()
 		return m, m.startBusy("Снятие блокировки аудита...", func() tea.Msg {
 			spool, err := harness.OpenAuditSpool(stateDir, "")
 			if err != nil {
@@ -947,11 +951,11 @@ func (m *Model) updateUnlock(key string) (tea.Model, tea.Cmd) {
 			if actor == "" {
 				actor = "dev"
 			}
-			if err := spool.ReconcileAuditGap("", actor, "разблокировка оператором (ctx inline helper)"); err != nil {
+			if err := spool.ReconcileAuditGap("", actor, reason); err != nil {
 				return actionDoneMsg{notice: err.Error(), isErr: true, goToMenu: true}
 			}
 			return actionDoneMsg{
-				notice:   "Блокировка аудита снята.",
+				notice:   "Блокировка аудита снята (" + reason + ").",
 				refresh:  true,
 				goToMenu: true,
 			}
@@ -982,10 +986,12 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 			return snapshotMsg{err: err}
 		}
 		var markers []harness.PendingActionMarker
+		var note *harness.UnlockNote
 		if spool, sErr := harness.OpenAuditSpool(stateDir, ""); sErr == nil {
 			if mList, mErr := spool.UnresolvedMarkers(); mErr == nil {
 				markers = mList
 			}
+			note = spool.LoadUnlockNote()
 		}
 		var items []reviewItem
 		if cl != nil && brief.ControlPlane.Reachable {
@@ -1019,7 +1025,7 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 				}
 			}
 		}
-		return snapshotMsg{brief: brief, reviewItems: items, unresolvedMarkers: markers}
+		return snapshotMsg{brief: brief, reviewItems: items, unresolvedMarkers: markers, unlockNote: note}
 	}
 }
 
@@ -1165,6 +1171,13 @@ func RenderMarkdown(md string, width int, hasDark bool) string {
 		return md
 	}
 	return strings.Trim(out, "\n")
+}
+
+func (m *Model) suggestedUnlockReason() string {
+	if m.unlockNote != nil && strings.TrimSpace(m.unlockNote.Explanation) != "" {
+		return strings.TrimSpace(m.unlockNote.Explanation)
+	}
+	return harness.BuildDefaultUnlockReason(m.unresolvedMarkers)
 }
 
 func (m *Model) activeChangeName() string {

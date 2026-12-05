@@ -322,19 +322,57 @@ func (c *UnlockCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "  - %s | agent=%s | tool=%s | phase=%s | session=%s\n",
 			shortID(m.ActionID), m.AgentKind, m.ToolName, m.Phase, shortID(m.SessionID))
 	}
-	if !c.Yes {
-		ok, err := confirmInteractiveOrText(cli, fmt.Sprintf("Снять блокировку аудита (%d)?", len(markers)), "Разблокировать", "Отмена", cli.isInteractiveTTY())
-		if err != nil {
-			return err
-		}
-		if !ok {
-			fmt.Fprintln(cli.stdout(), "Отменено.")
-			return nil
-		}
-	}
+
 	reason := strings.TrimSpace(c.Reason)
 	if reason == "" {
-		reason = "разблокировка оператором (ctx unlock)"
+		if note := spool.LoadUnlockNote(); note != nil {
+			reason = note.Explanation
+			fmt.Fprintf(cli.stdout(), "Пояснение агента: %s\n", reason)
+		} else {
+			reason = harness.BuildDefaultUnlockReason(markers)
+			fmt.Fprintf(cli.stdout(), "Пояснение: %s\n", reason)
+		}
+	}
+
+	if !c.Yes {
+		if cli.isInteractiveTTY() {
+			var confirmed bool
+			form := huh.NewForm(
+				huh.NewGroup(
+					huh.NewInput().
+						Title("Пояснение для журнала аудита (можно оставить как есть)").
+						Value(&reason),
+					huh.NewConfirm().
+						Title(fmt.Sprintf("Снять блокировку аудита (%d)?", len(markers))).
+						Affirmative("Разблокировать").
+						Negative("Отмена").
+						Value(&confirmed),
+				),
+			).WithInput(cli.stdin()).WithOutput(cli.stdout())
+			if err := form.Run(); err != nil {
+				if errors.Is(err, huh.ErrUserAborted) {
+					fmt.Fprintln(cli.stdout(), "Отменено.")
+					return nil
+				}
+				return err
+			}
+			if !confirmed {
+				fmt.Fprintln(cli.stdout(), "Отменено.")
+				return nil
+			}
+		} else {
+			ok, err := confirmAction(cli.stdin(), cli.stdout(), fmt.Sprintf("Снять блокировку аудита (%d)? [y/N]: ", len(markers)))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				fmt.Fprintln(cli.stdout(), "Отменено.")
+				return nil
+			}
+		}
+	}
+	if strings.TrimSpace(reason) == "" {
+		reason = harness.BuildDefaultUnlockReason(markers)
 	}
 	if err := spool.ReconcileAuditGap(c.Session, c.Operator, reason); err != nil {
 		return err

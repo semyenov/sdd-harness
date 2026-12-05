@@ -355,16 +355,36 @@ func TestCLIAuditStatusAndReconcile(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("WritePendingMarker act-unlock-1: %v", err)
 	}
+	// Локальный агент сохраняет черновик пояснения (маркер НЕ снимается!), затем человек подтверждает `ctx unlock -y`.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "audit", "explain", "Проверил git status, побочных правок нет", "--state-dir", stateDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent audit explain failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if markers, err := spool.UnresolvedMarkers(); err != nil || len(markers) != 1 {
+		t.Fatalf("expected agent explain not to unlock markers, got %d err=%v", len(markers), err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "audit", "--state-dir", stateDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent audit default status failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Неразрешенных маркеров: 1") {
+		t.Fatalf("expected 1 unresolved marker in ctx agent audit, got:\n%s", stdout.String())
+	}
 	stdout.Reset()
 	stderr.Reset()
 	if err := runCLI([]string{"unlock", "--state-dir", stateDir, "-y"}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx unlock -y failed: %v\nstderr=%s", err, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Блокировка аудита снята") {
+	if !strings.Contains(stdout.String(), "Пояснение агента: Проверил git status, побочных правок нет") || !strings.Contains(stdout.String(), "Блокировка аудита снята") {
 		t.Fatalf("unexpected ctx unlock output:\n%s", stdout.String())
 	}
 	if markers, err := spool.UnresolvedMarkers(); err != nil || len(markers) != 0 {
 		t.Fatalf("expected 0 unresolved markers after ctx unlock, got %d err=%v", len(markers), err)
+	}
+	if spool.LoadUnlockNote() != nil {
+		t.Fatalf("expected unlock note cleared after ctx unlock")
 	}
 }
 

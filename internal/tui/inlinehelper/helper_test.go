@@ -115,6 +115,9 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("WritePendingMarker: %v", err)
 	}
+	if _, err := spool.SaveUnlockNote("Агент проверил worktree: git чистый", "codex"); err != nil {
+		t.Fatalf("SaveUnlockNote: %v", err)
+	}
 
 	m := New(Config{
 		WorkDir:         repo,
@@ -158,10 +161,14 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 		t.Fatalf("unexpected initial inline view:\n%s", v.Content)
 	}
 
-	// Снятие блокировки аудита прямо из inline helper.
+	// Снятие блокировки аудита прямо из inline helper (с отображением пояснения агента).
 	_, _ = m.executeMenuAction("unlock")
 	if m.mode != modeUnlock {
 		t.Fatalf("expected modeUnlock, got %v", m.mode)
+	}
+	unlockView := m.View()
+	if !strings.Contains(unlockView.Content, "Пояснение агента:") || !strings.Contains(unlockView.Content, "git чистый") {
+		t.Fatalf("expected agent unlock note in modeUnlock view:\n%s", unlockView.Content)
 	}
 	_, unlockBatch := m.Update(keyMsg('u'))
 	if unlockBatch == nil {

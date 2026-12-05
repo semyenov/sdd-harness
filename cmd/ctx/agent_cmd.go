@@ -8,6 +8,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
 // AgentCmd объединяет все неинтерактивные команды для ИИ-агентов под единым префиксом `ctx agent`.
@@ -25,8 +26,33 @@ type AgentCmd struct {
 	Check    CheckCmd         `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
 	Diff     AgentDiffCmd     `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
 	Finish   AgentFinishCmd   `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
-	Sync     AgentSyncCmd     `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .context/"`
-	Audit    AuditStatusCmd   `cmd:"" help:"Показать read-only статус маркеров аудита harnessd"`
+	Sync     AgentSyncCmd     `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
+	Audit    AgentAuditCmd    `cmd:"" help:"Статус маркеров аудита harnessd и черновик пояснения (explain) для оператора"`
+}
+
+type AgentAuditCmd struct {
+	Status  AuditStatusCmd       `cmd:"" default:"withargs" help:"Показать read-only статус маркеров аудита harnessd"`
+	Explain AgentAuditExplainCmd `cmd:"" help:"Сохранить черновик пояснения для человека перед ctx unlock (не снимает блокировку)"`
+}
+
+type AgentAuditExplainCmd struct {
+	Explanation string `arg:"" help:"Краткое понятное пояснение на русском: что произошло и безопасно ли разблокировать"`
+	Author      string `default:"agent" help:"Идентификатор агента-автора пояснения"`
+	StateDir    string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+}
+
+func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
+	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	if err != nil {
+		return err
+	}
+	note, err := spool.SaveUnlockNote(c.Explanation, c.Author)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cli.stdout(), "Пояснение для разблокировки сохранено (%d маркеров): %s\n", len(note.MarkerIDs), note.Explanation)
+	fmt.Fprintln(cli.stdout(), "Для снятия блокировки человек должен выполнить `ctx unlock` (или открыть `ctx`).")
+	return nil
 }
 
 type AgentStartCmd struct {
