@@ -35,6 +35,7 @@ type Config struct {
 	DefaultAgent      string
 	WorktreeParentDir string
 	ControlPlaneURL   string
+	StateDir          string
 	Client            *ctxclient.Client
 	OpenBrowser       func(url string) error
 }
@@ -57,6 +58,7 @@ const (
 	modeApproveDetail
 	modeDone
 	modeSearch
+	modeUnlock
 )
 
 type menuAction struct {
@@ -77,9 +79,10 @@ type reviewItem struct {
 }
 
 type snapshotMsg struct {
-	brief       *ctxclient.BriefSummary
-	reviewItems []reviewItem
-	err         error
+	brief             *ctxclient.BriefSummary
+	reviewItems       []reviewItem
+	unresolvedMarkers []harness.PendingActionMarker
+	err               error
 }
 
 type specBodyMsg struct {
@@ -120,9 +123,10 @@ type Model struct {
 	help      help.Model
 	previewVP viewport.Model
 
-	brief       *ctxclient.BriefSummary
-	reviewItems []reviewItem
-	selectedRev *reviewItem
+	brief             *ctxclient.BriefSummary
+	reviewItems       []reviewItem
+	selectedRev       *reviewItem
+	unresolvedMarkers []harness.PendingActionMarker
 
 	notice      string
 	noticeIsErr bool
@@ -271,7 +275,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.brief = msg.brief
 		m.reviewItems = msg.reviewItems
+		m.unresolvedMarkers = msg.unresolvedMarkers
 		if m.mode == modeApproveList && len(m.reviewItems) == 0 {
+			m.mode = modeMenu
+			m.cursor = 0
+		}
+		if m.mode == modeUnlock && len(m.unresolvedMarkers) == 0 {
 			m.mode = modeMenu
 			m.cursor = 0
 		}
@@ -362,6 +371,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateDone(key)
 		case modeSearch:
 			return m.updateSearch(msg, key)
+		case modeUnlock:
+			return m.updateUnlock(key)
 		}
 	}
 	return m, nil
@@ -388,6 +399,13 @@ func (m *Model) startBusy(text string, cmd tea.Cmd) tea.Cmd {
 
 func (m *Model) menuActions() []menuAction {
 	var actions []menuAction
+	if len(m.unresolvedMarkers) > 0 {
+		actions = append(actions, menuAction{
+			ID:    "unlock",
+			Label: fmt.Sprintf("Снять блокировку аудита (%d)", len(m.unresolvedMarkers)),
+			Hint:  "ctx unlock",
+		})
+	}
 	if m.brief != nil && strings.TrimSpace(m.brief.NextStep.Title) != "" {
 		actions = append(actions, menuAction{
 			ID:    "next",
@@ -512,6 +530,10 @@ func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
 		return m, m.startBusy("Синхронизация control-plane и .ctx/...", m.syncCmd())
 	case "web":
 		return m.openWebPortal()
+	case "unlock":
+		m.mode = modeUnlock
+		m.cursor = 0
+		return m, nil
 	}
 	return m, nil
 }
@@ -908,8 +930,49 @@ func (m *Model) updateSearch(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	return m, cmd
 }
 
+func (m *Model) updateUnlock(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "esc", "q":
+		m.mode = modeMenu
+		m.cursor = 0
+		return m, nil
+	case "enter", "u", "y":
+		stateDir := m.effectiveStateDir()
+		return m, m.startBusy("Снятие блокировки аудита...", func() tea.Msg {
+			spool, err := harness.OpenAuditSpool(stateDir, "")
+			if err != nil {
+				return actionDoneMsg{notice: fmt.Sprintf("Ошибка буфера аудита: %v", err), isErr: true, goToMenu: true}
+			}
+			actor := strings.TrimSpace(os.Getenv("SDD_ACTOR_ID"))
+			if actor == "" {
+				actor = "dev"
+			}
+			if err := spool.ReconcileAuditGap("", actor, "разблокировка оператором (ctx inline helper)"); err != nil {
+				return actionDoneMsg{notice: err.Error(), isErr: true, goToMenu: true}
+			}
+			return actionDoneMsg{
+				notice:   "Блокировка аудита снята.",
+				refresh:  true,
+				goToMenu: true,
+			}
+		})
+	}
+	return m, nil
+}
+
+func (m *Model) effectiveStateDir() string {
+	if s := strings.TrimSpace(m.cfg.StateDir); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(os.Getenv("SDD_HARNESS_STATE_DIR")); s != "" {
+		return s
+	}
+	return "/tmp"
+}
+
 func (m *Model) loadSnapshotCmd() tea.Cmd {
 	workDir := m.workDir
+	stateDir := m.effectiveStateDir()
 	cl := m.cfg.Client
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -917,6 +980,12 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 		brief, err := ctxclient.BuildBrief(ctx, cl, workDir)
 		if err != nil {
 			return snapshotMsg{err: err}
+		}
+		var markers []harness.PendingActionMarker
+		if spool, sErr := harness.OpenAuditSpool(stateDir, ""); sErr == nil {
+			if mList, mErr := spool.UnresolvedMarkers(); mErr == nil {
+				markers = mList
+			}
 		}
 		var items []reviewItem
 		if cl != nil && brief.ControlPlane.Reachable {
@@ -950,7 +1019,7 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 				}
 			}
 		}
-		return snapshotMsg{brief: brief, reviewItems: items}
+		return snapshotMsg{brief: brief, reviewItems: items, unresolvedMarkers: markers}
 	}
 }
 

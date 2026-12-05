@@ -49,6 +49,8 @@ func (m *Model) View() tea.View {
 			m.renderDone(&b)
 		case modeSearch:
 			activeCursor = m.renderSearch(&b)
+		case modeUnlock:
+			m.renderUnlock(&b)
 		}
 	}
 
@@ -102,6 +104,9 @@ func (m *Model) renderHeader(b *strings.Builder) {
 	}
 	if len(m.reviewItems) > 0 {
 		sub = append(sub, m.theme.Warn.Render(fmt.Sprintf("на утверждении: %d", len(m.reviewItems))))
+	}
+	if len(m.unresolvedMarkers) > 0 {
+		sub = append(sub, m.theme.Err.Render(fmt.Sprintf("блокировка аудита: %d", len(m.unresolvedMarkers))))
 	}
 	b.WriteString("  " + strings.Join(sub, "  |  ") + "\n")
 }
@@ -299,6 +304,15 @@ func (m *Model) renderSearch(b *strings.Builder) *tea.Cursor {
 		return c
 	}
 	return nil
+}
+
+func (m *Model) renderUnlock(b *strings.Builder) {
+	b.WriteString(m.theme.Section.Render(fmt.Sprintf("Неразрешенные маркеры аудита (%d):", len(m.unresolvedMarkers))) + "\n")
+	for _, mk := range m.unresolvedMarkers {
+		b.WriteString(fmt.Sprintf("  - %s  agent=%s  tool=%s  phase=%s\n",
+			shortID(mk.ActionID), mk.AgentKind, mk.ToolName, mk.Phase))
+	}
+	b.WriteString("  " + m.theme.Cursor.Render("[Enter / u] Снять блокировку аудита") + "  " + m.theme.Muted.Render("[Esc] назад") + "\n")
 }
 
 func (m *Model) renderFooter(b *strings.Builder) {

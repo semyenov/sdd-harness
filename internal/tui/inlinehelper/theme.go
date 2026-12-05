@@ -117,6 +117,13 @@ func keyMapForMode(mode helperMode, agent string, canReject bool) modeKeyMap {
 			short: []key.Binding{run, back},
 			full:  [][]key.Binding{{run, back}},
 		}
+	case modeUnlock:
+		unlock := kb("enter/u", "разблокировать")
+		back := kb("esc", "назад")
+		return modeKeyMap{
+			short: []key.Binding{unlock, back},
+			full:  [][]key.Binding{{unlock, back}},
+		}
 	default:
 		nav := kb("up/down", "выбор")
 		quick := kb("1-9", "быстро")

@@ -976,6 +976,8 @@ func TestPolicyBlocksGovernanceBypassCommands(t *testing.T) {
 		"ctx audit reconcile --reason auto",
 		"ctx approve p1 -y",
 		"./bin/ctx reject p1 reason",
+		"ctx unlock",
+		"./bin/ctx unlock -y",
 	}
 	for _, cmd := range blocked {
 		resp := pol.Evaluate(harness.ToolCheckInput{

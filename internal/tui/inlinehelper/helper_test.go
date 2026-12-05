@@ -13,7 +13,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
 func initTestRepo(t *testing.T) string {
@@ -96,10 +98,29 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	stateDir := t.TempDir()
+	spool, err := harness.OpenAuditSpool(stateDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	if err := spool.WritePendingMarker(harness.PendingActionMarker{
+		ActionID:     "act-inline-unlock",
+		SessionID:    "sess-inline-unlock",
+		WorktreeRoot: repo,
+		ActorID:      "dev",
+		AgentKind:    "codex",
+		Phase:        contracts.PhaseSpec,
+		ToolName:     "apply_patch",
+		HookEvent:    "pre_tool",
+	}); err != nil {
+		t.Fatalf("WritePendingMarker: %v", err)
+	}
+
 	m := New(Config{
 		WorkDir:         repo,
 		DefaultAgent:    "pigo",
 		ControlPlaneURL: srv.URL,
+		StateDir:        stateDir,
 		Client:          ctxclient.New(srv.URL, "dev-token"),
 		OpenBrowser: func(u string) error {
 			openedURL = u
@@ -133,8 +154,28 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	if v.ProgramStatus == nil || v.ProgramStatus.State != tea.ProgramStateIdle {
 		t.Fatalf("expected ProgramStateIdle when waiting, got %+v", v.ProgramStatus)
 	}
-	if !strings.Contains(v.Content, "control-plane: OK") || !strings.Contains(v.Content, "Запустить агента [pigo]") {
+	if !strings.Contains(v.Content, "control-plane: OK") || !strings.Contains(v.Content, "Запустить агента [pigo]") || !strings.Contains(v.Content, "Снять блокировку аудита (1)") {
 		t.Fatalf("unexpected initial inline view:\n%s", v.Content)
+	}
+
+	// Снятие блокировки аудита прямо из inline helper.
+	_, _ = m.executeMenuAction("unlock")
+	if m.mode != modeUnlock {
+		t.Fatalf("expected modeUnlock, got %v", m.mode)
+	}
+	_, unlockBatch := m.Update(keyMsg('u'))
+	if unlockBatch == nil {
+		t.Fatal("expected unlock cmd")
+	}
+	// Выполняем reconcile напрямую и обновляем снимок.
+	if err := spool.ReconcileAuditGap("", "dev", "test unlock"); err != nil {
+		t.Fatalf("ReconcileAuditGap: %v", err)
+	}
+	m.busy = false
+	m.mode = modeMenu
+	_, _ = m.Update(m.loadSnapshotCmd()())
+	if len(m.unresolvedMarkers) != 0 {
+		t.Fatalf("expected 0 unresolved markers after unlock, got %d", len(m.unresolvedMarkers))
 	}
 
 	// Переключение полной справки по '?'.

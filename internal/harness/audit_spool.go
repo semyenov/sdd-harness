@@ -173,7 +173,7 @@ func (s *AuditSpool) ScanUnresolvedMarkers() {
 			s.globalReason = "corrupt unresolved audit marker; all sessions blocked until reconciled"
 			return
 		}
-		s.blockedSessions[m.SessionID] = fmt.Sprintf("unresolved pre-action audit marker %s requires operator reconciliation", m.ActionID)
+		s.blockedSessions[m.SessionID] = fmt.Sprintf("unresolved pre-action audit marker %s requires operator unlock (run `ctx unlock`)", m.ActionID)
 		s.blockedSince[m.SessionID] = now
 		s.startupMarkerBlocked[m.SessionID] = true
 	}

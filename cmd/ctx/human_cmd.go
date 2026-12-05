@@ -16,6 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 	"github.com/sdd-harness/sdd-harness/internal/tui/inlinehelper"
 	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
@@ -292,6 +293,53 @@ func (c *WebCmd) Run(cli *CLI) error {
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintf(cli.stderr(), "Не удалось открыть браузер автоматически: %v\n", err)
 	}
+	return nil
+}
+
+type UnlockCmd struct {
+	Reason   string `arg:"" optional:"" help:"Необязательная причина снятия блокировки аудита"`
+	Session  string `help:"Опциональный ID сессии (по умолчанию все заблокированные сессии)"`
+	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
+	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+	Yes      bool   `short:"y" help:"Снять блокировку без интерактивного подтверждения"`
+}
+
+func (c *UnlockCmd) Run(cli *CLI) error {
+	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	if err != nil {
+		return err
+	}
+	markers, err := spool.UnresolvedMarkers()
+	if err != nil {
+		return err
+	}
+	if len(markers) == 0 {
+		fmt.Fprintln(cli.stdout(), "Блокировок аудита нет (неразрешенных маркеров: 0).")
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Найдено неразрешенных маркеров аудита: %d\n", len(markers))
+	for _, m := range markers {
+		fmt.Fprintf(cli.stdout(), "  - %s | agent=%s | tool=%s | phase=%s | session=%s\n",
+			shortID(m.ActionID), m.AgentKind, m.ToolName, m.Phase, shortID(m.SessionID))
+	}
+	if !c.Yes {
+		ok, err := confirmInteractiveOrText(cli, fmt.Sprintf("Снять блокировку аудита (%d)?", len(markers)), "Разблокировать", "Отмена", cli.isInteractiveTTY())
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Fprintln(cli.stdout(), "Отменено.")
+			return nil
+		}
+	}
+	reason := strings.TrimSpace(c.Reason)
+	if reason == "" {
+		reason = "разблокировка оператором (ctx unlock)"
+	}
+	if err := spool.ReconcileAuditGap(c.Session, c.Operator, reason); err != nil {
+		return err
+	}
+	fmt.Fprintln(cli.stdout(), "Блокировка аудита снята.")
 	return nil
 }
 

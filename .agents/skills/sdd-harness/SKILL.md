@@ -77,7 +77,7 @@ description: Пошаговый навык (step-file архитектура) д
 
 ### Команды строго для человека-оператора (заблокированы для агентов в `PolicyEngine`)
 
-- **Governance:** `ctx spec approve`, `ctx proposal approve`, `ctx proposal reject`, `ctx audit reconcile`.
+- **Governance:** `ctx approve`, `ctx reject`, `ctx unlock`, `ctx spec approve`, `ctx proposal approve`, `ctx proposal reject`, `ctx audit reconcile`.
 - **Интерактивный TTY:** `ctx tui`, `ctx go`, `ctx chat`, `ctx start ... --open`.
 
 ### Безопасность и типовая диагностика
@@ -85,7 +85,7 @@ description: Пошаговый навык (step-file архитектура) д
 - Никогда не выводите токены, `.env`, сырой `.ctx/session.json`, секреты и сырые промпты; не коммитьте `.ctx/`, `.context/`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.codex/`, `.pi-go/`; никогда не используйте `git add -A` / `git add .` (только точные пути).
 - `harnessd unavailable (fail-closed)` -> проверить `pgrep -fl harnessd` или `launchctl print "gui/$(id -u)/io.sdd-harness.harnessd"` (`make install-local` на macOS).
 - `LOCAL SPEC CHANGED` / `local_spec_changed_blocks_admission` -> `ctx agent spec validate` -> подтверждение человека -> `ctx agent spec repin <slug> --dir <wt>`.
-- `unresolved pre-action audit marker` -> показать пользователю `ctx agent audit`; сверку выполняет человек командой `ctx audit reconcile --reason "..."`.
+- `unresolved pre-action audit marker` -> показать пользователю `ctx agent audit`; разблокировку выполняет человек командой `ctx unlock` (или через `ctx`).
 
 ## ТОЧКА ВХОДА
 

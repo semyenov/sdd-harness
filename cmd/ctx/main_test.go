@@ -341,6 +341,31 @@ func TestCLIAuditStatusAndReconcile(t *testing.T) {
 	if !strings.Contains(stdout.String(), "Неразрешенных маркеров: 0") {
 		t.Fatalf("expected 0 unresolved markers after reconcile, got:\n%s", stdout.String())
 	}
+
+	// Проверяем упрощенную человеческую команду ctx unlock -y без --reason.
+	if err := spool.WritePendingMarker(harness.PendingActionMarker{
+		ActionID:     "act-unlock-1",
+		SessionID:    "sess-unlock",
+		WorktreeRoot: stateDir,
+		ActorID:      "dev",
+		AgentKind:    "codex",
+		Phase:        contracts.PhaseSpec,
+		ToolName:     "apply_patch",
+		HookEvent:    "pre_tool",
+	}); err != nil {
+		t.Fatalf("WritePendingMarker act-unlock-1: %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"unlock", "--state-dir", stateDir, "-y"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx unlock -y failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Блокировка аудита снята") {
+		t.Fatalf("unexpected ctx unlock output:\n%s", stdout.String())
+	}
+	if markers, err := spool.UnresolvedMarkers(); err != nil || len(markers) != 0 {
+		t.Fatalf("expected 0 unresolved markers after ctx unlock, got %d err=%v", len(markers), err)
+	}
 }
 
 func TestCLISpecRepinArchiveSyncAndWorktreeSync(t *testing.T) {
