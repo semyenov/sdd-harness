@@ -1,0 +1,225 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { App } from "../App";
+
+const task = { id: "task-1", title: "Тестовая задача", revision: 1, phase: "spec", status: "todo" };
+const uri = "viking://resources/docs/example";
+const pin = { title: "Инструкция", viking_uri: uri, material_id: "doc", pinned_sha256: "123", outdated: true };
+let browser: Window;
+let root: Root;
+let role = "viewer";
+let list: (url: URL) => Promise<Response>;
+let patchTask: () => Promise<Response>;
+let nodes: URL[];
+let calls: URL[];
+const restore: (() => void)[] = [];
+
+beforeEach(async () => {
+  browser = new Window({ url: "http://localhost/tasks" });
+  for (const [key, value] of Object.entries({ window: browser, document: browser.document, IS_REACT_ACT_ENVIRONMENT: true })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    restore.push(() => original ? Object.defineProperty(globalThis, key, original) : Reflect.deleteProperty(globalThis, key));
+  }
+  role = "viewer";
+  calls = [];
+  nodes = [];
+  list = async () => Response.json({ tasks: [task] });
+  patchTask = async () => Response.json(task);
+  const transport: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> } = globalThis;
+  const fetchMock = spyOn(transport, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(String(input), browser.location.href);
+    switch (url.pathname) {
+      case "/api/v1/me": return Response.json({ id: "actor", name: "Участник", role });
+      case "/api/v1/tasks":
+        if (url.searchParams.has("limit")) return Response.json({ tasks: [] });
+        calls.push(url);
+        return list(url);
+      case "/api/v1/actors": return Response.json({ actors: [{ id: "actor", name: "Участник" }] });
+      case "/api/v1/tasks/task-1":
+        if (init?.method === "PATCH") return patchTask();
+        return Response.json({ task, pins: [pin, { ...pin, title: "Без ссылки", viking_uri: "", material_id: "other" }], proposals: [], admissions: [] });
+      case "/api/v1/context/tree": return Response.json({ nodes: [] });
+      case "/api/v1/context/node":
+        nodes.push(url);
+        return Response.json({ uri: url.searchParams.get("uri") });
+      default: return Response.json({});
+    }
+  });
+  restore.push(() => fetchMock.mockRestore());
+  const { createRoot } = await import("react-dom/client");
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+
+afterEach(async () => {
+  await act(() => root.unmount());
+  await browser.happyDOM.close();
+  while (restore.length) restore.pop()!();
+});
+
+async function settle(ms = 20) {
+  await act(async () => { await Bun.sleep(ms); });
+}
+
+async function start() {
+  await act(() => root.render(<App />));
+  await settle();
+}
+
+function button(text: string, selector = "button") {
+  const match = Array.from(document.querySelectorAll<HTMLButtonElement>(selector)).find(el => el.textContent?.includes(text));
+  if (!match) throw new Error("Missing control: " + text);
+  return match;
+}
+
+async function click(el: HTMLElement) {
+  await act(() => el.click());
+  await settle();
+}
+
+test("menu and command palette open both named sections", async () => {
+  await start();
+  for (const [label, path] of [["Материалы команды", "/context"], ["Предложения и согласования", "/governance"]]) {
+    await click(button(label, ".nav-item"));
+    expect(window.location.pathname).toBe(path!);
+    await click(button("Задачи", ".nav-item"));
+    await act(() => { browser.dispatchEvent(new browser.KeyboardEvent("keydown", { key: "k", ctrlKey: true })); });
+    await click(button(label, ".palette-item"));
+    expect(window.location.pathname).toBe(path!);
+  }
+});
+
+test("task summary precedes edit fields, technical panels use native disclosure, and pin opens its document", async () => {
+  await start();
+  const form = document.querySelector("#task-edit")!;
+  const link = button("Инструкция (открыть текущую версию)");
+  expect(link.compareDocumentPosition(form) & 4).toBe(4);
+  expect(document.querySelector("h2")?.textContent).toBeTruthy();
+  expect(form.querySelector("input")?.disabled).toBe(true);
+  for (const label of ["Пакет контекста", "Допуски по спецификации"]) {
+    const summary = button(label, "summary");
+    const details = summary.parentElement as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    await click(summary);
+    expect(details.open).toBe(true);
+  }
+  expect(() => button("Без ссылки")).toThrow();
+  await click(link);
+  expect(nodes.at(-1)?.searchParams.get("uri")).toBe(uri);
+  expect(nodes.at(-1)?.searchParams.get("layer")).toBe("l2");
+});
+
+async function enterText(input: HTMLInputElement, value: string) {
+  await act(() => {
+    const setter = Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+test("returning from a pinned document preserves the edit draft", async () => {
+  role = "member";
+  await start();
+  const field = () => document.querySelector<HTMLInputElement>("#task-edit input")!;
+  await enterText(field(), "Черновик");
+  await click(button("Инструкция (открыть текущую версию)"));
+  await click(button("Задачи", ".nav-item"));
+  expect(field().value).toBe("Черновик");
+});
+
+test("a previous search error disappears while entering a new query", async () => {
+  list = async () => new Response("offline", { status: 503 });
+  await start();
+  expect(document.querySelector('[role="alert"]')).toBeTruthy();
+  await enterText(document.querySelector<HTMLInputElement>('input[placeholder^="Поиск по тикету"]')!, "документ");
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.textContent).toContain("Загрузка списка задач");
+});
+
+test("a delayed task update refreshes the current filters", async () => {
+  role = "member";
+  let finish!: (response: Response) => void;
+  patchTask = () => new Promise(resolve => { finish = resolve; });
+  list = async url => Response.json({ tasks: url.search ? [] : [task] });
+  await start();
+  await click(button("Implement", ".phase-step"));
+  const select = document.querySelector<HTMLSelectElement>('input[placeholder^="Поиск по тикету"] + select')!;
+  await act(() => {
+    select.selectedIndex = 1;
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await settle();
+  expect(document.body.textContent).toContain("Сбросить фильтры");
+  await act(() => finish(Response.json({ ...task, revision: 2, phase: "implement" })));
+  await settle();
+  expect(calls.at(-1)?.searchParams.get("status")).toBe(select.value);
+  expect(document.body.textContent).toContain("Сбросить фильтры");
+});
+
+test("a delayed unfiltered response cannot replace newer search results", async () => {
+  let finish!: (response: Response) => void;
+  list = url => url.searchParams.has("q")
+    ? Promise.resolve(Response.json({ tasks: [] }))
+    : new Promise(resolve => { finish = resolve; });
+  await start();
+  const input = document.querySelector<HTMLInputElement>('input[placeholder^="Поиск по тикету"]')!;
+  await act(() => {
+    const setter = Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, "missing");
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await settle(250);
+  expect(calls.at(-1)?.searchParams.get("q")).toBe("missing");
+  await act(() => finish(Response.json({ tasks: [task] })));
+  expect(document.body.textContent).toContain("Сбросить фильтры");
+  list = async () => Response.json({ tasks: [task] });
+  await click(button("Сбросить фильтры"));
+  expect(input.value).toBe("");
+  expect(calls.at(-1)?.search).toBe("");
+});
+
+for (const mode of ["Список", "Канбан"]) {
+  test(mode + ": empty search resets active filters and restores archive results", async () => {
+    list = async url => Response.json({ tasks: url.search ? [] : [{ ...task, status: "archived" }] });
+    await start();
+    await click(button(mode, '[role="tab"]'));
+    const filters = document.querySelector<HTMLInputElement>('input[placeholder^="Поиск по тикету"]')!.parentElement!;
+    for (const select of filters.querySelectorAll("select")) {
+      await act(() => {
+        select.selectedIndex = 1;
+        select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      });
+    }
+    await settle();
+    expect(calls.at(-1)?.searchParams.size).toBe(3);
+    await click(button("Сбросить фильтры"));
+    expect(calls.at(-1)?.search).toBe("");
+    expect(document.body.textContent).toContain(task.title);
+    expect(document.body.textContent).not.toContain("Сбросить фильтры");
+  });
+
+  for (const profile of ["viewer", "member"]) {
+    test(mode + ": empty project for " + profile, async () => {
+      role = profile;
+      list = async () => Response.json({ tasks: [] });
+      await start();
+      await click(button(mode, '[role="tab"]'));
+      expect(document.body.textContent).toContain("В команде пока нет задач.");
+      expect(document.body.textContent?.includes("Создать первую задачу")).toBe(profile === "member");
+    });
+  }
+
+  test(mode + ": pending and failed requests never display an empty result", async () => {
+    let finish!: (response: Response) => void;
+    list = () => new Promise(resolve => { finish = resolve; });
+    await start();
+    await click(button(mode, '[role="tab"]'));
+    expect(document.body.textContent).toContain("Загрузка списка задач");
+    expect(document.body.textContent).not.toContain("пока нет задач");
+    await act(() => finish(new Response("offline", { status: 503 })));
+    expect(document.querySelector('[role="alert"]')).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Сбросить фильтры");
+  });
+}

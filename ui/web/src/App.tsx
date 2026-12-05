@@ -22,6 +22,9 @@ import { loadInitialTheme, THEME_STORAGE_KEY, type ThemeMode } from "./utils/uiH
 
 type Section = "tasks" | "context" | "governance" | "monitoring";
 
+const CONTEXT_LABEL = "Материалы команды";
+const GOVERNANCE_LABEL = "Предложения и согласования";
+
 function sectionFromPath(pathname: string): Section {
   if (pathname.startsWith("/context")) return "context";
   if (pathname.startsWith("/governance")) return "governance";
@@ -101,7 +104,10 @@ export function App() {
   const [govRefresh, setGovRefresh] = useState(0);
   const [monRefresh, setMonRefresh] = useState(0);
 
+  const [materialURI, setMaterialURI] = useState("");
+
   const resetSessionUI = useCallback(() => {
+    setMaterialURI("");
     setMe(null);
     setPaletteOpen(false);
     setSelectedTaskId("");
@@ -136,7 +142,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setSection(sectionFromPath(window.location.pathname));
+    const onPopState = (event: PopStateEvent) => {
+      setMaterialURI(event.state?.materialURI || "");
+      setSection(sectionFromPath(window.location.pathname));
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
@@ -156,11 +165,12 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [me]);
 
-  const navigate = useCallback((next: Section) => {
+  const navigate = useCallback((next: Section, uri = "") => {
+    setMaterialURI(uri);
     setSection(next);
     const targetPath = `/${next}`;
     if (window.location.pathname !== targetPath) {
-      window.history.pushState(null, "", targetPath);
+      window.history.pushState(uri ? { materialURI: uri } : null, "", targetPath);
     }
   }, []);
 
@@ -316,7 +326,7 @@ export function App() {
       {
         id: "nav-context",
         group: "Раздел",
-        title: "Контекст OpenViking",
+        title: CONTEXT_LABEL,
         subtitle: "Дерево viking://resources, слои L0/L1/L2, поиск и навыки",
         keywords: "context openviking tree search skills",
         action: () => navigate("context"),
@@ -324,7 +334,7 @@ export function App() {
       {
         id: "nav-governance",
         group: "Раздел",
-        title: "Governance",
+        title: GOVERNANCE_LABEL,
         subtitle: "Предложения, спецификации SHA-256 и синхронизация источников",
         keywords: "governance specs proposals sources",
         action: () => navigate("governance"),
@@ -427,7 +437,7 @@ export function App() {
             onClick={() => navigate("context")}
           >
             <IconContext />
-            <span className="nav-item-label">Контекст OpenViking</span>
+            <span className="nav-item-label">{CONTEXT_LABEL}</span>
           </button>
 
           <button
@@ -436,7 +446,7 @@ export function App() {
             onClick={() => navigate("governance")}
           >
             <IconGovernance />
-            <span className="nav-item-label">Governance</span>
+            <span className="nav-item-label">{GOVERNANCE_LABEL}</span>
             {pendingProposalsCount > 0 && (
               <span className="nav-counter nav-counter-warn" title="Ожидают ревью">
                 {pendingProposalsCount}
@@ -515,22 +525,26 @@ export function App() {
         </header>
 
         <main className="main-content">
-          {section === "tasks" && (
+          {(section === "tasks" || (section === "context" && materialURI)) && (
+            <div hidden={section !== "tasks"}>
             <TasksPage
               client={client}
               me={me}
               refreshSignal={tasksRefresh}
               selectedTaskId={selectedTaskId}
               onSelectTaskId={setSelectedTaskId}
+              onOpenMaterial={(uri) => navigate("context", uri)}
               onOpenSpec={handleOpenSpec}
               onCreateProposalForTask={handleCreateProposalForTask}
               onNotify={pushToast}
             />
+            </div>
           )}
           {section === "context" && (
             <ContextPage
               client={client}
               me={me}
+              initialURI={materialURI}
               refreshSignal={contextRefresh}
               activeTaskId={selectedTaskId}
               onNotify={pushToast}
