@@ -38,6 +38,7 @@ type PendingActionMarker struct {
 	AgentKind    string             `json:"agent_kind"`
 	Phase        contracts.SDDPhase `json:"phase"`
 	ToolName     string             `json:"tool_name,omitempty"`
+	ToolCallID   string             `json:"tool_call_id,omitempty"`
 	HookEvent    string             `json:"hook_event"`
 	CreatedAt    time.Time          `json:"created_at"`
 }
@@ -45,18 +46,19 @@ type PendingActionMarker struct {
 // AuditSpool управляет защищенным от несанкционированного доступа надежным буфером аудита, идентификатором producer,
 // маркерами ожидающих действий и fail-closed состоянием пробелов аудита для сессий и глобально на диске.
 type AuditSpool struct {
-	mu              sync.Mutex
-	rootDir         string
-	eventsDir       string
-	markersDir      string
-	reconciledDir   string
-	producerPath    string
-	producerID      string
-	blockedSessions map[string]string    // sessionID -> очищенная причина блокировки
-	blockedSince    map[string]time.Time // sessionID -> время постановки блокировки
-	globalBlocked   bool
-	globalBlockedAt time.Time
-	globalReason    string
+	mu                   sync.Mutex
+	rootDir              string
+	eventsDir            string
+	markersDir           string
+	reconciledDir        string
+	producerPath         string
+	producerID           string
+	blockedSessions      map[string]string    // sessionID -> очищенная причина блокировки
+	blockedSince         map[string]time.Time // sessionID -> время постановки блокировки
+	startupMarkerBlocked map[string]bool      // sessionID -> блокировка выставлена только стартовым сканом маркеров
+	globalBlocked        bool
+	globalBlockedAt      time.Time
+	globalReason         string
 }
 
 type reconciliationStamp struct {
@@ -85,13 +87,14 @@ func OpenAuditSpool(stateDir, configuredProducerID string) (*AuditSpool, error) 
 	}
 
 	sp := &AuditSpool{
-		rootDir:         root,
-		eventsDir:       eventsDir,
-		markersDir:      markersDir,
-		reconciledDir:   reconciledDir,
-		producerPath:    filepath.Join(root, "producer_id"),
-		blockedSessions: make(map[string]string),
-		blockedSince:    make(map[string]time.Time),
+		rootDir:              root,
+		eventsDir:            eventsDir,
+		markersDir:           markersDir,
+		reconciledDir:        reconciledDir,
+		producerPath:         filepath.Join(root, "producer_id"),
+		blockedSessions:      make(map[string]string),
+		blockedSince:         make(map[string]time.Time),
+		startupMarkerBlocked: make(map[string]bool),
 	}
 
 	if err := sp.loadOrPersistProducerID(strings.TrimSpace(configuredProducerID)); err != nil {
@@ -172,6 +175,7 @@ func (s *AuditSpool) ScanUnresolvedMarkers() {
 		}
 		s.blockedSessions[m.SessionID] = fmt.Sprintf("unresolved pre-action audit marker %s requires operator reconciliation", m.ActionID)
 		s.blockedSince[m.SessionID] = now
+		s.startupMarkerBlocked[m.SessionID] = true
 	}
 }
 
@@ -194,6 +198,7 @@ func (s *AuditSpool) CheckGateBlocked(sessionID string) (bool, string) {
 		if (s.hasValidReconcileStampLocked(sessionID, since) || s.hasValidReconcileStampLocked("", since)) && !s.hasUnresolvedMarkersLocked(sessionID) {
 			delete(s.blockedSessions, sessionID)
 			delete(s.blockedSince, sessionID)
+			delete(s.startupMarkerBlocked, sessionID)
 			return false, ""
 		}
 		return true, reason
@@ -214,6 +219,119 @@ func (s *AuditSpool) MarkSessionBlocked(sessionID, reason string) {
 	}
 	s.blockedSessions[sessionID] = reason
 	s.blockedSince[sessionID] = now
+	delete(s.startupMarkerBlocked, sessionID)
+}
+
+// MatchPendingMarker ищет на диске самый старый неразрешенный маркер указанной сессии,
+// совпадающий по toolCallID или по toolName (FIFO), чтобы PostToolUse мог закрыть маркер после рестарта harnessd.
+func (s *AuditSpool) MatchPendingMarker(sessionID, toolCallID, toolName string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(sessionID) == "" || (strings.TrimSpace(toolCallID) == "" && strings.TrimSpace(toolName) == "") {
+		return ""
+	}
+	entries, err := os.ReadDir(s.markersDir)
+	if err != nil {
+		return ""
+	}
+	var candidates []PendingActionMarker
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		if err != nil {
+			continue
+		}
+		var m PendingActionMarker
+		if err := json.Unmarshal(raw, &m); err != nil {
+			continue
+		}
+		if m.SessionID != sessionID || m.ActionID == "" {
+			continue
+		}
+		candidates = append(candidates, m)
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].CreatedAt.Equal(candidates[j].CreatedAt) {
+			return candidates[i].ActionID < candidates[j].ActionID
+		}
+		return candidates[i].CreatedAt.Before(candidates[j].CreatedAt)
+	})
+	if toolCallID != "" {
+		for _, m := range candidates {
+			if m.ToolCallID == toolCallID {
+				return m.ActionID
+			}
+		}
+	}
+	if toolName != "" {
+		for _, m := range candidates {
+			if m.ToolName == toolName && (toolCallID == "" || m.ToolCallID == "") {
+				return m.ActionID
+			}
+		}
+	}
+	return ""
+}
+
+// MatchPendingMarkerInSubtree ищет на диске самый старый неразрешенный маркер вложенного worktree
+// под worktreeRoot, совпадающий по toolCallID или toolName.
+func (s *AuditSpool) MatchPendingMarkerInSubtree(worktreeRoot, toolCallID, toolName string) (string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(worktreeRoot) == "" || (strings.TrimSpace(toolCallID) == "" && strings.TrimSpace(toolName) == "") {
+		return "", ""
+	}
+	prefix := canonicalDir(worktreeRoot) + string(filepath.Separator)
+	entries, err := os.ReadDir(s.markersDir)
+	if err != nil {
+		return "", ""
+	}
+	var candidates []PendingActionMarker
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		if err != nil {
+			continue
+		}
+		var m PendingActionMarker
+		if err := json.Unmarshal(raw, &m); err != nil || m.ActionID == "" || m.SessionID == "" {
+			continue
+		}
+		if strings.HasPrefix(canonicalDir(m.WorktreeRoot), prefix) {
+			candidates = append(candidates, m)
+		}
+	}
+	if len(candidates) == 0 {
+		return "", ""
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].CreatedAt.Equal(candidates[j].CreatedAt) {
+			return candidates[i].ActionID < candidates[j].ActionID
+		}
+		return candidates[i].CreatedAt.Before(candidates[j].CreatedAt)
+	})
+	if toolCallID != "" {
+		for _, m := range candidates {
+			if m.ToolCallID == toolCallID {
+				return m.ActionID, m.SessionID
+			}
+		}
+	}
+	if toolName != "" {
+		for _, m := range candidates {
+			if m.ToolName == toolName && (toolCallID == "" || m.ToolCallID == "") {
+				return m.ActionID, m.SessionID
+			}
+		}
+	}
+	return "", ""
 }
 
 // WritePendingMarker надежно сохраняет и вызывает fsync для pre-action маркера до выполнения контролируемого действия.
@@ -309,6 +427,7 @@ func (s *AuditSpool) ResolvePendingMarker(actionID string, finalEvent contracts.
 		if finalEvent.SessionID != "" {
 			s.blockedSessions[finalEvent.SessionID] = "post-action audit failed; action completed without durable audit; operator reconciliation required"
 			s.blockedSince[finalEvent.SessionID] = time.Now().UTC()
+			delete(s.startupMarkerBlocked, finalEvent.SessionID)
 		}
 		return nil, err
 	}
@@ -318,6 +437,11 @@ func (s *AuditSpool) ResolvePendingMarker(actionID string, finalEvent contracts.
 			return rec, rmErr
 		}
 		syncDir(s.markersDir)
+		if finalEvent.SessionID != "" && s.startupMarkerBlocked[finalEvent.SessionID] && !s.hasUnresolvedMarkersLocked(finalEvent.SessionID) {
+			delete(s.blockedSessions, finalEvent.SessionID)
+			delete(s.blockedSince, finalEvent.SessionID)
+			delete(s.startupMarkerBlocked, finalEvent.SessionID)
+		}
 	}
 	return rec, nil
 }

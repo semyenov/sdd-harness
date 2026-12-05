@@ -384,3 +384,111 @@ func TestParallelToolCallsWithoutCallIDResolveAllMarkersAndLiveReconcile(t *test
 		t.Fatalf("expected running daemonSpool to lift block after external ReconcileAuditGap, got %q", reason)
 	}
 }
+
+func TestSubagentOrchestrationSkipsMarkerAndRestartRecoversPostTool(t *testing.T) {
+	ctx := context.Background()
+	stateDir := t.TempDir()
+	worktree := initTempGitRepo(t)
+
+	spool, err := harness.OpenAuditSpool(stateDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	eng, err := harness.NewEngine(harness.EngineCallbacks{AuditSpool: spool})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-subagent",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: worktree,
+		Phase:        contracts.PhaseSpec,
+	})
+
+	// 1. Оркестрационный инструмент subagent пишется в аудит, но не создает блокирующий маркер.
+	subResp := eng.Handle(ctx, hookwire.Request{
+		Agent:    hookwire.AgentPiGo,
+		Event:    hookwire.EventPreTool,
+		CWD:      worktree,
+		ToolName: "subagent",
+		ToolArgs: map[string]any{"role": "reviewer"},
+	})
+	if subResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected subagent pre_tool allow, got %+v", subResp)
+	}
+	if spool.PendingCount() == 0 {
+		t.Fatal("expected subagent audit event to be spooled")
+	}
+	markers, err := spool.UnresolvedMarkers()
+	if err != nil || len(markers) != 0 {
+		t.Fatalf("expected 0 unresolved markers for subagent, got %d (err=%v)", len(markers), err)
+	}
+
+	// 2. Ин-флайт run_command записывает маркер, переживает перезапуск harnessd, блокирует PreToolUse до PostToolUse,
+	//    а затем закрывается и снимает стартовую блокировку при поступлении PostToolUse.
+	preCmd := eng.Handle(ctx, hookwire.Request{
+		Agent:      hookwire.AgentAgy,
+		Event:      hookwire.EventPreTool,
+		CWD:        worktree,
+		ToolName:   "run_command",
+		ToolCallID: "call-42",
+		ToolArgs:   map[string]any{"command": "git status"},
+	})
+	if preCmd.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected run_command allow, got %+v", preCmd)
+	}
+
+	// Имитируем перезапуск harnessd (пустые in-memory карты).
+	restartedSpool, err := harness.OpenAuditSpool(stateDir, spool.ProducerID())
+	if err != nil {
+		t.Fatalf("reopen spool: %v", err)
+	}
+	restartedEng, err := harness.NewEngine(harness.EngineCallbacks{AuditSpool: restartedSpool})
+	if err != nil {
+		t.Fatalf("NewEngine restarted: %v", err)
+	}
+	restartedEng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-subagent",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: worktree,
+		Phase:        contracts.PhaseSpec,
+	})
+
+	// До прихода PostToolUse новый PreToolUse блокируется fail-closed.
+	blocked := restartedEng.Handle(ctx, hookwire.Request{
+		Agent:    hookwire.AgentAgy,
+		Event:    hookwire.EventPreTool,
+		CWD:      worktree,
+		ToolName: "read_file",
+	})
+	if blocked.Decision != hookwire.DecisionDeny || blocked.Status != "audit_unavailable" {
+		t.Fatalf("expected fail-closed block while in-flight marker unresolved, got %+v", blocked)
+	}
+
+	// PostToolUse с тем же ToolCallID закрывает маркер с диска и автоматически снимает стартовую блокировку.
+	postCmd := restartedEng.Handle(ctx, hookwire.Request{
+		Agent:      hookwire.AgentAgy,
+		Event:      hookwire.EventPostTool,
+		CWD:        worktree,
+		ToolName:   "run_command",
+		ToolCallID: "call-42",
+	})
+	if postCmd.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected post_tool allow after restart recovery, got %+v", postCmd)
+	}
+	markers, err = restartedSpool.UnresolvedMarkers()
+	if err != nil || len(markers) != 0 {
+		t.Fatalf("expected 0 unresolved markers after PostToolUse recovery, got %d (err=%v)", len(markers), err)
+	}
+	afterRecovery := restartedEng.Handle(ctx, hookwire.Request{
+		Agent:    hookwire.AgentAgy,
+		Event:    hookwire.EventPreTool,
+		CWD:      worktree,
+		ToolName: "read_file",
+	})
+	if afterRecovery.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected session unblocked after PostToolUse closed startup marker, got %+v", afterRecovery)
+	}
+}

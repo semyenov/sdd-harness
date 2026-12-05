@@ -265,6 +265,15 @@ func isShellTool(tool string) bool {
 	}
 }
 
+func isOrchestrationTool(tool string) bool {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case "subagent", "invoke_subagent":
+		return true
+	default:
+		return false
+	}
+}
+
 func extractCommand(args map[string]any) string {
 	for _, key := range []string{"command", "CommandLine", "cmd", "script"} {
 		if v, ok := args[key].(string); ok && strings.TrimSpace(v) != "" {

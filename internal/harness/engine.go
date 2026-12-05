@@ -192,7 +192,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			sum := sha256.Sum256([]byte(cmd))
 			cmdSHA = hex.EncodeToString(sum[:])
 		}
-		if spool != nil && resp.Decision == hookwire.DecisionAllow {
+		if spool != nil && resp.Decision == hookwire.DecisionAllow && !isOrchestrationTool(req.ToolName) {
 			actionID := strings.ToLower(uuid.NewString())
 			if err := spool.WritePendingMarker(PendingActionMarker{
 				ActionID:     actionID,
@@ -202,6 +202,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 				AgentKind:    string(req.Agent),
 				Phase:        sess.Phase,
 				ToolName:     req.ToolName,
+				ToolCallID:   req.ToolCallID,
 				HookEvent:    string(req.Event),
 			}); err != nil {
 				resp = hookwire.Response{
@@ -241,7 +242,14 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	if spool != nil {
 		switch req.Event {
 		case hookwire.EventPostTool:
+			if isOrchestrationTool(req.ToolName) {
+				_, _ = spool.EnqueueEvent(auditEv)
+				break
+			}
 			actionID, matchedSessID := e.consumePendingAction(sess, req.ToolCallID, req.ToolName)
+			if actionID == "" {
+				actionID, matchedSessID = e.matchPendingMarkerOnDisk(spool, sess, req.ToolCallID, req.ToolName)
+			}
 			if matchedSessID != "" {
 				auditEv.SessionID = matchedSessID
 			}
@@ -321,6 +329,38 @@ func (e *Engine) consumePendingAction(sess *SessionBinding, toolCallID, toolName
 		}
 	}
 	return "", ""
+}
+
+func (e *Engine) matchPendingMarkerOnDisk(spool *AuditSpool, sess *SessionBinding, toolCallID, toolName string) (string, string) {
+	if spool == nil || sess == nil {
+		return "", ""
+	}
+	if id := spool.MatchPendingMarker(sess.SessionID, toolCallID, toolName); id != "" {
+		return id, sess.SessionID
+	}
+	if sess.WorktreeRoot == "" {
+		return "", ""
+	}
+	e.mu.Lock()
+	prefix := sess.WorktreeRoot + string(filepath.Separator)
+	var nestedSessions []string
+	var nestedRoots []string
+	for root, s := range e.sessions {
+		if s != nil && s.SessionID != sess.SessionID && strings.HasPrefix(root, prefix) {
+			nestedRoots = append(nestedRoots, root)
+		}
+	}
+	sort.Strings(nestedRoots)
+	for _, root := range nestedRoots {
+		nestedSessions = append(nestedSessions, e.sessions[root].SessionID)
+	}
+	e.mu.Unlock()
+	for _, sid := range nestedSessions {
+		if id := spool.MatchPendingMarker(sid, toolCallID, toolName); id != "" {
+			return id, sid
+		}
+	}
+	return spool.MatchPendingMarkerInSubtree(sess.WorktreeRoot, toolCallID, toolName)
 }
 
 func (e *Engine) popPendingForSessionLocked(sessionID, toolCallID, toolName string) string {
