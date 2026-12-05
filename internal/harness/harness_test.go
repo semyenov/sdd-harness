@@ -550,7 +550,7 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 	if startResp.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected SessionStart allow, got %+v", startResp)
 	}
-	for _, want := range []string{"Wire MCP servers", "01-riskint-168.md", "sdd_get_context_pack", "openviking"} {
+	for _, want := range []string{"Wire MCP servers", "01-riskint-168.md", "CLI (ctx):", "ctx brief", "ctx pack"} {
 		if !strings.Contains(startResp.InjectContext, want) {
 			t.Fatalf("expected %q in SessionStart InjectContext, got:\n%s", want, startResp.InjectContext)
 		}
@@ -1093,7 +1093,7 @@ func TestGuidanceRoutesSkillStepFilesAcrossPhasesAndTasks(t *testing.T) {
 
 	// Повторный BeforeTurn без смены состояния -> компактный якорь с step=step-02-spec.md.
 	compact := eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "more"})
-	if !strings.Contains(compact.InjectContext, "step=step-02-spec.md") || strings.Contains(compact.InjectContext, "MCP tools:") {
+	if !strings.Contains(compact.InjectContext, "step=step-02-spec.md") || strings.Contains(compact.InjectContext, "CLI (ctx):") {
 		t.Fatalf("expected compact anchor with step=step-02-spec.md, got:\n%s", compact.InjectContext)
 	}
 

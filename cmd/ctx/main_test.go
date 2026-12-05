@@ -436,3 +436,111 @@ func TestCLISpecRepinArchiveSyncAndWorktreeSync(t *testing.T) {
 		t.Fatalf("expected synced note materialized by ctx worktree sync: %v", err)
 	}
 }
+
+func TestCLISingleAgentInterfaceBriefPackSpecGetProposalCreateAndCheck(t *testing.T) {
+	repo := initCLITestRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repo, "web-ui", "web-ui", "Web UI", "Командный web-интерфейс"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if _, err := harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot: repo,
+		SessionID:    "sess-brief",
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "web-ui",
+		Materials: []harness.ContextMaterial{{
+			Ref:   "m1",
+			Title: "Team Rules",
+			Body:  "rules body",
+		}},
+	}); err != nil {
+		t.Fatalf("MaterializeContext: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repo, harness.SessionBinding{
+		SessionID:    "sess-brief",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repo,
+		Phase:        contracts.PhaseSpec,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, ".harness"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".harness", "checks.json"), []byte(`{"steps":[{"name":"echo-ok","command":["sh","-c","echo ok"]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/health":
+			_, _ = w.Write([]byte(`{"status":"ok","postgres_ok":true,"openviking_ok":true}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/context/pack":
+			_, _ = w.Write([]byte(`{"total_bytes":42,"semantic_used":true,"materials":[{"material_id":"m1","title":"Arch Guide","zone":"confirmed","reason":"fts","viking_uri":"viking://resources/arch.md","blob_sha256":"abc123","body_text":"architecture details"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/specs/web-ui":
+			_, _ = w.Write([]byte(`{"id":"sp1","slug":"web-ui","title":"Web UI Spec","status":"approved","revision":2,"current_sha256":"1122334455667788","body_text":"# Web UI"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/proposals":
+			_, _ = w.Write([]byte(`{"id":"prop-1","kind":"decision","title":"Use Go templates","status":"pending","blob_sha256":"998877665544"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. ctx brief --json
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"--url", srv.URL, "brief", "--dir", repo, "--json"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx brief --json failed: %v\nstderr=%s", err, stderr.String())
+	}
+	var brief ctxclient.BriefSummary
+	if err := json.Unmarshal(stdout.Bytes(), &brief); err != nil {
+		t.Fatalf("unmarshal brief json: %v\nraw=%s", err, stdout.String())
+	}
+	if !brief.ControlPlane.Reachable || !brief.ControlPlane.PostgresOK || !brief.ControlPlane.OpenVikingOK {
+		t.Fatalf("expected healthy control_plane in brief, got %+v", brief.ControlPlane)
+	}
+	if brief.SkillStep != "step-02-spec.md" || len(brief.ActiveChanges) != 1 || len(brief.Materials) != 1 {
+		t.Fatalf("unexpected brief summary: %+v", brief)
+	}
+
+	// 2. ctx pack
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "pack", "web-ui", "--full"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx pack failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Arch Guide") || !strings.Contains(stdout.String(), "architecture details") {
+		t.Fatalf("unexpected ctx pack output:\n%s", stdout.String())
+	}
+
+	// 3. ctx spec get
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "spec", "get", "web-ui"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx spec get failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Web UI Spec") || !strings.Contains(stdout.String(), "# Web UI") {
+		t.Fatalf("unexpected ctx spec get output:\n%s", stdout.String())
+	}
+
+	// 4. ctx proposal create
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "proposal", "create", "--kind", "decision", "--title", "Use Go templates", "--body", "Simple SSR"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx proposal create failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "prop-1") || !strings.Contains(stdout.String(), "Use Go templates") {
+		t.Fatalf("unexpected ctx proposal create output:\n%s", stdout.String())
+	}
+
+	// 5. ctx check
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"check", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx check failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "[PASS] echo-ok") {
+		t.Fatalf("unexpected ctx check output:\n%s", stdout.String())
+	}
+}

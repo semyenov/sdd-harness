@@ -708,8 +708,8 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
 		}
 	}
-	b.WriteString("\nMCP tools: sdd-control-plane (sdd_get_spec, sdd_search_context, sdd_get_context_pack, sdd_list_decisions, sdd_propose_note) & openviking (find, search, read, tree).")
-	b.WriteString("\nMANDATORY: Follow sdd-harness skill (load only the current Skill step file); halt at checkpoints; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx spec repin` with user confirmation; report actual check results when finishing.")
+	b.WriteString("\nCLI (ctx): ctx brief | ctx start | ctx spec (get|validate|repin|archive) | ctx worktree (phase|sync) | ctx search | ctx pack | ctx proposal (list|create) | ctx check | ctx sync.")
+	b.WriteString("\nMANDATORY: Use ctx as the single SDD/context interface; follow sdd-harness skill (load only the current Skill step file); halt at checkpoints; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx spec repin` with user confirmation; report actual check results when finishing.")
 	msg := b.String()
 	if len(msg) > 1800 {
 		msg = truncateUTF8(msg, 1780)

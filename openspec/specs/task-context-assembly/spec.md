@@ -82,3 +82,20 @@
 - **GIVEN** в worktree уже материализован файл `.context/materials/01-runbook.md`, а `control-plane` временно недоступен для `POST /api/v1/context/pack`
 - **WHEN** `ApplyEventEffectsDurably` обрабатывает событие `context.updated`
 - **THEN** `.context/materials/01-runbook.md` остается на диске и сохраняется в индексе `.context/brief.md`
+
+# Возможность: task-context-assembly
+
+## MODIFIED Requirements
+
+### Requirement: Расширенная сводка SessionStart и оперативные подсказки по тикетам на BeforeTurn
+Движок `harnessd` SHALL внедрять ограниченную по размеру (`<= 1800` байт) ориентировочную сводку на `SessionStart` и первом полном `BeforeTurn` (фаза, закрепленная спецификация, связанные worktree, открытые пункты `tasks.md`, индекс `.context/materials/`, активный `Skill step` и подсказки единого CLI `ctx`) и выполнять ограниченный по времени (`<= 150 ms`) поиск контекста по ID тикета на `BeforeTurn`, когда в промпте упоминается идентификатор тикета или ADR.
+
+#### Scenario: SessionStart отображает открытые пункты tasks.md, материалы и единый интерфейс ctx
+- **GIVEN** worktree, содержащий активный OpenSpec-файл `tasks.md` с невыполненными пунктами и материализованные файлы в `.context/materials/`
+- **WHEN** срабатывает `SessionStart`
+- **THEN** `harnessd` возвращает `InjectContext` (`<= 1800` байт), содержащий активную фазу, строки невыполненных задач, имена материализованных файлов и подсказку команд единого CLI `ctx`
+
+#### Scenario: BeforeTurn внедряет краткие подсказки контекста для ID тикетов в промпте
+- **GIVEN** `harnessd` настроен с обратным вызовом поиска контекста, возвращающим совпадающие материалы для `RISKINT-168`
+- **WHEN** `BeforeTurn` получает промпт с упоминанием `RISKINT-168`
+- **THEN** `harnessd` внедряет краткие заголовки совпадений и URI `viking://` в `InjectContext` без блокировки хода

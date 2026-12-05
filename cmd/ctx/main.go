@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 
 	"github.com/alecthomas/kong"
+	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
@@ -25,14 +27,17 @@ type CLI struct {
 	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
 	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer-токен аутентификации"`
 
+	Brief    BriefCmd    `cmd:"" help:"Показать единый read-only брифинг: worktree, задачи, .context/ и состояние control-plane"`
 	Start    StartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и валидное изменение OpenSpec за один шаг"`
 	Next     NextCmd     `cmd:"" help:"Проверить активный worktree и показать или выполнить рекомендуемый следующий шаг"`
+	Check    CheckCmd    `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
 	Go       ChatCmd     `cmd:"" name:"go" help:"Запустить агента по умолчанию в активном worktree (псевдоним для chat)"`
 	Status   StatusCmd   `cmd:"" help:"Проверить состояние control-plane и текущего пользователя"`
 	Sync     SyncCmd     `cmd:"" help:"Запустить синхронизацию Git/Confluence или пересборку OpenViking"`
 	Search   SearchCmd   `cmd:"" help:"Поиск по активным подтвержденным и командным материалам"`
-	Spec     SpecCmd     `cmd:"" help:"Просмотр, валидация, архивирование и подтверждение спецификаций OpenSpec"`
-	Proposal ProposalCmd `cmd:"" help:"Просмотр, подтверждение и отклонение командных предложений"`
+	Pack     PackCmd     `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking) для задачи"`
+	Spec     SpecCmd     `cmd:"" help:"Просмотр, валидация, переприкрепление, архивирование и подтверждение спецификаций OpenSpec"`
+	Proposal ProposalCmd `cmd:"" help:"Просмотр, создание, подтверждение и отклонение командных предложений"`
 	Worktree WorktreeCmd `cmd:"" help:"Управление git worktree с привязкой к SDD и каталогом .context/"`
 	Audit    AuditCmd    `cmd:"" help:"Диагностика и операторская сверка буфера аудита harnessd"`
 	Chat     ChatCmd     `cmd:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
@@ -73,8 +78,127 @@ func (cli *CLI) effectiveURL() string {
 	return ctxclient.DefaultControlPlaneURL
 }
 
+func (cli *CLI) clientForDir(dir string) *ctxclient.Client {
+	u := cli.effectiveURL()
+	tok := ctxclient.ResolveLocalToken(u, cli.Token, dir)
+	return ctxclient.New(u, tok)
+}
+
 func (cli *CLI) client() *ctxclient.Client {
-	return ctxclient.New(cli.effectiveURL(), cli.Token)
+	return cli.clientForDir(".")
+}
+
+type BriefCmd struct {
+	Dir  string `default:"." help:"Каталог worktree или репозитория для брифинга"`
+	JSON bool   `name:"json" help:"Вывести машиночитаемый брифинг в формате JSON"`
+}
+
+func (c *BriefCmd) Run(cli *CLI) error {
+	summary, err := ctxclient.BuildBrief(context.Background(), cli.clientForDir(c.Dir), c.Dir)
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(summary, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	gitState := "чисто"
+	if summary.DirtyCount > 0 {
+		gitState = fmt.Sprintf("изменений: %d", summary.DirtyCount)
+	}
+	fmt.Fprintf(cli.stdout(), "Worktree:  %s (%s, %s)\n", summary.WorktreeRoot, summary.Branch, gitState)
+	specLabel := "нет"
+	if summary.SpecSlug != "" {
+		specLabel = fmt.Sprintf("%s (approved=%v, sha256=%s)", summary.SpecSlug, summary.SpecApproved, summary.SpecSHA256Short)
+	}
+	fmt.Fprintf(cli.stdout(), "Фаза SDD:  %s | Спецификация: %s\n", summary.Phase, specLabel)
+	if summary.SpecDrifted {
+		fmt.Fprintln(cli.stdout(), "ВНИМАНИЕ:  SPEC DRIFT (спецификация обновлена в control-plane; выполните ctx worktree sync)")
+	}
+	if summary.LocalSpecDrifted {
+		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  LOCAL SPEC CHANGED (выполните ctx spec validate и после подтверждения ctx spec repin %s)\n", summary.SpecSlug)
+	}
+	if len(summary.ActiveChanges) > 0 {
+		fmt.Fprintln(cli.stdout(), "Активные изменения OpenSpec:")
+		for _, ch := range summary.ActiveChanges {
+			fmt.Fprintf(cli.stdout(), "  - %s (задачи: %d/%d, ошибок валидации: %d)\n", ch.Name, ch.DoneTasks, ch.TotalTasks, ch.Issues)
+		}
+	}
+	if len(summary.LinkedWorktrees) > 0 {
+		fmt.Fprintln(cli.stdout(), "Связанные worktree / задачи:")
+		for _, wt := range summary.LinkedWorktrees {
+			line := fmt.Sprintf("  - %s [phase=%s", wt.Branch, wt.Phase)
+			if wt.ChangeName != "" {
+				line += ", change=" + wt.ChangeName
+				if wt.TotalTasks > 0 {
+					line += fmt.Sprintf(", tasks=%d/%d", wt.DoneTasks, wt.TotalTasks)
+				}
+			}
+			if wt.DirtyCount > 0 {
+				line += fmt.Sprintf(", dirty=%d", wt.DirtyCount)
+			}
+			line += "] " + wt.Path
+			fmt.Fprintln(cli.stdout(), line)
+		}
+	}
+	if len(summary.Materials) > 0 {
+		fmt.Fprintf(cli.stdout(), "Материалы .context/materials/ (%d): %s\n", len(summary.Materials), strings.Join(summary.Materials, ", "))
+	} else {
+		fmt.Fprintln(cli.stdout(), "Материалы .context/materials/: (пусто; выполните ctx worktree sync)")
+	}
+	if summary.ControlPlane.Reachable {
+		fmt.Fprintf(cli.stdout(), "Control Plane: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
+	} else {
+		fmt.Fprintf(cli.stdout(), "Control Plane: недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)
+	}
+	fmt.Fprintf(cli.stdout(), "Шаг навыка: %s\n", summary.SkillStep)
+	fmt.Fprintf(cli.stdout(), "Следующий:  %s (%s) -> %s\n", summary.NextStep.Title, summary.NextStep.ID, summary.NextStep.CLICommand)
+	return nil
+}
+
+type CheckCmd struct {
+	Dir  string `default:"." help:"Каталог worktree для запуска проверок .harness/checks.json"`
+	JSON bool   `name:"json" help:"Вывести результаты проверок в формате JSON"`
+}
+
+func (c *CheckCmd) Run(cli *CLI) error {
+	plan, err := harness.LoadChecksPlan(c.Dir)
+	if err != nil {
+		return err
+	}
+	results, passed := harness.RunChecks(context.Background(), c.Dir, plan)
+	if c.JSON {
+		raw, err := json.MarshalIndent(map[string]any{
+			"passed":  passed,
+			"results": results,
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+	} else {
+		if len(results) == 0 {
+			fmt.Fprintln(cli.stdout(), "Файл .harness/checks.json не задает шагов проверки (проверки пройдены).")
+		}
+		for _, r := range results {
+			status := "PASS"
+			if !r.Passed {
+				status = "FAIL"
+			}
+			fmt.Fprintf(cli.stdout(), "[%s] %s (%d мс, exit=%d)\n", status, r.Name, r.DurationMS, r.ExitCode)
+			if !r.Passed && strings.TrimSpace(r.Output) != "" {
+				fmt.Fprintln(cli.stderr(), r.Output)
+			}
+		}
+	}
+	if !passed {
+		return fmt.Errorf("проверки верификации не пройдены")
+	}
+	return nil
 }
 
 type StartCmd struct {
@@ -265,7 +389,7 @@ func (c *StatusCmd) Run(cli *CLI) error {
 		return err
 	}
 	fmt.Fprintln(cli.stdout(), "состояние:", string(h))
-	if cli.Token != "" {
+	if cl.Token != "" {
 		me, err := cl.DoJSON(ctx, http.MethodGet, "/api/v1/me", nil)
 		if err != nil {
 			return err
@@ -313,8 +437,49 @@ func (c *SearchCmd) Run(cli *CLI) error {
 	return nil
 }
 
+type PackCmd struct {
+	Query    string `arg:"" help:"Поисковый запрос задачи для сборки гибридного пакета контекста"`
+	Spec     string `help:"Необязательный slug спецификации для приоритетного включения"`
+	Limit    int    `default:"8" help:"Максимальное число материалов"`
+	MaxBytes int    `name:"max-bytes" default:"65536" help:"Ограничение суммарного размера материалов в байтах"`
+	Full     bool   `help:"Выводить полный текст найденных материалов"`
+	JSON     bool   `name:"json" help:"Вывести сырой JSON-ответ control-plane"`
+}
+
+func (c *PackCmd) Run(cli *CLI) error {
+	pack, err := cli.client().BuildContextPack(context.Background(), contextpack.Request{
+		Query:    c.Query,
+		SpecSlug: c.Spec,
+		Limit:    c.Limit,
+		MaxBytes: c.MaxBytes,
+	})
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(pack, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Контекстный пакет: %d материалов (%d байт, openviking_semantic=%v)\n",
+		len(pack.Materials), pack.TotalBytes, pack.SemanticUsed)
+	for i, m := range pack.Materials {
+		fmt.Fprintf(cli.stdout(), "%d. [%s/%s] %s (%s)\n", i+1, m.Zone, m.Reason, m.Title, m.VikingURI)
+		if c.Full && strings.TrimSpace(m.BodyText) != "" {
+			fmt.Fprintln(cli.stdout(), "---")
+			fmt.Fprintln(cli.stdout(), strings.TrimSpace(m.BodyText))
+			fmt.Fprintln(cli.stdout(), "---")
+		}
+	}
+	return nil
+}
+
 type SpecCmd struct {
 	List     SpecListCmd     `cmd:"" help:"Показать список спецификаций из control-plane"`
+	Get      SpecGetCmd      `cmd:"" help:"Прочитать одну спецификацию из control-plane по slug"`
 	Approve  SpecApproveCmd  `cmd:"" help:"Подтвердить спецификацию по точному SHA-256 и ревизии"`
 	Validate SpecValidateCmd `cmd:"" help:"Строго проверить локальные файлы openspec/ (чистый Go)"`
 	Repin    SpecRepinCmd    `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить закрепленный SHA-256"`
@@ -410,6 +575,29 @@ func (c *SpecListCmd) Run(cli *CLI) error {
 	return nil
 }
 
+type SpecGetCmd struct {
+	Slug string `arg:"" help:"Slug спецификации в control-plane"`
+	JSON bool   `name:"json" help:"Вывести ответ в формате JSON"`
+}
+
+func (c *SpecGetCmd) Run(cli *CLI) error {
+	sp, err := cli.client().GetSpec(context.Background(), c.Slug)
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(sp, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "# %s (%s)\nСтатус: %s | Ревизия: %d | SHA-256: %s\n\n%s\n",
+		sp.Title, sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256), strings.TrimSpace(sp.BodyText))
+	return nil
+}
+
 type SpecApproveCmd struct {
 	Slug string `arg:"" help:"Slug спецификации"`
 	SHA  string `required:"" help:"Ожидаемый current_sha256"`
@@ -430,6 +618,7 @@ func (c *SpecApproveCmd) Run(cli *CLI) error {
 
 type ProposalCmd struct {
 	List    ProposalListCmd    `cmd:"" help:"Показать список предложений"`
+	Create  ProposalCreateCmd  `cmd:"" help:"Создать командное предложение (note, decision или spec_delta) на ревью"`
 	Approve ProposalApproveCmd `cmd:"" help:"Подтвердить ожидающее предложение по точному SHA-256"`
 	Reject  ProposalRejectCmd  `cmd:"" help:"Отклонить ожидающее предложение по точному SHA-256"`
 }
@@ -444,6 +633,37 @@ func (c *ProposalListCmd) Run(cli *CLI) error {
 		return err
 	}
 	fmt.Fprintln(cli.stdout(), string(out))
+	return nil
+}
+
+type ProposalCreateCmd struct {
+	Kind   string `default:"note" enum:"note,decision,spec_delta" help:"Тип предложения: note, decision или spec_delta"`
+	Title  string `required:"" help:"Краткий заголовок предложения"`
+	Body   string `required:"" help:"Содержимое предложения (Markdown)"`
+	SpecID string `name:"spec-id" help:"Опциональный идентификатор связанной спецификации"`
+	JSON   bool   `name:"json" help:"Вывести созданное предложение в формате JSON"`
+}
+
+func (c *ProposalCreateCmd) Run(cli *CLI) error {
+	rec, err := cli.client().CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
+		SpecID: c.SpecID,
+		Kind:   contracts.ProposalKind(c.Kind),
+		Title:  c.Title,
+		Body:   c.Body,
+	})
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(rec, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Создано предложение %s (kind=%s, status=%s, sha256=%s): %s\n",
+		rec.ID, rec.Kind, rec.Status, shortHex(rec.BlobSHA256), rec.Title)
 	return nil
 }
 
@@ -690,12 +910,13 @@ const conciseUsage = `ctx - CLI разработчика sdd-harness
 
 Быстрый старт:
   ctx                     Запустить интерактивный Operator TUI (TTY)
+  ctx brief [--json]      Показать единый брифинг: задачи, worktree, .context/ и control-plane
   ctx start <slug>        Создать worktree feat/<slug> и каркас OpenSpec
   ctx next [--run|--json] Показать или выполнить рекомендуемый следующий шаг
   ctx go                  Запустить агента по умолчанию с подключением к harnessd
 
 Дополнительные команды:
-  status, sync, search, spec, proposal, worktree, chat, tui
+  status, sync, search, spec, proposal, worktree, chat, tui, brief, pack, check, audit
 Выполните "ctx --help", чтобы увидеть полный список флагов и подкоманд.
 `
 
