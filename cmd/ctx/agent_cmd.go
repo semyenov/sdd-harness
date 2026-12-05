@@ -185,8 +185,8 @@ func (c *AgentSearchCmd) Run(cli *CLI) error {
 	fmt.Fprintf(cli.stdout(), "Результаты поиска (%d):\n", len(hits))
 	for i, h := range hits {
 		snippet := strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " "))
-		if len(snippet) > 140 {
-			snippet = snippet[:137] + "..."
+		if r := []rune(snippet); len(r) > 140 {
+			snippet = string(r[:137]) + "..."
 		}
 		fmt.Fprintf(cli.stdout(), "  %d. [%s] %s (%s)\n", i+1, h.Zone, h.Title, h.VikingURI)
 		if snippet != "" {
