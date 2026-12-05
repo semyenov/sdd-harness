@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, type ControlPlaneClient } from "../api/client";
 import type {
   MeProfile,
@@ -9,13 +9,32 @@ import type {
   SpecRecord,
   Task,
 } from "../api/types";
+import { CopyButton } from "../components/CopyButton";
+import { IconAlert, IconPlus, IconRefresh } from "../components/Icons";
 import { MarkdownView } from "../components/MarkdownView";
 import { ShaConfirmModal } from "../components/ShaConfirmModal";
+import type { ToastKind } from "../components/ToastStack";
+
+export interface SpecFocusSeed {
+  slug: string;
+  nonce: number;
+}
+
+export interface ProposalDraftSeed {
+  taskId: string;
+  specId: string;
+  nonce: number;
+}
 
 interface GovernancePageProps {
   client: ControlPlaneClient;
   me: MeProfile;
   refreshSignal: number;
+  focusSpec?: SpecFocusSeed | null;
+  proposalSeed?: ProposalDraftSeed | null;
+  onConsumeFocusSpec?: () => void;
+  onConsumeProposalSeed?: () => void;
+  onNotify?: (kind: ToastKind, text: string) => void;
 }
 
 type GovTab = "specs" | "proposals" | "sources";
@@ -25,13 +44,21 @@ type ModalAction =
   | { type: "approve_proposal"; proposal: ProposalRecord }
   | { type: "reject_proposal"; proposal: ProposalRecord };
 
-export function GovernancePage({ client, me, refreshSignal }: GovernancePageProps) {
+export function GovernancePage({
+  client,
+  me,
+  refreshSignal,
+  focusSpec,
+  proposalSeed,
+  onConsumeFocusSpec,
+  onConsumeProposalSeed,
+  onNotify,
+}: GovernancePageProps) {
   const isAdmin = me.role === "admin";
   const canWrite = me.role === "admin" || me.role === "member";
 
   const [tab, setTab] = useState<GovTab>("proposals");
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Спецификации
   const [specs, setSpecs] = useState<SpecRecord[]>([]);
@@ -41,11 +68,13 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
   // Предложения
   const [proposalFilter, setProposalFilter] = useState<ProposalStatus | "all">("pending");
   const [proposals, setProposals] = useState<ProposalRecord[]>([]);
+  const [pendingTotal, setPendingTotal] = useState(0);
   const [selectedProposalId, setSelectedProposalId] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
 
   // Создание предложения (черновик сохраняется при ошибке 422)
   const [showNewProposal, setShowNewProposal] = useState(false);
+  const [editorTab, setEditorTab] = useState<"edit" | "preview">("edit");
   const [propKind, setPropKind] = useState<ProposalKind>("decision");
   const [propTitle, setPropTitle] = useState("");
   const [propBody, setPropBody] = useState("");
@@ -64,36 +93,57 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (focusSpec?.slug) {
+      setTab("specs");
+      setSelectedSpecSlug(focusSpec.slug);
+      setSelectedSpecDetail(null);
+      onConsumeFocusSpec?.();
+    }
+  }, [focusSpec, onConsumeFocusSpec]);
+
+  useEffect(() => {
+    if (proposalSeed && canWrite) {
+      setTab("proposals");
+      setShowNewProposal(true);
+      setEditorTab("edit");
+      setPropSubmitError(null);
+      setPropTaskId(proposalSeed.taskId);
+      setPropSpecId(proposalSeed.specId);
+      onConsumeProposalSeed?.();
+    }
+  }, [proposalSeed, canWrite, onConsumeProposalSeed]);
+
   const loadAll = useCallback(async () => {
     try {
-      const [specList, propList, sourceList, taskList] = await Promise.all([
+      const pendingPromise =
+        proposalFilter === "pending" ? null : client.listProposals("pending");
+      const [specList, propList, pendingList, sourceList, taskList] = await Promise.all([
         client.listSpecs(),
         client.listProposals(proposalFilter),
+        pendingPromise ?? Promise.resolve(null),
         client.listSources(),
         client.listTasks({ limit: 50 }),
       ]);
       setSpecs(specList);
       setProposals(propList);
+      setPendingTotal(pendingList ? pendingList.length : propList.length);
       setSources(sourceList);
       setTasks(taskList);
-      if (!selectedSpecSlug && specList.length > 0) {
-        setSelectedSpecSlug(specList[0].slug);
-      }
-      if (!selectedProposalId && propList.length > 0) {
-        setSelectedProposalId(propList[0].id);
-      }
+      setSelectedSpecSlug((cur) => cur || (specList.length > 0 ? specList[0].slug : ""));
+      setSelectedProposalId((cur) => cur || (propList.length > 0 ? propList[0].id : ""));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить данные governance");
     }
-  }, [client, proposalFilter, selectedSpecSlug, selectedProposalId]);
+  }, [client, proposalFilter]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll, refreshSignal]);
 
   useEffect(() => {
+    setSelectedSpecDetail(null);
     if (!selectedSpecSlug) {
-      setSelectedSpecDetail(null);
       return;
     }
     let cancelled = false;
@@ -111,14 +161,24 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
   }, [client, selectedSpecSlug, refreshSignal]);
 
   const selectedProposal = proposals.find((p) => p.id === selectedProposalId) ?? proposals[0] ?? null;
-  const activeSpec = selectedSpecDetail ?? specs.find((s) => s.slug === selectedSpecSlug) ?? null;
+  const activeSpec =
+    (selectedSpecDetail?.slug === selectedSpecSlug ? selectedSpecDetail : null) ??
+    specs.find((s) => s.slug === selectedSpecSlug) ??
+    null;
+
+  const approvedSpecsCount = useMemo(() => specs.filter((s) => s.status === "approved").length, [specs]);
+  const errorSourcesCount = useMemo(() => sources.filter((s) => Boolean(s.last_error)).length, [sources]);
 
   const handleCreateProposal = async (e: FormEvent) => {
     e.preventDefault();
     if (!canWrite) return;
+    if (!propBody.trim()) {
+      setPropSubmitError("Заполните содержимое предложения перед отправкой.");
+      setEditorTab("edit");
+      return;
+    }
     setPropSubmitting(true);
     setPropSubmitError(null);
-    setNotice(null);
     try {
       const created = await client.createProposal({
         kind: propKind,
@@ -129,16 +189,16 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
       });
       setPropTitle("");
       setPropBody("");
+      setEditorTab("edit");
       setShowNewProposal(false);
-      setNotice(`Предложение «${created.title}» отправлено в очередь pending`);
+      onNotify?.("ok", `Предложение "${created.title}" отправлено в очередь на ревью`);
       setProposalFilter("pending");
       setSelectedProposalId(created.id);
       await loadAll();
     } catch (err) {
       if (err instanceof ApiError && err.status === 422) {
-        // Fail-closed: черновик propTitle / propBody намеренно сохраняется.
         setPropSubmitError(
-          `Блокировка сканером секретов (HTTP 422): ${err.detail}. Удалите чувствительные данные из черновика и повторите.`,
+          `Блокировка сканером секретов (HTTP 422): ${err.detail}. Черновик сохранен -- удалите чувствительные данные и повторите.`,
         );
       } else {
         setPropSubmitError(err instanceof Error ? err.message : "Не удалось создать предложение");
@@ -153,7 +213,6 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
     setModalBusy(true);
     setModalError(null);
     setError(null);
-    setNotice(null);
     try {
       if (modal.type === "approve_spec") {
         const res = await client.approveSpec(
@@ -161,13 +220,13 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
           modal.spec.current_sha256,
           modal.spec.revision,
         );
-        setNotice(`Спецификация «${res.slug}» утверждена (rev #${res.revision})`);
+        onNotify?.("ok", `Спецификация "${res.slug}" утверждена (rev #${res.revision})`);
       } else if (modal.type === "approve_proposal") {
         await client.approveProposal(modal.proposal.id, modal.proposal.blob_sha256);
-        setNotice(`Предложение «${modal.proposal.title}» утверждено и опубликовано в viking://resources/team/`);
+        onNotify?.("ok", `Предложение "${modal.proposal.title}" утверждено и опубликовано`);
       } else if (modal.type === "reject_proposal") {
         await client.rejectProposal(modal.proposal.id, modal.proposal.blob_sha256, reason);
-        setNotice(`Предложение «${modal.proposal.title}» отклонено`);
+        onNotify?.("warn", `Предложение "${modal.proposal.title}" отклонено`);
       }
       setModal(null);
       await loadAll();
@@ -178,7 +237,9 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setModal(null);
-        setError("Конфликт SHA-256 или ревизии (409 Conflict): данные изменились на сервере. Загружена актуальная версия.");
+        const msg = "Конфликт SHA-256 или ревизии (409): данные изменились на сервере. Загружена актуальная версия.";
+        setError(msg);
+        onNotify?.("warn", msg);
         await loadAll();
         if (modal.type === "approve_spec") {
           const refreshed = await client.getSpec(modal.spec.slug).catch(() => null);
@@ -196,7 +257,6 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
     if (!canWrite) return;
     setSyncBusy(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await client.syncSources(opts);
       const summary =
@@ -205,11 +265,13 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
           : res.queued
             ? "поставлено в очередь"
             : "выполнено";
-      setNotice(`Синхронизация выполнена (${summary})`);
+      onNotify?.("ok", `Синхронизация выполнена (${summary})`);
       setConfirmRepublish(false);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка запуска синхронизации");
+      const msg = err instanceof Error ? err.message : "Ошибка запуска синхронизации";
+      setError(msg);
+      onNotify?.("error", msg);
     } finally {
       setSyncBusy(false);
     }
@@ -217,30 +279,63 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
 
   return (
     <div className="stack">
-      {error && <div className="alert alert-error">{error}</div>}
-      {notice && <div className="alert alert-ok">{notice}</div>}
+      {error && (
+        <div className="alert alert-error">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="grid-3">
+        <div className="kpi-card">
+          <span className="kpi-label">Предложения на ревью</span>
+          <span className="kpi-value" style={{ color: pendingTotal > 0 ? "var(--warn)" : "var(--ok)" }}>
+            {pendingTotal}
+          </span>
+          <span className="kpi-sub">Ожидают утверждения SHA-256 от admin</span>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-label">Утвержденные спецификации</span>
+          <span className="kpi-value">
+            {approvedSpecsCount} / {specs.length}
+          </span>
+          <span className="kpi-sub">Синхронизированы из OpenSpec Git</span>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-label">Источники знаний</span>
+          <span className="kpi-value" style={{ color: errorSourcesCount > 0 ? "var(--danger)" : "var(--ok)" }}>
+            {sources.length}
+          </span>
+          <span className="kpi-sub">
+            {errorSourcesCount > 0 ? `С ошибками: ${errorSourcesCount}` : "Все источники исправны"}
+          </span>
+        </div>
+      </div>
 
       <div className="subtabs">
         <button
           type="button"
-          className={tab === "proposals" ? "nav-tab active" : "nav-tab"}
+          className={tab === "proposals" ? "subtab active" : "subtab"}
           onClick={() => setTab("proposals")}
         >
-          Предложения ({proposals.length})
+          <span>Предложения</span>
+          <span className={pendingTotal > 0 ? "nav-counter nav-counter-warn" : "nav-counter"}>{pendingTotal}</span>
         </button>
         <button
           type="button"
-          className={tab === "specs" ? "nav-tab active" : "nav-tab"}
+          className={tab === "specs" ? "subtab active" : "subtab"}
           onClick={() => setTab("specs")}
         >
-          Спецификации ({specs.length})
+          <span>Спецификации</span>
+          <span className="nav-counter">{specs.length}</span>
         </button>
         <button
           type="button"
-          className={tab === "sources" ? "nav-tab active" : "nav-tab"}
+          className={tab === "sources" ? "subtab active" : "subtab"}
           onClick={() => setTab("sources")}
         >
-          Источники ({sources.length})
+          <span>Источники</span>
+          <span className="nav-counter">{sources.length}</span>
         </button>
       </div>
 
@@ -255,13 +350,38 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                   className="btn btn-primary btn-sm"
                   onClick={() => setShowNewProposal((v) => !v)}
                 >
-                  {showNewProposal ? "Скрыть форму" : "+ Предложить"}
+                  <IconPlus size={14} />
+                  <span>{showNewProposal ? "Скрыть" : "Предложить"}</span>
                 </button>
               )}
             </div>
 
             {showNewProposal && canWrite && (
-              <form className="panel stack" style={{ background: "var(--bg)" }} onSubmit={handleCreateProposal}>
+              <form className="panel-subtle stack" onSubmit={handleCreateProposal}>
+                <div className="row-between">
+                  <strong>Новое командное предложение</strong>
+                  <div className="segmented" role="tablist" aria-label="Режим редактора предложения">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={editorTab === "edit"}
+                      className={editorTab === "edit" ? "seg-btn active" : "seg-btn"}
+                      onClick={() => setEditorTab("edit")}
+                    >
+                      Редактор
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={editorTab === "preview"}
+                      className={editorTab === "preview" ? "seg-btn active" : "seg-btn"}
+                      onClick={() => setEditorTab("preview")}
+                    >
+                      Превью
+                    </button>
+                  </div>
+                </div>
+
                 <label className="field">
                   <span>Тип</span>
                   <select value={propKind} onChange={(e) => setPropKind(e.target.value as ProposalKind)}>
@@ -270,6 +390,7 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                     <option value="spec_delta">spec_delta (предложение по спеке)</option>
                   </select>
                 </label>
+
                 <label className="field">
                   <span>Заголовок *</span>
                   <input
@@ -279,6 +400,7 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                     placeholder="ADR: единый формат таймаутов"
                   />
                 </label>
+
                 <div className="grid-2">
                   <label className="field">
                     <span>Спецификация</span>
@@ -304,29 +426,38 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                     </select>
                   </label>
                 </div>
-                <label className="field">
-                  <span>Содержимое Markdown *</span>
-                  <textarea
-                    required
-                    rows={5}
-                    value={propBody}
-                    onChange={(e) => setPropBody(e.target.value)}
-                    placeholder="Текст решения (сканируется gitleaks fail-closed и маскируется на PII)..."
-                  />
-                </label>
+
+                {editorTab === "edit" ? (
+                  <label className="field">
+                    <span>Содержимое Markdown *</span>
+                    <textarea
+                      required
+                      rows={5}
+                      value={propBody}
+                      onChange={(e) => setPropBody(e.target.value)}
+                      placeholder="Текст решения (сканируется gitleaks fail-closed и маскируется на PII)..."
+                    />
+                  </label>
+                ) : (
+                  <div className="stack-sm">
+                    <span className="kv-key">Безопасный предпросмотр Markdown:</span>
+                    <MarkdownView content={propBody || "_Черновик пуст._"} />
+                  </div>
+                )}
+
                 {propSubmitError && <div className="alert alert-error">{propSubmitError}</div>}
                 <button type="submit" className="btn btn-primary" disabled={propSubmitting}>
-                  {propSubmitting ? "Проверка и отправка..." : "Отправить в pending"}
+                  {propSubmitting ? "Проверка и отправка..." : "Отправить на ревью"}
                 </button>
               </form>
             )}
 
-            <div className="row">
+            <div className="segmented">
               {(["pending", "approved", "rejected", "all"] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
-                  className={proposalFilter === st ? "btn btn-primary btn-sm" : "btn btn-sm"}
+                  className={proposalFilter === st ? "seg-btn active" : "seg-btn"}
                   onClick={() => setProposalFilter(st)}
                 >
                   {st}
@@ -335,9 +466,9 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
             </div>
 
             {proposals.length === 0 ? (
-              <div className="muted">Предложений со статусом «{proposalFilter}» нет.</div>
+              <div className="empty-state">Предложений со статусом "{proposalFilter}" нет.</div>
             ) : (
-              <div className="stack">
+              <div className="stack-sm">
                 {proposals.map((p) => (
                   <button
                     key={p.id}
@@ -346,7 +477,7 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                     onClick={() => setSelectedProposalId(p.id)}
                   >
                     <div className="row-between">
-                      <strong>{p.title}</strong>
+                      <strong className="break-anywhere">{p.title}</strong>
                       <span
                         className={
                           p.status === "approved"
@@ -360,7 +491,7 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                       </span>
                     </div>
                     <div className="muted">
-                      {p.kind} | автор: {p.author_actor_id} | sha: <code>{p.blob_sha256.slice(0, 10)}</code>
+                      {p.kind} | автор: {p.author_actor_id} | SHA {p.blob_sha256.slice(0, 10)}
                     </div>
                   </button>
                 ))}
@@ -370,14 +501,15 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
 
           <div className="panel stack">
             {!selectedProposal ? (
-              <div className="muted">Выберите предложение слева.</div>
+              <div className="empty-state">Выберите предложение слева.</div>
             ) : (
               <>
                 <div className="panel-header">
                   <div>
                     <h2>{selectedProposal.title}</h2>
-                    <div className="muted">
-                      ID: <code>{selectedProposal.id}</code> | Тип: <code>{selectedProposal.kind}</code> | Статус:{" "}
+                    <div className="muted" style={{ marginTop: "4px" }}>
+                      ID: <code className="inline-code">{selectedProposal.id}</code> | Тип:{" "}
+                      <code className="inline-code">{selectedProposal.kind}</code> | Статус:{" "}
                       <strong>{selectedProposal.status}</strong>
                     </div>
                   </div>
@@ -415,7 +547,10 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
 
                 <div className="kv-block">
                   <span className="kv-key">SHA-256 содержимого:</span>
-                  <code className="sha-full">{selectedProposal.blob_sha256}</code>
+                  <div className="sha-box">
+                    <code className="sha-full">{selectedProposal.blob_sha256}</code>
+                    <CopyButton value={selectedProposal.blob_sha256} title="Копировать SHA-256" />
+                  </div>
                 </div>
                 {selectedProposal.reason && (
                   <div className="alert alert-warn">Причина отклонения: {selectedProposal.reason}</div>
@@ -435,9 +570,9 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
               <h2>Спецификации OpenSpec</h2>
             </div>
             {specs.length === 0 ? (
-              <div className="muted">Синхронизированных спецификаций пока нет.</div>
+              <div className="empty-state">Синхронизированных спецификаций пока нет.</div>
             ) : (
-              <div className="stack">
+              <div className="stack-sm">
                 {specs.map((s) => (
                   <button
                     key={s.id}
@@ -446,13 +581,13 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                     onClick={() => setSelectedSpecSlug(s.slug)}
                   >
                     <div className="row-between">
-                      <strong>{s.slug}</strong>
+                      <strong className="break-anywhere">{s.slug}</strong>
                       <span className={s.status === "approved" ? "badge badge-ok" : "badge badge-warn"}>
                         {s.status}
                       </span>
                     </div>
                     <div className="muted">
-                      rev #{s.revision} | sha: <code>{s.current_sha256.slice(0, 12)}</code>
+                      ревизия #{s.revision} | SHA {s.current_sha256.slice(0, 12)}
                     </div>
                   </button>
                 ))}
@@ -462,14 +597,15 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
 
           <div className="panel stack">
             {!activeSpec ? (
-              <div className="muted">Выберите спецификацию слева.</div>
+              <div className="empty-state">Выберите спецификацию слева.</div>
             ) : (
               <>
                 <div className="panel-header">
                   <div>
                     <h2>{activeSpec.title || activeSpec.slug}</h2>
-                    <div className="muted">
-                      slug: <code>{activeSpec.slug}</code> | rev <code>#{activeSpec.revision}</code> | статус:{" "}
+                    <div className="muted" style={{ marginTop: "4px" }}>
+                      slug: <code className="inline-code">{activeSpec.slug}</code> | ревизия{" "}
+                      <code className="inline-code">#{activeSpec.revision}</code> | статус:{" "}
                       <strong>{activeSpec.status}</strong>
                     </div>
                   </div>
@@ -491,11 +627,15 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
 
                 <div className="kv-block">
                   <span className="kv-key">Текущий SHA-256:</span>
-                  <code className="sha-full">{activeSpec.current_sha256}</code>
+                  <div className="sha-box">
+                    <code className="sha-full">{activeSpec.current_sha256}</code>
+                    <CopyButton value={activeSpec.current_sha256} title="Копировать SHA-256" />
+                  </div>
                 </div>
                 {activeSpec.approved_sha256 && (
-                  <div className="muted">
-                    Утвержденный SHA-256: <code>{activeSpec.approved_sha256}</code> ({activeSpec.approved_by})
+                  <div className="muted break-anywhere">
+                    Утвержденный SHA-256: <code className="inline-code">{activeSpec.approved_sha256}</code> (
+                    {activeSpec.approved_by})
                   </div>
                 )}
 
@@ -518,7 +658,8 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
                   disabled={syncBusy}
                   onClick={() => void handleSync({})}
                 >
-                  Синхронизировать все
+                  <IconRefresh size={13} />
+                  <span>Синхронизировать все</span>
                 </button>
                 {!confirmRepublish ? (
                   <button
@@ -549,51 +690,64 @@ export function GovernancePage({ client, me, refreshSignal }: GovernancePageProp
           </div>
 
           {sources.length === 0 ? (
-            <div className="muted">Источники не зарегистрированы.</div>
+            <div className="empty-state">Источники не зарегистрированы.</div>
           ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Имя</th>
-                  <th>Тип</th>
-                  <th>Последняя синхронизация</th>
-                  <th>Статус / Ошибка</th>
-                  {canWrite && <th>Действия</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {sources.map((src) => (
-                  <tr key={src.id}>
-                    <td>
-                      <strong>{src.name}</strong>
-                    </td>
-                    <td>
-                      <code>{src.kind}</code>
-                    </td>
-                    <td className="muted">{src.last_synced_at ? new Date(src.last_synced_at).toLocaleString("ru-RU") : "никогда"}</td>
-                    <td>
-                      {src.last_error ? (
-                        <span className="badge badge-danger">{src.last_error}</span>
-                      ) : (
-                        <span className="badge badge-ok">OK</span>
-                      )}
-                    </td>
-                    {canWrite && (
-                      <td>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={syncBusy}
-                          onClick={() => void handleSync({ source_name: src.name })}
-                        >
-                          Синхронизировать
-                        </button>
-                      </td>
-                    )}
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Имя</th>
+                    <th>Тип</th>
+                    <th>Последняя синхронизация</th>
+                    <th>Статус / Ошибка</th>
+                    {canWrite && <th>Действия</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {sources.map((src) => (
+                    <tr key={src.id}>
+                      <td className="col-nowrap">
+                        <strong>{src.name}</strong>
+                      </td>
+                      <td className="col-nowrap">
+                        <code className="inline-code">{src.kind}</code>
+                      </td>
+                      <td className="muted col-nowrap">
+                        {src.last_synced_at ? new Date(src.last_synced_at).toLocaleString("ru-RU") : "никогда"}
+                      </td>
+                      <td className="col-wrap">
+                        {src.last_error ? (
+                          <div className="error-cell">
+                            <div className="row">
+                              <span className="badge badge-danger">Ошибка</span>
+                              <CopyButton value={src.last_error} label="Копировать" title="Копировать текст ошибки" />
+                            </div>
+                            <details className="error-details">
+                              <summary title="Показать полный текст ошибки">{src.last_error}</summary>
+                              <pre className="error-pre">{src.last_error}</pre>
+                            </details>
+                          </div>
+                        ) : (
+                          <span className="badge badge-ok">OK</span>
+                        )}
+                      </td>
+                      {canWrite && (
+                        <td className="col-nowrap">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={syncBusy}
+                            onClick={() => void handleSync({ source_name: src.name })}
+                          >
+                            Синхронизировать
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
