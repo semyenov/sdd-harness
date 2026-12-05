@@ -1,0 +1,4 @@
+# Managed by sdd-harness: allow all non-interactive ctx agent commands without confirmation
+prefix_rule(pattern=["ctx", "agent"], decision="allow")
+prefix_rule(pattern=["./bin/ctx", "agent"], decision="allow")
+prefix_rule(pattern=["/usr/local/bin/ctx", "agent"], decision="allow")

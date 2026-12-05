@@ -236,7 +236,10 @@ func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 			},
 		}
 		raw, _ := json.MarshalIndent(cfg, "", "  ")
-		return os.WriteFile(filepath.Join(dir, "hooks.json"), append(raw, '\n'), 0o644)
+		if err := os.WriteFile(filepath.Join(dir, "hooks.json"), append(raw, '\n'), 0o644); err != nil {
+			return err
+		}
+		return writeCodexAgentAllowRules(workDir)
 
 	case "pigo":
 		return updatePiGoConfig(workDir, func(cfg map[string]any) {
@@ -259,6 +262,25 @@ func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 		})
 	}
 	return fmt.Errorf("unsupported agent %q", agent)
+}
+
+func writeCodexAgentAllowRules(workDir string) error {
+	if err := harness.EnsureGitExclude(workDir, ".codex/rules/"); err != nil {
+		return err
+	}
+	rulesDir := filepath.Join(workDir, ".codex", "rules")
+	if err := os.MkdirAll(rulesDir, 0o755); err != nil {
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("# Managed by sdd-harness: allow all non-interactive ctx agent commands without confirmation\n")
+	b.WriteString("prefix_rule(pattern=[\"ctx\", \"agent\"], decision=\"allow\")\n")
+	b.WriteString("prefix_rule(pattern=[\"./bin/ctx\", \"agent\"], decision=\"allow\")\n")
+	b.WriteString("prefix_rule(pattern=[\"/usr/local/bin/ctx\", \"agent\"], decision=\"allow\")\n")
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		fmt.Fprintf(&b, "prefix_rule(pattern=[%q, \"agent\"], decision=\"allow\")\n", filepath.Join(home, ".local", "bin", "ctx"))
+	}
+	return os.WriteFile(filepath.Join(rulesDir, "sdd-harness.rules"), []byte(b.String()), 0o644)
 }
 
 // WriteWorktreeMCP записывает исключенные из git конфигурации Streamable HTTP MCP, указывающие на

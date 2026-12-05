@@ -194,8 +194,11 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	sess := e.resolveSession(effectiveCWD, req.SessionID)
 	spool := e.cb.AuditSpool
 
+	exemptCtxAgent := isExemptCtxAgentCall(req)
+
 	// Fail-closed блокировка при наличии неразрешенных pre-action маркеров или пробелов пост-аудита.
-	if spool != nil && (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventStop) {
+	// Чистые команды `ctx agent ...` остаются доступными, чтобы агент всегда мог прочитать статус и оставить пояснение.
+	if spool != nil && (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventStop) && !exemptCtxAgent {
 		if blocked, reason := spool.CheckGateBlocked(sess.SessionID); blocked {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
@@ -220,7 +223,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			sum := sha256.Sum256([]byte(cmd))
 			cmdSHA = hex.EncodeToString(sum[:])
 		}
-		if spool != nil && resp.Decision == hookwire.DecisionAllow && !isOrchestrationTool(req.ToolName) {
+		if spool != nil && resp.Decision == hookwire.DecisionAllow && !isOrchestrationTool(req.ToolName) && !exemptCtxAgent {
 			actionID := strings.ToLower(uuid.NewString())
 			if err := spool.WritePendingMarker(PendingActionMarker{
 				ActionID:     actionID,
@@ -270,7 +273,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	if spool != nil {
 		switch req.Event {
 		case hookwire.EventPostTool:
-			if isOrchestrationTool(req.ToolName) {
+			if isOrchestrationTool(req.ToolName) || exemptCtxAgent {
 				_, _ = spool.EnqueueEvent(auditEv)
 				break
 			}
@@ -315,6 +318,16 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		e.cb.OnAudit(ctx, auditEv)
 	}
 	return resp
+}
+
+func isExemptCtxAgentCall(req hookwire.Request) bool {
+	if req.Event != hookwire.EventPreTool && req.Event != hookwire.EventPostTool {
+		return false
+	}
+	if !isShellTool(strings.ToLower(strings.TrimSpace(req.ToolName))) {
+		return false
+	}
+	return isPureCtxAgentCommand(extractCommand(req.ToolArgs))
 }
 
 func (e *Engine) rememberPendingAction(sessionID, toolCallID, toolName, actionID string) {

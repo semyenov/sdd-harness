@@ -392,6 +392,9 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 			t.Fatalf("expected before_turn hook in %s, got:\n%s", rel, string(raw))
 		}
 	}
+	if rulesRaw, err := os.ReadFile(filepath.Join(res.TargetDir, ".codex", "rules", "sdd-harness.rules")); err != nil || !strings.Contains(string(rulesRaw), `prefix_rule(pattern=["ctx", "agent"], decision="allow")`) {
+		t.Fatalf("expected Codex auto-allow rules for ctx agent, err=%v body=%q", err, string(rulesRaw))
+	}
 	// SyncWorktreeContext наполняет .context/materials/ из пакета контекста control-plane.
 	if _, err := ctxclient.SyncWorktreeContext(ctx, cl, res.TargetDir, "auth"); err != nil {
 		t.Fatalf("SyncWorktreeContext: %v", err)

@@ -91,7 +91,7 @@ build:
 	$(GO) build -trimpath -ldflags="-s -w" -o bin/ ./cmd/...
 
 install-local: build
-	mkdir -p "$$HOME/.gemini/config/skills" "$$HOME/.codex/skills" "$$HOME/.pi-go/skills" "$$HOME/.local/bin"
+	mkdir -p "$$HOME/.gemini/config/skills" "$$HOME/.codex/skills" "$$HOME/.codex/rules" "$$HOME/.pi-go/skills" "$$HOME/.local/bin"
 	chmod +x "$$(pwd)/scripts/launch-harnessd-local.sh"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.gemini/config/skills/sdd-harness"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.codex/skills/sdd-harness"
@@ -100,6 +100,13 @@ install-local: build
 	ln -sfn "$$(pwd)/bin/harnessd" "$$HOME/.local/bin/harnessd"
 	ln -sfn "$$(pwd)/bin/harness-hook" "$$HOME/.local/bin/harness-hook"
 	ln -sfn "$$(pwd)/scripts/launch-harnessd-local.sh" "$$HOME/.local/bin/sdd-harnessd-launch"
+	printf '%s\n' \
+		'# Managed by sdd-harness: allow all non-interactive ctx agent commands without confirmation' \
+		'prefix_rule(pattern=["ctx", "agent"], decision="allow")' \
+		'prefix_rule(pattern=["./bin/ctx", "agent"], decision="allow")' \
+		'prefix_rule(pattern=["/usr/local/bin/ctx", "agent"], decision="allow")' \
+		'prefix_rule(pattern=["'"$$HOME"'/.local/bin/ctx", "agent"], decision="allow")' \
+		> "$$HOME/.codex/rules/sdd-harness.rules"
 	@if [ "$$(uname -s)" = "Darwin" ]; then \
 		mkdir -p "$$HOME/Library/LaunchAgents"; \
 		plist="$$HOME/Library/LaunchAgents/io.sdd-harness.harnessd.plist"; \

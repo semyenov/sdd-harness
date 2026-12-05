@@ -1235,3 +1235,84 @@ func TestPolicyBlocksInteractiveTTYCtxCommandsAndRefreshClearsArchivedSpec(t *te
 		t.Fatalf("expected cleared SpecSlug not to appear after disk refresh, got:\n%s", turn.InjectContext)
 	}
 }
+
+func TestPureCtxAgentCommandsAlwaysAllowedEvenInReviewAndAuditBlock(t *testing.T) {
+	root := initTempGitRepo(t)
+	spoolDir := t.TempDir()
+	spool, err := harness.OpenAuditSpool(spoolDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	// Имитируем заблокированную по аудиту сессию в фазе review.
+	if err := spool.WritePendingMarker(harness.PendingActionMarker{
+		ActionID:     "act-blocked",
+		SessionID:    "sess-blocked",
+		WorktreeRoot: root,
+		ActorID:      "dev",
+		AgentKind:    "codex",
+		Phase:        contracts.PhaseReview,
+		ToolName:     "apply_patch",
+		HookEvent:    "pre_tool",
+	}); err != nil {
+		t.Fatalf("WritePendingMarker: %v", err)
+	}
+	spool.MarkSessionBlocked("sess-blocked", "unresolved pre-action audit marker")
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{AuditSpool: spool})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-blocked",
+		ActorID:      "dev",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseReview,
+	})
+
+	// 1. Чистые команды ctx agent (включая аргументы со словами вроде "git commit" и "->") всегда разрешены и не создают новых маркеров.
+	allowed := []string{
+		"ctx agent brief --dir .",
+		"./bin/ctx agent audit",
+		`./bin/ctx agent audit explain "Проверил git commit и diff -> изменений нет"`,
+		`ctx agent proposal create --kind note --title "T" --body "A -> B"`,
+	}
+	for _, cmd := range allowed {
+		resp := eng.Handle(context.Background(), hookwire.Request{
+			Agent:     hookwire.AgentCodex,
+			Event:     hookwire.EventPreTool,
+			SessionID: "sess-blocked",
+			CWD:       root,
+			ToolName:  "bash",
+			ToolArgs:  map[string]any{"command": cmd},
+		})
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("expected pure ctx agent command %q to be allowed even during review+audit block, got %+v", cmd, resp)
+		}
+	}
+	// Число маркеров осталось 1 (новые crash-маркеры не создавались).
+	if markers, err := spool.UnresolvedMarkers(); err != nil || len(markers) != 1 {
+		t.Fatalf("expected exactly 1 original marker (no new markers for ctx agent), got %d err=%v", len(markers), err)
+	}
+
+	// 2. Попытка протащить shell-склейку или перенаправление после ctx agent строго блокируется.
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	for _, smuggled := range []string{
+		"ctx agent brief && git commit -m hack",
+		"ctx agent brief; touch evil.txt",
+		"ctx agent brief > evil.go",
+		`ctx agent brief "$(rm -rf /)"`,
+	} {
+		resp := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        contracts.PhaseSpec,
+			WorktreeRoot: root,
+			ToolName:     "bash",
+			ToolArgs:     map[string]any{"command": smuggled},
+		})
+		if resp.Decision != hookwire.DecisionDeny {
+			t.Fatalf("expected smuggled command %q to be denied, got %+v", smuggled, resp)
+		}
+	}
+}

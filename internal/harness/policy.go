@@ -46,7 +46,56 @@ var (
 	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase)|\s>\s|\s>>\s)`)
 	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:approve|reject|unlock|spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
 	reInteractiveTTYCmd   = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:tui|helper|go|chat|web|start\s+[^;&|]*(?:--open|\s-o(?:\s|$)))\b`)
+	rePureCtxAgentCmd     = regexp.MustCompile(`^\s*(?:"[^"]+\/ctx"|'[^']+\/ctx'|(?:[^\s;&|` + "`" + `$<>()]*\/)?ctx)\s+agent(?:\s|$)`)
 )
+
+// isPureCtxAgentCommand возвращает true только для одиночного вызова `ctx agent ...`
+// без склейки команд, перенаправлений и подстановок оболочки (&&, ||, ;, |, >, <, $(...), `...`).
+func isPureCtxAgentCommand(cmd string) bool {
+	trimmed := strings.TrimSpace(cmd)
+	if trimmed == "" || strings.ContainsAny(trimmed, "\n\r") {
+		return false
+	}
+	if !rePureCtxAgentCmd.MatchString(trimmed) {
+		return false
+	}
+	var inSingle, inDouble, escaped bool
+	for i := 0; i < len(trimmed); i++ {
+		ch := trimmed[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if ch == '\\' && !inSingle {
+			escaped = true
+			continue
+		}
+		if ch == '\'' && !inDouble {
+			inSingle = !inSingle
+			continue
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+			continue
+		}
+		if inSingle {
+			continue
+		}
+		// Вне одинарных кавычек запрещаем подстановку команд `...` и $(...).
+		if ch == '`' || (ch == '$' && i+1 < len(trimmed) && trimmed[i+1] == '(') {
+			return false
+		}
+		if inDouble {
+			continue
+		}
+		// Вне любых кавычек запрещаем склейку команд и перенаправления.
+		switch ch {
+		case ';', '&', '|', '>', '<', '(', ')':
+			return false
+		}
+	}
+	return !inSingle && !inDouble
+}
 
 // DefaultCELRules задает базовые защитные правила CEL, компилируемые в каждый PolicyEngine.
 func DefaultCELRules() []PolicyRule {
@@ -156,13 +205,14 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 				Reason:   "interactive TTY ctx commands (tui, go, chat, start --open) are for human operators only; use non-interactive `ctx agent ...` commands",
 			}
 		}
-		if in.Phase == contracts.PhaseReview && reMutatingCmd.MatchString(cmdText) {
+		pureCtxAgent := isPureCtxAgentCommand(cmdText)
+		if !pureCtxAgent && in.Phase == contracts.PhaseReview && reMutatingCmd.MatchString(cmdText) {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Reason:   "mutating shell command blocked in SDD review phase",
 			}
 		}
-		if in.Phase == contracts.PhaseSpec && reMutatingCmd.MatchString(cmdText) {
+		if !pureCtxAgent && in.Phase == contracts.PhaseSpec && reMutatingCmd.MatchString(cmdText) {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Reason:   "mutating shell command blocked in SDD spec phase; use file tools under openspec/, specs/, or docs/",

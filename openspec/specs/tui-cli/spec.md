@@ -477,3 +477,14 @@ The `ctx agent` namespace SHALL provide `ctx agent audit explain "<explanation>"
 #### Scenario: Agent drafts unlock explanation and human confirms with ctx unlock
 - **WHEN** an agent runs `ctx agent audit explain "Проверен git status, изменений нет"` and the developer runs `ctx unlock -y`
 - **THEN** `ctx agent audit explain` SHALL NOT remove the unresolved markers, and `ctx unlock` SHALL display the drafted explanation, record it in the reconciliation event, clear the markers, and remove the draft note
+
+# Capability: tui-cli
+
+## ADDED Requirements
+
+### Requirement: Codex Auto-Allow Rules for ctx agent Namespace
+`ctx` worktree setup (`WriteWorktreeHooks` for `codex`) and local installation (`make install-local`) SHALL install a dedicated `sdd-harness.rules` file with `prefix_rule(..., decision="allow")` entries for `ctx agent` invocations so Codex CLI executes all `ctx agent ...` commands without prompting the user for confirmation.
+
+#### Scenario: Preparing Codex hooks writes git-excluded sdd-harness.rules
+- **WHEN** `ctxclient.WriteWorktreeHooks` configures Codex for a worktree
+- **THEN** it SHALL write `.codex/rules/sdd-harness.rules` containing `prefix_rule(pattern=["ctx", "agent"], decision="allow")` and exclude `.codex/rules/` in `.git/info/exclude`
