@@ -45,6 +45,7 @@ interface TasksPageProps {
   refreshSignal: number;
   selectedTaskId: string;
   onSelectTaskId: (id: string) => void;
+  onOpenMaterial?: (uri: string) => void;
   onOpenSpec?: (slug: string) => void;
   onCreateProposalForTask?: (taskId: string, specId?: string) => void;
   onNotify?: (kind: ToastKind, text: string) => void;
@@ -56,6 +57,7 @@ export function TasksPage({
   refreshSignal,
   selectedTaskId,
   onSelectTaskId,
+  onOpenMaterial,
   onOpenSpec,
   onCreateProposalForTask,
   onNotify,
@@ -67,7 +69,9 @@ export function TasksPage({
   const [actors, setActors] = useState<PublicActor[]>([]);
   const [specs, setSpecs] = useState<SpecRecord[]>([]);
   const [detail, setDetail] = useState<TaskDetailResponse | null>(null);
-  const [loadingList, setLoadingList] = useState(false);
+  const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState<{ filters: string; message: string } | null>(null);
+  const [loadedFilters, setLoadedFilters] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   // Фильтры списка
@@ -75,6 +79,16 @@ export function TasksPage({
   const [filterPhase, setFilterPhase] = useState("");
   const [filterAssignee, setFilterAssignee] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
+
+  const filters = useMemo(() => ({
+    status: filterStatus || undefined,
+    phase: filterPhase || undefined,
+    assignee: filterAssignee || undefined,
+    q: filterQuery.trim() || undefined,
+  }), [filterStatus, filterPhase, filterAssignee, filterQuery]);
+  const currentFilters = useRef(filters);
+  currentFilters.current = filters;
+  const filterKey = JSON.stringify(filters);
 
   // Создание новой задачи
   const [showCreate, setShowCreate] = useState(false);
@@ -122,20 +136,18 @@ export function TasksPage({
   const [expandedMaterial, setExpandedMaterial] = useState<string>("");
 
   const loadList = useCallback(async () => {
+    const requestedFilters = currentFilters.current;
     const reqId = ++listReqSeqRef.current;
     setLoadingList(true);
+    setListError(null);
     try {
       const [taskList, actorList, specList] = await Promise.all([
-        client.listTasks({
-          status: filterStatus || undefined,
-          phase: filterPhase || undefined,
-          assignee: filterAssignee || undefined,
-          q: filterQuery.trim() || undefined,
-        }),
+        client.listTasks(requestedFilters),
         client.listActors(),
         client.listSpecs(),
       ]);
       if (reqId !== listReqSeqRef.current) return;
+      setLoadedFilters(JSON.stringify(requestedFilters));
       setTasks(taskList);
       setActors(actorList);
       setSpecs(specList);
@@ -144,14 +156,17 @@ export function TasksPage({
       }
     } catch (err) {
       if (reqId === listReqSeqRef.current) {
-        setError(err instanceof Error ? err.message : "Не удалось загрузить задачи");
+        setListError({
+          filters: JSON.stringify(requestedFilters),
+          message: err instanceof Error ? err.message : "Не удалось загрузить задачи",
+        });
       }
     } finally {
       if (reqId === listReqSeqRef.current) {
         setLoadingList(false);
       }
     }
-  }, [client, filterStatus, filterPhase, filterAssignee, filterQuery, onSelectTaskId]);
+  }, [client, onSelectTaskId]);
 
   const loadDetail = useCallback(
     async (taskId: string, opts: { preserveFormIfDirty?: boolean; acceptServerRevision?: boolean } = {}) => {
@@ -204,8 +219,11 @@ export function TasksPage({
     const t = setTimeout(() => {
       void loadList();
     }, delay);
-    return () => clearTimeout(t);
-  }, [loadList, refreshSignal, filterQuery]);
+    return () => {
+      clearTimeout(t);
+      listReqSeqRef.current++;
+    };
+  }, [loadList, refreshSignal, filterKey, filterQuery]);
 
   useEffect(() => {
     setPackResult(null);
@@ -420,7 +438,7 @@ export function TasksPage({
     </div>
   ) : (
     <div className="stack">
-      <form className="panel stack" onSubmit={handleSaveTask}>
+      <section className="panel stack">
         <div className="panel-header">
           <div>
             <div className="row" style={{ marginBottom: "4px" }}>
@@ -441,6 +459,7 @@ export function TasksPage({
                   key={step.id}
                   type="button"
                   disabled={!canEdit || quickPatchBusy}
+                  aria-current={detail.task.phase === step.id ? "step" : undefined}
                   className={
                     detail.task.phase === step.id
                       ? "phase-step active"
@@ -482,7 +501,7 @@ export function TasksPage({
               </button>
             )}
             {canEdit && (
-              <button type="submit" className="btn btn-primary btn-sm" disabled={savingTask}>
+              <button type="submit" form="task-edit" className="btn btn-primary btn-sm" disabled={savingTask}>
                 {savingTask ? "Сохранение..." : "Сохранить"}
               </button>
             )}
@@ -498,6 +517,124 @@ export function TasksPage({
           </div>
         )}
 
+      </section>
+
+      <div className="panel stack">
+        <div className="panel-header">
+          <h3>Закрепленные материалы задачи ({detail.pins.length})</h3>
+        </div>
+
+        {detail.pins.length === 0 ? (
+          <div className="empty-state">Пока нет закрепленных материалов.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Материал</th>
+                  <th>URI</th>
+                  <th>Версия</th>
+                  {canEdit && <th>Действия</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {detail.pins.map((pin) => (
+                  <tr key={pin.material_id}>
+                    <td className="col-wrap">
+                      {onOpenMaterial && pin.viking_uri?.startsWith("viking://resources/") ? (
+                        <button className="btn btn-sm" type="button" onClick={() => onOpenMaterial(pin.viking_uri!)}>
+                          {pin.title || pin.material_id}
+                          {pin.outdated && " (открыть текущую версию)"}
+                        </button>
+                      ) : <strong>{pin.title || pin.material_id}</strong>}
+                      <div className="muted">{pin.zone}</div>
+                    </td>
+                    <td className="col-wrap">
+                      <code className="inline-code">{pin.viking_uri || pin.material_id}</code>
+                    </td>
+                    <td className="col-nowrap">
+                      {pin.outdated ? (
+                        <span className="badge badge-warn">Устарел</span>
+                      ) : (
+                        <span className="badge badge-ok">Актуален</span>
+                      )}
+                      <div className="muted">{pin.pinned_sha256.slice(0, 12)}</div>
+                    </td>
+                    {canEdit && (
+                      <td className="col-nowrap">
+                        <div className="row">
+                          {pin.outdated && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              disabled={pinBusy}
+                              onClick={() =>
+                                void handlePinMaterial(pin.material_id, pin.pinned_sha256, pin.latest_sha256)
+                              }
+                            >
+                              Обновить SHA
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={pinBusy}
+                            onClick={() => void handlePinMaterial(pin.material_id, pin.pinned_sha256, "")}
+                          >
+                            Открепить
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {canEdit && (
+          <div className="stack">
+            <div className="row">
+              <input
+                style={{ flex: 1, minWidth: "200px" }}
+                value={pinSearchQuery}
+                onChange={(e) => setPinSearchQuery(e.target.value)}
+                placeholder="Найти материал для закрепления (тикет, заголовок, термин)..."
+              />
+              <button type="button" className="btn" onClick={() => void handleSearchMaterialsForPin()}>
+                <IconSearch size={14} />
+                <span>Найти</span>
+              </button>
+            </div>
+            {pinSearchHits.length > 0 && (
+              <div className="stack-sm">
+                {pinSearchHits.map((hit) => (
+                  <div key={hit.material_id} className="row-between panel-subtle">
+                    <div className="break-anywhere">
+                      <strong>{hit.title}</strong>
+                      <div className="muted break-anywhere">
+                        <code className="inline-code">{hit.viking_uri}</code> ({hit.zone})
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={pinBusy}
+                      onClick={() => void handlePinMaterial(hit.material_id, "", hit.blob_sha256)}
+                    >
+                      Закрепить
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <form id="task-edit" className="panel stack" onSubmit={handleSaveTask}>
+        <h3>Карточка задачи</h3>
         <div className="grid-2">
           <label className="field">
             <span>Заголовок *</span>
@@ -626,118 +763,9 @@ export function TasksPage({
         </label>
       </form>
 
-      <div className="panel stack">
+      <details key={detail.task.id} className="panel">
+        <summary>Пакет контекста для агента</summary>
         <div className="panel-header">
-          <h3>Закрепленные материалы задачи ({detail.pins.length})</h3>
-        </div>
-
-        {detail.pins.length === 0 ? (
-          <div className="empty-state">Пока нет закрепленных материалов. Найдите и закрепите документы ниже или в разделе "Контекст".</div>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Материал</th>
-                  <th>URI</th>
-                  <th>Версия</th>
-                  {canEdit && <th>Действия</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {detail.pins.map((pin) => (
-                  <tr key={pin.material_id}>
-                    <td className="col-wrap">
-                      <strong>{pin.title || pin.material_id}</strong>
-                      <div className="muted">{pin.zone}</div>
-                    </td>
-                    <td className="col-wrap">
-                      <code className="inline-code">{pin.viking_uri || pin.material_id}</code>
-                    </td>
-                    <td className="col-nowrap">
-                      {pin.outdated ? (
-                        <span className="badge badge-warn">Устарел</span>
-                      ) : (
-                        <span className="badge badge-ok">Актуален</span>
-                      )}
-                      <div className="muted">{pin.pinned_sha256.slice(0, 12)}</div>
-                    </td>
-                    {canEdit && (
-                      <td className="col-nowrap">
-                        <div className="row">
-                          {pin.outdated && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              disabled={pinBusy}
-                              onClick={() =>
-                                void handlePinMaterial(pin.material_id, pin.pinned_sha256, pin.latest_sha256)
-                              }
-                            >
-                              Обновить SHA
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            disabled={pinBusy}
-                            onClick={() => void handlePinMaterial(pin.material_id, pin.pinned_sha256, "")}
-                          >
-                            Открепить
-                          </button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {canEdit && (
-          <div className="stack">
-            <div className="row">
-              <input
-                style={{ flex: 1, minWidth: "200px" }}
-                value={pinSearchQuery}
-                onChange={(e) => setPinSearchQuery(e.target.value)}
-                placeholder="Найти материал для закрепления (тикет, заголовок, термин)..."
-              />
-              <button type="button" className="btn" onClick={() => void handleSearchMaterialsForPin()}>
-                <IconSearch size={14} />
-                <span>Найти</span>
-              </button>
-            </div>
-            {pinSearchHits.length > 0 && (
-              <div className="stack-sm">
-                {pinSearchHits.map((hit) => (
-                  <div key={hit.material_id} className="row-between panel-subtle">
-                    <div className="break-anywhere">
-                      <strong>{hit.title}</strong>
-                      <div className="muted break-anywhere">
-                        <code className="inline-code">{hit.viking_uri}</code> ({hit.zone})
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      disabled={pinBusy}
-                      onClick={() => void handlePinMaterial(hit.material_id, "", hit.blob_sha256)}
-                    >
-                      Закрепить
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="panel stack">
-        <div className="panel-header">
-          <h3>Интерактивный пакет контекста для агента</h3>
           <button
             type="button"
             className="btn btn-primary btn-sm"
@@ -852,7 +880,7 @@ export function TasksPage({
             )}
           </div>
         )}
-      </div>
+      </details>
 
       <div className="grid-2">
         <div className="panel stack">
@@ -871,10 +899,8 @@ export function TasksPage({
           )}
         </div>
 
-        <div className="panel stack">
-          <div className="panel-header">
-            <h3>Допуски по спеке ({detail.admissions.length})</h3>
-          </div>
+        <details key={detail.task.id} className="panel">
+          <summary>Допуски по спецификации ({detail.admissions.length})</summary>
           {detail.admissions.length === 0 ? (
             <div className="muted">Нет записей admissions для привязанной спецификации.</div>
           ) : (
@@ -889,7 +915,7 @@ export function TasksPage({
               </div>
             ))
           )}
-        </div>
+        </details>
       </div>
     </div>
   );
@@ -1038,7 +1064,30 @@ export function TasksPage({
         </select>
       </div>
 
-      {viewMode === "kanban" ? (
+      {listError?.filters === filterKey ? (
+        <div className="alert alert-error" role="alert">{listError.message}</div>
+      ) : loadedFilters !== filterKey || (loadingList && tasks.length === 0) ? (
+        <div role="status">Загрузка списка задач...</div>
+      ) : tasks.length === 0 ? (
+        <div className="panel empty-state">
+          {filterQuery.trim() || filterStatus || filterPhase || filterAssignee ? (
+            <>
+              <p>По вашему запросу ничего не найдено.</p>
+              <button type="button" className="btn" onClick={() => {
+                setFilterQuery("");
+                setFilterStatus("");
+                setFilterPhase("");
+                setFilterAssignee("");
+              }}>Сбросить фильтры</button>
+            </>
+          ) : (
+            <>
+              <p>В команде пока нет задач.</p>
+              {canEdit && <button type="button" className="btn" onClick={() => setShowCreate(true)}>Создать первую задачу</button>}
+            </>
+          )}
+        </div>
+      ) : viewMode === "kanban" ? (
         <div className="stack">
           <div className="kanban-board">
             {KANBAN_COLUMNS.map((colStatus) => {
@@ -1139,11 +1188,6 @@ export function TasksPage({
       ) : (
         <div className="split-layout">
           <div className="panel stack">
-            {loadingList && tasks.length === 0 ? (
-              <div className="muted">Загрузка списка задач...</div>
-            ) : tasks.length === 0 ? (
-              <div className="empty-state">Задачи не найдены. Создайте первую задачу команды.</div>
-            ) : (
               <div className="stack-sm">
                 {tasks.map((t) => (
                   <button
@@ -1168,7 +1212,6 @@ export function TasksPage({
                   </button>
                 ))}
               </div>
-            )}
           </div>
 
           {taskDetailView}

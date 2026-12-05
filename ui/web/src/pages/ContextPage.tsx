@@ -21,12 +21,13 @@ interface ContextPageProps {
   me: MeProfile;
   refreshSignal: number;
   activeTaskId: string;
+  initialURI?: string;
   onNotify?: (kind: ToastKind, text: string) => void;
 }
 
 type ContextTab = "tree" | "search" | "skills";
 
-export function ContextPage({ client, me, refreshSignal, activeTaskId, onNotify }: ContextPageProps) {
+export function ContextPage({ client, me, refreshSignal, activeTaskId, initialURI, onNotify }: ContextPageProps) {
   const canEdit = me.role === "admin" || me.role === "member";
   const [tab, setTab] = useState<ContextTab>("tree");
   const [error, setError] = useState<string | null>(null);
@@ -34,8 +35,8 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, onNotify 
   // Проводник OpenViking
   const [treeData, setTreeData] = useState<ContextTreeResponse | null>(null);
   const [treeFilter, setTreeFilter] = useState("");
-  const [selectedURI, setSelectedURI] = useState<string>("viking://resources");
-  const [layer, setLayer] = useState<ContextLayer>("l1");
+  const [selectedURI, setSelectedURI] = useState(initialURI || "viking://resources");
+  const [layer, setLayer] = useState<ContextLayer>(initialURI ? "l2" : "l1");
   const [nodeData, setNodeData] = useState<ContextNodeResponse | null>(null);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const nodeReqSeqRef = useRef(0);
