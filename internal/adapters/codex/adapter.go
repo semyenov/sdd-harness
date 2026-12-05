@@ -72,6 +72,23 @@ func mapEvent(flagEv, bodyEv string) hookwire.EventKind {
 	}
 }
 
+func codexEventName(ev hookwire.EventKind) string {
+	switch ev {
+	case hookwire.EventSessionStart:
+		return "SessionStart"
+	case hookwire.EventBeforeTurn:
+		return "UserPromptSubmit"
+	case hookwire.EventPreTool:
+		return "PreToolUse"
+	case hookwire.EventPostTool:
+		return "PostToolUse"
+	case hookwire.EventStop:
+		return "Stop"
+	default:
+		return string(ev)
+	}
+}
+
 // FormatResponse преобразует канонический вердикт в stdout, stderr и код возврата Codex CLI.
 func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byte, stderr string, exitCode int) {
 	switch resp.Decision {
@@ -88,10 +105,10 @@ func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byt
 		}
 		return nil, "audit_unavailable: " + reason, 2
 	default:
-		if resp.InjectContext != "" {
+		if resp.InjectContext != "" && (ev == hookwire.EventSessionStart || ev == hookwire.EventBeforeTurn || ev == hookwire.EventPostTool) {
 			out, _ := json.Marshal(map[string]any{
 				"hookSpecificOutput": map[string]any{
-					"hookEventName":     string(ev),
+					"hookEventName":     codexEventName(ev),
 					"additionalContext": resp.InjectContext,
 				},
 			})

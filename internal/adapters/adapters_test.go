@@ -77,3 +77,35 @@ func TestAgyStopAndBeforeTurnWireFormat(t *testing.T) {
 		t.Fatalf("unexpected agy preinvocation deny: code=%d out=%s", code, string(out))
 	}
 }
+
+func TestCodexHookSpecificOutputUsesNativeEventNames(t *testing.T) {
+	cases := []struct {
+		ev       hookwire.EventKind
+		wantName string
+	}{
+		{hookwire.EventSessionStart, "SessionStart"},
+		{hookwire.EventBeforeTurn, "UserPromptSubmit"},
+		{hookwire.EventPostTool, "PostToolUse"},
+	}
+	for _, tc := range cases {
+		out, stderr, code := codex.FormatResponse(tc.ev, hookwire.Response{
+			Decision:      hookwire.DecisionAllow,
+			InjectContext: "SDD context",
+		})
+		if code != 0 || stderr != "" {
+			t.Fatalf("event %s: expected exit 0 without stderr, got code=%d stderr=%q", tc.ev, code, stderr)
+		}
+		var parsed struct {
+			HookSpecificOutput struct {
+				HookEventName     string `json:"hookEventName"`
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal(out, &parsed); err != nil {
+			t.Fatalf("event %s: invalid JSON %q: %v", tc.ev, string(out), err)
+		}
+		if parsed.HookSpecificOutput.HookEventName != tc.wantName || parsed.HookSpecificOutput.AdditionalContext != "SDD context" {
+			t.Fatalf("event %s: got %+v, want hookEventName=%q", tc.ev, parsed.HookSpecificOutput, tc.wantName)
+		}
+	}
+}
