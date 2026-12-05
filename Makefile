@@ -2,7 +2,7 @@ GO ?= go
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
 .DEFAULT_GOAL := tui
-.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test web-install web-build web-test web-dev
+.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test web-install web-build web-stage-fast web-test web-dev
 
 .PHONY: agent-status agent
 agent-status:
@@ -65,6 +65,11 @@ web-install:
 web-build: web-install
 	cd ui/web && bun run build
 
+web-stage-fast: web-build
+	mkdir -p .runtime/linux-bin
+	rm -rf .runtime/linux-bin/web
+	cp -R ui/web/dist .runtime/linux-bin/web
+
 web-test: web-install
 	cd ui/web && bun run typecheck && bun test
 
@@ -121,10 +126,10 @@ build-linux:
 	mkdir -p .runtime/linux-bin
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) $(GO) build -trimpath -ldflags="-s -w" -o .runtime/linux-bin/ ./cmd/...
 
-reload-cp: build-linux
+reload-cp: build-linux web-stage-fast
 	cd deploy/docker && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build control-plane
 
-up-local: build build-linux
+up-local: build build-linux web-stage-fast
 	docker compose -f deploy/docker/docker-compose.local.yml up -d --build
 
 down-local:
@@ -133,5 +138,5 @@ down-local:
 up-full:
 	cd deploy/docker && ([ -f .env ] || cp .env.example .env) && docker compose up -d --build
 
-up-full-fast: build-linux
+up-full-fast: build-linux web-stage-fast
 	cd deploy/docker && ([ -f .env ] || cp .env.example .env) && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build
