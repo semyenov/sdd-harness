@@ -1,0 +1,361 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+type memWebSession struct {
+	session   contracts.WebSession
+	tokenHash string
+}
+
+func (m *MemoryStore) nowUTC() time.Time {
+	if m.nowFn != nil {
+		return m.nowFn().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (m *MemoryStore) GetActorByID(_ context.Context, id string) (*Actor, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	a, ok := m.actors[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	cp := a
+	return &cp, nil
+}
+
+func (m *MemoryStore) ListActors(_ context.Context) ([]Actor, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Actor, 0, len(m.actors))
+	for _, a := range m.actors {
+		if a.Active {
+			out = append(out, a)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (m *MemoryStore) CreateTask(_ context.Context, in CreateTaskInput) (*contracts.Task, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		id = uuid.NewString()
+	} else {
+		parsed, err := uuid.Parse(id)
+		if err != nil {
+			return nil, fmt.Errorf("invalid task uuid: %w", err)
+		}
+		id = parsed.String()
+	}
+	assigneeID := strings.TrimSpace(in.AssigneeActorID)
+	specID := strings.TrimSpace(in.SpecID)
+	if _, exists := m.tasks[id]; exists {
+		return nil, ErrConflict
+	}
+	if _, ok := m.actors[in.CreatedBy]; !ok {
+		return nil, fmt.Errorf("creator actor %q: %w", in.CreatedBy, ErrNotFound)
+	}
+	if assigneeID != "" {
+		if a, ok := m.actors[assigneeID]; !ok || !a.Active {
+			return nil, fmt.Errorf("assignee actor %q: %w", assigneeID, ErrNotFound)
+		}
+	}
+	specSlug := ""
+	if specID != "" {
+		found := false
+		for _, sp := range m.specs {
+			if sp.ID == specID {
+				specSlug = sp.Slug
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("spec %q: %w", specID, ErrNotFound)
+		}
+	}
+
+	status := in.Status
+	if status == "" {
+		status = contracts.TaskStatusTodo
+	}
+	phase := in.Phase
+	if phase == "" {
+		phase = contracts.PhaseSpec
+	}
+	now := m.nowUTC()
+	uris := make([]string, len(in.PinnedURIs))
+	copy(uris, in.PinnedURIs)
+
+	task := contracts.Task{
+		ID:              id,
+		TicketKey:       strings.TrimSpace(in.TicketKey),
+		Title:           strings.TrimSpace(in.Title),
+		Description:     in.Description,
+		Status:          status,
+		Phase:           phase,
+		AssigneeActorID: assigneeID,
+		CreatedBy:       in.CreatedBy,
+		SpecID:          specID,
+		SpecSlug:        specSlug,
+		PinnedURIs:      uris,
+		Revision:        1,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	m.tasks[id] = task
+	enriched := m.enrichTaskLocked(task)
+	return &enriched, nil
+}
+
+func (m *MemoryStore) GetTask(_ context.Context, id string) (*contracts.Task, error) {
+	parsed, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	t, ok := m.tasks[parsed.String()]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	enriched := m.enrichTaskLocked(t)
+	return &enriched, nil
+}
+
+func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contracts.Task, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	q := strings.ToLower(strings.TrimSpace(filter.Query))
+	out := make([]contracts.Task, 0, len(m.tasks))
+	for _, t := range m.tasks {
+		if filter.Status != "" && t.Status != filter.Status {
+			continue
+		}
+		if filter.Phase != "" && t.Phase != filter.Phase {
+			continue
+		}
+		if filter.AssigneeActorID != "" && t.AssigneeActorID != filter.AssigneeActorID {
+			continue
+		}
+		if filter.SpecID != "" && t.SpecID != filter.SpecID {
+			continue
+		}
+		if q != "" {
+			hay := strings.ToLower(t.TicketKey + " " + t.Title + " " + t.Description)
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		out = append(out, m.enrichTaskLocked(t))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+			return out[i].UpdatedAt.After(out[j].UpdatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[:filter.Limit]
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) UpdateTask(_ context.Context, id string, in UpdateTaskInput) (*contracts.Task, error) {
+	parsed, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	normID := parsed.String()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	t, ok := m.tasks[normID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if in.ExpectedRevision <= 0 || t.Revision != in.ExpectedRevision {
+		return nil, ErrConflict
+	}
+	if in.AssigneeActorID != nil {
+		trimmed := strings.TrimSpace(*in.AssigneeActorID)
+		if trimmed != "" {
+			if a, ok := m.actors[trimmed]; !ok || !a.Active {
+				return nil, fmt.Errorf("assignee actor %q: %w", trimmed, ErrNotFound)
+			}
+		}
+	}
+	if in.SpecID != nil {
+		trimmed := strings.TrimSpace(*in.SpecID)
+		if trimmed != "" {
+			found := false
+			for _, sp := range m.specs {
+				if sp.ID == trimmed {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, fmt.Errorf("spec %q: %w", trimmed, ErrNotFound)
+			}
+		}
+	}
+
+	if in.TicketKey != nil {
+		t.TicketKey = strings.TrimSpace(*in.TicketKey)
+	}
+	if in.Title != nil {
+		t.Title = strings.TrimSpace(*in.Title)
+	}
+	if in.Description != nil {
+		t.Description = *in.Description
+	}
+	if in.Status != nil {
+		t.Status = *in.Status
+	}
+	if in.Phase != nil {
+		t.Phase = *in.Phase
+	}
+	if in.AssigneeActorID != nil {
+		t.AssigneeActorID = strings.TrimSpace(*in.AssigneeActorID)
+	}
+	if in.SpecID != nil {
+		t.SpecID = strings.TrimSpace(*in.SpecID)
+	}
+	if in.PinnedURIs != nil {
+		uris := make([]string, len(*in.PinnedURIs))
+		copy(uris, *in.PinnedURIs)
+		t.PinnedURIs = uris
+	}
+	t.Revision++
+	t.UpdatedAt = m.nowUTC()
+	m.tasks[normID] = t
+	enriched := m.enrichTaskLocked(t)
+	return &enriched, nil
+}
+
+func (m *MemoryStore) enrichTaskLocked(t contracts.Task) contracts.Task {
+	cp := t
+	if cp.PinnedURIs == nil {
+		cp.PinnedURIs = []string{}
+	} else {
+		uris := make([]string, len(cp.PinnedURIs))
+		copy(uris, cp.PinnedURIs)
+		cp.PinnedURIs = uris
+	}
+	cp.SpecSlug = ""
+	if cp.SpecID != "" {
+		for _, sp := range m.specs {
+			if sp.ID == cp.SpecID {
+				cp.SpecSlug = sp.Slug
+				break
+			}
+		}
+	}
+	pinsCount := 0
+	for _, pin := range m.pins[cp.ID] {
+		if shareable(m.materials[pin.ID]) {
+			pinsCount++
+		}
+	}
+	cp.PinsCount = pinsCount
+
+	proposalsCount := 0
+	for _, p := range m.proposals {
+		if p.TaskUUID == cp.ID {
+			proposalsCount++
+		}
+	}
+	cp.ProposalsCount = proposalsCount
+	return cp
+}
+
+func (m *MemoryStore) CreateWebSession(_ context.Context, session contracts.WebSession, sessionTokenHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.actors[session.ActorID]; !ok {
+		return fmt.Errorf("actor %q: %w", session.ActorID, ErrNotFound)
+	}
+	if session.ID == "" {
+		session.ID = uuid.NewString()
+	}
+	now := m.nowUTC()
+	if session.CreatedAt.IsZero() {
+		session.CreatedAt = now
+	}
+	if session.LastSeenAt.IsZero() {
+		session.LastSeenAt = now
+	}
+	m.webSessions[session.ID] = memWebSession{
+		session:   session,
+		tokenHash: sessionTokenHash,
+	}
+	return nil
+}
+
+func (m *MemoryStore) GetWebSessionByTokenHash(_ context.Context, sessionTokenHash string) (*contracts.WebSession, *Actor, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	now := m.nowUTC()
+	for _, ws := range m.webSessions {
+		if ws.tokenHash != sessionTokenHash {
+			continue
+		}
+		if !ws.session.ExpiresAt.After(now) {
+			return nil, nil, ErrNotFound
+		}
+		actor, ok := m.actors[ws.session.ActorID]
+		if !ok || !actor.Active {
+			return nil, nil, ErrNotFound
+		}
+		sessCopy := ws.session
+		actorCopy := actor
+		return &sessCopy, &actorCopy, nil
+	}
+	return nil, nil, ErrNotFound
+}
+
+func (m *MemoryStore) TouchWebSession(_ context.Context, id string, seenAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ws, ok := m.webSessions[id]
+	if !ok {
+		return ErrNotFound
+	}
+	ws.session.LastSeenAt = seenAt.UTC()
+	m.webSessions[id] = ws
+	return nil
+}
+
+func (m *MemoryStore) DeleteWebSession(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.webSessions, id)
+	return nil
+}
+
+func (m *MemoryStore) DeleteExpiredWebSessions(_ context.Context, before time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, ws := range m.webSessions {
+		if !ws.session.ExpiresAt.After(before) {
+			delete(m.webSessions, id)
+		}
+	}
+	return nil
+}

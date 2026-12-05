@@ -246,11 +246,12 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 		if !requireRecoveryV1Header(w, req) {
 			return
 		}
-		actor, err := authenticateRequest(req.Context(), deps.Repo, req.Header.Get("Authorization"), req.Header.Get("X-Workspace-Token"))
-		if err != nil || actor == nil {
+		authRes, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+		if err != nil || authRes == nil || authRes.Actor == nil {
 			writeRecoveryError(w, http.StatusUnauthorized, "unauthenticated", nil)
 			return
 		}
+		actor := authRes.Actor
 
 		ctx := req.Context()
 		rawCursor := strings.TrimSpace(req.Header.Get("Last-Event-ID"))
