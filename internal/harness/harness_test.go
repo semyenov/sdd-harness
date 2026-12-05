@@ -1054,3 +1054,73 @@ func TestMaterializeContextLongCyrillicTitleValidUTF8Filename(t *testing.T) {
 		t.Fatalf("expected 1 materialized file, got %d", res.MaterialCount)
 	}
 }
+
+func TestGuidanceRoutesSkillStepFilesAcrossPhasesAndTasks(t *testing.T) {
+	root := initTempGitRepo(t)
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	// 1. phase=spec без активных изменений -> step-01-brief-and-route.md.
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-steps",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+	})
+	resp := eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventSessionStart, CWD: root})
+	if !strings.Contains(resp.InjectContext, "Skill step: step-01-brief-and-route.md") || len(resp.InjectContext) > 1800 {
+		t.Fatalf("expected step-01-brief-and-route.md within 1800 bytes, got:\n%s", resp.InjectContext)
+	}
+
+	// 2. phase=spec с одним активным изменением -> step-02-spec.md.
+	specPath := filepath.Join(root, "openspec", "changes", "demo", "specs", "demo", "spec.md")
+	tasksPath := filepath.Join(root, "openspec", "changes", "demo", "tasks.md")
+	if err := os.MkdirAll(filepath.Dir(specPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(root, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "demo", "proposal.md"), []byte("# Demo\n"), 0o644)
+	_ = os.WriteFile(tasksPath, []byte("- [ ] task 1\n"), 0o644)
+	_ = os.WriteFile(specPath, []byte("# Capability: demo\n\n## ADDED Requirements\n\n### Requirement: Demo\nThe system SHALL work.\n\n#### Scenario: Works\n- **WHEN** called\n- **THEN** works\n"), 0o644)
+
+	resp = eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "plan"})
+	if !strings.Contains(resp.InjectContext, "Skill step: step-02-spec.md") {
+		t.Fatalf("expected step-02-spec.md in spec phase with 1 change, got:\n%s", resp.InjectContext)
+	}
+
+	// Повторный BeforeTurn без смены состояния -> компактный якорь с step=step-02-spec.md.
+	compact := eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "more"})
+	if !strings.Contains(compact.InjectContext, "step=step-02-spec.md") || strings.Contains(compact.InjectContext, "MCP tools:") {
+		t.Fatalf("expected compact anchor with step=step-02-spec.md, got:\n%s", compact.InjectContext)
+	}
+
+	// 3. phase=implement с открытой задачей -> step-03-implement.md.
+	_, sha, ok := openspec.ChangeSpecBundle(root, "demo")
+	if !ok {
+		t.Fatal("expected valid ChangeSpecBundle")
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-steps",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo",
+		SpecSHA256:   sha,
+		SpecApproved: true,
+	})
+	resp = eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "code"})
+	if !strings.Contains(resp.InjectContext, "Skill step: step-03-implement.md") {
+		t.Fatalf("expected step-03-implement.md with open tasks, got:\n%s", resp.InjectContext)
+	}
+
+	// 4. Все задачи закрыты без local drift -> автоматический переход к step-04-review.md.
+	_ = os.WriteFile(tasksPath, []byte("- [x] task 1\n"), 0o644)
+	resp = eng.Handle(context.Background(), hookwire.Request{Agent: hookwire.AgentPiGo, Event: hookwire.EventBeforeTurn, CWD: root, Prompt: "review"})
+	if !strings.Contains(resp.InjectContext, "Skill step: step-04-review.md") {
+		t.Fatalf("expected step-04-review.md once all tasks are checked, got:\n%s", resp.InjectContext)
+	}
+}

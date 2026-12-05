@@ -372,12 +372,13 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 	e.ensureSessionMaterials(ctx, sess)
 	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
 	localSpec := detectLocalSpecChange(sess)
-	fp := guidanceFingerprint(sess, activeChanges, localSpec)
+	openTasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
+	fp := guidanceFingerprint(sess, activeChanges, localSpec, len(openTasks) > 0)
 	e.mu.Lock()
 	sess.LastGuidedFingerprint = fp
 	e.mu.Unlock()
 
-	msg := buildGuidanceBlock(ctx, sess, activeChanges, localSpec)
+	msg := buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec)
 	return hookwire.Response{
 		Decision:      hookwire.DecisionAllow,
 		InjectContext: msg,
@@ -440,7 +441,8 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 
 	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
 	localSpec := detectLocalSpecChange(sess)
-	fp := guidanceFingerprint(sess, activeChanges, localSpec)
+	openTasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
+	fp := guidanceFingerprint(sess, activeChanges, localSpec, len(openTasks) > 0)
 
 	e.mu.Lock()
 	sess.StopRetries = 0
@@ -459,15 +461,15 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 
 	var parts []string
 	if needFullGuidance {
-		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges, localSpec))
+		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec))
 	} else {
 		specLabel := sess.SpecSlug
 		if specLabel == "" {
 			specLabel = "none"
 		}
-		openTasks := readOpenTasksSummary(sess.WorktreeRoot, 1)
+		stepFile := deriveWorkflowStepFile(sess, activeChanges, len(openTasks), localSpec)
 		nextHint := deriveNextStepHint(sess, activeChanges, len(openTasks), localSpec)
-		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, next=%s] (follow sdd-harness skill; report observed status & check results)", sess.Phase, specLabel, nextHint))
+		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, step=%s, next=%s] (follow sdd-harness skill step; report observed status & check results)", sess.Phase, specLabel, stepFile, nextHint))
 	}
 	if localSpec.Changed {
 		parts = append(parts, formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec))
@@ -544,8 +546,8 @@ func formatLocalSpecChangedNotice(slug, pinnedSHA string, st localSpecState) str
 	return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/specs/*/spec.md` differs from pinned sha256 (%s != %s). Run `ctx spec validate --dir . --change %s`, confirm diff with user, and run `ctx spec repin %s --dir .`.", slug, shortSHA(pinnedSHA), shortSHA(st.LiveSHA), slug, slug)
 }
 
-func guidanceFingerprint(sess *SessionBinding, activeChanges []string, localSpec localSpecState) string {
-	return fmt.Sprintf("%s|%s|%s|%v|%v|%v|%v|%s|%d|%s",
+func guidanceFingerprint(sess *SessionBinding, activeChanges []string, localSpec localSpecState, hasOpenTasks bool) string {
+	return fmt.Sprintf("%s|%s|%s|%v|%v|%v|%v|%v|%s|%d|%s",
 		sess.Phase,
 		sess.SpecSlug,
 		shortSHA(sess.SpecSHA256),
@@ -553,10 +555,33 @@ func guidanceFingerprint(sess *SessionBinding, activeChanges []string, localSpec
 		sess.SpecDrifted,
 		localSpec.Changed,
 		localSpec.Invalid,
+		hasOpenTasks,
 		shortSHA(localSpec.LiveSHA),
 		sess.LastSeenSeq,
 		strings.Join(activeChanges, ","),
 	)
+}
+
+func deriveWorkflowStepFile(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
+	switch sess.Phase {
+	case contracts.PhaseSpec:
+		if len(activeChanges) == 1 {
+			return "step-02-spec.md"
+		}
+		return "step-01-brief-and-route.md"
+	case contracts.PhaseImplement:
+		if localSpec.Changed || openTasksCount > 0 {
+			return "step-03-implement.md"
+		}
+		if sess.SpecSlug != "" {
+			return "step-04-review.md"
+		}
+		return "step-03-implement.md"
+	case contracts.PhaseReview:
+		return "step-01-brief-and-route.md"
+	default:
+		return "step-01-brief-and-route.md"
+	}
 }
 
 func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
@@ -588,7 +613,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 	}
 }
 
-func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, localSpec localSpecState) string {
+func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState) string {
 	var b strings.Builder
 	gitCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	snap, gitErr := InspectGit(gitCtx, sess.WorktreeRoot)
@@ -627,8 +652,8 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 		}
 		fmt.Fprintf(&b, "\nLinked worktrees/tasks: %s", strings.Join(items, "; "))
 	}
-	tasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
-	fmt.Fprintf(&b, "\nNext step: %s", deriveNextStepHint(sess, activeChanges, len(tasks), localSpec))
+	stepFile := deriveWorkflowStepFile(sess, activeChanges, len(tasks), localSpec)
+	fmt.Fprintf(&b, "\nSkill step: %s | Next step: %s", stepFile, deriveNextStepHint(sess, activeChanges, len(tasks), localSpec))
 	if len(tasks) > 0 {
 		b.WriteString("\nOpen tasks:\n")
 		for _, t := range tasks {
@@ -644,7 +669,7 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 		}
 	}
 	b.WriteString("\nMCP tools: sdd-control-plane (sdd_get_spec, sdd_search_context, sdd_get_context_pack, sdd_list_decisions, sdd_propose_note) & openviking (find, search, read, tree).")
-	b.WriteString("\nMANDATORY: Follow sdd-harness skill; open interactive sessions with active tasks/worktrees + brief summary; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx spec repin` with user confirmation; report actual check results when finishing.")
+	b.WriteString("\nMANDATORY: Follow sdd-harness skill (load only the current Skill step file); halt at checkpoints; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx spec repin` with user confirmation; report actual check results when finishing.")
 	msg := b.String()
 	if len(msg) > 1800 {
 		msg = truncateUTF8(msg, 1780)
