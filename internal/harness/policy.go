@@ -44,8 +44,8 @@ var (
 	reDestructiveCmd      = regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f|\bgit\s+push\s+.*--force|\bgit\s+push\s+-f\b|\bgit\s+reset\s+--hard\b|\bdrop\s+(table|database)\b|\bterraform\s+destroy\b|\bmkfs\b|\bdd\s+if=)`)
 	reCredReadCmd         = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|credentials\.json)`)
 	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase)|\s>\s|\s>>\s)`)
-	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
-	reInteractiveTTYCmd   = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:tui|go|chat|start\s+[^;&|]*--open)\b`)
+	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:approve|reject|spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
+	reInteractiveTTYCmd   = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:tui|go|chat|web|start\s+[^;&|]*(?:--open|\s-o(?:\s|$)))\b`)
 )
 
 // DefaultCELRules задает базовые защитные правила CEL, компилируемые в каждый PolicyEngine.

@@ -81,11 +81,16 @@ func TestCLINoArgsNonTTYPrintsConciseUsageAndUnifiedDefaultPort(t *testing.T) {
 	for _, want := range []string{
 		"CLI разработчика sdd-harness",
 		"Быстрый старт:",
-		"Дополнительные команды:",
+		"ctx go [agy|codex|pigo]",
 		"ctx start <slug>",
+		"ctx status",
 		"ctx next",
-		"ctx go",
-		"status, sync, search, spec, proposal, worktree, chat, tui",
+		"ctx done",
+		"ctx approve",
+		"ctx sync",
+		"ctx search",
+		"ctx web",
+		"ctx agent --help",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in non-TTY concise usage:\n%s", want, out)
@@ -103,16 +108,30 @@ func TestCLIHelpShowsRussianDescriptionsWithEnglishSubcommands(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"CLI разработчика sdd-harness",
-		"start <slug>",
-		"next",
-		"status",
-		"worktree",
-		"tui",
+		"Повседневные команды:",
+		"Утверждение и поиск:",
+		"Для ИИ-агентов:",
+		"  go ",
+		"  start ",
+		"  status ",
+		"  next ",
+		"  done (finish)",
+		"  approve ",
+		"  reject ",
+		"  sync ",
+		"  search ",
+		"  web ",
+		"  agent ",
 		"Базовый URL control-plane",
-		"Проверить активный worktree",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in ctx --help output:\n%s", want, out)
+		}
+	}
+	// Служебные plumbing-команды и подкоманды agent скрыты из основного вывода ctx --help.
+	for _, hidden := range []string{"\n  worktree ", "\n  pack ", "\n  audit ", "\n  agent brief"} {
+		if strings.Contains(out, hidden) {
+			t.Fatalf("expected %q to be hidden from ctx --help:\n%s", strings.TrimSpace(hidden), out)
 		}
 	}
 }
@@ -663,5 +682,158 @@ func TestCLIAgentNamespaceTasksDiffCompactReadsAndFinishMergeCleanup(t *testing.
 	}
 	if _, err := os.Stat(wtDir); !os.IsNotExist(err) {
 		t.Fatalf("expected linked worktree %s removed after --cleanup", wtDir)
+	}
+}
+
+func TestCLIHumanSimplifiedVerbsGoStatusApproveRejectSyncSearchWebAndDone(t *testing.T) {
+	repo := initCLITestRepo(t)
+	var approvedProposalSHA, rejectedProposalSHA, approvedSpecSHA string
+	var syncCalls int
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/health":
+			_, _ = w.Write([]byte(`{"status":"ok","postgres_ok":true,"openviking_ok":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/proposals":
+			_, _ = w.Write([]byte(`{"proposals":[{"id":"aaaa1111-2222-3333-4444-555566667777","kind":"decision","title":"Use simple ctx","status":"pending","blob_sha256":"sha-prop-1","body_text":"Keep human CLI minimal."},{"id":"bbbb1111-2222-3333-4444-555566667777","kind":"note","title":"Reject me","status":"pending","blob_sha256":"sha-prop-2","body_text":"Outdated note."}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/proposals/aaaa1111-2222-3333-4444-555566667777/approve":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			approvedProposalSHA, _ = body["expected_sha256"].(string)
+			_, _ = w.Write([]byte(`{"id":"aaaa1111-2222-3333-4444-555566667777","kind":"decision","title":"Use simple ctx","status":"approved","blob_sha256":"sha-prop-1"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/proposals/bbbb1111-2222-3333-4444-555566667777/reject":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			rejectedProposalSHA, _ = body["expected_sha256"].(string)
+			_, _ = w.Write([]byte(`{"id":"bbbb1111-2222-3333-4444-555566667777","kind":"note","title":"Reject me","status":"rejected","blob_sha256":"sha-prop-2"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/specs":
+			_, _ = w.Write([]byte(`{"specs":[{"id":"sp1","slug":"draft-spec","title":"Draft Spec","status":"draft","revision":3,"current_sha256":"sha-spec-3"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/specs/draft-spec":
+			_, _ = w.Write([]byte(`{"id":"sp1","slug":"draft-spec","title":"Draft Spec","status":"draft","revision":3,"current_sha256":"sha-spec-3","body_text":"# Draft Spec body"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/specs/draft-spec/approve":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			approvedSpecSHA, _ = body["expected_sha256"].(string)
+			_, _ = w.Write([]byte(`{"id":"sp1","slug":"draft-spec","title":"Draft Spec","status":"approved","revision":4,"current_sha256":"sha-spec-3"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/search":
+			_, _ = w.Write([]byte(`{"hits":[{"zone":"confirmed","title":"Документация","viking_uri":"viking://resources/git/demo/README.md","snippet":"Привет мир кириллица для проверки компактного поиска"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/sources/sync":
+			syncCalls++
+			_, _ = w.Write([]byte(`{"queued":true}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/context/pack":
+			_, _ = w.Write([]byte(`{"materials":[],"total_bytes":0}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	var stdout, stderr bytes.Buffer
+
+	// 1. ctx go <invalid> принимает позиционный аргумент агента без --agent.
+	err := runCLI([]string{"go", "bad-agent", "--dir", repo, "--no-auto-d"}, nil, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "unsupported agent") {
+		t.Fatalf("expected positional ctx go <agent> validation, got err=%v", err)
+	}
+
+	// 2. ctx status выводит человекочитаемую сводку, Web Portal и число pending-предложений.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "status", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx status failed: %v\nstderr=%s", err, stderr.String())
+	}
+	for _, want := range []string{"Worktree:", "Web Portal:", "На утверждении: 2 предл."} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("expected %q in ctx status output:\n%s", want, stdout.String())
+		}
+	}
+
+	// 3. ctx web --print выводит URL веб-портала.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "web", "-p"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx web -p failed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), srv.URL+"/") {
+		t.Fatalf("expected portal URL in ctx web -p, got:\n%s", stdout.String())
+	}
+
+	// 4. ctx approve (без аргументов) показывает список ожидающих предложений и черновиков.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "approve"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx approve list failed: %v\nstderr=%s", err, stderr.String())
+	}
+	for _, want := range []string{"aaaa1111", "Use simple ctx", "draft-spec"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("expected %q in ctx approve list:\n%s", want, stdout.String())
+		}
+	}
+
+	// 5. ctx approve <prefix> -y утверждает предложение без ручного SHA.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "approve", "aaaa1111", "-y"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx approve proposal failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if approvedProposalSHA != "sha-prop-1" {
+		t.Fatalf("expected expected_sha256=sha-prop-1, got %q", approvedProposalSHA)
+	}
+
+	// 6. ctx approve <spec-slug> -y утверждает черновик спецификации без ручного SHA и rev.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "approve", "draft-spec", "-y"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx approve spec failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if approvedSpecSHA != "sha-spec-3" {
+		t.Fatalf("expected expected_sha256=sha-spec-3, got %q", approvedSpecSHA)
+	}
+
+	// 7. ctx reject <prefix> <reason> -y отклоняет предложение с точным SHA.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "reject", "bbbb1111", "Устарело", "-y"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx reject failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if rejectedProposalSHA != "sha-prop-2" {
+		t.Fatalf("expected rejected expected_sha256=sha-prop-2, got %q", rejectedProposalSHA)
+	}
+
+	// 8. ctx search печатает компактный текст без $schema.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "search", "Документация"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx search failed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "Результаты поиска (1):") || strings.Contains(stdout.String(), "$schema") {
+		t.Fatalf("unexpected ctx search output:\n%s", stdout.String())
+	}
+
+	// 9. ctx sync запускает sync на control-plane и обновляет локальный .context/.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "sync", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx sync failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if syncCalls != 1 || !strings.Contains(stdout.String(), "Локальный .context/ обновлен") {
+		t.Fatalf("expected unified sync + local refresh, syncCalls=%d out=%s", syncCalls, stdout.String())
+	}
+
+	// 10. ctx done без аргумента change автоматически определяет активное изменение и архивирует его.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "start", "human-demo", "--why", "Тест ctx done", "--repo", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx start failed: %v", err)
+	}
+	wtDir := filepath.Join(repo, ".worktrees", "feat-human-demo")
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "done", "--dir", wtDir, "--no-sync"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx done auto-detect failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Изменение архивировано в:") {
+		t.Fatalf("expected archive confirmation from ctx done, got:\n%s", stdout.String())
 	}
 }

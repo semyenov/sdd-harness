@@ -267,6 +267,29 @@ func MarkTaskDone(worktreeDir, changeName string, taskNum int) (string, []TaskIt
 	return ch.Name, updated, nil
 }
 
+// ResolveActiveChangeName возвращает явное имя изменения или автоматически определяет его
+// по активному изменению OpenSpec либо по имени текущей ветки feat/<slug> (если уже архивировано).
+func ResolveActiveChangeName(worktreeDir, explicitName string) (string, error) {
+	if name := strings.TrimSpace(explicitName); name != "" {
+		return name, nil
+	}
+	absDir := canonicalPath(worktreeDir)
+	if ch, err := resolveTaskChange(absDir, ""); err == nil && ch != nil {
+		return ch.Name, nil
+	}
+	if branch, err := GitCurrentBranch(context.Background(), absDir); err == nil {
+		for _, prefix := range []string{"feat/", "fix/", "chore/"} {
+			if strings.HasPrefix(branch, prefix) {
+				slug := strings.TrimPrefix(branch, prefix)
+				if slug != "" && isArchivedLocalOpenSpec(absDir, slug) {
+					return slug, nil
+				}
+			}
+		}
+	}
+	return "", errors.New("не удалось определить изменение OpenSpec автоматически; укажите имя изменения: ctx done <slug>")
+}
+
 // ListChangeTasks возвращает имя активного изменения и разобранный список задач из его tasks.md.
 func ListChangeTasks(worktreeDir, changeName string) (string, []TaskItem, error) {
 	absDir := canonicalPath(worktreeDir)

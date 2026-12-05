@@ -27,22 +27,33 @@ type CLI struct {
 	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
 	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer-токен аутентификации"`
 
-	Agent    AgentCmd    `cmd:"" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`
-	Brief    BriefCmd    `cmd:"" help:"Показать единый read-only брифинг: worktree, задачи, .context/ и состояние control-plane"`
-	Start    StartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и валидное изменение OpenSpec за один шаг"`
-	Next     NextCmd     `cmd:"" help:"Проверить активный worktree и показать или выполнить рекомендуемый следующий шаг"`
-	Check    CheckCmd    `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
-	Go       ChatCmd     `cmd:"" name:"go" help:"Запустить агента по умолчанию в активном worktree (псевдоним для chat)"`
-	Status   StatusCmd   `cmd:"" help:"Проверить состояние control-plane и текущего пользователя"`
-	Sync     SyncCmd     `cmd:"" help:"Запустить синхронизацию Git/Confluence или пересборку OpenViking"`
-	Search   SearchCmd   `cmd:"" help:"Поиск по активным подтвержденным и командным материалам"`
-	Pack     PackCmd     `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking) для задачи"`
-	Spec     SpecCmd     `cmd:"" help:"Просмотр, валидация, переприкрепление, архивирование и подтверждение спецификаций OpenSpec"`
-	Proposal ProposalCmd `cmd:"" help:"Просмотр, создание, подтверждение и отклонение командных предложений"`
-	Worktree WorktreeCmd `cmd:"" help:"Управление git worktree с привязкой к SDD и каталогом .context/"`
-	Audit    AuditCmd    `cmd:"" help:"Диагностика и операторская сверка буфера аудита harnessd"`
-	Chat     ChatCmd     `cmd:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
-	Tui      TuiCmd      `cmd:"" name:"tui" help:"Запустить интерактивный Operator TUI workbench"`
+	// Повседневные команды человека.
+	Go     GoCmd     `cmd:"" group:"Повседневные команды:" help:"Запустить агента в текущем worktree (ctx go [agy|codex|pigo])"`
+	Start  StartCmd  `cmd:"" group:"Повседневные команды:" help:"Начать фичу: создать worktree feat/<slug> и OpenSpec"`
+	Status StatusCmd `cmd:"" group:"Повседневные команды:" help:"Показать сводку: задачи, worktree, Web Portal и следующий шаг"`
+	Next   NextCmd   `cmd:"" group:"Повседневные команды:" help:"Показать или выполнить (-r) рекомендуемый следующий шаг"`
+	Done   DoneCmd   `cmd:"" aliases:"finish" group:"Повседневные команды:" help:"Завершить фичу: архивация, валидация, при -m слияние в main и очистка"`
+	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (control-plane + локальный .context/)"`
+	Web    WebCmd    `cmd:"" group:"Повседневные команды:" help:"Открыть Web Portal в браузере"`
+
+	// Утверждение и поиск (человек).
+	Approve ApproveCmd `cmd:"" group:"Утверждение и поиск:" help:"Посмотреть и утвердить ожидающее предложение или спецификацию без копирования SHA"`
+	Reject  RejectCmd  `cmd:"" group:"Утверждение и поиск:" help:"Отклонить ожидающее предложение без копирования SHA"`
+	Search  SearchCmd  `cmd:"" group:"Утверждение и поиск:" help:"Поиск по командным материалам и спецификациям"`
+
+	// Выделенный неинтерактивный интерфейс для ИИ-агентов.
+	Agent AgentCmd `cmd:"" group:"Для ИИ-агентов:" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`
+
+	// Служебные и legacy-команды (скрыты из ctx --help, полностью рабочие для скриптов и оператора).
+	Brief    BriefCmd    `cmd:"" hidden:"" help:"Показать единый read-only брифинг: worktree, задачи, .context/ и состояние control-plane"`
+	Pack     PackCmd     `cmd:"" hidden:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking) для задачи"`
+	Check    CheckCmd    `cmd:"" hidden:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
+	Spec     SpecCmd     `cmd:"" hidden:"" help:"Просмотр, валидация, переприкрепление, архивирование и подтверждение спецификаций OpenSpec"`
+	Proposal ProposalCmd `cmd:"" hidden:"" help:"Просмотр, создание, подтверждение и отклонение командных предложений"`
+	Worktree WorktreeCmd `cmd:"" hidden:"" help:"Управление git worktree с привязкой к SDD и каталогом .context/"`
+	Audit    AuditCmd    `cmd:"" hidden:"" help:"Диагностика и операторская сверка буфера аудита harnessd"`
+	Chat     ChatCmd     `cmd:"" hidden:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
+	Tui      TuiCmd      `cmd:"" name:"tui" hidden:"" help:"Запустить интерактивный Operator TUI workbench"`
 
 	in     *os.File
 	out    io.Writer
@@ -159,6 +170,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		if summary.ControlPlane.WebUIURL != "" {
 			fmt.Fprintf(cli.stdout(), "Web Portal:    %s\n", summary.ControlPlane.WebUIURL)
 		}
+		if summary.ControlPlane.PendingProposals > 0 {
+			fmt.Fprintf(cli.stdout(), "На утверждении: %d предл. (выполните ctx approve)\n", summary.ControlPlane.PendingProposals)
+		}
 	} else {
 		fmt.Fprintf(cli.stdout(), "Control Plane: недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)
 	}
@@ -215,7 +229,7 @@ type StartCmd struct {
 	Dir      string `help:"Родительский каталог для связанных worktree"`
 	Repo     string `default:"." help:"Путь к git-репозиторию"`
 	Agent    string `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
-	Open     bool   `help:"Запустить агента по умолчанию внутри нового worktree"`
+	Open     bool   `short:"o" help:"Запустить агента по умолчанию внутри нового worktree"`
 	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
 	HarnessD string `help:"Путь к бинарному файлу harnessd"`
 	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
@@ -259,7 +273,7 @@ func (c *StartCmd) Run(cli *CLI) error {
 
 type NextCmd struct {
 	Dir      string `default:"." help:"Каталог worktree для проверки"`
-	RunStep  bool   `name:"run" help:"Выполнить рекомендуемый следующий шаг, если он автоматизируется"`
+	RunStep  bool   `name:"run" short:"r" help:"Выполнить рекомендуемый следующий шаг, если он автоматизируется"`
 	JSON     bool   `name:"json" help:"Вывести машиночитаемый NextStep в формате JSON"`
 	Agent    string `help:"Переопределение интерактивного агента CLI при запуске агента через --run"`
 	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
@@ -386,40 +400,46 @@ func (c *NextCmd) Run(cli *CLI) error {
 	}
 }
 
-type StatusCmd struct{}
+type StatusCmd struct {
+	Dir  string `default:"." help:"Каталог worktree или репозитория"`
+	JSON bool   `name:"json" help:"Вывести сводку в формате JSON"`
+}
 
 func (c *StatusCmd) Run(cli *CLI) error {
-	cl := cli.client()
-	ctx := context.Background()
-	h, err := cl.DoJSON(ctx, http.MethodGet, "/health", nil)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(cli.stdout(), "состояние:", string(h))
-	if cl.Token != "" {
-		me, err := cl.DoJSON(ctx, http.MethodGet, "/api/v1/me", nil)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(cli.stdout(), "пользователь:", string(me))
-	}
-	return nil
+	brief := BriefCmd{Dir: c.Dir, JSON: c.JSON}
+	return brief.Run(cli)
 }
 
 type SyncCmd struct {
+	Dir                 string `default:"." help:"Каталог worktree для обновления локального .context/"`
 	Source              string `help:"Имя конкретного источника для синхронизации (пусто = все включенные)"`
 	RepublishOpenViking bool   `help:"Пересобрать OpenViking viking://resources/ из PostgreSQL"`
+	NoLocal             bool   `name:"no-local" help:"Не обновлять локальный каталог .context/"`
 }
 
 func (c *SyncCmd) Run(cli *CLI) error {
-	out, err := cli.client().DoJSON(context.Background(), http.MethodPost, "/api/v1/sources/sync", map[string]any{
-		"source_name":          c.Source,
-		"republish_openviking": c.RepublishOpenViking,
+	cl := cli.clientForDir(c.Dir)
+	ctx := context.Background()
+	res, err := cl.SyncSources(ctx, ctxclient.SyncSourcesRequest{
+		SourceName:          c.Source,
+		RepublishOpenViking: c.RepublishOpenViking,
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cli.stdout(), string(out))
+	if c.RepublishOpenViking {
+		fmt.Fprintf(cli.stdout(), "Пересборка OpenViking запущена (republished=%v).\n", res.Republished)
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Синхронизация control-plane поставлена в очередь (queued=%v).\n", res.Queued)
+	if !c.NoLocal {
+		b, err := ctxclient.SyncWorktreeContext(ctx, cl, c.Dir, "")
+		if err != nil {
+			fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .context/ не обновлен: %v\n", err)
+			return nil
+		}
+		fmt.Fprintf(cli.stdout(), "Локальный .context/ обновлен: %s (phase=%s)\n", b.WorktreeRoot, b.Phase)
+	}
 	return nil
 }
 
@@ -427,20 +447,23 @@ type SearchCmd struct {
 	Query string `arg:"" help:"Поисковый запрос (точный ID или термины на русском/английском)"`
 	Zone  string `help:"Фильтр по зоне: confirmed или team"`
 	Limit int    `default:"10" help:"Максимальное число результатов"`
+	JSON  bool   `name:"json" help:"Вывести полный JSON"`
 }
 
 func (c *SearchCmd) Run(cli *CLI) error {
-	q := url.Values{}
-	q.Set("q", c.Query)
-	if c.Zone != "" {
-		q.Set("zone", c.Zone)
-	}
-	q.Set("limit", fmt.Sprintf("%d", c.Limit))
-	out, err := cli.client().DoJSON(context.Background(), http.MethodGet, "/api/v1/search?"+q.Encode(), nil)
+	hits, err := cli.client().Search(context.Background(), c.Query, c.Zone, "", c.Limit)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cli.stdout(), string(out))
+	if c.JSON {
+		raw, err := json.MarshalIndent(map[string]any{"hits": hits}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	printCompactSearchHits(cli.stdout(), hits)
 	return nil
 }
 
@@ -916,18 +939,21 @@ func (c *TuiCmd) Run(cli *CLI) error {
 const conciseUsage = `ctx - CLI разработчика sdd-harness
 
 Быстрый старт:
-  ctx                     Запустить интерактивный Operator TUI (TTY)
-  ctx go                  Запустить агента по умолчанию с подключением к harnessd
-  ctx brief [--json]      Показать единый брифинг: задачи, worktree, .context/ и control-plane
-  ctx start <slug>        Создать worktree feat/<slug> и каркас OpenSpec
-  ctx next [--run|--json] Показать или выполнить рекомендуемый следующий шаг
+  ctx                     Открыть интерактивный TUI (в терминале)
+  ctx go [agy|codex|pigo] Запустить агента в текущем worktree
+  ctx start <slug> [-o]   Начать фичу: создать worktree и OpenSpec (-o сразу откроет агента)
+  ctx status              Показать сводку: задачи, worktree, Web Portal и следующий шаг
+  ctx next [-r]           Показать или выполнить (-r) следующий шаг
+  ctx done [-m]           Завершить фичу (-m: слить в main, синхронизировать и удалить worktree)
+  ctx approve [id/slug]   Посмотреть и утвердить предложения/спецификации без копирования SHA
+  ctx sync                Синхронизировать общий контекст и локальный .context/
+  ctx search <запрос>     Поиск по командным материалам
+  ctx web                 Открыть Web Portal в браузере
 
-Команды для ИИ-агентов (единый неинтерактивный неймспейс):
-  ctx agent <brief|start|phase|task|spec|pack|search|proposal|check|diff|finish|sync|audit>
+Для ИИ-агентов:
+  ctx agent --help        Неинтерактивный интерфейс команд для ИИ-агентов
 
-Дополнительные команды:
-  status, sync, search, spec, proposal, worktree, chat, tui, brief, pack, check, audit, agent
-Выполните "ctx --help" или "ctx agent --help", чтобы увидеть полный список флагов и подкоманд.
+Выполните "ctx --help", чтобы увидеть описание команд и флагов.
 `
 
 func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
@@ -951,6 +977,10 @@ func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	parser, err := kong.New(&cli,
 		kong.Name("ctx"),
 		kong.Description("CLI разработчика sdd-harness"),
+		kong.ConfigureHelp(kong.HelpOptions{
+			Compact:             true,
+			NoExpandSubcommands: true,
+		}),
 		kong.Writers(out, errOut),
 		kong.Exit(func(code int) {
 			exited = true

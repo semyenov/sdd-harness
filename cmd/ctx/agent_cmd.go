@@ -178,21 +178,7 @@ func (c *AgentSearchCmd) Run(cli *CLI) error {
 		fmt.Fprintln(cli.stdout(), string(raw))
 		return nil
 	}
-	if len(hits) == 0 {
-		fmt.Fprintln(cli.stdout(), "Совпадений не найдено.")
-		return nil
-	}
-	fmt.Fprintf(cli.stdout(), "Результаты поиска (%d):\n", len(hits))
-	for i, h := range hits {
-		snippet := strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " "))
-		if r := []rune(snippet); len(r) > 140 {
-			snippet = string(r[:137]) + "..."
-		}
-		fmt.Fprintf(cli.stdout(), "  %d. [%s] %s (%s)\n", i+1, h.Zone, h.Title, h.VikingURI)
-		if snippet != "" {
-			fmt.Fprintf(cli.stdout(), "     %s\n", snippet)
-		}
-	}
+	printCompactSearchHits(cli.stdout(), hits)
 	return nil
 }
 

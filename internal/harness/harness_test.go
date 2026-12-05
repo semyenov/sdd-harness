@@ -948,6 +948,8 @@ func TestPolicyBlocksGovernanceBypassCommands(t *testing.T) {
 		"./bin/ctx proposal approve p1 --sha abc",
 		"ctx proposal reject p1 --sha abc",
 		"ctx audit reconcile --reason auto",
+		"ctx approve p1 -y",
+		"./bin/ctx reject p1 reason",
 	}
 	for _, cmd := range blocked {
 		resp := pol.Evaluate(harness.ToolCheckInput{
@@ -1131,7 +1133,7 @@ func TestPolicyBlocksInteractiveTTYCtxCommandsAndRefreshClearsArchivedSpec(t *te
 	if err != nil {
 		t.Fatalf("NewPolicyEngine: %v", err)
 	}
-	for _, cmd := range []string{"ctx tui", "./bin/ctx go", "ctx chat --agent pigo", "ctx start demo --open"} {
+	for _, cmd := range []string{"ctx tui", "./bin/ctx go", "ctx chat --agent pigo", "ctx start demo --open", "ctx start demo -o", "ctx web"} {
 		resp := pol.Evaluate(harness.ToolCheckInput{
 			Phase:        contracts.PhaseImplement,
 			WorktreeRoot: root,

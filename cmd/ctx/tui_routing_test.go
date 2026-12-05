@@ -29,7 +29,7 @@ func TestTuiRoutingDefaultVsExplicitOpenTUIHasNoSilentFallback(t *testing.T) {
 	if !errors.Is(err, workbench.ErrNoTTY) {
 		t.Fatalf("expected ErrNoTTY for default ctx tui without Bun, got %v", err)
 	}
-	for _, want := range []string{"Быстрый старт:", "ctx next", "status, sync, search, spec, proposal, worktree, chat, tui"} {
+	for _, want := range []string{"Быстрый старт:", "ctx next", "ctx status", "ctx done", "ctx approve", "ctx agent --help"} {
 		if !strings.Contains(errOut.String(), want) {
 			t.Fatalf("expected %q in non-TTY ctx tui guidance:\n%s", want, errOut.String())
 		}
@@ -43,7 +43,7 @@ func TestTuiRoutingDefaultVsExplicitOpenTUIHasNoSilentFallback(t *testing.T) {
 	if !errors.Is(err, workbench.ErrNoTTY) {
 		t.Fatalf("expected ErrNoTTY for explicit ctx tui --opentui, got %v", err)
 	}
-	for _, want := range []string{"Быстрый старт:", "ctx next", "status, sync, search, spec, proposal, worktree, chat, tui"} {
+	for _, want := range []string{"Быстрый старт:", "ctx next", "ctx status", "ctx done", "ctx approve", "ctx agent --help"} {
 		if !strings.Contains(errOut.String(), want) {
 			t.Fatalf("expected %q in non-TTY ctx tui --opentui guidance:\n%s", want, errOut.String())
 		}
