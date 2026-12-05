@@ -1,0 +1,487 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+func (s *PGStore) nowUTC() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *PGStore) GetActorByID(ctx context.Context, id string) (*Actor, error) {
+	var a Actor
+	var role string
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, name, role, token_hash, active, created_at
+		FROM actors
+		WHERE id = $1
+	`, id).Scan(&a.ID, &a.Name, &role, &a.TokenHash, &a.Active, &a.CreatedAt)
+	if err != nil {
+		return nil, missing(err)
+	}
+	a.Role = contracts.Role(role)
+	return &a, nil
+}
+
+func (s *PGStore) ListActors(ctx context.Context) ([]Actor, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, role, token_hash, active, created_at
+		FROM actors
+		WHERE active = TRUE
+		ORDER BY id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Actor, 0)
+	for rows.Next() {
+		var a Actor
+		var role string
+		if err := rows.Scan(&a.ID, &a.Name, &role, &a.TokenHash, &a.Active, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		a.Role = contracts.Role(role)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func nullableText(v string) *string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func escapeLikePattern(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
+}
+
+func (s *PGStore) ensureActiveActorTx(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, actorID string) error {
+	var active bool
+	err := q.QueryRow(ctx, `SELECT active FROM actors WHERE id = $1`, actorID).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
+		return fmt.Errorf("assignee actor %q: %w", actorID, ErrNotFound)
+	}
+	return err
+}
+
+func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contracts.Task, error) {
+	idStr := strings.TrimSpace(in.ID)
+	var taskUUID uuid.UUID
+	var err error
+	if idStr == "" {
+		taskUUID = uuid.New()
+	} else {
+		taskUUID, err = uuid.Parse(idStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid task uuid: %w", err)
+		}
+	}
+	if assignee := strings.TrimSpace(in.AssigneeActorID); assignee != "" {
+		if err := s.ensureActiveActorTx(ctx, s.pool, assignee); err != nil {
+			return nil, err
+		}
+	}
+
+	status := in.Status
+	if status == "" {
+		status = contracts.TaskStatusTodo
+	}
+	phase := in.Phase
+	if phase == "" {
+		phase = contracts.PhaseSpec
+	}
+	uris := in.PinnedURIs
+	if uris == nil {
+		uris = []string{}
+	}
+	urisJSON, err := json.Marshal(uris)
+	if err != nil {
+		return nil, err
+	}
+	now := s.nowUTC()
+
+	_, err = s.pool.Exec(ctx, `
+		INSERT INTO tasks (
+			id, ticket_key, title, description, status, phase,
+			assignee_actor_id, created_by, spec_id, pinned_uris_json,
+			revision, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $11)
+	`,
+		taskUUID,
+		strings.TrimSpace(in.TicketKey),
+		strings.TrimSpace(in.Title),
+		in.Description,
+		string(status),
+		string(phase),
+		nullableText(in.AssigneeActorID),
+		in.CreatedBy,
+		nullableText(in.SpecID),
+		urisJSON,
+		now,
+	)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, ErrConflict
+		}
+		if isForeignKeyViolation(err) {
+			return nil, fmt.Errorf("referenced actor or spec: %w", ErrNotFound)
+		}
+		return nil, err
+	}
+	return s.GetTask(ctx, taskUUID.String())
+}
+
+const taskSelectBase = `
+	SELECT
+		t.id::text,
+		t.ticket_key,
+		t.title,
+		t.description,
+		t.status,
+		t.phase,
+		COALESCE(t.assignee_actor_id, ''),
+		t.created_by,
+		COALESCE(t.spec_id, ''),
+		COALESCE(sp.slug, ''),
+		t.pinned_uris_json,
+		(
+			SELECT COUNT(*)
+			FROM task_material_pins tp
+			JOIN materials m ON m.id = tp.material_id
+			WHERE tp.task_id = t.id
+			  AND m.exposure = 'active'
+			  AND m.zone IN ('confirmed', 'team')
+		) AS pins_count,
+		(
+			SELECT COUNT(*)
+			FROM proposals p
+			WHERE p.task_uuid = t.id
+		) AS proposals_count,
+		t.revision,
+		t.created_at,
+		t.updated_at
+	FROM tasks t
+	LEFT JOIN specs sp ON sp.id = t.spec_id
+`
+
+func scanTaskRow(scan func(dest ...any) error) (contracts.Task, error) {
+	var t contracts.Task
+	var status, phase string
+	var urisRaw []byte
+	err := scan(
+		&t.ID,
+		&t.TicketKey,
+		&t.Title,
+		&t.Description,
+		&status,
+		&phase,
+		&t.AssigneeActorID,
+		&t.CreatedBy,
+		&t.SpecID,
+		&t.SpecSlug,
+		&urisRaw,
+		&t.PinsCount,
+		&t.ProposalsCount,
+		&t.Revision,
+		&t.CreatedAt,
+		&t.UpdatedAt,
+	)
+	if err != nil {
+		return contracts.Task{}, err
+	}
+	t.Status = contracts.TaskStatus(status)
+	t.Phase = contracts.SDDPhase(phase)
+	if len(urisRaw) > 0 {
+		if err := json.Unmarshal(urisRaw, &t.PinnedURIs); err != nil {
+			return contracts.Task{}, err
+		}
+	}
+	if t.PinnedURIs == nil {
+		t.PinnedURIs = []string{}
+	}
+	return t, nil
+}
+
+func (s *PGStore) GetTask(ctx context.Context, id string) (*contracts.Task, error) {
+	taskUUID, err := uuid.Parse(id)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	row := s.pool.QueryRow(ctx, taskSelectBase+` WHERE t.id = $1`, taskUUID)
+	t, err := scanTaskRow(row.Scan)
+	if err != nil {
+		return nil, missing(err)
+	}
+	return &t, nil
+}
+
+func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts.Task, error) {
+	var where []string
+	var args []any
+	argIdx := 1
+
+	if filter.Status != "" {
+		where = append(where, fmt.Sprintf("t.status = $%d", argIdx))
+		args = append(args, string(filter.Status))
+		argIdx++
+	}
+	if filter.Phase != "" {
+		where = append(where, fmt.Sprintf("t.phase = $%d", argIdx))
+		args = append(args, string(filter.Phase))
+		argIdx++
+	}
+	if filter.AssigneeActorID != "" {
+		where = append(where, fmt.Sprintf("t.assignee_actor_id = $%d", argIdx))
+		args = append(args, filter.AssigneeActorID)
+		argIdx++
+	}
+	if filter.SpecID != "" {
+		where = append(where, fmt.Sprintf("t.spec_id = $%d", argIdx))
+		args = append(args, filter.SpecID)
+		argIdx++
+	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		pattern := "%" + escapeLikePattern(strings.ToLower(q)) + "%"
+		where = append(where, fmt.Sprintf("(lower(t.ticket_key) LIKE $%d ESCAPE '\\' OR lower(t.title) LIKE $%d ESCAPE '\\' OR lower(t.description) LIKE $%d ESCAPE '\\')", argIdx, argIdx, argIdx))
+		args = append(args, pattern)
+		argIdx++
+	}
+
+	query := taskSelectBase
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY t.updated_at DESC, t.id ASC"
+	if filter.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT $%d", argIdx)
+		args = append(args, filter.Limit)
+	}
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]contracts.Task, 0)
+	for rows.Next() {
+		t, err := scanTaskRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput) (*contracts.Task, error) {
+	taskUUID, err := uuid.Parse(id)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	if in.ExpectedRevision <= 0 {
+		return nil, ErrConflict
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var curRevision int64
+	var curTicket, curTitle, curDesc, curStatus, curPhase string
+	var curAssignee, curSpec sql.NullString
+	var curURIsRaw []byte
+	err = tx.QueryRow(ctx, `
+		SELECT ticket_key, title, description, status, phase, assignee_actor_id, spec_id, pinned_uris_json, revision
+		FROM tasks
+		WHERE id = $1
+		FOR UPDATE
+	`, taskUUID).Scan(&curTicket, &curTitle, &curDesc, &curStatus, &curPhase, &curAssignee, &curSpec, &curURIsRaw, &curRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if curRevision != in.ExpectedRevision {
+		return nil, ErrConflict
+	}
+
+	if in.TicketKey != nil {
+		curTicket = strings.TrimSpace(*in.TicketKey)
+	}
+	if in.Title != nil {
+		curTitle = strings.TrimSpace(*in.Title)
+	}
+	if in.Description != nil {
+		curDesc = *in.Description
+	}
+	if in.Status != nil {
+		curStatus = string(*in.Status)
+	}
+	if in.Phase != nil {
+		curPhase = string(*in.Phase)
+	}
+	var assigneePtr *string
+	if in.AssigneeActorID != nil {
+		assigneePtr = nullableText(*in.AssigneeActorID)
+		if assigneePtr != nil {
+			if err := s.ensureActiveActorTx(ctx, tx, *assigneePtr); err != nil {
+				return nil, err
+			}
+		}
+	} else if curAssignee.Valid {
+		v := curAssignee.String
+		assigneePtr = &v
+	}
+	var specPtr *string
+	if in.SpecID != nil {
+		specPtr = nullableText(*in.SpecID)
+	} else if curSpec.Valid {
+		v := curSpec.String
+		specPtr = &v
+	}
+	urisRaw := curURIsRaw
+	if in.PinnedURIs != nil {
+		uris := *in.PinnedURIs
+		if uris == nil {
+			uris = []string{}
+		}
+		urisRaw, err = json.Marshal(uris)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	now := s.nowUTC()
+	_, err = tx.Exec(ctx, `
+		UPDATE tasks
+		SET ticket_key = $2,
+		    title = $3,
+		    description = $4,
+		    status = $5,
+		    phase = $6,
+		    assignee_actor_id = $7,
+		    spec_id = $8,
+		    pinned_uris_json = $9,
+		    revision = revision + 1,
+		    updated_at = $10
+		WHERE id = $1
+	`, taskUUID, curTicket, curTitle, curDesc, curStatus, curPhase, assigneePtr, specPtr, urisRaw, now)
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			return nil, fmt.Errorf("referenced actor or spec: %w", ErrNotFound)
+		}
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetTask(ctx, taskUUID.String())
+}
+
+func (s *PGStore) CreateWebSession(ctx context.Context, session contracts.WebSession, sessionTokenHash string) error {
+	if session.ID == "" {
+		session.ID = uuid.NewString()
+	}
+	now := s.nowUTC()
+	if session.CreatedAt.IsZero() {
+		session.CreatedAt = now
+	}
+	if session.LastSeenAt.IsZero() {
+		session.LastSeenAt = now
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO web_sessions (id, session_token_hash, csrf_token, actor_id, expires_at, created_at, last_seen_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, session.ID, sessionTokenHash, session.CSRFToken, session.ActorID, session.ExpiresAt, session.CreatedAt, session.LastSeenAt)
+	if err != nil && isForeignKeyViolation(err) {
+		return fmt.Errorf("actor %q: %w", session.ActorID, ErrNotFound)
+	}
+	return err
+}
+
+func (s *PGStore) GetWebSessionByTokenHash(ctx context.Context, sessionTokenHash string) (*contracts.WebSession, *Actor, error) {
+	now := s.nowUTC()
+	var sess contracts.WebSession
+	var a Actor
+	var role string
+	err := s.pool.QueryRow(ctx, `
+		SELECT
+			ws.id, ws.actor_id, ws.csrf_token, ws.expires_at, ws.created_at, ws.last_seen_at,
+			a.id, a.name, a.role, a.token_hash, a.active, a.created_at
+		FROM web_sessions ws
+		JOIN actors a ON a.id = ws.actor_id
+		WHERE ws.session_token_hash = $1
+		  AND ws.expires_at > $2
+		  AND a.active = TRUE
+	`, sessionTokenHash, now).Scan(
+		&sess.ID, &sess.ActorID, &sess.CSRFToken, &sess.ExpiresAt, &sess.CreatedAt, &sess.LastSeenAt,
+		&a.ID, &a.Name, &role, &a.TokenHash, &a.Active, &a.CreatedAt,
+	)
+	if err != nil {
+		return nil, nil, missing(err)
+	}
+	a.Role = contracts.Role(role)
+	return &sess, &a, nil
+}
+
+func (s *PGStore) TouchWebSession(ctx context.Context, id string, seenAt time.Time) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE web_sessions SET last_seen_at = $2 WHERE id = $1
+	`, id, seenAt.UTC())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *PGStore) DeleteWebSession(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM web_sessions WHERE id = $1`, id)
+	return err
+}
+
+func (s *PGStore) DeleteExpiredWebSessions(ctx context.Context, before time.Time) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM web_sessions WHERE expires_at <= $1`, before.UTC())
+	return err
+}

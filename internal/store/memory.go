@@ -42,6 +42,10 @@ type MemoryStore struct {
 	snapshots        map[string]*memRecoverySnapshot
 	activePins       map[string]int64 // pinID -> cursor
 	nextPinID        int64
+
+	// Командные задачи и браузерные сессии
+	tasks       map[string]contracts.Task
+	webSessions map[string]memWebSession // ключ -- id сессии
 }
 
 // NewMemoryStore создает пустой MemoryStore.
@@ -63,6 +67,8 @@ func NewMemoryStore() *MemoryStore {
 		streamEpoch:      "e1",
 		snapshots:        make(map[string]*memRecoverySnapshot),
 		activePins:       make(map[string]int64),
+		tasks:            make(map[string]contracts.Task),
+		webSessions:      make(map[string]memWebSession),
 	}
 }
 

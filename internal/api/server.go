@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,6 +39,9 @@ type Dependencies struct {
 	RecoveryPageSize    int
 	RecoveryLeaseTTL    time.Duration
 	RecoveryMaxLeaseTTL time.Duration
+	WebUI               fs.FS
+	WebSessionTTL       time.Duration
+	SecureCookies       bool
 }
 
 type actorCtxKey struct{}
@@ -71,31 +75,60 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		}}, nil
 	})
 
-	// Middleware аутентификации и RBAC для операций Huma под /api/.
+	// Middleware аутентификации, CSRF и RBAC для операций Huma под /api/.
 	humaAPI.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
 		path := ctx.URL().Path
+		method := ctx.Method()
 		if !strings.HasPrefix(path, "/api/") {
 			next(ctx)
 			return
 		}
-		actor, err := authenticateRequest(ctx.Context(), deps.Repo, ctx.Header("Authorization"), ctx.Header("X-Workspace-Token"))
-		if err != nil {
+		// Обмен bearer-токена на браузерную cookie-сессию -- публичный эндпоинт.
+		if path == "/api/v1/auth/session" && method == http.MethodPost {
+			next(ctx)
+			return
+		}
+		res, err := authenticateWithHeaders(
+			ctx.Context(),
+			deps.Repo,
+			ctx.Header("Authorization"),
+			ctx.Header("X-Workspace-Token"),
+			ctx.Header("Cookie"),
+		)
+		if err != nil || res == nil || res.Actor == nil {
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		method := ctx.Method()
-		if actor.Role == contracts.RoleViewer && method != http.MethodGet && method != http.MethodHead && ctx.URL().Path != "/api/v1/context/pack" {
+		if res.AuthMode == "cookie" && isMutatingMethod(method) {
+			if res.Session == nil || !constantTimeEqual(ctx.Header("X-CSRF-Token"), res.Session.CSRFToken) {
+				_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "invalid or missing csrf token")
+				return
+			}
+		}
+		if res.Actor.Role == contracts.RoleViewer &&
+			method != http.MethodGet &&
+			method != http.MethodHead &&
+			path != "/api/v1/context/pack" &&
+			!(path == "/api/v1/auth/session" && method == http.MethodDelete) {
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "viewer role is read-only")
 			return
 		}
-		next(huma.WithValue(ctx, actorCtxKey{}, actor))
+		hCtx := huma.WithValue(ctx, actorCtxKey{}, res.Actor)
+		hCtx = huma.WithValue(hCtx, authModeCtxKey{}, res.AuthMode)
+		if res.Session != nil {
+			hCtx = huma.WithValue(hCtx, sessionCtxKey{}, res.Session)
+		}
+		next(hCtx)
 	})
 
 	registerActorRoutes(humaAPI)
+	registerWebAuthAndActorsRoutes(humaAPI, deps)
+	registerTaskRoutes(humaAPI, deps)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)
 	registerContextPackRoutes(humaAPI, deps)
+	registerContextExplorerRoutes(humaAPI, deps)
 	registerOwnershipRoutes(humaAPI, deps)
 	registerProposalRoutes(humaAPI, deps)
 	registerSourceRoutes(humaAPI, deps)
@@ -117,6 +150,9 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		}
 		mcpHandler.ServeHTTP(w, req.WithContext(sddmcp.WithActor(req.Context(), actor)))
 	}))
+
+	// Опциональная раздача собранного Web SPA на одном origin без перехвата API/MCP/health.
+	registerWebStaticRoutes(r, deps.WebUI)
 
 	return r, humaAPI
 }
@@ -156,9 +192,11 @@ type HealthOutput struct {
 
 type MeOutput struct {
 	Body struct {
-		ID   string         `json:"id"`
-		Name string         `json:"name"`
-		Role contracts.Role `json:"role"`
+		ID        string         `json:"id"`
+		Name      string         `json:"name"`
+		Role      contracts.Role `json:"role"`
+		AuthMode  string         `json:"auth_mode,omitempty"`
+		CSRFToken string         `json:"csrf_token,omitempty"`
 	}
 }
 
@@ -177,6 +215,10 @@ func registerActorRoutes(api huma.API) {
 		out.Body.ID = a.ID
 		out.Body.Name = a.Name
 		out.Body.Role = a.Role
+		out.Body.AuthMode = authModeFromCtx(ctx)
+		if sess := sessionFromCtx(ctx); sess != nil {
+			out.Body.CSRFToken = sess.CSRFToken
+		}
 		return out, nil
 	})
 }
@@ -349,6 +391,9 @@ func registerContextPackRoutes(api huma.API, deps Dependencies) {
 		Summary:     "Assemble a deduplicated, budgeted task context pack (pinned + team decisions + FTS + OpenViking semantic)",
 	}, func(ctx context.Context, in *ContextPackInput) (*ContextPackOutput, error) {
 		pack, err := contextpack.Assemble(ctx, deps.Repo, deps.OV, in.Body)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("task not found")
+		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("assemble context pack failed", err)
 		}

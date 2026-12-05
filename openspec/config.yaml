@@ -2,7 +2,7 @@ schema: spec-driven
 
 context: |
   Проект: sdd-harness (Shared Team Context + Remote SDD Harness с хуками)
-  Язык: Go 1.26+ для сервисов, хуков и CLI. Бинарник harness-hook использует только стандартную библиотеку Go. Опциональный клиент представления OpenTUI в ui/opentui написан на TypeScript.
+  Язык: Go 1.26+ для сервисов, хуков и CLI. Бинарник harness-hook использует только стандартную библиотеку Go. Опциональные клиенты представления OpenTUI в ui/opentui и командный Web UI в ui/web написаны на TypeScript.
   API: Huma v2 (humachi + huma/v2/sse) с OpenAPI 3.1 и Streamable HTTP MCP (modelcontextprotocol/go-sdk)
   База данных: PostgreSQL 17 (pgvector/pgvector:pg17) с pgx/v5, sqlc, goose/v3, riverqueue/river, pg_trgm, Russian FTS, LISTEN/NOTIFY
   Движок контекста: volcengine/OpenViking (Docker, порт 1933, viking:// L0/L1/L2, Go SDK)

@@ -2,7 +2,7 @@ GO ?= go
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
 .DEFAULT_GOAL := tui
-.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test
+.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test web-install web-build web-test web-dev
 
 .PHONY: agent-status agent
 agent-status:
@@ -42,11 +42,11 @@ agent: agent-status
 	fi
 	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
 
-check: test spec-validate opentui-test
+check: test spec-validate opentui-test web-test
 
 test-postgres:
 	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN должен указывать на одноразовую базу данных PostgreSQL' >&2; exit 1)
-	$(GO) test -count=1 -run '^TestTaskCollaborationPostgres$$' ./internal/store
+	$(GO) test -count=1 -run '^Test(TaskCollaboration|TasksAndWebSessions)Postgres$$' ./internal/store
 
 tui: build
 	CONTROL_PLANE_URL=$${CONTROL_PLANE_URL:-http://127.0.0.1:8799} \
@@ -58,6 +58,18 @@ opentui-install:
 
 opentui-test: opentui-install
 	cd ui/opentui && bun run typecheck && bun test
+
+web-install:
+	cd ui/web && bun install --frozen-lockfile
+
+web-build: web-install
+	cd ui/web && bun run build
+
+web-test: web-install
+	cd ui/web && bun run typecheck && bun test
+
+web-dev: web-install
+	cd ui/web && VITE_API_TARGET=$${CONTROL_PLANE_URL:-http://127.0.0.1:8799} bun run dev
 
 tui-open: build opentui-install
 	./bin/ctx tui --opentui --repo .

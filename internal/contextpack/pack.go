@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
@@ -22,6 +23,7 @@ const (
 
 // Request задает входные параметры для гибридной сборки контекста задачи.
 type Request struct {
+	TaskID               string   `json:"task_id,omitempty"`
 	Query                string   `json:"query,omitempty"`
 	SpecSlug             string   `json:"spec_slug,omitempty"`
 	PinnedURIs           []string `json:"pinned_uris,omitempty"`
@@ -76,6 +78,26 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 	out := &Response{
 		Materials: make([]MaterialItem, 0),
 	}
+
+	var taskPinnedMaterials []store.PinnedMaterial
+	var combinedPinnedURIs []string
+	if taskID := strings.TrimSpace(req.TaskID); taskID != "" {
+		task, err := repo.GetTask(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(req.SpecSlug) == "" && task.SpecSlug != "" {
+			req.SpecSlug = task.SpecSlug
+		}
+		if strings.TrimSpace(req.Query) == "" {
+			req.Query = strings.TrimSpace(task.TicketKey + " " + task.Title)
+		}
+		if pins, err := repo.TaskPins(ctx, task.ID); err == nil {
+			taskPinnedMaterials = pins
+		}
+		combinedPinnedURIs = append(combinedPinnedURIs, task.PinnedURIs...)
+	}
+	combinedPinnedURIs = append(combinedPinnedURIs, req.PinnedURIs...)
 
 	var specURI string
 	if slug := strings.TrimSpace(req.SpecSlug); slug != "" {
@@ -144,11 +166,40 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		return true
 	}
 
-	// 1. Закрепленные URI (наивысший приоритет).
-	for _, u := range req.PinnedURIs {
+	// 1. Закрепленные материалы задачи (task_material_pins с точной закрепленной ревизией) и закрепленные URI.
+	for _, pin := range taskPinnedMaterials {
+		if m, ok := byID[pin.ID]; ok {
+			pinned := m
+			if pin.Body != "" {
+				pinned.BodyText = pin.Body
+			}
+			if pin.SHA != "" {
+				pinned.BlobSHA256 = pin.SHA
+			}
+			if pin.Version != "" {
+				pinned.SourceVersion = pin.Version
+			}
+			if pin.Title != "" {
+				pinned.Title = pin.Title
+			}
+			tryAdd(pinned, "pinned", 100.0)
+		}
+	}
+	for _, u := range combinedPinnedURIs {
 		u = strings.TrimSpace(u)
+		if u == "" {
+			continue
+		}
 		if m, ok := byURI[u]; ok {
 			tryAdd(m, "pinned", 100.0)
+			continue
+		}
+		// Если закреплен префикс каталога OpenViking, включаем активные материалы из этого поддерева.
+		prefix := strings.TrimRight(u, "/") + "/"
+		for _, m := range activeMats {
+			if strings.HasPrefix(m.VikingURI, prefix) {
+				tryAdd(m, "pinned", 100.0)
+			}
 		}
 	}
 
@@ -229,9 +280,21 @@ func truncateUTF8(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
 	}
-	b := []byte(s[:maxBytes])
-	for len(b) > 0 && (b[len(b)-1]&0xC0) == 0x80 {
-		b = b[:len(b)-1]
+	const suffix = "\n\n... (truncated to context budget)\n"
+	limit := maxBytes - len(suffix)
+	withSuffix := true
+	if limit <= 0 {
+		limit = maxBytes
+		withSuffix = false
 	}
-	return string(b) + "\n\n... (truncated to context budget)\n"
+	if limit > len(s) {
+		limit = len(s)
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	if withSuffix {
+		return s[:limit] + suffix
+	}
+	return s[:limit]
 }

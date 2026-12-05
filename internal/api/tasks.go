@@ -1,0 +1,333 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+type ListTasksInput struct {
+	Status   string `query:"status"`
+	Phase    string `query:"phase"`
+	Assignee string `query:"assignee"`
+	SpecID   string `query:"spec_id"`
+	Q        string `query:"q"`
+	Limit    int    `query:"limit" default:"100"`
+}
+
+type ListTasksOutput struct {
+	Body struct {
+		Tasks []contracts.Task `json:"tasks"`
+	}
+}
+
+type CreateTaskRequestInput struct {
+	Body struct {
+		TicketKey       string               `json:"ticket_key,omitempty"`
+		Title           string               `json:"title" minLength:"1"`
+		Description     string               `json:"description,omitempty"`
+		Status          contracts.TaskStatus `json:"status,omitempty"`
+		Phase           contracts.SDDPhase   `json:"phase,omitempty"`
+		AssigneeActorID string               `json:"assignee_actor_id,omitempty"`
+		SpecID          string               `json:"spec_id,omitempty"`
+		PinnedURIs      []string             `json:"pinned_uris,omitempty"`
+	}
+}
+
+type TaskOutput struct {
+	Body contracts.Task
+}
+
+type GetTaskInput struct {
+	ID string `path:"id" format:"uuid"`
+}
+
+type TaskDetailOutput struct {
+	Body struct {
+		Task       contracts.Task          `json:"task"`
+		Pins       []contracts.TaskPinDetail `json:"pins"`
+		Proposals  []store.ProposalRecord  `json:"proposals"`
+		Admissions []contracts.Admission   `json:"admissions"`
+	}
+}
+
+type PatchTaskInput struct {
+	ID   string `path:"id" format:"uuid"`
+	Body struct {
+		ExpectedRevision int64                 `json:"expected_revision" minimum:"1"`
+		TicketKey        *string               `json:"ticket_key,omitempty"`
+		Title            *string               `json:"title,omitempty"`
+		Description      *string               `json:"description,omitempty"`
+		Status           *contracts.TaskStatus `json:"status,omitempty"`
+		Phase            *contracts.SDDPhase   `json:"phase,omitempty"`
+		AssigneeActorID  *string               `json:"assignee_actor_id,omitempty"`
+		SpecID           *string               `json:"spec_id,omitempty"`
+		PinnedURIs       *[]string             `json:"pinned_uris,omitempty"`
+	}
+}
+
+func validateTaskPinnedURIs(uris []string) ([]string, error) {
+	if len(uris) == 0 {
+		return []string{}, nil
+	}
+	seen := make(map[string]struct{}, len(uris))
+	out := make([]string, 0, len(uris))
+	for _, raw := range uris {
+		clean, err := openviking.ValidateResourceURI(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid pinned_uri %q: %w", raw, err)
+		}
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		seen[clean] = struct{}{}
+		out = append(out, clean)
+	}
+	return out, nil
+}
+
+func registerTaskRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "list-tasks",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/tasks",
+		Summary:     "List team tasks with optional status, phase, assignee, spec, and search filters",
+	}, func(ctx context.Context, in *ListTasksInput) (*ListTasksOutput, error) {
+		limit := in.Limit
+		if limit <= 0 {
+			limit = 100
+		}
+		if limit > 500 {
+			limit = 500
+		}
+		filter := store.TaskFilter{
+			AssigneeActorID: strings.TrimSpace(in.Assignee),
+			SpecID:          strings.TrimSpace(in.SpecID),
+			Query:           strings.TrimSpace(in.Q),
+			Limit:           limit,
+		}
+		if s := strings.TrimSpace(in.Status); s != "" {
+			st := contracts.TaskStatus(s)
+			if !contracts.IsValidTaskStatus(st) {
+				return nil, huma.Error400BadRequest("invalid task status filter")
+			}
+			filter.Status = st
+		}
+		if p := strings.TrimSpace(in.Phase); p != "" {
+			ph := contracts.SDDPhase(p)
+			if !contracts.IsValidSDDPhase(ph) {
+				return nil, huma.Error400BadRequest("invalid SDD phase filter")
+			}
+			filter.Phase = ph
+		}
+		tasks, err := deps.Repo.ListTasks(ctx, filter)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list tasks failed", err)
+		}
+		out := &ListTasksOutput{}
+		out.Body.Tasks = tasks
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "create-task",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/tasks",
+		Summary:     "Create a new team task bound to optional spec and viking://resources/ URIs",
+	}, func(ctx context.Context, in *CreateTaskRequestInput) (*TaskOutput, error) {
+		actor := actorFromCtx(ctx)
+		title := strings.TrimSpace(in.Body.Title)
+		if title == "" {
+			return nil, huma.Error422UnprocessableEntity("task title is required")
+		}
+		status := in.Body.Status
+		if status == "" {
+			status = contracts.TaskStatusTodo
+		} else if !contracts.IsValidTaskStatus(status) {
+			return nil, huma.Error422UnprocessableEntity("invalid task status")
+		}
+		phase := in.Body.Phase
+		if phase == "" {
+			phase = contracts.PhaseSpec
+		} else if !contracts.IsValidSDDPhase(phase) {
+			return nil, huma.Error422UnprocessableEntity("invalid SDD phase")
+		}
+		pinnedURIs, err := validateTaskPinnedURIs(in.Body.PinnedURIs)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
+
+		created, err := deps.Repo.CreateTask(ctx, store.CreateTaskInput{
+			TicketKey:       strings.TrimSpace(in.Body.TicketKey),
+			Title:           title,
+			Description:     in.Body.Description,
+			Status:          status,
+			Phase:           phase,
+			AssigneeActorID: strings.TrimSpace(in.Body.AssigneeActorID),
+			CreatedBy:       actor.ID,
+			SpecID:          strings.TrimSpace(in.Body.SpecID),
+			PinnedURIs:      pinnedURIs,
+		})
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		if errors.Is(err, store.ErrConflict) {
+			return nil, huma.Error409Conflict("task already exists")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("create task failed", err)
+		}
+
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventTaskCreated,
+			EntityID: created.ID,
+			SpecID:   created.SpecID,
+			Revision: created.Revision,
+			Summary:  fmt.Sprintf("Task %q created by %s", created.Title, actor.ID),
+			Payload: map[string]any{
+				"task_id":    created.ID,
+				"ticket_key": created.TicketKey,
+				"status":     created.Status,
+				"phase":      created.Phase,
+			},
+		})
+		return &TaskOutput{Body: *created}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-task",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/tasks/{id}",
+		Summary:     "Get full task card including pinned materials, linked proposals, and spec admissions",
+	}, func(ctx context.Context, in *GetTaskInput) (*TaskDetailOutput, error) {
+		task, err := deps.Repo.GetTask(ctx, in.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("task not found")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get task failed", err)
+		}
+
+		rawPins, err := deps.Repo.TaskPins(ctx, task.ID)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get task pins failed", err)
+		}
+		pinDetails := make([]contracts.TaskPinDetail, 0, len(rawPins))
+		for _, p := range rawPins {
+			detail := contracts.TaskPinDetail{
+				MaterialID:    p.ID,
+				Title:         p.Title,
+				PinnedSHA256:  p.SHA,
+				LatestSHA256:  p.LatestSHA,
+				Outdated:      p.LatestSHA != "" && p.LatestSHA != p.SHA,
+				SourceVersion: p.Version,
+			}
+			if mat, err := deps.Repo.GetMaterial(ctx, p.ID); err == nil {
+				detail.VikingURI = mat.VikingURI
+				detail.Zone = mat.Zone
+				if detail.Title == "" {
+					detail.Title = mat.Title
+				}
+			}
+			pinDetails = append(pinDetails, detail)
+		}
+
+		allProposals, err := deps.Repo.ListProposals(ctx, "")
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list task proposals failed", err)
+		}
+		linkedProposals := make([]store.ProposalRecord, 0)
+		for _, prop := range allProposals {
+			if prop.TaskUUID == task.ID {
+				linkedProposals = append(linkedProposals, prop)
+			}
+		}
+
+		admissions := make([]contracts.Admission, 0)
+		if task.SpecID != "" {
+			if adms, err := deps.Repo.ListAdmissions(ctx, task.SpecID, 20); err == nil {
+				admissions = adms
+			}
+		}
+
+		out := &TaskDetailOutput{}
+		out.Body.Task = *task
+		out.Body.Pins = pinDetails
+		out.Body.Proposals = linkedProposals
+		out.Body.Admissions = admissions
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "patch-task",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/tasks/{id}",
+		Summary:     "Update task fields using optimistic concurrency (expected_revision)",
+	}, func(ctx context.Context, in *PatchTaskInput) (*TaskOutput, error) {
+		actor := actorFromCtx(ctx)
+		if in.Body.Title != nil && strings.TrimSpace(*in.Body.Title) == "" {
+			return nil, huma.Error422UnprocessableEntity("task title cannot be empty")
+		}
+		if in.Body.Status != nil && !contracts.IsValidTaskStatus(*in.Body.Status) {
+			return nil, huma.Error422UnprocessableEntity("invalid task status")
+		}
+		if in.Body.Phase != nil && !contracts.IsValidSDDPhase(*in.Body.Phase) {
+			return nil, huma.Error422UnprocessableEntity("invalid SDD phase")
+		}
+		var cleanURIs *[]string
+		if in.Body.PinnedURIs != nil {
+			validated, err := validateTaskPinnedURIs(*in.Body.PinnedURIs)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			cleanURIs = &validated
+		}
+
+		updated, err := deps.Repo.UpdateTask(ctx, in.ID, store.UpdateTaskInput{
+			ExpectedRevision: in.Body.ExpectedRevision,
+			TicketKey:        in.Body.TicketKey,
+			Title:            in.Body.Title,
+			Description:      in.Body.Description,
+			Status:           in.Body.Status,
+			Phase:            in.Body.Phase,
+			AssigneeActorID:  in.Body.AssigneeActorID,
+			SpecID:           in.Body.SpecID,
+			PinnedURIs:       cleanURIs,
+		})
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		if errors.Is(err, store.ErrConflict) {
+			curRev := int64(0)
+			if cur, getErr := deps.Repo.GetTask(ctx, in.ID); getErr == nil {
+				curRev = cur.Revision
+			}
+			return nil, huma.Error409Conflict(fmt.Sprintf("task revision conflict: current revision is %d", curRev))
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("update task failed", err)
+		}
+
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventTaskUpdated,
+			EntityID: updated.ID,
+			SpecID:   updated.SpecID,
+			Revision: updated.Revision,
+			Summary:  fmt.Sprintf("Task %q updated to %s (%s) by %s", updated.Title, updated.Status, updated.Phase, actor.ID),
+			Payload: map[string]any{
+				"task_id":  updated.ID,
+				"status":   updated.Status,
+				"phase":    updated.Phase,
+				"revision": updated.Revision,
+			},
+		})
+		return &TaskOutput{Body: *updated}, nil
+	})
+}

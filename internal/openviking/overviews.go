@@ -116,8 +116,8 @@ func PublishDirectoryOverviews(ctx context.Context, pub Publisher, entries []Dir
 			dirURI = prefix + dir
 		}
 
-		abstract := buildDirectoryAbstract(dir, len(files), subs)
-		overview := buildDirectoryOverview(dirURI, dir, files, subs)
+		abstract := BuildDirectoryAbstract(dir, len(files), subs)
+		overview := BuildDirectoryOverview(dirURI, dir, files, subs)
 
 		if err := pub.PutResource(ctx, dirURI+"/.abstract.md", "", abstract, nil); err != nil {
 			return err
@@ -129,7 +129,8 @@ func PublishDirectoryOverviews(ctx context.Context, pub Publisher, entries []Dir
 	return nil
 }
 
-func buildDirectoryAbstract(dir string, fileCount int, subdirs []string) string {
+// BuildDirectoryAbstract формирует детерминированную L0-сводку каталога viking://resources.
+func BuildDirectoryAbstract(dir string, fileCount int, subdirs []string) string {
 	switch dir {
 	case "":
 		return fmt.Sprintf("Shared SDD Harness team context root (%d sections: %s).", len(subdirs), strings.Join(subdirs, ", "))
@@ -154,14 +155,15 @@ func buildDirectoryAbstract(dir string, fileCount int, subdirs []string) string 
 	}
 }
 
-func buildDirectoryOverview(dirURI, dir string, files []DirectoryEntry, subdirs []string) string {
+// BuildDirectoryOverview формирует детерминированный L1-обзор каталога viking://resources.
+func BuildDirectoryOverview(dirURI, dir string, files []DirectoryEntry, subdirs []string) string {
 	var b strings.Builder
 	heading := dir
 	if heading == "" {
 		heading = "Shared Team Context (viking://resources)"
 	}
 	fmt.Fprintf(&b, "# %s\n\n", heading)
-	fmt.Fprintf(&b, "%s\n\n", buildDirectoryAbstract(dir, len(files), subdirs))
+	fmt.Fprintf(&b, "%s\n\n", BuildDirectoryAbstract(dir, len(files), subdirs))
 
 	if len(subdirs) > 0 {
 		b.WriteString("## Subdirectories\n\n")

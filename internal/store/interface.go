@@ -132,6 +132,43 @@ type AuditFilter struct {
 	Limit     int
 }
 
+// TaskFilter фильтрует список командных задач.
+type TaskFilter struct {
+	Status          contracts.TaskStatus
+	Phase           contracts.SDDPhase
+	AssigneeActorID string
+	SpecID          string
+	Query           string
+	Limit           int
+}
+
+// CreateTaskInput описывает параметры создания командной задачи.
+type CreateTaskInput struct {
+	ID              string
+	TicketKey       string
+	Title           string
+	Description     string
+	Status          contracts.TaskStatus
+	Phase           contracts.SDDPhase
+	AssigneeActorID string
+	CreatedBy       string
+	SpecID          string
+	PinnedURIs      []string
+}
+
+// UpdateTaskInput описывает частичное обновление командной задачи с оптимистичной блокировкой.
+type UpdateTaskInput struct {
+	ExpectedRevision int64
+	TicketKey        *string
+	Title            *string
+	Description      *string
+	Status           *contracts.TaskStatus
+	Phase            *contracts.SDDPhase
+	AssigneeActorID  *string
+	SpecID           *string
+	PinnedURIs       *[]string
+}
+
 // Repository определяет все операции персистентности, необходимые control-plane.
 type Repository interface {
 	TaskPins(context.Context, string) ([]PinnedMaterial, error)
@@ -139,7 +176,9 @@ type Repository interface {
 	Ping(ctx context.Context) error
 
 	UpsertActor(ctx context.Context, actor Actor) error
+	GetActorByID(ctx context.Context, id string) (*Actor, error)
 	GetActorByTokenHash(ctx context.Context, tokenHash string) (*Actor, error)
+	ListActors(ctx context.Context) ([]Actor, error)
 
 	UpsertSource(ctx context.Context, src Source) error
 	GetSourceByName(ctx context.Context, name string) (*Source, error)
@@ -174,6 +213,17 @@ type Repository interface {
 
 	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error
 	ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error)
+
+	CreateTask(ctx context.Context, in CreateTaskInput) (*contracts.Task, error)
+	GetTask(ctx context.Context, id string) (*contracts.Task, error)
+	ListTasks(ctx context.Context, filter TaskFilter) ([]contracts.Task, error)
+	UpdateTask(ctx context.Context, id string, in UpdateTaskInput) (*contracts.Task, error)
+
+	CreateWebSession(ctx context.Context, session contracts.WebSession, sessionTokenHash string) error
+	GetWebSessionByTokenHash(ctx context.Context, sessionTokenHash string) (*contracts.WebSession, *Actor, error)
+	TouchWebSession(ctx context.Context, id string, seenAt time.Time) error
+	DeleteWebSession(ctx context.Context, id string) error
+	DeleteExpiredWebSessions(ctx context.Context, before time.Time) error
 }
 
 // HashToken детерминированно хеширует bearer-токен в SHA-256 hex.

@@ -75,7 +75,91 @@ const (
 	EventProposalCreated   EventKind = "proposal.created"
 	EventProposalRejected  EventKind = "proposal.rejected"
 	EventAdmissionRecorded EventKind = "admission.recorded"
+	EventTaskCreated       EventKind = "task.created"
+	EventTaskUpdated       EventKind = "task.updated"
+	EventTaskPinsUpdated   EventKind = "task.pins_updated"
 )
+
+// TaskStatus определяет жизненный цикл командной задачи в control-plane.
+type TaskStatus string
+
+const (
+	TaskStatusTodo       TaskStatus = "todo"
+	TaskStatusInProgress TaskStatus = "in_progress"
+	TaskStatusInReview   TaskStatus = "in_review"
+	TaskStatusDone       TaskStatus = "done"
+	TaskStatusArchived   TaskStatus = "archived"
+)
+
+// IsValidTaskStatus проверяет допустимость статуса задачи.
+func IsValidTaskStatus(s TaskStatus) bool {
+	switch s {
+	case TaskStatusTodo, TaskStatusInProgress, TaskStatusInReview, TaskStatusDone, TaskStatusArchived:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidSDDPhase проверяет допустимость SDD-фазы.
+func IsValidSDDPhase(p SDDPhase) bool {
+	switch p {
+	case PhaseSpec, PhaseImplement, PhaseReview:
+		return true
+	default:
+		return false
+	}
+}
+
+// PublicActor -- безопасное представление участника команды без хеша токена.
+type PublicActor struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Role   Role   `json:"role"`
+	Active bool   `json:"active"`
+}
+
+// Task представляет командную задачу в control-plane.
+type Task struct {
+	ID              string     `json:"id"`
+	TicketKey       string     `json:"ticket_key,omitempty"`
+	Title           string     `json:"title"`
+	Description     string     `json:"description"`
+	Status          TaskStatus `json:"status"`
+	Phase           SDDPhase   `json:"phase"`
+	AssigneeActorID string     `json:"assignee_actor_id,omitempty"`
+	CreatedBy       string     `json:"created_by"`
+	SpecID          string     `json:"spec_id,omitempty"`
+	SpecSlug        string     `json:"spec_slug,omitempty"`
+	PinnedURIs      []string   `json:"pinned_uris"`
+	PinsCount       int        `json:"pins_count"`
+	ProposalsCount  int        `json:"proposals_count"`
+	Revision        int64      `json:"revision"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// TaskPinDetail описывает закрепленный за задачей материал с признаком устаревания.
+type TaskPinDetail struct {
+	MaterialID    string      `json:"material_id"`
+	Title         string      `json:"title"`
+	VikingURI     string      `json:"viking_uri"`
+	Zone          ContextZone `json:"zone"`
+	PinnedSHA256  string      `json:"pinned_sha256"`
+	LatestSHA256  string      `json:"latest_sha256"`
+	Outdated      bool        `json:"outdated"`
+	SourceVersion string      `json:"source_version,omitempty"`
+}
+
+// WebSession описывает серверную браузерную сессию (сырой токен в структуре не хранится).
+type WebSession struct {
+	ID         string    `json:"id"`
+	ActorID    string    `json:"actor_id"`
+	CSRFToken  string    `json:"csrf_token"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
 
 // TOCEntry представляет заголовок Markdown, извлеченный для навигации L1.
 type TOCEntry struct {

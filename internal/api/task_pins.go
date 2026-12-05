@@ -3,7 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -39,6 +42,21 @@ func registerPinRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("cannot set task pin")
 		}
+		action := "pinned"
+		if in.Body.Next == "" {
+			action = "unpinned"
+		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventTaskPinsUpdated,
+			EntityID: in.Task,
+			Summary:  fmt.Sprintf("Material %s %s on task %s", in.ID, action, in.Task),
+			Payload: map[string]any{
+				"task_id":     in.Task,
+				"material_id": in.ID,
+				"action":      action,
+				"next_sha256": in.Body.Next,
+			},
+		})
 		return nil, nil
 	})
 }
