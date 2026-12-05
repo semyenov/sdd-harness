@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,9 +12,12 @@ import (
 	"runtime"
 	"strings"
 
+	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/sdd-harness/sdd-harness/internal/tui/inlinehelper"
 	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
 )
 
@@ -91,6 +95,7 @@ func (c *ApproveCmd) Run(cli *CLI) error {
 	}
 
 	target := strings.TrimSpace(c.Target)
+	isTTY := cli.isInteractiveTTY()
 	if target == "" {
 		if c.JSON {
 			raw, err := json.MarshalIndent(map[string]any{
@@ -107,20 +112,32 @@ func (c *ApproveCmd) Run(cli *CLI) error {
 			fmt.Fprintln(cli.stdout(), "Ожидающих утверждения предложений и спецификаций нет.")
 			return nil
 		}
-		if len(proposals) > 0 {
-			fmt.Fprintf(cli.stdout(), "Ожидающие предложения (%d):\n", len(proposals))
-			for _, p := range proposals {
-				fmt.Fprintf(cli.stdout(), "  - %s [%s, sha=%s] %s\n", shortID(p.ID), p.Kind, shortHex(p.BlobSHA256), p.Title)
+		if isTTY {
+			picked, cancelled, err := selectApprovalTargetHuh(cli, proposals, draftSpecs)
+			if err != nil {
+				return err
 			}
-		}
-		if len(draftSpecs) > 0 {
-			fmt.Fprintf(cli.stdout(), "Черновики спецификаций (%d):\n", len(draftSpecs))
-			for _, sp := range draftSpecs {
-				fmt.Fprintf(cli.stdout(), "  - %s [%s, rev=%d, sha=%s] %s\n", sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256), sp.Title)
+			if cancelled || strings.TrimSpace(picked) == "" {
+				fmt.Fprintln(cli.stdout(), "Отменено.")
+				return nil
 			}
+			target = picked
+		} else {
+			if len(proposals) > 0 {
+				fmt.Fprintf(cli.stdout(), "Ожидающие предложения (%d):\n", len(proposals))
+				for _, p := range proposals {
+					fmt.Fprintf(cli.stdout(), "  - %s [%s, sha=%s] %s\n", shortID(p.ID), p.Kind, shortHex(p.BlobSHA256), p.Title)
+				}
+			}
+			if len(draftSpecs) > 0 {
+				fmt.Fprintf(cli.stdout(), "Черновики спецификаций (%d):\n", len(draftSpecs))
+				for _, sp := range draftSpecs {
+					fmt.Fprintf(cli.stdout(), "  - %s [%s, rev=%d, sha=%s] %s\n", sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256), sp.Title)
+				}
+			}
+			fmt.Fprintln(cli.stdout(), "Утвердить: ctx approve <id-или-slug> | Отклонить: ctx reject <id> [причина]")
+			return nil
 		}
-		fmt.Fprintln(cli.stdout(), "Утвердить: ctx approve <id-или-slug> | Отклонить: ctx reject <id> [причина]")
-		return nil
 	}
 
 	// Сначала пробуем найти среди ожидающих предложений по точному ID или уникальному префиксу.
@@ -131,11 +148,9 @@ func (c *ApproveCmd) Run(cli *CLI) error {
 	if matchedProp {
 		fmt.Fprintf(cli.stdout(), "Предложение: %s (%s)\n", prop.Title, prop.ID)
 		fmt.Fprintf(cli.stdout(), "Тип: %s | SHA-256: %s\n", prop.Kind, shortHex(prop.BlobSHA256))
-		if preview := truncateRunes(strings.TrimSpace(prop.BodyText), 500); preview != "" {
-			fmt.Fprintf(cli.stdout(), "---\n%s\n---\n", preview)
-		}
+		printPreviewBody(cli, prop.BodyText, isTTY)
 		if !c.Yes {
-			ok, err := confirmAction(cli.stdin(), cli.stdout(), "Утвердить это предложение? [y/N]: ")
+			ok, err := confirmInteractiveOrText(cli, "Утвердить это предложение?", "Утвердить", "Отмена", isTTY)
 			if err != nil {
 				return err
 			}
@@ -169,11 +184,9 @@ func (c *ApproveCmd) Run(cli *CLI) error {
 			}
 			fmt.Fprintf(cli.stdout(), "Спецификация: %s (%s)\n", fullSpec.Title, fullSpec.Slug)
 			fmt.Fprintf(cli.stdout(), "Ревизия: %d | SHA-256: %s\n", fullSpec.Revision, shortHex(fullSpec.CurrentSHA256))
-			if preview := truncateRunes(strings.TrimSpace(fullSpec.BodyText), 500); preview != "" {
-				fmt.Fprintf(cli.stdout(), "---\n%s\n---\n", preview)
-			}
+			printPreviewBody(cli, fullSpec.BodyText, isTTY)
 			if !c.Yes {
-				ok, err := confirmAction(cli.stdin(), cli.stdout(), "Утвердить эту спецификацию? [y/N]: ")
+				ok, err := confirmInteractiveOrText(cli, "Утвердить эту спецификацию?", "Утвердить", "Отмена", isTTY)
 				if err != nil {
 					return err
 				}
@@ -225,7 +238,7 @@ func (c *RejectCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Предложение: %s (%s) | SHA-256: %s\n", prop.Title, prop.ID, shortHex(prop.BlobSHA256))
 	if !c.Yes {
-		confirmed, err := confirmAction(cli.stdin(), cli.stdout(), "Отклонить это предложение? [y/N]: ")
+		confirmed, err := confirmInteractiveOrText(cli, "Отклонить это предложение?", "Отклонить", "Отмена", cli.isInteractiveTTY())
 		if err != nil {
 			return err
 		}
@@ -287,6 +300,92 @@ func (cli *CLI) stdin() io.Reader {
 		return cli.in
 	}
 	return os.Stdin
+}
+
+func (cli *CLI) isInteractiveTTY() bool {
+	inFile := cli.in
+	if inFile == nil {
+		inFile = os.Stdin
+	}
+	outFile, ok := cli.stdout().(*os.File)
+	if !ok || outFile == nil {
+		return false
+	}
+	return workbench.IsTerminal(inFile) && workbench.IsTerminal(outFile)
+}
+
+func selectApprovalTargetHuh(cli *CLI, proposals []store.ProposalRecord, specs []store.SpecRecord) (string, bool, error) {
+	opts := make([]huh.Option[string], 0, len(proposals)+len(specs))
+	for _, p := range proposals {
+		label := fmt.Sprintf("%s [%s, sha=%s] %s", shortID(p.ID), p.Kind, shortHex(p.BlobSHA256), p.Title)
+		opts = append(opts, huh.NewOption(label, p.ID))
+	}
+	for _, sp := range specs {
+		label := fmt.Sprintf("%s [spec/%s, rev=%d, sha=%s] %s", sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256), sp.Title)
+		opts = append(opts, huh.NewOption(label, sp.Slug))
+	}
+	var selected string
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Выберите предложение или спецификацию для утверждения").
+				Options(opts...).
+				Value(&selected),
+		),
+	).WithInput(cli.stdin()).WithOutput(cli.stdout())
+	if err := form.Run(); err != nil {
+		if errors.Is(err, huh.ErrUserAborted) {
+			return "", true, nil
+		}
+		return "", false, err
+	}
+	return selected, false, nil
+}
+
+func printPreviewBody(cli *CLI, body string, isTTY bool) {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return
+	}
+	if isTTY {
+		hasDark := true
+		if outFile, ok := cli.stdout().(*os.File); ok && outFile != nil {
+			inFile := cli.in
+			if inFile == nil {
+				inFile = os.Stdin
+			}
+			hasDark = lipgloss.HasDarkBackground(inFile, outFile)
+		}
+		rendered := inlinehelper.RenderMarkdown(truncateRunes(trimmed, 1500), 84, hasDark)
+		_, _ = lipgloss.Fprintln(cli.stdout(), rendered)
+		return
+	}
+	if preview := truncateRunes(trimmed, 500); preview != "" {
+		fmt.Fprintf(cli.stdout(), "---\n%s\n---\n", preview)
+	}
+}
+
+func confirmInteractiveOrText(cli *CLI, title, affirmative, negative string, isTTY bool) (bool, error) {
+	if isTTY {
+		var ok bool
+		form := huh.NewForm(
+			huh.NewGroup(
+				huh.NewConfirm().
+					Title(title).
+					Affirmative(affirmative).
+					Negative(negative).
+					Value(&ok),
+			),
+		).WithInput(cli.stdin()).WithOutput(cli.stdout())
+		if err := form.Run(); err != nil {
+			if errors.Is(err, huh.ErrUserAborted) {
+				return false, nil
+			}
+			return false, err
+		}
+		return ok, nil
+	}
+	return confirmAction(cli.stdin(), cli.stdout(), title+" [y/N]: ")
 }
 
 func matchPendingProposal(proposals []store.ProposalRecord, target string) (store.ProposalRecord, bool, error) {

@@ -3,6 +3,7 @@ package inlinehelper
 import (
 	"encoding/json"
 	"errors"
+	"image/color"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -106,20 +107,50 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 		},
 	})
 
-	// 1. Первичная загрузка снимка (Init -> snapshotMsg).
-	cmd := m.Init()
-	if cmd == nil {
-		t.Fatal("expected Init cmd")
+	// 1. В состоянии загрузки виджет отдает AltScreen=false, ProgressBarIndeterminate и ProgramStateWorking.
+	busyView := m.View()
+	if busyView.AltScreen {
+		t.Fatalf("expected AltScreen=false while busy")
 	}
-	_, _ = m.Update(cmd())
+	if busyView.ProgressBar == nil || busyView.ProgressBar.State != tea.ProgressBarIndeterminate {
+		t.Fatalf("expected ProgressBarIndeterminate while busy, got %+v", busyView.ProgressBar)
+	}
+	if busyView.ProgramStatus == nil || busyView.ProgramStatus.State != tea.ProgramStateWorking {
+		t.Fatalf("expected ProgramStateWorking while busy, got %+v", busyView.ProgramStatus)
+	}
+
+	// Загружаем снимок состояния напрямую и проверяем реакцию на BackgroundColorMsg (светлый фон).
+	_, _ = m.Update(m.loadSnapshotCmd()())
+	_, _ = m.Update(tea.BackgroundColorMsg{Color: color.White})
+	if m.hasDark || m.theme.HasDark {
+		t.Fatalf("expected light theme after white BackgroundColorMsg, got hasDark=%v", m.hasDark)
+	}
 
 	v := m.View()
 	if v.AltScreen {
 		t.Fatalf("expected inline helper AltScreen=false, got true")
 	}
+	if v.ProgramStatus == nil || v.ProgramStatus.State != tea.ProgramStateIdle {
+		t.Fatalf("expected ProgramStateIdle when waiting, got %+v", v.ProgramStatus)
+	}
 	if !strings.Contains(v.Content, "control-plane: OK") || !strings.Contains(v.Content, "Запустить агента [pigo]") {
 		t.Fatalf("unexpected initial inline view:\n%s", v.Content)
 	}
+
+	// Переключение полной справки по '?'.
+	_, _ = m.Update(keyMsg('?'))
+	if !m.help.ShowAll {
+		t.Fatalf("expected help.ShowAll=true after '?'")
+	}
+	_, _ = m.Update(keyMsg('?'))
+
+	// Нативный курсор v.Cursor выставляется в режиме ввода (modeStart / modeSearch).
+	_, _ = m.executeMenuAction("search")
+	searchView := m.View()
+	if searchView.Cursor == nil {
+		t.Fatalf("expected real native View.Cursor in modeSearch, got nil")
+	}
+	_, _ = m.Update(specialKey(tea.KeyEsc))
 
 	// 2. Tab переключает агента pigo -> codex -> agy.
 	_, _ = m.Update(specialKey(tea.KeyTab))
@@ -127,7 +158,7 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 		t.Fatalf("expected agent=codex after Tab, got %q", m.agent)
 	}
 
-	// 3. Быстрое действие: Утвердить предложение -> возврат в меню (не выход!).
+	// 3. Быстрое действие: Утвердить предложение (glamour + viewport) -> возврат в меню (не выход!).
 	_, _ = m.executeMenuAction("approve")
 	if m.mode != modeApproveList {
 		t.Fatalf("expected modeApproveList, got %v", m.mode)
@@ -136,41 +167,45 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	if m.mode != modeApproveDetail {
 		t.Fatalf("expected modeApproveDetail, got %v", m.mode)
 	}
-	_, approveCmd := m.Update(keyMsg('a'))
-	if approveCmd == nil {
+	detailView := m.View()
+	if !strings.Contains(detailView.Content, "прокрутка") {
+		t.Fatalf("expected viewport scroll indicator in approve detail view:\n%s", detailView.Content)
+	}
+	_, _ = m.Update(specialKey(tea.KeyDown))
+	_, approveBatchCmd := m.Update(keyMsg('a'))
+	if approveBatchCmd == nil {
 		t.Fatal("expected approve cmd")
 	}
-	_, refreshCmd := m.Update(approveCmd())
+	_, followCmd := m.Update(m.approveItemCmd(reviewItem{ID: "p1111111-2222-3333-4444-555566667777", SHA: "sha-inline-1"})())
 	if approvedSHA != "sha-inline-1" {
 		t.Fatalf("expected approved expected_sha256=sha-inline-1, got %q", approvedSHA)
 	}
 	if m.quitting || m.mode != modeMenu {
 		t.Fatalf("expected inline helper to stay open in modeMenu after approve, quitting=%v mode=%v", m.quitting, m.mode)
 	}
-	if refreshCmd != nil {
-		_, _ = m.Update(refreshCmd())
+	if followCmd == nil {
+		t.Fatalf("expected follow-up batch cmd (tea.Println + refresh)")
 	}
+	_, _ = m.Update(m.loadSnapshotCmd()())
 
-	// 4. Быстрое действие: Sync -> остается в меню.
-	_, syncCmd := m.executeMenuAction("sync")
-	if syncCmd == nil {
+	// 4. Быстрое действие: Sync -> остается в меню и возвращает команду scrollback/refresh.
+	_, syncBatch := m.executeMenuAction("sync")
+	if syncBatch == nil {
 		t.Fatal("expected sync cmd")
 	}
-	_, refreshAfterSync := m.Update(syncCmd())
+	_, afterSyncCmd := m.Update(m.syncCmd()())
 	if syncCalls != 1 {
 		t.Fatalf("expected 1 sync call, got %d", syncCalls)
 	}
-	if m.quitting || m.mode != modeMenu {
-		t.Fatalf("expected helper to remain in menu after sync, quitting=%v mode=%v", m.quitting, m.mode)
+	if m.quitting || m.mode != modeMenu || afterSyncCmd == nil {
+		t.Fatalf("expected helper to remain in menu after sync with tea.Println+refresh, quitting=%v mode=%v", m.quitting, m.mode)
 	}
-	if refreshAfterSync != nil {
-		_, _ = m.Update(refreshAfterSync())
-	}
+	_, _ = m.Update(m.loadSnapshotCmd()())
 
-	// 5. Быстрое действие: Web Portal -> остается в меню и вызывает opener.
-	_, _ = m.executeMenuAction("web")
-	if openedURL != srv.URL+"/" || m.quitting {
-		t.Fatalf("expected Web Portal opened (%q) while staying in menu, got %q quitting=%v", srv.URL+"/", openedURL, m.quitting)
+	// 5. Быстрое действие: Web Portal -> остается в меню, вызывает opener и отдает tea.Println.
+	_, webCmd := m.executeMenuAction("web")
+	if openedURL != srv.URL+"/" || m.quitting || webCmd == nil {
+		t.Fatalf("expected Web Portal opened (%q) with scrollback cmd while staying in menu, got %q quitting=%v", srv.URL+"/", openedURL, m.quitting)
 	}
 
 	// 6. Запуск агента -> чистый выход с Result.LaunchAgent=true и правильным агентом/workDir.
@@ -185,6 +220,9 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	exitView := m.View()
 	if exitView.AltScreen || !strings.Contains(exitView.Content, "Запуск codex") {
 		t.Fatalf("unexpected exit handoff view: alt=%v content=%q", exitView.AltScreen, exitView.Content)
+	}
+	if exitView.ProgramStatus == nil || exitView.ProgramStatus.State != tea.ProgramStateDone {
+		t.Fatalf("expected ProgramStateDone on exit, got %+v", exitView.ProgramStatus)
 	}
 }
 

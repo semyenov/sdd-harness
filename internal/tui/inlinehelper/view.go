@@ -7,20 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/table"
 )
 
-var (
-	styleBrand   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
-	styleStrong  = lipgloss.NewStyle().Bold(true)
-	styleMuted   = lipgloss.NewStyle().Faint(true)
-	styleOK      = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
-	styleWarn    = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
-	styleErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
-	styleCursor  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14"))
-	styleSection = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15"))
-)
-
-// View рендерит компактный inline-виджет без захвата экрана (AltScreen=false).
+// View рендерит компактный inline-виджет Charm v2 без захвата экрана (AltScreen=false),
+// с нативным курсором, прогрессом и статусом вкладки терминала.
 func (m *Model) View() tea.View {
 	if m.quitting {
 		var out string
@@ -29,15 +20,17 @@ func (m *Model) View() tea.View {
 		}
 		v := tea.NewView(out)
 		v.AltScreen = false
+		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarNone, 0)
+		v.ProgramStatus = &tea.ProgramStatus{State: tea.ProgramStateDone}
 		return v
 	}
 
 	var b strings.Builder
 	m.renderHeader(&b)
-	m.renderNotice(&b)
 
+	var activeCursor *tea.Cursor
 	if m.busy {
-		b.WriteString("  " + styleWarn.Render(m.busyText) + "\n")
+		b.WriteString("  " + m.spinner.View() + " " + m.theme.Warn.Render(m.busyText) + "\n")
 	} else {
 		switch m.mode {
 		case modeMenu:
@@ -45,7 +38,7 @@ func (m *Model) View() tea.View {
 		case modeWorktrees:
 			m.renderWorktrees(&b)
 		case modeStart:
-			m.renderStart(&b)
+			activeCursor = m.renderStart(&b)
 		case modeStartDone:
 			m.renderStartDone(&b)
 		case modeApproveList:
@@ -55,29 +48,35 @@ func (m *Model) View() tea.View {
 		case modeDone:
 			m.renderDone(&b)
 		case modeSearch:
-			m.renderSearch(&b)
+			activeCursor = m.renderSearch(&b)
 		}
 	}
 
 	m.renderFooter(&b)
 	v := tea.NewView(b.String())
 	v.AltScreen = false
+	v.Cursor = activeCursor
+	if m.busy {
+		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarIndeterminate, 0)
+		v.ProgramStatus = &tea.ProgramStatus{State: tea.ProgramStateWorking, Message: m.busyText}
+	} else {
+		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarNone, 0)
+		v.ProgramStatus = &tea.ProgramStatus{State: tea.ProgramStateIdle}
+	}
 	return v
 }
 
 func (m *Model) renderHeader(b *strings.Builder) {
 	repoName := filepath.Base(m.workDir)
 	if m.brief == nil {
-		b.WriteString(fmt.Sprintf("%s  %s\n", styleBrand.Render("ctx"), styleMuted.Render(repoName)))
+		b.WriteString(fmt.Sprintf("%s  %s\n", m.theme.Brand.Render("ctx"), m.theme.Muted.Render(repoName)))
 		return
 	}
-	branch := m.brief.Branch
-	phase := m.brief.Phase
 	parts := []string{
-		styleBrand.Render("ctx"),
-		styleStrong.Render(repoName),
-		fmt.Sprintf("%s", branch),
-		fmt.Sprintf("phase=%s", phase),
+		m.theme.Brand.Render("ctx"),
+		m.theme.Strong.Render(repoName),
+		m.brief.Branch,
+		"phase=" + m.brief.Phase,
 	}
 	if active := m.activeChangeName(); active != "" {
 		changeTag := active
@@ -90,37 +89,21 @@ func (m *Model) renderHeader(b *strings.Builder) {
 		parts = append(parts, "change="+changeTag)
 	}
 	if m.brief.DirtyCount > 0 {
-		parts = append(parts, styleWarn.Render(fmt.Sprintf("dirty=%d", m.brief.DirtyCount)))
+		parts = append(parts, m.theme.Warn.Render(fmt.Sprintf("dirty=%d", m.brief.DirtyCount)))
 	}
 	b.WriteString(strings.Join(parts, "  ") + "\n")
 
 	var sub []string
 	if m.brief.ControlPlane.Reachable {
-		sub = append(sub, styleOK.Render("control-plane: OK"))
-		sub = append(sub, styleMuted.Render(m.portalURL()))
+		sub = append(sub, m.theme.OK.Render("control-plane: OK"))
+		sub = append(sub, m.theme.Muted.Render(m.portalURL()))
 	} else {
-		sub = append(sub, styleWarn.Render("control-plane: offline"))
+		sub = append(sub, m.theme.Warn.Render("control-plane: offline"))
 	}
 	if len(m.reviewItems) > 0 {
-		sub = append(sub, styleWarn.Render(fmt.Sprintf("на утверждении: %d", len(m.reviewItems))))
+		sub = append(sub, m.theme.Warn.Render(fmt.Sprintf("на утверждении: %d", len(m.reviewItems))))
 	}
 	b.WriteString("  " + strings.Join(sub, "  |  ") + "\n")
-}
-
-func (m *Model) renderNotice(b *strings.Builder) {
-	if m.notice == "" && len(m.detailLines) == 0 {
-		return
-	}
-	if m.notice != "" {
-		st := styleOK
-		if m.noticeIsErr {
-			st = styleErr
-		}
-		b.WriteString("  " + st.Render(m.notice) + "\n")
-	}
-	for _, line := range m.detailLines {
-		b.WriteString("    " + styleMuted.Render(truncateRunes(line, max(40, m.width-6))) + "\n")
-	}
 }
 
 func (m *Model) renderMenu(b *strings.Builder) {
@@ -129,53 +112,91 @@ func (m *Model) renderMenu(b *strings.Builder) {
 		prefix := "  "
 		label := fmt.Sprintf("%d. %s", i+1, act.Label)
 		if i == m.cursor {
-			prefix = styleCursor.Render("> ")
-			label = styleCursor.Render(label)
+			prefix = m.theme.Cursor.Render("> ")
+			label = m.theme.Cursor.Render(label)
 		}
 		hint := ""
 		if act.Hint != "" {
-			hint = "  " + styleMuted.Render(act.Hint)
+			hint = "  " + m.theme.Muted.Render(act.Hint)
 		}
 		b.WriteString(prefix + label + hint + "\n")
 	}
 }
 
 func (m *Model) renderWorktrees(b *strings.Builder) {
-	b.WriteString(styleSection.Render("Связанные задачи / worktree:") + "\n")
+	b.WriteString(m.theme.Section.Render("Связанные задачи / worktree:") + "\n")
 	if m.brief == nil {
 		return
 	}
+	rows := make([][]string, 0, len(m.brief.LinkedWorktrees))
 	for i, wt := range m.brief.LinkedWorktrees {
-		prefix := "  "
-		meta := fmt.Sprintf("[phase=%s", wt.Phase)
+		mark := " "
+		if i == m.cursor {
+			mark = ">"
+		}
+		taskCol := "-"
 		if wt.ChangeName != "" {
-			meta += ", " + wt.ChangeName
+			taskCol = wt.ChangeName
 			if wt.TotalTasks > 0 {
-				meta += fmt.Sprintf(" %d/%d", wt.DoneTasks, wt.TotalTasks)
+				taskCol = fmt.Sprintf("%s (%d/%d)", wt.ChangeName, wt.DoneTasks, wt.TotalTasks)
 			}
 		}
+		stateParts := []string{"phase=" + wt.Phase}
 		if wt.DirtyCount > 0 {
-			meta += fmt.Sprintf(", dirty=%d", wt.DirtyCount)
+			stateParts = append(stateParts, fmt.Sprintf("dirty=%d", wt.DirtyCount))
 		}
 		if wt.BehindMain > 0 {
-			meta += fmt.Sprintf(", behind=%d", wt.BehindMain)
+			stateParts = append(stateParts, fmt.Sprintf("behind=%d", wt.BehindMain))
 		}
-		meta += "]"
-		line := fmt.Sprintf("%s  %s", wt.Branch, styleMuted.Render(meta))
-		if i == m.cursor {
-			prefix = styleCursor.Render("> ")
-			line = styleCursor.Render(wt.Branch) + "  " + styleMuted.Render(meta)
-		}
-		b.WriteString(prefix + line + "\n")
+		rows = append(rows, []string{mark, wt.Branch, taskCol, strings.Join(stateParts, ", ")})
 	}
+	t := table.New().
+		BorderTop(false).
+		BorderBottom(false).
+		BorderLeft(false).
+		BorderRight(false).
+		BorderHeader(false).
+		BorderColumn(false).
+		BorderRow(false).
+		Rows(rows...).
+		StyleFunc(func(row, col int) lipgloss.Style {
+			st := lipgloss.NewStyle().PaddingRight(2)
+			if row == m.cursor {
+				if col <= 1 {
+					return st.Inherit(m.theme.Cursor)
+				}
+				return st.Inherit(m.theme.Strong)
+			}
+			if col == 3 {
+				return st.Inherit(m.theme.Muted)
+			}
+			return st
+		})
+	b.WriteString(t.Render() + "\n")
 }
 
-func (m *Model) renderStart(b *strings.Builder) {
-	b.WriteString(styleSection.Render("Новая фича (worktree + OpenSpec):") + "\n")
-	b.WriteString("  Название (slug): " + m.slugInput.View() + "\n")
-	if m.startStep >= 1 {
-		b.WriteString("  Цель (why):      " + m.whyInput.View() + "\n")
+func (m *Model) renderStart(b *strings.Builder) *tea.Cursor {
+	b.WriteString(m.theme.Section.Render("Новая фича (worktree + OpenSpec):") + "\n")
+	const slugPrefix = "  Название (slug): "
+	slugLineY := strings.Count(b.String(), "\n")
+	b.WriteString(slugPrefix + m.slugInput.View() + "\n")
+	if m.startStep == 0 {
+		if c := m.slugInput.Cursor(); c != nil {
+			c.Position.X += lipgloss.Width(slugPrefix)
+			c.Position.Y += slugLineY
+			return c
+		}
+		return nil
 	}
+	const whyPrefix = "  Цель (why):      "
+	whyLineY := strings.Count(b.String(), "\n")
+	b.WriteString(whyPrefix + m.whyInput.View() + "\n")
+	if c := m.whyInput.Cursor(); c != nil {
+		c.Position.X += lipgloss.Width(whyPrefix)
+		c.Position.Y += whyLineY
+		return c
+	}
+	return nil
 }
 
 func (m *Model) renderStartDone(b *strings.Builder) {
@@ -184,23 +205,49 @@ func (m *Model) renderStartDone(b *strings.Builder) {
 	}
 	b.WriteString(fmt.Sprintf("  Worktree: %s\n", m.createdFeat.WorktreeDir))
 	b.WriteString(fmt.Sprintf("  %s  %s\n",
-		styleCursor.Render(fmt.Sprintf("[Enter] Запустить %s в новом worktree", m.agent)),
-		styleMuted.Render("[Tab] агент  [Esc] вернуться в меню"),
+		m.theme.Cursor.Render(fmt.Sprintf("[Enter] Запустить %s в новом worktree", m.agent)),
+		m.theme.Muted.Render("[Tab] агент  [Esc] вернуться в меню"),
 	))
 }
 
 func (m *Model) renderApproveList(b *strings.Builder) {
-	b.WriteString(styleSection.Render("Ожидают утверждения:") + "\n")
+	b.WriteString(m.theme.Section.Render("Ожидают утверждения:") + "\n")
+	rows := make([][]string, 0, len(m.reviewItems))
 	for i, it := range m.reviewItems {
-		prefix := "  "
-		meta := fmt.Sprintf("[%s, sha=%s]", it.Kind, shortHex(it.SHA))
-		line := fmt.Sprintf("%s  %s  %s", it.ShortID, it.Title, styleMuted.Render(meta))
+		mark := " "
 		if i == m.cursor {
-			prefix = styleCursor.Render("> ")
-			line = styleCursor.Render(it.ShortID+"  "+it.Title) + "  " + styleMuted.Render(meta)
+			mark = ">"
 		}
-		b.WriteString(prefix + line + "\n")
+		rows = append(rows, []string{
+			mark,
+			it.ShortID,
+			truncateRunes(it.Title, 44),
+			fmt.Sprintf("[%s, sha=%s]", it.Kind, shortHex(it.SHA)),
+		})
 	}
+	t := table.New().
+		BorderTop(false).
+		BorderBottom(false).
+		BorderLeft(false).
+		BorderRight(false).
+		BorderHeader(false).
+		BorderColumn(false).
+		BorderRow(false).
+		Rows(rows...).
+		StyleFunc(func(row, col int) lipgloss.Style {
+			st := lipgloss.NewStyle().PaddingRight(2)
+			if row == m.cursor {
+				if col <= 2 {
+					return st.Inherit(m.theme.Cursor)
+				}
+				return st.Inherit(m.theme.Muted)
+			}
+			if col == 3 {
+				return st.Inherit(m.theme.Muted)
+			}
+			return st
+		})
+	b.WriteString(t.Render() + "\n")
 }
 
 func (m *Model) renderApproveDetail(b *strings.Builder) {
@@ -208,17 +255,18 @@ func (m *Model) renderApproveDetail(b *strings.Builder) {
 		return
 	}
 	it := m.selectedRev
-	b.WriteString(styleSection.Render(fmt.Sprintf("%s (%s)", it.Title, it.ShortID)) + "\n")
-	b.WriteString(fmt.Sprintf("  Тип: %s | SHA-256: %s\n", it.Kind, shortHex(it.SHA)))
-	if body := strings.TrimSpace(it.Body); body != "" {
-		for _, line := range strings.Split(truncateRunes(body, 320), "\n") {
-			b.WriteString("  " + styleMuted.Render(truncateRunes(line, max(40, m.width-4))) + "\n")
-		}
-	}
+	pct := int(m.previewVP.ScrollPercent() * 100)
+	b.WriteString(m.theme.Section.Render(fmt.Sprintf("%s (%s)", it.Title, it.ShortID)) + "\n")
+	b.WriteString(fmt.Sprintf("  Тип: %s | SHA-256: %s | %s\n",
+		it.Kind,
+		shortHex(it.SHA),
+		m.theme.Muted.Render(fmt.Sprintf("прокрутка %d%%", pct)),
+	))
+	b.WriteString(m.previewVP.View() + "\n")
 }
 
 func (m *Model) renderDone(b *strings.Builder) {
-	b.WriteString(styleSection.Render(fmt.Sprintf("Завершить фичу %s:", m.doneChange)) + "\n")
+	b.WriteString(m.theme.Section.Render(fmt.Sprintf("Завершить фичу %s:", m.doneChange)) + "\n")
 	opts := []string{
 		"1. Только архивировать и провалидировать OpenSpec",
 		"2. Слить в main, синхронизировать контекст и удалить worktree",
@@ -227,47 +275,34 @@ func (m *Model) renderDone(b *strings.Builder) {
 	for i, opt := range opts {
 		prefix := "  "
 		if i == m.cursor {
-			prefix = styleCursor.Render("> ")
-			opt = styleCursor.Render(opt)
+			prefix = m.theme.Cursor.Render("> ")
+			opt = m.theme.Cursor.Render(opt)
 		}
 		b.WriteString(prefix + opt + "\n")
 	}
 }
 
-func (m *Model) renderSearch(b *strings.Builder) {
-	b.WriteString(styleSection.Render("Поиск по командным материалам:") + "\n")
-	b.WriteString("  Запрос: " + m.searchInput.View() + "\n")
+func (m *Model) renderSearch(b *strings.Builder) *tea.Cursor {
+	b.WriteString(m.theme.Section.Render("Поиск по командным материалам:") + "\n")
+	const searchPrefix = "  Запрос: "
+	lineY := strings.Count(b.String(), "\n")
+	b.WriteString(searchPrefix + m.searchInput.View() + "\n")
 	for i, h := range m.searchHits {
-		b.WriteString(fmt.Sprintf("  %d. [%s] %s\n", i+1, h.Zone, styleStrong.Render(h.Title)))
+		b.WriteString(fmt.Sprintf("  %d. [%s] %s\n", i+1, h.Zone, m.theme.Strong.Render(h.Title)))
 		if snip := truncateRunes(strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " ")), max(40, m.width-8)); snip != "" {
-			b.WriteString("     " + styleMuted.Render(snip) + "\n")
+			b.WriteString("     " + m.theme.Muted.Render(snip) + "\n")
 		}
 	}
+	if c := m.searchInput.Cursor(); c != nil {
+		c.Position.X += lipgloss.Width(searchPrefix)
+		c.Position.Y += lineY
+		return c
+	}
+	return nil
 }
 
 func (m *Model) renderFooter(b *strings.Builder) {
-	var hint string
-	switch m.mode {
-	case modeMenu:
-		hint = "↑/↓ выбор  1-9 быстро  Enter выполнить  Tab агент  r обновить  q выход"
-	case modeWorktrees:
-		hint = fmt.Sprintf("↑/↓ выбор  Enter запустить %s  f фокус  Tab агент  Esc назад", m.agent)
-	case modeStart:
-		hint = "Enter далее  Esc отмена"
-	case modeStartDone:
-		hint = "Enter открыть агента  Tab агент  Esc в меню"
-	case modeApproveList:
-		hint = "↑/↓ выбор  Enter подробнее  Esc назад"
-	case modeApproveDetail:
-		if m.selectedRev != nil && !m.selectedRev.IsSpec {
-			hint = "a утвердить  r отклонить  Esc назад"
-		} else {
-			hint = "a утвердить  Esc назад"
-		}
-	case modeDone:
-		hint = "↑/↓ выбор  1-3 быстро  Enter выполнить  Esc назад"
-	case modeSearch:
-		hint = "Enter искать  Esc в меню"
-	}
-	b.WriteString(styleMuted.Render(hint) + "\n")
+	canReject := m.selectedRev != nil && !m.selectedRev.IsSpec
+	km := keyMapForMode(m.mode, m.agent, canReject)
+	b.WriteString(m.help.View(km) + "\n")
 }
