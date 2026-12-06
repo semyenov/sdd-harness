@@ -4,42 +4,52 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 // FinishChangeOptions задает параметры единой финализации изменения OpenSpec.
 type FinishChangeOptions struct {
-	WorktreeDir string
-	ChangeName  string
-	Merge       bool
-	Cleanup     bool
-	NoSync      bool
+	WorktreeDir   string
+	ChangeName    string
+	CommitMessage string
+	CommitPaths   []string
+	Merge         bool
+	Cleanup       bool
+	NoSync        bool
 }
 
 // FinishChangeResult суммирует выполненные этапы финализации изменения.
 type FinishChangeResult struct {
-	ArchiveDir     string `json:"archive_dir,omitempty"`
-	AlreadyArchive bool   `json:"already_archived"`
-	BindingCleared bool   `json:"binding_cleared"`
-	Merged         bool   `json:"merged"`
-	MergedInto     string `json:"merged_into,omitempty"`
-	Branch         string `json:"branch,omitempty"`
-	SyncTriggered  bool   `json:"sync_triggered"`
-	SyncError      string `json:"sync_error,omitempty"`
-	CleanedUp      bool   `json:"cleaned_up"`
+	ArchiveDir     string   `json:"archive_dir,omitempty"`
+	AlreadyArchive bool     `json:"already_archived"`
+	BindingCleared bool     `json:"binding_cleared"`
+	Committed      bool     `json:"committed"`
+	CommitSHA      string   `json:"commit_sha,omitempty"`
+	CommittedPaths []string `json:"committed_paths,omitempty"`
+	Merged         bool     `json:"merged"`
+	MergedInto     string   `json:"merged_into,omitempty"`
+	Branch         string   `json:"branch,omitempty"`
+	SyncTriggered  bool     `json:"sync_triggered"`
+	SyncError      string   `json:"sync_error,omitempty"`
+	CleanedUp      bool     `json:"cleaned_up"`
 }
 
 // FinishChange выполняет единый сценарий финализации изменения OpenSpec:
-// проверяет отсутствие неразрешенного LOCAL SPEC CHANGED, архивирует и валидирует OpenSpec
-// (если изменение еще не заархивировано), а при Merge=true безопасно сливает чистую ветку
-// в чистый основной worktree, запускает синхронизацию control-plane и обновление .context/,
+// проверяет отсутствие неразрешенного LOCAL SPEC CHANGED (в фазах implement и review),
+// архивирует и валидирует OpenSpec (если изменение еще не заархивировано),
+// при CommitMessage безопасно индексирует проверенные пути и создает коммит в ветке фичи,
+// а при Merge=true безопасно сливает чистую ветку в чистый основной worktree,
+// запускает синхронизацию control-plane и обновление .context/,
 // и при Cleanup=true удаляет чистый связанный worktree и слитую ветку.
 func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions) (*FinishChangeResult, error) {
 	dir := strings.TrimSpace(opts.WorktreeDir)
@@ -48,23 +58,92 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 	}
 	absDir := canonicalPath(dir)
 	change := strings.TrimSpace(opts.ChangeName)
-	if change == "" {
-		return nil, errors.New("change name is required")
+	if err := validateFinishChangeName(change); err != nil {
+		return nil, err
 	}
 
-	res := &FinishChangeResult{}
+	commitRequested := opts.CommitMessage != "" || len(opts.CommitPaths) > 0
+	commitMsg := strings.TrimSpace(opts.CommitMessage)
+	if len(opts.CommitPaths) > 0 && commitMsg == "" {
+		return nil, errors.New("флаг --path требует непустого сообщения коммита --commit")
+	}
+	if opts.CommitMessage != "" && commitMsg == "" {
+		return nil, errors.New("сообщение коммита --commit не должно быть пустым")
+	}
+
+	var explicitPaths []string
+	var currentBranch string
+	if commitRequested {
+		branch, err := GitCurrentBranch(ctx, absDir)
+		if err != nil || branch == "" || branch == "HEAD" || branch == "DETACHED" {
+			return nil, fmt.Errorf("невозможно создать коммит в detached HEAD в %s", absDir)
+		}
+		currentBranch = branch
+		validated, err := validateFinishCommitPaths(absDir, opts.CommitPaths)
+		if err != nil {
+			return nil, err
+		}
+		explicitPaths = validated
+	}
+
+	sess, sessErr := LoadSessionBinding(absDir)
+	if sessErr != nil && !os.IsNotExist(sessErr) {
+		return nil, fmt.Errorf("не удалось прочитать привязку сессии worktree %s: %w", absDir, sessErr)
+	}
+
 	activeDir := filepath.Join(absDir, "openspec", "changes", change)
 	_, statErr := os.Stat(activeDir)
-	if statErr == nil {
-		// Fail-closed: не архивировать при неразрешенном локальном расхождении спецификации.
-		if sess, err := LoadSessionBinding(absDir); err == nil && sess != nil &&
-			sess.Phase == contracts.PhaseImplement && sess.SpecID == "" &&
-			sess.SpecSlug == change && sess.SpecSHA256 != "" {
-			if _, liveSHA, ok := openspec.ChangeSpecBundle(absDir, change); ok && !strings.EqualFold(liveSHA, sess.SpecSHA256) {
-				return nil, fmt.Errorf("обнаружено неразрешенное изменение локальной спецификации %q (LOCAL SPEC CHANGED); сначала проверьте и переприкрепите через `ctx agent spec repin %s --dir %s`", change, change, absDir)
+	isActive := statErr == nil
+	if isActive {
+		if sess != nil {
+			if commitRequested && sess.Phase == contracts.PhaseSpec {
+				return nil, fmt.Errorf("нельзя коммитить через finish из фазы spec для незаархивированного изменения %q; утвердите спецификацию и переключите worktree в фазу implement или review", change)
+			}
+			// Fail-closed: не архивировать при неразрешенном локальном расхождении спецификации.
+			if (sess.Phase == contracts.PhaseImplement || sess.Phase == contracts.PhaseReview) &&
+				sess.SpecID == "" && sess.SpecSlug == change && sess.SpecSHA256 != "" {
+				if _, liveSHA, ok := openspec.ChangeSpecBundle(absDir, change); ok && !strings.EqualFold(liveSHA, sess.SpecSHA256) {
+					return nil, fmt.Errorf("обнаружено неразрешенное изменение локальной спецификации %q (LOCAL SPEC CHANGED); сначала проверьте и переприкрепите через `ctx agent spec repin %s --dir %s`", change, change, absDir)
+				}
 			}
 		}
+	} else if !(os.IsNotExist(statErr) && isArchivedLocalOpenSpec(absDir, change)) {
+		return nil, fmt.Errorf("изменение OpenSpec %q не найдено в %s", change, absDir)
+	}
 
+	var preflightDirty []GitFileStatus
+	if commitRequested || opts.Merge {
+		var err error
+		preflightDirty, err = GitStatus(ctx, absDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if !isActive && commitRequested {
+		if err := validateArchivedFinishCommitAllowed(ctx, absDir, change, sess, preflightDirty); err != nil {
+			return nil, err
+		}
+	}
+
+	var mergeTarget *finishMergeTarget
+	if opts.Merge {
+		var err error
+		mergeTarget, err = preflightFinishMergeTarget(ctx, absDir, currentBranch)
+		if err != nil {
+			return nil, err
+		}
+		currentBranch = mergeTarget.branch
+	}
+
+	if commitRequested {
+		if err := preflightFinishCommit(preflightDirty, explicitPaths, isActive, opts.Merge); err != nil {
+			return nil, err
+		}
+	}
+
+	res := &FinishChangeResult{Branch: currentBranch}
+	if isActive {
 		// Если будет слияние в main, синхронизируем control-plane после слияния, а не до него.
 		archRes, err := ArchiveChange(ctx, client, ArchiveChangeOptions{
 			WorktreeDir: absDir,
@@ -80,61 +159,47 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		res.SyncError = archRes.SyncError
 
 		if issues := openspec.ValidateAllActive(absDir); len(issues) > 0 {
-			return nil, fmt.Errorf("проверка OpenSpec после архивации завершилась с ошибками (%d): %s", len(issues), issues[0].String())
+			return res, fmt.Errorf("проверка OpenSpec после архивации завершилась с ошибками (%d): %s", len(issues), issues[0].String())
 		}
-	} else if os.IsNotExist(statErr) && isArchivedLocalOpenSpec(absDir, change) {
-		res.AlreadyArchive = true
 	} else {
-		return nil, fmt.Errorf("изменение OpenSpec %q не найдено в %s", change, absDir)
+		res.AlreadyArchive = true
+	}
+
+	if commitRequested {
+		committed, sha, paths, err := commitFinishChanges(ctx, absDir, commitMsg, explicitPaths, opts.Merge)
+		if err != nil {
+			return res, err
+		}
+		res.Committed = committed
+		res.CommitSHA = sha
+		res.CommittedPaths = paths
 	}
 
 	if !opts.Merge {
 		return res, nil
 	}
 
-	branch, err := GitCurrentBranch(ctx, absDir)
-	if err != nil || branch == "" || branch == "HEAD" || branch == "DETACHED" {
-		return nil, fmt.Errorf("невозможно слить detached HEAD в %s", absDir)
-	}
+	branch := mergeTarget.branch
+	mainRoot := mergeTarget.mainRoot
+	mainBranch := mergeTarget.mainBranch
 	res.Branch = branch
 
-	// Перед слиянием проверяем чистоту рабочего дерева фичи (игнорируя служебные untracked .context/ и .worktrees/).
+	// Перед слиянием проверяем чистоту рабочего дерева фичи (игнорируя служебные untracked артефакты harness).
 	if dirty, err := GitStatus(ctx, absDir); err != nil {
-		return nil, err
+		return res, err
 	} else if realDirty := filterUntrackedHarnessDirs(dirty); len(realDirty) > 0 {
-		return nil, fmt.Errorf("в worktree %s есть незакоммиченные файлы (%d); зафиксируйте изменения точным `git add`/`git commit` и повторите `ctx agent finish %s --dir %s --merge`", absDir, len(realDirty), change, absDir)
+		return res, fmt.Errorf("в worktree %s есть незакоммиченные файлы (%d); зафиксируйте их через `ctx agent finish %s --dir %s --commit \"<сообщение>\" --merge`", absDir, len(realDirty), change, absDir)
 	}
 
-	wts, err := ListWorktrees(ctx, absDir, "")
-	if err != nil {
-		return nil, err
-	}
-	var mainWT *WorktreeInfo
-	for i := range wts {
-		if wts[i].IsMain {
-			mainWT = &wts[i]
-			break
-		}
-	}
-	if mainWT == nil {
-		return nil, errors.New("не найден основной worktree репозитория")
-	}
-	mainRoot := canonicalPath(mainWT.Path)
-	if mainRoot == absDir {
-		return nil, errors.New("флаг --merge предназначен для связанного worktree ветки фичи, а не для основного worktree")
-	}
-	mainBranch, err := GitCurrentBranch(ctx, mainRoot)
-	if err != nil || (mainBranch != "main" && mainBranch != "master") {
-		return nil, fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась main или master)", mainRoot, mainBranch)
-	}
+	// Повторная проверка чистоты основного worktree непосредственно перед merge.
 	if dirtyMain, err := GitStatus(ctx, mainRoot); err != nil {
-		return nil, err
+		return res, err
 	} else if realDirtyMain := filterUntrackedHarnessDirs(dirtyMain); len(realDirtyMain) > 0 {
-		return nil, fmt.Errorf("основной worktree %s содержит незакоммиченные изменения (%d); очистите его перед слиянием", mainRoot, len(realDirtyMain))
+		return res, fmt.Errorf("основной worktree %s содержит незакоммиченные изменения (%d); очистите его перед слиянием", mainRoot, len(realDirtyMain))
 	}
 
 	if _, stderr, err := runGit(ctx, mainRoot, "merge", "--no-edit", branch); err != nil {
-		return nil, fmt.Errorf("git merge %s в %s: %w\n%s", branch, mainBranch, err, strings.TrimSpace(stderr))
+		return res, fmt.Errorf("git merge %s в %s: %w\n%s", branch, mainBranch, err, strings.TrimSpace(stderr))
 	}
 	res.Merged = true
 	res.MergedInto = mainBranch
@@ -343,14 +408,644 @@ func countCommitsBehindMain(ctx context.Context, wtPath string) int {
 	return 0
 }
 
+type finishMergeTarget struct {
+	branch     string
+	mainRoot   string
+	mainBranch string
+}
+
+func validateFinishChangeName(change string) error {
+	if change == "" {
+		return errors.New("change name is required")
+	}
+	if change == "." || change == ".." || strings.EqualFold(change, "archive") || strings.ContainsAny(change, `/\`) {
+		return fmt.Errorf("некорректное имя изменения OpenSpec %q", change)
+	}
+	return nil
+}
+
+func preflightFinishMergeTarget(ctx context.Context, absDir, knownBranch string) (*finishMergeTarget, error) {
+	branch := knownBranch
+	if branch == "" {
+		var err error
+		branch, err = GitCurrentBranch(ctx, absDir)
+		if err != nil || branch == "" || branch == "HEAD" || branch == "DETACHED" {
+			return nil, fmt.Errorf("невозможно слить detached HEAD в %s", absDir)
+		}
+	}
+	wts, err := ListWorktrees(ctx, absDir, "")
+	if err != nil {
+		return nil, err
+	}
+	var mainWT *WorktreeInfo
+	for i := range wts {
+		if wts[i].IsMain {
+			mainWT = &wts[i]
+			break
+		}
+	}
+	if mainWT == nil {
+		return nil, errors.New("не найден основной worktree репозитория")
+	}
+	mainRoot := canonicalPath(mainWT.Path)
+	if mainRoot == absDir {
+		return nil, errors.New("флаг --merge предназначен для связанного worktree ветки фичи, а не для основного worktree")
+	}
+	mainBranch, err := GitCurrentBranch(ctx, mainRoot)
+	if err != nil || (mainBranch != "main" && mainBranch != "master") {
+		return nil, fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась main или master)", mainRoot, mainBranch)
+	}
+	if dirtyMain, err := GitStatus(ctx, mainRoot); err != nil {
+		return nil, err
+	} else if realDirtyMain := filterUntrackedHarnessDirs(dirtyMain); len(realDirtyMain) > 0 {
+		return nil, fmt.Errorf("основной worktree %s содержит незакоммиченные изменения (%d); очистите его перед слиянием", mainRoot, len(realDirtyMain))
+	}
+	return &finishMergeTarget{
+		branch:     branch,
+		mainRoot:   mainRoot,
+		mainBranch: mainBranch,
+	}, nil
+}
+
+func validateArchivedFinishCommitAllowed(ctx context.Context, absDir, change string, sess *harness.SessionBinding, dirty []GitFileStatus) error {
+	if sess != nil && sess.Phase == contracts.PhaseSpec {
+		if slug := strings.TrimSpace(sess.SpecSlug); slug != "" {
+			return fmt.Errorf("нельзя коммитить через архивное изменение %q: worktree привязан к активной спецификации %q в фазе spec", change, slug)
+		}
+		if activeChanges, err := ListOpenSpecChanges(absDir); err == nil && len(activeChanges) > 0 {
+			return fmt.Errorf("нельзя коммитить через архивное изменение %q: в worktree в фазе spec есть незаархивированное изменение %q", change, activeChanges[0].Name)
+		}
+	}
+	if !wasArchivedInCurrentWorktreeOrBranch(ctx, absDir, change, dirty) {
+		return fmt.Errorf("архивное изменение %q не относится к текущему worktree/ветке; нельзя использовать исторический архив из main для коммита", change)
+	}
+	return nil
+}
+
+func wasArchivedInCurrentWorktreeOrBranch(ctx context.Context, absDir, change string, dirty []GitFileStatus) bool {
+	archiveDirs := findArchivedLocalOpenSpecDirs(absDir, change)
+	if len(archiveDirs) == 0 {
+		return false
+	}
+	prefixes := make([]string, 0, len(archiveDirs))
+	for _, d := range archiveDirs {
+		prefixes = append(prefixes, "openspec/changes/archive/"+d)
+	}
+	matchesArchive := func(p string) bool {
+		slash := strings.TrimPrefix(filepath.ToSlash(p), "./")
+		for _, pref := range prefixes {
+			if slash == pref || strings.HasPrefix(slash, pref+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, entry := range dirty {
+		if matchesArchive(entry.Path) {
+			return true
+		}
+	}
+	headSHA, err := GitHeadSHA(ctx, absDir)
+	if err != nil || headSHA == "" {
+		return false
+	}
+	var baseSHA string
+	for _, ref := range []string{"main", "master"} {
+		if out, _, err := runGit(ctx, absDir, "merge-base", "HEAD", ref); err == nil && strings.TrimSpace(out) != "" {
+			baseSHA = strings.TrimSpace(out)
+			break
+		}
+	}
+	if baseSHA == "" || baseSHA == headSHA {
+		return false
+	}
+	out, _, err := runGit(ctx, absDir, "diff", "--name-only", "-z", baseSHA+"..HEAD", "--", "openspec/changes/archive")
+	if err != nil || out == "" {
+		return false
+	}
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" && matchesArchive(p) {
+			return true
+		}
+	}
+	return false
+}
+
 func filterUntrackedHarnessDirs(items []GitFileStatus) []GitFileStatus {
 	out := make([]GitFileStatus, 0, len(items))
 	for _, it := range items {
-		p := filepath.ToSlash(strings.TrimSpace(it.Path))
-		if it.Untracked && (p == ".ctx" || strings.HasPrefix(p, ".ctx/") || p == ".context" || strings.HasPrefix(p, ".context/") || p == ".worktrees" || strings.HasPrefix(p, ".worktrees/")) {
+		if it.Untracked && isHarnessArtifactPath(it.Path) {
 			continue
 		}
 		out = append(out, it)
+	}
+	return out
+}
+
+func isHarnessArtifactPath(relSlash string) bool {
+	p := strings.ToLower(strings.TrimPrefix(filepath.ToSlash(relSlash), "./"))
+	p = strings.TrimSuffix(p, "/")
+	if p == "" {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".git" {
+			return true
+		}
+	}
+	for _, prefix := range []string{".ctx", ".context", ".worktrees", ".codex", ".pi-go"} {
+		if p == prefix || strings.HasPrefix(p, prefix+"/") {
+			return true
+		}
+	}
+	return p == ".agents/hooks.json" || p == ".agents/mcp_config.json"
+}
+
+func isSensitiveCommitPath(relSlash string) bool {
+	base := strings.ToLower(filepath.Base(relSlash))
+	if base == ".env" || (strings.HasPrefix(base, ".env.") && base != ".env.example") {
+		return true
+	}
+	if strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || base == "id_rsa" || base == "id_ed25519" || base == "credentials.json" {
+		return true
+	}
+	return false
+}
+
+func isUnmergedGitCode(code string) bool {
+	return strings.Contains(code, "U") || code == "AA" || code == "DD"
+}
+
+func validateFinishCommitPaths(absDir string, rawPaths []string) ([]string, error) {
+	if len(rawPaths) == 0 {
+		return nil, nil
+	}
+	realRoot, err := filepath.EvalSymlinks(absDir)
+	if err != nil {
+		return nil, fmt.Errorf("проверка корня worktree %s: %w", absDir, err)
+	}
+	seen := make(map[string]struct{}, len(rawPaths))
+	out := make([]string, 0, len(rawPaths))
+	visitedDirs := make(map[string]struct{})
+	for _, raw := range rawPaths {
+		linkRel, targetRel, targetAbs, targetIsDir, err := resolveFinishPathInsideWorktree(realRoot, raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := rejectForbiddenFinishPath(linkRel); err != nil {
+			return nil, err
+		}
+		if targetRel != linkRel {
+			if err := rejectForbiddenFinishPath(targetRel); err != nil {
+				return nil, fmt.Errorf("симлинк %q указывает на запрещенный путь %q: %w", linkRel, targetRel, err)
+			}
+		}
+		if targetIsDir {
+			if err := validateFinishDirNoForbidden(realRoot, linkRel, targetAbs, visitedDirs); err != nil {
+				return nil, err
+			}
+		}
+		if _, dup := seen[linkRel]; !dup {
+			seen[linkRel] = struct{}{}
+			out = append(out, linkRel)
+		}
+	}
+	return out, nil
+}
+
+func rejectForbiddenFinishPath(relSlash string) error {
+	if isHarnessArtifactPath(relSlash) {
+		return fmt.Errorf("путь %q относится к служебным артефактам harness и запрещен для коммита", relSlash)
+	}
+	if isSensitiveCommitPath(relSlash) {
+		return fmt.Errorf("путь %q относится к чувствительным файлам и запрещен для коммита", relSlash)
+	}
+	return nil
+}
+
+// resolveFinishPathInsideWorktree проверяет, что и сам путь (без раскрытия конечного симлинка),
+// и конечная цель цепочки симлинков (включая битые симлинки) остаются внутри realRoot.
+func resolveFinishPathInsideWorktree(realRoot, raw string) (linkRel, targetRel, targetAbs string, targetIsDir bool, err error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", "", "", false, errors.New("путь --path не должен быть пустым")
+	}
+	cleaned := filepath.Clean(raw)
+	if cleaned == "." {
+		return "", "", "", false, errors.New("путь `.` запрещен в --path; укажите точные относительные пути файлов")
+	}
+	candidate := cleaned
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(realRoot, candidate)
+	}
+	candidate = filepath.Clean(candidate)
+
+	// Разрешаем все родительские компоненты, сохраняя конечный сегмент (чтобы не подменять симлинк его целью).
+	parentResolved, _, err := resolvePathFollowSymlinks(filepath.Dir(candidate), 40)
+	if err != nil {
+		return "", "", "", false, fmt.Errorf("не удалось разрешить путь %q: %w", raw, err)
+	}
+	linkAbs := filepath.Join(parentResolved, filepath.Base(candidate))
+	linkRel, err = relStrictlyInsideRoot(realRoot, linkAbs, raw)
+	if err != nil {
+		return "", "", "", false, err
+	}
+
+	targetAbs, targetIsDir, err = resolvePathFollowSymlinks(linkAbs, 40)
+	if err != nil {
+		return "", "", "", false, fmt.Errorf("не удалось разрешить цель пути %q: %w", raw, err)
+	}
+	targetRel, err = relStrictlyInsideRoot(realRoot, targetAbs, raw)
+	if err != nil {
+		return "", "", "", false, err
+	}
+	return linkRel, targetRel, targetAbs, targetIsDir, nil
+}
+
+func relStrictlyInsideRoot(realRoot, targetAbs, displayRaw string) (string, error) {
+	rel, err := filepath.Rel(realRoot, targetAbs)
+	if err != nil {
+		return "", fmt.Errorf("не удалось вычислить относительный путь %q: %w", displayRaw, err)
+	}
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("путь %q выходит за пределы worktree", displayRaw)
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+// resolvePathFollowSymlinks последовательно проходит сегменты пути через os.Lstat и os.Readlink,
+// гарантируя разрешение даже висячих (dangling) симлинков без тихого отката к родительскому каталогу.
+func resolvePathFollowSymlinks(absPath string, maxHops int) (string, bool, error) {
+	cur := filepath.Clean(absPath)
+	hops := 0
+	for {
+		vol := filepath.VolumeName(cur)
+		rest := cur[len(vol):]
+		var prefix string
+		if strings.HasPrefix(rest, string(filepath.Separator)) {
+			prefix = vol + string(filepath.Separator)
+			rest = strings.TrimPrefix(rest, string(filepath.Separator))
+		} else {
+			prefix = vol
+		}
+		parts := []string{}
+		if rest != "" {
+			parts = strings.Split(rest, string(filepath.Separator))
+		}
+
+		restarted := false
+		isDir := false
+		for i, part := range parts {
+			if part == "" || part == "." {
+				continue
+			}
+			next := filepath.Join(prefix, part)
+			info, err := os.Lstat(next)
+			if err != nil {
+				if os.IsNotExist(err) {
+					tail := filepath.Join(parts[i:]...)
+					return filepath.Clean(filepath.Join(prefix, tail)), false, nil
+				}
+				return "", false, err
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				hops++
+				if hops > maxHops {
+					return "", false, fmt.Errorf("слишком много переходов по симлинкам для %q", absPath)
+				}
+				linkTarget, err := os.Readlink(next)
+				if err != nil {
+					return "", false, err
+				}
+				var newBase string
+				if filepath.IsAbs(linkTarget) {
+					newBase = linkTarget
+				} else {
+					newBase = filepath.Join(prefix, linkTarget)
+				}
+				if i+1 < len(parts) {
+					cur = filepath.Clean(filepath.Join(newBase, filepath.Join(parts[i+1:]...)))
+				} else {
+					cur = filepath.Clean(newBase)
+				}
+				restarted = true
+				break
+			}
+			prefix = next
+			isDir = info.IsDir()
+		}
+		if !restarted {
+			return filepath.Clean(prefix), isDir, nil
+		}
+	}
+}
+
+func validateFinishDirNoForbidden(realRoot, dirRel, dirAbs string, visitedDirs map[string]struct{}) error {
+	if _, seen := visitedDirs[dirAbs]; seen {
+		return nil
+	}
+	visitedDirs[dirAbs] = struct{}{}
+	return filepath.WalkDir(dirAbs, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path == dirAbs {
+			return nil
+		}
+		rel, err := filepath.Rel(realRoot, path)
+		if err != nil {
+			return err
+		}
+		relSlash := filepath.ToSlash(rel)
+		if isHarnessArtifactPath(relSlash) {
+			return fmt.Errorf("каталог %q содержит запрещенный служебный артефакт harness %q; укажите точные пути файлов через --path", dirRel, relSlash)
+		}
+		if isSensitiveCommitPath(relSlash) {
+			return fmt.Errorf("каталог %q содержит запрещенный чувствительный файл %q; укажите точные пути файлов через --path", dirRel, relSlash)
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			_, targetRel, targetAbs, targetIsDir, err := resolveFinishPathInsideWorktree(realRoot, path)
+			if err != nil {
+				return fmt.Errorf("каталог %q содержит симлинк %q за пределы worktree: %w", dirRel, relSlash, err)
+			}
+			if isHarnessArtifactPath(targetRel) {
+				return fmt.Errorf("каталог %q содержит симлинк %q на запрещенный артефакт harness %q", dirRel, relSlash, targetRel)
+			}
+			if isSensitiveCommitPath(targetRel) {
+				return fmt.Errorf("каталог %q содержит симлинк %q на запрещенный чувствительный файл %q", dirRel, relSlash, targetRel)
+			}
+			if targetIsDir {
+				if err := validateFinishDirNoForbidden(realRoot, dirRel, targetAbs, visitedDirs); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func checkForbiddenGitEntries(dirty []GitFileStatus, explicitPaths []string) error {
+	for _, entry := range dirty {
+		if isUnmergedGitCode(entry.Code) {
+			return fmt.Errorf("в worktree обнаружен неразрешенный конфликт слияния (%s) для %q; разрешите конфликты перед финализацией", entry.Code, entry.Path)
+		}
+	}
+	for _, entry := range dirty {
+		if !entry.Staged {
+			continue
+		}
+		for _, p := range nonEmptyPaths(entry.Path, entry.OrigPath) {
+			if isHarnessArtifactPath(p) {
+				return fmt.Errorf("в индексе git обнаружен запрещенный служебный файл harness %q; уберите его из индекса перед коммитом", p)
+			}
+			if isSensitiveCommitPath(p) {
+				return fmt.Errorf("в индексе git обнаружен запрещенный чувствительный файл %q; уберите его из индекса перед коммитом", p)
+			}
+		}
+	}
+
+	if len(explicitPaths) == 0 {
+		for _, entry := range filterUntrackedHarnessDirs(dirty) {
+			for _, p := range nonEmptyPaths(entry.Path, entry.OrigPath) {
+				if isHarnessArtifactPath(p) {
+					return fmt.Errorf("в рабочем дереве обнаружен запрещенный служебный файл harness %q; уберите его перед коммитом", p)
+				}
+				if isSensitiveCommitPath(p) {
+					return fmt.Errorf("в рабочем дереве обнаружен запрещенный чувствительный файл %q; уберите его перед коммитом или укажите безопасные пути через --path", p)
+				}
+			}
+		}
+		return nil
+	}
+
+	for _, entry := range dirty {
+		for _, p := range nonEmptyPaths(entry.Path, entry.OrigPath) {
+			if !matchesAnyExplicitPath(p, explicitPaths) {
+				continue
+			}
+			if isHarnessArtifactPath(p) {
+				return fmt.Errorf("указанный --path охватывает запрещенный служебный файл harness %q", p)
+			}
+			if isSensitiveCommitPath(p) {
+				return fmt.Errorf("указанный --path охватывает запрещенный чувствительный файл %q", p)
+			}
+		}
+	}
+	return nil
+}
+
+func preflightFinishCommit(dirty []GitFileStatus, explicitPaths []string, isActive, mergeRequested bool) error {
+	if err := checkForbiddenGitEntries(dirty, explicitPaths); err != nil {
+		return err
+	}
+	if len(explicitPaths) == 0 {
+		return nil
+	}
+	// Проверяем согласованность частичного --path и --merge до архивации.
+	if mergeRequested {
+		if isActive && !matchesAnyExplicitPath("openspec", explicitPaths) {
+			return errors.New("при --merge для активного изменения OpenSpec флаг --path оставит незакоммиченными файлы архивации openspec/; уберите --path для коммита всех проверенных файлов или закоммитьте без --merge")
+		}
+		for _, entry := range filterUntrackedHarnessDirs(dirty) {
+			matched, err := matchEntryAgainstExplicitPaths(entry, explicitPaths)
+			if err != nil {
+				return err
+			}
+			if !matched {
+				return fmt.Errorf("при --merge с флагом --path в worktree останутся незакоммиченные изменения (%q); уберите --path или закоммитьте без --merge", entry.Path)
+			}
+		}
+		return nil
+	}
+	if !isActive {
+		var anyMatched bool
+		for _, entry := range dirty {
+			matched, err := matchEntryAgainstExplicitPaths(entry, explicitPaths)
+			if err != nil {
+				return err
+			}
+			if matched {
+				anyMatched = true
+			}
+		}
+		if !anyMatched {
+			return errors.New("указанные --path не содержат изменений для коммита")
+		}
+	}
+	return nil
+}
+
+func matchEntryAgainstExplicitPaths(entry GitFileStatus, explicitPaths []string) (bool, error) {
+	isRename := strings.Contains(entry.Code, "R")
+	isCopy := strings.Contains(entry.Code, "C")
+	if isRename {
+		matchNew := matchesAnyExplicitPath(entry.Path, explicitPaths)
+		matchOld := entry.OrigPath != "" && matchesAnyExplicitPath(entry.OrigPath, explicitPaths)
+		if matchNew != matchOld {
+			return false, fmt.Errorf("переименование %q -> %q нельзя коммитить частично через --path; укажите оба пути или уберите --path", entry.OrigPath, entry.Path)
+		}
+		return matchNew && matchOld, nil
+	}
+	if isCopy {
+		return matchesAnyExplicitPath(entry.Path, explicitPaths), nil
+	}
+	return matchesAnyExplicitPath(entry.Path, explicitPaths), nil
+}
+
+func commitFinishChanges(ctx context.Context, absDir, message string, explicitPaths []string, allowAlreadyClean bool) (bool, string, []string, error) {
+	dirty, err := GitStatus(ctx, absDir)
+	if err != nil {
+		return false, "", nil, err
+	}
+	if err := checkForbiddenGitEntries(dirty, explicitPaths); err != nil {
+		return false, "", nil, err
+	}
+
+	if len(explicitPaths) > 0 {
+		var pathsToStage []string
+		stageSeen := make(map[string]struct{})
+		var commitSpecs []string
+		specSeen := make(map[string]struct{})
+		var matchedCount int
+
+		for _, entry := range dirty {
+			matched, err := matchEntryAgainstExplicitPaths(entry, explicitPaths)
+			if err != nil {
+				return false, "", nil, err
+			}
+			if !matched {
+				continue
+			}
+			matchedCount++
+			addSpec := func(p string) {
+				if p == "" {
+					return
+				}
+				if _, ok := specSeen[p]; !ok {
+					specSeen[p] = struct{}{}
+					commitSpecs = append(commitSpecs, p)
+				}
+			}
+			addSpec(entry.Path)
+			if strings.Contains(entry.Code, "R") && entry.OrigPath != "" {
+				addSpec(entry.OrigPath)
+			}
+			if entry.Unstaged || entry.Untracked {
+				if _, ok := stageSeen[entry.Path]; !ok {
+					stageSeen[entry.Path] = struct{}{}
+					pathsToStage = append(pathsToStage, entry.Path)
+				}
+			}
+		}
+		if matchedCount == 0 {
+			if allowAlreadyClean && len(filterUntrackedHarnessDirs(dirty)) == 0 {
+				return false, "", nil, nil
+			}
+			return false, "", nil, errors.New("указанные --path не содержат изменений для коммита")
+		}
+		if len(pathsToStage) > 0 {
+			addArgs := append([]string{"--literal-pathspecs", "add", "--"}, pathsToStage...)
+			if _, stderr, err := runGit(ctx, absDir, addArgs...); err != nil {
+				return false, "", nil, fmt.Errorf("git add: %w: %s", err, strings.TrimSpace(stderr))
+			}
+		}
+		// Проверяем, остались ли реальные изменения в индексе после git add (например, для AD).
+		cachedArgs := append([]string{"--literal-pathspecs", "diff", "--cached", "--name-only", "-z", "--"}, commitSpecs...)
+		if cachedOut, _, diffErr := runGit(ctx, absDir, cachedArgs...); diffErr == nil && cachedOut == "" {
+			if allowAlreadyClean {
+				if dirtyNow, stErr := GitStatus(ctx, absDir); stErr == nil && len(filterUntrackedHarnessDirs(dirtyNow)) == 0 {
+					return false, "", nil, nil
+				}
+			}
+			return false, "", nil, errors.New("указанные --path не содержат изменений для коммита")
+		}
+		commitArgs := append([]string{"--literal-pathspecs", "commit", "-m", message, "--"}, commitSpecs...)
+		if _, stderr, err := runGit(ctx, absDir, commitArgs...); err != nil {
+			return false, "", nil, fmt.Errorf("git commit: %w: %s", err, strings.TrimSpace(stderr))
+		}
+		sha, err := GitHeadSHA(ctx, absDir)
+		if err != nil {
+			return false, "", nil, err
+		}
+		committedFiles, _ := gitCommittedFiles(ctx, absDir, sha)
+		return true, sha, committedFiles, nil
+	}
+
+	realDirty := filterUntrackedHarnessDirs(dirty)
+	if len(realDirty) == 0 {
+		if allowAlreadyClean {
+			return false, "", nil, nil
+		}
+		return false, "", nil, fmt.Errorf("в worktree %s нет изменений для коммита", absDir)
+	}
+
+	var pathsToStage []string
+	stageSeen := make(map[string]struct{})
+	for _, entry := range realDirty {
+		if entry.Unstaged || entry.Untracked {
+			if entry.Path != "" {
+				if _, ok := stageSeen[entry.Path]; !ok {
+					stageSeen[entry.Path] = struct{}{}
+					pathsToStage = append(pathsToStage, entry.Path)
+				}
+			}
+		}
+	}
+	if len(pathsToStage) > 0 {
+		addArgs := append([]string{"--literal-pathspecs", "add", "--"}, pathsToStage...)
+		if _, stderr, err := runGit(ctx, absDir, addArgs...); err != nil {
+			return false, "", nil, fmt.Errorf("git add: %w: %s", err, strings.TrimSpace(stderr))
+		}
+	}
+	if cachedOut, _, diffErr := runGit(ctx, absDir, "diff", "--cached", "--name-only", "-z"); diffErr == nil && cachedOut == "" {
+		if allowAlreadyClean {
+			if dirtyNow, stErr := GitStatus(ctx, absDir); stErr == nil && len(filterUntrackedHarnessDirs(dirtyNow)) == 0 {
+				return false, "", nil, nil
+			}
+		}
+		return false, "", nil, fmt.Errorf("в worktree %s нет изменений для коммита", absDir)
+	}
+	if _, stderr, err := runGit(ctx, absDir, "commit", "-m", message); err != nil {
+		return false, "", nil, fmt.Errorf("git commit: %w: %s", err, strings.TrimSpace(stderr))
+	}
+	sha, err := GitHeadSHA(ctx, absDir)
+	if err != nil {
+		return false, "", nil, err
+	}
+	committedFiles, _ := gitCommittedFiles(ctx, absDir, sha)
+	return true, sha, committedFiles, nil
+}
+
+func gitCommittedFiles(ctx context.Context, absDir, sha string) ([]string, error) {
+	out, stderr, err := runGit(ctx, absDir, "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-z", sha)
+	if err != nil {
+		return nil, fmt.Errorf("git diff-tree: %w: %s", err, strings.TrimSpace(stderr))
+	}
+	var files []string
+	for _, item := range strings.Split(out, "\x00") {
+		if item != "" {
+			files = append(files, filepath.ToSlash(item))
+		}
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+func matchesAnyExplicitPath(candidate string, explicitPaths []string) bool {
+	p := strings.TrimPrefix(filepath.ToSlash(candidate), "./")
+	for _, exp := range explicitPaths {
+		if p == exp || strings.HasPrefix(p, exp+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func nonEmptyPaths(paths ...string) []string {
+	var out []string
+	for _, p := range paths {
+		if p != "" {
+			out = append(out, filepath.ToSlash(p))
+		}
 	}
 	return out
 }

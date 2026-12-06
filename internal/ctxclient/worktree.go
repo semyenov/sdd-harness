@@ -599,26 +599,45 @@ func listValidLocalOpenSpecs(worktreeRoot string) []string {
 	return valid
 }
 
-func isArchivedLocalOpenSpec(worktreeRoot, slug string) bool {
+func findArchivedLocalOpenSpecDirs(worktreeRoot, slug string) []string {
 	slug = strings.TrimSpace(slug)
-	if slug == "" {
-		return false
+	if slug == "" || slug == "." || slug == ".." || strings.ContainsAny(slug, `/\`) {
+		return nil
 	}
 	archiveDir := filepath.Join(worktreeRoot, "openspec", "changes", "archive")
 	entries, err := os.ReadDir(archiveDir)
 	if err != nil {
-		return false
+		return nil
 	}
-	suffix := "-" + slug
+	var matched []string
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		if e.Name() == slug || strings.HasSuffix(e.Name(), suffix) {
-			return true
+		if e.Name() == slug || isDatedArchiveDirName(e.Name(), slug) {
+			matched = append(matched, e.Name())
 		}
 	}
-	return false
+	return matched
+}
+
+func isDatedArchiveDirName(name, slug string) bool {
+	if len(name) != 11+len(slug) {
+		return false
+	}
+	if name[4] != '-' || name[7] != '-' || name[10] != '-' {
+		return false
+	}
+	for _, idx := range []int{0, 1, 2, 3, 5, 6, 8, 9} {
+		if name[idx] < '0' || name[idx] > '9' {
+			return false
+		}
+	}
+	return name[11:] == slug
+}
+
+func isArchivedLocalOpenSpec(worktreeRoot, slug string) bool {
+	return len(findArchivedLocalOpenSpecDirs(worktreeRoot, slug)) > 0
 }
 
 // SyncWorktreeContext загружает закрепленную (или явно запрошенную) спецификацию из control-plane,

@@ -35,17 +35,17 @@
 ### 3. Выполнение финализации (после выбора `[A]` или `[K]`)
 
 1. Отметьте все финальные задачи в `tasks.md` через `ctx agent task done <N> --dir <wt>`.
-2. Выполните архивацию и проверку OpenSpec:
+2. Проверьте список изменяемых файлов (`git -C <wt> status --short`) и убедитесь, что среди них нет секретов и случайных файлов.
+3. **Если выбран `[A]` (архивация, коммит, слияние в `main`, синхронизация и уборка):**
    ```bash
-   ctx agent finish <slug> --dir <wt>
+   ctx agent finish <slug> --dir <wt> --commit "<Conventional Commit>" --merge --cleanup
    ```
-   (Команда проверит отсутствие `LOCAL SPEC CHANGED`, перенесет изменение в `openspec/changes/archive/`, вольет дельты в `openspec/specs/`, сбросит привязку сессии в `.ctx/session.json` и прогонит `openspec validate`.)
-3. Проверьте `git -C <wt> status --short`, проиндексируйте **только точные пути** (`git -C <wt> add <path1> <path2> ...`) и создайте коммит в формате Conventional Commits без атрибуции ассистента и без эмодзи.
-4. **Если выбран `[A]` (слияние в `main`, синхронизация и уборка):**
+   (Команда проверит отсутствие `LOCAL SPEC CHANGED`, архивирует изменение в `openspec/changes/archive/`, вольет дельты в `openspec/specs/`, прогонит `openspec validate`, безопасно проиндексирует все проверенные неслужебные файлы без артефактов harness и секретов, создаст коммит в ветке `feat/<slug>`, сольет чистую ветку в чистый `main`, запустит `POST /api/v1/sources/sync` и удалит чистый worktree и ветку. Используйте именно `ctx agent finish ... --commit ...`, а не сырые `git add`/`git commit`, которые запрещены политикой `PreToolUse` в фазах `review` и `spec`.)
+4. **Если выбран `[K]` (архивация и коммит в ветке `feat/<slug>` без слияния в `main`):**
    ```bash
-   ctx agent finish <slug> --dir <wt> --merge --cleanup
+   ctx agent finish <slug> --dir <wt> --commit "<Conventional Commit>" [--path <путь>...]
    ```
-   (Команда безопасно сольет чистую ветку `feat/<slug>` в чистый `main`, запустит `POST /api/v1/sources/sync` и удалит чистый связанный worktree и слитую ветку.)
+   (Флаг `--path` используйте, когда нужно зафиксировать конкретное подмножество файлов в ветке без `--merge`.)
 5. Если в ходе задачи появились важные архитектурные решения или отложенные заметки для команды -- предложите их через `ctx agent proposal create --kind decision --title "..." --body "..."` (на утверждение человеку).
 
 ### 4. Итоговый ответ

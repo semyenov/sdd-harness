@@ -1,0 +1,8 @@
+# Задачи
+
+- [x] 1. Расширить `FinishChangeOptions`, `FinishChangeResult` и `filterUntrackedHarnessDirs` в `internal/ctxclient/agent_ops.go`; добавить проверку `LOCAL SPEC CHANGED` в фазе `review`, запрет `--commit` для незаархивированного изменения в фазе `spec` и fail-closed валидацию путей/артефактов harness/секретов (включая каталоги и уже проиндексированные файлы).
+- [x] 2. Реализовать безопасную индексацию (`git --literal-pathspecs add -- <paths...>`) и коммит внутри `FinishChange` (`internal/ctxclient/agent_ops.go`) с поддержкой явного списка `CommitPaths`, автосбора неслужебных изменений, идемпотентного повторного `--merge` и обновленной подсказки об ошибке при грязном worktree.
+- [x] 3. Добавить флаги `--commit` и `--path` в `AgentFinishCmd` (`cmd/ctx/agent_cmd.go`) с выводом хеша коммита и пробросить их в `DoneCmd` (`cmd/ctx/human_cmd.go`).
+- [x] 4. Добавить тесты в `internal/ctxclient/agent_ops_test.go`, `cmd/ctx/main_test.go` и `internal/harness/harness_test.go`: финализация из `review` и после архивации в `spec`, явные `--path`, блокировка секретов/артефактов harness/выхода за worktree/незаархивированного `spec`, `LOCAL SPEC CHANGED` в `review` и проверка `PreToolUse` на `ctx agent finish --commit` vs `git commit`.
+- [x] 5. Обновить инструкции финализации в `.agents/skills/sdd-harness/SKILL.md` и `.agents/skills/sdd-harness/step-05-finalize-and-sync.md` для использования `ctx agent finish ... --commit ... [--path ...] [--merge --cleanup]`.
+- [x] 6. Выполнить `ctx agent check`, `make check` и `ctx agent spec validate` в worktree и зафиксировать реальные результаты проверок.

@@ -1316,3 +1316,36 @@ func TestPureCtxAgentCommandsAlwaysAllowedEvenInReviewAndAuditBlock(t *testing.T
 		}
 	}
 }
+
+func TestPolicyAllowsCtxAgentFinishCommitInSpecAndReviewWhileBlockingRawGitCommit(t *testing.T) {
+	root := t.TempDir()
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	finishCmd := `ctx agent finish demo --dir .worktrees/feat-demo --commit "feat(demo): завершить фичу" --path ui/web/src/App.tsx --merge --cleanup`
+	for _, phase := range []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseReview} {
+		allowResp := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        phase,
+			WorktreeRoot: root,
+			ToolName:     "bash",
+			ToolArgs:     map[string]any{"command": finishCmd},
+		})
+		if allowResp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("expected pure ctx agent finish --commit allowed in phase %s, got %+v", phase, allowResp)
+		}
+
+		for _, rawGit := range []string{"git add ui/web/src/App.tsx", `git commit -m "feat: direct"`} {
+			denyResp := pol.Evaluate(harness.ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "bash",
+				ToolArgs:     map[string]any{"command": rawGit},
+			})
+			if denyResp.Decision != hookwire.DecisionDeny {
+				t.Fatalf("expected raw %q denied in phase %s, got %+v", rawGit, phase, denyResp)
+			}
+		}
+	}
+}

@@ -700,7 +700,7 @@ func TestCLIAgentNamespaceTasksDiffCompactReadsAndFinishMergeCleanup(t *testing.
 		t.Fatalf("expected finish blocked on LOCAL SPEC CHANGED with repin hint, got err=%v", err)
 	}
 
-	// После repin -> finish (архивация) -> коммит -> finish --merge --cleanup.
+	// После repin -> finish (архивация -> phase=spec) -> finish --commit --merge --cleanup без ручного git commit.
 	if err := runCLI([]string{"agent", "spec", "repin", "agent-demo", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx agent spec repin failed: %v\nstderr=%s", err, stderr.String())
 	}
@@ -709,18 +709,18 @@ func TestCLIAgentNamespaceTasksDiffCompactReadsAndFinishMergeCleanup(t *testing.
 	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "agent-demo", "--dir", wtDir, "--no-sync"}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx agent finish archive failed: %v\nstderr=%s", err, stderr.String())
 	}
-	// Коммитим архив в ветке фичи.
+	// После архивации worktree в phase=spec; ctx agent finish --commit --merge --cleanup фиксирует файлы и завершает слияние.
 	t.Setenv("GIT_AUTHOR_NAME", "Tester")
 	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
 	t.Setenv("GIT_COMMITTER_NAME", "Tester")
 	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
-	if _, err := ctxclient.GitCommit(context.Background(), wtDir, true, nil, "feat: archive agent-demo"); err != nil {
-		t.Fatalf("GitCommit wtDir: %v", err)
-	}
 	stdout.Reset()
 	stderr.Reset()
-	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "agent-demo", "--dir", wtDir, "--merge", "--cleanup"}, nil, &stdout, &stderr); err != nil {
-		t.Fatalf("ctx agent finish --merge --cleanup failed: %v\nstderr=%s", err, stderr.String())
+	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "agent-demo", "--dir", wtDir, "--commit", "feat: archive agent-demo", "--merge", "--cleanup"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent finish --commit --merge --cleanup failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Создан коммит ") {
+		t.Fatalf("expected commit output from ctx agent finish --commit, got:\n%s", stdout.String())
 	}
 	if syncCalls != 1 {
 		t.Fatalf("expected 1 control-plane sync after merge, got %d", syncCalls)
@@ -880,5 +880,26 @@ func TestCLIHumanSimplifiedVerbsGoStatusApproveRejectSyncSearchWebAndDone(t *tes
 	}
 	if !strings.Contains(stdout.String(), "Изменение архивировано в:") {
 		t.Fatalf("expected archive confirmation from ctx done, got:\n%s", stdout.String())
+	}
+
+	// 11. ctx done --commit --path не разбивает путь с запятой (Kong sep:"none") и выводит JSON коммита.
+	t.Setenv("GIT_AUTHOR_NAME", "Tester")
+	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Tester")
+	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
+	commaFile := filepath.Join(wtDir, "docs", "a,b.md")
+	if err := os.MkdirAll(filepath.Dir(commaFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(commaFile, []byte("# Comma\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "done", "--dir", wtDir, "--commit", "docs: add comma path", "--path", "docs/a,b.md", "--no-sync", "--json"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx done --commit --path comma failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"committed": true`) || !strings.Contains(stdout.String(), `"docs/a,b.md"`) {
+		t.Fatalf("expected committed JSON with docs/a,b.md, got:\n%s", stdout.String())
 	}
 }

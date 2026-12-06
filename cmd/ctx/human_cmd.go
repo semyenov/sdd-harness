@@ -49,12 +49,14 @@ func (c *GoCmd) Run(cli *CLI) error {
 }
 
 type DoneCmd struct {
-	Change    string `arg:"" optional:"" help:"Имя изменения OpenSpec (по умолчанию определяется автоматически)"`
-	Dir       string `default:"." help:"Каталог worktree"`
-	Merge     bool   `short:"m" help:"Слить ветку в main, синхронизировать контекст и удалить worktree"`
-	NoCleanup bool   `name:"no-cleanup" help:"Не удалять связанный worktree и ветку после --merge"`
-	NoSync    bool   `name:"no-sync" help:"Не запускать синхронизацию control-plane"`
-	JSON      bool   `name:"json" help:"Вывести результат в формате JSON"`
+	Change    string   `arg:"" optional:"" help:"Имя изменения OpenSpec (по умолчанию определяется автоматически)"`
+	Dir       string   `default:"." help:"Каталог worktree"`
+	Commit    string   `help:"Зафиксировать проверенные изменения в ветке фичи с указанным сообщением коммита"`
+	Paths     []string `name:"path" sep:"none" help:"Точные относительные пути внутри worktree для коммита (повторяемый флаг)"`
+	Merge     bool     `short:"m" help:"Слить ветку в main, синхронизировать контекст и удалить worktree"`
+	NoCleanup bool     `name:"no-cleanup" help:"Не удалять связанный worktree и ветку после --merge"`
+	NoSync    bool     `name:"no-sync" help:"Не запускать синхронизацию control-plane"`
+	JSON      bool     `name:"json" help:"Вывести результат в формате JSON"`
 }
 
 func (c *DoneCmd) Run(cli *CLI) error {
@@ -65,6 +67,8 @@ func (c *DoneCmd) Run(cli *CLI) error {
 	finish := AgentFinishCmd{
 		Change:  change,
 		Dir:     c.Dir,
+		Commit:  c.Commit,
+		Paths:   c.Paths,
 		Merge:   c.Merge,
 		Cleanup: c.Merge && !c.NoCleanup,
 		NoSync:  c.NoSync,

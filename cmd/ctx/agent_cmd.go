@@ -261,23 +261,38 @@ func (c *AgentDiffCmd) Run(cli *CLI) error {
 }
 
 type AgentFinishCmd struct {
-	Change  string `arg:"" help:"Имя изменения OpenSpec"`
-	Dir     string `default:"." help:"Каталог worktree"`
-	Merge   bool   `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
-	Cleanup bool   `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
-	NoSync  bool   `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
-	JSON    bool   `name:"json" help:"Вывести итог финализации в формате JSON"`
+	Change  string   `arg:"" help:"Имя изменения OpenSpec"`
+	Dir     string   `default:"." help:"Каталог worktree"`
+	Commit  string   `help:"Зафиксировать проверенные изменения в ветке фичи с указанным сообщением коммита"`
+	Paths   []string `name:"path" sep:"none" help:"Точные относительные пути внутри worktree для коммита (повторяемый флаг; если не задан, берутся все неслужебные изменения worktree)"`
+	Merge   bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
+	Cleanup bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
+	NoSync  bool     `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
+	JSON    bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
 }
 
 func (c *AgentFinishCmd) Run(cli *CLI) error {
 	res, err := ctxclient.FinishChange(context.Background(), cli.clientForDir(c.Dir), ctxclient.FinishChangeOptions{
-		WorktreeDir: c.Dir,
-		ChangeName:  c.Change,
-		Merge:       c.Merge,
-		Cleanup:     c.Cleanup,
-		NoSync:      c.NoSync,
+		WorktreeDir:   c.Dir,
+		ChangeName:    c.Change,
+		CommitMessage: c.Commit,
+		CommitPaths:   c.Paths,
+		Merge:         c.Merge,
+		Cleanup:       c.Cleanup,
+		NoSync:        c.NoSync,
 	})
 	if err != nil {
+		if res != nil && !c.JSON {
+			if res.ArchiveDir != "" {
+				fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: изменение архивировано в %s.\n", res.ArchiveDir)
+			}
+			if res.Committed {
+				fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: создан коммит %s (файлов: %d).\n", shortHex(res.CommitSHA), len(res.CommittedPaths))
+			}
+			if res.Merged {
+				fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: ветка %s слита в %s.\n", res.Branch, res.MergedInto)
+			}
+		}
 		return err
 	}
 	if c.JSON {
@@ -295,6 +310,9 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 	}
 	if res.BindingCleared {
 		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .context/session.json (phase=spec)\n", c.Change)
+	}
+	if res.Committed {
+		fmt.Fprintf(cli.stdout(), "Создан коммит %s (файлов: %d).\n", shortHex(res.CommitSHA), len(res.CommittedPaths))
 	}
 	if res.Merged {
 		fmt.Fprintf(cli.stdout(), "Ветка %s слита в %s.\n", res.Branch, res.MergedInto)

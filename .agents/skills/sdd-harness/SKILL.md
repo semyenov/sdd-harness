@@ -48,7 +48,7 @@ description: Пошаговый навык (step-file архитектура) д
 - `./step-02-spec.md` -- исследование кода, написание OpenSpec (`Boundaries Always/Ask First/Never`, `Code Map`, дельты), кросс-проверка покрытия, `ctx agent spec validate`, **CHECKPOINT 1 (`[A]` | `[E]`)**, переход через `ctx agent phase implement`.
 - `./step-03-implement.md` -- последовательная реализация, контроль триггеров `Ask First`, отметка задач (`ctx agent task`), верификация (`ctx agent check`) и разделенная система правок (инженерная в `Spec Change Log` vs контрактная через `ctx agent spec repin`).
 - `./step-04-review.md` -- адверсариальное ревью (**Blind Hunter** + **Edge Case Hunter** по `ctx agent diff`), проверка реальных call sites до оценки severity, каскадный триаж (`intent_gap`, `bad_spec` с `KEEP` + `Spec Change Log`, `patch`, `defer`, `reject`), `## Review Triage Log`, лимит циклов (`<= 5`).
-- `./step-05-finalize-and-sync.md` -- **Suggested Review Order**, **CHECKPOINT 2 (`[A]` | `[K]` | `[E]`)**, единая финализация `ctx agent finish <slug> --dir <wt> [--merge --cleanup]` и синхронизация контекста.
+- `./step-05-finalize-and-sync.md` -- **Suggested Review Order**, **CHECKPOINT 2 (`[A]` | `[K]` | `[E]`)**, единая финализация `ctx agent finish <slug> --dir <wt> --commit "<сообщение>" [--path ...] [--merge --cleanup]` и синхронизация контекста.
 
 ## Единый интерфейс команд: `ctx agent` (для агента) vs `ctx` (для пользователя)
 
@@ -72,7 +72,7 @@ description: Пошаговый навык (step-file архитектура) д
   - `ctx agent check --dir <wt> [--json]` -- выполнить проверки `.harness/checks.json`.
   - `ctx agent diff [--dir <wt>] [--base <ref>]` -- чистый read-only diff для ревью.
   - `ctx agent proposal create --kind <note|decision|spec_delta> --title "..." --body "..."` -- отправить заметку/решение на ревью команде.
-  - `ctx agent finish <slug> --dir <wt> [--merge] [--cleanup]` -- финализация (проверка drift -> архивация -> валидация -> merge в `main` -> sync -> cleanup).
+  - `ctx agent finish <slug> --dir <wt> [--commit "<сообщение>"] [--path <путь>...] [--merge] [--cleanup]` -- финализация (проверка drift -> архивация -> валидация -> безопасный коммит -> merge в `main` -> sync -> cleanup).
   - `ctx agent sync [--dir <wt>]` -- синхронизация `control-plane`/OpenViking и локального `.ctx/`.
 
 ### Команды строго для человека-оператора (заблокированы для агентов в `PolicyEngine`)
