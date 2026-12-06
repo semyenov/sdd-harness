@@ -13,6 +13,8 @@ import (
 
 // MemoryStore реализует Repository в памяти для быстрых детерминированных модульных и контрактных тестов.
 type MemoryStore struct {
+	projectTasks map[ProjectTaskKey]string
+	workflows map[string][]byte
 	pins        map[string]map[string]PinnedMaterial
 	mu          sync.RWMutex
 	actors      map[string]Actor

@@ -345,6 +345,15 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 	}
 
 	if in.TicketKey != nil {
+		var inconsistent bool
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_task_keys WHERE task_id=$1 AND ticket_key<>$2)",
+			taskUUID, strings.ToUpper(strings.TrimSpace(*in.TicketKey))).Scan(&inconsistent)
+		if err != nil {
+			return nil, err
+		}
+		if inconsistent {
+			return nil, ErrConflict
+		}
 		curTicket = strings.TrimSpace(*in.TicketKey)
 	}
 	if in.Title != nil {

@@ -31,17 +31,18 @@ type SyncEnqueuer func(ctx context.Context, sourceName string) error
 
 // Dependencies хранит подключенные зависимости для HTTP-сервера control-plane.
 type Dependencies struct {
-	Repo                store.Repository
-	OV                  openviking.Publisher
-	Scanner             *harness.Scanner
-	Enqueue             SyncEnqueuer
-	Version             string
-	RecoveryPageSize    int
-	RecoveryLeaseTTL    time.Duration
-	RecoveryMaxLeaseTTL time.Duration
-	WebUI               fs.FS
-	WebSessionTTL       time.Duration
-	SecureCookies       bool
+	WorkflowReviewerKeys map[string]string // Reviewer ID to base64 Ed25519 public key of the trusted chat client.
+	Repo                 store.Repository
+	OV                   openviking.Publisher
+	Scanner              *harness.Scanner
+	Enqueue              SyncEnqueuer
+	Version              string
+	RecoveryPageSize     int
+	RecoveryLeaseTTL     time.Duration
+	RecoveryMaxLeaseTTL  time.Duration
+	WebUI                fs.FS
+	WebSessionTTL        time.Duration
+	SecureCookies        bool
 }
 
 type actorCtxKey struct{}
@@ -124,6 +125,9 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerActorRoutes(humaAPI)
 	registerWebAuthAndActorsRoutes(humaAPI, deps)
 	registerTaskRoutes(humaAPI, deps)
+	registerProjectTaskRoutes(humaAPI, deps)
+	registerWorkflowRoutes(humaAPI, deps)
+	registerWorkflowDecisions(humaAPI, deps)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)

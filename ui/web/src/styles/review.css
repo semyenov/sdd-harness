@@ -1,0 +1,24 @@
+.workflow-review {
+  min-height: 100vh;
+  background: #f7f8fa;
+  color: #172936;
+  font: 16px/1.55 Inter, system-ui, sans-serif;
+}
+.workflow-review header, .workflow-review article { max-width: 760px; margin: auto; padding: 22px clamp(18px, 5vw, 52px); }
+.workflow-review header { display: flex; justify-content: space-between; border-bottom: 1px solid #d5dfe2; font-size: .85rem; font-weight: 650; }
+.workflow-review a { color: #186657; text-decoration: none; }
+.workflow-review article { padding-top: clamp(24px, 5vh, 54px); padding-bottom: 72px; }
+.workflow-review .review-meta, .workflow-review small { color: #4c6469; font-size: .82rem; }
+.workflow-review h1 { font-size: clamp(27px, 4vw, 42px); line-height: 1.15; letter-spacing: -.035em; margin: 8px 0 24px; }
+.workflow-review h3 { margin: 30px 0 8px; font-size: 1.16rem; }
+.workflow-review p { margin: 8px 0 14px; }
+.workflow-review ul { padding-left: 1.4em; }
+.workflow-review .review-questions { padding: 0; list-style: none; margin: 0; }
+.review-questions li { border-top: 1px solid #d5dfe2; padding: 15px 0; }
+.review-questions small { display: block; margin-top: 6px; }
+.workflow-review .review-effect { border-left: 3px solid #337564; padding: 8px 14px; background: #edf4f1; }
+.workflow-review details { padding: 16px 0; color: #465e65; font-size: .86rem; }
+.workflow-review summary { cursor: pointer; }
+.workflow-review code, .workflow-review pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+.workflow-review button { background: #175f50; color: white; border: 0; border-radius: 6px; font: inherit; font-weight: 600; padding: 10px 18px; cursor: pointer; }
+.workflow-review button:disabled { opacity: .6; }

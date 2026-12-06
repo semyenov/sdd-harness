@@ -16,6 +16,7 @@ import { type ToastKind, type ToastMessage, ToastStack } from "./components/Toas
 import { ContextPage } from "./pages/ContextPage";
 import { GovernancePage, type ProposalDraftSeed, type SpecFocusSeed } from "./pages/GovernancePage";
 import { LoginPage } from "./pages/LoginPage";
+import { DecisionPage } from "./pages/DecisionPage";
 import { MonitoringPage } from "./pages/MonitoringPage";
 import { TasksPage } from "./pages/TasksPage";
 import { loadInitialTheme, THEME_STORAGE_KEY, type ThemeMode } from "./utils/uiHelpers";
@@ -404,6 +405,10 @@ export function App() {
 
   if (!me) {
     return <LoginPage client={client} onAuthenticated={setMe} />;
+  }
+  if (window.location.pathname.startsWith("/review/")) {
+    return <DecisionPage client={client} me={me} id={window.location.pathname.slice(8)}
+      snapshot={new URLSearchParams(window.location.search).get("snapshot") ?? ""} />;
   }
 
   const avatarLetters = (me.name || me.id).slice(0, 2).toUpperCase();

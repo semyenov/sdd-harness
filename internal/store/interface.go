@@ -171,6 +171,11 @@ type UpdateTaskInput struct {
 
 // Repository определяет все операции персистентности, необходимые control-plane.
 type Repository interface {
+	MyProjectAssignments(context.Context,string,string)([]ProjectAssignment,error)
+	ReadWorkflow(context.Context,string)(Workflow,error)
+	WriteWorkflow(context.Context,string,string,WorkflowCommand,bool)(WorkflowReceipt,error)
+	ResolveProjectTask(context.Context, ProjectTaskKey, string, string, string) (string, error)
+	LookupProjectTask(context.Context, ProjectTaskKey) (string, error)
 	TaskPins(context.Context, string) ([]PinnedMaterial, error)
 	SetTaskPin(ctx context.Context, task, material, expected, next string) error
 	Ping(ctx context.Context) error

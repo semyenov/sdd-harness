@@ -50,6 +50,10 @@ func (m *MemoryStore) ListActors(_ context.Context) ([]Actor, error) {
 func (m *MemoryStore) CreateTask(_ context.Context, in CreateTaskInput) (*contracts.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.createTaskLocked(in)
+}
+
+func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, error) {
 
 	id := strings.TrimSpace(in.ID)
 	if id == "" {
@@ -217,6 +221,11 @@ func (m *MemoryStore) UpdateTask(_ context.Context, id string, in UpdateTaskInpu
 	}
 
 	if in.TicketKey != nil {
+		for key, linked := range m.projectTasks {
+			if linked == normID && !strings.EqualFold(key.Ticket, strings.TrimSpace(*in.TicketKey)) {
+				return nil, ErrConflict
+			}
+		}
 		t.TicketKey = strings.TrimSpace(*in.TicketKey)
 	}
 	if in.Title != nil {
