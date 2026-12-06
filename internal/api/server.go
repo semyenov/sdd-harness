@@ -128,6 +128,8 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerProjectTaskRoutes(humaAPI, deps)
 	registerWorkflowRoutes(humaAPI, deps)
 	registerWorkflowDecisions(humaAPI, deps)
+	registerActionPageRoutes(r, humaAPI, deps)
+	registerReviewPageRoute(r, deps)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)

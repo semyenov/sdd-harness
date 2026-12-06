@@ -46,8 +46,10 @@ type MemoryStore struct {
 	nextPinID        int64
 
 	// Командные задачи и браузерные сессии
-	tasks       map[string]contracts.Task
-	webSessions map[string]memWebSession // ключ -- id сессии
+	tasks          map[string]contracts.Task
+	webSessions    map[string]memWebSession // ключ -- id сессии
+	actionPages    map[string]ActionPage
+	actionPageIdem map[string]string
 }
 
 // NewMemoryStore создает пустой MemoryStore.
@@ -71,6 +73,8 @@ func NewMemoryStore() *MemoryStore {
 		activePins:       make(map[string]int64),
 		tasks:            make(map[string]contracts.Task),
 		webSessions:      make(map[string]memWebSession),
+		actionPages:      make(map[string]ActionPage),
+		actionPageIdem:   make(map[string]string),
 	}
 }
 

@@ -15,7 +15,8 @@ import (
 // Интерактивные TTY-команды (tui, go, chat, --open) и операторские команды утверждения/сверки
 // (spec approve, proposal approve/reject, audit reconcile) намеренно исключены из этого пространства.
 type AgentCmd struct {
-	TeamTask TeamTaskCmd `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`
+	TeamTask TeamTaskCmd      `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`
+	Page     AgentPageCmd     `cmd:"" help:"Публикация и чтение одноразовых страниц действий в стиле telegra.ph"`
 	Brief    BriefCmd         `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
 	Start    AgentStartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
 	Phase    WorktreePhaseCmd `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`
