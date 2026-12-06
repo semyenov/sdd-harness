@@ -12,6 +12,9 @@ let root: Root;
 let role = "viewer";
 let list: (url: URL) => Promise<Response>;
 let patchTask: () => Promise<Response>;
+let treeNodes: { uri: string; name: string; is_dir: boolean }[];
+let treeFailure: boolean;
+let taskOptionsFailure: boolean;
 let nodes: URL[];
 let calls: URL[];
 const restore: (() => void)[] = [];
@@ -26,6 +29,9 @@ beforeEach(async () => {
   role = "viewer";
   calls = [];
   nodes = [];
+  treeFailure = false;
+  taskOptionsFailure = false;
+  treeNodes = [{ uri, name: "example", is_dir: false }];
   list = async () => Response.json({ tasks: [task] });
   patchTask = async () => Response.json(task);
   const transport: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> } = globalThis;
@@ -34,14 +40,15 @@ beforeEach(async () => {
     switch (url.pathname) {
       case "/api/v1/me": return Response.json({ id: "actor", name: "Участник", role });
       case "/api/v1/tasks":
-        if (url.searchParams.has("limit")) return Response.json({ tasks: [] });
+        if (url.searchParams.has("limit")) return taskOptionsFailure ? new Response("", {status:503}) : Response.json({ tasks: [] });
         calls.push(url);
         return list(url);
       case "/api/v1/actors": return Response.json({ actors: [{ id: "actor", name: "Участник" }] });
       case "/api/v1/tasks/task-1":
         if (init?.method === "PATCH") return patchTask();
         return Response.json({ task, pins: [pin, { ...pin, title: "Без ссылки", viking_uri: "", material_id: "other" }], proposals: [], admissions: [] });
-      case "/api/v1/context/tree": return Response.json({ nodes: [] });
+      case "/api/v1/context/tree": return treeFailure ? new Response("tree offline", { status: 503 }) : Response.json({ nodes: treeNodes });
+      case "/api/v1/search": return Response.json({ hits: [{ material_id: "doc", title: "Документ", viking_uri: uri + "/", source_version: "123", score: 1 }] });
       case "/api/v1/context/node":
         nodes.push(url);
         return Response.json({ uri: url.searchParams.get("uri") });
@@ -109,6 +116,7 @@ test("task summary precedes edit fields, technical panels use native disclosure,
   await click(link);
   expect(nodes.at(-1)?.searchParams.get("uri")).toBe(uri);
   expect(nodes.at(-1)?.searchParams.get("layer")).toBe("l2");
+  expect(button("example", ".tree-scroll button").getAttribute("aria-current")).toBe("true");
 });
 
 async function enterText(input: HTMLInputElement, value: string) {
@@ -127,6 +135,71 @@ test("returning from a pinned document preserves the edit draft", async () => {
   await click(button("Инструкция (открыть текущую версию)"));
   await click(button("Задачи", ".nav-item"));
   expect(field().value).toBe("Черновик");
+});
+
+test("browse folders, temporarily filter the tree, follow breadcrumbs and open a search hit", async () => {
+  await start();
+  await click(button("Материалы команды", ".nav-item"));
+  expect(document.querySelector(".tree-scroll button")?.getAttribute("aria-expanded")).toBe("false");
+  const filter = document.querySelector<HTMLInputElement>('[aria-label="Фильтр дерева контекста"]')!;
+  await enterText(filter, "example");
+  expect(button("example", ".tree-scroll button")).toBeTruthy();
+  await enterText(filter, "");
+  expect(document.querySelectorAll(".tree-scroll button")).toHaveLength(1);
+  await click(button("docs", ".root-entries button"));
+  await click(button("example", ".tree-scroll button"));
+  expect(nodes.at(-1)?.searchParams.get("layer")).toBe("l2");
+  await click(button("docs", ".crumb-btn"));
+  expect(nodes.at(-1)?.searchParams.get("uri")).toBe("viking://resources/docs");
+  await click(button("Свернуть"));
+  await click(button("Гибридный поиск"));
+  await enterText(document.querySelector<HTMLInputElement>('input[placeholder^="Точный ID"]')!, "документ");
+  await click(button("Найти"));
+  await click(button("Открыть в дереве"));
+  expect(button("example", ".tree-scroll button").getAttribute("aria-current")).toBe("true");
+  expect(nodes.at(-1)?.searchParams.get("layer")).toBe("l2");
+});
+
+test("keyboard resizing stops at bounds and a truncated focused name is visible", async () => {
+  await start();
+  await click(button("Материалы команды", ".nav-item"));
+  const divider = document.querySelector<HTMLElement>('[role="separator"]')!;
+  const press = async (key: string) => {
+    await act(() => { divider.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true })); });
+  };
+  for (let i = 0; i < 12; i++) await press("ArrowRight");
+  expect(divider.getAttribute("aria-valuenow")).toBe("56");
+  for (let i = 0; i < 20; i++) await press("ArrowLeft");
+  expect(divider.getAttribute("aria-valuenow")).toBe("24");
+  const row = button("docs", ".tree-scroll button");
+  const label = row.querySelector(".tree-name")!;
+  Object.defineProperties(label, { scrollWidth: { value: 100 }, clientWidth: { value: 32 } });
+  await act(() => row.focus());
+  expect(document.querySelector(".tree-full-name")?.textContent).toBe("docs");
+  await act(() => divider.focus());
+  expect(document.querySelector(".tree-full-name")).toBeNull();
+});
+
+test("retry restores the tree independently of task list failures", async () => {
+  treeFailure = true;
+  taskOptionsFailure = true;
+  await start();
+  await click(button("Материалы команды", ".nav-item"));
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("tree offline");
+  expect(document.body.textContent).not.toContain("Загрузка дерева...");
+  treeFailure = false;
+  await click(document.querySelector<HTMLButtonElement>('[title="Обновить дерево"]')!);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(button("docs", ".root-entries button")).toBeTruthy();
+});
+
+test("an absent pinned entry remains readable with an empty resource tree", async () => {
+  treeNodes = [];
+  await start();
+  await click(button("Инструкция (открыть текущую версию)"));
+  expect(nodes.at(-1)?.searchParams.get("uri")).toBe(uri);
+  await click(button("Корень ресурсов"));
+  expect(document.body.textContent).toContain("В корне пока нет материалов.");
 });
 
 test("a previous search error disappears while entering a new query", async () => {

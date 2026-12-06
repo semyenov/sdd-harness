@@ -1,5 +1,40 @@
 import type { ContextTreeNode } from "../api/types";
 
+export const resourceRoot = "viking://resources";
+
+export function buildResourceTree(records: ContextTreeNode[]): ContextTreeNode[] {
+  const root: ContextTreeNode = { uri: resourceRoot, name: "", is_dir: true, children: [] };
+  const byURI = new Map([[resourceRoot, root]]);
+
+  function visit(record: ContextTreeNode) {
+    const uri = record.uri.replace(/\/+$/, "");
+    if (uri.startsWith(resourceRoot + "/")) {
+      let parent = root;
+      for (const name of uri.slice(resourceRoot.length + 1).split("/")) {
+        const path = parent.uri + "/" + name;
+        let node = byURI.get(path);
+        if (!node) {
+          node = { uri: path, name, is_dir: false };
+          byURI.set(path, node);
+          (parent.children ??= []).push(node);
+        }
+        parent.is_dir = true;
+        parent = node;
+      }
+      const { children, ...fields } = record;
+      Object.assign(parent, fields, {
+        uri,
+        name: record.name || parent.name,
+        is_dir: parent.is_dir || record.is_dir || Boolean(children?.length),
+      });
+    }
+    record.children?.forEach(visit);
+  }
+
+  records.forEach(visit);
+  return root.children!;
+}
+
 export interface BreadcrumbItem {
   label: string;
   uri: string;
@@ -44,7 +79,7 @@ export function filterContextTree(nodes: ContextTreeNode[], rawQuery: string): C
     if (selfMatch) {
       out.push({
         ...node,
-        children: filteredChildren && filteredChildren.length > 0 ? filteredChildren : node.children,
+        children: filteredChildren,
       });
     } else if (filteredChildren && filteredChildren.length > 0) {
       out.push({
