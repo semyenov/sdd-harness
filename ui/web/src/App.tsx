@@ -525,7 +525,7 @@ export function App() {
         </header>
 
         <main className="main-content">
-          {(section === "tasks" || (section === "context" && materialURI)) && (
+          {(section === "tasks" || (section === "context" && materialURI) || (section === "governance" && selectedTaskId)) && (
             <div hidden={section !== "tasks"}>
             <TasksPage
               client={client}
