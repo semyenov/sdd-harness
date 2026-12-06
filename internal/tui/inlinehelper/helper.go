@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -37,7 +34,6 @@ type Config struct {
 	ControlPlaneURL   string
 	StateDir          string
 	Client            *ctxclient.Client
-	OpenBrowser       func(url string) error
 }
 
 // Result описывает итог завершения inline-помощника (например, передачу TTY агенту).
@@ -450,7 +446,6 @@ func (m *Model) menuActions() []menuAction {
 	actions = append(actions,
 		menuAction{ID: "search", Label: "Поиск по материалам", Hint: "командная база"},
 		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "control-plane + .ctx/"},
-		menuAction{ID: "web", Label: "Открыть Web Portal", Hint: m.portalURL()},
 	)
 	return actions
 }
@@ -531,8 +526,6 @@ func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
 		return m, m.searchInput.Focus()
 	case "sync":
 		return m, m.startBusy("Синхронизация control-plane и .ctx/...", m.syncCmd())
-	case "web":
-		return m.openWebPortal()
 	case "unlock":
 		m.mode = modeUnlock
 		m.cursor = 0
@@ -1122,37 +1115,6 @@ func (m *Model) rejectProposalCmd(item reviewItem) tea.Cmd {
 	}
 }
 
-func (m *Model) openWebPortal() (tea.Model, tea.Cmd) {
-	url := m.portalURL()
-	opener := m.cfg.OpenBrowser
-	if opener == nil {
-		opener = defaultOpenBrowser
-	}
-	if err := opener(url); err != nil {
-		m.notice = fmt.Sprintf("Web Portal: %s (откройте вручную: %v)", url, err)
-		m.noticeIsErr = false
-		return m, tea.Println(m.formatScrollbackLine(false, m.notice, nil))
-	}
-	m.notice = fmt.Sprintf("Открыт Web Portal: %s", url)
-	m.noticeIsErr = false
-	return m, tea.Println(m.formatScrollbackLine(false, m.notice, nil))
-}
-
-func defaultOpenBrowser(portalURL string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", portalURL)
-	case "linux":
-		cmd = exec.Command("xdg-open", portalURL)
-	default:
-		return errors.New("автозапуск браузера не поддерживается на этой ОС")
-	}
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-	return cmd.Start()
-}
-
 // RenderMarkdown форматирует Markdown через glamour/v2 под светлую или темную тему терминала.
 func RenderMarkdown(md string, width int, hasDark bool) string {
 	style := "light"
@@ -1191,17 +1153,6 @@ func (m *Model) activeChangeName() string {
 		return m.brief.ActiveChanges[0].Name
 	}
 	return ""
-}
-
-func (m *Model) portalURL() string {
-	if m.brief != nil && strings.TrimSpace(m.brief.ControlPlane.WebUIURL) != "" {
-		return m.brief.ControlPlane.WebUIURL
-	}
-	base := strings.TrimSpace(m.cfg.ControlPlaneURL)
-	if base == "" {
-		base = ctxclient.DefaultControlPlaneURL
-	}
-	return strings.TrimRight(base, "/") + "/"
 }
 
 func (m *Model) cycleAgent() {

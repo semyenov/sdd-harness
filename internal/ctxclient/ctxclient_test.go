@@ -227,6 +227,81 @@ func TestSSEReconnectWithLastEventID(t *testing.T) {
 	}
 }
 
+func TestSSEReplayGapBoundaryAndTerminalAuthError(t *testing.T) {
+	// 1. 409 replay_gap с boundary=50 и epoch=e2 переводит клиента на Last-Event-ID=50 и Stream-Epoch=e2.
+	var mu sync.Mutex
+	var calls int
+	var secondLastID, secondEpoch string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		attempt := calls
+		if attempt == 2 {
+			secondLastID = r.Header.Get("Last-Event-ID")
+			secondEpoch = r.Header.Get("Stream-Epoch")
+		}
+		mu.Unlock()
+		if attempt == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":"replay_gap","epoch":"e2","boundary":"50"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Stream-Epoch", "e2")
+		flusher, _ := w.(http.Flusher)
+		_, _ = fmt.Fprint(w, "id: 51\nevent: action_page.responded\ndata: {\"seq\":51,\"kind\":\"action_page.responded\",\"entity_id\":\"p1\"}\n\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var got []contracts.Event
+	client := ctxclient.New(srv.URL, "tok")
+	client.StreamEvents(ctx, ctxclient.SSEOptions{
+		Since:          0,
+		InitialBackoff: 15 * time.Millisecond,
+		MaxBackoff:     30 * time.Millisecond,
+		OnEvent: func(ev contracts.Event) {
+			got = append(got, ev)
+			cancel()
+		},
+	})
+	if len(got) != 1 || got[0].Seq != 51 {
+		t.Fatalf("expected event seq 51 after replay_gap recovery, got %+v", got)
+	}
+	mu.Lock()
+	if secondLastID != "50" || secondEpoch != "e2" {
+		mu.Unlock()
+		t.Fatalf("expected reconnect with Last-Event-ID=50 Stream-Epoch=e2, got id=%q epoch=%q", secondLastID, secondEpoch)
+	}
+	mu.Unlock()
+
+	// 2. Терминальная ошибка 401 завершает StreamEvents без бесконечного ретрая.
+	unauthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer unauthSrv.Close()
+
+	var terminalErr error
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	ctxclient.New(unauthSrv.URL, "bad").StreamEvents(ctx2, ctxclient.SSEOptions{
+		InitialBackoff: 10 * time.Millisecond,
+		OnState: func(st ctxclient.SSEState, err error) {
+			if st == ctxclient.SSEDisconnected && err != nil {
+				terminalErr = err
+			}
+		},
+	})
+	if terminalErr == nil || !ctxclient.IsStatus(terminalErr, 401) {
+		t.Fatalf("expected immediate 401 terminal disconnect error, got %v", terminalErr)
+	}
+}
+
 func initTempGitRepo(t *testing.T) string {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")

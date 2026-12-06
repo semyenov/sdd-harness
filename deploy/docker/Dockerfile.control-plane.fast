@@ -3,9 +3,6 @@ RUN apk add --no-cache git ca-certificates wget && \
     git config --system --add safe.directory '*' && \
     adduser -D -u 10001 sdd
 COPY control-plane /usr/local/bin/control-plane
-COPY web /var/lib/sdd/web
-
-ENV CONTROL_PLANE_WEB_DIST_DIR=/var/lib/sdd/web
 
 USER sdd
 EXPOSE 8080

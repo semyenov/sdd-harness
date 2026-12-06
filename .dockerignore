@@ -11,7 +11,5 @@
 .pi
 bin
 ui/opentui/node_modules
-ui/web/node_modules
-ui/web/dist
 deploy/docker/.env
 *.log

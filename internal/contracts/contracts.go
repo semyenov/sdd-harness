@@ -75,9 +75,11 @@ const (
 	EventProposalCreated   EventKind = "proposal.created"
 	EventProposalRejected  EventKind = "proposal.rejected"
 	EventAdmissionRecorded EventKind = "admission.recorded"
-	EventTaskCreated       EventKind = "task.created"
-	EventTaskUpdated       EventKind = "task.updated"
-	EventTaskPinsUpdated   EventKind = "task.pins_updated"
+	EventTaskCreated              EventKind = "task.created"
+	EventTaskUpdated              EventKind = "task.updated"
+	EventTaskPinsUpdated          EventKind = "task.pins_updated"
+	EventActionPageResponded      EventKind = "action_page.responded"
+	EventWorkflowDecisionRecorded EventKind = "workflow.decision_recorded"
 )
 
 // TaskStatus определяет жизненный цикл командной задачи в control-plane.

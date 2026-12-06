@@ -462,6 +462,20 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		FileSHA256: updated.ContentSHA256,
 	}})
 
+	_, _ = deps.Repo.AppendEvent(req.Context(), contracts.Event{
+		Kind:     contracts.EventActionPageResponded,
+		EntityID: updated.ID,
+		Summary:  "Action page " + shortSHA(updated.ID) + " answered by " + updated.Response.ActorID + " (selected=" + strings.Join(updated.Response.SelectedIDs, ",") + ")",
+		Payload: map[string]any{
+			"page_id":      updated.ID,
+			"task_id":      updated.TaskID,
+			"actor_id":     updated.Response.ActorID,
+			"selected_ids": updated.Response.SelectedIDs,
+			"page_sha256":  updated.ContentSHA256,
+			"page_path":    "/p/" + updated.ID,
+		},
+	})
+
 	if wantsJSON {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")

@@ -168,7 +168,7 @@ func (p ActionPage) Validate() error {
 	seen := make(map[string]struct{}, len(p.Options))
 	for _, opt := range p.Options {
 		id := strings.TrimSpace(opt.ID)
-		if id == "" || strings.TrimSpace(opt.Label) == "" {
+		if id == "" || len([]rune(id)) > 64 || strings.ContainsAny(id, "\r\n") || strings.TrimSpace(opt.Label) == "" {
 			return ErrActionPageInput
 		}
 		if _, dup := seen[id]; dup {

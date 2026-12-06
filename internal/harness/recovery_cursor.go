@@ -116,7 +116,15 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 			return err
 		}
 	}
-	if ev.Kind != contracts.EventSpecUpdated && ev.Kind != contracts.EventContextUpdated {
+	switch ev.Kind {
+	case contracts.EventActionPageResponded:
+		d.engine.BroadcastNotice(ev.Seq, formatActionPageNotice(ev))
+		return nil
+	case contracts.EventWorkflowDecisionRecorded:
+		d.engine.BroadcastNotice(ev.Seq, formatWorkflowDecisionNotice(ev))
+		return nil
+	case contracts.EventSpecUpdated, contracts.EventContextUpdated:
+	default:
 		return nil
 	}
 	for _, sess := range d.engine.SessionsSnapshot() {
@@ -161,6 +169,76 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		d.engine.MarkContextDelta(sess.WorktreeRoot, ev.Seq, ev.Summary, drifted)
 	}
 	return nil
+}
+
+func sanitizeNoticeToken(s string, maxRunes int) string {
+	s = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(strings.TrimSpace(s))
+	if maxRunes > 0 {
+		runes := []rune(s)
+		if len(runes) > maxRunes {
+			s = string(runes[:maxRunes])
+		}
+	}
+	return s
+}
+
+func formatActionPageNotice(ev contracts.Event) string {
+	pageID := sanitizeNoticeToken(ev.EntityID, 64)
+	if v, ok := ev.Payload["page_id"].(string); ok && strings.TrimSpace(v) != "" {
+		pageID = sanitizeNoticeToken(v, 64)
+	}
+	actor := ""
+	if v, ok := ev.Payload["actor_id"].(string); ok {
+		actor = sanitizeNoticeToken(v, 64)
+	}
+	var selected []string
+	appendSel := func(raw string) {
+		clean := sanitizeNoticeToken(raw, 64)
+		if clean != "" && len(selected) < 10 {
+			selected = append(selected, clean)
+		}
+	}
+	switch raw := ev.Payload["selected_ids"].(type) {
+	case []string:
+		for _, item := range raw {
+			appendSel(item)
+		}
+	case []any:
+		for _, item := range raw {
+			if s, ok := item.(string); ok {
+				appendSel(s)
+			}
+		}
+	}
+	if pageID == "" {
+		return "Action page answered."
+	}
+	parts := []string{"Action page " + pageID + " answered"}
+	if actor != "" {
+		parts = append(parts, "by "+actor)
+	}
+	if len(selected) > 0 {
+		parts = append(parts, "selected=["+strings.Join(selected, ",")+"]")
+	}
+	return strings.Join(parts, " ") + " (run `ctx agent page get --id " + pageID + "`)"
+}
+
+func formatWorkflowDecisionNotice(ev contracts.Event) string {
+	taskID := sanitizeNoticeToken(ev.EntityID, 64)
+	if v, ok := ev.Payload["task_id"].(string); ok && strings.TrimSpace(v) != "" {
+		taskID = sanitizeNoticeToken(v, 64)
+	}
+	action := ""
+	if v, ok := ev.Payload["action"].(string); ok {
+		action = sanitizeNoticeToken(v, 32)
+	}
+	if taskID == "" {
+		return "Workflow decision recorded."
+	}
+	if action != "" {
+		return fmt.Sprintf("Workflow decision (%s) recorded for task %s (rev=%d; run `ctx agent team-task workflow --id %s`)", action, taskID, ev.Revision, taskID)
+	}
+	return fmt.Sprintf("Workflow decision recorded for task %s (rev=%d; run `ctx agent team-task workflow --id %s`)", taskID, ev.Revision, taskID)
 }
 
 // ProcessSSEStreamFrame проверяет входящий кадр SSE recovery.v1 (id, epoch, монотонность курсора),

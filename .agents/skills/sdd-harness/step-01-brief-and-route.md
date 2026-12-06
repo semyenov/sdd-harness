@@ -13,7 +13,7 @@
 ```bash
 ctx agent brief --dir .
 ```
-Команда без `curl`, без цепочки `git`-команд и без чтения `.ctx/session.json` сразу возвращает: текущий worktree/ветку/чистоту, фазу SDD, закрепленный спек и дрейф, активные изменения и связанные worktree (с `behind_main` и прогрессом `tasks.md`), рекомендуемый `Skill step` / `Next step`, Web Portal URL и состояние `control-plane` / `OpenViking`. Нужные материалы команды добираются точечно по запросу через `ctx agent pack`, `ctx agent search`, `ctx agent spec get` и `ctx agent proposal list`.
+Команда без `curl`, без цепочки `git`-команд и без чтения `.ctx/session.json` сразу возвращает: текущий worktree/ветку/чистоту, фазу SDD, закрепленный спек и дрейф, активные изменения и связанные worktree (с `behind_main` и прогрессом `tasks.md`), рекомендуемый `Skill step` / `Next step` и состояние `control-plane` / `OpenViking`. Нужные материалы команды добираются точечно по запросу через `ctx agent pack`, `ctx agent search`, `ctx agent spec get` и `ctx agent proposal list`.
 
 ## 2. Проверка намерения и быстрый роутинг
 

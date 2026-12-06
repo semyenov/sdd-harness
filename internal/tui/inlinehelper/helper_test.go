@@ -65,7 +65,6 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	repo := initTestRepo(t)
 	var approvedSHA string
 	var syncCalls int
-	var openedURL string
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -125,10 +124,6 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 		ControlPlaneURL: srv.URL,
 		StateDir:        stateDir,
 		Client:          ctxclient.New(srv.URL, "dev-token"),
-		OpenBrowser: func(u string) error {
-			openedURL = u
-			return nil
-		},
 	})
 
 	// 1. В состоянии загрузки виджет отдает AltScreen=false, ProgressBarIndeterminate и ProgramStateWorking.
@@ -250,10 +245,11 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	}
 	_, _ = m.Update(m.loadSnapshotCmd()())
 
-	// 5. Быстрое действие: Web Portal -> остается в меню, вызывает opener и отдает tea.Println.
-	_, webCmd := m.executeMenuAction("web")
-	if openedURL != srv.URL+"/" || m.quitting || webCmd == nil {
-		t.Fatalf("expected Web Portal opened (%q) with scrollback cmd while staying in menu, got %q quitting=%v", srv.URL+"/", openedURL, m.quitting)
+	// 5. Пункт "web" удален из inline-помощника (взамен используются прямые ссылки на action-pages).
+	for _, a := range m.menuActions() {
+		if a.ID == "web" {
+			t.Fatalf("expected legacy web menu item removed, got %+v", a)
+		}
 	}
 
 	// 6. Запуск агента -> чистый выход с Result.LaunchAgent=true и правильным агентом/workDir.

@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 
 	"charm.land/huh/v2"
@@ -265,38 +263,6 @@ func (c *RejectCmd) Run(cli *CLI) error {
 		return nil
 	}
 	fmt.Fprintf(cli.stdout(), "Отклонено предложение %s (%s).\n", shortID(rejected.ID), rejected.Title)
-	return nil
-}
-
-type WebCmd struct {
-	PrintOnly bool `name:"print" short:"p" help:"Только вывести URL веб-портала без открытия браузера"`
-}
-
-func (c *WebCmd) Run(cli *CLI) error {
-	portalURL := strings.TrimRight(cli.effectiveURL(), "/") + "/"
-	fmt.Fprintf(cli.stdout(), "Web Portal: %s\n", portalURL)
-	if c.PrintOnly {
-		return nil
-	}
-	inFile := cli.in
-	if inFile == nil {
-		inFile = os.Stdin
-	}
-	if !workbench.IsTerminal(inFile) {
-		return nil
-	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", portalURL)
-	case "linux":
-		cmd = exec.Command("xdg-open", portalURL)
-	default:
-		return nil
-	}
-	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(cli.stderr(), "Не удалось открыть браузер автоматически: %v\n", err)
-	}
 	return nil
 }
 

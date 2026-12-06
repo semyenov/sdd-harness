@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,7 +39,6 @@ type Dependencies struct {
 	RecoveryPageSize     int
 	RecoveryLeaseTTL     time.Duration
 	RecoveryMaxLeaseTTL  time.Duration
-	WebUI                fs.FS
 	WebSessionTTL        time.Duration
 	SecureCookies        bool
 }
@@ -156,9 +154,6 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		}
 		mcpHandler.ServeHTTP(w, req.WithContext(sddmcp.WithActor(req.Context(), actor)))
 	}))
-
-	// Опциональная раздача собранного Web SPA на одном origin без перехвата API/MCP/health.
-	registerWebStaticRoutes(r, deps.WebUI)
 
 	return r, humaAPI
 }

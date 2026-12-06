@@ -57,7 +57,7 @@ description: Навык командной работы через ctx в Codex,
 ### Команды агента (`ctx agent ...`)
 
 - **Брифинг и контекст (read-only):**
-  - `ctx agent brief [--dir .] [--json]` -- единый брифинг (worktree, ветка, `behind_main`, чистота, фаза, спек/дрейф, задачи, шаг навыка, здоровье `control-plane`/`OpenViking`, Web Portal URL).
+  - `ctx agent brief [--dir .] [--json]` -- единый брифинг (worktree, ветка, `behind_main`, чистота, фаза, спек/дрейф, задачи, шаг навыка, здоровье `control-plane`/`OpenViking`).
   - `ctx agent pack "<запрос>" [--spec <slug>] [--limit 8] [--full]` -- гибридный пакет контекста (PostgreSQL + решения + OpenViking).
   - `ctx agent search "<запрос>" [--zone confirmed|team] [--limit 10]` -- компактный поиск по базе знаний.
   - `ctx agent spec list` / `ctx agent spec get <slug>` -- список и текст спецификаций из `control-plane`.
@@ -72,6 +72,7 @@ description: Навык командной работы через ctx в Codex,
   - `ctx agent check --dir <wt> [--json]` -- выполнить проверки `.harness/checks.json`.
   - `ctx agent diff [--dir <wt>] [--base <ref>]` -- чистый read-only diff для ревью.
   - `ctx agent proposal create --kind <note|decision|spec_delta> --title "..." --body "..."` -- отправить заметку/решение на ревью команде.
+  - `ctx agent page create|get|list|wait` -- опубликовать одноразовую страницу выбора в стиле `telegra.ph` (`/p/{id}`), запустить фоновый `ctx agent page wait --id <uuid>` (просыпается по SSE сразу после клика в браузере) и получить JSON ответа.
   - `ctx agent finish <slug> --dir <wt> [--commit "<сообщение>"] [--path <путь>...] [--merge] [--cleanup]` -- финализация (проверка drift -> архивация -> валидация -> безопасный коммит -> merge в `main` -> sync -> cleanup).
   - `ctx agent sync [--dir <wt>]` -- синхронизация `control-plane`/OpenViking и локального `.ctx/`.
 

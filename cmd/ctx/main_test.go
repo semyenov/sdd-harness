@@ -89,12 +89,14 @@ func TestCLINoArgsNonTTYPrintsConciseUsageAndUnifiedDefaultPort(t *testing.T) {
 		"ctx approve",
 		"ctx sync",
 		"ctx search",
-		"ctx web",
 		"ctx agent --help",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in non-TTY concise usage:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "ctx web") {
+		t.Fatalf("expected ctx web removed from concise usage:\n%s", out)
 	}
 }
 
@@ -120,13 +122,15 @@ func TestCLIHelpShowsRussianDescriptionsWithEnglishSubcommands(t *testing.T) {
 		"  reject ",
 		"  sync ",
 		"  search ",
-		"  web ",
 		"  agent ",
 		"Базовый URL control-plane",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in ctx --help output:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "\n  web ") {
+		t.Fatalf("expected web command removed from ctx --help:\n%s", out)
 	}
 	// Служебные plumbing-команды и подкоманды agent скрыты из основного вывода ctx --help.
 	for _, hidden := range []string{"\n  worktree ", "\n  pack ", "\n  audit ", "\n  agent brief"} {
@@ -782,29 +786,22 @@ func TestCLIHumanSimplifiedVerbsGoStatusApproveRejectSyncSearchWebAndDone(t *tes
 		t.Fatalf("expected positional ctx go <agent> validation, got err=%v", err)
 	}
 
-	// 2. ctx status выводит человекочитаемую сводку, Web Portal и число pending-предложений.
+	// 2. ctx status выводит человекочитаемую сводку и число pending-предложений без Web Portal.
 	stdout.Reset()
 	stderr.Reset()
 	if err := runCLI([]string{"--url", srv.URL, "status", "--dir", repo}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx status failed: %v\nstderr=%s", err, stderr.String())
 	}
-	for _, want := range []string{"Worktree:", "Web Portal:", "На утверждении: 2 предл."} {
+	for _, want := range []string{"Worktree:", "На утверждении: 2 предл."} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("expected %q in ctx status output:\n%s", want, stdout.String())
 		}
 	}
-
-	// 3. ctx web --print выводит URL веб-портала.
-	stdout.Reset()
-	stderr.Reset()
-	if err := runCLI([]string{"--url", srv.URL, "web", "-p"}, nil, &stdout, &stderr); err != nil {
-		t.Fatalf("ctx web -p failed: %v", err)
-	}
-	if !strings.Contains(stdout.String(), srv.URL+"/") {
-		t.Fatalf("expected portal URL in ctx web -p, got:\n%s", stdout.String())
+	if strings.Contains(stdout.String(), "Web Portal:") {
+		t.Fatalf("expected Web Portal removed from ctx status output:\n%s", stdout.String())
 	}
 
-	// 4. ctx approve (без аргументов) показывает список ожидающих предложений и черновиков.
+	// 3. ctx approve (без аргументов) показывает список ожидающих предложений и черновиков.
 	stdout.Reset()
 	stderr.Reset()
 	if err := runCLI([]string{"--url", srv.URL, "approve"}, nil, &stdout, &stderr); err != nil {

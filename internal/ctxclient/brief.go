@@ -35,7 +35,6 @@ type BriefWorktreeSummary struct {
 // BriefControlPlaneSummary описывает доступность control-plane и его хранилищ в сводке ctx brief.
 type BriefControlPlaneSummary struct {
 	URL              string `json:"url"`
-	WebUIURL         string `json:"web_ui_url,omitempty"`
 	Reachable        bool   `json:"reachable"`
 	Status           string `json:"status,omitempty"`
 	PostgresOK       bool   `json:"postgres_ok"`
@@ -139,7 +138,6 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 			cpSummary.Status = h.Status
 			cpSummary.PostgresOK = h.PostgresOK
 			cpSummary.OpenVikingOK = h.OpenVikingOK
-			cpSummary.WebUIURL = strings.TrimRight(client.BaseURL, "/") + "/"
 			propCtx, propCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 			if props, propErr := client.ListProposals(propCtx, contracts.ProposalPending); propErr == nil {
 				cpSummary.PendingProposals = len(props)

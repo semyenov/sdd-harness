@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -59,6 +60,19 @@ func registerChatConfirmation(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, workflowError(err)
 		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventWorkflowDecisionRecorded,
+			EntityID: in.ID,
+			Revision: receipt.Revision,
+			Summary:  fmt.Sprintf("Workflow decision (%s) recorded for task %s (rev=%d)", d.Action, in.ID, receipt.Revision),
+			Payload: map[string]any{
+				"task_id":     in.ID,
+				"revision":    receipt.Revision,
+				"digest":      receipt.Digest,
+				"action":      d.Action,
+				"decision_id": decisionID,
+			},
+		})
 		return &WorkflowReceiptOutput{Body: receipt}, nil
 	})
 }

@@ -2,7 +2,7 @@ GO ?= go
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
 .DEFAULT_GOAL := tui
-.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test web-install web-build web-stage-fast web-test web-dev
+.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test
 
 .PHONY: agent-status agent
 agent-status:
@@ -42,7 +42,7 @@ agent: agent-status
 	fi
 	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
 
-check: test spec-validate opentui-test web-test
+check: test spec-validate opentui-test
 
 test-postgres:
 	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN должен указывать на одноразовую базу данных PostgreSQL' >&2; exit 1)
@@ -58,23 +58,6 @@ opentui-install:
 
 opentui-test: opentui-install
 	cd ui/opentui && bun run typecheck && bun test
-
-web-install:
-	cd ui/web && bun install --frozen-lockfile
-
-web-build: web-install
-	cd ui/web && bun run build
-
-web-stage-fast: web-build
-	mkdir -p .runtime/linux-bin
-	rm -rf .runtime/linux-bin/web
-	cp -R ui/web/dist .runtime/linux-bin/web
-
-web-test: web-install
-	cd ui/web && bun run typecheck && bun test
-
-web-dev: web-install
-	cd ui/web && VITE_API_TARGET=$${CONTROL_PLANE_URL:-http://127.0.0.1:8799} bun run dev
 
 tui-open: build opentui-install
 	./bin/ctx tui --opentui --repo .
@@ -133,10 +116,10 @@ build-linux:
 	mkdir -p .runtime/linux-bin
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) $(GO) build -trimpath -ldflags="-s -w" -o .runtime/linux-bin/ ./cmd/...
 
-reload-cp: build-linux web-stage-fast
+reload-cp: build-linux
 	cd deploy/docker && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build control-plane
 
-up-local: build build-linux web-stage-fast
+up-local: build build-linux
 	docker compose -f deploy/docker/docker-compose.local.yml up -d --build
 
 down-local:
@@ -145,5 +128,5 @@ down-local:
 up-full:
 	cd deploy/docker && ([ -f .env ] || cp .env.example .env) && docker compose up -d --build
 
-up-full-fast: build-linux web-stage-fast
+up-full-fast: build-linux
 	cd deploy/docker && ([ -f .env ] || cp .env.example .env) && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build

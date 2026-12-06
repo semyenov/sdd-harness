@@ -6,14 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -34,7 +31,6 @@ type config struct {
 	OpenVikingURL           string            `env:"OPENVIKING_URL"`
 	OpenVikingAPIKey        string            `env:"OPENVIKING_API_KEY"`
 	SyncInterval            time.Duration     `env:"SYNC_INTERVAL" envDefault:"2m"`
-	WebDistDir              string            `env:"CONTROL_PLANE_WEB_DIST_DIR"`
 	WebSessionTTL           time.Duration     `env:"WEB_SESSION_TTL" envDefault:"12h"`
 	SecureCookies           bool              `env:"WEB_SECURE_COOKIES" envDefault:"false"`
 	BootstrapActors         string            `env:"BOOTSTRAP_ACTORS"`          // JSON-массив: [{"id","name","role","token"}]
@@ -120,16 +116,6 @@ func main() {
 		_ = riverClient.Stop(shutCtx)
 	}()
 
-	var webFS fs.FS
-	if dir := strings.TrimSpace(cfg.WebDistDir); dir != "" {
-		if info, statErr := os.Stat(filepath.Join(dir, "index.html")); statErr == nil && !info.IsDir() {
-			webFS = os.DirFS(dir)
-			logger.Info("serving web ui static bundle", "dir", dir)
-		} else {
-			logger.Warn("CONTROL_PLANE_WEB_DIST_DIR does not contain index.html", "dir", dir, "err", statErr)
-		}
-	}
-
 	router, _ := api.NewRouter(api.Dependencies{
 		WorkflowReviewerKeys: cfg.WorkflowReviewerKeys,
 		Repo:                 pgStore,
@@ -140,7 +126,6 @@ func main() {
 			return err
 		},
 		Version:       "0.1.0",
-		WebUI:         webFS,
 		WebSessionTTL: cfg.WebSessionTTL,
 		SecureCookies: cfg.SecureCookies,
 	})

@@ -31,11 +31,10 @@ type CLI struct {
 	// Повседневные команды человека.
 	Go     GoCmd     `cmd:"" group:"Повседневные команды:" help:"Запустить агента в текущем worktree (ctx go [agy|codex|pigo])"`
 	Start  StartCmd  `cmd:"" group:"Повседневные команды:" help:"Начать фичу: создать worktree feat/<slug> и OpenSpec"`
-	Status StatusCmd `cmd:"" group:"Повседневные команды:" help:"Показать сводку: задачи, worktree, Web Portal и следующий шаг"`
+	Status StatusCmd `cmd:"" group:"Повседневные команды:" help:"Показать сводку: задачи, worktree и следующий шаг"`
 	Next   NextCmd   `cmd:"" group:"Повседневные команды:" help:"Показать или выполнить (-r) рекомендуемый следующий шаг"`
 	Done   DoneCmd   `cmd:"" aliases:"finish" group:"Повседневные команды:" help:"Завершить фичу: архивация, валидация, при -m слияние в main и очистка"`
 	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (control-plane + локальный .context/)"`
-	Web    WebCmd    `cmd:"" group:"Повседневные команды:" help:"Открыть Web Portal в браузере"`
 
 	// Утверждение и поиск (человек).
 	Approve ApproveCmd `cmd:"" group:"Утверждение и поиск:" help:"Посмотреть и утвердить ожидающее предложение или спецификацию без копирования SHA"`
@@ -168,9 +167,6 @@ func (c *BriefCmd) Run(cli *CLI) error {
 	}
 	if summary.ControlPlane.Reachable {
 		fmt.Fprintf(cli.stdout(), "Control Plane: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
-		if summary.ControlPlane.WebUIURL != "" {
-			fmt.Fprintf(cli.stdout(), "Web Portal:    %s\n", summary.ControlPlane.WebUIURL)
-		}
 		if summary.ControlPlane.PendingProposals > 0 {
 			fmt.Fprintf(cli.stdout(), "На утверждении: %d предл. (выполните ctx approve)\n", summary.ControlPlane.PendingProposals)
 		}
@@ -995,14 +991,13 @@ const conciseUsage = `ctx - CLI разработчика sdd-harness
   ctx                     Открыть inline-помощник в терминале (без захвата экрана)
   ctx go [agy|codex|pigo] Запустить агента в текущем worktree
   ctx start <slug> [-o]   Начать фичу: создать worktree и OpenSpec (-o сразу откроет агента)
-  ctx status              Показать сводку: задачи, worktree, Web Portal и следующий шаг
+  ctx status              Показать сводку: задачи, worktree и следующий шаг
   ctx next [-r]           Показать или выполнить (-r) следующий шаг
   ctx done [-m]           Завершить фичу (-m: слить в main, синхронизировать и удалить worktree)
   ctx approve [id/slug]   Посмотреть и утвердить предложения/спецификации без копирования SHA
   ctx unlock [причина]    Снять блокировку аудита harnessd одной командой
   ctx sync                Синхронизировать общий контекст и локальный .context/
   ctx search <запрос>     Поиск по командным материалам
-  ctx web                 Открыть Web Portal в браузере
 
 Для ИИ-агентов:
   ctx agent --help        Неинтерактивный интерфейс команд для ИИ-агентов

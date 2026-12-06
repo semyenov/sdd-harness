@@ -3,7 +3,9 @@ package ctxclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -84,6 +86,7 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 		maxBackoff = 15 * time.Second
 	}
 	lastSeq := opts.Since
+	streamEpoch := ""
 	firstAttempt := true
 
 	notifyState := func(st SSEState, err error) {
@@ -104,7 +107,7 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 			notifyState(SSEReconnecting, nil)
 		}
 
-		err := c.streamOnce(ctx, &lastSeq, func() {
+		err := c.streamOnce(ctx, &lastSeq, &streamEpoch, func() {
 			backoff = opts.InitialBackoff
 			if backoff <= 0 {
 				backoff = time.Second
@@ -118,6 +121,10 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 
 		if ctx.Err() != nil {
 			notifyState(SSEDisconnected, nil)
+			return
+		}
+		if isTerminalSSEError(err) {
+			notifyState(SSEDisconnected, err)
 			return
 		}
 		notifyState(SSEReconnecting, err)
@@ -137,7 +144,7 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 	}
 }
 
-func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, onConnected func(), onEvent func(contracts.Event)) error {
+func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, streamEpoch *string, onConnected func(), onEvent func(contracts.Event)) error {
 	endpoint := strings.TrimRight(c.BaseURL, "/") + "/api/v1/events"
 	if *lastSeq == 0 {
 		endpoint += "?since=0"
@@ -153,7 +160,11 @@ func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, onConnected fun
 	}
 	if *lastSeq > 0 {
 		req.Header.Set("Last-Event-ID", strconv.FormatInt(*lastSeq, 10))
-		req.Header.Set("Stream-Epoch", "e1")
+		ep := *streamEpoch
+		if ep == "" {
+			ep = "e1"
+		}
+		req.Header.Set("Stream-Epoch", ep)
 	}
 
 	sseClient := &http.Client{Timeout: 0}
@@ -165,8 +176,30 @@ func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, onConnected fun
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		var conflict struct {
+			Error    string `json:"error"`
+			Epoch    string `json:"epoch"`
+			Boundary string `json:"boundary"`
+		}
+		_ = json.Unmarshal(bodyBytes, &conflict)
+		if b, parseErr := strconv.ParseInt(strings.TrimSpace(conflict.Boundary), 10, 64); parseErr == nil && b > 0 {
+			*lastSeq = b
+		} else {
+			*lastSeq = 0
+		}
+		*streamEpoch = strings.TrimSpace(conflict.Epoch)
+		return &APIError{StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(bodyBytes))}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return &APIError{StatusCode: resp.StatusCode, Body: resp.Status}
+	}
+	if ep := strings.TrimSpace(resp.Header.Get("Stream-Epoch")); ep != "" {
+		if *streamEpoch != "" && *streamEpoch != ep {
+			*lastSeq = 0
+		}
+		*streamEpoch = ep
 	}
 	if onConnected != nil {
 		onConnected()
@@ -190,4 +223,17 @@ func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, onConnected fun
 		}
 	}
 	return nil
+}
+
+func isTerminalSSEError(err error) bool {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	switch apiErr.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusUpgradeRequired:
+		return true
+	default:
+		return false
+	}
 }

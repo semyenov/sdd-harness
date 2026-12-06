@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -185,5 +187,168 @@ func TestAgentPageCLICreateRespondGetList(t *testing.T) {
 	prefixed, err := buildPageURL("https://sdd.internal/portal/", "/p/"+created.ID)
 	if err != nil || prefixed != "https://sdd.internal/portal/p/"+created.ID {
 		t.Fatalf("expected preserved base path, got %q err=%v", prefixed, err)
+	}
+}
+
+func TestAgentPageCLIWaitLiveSSEAndTimeout(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev", Role: contracts.RoleMember, TokenHash: store.HashToken("dev-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	router, _ := api.NewRouter(api.Dependencies{Repo: repo, Scanner: scanner})
+	srv := httptest.NewServer(router)
+	defer srv.Close()
+
+	// Создаем страницу P1 для живого ожидания по SSE.
+	var stdout, stderr bytes.Buffer
+	err = runCLI([]string{
+		"--url", srv.URL,
+		"--token", "dev-tok",
+		"agent", "page", "create",
+		"--title", "Ожидание по SSE",
+		"--body", "Нажмите кнопку",
+		"--mode", "confirm",
+		"--option", "yes:Подтвердить:primary",
+	}, nil, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("create P1: %v\nstderr=%s", err, stderr.String())
+	}
+	var p1 struct {
+		ID            string `json:"id"`
+		ContentSHA256 string `json:"content_sha256"`
+		PageURL       string `json:"page_url"`
+	}
+	_ = json.Unmarshal(stdout.Bytes(), &p1)
+
+	// Авторизуем браузерную сессию и ответим через 120ms в параллельной горутине.
+	loginBody, _ := json.Marshal(map[string]string{"token": "admin-tok"})
+	loginResp, err := http.Post(srv.URL+"/api/v1/auth/session", "application/json", bytes.NewReader(loginBody))
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	var loginOut struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.NewDecoder(loginResp.Body).Decode(&loginOut)
+	loginResp.Body.Close()
+	var sessCookie *http.Cookie
+	for _, c := range loginResp.Cookies() {
+		if c.Name == api.SessionCookieName {
+			sessCookie = c
+		}
+	}
+
+	var respondWG sync.WaitGroup
+	respondErrCh := make(chan error, 1)
+	respondWG.Add(1)
+	go func() {
+		defer respondWG.Done()
+		time.Sleep(120 * time.Millisecond)
+		form := url.Values{
+			"_csrf":       {loginOut.CSRFToken},
+			"page_sha256": {p1.ContentSHA256},
+			"option_id":   {"yes"},
+			"comment":     {"Подтверждено в браузере"},
+		}
+		noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		req, _ := http.NewRequest(http.MethodPost, p1.PageURL+"/respond", strings.NewReader(form.Encode()))
+		req.AddCookie(sessCookie)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := noRedirect.Do(req)
+		if err != nil {
+			respondErrCh <- err
+			return
+		}
+		resp.Body.Close()
+	}()
+	defer respondWG.Wait()
+
+	// 1. ctx agent page wait просыпается по SSE сразу после клика.
+	stdout.Reset()
+	stderr.Reset()
+	err = runCLI([]string{
+		"--url", srv.URL,
+		"--token", "dev-tok",
+		"agent", "page", "wait",
+		"--id", p1.ID,
+		"--timeout", "5s",
+	}, nil, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("ctx agent page wait live failed: %v\nstderr=%s", err, stderr.String())
+	}
+	var waited struct {
+		Page    store.ActionPage `json:"page"`
+		PageURL string           `json:"page_url"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &waited); err != nil {
+		t.Fatalf("decode wait output: %v", err)
+	}
+	if waited.Page.Status != store.ActionPageStatusAnswered || waited.Page.Response == nil ||
+		waited.Page.Response.SelectedIDs[0] != "yes" || waited.Page.Response.Comment != "Подтверждено в браузере" ||
+		waited.PageURL != p1.PageURL {
+		t.Fatalf("unexpected wait output: %+v", waited)
+	}
+
+	// 2. Повторный wait по уже отвеченной странице P1 возвращается мгновенно.
+	stdout.Reset()
+	stderr.Reset()
+	err = runCLI([]string{
+		"--url", srv.URL,
+		"--token", "dev-tok",
+		"agent", "page", "wait",
+		"--id", p1.ID,
+		"--timeout", "1s",
+	}, nil, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("immediate wait on answered page failed: %v", err)
+	}
+
+	// 3. Таймаут для открытой страницы P2 без ответа.
+	stdout.Reset()
+	stderr.Reset()
+	_ = runCLI([]string{
+		"--url", srv.URL,
+		"--token", "dev-tok",
+		"agent", "page", "create",
+		"--title", "Без ответа",
+		"--body", "Ждем таймаут",
+		"--option", "a:A",
+	}, nil, &stdout, &stderr)
+	var p2 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(stdout.Bytes(), &p2)
+
+	stdout.Reset()
+	stderr.Reset()
+	err = runCLI([]string{
+		"--url", srv.URL,
+		"--token", "dev-tok",
+		"agent", "page", "wait",
+		"--id", p2.ID,
+		"--timeout", "150ms",
+	}, nil, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "таймаут") {
+		t.Fatalf("expected timeout error for unanswered page, got err=%v", err)
+	}
+
+	// 4. Некорректный --timeout <= 0 и несуществующая страница (404) завершаются сразу ошибкой.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "--token", "dev-tok", "agent", "page", "wait", "--id", p2.ID, "--timeout", "0s"}, nil, &stdout, &stderr); err == nil {
+		t.Fatalf("expected error for --timeout 0s")
+	}
+	if err := runCLI([]string{"--url", srv.URL, "--token", "dev-tok", "agent", "page", "wait", "--id", "00000000-0000-0000-0000-000000000000", "--timeout", "1s"}, nil, &stdout, &stderr); err == nil {
+		t.Fatalf("expected 404 error for missing page")
+	}
+	select {
+	case rErr := <-respondErrCh:
+		t.Fatalf("background respond failed: %v", rErr)
+	default:
 	}
 }

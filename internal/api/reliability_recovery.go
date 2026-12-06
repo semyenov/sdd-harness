@@ -334,44 +334,51 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 		}
 
 		sendPending := func() bool {
-			// Проверяем эпоху и границу хранения перед каждым запросом, чтобы медленные читатели
-			// не могли незаметно пропустить удаленные события; отключаем их для явного восстановления разрыва.
-			curSt, curErr := rel.GetStreamState(ctx)
-			if curErr != nil || curSt.Epoch != st.Epoch || since < curSt.RetentionBoundary {
-				return false
-			}
-			events, listErr := deps.Repo.ListEventsSince(ctx, since, 200)
-			if listErr != nil {
-				return false
-			}
-			for _, ev := range events {
-				cursorStr := strconv.FormatInt(ev.Seq, 10)
-				frameData := map[string]any{
-					"version":    RecoveryV1Version,
-					"epoch":      st.Epoch,
-					"cursor":     cursorStr,
-					"seq":        ev.Seq,
-					"kind":       ev.Kind,
-					"entity_id":  ev.EntityID,
-					"spec_id":    ev.SpecID,
-					"revision":   ev.Revision,
-					"summary":    ev.Summary,
-					"payload":    ev.Payload,
-					"created_at": ev.CreatedAt.UTC().Format(time.RFC3339Nano),
-				}
-				encoded, err := json.Marshal(frameData)
-				if err != nil {
+			for {
+				if ctx.Err() != nil {
 					return false
 				}
-				if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", cursorStr, string(ev.Kind), encoded); err != nil {
+				// Проверяем эпоху и границу хранения перед каждым запросом, чтобы медленные читатели
+				// не могли незаметно пропустить удаленные события; отключаем их для явного восстановления разрыва.
+				curSt, curErr := rel.GetStreamState(ctx)
+				if curErr != nil || curSt.Epoch != st.Epoch || since < curSt.RetentionBoundary {
 					return false
 				}
-				if canFlush {
-					flusher.Flush()
+				events, listErr := deps.Repo.ListEventsSince(ctx, since, 200)
+				if listErr != nil {
+					return false
 				}
-				since = ev.Seq
+				for _, ev := range events {
+					cursorStr := strconv.FormatInt(ev.Seq, 10)
+					frameData := map[string]any{
+						"version":    RecoveryV1Version,
+						"epoch":      st.Epoch,
+						"cursor":     cursorStr,
+						"seq":        ev.Seq,
+						"kind":       ev.Kind,
+						"entity_id":  ev.EntityID,
+						"spec_id":    ev.SpecID,
+						"revision":   ev.Revision,
+						"summary":    ev.Summary,
+						"payload":    ev.Payload,
+						"created_at": ev.CreatedAt.UTC().Format(time.RFC3339Nano),
+					}
+					encoded, err := json.Marshal(frameData)
+					if err != nil {
+						return false
+					}
+					if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", cursorStr, string(ev.Kind), encoded); err != nil {
+						return false
+					}
+					if canFlush {
+						flusher.Flush()
+					}
+					since = ev.Seq
+				}
+				if len(events) < 200 || once {
+					return true
+				}
 			}
-			return true
 		}
 
 		if !sendPending() || once {

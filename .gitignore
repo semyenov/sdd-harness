@@ -1,8 +1,6 @@
 # Build outputs and binaries
 /bin/
 /ui/opentui/node_modules/
-/ui/web/node_modules/
-/ui/web/dist/
 *.exe
 *.out
 *.test

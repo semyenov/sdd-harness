@@ -53,6 +53,7 @@ type SessionBinding struct {
 	LastHubSpecs           map[string]string  `json:"-"`
 	LastHubProposals       map[string]string  `json:"-"`
 	LastHubSummary         string             `json:"-"`
+	PendingNotices         []string           `json:"-"`
 }
 
 // HubSpecDigest содержит легкие метаданные спецификации в control-plane без тела документа.
@@ -178,6 +179,34 @@ func (e *Engine) MarkContextDelta(worktreeRoot string, seq int64, summary string
 		}
 		if summary != "" {
 			s.PendingDelta = summary
+		}
+	}
+}
+
+// BroadcastNotice ставит безопасное метаданные-уведомление (например, ответ на ActionPage
+// или подтверждение решения team-task) в ограниченную очередь всех активных сессий,
+// не затирая непрочитанный PendingDelta.
+func (e *Engine) BroadcastNotice(_ int64, notice string) {
+	notice = strings.TrimSpace(notice)
+	if notice == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, s := range e.sessions {
+		dup := false
+		for _, existing := range s.PendingNotices {
+			if existing == notice {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		s.PendingNotices = append(s.PendingNotices, notice)
+		if len(s.PendingNotices) > 10 {
+			s.PendingNotices = s.PendingNotices[len(s.PendingNotices)-10:]
 		}
 	}
 }
@@ -579,12 +608,14 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
 	localSpec := detectLocalSpecChange(sess)
 	openTasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
-	fp := guidanceFingerprint(sess, activeChanges, localSpec, len(openTasks) > 0)
 
 	e.mu.Lock()
+	fp := guidanceFingerprint(sess, activeChanges, localSpec, len(openTasks) > 0)
 	sess.StopRetries = 0
 	delta := sess.PendingDelta
 	sess.PendingDelta = ""
+	notices := append([]string(nil), sess.PendingNotices...)
+	sess.PendingNotices = nil
 	drifted := sess.SpecDrifted
 	needFullGuidance := sess.LastGuidedFingerprint != fp
 	if needFullGuidance {
@@ -614,10 +645,16 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 		parts = append(parts, hubDelta)
 	}
 	if delta != "" {
-		if len(delta) > 700 {
-			delta = delta[:700] + "..."
+		parts = append(parts, "Team context updated: "+truncateUTF8(delta, 700))
+	}
+	if len(notices) > 0 {
+		// Сохраняем самые свежие уведомления при ограничении бюджета 700 байт UTF-8.
+		joined := strings.Join(notices, "\n")
+		for len(joined) > 700 && len(notices) > 1 {
+			notices = notices[1:]
+			joined = strings.Join(notices, "\n")
 		}
-		parts = append(parts, "Team context updated: "+delta)
+		parts = append(parts, truncateUTF8(joined, 700))
 	}
 	if e.cb.OnLookupContext != nil && strings.TrimSpace(req.Prompt) != "" {
 		if hintLine := e.lookupPromptTickets(ctx, req.Prompt); hintLine != "" {
@@ -804,7 +841,7 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
 		}
 	}
-	b.WriteString("\nCLI (ctx agent): brief | start | phase | task | team-task | spec | pack | search | proposal | check | diff | finish | sync.")
+	b.WriteString("\nCLI (ctx agent): brief | start | phase | task | team-task | page | spec | pack | search | proposal | check | diff | finish | sync.")
 	b.WriteString("\nMANDATORY: Use `ctx agent ...` as the single SDD/context interface; follow sdd-harness skill (load only the current Skill step file); halt at checkpoints; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx agent spec repin` with user confirmation; report actual check results when finishing.")
 	msg := b.String()
 	if len(msg) > 1800 {

@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
@@ -73,7 +72,6 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 	router, _ := NewRouter(Dependencies{
 		Repo:    repo,
 		Scanner: scanner,
-		WebUI:   nil, // Без Web SPA!
 	})
 	ts := httptest.NewServer(router)
 	defer ts.Close()
@@ -386,6 +384,27 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 			t.Fatalf("audit event leaked raw comment text: %+v", ev)
 		}
 	}
+
+	// 17. SSE-поток получил событие action_page.responded без сырого текста комментария.
+	events, err := repo.ListEventsSince(ctx, 0, 20)
+	if err != nil {
+		t.Fatalf("ListEventsSince: %v", err)
+	}
+	foundPageEvent := false
+	for _, ev := range events {
+		if ev.Kind == contracts.EventActionPageResponded && ev.EntityID == created.Page.ID {
+			foundPageEvent = true
+			if strings.Contains(ev.Summary, "Начинаем с этапа 1") {
+				t.Fatalf("SSE event leaked raw comment text: %+v", ev)
+			}
+			if ev.Payload["actor_id"] != "admin-1" || ev.Payload["page_sha256"] != created.Page.ContentSHA256 {
+				t.Fatalf("unexpected SSE event payload: %+v", ev.Payload)
+			}
+		}
+	}
+	if !foundPageEvent {
+		t.Fatalf("expected %s event in SSE stream, got %+v", contracts.EventActionPageResponded, events)
+	}
 }
 
 func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
@@ -443,11 +462,9 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 	snapshot1 := store.HashBytes([]byte(body1))
 
 	scanner, _ := harness.NewScanner()
-	// Тестируем сначала без Web SPA (WebUI: nil), затем со смонтированным mock Web SPA.
 	routerNoSPA, _ := NewRouter(Dependencies{
 		Repo:                 repo,
 		Scanner:              scanner,
-		WebUI:                nil,
 		WorkflowReviewerKeys: map[string]string{"admin-1": pubB64},
 	})
 	tsNoSPA := httptest.NewServer(routerNoSPA)
@@ -521,44 +538,45 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 		t.Fatalf("stale snapshot leaked new pending decision body")
 	}
 
-	// 5. Изоляция от Web SPA fallback при смонтированном mockSPA.
-	mockSPA := fstest.MapFS{
-		"index.html": {Data: []byte("<!doctype html><html><body>MOCK_SPA_FALLBACK</body></html>")},
+	// 5. Подтверждение решения опубликовало событие workflow.decision_recorded в SSE.
+	wfEvents, _ := repo.ListEventsSince(ctx, 0, 20)
+	foundDecisionEvent := false
+	for _, ev := range wfEvents {
+		if ev.Kind == contracts.EventWorkflowDecisionRecorded && ev.EntityID == task.ID {
+			foundDecisionEvent = true
+			if ev.Payload["action"] != "approve" || ev.Revision == 0 {
+				t.Fatalf("unexpected workflow decision event: %+v", ev)
+			}
+		}
 	}
-	routerSPA, _ := NewRouter(Dependencies{
-		Repo:                 repo,
-		Scanner:              scanner,
-		WebUI:                mockSPA,
-		WorkflowReviewerKeys: map[string]string{"admin-1": pubB64},
-	})
-	tsSPA := httptest.NewServer(routerSPA)
-	defer tsSPA.Close()
+	if !foundDecisionEvent {
+		t.Fatalf("expected %s event in SSE stream, got %+v", contracts.EventWorkflowDecisionRecorded, wfEvents)
+	}
 
-	adminCookieSPA, _ := loginCookieSession(t, tsSPA.URL, "admin-tok")
+	// 6. Несуществующие маршруты (/, /p/<missing>, /review/not-a-uuid, /p/foo/bar) возвращают 404/400 без SPA fallback.
+	resp, _ = http.Get(tsNoSPA.URL + "/")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for /, got %d", resp.StatusCode)
+	}
 
-	// Несуществующий UUID под /p/ (с авторизацией) -> 404, НЕ SPA fallback.
-	req, _ = http.NewRequest(http.MethodGet, tsSPA.URL+"/p/00000000-0000-0000-0000-000000000000", nil)
-	req.AddCookie(adminCookieSPA)
+	req, _ = http.NewRequest(http.MethodGet, tsNoSPA.URL+"/p/00000000-0000-0000-0000-000000000000", nil)
+	req.AddCookie(adminCookieNoSPA)
 	resp, _ = http.DefaultClient.Do(req)
-	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound || strings.Contains(string(b), "MOCK_SPA_FALLBACK") {
-		t.Fatalf("expected 404 without SPA fallback for missing /p/{id}, got %d: %s", resp.StatusCode, string(b))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing /p/{id}, got %d", resp.StatusCode)
 	}
 
-	// Невалидный UUID под /review/ -> 400, НЕ SPA fallback.
-	resp, _ = http.Get(tsSPA.URL + "/review/not-a-uuid")
-	b, _ = io.ReadAll(resp.Body)
+	resp, _ = http.Get(tsNoSPA.URL + "/review/not-a-uuid")
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest || strings.Contains(string(b), "MOCK_SPA_FALLBACK") {
-		t.Fatalf("expected 400 without SPA fallback for invalid /review/{id}, got %d: %s", resp.StatusCode, string(b))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid /review/{id}, got %d", resp.StatusCode)
 	}
 
-	// Неизвестный подпуть под /p/foo/bar -> 404 JSON из isReservedBackendPath, НЕ SPA fallback.
-	resp, _ = http.Get(tsSPA.URL + "/p/foo/bar")
-	b, _ = io.ReadAll(resp.Body)
+	resp, _ = http.Get(tsNoSPA.URL + "/p/foo/bar")
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound || strings.Contains(string(b), "MOCK_SPA_FALLBACK") {
-		t.Fatalf("expected 404 without SPA fallback for /p/foo/bar, got %d: %s", resp.StatusCode, string(b))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for /p/foo/bar, got %d", resp.StatusCode)
 	}
 }

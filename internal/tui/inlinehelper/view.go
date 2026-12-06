@@ -98,7 +98,6 @@ func (m *Model) renderHeader(b *strings.Builder) {
 	var sub []string
 	if m.brief.ControlPlane.Reachable {
 		sub = append(sub, m.theme.OK.Render("control-plane: OK"))
-		sub = append(sub, m.theme.Muted.Render(m.portalURL()))
 	} else {
 		sub = append(sub, m.theme.Warn.Render("control-plane: offline"))
 	}

@@ -9,8 +9,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -18,6 +22,7 @@ type AgentPageCmd struct {
 	Create AgentPageCreateCmd `cmd:"" help:"Опубликовать одноразовую страницу действия и получить прямую ссылку"`
 	Get    AgentPageGetCmd    `cmd:"" help:"Прочитать страницу действия и записанный выбор человека"`
 	List   AgentPageListCmd   `cmd:"" help:"Показать список опубликованных страниц действий"`
+	Wait   AgentPageWaitCmd   `cmd:"" help:"Дождаться ответа человека по странице через SSE и вывести JSON результата"`
 }
 
 type AgentPageCreateCmd struct {
@@ -146,37 +151,159 @@ type AgentPageGetCmd struct {
 	ID string `required:"" help:"UUID страницы действия"`
 }
 
-func (c *AgentPageGetCmd) Run(cli *CLI) error {
-	id, err := uuid.Parse(strings.TrimSpace(c.ID))
+type actionPageEnvelope struct {
+	Page     store.ActionPage `json:"page"`
+	PagePath string           `json:"page_path"`
+	PageURL  string           `json:"page_url"`
+}
+
+func fetchActionPageEnvelope(ctx context.Context, client *ctxclient.Client, id string) (actionPageEnvelope, error) {
+	raw, err := client.DoJSON(ctx, "GET", "/api/v1/pages/"+url.PathEscape(id), nil)
 	if err != nil {
-		return fmt.Errorf("некорректный UUID страницы: %w", err)
-	}
-	client := cli.client()
-	raw, err := client.DoJSON(context.Background(), "GET", "/api/v1/pages/"+url.PathEscape(id.String()), nil)
-	if err != nil {
-		return err
+		return actionPageEnvelope{}, err
 	}
 	var resp struct {
 		Page     store.ActionPage `json:"page"`
 		PagePath string           `json:"page_path"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return err
+		return actionPageEnvelope{}, err
 	}
 	pageURL, err := buildPageURL(client.BaseURL, resp.PagePath)
 	if err != nil {
-		return err
+		return actionPageEnvelope{}, err
 	}
-	out := struct {
-		Page     store.ActionPage `json:"page"`
-		PagePath string           `json:"page_path"`
-		PageURL  string           `json:"page_url"`
-	}{
+	return actionPageEnvelope{
 		Page:     resp.Page,
 		PagePath: resp.PagePath,
 		PageURL:  pageURL,
+	}, nil
+}
+
+func (c *AgentPageGetCmd) Run(cli *CLI) error {
+	id, err := uuid.Parse(strings.TrimSpace(c.ID))
+	if err != nil {
+		return fmt.Errorf("некорректный UUID страницы: %w", err)
+	}
+	out, err := fetchActionPageEnvelope(context.Background(), cli.client(), id.String())
+	if err != nil {
+		return err
 	}
 	return json.NewEncoder(cli.stdout()).Encode(out)
+}
+
+type AgentPageWaitCmd struct {
+	ID      string        `required:"" help:"UUID страницы действия"`
+	Timeout time.Duration `default:"10m" help:"Максимальное время ожидания ответа (например 10m, 30s)"`
+}
+
+func (c *AgentPageWaitCmd) Run(cli *CLI) error {
+	id, err := uuid.Parse(strings.TrimSpace(c.ID))
+	if err != nil {
+		return fmt.Errorf("некорректный UUID страницы: %w", err)
+	}
+	if c.Timeout <= 0 {
+		return fmt.Errorf("флаг --timeout должен быть больше нуля")
+	}
+
+	client := cli.client()
+	waitCtx, cancel := context.WithTimeout(context.Background(), c.Timeout)
+	defer cancel()
+
+	// 1. Быстрая проверка: страница могла быть уже отвечена до старта ожидания.
+	env, err := fetchActionPageEnvelope(waitCtx, client, id.String())
+	if err != nil {
+		return err
+	}
+	if env.Page.Status == store.ActionPageStatusAnswered {
+		return json.NewEncoder(cli.stdout()).Encode(env)
+	}
+
+	var (
+		mu          sync.Mutex
+		answered    *actionPageEnvelope
+		terminalErr error
+	)
+	checkAnswered := func() {
+		for attempt := 0; attempt < 3; attempt++ {
+			if waitCtx.Err() != nil {
+				return
+			}
+			checkCtx, checkCancel := context.WithTimeout(waitCtx, 5*time.Second)
+			curr, err := fetchActionPageEnvelope(checkCtx, client, id.String())
+			checkCancel()
+			if err == nil {
+				if curr.Page.Status == store.ActionPageStatusAnswered {
+					mu.Lock()
+					if answered == nil {
+						cp := curr
+						answered = &cp
+					}
+					mu.Unlock()
+					cancel()
+				}
+				return
+			}
+			if ctxclient.IsStatus(err, 401) || ctxclient.IsStatus(err, 403) || ctxclient.IsStatus(err, 404) {
+				mu.Lock()
+				if terminalErr == nil {
+					terminalErr = err
+				}
+				mu.Unlock()
+				cancel()
+				return
+			}
+			timer := time.NewTimer(200 * time.Millisecond)
+			select {
+			case <-waitCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+	}
+
+	// 2. Слушаем SSE recovery.v1 и перепроверяем статус на каждом подключении/переподключении.
+	client.StreamEvents(waitCtx, ctxclient.SSEOptions{
+		InitialBackoff: 150 * time.Millisecond,
+		MaxBackoff:     2 * time.Second,
+		OnState: func(st ctxclient.SSEState, stErr error) {
+			if st == ctxclient.SSEConnected {
+				checkAnswered()
+			} else if st == ctxclient.SSEDisconnected && stErr != nil {
+				mu.Lock()
+				if terminalErr == nil {
+					terminalErr = stErr
+				}
+				mu.Unlock()
+				cancel()
+			}
+		},
+		OnEvent: func(ev contracts.Event) {
+			if ev.Kind == contracts.EventActionPageResponded && strings.EqualFold(strings.TrimSpace(ev.EntityID), id.String()) {
+				checkAnswered()
+			}
+		},
+	})
+
+	mu.Lock()
+	res := answered
+	tErr := terminalErr
+	mu.Unlock()
+	if res != nil {
+		return json.NewEncoder(cli.stdout()).Encode(*res)
+	}
+	if tErr != nil {
+		return tErr
+	}
+
+	// Финальная проверка на границе таймаута.
+	finalCtx, finalCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer finalCancel()
+	if curr, err := fetchActionPageEnvelope(finalCtx, client, id.String()); err == nil && curr.Page.Status == store.ActionPageStatusAnswered {
+		return json.NewEncoder(cli.stdout()).Encode(curr)
+	}
+	return fmt.Errorf("таймаут ожидания ответа по странице %s (%s)", id.String(), c.Timeout)
 }
 
 type AgentPageListCmd struct {
