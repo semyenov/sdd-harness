@@ -1,0 +1,298 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+var reSnapshotSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func registerReviewPageRoute(r chi.Router, deps Dependencies) {
+	r.Get("/review/{id}", func(w http.ResponseWriter, req *http.Request) {
+		handleGetReviewPageHTML(w, req, deps)
+	})
+}
+
+func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "id")))
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+	id := parsed.String()
+
+	// Аутентификация ДО чтения из БД — исключаем existence oracle по UUID задачи.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+
+	task, err := deps.Repo.GetTask(req.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, req)
+			return
+		}
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	snapshot := strings.TrimSpace(req.URL.Query().Get("snapshot"))
+	title := strings.TrimSpace(task.Title)
+	if task.TicketKey != "" {
+		title = task.TicketKey + " · " + title
+	}
+	view := reviewPageView{
+		TaskID:      id,
+		Snapshot:    snapshot,
+		Title:       title,
+		Description: task.Description,
+		StatusBadge: "Согласование",
+	}
+	if res.Actor != nil {
+		view.ReviewerID = res.Actor.ID
+		view.ReviewerName = res.Actor.Name
+		if view.ReviewerName == "" {
+			view.ReviewerName = res.Actor.ID
+		}
+	}
+	if res.Session != nil {
+		view.CSRFToken = res.Session.CSRFToken
+	}
+
+	if !reSnapshotSHA256.MatchString(snapshot) {
+		view.ErrorMessage = "Ссылка на решение неполная: ожидается 64-символьный SHA-256 снимка в параметре snapshot."
+		renderHTML(w, http.StatusBadRequest, func(buf *bytes.Buffer) error {
+			return reviewPageTmpl.Execute(buf, view)
+		})
+		return
+	}
+
+	wf, err := deps.Repo.ReadWorkflow(req.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, req)
+			return
+		}
+		http.Error(w, "read workflow failed", http.StatusInternalServerError)
+		return
+	}
+	view.Revision = wf.Revision
+
+	// Сначала проверяем уже записанные решения в истории событий (даже если открыт новый pending-запрос).
+	for _, ev := range wf.Events {
+		if ev.DecisionID == "chat/"+snapshot {
+			view.StatusBadge = "Решение записано"
+			switch ev.Operation {
+			case "approve":
+				view.ClosedReceipt = "Версия утверждена · Ревизия " + formatInt64(ev.Revision)
+			case "accept":
+				view.ClosedReceipt = "Сдача " + ev.SubmissionID + " принята · Ревизия " + formatInt64(ev.Revision)
+			case "return":
+				view.ClosedReceipt = "Сдача " + ev.SubmissionID + " возвращена: " + ev.Reason + " · Ревизия " + formatInt64(ev.Revision)
+			default:
+				view.ClosedReceipt = "Решение записано · Ревизия " + formatInt64(ev.Revision)
+			}
+			renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+				return reviewPageTmpl.Execute(buf, view)
+			})
+			return
+		}
+	}
+
+	body, err := decisionBody(id, wf)
+	if err != nil {
+		if !errors.Is(err, store.ErrConflict) {
+			http.Error(w, "decision preview failed", http.StatusInternalServerError)
+			return
+		}
+		if wf.Draft != "" {
+			if spec, ok := wf.Versions[wf.Draft]; ok {
+				if wf.Approved == wf.Draft {
+					view.StatusBadge = "Версия утверждена"
+				} else {
+					view.StatusBadge = "Текущий черновик · прежний запрос закрыт"
+				}
+				view.ClosedNotice = "Запрос по этой ссылке закрыт. Ниже показан актуальный снимок спецификации задачи."
+				view.ActionLabel = "Спецификация задачи"
+				view.VersionSHA = wf.Draft
+				populateSpecDetails(&view, spec, nil)
+				raw, _ := json.MarshalIndent(spec, "", "  ")
+				view.RawSnapshotText = string(raw)
+				renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+					return reviewPageTmpl.Execute(buf, view)
+				})
+				return
+			}
+		}
+		view.ErrorMessage = "Запрос закрыт. Решение для этой ссылки не зарегистрировано."
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return reviewPageTmpl.Execute(buf, view)
+		})
+		return
+	}
+
+	// Не раскрываем тело нового pending-снимка при несовпадении SHA.
+	actualSHA := store.HashBytes([]byte(body))
+	if actualSHA != snapshot {
+		view.ErrorMessage = "Версия изменилась. Попросите агента открыть актуальное решение."
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return reviewPageTmpl.Execute(buf, view)
+		})
+		return
+	}
+
+	view.RawSnapshotText = body
+	populateReviewPreview(&view, wf)
+
+	switch {
+	case res.Actor == nil || wf.Pending == nil || wf.Pending.Reviewer != res.Actor.ID:
+		view.ErrorMessage = "Это решение назначено другому принимающему."
+	case res.Actor.Role != contracts.RoleAdmin:
+		view.ErrorMessage = "Для подтверждения решения требуется роль администратора."
+	case res.AuthMode != "cookie" || res.Session == nil:
+		view.ErrorMessage = "Для подтверждения откройте страницу в браузере с активной cookie-сессией."
+	default:
+		view.CanSign = true
+		view.ReviewerPublicKey = deps.WorkflowReviewerKeys[wf.Pending.Reviewer]
+	}
+
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return reviewPageTmpl.Execute(buf, view)
+	})
+}
+
+func populateReviewPreview(view *reviewPageView, wf store.Workflow) {
+	if wf.Pending == nil {
+		return
+	}
+	view.VersionSHA = wf.Pending.Version
+	switch wf.Pending.Action {
+	case "approve":
+		view.ActionLabel = "Утверждение версии спецификации"
+		view.EffectText = "После подтверждения эта версия станет утвержденной. По ее требованиям можно будет выдавать поручения."
+		spec := wf.Versions[wf.Pending.Version]
+		prev := wf.Versions[wf.Approved].Requirements
+		populateSpecDetails(view, spec, prev)
+	case "accept":
+		view.ActionLabel = "Приемка сдачи поручения"
+		view.EffectText = "После подтверждения показанная сдача будет принята по указанному критерию."
+		populateAssignmentSubmission(view, wf)
+	case "return":
+		view.ActionLabel = "Возврат сдачи на доработку"
+		view.EffectText = "После подтверждения эта сдача вернется исполнителю на доработку."
+		view.ReturnReason = wf.Pending.Reason
+		populateAssignmentSubmission(view, wf)
+	}
+}
+
+func populateSpecDetails(view *reviewPageView, spec store.WorkflowVersion, prev map[string]string) {
+	view.HasSpec = true
+	view.Requirements = buildRequirementDiffViews(spec.Requirements, prev, spec.Editorial)
+	for _, q := range spec.Questions {
+		statusText := q.Resolution
+		if strings.TrimSpace(statusText) == "" {
+			if q.Blocking {
+				statusText = "Требуется для реализации"
+			} else {
+				statusText = "Нужно уточнить"
+			}
+		}
+		view.Questions = append(view.Questions, reviewQuestionView{
+			Text:         q.Text,
+			Requirements: strings.Join(q.Requirements, ", "),
+			StatusText:   statusText,
+		})
+	}
+	for _, s := range spec.Sources {
+		view.Sources = append(view.Sources, reviewSourceView{
+			MaterialID: s.MaterialID,
+			Version:    shortSHA(s.Version),
+			Status:     s.Status,
+		})
+	}
+}
+
+func populateAssignmentSubmission(view *reviewPageView, wf store.Workflow) {
+	a := wf.Assignments[wf.Pending.Assignment]
+	view.AssignmentID = a.ID
+	view.AssignmentAssignee = a.Assignee
+	view.AssignmentReqs = strings.Join(a.Requirements, ", ")
+	view.AssignmentOutcome = a.Outcome
+	view.AssignmentCrit = a.Criterion
+	if sub, ok := wf.Submissions[wf.Pending.SubmissionID]; ok {
+		view.SubmissionID = sub.ID
+		view.SubmissionActor = sub.Actor
+		view.SubmissionResult = sub.Result
+		view.SubmissionCheck = sub.Check
+		if len(sub.Coverage) > 0 {
+			keys := make([]string, 0, len(sub.Coverage))
+			for k := range sub.Coverage {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			parts := make([]string, 0, len(keys))
+			for _, k := range keys {
+				parts = append(parts, fmt.Sprintf("%s (ред. %d)", k, sub.Coverage[k]))
+			}
+			view.SubmissionCoverage = strings.Join(parts, ", ")
+		}
+	}
+}
+
+func buildRequirementDiffViews(curr, prev map[string]string, editorial []string) []reviewReqDiffView {
+	keysMap := make(map[string]struct{}, len(curr)+len(prev))
+	for k := range curr {
+		keysMap[k] = struct{}{}
+	}
+	for k := range prev {
+		keysMap[k] = struct{}{}
+	}
+	keys := make([]string, 0, len(keysMap))
+	for k := range keysMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	out := make([]reviewReqDiffView, 0, len(keys))
+	for _, k := range keys {
+		cText, inCurr := curr[k]
+		pText, inPrev := prev[k]
+		isEd := slices.Contains(editorial, k)
+		switch {
+		case inCurr && !inPrev:
+			status := "добавлено"
+			if len(prev) == 0 {
+				status = "требование"
+			}
+			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: status, Editorial: isEd})
+		case !inCurr && inPrev:
+			out = append(out, reviewReqDiffView{Key: k, Text: pText, Status: "удалено"})
+		case cText != pText:
+			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: "изменено", Editorial: isEd, Prev: pText})
+		default:
+			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: "без изменений", Editorial: isEd})
+		}
+	}
+	return out
+}
+
+func formatInt64(v int64) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}

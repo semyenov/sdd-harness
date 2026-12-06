@@ -22,6 +22,10 @@ func isReservedBackendPath(p string) bool {
 	if p == "/mcp" || strings.HasPrefix(p, "/mcp/") {
 		return true
 	}
+	if p == "/p" || strings.HasPrefix(p, "/p/") ||
+		p == "/review" || strings.HasPrefix(p, "/review/") {
+		return true
+	}
 	if p == "/health" || strings.HasPrefix(p, "/health/") ||
 		p == "/docs" || strings.HasPrefix(p, "/docs/") ||
 		strings.HasPrefix(p, "/openapi") ||

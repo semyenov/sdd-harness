@@ -229,6 +229,12 @@ type Repository interface {
 	TouchWebSession(ctx context.Context, id string, seenAt time.Time) error
 	DeleteWebSession(ctx context.Context, id string) error
 	DeleteExpiredWebSessions(ctx context.Context, before time.Time) error
+
+	CreateActionPage(ctx context.Context, page ActionPage) (ActionPage, bool, error)
+	GetActionPage(ctx context.Context, id string) (ActionPage, error)
+	GetActionPageByIdempotency(ctx context.Context, createdBy, key string) (ActionPage, error)
+	ListActionPages(ctx context.Context, filter ActionPageFilter) ([]ActionPage, error)
+	RecordActionPageResponse(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse) (ActionPage, error)
 }
 
 // HashToken детерминированно хеширует bearer-токен в SHA-256 hex.

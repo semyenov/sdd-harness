@@ -1,0 +1,247 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const (
+	ActionPageModeSingle  = "single"
+	ActionPageModeMulti   = "multi"
+	ActionPageModeConfirm = "confirm"
+
+	ActionPageStatusOpen     = "open"
+	ActionPageStatusAnswered = "answered"
+
+	MaxActionPageOptions = 32
+)
+
+var ErrActionPageInput = errors.New("invalid action page payload")
+
+// ActionPageOption описывает один вариант выбора на странице действия.
+type ActionPageOption struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	Style       string `json:"style,omitempty"`
+}
+
+// ActionPageResponse фиксирует неизменяемый человеческий выбор по странице.
+type ActionPageResponse struct {
+	ActorID     string    `json:"actor_id"`
+	ActorName   string    `json:"actor_name,omitempty"`
+	SelectedIDs []string  `json:"selected_ids"`
+	Comment     string    `json:"comment,omitempty"`
+	PageSHA256  string    `json:"page_sha256"`
+	RespondedAt time.Time `json:"responded_at"`
+}
+
+// ActionPage описывает неизменяемую одноразовую страницу действия в стиле telegra.ph.
+type ActionPage struct {
+	ID             string              `json:"id"`
+	IdempotencyKey string              `json:"idempotency_key,omitempty"`
+	TaskID         string              `json:"task_id,omitempty"`
+	CreatedBy      string              `json:"created_by"`
+	Title          string              `json:"title"`
+	Subtitle       string              `json:"subtitle,omitempty"`
+	BodyMarkdown   string              `json:"body_markdown"`
+	Mode           string              `json:"mode"`
+	Options        []ActionPageOption  `json:"options"`
+	Sources        []SourceReference   `json:"sources,omitempty"`
+	AllowComment   bool                `json:"allow_comment"`
+	ContentSHA256  string              `json:"content_sha256"`
+	Status         string              `json:"status"`
+	Response       *ActionPageResponse `json:"response,omitempty"`
+	CreatedAt      time.Time           `json:"created_at"`
+	RespondedAt    *time.Time          `json:"responded_at,omitempty"`
+}
+
+// ActionPageFilter задает параметры списка страниц действий.
+type ActionPageFilter struct {
+	TaskID string
+	Status string
+	Limit  int
+}
+
+type canonicalActionPageSnapshot struct {
+	TaskID       string             `json:"task_id,omitempty"`
+	Title        string             `json:"title"`
+	Subtitle     string             `json:"subtitle,omitempty"`
+	BodyMarkdown string             `json:"body_markdown"`
+	Mode         string             `json:"mode"`
+	Options      []ActionPageOption `json:"options"`
+	Sources      []SourceReference  `json:"sources,omitempty"`
+	AllowComment bool               `json:"allow_comment"`
+}
+
+// Normalize приводит строковые идентификаторы и поля к каноническому виду.
+func (p *ActionPage) Normalize() error {
+	p.ID = strings.TrimSpace(p.ID)
+	if p.ID != "" {
+		parsed, err := uuid.Parse(p.ID)
+		if err != nil {
+			return ErrActionPageInput
+		}
+		p.ID = parsed.String()
+	}
+	p.IdempotencyKey = strings.TrimSpace(p.IdempotencyKey)
+	p.TaskID = strings.TrimSpace(p.TaskID)
+	if p.TaskID != "" {
+		parsed, err := uuid.Parse(p.TaskID)
+		if err != nil {
+			return ErrActionPageInput
+		}
+		p.TaskID = parsed.String()
+	}
+	p.CreatedBy = strings.TrimSpace(p.CreatedBy)
+	p.Title = strings.TrimSpace(p.Title)
+	p.Subtitle = strings.TrimSpace(p.Subtitle)
+	p.Mode = strings.TrimSpace(p.Mode)
+	if len(p.Options) > 0 {
+		norm := make([]ActionPageOption, len(p.Options))
+		for i, opt := range p.Options {
+			norm[i] = ActionPageOption{
+				ID:          strings.TrimSpace(opt.ID),
+				Label:       strings.TrimSpace(opt.Label),
+				Description: strings.TrimSpace(opt.Description),
+				Style:       strings.TrimSpace(opt.Style),
+			}
+		}
+		p.Options = norm
+	}
+	if len(p.Sources) > 0 {
+		norm := make([]SourceReference, len(p.Sources))
+		for i, src := range p.Sources {
+			norm[i] = SourceReference{
+				MaterialID: strings.TrimSpace(src.MaterialID),
+				Version:    strings.TrimSpace(src.Version),
+				Status:     strings.TrimSpace(src.Status),
+			}
+		}
+		p.Sources = norm
+	}
+	return nil
+}
+
+// ComputeContentSHA256 вычисляет канонический SHA-256 снимка содержимого страницы.
+func (p ActionPage) ComputeContentSHA256() string {
+	snap := canonicalActionPageSnapshot{
+		TaskID:       strings.TrimSpace(p.TaskID),
+		Title:        strings.TrimSpace(p.Title),
+		Subtitle:     strings.TrimSpace(p.Subtitle),
+		BodyMarkdown: p.BodyMarkdown,
+		Mode:         p.Mode,
+		Options:      p.Options,
+		Sources:      p.Sources,
+		AllowComment: p.AllowComment,
+	}
+	raw, _ := json.Marshal(snap)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// Validate проверяет корректность полей страницы перед сохранением.
+func (p ActionPage) Validate() error {
+	if strings.TrimSpace(p.Title) == "" {
+		return ErrActionPageInput
+	}
+	if strings.TrimSpace(p.BodyMarkdown) == "" {
+		return ErrActionPageInput
+	}
+	if strings.TrimSpace(p.CreatedBy) == "" {
+		return ErrActionPageInput
+	}
+	switch p.Mode {
+	case ActionPageModeSingle, ActionPageModeMulti, ActionPageModeConfirm:
+	default:
+		return ErrActionPageInput
+	}
+	if len(p.Options) == 0 || len(p.Options) > MaxActionPageOptions {
+		return ErrActionPageInput
+	}
+	seen := make(map[string]struct{}, len(p.Options))
+	for _, opt := range p.Options {
+		id := strings.TrimSpace(opt.ID)
+		if id == "" || strings.TrimSpace(opt.Label) == "" {
+			return ErrActionPageInput
+		}
+		if _, dup := seen[id]; dup {
+			return ErrActionPageInput
+		}
+		seen[id] = struct{}{}
+		switch opt.Style {
+		case "", "primary", "secondary", "danger":
+		default:
+			return ErrActionPageInput
+		}
+	}
+	for _, src := range p.Sources {
+		if strings.TrimSpace(src.MaterialID) == "" || strings.TrimSpace(src.Version) == "" || strings.TrimSpace(src.Status) == "" {
+			return ErrActionPageInput
+		}
+	}
+	return nil
+}
+
+// ValidateSelection проверяет выбранные варианты ответа на соответствие режиму и опциям страницы.
+func (p ActionPage) ValidateSelection(selected []string) ([]string, error) {
+	if len(selected) == 0 {
+		return nil, ErrActionPageInput
+	}
+	allowed := make(map[string]struct{}, len(p.Options))
+	for _, opt := range p.Options {
+		allowed[strings.TrimSpace(opt.ID)] = struct{}{}
+	}
+	seen := make(map[string]struct{}, len(selected))
+	clean := make([]string, 0, len(selected))
+	for _, raw := range selected {
+		id := strings.TrimSpace(raw)
+		if _, ok := allowed[id]; !ok {
+			return nil, ErrActionPageInput
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		clean = append(clean, id)
+	}
+	switch p.Mode {
+	case ActionPageModeSingle, ActionPageModeConfirm:
+		if len(clean) != 1 {
+			return nil, ErrActionPageInput
+		}
+	case ActionPageModeMulti:
+		if len(clean) == 0 {
+			return nil, ErrActionPageInput
+		}
+	default:
+		return nil, ErrActionPageInput
+	}
+	return clean, nil
+}
+
+func cloneActionPage(p ActionPage) ActionPage {
+	cp := p
+	if len(p.Options) > 0 {
+		cp.Options = append([]ActionPageOption(nil), p.Options...)
+	}
+	if len(p.Sources) > 0 {
+		cp.Sources = append([]SourceReference(nil), p.Sources...)
+	}
+	if p.Response != nil {
+		resp := *p.Response
+		resp.SelectedIDs = append([]string(nil), p.Response.SelectedIDs...)
+		cp.Response = &resp
+	}
+	if p.RespondedAt != nil {
+		ts := *p.RespondedAt
+		cp.RespondedAt = &ts
+	}
+	return cp
+}
