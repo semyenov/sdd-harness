@@ -44,6 +44,7 @@ func runTasksAndSessionsContractTest(t *testing.T, repo Repository, advanceClock
 		t.Fatalf("upsert inactive-1: %v", err)
 	}
 
+	runTeamWorkflow(t, repo)
 	actors, err := repo.ListActors(ctx)
 	if err != nil {
 		t.Fatalf("list actors: %v", err)

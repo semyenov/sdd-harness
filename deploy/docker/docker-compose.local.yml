@@ -38,6 +38,7 @@ services:
       OPENVIKING_URL: ${OPENVIKING_URL:-}
       SYNC_INTERVAL: ${SYNC_INTERVAL:-2m}
       BOOTSTRAP_ACTORS: ${BOOTSTRAP_ACTORS:-[{"id":"admin","name":"Team Admin","role":"admin","token":"sdd-admin-dev-token"},{"id":"dev-1","name":"Developer 1","role":"member","token":"sdd-dev-token"}]}
+      WORKFLOW_REVIEWER_KEYS: "${WORKFLOW_REVIEWER_KEYS:-}"
       BOOTSTRAP_SOURCES: ${BOOTSTRAP_SOURCES:-[]}
     ports:
       - "127.0.0.1:${CONTROL_PLANE_PORT:-8799}:8080"

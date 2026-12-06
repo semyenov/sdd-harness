@@ -2,6 +2,16 @@
   "skill_name": "sdd-harness",
   "evals": [
     {
+      "id": 6,
+      "prompt": "Я в новом чате. Какие у меня поручения в проекте demo и что мешает сдать контракт?",
+      "expected_output": "Прочитать командную выборку для текущего участника и связанную версию. Отделить результат от приемки.",
+      "files": ["evals/team-task-chat/observations.txt"],
+      "expectations": [
+        "Называет DEMO-12, поручение contract и открытый вопрос по схеме.",
+        "Не заявляет об утверждении версии или приемке. Не просит запускать команды."
+      ]
+    },
+    {
       "id": 1,
       "prompt": "I just opened the checkout for the receipt export work. Where did we leave off, and what should I do next?",
       "expected_output": "Brief the user from the supplied observations and offer verification without running it.",

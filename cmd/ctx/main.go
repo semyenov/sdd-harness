@@ -668,19 +668,21 @@ func (c *ProposalListCmd) Run(cli *CLI) error {
 }
 
 type ProposalCreateCmd struct {
-	Kind   string `default:"note" enum:"note,decision,spec_delta" help:"Тип предложения: note, decision или spec_delta"`
-	Title  string `required:"" help:"Краткий заголовок предложения"`
-	Body   string `required:"" help:"Содержимое предложения (Markdown)"`
-	SpecID string `name:"spec-id" help:"Опциональный идентификатор связанной спецификации"`
-	JSON   bool   `name:"json" help:"Вывести созданное предложение в формате JSON"`
+	TaskUUID string `name:"task-uuid" help:"UUID связанной командной задачи"`
+	Kind     string `default:"note" enum:"note,decision,spec_delta" help:"Тип предложения: note, decision или spec_delta"`
+	Title    string `required:"" help:"Краткий заголовок предложения"`
+	Body     string `required:"" help:"Содержимое предложения (Markdown)"`
+	SpecID   string `name:"spec-id" help:"Опциональный идентификатор связанной спецификации"`
+	JSON     bool   `name:"json" help:"Вывести созданное предложение в формате JSON"`
 }
 
 func (c *ProposalCreateCmd) Run(cli *CLI) error {
 	rec, err := cli.client().CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
-		SpecID: c.SpecID,
-		Kind:   contracts.ProposalKind(c.Kind),
-		Title:  c.Title,
-		Body:   c.Body,
+		TaskUUID: c.TaskUUID,
+		SpecID:   c.SpecID,
+		Kind:     contracts.ProposalKind(c.Kind),
+		Title:    c.Title,
+		Body:     c.Body,
 	})
 	if err != nil {
 		return err

@@ -162,6 +162,24 @@ export class ControlPlaneClient {
     return res.actors ?? [];
   }
 
+  workflowDecision(id: string) {
+    return this.request<{ text: string; reviewer: string; reviewer_public_key?: string }>(
+      "GET", "/api/v1/tasks/" + encodeURIComponent(id) + "/workflow/decision",
+    );
+  }
+
+  workflowDraft(id: string) {
+    return this.request<{ draft: string; approved?: string; revision: number; events: {
+      revision: number; decision_id?: string; operation: string; submission_id?: string; reason?: string; version?: string;
+    }[]; versions: Record<string, import("../pages/DecisionSummary").Specification> }>(
+      "GET", "/api/v1/tasks/" + encodeURIComponent(id) + "/workflow");
+  }
+
+  confirmWorkflowDecision(id: string, snapshot: string, signature: string) {
+    return this.request<{ revision: number }>("POST",
+      "/api/v1/tasks/" + encodeURIComponent(id) + "/workflow/decision/confirm", { snapshot, signature });
+  }
+
   async listTasks(params: {
     status?: string;
     phase?: string;

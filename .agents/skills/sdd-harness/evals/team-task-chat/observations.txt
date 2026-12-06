@@ -1,0 +1,3 @@
+Project demo. Fresh checkout and chat, no personal transcript from task author.
+The authenticated actor's inbox lists DEMO-12, assignment contract, status assigned, criterion "schema checked against the sample".
+The shared workflow has an open blocking question about the schema of cancellation events. No reviewed result. A new draft is pending approval.

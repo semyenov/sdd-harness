@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+)
+
+type TeamTaskCmd struct {
+	Mine     TeamMineCmd          `cmd:"" help:"Мои поручения в проекте"`
+	Decision TeamDecisionCmd      `cmd:"" help:"Показать ожидающее подтверждение или сверить принятое решение"`
+	Workflow TeamWorkflowReadCmd  `cmd:"" help:"Прочитать версии, поручения и факты приемки"`
+	Update   TeamWorkflowWriteCmd `cmd:"" help:"Сохранить версию, поручение или результат из JSON"`
+	Open     TeamOpenCmd          `cmd:"" help:"Прочитать командную задачу по проекту и тикету"`
+	Ensure   TeamEnsureCmd        `cmd:"" help:"Создать или повторно открыть задачу с устойчивым UUID"`
+}
+type TeamMineCmd struct {
+	Project string `required:"" help:"Устойчивый ключ проекта"`
+}
+
+func (c *TeamMineCmd) Run(cli *CLI) error {
+	raw, err := cli.client().DoJSON(context.Background(), "GET", "/api/v1/projects/"+url.PathEscape(c.Project)+"/assignments/mine", nil)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(cli.stdout(), string(raw))
+	return nil
+}
+
+type TeamOpenCmd struct {
+	Project string `required:"" help:"Устойчивый ключ проекта"`
+	Ticket  string `required:"" help:"Ключ задачи в проекте"`
+}
+
+func (c TeamOpenCmd) path() string {
+	return "/api/v1/projects/" + url.PathEscape(c.Project) + "/tickets/" + url.PathEscape(c.Ticket)
+}
+func (c *TeamOpenCmd) Run(cli *CLI) error {
+	ctx := context.Background()
+	client := cli.client()
+	data, err := client.DoJSON(ctx, "GET", c.path(), nil)
+	if err != nil {
+		return err
+	}
+	var identity struct {
+		ID string `json:"id"`
+	}
+	if err = json.Unmarshal(data, &identity); err != nil {
+		return err
+	}
+	data, err = client.DoJSON(ctx, "GET", "/api/v1/tasks/"+url.PathEscape(identity.ID), nil)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(cli.stdout(), string(data))
+	return nil
+}
+
+type TeamEnsureCmd struct {
+	TeamOpenCmd
+	Title      string `required:"" help:"Название для новой задачи"`
+	ChangeDir  string `help:"Каталог локального изменения OpenSpec для привязки UUID"`
+	ExistingID string `help:"UUID существующей задачи, выбранной участником"`
+}
+
+func (c *TeamEnsureCmd) Run(cli *CLI) error {
+	localID := c.ExistingID
+	if localID != "" {
+		id, err := uuid.Parse(localID)
+		if err != nil || id.String() != localID {
+			return fmt.Errorf("некорректный UUID существующей задачи")
+		}
+		raw, err := cli.client().DoJSON(context.Background(), "GET", "/api/v1/tasks/"+localID, nil)
+		if err != nil {
+			return err
+		}
+		var task struct {
+			Task struct {
+				Ticket string `json:"ticket_key"`
+			} `json:"task"`
+		}
+		if err := json.Unmarshal(raw, &task); err != nil {
+			return err
+		}
+		if !strings.EqualFold(task.Task.Ticket, c.Ticket) {
+			return fmt.Errorf("UUID относится к другому тикету")
+		}
+	}
+	if c.ChangeDir != "" {
+		dir, err := filepath.EvalSymlinks(c.ChangeDir)
+		if err != nil {
+			return err
+		}
+		parent := filepath.Dir(dir)
+		if filepath.Base(parent) != "changes" || filepath.Base(filepath.Dir(parent)) != "openspec" {
+			return fmt.Errorf("ожидается каталог openspec/changes/<изменение>")
+		}
+		info, err := os.Stat(dir)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("путь изменения должен быть каталогом")
+		}
+		id, err := ctxclient.SharedTaskID(c.ChangeDir, false)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if id != "" {
+			if localID != "" && localID != id {
+				return fmt.Errorf("выбранный UUID расходится с локальной привязкой")
+			}
+			localID = id
+		}
+	}
+	payload := map[string]string{"title": c.Title}
+	if localID != "" {
+		payload["local_id"] = localID
+	}
+	client := cli.client()
+	raw, err := client.DoJSON(context.Background(), "PUT", c.path(), payload)
+	if ctxclient.IsStatus(err, 409) {
+		list, lookupErr := client.DoJSON(context.Background(), "GET", "/api/v1/tasks?q="+url.QueryEscape(c.Ticket), nil)
+		var matches struct {
+			Tasks []contracts.Task `json:"tasks"`
+		}
+		if lookupErr == nil && json.Unmarshal(list, &matches) == nil {
+			var choices []string
+			for _, task := range matches.Tasks {
+				if strings.EqualFold(task.TicketKey, c.Ticket) {
+					choices = append(choices, task.Title+" ("+task.ID+")")
+				}
+			}
+			if len(choices) > 0 {
+				return fmt.Errorf("%w; задачи с этим тикетом: %s", err, strings.Join(choices, ", "))
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	var result struct {
+		ID string `json:"id"`
+	}
+	if err = json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if c.ChangeDir != "" {
+		if err = ctxclient.BindSharedTaskID(c.ChangeDir, result.ID); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(cli.stdout(), string(raw))
+	return nil
+}

@@ -1,0 +1,114 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"strings"
+)
+
+var ErrWorkflowAuthority = errors.New("action requires the assigned actor or verified operator decision")
+var ErrWorkflowInput = errors.New("invalid workflow operation")
+
+func updateWorkflow(raw []byte, actor string, c WorkflowCommand, human bool) ([]byte, WorkflowReceipt, error) {
+	var record workflowRecord
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return nil, WorkflowReceipt{}, err
+		}
+	}
+	if strings.TrimSpace(c.Key) == "" {
+		return nil, WorkflowReceipt{}, ErrWorkflowInput
+	}
+	key := digest([]string{actor, c.Key})
+	sha := digest(c)
+	if receipt, ok := record.Receipts[key]; ok {
+		if receipt.Digest != sha {
+			return nil, WorkflowReceipt{}, ErrConflict
+		}
+		return raw, receipt, nil
+	}
+	if c.Expected != record.Revision {
+		return nil, WorkflowReceipt{}, ErrConflict
+	}
+	record.readLegacyCoverage()
+	if err := record.apply(actor, c, human); err != nil {
+		return nil, WorkflowReceipt{}, err
+	}
+	receipt := WorkflowReceipt{Revision: record.Revision, Digest: sha}
+	if record.Receipts == nil {
+		record.Receipts = map[string]WorkflowReceipt{}
+	}
+	record.Receipts[key] = receipt
+	out, err := json.Marshal(record)
+	return out, receipt, err
+}
+func decodeWorkflow(raw []byte) (Workflow, error) {
+	var w Workflow
+	if len(raw) == 0 {
+		return w, nil
+	}
+	err := json.Unmarshal(raw, &w)
+	if err == nil {
+		w.readLegacyCoverage()
+	}
+	return w, err
+}
+func (m *MemoryStore) ReadWorkflow(ctx context.Context, id string) (Workflow, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, ok := m.tasks[id]; !ok {
+		return Workflow{}, ErrNotFound
+	}
+	return decodeWorkflow(m.workflows[id])
+}
+func (m *MemoryStore) WriteWorkflow(ctx context.Context, id, actor string, c WorkflowCommand, human bool) (WorkflowReceipt, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.tasks[id]; !ok {
+		return WorkflowReceipt{}, ErrNotFound
+	}
+	raw, receipt, err := updateWorkflow(m.workflows[id], actor, c, human)
+	if err != nil {
+		return WorkflowReceipt{}, err
+	}
+	if m.workflows == nil {
+		m.workflows = make(map[string][]byte)
+	}
+	m.workflows[id] = raw
+	return receipt, nil
+}
+func (s *PGStore) ReadWorkflow(ctx context.Context, id string) (Workflow, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx, "SELECT w.record FROM tasks t LEFT JOIN task_workflows w ON w.task_id=t.id WHERE t.id=$1", id).Scan(&raw)
+	if err != nil {
+		return Workflow{}, missing(err)
+	}
+	return decodeWorkflow(raw)
+}
+func (s *PGStore) WriteWorkflow(ctx context.Context, id, actor string, c WorkflowCommand, human bool) (WorkflowReceipt, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return WorkflowReceipt{}, err
+	}
+	defer tx.Rollback(ctx)
+	var task string
+	if err = tx.QueryRow(ctx, "SELECT id::text FROM tasks WHERE id=$1 FOR UPDATE", id).Scan(&task); err != nil {
+		return WorkflowReceipt{}, missing(err)
+	}
+	var raw []byte
+	err = tx.QueryRow(ctx, "SELECT record FROM task_workflows WHERE task_id=$1", id).Scan(&raw)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return WorkflowReceipt{}, err
+	}
+	next, receipt, err := updateWorkflow(raw, actor, c, human)
+	if err != nil {
+		return WorkflowReceipt{}, err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO task_workflows(task_id,record) VALUES ($1,$2) ON CONFLICT(task_id) DO UPDATE SET record=EXCLUDED.record", id, next)
+	if err != nil {
+		return WorkflowReceipt{}, err
+	}
+	return receipt, tx.Commit(ctx)
+}

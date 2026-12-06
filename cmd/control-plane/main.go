@@ -28,17 +28,18 @@ import (
 )
 
 type config struct {
-	ListenAddr              string        `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
-	DatabaseURL             string        `env:"DATABASE_URL,required"`
-	OpenVikingURL           string        `env:"OPENVIKING_URL"`
-	OpenVikingAPIKey        string        `env:"OPENVIKING_API_KEY"`
-	SyncInterval            time.Duration `env:"SYNC_INTERVAL" envDefault:"2m"`
-	WebDistDir              string        `env:"CONTROL_PLANE_WEB_DIST_DIR"`
-	WebSessionTTL           time.Duration `env:"WEB_SESSION_TTL" envDefault:"12h"`
-	SecureCookies           bool          `env:"WEB_SECURE_COOKIES" envDefault:"false"`
-	BootstrapActors         string        `env:"BOOTSTRAP_ACTORS"`          // JSON-массив: [{"id","name","role","token"}]
-	BootstrapSources        string        `env:"BOOTSTRAP_SOURCES"`         // JSON-массив: [{"name","kind","config"}]
-	BootstrapAuditProducers string        `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON-массив: [{"producer_id","actor_id","active"}]
+	WorkflowReviewerKeys    map[string]string `env:"WORKFLOW_REVIEWER_KEYS"`
+	ListenAddr              string            `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
+	DatabaseURL             string            `env:"DATABASE_URL,required"`
+	OpenVikingURL           string            `env:"OPENVIKING_URL"`
+	OpenVikingAPIKey        string            `env:"OPENVIKING_API_KEY"`
+	SyncInterval            time.Duration     `env:"SYNC_INTERVAL" envDefault:"2m"`
+	WebDistDir              string            `env:"CONTROL_PLANE_WEB_DIST_DIR"`
+	WebSessionTTL           time.Duration     `env:"WEB_SESSION_TTL" envDefault:"12h"`
+	SecureCookies           bool              `env:"WEB_SECURE_COOKIES" envDefault:"false"`
+	BootstrapActors         string            `env:"BOOTSTRAP_ACTORS"`          // JSON-массив: [{"id","name","role","token"}]
+	BootstrapSources        string            `env:"BOOTSTRAP_SOURCES"`         // JSON-массив: [{"name","kind","config"}]
+	BootstrapAuditProducers string            `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON-массив: [{"producer_id","actor_id","active"}]
 }
 
 type bootstrapAuditProducer struct {
@@ -130,9 +131,10 @@ func main() {
 	}
 
 	router, _ := api.NewRouter(api.Dependencies{
-		Repo:    pgStore,
-		OV:      ovClient,
-		Scanner: scanner,
+		WorkflowReviewerKeys: cfg.WorkflowReviewerKeys,
+		Repo:                 pgStore,
+		OV:                   ovClient,
+		Scanner:              scanner,
 		Enqueue: func(c context.Context, sourceName string) error {
 			_, err := riverClient.Insert(c, jobs.SyncSourceArgs{SourceName: sourceName}, nil)
 			return err
