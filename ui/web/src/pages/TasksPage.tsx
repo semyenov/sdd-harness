@@ -80,6 +80,24 @@ export function TasksPage({
   const [filterAssignee, setFilterAssignee] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
 
+  const queueRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const returnToTask = useRef("");
+  const mine = filterAssignee === me.id;
+  const reviewing = filterPhase === "review" && !filterStatus;
+  const working = filterStatus === "in_progress" && !filterPhase;
+
+  useEffect(() => {
+    if (selectedTaskId) {
+      closeRef.current?.focus({ preventScroll: true });
+    } else if (returnToTask.current) {
+      const row = Array.from(queueRef.current?.querySelectorAll<HTMLElement>("[data-task-id]") ?? [])
+        .find(element => element.dataset.taskId === returnToTask.current);
+      (row ?? queueRef.current)?.focus({ preventScroll: true });
+      returnToTask.current = "";
+    }
+  }, [selectedTaskId]);
+
   const filters = useMemo(() => ({
     status: filterStatus || undefined,
     phase: filterPhase || undefined,
@@ -151,9 +169,6 @@ export function TasksPage({
       setTasks(taskList);
       setActors(actorList);
       setSpecs(specList);
-      if (!selectedTaskIdRef.current && taskList.length > 0) {
-        onSelectTaskId(taskList[0].id);
-      }
     } catch (err) {
       if (reqId === listReqSeqRef.current) {
         setListError({
@@ -166,18 +181,15 @@ export function TasksPage({
         setLoadingList(false);
       }
     }
-  }, [client, onSelectTaskId]);
+  }, [client]);
 
   const loadDetail = useCallback(
     async (taskId: string, opts: { preserveFormIfDirty?: boolean; acceptServerRevision?: boolean } = {}) => {
-      if (!taskId) {
-        setDetail(null);
-        return;
-      }
+      if (taskId !== selectedTaskIdRef.current) return;
       const reqId = ++detailReqSeqRef.current;
       try {
         const res = await client.getTask(taskId);
-        if (reqId !== detailReqSeqRef.current) return;
+        if (reqId !== detailReqSeqRef.current || selectedTaskIdRef.current !== taskId) return;
         if (opts.preserveFormIfDirty && dirtyFormRef.current) {
           const prev = detailRef.current;
           if (prev && prev.task.id === res.task.id) {
@@ -206,7 +218,7 @@ export function TasksPage({
         setDirtyForm(false);
         setRemoteUpdateNotice(false);
       } catch (err) {
-        if (reqId === detailReqSeqRef.current) {
+        if (reqId === detailReqSeqRef.current && selectedTaskIdRef.current === taskId) {
           setError(err instanceof Error ? err.message : "Не удалось загрузить карточку задачи");
         }
       }
@@ -230,11 +242,13 @@ export function TasksPage({
     dirtyFormRef.current = false;
     setDirtyForm(false);
     setRemoteUpdateNotice(false);
+    setError(null);
     if (selectedTaskId) {
       void loadDetail(selectedTaskId);
     } else {
       setDetail(null);
     }
+    return () => { detailReqSeqRef.current++; };
   }, [selectedTaskId, loadDetail]);
 
   useEffect(() => {
@@ -340,8 +354,10 @@ export function TasksPage({
         pinned_uris: uris,
       });
       onNotify?.("ok", `Карточка сохранена (ревизия #${updated.revision})`);
-      setDirtyForm(false);
-      setRemoteUpdateNotice(false);
+      if (selectedTaskIdRef.current === updated.id) {
+        setDirtyForm(false);
+        setRemoteUpdateNotice(false);
+      }
       await Promise.all([loadList(), loadDetail(updated.id)]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -409,6 +425,7 @@ export function TasksPage({
         query: packQuery.trim() || undefined,
         max_bytes: effectiveMax,
       });
+      if (selectedTaskIdRef.current !== detail.task.id) return;
       setAssembledMaxBytes(effectiveMax);
       setPackResult(res);
       onNotify?.("ok", `Пакет контекста собран: ${res.materials.length} материалов (${formatBytes(res.total_bytes)})`);
@@ -432,9 +449,9 @@ export function TasksPage({
     ? PHASE_STEPS.findIndex((s) => s.id === detail.task.phase)
     : 0;
 
-  const taskDetailView = !detail ? (
+  const taskDetailView = detail?.task.id !== selectedTaskId || !detail ? (
     <div className="panel empty-state">
-      Выберите задачу, чтобы открыть карточку, SDD-фазу, закрепленные материалы и пакет контекста.
+      {error || "Загрузка карточки..."}
     </div>
   ) : (
     <div className="stack">
@@ -1031,6 +1048,22 @@ export function TasksPage({
         </form>
       )}
 
+      <div className="task-shortcuts">
+        <div className="segmented" role="group" aria-label="Исполнитель задачи">
+          <button className="seg-btn" aria-pressed={!filterAssignee} onClick={() => setFilterAssignee("")}>Все задачи</button>
+          <button className="seg-btn" aria-pressed={mine} onClick={() => setFilterAssignee(me.id)}>Мои задачи</button>
+        </div>
+        <div className="segmented" role="group" aria-label="Представление очереди">
+          <button className="seg-btn" aria-pressed={working} onClick={() => {
+            setFilterStatus(working ? "" : "in_progress");
+            setFilterPhase("");
+          }}>В работе</button>
+          <button className="seg-btn" aria-pressed={reviewing} onClick={() => {
+            setFilterPhase(reviewing ? "" : "review");
+            setFilterStatus("");
+          }}>На ревью</button>
+        </div>
+      </div>
       <div className="panel row">
         <input
           style={{ flex: 1, minWidth: "200px" }}
@@ -1064,6 +1097,8 @@ export function TasksPage({
         </select>
       </div>
 
+      <div className={selectedTaskId ? "task-workspace has-selection" : "task-workspace"}>
+      <div ref={queueRef} className="task-queue" tabIndex={-1} role="region" aria-label="Очередь задач">
       {listError?.filters === filterKey ? (
         <div className="alert alert-error" role="alert">{listError.message}</div>
       ) : loadedFilters !== filterKey || (loadingList && tasks.length === 0) ? (
@@ -1073,6 +1108,7 @@ export function TasksPage({
           {filterQuery.trim() || filterStatus || filterPhase || filterAssignee ? (
             <>
               <p>По вашему запросу ничего не найдено.</p>
+              {mine && <button className="btn" onClick={() => setFilterAssignee("")}>Показать задачи команды</button>}
               <button type="button" className="btn" onClick={() => {
                 setFilterQuery("");
                 setFilterStatus("");
@@ -1108,7 +1144,8 @@ export function TasksPage({
                         key={t.id}
                         role="button"
                         tabIndex={0}
-                        className={t.id === selectedTaskId ? "kanban-card selected" : "kanban-card"}
+                        data-task-id={t.id}
+                    className={t.id === selectedTaskId ? "kanban-card selected" : "kanban-card"}
                         onClick={() => onSelectTaskId(t.id)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
@@ -1173,6 +1210,7 @@ export function TasksPage({
                   <button
                     key={t.id}
                     type="button"
+                    data-task-id={t.id}
                     className={t.id === selectedTaskId ? "btn btn-sm btn-primary" : "btn btn-sm"}
                     onClick={() => onSelectTaskId(t.id)}
                   >
@@ -1183,40 +1221,34 @@ export function TasksPage({
               </div>
             </div>
           )}
-          {taskDetailView}
         </div>
       ) : (
-        <div className="split-layout">
-          <div className="panel stack">
-              <div className="stack-sm">
-                {tasks.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={t.id === selectedTaskId ? "list-item selected" : "list-item"}
-                    onClick={() => onSelectTaskId(t.id)}
-                  >
-                    <div className="row-between">
-                      <strong className="break-anywhere">{t.title}</strong>
-                      <span className="badge">{STATUS_LABELS[t.status] ?? t.status}</span>
-                    </div>
-                    <div className="row">
-                      {t.ticket_key && <span className="badge badge-accent">{t.ticket_key}</span>}
-                      <span className="badge">фаза: {t.phase}</span>
-                      {t.spec_slug && <span className="badge">spec: {t.spec_slug}</span>}
-                    </div>
-                    <div className="muted">
-                      Исполнитель: {t.assignee_actor_id || "не назначен"} | пины: {t.pins_count} | предложения:{" "}
-                      {t.proposals_count}
-                    </div>
-                  </button>
-                ))}
-              </div>
-          </div>
-
-          {taskDetailView}
+        <div className="task-rows">
+          {tasks.map(t => (
+            <button type="button" key={t.id} data-task-id={t.id}
+              className="task-row" aria-pressed={t.id === selectedTaskId}
+              onClick={() => onSelectTaskId(t.id)}>
+              <strong>{t.title}</strong>
+              {t.ticket_key && <span>{t.ticket_key}</span>}
+              <span>{actors.find(actor => actor.id === t.assignee_actor_id)?.name ?? t.assignee_actor_id ?? "Без исполнителя"}</span>
+              <span>{t.phase}</span>
+            </button>
+          ))}
         </div>
       )}
+      </div>
+      {selectedTaskId && (
+        <aside className="task-reader" aria-label="Просмотр задачи" key={selectedTaskId}>
+          <div className="task-reader-actions">
+            <button className="btn btn-sm" ref={closeRef} onClick={() => {
+              returnToTask.current = selectedTaskId;
+              onSelectTaskId("");
+            }}>Закрыть карточку</button>
+          </div>
+          {taskDetailView}
+        </aside>
+      )}
+      </div>
     </div>
   );
 }

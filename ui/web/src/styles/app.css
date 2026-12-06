@@ -1556,3 +1556,72 @@ textarea:disabled {
 .toast-error {
   border-left: 3px solid var(--danger);
 }
+.task-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.task-shortcuts [aria-pressed="true"], .task-row[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.task-workspace {
+  display: grid;
+  min-width: 0;
+  align-items: start;
+  gap: 16px;
+}
+.task-workspace.has-selection {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+}
+.task-queue, .task-reader {
+  min-width: 0;
+  max-height: 65vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.task-reader-actions {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding-bottom: 6px;
+}
+.task-rows {
+  display: grid;
+}
+.task-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  width: 100%;
+  padding: 11px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.task-row strong {
+  flex: 1 1 14rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.task-row:hover {
+  background: var(--bg-hover);
+}
+.task-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (max-width: 920px) {
+  .task-workspace.has-selection {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-workspace.has-selection .task-queue {
+    display: none;
+  }
+}
