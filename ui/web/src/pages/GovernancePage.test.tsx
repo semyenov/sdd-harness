@@ -108,7 +108,7 @@ describe("RBAC, redesign UX, and SHA-256 governance rendering", () => {
     expect(ctxHtml).toContain("L2 Документ");
     expect(ctxHtml).toContain("Проводник ресурсов");
     expect(ctxHtml).toContain("Фильтр по дереву");
-    expect(ctxHtml).toContain("viking://resources");
+    expect(ctxHtml).toContain("Скопировать URI");
     expect(ctxHtml).toContain("break-anywhere");
     expect(ctxHtml).not.toContain("`viking://resources`");
 

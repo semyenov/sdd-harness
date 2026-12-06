@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ContextPackResponse, ContextTreeNode, StreamEventEnvelope, Task } from "../api/types";
 import { filterPaletteCommands, type PaletteCommand } from "../components/CommandPalette";
-import { buildBreadcrumbs, collectDirUris, filterContextTree, formatBytes } from "./contextTree";
+import { buildBreadcrumbs, buildResourceTree, collectDirUris, filterContextTree, formatBytes } from "./contextTree";
 import {
   computePackBreakdown,
   filterStreamEvents,
@@ -11,6 +11,17 @@ import {
 } from "./uiHelpers";
 
 describe("contextTree utilities", () => {
+  test("normalizes mixed flat and nested records without losing metadata or merging sibling files", () => {
+    const file = (path: string) => ({ uri: "viking://resources/" + path, name: path.split("/").pop()!, is_dir: false });
+    const leaf = { ...file("git/a/README"), zone: "confirmed" as const };
+    const roots = buildResourceTree([leaf, { ...file("git"), children: [leaf, file("git/b/README")] }, file("git/a/")]);
+    expect(roots).toHaveLength(1);
+    expect(filterContextTree([{ ...roots[0]!, abstract: "описание папки" }], "описание")[0]?.children).toEqual([]);
+    expect(roots[0]!.is_dir).toBe(true);
+    expect(roots[0]!.children?.map(n => n.uri)).toEqual(["viking://resources/git/a", "viking://resources/git/b"]);
+    expect(roots[0]!.children?.[0]?.children).toEqual([leaf]);
+    expect(roots[0]!.children?.[1]?.children).toEqual([file("git/b/README")]);
+  });
   test("buildBreadcrumbs splits viking://resources paths and protects sibling prefixes", () => {
     expect(buildBreadcrumbs("viking://resources")).toEqual([
       { label: "viking://resources", uri: "viking://resources" },

@@ -14,7 +14,7 @@ import { CopyButton } from "../components/CopyButton";
 import { IconAlert, IconFile, IconFolder, IconRefresh, IconSearch } from "../components/Icons";
 import { MarkdownView } from "../components/MarkdownView";
 import type { ToastKind } from "../components/ToastStack";
-import { buildBreadcrumbs, collectDirUris, filterContextTree } from "../utils/contextTree";
+import { buildBreadcrumbs, buildResourceTree, collectDirUris, filterContextTree, resourceRoot } from "../utils/contextTree";
 
 interface ContextPageProps {
   client: ControlPlaneClient;
@@ -38,7 +38,13 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
   const [selectedURI, setSelectedURI] = useState(initialURI || "viking://resources");
   const [layer, setLayer] = useState<ContextLayer>(initialURI ? "l2" : "l1");
   const [nodeData, setNodeData] = useState<ContextNodeResponse | null>(null);
-  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [treePercent, setTreePercent] = useState(34);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [fullName, setFullName] = useState("");
+  const treeSequence = useRef(0);
+  const [treeError, setTreeError] = useState("");
+  const treeScroll = useRef<HTMLDivElement>(null);
   const nodeReqSeqRef = useRef(0);
 
   // Список задач для быстрого закрепления материала
@@ -63,16 +69,20 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
   }, [activeTaskId]);
 
   const loadTree = useCallback(async () => {
-    try {
-      const [tree, taskList] = await Promise.all([
-        client.getContextTree("viking://resources", 5),
-        client.listTasks({ limit: 50 }),
-      ]);
-      setTreeData(tree);
+    const request = ++treeSequence.current;
+    setTreeError("");
+    void client.listTasks({ limit: 50 }).then(taskList => {
+      if (request !== treeSequence.current) return;
       setTasks(taskList);
-      setTargetTaskId((cur) => cur || (taskList.length > 0 ? taskList[0].id : ""));
+      setTargetTaskId(cur => cur || taskList[0]?.id || "");
+    }).catch(() => {
+      if (request === treeSequence.current) setTasks([]);
+    });
+    try {
+      const tree = await client.getContextTree(resourceRoot, 5);
+      if (request === treeSequence.current) setTreeData(tree);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось загрузить дерево контекста");
+      if (request === treeSequence.current) setTreeError(err instanceof Error ? err.message : "Не удалось загрузить дерево контекста");
     }
   }, [client]);
 
@@ -129,23 +139,47 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
     }
   }, [tab, loadSkills, refreshSignal]);
 
-  const visibleNodes = useMemo(
-    () => (treeData ? filterContextTree(treeData.nodes, treeFilter) : []),
-    [treeData, treeFilter],
-  );
+  const roots = useMemo(() => buildResourceTree(treeData?.nodes ?? []), [treeData]);
+  const visibleNodes = useMemo(() => filterContextTree(roots, treeFilter), [roots, treeFilter]);
+  const openResource = useCallback((uri: string, nextLayer: ContextLayer, includeSelf = false) => {
+    const path = buildBreadcrumbs(uri);
+    const ancestors = includeSelf ? path : path.slice(0, -1);
+    setExpanded(prev => new Set([...prev, ...ancestors.map(item => item.uri)]));
+    setSelectedURI(path.at(-1)?.uri || uri);
+    setLayer(nextLayer);
+    setTreeFilter("");
+    setFullName("");
+    setTab("tree");
+  }, []);
+
+  useEffect(() => {
+    if (initialURI) openResource(initialURI, "l2");
+  }, [initialURI, openResource]);
 
   const breadcrumbs = useMemo(() => buildBreadcrumbs(selectedURI), [selectedURI]);
-  const activeNodeData = nodeData && nodeData.uri === selectedURI ? nodeData : null;
+  const activeNodeData = nodeData && nodeData.uri.replace(/\/+$/, "") === selectedURI ? nodeData : null;
 
-  const handleExpandAll = () => setCollapsedDirs({});
-  const handleCollapseAll = () => {
-    if (!treeData) return;
-    const next: Record<string, boolean> = {};
-    for (const uri of collectDirUris(treeData.nodes)) {
-      next[uri] = true;
-    }
-    setCollapsedDirs(next);
-  };
+  useEffect(() => {
+    const pane = treeScroll.current;
+    const row = pane?.querySelector('[aria-current="true"]');
+    if (!pane || !row) return;
+    const bounds = pane.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.top < bounds.top) pane.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) pane.scrollTop += item.bottom - bounds.bottom;
+  }, [selectedURI, roots, tab]);
+
+  const handleExpandAll = () => setExpanded(new Set(collectDirUris(roots)));
+  const handleCollapseAll = () => setExpanded(new Set());
+
+  function showName(button: HTMLButtonElement, name: string) {
+    const label = button.querySelector(".tree-name");
+    setFullName(label && label.scrollWidth > label.clientWidth ? name : "");
+  }
+
+  function resizeTree(percent: number) {
+    setTreePercent(Math.max(24, Math.min(56, Math.round(percent))));
+  }
 
   const handleSearch = async (e: FormEvent) => {
     e.preventDefault();
@@ -177,28 +211,39 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
 
   const renderTreeNodes = (nodes: ContextTreeNode[]) =>
     nodes.map((n) => {
-      const isCollapsed = treeFilter.trim() ? false : Boolean(collapsedDirs[n.uri]);
+      const isOpen = Boolean(treeFilter.trim()) || expanded.has(n.uri);
       return (
         <div key={n.uri} className="tree-node">
           <button
             type="button"
-            title={n.uri}
+            aria-expanded={n.is_dir && n.children?.length ? isOpen : undefined}
+            aria-current={selectedURI === n.uri ? "true" : undefined}
+            onMouseEnter={e => showName(e.currentTarget, n.name)}
+            onMouseLeave={e => { if (document.activeElement !== e.currentTarget) setFullName(""); }}
+            onFocus={e => showName(e.currentTarget, n.name)}
+            onBlur={() => setFullName("")}
             className={selectedURI === n.uri ? "tree-row selected" : "tree-row"}
             onClick={() => {
               setSelectedURI(n.uri);
               setLayer(n.is_dir ? "l1" : "l2");
-              if (n.is_dir) {
-                setCollapsedDirs((prev) => ({ ...prev, [n.uri]: !prev[n.uri] }));
+              if (n.is_dir && !treeFilter.trim()) {
+                setExpanded(prev => {
+                  const next = new Set(prev);
+                  if (next.has(n.uri)) next.delete(n.uri);
+                  else next.add(n.uri);
+                  return next;
+                });
               }
             }}
           >
+            <span aria-hidden="true" className="folder-arrow" data-open={n.children?.length ? isOpen : undefined} />
             {n.is_dir ? <IconFolder size={14} /> : <IconFile size={14} />}
             <span className="tree-name">{n.name}</span>
             {n.zone && (
               <span className={n.zone === "team" ? "badge badge-purple" : "badge"}>{n.zone}</span>
             )}
           </button>
-          {n.is_dir && !isCollapsed && n.children && n.children.length > 0 && (
+          {n.is_dir && isOpen && n.children && n.children.length > 0 && (
             <div className="tree-children">{renderTreeNodes(n.children)}</div>
           )}
         </div>
@@ -252,10 +297,11 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
       </div>
 
       {tab === "tree" && (
-        <div className="split-layout">
+        <div className="materials-explorer" ref={layoutRef}
+          style={{ "--tree-width": treePercent + "%" } as React.CSSProperties}>
           <div className="panel stack">
             <div className="panel-header">
-              <h2>Дерево OpenViking</h2>
+              <h2>Дерево ресурсов</h2>
               <div className="row">
                 <span className={treeData?.degraded ? "badge badge-warn" : "badge badge-ok"}>
                   {treeData?.source === "openviking" ? "OpenViking" : treeData?.source ?? "..."}
@@ -299,19 +345,36 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
               </div>
             </div>
 
-            <div className="tree-scroll">
-              {visibleNodes.length > 0 ? (
-                renderTreeNodes(visibleNodes)
-              ) : (
-                <div className="empty-state">
-                  {treeFilter.trim()
-                    ? `Ничего не найдено по фильтру "${treeFilter}".`
-                    : "В viking://resources пока нет опубликованных материалов."}
-                </div>
-              )}
+            {treeError && <div role="alert" className="alert alert-error">{treeError}</div>}
+            <div className="tree-viewport">
+              <div className="tree-scroll" ref={treeScroll}>
+                {visibleNodes.length > 0 ? renderTreeNodes(visibleNodes) : !treeError && (
+                  <div className="empty-state">
+                    {treeFilter.trim()
+                      ? `Ничего не найдено по фильтру "${treeFilter}".`
+                      : treeData ? "Опубликованных материалов пока нет." : "Загрузка дерева..."}
+                  </div>
+                )}
+              </div>
+              {fullName && <span className="tree-full-name" aria-hidden="true">{fullName}</span>}
             </div>
           </div>
 
+          <div className="tree-divider" role="separator" aria-label="Ширина дерева"
+            aria-orientation="vertical" aria-valuemin={24} aria-valuemax={56} aria-valuenow={treePercent} tabIndex={0}
+            onKeyDown={e => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              e.preventDefault();
+              resizeTree(treePercent + (e.key === "ArrowLeft" ? -2 : 2));
+            }}
+            onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={e => {
+              const bounds = layoutRef.current?.getBoundingClientRect();
+              if (bounds?.width && e.currentTarget.hasPointerCapture(e.pointerId)) {
+                resizeTree(100 * (e.clientX - bounds.left) / bounds.width);
+              }
+            }}
+          />
           <div className="panel stack">
             <nav className="breadcrumbs" aria-label="Путь ресурса">
               {breadcrumbs.map((crumb, idx) => (
@@ -321,13 +384,10 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
                     type="button"
                     className={idx === breadcrumbs.length - 1 ? "crumb-btn current" : "crumb-btn"}
                     onClick={() => {
-                      setSelectedURI(crumb.uri);
-                      if (idx < breadcrumbs.length - 1) {
-                        setLayer("l1");
-                      }
+                      openResource(crumb.uri, idx < breadcrumbs.length - 1 ? "l1" : layer, idx < breadcrumbs.length - 1);
                     }}
                   >
-                    {crumb.label}
+                    {idx === 0 && crumb.uri === resourceRoot ? "Ресурсы" : crumb.label}
                   </button>
                 </span>
               ))}
@@ -335,10 +395,9 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
 
             <div className="panel-header">
               <div>
-                <h2 className="break-anywhere">{activeNodeData?.material?.title || selectedURI}</h2>
+                <h2 className="break-anywhere">{selectedURI === resourceRoot ? "Материалы команды" : activeNodeData?.material?.title || breadcrumbs.at(-1)?.label}</h2>
                 <div className="row" style={{ marginTop: "6px" }}>
-                  <code className="inline-code">{selectedURI}</code>
-                  <CopyButton value={selectedURI} label="URI" title="Копировать viking:// URI" />
+                  <CopyButton value={selectedURI} label="Скопировать URI" />
                 </div>
               </div>
 
@@ -436,6 +495,18 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
               </div>
             )}
 
+            {selectedURI === resourceRoot && (
+              <div className="root-entries">
+                {roots.map(node => (
+                  <button className="tree-row" type="button" key={node.uri}
+                    onClick={() => openResource(node.uri, node.is_dir ? "l1" : "l2", node.is_dir)}>
+                    {node.is_dir ? <IconFolder size={16} /> : <IconFile size={16} />}
+                    {node.name}
+                  </button>
+                ))}
+                {treeData && roots.length === 0 && <p>В корне пока нет материалов.</p>}
+              </div>
+            )}
             <MarkdownView content={activeNodeData?.content || "_Содержимое слоя пусто._"} />
           </div>
         </div>
@@ -484,9 +555,7 @@ export function ContextPage({ client, me, refreshSignal, activeTaskId, initialUR
                         type="button"
                         className="btn btn-sm"
                         onClick={() => {
-                          setSelectedURI(hit.viking_uri);
-                          setLayer("l2");
-                          setTab("tree");
+                          openResource(hit.viking_uri, "l2");
                         }}
                       >
                         Открыть в дереве

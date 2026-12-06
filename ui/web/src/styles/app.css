@@ -1041,6 +1041,55 @@ textarea:disabled {
   color: var(--text-muted);
 }
 
+.materials-explorer {
+  display: grid;
+  grid-template-columns: minmax(0, var(--tree-width)) 14px minmax(0, 1fr);
+  align-items: start;
+}
+.materials-explorer > .panel { min-width: 0; }
+.materials-explorer .panel-header, .materials-explorer .breadcrumbs { flex-wrap: wrap; }
+.materials-explorer .crumb-btn { overflow-wrap: anywhere; white-space: normal; }
+.tree-divider {
+  align-self: stretch;
+  min-height: 48px;
+  cursor: col-resize;
+  touch-action: none;
+  background: linear-gradient(var(--border), var(--border)) center / 2px 100% no-repeat;
+}
+.tree-divider:hover, .tree-divider:focus-visible {
+  background-image: linear-gradient(var(--accent), var(--accent));
+}
+.tree-viewport { position: relative; min-width: 0; }
+.folder-arrow { width: 10px; flex: none; }
+.folder-arrow[data-open]::before {
+  content: "";
+  display: block;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.folder-arrow[data-open="true"]::before { transform: rotate(135deg); }
+.tree-row svg { flex: none; }
+.tree-full-name {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.root-entries { display: grid; gap: 4px; }
+.root-entries button { overflow-wrap: anywhere; }
+@media (max-width: 920px) {
+  .materials-explorer { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .tree-divider { display: none; }
+}
 .tree-scroll {
   max-height: 68vh;
   overflow-y: auto;
