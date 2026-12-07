@@ -131,6 +131,10 @@ func NewClientWithConfig(cfg ClientConfig) *Client {
 			ActorPeerID:  actorPeerID,
 			Timeout:      max(waitTimeout, writeTimeout, readTimeout),
 			ExtraHeaders: extraHeaders,
+			HTTPClient: &http.Client{
+				Timeout:   max(waitTimeout, writeTimeout, readTimeout),
+				Transport: &identityRoundTripper{base: http.DefaultTransport},
+			},
 		})
 		if err != nil {
 			c.initErr = err
@@ -745,6 +749,17 @@ func (c *Client) applyRawHeaders(ctx context.Context, req *http.Request) {
 	req.Header.Set("X-OpenViking-Account", c.account)
 	req.Header.Set("X-OpenViking-User", c.user)
 	req.Header.Set("X-OpenViking-Role", "admin")
+	if id, ok := ActorIdentityFromContext(ctx); ok {
+		if id.Account != "" {
+			req.Header.Set("X-OpenViking-Account", id.Account)
+		}
+		req.Header.Set("X-OpenViking-User", id.User)
+		if id.SystemPublisher {
+			req.Header.Set("X-OpenViking-Role", "admin")
+		} else {
+			req.Header.Set("X-OpenViking-Role", "user")
+		}
+	}
 	if c.actorPeerID != "" {
 		req.Header.Set("X-OpenViking-Actor-Peer", c.actorPeerID)
 	}

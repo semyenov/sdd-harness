@@ -24,10 +24,6 @@
   "mcp": {
     "servers": [
       {
-        "name": "openviking",
-        "url": "http://openviking:1933/mcp"
-      },
-      {
         "name": "sdd-control-plane",
         "url": "http://control-plane:8080/mcp"
       }
