@@ -313,9 +313,13 @@ func (c *Client) Find(ctx context.Context, query string, limit int) ([]SemanticH
 	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
 	defer cancel()
 
+	includeProvenance := false
+	readContent := false
 	res, err := c.sdkFor(opCtx).Find(opCtx, strings.TrimSpace(query), &ovsdk.FindOptions{
-		Limit:     limit,
-		TargetURI: "viking://resources",
+		Limit:             limit,
+		TargetURI:         "viking://resources",
+		IncludeProvenance: &includeProvenance,
+		ReadContent:       &readContent,
 	})
 	if err != nil {
 		if shouldRecordBreakerFailure(err) {
