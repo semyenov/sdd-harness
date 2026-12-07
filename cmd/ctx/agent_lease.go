@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
-	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
@@ -84,14 +86,41 @@ func (c *AgentLeaseTakeoverCmd) Run(cli *CLI) error {
 		return fmt.Errorf("не удалось определить worktree_key для %s", c.Dir)
 	}
 	client := cli.clientForDir(rootDir)
-	// Не подставляем старый AgentConversationID из .ctx/session.json целевого worktree при takeover:
-	// берем явный --session-id, переменную окружения SDD_SESSION_ID или генерируем новый cli-идентификатор.
-	sessionID := contracts.SanitizeAgentSession(c.SessionID)
+	// Определяем реальный session_id из --session-id или переменных окружения агентской сессии.
+	// Синтетические cli-<hex> сессии не генерируются, чтобы не вызывать самоблокировку вызывающего агента.
+	sessionID := resolveRealAgentSessionID(c.SessionID)
 	if sessionID == "" {
-		sessionID = contracts.SanitizeAgentSession(os.Getenv("SDD_SESSION_ID"))
-	}
-	if sessionID == "" {
-		sessionID = "cli-" + uuid.NewString()[:12]
+		raw, err := client.DoJSON(ctx, "POST", "/api/v1/leases/release", map[string]string{
+			"worktree_key": worktreeKey,
+		})
+		var apiErr *ctxclient.APIError
+		remoteNotFound := errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+		if err != nil && !remoteNotFound {
+			return err
+		}
+		if sess != nil && rootDir != "" {
+			sess.AgentConversationID = ""
+			sess.AgentConversationOwner = ""
+			sess.LeaseReleasedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			if branch != "" {
+				sess.Branch = branch
+			}
+			_ = ctxclient.SaveSessionBinding(rootDir, *sess)
+		}
+		if c.JSON {
+			if len(raw) > 0 && err == nil {
+				fmt.Fprintln(cli.stdout(), string(raw))
+			} else {
+				out, _ := json.MarshalIndent(map[string]any{
+					"worktree_key": worktreeKey,
+					"status":       "claim_ready",
+				}, "", "  ")
+				fmt.Fprintln(cli.stdout(), string(out))
+			}
+			return nil
+		}
+		fmt.Fprintf(cli.stdout(), "Lease %s освобожден для захвата текущей агентской сессией на следующем действии.\n", worktreeKey)
+		return nil
 	}
 	agentKind := contracts.SanitizeAgentKind(firstNonEmptyStr(client.AgentKind, os.Getenv("SDD_AGENT_KIND"), "agent"))
 	phase := contracts.PhaseSpec
@@ -121,6 +150,7 @@ func (c *AgentLeaseTakeoverCmd) Run(cli *CLI) error {
 	if sess != nil && rootDir != "" {
 		sess.AgentConversationID = sessionID
 		sess.AgentConversationOwner = agentKind
+		sess.LeaseReleasedAt = ""
 		if branch != "" {
 			sess.Branch = branch
 		}
@@ -160,6 +190,7 @@ func (c *AgentLeaseReleaseCmd) Run(cli *CLI) error {
 	if sess != nil && rootDir != "" {
 		sess.AgentConversationID = ""
 		sess.AgentConversationOwner = ""
+		sess.LeaseReleasedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		_ = ctxclient.SaveSessionBinding(rootDir, *sess)
 	}
 	if c.JSON {
@@ -215,6 +246,21 @@ func firstNonEmptyStr(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func resolveRealAgentSessionID(explicit string) string {
+	for _, candidate := range []string{
+		explicit,
+		os.Getenv("SDD_SESSION_ID"),
+		os.Getenv("AGY_CONVERSATION_ID"),
+		os.Getenv("CODEX_SESSION_ID"),
+		os.Getenv("PI_SESSION_ID"),
+	} {
+		if id := contracts.SanitizeAgentSession(candidate); id != "" {
+			return id
 		}
 	}
 	return ""

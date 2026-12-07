@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -33,9 +34,7 @@ type RemoteLease struct {
 	ExpiresAt       time.Time          `json:"expires_at"`
 }
 
-// readGitBranchFast читает текущую ветку из .git/HEAD без запуска подпроцесса git (<0.1ms).
-// Для detached HEAD или не-git каталога возвращает пустую строку.
-func readGitBranchFast(worktreeRoot string) string {
+func resolveGitDirFast(worktreeRoot string) string {
 	root := strings.TrimSpace(worktreeRoot)
 	if root == "" {
 		return ""
@@ -45,24 +44,33 @@ func readGitBranchFast(worktreeRoot string) string {
 	if err != nil {
 		return ""
 	}
-	gitDir := dotGit
-	if !info.IsDir() {
-		raw, err := os.ReadFile(dotGit)
-		if err != nil {
-			return ""
-		}
-		line := strings.TrimSpace(string(raw))
-		if !strings.HasPrefix(line, "gitdir:") {
-			return ""
-		}
-		target := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
-		if target == "" {
-			return ""
-		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(root, target)
-		}
-		gitDir = filepath.Clean(target)
+	if info.IsDir() {
+		return dotGit
+	}
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(line, "gitdir:") {
+		return ""
+	}
+	target := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+	if target == "" {
+		return ""
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(root, target)
+	}
+	return filepath.Clean(target)
+}
+
+// readGitBranchFast читает текущую ветку из .git/HEAD без запуска подпроцесса git (<0.1ms).
+// Для detached HEAD или не-git каталога возвращает пустую строку.
+func readGitBranchFast(worktreeRoot string) string {
+	gitDir := resolveGitDirFast(worktreeRoot)
+	if gitDir == "" {
+		return ""
 	}
 	headRaw, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
 	if err != nil {
@@ -74,6 +82,39 @@ func readGitBranchFast(worktreeRoot string) string {
 		return strings.TrimSpace(strings.TrimPrefix(head, refPrefix))
 	}
 	return ""
+}
+
+// hasGitMergeHeadFast проверяет наличие MERGE_HEAD в gitdir worktree без запуска подпроцесса git (<0.1ms).
+func hasGitMergeHeadFast(worktreeRoot string) bool {
+	gitDir := resolveGitDirFast(worktreeRoot)
+	if gitDir == "" {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD"))
+	return err == nil && !st.IsDir()
+}
+
+// listGitUnmergedPaths возвращает точное множество относительных путей (со слэшами `/`)
+// текущих unmerged-файлов в worktree. Вызывается только при наличии MERGE_HEAD.
+func listGitUnmergedPaths(worktreeRoot string) map[string]struct{} {
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", worktreeRoot, "diff", "--name-only", "--diff-filter=U", "-z")
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+	paths := make(map[string]struct{})
+	for _, raw := range strings.Split(string(out), "\x00") {
+		p := strings.TrimPrefix(filepath.ToSlash(raw), "./")
+		if p != "" {
+			paths[p] = struct{}{}
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	return paths
 }
 
 // WorktreeLogicalKey формирует безопасный логический ключ <repo>/<branch-or-dir> без локального пути ФС хоста.
@@ -201,6 +242,10 @@ func (e *Engine) HandleRemoteLeaseEvent(action, worktreeKey, actorID, agentKind,
 			newSess := contracts.SanitizeAgentSession(sessionID)
 			localSess := firstNonEmpty(strings.TrimSpace(s.LastHookSessionID), strings.TrimSpace(s.AgentConversationID))
 			if newSess != "" && localSess != "" && localSess != newSess {
+				s.LastHookSessionID = ""
+				s.LastAgentKind = ""
+				s.AgentConversationID = ""
+				s.AgentConversationOwner = ""
 				s.IsBusy = false
 			}
 		}
@@ -239,12 +284,43 @@ func (e *Engine) CheckWorktreeLeaseConflict(sess *SessionBinding, req hookwire.R
 	if sess == nil {
 		return false, ""
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.checkWorktreeLeaseConflictLocked(sess, req, time.Now().UTC())
+}
+
+// CheckAndClaimWorktreeLease атомарно под одним e.mu.Lock проверяет конфликт владения
+// (локальный и удаленный) и при свободном worktree немедленно закрепляет локальное владение
+// за вызывающей агентской сессией (исключая TOCTOU-гонку между двумя одновременными PreToolUse).
+func (e *Engine) CheckAndClaimWorktreeLease(sess *SessionBinding, req hookwire.Request) (conflict bool, reason string, claimed bool) {
+	if sess == nil {
+		return false, "", false
+	}
 	now := time.Now().UTC()
-	incomingAgent := strings.TrimSpace(string(req.Agent))
 	incomingSess := strings.TrimSpace(req.SessionID)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
+
+	if c, r := e.checkWorktreeLeaseConflictLocked(sess, req, now); c {
+		return true, r, false
+	}
+	if req.Agent != "" && incomingSess != "" {
+		if _, _, hasActiveOwner := hasActiveLocalOwnerLocked(sess, now); !hasActiveOwner {
+			sess.LastAgentKind = req.Agent
+			sess.LastHookSessionID = incomingSess
+			sess.LeaseReleased = false
+			sess.IsBusy = true
+			sess.LastActiveAt = now
+			return false, "", true
+		}
+	}
+	return false, "", false
+}
+
+func (e *Engine) checkWorktreeLeaseConflictLocked(sess *SessionBinding, req hookwire.Request, now time.Time) (bool, string) {
+	incomingAgent := strings.TrimSpace(string(req.Agent))
+	incomingSess := strings.TrimSpace(req.SessionID)
 
 	wk := worktreeKeyForSession(sess)
 	displayKey := firstNonEmpty(wk, WorktreeLogicalKey(sess.RepoName, sess.WorktreeRoot, ""), "worktree")

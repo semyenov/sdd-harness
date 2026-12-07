@@ -50,9 +50,11 @@ type SessionBinding struct {
 	TargetRepoPath         string             `json:"target_repo_path,omitempty"`
 	AgentConversationID    string             `json:"agent_conversation_id,omitempty"`
 	AgentConversationOwner string             `json:"agent_conversation_owner,omitempty"`
+	LeaseReleasedAt        string             `json:"lease_released_at,omitempty"`
 	Branch                 string             `json:"branch,omitempty"`
 	LastAgentKind          hookwire.AgentKind `json:"-"`
 	LastHookSessionID      string             `json:"-"`
+	LastDiskOwnerSig       string             `json:"-"`
 	IsBusy                 bool               `json:"-"`
 	LeaseReleased          bool               `json:"-"`
 	LastActiveAt           time.Time          `json:"-"`
@@ -443,6 +445,8 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	spool := e.cb.AuditSpool
 
 	exemptCtxAgent := isExemptCtxAgentCall(req)
+	exemptReadOnly := (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventPostTool) &&
+		isReadOnlyAuditExemptCall(req.ToolName, req.ToolArgs)
 	exemptOrchestration := req.Event == hookwire.EventPreTool && isOrchestrationTool(req.ToolName)
 
 	// Fail-closed блокировка при наличии неразрешенных pre-action маркеров или пробелов пост-аудита.
@@ -473,7 +477,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			sum := sha256.Sum256([]byte(cmd))
 			cmdSHA = hex.EncodeToString(sum[:])
 		}
-		if spool != nil && resp.Decision == hookwire.DecisionAllow && !isOrchestrationTool(req.ToolName) && !exemptCtxAgent {
+		if spool != nil && resp.Decision == hookwire.DecisionAllow && !isOrchestrationTool(req.ToolName) && !exemptCtxAgent && !exemptReadOnly {
 			actionID := strings.ToLower(uuid.NewString())
 			if err := spool.WritePendingMarker(PendingActionMarker{
 				ActionID:     actionID,
@@ -528,7 +532,28 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	if spool != nil {
 		switch req.Event {
 		case hookwire.EventPostTool:
-			if isOrchestrationTool(req.ToolName) || exemptCtxAgent {
+			if isOrchestrationTool(req.ToolName) || exemptCtxAgent || exemptReadOnly {
+				// Обратная совместимость: если маркер все же был создан с тем же toolCallID, разрешаем его.
+				if req.ToolCallID != "" {
+					actionID, matchedSessID := e.consumePendingAction(sess, req.ToolCallID, "")
+					if actionID == "" {
+						actionID, matchedSessID = e.matchPendingMarkerOnDisk(spool, sess, req.ToolCallID, "")
+					}
+					if actionID != "" {
+						if matchedSessID != "" {
+							auditEv.SessionID = matchedSessID
+						}
+						if _, err := spool.ResolvePendingMarker(actionID, auditEv); err != nil {
+							spool.MarkSessionBlocked(auditEv.SessionID, "post-action audit failed; action completed without durable audit; operator reconciliation required")
+							resp = hookwire.Response{
+								Decision: hookwire.DecisionAuditUnavailable,
+								Status:   "audit_unavailable",
+								Reason:   "post-action audit could not be persisted after action completed (action was not undone); subsequent gated actions and admissions are blocked until operator reconciliation",
+							}
+						}
+						break
+					}
+				}
 				_, _ = spool.EnqueueEvent(auditEv)
 				break
 			}
@@ -1188,23 +1213,40 @@ func readOpenTasksSummary(worktreeRoot string, maxItems int) []string {
 }
 
 func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookwire.Response {
+	var inMergeConflict bool
+	var mergeConflictPaths map[string]struct{}
+	if isWriteTool(strings.ToLower(strings.TrimSpace(req.ToolName))) && sess.Phase != contracts.PhaseReview {
+		branch := readGitBranchFast(sess.WorktreeRoot)
+		if branch != "" && branch != "main" && branch != "master" && hasGitMergeHeadFast(sess.WorktreeRoot) {
+			if paths := listGitUnmergedPaths(sess.WorktreeRoot); len(paths) > 0 {
+				inMergeConflict = true
+				mergeConflictPaths = paths
+			}
+		}
+	}
 	resp := e.policy.Evaluate(ToolCheckInput{
-		Phase:          sess.Phase,
-		WorktreeRoot:   sess.WorktreeRoot,
-		PinnedSpecPath: sess.PinnedSpecPath,
-		ToolName:       req.ToolName,
-		ToolArgs:       req.ToolArgs,
+		Phase:              sess.Phase,
+		WorktreeRoot:       sess.WorktreeRoot,
+		PinnedSpecPath:     sess.PinnedSpecPath,
+		ToolName:           req.ToolName,
+		ToolArgs:           req.ToolArgs,
+		InMergeConflict:    inMergeConflict,
+		MergeConflictPaths: mergeConflictPaths,
 	})
 	if resp.Decision != hookwire.DecisionAllow {
 		return resp
 	}
 	if isMutatingToolCall(req.ToolName, req.ToolArgs) {
-		if conflict, reason := e.CheckWorktreeLeaseConflict(sess, req); conflict {
+		conflict, reason, claimed := e.CheckAndClaimWorktreeLease(sess, req)
+		if conflict {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Status:   "lease_conflict",
 				Reason:   reason,
 			}
+		}
+		if claimed && e.cb.OnLeaseDirty != nil {
+			e.cb.OnLeaseDirty()
 		}
 	}
 	return resp
@@ -1642,11 +1684,16 @@ func refreshSessionFromDisk(s *SessionBinding) {
 	}
 	diskConvID := strings.TrimSpace(loaded.AgentConversationID)
 	diskOwner := strings.TrimSpace(loaded.AgentConversationOwner)
-	prevConvID := strings.TrimSpace(s.AgentConversationID)
-	prevOwner := strings.TrimSpace(s.AgentConversationOwner)
-	if diskConvID != prevConvID || !strings.EqualFold(diskOwner, prevOwner) {
+	diskReleasedAt := strings.TrimSpace(loaded.LeaseReleasedAt)
+	diskSig := diskOwnerSignature(diskConvID, diskOwner, diskReleasedAt)
+	if s.LastDiskOwnerSig == "" {
+		s.LastDiskOwnerSig = diskOwnerSignature(s.AgentConversationID, s.AgentConversationOwner, s.LeaseReleasedAt)
+	}
+	if diskSig != s.LastDiskOwnerSig {
+		s.LastDiskOwnerSig = diskSig
 		s.AgentConversationID = diskConvID
 		s.AgentConversationOwner = diskOwner
+		s.LeaseReleasedAt = diskReleasedAt
 		if diskConvID == "" && diskOwner == "" {
 			// Локальный lease освобожден через CLI/файл сессии.
 			s.LastHookSessionID = ""
@@ -1828,6 +1875,10 @@ func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID strin
 	return fallbackMatches
 }
 
+func diskOwnerSignature(convID, owner, releasedAt string) string {
+	return strings.TrimSpace(convID) + "|" + strings.ToLower(strings.TrimSpace(owner)) + "|" + strings.TrimSpace(releasedAt)
+}
+
 func loadSessionFile(dir string) (*SessionBinding, bool) {
 	raw, err := os.ReadFile(SessionFilePath(dir))
 	if err != nil {
@@ -1837,6 +1888,7 @@ func loadSessionFile(dir string) (*SessionBinding, bool) {
 	if err := json.Unmarshal(raw, &b); err != nil {
 		return nil, false
 	}
+	b.LastDiskOwnerSig = diskOwnerSignature(b.AgentConversationID, b.AgentConversationOwner, b.LeaseReleasedAt)
 	return &b, true
 }
 

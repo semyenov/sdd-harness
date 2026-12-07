@@ -189,3 +189,122 @@ func TestBriefMergeTreeConflictRadarAndAgentLeaseCLI(t *testing.T) {
 		t.Fatalf("expected active_leases in status json, got %+v", parsed.ActiveLeases)
 	}
 }
+
+func TestAgentLeaseTakeoverNoSyntheticCLISession(t *testing.T) {
+	repo := t.TempDir()
+	runGitFixture(t, repo, "init", "-b", "main")
+	runGitFixture(t, repo, "config", "user.name", "Test")
+	runGitFixture(t, repo, "config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(repo, "app.go"), []byte("package app\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitFixture(t, repo, "add", "app.go")
+	runGitFixture(t, repo, "commit", "-m", "init")
+
+	wt := filepath.Join(repo, ".worktrees", "feat-takeover")
+	runGitFixture(t, repo, "worktree", "add", "-b", "feat/takeover", wt, "main")
+
+	writeSess := func(owner, convID string) {
+		if err := ctxclient.SaveSessionBinding(wt, harness.SessionBinding{
+			SessionID:              "sdd-takeover",
+			ActorID:                "dev-1",
+			RepoName:               "demo",
+			WorktreeRoot:           wt,
+			Phase:                  contracts.PhaseImplement,
+			SpecSlug:               "takeover",
+			AgentConversationID:    convID,
+			AgentConversationOwner: owner,
+		}); err != nil {
+			t.Fatalf("SaveSessionBinding: %v", err)
+		}
+	}
+
+	var lastPath string
+	var lastSessionID string
+	releaseStatus := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		lastPath = r.URL.Path
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		lastSessionID, _ = body["session_id"].(string)
+		switch r.URL.Path {
+		case "/api/v1/leases/release":
+			w.WriteHeader(releaseStatus)
+			if releaseStatus == http.StatusForbidden {
+				_, _ = w.Write([]byte(`{"detail":"forbidden"}`))
+				return
+			}
+			if releaseStatus == http.StatusNotFound {
+				_, _ = w.Write([]byte(`{"detail":"not found"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"lease":{"worktree_key":"demo/feat/takeover","state":"released"}}`))
+		case "/api/v1/leases/takeover":
+			_, _ = w.Write([]byte(`{"lease":{"worktree_key":"demo/feat/takeover","actor_id":"dev-1","agent_kind":"agy","session_id":"` + lastSessionID + `","phase":"implement","state":"working"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// Очищаем все переменные окружения агентских сессий.
+	for _, env := range []string{"SDD_SESSION_ID", "AGY_CONVERSATION_ID", "CODEX_SESSION_ID", "PI_SESSION_ID"} {
+		t.Setenv(env, "")
+	}
+
+	// 1. Без --session-id и без env: вызывает /api/v1/leases/release, очищает .ctx/session.json и НЕ пишет cli-*.
+	writeSess("agy", "stale-sess-1")
+	var out, errOut bytes.Buffer
+	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "takeover", "--dir", wt}, nil, &out, &errOut); err != nil {
+		t.Fatalf("claim-ready takeover failed: %v (stderr=%s)", err, errOut.String())
+	}
+	if lastPath != "/api/v1/leases/release" {
+		t.Fatalf("expected /api/v1/leases/release, got %q", lastPath)
+	}
+	reloaded, err := ctxclient.LoadSessionBinding(wt)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding: %v", err)
+	}
+	if reloaded.AgentConversationID != "" || reloaded.AgentConversationOwner != "" {
+		t.Fatalf("expected cleared local owner without cli-*, got %+v", reloaded)
+	}
+
+	// 2. 404 Not Found на release при изначально пустом владельце также допускается и выставляет LeaseReleasedAt.
+	writeSess("", "")
+	releaseStatus = http.StatusNotFound
+	out.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "takeover", "--dir", wt}, nil, &out, &errOut); err != nil {
+		t.Fatalf("claim-ready takeover on 404 failed: %v", err)
+	}
+	reloaded, _ = ctxclient.LoadSessionBinding(wt)
+	if reloaded.AgentConversationID != "" || reloaded.AgentConversationOwner != "" || reloaded.LeaseReleasedAt == "" {
+		t.Fatalf("expected cleared local owner with non-empty LeaseReleasedAt on 404, got %+v", reloaded)
+	}
+
+	// 3. 403 Forbidden на release завершается ошибкой fail-closed и НЕ очищает .ctx/session.json.
+	writeSess("codex", "other-actor-sess")
+	releaseStatus = http.StatusForbidden
+	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "takeover", "--dir", wt}, nil, &out, &errOut); err == nil {
+		t.Fatalf("expected fail-closed error on 403")
+	}
+	reloaded, _ = ctxclient.LoadSessionBinding(wt)
+	if reloaded.AgentConversationID != "other-actor-sess" || reloaded.AgentConversationOwner != "codex" {
+		t.Fatalf("expected .ctx/session.json preserved on 403, got %+v", reloaded)
+	}
+
+	// 4. При наличии AGY_CONVERSATION_ID передает lease на этот реальный session_id.
+	releaseStatus = http.StatusOK
+	t.Setenv("AGY_CONVERSATION_ID", "agy-real-conv-42")
+	out.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "takeover", "--dir", wt}, nil, &out, &errOut); err != nil {
+		t.Fatalf("takeover with AGY_CONVERSATION_ID failed: %v", err)
+	}
+	if lastPath != "/api/v1/leases/takeover" || lastSessionID != "agy-real-conv-42" {
+		t.Fatalf("expected takeover with agy-real-conv-42, got path=%q session=%q", lastPath, lastSessionID)
+	}
+	reloaded, _ = ctxclient.LoadSessionBinding(wt)
+	if reloaded.AgentConversationID != "agy-real-conv-42" {
+		t.Fatalf("expected .ctx/session.json updated to agy-real-conv-42, got %+v", reloaded)
+	}
+}

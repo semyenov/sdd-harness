@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
@@ -30,6 +31,7 @@ type AgentCmd struct {
 	Check       CheckCmd            `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
 	Diff        AgentDiffCmd        `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
 	Finish      AgentFinishCmd      `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
+	MergeSync   AgentMergeSyncCmd   `cmd:"" name:"merge-sync" help:"Безопасно слить main в feat/* worktree с автослиянием OpenSpec и режимами --continue/--abort"`
 	Sync        AgentSyncCmd        `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
 	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`
 	Handoff     AgentHandoffCmd     `cmd:"" help:"Передача задач между участниками и агентами (create, list, accept, complete, decline)"`
@@ -430,5 +432,53 @@ func (c *AgentSyncCmd) Run(cli *CLI) error {
 		return nil
 	}
 	fmt.Fprintf(cli.stdout(), "Локальный .context/ обновлен: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
+	return nil
+}
+
+type AgentMergeSyncCmd struct {
+	Dir      string `default:"." help:"Каталог связанного worktree ветки фичи (запрещено в main/master)"`
+	Base     string `help:"Базовая ветка или коммит (по умолчанию автоопределение main/master)"`
+	Continue bool   `help:"Проверить отсутствие маркеров конфликта, проиндексировать и завершить активный merge"`
+	Abort    bool   `help:"Откатить активный merge (git merge --abort)"`
+	JSON     bool   `name:"json" help:"Вывести результат в формате JSON"`
+}
+
+func (c *AgentMergeSyncCmd) Run(cli *CLI) error {
+	res, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: c.Dir,
+		BaseRef:     c.Base,
+		Continue:    c.Continue,
+		Abort:       c.Abort,
+	})
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		out, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Fprintln(cli.stdout(), string(out))
+		return nil
+	}
+	switch res.Status {
+	case "up_to_date":
+		fmt.Fprintf(cli.stdout(), "Ветка %s уже актуальна относительно %s.\n", res.Branch, res.BaseRef)
+	case "aborted":
+		fmt.Fprintf(cli.stdout(), "Активное слияние в %s отменено (git merge --abort).\n", res.Branch)
+	case "merged":
+		if len(res.ResolvedSpecs) > 0 {
+			fmt.Fprintf(cli.stdout(), "Семантически объединены спецификации OpenSpec: %s\n", strings.Join(res.ResolvedSpecs, ", "))
+		}
+		fmt.Fprintf(cli.stdout(), "Слияние в %s завершено (commit %s).\n", res.Branch, shortHex(res.CommitSHA))
+	case "conflicts":
+		if len(res.ResolvedSpecs) > 0 {
+			fmt.Fprintf(cli.stdout(), "Семантически объединены спецификации OpenSpec: %s\n", strings.Join(res.ResolvedSpecs, ", "))
+		}
+		fmt.Fprintf(cli.stdout(), "Обнаружены конфликты слияния в %s (%d):\n", res.Branch, len(res.ConflictFiles))
+		for _, f := range res.ConflictFiles {
+			fmt.Fprintf(cli.stdout(), "  - %s\n", f)
+		}
+		if res.NextStep != "" {
+			fmt.Fprintln(cli.stdout(), res.NextStep)
+		}
+	}
 	return nil
 }

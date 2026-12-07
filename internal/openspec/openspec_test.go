@@ -256,3 +256,156 @@ The system SHALL NOT be deleted by a sticky REMOVE mode.
 		t.Fatalf("normalized fenced spec failed validation: %+v", issues)
 	}
 }
+
+func TestMergeBaselineSpec3Way(t *testing.T) {
+	base := `# Capability: tui-cli
+
+## Requirements
+
+### Requirement: Base Req
+The system SHALL keep base behavior.
+
+#### Scenario: Base works
+- **WHEN** invoked
+- **THEN** base works
+
+### Requirement: Shared Req
+The system SHALL do shared thing v1.
+
+#### Scenario: Shared v1
+- **WHEN** invoked
+- **THEN** returns v1
+`
+	ours := `# Capability: tui-cli
+
+## Requirements
+
+### Requirement: Base Req
+The system SHALL keep base behavior.
+
+#### Scenario: Base works
+- **WHEN** invoked
+- **THEN** base works
+
+### Requirement: Shared Req
+The system SHALL do shared thing v1.
+
+#### Scenario: Shared v1
+- **WHEN** invoked
+- **THEN** returns v1
+
+### Requirement: Feature A
+The system SHALL provide Feature A.
+
+#### Scenario: Feature A works
+- **WHEN** A is called
+- **THEN** A succeeds
+`
+	theirs := `# Capability: tui-cli
+
+## Requirements
+
+### Requirement: Base Req
+The system SHALL keep base behavior.
+
+#### Scenario: Base works
+- **WHEN** invoked
+- **THEN** base works
+
+### Requirement: Shared Req
+The system SHALL do shared thing v2.
+
+#### Scenario: Shared v2
+- **WHEN** invoked
+- **THEN** returns v2
+
+### Requirement: Feature B
+The system SHALL provide Feature B.
+
+#### Scenario: Feature B works
+- **WHEN** B is called
+- **THEN** B succeeds
+`
+
+	// 1. Независимые ADDED требования + непересекающаяся правка Shared Req сливаются чисто.
+	res, err := openspec.MergeBaselineSpec3Way(base, ours, theirs, "tui-cli")
+	if err != nil {
+		t.Fatalf("MergeBaselineSpec3Way: %v", err)
+	}
+	if !res.Clean {
+		t.Fatalf("expected clean merge, got conflicts=%v", res.Conflicts)
+	}
+	for _, want := range []string{"### Requirement: Base Req", "### Requirement: Shared Req", "shared thing v2", "### Requirement: Feature A", "### Requirement: Feature B"} {
+		if !strings.Contains(res.Merged, want) {
+			t.Fatalf("expected %q in merged spec:\n%s", want, res.Merged)
+		}
+	}
+	if issues := openspec.ValidateSpecMarkdown("openspec/specs/tui-cli/spec.md", res.Merged, false); len(issues) != 0 {
+		t.Fatalf("merged spec failed ValidateSpecMarkdown: %+v", issues)
+	}
+
+	// 2. Идентичное добавление в обеих ветках дедуплицируется без конфликта.
+	dupTheirs := ours
+	resDup, err := openspec.MergeBaselineSpec3Way(base, ours, dupTheirs, "tui-cli")
+	if err != nil || !resDup.Clean {
+		t.Fatalf("expected clean dedup merge, got err=%v res=%+v", err, resDup)
+	}
+	if strings.Count(resDup.Merged, "### Requirement: Feature A") != 1 {
+		t.Fatalf("expected Feature A deduplicated to 1 occurrence:\n%s", resDup.Merged)
+	}
+
+	// 3. Конфликтующие правки одного и того же Shared Req -> Clean=false с именем Shared Req.
+	oursConflict := strings.ReplaceAll(ours, "shared thing v1", "shared thing ours-v3")
+	resConflict, err := openspec.MergeBaselineSpec3Way(base, oursConflict, theirs, "tui-cli")
+	if err != nil {
+		t.Fatalf("MergeBaselineSpec3Way conflict: %v", err)
+	}
+	if resConflict.Clean {
+		t.Fatalf("expected fail-closed conflict on Shared Req")
+	}
+	foundShared := false
+	for _, c := range resConflict.Conflicts {
+		if strings.Contains(c, "Shared Req") {
+			foundShared = true
+		}
+	}
+	if !foundShared {
+		t.Fatalf("expected Shared Req in conflicts, got %v", resConflict.Conflicts)
+	}
+
+	// 4. Конфликт modify-vs-remove -> Clean=false с именем Shared Req.
+	oursRemoved := `# Capability: tui-cli
+
+## Requirements
+
+### Requirement: Base Req
+The system SHALL keep base behavior.
+
+#### Scenario: Base works
+- **WHEN** invoked
+- **THEN** base works
+`
+	resModRem, err := openspec.MergeBaselineSpec3Way(base, oursRemoved, theirs, "tui-cli")
+	if err != nil {
+		t.Fatalf("MergeBaselineSpec3Way mod-vs-rem: %v", err)
+	}
+	if resModRem.Clean || len(resModRem.Conflicts) == 0 {
+		t.Fatalf("expected fail-closed conflict on modify-vs-remove, got %+v", resModRem)
+	}
+
+	// 5. Полное удаление файла одной стороной vs добавление/изменение другой -> Clean=false (без воскрешения файла).
+	resDelOurs, err := openspec.MergeBaselineSpec3Way(base, "", theirs, "tui-cli")
+	if err != nil {
+		t.Fatalf("MergeBaselineSpec3Way delete-vs-add (ours deleted): %v", err)
+	}
+	if resDelOurs.Clean || len(resDelOurs.Conflicts) == 0 {
+		t.Fatalf("expected fail-closed conflict when ours deleted file and theirs modified/added, got %+v", resDelOurs)
+	}
+	resDelTheirs, err := openspec.MergeBaselineSpec3Way(base, ours, "", "tui-cli")
+	if err != nil {
+		t.Fatalf("MergeBaselineSpec3Way delete-vs-add (theirs deleted): %v", err)
+	}
+	if resDelTheirs.Clean || len(resDelTheirs.Conflicts) == 0 {
+		t.Fatalf("expected fail-closed conflict when theirs deleted file and ours added, got %+v", resDelTheirs)
+	}
+}

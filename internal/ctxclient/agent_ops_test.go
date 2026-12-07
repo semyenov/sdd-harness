@@ -14,6 +14,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 func initFinishTestRepo(t *testing.T) string {
@@ -1681,5 +1682,352 @@ func TestStartFeatureWaveFrontmatterAndCrossWorktreeBriefAndAuditMarkers(t *test
 	}
 	if brief.UnresolvedAuditMarkers == nil || brief.UnresolvedAuditMarkers.Count != 1 {
 		t.Fatalf("expected UnresolvedAuditMarkers count=1 in BriefSummary, got %+v", brief.UnresolvedAuditMarkers)
+	}
+}
+
+func TestFinishChangeMergeSemanticOpenSpec3Way(t *testing.T) {
+	repo := initFinishTestRepo(t)
+	baseSpecPath := filepath.Join(repo, "openspec", "specs", "tui-cli", "spec.md")
+	if err := os.MkdirAll(filepath.Dir(baseSpecPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseSpec := `# Capability: tui-cli
+
+## Requirements
+
+### Requirement: Base Req
+The system SHALL keep base behavior.
+
+#### Scenario: Base works
+- **WHEN** invoked
+- **THEN** base works
+
+### Requirement: Shared Req
+The system SHALL return v1.
+
+#### Scenario: Shared v1
+- **WHEN** invoked
+- **THEN** returns v1
+`
+	if err := os.WriteFile(baseSpecPath, []byte(baseSpec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, repo, "add", "openspec/specs/tui-cli/spec.md", "openspec/config.yaml")
+	runFinishGit(t, repo, "commit", "-m", "add base tui-cli spec")
+
+	// Создаем три параллельных worktree от одного и того же main.
+	wtA := filepath.Join(repo, ".worktrees", "feat-spec-a")
+	wtB := filepath.Join(repo, ".worktrees", "feat-spec-b")
+	wtC := filepath.Join(repo, ".worktrees", "feat-spec-c")
+	runFinishGit(t, repo, "worktree", "add", "-b", "feat/spec-a", wtA, "main")
+	runFinishGit(t, repo, "worktree", "add", "-b", "feat/spec-b", wtB, "main")
+	runFinishGit(t, repo, "worktree", "add", "-b", "feat/spec-c", wtC, "main")
+
+	writeChange := func(wt, slug, deltaSpec string) {
+		chDir := filepath.Join(wt, "openspec", "changes", slug)
+		if err := os.MkdirAll(filepath.Join(chDir, "specs", "tui-cli"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(chDir, "proposal.md"), []byte("# Proposal: "+slug+"\n\n## Why\nTest\n\n## What Changes\n- Change\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(chDir, "design.md"), []byte("# Design: "+slug+"\n\n## Architecture\nTest\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(chDir, "tasks.md"), []byte("# Tasks\n\n- [x] Done\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(chDir, "specs", "tui-cli", "spec.md"), []byte(deltaSpec), 0o644)
+		if err := ctxclient.SaveSessionBinding(wt, harness.SessionBinding{
+			SessionID:    "sess-" + slug,
+			ActorID:      "dev",
+			WorktreeRoot: wt,
+			Phase:        contracts.PhaseImplement,
+			SpecSlug:     slug,
+			SpecApproved: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatalf("CleanReviewDiff %s: %v", slug, err)
+		}
+	}
+
+	deltaA := `# Capability: tui-cli
+
+## ADDED Requirements
+
+### Requirement: Feature A
+The system SHALL support Feature A.
+
+#### Scenario: Feature A works
+- **WHEN** A runs
+- **THEN** A succeeds
+`
+	deltaB := `# Capability: tui-cli
+
+## ADDED Requirements
+
+### Requirement: Feature B
+The system SHALL support Feature B.
+
+#### Scenario: Feature B works
+- **WHEN** B runs
+- **THEN** B succeeds
+`
+	deltaC := `# Capability: tui-cli
+
+## MODIFIED Requirements
+
+### Requirement: Shared Req
+The system SHALL return conflicting v3.
+
+#### Scenario: Shared v3
+- **WHEN** invoked
+- **THEN** returns v3
+`
+
+	// Ветка A добавляет Feature A и сливается в main первой.
+	writeChange(wtA, "spec-a", deltaA)
+	if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wtA,
+		ChangeName:    "spec-a",
+		CommitMessage: "feat: spec-a",
+		Merge:         true,
+		NoSync:        true,
+	}); err != nil {
+		t.Fatalf("FinishChange spec-a: %v", err)
+	}
+
+	// Ветка B добавляет Feature B (текстовый конфликт в хвосте openspec/specs/tui-cli/spec.md),
+	// но семантический 3-way merge в FinishChange --merge должен слить обе ветки чисто!
+	writeChange(wtB, "spec-b", deltaB)
+	resB, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wtB,
+		ChangeName:    "spec-b",
+		CommitMessage: "feat: spec-b",
+		Merge:         true,
+		NoSync:        true,
+	})
+	if err != nil {
+		t.Fatalf("FinishChange spec-b semantic merge failed: %v", err)
+	}
+	if !resB.Merged {
+		t.Fatalf("expected spec-b merged=true, got %+v", resB)
+	}
+
+	mergedRaw, err := os.ReadFile(baseSpecPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedText := string(mergedRaw)
+	for _, want := range []string{"### Requirement: Base Req", "### Requirement: Feature A", "### Requirement: Feature B"} {
+		if !strings.Contains(mergedText, want) {
+			t.Fatalf("expected %q in main tui-cli spec after semantic merge:\n%s", want, mergedText)
+		}
+	}
+	if issues := openspec.ValidateSpecMarkdown("openspec/specs/tui-cli/spec.md", mergedText, false); len(issues) != 0 {
+		t.Fatalf("merged main spec failed validation: %+v", issues)
+	}
+
+	// Теперь изменим Shared Req в main и попробуем слить ветку C, которая по-другому изменила Shared Req.
+	mainEdited := strings.ReplaceAll(mergedText, "The system SHALL return v1.", "The system SHALL return main-v2.")
+	if err := os.WriteFile(baseSpecPath, []byte(mainEdited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, repo, "add", "openspec/specs/tui-cli/spec.md")
+	runFinishGit(t, repo, "commit", "-m", "main edits Shared Req")
+
+	writeChange(wtC, "spec-c", deltaC)
+	_, err = ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wtC,
+		ChangeName:    "spec-c",
+		CommitMessage: "feat: spec-c",
+		Merge:         true,
+		NoSync:        true,
+	})
+	if err == nil {
+		t.Fatalf("expected fail-closed error on conflicting Shared Req in spec-c")
+	}
+	if !strings.Contains(err.Error(), "Shared Req") {
+		t.Fatalf("expected error to mention conflicting requirement Shared Req, got: %v", err)
+	}
+	// Основной worktree main должен остаться полностью чистым (не считая untracked .worktrees/) и без MERGE_HEAD.
+	dirtyMain, statusErr := ctxclient.GitStatus(context.Background(), repo)
+	if statusErr != nil {
+		t.Fatalf("GitStatus(main): %v", statusErr)
+	}
+	for _, d := range dirtyMain {
+		if !strings.HasPrefix(d.Path, ".worktrees/") {
+			t.Fatalf("expected main worktree clean after failed semantic merge, got dirty entry %+v", d)
+		}
+	}
+	if _, statErr := os.Stat(filepath.Join(repo, ".git", "MERGE_HEAD")); !os.IsNotExist(statErr) {
+		t.Fatalf("expected no MERGE_HEAD in main after failed semantic merge")
+	}
+}
+
+func TestMergeSyncWorktreeLifecycleAndGuards(t *testing.T) {
+	repo := initFinishTestRepo(t)
+	if err := os.MkdirAll(filepath.Join(repo, "internal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "internal", "app.go"), []byte("package internal\nconst Version = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "openspec", "specs", "tui-cli"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	baseSpec := `# Capability: tui-cli
+
+## Requirements
+
+### Requirement: Base Req
+The system SHALL keep base behavior.
+
+#### Scenario: Base works
+- **WHEN** invoked
+- **THEN** base works
+`
+	if err := os.WriteFile(filepath.Join(repo, "openspec", "specs", "tui-cli", "spec.md"), []byte(baseSpec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, repo, "add", "internal/app.go", "openspec/config.yaml", "openspec/specs/tui-cli/spec.md")
+	runFinishGit(t, repo, "commit", "-m", "add app and base spec")
+
+	// 1. Запрет запуска merge-sync в ветке main (включая подкаталог main) без изменения рабочего дерева/индекса.
+	if _, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: repo,
+	}); err == nil {
+		t.Fatalf("expected merge-sync rejected on main branch")
+	}
+	if _, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: filepath.Join(repo, "internal"),
+	}); err == nil {
+		t.Fatalf("expected merge-sync rejected in subdirectory of main branch")
+	}
+
+	// 2. Создаем worktree feat/demo, заполняем delta spec, переводим в implement, правим internal/app.go и архивируем изменение БЕЗ --merge (phase=spec).
+	wt := startFinishFeature(t, repo, "demo")
+	specDir := filepath.Join(wt, "openspec", "changes", "demo", "specs", "tui-cli")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(specDir, "spec.md"), []byte(`# Capability: tui-cli
+
+## ADDED Requirements
+
+### Requirement: Demo Feature
+The system SHALL support demo feature.
+
+#### Scenario: Demo works
+- **WHEN** demo runs
+- **THEN** demo succeeds
+`), 0o644)
+	_ = os.WriteFile(filepath.Join(wt, "openspec", "changes", "demo", "tasks.md"), []byte("# Tasks\n\n- [x] Done\n"), 0o644)
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "demo"); err != nil {
+		t.Fatalf("phase implement: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "internal", "app.go"), []byte("package internal\nconst Version = 2 // feat\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+		t.Fatalf("CleanReviewDiff: %v", err)
+	}
+	if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "demo",
+		CommitMessage: "feat(demo): update app and spec",
+		Merge:         false,
+		NoSync:        true,
+	}); err != nil {
+		t.Fatalf("FinishChange without merge: %v", err)
+	}
+
+	// 3. Продвигаем main с конфликтом в internal/app.go И независимым требованием в openspec/specs/tui-cli/spec.md.
+	if err := os.WriteFile(filepath.Join(repo, "internal", "app.go"), []byte("package internal\nconst Version = 3 // main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mainSpec := baseSpec + `
+### Requirement: Main Feature
+The system SHALL support main feature.
+
+#### Scenario: Main works
+- **WHEN** main runs
+- **THEN** main succeeds
+`
+	if err := os.WriteFile(filepath.Join(repo, "openspec", "specs", "tui-cli", "spec.md"), []byte(mainSpec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, repo, "add", "internal/app.go", "openspec/specs/tui-cli/spec.md")
+	runFinishGit(t, repo, "commit", "-m", "main advances with app conflict and independent spec")
+
+	// 4. Запускаем merge-sync в feat/demo: spec.md авторазрешается семантически, остается только internal/app.go.
+	syncRes, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: wt,
+	})
+	if err != nil {
+		t.Fatalf("MergeSyncWorktree start: %v", err)
+	}
+	if syncRes.Status != "conflicts" || len(syncRes.ConflictFiles) != 1 || syncRes.ConflictFiles[0] != "internal/app.go" {
+		t.Fatalf("expected conflicts=[internal/app.go], got %+v", syncRes)
+	}
+	if len(syncRes.ResolvedSpecs) != 1 || syncRes.ResolvedSpecs[0] != "openspec/specs/tui-cli/spec.md" {
+		t.Fatalf("expected openspec/specs/tui-cli/spec.md auto-resolved, got %+v", syncRes)
+	}
+
+	// 5. Попытка --continue до удаления маркеров <<<<<<< отклоняется fail-closed.
+	if _, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: wt,
+		Continue:    true,
+	}); err == nil || !strings.Contains(err.Error(), "internal/app.go") {
+		t.Fatalf("expected --continue rejected while conflict markers remain, got err=%v", err)
+	}
+
+	// 6. --abort чисто откатывает активный merge.
+	abortRes, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: wt,
+		Abort:       true,
+	})
+	if err != nil || abortRes.Status != "aborted" {
+		t.Fatalf("expected clean abort, got res=%+v err=%v", abortRes, err)
+	}
+
+	// 7. Повторяем merge-sync из подкаталога (--dir <wt>/internal), проверяем fail-closed на staged-маркерах, затем исправляем и завершаем --continue.
+	syncRes2, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: filepath.Join(wt, "internal"),
+	})
+	if err != nil || syncRes2.Status != "conflicts" {
+		t.Fatalf("expected conflicts on second merge-sync from subdir, got res=%+v err=%v", syncRes2, err)
+	}
+	// Даже если агент вручную сделал git add на файле с маркерами <<<<<<<, --continue обязан отклонить его.
+	runFinishGit(t, wt, "add", "internal/app.go")
+	if _, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: filepath.Join(wt, "internal"),
+		Continue:    true,
+	}); err == nil || !strings.Contains(err.Error(), "internal/app.go") {
+		t.Fatalf("expected --continue rejected on staged file with conflict markers, got err=%v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "internal", "app.go"), []byte("package internal\nconst Version = 4 // resolved\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, wt, "add", "internal/app.go")
+	contRes, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: filepath.Join(wt, "internal"),
+		Continue:    true,
+	})
+	if err != nil || contRes.Status != "merged" || contRes.CommitSHA == "" {
+		t.Fatalf("expected clean --continue merge commit from subdir, got res=%+v err=%v", contRes, err)
+	}
+
+	// 8. Теперь повторный FinishChange --merge вливает feat/demo в main без конфликтов!
+	finRes, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir: wt,
+		ChangeName:  "demo",
+		Merge:       true,
+		NoSync:      true,
+	})
+	if err != nil || !finRes.Merged {
+		t.Fatalf("expected FinishChange --merge to succeed after merge-sync, got res=%+v err=%v", finRes, err)
 	}
 }
