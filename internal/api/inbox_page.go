@@ -253,15 +253,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		nonL0Gate = ""
 	}
 	view := inboxPageView{
-<<<<<<< HEAD
-		Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
-		ActorID:          res.Actor.ID,
-		ActorName:        actorName,
-		CSRFToken:        csrfToken,
-		ActiveAgents:     activeAgents,
-		Scope:            scope,
-=======
-		Shell:                buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
+		Shell:                buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
 		ActorID:              res.Actor.ID,
 		ActorName:            actorName,
 		CSRFToken:            csrfToken,
@@ -269,7 +261,6 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		ActiveAgentsSummary:  activeAgentsSummary,
 		ActiveSelectionLabel: buildInboxSelectionLabel(scope, gate, filterTaskLabel, query),
 		Scope:                scope,
->>>>>>> main
 		Gate:             gate,
 		Query:            query,
 		HasQuery:         query != "",
@@ -1165,22 +1156,13 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-<<<<<<< HEAD
-			Shell:        buildNavShellForAuth(req.Context(), deps.Repo, res),
-			ActorID:      res.Actor.ID,
-			ActorName:    actorName,
-			CSRFToken:    csrfToken,
-			ActiveAgents: activeAgents,
-			Items:        items,
-=======
-			Shell:               buildNavShell(req.Context(), deps.Repo, res.Actor),
+			Shell:               buildNavShellForAuth(req.Context(), deps.Repo, res),
 			ActorID:             res.Actor.ID,
 			ActorName:           actorName,
 			CSRFToken:           csrfToken,
 			ActiveAgents:        activeAgents,
 			ActiveAgentsSummary: summarizeActiveAgents(activeAgents, ""),
 			Items:               items,
->>>>>>> main
 		})
 	})
 }
