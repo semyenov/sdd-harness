@@ -373,3 +373,213 @@ func TestWakeDriversSecurityEnvSanitizationFlagInjectionAndTargetFiltering(t *te
 		t.Fatalf("PreTool from codex hijacked agy session owner: %+v", afterTargets)
 	}
 }
+
+func TestTargetedSessionWakeupForParallelAgents(t *testing.T) {
+	stateDir := t.TempDir()
+	d, err := harness.NewDaemon(harness.DaemonConfig{
+		SocketPath: filepath.Join(stateDir, "h.sock"),
+		StateDir:   stateDir,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var woken []harness.WakeTarget
+	recDrv := &recordingWakeDriver{
+		onWake: func(tgt harness.WakeTarget, _ harness.WakeSignal) {
+			mu.Lock()
+			woken = append(woken, tgt)
+			mu.Unlock()
+		},
+	}
+	d.SetWakeRouter(harness.NewWakeRouter([]harness.WakeDriver{recDrv}, time.Millisecond, 50*time.Millisecond, nil))
+
+	repo := t.TempDir()
+	wt1 := filepath.Join(repo, ".worktrees", "feat-wave-1")
+	wt2 := filepath.Join(repo, ".worktrees", "feat-wave-2")
+	for _, wt := range []string{wt1, wt2} {
+		_ = os.MkdirAll(wt, 0o755)
+		_ = os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: .."), 0o644)
+	}
+
+	d.Engine().RegisterSession(harness.SessionBinding{
+		SessionID:              "sess-1",
+		ActorID:                "dev-1",
+		WorktreeRoot:           wt1,
+		TaskID:                 "task-shared",
+		AgentConversationOwner: "agy",
+		AgentConversationID:    "conv-1",
+		LastAgentKind:          hookwire.AgentAgy,
+	})
+	d.Engine().RegisterSession(harness.SessionBinding{
+		SessionID:              "sess-2",
+		ActorID:                "dev-1",
+		WorktreeRoot:           wt2,
+		TaskID:                 "task-shared",
+		AgentConversationOwner: "agy",
+		AgentConversationID:    "conv-2",
+		LastAgentKind:          hookwire.AgentAgy,
+	})
+
+	// Событие action_page.responded с created_by_session=conv-2 должно разбудить и уведомить строго sess-2.
+	ev := contracts.Event{
+		Seq:      42,
+		Kind:     contracts.EventActionPageResponded,
+		EntityID: "page-2",
+		Payload: map[string]any{
+			"page_id":            "page-2",
+			"task_id":            "task-shared",
+			"created_by":         "dev-1",
+			"created_by_session": "conv-2",
+			"actor_id":           "dev-1",
+			"selected_ids":       []string{"A"},
+		},
+	}
+	if err := d.ApplyEventEffectsDurably(context.Background(), ev); err != nil {
+		t.Fatalf("ApplyEventEffectsDurably: %v", err)
+	}
+
+	// Дожидаемся асинхронного WakeRouter.Dispatch.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(woken)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	gotWoken := append([]harness.WakeTarget(nil), woken...)
+	mu.Unlock()
+	if len(gotWoken) != 1 || gotWoken[0].ConversationID != "conv-2" {
+		t.Fatalf("expected ONLY conv-2 to be woken, got %+v", gotWoken)
+	}
+
+	// Проверяем PendingNotices: только wt2 получил уведомление, wt1 остался чистым.
+	for _, s := range d.Engine().SessionsSnapshot() {
+		if s.AgentConversationID == "conv-1" && len(s.PendingNotices) != 0 {
+			t.Fatalf("expected conv-1 to receive NO notice, got %+v", s.PendingNotices)
+		}
+		if s.AgentConversationID == "conv-2" && len(s.PendingNotices) != 1 {
+			t.Fatalf("expected conv-2 to receive 1 notice, got %+v", s.PendingNotices)
+		}
+	}
+
+	// 2. Мульти-акторный кейс: admin-1 ответил на страницу dev-1 (conv-2) для recipient=dev-2 ->
+	// уведомления и wakeup получают dev-1/conv-2 И dev-2, но НЕ dev-1/conv-1.
+	wtDev2 := filepath.Join(repo, ".worktrees", "feat-dev2")
+	_ = os.MkdirAll(wtDev2, 0o755)
+	_ = os.WriteFile(filepath.Join(wtDev2, ".git"), []byte("gitdir: .."), 0o644)
+	d.Engine().RegisterSession(harness.SessionBinding{
+		SessionID:         "sess-dev2",
+		ActorID:           "dev-2",
+		WorktreeRoot:      wtDev2,
+		TaskID:            "task-shared",
+		LastAgentKind:     hookwire.AgentCodex,
+		LastHookSessionID: "hook-dev2",
+	})
+	mu.Lock()
+	woken = nil
+	mu.Unlock()
+	evMulti := contracts.Event{
+		Seq:      43,
+		Kind:     contracts.EventActionPageResponded,
+		EntityID: "page-3",
+		Payload: map[string]any{
+			"page_id":            "page-3",
+			"task_id":            "task-shared",
+			"created_by":         "dev-1",
+			"created_by_session": "conv-2",
+			"recipient_actor_id": "dev-2",
+			"actor_id":           "admin-1",
+			"selected_ids":       []string{"A"},
+		},
+	}
+	if err := d.ApplyEventEffectsDurably(context.Background(), evMulti); err != nil {
+		t.Fatalf("ApplyEventEffectsDurably multi: %v", err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(woken)
+		mu.Unlock()
+		if n >= 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	gotMulti := append([]harness.WakeTarget(nil), woken...)
+	mu.Unlock()
+	seenDev1Conv2, seenDev2, seenDev1Conv1 := false, false, false
+	for _, tgt := range gotMulti {
+		if tgt.ActorID == "dev-1" && tgt.ConversationID == "conv-2" {
+			seenDev1Conv2 = true
+		}
+		if tgt.ActorID == "dev-1" && tgt.ConversationID == "conv-1" {
+			seenDev1Conv1 = true
+		}
+		if tgt.ActorID == "dev-2" && tgt.SessionID == "hook-dev2" {
+			seenDev2 = true
+		}
+	}
+	if !seenDev1Conv2 || !seenDev2 || seenDev1Conv1 {
+		t.Fatalf("unexpected multi-actor wake targets: %+v", gotMulti)
+	}
+
+	// 3. Fallback на (actor_id, task_id) при промахе created_by_session + вычищение zombie worktree:
+	// создаем сессию для другой задачи task-other и zombie для conv-gone; уведомление должно прийти в task-shared, не в task-other.
+	wtOther := filepath.Join(repo, ".worktrees", "feat-other-task")
+	_ = os.MkdirAll(wtOther, 0o755)
+	_ = os.WriteFile(filepath.Join(wtOther, ".git"), []byte("gitdir: .."), 0o644)
+	d.Engine().RegisterSession(harness.SessionBinding{
+		SessionID:           "sess-other",
+		ActorID:             "dev-1",
+		WorktreeRoot:        wtOther,
+		TaskID:              "task-other",
+		AgentConversationID: "conv-other",
+		LastAgentKind:       hookwire.AgentAgy,
+	})
+	d.Engine().RegisterSession(harness.SessionBinding{
+		SessionID:           "sess-zombie",
+		ActorID:             "dev-1",
+		WorktreeRoot:        filepath.Join(repo, ".worktrees", "feat-deleted-zombie"),
+		TaskID:              "task-shared",
+		AgentConversationID: "conv-gone",
+		LastAgentKind:       hookwire.AgentAgy,
+	})
+	d.Engine().BroadcastNoticeForSession(44, "fallback notice", "task-shared", "conv-gone", "dev-1")
+	for _, s := range d.Engine().SessionsSnapshot() {
+		if s.AgentConversationID == "conv-gone" {
+			t.Fatalf("zombie session conv-gone should have been evicted")
+		}
+		if s.AgentConversationID == "conv-other" && len(s.PendingNotices) != 0 {
+			t.Fatalf("other-task session conv-other must NOT receive task-shared fallback notice: %+v", s.PendingNotices)
+		}
+		if s.AgentConversationID == "conv-1" && len(s.PendingNotices) == 0 {
+			t.Fatalf("expected task-shared fallback notice delivered to conv-1")
+		}
+	}
+	// 4. Точный матч по SessionID и LastHookSessionID.
+	bySess := d.Engine().FindWakeTargets([]string{"dev-2"}, "", "task-shared", "sess-dev2")
+	byHook := d.Engine().FindWakeTargets([]string{"dev-2"}, "", "task-shared", "hook-dev2")
+	if len(bySess) != 1 || bySess[0].SessionID != "hook-dev2" || len(byHook) != 1 || byHook[0].SessionID != "hook-dev2" {
+		t.Fatalf("expected exact match by SessionID and LastHookSessionID, got %+v / %+v", bySess, byHook)
+	}
+}
+
+type recordingWakeDriver struct {
+	onWake func(harness.WakeTarget, harness.WakeSignal)
+}
+
+func (r *recordingWakeDriver) Name() string                  { return "recording" }
+func (r *recordingWakeDriver) Supports(_ harness.WakeTarget) bool { return true }
+func (r *recordingWakeDriver) Wake(_ context.Context, tgt harness.WakeTarget, sig harness.WakeSignal) error {
+	if r.onWake != nil {
+		r.onWake(tgt, sig)
+	}
+	return nil
+}

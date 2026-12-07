@@ -1,7 +1,16 @@
 // Пакет contracts определяет общие доменные типы для control-plane, harnessd и CLI.
 package contracts
 
-import "time"
+import (
+	"regexp"
+	"strings"
+	"time"
+)
+
+var (
+	reValidAgentKind    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	reValidAgentSession = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+)
 
 // Role управляет контролем доступа в control-plane.
 type Role string
@@ -11,6 +20,51 @@ const (
 	RoleMember Role = "member"
 	RoleViewer Role = "viewer"
 )
+
+// Константы вида фактического исполнителя запроса (Principal vs Executor).
+const (
+	ExecutorHuman  = "human"
+	ExecutorAgent  = "agent"
+	ExecutorSystem = "system"
+)
+
+// ExecutorIdentity описывает фактического исполнителя действия от имени Principal.
+type ExecutorIdentity struct {
+	Kind          string `json:"kind"`
+	AgentKind     string `json:"agent_kind,omitempty"`
+	SessionID     string `json:"session_id,omitempty"`
+	ExplicitHuman bool   `json:"-"`
+}
+
+// NormalizeExecutorKind нормализует вид исполнителя с безопасным значением по умолчанию "human".
+func NormalizeExecutorKind(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case ExecutorAgent:
+		return ExecutorAgent
+	case ExecutorSystem:
+		return ExecutorSystem
+	default:
+		return ExecutorHuman
+	}
+}
+
+// SanitizeAgentKind проверяет и нормализует идентификатор агента по строгому ASCII allowlist.
+func SanitizeAgentKind(raw string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if !reValidAgentKind.MatchString(v) {
+		return ""
+	}
+	return v
+}
+
+// SanitizeAgentSession проверяет идентификатор сессии агента по строгому ASCII allowlist.
+func SanitizeAgentSession(raw string) string {
+	v := strings.TrimSpace(raw)
+	if !reValidAgentSession.MatchString(v) {
+		return ""
+	}
+	return v
+}
 
 // SDDPhase определяет, что агенту разрешено изменять в течение сессии.
 type SDDPhase string

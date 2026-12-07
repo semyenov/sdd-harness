@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 const (
@@ -60,6 +61,9 @@ type ActionPage struct {
 	TargetRevision   int64               `json:"target_revision,omitempty"`
 	TaskID           string              `json:"task_id,omitempty"`
 	CreatedBy        string              `json:"created_by"`
+	CreatedByKind    string              `json:"created_by_kind,omitempty"`
+	CreatedByAgent   string              `json:"created_by_agent,omitempty"`
+	CreatedBySession string              `json:"created_by_session,omitempty"`
 	RecipientActorID string              `json:"recipient_actor_id,omitempty"`
 	Audience         string              `json:"audience,omitempty"`
 	RequirementRef   string              `json:"requirement_ref,omitempty"`
@@ -144,6 +148,9 @@ func (p *ActionPage) Normalize() error {
 		p.TaskID = parsed.String()
 	}
 	p.CreatedBy = strings.TrimSpace(p.CreatedBy)
+	p.CreatedByKind = contracts.NormalizeExecutorKind(strings.TrimSpace(p.CreatedByKind))
+	p.CreatedByAgent = strings.TrimSpace(p.CreatedByAgent)
+	p.CreatedBySession = strings.TrimSpace(p.CreatedBySession)
 	p.RecipientActorID = strings.TrimSpace(p.RecipientActorID)
 	p.Audience = strings.TrimSpace(p.Audience)
 	if p.Audience == "" {

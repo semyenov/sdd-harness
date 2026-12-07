@@ -93,6 +93,8 @@ type ProposalRecord struct {
 	ID                  string                   `json:"id"`
 	SpecID              string                   `json:"spec_id,omitempty"`
 	AuthorActorID       string                   `json:"author_actor_id"`
+	AuthorKind          string                   `json:"author_kind,omitempty"`
+	AuthorAgent         string                   `json:"author_agent,omitempty"`
 	Kind                contracts.ProposalKind   `json:"kind"`
 	Title               string                   `json:"title"`
 	BlobSHA256          string                   `json:"blob_sha256"`
@@ -102,6 +104,41 @@ type ProposalRecord struct {
 	ReviewedAt          *time.Time               `json:"reviewed_at,omitempty"`
 	PublishedMaterialID string                   `json:"published_material_id,omitempty"`
 	CreatedAt           time.Time                `json:"created_at"`
+}
+
+type proposalExecutorCtxKey struct{}
+
+// WithProposalExecutor прикрепляет вид, имя и сессию агента-исполнителя к контексту создания предложения.
+func WithProposalExecutor(ctx context.Context, kind, agent string, sessionID ...string) context.Context {
+	sess := ""
+	if len(sessionID) > 0 {
+		sess = sessionID[0]
+	}
+	return context.WithValue(ctx, proposalExecutorCtxKey{}, contracts.ExecutorIdentity{
+		Kind:      contracts.NormalizeExecutorKind(kind),
+		AgentKind: agent,
+		SessionID: sess,
+	})
+}
+
+// ProposalExecutorFromContext извлекает вид и имя агента-исполнителя из контекста (по умолчанию human).
+func ProposalExecutorFromContext(ctx context.Context) (string, string) {
+	if ctx != nil {
+		if id, ok := ctx.Value(proposalExecutorCtxKey{}).(contracts.ExecutorIdentity); ok {
+			return contracts.NormalizeExecutorKind(id.Kind), id.AgentKind
+		}
+	}
+	return contracts.ExecutorHuman, ""
+}
+
+// ProposalExecutorSessionFromContext извлекает идентификатор сессии агента-исполнителя из контекста.
+func ProposalExecutorSessionFromContext(ctx context.Context) string {
+	if ctx != nil {
+		if id, ok := ctx.Value(proposalExecutorCtxKey{}).(contracts.ExecutorIdentity); ok {
+			return id.SessionID
+		}
+	}
+	return ""
 }
 
 // SearchHit возвращается полнотекстовым поиском и поиском по точному ID.

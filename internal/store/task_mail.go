@@ -41,6 +41,8 @@ type TaskMessage struct {
 	IdempotencyKey   string    `json:"idempotency_key,omitempty"`
 	AuthorActorID    string    `json:"author_actor_id"`
 	AuthorKind       string    `json:"author_kind"`
+	AuthorAgent      string    `json:"author_agent,omitempty"`
+	AuthorSession    string    `json:"author_session,omitempty"`
 	RecipientActorID string    `json:"recipient_actor_id,omitempty"`
 	Audience         string    `json:"audience"`
 	Kind             string    `json:"kind"`
@@ -132,6 +134,8 @@ func (m *TaskMessage) Normalize() error {
 	if m.AuthorKind == "" {
 		m.AuthorKind = TaskMessageAuthorHuman
 	}
+	m.AuthorAgent = strings.TrimSpace(m.AuthorAgent)
+	m.AuthorSession = strings.TrimSpace(m.AuthorSession)
 	m.RecipientActorID = strings.TrimSpace(m.RecipientActorID)
 	m.Audience = strings.TrimSpace(m.Audience)
 	if m.Audience == "" {

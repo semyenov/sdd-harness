@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -248,6 +249,19 @@ func (m *MemoryStore) RecordActionPageResponseTx(_ context.Context, id string, e
 		evCopy := *ev
 		if evCopy.Payload == nil {
 			evCopy.Payload = map[string]any{}
+		} else {
+			evCopy.Payload = maps.Clone(evCopy.Payload)
+		}
+		if p.CreatedByKind != "" {
+			evCopy.Payload["created_by_kind"] = p.CreatedByKind
+		}
+		if p.CreatedByKind == contracts.ExecutorAgent {
+			if p.CreatedByAgent != "" {
+				evCopy.Payload["created_by_agent"] = p.CreatedByAgent
+			}
+			if p.CreatedBySession != "" {
+				evCopy.Payload["created_by_session"] = p.CreatedBySession
+			}
 		}
 		m.appendEventLocked(evCopy)
 	}

@@ -60,8 +60,8 @@
         {{if .Subtitle}}<div style="font-size:14px;color:var(--muted);margin-bottom:6px;overflow-wrap:anywhere">{{.Subtitle}}</div>{{end}}
         {{if .ResponseSummary}}<div style="font-size:13.5px;color:{{if .IsClosed}}var(--muted){{else}}var(--ok-text){{end}};margin-bottom:6px">{{.ResponseSummary}}</div>{{end}}
         <div class="tg-mail-meta">
-          {{if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
-          {{if .RecipientActorID}}<span>Кому: {{.RecipientActorID}}</span>{{end}}
+          {{if .AuthorName}}<span>От: {{.AuthorName}}</span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
+          {{if .RecipientName}}<span>Кому: {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>Кому: {{.RecipientActorID}}</span>{{end}}
           <span>{{.UpdatedAt}}</span>
         </div>
       </li>

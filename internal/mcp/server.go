@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
@@ -184,10 +185,30 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *harness
 		default:
 			return nil, proposeNoteOut{}, fmt.Errorf("unsupported proposal kind %q", kind)
 		}
+		execKind, execAgent := store.ProposalExecutorFromContext(ctx)
+		execSession := store.ProposalExecutorSessionFromContext(ctx)
+		if execKind != contracts.ExecutorAgent || strings.TrimSpace(execAgent) == "" {
+			execKind = contracts.ExecutorAgent
+			if strings.TrimSpace(execAgent) == "" {
+				execAgent = "mcp"
+			}
+			ctx = store.WithProposalExecutor(ctx, execKind, execAgent, execSession)
+		}
 		pr, err := repo.CreateProposal(ctx, in.SpecID, actor.ID, kind, sanitizedTitle, sanitized)
 		if err != nil {
 			return nil, proposeNoteOut{}, err
 		}
+		_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+			OccurredAt: time.Now().UTC(),
+			ActorID:    actor.ID,
+			AgentKind:  execAgent,
+			SessionID:  execSession,
+			Phase:      contracts.PhaseSpec,
+			HookEvent:  "proposal.created",
+			Decision:   "allow",
+			Audience:   store.AudienceTeam,
+			Reason:     "proposal_id=" + pr.ID,
+		}})
 		_, _ = repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventProposalCreated,
 			EntityID: pr.ID,

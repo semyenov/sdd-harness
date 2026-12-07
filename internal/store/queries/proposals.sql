@@ -1,16 +1,16 @@
 -- name: InsertProposal :exec
-INSERT INTO proposals (task_uuid, id, spec_id, author_actor_id, kind, title, blob_sha256, status)
-VALUES (NULLIF($7, '')::uuid, $1, $2, $3, $4, $5, $6, 'pending');
+INSERT INTO proposals (task_uuid, id, spec_id, author_actor_id, author_kind, author_agent, kind, title, blob_sha256, status)
+VALUES (NULLIF(sqlc.arg(task_uuid)::text, '')::uuid, sqlc.arg(id), sqlc.arg(spec_id), sqlc.arg(author_actor_id), sqlc.arg(author_kind), sqlc.arg(author_agent), sqlc.arg(kind), sqlc.arg(title), sqlc.arg(blob_sha256), 'pending');
 
 -- name: GetProposal :one
-SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
        b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
 FROM proposals pr
 JOIN blobs b ON b.sha256 = pr.blob_sha256
 WHERE pr.id = $1;
 
 -- name: ListProposals :many
-SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
        b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
 FROM proposals pr
 JOIN blobs b ON b.sha256 = pr.blob_sha256

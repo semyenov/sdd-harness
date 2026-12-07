@@ -114,7 +114,10 @@ type actionPageView struct {
 	Title            string
 	Subtitle         string
 	CreatedBy        string
+	CreatedByName    string
+	CreatedByBadge   string
 	RecipientActorID string
+	RecipientName    string
 	AudienceLabel    string
 	IsRestricted     bool
 	RefLabel         string
@@ -145,6 +148,7 @@ type actionPageView struct {
 	ResponseTime     string
 	ResponseSHA      string
 	ClosedBy         string
+	ClosedByName     string
 	CloseReason      string
 	ClosedAt         string
 	ErrorMessage     string
@@ -218,7 +222,10 @@ type inboxItemView struct {
 	Subtitle         string
 	URLPath          string
 	AuthorActorID    string
+	AuthorName       string
+	AuthorBadge      string
 	RecipientActorID string
+	RecipientName    string
 	AudienceLabel    string
 	IsRestricted     bool
 	RefLabel         string
@@ -254,6 +261,7 @@ type threadTaskPageView struct {
 	Subtitle        string
 	Path            string
 	CreatedByName   string
+	CreatedByBadge  string
 	RecipientName   string
 	AudienceLabel   string
 	IsRestricted    bool
@@ -387,7 +395,10 @@ type proposalOverviewItemView struct {
 	Status           string
 	IsPending        bool
 	AuthorActorID    string
+	AuthorName       string
+	AuthorBadge      string
 	ReviewedBy       string
+	ReviewedByName   string
 	ShortSHA         string
 	Snippet          string
 	DecisionPagePath string

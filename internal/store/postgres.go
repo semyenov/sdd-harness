@@ -430,14 +430,17 @@ func (s *PGStore) CreateProposal(ctx context.Context, specID, authorID string, k
 	if specID != "" {
 		specPtr = &specID
 	}
+	authorKind, authorAgent := ProposalExecutorFromContext(ctx)
 	if err := q.InsertProposal(ctx, dbgen.InsertProposalParams{
+		TaskUuid:      origin,
 		ID:            id,
 		SpecID:        specPtr,
 		AuthorActorID: authorID,
+		AuthorKind:    authorKind,
+		AuthorAgent:   authorAgent,
 		Kind:          string(kind),
 		Title:         title,
 		BlobSha256:    sha,
-		Column7:       origin,
 	}); err != nil {
 		if isForeignKeyViolation(err) {
 			return nil, ErrNotFound
@@ -455,7 +458,7 @@ func (s *PGStore) GetProposal(ctx context.Context, id string) (*ProposalRecord, 
 	if err != nil {
 		return nil, missing(err)
 	}
-	return proposalRecord(row.RejectionReason, row.TaskUuid, row.ID, row.SpecID, row.AuthorActorID, row.Kind, row.Title, row.BlobSha256, row.BodyText, row.Status, row.ReviewedBy, row.ReviewedAt, row.PublishedMaterialID, row.CreatedAt), nil
+	return proposalRecord(row.RejectionReason, row.TaskUuid, row.ID, row.SpecID, row.AuthorActorID, row.AuthorKind, row.AuthorAgent, row.Kind, row.Title, row.BlobSha256, row.BodyText, row.Status, row.ReviewedBy, row.ReviewedAt, row.PublishedMaterialID, row.CreatedAt), nil
 }
 
 func (s *PGStore) ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error) {
@@ -465,7 +468,7 @@ func (s *PGStore) ListProposals(ctx context.Context, status contracts.ProposalSt
 	}
 	out := make([]ProposalRecord, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, *proposalRecord(row.RejectionReason, row.TaskUuid, row.ID, row.SpecID, row.AuthorActorID, row.Kind, row.Title, row.BlobSha256, row.BodyText, row.Status, row.ReviewedBy, row.ReviewedAt, row.PublishedMaterialID, row.CreatedAt))
+		out = append(out, *proposalRecord(row.RejectionReason, row.TaskUuid, row.ID, row.SpecID, row.AuthorActorID, row.AuthorKind, row.AuthorAgent, row.Kind, row.Title, row.BlobSha256, row.BodyText, row.Status, row.ReviewedBy, row.ReviewedAt, row.PublishedMaterialID, row.CreatedAt))
 	}
 	return out, nil
 }
@@ -833,12 +836,14 @@ func specRecord(id, slug, title string, materialID *string, sha, status string, 
 	return rec
 }
 
-func proposalRecord(reason, taskUUID, id string, specID *string, author, kind, title, sha, body, status string, reviewedBy *string, reviewedAt *time.Time, publishedID *string, created time.Time) *ProposalRecord {
+func proposalRecord(reason, taskUUID, id string, specID *string, author, authorKind, authorAgent, kind, title, sha, body, status string, reviewedBy *string, reviewedAt *time.Time, publishedID *string, created time.Time) *ProposalRecord {
 	p := &ProposalRecord{
 		Reason:        reason,
 		TaskUUID:      taskUUID,
 		ID:            id,
 		AuthorActorID: author,
+		AuthorKind:    contracts.NormalizeExecutorKind(authorKind),
+		AuthorAgent:   authorAgent,
 		Kind:          contracts.ProposalKind(kind),
 		Title:         title,
 		BlobSHA256:    sha,

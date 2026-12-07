@@ -120,27 +120,29 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	case contracts.EventActionPageResponded:
 		createdBy, _ := ev.Payload["created_by"].(string)
 		createdBy = strings.TrimSpace(createdBy)
+		createdBySession, _ := ev.Payload["created_by_session"].(string)
+		createdBySession = strings.TrimSpace(createdBySession)
 		recipient, _ := ev.Payload["recipient_actor_id"].(string)
 		recipient = strings.TrimSpace(recipient)
 		if createdBy == "" && recipient == "" {
 			d.engine.BroadcastNotice(ev.Seq, formatActionPageNotice(ev))
-			d.dispatchWake(nil, "", ev)
+			d.dispatchWake(nil, "", "", ev)
 			return nil
 		}
 		responder, _ := ev.Payload["actor_id"].(string)
 		responder = strings.TrimSpace(responder)
-		var targets []string
-		// Всегда уведомляем создателя страницы (в т.ч. когда сам разработчик ответил в браузере на запрос своего агента).
+		taskID, _ := ev.Payload["task_id"].(string)
+		taskID = strings.TrimSpace(taskID)
+		notice := formatActionPageNotice(ev)
+		// Всегда уведомляем создателя страницы (при наличии created_by_session -- строго его сессию, fallback по task_id).
 		if createdBy != "" {
-			targets = append(targets, createdBy)
+			d.engine.BroadcastNoticeForSession(ev.Seq, notice, taskID, createdBySession, createdBy)
+			d.dispatchWake([]string{createdBy}, "", createdBySession, ev)
 		}
-		// Адресата уведомляем только если ответил кто-то другой (например admin) и он еще не в списке.
+		// Адресата уведомляем только если ответил кто-то другой (например admin) и он еще не уведомлен.
 		if recipient != "" && recipient != responder && recipient != createdBy {
-			targets = append(targets, recipient)
-		}
-		if len(targets) > 0 {
-			d.engine.BroadcastNoticeForActors(ev.Seq, formatActionPageNotice(ev), targets...)
-			d.dispatchWake(targets, "", ev)
+			d.engine.BroadcastNoticeForSession(ev.Seq, notice, taskID, "", recipient)
+			d.dispatchWake([]string{recipient}, "", "", ev)
 		}
 		return nil
 	case contracts.EventTaskMessagePosted:
@@ -166,23 +168,23 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 				}
 				if len(targets) > 0 {
 					d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), targets...)
-					d.dispatchWake(targets, author, ev)
+					d.dispatchWake(targets, author, "", ev)
 				}
 				return nil
 			}
 			d.engine.BroadcastNoticeExcludingActors(ev.Seq, formatTaskMessageNotice(ev), author)
-			d.dispatchWake(nil, author, ev)
+			d.dispatchWake(nil, author, "", ev)
 			return nil
 		}
 		if recipient == author {
 			return nil
 		}
 		d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), recipient)
-		d.dispatchWake([]string{recipient}, author, ev)
+		d.dispatchWake([]string{recipient}, author, "", ev)
 		return nil
 	case contracts.EventWorkflowDecisionRecorded:
 		d.engine.BroadcastNotice(ev.Seq, formatWorkflowDecisionNotice(ev))
-		d.dispatchWake(nil, "", ev)
+		d.dispatchWake(nil, "", "", ev)
 		return nil
 	case contracts.EventSpecUpdated, contracts.EventContextUpdated:
 	default:
@@ -236,7 +238,7 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	return nil
 }
 
-func (d *Daemon) dispatchWake(actorIDs []string, excludeActorID string, ev contracts.Event) {
+func (d *Daemon) dispatchWake(actorIDs []string, excludeActorID, targetSessionID string, ev contracts.Event) {
 	d.mu.Lock()
 	wr := d.wakeRouter
 	d.mu.Unlock()
@@ -244,7 +246,7 @@ func (d *Daemon) dispatchWake(actorIDs []string, excludeActorID string, ev contr
 		return
 	}
 	taskID, _ := ev.Payload["task_id"].(string)
-	targets := d.engine.FindWakeTargets(actorIDs, excludeActorID, taskID)
+	targets := d.engine.FindWakeTargets(actorIDs, excludeActorID, taskID, targetSessionID)
 	if len(targets) == 0 {
 		return
 	}

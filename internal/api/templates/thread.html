@@ -212,6 +212,7 @@
           {{if .Subtitle}}<div class="tg-doc-subtitle">{{.Subtitle}}</div>{{end}}
           <div class="tg-mail-meta">
             {{if .CreatedByName}}<span>От: {{.CreatedByName}}</span>{{end}}
+            {{if .CreatedByBadge}}<span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}
             {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
             <span>{{.CreatedAt}}</span>
           </div>

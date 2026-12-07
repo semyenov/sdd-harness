@@ -228,11 +228,19 @@ func (e *Engine) BroadcastNotice(seq int64, notice string) {
 
 // BroadcastNoticeForActors доставляет уведомление только сессиям с ActorID из targetActors.
 // Если targetActors пуст (обратная совместимость для неадресных событий), уведомление получают все активные сессии.
-func (e *Engine) BroadcastNoticeForActors(_ int64, notice string, targetActors ...string) {
+func (e *Engine) BroadcastNoticeForActors(seq int64, notice string, targetActors ...string) {
+	e.BroadcastNoticeForSession(seq, notice, "", "", targetActors...)
+}
+
+// BroadcastNoticeForSession доставляет уведомление строго в активную сессию targetSessionID (при точном совпадении),
+// а при отсутствии совпадения откатывается к фильтрации по (targetActors, taskID), вычищая неактивные zombie-worktree.
+func (e *Engine) BroadcastNoticeForSession(_ int64, notice, taskID, targetSessionID string, targetActors ...string) {
 	notice = strings.TrimSpace(notice)
 	if notice == "" {
 		return
 	}
+	wantTask := strings.TrimSpace(taskID)
+	wantSession := strings.TrimSpace(targetSessionID)
 	var allowed map[string]struct{}
 	for _, raw := range targetActors {
 		id := strings.TrimSpace(raw)
@@ -246,14 +254,60 @@ func (e *Engine) BroadcastNoticeForActors(_ int64, notice string, targetActors .
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, s := range e.sessions {
+	var exactSession []*SessionBinding
+	var exactTask []*SessionBinding
+	var taskUnbound []*SessionBinding
+	var actorAll []*SessionBinding
+	for key, s := range e.sessions {
+		if s == nil {
+			continue
+		}
+		if !isActiveWorktreeDir(s.WorktreeRoot) {
+			delete(e.sessions, key)
+			continue
+		}
 		if allowed != nil {
 			if _, ok := allowed[strings.TrimSpace(s.ActorID)]; !ok {
 				continue
 			}
 		}
+		actorAll = append(actorAll, s)
+		if wantSession != "" && sessionMatchesTarget(s, wantSession) {
+			exactSession = append(exactSession, s)
+			continue
+		}
+		if wantTask != "" {
+			st := strings.TrimSpace(s.TaskID)
+			if strings.EqualFold(st, wantTask) {
+				exactTask = append(exactTask, s)
+			} else if st == "" {
+				taskUnbound = append(taskUnbound, s)
+			}
+		}
+	}
+	var deliver []*SessionBinding
+	switch {
+	case len(exactSession) > 0:
+		deliver = exactSession
+	case wantTask != "" && len(exactTask) > 0:
+		deliver = exactTask
+	case wantTask != "" && len(taskUnbound) > 0:
+		deliver = taskUnbound
+	default:
+		deliver = actorAll
+	}
+	for _, s := range deliver {
 		appendPendingNotice(s, notice)
 	}
+}
+
+func sessionMatchesTarget(s *SessionBinding, targetSessionID string) bool {
+	if s == nil || targetSessionID == "" {
+		return false
+	}
+	return strings.TrimSpace(s.SessionID) == targetSessionID ||
+		strings.TrimSpace(s.AgentConversationID) == targetSessionID ||
+		strings.TrimSpace(s.LastHookSessionID) == targetSessionID
 }
 
 // BroadcastNoticeExcludingActors доставляет уведомление всем активным сессиям, кроме перечисленных ActorID (защита от self-wakeup).
@@ -1540,7 +1594,8 @@ func (e *Engine) tryAttachNestedWorktree(nestedRoot string, agent hookwire.Agent
 }
 
 // FindWakeTargets возвращает активные агентские сессии, которым адресовано событие пробуждения.
-func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID string) []WakeTarget {
+// Если задан targetSessionID и найдена совпадающая сессия, возвращается строго она (для параллельных агентов одного актора).
+func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID string, targetSessionID ...string) []WakeTarget {
 	allow := make(map[string]struct{}, len(actorIDs))
 	for _, a := range actorIDs {
 		if trimmed := strings.TrimSpace(a); trimmed != "" {
@@ -1549,9 +1604,14 @@ func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID strin
 	}
 	exclude := strings.TrimSpace(excludeActorID)
 	wantTask := strings.TrimSpace(taskID)
+	wantSession := ""
+	if len(targetSessionID) > 0 {
+		wantSession = strings.TrimSpace(targetSessionID[0])
+	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var exactSession []WakeTarget
 	var exactTask []WakeTarget
 	var fallbackMatches []WakeTarget
 	for key, s := range e.sessions {
@@ -1592,6 +1652,10 @@ func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID strin
 			SessionID:      sessionID,
 			IsBusy:         s.IsBusy,
 		}
+		if wantSession != "" && sessionMatchesTarget(s, wantSession) {
+			exactSession = append(exactSession, tgt)
+			continue
+		}
 		if wantTask != "" {
 			if strings.EqualFold(tgt.TaskID, wantTask) {
 				exactTask = append(exactTask, tgt)
@@ -1601,6 +1665,9 @@ func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID strin
 			continue
 		}
 		fallbackMatches = append(fallbackMatches, tgt)
+	}
+	if len(exactSession) > 0 {
+		return exactSession
 	}
 	if len(exactTask) > 0 {
 		return exactTask

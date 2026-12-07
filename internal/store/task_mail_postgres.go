@@ -15,7 +15,7 @@ import (
 
 const taskMessageSelectColumns = `
 	SELECT id::text, task_id::text, COALESCE(parent_id::text, ''), idempotency_key,
-	       author_actor_id, author_kind, recipient_actor_id, audience, kind,
+	       author_actor_id, author_kind, author_agent, author_session, recipient_actor_id, audience, kind,
 	       requirement_ref, version_ref, capability, COALESCE(action_page_id::text, ''),
 	       decision_id, body_markdown, content_sha256, created_at
 	FROM task_messages`
@@ -24,7 +24,7 @@ func scanTaskMessage(row actionPageScanner) (TaskMessage, error) {
 	var m TaskMessage
 	err := row.Scan(
 		&m.ID, &m.TaskID, &m.ParentID, &m.IdempotencyKey,
-		&m.AuthorActorID, &m.AuthorKind, &m.RecipientActorID, &m.Audience, &m.Kind,
+		&m.AuthorActorID, &m.AuthorKind, &m.AuthorAgent, &m.AuthorSession, &m.RecipientActorID, &m.Audience, &m.Kind,
 		&m.RequirementRef, &m.VersionRef, &m.Capability, &m.ActionPageID,
 		&m.DecisionID, &m.BodyMarkdown, &m.ContentSHA256, &m.CreatedAt,
 	)
@@ -52,12 +52,12 @@ func insertTaskMessageTx(ctx context.Context, tx pgx.Tx, msg TaskMessage) error 
 	_, err := tx.Exec(ctx, `
 		INSERT INTO task_messages (
 			id, task_id, parent_id, idempotency_key,
-			author_actor_id, author_kind, recipient_actor_id, audience, kind,
+			author_actor_id, author_kind, author_agent, author_session, recipient_actor_id, audience, kind,
 			requirement_ref, version_ref, capability, action_page_id,
 			decision_id, body_markdown, content_sha256, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		msg.ID, msg.TaskID, parentID, msg.IdempotencyKey,
-		msg.AuthorActorID, msg.AuthorKind, msg.RecipientActorID, msg.Audience, msg.Kind,
+		msg.AuthorActorID, msg.AuthorKind, msg.AuthorAgent, msg.AuthorSession, msg.RecipientActorID, msg.Audience, msg.Kind,
 		msg.RequirementRef, msg.VersionRef, msg.Capability, actionPageID,
 		msg.DecisionID, msg.BodyMarkdown, msg.ContentSHA256, msg.CreatedAt,
 	)

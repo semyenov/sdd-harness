@@ -81,8 +81,13 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			next(ctx)
 			return
 		}
-		// Обмен bearer-токена на браузерную cookie-сессию -- публичный эндпоинт.
+		// Обмен bearer-токена на браузерную cookie-сессию -- публичный эндпоинт, но запрещен для executor != human.
 		if path == "/api/v1/auth/session" && method == http.MethodPost {
+			execVals, agentVals, _ := collectIdentityHeadersFromHuma(ctx)
+			if resolveExecutorFromHeaders("token", nil, execVals, agentVals, nil, false).Kind != contracts.ExecutorHuman {
+				_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "agent executor cannot create human browser session")
+				return
+			}
 			next(ctx)
 			return
 		}
@@ -116,6 +121,16 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		if res.Session != nil {
 			hCtx = huma.WithValue(hCtx, sessionCtxKey{}, res.Session)
 		}
+		execVals, agentVals, sessionVals := collectIdentityHeadersFromHuma(ctx)
+		exec := resolveExecutorFromHeaders(
+			res.AuthMode,
+			res.Session,
+			execVals,
+			agentVals,
+			sessionVals,
+			false,
+		)
+		hCtx = huma.WithValue(hCtx, executorCtxKey{}, exec)
 		next(hCtx)
 	})
 
@@ -150,7 +165,17 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		mcpHandler.ServeHTTP(w, req.WithContext(sddmcp.WithActor(req.Context(), actor)))
+		exec := resolveExecutorFromHeaders(
+			"token",
+			nil,
+			req.Header.Values(HeaderExecutorKind),
+			req.Header.Values(HeaderAgentKind),
+			req.Header.Values(HeaderAgentSession),
+			true,
+		)
+		mCtx := sddmcp.WithActor(req.Context(), actor)
+		mCtx = store.WithProposalExecutor(mCtx, exec.Kind, exec.AgentKind, exec.SessionID)
+		mcpHandler.ServeHTTP(w, req.WithContext(mCtx))
 	}))
 
 	return r, humaAPI
@@ -282,6 +307,9 @@ func registerSpecRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/specs/{slug}/approve",
 		Summary:     "Approve a specification at an exact SHA-256 and revision (admin only)",
 	}, func(ctx context.Context, in *ApproveSpecInput) (*SpecOutput, error) {
+		if err := requireHumanExecutor(ctx); err != nil {
+			return nil, err
+		}
 		sp, status, msg := approveSpecCore(ctx, deps, actorFromCtx(ctx), in.Slug, in.Body.ExpectedSHA256, in.Body.ExpectedRevision)
 		if status != http.StatusOK {
 			return nil, huma.NewError(status, msg)
@@ -444,13 +472,30 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if kind == "" {
 			kind = contracts.ProposalNote
 		}
-		pr, err := deps.Repo.CreateProposal(ctx, in.Body.SpecID, a.ID, kind, title, sanitized, in.Body.TaskUUID)
+		exec := executorFromCtx(ctx)
+		propAgent := ""
+		if exec.Kind == contracts.ExecutorAgent {
+			propAgent = exec.AgentKind
+		}
+		pr, err := deps.Repo.CreateProposal(store.WithProposalExecutor(ctx, exec.Kind, propAgent, exec.SessionID), in.Body.SpecID, a.ID, kind, title, sanitized, in.Body.TaskUUID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, huma.Error404NotFound("referenced task or spec not found")
 		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("create proposal failed", err)
 		}
+		auditAgent, auditSession := auditAgentAndSession(ctx)
+		_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+			OccurredAt: time.Now().UTC(),
+			ActorID:    a.ID,
+			AgentKind:  auditAgent,
+			SessionID:  auditSession,
+			Phase:      contracts.PhaseSpec,
+			HookEvent:  "proposal.created",
+			Decision:   "allow",
+			Audience:   store.AudienceTeam,
+			Reason:     "proposal_id=" + pr.ID,
+		}})
 		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventProposalCreated,
 			EntityID: pr.ID,
@@ -482,6 +527,9 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/proposals/{id}/approve",
 		Summary:     "Approve a pending proposal by exact SHA-256 and publish to viking://resources/team/ (admin only)",
 	}, func(ctx context.Context, in *ApproveProposalInput) (*ProposalOutput, error) {
+		if err := requireHumanExecutor(ctx); err != nil {
+			return nil, err
+		}
 		approved, status, msg := approveProposalCore(ctx, deps, actorFromCtx(ctx), in.ID, in.Body.ExpectedSHA256)
 		if status != http.StatusOK {
 			return nil, huma.NewError(status, msg)
@@ -495,6 +543,9 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/proposals/{id}/reject",
 		Summary:     "Reject a pending proposal by exact SHA-256 without publishing to OpenViking (admin only)",
 	}, func(ctx context.Context, in *RejectProposalInput) (*ProposalOutput, error) {
+		if err := requireHumanExecutor(ctx); err != nil {
+			return nil, err
+		}
 		rejected, status, msg := rejectProposalCore(ctx, deps, actorFromCtx(ctx), in.ID, in.Body.ExpectedSHA256, in.Body.Reason)
 		if status != http.StatusOK {
 			return nil, huma.NewError(status, msg)

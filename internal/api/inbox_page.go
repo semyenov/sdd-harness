@@ -86,6 +86,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 
+	actorNames := loadActorNames(req.Context(), deps.Repo)
 	viewItems := make([]inboxItemView, 0, len(items))
 	for _, it := range items {
 		typeLabel := "Комментарий"
@@ -139,7 +140,10 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			Subtitle:         it.Subtitle,
 			URLPath:          it.URLPath,
 			AuthorActorID:    it.AuthorActorID,
+			AuthorName:       resolveActorName(actorNames, it.AuthorActorID),
+			AuthorBadge:      formatExecutorBadge(it.AuthorKind, it.AuthorAgent),
 			RecipientActorID: it.RecipientActorID,
+			RecipientName:    resolveActorName(actorNames, it.RecipientActorID),
 			AudienceLabel:    audienceLabel(it.Audience),
 			IsRestricted:     it.Audience == store.AudienceRestricted,
 			RefLabel:         refLabel,
@@ -475,19 +479,6 @@ func taskStatusLabel(status contracts.TaskStatus) string {
 	}
 }
 
-func authorKindLabel(kind string) string {
-	switch strings.TrimSpace(kind) {
-	case store.TaskMessageAuthorHuman:
-		return "Участник"
-	case store.TaskMessageAuthorAgent:
-		return "Агент"
-	case store.TaskMessageAuthorSystem:
-		return "Система"
-	default:
-		return kind
-	}
-}
-
 func messageKindLabel(kind string) string {
 	switch strings.TrimSpace(kind) {
 	case store.TaskMessageKindQuestion:
@@ -642,6 +633,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			Subtitle:        p.Subtitle,
 			Path:            "/p/" + p.ID,
 			CreatedByName:   displayActorName(actorNames, p.CreatedBy),
+			CreatedByBadge:  formatExecutorBadge(p.CreatedByKind, p.CreatedByAgent),
 			RecipientName:   displayActorName(actorNames, p.RecipientActorID),
 			AudienceLabel:   audienceLabel(p.Audience),
 			IsRestricted:    p.Audience == store.AudienceRestricted,
@@ -697,7 +689,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			AuthorActorID:    m.AuthorActorID,
 			AuthorName:       displayActorName(actorNames, m.AuthorActorID),
 			AuthorKind:       m.AuthorKind,
-			AuthorKindLabel:  authorKindLabel(m.AuthorKind),
+			AuthorKindLabel:  formatExecutorBadge(m.AuthorKind, m.AuthorAgent),
 			RecipientActorID: m.RecipientActorID,
 			RecipientName:    displayActorName(actorNames, m.RecipientActorID),
 			AudienceLabel:    audienceLabel(m.Audience),

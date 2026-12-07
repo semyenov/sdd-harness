@@ -39,9 +39,30 @@ func IsStatus(err error, code int) bool {
 
 // Client -- типизированный HTTP-клиент для REST и SSE эндпоинтов control-plane.
 type Client struct {
-	BaseURL string
-	Token   string
-	HTTP    *http.Client
+	BaseURL      string
+	Token        string
+	ExecutorKind string
+	AgentKind    string
+	SessionID    string
+	HTTP         *http.Client
+}
+
+func (c *Client) applyIdentityHeaders(req *http.Request) {
+	execKind := strings.ToLower(strings.TrimSpace(c.ExecutorKind))
+	rawAgent := strings.TrimSpace(c.AgentKind)
+	cleanAgent := contracts.SanitizeAgentKind(rawAgent)
+	if execKind == contracts.ExecutorAgent || rawAgent != "" {
+		req.Header.Set("X-Executor-Kind", contracts.ExecutorAgent)
+		if cleanAgent == "" {
+			cleanAgent = "agent"
+		}
+		req.Header.Set("X-Agent-Kind", cleanAgent)
+	} else if execKind == contracts.ExecutorHuman {
+		req.Header.Set("X-Executor-Kind", contracts.ExecutorHuman)
+	}
+	if cleanSess := contracts.SanitizeAgentSession(c.SessionID); cleanSess != "" {
+		req.Header.Set("X-Agent-Session", cleanSess)
+	}
 }
 
 // New создает Client с разумным таймаутом по умолчанию.
@@ -83,6 +104,7 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, body any) ([]b
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	c.applyIdentityHeaders(req)
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, err

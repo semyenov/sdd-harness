@@ -60,7 +60,7 @@ func (q *Queries) BeginPublication(ctx context.Context, arg BeginPublicationPara
 }
 
 const getProposal = `-- name: GetProposal :one
-SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
        b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
 FROM proposals pr
 JOIN blobs b ON b.sha256 = pr.blob_sha256
@@ -73,6 +73,8 @@ type GetProposalRow struct {
 	ID                  string     `json:"id"`
 	SpecID              *string    `json:"spec_id"`
 	AuthorActorID       string     `json:"author_actor_id"`
+	AuthorKind          string     `json:"author_kind"`
+	AuthorAgent         string     `json:"author_agent"`
 	Kind                string     `json:"kind"`
 	Title               string     `json:"title"`
 	BlobSha256          string     `json:"blob_sha256"`
@@ -93,6 +95,8 @@ func (q *Queries) GetProposal(ctx context.Context, id string) (GetProposalRow, e
 		&i.ID,
 		&i.SpecID,
 		&i.AuthorActorID,
+		&i.AuthorKind,
+		&i.AuthorAgent,
 		&i.Kind,
 		&i.Title,
 		&i.BlobSha256,
@@ -107,35 +111,39 @@ func (q *Queries) GetProposal(ctx context.Context, id string) (GetProposalRow, e
 }
 
 const insertProposal = `-- name: InsertProposal :exec
-INSERT INTO proposals (task_uuid, id, spec_id, author_actor_id, kind, title, blob_sha256, status)
-VALUES (NULLIF($7, '')::uuid, $1, $2, $3, $4, $5, $6, 'pending')
+INSERT INTO proposals (task_uuid, id, spec_id, author_actor_id, author_kind, author_agent, kind, title, blob_sha256, status)
+VALUES (NULLIF($1::text, '')::uuid, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')
 `
 
 type InsertProposalParams struct {
-	ID            string      `json:"id"`
-	SpecID        *string     `json:"spec_id"`
-	AuthorActorID string      `json:"author_actor_id"`
-	Kind          string      `json:"kind"`
-	Title         string      `json:"title"`
-	BlobSha256    string      `json:"blob_sha256"`
-	Column7       interface{} `json:"column_7"`
+	TaskUuid      string  `json:"task_uuid"`
+	ID            string  `json:"id"`
+	SpecID        *string `json:"spec_id"`
+	AuthorActorID string  `json:"author_actor_id"`
+	AuthorKind    string  `json:"author_kind"`
+	AuthorAgent   string  `json:"author_agent"`
+	Kind          string  `json:"kind"`
+	Title         string  `json:"title"`
+	BlobSha256    string  `json:"blob_sha256"`
 }
 
 func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) error {
 	_, err := q.db.Exec(ctx, insertProposal,
+		arg.TaskUuid,
 		arg.ID,
 		arg.SpecID,
 		arg.AuthorActorID,
+		arg.AuthorKind,
+		arg.AuthorAgent,
 		arg.Kind,
 		arg.Title,
 		arg.BlobSha256,
-		arg.Column7,
 	)
 	return err
 }
 
 const listProposals = `-- name: ListProposals :many
-SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.kind, pr.title, pr.blob_sha256,
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
        b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
 FROM proposals pr
 JOIN blobs b ON b.sha256 = pr.blob_sha256
@@ -149,6 +157,8 @@ type ListProposalsRow struct {
 	ID                  string     `json:"id"`
 	SpecID              *string    `json:"spec_id"`
 	AuthorActorID       string     `json:"author_actor_id"`
+	AuthorKind          string     `json:"author_kind"`
+	AuthorAgent         string     `json:"author_agent"`
 	Kind                string     `json:"kind"`
 	Title               string     `json:"title"`
 	BlobSha256          string     `json:"blob_sha256"`
@@ -175,6 +185,8 @@ func (q *Queries) ListProposals(ctx context.Context, dollar_1 interface{}) ([]Li
 			&i.ID,
 			&i.SpecID,
 			&i.AuthorActorID,
+			&i.AuthorKind,
+			&i.AuthorAgent,
 			&i.Kind,
 			&i.Title,
 			&i.BlobSha256,

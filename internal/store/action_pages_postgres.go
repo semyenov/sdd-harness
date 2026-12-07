@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -108,11 +109,13 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO action_pages (
 			id, idempotency_key, kind, target_id, target_sha256, target_revision, task_id, created_by,
+			created_by_kind, created_by_agent, created_by_session,
 			recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id,
 			title, subtitle, body_markdown,
 			mode, options_json, sources_json, allow_comment, content_sha256, status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
 		page.ID, page.IdempotencyKey, page.Kind, page.TargetID, page.TargetSHA256, page.TargetRevision, taskID, page.CreatedBy,
+		page.CreatedByKind, page.CreatedByAgent, page.CreatedBySession,
 		page.RecipientActorID, page.Audience, page.RequirementRef, page.VersionRef, page.Capability, parentMessageID,
 		page.Title, page.Subtitle, page.BodyMarkdown,
 		page.Mode, optionsJSON, sourcesJSON, page.AllowComment, page.ContentSHA256, page.Status, page.CreatedAt,
@@ -363,6 +366,19 @@ func (s *PGStore) RecordActionPageResponseTx(ctx context.Context, id string, exp
 		evCopy := *ev
 		if evCopy.Payload == nil {
 			evCopy.Payload = map[string]any{}
+		} else {
+			evCopy.Payload = maps.Clone(evCopy.Payload)
+		}
+		if p.CreatedByKind != "" {
+			evCopy.Payload["created_by_kind"] = p.CreatedByKind
+		}
+		if p.CreatedByKind == contracts.ExecutorAgent {
+			if p.CreatedByAgent != "" {
+				evCopy.Payload["created_by_agent"] = p.CreatedByAgent
+			}
+			if p.CreatedBySession != "" {
+				evCopy.Payload["created_by_session"] = p.CreatedBySession
+			}
 		}
 		if _, err := s.appendEventTx(ctx, tx, evCopy, ""); err != nil {
 			return ActionPage{}, nil, err
@@ -394,6 +410,7 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 		SET status = $2, closed_by = $3, close_reason = $4, closed_at = $5
 		WHERE id = $1 AND status = 'open'
 		RETURNING id::text, idempotency_key, kind, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
+		          created_by_kind, created_by_agent, created_by_session,
 		          recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 		          title, subtitle, body_markdown, mode, options_json, sources_json,
 		          allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at`,
@@ -418,6 +435,7 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 
 const actionPageSelectColumns = `
 	SELECT id::text, idempotency_key, kind, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
+	       created_by_kind, created_by_agent, created_by_session,
 	       recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 	       title, subtitle, body_markdown, mode, options_json, sources_json,
 	       allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at
@@ -436,6 +454,7 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 	)
 	err := row.Scan(
 		&p.ID, &p.IdempotencyKey, &p.Kind, &p.TargetID, &p.TargetSHA256, &p.TargetRevision, &p.TaskID, &p.CreatedBy,
+		&p.CreatedByKind, &p.CreatedByAgent, &p.CreatedBySession,
 		&p.RecipientActorID, &p.Audience, &p.RequirementRef, &p.VersionRef, &p.Capability, &p.ParentMessageID,
 		&p.Title, &p.Subtitle, &p.BodyMarkdown, &p.Mode, &optionsRaw, &sourcesRaw,
 		&p.AllowComment, &p.ContentSHA256, &p.Status, &responseRaw, &p.ClosedBy, &p.CloseReason, &p.CreatedAt, &p.RespondedAt, &p.ClosedAt,
@@ -446,6 +465,7 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 		}
 		return ActionPage{}, err
 	}
+	p.CreatedByKind = contracts.NormalizeExecutorKind(p.CreatedByKind)
 	if p.Kind == "" {
 		p.Kind = ActionPageKindQuestion
 	}

@@ -104,6 +104,8 @@ type Proposal struct {
 	ID                  string     `json:"id"`
 	SpecID              *string    `json:"spec_id"`
 	AuthorActorID       string     `json:"author_actor_id"`
+	AuthorKind          string     `json:"author_kind"`
+	AuthorAgent         string     `json:"author_agent"`
 	Kind                string     `json:"kind"`
 	Title               string     `json:"title"`
 	BlobSha256          string     `json:"blob_sha256"`

@@ -36,6 +36,8 @@ type InboxItem struct {
 	Subtitle         string    `json:"subtitle,omitempty"`
 	URLPath          string    `json:"url_path"`
 	AuthorActorID    string    `json:"author_actor_id,omitempty"`
+	AuthorKind       string    `json:"author_kind,omitempty"`
+	AuthorAgent      string    `json:"author_agent,omitempty"`
 	RecipientActorID string    `json:"recipient_actor_id,omitempty"`
 	Audience         string    `json:"audience"`
 	Kind             string    `json:"kind,omitempty"`
@@ -440,9 +442,21 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 			}
 		}
 
+		exec := executorFromCtx(ctx)
 		authorKind := store.TaskMessageAuthorAgent
-		if authModeFromCtx(ctx) == "cookie" {
+		authorAgent := ""
+		authorSession := ""
+		switch {
+		case authModeFromCtx(ctx) == "cookie":
 			authorKind = store.TaskMessageAuthorHuman
+		case exec.Kind == contracts.ExecutorAgent:
+			authorKind = store.TaskMessageAuthorAgent
+			authorAgent = exec.AgentKind
+			authorSession = exec.SessionID
+		case exec.ExplicitHuman:
+			authorKind = store.TaskMessageAuthorHuman
+		default:
+			authorKind = store.TaskMessageAuthorAgent
 		}
 		kind := strings.TrimSpace(in.Body.Kind)
 		if kind == "" {
@@ -459,6 +473,8 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 			IdempotencyKey:   strings.TrimSpace(in.Body.IdempotencyKey),
 			AuthorActorID:    actor.ID,
 			AuthorKind:       authorKind,
+			AuthorAgent:      authorAgent,
+			AuthorSession:    authorSession,
 			RecipientActorID: recipient,
 			Audience:         audience,
 			Kind:             kind,
@@ -514,10 +530,15 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		}
 
 		if isNew {
+			auditAgent, auditSession := auditAgentAndSession(ctx)
+			if authorKind == store.TaskMessageAuthorAgent && auditAgent == "cli" {
+				auditAgent = "agent"
+			}
 			_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
 				OccurredAt: time.Now().UTC(),
 				ActorID:    actor.ID,
-				AgentKind:  authorKind,
+				AgentKind:  auditAgent,
+				SessionID:  auditSession,
 				Phase:      contracts.PhaseSpec,
 				HookEvent:  "task_message.posted",
 				Decision:   "allow",
@@ -810,6 +831,8 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			Subtitle:         p.Subtitle,
 			URLPath:          "/p/" + p.ID,
 			AuthorActorID:    p.CreatedBy,
+			AuthorKind:       p.CreatedByKind,
+			AuthorAgent:      p.CreatedByAgent,
 			RecipientActorID: p.RecipientActorID,
 			Audience:         aud,
 			Kind:             kind,
@@ -855,6 +878,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			Subtitle:         wf.Pending.Reason,
 			URLPath:          reviewPath,
 			AuthorActorID:    t.CreatedBy,
+			AuthorKind:       contracts.ExecutorHuman,
 			RecipientActorID: wf.Pending.Reviewer,
 			Audience:         store.AudienceTeam,
 			Kind:             wf.Pending.Action,
@@ -1021,6 +1045,8 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			Subtitle:         truncateSnippet(anchor.BodyMarkdown, 140),
 			URLPath:          fmt.Sprintf("/t/%s#msg-%s", agg.taskID, anchor.ID),
 			AuthorActorID:    anchor.AuthorActorID,
+			AuthorKind:       anchor.AuthorKind,
+			AuthorAgent:      anchor.AuthorAgent,
 			RecipientActorID: anchor.RecipientActorID,
 			Audience:         anchor.Audience,
 			Kind:             anchor.Kind,

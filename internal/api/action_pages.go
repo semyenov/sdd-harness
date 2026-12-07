@@ -173,11 +173,21 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		if in.Body.AllowComment != nil {
 			allowComment = *in.Body.AllowComment
 		}
+		exec := executorFromCtx(ctx)
+		createdByAgent := ""
+		createdBySession := ""
+		if exec.Kind == contracts.ExecutorAgent {
+			createdByAgent = exec.AgentKind
+			createdBySession = exec.SessionID
+		}
 		page := store.ActionPage{
 			IdempotencyKey:   in.Body.IdempotencyKey,
 			Kind:             reqKind,
 			TaskID:           in.Body.TaskID,
 			CreatedBy:        actor.ID,
+			CreatedByKind:    exec.Kind,
+			CreatedByAgent:   createdByAgent,
+			CreatedBySession: createdBySession,
 			RecipientActorID: recipient,
 			Audience:         strings.TrimSpace(in.Body.Audience),
 			RequirementRef:   strings.TrimSpace(in.Body.RequirementRef),
@@ -287,11 +297,12 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 
 		if isNew {
+			auditAgent, auditSession := auditAgentAndSession(ctx)
 			_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
 				OccurredAt: time.Now().UTC(),
 				ActorID:    actor.ID,
-				AgentKind:  "api",
-				SessionID:  "",
+				AgentKind:  auditAgent,
+				SessionID:  auditSession,
 				Phase:      contracts.PhaseSpec,
 				HookEvent:  "action_page.created",
 				Decision:   "allow",
@@ -405,10 +416,12 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			}
 		}
 		if closedNow {
+			auditAgent, auditSession := auditAgentAndSession(ctx)
 			_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
 				OccurredAt: time.Now().UTC(),
 				ActorID:    actor.ID,
-				AgentKind:  "api",
+				AgentKind:  auditAgent,
+				SessionID:  auditSession,
 				Phase:      contracts.PhaseSpec,
 				HookEvent:  "action_page.closed",
 				Decision:   "allow",
@@ -620,6 +633,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	// Для governance Decision Pages (proposal_approve / spec_approve) требуем RoleAdmin,
 	// строгий режим single-choice и выполняем доменный эффект (включая fail-closed публикацию
 	// в OpenViking) ДО перехода страницы в answered.
+	webCtx := context.WithValue(req.Context(), executorCtxKey{}, resolveExecutorFromRequest(res.AuthMode, res.Session, "", "", "", false))
 	switch page.Kind {
 	case store.ActionPageKindProposalApprove:
 		if res.Actor.Role != contracts.RoleAdmin {
@@ -632,12 +646,12 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		}
 		switch cleanSelected[0] {
 		case "approve":
-			if _, status, msg := approveProposalCore(req.Context(), deps, res.Actor, page.TargetID, page.TargetSHA256); status != http.StatusOK {
+			if _, status, msg := approveProposalCore(webCtx, deps, res.Actor, page.TargetID, page.TargetSHA256); status != http.StatusOK {
 				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
 				return
 			}
 		case "reject":
-			if _, status, msg := rejectProposalCore(req.Context(), deps, res.Actor, page.TargetID, page.TargetSHA256, comment); status != http.StatusOK {
+			if _, status, msg := rejectProposalCore(webCtx, deps, res.Actor, page.TargetID, page.TargetSHA256, comment); status != http.StatusOK {
 				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
 				return
 			}
@@ -656,7 +670,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		}
 		switch cleanSelected[0] {
 		case "approve":
-			if _, status, msg := approveSpecCore(req.Context(), deps, res.Actor, page.TargetID, page.TargetSHA256, page.TargetRevision); status != http.StatusOK {
+			if _, status, msg := approveSpecCore(webCtx, deps, res.Actor, page.TargetID, page.TargetSHA256, page.TargetRevision); status != http.StatusOK {
 				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
 				return
 			}
@@ -748,12 +762,16 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		return actionPageView{}, err
 	}
 
+	actorNames := loadActorNames(ctx, deps.Repo)
 	view := actionPageView{
 		ID:               page.ID,
 		Title:            page.Title,
 		Subtitle:         page.Subtitle,
 		CreatedBy:        page.CreatedBy,
+		CreatedByName:    resolveActorName(actorNames, page.CreatedBy),
+		CreatedByBadge:   formatExecutorBadge(page.CreatedByKind, page.CreatedByAgent),
 		RecipientActorID: page.RecipientActorID,
+		RecipientName:    resolveActorName(actorNames, page.RecipientActorID),
 		AudienceLabel:    audienceLabel(page.Audience),
 		IsRestricted:     page.Audience == store.AudienceRestricted,
 		RefLabel:         formatRefVersionLabel(page.RequirementRef, page.VersionRef),
@@ -847,6 +865,7 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	}
 	if page.Status == store.ActionPageStatusClosed {
 		view.ClosedBy = page.ClosedBy
+		view.ClosedByName = resolveActorName(actorNames, page.ClosedBy)
 		view.CloseReason = page.CloseReason
 		if page.ClosedAt != nil && !page.ClosedAt.IsZero() {
 			view.ClosedAt = page.ClosedAt.UTC().Format("2006-01-02 15:04 UTC")

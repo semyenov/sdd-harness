@@ -117,6 +117,7 @@ func prepareAgentEnvironment(opts AgentLaunchOptions, agentBinOverride string) (
 
 	env := append(os.Environ(),
 		"SDD_HARNESS_SOCK="+sockPath,
+		"SDD_AGENT_KIND="+agent,
 		"CONTROL_PLANE_URL="+opts.ControlPlaneURL,
 		"CONTROL_PLANE_TOKEN="+opts.Token,
 		"OPENVIKING_URL="+ovURL,
@@ -305,13 +306,19 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 		servers := map[string]any{}
 		if cpURL != "" {
 			targetURL := cpURL + "/mcp"
-			entry := map[string]any{"url": targetURL}
-			if cpToken != "" {
-				entry["headers"] = map[string]string{"Authorization": "Bearer " + cpToken}
-			} else if prevAuth := existingAgy["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
-				entry["headers"] = map[string]string{"Authorization": prevAuth}
+			headers := map[string]string{
+				"X-Executor-Kind": "agent",
+				"X-Agent-Kind":    "agy",
 			}
-			servers["sdd-control-plane"] = entry
+			if cpToken != "" {
+				headers["Authorization"] = "Bearer " + cpToken
+			} else if prevAuth := existingAgy["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
+				headers["Authorization"] = prevAuth
+			}
+			servers["sdd-control-plane"] = map[string]any{
+				"url":     targetURL,
+				"headers": headers,
+			}
 		}
 		if ovURL != "" {
 			targetURL := ovURL + "/mcp"
@@ -344,7 +351,7 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 		var b strings.Builder
 		b.WriteString("# Managed by sdd-harness (git-excluded)\n")
 		if cpURL != "" {
-			fmt.Fprintf(&b, "\n[mcp_servers.sdd_control_plane]\nurl = %q\nbearer_token_env_var = \"CONTROL_PLANE_TOKEN\"\n", cpURL+"/mcp")
+			fmt.Fprintf(&b, "\n[mcp_servers.sdd_control_plane]\nurl = %q\nbearer_token_env_var = \"CONTROL_PLANE_TOKEN\"\nhttp_headers = { \"X-Executor-Kind\" = \"agent\", \"X-Agent-Kind\" = \"codex\" }\n", cpURL+"/mcp")
 		}
 		if ovURL != "" {
 			fmt.Fprintf(&b, "\n[mcp_servers.openviking]\nurl = %q\n", ovURL+"/mcp")
@@ -388,13 +395,20 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 			var servers []any
 			if cpURL != "" {
 				targetURL := cpURL + "/mcp"
-				entry := map[string]any{"name": "sdd-control-plane", "url": targetURL}
-				if cpToken != "" {
-					entry["headers"] = map[string]string{"Authorization": "Bearer " + cpToken}
-				} else if prevAuth := existingHeaders["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
-					entry["headers"] = map[string]string{"Authorization": prevAuth}
+				headers := map[string]string{
+					"X-Executor-Kind": "agent",
+					"X-Agent-Kind":    "pigo",
 				}
-				servers = append(servers, entry)
+				if cpToken != "" {
+					headers["Authorization"] = "Bearer " + cpToken
+				} else if prevAuth := existingHeaders["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
+					headers["Authorization"] = prevAuth
+				}
+				servers = append(servers, map[string]any{
+					"name":    "sdd-control-plane",
+					"url":     targetURL,
+					"headers": headers,
+				})
 			}
 			if ovURL != "" {
 				targetURL := ovURL + "/mcp"

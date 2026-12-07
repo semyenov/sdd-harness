@@ -30,8 +30,9 @@
         <div style="font-size:17px;font-weight:650;margin-bottom:6px">{{.Title}}</div>
         {{if .Snippet}}<div style="font-size:14px;color:var(--muted);margin-bottom:8px">{{.Snippet}}</div>{{end}}
         <div class="tg-mail-meta">
-          <span>Автор: {{.AuthorActorID}}</span>
-          {{if .ReviewedBy}}<span>Ревьюер: {{.ReviewedBy}}</span>{{end}}
+          <span>Автор: {{if .AuthorName}}{{.AuthorName}}{{else}}{{.AuthorActorID}}{{end}}</span>
+          {{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}
+          {{if .ReviewedByName}}<span>Ревьюер: {{.ReviewedByName}}</span>{{else if .ReviewedBy}}<span>Ревьюер: {{.ReviewedBy}}</span>{{end}}
           <span>{{.CreatedAt}}</span>
         </div>
         {{if .IsPending}}

@@ -16,8 +16,9 @@
       {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
       {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
       {{if .AudienceLabel}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
-      <span>Автор: {{.CreatedBy}}</span>
-      {{if .RecipientActorID}}<span>· Кому: {{.RecipientActorID}}</span>{{end}}
+      <span>Автор: {{if .CreatedByName}}{{.CreatedByName}}{{else}}{{.CreatedBy}}{{end}}</span>
+      {{if .CreatedByBadge}}<span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}
+      {{if .RecipientName}}<span>· Кому: {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>· Кому: {{.RecipientActorID}}</span>{{end}}
       <span>·</span>
       <span>{{.CreatedAt}}</span>
     </div>
@@ -72,7 +73,7 @@
       <div class="tg-banner neutral" role="status">
         <div><strong>Запрос закрыт и больше не требует ответа.</strong></div>
         {{if .CloseReason}}<div style="margin-top:6px">Причина: {{.CloseReason}}</div>{{end}}
-        <div style="margin-top:8px;font-size:13px">{{if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
+        <div style="margin-top:8px;font-size:13px">{{if .ClosedByName}}Закрыл: {{.ClosedByName}}{{else if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
       </div>
       {{else if not .CanRespond}}
       <div class="tg-banner warn">{{.ReadOnlyReason}}</div>

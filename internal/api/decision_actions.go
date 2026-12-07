@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
@@ -44,6 +45,19 @@ func approveSpecCore(ctx context.Context, deps Dependencies, actor *store.Actor,
 		Summary:  fmt.Sprintf("Spec %q approved by %s", sp.Slug, actor.Name),
 		Payload:  map[string]any{"slug": sp.Slug, "approved_sha256": sp.ApprovedSHA256},
 	})
+	auditAgent, auditSession := auditAgentAndSession(ctx)
+	_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+		OccurredAt: time.Now().UTC(),
+		ActorID:    actor.ID,
+		AgentKind:  auditAgent,
+		SessionID:  auditSession,
+		Phase:      contracts.PhaseSpec,
+		HookEvent:  "spec.approved",
+		Decision:   "allow",
+		Audience:   store.AudienceTeam,
+		Reason:     "slug=" + sp.Slug,
+		FileSHA256: sp.ApprovedSHA256,
+	}})
 	return sp, http.StatusOK, ""
 }
 
@@ -165,6 +179,19 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 			_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
 		}
 	}
+	auditAgent, auditSession := auditAgentAndSession(ctx)
+	_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+		OccurredAt: time.Now().UTC(),
+		ActorID:    actor.ID,
+		AgentKind:  auditAgent,
+		SessionID:  auditSession,
+		Phase:      contracts.PhaseSpec,
+		HookEvent:  "proposal.approved",
+		Decision:   "allow",
+		Audience:   store.AudienceTeam,
+		Reason:     "proposal_id=" + approved.ID,
+		FileSHA256: approved.BlobSHA256,
+	}})
 	return approved, http.StatusOK, ""
 }
 
@@ -222,6 +249,19 @@ func rejectProposalCore(ctx context.Context, deps Dependencies, actor *store.Act
 			"reviewed_by": actor.ID,
 		},
 	})
+	auditAgent, auditSession := auditAgentAndSession(ctx)
+	_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+		OccurredAt: time.Now().UTC(),
+		ActorID:    actor.ID,
+		AgentKind:  auditAgent,
+		SessionID:  auditSession,
+		Phase:      contracts.PhaseSpec,
+		HookEvent:  "proposal.rejected",
+		Decision:   "allow",
+		Audience:   store.AudienceTeam,
+		Reason:     "proposal_id=" + rejected.ID,
+		FileSHA256: rejected.BlobSHA256,
+	}})
 	return rejected, http.StatusOK, ""
 }
 
@@ -261,13 +301,23 @@ func openProposalDecisionPage(ctx context.Context, deps Dependencies, actor *sto
 			}
 		}
 	}
+	exec := executorFromCtx(ctx)
+	createdByAgent := ""
+	createdBySession := ""
+	if exec.Kind == contracts.ExecutorAgent {
+		createdByAgent = exec.AgentKind
+		createdBySession = exec.SessionID
+	}
 	page, _, cErr := deps.Repo.CreateActionPage(ctx, store.ActionPage{
-		Kind:         store.ActionPageKindProposalApprove,
-		TargetID:     pr.ID,
-		TargetSHA256: pr.BlobSHA256,
-		TaskID:       strings.TrimSpace(pr.TaskUUID),
-		CreatedBy:    actor.ID,
-		Audience:     store.AudienceTeam,
+		Kind:             store.ActionPageKindProposalApprove,
+		TargetID:         pr.ID,
+		TargetSHA256:     pr.BlobSHA256,
+		TaskID:           strings.TrimSpace(pr.TaskUUID),
+		CreatedBy:        actor.ID,
+		CreatedByKind:    exec.Kind,
+		CreatedByAgent:   createdByAgent,
+		CreatedBySession: createdBySession,
+		Audience:         store.AudienceTeam,
 		Title:        title,
 		Subtitle:     subtitle,
 		BodyMarkdown: body,
@@ -349,13 +399,23 @@ func openSpecDecisionPage(ctx context.Context, deps Dependencies, actor *store.A
 			}
 		}
 	}
+	exec := executorFromCtx(ctx)
+	createdByAgent := ""
+	createdBySession := ""
+	if exec.Kind == contracts.ExecutorAgent {
+		createdByAgent = exec.AgentKind
+		createdBySession = exec.SessionID
+	}
 	page, _, cErr := deps.Repo.CreateActionPage(ctx, store.ActionPage{
-		Kind:           store.ActionPageKindSpecApprove,
-		TargetID:       sp.Slug,
-		TargetSHA256:   sp.CurrentSHA256,
-		TargetRevision: sp.Revision,
-		CreatedBy:      actor.ID,
-		Audience:       store.AudienceTeam,
+		Kind:             store.ActionPageKindSpecApprove,
+		TargetID:         sp.Slug,
+		TargetSHA256:     sp.CurrentSHA256,
+		TargetRevision:   sp.Revision,
+		CreatedBy:        actor.ID,
+		CreatedByKind:    exec.Kind,
+		CreatedByAgent:   createdByAgent,
+		CreatedBySession: createdBySession,
+		Audience:         store.AudienceTeam,
 		Title:          title,
 		Subtitle:       subtitle,
 		BodyMarkdown:   body,
@@ -463,6 +523,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 		}
 		return proposals[i].ID > proposals[j].ID
 	})
+	actorNames := loadActorNames(ctx, deps.Repo)
 	items := make([]proposalOverviewItemView, 0, len(proposals))
 	for _, pr := range proposals {
 		items = append(items, proposalOverviewItemView{
@@ -472,7 +533,10 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			Status:           string(pr.Status),
 			IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
 			AuthorActorID:    pr.AuthorActorID,
+			AuthorName:       resolveActorName(actorNames, pr.AuthorActorID),
+			AuthorBadge:      formatExecutorBadge(pr.AuthorKind, pr.AuthorAgent),
 			ReviewedBy:       pr.ReviewedBy,
+			ReviewedByName:   resolveActorName(actorNames, pr.ReviewedBy),
 			ShortSHA:         shortSHA(pr.BlobSHA256),
 			Snippet:          truncateSnippet(pr.BodyText, 180),
 			DecisionPagePath: pageByProposalID[pr.ID],
@@ -514,7 +578,8 @@ func handleOpenProposalDecisionHTML(w http.ResponseWriter, req *http.Request, de
 		http.Error(w, "invalid csrf token", http.StatusForbidden)
 		return
 	}
-	page, status, msg := openProposalDecisionPage(req.Context(), deps, res.Actor, chi.URLParam(req, "id"))
+	webCtx := context.WithValue(req.Context(), executorCtxKey{}, resolveExecutorFromRequest(res.AuthMode, res.Session, "", "", "", false))
+	page, status, msg := openProposalDecisionPage(webCtx, deps, res.Actor, chi.URLParam(req, "id"))
 	if status != http.StatusOK {
 		http.Error(w, msg, status)
 		return
@@ -543,7 +608,8 @@ func handleOpenSpecDecisionHTML(w http.ResponseWriter, req *http.Request, deps D
 			rawSlug = unescaped
 		}
 	}
-	page, status, msg := openSpecDecisionPage(req.Context(), deps, res.Actor, rawSlug)
+	webCtx := context.WithValue(req.Context(), executorCtxKey{}, resolveExecutorFromRequest(res.AuthMode, res.Session, "", "", "", false))
+	page, status, msg := openSpecDecisionPage(webCtx, deps, res.Actor, rawSlug)
 	if status != http.StatusOK {
 		http.Error(w, msg, status)
 		return

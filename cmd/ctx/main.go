@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -57,9 +58,11 @@ type CLI struct {
 	Chat     ChatCmd     `cmd:"" hidden:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
 	Helper   HelperCmd   `cmd:"" hidden:"" help:"Запустить компактный inline-помощник в терминале (действие по умолчанию для ctx в TTY)"`
 
-	in     *os.File
-	out    io.Writer
-	errOut io.Writer
+	in           *os.File
+	out          io.Writer
+	errOut       io.Writer
+	executorKind string
+	agentKind    string
 }
 
 func (cli *CLI) stdout() io.Writer {
@@ -95,7 +98,55 @@ func (cli *CLI) effectiveURL() string {
 func (cli *CLI) clientForDir(dir string) *ctxclient.Client {
 	u := cli.effectiveURL()
 	tok := ctxclient.ResolveLocalToken(u, cli.Token, dir)
-	return ctxclient.New(u, tok)
+	c := ctxclient.New(u, tok)
+	envAgent := strings.TrimSpace(os.Getenv("SDD_AGENT_KIND"))
+	if cli.executorKind == contracts.ExecutorAgent || envAgent != "" {
+		c.ExecutorKind = contracts.ExecutorAgent
+		agent := contracts.SanitizeAgentKind(cli.agentKind)
+		if agent == "" {
+			agent = contracts.SanitizeAgentKind(envAgent)
+		}
+		if agent == "" {
+			agent = "agent"
+		}
+		c.AgentKind = agent
+		c.SessionID = contracts.SanitizeAgentSession(resolveAgentSessionID(dir))
+	}
+	return c
+}
+
+func resolveAgentSessionID(dir string) string {
+	if s := contracts.SanitizeAgentSession(os.Getenv("SDD_SESSION_ID")); s != "" {
+		return s
+	}
+	target := strings.TrimSpace(dir)
+	if target == "" {
+		target = "."
+	}
+	abs, err := filepath.Abs(target)
+	if err != nil {
+		abs = target
+	}
+	cur := abs
+	for {
+		if raw, err := os.ReadFile(harness.SessionFilePath(cur)); err == nil {
+			var sess harness.SessionBinding
+			if err := json.Unmarshal(raw, &sess); err == nil {
+				if id := contracts.SanitizeAgentSession(sess.AgentConversationID); id != "" {
+					return id
+				}
+				if id := contracts.SanitizeAgentSession(sess.SessionID); id != "" {
+					return id
+				}
+			}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return ""
 }
 
 func (cli *CLI) client() *ctxclient.Client {
@@ -1036,6 +1087,16 @@ func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	}
 	if err != nil {
 		return err
+	}
+	cmdName := strings.TrimSpace(kctx.Command())
+	envAgent := strings.TrimSpace(os.Getenv("SDD_AGENT_KIND"))
+	if cmdName == "agent" || strings.HasPrefix(cmdName, "agent ") || envAgent != "" {
+		cli.executorKind = contracts.ExecutorAgent
+		if clean := contracts.SanitizeAgentKind(envAgent); clean != "" {
+			cli.agentKind = clean
+		} else {
+			cli.agentKind = "agent"
+		}
 	}
 	return kctx.Run(&cli)
 }

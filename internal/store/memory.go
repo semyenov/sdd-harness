@@ -426,13 +426,16 @@ func (m *MemoryStore) ApproveSpec(_ context.Context, slug, expectedSHA256 string
 	return &cp, nil
 }
 
-func (m *MemoryStore) CreateProposal(_ context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {
+func (m *MemoryStore) CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	authorKind, authorAgent := ProposalExecutorFromContext(ctx)
 	rec := ProposalRecord{
 		ID:            uuid.NewString(),
 		SpecID:        specID,
 		AuthorActorID: authorID,
+		AuthorKind:    authorKind,
+		AuthorAgent:   authorAgent,
 		Kind:          kind,
 		Title:         title,
 		BlobSHA256:    HashBytes([]byte(body)),
