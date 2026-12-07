@@ -526,8 +526,9 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		}
 
 		// Обычная реплика reply НЕ эмитит пробуждающее SSE-событие, чтобы исключить петли агент <-> агент.
+		// Для draft_answer событие эмитится ПОСЛЕ создания и привязки L2 ActionPage, чтобы payload содержал action_page_id.
 		var ev *contracts.Event
-		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult || kind == store.TaskMessageKindDraftAnswer {
+		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult {
 			payload := map[string]any{
 				"task_id":            task.ID,
 				"parent_id":          msg.ParentID,
@@ -606,6 +607,7 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 				RecipientActorID:      recipient,
 				Audience:              created.Audience,
 				ParentMessageID:       created.ID,
+				Capability:            created.Capability,
 				RequirementRef:        created.RequirementRef,
 				VersionRef:            created.VersionRef,
 				Title:                 fmt.Sprintf("Подписать черновик ответа (%s)", taskDisplayLabel(task)),
@@ -619,15 +621,57 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 					{ID: "R", Label: "Отклонить черновик", Description: "Не публиковать предложенный ответ", Style: "danger"},
 				},
 			}
-			page, _, pageErr := deps.Repo.CreateActionPage(ctx, signPage)
+			page, pageIsNew, pageErr := deps.Repo.CreateActionPage(ctx, signPage)
 			if pageErr != nil {
 				return nil, huma.Error500InternalServerError("create draft_answer signoff page failed")
+			}
+			if page.ParentMessageID != created.ID {
+				return nil, huma.Error409Conflict("incompatible open action page collided with draft_answer")
 			}
 			if linkErr := deps.Repo.SetTaskMessageActionPage(ctx, created.ID, page.ID); linkErr != nil {
 				return nil, huma.Error500InternalServerError("link draft_answer signoff page failed")
 			}
 			created.ActionPageID = page.ID
 			actionPageID = page.ID
+			if pageIsNew {
+				auditAgent, auditSession := auditAgentAndSession(ctx)
+				_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+					OccurredAt: time.Now().UTC(),
+					ActorID:    actor.ID,
+					AgentKind:  auditAgent,
+					SessionID:  auditSession,
+					Phase:      contracts.PhaseSpec,
+					HookEvent:  "action_page.created",
+					Decision:   "allow",
+					Audience:   page.Audience,
+					Reason:     "kind=signoff gate=L2",
+					FilePath:   "/p/" + page.ID,
+					FileSHA256: page.ContentSHA256,
+				}})
+				draftPayload := map[string]any{
+					"message_id":         created.ID,
+					"task_id":            task.ID,
+					"parent_id":          created.ParentID,
+					"author_actor_id":    actor.ID,
+					"author_kind":        authorKind,
+					"recipient_actor_id": recipient,
+					"kind":               created.Kind,
+					"action_page_id":     page.ID,
+					"requirement_ref":    created.RequirementRef,
+					"version_ref":        created.VersionRef,
+					"audience":           created.Audience,
+					"thread_path":        "/t/" + task.ID,
+				}
+				if created.Audience == store.AudienceRestricted {
+					draftPayload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, actor.ID, recipient, task.ID)
+				}
+				_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+					Kind:     contracts.EventTaskMessagePosted,
+					EntityID: created.ID,
+					Summary:  fmt.Sprintf("Task %s draft_answer from %s to %s", taskDisplayLabel(task), actor.ID, recipient),
+					Payload:  draftPayload,
+				})
+			}
 		}
 		if actionPageID != "" {
 			actionPageURL = "/p/" + actionPageID
@@ -784,6 +828,15 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		if err := requireHumanExecutor(ctx); err != nil {
 			return nil, err
 		}
+		if !store.IsValidCapabilityName(in.Capability) {
+			return nil, huma.Error422UnprocessableEntity("invalid capability name")
+		}
+		if deps.Scanner == nil {
+			return nil, huma.Error503ServiceUnavailable("scanner unavailable")
+		}
+		if !scanTextClean(deps.Scanner, in.Capability, in.Body.ReviewerActorID) {
+			return nil, huma.Error422UnprocessableEntity("maintainer mapping blocked by secret/PII scanner")
+		}
 		reviewerID := strings.TrimSpace(in.Body.ReviewerActorID)
 		reviewer, err := deps.Repo.GetActorByID(ctx, reviewerID)
 		if err != nil {
@@ -832,6 +885,15 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		}
 		if err := requireHumanExecutor(ctx); err != nil {
 			return nil, err
+		}
+		if !store.IsValidCapabilityName(in.Capability) {
+			return nil, huma.Error422UnprocessableEntity("invalid capability name")
+		}
+		if deps.Scanner == nil {
+			return nil, huma.Error503ServiceUnavailable("scanner unavailable")
+		}
+		if !scanTextClean(deps.Scanner, in.Capability) {
+			return nil, huma.Error422UnprocessableEntity("capability blocked by secret/PII scanner")
 		}
 		deleted, err := deps.Repo.DeleteCapabilityMaintainer(ctx, in.Capability)
 		if err != nil {
@@ -1263,6 +1325,16 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		if hasTextMatch {
 			anchor = newestTextMatch
 		}
+		// Собираем ID сообщений, привязанных к формальным task_handoffs, чтобы не дублировать их в треде/inbox.
+		handoffMsgIDs := make(map[string]struct{})
+		if taskHandoffs, hErr := repo.ListTaskHandoffs(ctx, store.TaskHandoffFilter{TaskID: agg.taskID, Limit: 200}); hErr == nil {
+			for _, h := range taskHandoffs {
+				if h.MessageID != "" {
+					handoffMsgIDs[h.MessageID] = struct{}{}
+				}
+			}
+		}
+
 		switch scope {
 		case "mine":
 			if gateFilter == store.GateLevelL0 {
@@ -1282,6 +1354,12 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				var mineCandidates []store.TaskMessage
 				for _, m := range scopeMsgs {
 					if m.Kind == store.TaskMessageKindDecisionNote || m.Kind == store.TaskMessageKindStatusNote {
+						continue
+					}
+					if _, isHandoffBacker := handoffMsgIDs[m.ID]; isHandoffBacker {
+						continue
+					}
+					if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
 						continue
 					}
 					if m.RecipientActorID == actor.ID {
@@ -1304,6 +1382,12 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		case "waiting":
 			var waitCandidates []store.TaskMessage
 			for _, m := range scopeMsgs {
+				if _, isHandoffBacker := handoffMsgIDs[m.ID]; isHandoffBacker {
+					continue
+				}
+				if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
+					continue
+				}
 				if (m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
 					m.AuthorActorID == actor.ID &&
 					(m.RecipientActorID == "" || m.RecipientActorID != actor.ID) &&

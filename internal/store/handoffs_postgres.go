@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -65,9 +66,9 @@ func (s *PGStore) CreateTaskHandoff(ctx context.Context, h TaskHandoff) (TaskHan
 	}
 
 	if h.IdempotencyKey != "" {
-		existing, err := s.getTaskHandoffByIdempotency(ctx, h.TaskID, h.IdempotencyKey)
+		existing, err := s.getTaskHandoffByIdempotency(ctx, h.TaskID, h.FromActorID, h.IdempotencyKey)
 		if err == nil {
-			if existing.ToActorID != h.ToActorID || existing.Summary != h.Summary {
+			if !handoffIdempotencyMatches(existing, h) {
 				return TaskHandoff{}, false, ErrConflict
 			}
 			return existing, false, nil
@@ -95,9 +96,9 @@ func (s *PGStore) CreateTaskHandoff(ctx context.Context, h TaskHandoff) (TaskHan
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
 			if pgErr.Code == "23505" && h.IdempotencyKey != "" {
-				existing, lookupErr := s.getTaskHandoffByIdempotency(ctx, h.TaskID, h.IdempotencyKey)
+				existing, lookupErr := s.getTaskHandoffByIdempotency(ctx, h.TaskID, h.FromActorID, h.IdempotencyKey)
 				if lookupErr == nil {
-					if existing.ToActorID != h.ToActorID || existing.Summary != h.Summary {
+					if !handoffIdempotencyMatches(existing, h) {
 						return TaskHandoff{}, false, ErrConflict
 					}
 					return existing, false, nil
@@ -120,8 +121,31 @@ func (s *PGStore) CreateTaskHandoff(ctx context.Context, h TaskHandoff) (TaskHan
 	return stored, true, nil
 }
 
-func (s *PGStore) getTaskHandoffByIdempotency(ctx context.Context, taskID, key string) (TaskHandoff, error) {
-	row := s.pool.QueryRow(ctx, taskHandoffSelectColumns+` WHERE task_id = $1 AND idempotency_key = $2`, taskID, key)
+func (s *PGStore) SetTaskHandoffMessageID(ctx context.Context, handoffID, messageID string) error {
+	parsedH, err := uuid.Parse(strings.TrimSpace(handoffID))
+	if err != nil {
+		return ErrHandoffInput
+	}
+	parsedM, err := uuid.Parse(strings.TrimSpace(messageID))
+	if err != nil {
+		return ErrHandoffInput
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE task_handoffs SET message_id = $2 WHERE id = $1`, parsedH.String(), parsedM.String())
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return ErrNotFound
+		}
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *PGStore) getTaskHandoffByIdempotency(ctx context.Context, taskID, fromActorID, key string) (TaskHandoff, error) {
+	row := s.pool.QueryRow(ctx, taskHandoffSelectColumns+` WHERE task_id = $1 AND from_actor_id = $2 AND idempotency_key = $3`, taskID, fromActorID, key)
 	return scanTaskHandoff(row)
 }
 
@@ -196,6 +220,9 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 		return AcceptTaskHandoffResult{}, ErrHandoffInput
 	}
 	note := strings.TrimSpace(input.Note)
+	if utf8.RuneCountInString(note) > 2000 {
+		return AcceptTaskHandoffResult{}, ErrHandoffInput
+	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -225,20 +252,29 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 		return AcceptTaskHandoffResult{}, err
 	}
 
-	tag, err := tx.Exec(ctx, `
+	var updatedTask contracts.Task
+	var taskStatus, taskPhase string
+	if err := tx.QueryRow(ctx, `
 		UPDATE tasks
 		SET assignee_actor_id = $2,
 		    revision = revision + 1,
 		    updated_at = $3
-		WHERE id = $1`,
+		WHERE id = $1
+		RETURNING id::text, COALESCE(ticket_key, ''), COALESCE(change_slug, ''), title, description,
+		          status, phase, COALESCE(assignee_actor_id, ''), created_by, revision, created_at, updated_at`,
 		h.TaskID, h.ToActorID, now,
-	)
-	if err != nil {
+	).Scan(
+		&updatedTask.ID, &updatedTask.TicketKey, &updatedTask.ChangeSlug, &updatedTask.Title, &updatedTask.Description,
+		&taskStatus, &taskPhase, &updatedTask.AssigneeActorID, &updatedTask.CreatedBy, &updatedTask.Revision,
+		&updatedTask.CreatedAt, &updatedTask.UpdatedAt,
+	); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return AcceptTaskHandoffResult{}, ErrNotFound
+		}
 		return AcceptTaskHandoffResult{}, err
 	}
-	if tag.RowsAffected() == 0 {
-		return AcceptTaskHandoffResult{}, ErrNotFound
-	}
+	updatedTask.Status = contracts.TaskStatus(taskStatus)
+	updatedTask.Phase = contracts.SDDPhase(taskPhase)
 
 	var res AcceptTaskHandoffResult
 	if h.TransferLease && h.WorktreeKey != "" {
@@ -254,34 +290,41 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 			return AcceptTaskHandoffResult{}, leaseErr
 		}
 		if leaseErr == nil {
-			activeThirdParty := leaseState != AgentLeaseStateReleased &&
-				leaseExpires.After(now) &&
+			isActive := leaseState != AgentLeaseStateReleased && leaseExpires.After(now)
+			activeThirdParty := isActive &&
 				leaseActor != h.FromActorID &&
 				leaseActor != h.ToActorID &&
 				!input.CallerIsAdmin
-			if activeThirdParty {
+			cleanSession := contracts.SanitizeAgentSession(input.SessionID)
+			cleanAgent := contracts.SanitizeAgentKind(input.AgentKind)
+			switch {
+			case activeThirdParty:
 				res.LeaseTransferSkipped = true
-			} else if strings.TrimSpace(input.SessionID) != "" {
+			case cleanSession != "" && actingActorID == h.ToActorID:
 				ttl := ClampAgentLeaseTTL(input.LeaseTTL)
 				if _, err := tx.Exec(ctx, `
 					UPDATE agent_leases
 					SET actor_id = $2,
-					    agent_kind = $3,
-					    session_id = $4,
+					    task_id = $3,
+					    agent_kind = $4,
+					    session_id = $5,
 					    state = 'working',
-					    heartbeat_at = $5,
-					    expires_at = $6,
-					    updated_at = $5
+					    waiting_page_id = NULL,
+					    conflict_summary = '',
+					    heartbeat_at = $6,
+					    expires_at = $7,
+					    updated_at = $6
 					WHERE worktree_key = $1`,
-					h.WorktreeKey, h.ToActorID, strings.TrimSpace(input.AgentKind), strings.TrimSpace(input.SessionID), now, now.Add(ttl),
+					h.WorktreeKey, h.ToActorID, h.TaskID, cleanAgent, cleanSession, now, now.Add(ttl),
 				); err != nil {
 					return AcceptTaskHandoffResult{}, err
 				}
 				res.LeaseTransferred = true
-			} else {
+			case isActive && (leaseActor == h.FromActorID || (input.CallerIsAdmin && leaseActor != h.ToActorID)):
 				if _, err := tx.Exec(ctx, `
 					UPDATE agent_leases
 					SET state = 'released',
+					    waiting_page_id = NULL,
 					    expires_at = $2,
 					    updated_at = $2
 					WHERE worktree_key = $1`,
@@ -294,24 +337,16 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 		}
 	}
 
+	updatedHandoff, err := scanTaskHandoff(tx.QueryRow(ctx, taskHandoffSelectColumns+` WHERE id = $1`, h.ID))
+	if err != nil {
+		return AcceptTaskHandoffResult{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return AcceptTaskHandoffResult{}, err
 	}
 
-	updatedHandoff, err := s.GetTaskHandoff(ctx, h.ID)
-	if err != nil {
-		return AcceptTaskHandoffResult{}, err
-	}
-	updatedTask, err := s.GetTask(ctx, h.TaskID)
-	if err != nil {
-		return AcceptTaskHandoffResult{}, err
-	}
 	res.Handoff = updatedHandoff
-	if updatedTask != nil {
-		res.Task = *updatedTask
-	} else {
-		res.Task = contracts.Task{ID: h.TaskID, AssigneeActorID: h.ToActorID}
-	}
+	res.Task = updatedTask
 	return res, nil
 }
 
@@ -325,6 +360,9 @@ func (s *PGStore) CompleteTaskHandoff(ctx context.Context, id, actingActorID, no
 		return TaskHandoff{}, ErrHandoffInput
 	}
 	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > 2000 {
+		return TaskHandoff{}, ErrHandoffInput
+	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -352,10 +390,14 @@ func (s *PGStore) CompleteTaskHandoff(ctx context.Context, id, actingActorID, no
 	); err != nil {
 		return TaskHandoff{}, err
 	}
+	updated, err := scanTaskHandoff(tx.QueryRow(ctx, taskHandoffSelectColumns+` WHERE id = $1`, h.ID))
+	if err != nil {
+		return TaskHandoff{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return TaskHandoff{}, err
 	}
-	return s.GetTaskHandoff(ctx, h.ID)
+	return updated, nil
 }
 
 func (s *PGStore) DeclineTaskHandoff(ctx context.Context, id, actingActorID, note string) (TaskHandoff, error) {
@@ -368,6 +410,9 @@ func (s *PGStore) DeclineTaskHandoff(ctx context.Context, id, actingActorID, not
 		return TaskHandoff{}, ErrHandoffInput
 	}
 	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > 2000 {
+		return TaskHandoff{}, ErrHandoffInput
+	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -395,8 +440,12 @@ func (s *PGStore) DeclineTaskHandoff(ctx context.Context, id, actingActorID, not
 	); err != nil {
 		return TaskHandoff{}, err
 	}
+	updated, err := scanTaskHandoff(tx.QueryRow(ctx, taskHandoffSelectColumns+` WHERE id = $1`, h.ID))
+	if err != nil {
+		return TaskHandoff{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return TaskHandoff{}, err
 	}
-	return s.GetTaskHandoff(ctx, h.ID)
+	return updated, nil
 }

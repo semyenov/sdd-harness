@@ -189,6 +189,8 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	case contracts.EventTaskHandoffUpdated:
 		status, _ := ev.Payload["status"].(string)
 		status = strings.TrimSpace(status)
+		actingActor, _ := ev.Payload["acting_actor_id"].(string)
+		actingActor = strings.TrimSpace(actingActor)
 		fromActor, _ := ev.Payload["from_actor_id"].(string)
 		fromActor = strings.TrimSpace(fromActor)
 		toActor, _ := ev.Payload["to_actor_id"].(string)
@@ -200,14 +202,18 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		notice := formatTaskHandoffNotice(ev)
 		switch status {
 		case "open":
-			if toActor != "" && toActor != fromActor {
+			if toActor != "" && toActor != fromActor && toActor != actingActor {
 				d.engine.BroadcastNoticeForActors(ev.Seq, notice, toActor)
-				d.dispatchWake([]string{toActor}, fromActor, "", ev)
+				d.dispatchWake([]string{toActor}, actingActor, "", ev)
 			}
 		case "accepted", "completed", "declined":
-			if fromActor != "" {
+			if fromActor != "" && actingActor != fromActor {
 				d.engine.BroadcastNoticeForSession(ev.Seq, notice, taskID, fromSession, fromActor)
-				d.dispatchWake([]string{fromActor}, "", fromSession, ev)
+				d.dispatchWake([]string{fromActor}, actingActor, fromSession, ev)
+			}
+			if (status == "completed" || status == "declined") && toActor != "" && actingActor != toActor && toActor != fromActor {
+				d.engine.BroadcastNoticeForActors(ev.Seq, notice, toActor)
+				d.dispatchWake([]string{toActor}, actingActor, "", ev)
 			}
 		}
 		return nil

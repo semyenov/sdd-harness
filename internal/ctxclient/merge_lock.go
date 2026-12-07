@@ -99,7 +99,7 @@ func AcquireRepoMergeLock(ctx context.Context, repoDir, branch string, timeout t
 			_, _ = f.Write(append(meta, '\n'))
 			return &RepoMergeLock{file: f, path: lockPath}, nil
 		}
-		if !errors.Is(lockErr, syscall.EWOULDBLOCK) && !errors.Is(lockErr, syscall.EAGAIN) {
+		if !errors.Is(lockErr, syscall.EWOULDBLOCK) && !errors.Is(lockErr, syscall.EAGAIN) && !errors.Is(lockErr, syscall.EINTR) {
 			_ = f.Close()
 			return nil, fmt.Errorf("не удалось получить блокировку слияния репозитория %s: %w", lockPath, lockErr)
 		}

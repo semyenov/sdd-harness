@@ -41,6 +41,12 @@ func (c *AgentHandoffCreateCmd) Run(cli *CLI) error {
 	if err != nil {
 		return fmt.Errorf("некорректный --task: %w", err)
 	}
+	if strings.TrimSpace(c.Summary) == "" {
+		return fmt.Errorf("укажите непустой --summary")
+	}
+	if c.TransferLease && strings.TrimSpace(c.WorktreeKey) == "" {
+		return fmt.Errorf("флаг --transfer-lease требует явного указания --worktree")
+	}
 	payload := map[string]any{
 		"to_actor_id":     strings.TrimSpace(c.To),
 		"capability":      strings.TrimSpace(c.Capability),
@@ -81,7 +87,11 @@ type AgentHandoffListCmd struct {
 func (c *AgentHandoffListCmd) Run(cli *CLI) error {
 	q := url.Values{}
 	if v := strings.TrimSpace(c.TaskID); v != "" {
-		q.Set("task_id", v)
+		parsed, err := uuid.Parse(v)
+		if err != nil {
+			return fmt.Errorf("некорректный --task: %w", err)
+		}
+		q.Set("task_id", parsed.String())
 	}
 	if v := strings.TrimSpace(c.From); v != "" {
 		q.Set("from_actor_id", v)

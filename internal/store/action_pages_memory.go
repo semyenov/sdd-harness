@@ -67,10 +67,12 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 			}
 		}
 	}
-	// Анти-спам дедупликация в пределах created_by: не более одного открытого запроса на (created_by, task, recipient, version, requirement, mode).
-	if page.TaskID != "" && page.RecipientActorID != "" {
+	// Анти-спам дедупликация в пределах created_by: не более одного открытого запроса на (created_by, task, recipient, version, requirement, mode)
+	// за исключением страниц подписи черновиков (signoff), у каждой из которых свой parent_message_id.
+	if page.Kind != ActionPageKindSignoff && page.TaskID != "" && page.RecipientActorID != "" {
 		for _, existing := range m.actionPages {
 			if existing.Status == ActionPageStatusOpen &&
+				existing.Kind != ActionPageKindSignoff &&
 				existing.CreatedBy == page.CreatedBy &&
 				existing.TaskID == page.TaskID &&
 				existing.RecipientActorID == page.RecipientActorID &&

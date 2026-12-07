@@ -101,16 +101,30 @@ func runHandoffAndDelegationSuite(t *testing.T, ctx context.Context, repo Reposi
 	if err != nil || !isNew {
 		t.Fatalf("CreateTaskHandoff: (%v, %v)", isNew, err)
 	}
-	// Idempotent replay succeeds.
+	// Idempotent replay with identical canonical payload succeeds.
 	h1Replay, isNew2, err := repo.CreateTaskHandoff(ctx, TaskHandoff{
+		TaskID:         task.ID,
+		FromActorID:    dev1,
+		ToActorID:      dev2,
+		Capability:     "action-pages",
+		WorktreeKey:    wk1,
+		TransferLease:  true,
+		Summary:        "Take over API wiring",
+		ContextRefs:    []string{"internal/api/handoffs.go", "viking://resources/spec"},
+		IdempotencyKey: "idem-1-" + suffix,
+	})
+	if err != nil || isNew2 || h1Replay.ID != h1.ID {
+		t.Fatalf("idempotent replay failed: id=%s new=%v err=%v", h1Replay.ID, isNew2, err)
+	}
+	// Replay with mutated canonical fields under same idempotency key returns ErrConflict.
+	if _, _, err := repo.CreateTaskHandoff(ctx, TaskHandoff{
 		TaskID:         task.ID,
 		FromActorID:    dev1,
 		ToActorID:      dev2,
 		Summary:        "Take over API wiring",
 		IdempotencyKey: "idem-1-" + suffix,
-	})
-	if err != nil || isNew2 || h1Replay.ID != h1.ID {
-		t.Fatalf("idempotent replay failed: id=%s new=%v err=%v", h1Replay.ID, isNew2, err)
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict for mutated idempotency replay, got %v", err)
 	}
 
 	acc, err := repo.AcceptTaskHandoff(ctx, AcceptTaskHandoffInput{
@@ -274,6 +288,82 @@ func runHandoffAndDelegationSuite(t *testing.T, ctx context.Context, repo Reposi
 		BodyMarkdown:     "hop 3 too deep",
 	}, nil); !errors.Is(err, ErrConsultHopLimit) {
 		t.Fatalf("expected ErrConsultHopLimit, got %v", err)
+	}
+
+	// Non-consult intermediate reply on c2 must NOT reset consult hop_count or cycle checks!
+	midReply, _, err := repo.PostTaskMessage(ctx, TaskMessage{
+		TaskID:           task.ID,
+		ParentID:         c2.ID,
+		AuthorActorID:    dev3,
+		AuthorKind:       TaskMessageAuthorAgent,
+		RecipientActorID: dev2,
+		Kind:             TaskMessageKindReply,
+		BodyMarkdown:     "intermediate reply",
+	}, nil)
+	if err != nil {
+		t.Fatalf("intermediate reply: %v", err)
+	}
+	if _, _, err := repo.PostTaskMessage(ctx, TaskMessage{
+		TaskID:           task.ID,
+		ParentID:         midReply.ID,
+		AuthorActorID:    dev3,
+		AuthorKind:       TaskMessageAuthorAgent,
+		RecipientActorID: dev4,
+		Kind:             TaskMessageKindConsult,
+		BodyMarkdown:     "bypass attempt via reply",
+	}, nil); !errors.Is(err, ErrConsultHopLimit) {
+		t.Fatalf("expected ErrConsultHopLimit even through non-consult parent, got %v", err)
+	}
+	// Re-targeting an already-consulted recipient (dev2) under c1 must trigger ErrConsultCycle.
+	if _, _, err := repo.PostTaskMessage(ctx, TaskMessage{
+		TaskID:           task.ID,
+		ParentID:         c1.ID,
+		AuthorActorID:    dev3,
+		AuthorKind:       TaskMessageAuthorAgent,
+		RecipientActorID: dev2,
+		Kind:             TaskMessageKindConsult,
+		BodyMarkdown:     "cycle back to recipient dev2",
+	}, nil); !errors.Is(err, ErrConsultCycle) {
+		t.Fatalf("expected ErrConsultCycle when re-targeting ancestor recipient, got %v", err)
+	}
+
+	// Recipient's OWN active lease must NOT be destroyed when accepting handoff with SessionID="".
+	wkOwn := "repo/feat-own-" + suffix
+	if _, err := repo.AcquireOrHeartbeatAgentLease(ctx, AgentLease{
+		WorktreeKey: wkOwn,
+		TaskID:      task.ID,
+		ActorID:     dev2,
+		AgentKind:   "agy",
+		SessionID:   "sess-dev2-own",
+		Phase:       contracts.PhaseImplement,
+		State:       AgentLeaseStateWorking,
+	}, 2*time.Minute, false, false); err != nil {
+		t.Fatalf("AcquireOrHeartbeatAgentLease own: %v", err)
+	}
+	hOwn, _, err := repo.CreateTaskHandoff(ctx, TaskHandoff{
+		TaskID:        task.ID,
+		FromActorID:   dev1,
+		ToActorID:     dev2,
+		WorktreeKey:   wkOwn,
+		TransferLease: true,
+		Summary:       "Preserve recipient own lease",
+	})
+	if err != nil {
+		t.Fatalf("CreateTaskHandoff own lease: %v", err)
+	}
+	accOwn, err := repo.AcceptTaskHandoff(ctx, AcceptTaskHandoffInput{
+		HandoffID:     hOwn.ID,
+		ActingActorID: dev2,
+	})
+	if err != nil {
+		t.Fatalf("AcceptTaskHandoff own lease: %v", err)
+	}
+	if accOwn.LeaseReleased {
+		t.Fatalf("must not release recipient's own active lease")
+	}
+	ownLeaseAfter, _ := repo.GetAgentLease(ctx, wkOwn)
+	if ownLeaseAfter.State != AgentLeaseStateWorking || ownLeaseAfter.SessionID != "sess-dev2-own" {
+		t.Fatalf("recipient's own lease was corrupted: %+v", ownLeaseAfter)
 	}
 
 	// Consult hourly quota (10/hr): dev1 already sent 1 consult to dev2; 9 more succeed, 11th fails.

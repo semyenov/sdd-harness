@@ -116,12 +116,8 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 	}
 
 	if msg.ParentID != "" {
-		var parentTaskID, parentKind, parentRootID, parentAuthor string
-		var parentHop int
-		if err := tx.QueryRow(ctx, `
-			SELECT task_id::text, kind, hop_count, COALESCE(delegation_root_id::text, ''), author_actor_id
-			FROM task_messages WHERE id = $1`, msg.ParentID,
-		).Scan(&parentTaskID, &parentKind, &parentHop, &parentRootID, &parentAuthor); err != nil {
+		var parentTaskID string
+		if err := tx.QueryRow(ctx, `SELECT task_id::text FROM task_messages WHERE id = $1`, msg.ParentID).Scan(&parentTaskID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return TaskMessage{}, false, ErrNotFound
 			}
@@ -130,28 +126,80 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 		if parentTaskID != msg.TaskID {
 			return TaskMessage{}, false, ErrNotFound
 		}
-		if msg.Kind == TaskMessageKindConsult && parentKind == TaskMessageKindConsult {
-			msg.HopCount = parentHop + 1
-			if msg.HopCount > MaxConsultHops {
-				return TaskMessage{}, false, ErrConsultHopLimit
+		if msg.Kind == TaskMessageKindConsult {
+			// Обходим всю цепочку предков по parent_id (даже через промежуточные reply/question/status_note),
+			// чтобы исключить обход max_hops=2 и циклов через не-consult промежуточное сообщение.
+			rows, qErr := tx.Query(ctx, `
+				WITH RECURSIVE anc AS (
+					SELECT id, parent_id, kind, hop_count, COALESCE(delegation_root_id::text, '') AS root_id,
+					       author_actor_id, recipient_actor_id, 1 AS depth
+					FROM task_messages
+					WHERE id = $1
+					UNION ALL
+					SELECT m.id, m.parent_id, m.kind, m.hop_count, COALESCE(m.delegation_root_id::text, '') AS root_id,
+					       m.author_actor_id, m.recipient_actor_id, anc.depth + 1
+					FROM task_messages m
+					JOIN anc ON m.id = anc.parent_id
+					WHERE anc.depth < 64
+				)
+				SELECT id::text, kind, hop_count, root_id, author_actor_id, recipient_actor_id
+				FROM anc`, msg.ParentID)
+			if qErr != nil {
+				return TaskMessage{}, false, qErr
 			}
-			rootID := parentRootID
-			if rootID == "" {
-				rootID = msg.ParentID
+			consultAncestors := 0
+			topConsultID := ""
+			topConsultRoot := ""
+			cycleDetected := false
+			for rows.Next() {
+				var aID, aKind, aRoot, aAuthor, aRecipient string
+				var aHop int
+				if scanErr := rows.Scan(&aID, &aKind, &aHop, &aRoot, &aAuthor, &aRecipient); scanErr != nil {
+					rows.Close()
+					return TaskMessage{}, false, scanErr
+				}
+				if aKind == TaskMessageKindConsult {
+					consultAncestors++
+					topConsultID = aID
+					if aRoot != "" {
+						topConsultRoot = aRoot
+					}
+					if aAuthor == msg.RecipientActorID || aRecipient == msg.RecipientActorID {
+						cycleDetected = true
+					}
+				}
 			}
-			msg.DelegationRootID = rootID
-			var cycleFound bool
-			if err := tx.QueryRow(ctx, `
-				SELECT EXISTS (
-					SELECT 1 FROM task_messages
-					WHERE (id = $1 OR delegation_root_id = $1)
-					  AND author_actor_id = $2
-				)`, rootID, msg.RecipientActorID,
-			).Scan(&cycleFound); err != nil {
+			rows.Close()
+			if err := rows.Err(); err != nil {
 				return TaskMessage{}, false, err
 			}
-			if cycleFound || parentAuthor == msg.RecipientActorID {
-				return TaskMessage{}, false, ErrConsultCycle
+			if consultAncestors > 0 {
+				msg.HopCount = consultAncestors + 1
+				if msg.HopCount > MaxConsultHops {
+					return TaskMessage{}, false, ErrConsultHopLimit
+				}
+				rootID := topConsultRoot
+				if rootID == "" {
+					rootID = topConsultID
+				}
+				msg.DelegationRootID = rootID
+				if cycleDetected {
+					return TaskMessage{}, false, ErrConsultCycle
+				}
+				var chainCycle bool
+				if err := tx.QueryRow(ctx, `
+					SELECT EXISTS (
+						SELECT 1 FROM task_messages
+						WHERE kind = 'consult'
+						  AND (id = $1 OR delegation_root_id = $1)
+						  AND (author_actor_id = $2 OR recipient_actor_id = $2)
+					)`, rootID, msg.RecipientActorID,
+				).Scan(&chainCycle); err != nil {
+					return TaskMessage{}, false, err
+				}
+				if chainCycle {
+					return TaskMessage{}, false, ErrConsultCycle
+				}
 			}
 		}
 	}
@@ -412,7 +460,7 @@ func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter
 func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error) {
 	capability = strings.TrimSpace(capability)
 	reviewerActorID = strings.TrimSpace(reviewerActorID)
-	if capability == "" || reviewerActorID == "" {
+	if !IsValidCapabilityName(capability) || reviewerActorID == "" {
 		return CapabilityMaintainer{}, ErrTaskMessageInput
 	}
 	now := time.Now().UTC()
@@ -437,7 +485,7 @@ func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, re
 
 func (s *PGStore) DeleteCapabilityMaintainer(ctx context.Context, capability string) (bool, error) {
 	capability = strings.TrimSpace(capability)
-	if capability == "" {
+	if !IsValidCapabilityName(capability) {
 		return false, ErrTaskMessageInput
 	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM capability_maintainers WHERE capability = $1`, capability)

@@ -89,11 +89,16 @@ func resolveExecutorFromHeaders(
 			}
 		}
 	}
+	hasNonEmptySession := false
 	firstValidSession := ""
 	for _, raw := range sessionHeaders {
-		if clean := SanitizeAgentSession(raw); clean != "" {
-			firstValidSession = clean
-			break
+		if strings.TrimSpace(raw) != "" {
+			hasNonEmptySession = true
+		}
+		if firstValidSession == "" {
+			if clean := SanitizeAgentSession(raw); clean != "" {
+				firstValidSession = clean
+			}
 		}
 	}
 	if isMCP {
@@ -121,7 +126,7 @@ func resolveExecutorFromHeaders(
 			hasNonHumanExec = true
 		}
 	}
-	if hasNonHumanExec || hasNonEmptyAgent {
+	if hasNonHumanExec || hasNonEmptyAgent || hasNonEmptySession {
 		agent := firstValidAgent
 		if agent == "" {
 			agent = "agent"
@@ -135,7 +140,7 @@ func resolveExecutorFromHeaders(
 	return contracts.ExecutorIdentity{
 		Kind:          contracts.ExecutorHuman,
 		AgentKind:     "cli",
-		ExplicitHuman: hasExplicitHuman && !hasNonEmptyAgent && !hasNonHumanExec,
+		ExplicitHuman: hasExplicitHuman && !hasNonEmptyAgent && !hasNonHumanExec && !hasNonEmptySession,
 	}
 }
 

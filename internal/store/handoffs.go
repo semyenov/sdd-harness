@@ -84,11 +84,30 @@ type AcceptTaskHandoffResult struct {
 // TaskHandoffRepository определяет операции с жизненным циклом task_handoffs для PGStore и MemoryStore.
 type TaskHandoffRepository interface {
 	CreateTaskHandoff(ctx context.Context, h TaskHandoff) (TaskHandoff, bool, error)
+	SetTaskHandoffMessageID(ctx context.Context, handoffID, messageID string) error
 	GetTaskHandoff(ctx context.Context, id string) (TaskHandoff, error)
 	ListTaskHandoffs(ctx context.Context, filter TaskHandoffFilter) ([]TaskHandoff, error)
 	AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoffInput) (AcceptTaskHandoffResult, error)
 	CompleteTaskHandoff(ctx context.Context, id, actingActorID, note string) (TaskHandoff, error)
 	DeclineTaskHandoff(ctx context.Context, id, actingActorID, note string) (TaskHandoff, error)
+}
+
+func handoffIdempotencyMatches(existing, incoming TaskHandoff) bool {
+	if existing.FromActorID != incoming.FromActorID ||
+		existing.ToActorID != incoming.ToActorID ||
+		existing.Capability != incoming.Capability ||
+		existing.WorktreeKey != incoming.WorktreeKey ||
+		existing.TransferLease != incoming.TransferLease ||
+		existing.Summary != incoming.Summary ||
+		len(existing.ContextRefs) != len(incoming.ContextRefs) {
+		return false
+	}
+	for i := range existing.ContextRefs {
+		if existing.ContextRefs[i] != incoming.ContextRefs[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // NormalizeHandoffContextRefs очищает и проверяет список ссылок контекста (относительные пути/идентификаторы).
@@ -158,7 +177,7 @@ func (h *TaskHandoff) Normalize() error {
 
 	h.FromActorID = strings.TrimSpace(h.FromActorID)
 	h.ToActorID = strings.TrimSpace(h.ToActorID)
-	if h.FromActorID == "" || h.ToActorID == "" {
+	if h.FromActorID == "" || h.ToActorID == "" || h.FromActorID == h.ToActorID {
 		return ErrHandoffInput
 	}
 	h.FromExecutorKind = strings.TrimSpace(h.FromExecutorKind)
@@ -176,6 +195,9 @@ func (h *TaskHandoff) Normalize() error {
 		if h.WorktreeKey == "" {
 			return ErrHandoffInput
 		}
+	}
+	if h.TransferLease && h.WorktreeKey == "" {
+		return ErrHandoffInput
 	}
 	h.Status = strings.TrimSpace(h.Status)
 	if h.Status == "" {

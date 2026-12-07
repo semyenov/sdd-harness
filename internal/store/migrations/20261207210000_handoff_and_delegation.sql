@@ -14,6 +14,11 @@ CREATE INDEX IF NOT EXISTS idx_task_messages_delegation_root
     ON task_messages (delegation_root_id, created_at ASC)
     WHERE delegation_root_id IS NOT NULL;
 
+DROP INDEX IF EXISTS idx_action_pages_open_dedup;
+CREATE UNIQUE INDEX idx_action_pages_open_dedup
+    ON action_pages (created_by, task_id, recipient_actor_id, version_ref, requirement_ref, mode)
+    WHERE status = 'open' AND kind <> 'signoff' AND task_id IS NOT NULL AND recipient_actor_id <> '';
+
 CREATE TABLE IF NOT EXISTS task_handoffs (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     task_id            UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -46,7 +51,7 @@ CREATE INDEX IF NOT EXISTS idx_task_handoffs_to_status
     ON task_handoffs (to_actor_id, status, created_at DESC);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_task_handoffs_idempotency
-    ON task_handoffs (task_id, idempotency_key)
+    ON task_handoffs (task_id, from_actor_id, idempotency_key)
     WHERE idempotency_key <> '';
 
 -- +goose Down
@@ -54,6 +59,12 @@ DROP INDEX IF EXISTS idx_task_handoffs_idempotency;
 DROP INDEX IF EXISTS idx_task_handoffs_to_status;
 DROP INDEX IF EXISTS idx_task_handoffs_task_status;
 DROP TABLE IF EXISTS task_handoffs;
+
+DELETE FROM action_pages WHERE kind = 'signoff' AND status = 'open';
+DROP INDEX IF EXISTS idx_action_pages_open_dedup;
+CREATE UNIQUE INDEX idx_action_pages_open_dedup
+    ON action_pages (created_by, task_id, recipient_actor_id, version_ref, requirement_ref, mode)
+    WHERE status = 'open' AND task_id IS NOT NULL AND recipient_actor_id <> '';
 
 DROP INDEX IF EXISTS idx_task_messages_delegation_root;
 ALTER TABLE task_messages DROP COLUMN IF EXISTS delegation_root_id;

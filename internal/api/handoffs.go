@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
@@ -91,6 +92,9 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			}
 			return nil, huma.Error500InternalServerError("lookup task failed")
 		}
+		if !canInitiateTaskHandoff(ctx, deps.Repo, actor, task) {
+			return nil, huma.Error403Forbidden("only task assignee, creator, workflow participant, or admin can initiate handoff")
+		}
 
 		toActorID := strings.TrimSpace(in.Body.ToActorID)
 		capability := strings.TrimSpace(in.Body.Capability)
@@ -100,6 +104,9 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 		if toActorID == "" {
 			return nil, huma.Error422UnprocessableEntity("to_actor_id or resolvable capability maintainer is required")
+		}
+		if toActorID == actor.ID {
+			return nil, huma.Error422UnprocessableEntity("cannot create a self-handoff")
 		}
 		toActor, err := deps.Repo.GetActorByID(ctx, toActorID)
 		if err != nil {
@@ -129,38 +136,8 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				return nil, huma.Error422UnprocessableEntity("invalid worktree_key")
 			}
 		}
-
-		// Сначала создаем связанное сообщение в треде, если ключ идемпотентности еще не использовался.
-		authorKind := store.TaskMessageAuthorHuman
-		if exec.Kind == contracts.ExecutorAgent {
-			authorKind = store.TaskMessageAuthorAgent
-		}
-		msgBody := fmt.Sprintf("**Передача задачи (`handoff`) -> %s**\n\n%s", toActorID, strings.TrimSpace(in.Body.Summary))
-		if worktreeKey != "" {
-			msgBody += fmt.Sprintf("\n\n- Worktree: `%s` (transfer_lease=%v)", worktreeKey, in.Body.TransferLease)
-		}
-		msgIdem := ""
-		if k := strings.TrimSpace(in.Body.IdempotencyKey); k != "" {
-			msgIdem = "handoff:" + k
-		}
-		msg := store.TaskMessage{
-			TaskID:           task.ID,
-			IdempotencyKey:   msgIdem,
-			AuthorActorID:    actor.ID,
-			AuthorKind:       authorKind,
-			AuthorAgent:      agentKind,
-			AuthorSession:    sessionID,
-			RecipientActorID: toActorID,
-			Audience:         store.AudienceTeam,
-			Kind:             store.TaskMessageKindHandoff,
-			Capability:       capability,
-			BodyMarkdown:     msgBody,
-		}
-		postedMsg, _, msgErr := deps.Repo.PostTaskMessage(ctx, msg, nil)
-		if msgErr != nil && !errors.Is(msgErr, store.ErrRateLimited) {
-			if errors.Is(msgErr, store.ErrConflict) {
-				return nil, huma.Error409Conflict("idempotency key conflict")
-			}
+		if in.Body.TransferLease && worktreeKey == "" {
+			return nil, huma.Error422UnprocessableEntity("transfer_lease requires worktree_key")
 		}
 
 		handoff := store.TaskHandoff{
@@ -176,8 +153,10 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			Status:           store.TaskHandoffStatusOpen,
 			Summary:          in.Body.Summary,
 			ContextRefs:      in.Body.ContextRefs,
-			MessageID:        postedMsg.ID,
 			IdempotencyKey:   strings.TrimSpace(in.Body.IdempotencyKey),
+		}
+		if err := handoff.Normalize(); err != nil {
+			return nil, huma.Error422UnprocessableEntity("invalid handoff payload")
 		}
 		created, isNew, err := deps.Repo.CreateTaskHandoff(ctx, handoff)
 		if err != nil {
@@ -194,6 +173,34 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 
 		if isNew {
+			// Создаем связанное сообщение в треде ПОСЛЕ успешной валидации и создания handoff,
+			// используя ограниченный по длине уникальный ключ "handoff:<uuid>" (44 символа <= 128).
+			authorKind := store.TaskMessageAuthorHuman
+			if exec.Kind == contracts.ExecutorAgent {
+				authorKind = store.TaskMessageAuthorAgent
+			}
+			msgBody := fmt.Sprintf("**Передача задачи (`handoff`) -> %s**\n\n%s", toActorID, strings.TrimSpace(created.Summary))
+			if worktreeKey != "" {
+				msgBody += fmt.Sprintf("\n\n- Worktree: `%s` (transfer_lease=%v)", worktreeKey, created.TransferLease)
+			}
+			msg := store.TaskMessage{
+				TaskID:           task.ID,
+				IdempotencyKey:   "handoff:" + created.ID,
+				AuthorActorID:    actor.ID,
+				AuthorKind:       authorKind,
+				AuthorAgent:      agentKind,
+				AuthorSession:    sessionID,
+				RecipientActorID: toActorID,
+				Audience:         store.AudienceTeam,
+				Kind:             store.TaskMessageKindHandoff,
+				Capability:       capability,
+				BodyMarkdown:     msgBody,
+			}
+			if postedMsg, _, msgErr := deps.Repo.PostTaskMessage(ctx, msg, nil); msgErr == nil && postedMsg.ID != "" {
+				if linkErr := deps.Repo.SetTaskHandoffMessageID(ctx, created.ID, postedMsg.ID); linkErr == nil {
+					created.MessageID = postedMsg.ID
+				}
+			}
 			emitHandoffEventAndAudit(ctx, deps.Repo, actor.ID, created, "task_handoff.created")
 		}
 
@@ -447,7 +454,15 @@ func handleHandoffActionHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 	note := strings.TrimSpace(req.PostFormValue("note"))
-	if deps.Scanner != nil && !scanTextClean(deps.Scanner, note) {
+	if utf8.RuneCountInString(note) > 2000 {
+		http.Error(w, "note exceeds 2000 characters", http.StatusUnprocessableEntity)
+		return
+	}
+	if deps.Scanner == nil {
+		http.Error(w, "scanner unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !scanTextClean(deps.Scanner, note) {
 		http.Error(w, "note blocked by scanner", http.StatusUnprocessableEntity)
 		return
 	}
@@ -525,20 +540,46 @@ func handleHandoffActionHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	http.Redirect(w, req, target, http.StatusSeeOther)
 }
 
+func canInitiateTaskHandoff(ctx context.Context, repo store.Repository, actor *store.Actor, task *contracts.Task) bool {
+	if actor == nil || task == nil {
+		return false
+	}
+	if actor.Role == contracts.RoleAdmin || actor.ID == task.AssigneeActorID || actor.ID == task.CreatedBy {
+		return true
+	}
+	if repo == nil {
+		return false
+	}
+	wf, err := repo.ReadWorkflow(ctx, task.ID)
+	if err != nil {
+		return false
+	}
+	if wf.Pending != nil && strings.TrimSpace(wf.Pending.Reviewer) == actor.ID {
+		return true
+	}
+	for _, a := range wf.Assignments {
+		if strings.TrimSpace(a.Assignee) == actor.ID {
+			return true
+		}
+	}
+	return false
+}
+
 func emitHandoffEventAndAudit(ctx context.Context, repo store.Repository, actingActorID string, h store.TaskHandoff, hookEvent string) {
 	if repo == nil {
 		return
 	}
 	payload := map[string]any{
-		"handoff_id":     h.ID,
-		"task_id":        h.TaskID,
-		"status":         h.Status,
-		"from_actor_id":  h.FromActorID,
-		"to_actor_id":    h.ToActorID,
-		"capability":     h.Capability,
-		"worktree_key":   h.WorktreeKey,
-		"transfer_lease": h.TransferLease,
-		"thread_path":    fmt.Sprintf("/t/%s#handoff-%s", h.TaskID, h.ID),
+		"handoff_id":      h.ID,
+		"task_id":         h.TaskID,
+		"status":          h.Status,
+		"acting_actor_id": actingActorID,
+		"from_actor_id":   h.FromActorID,
+		"to_actor_id":     h.ToActorID,
+		"capability":      h.Capability,
+		"worktree_key":    h.WorktreeKey,
+		"transfer_lease":  h.TransferLease,
+		"thread_path":     fmt.Sprintf("/t/%s#handoff-%s", h.TaskID, h.ID),
 	}
 	if h.FromSessionID != "" {
 		payload["from_session_id"] = h.FromSessionID

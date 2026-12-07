@@ -312,4 +312,54 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(inbox2, dResp.ActionPageID) {
 		t.Fatalf("dev-2 /inbox missing draft_answer L2 signoff page: code=%d", code)
 	}
+
+	// Regression: unrelated open question ActionPage on same task/recipient must NOT hijack a new draft_answer signoff page.
+	code, qPageRaw := doJSON(http.MethodPost, "/api/v1/pages", "dev1-tok", agentHeaders, map[string]any{
+		"task_id":            task.ID,
+		"recipient_actor_id": "dev-2",
+		"gate_level":         "L1",
+		"title":              "Open L1 question",
+		"body_markdown":      "Quick question",
+		"mode":               "single",
+		"options":            []map[string]any{{"id": "A", "label": "Yes"}},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("create L1 question page: %d %s", code, string(qPageRaw))
+	}
+	code, d2Raw := doJSON(http.MethodPost, "/api/v1/tasks/"+task.ID+"/messages", "dev1-tok", agentHeaders, map[string]any{
+		"capability":    "action-pages",
+		"kind":          "draft_answer",
+		"body_markdown": "Second independent draft answer",
+	})
+	if code != http.StatusOK {
+		t.Fatalf("second draft_answer failed: %d %s", code, string(d2Raw))
+	}
+	var d2Resp struct {
+		Message      store.TaskMessage `json:"message"`
+		ActionPageID string            `json:"action_page_id"`
+	}
+	_ = json.Unmarshal(d2Raw, &d2Resp)
+	p2, err := repo.GetActionPage(ctx, d2Resp.ActionPageID)
+	if err != nil || p2.Kind != store.ActionPageKindSignoff || p2.ParentMessageID != d2Resp.Message.ID {
+		t.Fatalf("second draft_answer collided with unrelated page: %+v (err=%v)", p2, err)
+	}
+
+	// Regression: unrelated dev-3 cannot hijack task via self-handoff; X-Agent-Session alone triggers agent 403 on MAINTAINERS.
+	code, _ = doJSON(http.MethodPost, "/api/v1/tasks/"+task.ID+"/handoffs", "dev3-tok", humanHeaders, map[string]any{
+		"to_actor_id": "dev-3",
+		"summary":     "hijack attempt",
+	})
+	if code != http.StatusForbidden {
+		t.Fatalf("unrelated dev-3 handoff got %d, want 403", code)
+	}
+	code, _ = doJSON(http.MethodPut, "/api/v1/maintainers/action-pages", "admin-tok", map[string]string{HeaderAgentSession: "sess-only"}, map[string]any{"reviewer_actor_id": "dev-2"})
+	if code != http.StatusForbidden {
+		t.Fatalf("X-Agent-Session alone on PUT maintainers got %d, want 403", code)
+	}
+
+	// Regression: ActionPage CSS prevents sidebar horizontal clipping (.tg-aside grid-template-columns + overflow-x: hidden + .tg-toc wrap).
+	code, _, pageHTML := doHTML(http.MethodGet, "/p/"+dResp.ActionPageID, "cookie-dev2", nil)
+	if code != http.StatusOK || !strings.Contains(pageHTML, "grid-template-columns: minmax(0, 1fr);") || !strings.Contains(pageHTML, "overflow-x: hidden;") {
+		t.Fatalf("GET /p/%s missing sidebar overflow CSS fix (code=%d)", dResp.ActionPageID, code)
+	}
 }

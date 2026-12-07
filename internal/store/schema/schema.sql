@@ -240,7 +240,7 @@ CREATE UNIQUE INDEX idx_action_pages_idempotency
     WHERE idempotency_key <> '';
 CREATE UNIQUE INDEX idx_action_pages_open_dedup
     ON action_pages (created_by, task_id, recipient_actor_id, version_ref, requirement_ref, mode)
-    WHERE status = 'open' AND task_id IS NOT NULL AND recipient_actor_id <> '';
+    WHERE status = 'open' AND kind <> 'signoff' AND task_id IS NOT NULL AND recipient_actor_id <> '';
 CREATE UNIQUE INDEX idx_action_pages_open_target_dedup
     ON action_pages (kind, target_id)
     WHERE status = 'open' AND target_id <> '';
@@ -457,4 +457,4 @@ CREATE TABLE task_handoffs (
 
 CREATE INDEX idx_task_handoffs_task_status ON task_handoffs (task_id, status, created_at DESC);
 CREATE INDEX idx_task_handoffs_to_status ON task_handoffs (to_actor_id, status, created_at DESC);
-CREATE UNIQUE INDEX idx_task_handoffs_idempotency ON task_handoffs (task_id, idempotency_key) WHERE idempotency_key <> '';
+CREATE UNIQUE INDEX idx_task_handoffs_idempotency ON task_handoffs (task_id, from_actor_id, idempotency_key) WHERE idempotency_key <> '';

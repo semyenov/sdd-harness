@@ -34,6 +34,19 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 	if m.taskMessageIdem == nil {
 		m.taskMessageIdem = make(map[string]string)
 	}
+	msg.ContentSHA256 = msg.ComputeContentSHA256()
+
+	if msg.IdempotencyKey != "" {
+		composite := msg.AuthorActorID + "\x00" + msg.IdempotencyKey
+		if existingID, ok := m.taskMessageIdem[composite]; ok {
+			existing := m.taskMessages[existingID]
+			if existing.ContentSHA256 != msg.ContentSHA256 {
+				return TaskMessage{}, false, ErrConflict
+			}
+			return existing, false, nil
+		}
+	}
+
 	if msg.Kind == TaskMessageKindConsult {
 		if msg.RecipientActorID == "" || msg.RecipientActorID == msg.AuthorActorID {
 			return TaskMessage{}, false, ErrConsultSelf
@@ -46,22 +59,55 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 		if !ok || parent.TaskID != msg.TaskID {
 			return TaskMessage{}, false, ErrNotFound
 		}
-		if msg.Kind == TaskMessageKindConsult && parent.Kind == TaskMessageKindConsult {
-			msg.HopCount = parent.HopCount + 1
-			if msg.HopCount > MaxConsultHops {
-				return TaskMessage{}, false, ErrConsultHopLimit
+		if msg.Kind == TaskMessageKindConsult {
+			// Обходим всю цепочку предков по parent_id (включая не-consult сообщения),
+			// чтобы исключить обход max_hops=2 и циклов.
+			consultAncestors := 0
+			topConsultID := ""
+			topConsultRoot := ""
+			cycleDetected := false
+			visited := make(map[string]struct{}, 16)
+			curID := msg.ParentID
+			for steps := 0; curID != "" && steps < 64; steps++ {
+				if _, seen := visited[curID]; seen {
+					break
+				}
+				visited[curID] = struct{}{}
+				anc, exists := m.taskMessages[curID]
+				if !exists {
+					break
+				}
+				if anc.Kind == TaskMessageKindConsult {
+					consultAncestors++
+					topConsultID = anc.ID
+					if anc.DelegationRootID != "" {
+						topConsultRoot = anc.DelegationRootID
+					}
+					if anc.AuthorActorID == msg.RecipientActorID || anc.RecipientActorID == msg.RecipientActorID {
+						cycleDetected = true
+					}
+				}
+				curID = anc.ParentID
 			}
-			rootID := parent.DelegationRootID
-			if rootID == "" {
-				rootID = parent.ID
-			}
-			msg.DelegationRootID = rootID
-			if parent.AuthorActorID == msg.RecipientActorID {
-				return TaskMessage{}, false, ErrConsultCycle
-			}
-			for _, existing := range m.taskMessages {
-				if (existing.ID == rootID || existing.DelegationRootID == rootID) && existing.AuthorActorID == msg.RecipientActorID {
+			if consultAncestors > 0 {
+				msg.HopCount = consultAncestors + 1
+				if msg.HopCount > MaxConsultHops {
+					return TaskMessage{}, false, ErrConsultHopLimit
+				}
+				rootID := topConsultRoot
+				if rootID == "" {
+					rootID = topConsultID
+				}
+				msg.DelegationRootID = rootID
+				if cycleDetected {
 					return TaskMessage{}, false, ErrConsultCycle
+				}
+				for _, existing := range m.taskMessages {
+					if existing.Kind == TaskMessageKindConsult &&
+						(existing.ID == rootID || existing.DelegationRootID == rootID) &&
+						(existing.AuthorActorID == msg.RecipientActorID || existing.RecipientActorID == msg.RecipientActorID) {
+						return TaskMessage{}, false, ErrConsultCycle
+					}
 				}
 			}
 		}
@@ -69,19 +115,6 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 	if msg.ActionPageID != "" {
 		if _, ok := m.actionPages[msg.ActionPageID]; !ok {
 			return TaskMessage{}, false, ErrNotFound
-		}
-	}
-
-	msg.ContentSHA256 = msg.ComputeContentSHA256()
-
-	if msg.IdempotencyKey != "" {
-		composite := msg.AuthorActorID + "\x00" + msg.IdempotencyKey
-		if existingID, ok := m.taskMessageIdem[composite]; ok {
-			existing := m.taskMessages[existingID]
-			if existing.ContentSHA256 != msg.ContentSHA256 {
-				return TaskMessage{}, false, ErrConflict
-			}
-			return existing, false, nil
 		}
 	}
 
@@ -298,7 +331,7 @@ func (m *MemoryStore) canActorViewTaskMessageLocked(actorID string, msg TaskMess
 func (m *MemoryStore) UpsertCapabilityMaintainer(_ context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error) {
 	capability = strings.TrimSpace(capability)
 	reviewerActorID = strings.TrimSpace(reviewerActorID)
-	if capability == "" || reviewerActorID == "" {
+	if !IsValidCapabilityName(capability) || reviewerActorID == "" {
 		return CapabilityMaintainer{}, ErrTaskMessageInput
 	}
 	m.mu.Lock()
@@ -320,7 +353,7 @@ func (m *MemoryStore) UpsertCapabilityMaintainer(_ context.Context, capability, 
 
 func (m *MemoryStore) DeleteCapabilityMaintainer(_ context.Context, capability string) (bool, error) {
 	capability = strings.TrimSpace(capability)
-	if capability == "" {
+	if !IsValidCapabilityName(capability) {
 		return false, ErrTaskMessageInput
 	}
 	m.mu.Lock()

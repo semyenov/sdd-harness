@@ -5,8 +5,10 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func cloneTaskHandoff(h TaskHandoff) TaskHandoff {
@@ -50,10 +52,10 @@ func (m *MemoryStore) CreateTaskHandoff(_ context.Context, h TaskHandoff) (TaskH
 		m.taskHandoffIdem = make(map[string]string)
 	}
 	if h.IdempotencyKey != "" {
-		key := h.TaskID + "\x00" + h.IdempotencyKey
+		key := h.TaskID + "\x00" + h.FromActorID + "\x00" + h.IdempotencyKey
 		if existingID, ok := m.taskHandoffIdem[key]; ok {
 			existing := m.taskHandoffs[existingID]
-			if existing.ToActorID != h.ToActorID || existing.Summary != h.Summary {
+			if !handoffIdempotencyMatches(existing, h) {
 				return TaskHandoff{}, false, ErrConflict
 			}
 			return cloneTaskHandoff(existing), false, nil
@@ -77,9 +79,32 @@ func (m *MemoryStore) CreateTaskHandoff(_ context.Context, h TaskHandoff) (TaskH
 	stored := cloneTaskHandoff(h)
 	m.taskHandoffs[stored.ID] = stored
 	if stored.IdempotencyKey != "" {
-		m.taskHandoffIdem[stored.TaskID+"\x00"+stored.IdempotencyKey] = stored.ID
+		m.taskHandoffIdem[stored.TaskID+"\x00"+stored.FromActorID+"\x00"+stored.IdempotencyKey] = stored.ID
 	}
 	return cloneTaskHandoff(stored), true, nil
+}
+
+func (m *MemoryStore) SetTaskHandoffMessageID(_ context.Context, handoffID, messageID string) error {
+	parsedH, err := uuid.Parse(strings.TrimSpace(handoffID))
+	if err != nil {
+		return ErrHandoffInput
+	}
+	parsedM, err := uuid.Parse(strings.TrimSpace(messageID))
+	if err != nil {
+		return ErrHandoffInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h, ok := m.taskHandoffs[parsedH.String()]
+	if !ok {
+		return ErrNotFound
+	}
+	if _, ok := m.taskMessages[parsedM.String()]; !ok {
+		return ErrNotFound
+	}
+	h.MessageID = parsedM.String()
+	m.taskHandoffs[parsedH.String()] = h
+	return nil
 }
 
 func (m *MemoryStore) GetTaskHandoff(_ context.Context, id string) (TaskHandoff, error) {
@@ -157,6 +182,9 @@ func (m *MemoryStore) AcceptTaskHandoff(_ context.Context, input AcceptTaskHando
 		return AcceptTaskHandoffResult{}, ErrHandoffInput
 	}
 	note := strings.TrimSpace(input.Note)
+	if utf8.RuneCountInString(note) > 2000 {
+		return AcceptTaskHandoffResult{}, ErrHandoffInput
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -194,25 +222,33 @@ func (m *MemoryStore) AcceptTaskHandoff(_ context.Context, input AcceptTaskHando
 	var res AcceptTaskHandoffResult
 	if h.TransferLease && h.WorktreeKey != "" {
 		if lease, exists := m.agentLeases[h.WorktreeKey]; exists {
-			activeThirdParty := lease.IsActive(now) &&
+			isActive := lease.IsActive(now)
+			activeThirdParty := isActive &&
 				lease.ActorID != h.FromActorID &&
 				lease.ActorID != h.ToActorID &&
 				!input.CallerIsAdmin
-			if activeThirdParty {
+			cleanSession := contracts.SanitizeAgentSession(input.SessionID)
+			cleanAgent := contracts.SanitizeAgentKind(input.AgentKind)
+			switch {
+			case activeThirdParty:
 				res.LeaseTransferSkipped = true
-			} else if strings.TrimSpace(input.SessionID) != "" {
+			case cleanSession != "" && actingActorID == h.ToActorID:
 				ttl := ClampAgentLeaseTTL(input.LeaseTTL)
 				lease.ActorID = h.ToActorID
-				lease.AgentKind = strings.TrimSpace(input.AgentKind)
-				lease.SessionID = strings.TrimSpace(input.SessionID)
+				lease.TaskID = h.TaskID
+				lease.AgentKind = cleanAgent
+				lease.SessionID = cleanSession
 				lease.State = AgentLeaseStateWorking
+				lease.WaitingPageID = ""
+				lease.ConflictSummary = ""
 				lease.HeartbeatAt = now
 				lease.ExpiresAt = now.Add(ttl)
 				lease.UpdatedAt = now
 				m.agentLeases[h.WorktreeKey] = lease
 				res.LeaseTransferred = true
-			} else {
+			case isActive && (lease.ActorID == h.FromActorID || (input.CallerIsAdmin && lease.ActorID != h.ToActorID)):
 				lease.State = AgentLeaseStateReleased
+				lease.WaitingPageID = ""
 				lease.ExpiresAt = now
 				lease.UpdatedAt = now
 				m.agentLeases[h.WorktreeKey] = lease
@@ -236,6 +272,9 @@ func (m *MemoryStore) CompleteTaskHandoff(_ context.Context, id, actingActorID, 
 		return TaskHandoff{}, ErrHandoffInput
 	}
 	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > 2000 {
+		return TaskHandoff{}, ErrHandoffInput
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -271,6 +310,9 @@ func (m *MemoryStore) DeclineTaskHandoff(_ context.Context, id, actingActorID, n
 		return TaskHandoff{}, ErrHandoffInput
 	}
 	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > 2000 {
+		return TaskHandoff{}, ErrHandoffInput
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

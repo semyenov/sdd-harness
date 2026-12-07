@@ -28,6 +28,7 @@ type WaveNodeReport struct {
 	DependsOn           []string `json:"depends_on,omitempty"`
 	BlockedBy           []string `json:"blocked_by,omitempty"`
 	MissingDependencies []string `json:"missing_dependencies,omitempty"`
+	ParseError          string   `json:"parse_error,omitempty"`
 	Ready               bool     `json:"ready"`
 }
 
@@ -54,15 +55,14 @@ var (
 // ParseProposalWaveMetadata разбирает опциональный YAML frontmatter в начале proposal.md.
 // Если frontmatter отсутствует, возвращает hasMetadata=false и err=nil.
 func ParseProposalWaveMetadata(markdown string) (WaveMetadata, bool, error) {
-	normalized := strings.ReplaceAll(markdown, "\r\n", "\n")
-	if !strings.HasPrefix(normalized, "---\n") && normalized != "---" {
+	normalized := strings.TrimPrefix(strings.ReplaceAll(markdown, "\r\n", "\n"), "\uFEFF")
+	allLines := strings.Split(normalized, "\n")
+	if len(allLines) == 0 || strings.TrimSpace(allLines[0]) != "---" {
 		return WaveMetadata{}, false, nil
 	}
-	rest := strings.TrimPrefix(normalized, "---\n")
-	lines := strings.Split(rest, "\n")
 	endIdx := -1
-	for i, line := range lines {
-		if strings.TrimSpace(line) == "---" {
+	for i := 1; i < len(allLines); i++ {
+		if strings.TrimSpace(allLines[i]) == "---" {
 			endIdx = i
 			break
 		}
@@ -70,7 +70,7 @@ func ParseProposalWaveMetadata(markdown string) (WaveMetadata, bool, error) {
 	if endIdx < 0 {
 		return WaveMetadata{}, true, fmt.Errorf("unterminated YAML frontmatter in proposal.md (missing closing ---)")
 	}
-	fmLines := lines[:endIdx]
+	fmLines := allLines[1:endIdx]
 	var meta WaveMetadata
 	currentList := ""
 	for lineNo, rawLine := range fmLines {
@@ -78,9 +78,12 @@ func ParseProposalWaveMetadata(markdown string) (WaveMetadata, bool, error) {
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
-		if strings.HasPrefix(trimmed, "- ") || trimmed == "-" {
+		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "-\t") || trimmed == "-" {
 			if currentList == "" {
 				return WaveMetadata{}, true, fmt.Errorf("frontmatter line %d: list item outside owned_paths/depends_on", lineNo+2)
+			}
+			if currentList == "_ignored" {
+				continue
 			}
 			val := parseFrontmatterScalar(strings.TrimPrefix(trimmed, "-"))
 			if val == "" {
@@ -99,7 +102,7 @@ func ParseProposalWaveMetadata(markdown string) (WaveMetadata, bool, error) {
 			return WaveMetadata{}, true, fmt.Errorf("frontmatter line %d: invalid key:value syntax", lineNo+2)
 		}
 		key := strings.TrimSpace(trimmed[:colon])
-		valRaw := strings.TrimSpace(trimmed[colon+1:])
+		valRaw := stripYAMLInlineComment(strings.TrimSpace(trimmed[colon+1:]))
 		currentList = ""
 		switch key {
 		case "wave":
@@ -127,28 +130,49 @@ func ParseProposalWaveMetadata(markdown string) (WaveMetadata, bool, error) {
 				meta.DependsOn = append(meta.DependsOn, items...)
 			}
 		default:
-			// Неизвестные ключи frontmatter игнорируются для совместимости с внешними инструментами.
+			if valRaw == "" {
+				currentList = "_ignored"
+			}
 		}
 	}
 	return meta, true, nil
 }
 
+func stripYAMLInlineComment(raw string) string {
+	var inSingle, inDouble bool
+	for i := 0; i < len(raw); i++ {
+		ch := raw[i]
+		switch ch {
+		case '\'':
+			if !inDouble {
+				inSingle = !inSingle
+			}
+		case '"':
+			if !inSingle && (i == 0 || raw[i-1] != '\\') {
+				inDouble = !inDouble
+			}
+		case '#':
+			if !inSingle && !inDouble && (i == 0 || raw[i-1] == ' ' || raw[i-1] == '\t') {
+				return strings.TrimSpace(raw[:i])
+			}
+		}
+	}
+	return strings.TrimSpace(raw)
+}
+
 func parseFrontmatterScalar(raw string) string {
-	s := strings.TrimSpace(raw)
+	s := stripYAMLInlineComment(strings.TrimSpace(raw))
 	if s == "" {
 		return ""
 	}
 	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
 		return strings.TrimSpace(s[1 : len(s)-1])
 	}
-	if idx := strings.Index(s, " #"); idx >= 0 {
-		s = strings.TrimSpace(s[:idx])
-	}
 	return s
 }
 
 func parseFrontmatterInlineList(raw string) ([]string, error) {
-	s := strings.TrimSpace(raw)
+	s := stripYAMLInlineComment(strings.TrimSpace(raw))
 	if !strings.HasPrefix(s, "[") || !strings.HasSuffix(s, "]") {
 		return nil, fmt.Errorf("expected inline list [...] or block list")
 	}
@@ -175,7 +199,7 @@ func ValidateWaveMetadata(relPath, changeName string, meta WaveMetadata) []Issue
 		if !isSafeWaveOwnedPath(p) {
 			issues = append(issues, Issue{
 				Path:    relPath,
-				Message: fmt.Sprintf("invalid owned_paths entry %q (must be a clean relative path or glob)", p),
+				Message: fmt.Sprintf("invalid owned_paths entry %q (must be a clean relative path or valid glob)", p),
 			})
 		}
 	}
@@ -224,6 +248,11 @@ func isSafeWaveOwnedPath(raw string) bool {
 		if seg == ".." {
 			return false
 		}
+		if seg != "" && seg != "**" {
+			if _, err := path.Match(seg, ""); err != nil {
+				return false
+			}
+		}
 	}
 	return true
 }
@@ -256,6 +285,7 @@ func AnalyzeActiveWaves(repoRoot string) (WavePlanReport, error) {
 
 	activeNames := make([]string, 0, len(entries))
 	metaByChange := make(map[string]WaveMetadata)
+	parseErrByChange := make(map[string]string)
 	activeSet := make(map[string]struct{})
 	for _, e := range entries {
 		if !e.IsDir() || e.Name() == "archive" || strings.HasPrefix(e.Name(), ".") {
@@ -266,27 +296,31 @@ func AnalyzeActiveWaves(repoRoot string) (WavePlanReport, error) {
 		activeSet[name] = struct{}{}
 		proposalPath := filepath.Join(changesDir, name, "proposal.md")
 		if raw, rErr := os.ReadFile(proposalPath); rErr == nil {
-			if meta, hasMeta, pErr := ParseProposalWaveMetadata(string(raw)); pErr == nil && hasMeta {
+			meta, hasMeta, pErr := ParseProposalWaveMetadata(string(raw))
+			if pErr != nil {
+				parseErrByChange[name] = pErr.Error()
+			} else if hasMeta {
 				metaByChange[name] = meta
 			}
 		}
 	}
 	sort.Strings(activeNames)
 
-	// Строим граф активных зависимостей и ищем циклы.
+	// Строим граф активных зависимостей (активные имеют приоритет над архивными при совпадении slug).
 	activeDeps := make(map[string][]string, len(activeNames))
 	nodes := make([]WaveNodeReport, 0, len(activeNames))
 	for _, name := range activeNames {
 		meta := metaByChange[name]
+		parseErr := parseErrByChange[name]
 		var blockedBy []string
 		var missing []string
 		for _, dep := range meta.DependsOn {
-			if _, ok := archived[dep]; ok {
-				continue
-			}
 			if _, ok := activeSet[dep]; ok {
 				blockedBy = append(blockedBy, dep)
 				activeDeps[name] = append(activeDeps[name], dep)
+				continue
+			}
+			if _, ok := archived[dep]; ok {
 				continue
 			}
 			missing = append(missing, dep)
@@ -300,7 +334,8 @@ func AnalyzeActiveWaves(repoRoot string) (WavePlanReport, error) {
 			DependsOn:           append([]string(nil), meta.DependsOn...),
 			BlockedBy:           blockedBy,
 			MissingDependencies: missing,
-			Ready:               len(blockedBy) == 0 && len(missing) == 0,
+			ParseError:          parseErr,
+			Ready:               parseErr == "" && len(blockedBy) == 0 && len(missing) == 0,
 		})
 	}
 
@@ -405,50 +440,170 @@ func detectWaveCycles(nodes []string, adj map[string][]string) [][]string {
 	return cycles
 }
 
-// wavePathsOverlap проверяет, пересекаются ли два шаблона/префикса owned_paths.
+func normalizeWavePattern(raw string) ([]string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, false
+	}
+	isDir := strings.HasSuffix(s, "/")
+	cleaned := path.Clean(s)
+	if cleaned == "." || cleaned == "" {
+		return nil, false
+	}
+	segs := strings.Split(cleaned, "/")
+	if isDir {
+		segs = append(segs, "**")
+	}
+	return segs, true
+}
+
+// wavePathsOverlap проверяет посегментное пересечение двух путей/glob-шаблонов owned_paths
+// (поддерживает точные пути, каталоги с завершающим "/", "**" и одиночные сегменты с *, ?, [...]).
 func wavePathsOverlap(a, b string) bool {
-	na := strings.TrimPrefix(strings.TrimSpace(a), "./")
-	nb := strings.TrimPrefix(strings.TrimSpace(b), "./")
-	if na == "" || nb == "" {
+	segsA, okA := normalizeWavePattern(a)
+	segsB, okB := normalizeWavePattern(b)
+	if !okA || !okB {
 		return false
 	}
-	if na == nb {
-		return true
-	}
-	if isDirPrefixOverlap(na, nb) || isDirPrefixOverlap(nb, na) {
-		return true
-	}
-	if matched, _ := path.Match(na, nb); matched {
-		return true
-	}
-	if matched, _ := path.Match(nb, na); matched {
-		return true
-	}
-	// Сравниваем статические префиксы до первого wildcard, если один шаблон целиком лежит под каталогом другого.
-	pa := staticPathPrefix(na)
-	pb := staticPathPrefix(nb)
-	if pa != "" && pb != "" && (strings.HasPrefix(na, pb) || strings.HasPrefix(nb, pa)) {
-		if strings.HasSuffix(pa, "/") && strings.HasPrefix(nb, pa) {
-			return true
+	memo := make(map[[2]int]bool)
+	var match func(i, j int) bool
+	match = func(i, j int) bool {
+		key := [2]int{i, j}
+		if v, ok := memo[key]; ok {
+			return v
 		}
-		if strings.HasSuffix(pb, "/") && strings.HasPrefix(na, pb) {
+		var res bool
+		switch {
+		case i == len(segsA) && j == len(segsB):
+			res = true
+		case i < len(segsA) && segsA[i] == "**":
+			res = match(i+1, j) || (j < len(segsB) && match(i, j+1))
+		case j < len(segsB) && segsB[j] == "**":
+			res = match(i, j+1) || (i < len(segsA) && match(i+1, j))
+		case i == len(segsA) || j == len(segsB):
+			// Точный префикс каталога без завершающего "/" пересекается с подфайлами (например internal/api vs internal/api/x.go),
+			// но только если последним сегментом был буквальный каталог без wildcard.
+			if i == len(segsA) && len(segsA) > 0 && !hasGlobMeta(segsA[len(segsA)-1]) && !strings.Contains(segsA[len(segsA)-1], ".") {
+				res = true
+			} else if j == len(segsB) && len(segsB) > 0 && !hasGlobMeta(segsB[len(segsB)-1]) && !strings.Contains(segsB[len(segsB)-1], ".") {
+				res = true
+			} else {
+				res = false
+			}
+		default:
+			res = globSegmentsIntersect(segsA[i], segsB[j]) && match(i+1, j+1)
+		}
+		memo[key] = res
+		return res
+	}
+	return match(0, 0)
+}
+
+func hasGlobMeta(seg string) bool {
+	return strings.ContainsAny(seg, "*?[")
+}
+
+// globSegmentsIntersect проверяет, существует ли хотя бы одна строка сегмента, удовлетворяющая обоим glob-шаблонам.
+func globSegmentsIntersect(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if !hasGlobMeta(a) && !hasGlobMeta(b) {
+		return false
+	}
+	if !hasGlobMeta(b) {
+		ok, _ := path.Match(a, b)
+		return ok
+	}
+	if !hasGlobMeta(a) {
+		ok, _ := path.Match(b, a)
+		return ok
+	}
+	// Оба шаблона содержат wildcard: решаем пересечение через DP по двум паттернам (NFA product).
+	ra := []rune(a)
+	rb := []rune(b)
+	type st struct{ i, j int }
+	memo := make(map[st]bool)
+	var dp func(i, j int) bool
+	dp = func(i, j int) bool {
+		k := st{i, j}
+		if v, ok := memo[k]; ok {
+			return v
+		}
+		var res bool
+		switch {
+		case i == len(ra) && j == len(rb):
+			res = true
+		case i < len(ra) && ra[i] == '*':
+			res = dp(i+1, j) || (j < len(rb) && dp(i, j+1))
+		case j < len(rb) && rb[j] == '*':
+			res = dp(i, j+1) || (i < len(ra) && dp(i+1, j))
+		case i == len(ra) || j == len(rb):
+			res = false
+		default:
+			tokA, nextI := parseGlobAtom(ra, i)
+			tokB, nextJ := parseGlobAtom(rb, j)
+			res = globAtomsIntersect(tokA, tokB) && dp(nextI, nextJ)
+		}
+		memo[k] = res
+		return res
+	}
+	return dp(0, 0)
+}
+
+type globAtom struct {
+	any     bool
+	literal rune
+	class   string
+}
+
+func parseGlobAtom(r []rune, i int) (globAtom, int) {
+	if r[i] == '?' {
+		return globAtom{any: true}, i + 1
+	}
+	if r[i] == '[' {
+		end := i + 1
+		if end < len(r) && (r[end] == '^' || r[end] == '!') {
+			end++
+		}
+		if end < len(r) && r[end] == ']' {
+			end++
+		}
+		for end < len(r) && r[end] != ']' {
+			end++
+		}
+		if end < len(r) {
+			return globAtom{class: string(r[i : end+1])}, end + 1
+		}
+	}
+	return globAtom{literal: r[i]}, i + 1
+}
+
+func globAtomsIntersect(a, b globAtom) bool {
+	if a.any || b.any {
+		return true
+	}
+	if a.class == "" && b.class == "" {
+		return a.literal == b.literal
+	}
+	if a.class != "" && b.class == "" {
+		ok, _ := path.Match(a.class, string(b.literal))
+		return ok
+	}
+	if b.class != "" && a.class == "" {
+		ok, _ := path.Match(b.class, string(a.literal))
+		return ok
+	}
+	// Оба -- символьные классы: проверяем пересечение по печатному ASCII.
+	for c := rune(32); c <= 126; c++ {
+		if c == '/' {
+			continue
+		}
+		okA, _ := path.Match(a.class, string(c))
+		okB, _ := path.Match(b.class, string(c))
+		if okA && okB {
 			return true
 		}
 	}
 	return false
-}
-
-func isDirPrefixOverlap(prefix, candidate string) bool {
-	if strings.HasSuffix(prefix, "/") {
-		return strings.HasPrefix(candidate, prefix) || candidate+"/" == prefix
-	}
-	return strings.HasPrefix(candidate, prefix+"/")
-}
-
-func staticPathPrefix(pattern string) string {
-	idx := strings.IndexAny(pattern, "*?[")
-	if idx < 0 {
-		return pattern
-	}
-	return pattern[:idx]
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -85,6 +86,23 @@ type CapabilityMaintainer struct {
 	Capability      string    `json:"capability"`
 	ReviewerActorID string    `json:"reviewer_actor_id"`
 	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// IsValidCapabilityName проверяет безопасность и длину имени capability для MAINTAINERS и REST/HTML-маршрутов.
+func IsValidCapabilityName(raw string) bool {
+	capName := strings.TrimSpace(raw)
+	if capName == "" || utf8.RuneCountInString(capName) > 128 {
+		return false
+	}
+	if strings.Contains(capName, "/") || strings.Contains(capName, "\\") || strings.Contains(capName, "..") {
+		return false
+	}
+	for _, r := range capName {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
 }
 
 type canonicalTaskMessageSnapshot struct {

@@ -96,7 +96,7 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		}
 	}
 
-	if page.TaskID != "" && page.RecipientActorID != "" {
+	if page.Kind != ActionPageKindSignoff && page.TaskID != "" && page.RecipientActorID != "" {
 		existing, err := s.findOpenActionPageByDedup(ctx, page.CreatedBy, page.TaskID, page.RecipientActorID, page.VersionRef, page.RequirementRef, page.Mode)
 		if err == nil {
 			return existing, false, nil
@@ -139,7 +139,7 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 						return existing, false, nil
 					}
 				}
-				if page.TaskID != "" && page.RecipientActorID != "" {
+				if page.Kind != ActionPageKindSignoff && page.TaskID != "" && page.RecipientActorID != "" {
 					existing, lookupErr := s.findOpenActionPageByDedup(ctx, page.CreatedBy, page.TaskID, page.RecipientActorID, page.VersionRef, page.RequirementRef, page.Mode)
 					if lookupErr == nil {
 						return existing, false, nil
@@ -174,6 +174,7 @@ func (s *PGStore) findOpenActionPageByTarget(ctx context.Context, kind, targetID
 func (s *PGStore) findOpenActionPageByDedup(ctx context.Context, createdBy, taskID, recipient, versionRef, reqRef, mode string) (ActionPage, error) {
 	row := s.pool.QueryRow(ctx, actionPageSelectColumns+`
 		WHERE status = 'open'
+		  AND kind <> 'signoff'
 		  AND created_by = $1
 		  AND task_id = $2
 		  AND recipient_actor_id = $3

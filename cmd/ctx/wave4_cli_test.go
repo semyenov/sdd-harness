@@ -80,6 +80,7 @@ func TestWave4MaintainersHandoffAndDraftAnswerCLI(t *testing.T) {
 		"agent", "handoff", "create",
 		"--task", taskID,
 		"--capability", "action-pages",
+		"--worktree", "repo/feat-wave4",
 		"--summary", "Take over review",
 		"--transfer-lease",
 	}, nil, &out, &errOut); err != nil {
@@ -87,6 +88,25 @@ func TestWave4MaintainersHandoffAndDraftAnswerCLI(t *testing.T) {
 	}
 	if lastHandoffCreate["capability"] != "action-pages" || lastHandoffCreate["transfer_lease"] != true {
 		t.Fatalf("unexpected handoff create payload: %+v", lastHandoffCreate)
+	}
+	// --transfer-lease without --worktree must fail client-side validation.
+	out.Reset()
+	errOut.Reset()
+	if err := runCLI([]string{
+		"--url", srv.URL, "--token", "tok",
+		"agent", "handoff", "create",
+		"--task", taskID,
+		"--to", "dev-2",
+		"--summary", "Missing worktree",
+		"--transfer-lease",
+	}, nil, &out, &errOut); err == nil {
+		t.Fatalf("expected error for --transfer-lease without --worktree")
+	}
+	// Invalid --task UUID on handoff list must fail.
+	out.Reset()
+	errOut.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "handoff", "list", "--task", "not-a-uuid"}, nil, &out, &errOut); err == nil {
+		t.Fatalf("expected error for invalid --task UUID on handoff list")
 	}
 	out.Reset()
 	errOut.Reset()

@@ -1186,7 +1186,6 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			UpdatedAt:        s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
-	actorNames := loadActorNames(req.Context(), deps.Repo)
 	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
 	maintRows := make([]maintainerRowView, 0, len(maintRecs))
 	for _, rec := range maintRecs {

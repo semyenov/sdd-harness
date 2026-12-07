@@ -113,4 +113,22 @@ depends_on:
 	if len(badIssues) < 2 {
 		t.Fatalf("expected at least 2 validation issues for bad-wave, got %v", badIssues)
 	}
+
+	// Regression checks for glob intersection precision & YAML edge cases.
+	if wavePathsOverlap("internal/api/*.go", "internal/api/templates/specs.html") {
+		t.Fatalf("false positive: internal/api/*.go must NOT overlap internal/api/templates/specs.html")
+	}
+	if wavePathsOverlap("internal/api/*.go", "internal/api/foo.sql") {
+		t.Fatalf("false positive: internal/api/*.go must NOT overlap internal/api/foo.sql")
+	}
+	if !wavePathsOverlap("internal/store/handoffs*.go", "internal/store/handoffs_*") {
+		t.Fatalf("false negative: internal/store/handoffs*.go MUST overlap internal/store/handoffs_*")
+	}
+	if !wavePathsOverlap("a/foo*.go", "a/f*bar.go") {
+		t.Fatalf("false negative: a/foo*.go MUST overlap a/f*bar.go")
+	}
+	metaBOM, hasBOM, err := ParseProposalWaveMetadata("\uFEFF---  \nwave: 2 # comment\nowned_paths: # inline comment\n  -\t\"internal/api/\" # trailing\ntags:\n  - ignored-item\n---\n# Title\n")
+	if err != nil || !hasBOM || metaBOM.Wave != 2 || len(metaBOM.OwnedPaths) != 1 || metaBOM.OwnedPaths[0] != "internal/api/" {
+		t.Fatalf("unexpected BOM/comment frontmatter parse: meta=%+v has=%v err=%v", metaBOM, hasBOM, err)
+	}
 }

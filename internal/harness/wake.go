@@ -473,6 +473,8 @@ func buildWakeSignal(ev contracts.Event) WakeSignal {
 		sig.Hint = fmt.Sprintf("Action page %s answered; run `ctx agent page get --id %s` to read response and continue.", sig.EntityID, sig.EntityID)
 	case contracts.EventTaskMessagePosted:
 		sig.Hint = fmt.Sprintf("New task mail on task %s; run `ctx agent mail thread --task-id %s` to read and respond.", sig.TaskID, sig.TaskID)
+	case contracts.EventTaskHandoffUpdated:
+		sig.Hint = fmt.Sprintf("Task handoff %s updated on task %s; run `ctx agent handoff list --task %s` to inspect.", sig.EntityID, sig.TaskID, sig.TaskID)
 	case contracts.EventWorkflowDecisionRecorded:
 		sig.Hint = fmt.Sprintf("Workflow decision recorded on task %s; run `ctx agent brief --dir .` to continue.", sig.EntityID)
 	default:

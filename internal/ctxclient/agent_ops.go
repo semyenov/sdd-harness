@@ -702,14 +702,28 @@ func preflightFinishMergeTarget(ctx context.Context, absDir, knownBranch string)
 	if mainRoot == absDir {
 		return nil, errors.New("флаг --merge предназначен для связанного worktree ветки фичи, а не для основного worktree")
 	}
-	mainBranch, err := GitCurrentBranch(ctx, mainRoot)
-	if err != nil || (mainBranch != "main" && mainBranch != "master") {
-		return nil, fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась main или master)", mainRoot, mainBranch)
-	}
-	if dirtyMain, err := GitStatus(ctx, mainRoot); err != nil {
+	// Проверяем состояние mainRoot под короткой блокировкой sdd-merge.lock, чтобы параллельный
+	// finish --merge из другого worktree не воспринимался как незакоммиченная грязь в main.
+	var mainBranch string
+	if err := func() error {
+		lk, lockErr := AcquireRepoMergeLock(ctx, mainRoot, branch, DefaultMergeLockTimeout)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() { _ = lk.Release() }()
+		var bErr error
+		mainBranch, bErr = GitCurrentBranch(ctx, mainRoot)
+		if bErr != nil || (mainBranch != "main" && mainBranch != "master") {
+			return fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась main или master)", mainRoot, mainBranch)
+		}
+		if dirtyMain, err := GitStatus(ctx, mainRoot); err != nil {
+			return err
+		} else if realDirtyMain := filterUntrackedHarnessDirs(dirtyMain); len(realDirtyMain) > 0 {
+			return fmt.Errorf("основной worktree %s содержит незакоммиченные изменения (%d); очистите его перед слиянием", mainRoot, len(realDirtyMain))
+		}
+		return nil
+	}(); err != nil {
 		return nil, err
-	} else if realDirtyMain := filterUntrackedHarnessDirs(dirtyMain); len(realDirtyMain) > 0 {
-		return nil, fmt.Errorf("основной worktree %s содержит незакоммиченные изменения (%d); очистите его перед слиянием", mainRoot, len(realDirtyMain))
 	}
 	return &finishMergeTarget{
 		branch:     branch,

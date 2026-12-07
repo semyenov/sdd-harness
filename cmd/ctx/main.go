@@ -257,7 +257,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			fmt.Fprintf(cli.stdout(), "План волн (%d):\n", len(summary.WavePlan.Waves))
 			for _, w := range summary.WavePlan.Waves {
 				state := "ready"
-				if len(w.BlockedBy) > 0 {
+				if w.ParseError != "" {
+					state = "frontmatter_error=" + w.ParseError
+				} else if len(w.BlockedBy) > 0 {
 					state = "blocked_by=" + strings.Join(w.BlockedBy, ",")
 				} else if len(w.MissingDependencies) > 0 {
 					state = "missing_deps=" + strings.Join(w.MissingDependencies, ",")
