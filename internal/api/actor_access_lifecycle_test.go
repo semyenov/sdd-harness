@@ -639,6 +639,23 @@ func TestTeamPageSSRDirectoryCSRFAndOneTimeToken(t *testing.T) {
 	if !strings.Contains(htmlReload, "QA UI") {
 		t.Fatalf("reloaded /team missing newly created actor QA UI")
 	}
+	for _, want := range []string{
+		`class="tg-team-table"`,
+		`class="tg-team-avatar`,
+		`class="tg-team-menu"`,
+		`<details class="tg-team-add"`,
+		`data-copy-text="admin"`,
+		`data-role="admin">Админ<`,
+		`data-role="member">Участник<`,
+		`disabled title="Нельзя деактивировать последнего активного администратора"`,
+	} {
+		if !strings.Contains(htmlReload, want) {
+			t.Fatalf("reloaded admin /team missing editorial markup %q", want)
+		}
+	}
+	if strings.Contains(htmlReload, `class="tg-maint-table"`) {
+		t.Fatalf("reloaded /team must not reuse old tg-maint-table layout")
+	}
 	if strings.Contains(htmlReload, createdTok) || strings.Contains(htmlReload, store.HashToken(createdTok)) || strings.Contains(htmlReload, `id="one-time-token-banner"`) {
 		t.Fatalf("reloaded /team must never re-display one-time token or hash")
 	}

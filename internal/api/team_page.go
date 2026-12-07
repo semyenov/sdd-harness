@@ -7,22 +7,27 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 type teamActorRowView struct {
-	ID             string
-	Name           string
-	Role           string
-	Active         bool
-	CreatedAt      string
-	IsSelf         bool
-	RoleAction     string
-	DeactAction    string
-	ActivateAction string
-	RotateAction   string
+	ID                string
+	Name              string
+	Initials          string
+	Role              string
+	RoleLabel         string
+	Active            bool
+	CreatedAt         string
+	CreatedDate       string
+	IsSelf            bool
+	IsLastActiveAdmin bool
+	RoleAction        string
+	DeactAction       string
+	ActivateAction    string
+	RotateAction      string
 }
 
 type teamPageView struct {
@@ -34,6 +39,7 @@ type teamPageView struct {
 	ActiveCount        int
 	InactiveCount      int
 	AdminCount         int
+	OpenCreateForm     bool
 	OneTimeToken       string
 	OneTimeActorID     string
 	OneTimeActorName   string
@@ -45,6 +51,7 @@ type teamPageView struct {
 }
 
 type teamPageFlash struct {
+	OpenCreateForm     bool
 	OneTimeToken       string
 	OneTimeActorID     string
 	OneTimeActorName   string
@@ -140,7 +147,10 @@ func handlePostTeamCreateActorHTML(w http.ResponseWriter, req *http.Request, dep
 
 	created, rawToken, status, msg := createActorCore(webCtx, deps, res.Actor, id, name, role)
 	if status != http.StatusCreated {
-		renderTeamPage(w, req, deps, res, status, teamPageFlash{ErrorMessage: localizeActorLifecycleError(status, msg)})
+		renderTeamPage(w, req, deps, res, status, teamPageFlash{
+			OpenCreateForm: true,
+			ErrorMessage:   localizeActorLifecycleError(status, msg),
+		})
 		return
 	}
 	// Рендерим одноразовый токен строго в немедленном POST-ответе без редиректа и кэширования.
@@ -249,26 +259,35 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 		} else {
 			inactiveCount++
 		}
+	}
+	for _, a := range actors {
 		name := strings.TrimSpace(a.Name)
 		if name == "" {
 			name = a.ID
 		}
 		createdAt := ""
+		createdDate := ""
 		if !a.CreatedAt.IsZero() {
-			createdAt = a.CreatedAt.UTC().Format("2006-01-02 15:04 UTC")
+			utc := a.CreatedAt.UTC()
+			createdAt = utc.Format("2006-01-02 15:04 UTC")
+			createdDate = utc.Format("2006-01-02")
 		}
 		escapedID := url.PathEscape(a.ID)
 		rows = append(rows, teamActorRowView{
-			ID:             a.ID,
-			Name:           name,
-			Role:           string(a.Role),
-			Active:         a.Active,
-			CreatedAt:      createdAt,
-			IsSelf:         a.ID == res.Actor.ID,
-			RoleAction:     "/team/actors/" + escapedID + "/role",
-			DeactAction:    "/team/actors/" + escapedID + "/deactivate",
-			ActivateAction: "/team/actors/" + escapedID + "/activate",
-			RotateAction:   "/team/actors/" + escapedID + "/rotate-token",
+			ID:                a.ID,
+			Name:              name,
+			Initials:          teamActorInitials(name, a.ID),
+			Role:              string(a.Role),
+			RoleLabel:         teamRoleLabel(a.Role),
+			Active:            a.Active,
+			CreatedAt:         createdAt,
+			CreatedDate:       createdDate,
+			IsSelf:            a.ID == res.Actor.ID,
+			IsLastActiveAdmin: a.Active && a.Role == contracts.RoleAdmin && adminCount == 1,
+			RoleAction:        "/team/actors/" + escapedID + "/role",
+			DeactAction:       "/team/actors/" + escapedID + "/deactivate",
+			ActivateAction:    "/team/actors/" + escapedID + "/activate",
+			RotateAction:      "/team/actors/" + escapedID + "/rotate-token",
 		})
 	}
 
@@ -292,6 +311,7 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 			ActiveCount:        activeCount,
 			InactiveCount:      inactiveCount,
 			AdminCount:         adminCount,
+			OpenCreateForm:     flash.OpenCreateForm,
 			OneTimeToken:       flash.OneTimeToken,
 			OneTimeActorID:     flash.OneTimeActorID,
 			OneTimeActorName:   flash.OneTimeActorName,
@@ -302,4 +322,43 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 			Actors:             rows,
 		})
 	})
+}
+
+func teamRoleLabel(role contracts.Role) string {
+	switch role {
+	case contracts.RoleAdmin:
+		return "Админ"
+	case contracts.RoleMember:
+		return "Участник"
+	case contracts.RoleViewer:
+		return "Наблюдатель"
+	default:
+		return string(role)
+	}
+}
+
+func teamActorInitials(name, id string) string {
+	src := strings.TrimSpace(name)
+	if src == "" {
+		src = strings.TrimSpace(id)
+	}
+	parts := strings.FieldsFunc(src, func(r rune) bool {
+		return unicode.IsSpace(r) || r == '-' || r == '_' || r == '.'
+	})
+	var letters []rune
+	for _, p := range parts {
+		for _, r := range p {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				letters = append(letters, unicode.ToUpper(r))
+				break
+			}
+		}
+		if len(letters) == 2 {
+			break
+		}
+	}
+	if len(letters) == 0 {
+		return "?"
+	}
+	return string(letters)
 }

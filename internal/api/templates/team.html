@@ -21,15 +21,18 @@
     </header>
 
     {{if .OneTimeToken}}
-    <section id="one-time-token-banner" class="tg-banner warn" hx-history="false" role="alert">
-      <div><strong>{{.OneTimeActionLabel}}: {{.OneTimeActorName}} (<code>{{.OneTimeActorID}}</code>)</strong></div>
-      <div style="margin-top:6px">Токен показан ровно один раз и не сохраняется на сервере. Сохраните его сейчас -- после перезагрузки страницы он больше не будет доступен.</div>
+    <section id="one-time-token-banner" class="tg-banner warn tg-team-token-banner" hx-history="false" role="alert">
+      <div class="tg-team-token-head">
+        <strong>{{.OneTimeActionLabel}}: {{.OneTimeActorName}}</strong>
+        <span class="tg-team-token-id">{{.OneTimeActorID}}</span>
+      </div>
+      <p class="tg-team-token-note">Токен показан ровно один раз и не хранится на сервере. Сохраните его сейчас -- после перезагрузки страницы он будет недоступен.</p>
       {{if .SelfRotated}}
-      <div style="margin-top:6px"><strong>Внимание:</strong> ваша текущая браузерная сессия отозвана. После сохранения токена войдите заново с новым токеном.</div>
+      <p class="tg-team-token-note"><strong>Ваша текущая браузерная сессия отозвана.</strong> После сохранения токена войдите заново с новым токеном.</p>
       {{end}}
-      <div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <code id="one-time-token-value" style="word-break:break-all;user-select:all">{{.OneTimeToken}}</code>
-        <button type="button" class="tg-btn secondary tg-copyable" data-copy-text="{{.OneTimeToken}}" title="Скопировать одноразовый токен">Копировать токен</button>
+      <div class="tg-team-token-row">
+        <code id="one-time-token-value" class="tg-team-token-code">{{.OneTimeToken}}</code>
+        <button type="button" class="tg-btn secondary tg-btn-sm tg-copyable" data-copy-text="{{.OneTimeToken}}" title="Скопировать одноразовый токен">Копировать</button>
       </div>
     </section>
     {{end}}
@@ -42,64 +45,138 @@
     <div class="tg-banner ok" role="status">{{.NoticeMessage}}</div>
     {{end}}
 
-    <div class="tg-card-footer" style="margin-bottom:16px">
-      <div class="tg-card-footer-left">
-        <span class="tg-metric">Активных: <strong>{{.ActiveCount}}</strong></span>
-        <span class="tg-metric">Деактивированных: <strong>{{.InactiveCount}}</strong></span>
-        <span class="tg-metric">Активных админов: <strong>{{.AdminCount}}</strong></span>
+    <div class="tg-team-toolbar">
+      <div class="tg-team-stats" aria-label="Сводка по команде">
+        <span class="tg-team-stat">Активных <strong>{{.ActiveCount}}</strong></span>
+        <span class="tg-sep">·</span>
+        <span class="tg-team-stat">Админов <strong>{{.AdminCount}}</strong></span>
+        {{if .InactiveCount}}
+        <span class="tg-sep">·</span>
+        <span class="tg-team-stat">Деактивированных <strong>{{.InactiveCount}}</strong></span>
+        {{end}}
       </div>
+      {{if .IsAdmin}}
+      <details class="tg-team-add"{{if .OpenCreateForm}} open{{end}}>
+        <summary class="tg-btn tg-team-add-trigger">+ Добавить участника</summary>
+        <div class="tg-team-add-panel">
+          <div class="tg-team-add-title">Новый участник</div>
+          <form method="POST" action="/team/actors" class="tg-team-add-form" hx-boost="false">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <div class="tg-team-add-grid">
+              <div class="tg-team-field">
+                <label class="tg-field-label" for="team-actor-id">ID участника</label>
+                <input id="team-actor-id" class="tg-input tg-team-input" type="text" name="id" maxlength="64" required placeholder="dev-2">
+              </div>
+              <div class="tg-team-field">
+                <label class="tg-field-label" for="team-actor-name">Имя</label>
+                <input id="team-actor-name" class="tg-input tg-team-input" type="text" name="name" maxlength="120" required placeholder="Иван Петров">
+              </div>
+              <div class="tg-team-field">
+                <label class="tg-field-label" for="team-actor-role">Роль</label>
+                <select id="team-actor-role" class="tg-select tg-team-select" name="role" required>
+                  <option value="member" selected>Участник (member)</option>
+                  <option value="viewer">Наблюдатель (viewer)</option>
+                  <option value="admin">Админ (admin)</option>
+                </select>
+              </div>
+            </div>
+            <div class="tg-team-add-actions">
+              <span class="tg-team-add-hint">Одноразовый токен будет показан сразу после создания.</span>
+              <button class="tg-btn tg-btn-sm" type="submit">Создать и выдать токен</button>
+            </div>
+          </form>
+        </div>
+      </details>
+      {{end}}
     </div>
 
     {{if not .IsAdmin}}
-    <div class="tg-banner neutral">Просмотр справочника доступен всем участникам. Создавать акторов, менять роли, деактивировать и ротировать токены может только администратор через браузерную сессию.</div>
+    <p class="tg-team-ro-note">Режим просмотра. Управлять составом команды, ролями и токенами может администратор.</p>
     {{end}}
 
-    <section class="tg-section">
-      <h2 class="tg-section-title">Участники команды</h2>
+    <section class="tg-section" aria-label="Участники команды">
       {{if not .Actors}}
       <div class="tg-banner neutral">Участники еще не зарегистрированы.</div>
       {{else}}
-      <div class="tg-maint-table">
+      <div class="tg-team-table{{if not .IsAdmin}} tg-team-table-ro{{end}}">
+        <div class="tg-team-head" aria-hidden="true">
+          <div>Участник</div>
+          <div>Роль</div>
+          <div>Статус</div>
+          <div>Добавлен</div>
+          {{if .IsAdmin}}<div class="tg-team-col-right">Управление</div>{{end}}
+        </div>
         {{range $a := .Actors}}
-        <div class="tg-maint-row">
-          <div class="tg-maint-cap">
-            <strong>{{$a.Name}}</strong>
-            <code>{{$a.ID}}</code>
-            <span class="tg-pill {{if eq $a.Role "admin"}}tg-pill-accent{{end}}">{{$a.Role}}</span>
+        <div class="tg-team-row{{if not $a.Active}} is-inactive{{end}}">
+          <div class="tg-team-member">
+            <span class="tg-team-avatar{{if eq $a.Role "admin"}} is-admin{{end}}" aria-hidden="true">{{$a.Initials}}</span>
+            <div class="tg-team-identity">
+              <div class="tg-team-name-line">
+                <span class="tg-team-name">{{$a.Name}}</span>
+                {{if $a.IsSelf}}<span class="tg-team-self">Вы</span>{{end}}
+              </div>
+              <button type="button" class="tg-team-id tg-copyable" data-copy-text="{{$a.ID}}" title="Нажмите, чтобы скопировать ID">{{$a.ID}}</button>
+            </div>
+          </div>
+
+          <div class="tg-team-cell">
+            <span class="tg-team-role tg-team-role-{{$a.Role}}" data-role="{{$a.Role}}">{{$a.RoleLabel}}</span>
+          </div>
+
+          <div class="tg-team-cell">
             {{if $a.Active}}
             <span class="tg-status-inline ok"><span class="tg-dot tg-dot-ok" aria-hidden="true"></span>Активен</span>
             {{else}}
-            <span class="tg-status-inline"><span class="tg-dot tg-dot-danger" aria-hidden="true"></span>Деактивирован</span>
+            <span class="tg-status-inline tg-team-inactive-status"><span class="tg-dot tg-dot-danger" aria-hidden="true"></span>Деактивирован</span>
             {{end}}
-            {{if $a.IsSelf}}<span class="tg-pill">Вы</span>{{end}}
-            {{if $a.CreatedAt}}<span class="tg-maint-meta">{{$a.CreatedAt}}</span>{{end}}
           </div>
+
+          <div class="tg-team-cell tg-team-date"{{if $a.CreatedAt}} title="{{$a.CreatedAt}}"{{end}}>
+            {{if $a.CreatedDate}}{{$a.CreatedDate}}{{else}}-{{end}}
+          </div>
+
           {{if $.IsAdmin}}
-          <div class="tg-maint-controls">
-            <form method="POST" action="{{$a.RoleAction}}" class="tg-maint-inline-form" hx-boost="false">
-              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <select class="tg-select tg-maint-select" name="role" aria-label="Роль для {{$a.ID}}">
-                <option value="admin"{{if eq $a.Role "admin"}} selected{{end}}>admin</option>
-                <option value="member"{{if eq $a.Role "member"}} selected{{end}}>member</option>
-                <option value="viewer"{{if eq $a.Role "viewer"}} selected{{end}}>viewer</option>
-              </select>
-              <button class="tg-btn secondary tg-maint-btn" type="submit">Роль</button>
-            </form>
-            <form method="POST" action="{{$a.RotateAction}}" class="tg-maint-del-form" hx-boost="false">
-              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <button class="tg-btn secondary tg-maint-btn" type="submit">Ротировать токен</button>
-            </form>
-            {{if $a.Active}}
-            <form method="POST" action="{{$a.DeactAction}}" class="tg-maint-del-form" hx-boost="false">
-              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <button class="tg-btn secondary tg-maint-btn" type="submit">Деактивировать</button>
-            </form>
-            {{else}}
-            <form method="POST" action="{{$a.ActivateAction}}" class="tg-maint-del-form" hx-boost="false">
-              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <button class="tg-btn secondary tg-maint-btn" type="submit">Активировать</button>
-            </form>
-            {{end}}
+          <div class="tg-team-cell tg-team-col-right">
+            <details class="tg-team-menu">
+              <summary class="tg-team-menu-trigger">Управлять</summary>
+              <div class="tg-team-menu-panel">
+                <form method="POST" action="{{$a.RoleAction}}" class="tg-team-menu-role" hx-boost="false">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <label class="tg-team-menu-label" for="role-{{$a.ID}}">Роль</label>
+                  <div class="tg-team-menu-role-row">
+                    <select id="role-{{$a.ID}}" class="tg-select tg-team-menu-select" name="role" aria-label="Роль для {{$a.ID}}">
+                      <option value="admin"{{if eq $a.Role "admin"}} selected{{end}}>Админ</option>
+                      <option value="member"{{if eq $a.Role "member"}} selected{{end}}>Участник</option>
+                      <option value="viewer"{{if eq $a.Role "viewer"}} selected{{end}}>Наблюдатель</option>
+                    </select>
+                    <button class="tg-btn secondary tg-btn-sm" type="submit">Сохранить</button>
+                  </div>
+                </form>
+
+                <div class="tg-team-menu-sep" aria-hidden="true"></div>
+
+                <form method="POST" action="{{$a.RotateAction}}" class="tg-team-menu-action" hx-boost="false">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <button class="tg-team-menu-item" type="submit">Ротировать токен</button>
+                </form>
+
+                {{if $a.Active}}
+                <form method="POST" action="{{$a.DeactAction}}" class="tg-team-menu-action" hx-boost="false">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  {{if $a.IsLastActiveAdmin}}
+                  <button class="tg-team-menu-item danger" type="submit" disabled title="Нельзя деактивировать последнего активного администратора">Деактивировать (последний админ)</button>
+                  {{else}}
+                  <button class="tg-team-menu-item danger" type="submit">Деактивировать</button>
+                  {{end}}
+                </form>
+                {{else}}
+                <form method="POST" action="{{$a.ActivateAction}}" class="tg-team-menu-action" hx-boost="false">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <button class="tg-team-menu-item ok" type="submit">Активировать</button>
+                </form>
+                {{end}}
+              </div>
+            </details>
           </div>
           {{end}}
         </div>
@@ -107,34 +184,6 @@
       </div>
       {{end}}
     </section>
-
-    {{if .IsAdmin}}
-    <section class="tg-section" style="margin-top:24px">
-      <h2 class="tg-section-title">Добавить участника</h2>
-      <form method="POST" action="/team/actors" class="tg-maint-add-form" hx-boost="false">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <div class="tg-maint-add-row">
-          <div>
-            <label class="tg-field-label" for="team-actor-id">ID участника</label>
-            <input id="team-actor-id" class="tg-input" style="margin:0" type="text" name="id" maxlength="64" required placeholder="например dev-2">
-          </div>
-          <div>
-            <label class="tg-field-label" for="team-actor-name">Имя</label>
-            <input id="team-actor-name" class="tg-input" style="margin:0" type="text" name="name" maxlength="120" required placeholder="Иван Петров">
-          </div>
-          <div>
-            <label class="tg-field-label" for="team-actor-role">Роль</label>
-            <select id="team-actor-role" class="tg-select" style="margin:0" name="role" required>
-              <option value="member" selected>member</option>
-              <option value="viewer">viewer</option>
-              <option value="admin">admin</option>
-            </select>
-          </div>
-          <button class="tg-btn" type="submit" style="white-space:nowrap">Создать и выдать токен</button>
-        </div>
-      </form>
-    </section>
-    {{end}}
   </main>
   {{uiFooter}}
 </body>

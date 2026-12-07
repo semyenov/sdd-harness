@@ -2526,3 +2526,510 @@ h1.tg-title.tg-login-title { font-size: 26px; }
     width: 100%;
   }
 }
+
+/* ============================================================================
+   /team -- Editorial Team Directory & Compact Access Lifecycle Controls
+   ============================================================================ */
+
+.tg-team-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  position: relative;
+  flex-wrap: wrap;
+}
+
+.tg-team-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tg-team-stat strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.tg-team-ro-note {
+  margin: 0 0 14px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tg-team-add {
+  position: relative;
+}
+
+.tg-team-add > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.tg-team-add > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tg-team-add-trigger {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+}
+
+.tg-team-add-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 50;
+  width: min(540px, calc(100vw - 32px));
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.tg-team-add-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+  margin-bottom: 12px;
+}
+
+.tg-team-add-form {
+  margin: 0;
+}
+
+.tg-team-add-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1.1fr;
+  gap: 10px;
+}
+
+.tg-team-field {
+  min-width: 0;
+}
+
+.tg-team-input,
+.tg-team-select {
+  margin: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.tg-team-add-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.tg-team-add-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tg-team-table {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.tg-team-head,
+.tg-team-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.8fr) 130px 140px 110px 116px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.tg-team-table-ro .tg-team-head,
+.tg-team-table-ro .tg-team-row {
+  grid-template-columns: minmax(220px, 1.8fr) 140px 150px 120px;
+}
+
+.tg-team-head {
+  height: 36px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tg-team-row {
+  min-height: 60px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.12s ease;
+}
+
+.tg-team-row:last-child {
+  border-bottom: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+.tg-team-row:hover {
+  background: var(--bg);
+}
+
+.tg-team-row.is-inactive .tg-team-member {
+  opacity: 0.62;
+}
+
+.tg-team-member {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.tg-team-avatar {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.tg-team-avatar.is-admin {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.tg-team-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tg-team-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tg-team-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tg-team-self {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.tg-team-id {
+  align-self: flex-start;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px dashed transparent;
+  cursor: pointer;
+}
+
+.tg-team-id:hover {
+  color: var(--text);
+  border-bottom-color: var(--border-strong);
+}
+
+.tg-team-cell {
+  font-size: 13px;
+  color: var(--text);
+  min-width: 0;
+}
+
+.tg-team-col-right {
+  text-align: right;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tg-team-role {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.tg-team-role-admin {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.tg-team-role-viewer {
+  background: transparent;
+  color: var(--muted);
+}
+
+.tg-team-inactive-status {
+  color: var(--muted);
+}
+
+.tg-team-date {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tg-team-menu {
+  position: relative;
+  display: inline-block;
+}
+
+.tg-team-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.tg-team-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tg-team-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  user-select: none;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.tg-team-menu-trigger::after {
+  content: "";
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-left: 2px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 4px solid var(--muted);
+}
+
+.tg-team-menu-trigger:hover,
+.tg-team-menu[open] > .tg-team-menu-trigger {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+.tg-team-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  width: 248px;
+  padding: 10px;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.tg-team-menu-role {
+  margin: 0;
+}
+
+.tg-team-menu-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.tg-team-menu-role-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tg-team-menu-select {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.tg-team-menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 10px 0 6px 0;
+}
+
+.tg-team-menu-action {
+  margin: 0;
+}
+
+.tg-team-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 7px 8px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.tg-team-menu-item:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.tg-team-menu-item.danger {
+  color: var(--danger);
+}
+
+.tg-team-menu-item.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+.tg-team-menu-item.ok {
+  color: var(--ok-text);
+}
+
+.tg-team-menu-item.ok:hover:not(:disabled) {
+  background: var(--ok-bg);
+}
+
+.tg-team-menu-item:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.tg-team-token-banner {
+  margin-bottom: 18px;
+}
+
+.tg-team-token-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tg-team-token-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tg-team-token-note {
+  margin: 6px 0 0 0;
+  font-size: 13px;
+}
+
+.tg-team-token-row {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tg-team-token-code {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  border: 1px solid var(--border);
+  word-break: break-all;
+  user-select: all;
+  font-size: 12.5px;
+}
+
+@media (max-width: 720px) {
+  .tg-team-head {
+    display: none;
+  }
+  .tg-team-row,
+  .tg-team-table-ro .tg-team-row {
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    padding: 12px 14px;
+  }
+  .tg-team-member {
+    grid-column: 1 / -1;
+  }
+  .tg-team-add {
+    width: 100%;
+  }
+  .tg-team-add-panel {
+    position: static;
+    width: 100%;
+    margin-top: 10px;
+    box-sizing: border-box;
+  }
+  .tg-team-add-grid {
+    grid-template-columns: 1fr;
+  }
+}
