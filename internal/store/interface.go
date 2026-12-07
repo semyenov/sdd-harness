@@ -239,6 +239,11 @@ type Repository interface {
 	GetActorByID(ctx context.Context, id string) (*Actor, error)
 	GetActorByTokenHash(ctx context.Context, tokenHash string) (*Actor, error)
 	ListActors(ctx context.Context) ([]Actor, error)
+	ListAllActors(ctx context.Context) ([]Actor, error)
+	CreateActor(ctx context.Context, id, name string, role contracts.Role, tokenHash string) (*Actor, error)
+	UpdateActorRole(ctx context.Context, id string, role contracts.Role) (*Actor, error)
+	SetActorActive(ctx context.Context, id string, active bool) (*Actor, int64, error)
+	RotateActorToken(ctx context.Context, id, newTokenHash string) (*Actor, int64, error)
 
 	UpsertSource(ctx context.Context, src Source) error
 	GetSourceByName(ctx context.Context, name string) (*Source, error)

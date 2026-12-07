@@ -62,7 +62,7 @@ func parseCanonicalCursor(raw string) (int64, bool) {
 	return v, true
 }
 
-func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
+func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies, sseHub *sseActorHub) {
 	rel := deps.Repo
 	defaultPageSize := deps.RecoveryPageSize
 	if defaultPageSize <= 0 {
@@ -251,6 +251,19 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 		actor := authRes.Actor
 
 		ctx := req.Context()
+		if sseHub != nil {
+			var unregisterStream func()
+			ctx, unregisterStream = sseHub.Register(actor.ID, ctx)
+			defer unregisterStream()
+			// Повторная проверка учетных данных ПОСЛЕ регистрации в sseHub закрывает race window
+			// между деактивацией/ротацией и началом SSE-потока.
+			recheck, recheckErr := authenticateHTTPRequest(ctx, deps.Repo, req)
+			if recheckErr != nil || recheck == nil || recheck.Actor == nil || !recheck.Actor.Active || recheck.Actor.ID != actor.ID {
+				writeRecoveryError(w, http.StatusUnauthorized, "unauthenticated", nil)
+				return
+			}
+			actor = recheck.Actor
+		}
 		rawCursor := strings.TrimSpace(req.Header.Get("Last-Event-ID"))
 		if rawCursor == "" {
 			rawCursor = strings.TrimSpace(req.URL.Query().Get("since"))

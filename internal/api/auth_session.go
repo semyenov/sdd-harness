@@ -142,12 +142,6 @@ type DeleteWebSessionOutput struct {
 	}
 }
 
-type ListActorsOutput struct {
-	Body struct {
-		Actors []contracts.PublicActor `json:"actors"`
-	}
-}
-
 func registerWebAuthAndActorsRoutes(api huma.API, deps Dependencies) {
 	ttl := deps.WebSessionTTL
 	if ttl <= 0 {
@@ -240,30 +234,6 @@ func registerWebAuthAndActorsRoutes(api huma.API, deps Dependencies) {
 		}
 		out := &DeleteWebSessionOutput{SetCookie: cookie.String()}
 		out.Body.Status = "logged_out"
-		return out, nil
-	})
-
-	huma.Register(api, huma.Operation{
-		OperationID: "list-actors",
-		Method:      http.MethodGet,
-		Path:        "/api/v1/actors",
-		Summary:     "List active team actors (public profile without token hashes)",
-	}, func(ctx context.Context, _ *struct{}) (*ListActorsOutput, error) {
-		actors, err := deps.Repo.ListActors(ctx)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("list actors failed", err)
-		}
-		pub := make([]contracts.PublicActor, 0, len(actors))
-		for _, a := range actors {
-			pub = append(pub, contracts.PublicActor{
-				ID:     a.ID,
-				Name:   a.Name,
-				Role:   a.Role,
-				Active: a.Active,
-			})
-		}
-		out := &ListActorsOutput{}
-		out.Body.Actors = pub
 		return out, nil
 	})
 }

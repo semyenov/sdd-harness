@@ -106,12 +106,7 @@ func TestDecisionRequiresCurrentSnapshotAndTrustedReviewer(t *testing.T) {
 	}
 	assign := store.WorkflowCommand{Action: "assign", Key: "assign", Expected: 5, Version: version, AssignmentID: "contract", Assignee: "dev-1", Requirements: []string{"R1"}, Criterion: "reviewed", Outcome: "contract"}
 	write(reviewer, assign)
-	dev, err := repo.GetActorByID(ctx, "dev-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dev.Role = contracts.RoleViewer
-	if err := repo.UpsertActor(ctx, *dev); err != nil {
+	if _, err := repo.UpdateActorRole(ctx, "dev-1", contracts.RoleViewer); err != nil {
 		t.Fatal(err)
 	}
 	write(reviewer, assign) // Replaying the saved operation still works after a role change.
@@ -120,8 +115,7 @@ func TestDecisionRequiresCurrentSnapshotAndTrustedReviewer(t *testing.T) {
 	if _, err := reviewer.DoJSON(ctx, "POST", path, another); !ctxclient.IsStatus(err, 422) {
 		t.Fatalf("new assignment to a read-only actor: %v", err)
 	}
-	dev.Role = contracts.RoleMember
-	if err := repo.UpsertActor(ctx, *dev); err != nil {
+	if _, err := repo.UpdateActorRole(ctx, "dev-1", contracts.RoleMember); err != nil {
 		t.Fatal(err)
 	}
 	submit := func(key, result string) {

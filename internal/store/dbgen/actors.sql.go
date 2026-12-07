@@ -32,11 +32,7 @@ func (q *Queries) GetActorByTokenHash(ctx context.Context, tokenHash string) (Ac
 const upsertActor = `-- name: UpsertActor :exec
 INSERT INTO actors (id, name, role, token_hash, active)
 VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (id) DO UPDATE
-SET name = EXCLUDED.name,
-    role = EXCLUDED.role,
-    token_hash = EXCLUDED.token_hash,
-    active = EXCLUDED.active
+ON CONFLICT (id) DO NOTHING
 `
 
 type UpsertActorParams struct {

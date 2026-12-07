@@ -101,6 +101,9 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			next(ctx)
 			return
 		}
+		if strings.HasPrefix(path, "/api/v1/actors") {
+			ctx.SetHeader("Cache-Control", "no-store")
+		}
 		// Обмен bearer-токена на браузерную cookie-сессию -- публичный эндпоинт, но запрещен для executor != human.
 		if path == "/api/v1/auth/session" && method == http.MethodPost {
 			execVals, agentVals, _ := collectIdentityHeadersFromHuma(ctx)
@@ -155,8 +158,11 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		next(hCtx)
 	})
 
+	sseHub := newSSEActorHub()
 	registerActorRoutes(humaAPI)
 	registerWebAuthAndActorsRoutes(humaAPI, deps)
+	registerActorLifecycleRoutes(humaAPI, deps, sseHub)
+	registerTeamPageRoutes(r, deps, sseHub)
 	registerTaskRoutes(humaAPI, deps)
 	registerProjectTaskRoutes(humaAPI, deps)
 	registerWorkflowRoutes(humaAPI, deps)
@@ -178,7 +184,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerSourceRoutes(humaAPI, deps)
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
 	registerAuditV1Route(r, deps)
-	registerRecoveryAndSSERoutes(r, deps)
+	registerRecoveryAndSSERoutes(r, deps, sseHub)
 
 	// Монтируем Streamable HTTP MCP на /mcp с той же токен-аутентификацией.
 	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)

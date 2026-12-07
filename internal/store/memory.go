@@ -98,8 +98,11 @@ func (m *MemoryStore) Ping(context.Context) error { return nil }
 func (m *MemoryStore) UpsertActor(_ context.Context, actor Actor) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, exists := m.actors[actor.ID]; exists {
+		return nil
+	}
 	if actor.CreatedAt.IsZero() {
-		actor.CreatedAt = time.Now().UTC()
+		actor.CreatedAt = m.nowUTC()
 	}
 	m.actors[actor.ID] = actor
 	return nil

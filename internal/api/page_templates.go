@@ -56,6 +56,7 @@ var (
 	specDetailPageTmpl = mustParseEmbeddedTemplate("templates/spec_detail.html")
 	proposalsPageTmpl  = mustParseEmbeddedTemplate("templates/proposals.html")
 	eventsPageTmpl     = mustParseEmbeddedTemplate("templates/events.html")
+	teamPageTmpl       = mustParseEmbeddedTemplate("templates/team.html")
 )
 
 func mustReadTemplateFile(name string) string {
@@ -170,6 +171,7 @@ func hubTopNavHTML(active string, shell navShellView) string {
 	b.WriteString(`<a id="tg-nav-proposals" href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
 	b.WriteString(`<a href="/specs"` + linkAttr("specs", 0) + `>Спецификации</a>`)
 	b.WriteString(`<a href="/events"` + linkAttr("events", 0) + `>События</a>`)
+	b.WriteString(`<a href="/team"` + linkAttr("team", 0) + `>Команда</a>`)
 	b.WriteString(`</span></div>`)
 	b.WriteString(`<div class="tg-topnav-right">`)
 	b.WriteString(`<button type="button" class="tg-nav-action" data-open-cmdk aria-label="Быстрый переход">Переход <span class="tg-kbd">Ctrl+K</span></button>`)
