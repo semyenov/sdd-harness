@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -889,6 +890,13 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		switch cleanSelected[0] {
 		case "approve":
 			if _, status, msg := approveSpecCore(webCtx, deps, res.Actor, page.TargetID, page.TargetSHA256, page.TargetRevision); status != http.StatusOK {
+				if status == http.StatusConflict && !wantsJSON {
+					if cur, gErr := deps.Repo.GetSpecBySlug(req.Context(), page.TargetID); gErr == nil && cur != nil {
+						msg = fmt.Sprintf("Спецификация обновилась (эта страница для rev %d, актуальная -- rev %d). Откройте актуальную спецификацию, чтобы утвердить новую ревизию.", page.TargetRevision, cur.Revision)
+					} else {
+						msg = "Ревизия или SHA-256 спецификации устарели. Откройте актуальную спецификацию и повторите согласование."
+					}
+				}
 				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res, draft)
 				return
 			}
@@ -1045,6 +1053,17 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		view.DraftAnnotationRequirementRef = draft.AnnotationRequirementRef
 		view.DraftAnnotationComment = draft.AnnotationComment
 		view.DraftAnnotationsOpen = draft.AnnotationsOpen
+	}
+
+	if page.Kind == store.ActionPageKindSpecApprove && strings.TrimSpace(page.TargetID) != "" {
+		view.SpecPath = "/s/" + url.PathEscape(strings.TrimSpace(page.TargetID))
+		if cur, err := deps.Repo.GetSpecBySlug(ctx, page.TargetID); err == nil && cur != nil {
+			if page.Status == store.ActionPageStatusOpen && (cur.Revision != page.TargetRevision || cur.CurrentSHA256 != page.TargetSHA256) {
+				view.StaleVersion = true
+				view.VersionRef = fmt.Sprintf("rev %d", page.TargetRevision)
+				view.LatestVersion = fmt.Sprintf("rev %d", cur.Revision)
+			}
+		}
 	}
 
 	if page.TaskID != "" {

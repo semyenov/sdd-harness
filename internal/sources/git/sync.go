@@ -181,6 +181,19 @@ func Sync(
 		summary.SyncedFiles++
 		if res.Spec != nil && !res.Deduplicated {
 			summary.UpdatedSpecs++
+			if existingPages, lErr := repo.ListActionPages(ctx, store.ActionPageFilter{
+				Kind:     store.ActionPageKindSpecApprove,
+				TargetID: res.Spec.Slug,
+				Status:   store.ActionPageStatusOpen,
+				Limit:    20,
+			}); lErr == nil {
+				closeReason := fmt.Sprintf("Заменено новой ревизией спецификации (rev %d)", res.Spec.Revision)
+				for _, ep := range existingPages {
+					if ep.TargetRevision != res.Spec.Revision || ep.TargetSHA256 != res.Spec.CurrentSHA256 {
+						_, _, _ = repo.CloseActionPage(ctx, ep.ID, "system", closeReason)
+					}
+				}
+			}
 		}
 		syncedEntries = append(syncedEntries, openviking.DirectoryEntry{
 			URI:           vikingURI,
