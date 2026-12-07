@@ -257,6 +257,32 @@ func isSafeWaveOwnedPath(raw string) bool {
 	return true
 }
 
+// WaveAnalysisInput описывает разобранные метаданные (или ошибку разбора) одной активной волны для AnalyzeWaveMetadata.
+type WaveAnalysisInput struct {
+	Metadata   WaveMetadata
+	ParseError string
+}
+
+// ReadArchivedWaveSlugs возвращает множество архивных slug из openspec/changes/archive/ (как полные имена, так и без префикса YYYY-MM-DD-).
+func ReadArchivedWaveSlugs(repoRoot string) map[string]struct{} {
+	archived := make(map[string]struct{})
+	archEntries, err := os.ReadDir(filepath.Join(repoRoot, "openspec", "changes", "archive"))
+	if err != nil {
+		return archived
+	}
+	for _, ae := range archEntries {
+		if !ae.IsDir() {
+			continue
+		}
+		name := ae.Name()
+		archived[name] = struct{}{}
+		if m := reArchivePrefix.FindStringSubmatch(name); len(m) == 2 {
+			archived[m[1]] = struct{}{}
+		}
+	}
+	return archived
+}
+
 // AnalyzeActiveWaves сканирует активные и архивные изменения OpenSpec в одном каталоге репозитория,
 // проверяет зависимости, обнаруживает циклы и пересечения owned_paths между независимыми параллельными волнами.
 func AnalyzeActiveWaves(repoRoot string) (WavePlanReport, error) {
@@ -292,10 +318,7 @@ func AnalyzeActiveWavesAcrossRoots(roots []string) (WavePlanReport, error) {
 	}
 
 	archived := make(map[string]struct{})
-	activeSet := make(map[string]struct{})
-	activeNames := make([]string, 0)
-	metaByChange := make(map[string]WaveMetadata)
-	parseErrByChange := make(map[string]string)
+	active := make(map[string]WaveAnalysisInput)
 
 	for _, root := range uniqueRoots {
 		changesDir := filepath.Join(root, "openspec", "changes")
@@ -306,39 +329,45 @@ func AnalyzeActiveWavesAcrossRoots(roots []string) (WavePlanReport, error) {
 			}
 			return WavePlanReport{}, err
 		}
-		if archEntries, aErr := os.ReadDir(filepath.Join(changesDir, "archive")); aErr == nil {
-			for _, ae := range archEntries {
-				if !ae.IsDir() {
-					continue
-				}
-				name := ae.Name()
-				archived[name] = struct{}{}
-				if m := reArchivePrefix.FindStringSubmatch(name); len(m) == 2 {
-					archived[m[1]] = struct{}{}
-				}
-			}
+		for slug := range ReadArchivedWaveSlugs(root) {
+			archived[slug] = struct{}{}
 		}
 		for _, e := range entries {
 			if !e.IsDir() || e.Name() == "archive" || strings.HasPrefix(e.Name(), ".") {
 				continue
 			}
 			name := e.Name()
-			if _, exists := activeSet[name]; exists {
+			if _, exists := active[name]; exists {
 				// Приоритет у первого встреченного корня (текущего worktree).
 				continue
 			}
-			activeSet[name] = struct{}{}
-			activeNames = append(activeNames, name)
+			var item WaveAnalysisInput
 			proposalPath := filepath.Join(changesDir, name, "proposal.md")
 			if raw, rErr := os.ReadFile(proposalPath); rErr == nil {
 				meta, hasMeta, pErr := ParseProposalWaveMetadata(string(raw))
 				if pErr != nil {
-					parseErrByChange[name] = pErr.Error()
+					item.ParseError = pErr.Error()
 				} else if hasMeta {
-					metaByChange[name] = meta
+					item.Metadata = meta
 				}
 			}
+			active[name] = item
 		}
+	}
+
+	return AnalyzeWaveMetadata(active, archived), nil
+}
+
+// AnalyzeWaveMetadata строит полный WavePlanReport (готовность, блокировки, циклы и пересечения owned_paths)
+// по уже собранному объединенному набору активных волн и архивных slug.
+func AnalyzeWaveMetadata(active map[string]WaveAnalysisInput, archived map[string]struct{}) WavePlanReport {
+	if len(active) == 0 {
+		return WavePlanReport{}
+	}
+
+	activeNames := make([]string, 0, len(active))
+	for name := range active {
+		activeNames = append(activeNames, name)
 	}
 	sort.Strings(activeNames)
 
@@ -346,12 +375,13 @@ func AnalyzeActiveWavesAcrossRoots(roots []string) (WavePlanReport, error) {
 	activeDeps := make(map[string][]string, len(activeNames))
 	nodes := make([]WaveNodeReport, 0, len(activeNames))
 	for _, name := range activeNames {
-		meta := metaByChange[name]
-		parseErr := parseErrByChange[name]
+		item := active[name]
+		meta := item.Metadata
+		parseErr := item.ParseError
 		var blockedBy []string
 		var missing []string
 		for _, dep := range meta.DependsOn {
-			if _, ok := activeSet[dep]; ok {
+			if _, ok := active[dep]; ok {
 				blockedBy = append(blockedBy, dep)
 				activeDeps[name] = append(activeDeps[name], dep)
 				continue
@@ -403,8 +433,8 @@ func AnalyzeActiveWavesAcrossRoots(roots []string) (WavePlanReport, error) {
 			if reachable[a][b] || reachable[b][a] {
 				continue
 			}
-			pathsA := metaByChange[a].OwnedPaths
-			pathsB := metaByChange[b].OwnedPaths
+			pathsA := active[a].Metadata.OwnedPaths
+			pathsB := active[b].Metadata.OwnedPaths
 			for _, pa := range pathsA {
 				for _, pb := range pathsB {
 					if wavePathsOverlap(pa, pb) {
@@ -424,7 +454,7 @@ func AnalyzeActiveWavesAcrossRoots(roots []string) (WavePlanReport, error) {
 		Waves:        nodes,
 		Cycles:       cycles,
 		PathOverlaps: overlaps,
-	}, nil
+	}
 }
 
 func detectWaveCycles(nodes []string, adj map[string][]string) [][]string {

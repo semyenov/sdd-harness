@@ -27,6 +27,7 @@ type FinishChangeOptions struct {
 	Merge         bool
 	Cleanup       bool
 	NoSync        bool
+	NoLog         bool
 }
 
 // FinishChangeResult суммирует выполненные этапы финализации изменения.
@@ -342,6 +343,7 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 				res.LocalSyncWarning = fmt.Sprintf("не удалось обновить статус задачи %s (in_review): %v", boundTaskID, tErr)
 			}
 			taskCancel()
+			emitFinishStatusNoteBestEffort(ctx, client, absDir, boundTaskID, change, res, opts.NoLog)
 		}
 		return res, nil
 	}
@@ -422,6 +424,7 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 			}
 		}
 		taskCancel()
+		emitFinishStatusNoteBestEffort(ctx, client, absDir, boundTaskID, change, res, opts.NoLog)
 	}
 
 	if !opts.NoSync && client != nil && strings.TrimSpace(client.BaseURL) != "" {
@@ -479,6 +482,20 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		}
 	}
 	return res, nil
+}
+
+func emitFinishStatusNoteBestEffort(ctx context.Context, client *Client, worktreeDir, taskID, change string, res *FinishChangeResult, noLog bool) {
+	if noLog || res == nil || strings.TrimSpace(taskID) == "" || client == nil {
+		return
+	}
+	archived := res.ArchiveDir != "" || res.AlreadyArchive
+	commitRef := "none"
+	if res.Committed && strings.TrimSpace(res.CommitSHA) != "" {
+		commitRef = shortHexPrefix(res.CommitSHA)
+	}
+	body := fmt.Sprintf("Финализация %s: archived=%v, committed=%s, merged=%v.", change, archived, commitRef, res.Merged)
+	eventKey := NewLifecycleEventKey("finish", taskID)
+	EmitLifecycleStatusNoteBestEffort(ctx, client, worktreeDir, taskID, eventKey, body)
 }
 
 // CleanReviewDiff формирует чистый read-only diff для адверсариального ревью,

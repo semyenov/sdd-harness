@@ -335,7 +335,6 @@ When an authenticated user views `GET /p/{id}` or `GET /s/{slug}`, `control-plan
 - **WHEN** пользователь открывает `GET /s/<slug>`
 - **THEN** HTML-страница всегда отображает блок `.tg-aside-actions` с кнопкой `button.tg-aside-link` (`data-copy-url="/s/<slug>"`, подпись «Скопировать ссылку»), сохраняет существующие `.tg-copyable` элементы для `slug` и `SHA-256` и не раскрывает страницу неавторизованному браузеру без `sdd_session`.
 
-<<<<<<< HEAD
 ### Requirement: Версионированная раздача кэшируемых статических ассетов `/assets/<name>.<hash>.<ext>`
 When a browser requests `GET` or `HEAD` for `/assets/<name>.<hash>.<ext>` matching an embedded UI asset (`styles.css`, `htmx.min.js`, `ui_enhance.js`) by its SHA-256 content hash, `control-plane` SHALL serve the asset directly from `embed.FS` without requiring `sdd_session` authentication (so unauthenticated login pages receive full styling), with `Cache-Control: public, max-age=31536000, immutable`, strong `ETag`, `X-Content-Type-Options: nosniff`, `304 Not Modified` on matching `If-None-Match`, and `404 Not Found` for unknown or mismatched asset filenames without reading from the host filesystem.
 
@@ -351,7 +350,6 @@ When an authenticated browser user opens any Go SSR page with an active `sdd_ses
 - **GIVEN** аутентифицированные по `sdd_session` cookie пользователи (`member` и `viewer`) и уже отвеченная страница действия `/p/{id}`
 - **WHEN** пользователи открывают `/inbox` и отвеченную `/p/{id}`, а затем выполняют выход через `DELETE /api/v1/auth/session` с CSRF-токеном из кнопки `data-logout`
 - **THEN** `#tg-prefs-popover` содержит кнопку `data-logout` с валидным `data-csrf-token`, отвеченная `/p/{id}` по-прежнему не содержит ни одного элемента `<form>`, в `styles.css` под `@media (max-width: 640px)` задана однострочная горизонтальная прокрутка `.tg-topnav-links` и скрытие `.tg-kbd`, а вызов `DELETE /api/v1/auth/session` с этим `X-CSRF-Token` отзывает сессию и для `member`, и для `viewer` (после чего повторный `GET /inbox` рендерит `login.html` без `data-logout`).
-=======
 ### Requirement: Синхронизация фильтров `/inbox` через `hx-select-oob` и сохранение выборки через `/p/{id}`
 When an authenticated user searches or filters `GET /inbox` and navigates to an `ActionPage` `/p/{id}`, `control-plane` SHALL synchronize the scope tabs (`#inbox-scope-tabs`), gate chips (`#inbox-gate-chips`), permanent clear-search container (`#inbox-clear-search`, rendered even when empty), active selection caption above the page heading (`#inbox-selection-kicker`), and task-filter bar (`#inbox-task-filter`) via `hx-select-oob` alongside `#inbox-list-wrap` without replacing the search `<input>` element, SHALL keep full no-JS GET form navigation working on the same SSR template, and SHALL propagate a `safeInboxReturnPath`-validated `return_to` query parameter into `/p/{id}` so the answered receipt renders a `"Вернуться к выборке"` link preserving `scope`, `gate`, `task_id`, and `q` while preserving immediate `303` redirect for L1 quick-respond forms from `/inbox`.
 
@@ -406,4 +404,15 @@ When `store.HashReviewAnnotations` computes the canonical SHA-256 digest of norm
 - **GIVEN** список замечаний пуст (`nil` или `[]`) либо содержит только строки без `<`, `>`, `&`
 - **WHEN** вызывается `store.HashReviewAnnotations`
 - **THEN** возвращается `sha256("[]")` для пустого списка и побайтово прежний SHA-256 для обычных замечаний
->>>>>>> main
+### Requirement: Фильтрация L0-заметок во вкладке «Вся почта» (`/inbox?scope=all&gate=L0`) и при поиске `q`
+When an authenticated user requests `GET /inbox?scope=all&gate=L0` or `GET /api/v1/inbox?scope=all&gate=L0` (with or without search query `q`), `control-plane` SHALL select each ACL-visible thread containing at least one `status_note` or `decision_note` message, anchor the inbox item to the newest matching L0 message even when newer non-L0 messages exist in the same thread, and preserve strict `team` vs `restricted` audience ACL.
+
+#### Scenario: Тред со status_note и более поздним вопросом отображается в `/inbox?scope=all&gate=L0`
+- **GIVEN** в задаче `T1` сначала опубликована командная заметка `status_note` (`L0`), а затем более позднее сообщение `question` (`L1`), и в задаче `T2` есть приватная `restricted` заметка `status_note`, недоступная `dev-2`
+- **WHEN** `dev-1` и `dev-2` запрашивают `GET /api/v1/inbox?scope=all&gate=L0` и `GET /inbox?scope=all&gate=L0`
+- **THEN** `dev-1` и `dev-2` видят тред `T1` с якорем на `status_note` и `gate_level=L0`, а `dev-2` не видит приватную заметку задачи `T2`.
+
+#### Scenario: Поиск `q` с фильтром `gate=L0` сопоставляет только L0-сообщения
+- **GIVEN** в задаче `T1` есть `status_note` с текстом `"проверки пройдены"` и более поздняя реплика `reply` с текстом `"проверки пройдены повторно"`
+- **WHEN** участник запрашивает `GET /api/v1/inbox?scope=all&gate=L0&q=проверки`
+- **THEN** выдача возвращает тред `T1` с якорем на `status_note` (`gate_level=L0`), не теряя его из-за совпадения в `reply`.

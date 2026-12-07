@@ -65,6 +65,7 @@ type StartFeatureOptions struct {
 	Wave       int
 	OwnedPaths []string
 	DependsOn  []string
+	NoLog      bool
 }
 
 // StartFeatureResult описывает worktree и изменение OpenSpec, созданные функцией StartFeature.
@@ -559,6 +560,17 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 	}
 	if taskID != "" {
 		_ = os.WriteFile(filepath.Join(changeDir, ".task-id"), []byte(taskID+"\n"), 0o644)
+		if !opts.NoLog && client != nil {
+			logClient := *client
+			isAgentClient := strings.EqualFold(strings.TrimSpace(logClient.ExecutorKind), contracts.ExecutorAgent) ||
+				strings.TrimSpace(logClient.AgentKind) != ""
+			if isAgentClient && strings.TrimSpace(logClient.SessionID) == "" {
+				logClient.SessionID = binding.SessionID
+			}
+			noteBody := fmt.Sprintf("Создан worktree %s (phase=spec) для изменения %s.", branch, slug)
+			eventKey := "lifecycle:start:" + LifecycleKeyHash(taskID, slug)
+			EmitLifecycleStatusNoteBestEffort(ctx, &logClient, prep.TargetDir, taskID, eventKey, noteBody)
+		}
 	}
 
 	// Проверяем кросс-worktree пересечения owned_paths и зависимости blocked_by сразу на старте.

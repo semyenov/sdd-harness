@@ -40,16 +40,16 @@ type InboxItem struct {
 	AuthorAgent      string    `json:"author_agent,omitempty"`
 	RecipientActorID string    `json:"recipient_actor_id,omitempty"`
 	Audience         string    `json:"audience"`
-	Kind             string                   `json:"kind,omitempty"`
-	GateLevel        string                   `json:"gate_level,omitempty"`
-	RequirementRef   string                   `json:"requirement_ref,omitempty"`
-	VersionRef       string                   `json:"version_ref,omitempty"`
-	LatestVersion    string                   `json:"latest_version,omitempty"`
-	StaleVersion     bool                     `json:"stale_version,omitempty"`
-	MessageCount     int                      `json:"message_count,omitempty"`
-	Status           string                   `json:"status"`
-	ResponseSummary  string                   `json:"response_summary,omitempty"`
-	UpdatedAt        time.Time                `json:"updated_at"`
+	Kind             string    `json:"kind,omitempty"`
+	GateLevel        string    `json:"gate_level,omitempty"`
+	RequirementRef   string    `json:"requirement_ref,omitempty"`
+	VersionRef       string    `json:"version_ref,omitempty"`
+	LatestVersion    string    `json:"latest_version,omitempty"`
+	StaleVersion     bool      `json:"stale_version,omitempty"`
+	MessageCount     int       `json:"message_count,omitempty"`
+	Status           string    `json:"status"`
+	ResponseSummary  string    `json:"response_summary,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at"`
 	// Внутренние метаданные для SSR 1-клик ответа L1 в /inbox (не сериализуются в JSON API).
 	PageSHA256  string                   `json:"-"`
 	PageMode    string                   `json:"-"`
@@ -596,25 +596,25 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 			}
 			body := "## Черновик ответа (`draft_answer`)\n\n" + strings.TrimSpace(created.BodyMarkdown) + "\n\n---\n\nПодтвердите, скорректируйте или отклоните черновик. Только человек-мейнтейнер может подписать ответ."
 			signPage := store.ActionPage{
-				IdempotencyKey:        "draft-answer-" + created.ID,
-				Kind:                  store.ActionPageKindSignoff,
-				GateLevel:             store.GateLevelL2,
-				TaskID:                task.ID,
+				IdempotencyKey:   "draft-answer-" + created.ID,
+				Kind:             store.ActionPageKindSignoff,
+				GateLevel:        store.GateLevelL2,
+				TaskID:           task.ID,
 				CreatedBy:        actor.ID,
 				CreatedByKind:    pageExecKind,
 				CreatedByAgent:   pageAgentKind,
 				CreatedBySession: pageSessionID,
-				RecipientActorID:      recipient,
-				Audience:              created.Audience,
-				ParentMessageID:       created.ID,
-				Capability:            created.Capability,
-				RequirementRef:        created.RequirementRef,
-				VersionRef:            created.VersionRef,
-				Title:                 fmt.Sprintf("Подписать черновик ответа (%s)", taskDisplayLabel(task)),
-				Subtitle:              subtitle,
-				BodyMarkdown:          body,
-				Mode:                  store.ActionPageModeSingle,
-				AllowComment:          true,
+				RecipientActorID: recipient,
+				Audience:         created.Audience,
+				ParentMessageID:  created.ID,
+				Capability:       created.Capability,
+				RequirementRef:   created.RequirementRef,
+				VersionRef:       created.VersionRef,
+				Title:            fmt.Sprintf("Подписать черновик ответа (%s)", taskDisplayLabel(task)),
+				Subtitle:         subtitle,
+				BodyMarkdown:     body,
+				Mode:             store.ActionPageModeSingle,
+				AllowComment:     true,
 				Options: []store.ActionPageOption{
 					{ID: "A", Label: "Утвердить и подписать ответ", Description: "Опубликовать черновик как подписанное решение мейнтейнера", Style: "primary"},
 					{ID: "E", Label: "Изменить / запросить доработку", Description: "Вернуть черновик на правку с вашими замечаниями", Style: "secondary"},
@@ -1220,126 +1220,181 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	}
 
 	// 4. Активные треды task_messages: ACL и поиск q выполняются на уровне SQL/store ДО LIMIT.
-	msgs, err := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
-		TaskID:        filterTaskID,
-		Query:         query,
-		ViewerActorID: actor.ID,
-		ViewerIsAdmin: isAdmin,
-		EnforceACL:    true,
-		Limit:         500,
-	})
-	if err != nil {
-		return nil, err
-	}
-	type threadAgg struct {
-		taskID string
-		count  int
-		latest store.TaskMessage
-		msgs   []store.TaskMessage
-	}
-	threads := make(map[string]*threadAgg)
-	for _, m := range msgs {
-		agg, ok := threads[m.TaskID]
-		if !ok {
-			agg = &threadAgg{taskID: m.TaskID, latest: m}
-			threads[m.TaskID] = agg
-		}
-		agg.count++
-		agg.msgs = append(agg.msgs, m)
-		if m.CreatedAt.After(agg.latest.CreatedAt) || (m.CreatedAt.Equal(agg.latest.CreatedAt) && m.ID > agg.latest.ID) {
-			agg.latest = m
-		}
-	}
-	selectNewest := func(candidates []store.TaskMessage) (store.TaskMessage, bool) {
-		if len(candidates) == 0 {
-			return store.TaskMessage{}, false
-		}
-		best := candidates[0]
-		for _, c := range candidates[1:] {
-			if c.CreatedAt.After(best.CreatedAt) || (c.CreatedAt.Equal(best.CreatedAt) && c.ID > best.ID) {
-				best = c
-			}
-		}
-		return best, true
-	}
-	for _, agg := range threads {
-		scopeMsgs := agg.msgs
-		// Если активен поиск q, подгружаем полный видимый тред и объединяем с найденными сообщениями,
-		// чтобы старые совпадения за пределами 500 последних реплик не терялись, а сортировка и счетчик были точными.
-		if qLower != "" {
-			if fullThread, fErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
-				TaskID:        agg.taskID,
+	// Вкладка waiting с gate=L0 всегда пуста: L0-заметки не требуют ответа.
+	if !(scope == "waiting" && gateFilter == store.GateLevelL0) {
+		var msgs []store.TaskMessage
+		if gateFilter == store.GateLevelL0 {
+			// При gate=L0 запрашиваем status_note и decision_note на уровне store ДО LIMIT 500,
+			// чтобы >500 более свежих L1-реплик не вытесняли L0-заметки из выборки.
+			statusMsgs, sErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+				TaskID:        filterTaskID,
+				Kind:          store.TaskMessageKindStatusNote,
+				Query:         query,
 				ViewerActorID: actor.ID,
 				ViewerIsAdmin: isAdmin,
 				EnforceACL:    true,
 				Limit:         500,
-			}); fErr == nil && len(fullThread) > 0 {
-				merged := make([]store.TaskMessage, 0, len(fullThread)+len(agg.msgs))
-				seenMsg := make(map[string]struct{}, len(fullThread))
-				for _, fm := range fullThread {
-					seenMsg[fm.ID] = struct{}{}
-					merged = append(merged, fm)
+			})
+			if sErr != nil {
+				return nil, sErr
+			}
+			decisionMsgs, dErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+				TaskID:        filterTaskID,
+				Kind:          store.TaskMessageKindDecisionNote,
+				Query:         query,
+				ViewerActorID: actor.ID,
+				ViewerIsAdmin: isAdmin,
+				EnforceACL:    true,
+				Limit:         500,
+			})
+			if dErr != nil {
+				return nil, dErr
+			}
+			msgs = make([]store.TaskMessage, 0, len(statusMsgs)+len(decisionMsgs))
+			seenL0 := make(map[string]struct{}, len(statusMsgs)+len(decisionMsgs))
+			for _, m := range statusMsgs {
+				if _, dup := seenL0[m.ID]; !dup {
+					seenL0[m.ID] = struct{}{}
+					msgs = append(msgs, m)
 				}
-				for _, am := range agg.msgs {
-					if _, dup := seenMsg[am.ID]; !dup {
-						seenMsg[am.ID] = struct{}{}
-						merged = append(merged, am)
+			}
+			for _, m := range decisionMsgs {
+				if _, dup := seenL0[m.ID]; !dup {
+					seenL0[m.ID] = struct{}{}
+					msgs = append(msgs, m)
+				}
+			}
+		} else {
+			msgs, err = repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+				TaskID:        filterTaskID,
+				Query:         query,
+				ViewerActorID: actor.ID,
+				ViewerIsAdmin: isAdmin,
+				EnforceACL:    true,
+				Limit:         500,
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		type threadAgg struct {
+			taskID string
+			count  int
+			latest store.TaskMessage
+			msgs   []store.TaskMessage
+		}
+		threads := make(map[string]*threadAgg)
+		for _, m := range msgs {
+			agg, ok := threads[m.TaskID]
+			if !ok {
+				agg = &threadAgg{taskID: m.TaskID, latest: m}
+				threads[m.TaskID] = agg
+			}
+			agg.count++
+			agg.msgs = append(agg.msgs, m)
+			if m.CreatedAt.After(agg.latest.CreatedAt) || (m.CreatedAt.Equal(agg.latest.CreatedAt) && m.ID > agg.latest.ID) {
+				agg.latest = m
+			}
+		}
+		selectNewest := func(candidates []store.TaskMessage) (store.TaskMessage, bool) {
+			if len(candidates) == 0 {
+				return store.TaskMessage{}, false
+			}
+			best := candidates[0]
+			for _, c := range candidates[1:] {
+				if c.CreatedAt.After(best.CreatedAt) || (c.CreatedAt.Equal(best.CreatedAt) && c.ID > best.ID) {
+					best = c
+				}
+			}
+			return best, true
+		}
+		for _, agg := range threads {
+			scopeMsgs := agg.msgs
+			// Если активен поиск q, подгружаем полный видимый тред и объединяем с найденными сообщениями,
+			// чтобы старые совпадения за пределами 500 последних реплик не терялись, а сортировка и счетчик были точными.
+			if qLower != "" {
+				if fullThread, fErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+					TaskID:        agg.taskID,
+					ViewerActorID: actor.ID,
+					ViewerIsAdmin: isAdmin,
+					EnforceACL:    true,
+					Limit:         500,
+				}); fErr == nil && len(fullThread) > 0 {
+					merged := make([]store.TaskMessage, 0, len(fullThread)+len(agg.msgs))
+					seenMsg := make(map[string]struct{}, len(fullThread))
+					for _, fm := range fullThread {
+						seenMsg[fm.ID] = struct{}{}
+						merged = append(merged, fm)
+					}
+					for _, am := range agg.msgs {
+						if _, dup := seenMsg[am.ID]; !dup {
+							seenMsg[am.ID] = struct{}{}
+							merged = append(merged, am)
+						}
+					}
+					scopeMsgs = merged
+				}
+			}
+			fullLatest, _ := selectNewest(scopeMsgs)
+			repliedParents := make(map[string]bool, len(scopeMsgs))
+			var nonStatusMsgs []store.TaskMessage
+			for _, m := range scopeMsgs {
+				if m.Kind != store.TaskMessageKindStatusNote && m.Kind != store.TaskMessageKindDecisionNote {
+					nonStatusMsgs = append(nonStatusMsgs, m)
+					if m.ParentID != "" {
+						repliedParents[m.ParentID] = true
 					}
 				}
-				scopeMsgs = merged
 			}
-		}
-		fullLatest, _ := selectNewest(scopeMsgs)
-		repliedParents := make(map[string]bool, len(scopeMsgs))
-		var nonStatusMsgs []store.TaskMessage
-		for _, m := range scopeMsgs {
-			if m.Kind != store.TaskMessageKindStatusNote && m.Kind != store.TaskMessageKindDecisionNote {
-				nonStatusMsgs = append(nonStatusMsgs, m)
-				if m.ParentID != "" {
-					repliedParents[m.ParentID] = true
-				}
-			}
-		}
-		nonStatusLatest, hasNonStatus := selectNewest(nonStatusMsgs)
+			nonStatusLatest, hasNonStatus := selectNewest(nonStatusMsgs)
 
-		// Выбираем самую свежую реплику, непосредственно совпавшую с q в тексте/метаданных сообщения.
-		var textMatchedMsgs []store.TaskMessage
-		if qLower != "" {
-			for _, m := range agg.msgs {
-				if (scope == "mine" || scope == "waiting") && gateFilter != store.GateLevelL0 &&
-					(m.Kind == store.TaskMessageKindStatusNote || m.Kind == store.TaskMessageKindDecisionNote) {
-					continue
-				}
-				if taskMessageMatchesText(m, qLower) {
-					textMatchedMsgs = append(textMatchedMsgs, m)
-				}
-			}
-		}
-		newestTextMatch, hasTextMatch := selectNewest(textMatchedMsgs)
-
-		anchor := fullLatest
-		if hasNonStatus && gateFilter != store.GateLevelL0 &&
-			(fullLatest.Kind == store.TaskMessageKindStatusNote || fullLatest.Kind == store.TaskMessageKindDecisionNote) {
-			anchor = nonStatusLatest
-		}
-		if hasTextMatch {
-			anchor = newestTextMatch
-		}
-		// Собираем ID сообщений, привязанных к формальным task_handoffs, чтобы не дублировать их в треде/inbox.
-		handoffMsgIDs := make(map[string]struct{})
-		if taskHandoffs, hErr := repo.ListTaskHandoffs(ctx, store.TaskHandoffFilter{TaskID: agg.taskID, Limit: 200}); hErr == nil {
-			for _, h := range taskHandoffs {
-				if h.MessageID != "" {
-					handoffMsgIDs[h.MessageID] = struct{}{}
+			// Выбираем самую свежую реплику, непосредственно совпавшую с q в тексте/метаданных сообщения.
+			var textMatchedMsgs []store.TaskMessage
+			if qLower != "" {
+				for _, m := range agg.msgs {
+					isL0 := m.Kind == store.TaskMessageKindStatusNote || m.Kind == store.TaskMessageKindDecisionNote
+					if gateFilter == store.GateLevelL0 {
+						if !isL0 {
+							continue
+						}
+					} else if (scope == "mine" || scope == "waiting") && isL0 {
+						continue
+					}
+					if taskMessageMatchesText(m, qLower) {
+						textMatchedMsgs = append(textMatchedMsgs, m)
+					}
 				}
 			}
-		}
+			newestTextMatch, hasTextMatch := selectNewest(textMatchedMsgs)
 
-		switch scope {
-		case "mine":
-			if gateFilter == store.GateLevelL0 {
+			anchor := fullLatest
+			if hasNonStatus && gateFilter != store.GateLevelL0 &&
+				(fullLatest.Kind == store.TaskMessageKindStatusNote || fullLatest.Kind == store.TaskMessageKindDecisionNote) {
+				anchor = nonStatusLatest
+			}
+			if hasTextMatch {
+				anchor = newestTextMatch
+			}
+			// Собираем ID сообщений, привязанных к формальным task_handoffs, чтобы не дублировать их в треде/inbox.
+			handoffMsgIDs := make(map[string]struct{})
+			if taskHandoffs, hErr := repo.ListTaskHandoffs(ctx, store.TaskHandoffFilter{TaskID: agg.taskID, Limit: 200}); hErr == nil {
+				for _, h := range taskHandoffs {
+					if h.MessageID != "" {
+						handoffMsgIDs[h.MessageID] = struct{}{}
+					}
+				}
+			}
+
+			task := getTask(agg.taskID)
+			if gateFilter == store.GateLevelL0 && (scope == "mine" || scope == "all") {
+				taskMatchesQuery := qLower != "" && task != nil &&
+					(strings.Contains(strings.ToLower(task.Title), qLower) || strings.Contains(strings.ToLower(task.TicketKey), qLower))
+				l0Source := scopeMsgs
+				if qLower != "" && !taskMatchesQuery {
+					l0Source = textMatchedMsgs
+				}
 				var l0Candidates []store.TaskMessage
-				for _, m := range scopeMsgs {
+				for _, m := range l0Source {
 					if m.Kind == store.TaskMessageKindStatusNote || m.Kind == store.TaskMessageKindDecisionNote {
 						l0Candidates = append(l0Candidates, m)
 					}
@@ -1351,100 +1406,102 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 					anchor, _ = selectNewest(l0Candidates)
 				}
 			} else {
-				var mineCandidates []store.TaskMessage
-				for _, m := range scopeMsgs {
-					if m.Kind == store.TaskMessageKindDecisionNote || m.Kind == store.TaskMessageKindStatusNote {
-						continue
-					}
-					if _, isHandoffBacker := handoffMsgIDs[m.ID]; isHandoffBacker {
-						continue
-					}
-					if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
-						continue
-					}
-					if m.RecipientActorID == actor.ID {
-						if (hasNonStatus && m.ID == nonStatusLatest.ID) || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) && !repliedParents[m.ID]) {
+				switch scope {
+				case "mine":
+					var mineCandidates []store.TaskMessage
+					for _, m := range scopeMsgs {
+						if m.Kind == store.TaskMessageKindDecisionNote || m.Kind == store.TaskMessageKindStatusNote {
+							continue
+						}
+						if _, isHandoffBacker := handoffMsgIDs[m.ID]; isHandoffBacker {
+							continue
+						}
+						if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
+							continue
+						}
+						if m.RecipientActorID == actor.ID {
+							if (hasNonStatus && m.ID == nonStatusLatest.ID) || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) && !repliedParents[m.ID]) {
+								mineCandidates = append(mineCandidates, m)
+							}
+						} else if m.RecipientActorID == "" && m.AuthorActorID != actor.ID &&
+							(m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
+							!repliedParents[m.ID] {
 							mineCandidates = append(mineCandidates, m)
 						}
-					} else if m.RecipientActorID == "" && m.AuthorActorID != actor.ID &&
-						(m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
-						!repliedParents[m.ID] {
-						mineCandidates = append(mineCandidates, m)
+					}
+					if len(mineCandidates) == 0 {
+						continue
+					}
+					if !hasTextMatch {
+						anchor, _ = selectNewest(mineCandidates)
+					}
+				case "waiting":
+					var waitCandidates []store.TaskMessage
+					for _, m := range scopeMsgs {
+						if _, isHandoffBacker := handoffMsgIDs[m.ID]; isHandoffBacker {
+							continue
+						}
+						if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
+							continue
+						}
+						if (m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
+							m.AuthorActorID == actor.ID &&
+							(m.RecipientActorID == "" || m.RecipientActorID != actor.ID) &&
+							!repliedParents[m.ID] {
+							waitCandidates = append(waitCandidates, m)
+						}
+					}
+					if len(waitCandidates) == 0 {
+						continue
+					}
+					if !hasTextMatch {
+						anchor, _ = selectNewest(waitCandidates)
 					}
 				}
-				if len(mineCandidates) == 0 {
-					continue
-				}
-				if !hasTextMatch {
-					anchor, _ = selectNewest(mineCandidates)
-				}
 			}
-		case "waiting":
-			var waitCandidates []store.TaskMessage
-			for _, m := range scopeMsgs {
-				if _, isHandoffBacker := handoffMsgIDs[m.ID]; isHandoffBacker {
-					continue
-				}
-				if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
-					continue
-				}
-				if (m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
-					m.AuthorActorID == actor.ID &&
-					(m.RecipientActorID == "" || m.RecipientActorID != actor.ID) &&
-					!repliedParents[m.ID] {
-					waitCandidates = append(waitCandidates, m)
-				}
+			latestVer := latestWorkflowVersion(getWorkflow(agg.taskID))
+			title := taskDisplayLabel(task)
+			if task != nil && task.Title != "" && task.Title != title {
+				title = title + ": " + task.Title
 			}
-			if len(waitCandidates) == 0 {
+			if title == "" {
+				title = "Тред " + shortSHA(agg.taskID)
+			}
+			updatedAt := anchor.CreatedAt
+			if updatedAt.IsZero() {
+				updatedAt = fullLatest.CreatedAt
+			}
+			threadGate := store.GateLevelL1
+			if anchor.Kind == store.TaskMessageKindStatusNote || anchor.Kind == store.TaskMessageKindDecisionNote {
+				threadGate = store.GateLevelL0
+			}
+			if gateFilter != "" && threadGate != gateFilter {
 				continue
 			}
-			if !hasTextMatch {
-				anchor, _ = selectNewest(waitCandidates)
-			}
+			items = append(items, InboxItem{
+				ItemType:         "thread",
+				ID:               anchor.ID,
+				TaskID:           agg.taskID,
+				TaskLabel:        taskDisplayLabel(task),
+				Title:            title,
+				Subtitle:         truncateSnippet(anchor.BodyMarkdown, 140),
+				URLPath:          fmt.Sprintf("/t/%s#msg-%s", agg.taskID, anchor.ID),
+				AuthorActorID:    anchor.AuthorActorID,
+				AuthorKind:       anchor.AuthorKind,
+				AuthorAgent:      anchor.AuthorAgent,
+				RecipientActorID: anchor.RecipientActorID,
+				Audience:         anchor.Audience,
+				Kind:             anchor.Kind,
+				GateLevel:        threadGate,
+				RequirementRef:   anchor.RequirementRef,
+				VersionRef:       anchor.VersionRef,
+				LatestVersion:    latestVer,
+				StaleVersion:     isStaleVersionRef(anchor.VersionRef, latestVer),
+				MessageCount:     len(scopeMsgs),
+				Status:           "active",
+				UpdatedAt:        updatedAt,
+			})
 		}
-		task := getTask(agg.taskID)
-		latestVer := latestWorkflowVersion(getWorkflow(agg.taskID))
-		title := taskDisplayLabel(task)
-		if task != nil && task.Title != "" && task.Title != title {
-			title = title + ": " + task.Title
-		}
-		if title == "" {
-			title = "Тред " + shortSHA(agg.taskID)
-		}
-		updatedAt := anchor.CreatedAt
-		if updatedAt.IsZero() {
-			updatedAt = fullLatest.CreatedAt
-		}
-		threadGate := store.GateLevelL1
-		if anchor.Kind == store.TaskMessageKindStatusNote || anchor.Kind == store.TaskMessageKindDecisionNote {
-			threadGate = store.GateLevelL0
-		}
-		if gateFilter != "" && threadGate != gateFilter {
-			continue
-		}
-		items = append(items, InboxItem{
-			ItemType:         "thread",
-			ID:               anchor.ID,
-			TaskID:           agg.taskID,
-			TaskLabel:        taskDisplayLabel(task),
-			Title:            title,
-			Subtitle:         truncateSnippet(anchor.BodyMarkdown, 140),
-			URLPath:          fmt.Sprintf("/t/%s#msg-%s", agg.taskID, anchor.ID),
-			AuthorActorID:    anchor.AuthorActorID,
-			AuthorKind:       anchor.AuthorKind,
-			AuthorAgent:      anchor.AuthorAgent,
-			RecipientActorID: anchor.RecipientActorID,
-			Audience:         anchor.Audience,
-			Kind:             anchor.Kind,
-			GateLevel:        threadGate,
-			RequirementRef:   anchor.RequirementRef,
-			VersionRef:       anchor.VersionRef,
-			LatestVersion:    latestVer,
-			StaleVersion:     isStaleVersionRef(anchor.VersionRef, latestVer),
-			MessageCount:     len(scopeMsgs),
-			Status:           "active",
-			UpdatedAt:        updatedAt,
-		})
 	}
 
 	// 5. Открытые формальные передачи задач (task_handoffs) как L2-элементы в /inbox.

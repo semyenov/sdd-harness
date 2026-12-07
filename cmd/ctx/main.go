@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
@@ -38,6 +39,7 @@ type CLI struct {
 	Inbox  InboxCmd  `cmd:"" group:"Повседневные команды:" help:"Показать единый ящик входящих вопросов (/p), согласований (/r) и тредов (/t)"`
 	Open   OpenCmd   `cmd:"" group:"Повседневные команды:" help:"Открыть раздел Go SSR Web UI в браузере (inbox, tasks, specs, proposals, events)"`
 	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (control-plane + локальный .context/)"`
+	Wave   WaveCmd   `cmd:"" group:"Повседневные команды:" help:"Планирование и оркестрация параллельных волн OpenSpec (plan, status, up, merge)"`
 
 	// Утверждение и поиск (человек).
 	Approve     ApproveCmd     `cmd:"" group:"Утверждение и поиск:" help:"Посмотреть и утвердить ожидающее предложение или спецификацию без копирования SHA"`
@@ -334,8 +336,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 }
 
 type CheckCmd struct {
-	Dir  string `default:"." help:"Каталог worktree для запуска проверок .harness/checks.json"`
-	JSON bool   `name:"json" help:"Вывести результаты проверок в формате JSON"`
+	Dir   string `default:"." help:"Каталог worktree для запуска проверок .harness/checks.json"`
+	NoLog bool   `name:"no-log" help:"Не публиковать автоматическую L0-заметку с итогами проверок"`
+	JSON  bool   `name:"json" help:"Вывести результаты проверок в формате JSON"`
 }
 
 func (c *CheckCmd) Run(cli *CLI) error {
@@ -344,6 +347,9 @@ func (c *CheckCmd) Run(cli *CLI) error {
 		return err
 	}
 	results, passed := harness.RunChecks(context.Background(), c.Dir, plan)
+	if !c.NoLog {
+		emitChecksStatusNoteBestEffort(cli, c.Dir, results, passed)
+	}
 	if c.JSON {
 		raw, err := json.MarshalIndent(map[string]any{
 			"passed":  passed,
@@ -392,6 +398,7 @@ type StartCmd struct {
 	HookBin    string   `help:"Путь к бинарному файлу harness-hook"`
 	NoAutoD    bool     `help:"Не запускать harnessd автоматически"`
 	Actor      string   `env:"SDD_ACTOR_ID" default:"dev"`
+	NoLog      bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 }
 
 func (c *StartCmd) Run(cli *CLI) error {
@@ -411,6 +418,7 @@ func (c *StartCmd) Run(cli *CLI) error {
 		BaseRef:    c.BaseRef,
 		ParentDir:  cfg.WorktreeParentDir,
 		Actor:      c.Actor,
+		NoLog:      c.NoLog,
 	})
 	if err != nil {
 		return err
@@ -833,21 +841,39 @@ func (c *ProposalListCmd) Run(cli *CLI) error {
 }
 
 type ProposalCreateCmd struct {
-	TaskUUID string `name:"task-uuid" help:"UUID связанной командной задачи"`
+	Dir      string `default:"." help:"Каталог worktree для автоподхвата task_id и SessionID"`
+	TaskUUID string `name:"task-uuid" help:"UUID связанной командной задачи (если пусто, берется из .ctx/session.json)"`
 	Kind     string `default:"note" enum:"note,decision,spec_delta" help:"Тип предложения: note, decision или spec_delta"`
 	Title    string `required:"" help:"Краткий заголовок предложения"`
-	Body     string `required:"" help:"Содержимое предложения (Markdown)"`
+	Body     string `help:"Содержимое предложения (Markdown)"`
+	BodyFile string `name:"body-file" help:"Путь к файлу с Markdown-содержимым предложения"`
 	SpecID   string `name:"spec-id" help:"Опциональный идентификатор связанной спецификации"`
 	JSON     bool   `name:"json" help:"Вывести созданное предложение в формате JSON"`
 }
 
 func (c *ProposalCreateCmd) Run(cli *CLI) error {
-	rec, err := cli.client().CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
-		TaskUUID: c.TaskUUID,
-		SpecID:   c.SpecID,
+	title := strings.TrimSpace(c.Title)
+	if title == "" {
+		return fmt.Errorf("заголовок предложения не должен быть пустым")
+	}
+	body, err := resolveProposalBody(c.Body, c.BodyFile)
+	if err != nil {
+		return err
+	}
+	taskUUID := ctxclient.ResolveWorktreeTaskID(c.Dir, c.TaskUUID)
+	if strings.TrimSpace(c.TaskUUID) != "" {
+		parsed, pErr := uuid.Parse(taskUUID)
+		if pErr != nil {
+			return fmt.Errorf("некорректный --task-uuid: %w", pErr)
+		}
+		taskUUID = parsed.String()
+	}
+	rec, err := cli.clientForDir(c.Dir).CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
+		TaskUUID: taskUUID,
+		SpecID:   strings.TrimSpace(c.SpecID),
 		Kind:     contracts.ProposalKind(c.Kind),
-		Title:    c.Title,
-		Body:     c.Body,
+		Title:    title,
+		Body:     body,
 	})
 	if err != nil {
 		return err
@@ -940,6 +966,7 @@ func (c *WorktreePrepareCmd) Run(cli *CLI) error {
 type WorktreePhaseCmd struct {
 	Dir   string `default:"." help:"Каталог worktree для обновления"`
 	Spec  string `help:"Опциональное имя активного изменения OpenSpec для закрепления в фазе implement"`
+	NoLog bool   `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 	Phase string `arg:"" enum:"spec,implement,review" help:"Целевая фаза SDD: spec, implement или review"`
 }
 
@@ -949,6 +976,9 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 		return err
 	}
 	syncWorktreeTaskStageBestEffort(cli, c.Dir, b)
+	if !c.NoLog {
+		emitPhaseStatusNoteBestEffort(cli, c.Dir, b)
+	}
 	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", b.WorktreeRoot, b.Phase, b.SpecSlug, b.SpecApproved)
 	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
 		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; harnessd отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
