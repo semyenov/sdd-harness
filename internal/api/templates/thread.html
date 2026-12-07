@@ -20,6 +20,8 @@
           {{if .LatestVersion}}<span class="tg-sep">·</span><span>Версия: <code>{{.LatestVersion}}</code></span>{{end}}
           <span class="tg-sep">·</span>
           <span>{{.AudienceLabel}}</span>
+          <span class="tg-sep">·</span>
+          <a href="#task-messages">К переписке ({{len .Messages}})</a>
         </div>
         <h1 class="tg-title">{{.TaskTitle}}</h1>
 
@@ -33,13 +35,13 @@
             {{if .TaskCreatedByName}}<span>Автор: <strong>{{.TaskCreatedByName}}</strong></span>{{end}}
             {{if .TaskAssigneeName}}<span>Исполнитель: <strong>{{.TaskAssigneeName}}</strong></span>{{end}}
             <span>Документов: {{len .TaskPages}}</span>
-            <span>Сообщений: {{len .Messages}}</span>
+            <a href="#task-messages">К переписке ({{len .Messages}})</a>
             <a href="/inbox?scope=all&amp;task_id={{.TaskID}}">Вся лента задачи</a>
           </div>
         </section>
 
         {{if .ReviewPath}}
-        <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования /r</strong></a>. Сообщения в треде не меняют статус согласования.</div>
+        <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования</strong></a>. Сообщения в треде не меняют статус согласования.</div>
         {{end}}
 
         {{if .Handoffs}}
@@ -183,7 +185,8 @@
                 <a href="#msg-{{.ID}}" style="color:var(--muted)" title="Постоянная ссылка">{{.CreatedAt}}</a>
                 {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
                 {{if and $.CanReply (ne .AuthorKind "system")}}
-                <button type="button" class="tg-quote-btn" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}">Цитировать</button>
+                <button type="button" class="tg-reply-btn" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
+                <button type="button" class="tg-quote-btn" data-reply-action="quote" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Цитировать</button>
                 {{end}}
               </div>
             </div>
@@ -244,7 +247,14 @@
                 hintEl.textContent = 'Сохранится в истории треда задачи без push-уведомления.';
               }
             }
-            if (recipientEl) recipientEl.addEventListener('change', updateHint);
+            var prevRecipient = '';
+            var recipientAutoSwitched = false;
+            if (recipientEl) {
+              recipientEl.addEventListener('change', function () {
+                recipientAutoSwitched = false;
+                updateHint();
+              });
+            }
             if (kindEl) kindEl.addEventListener('change', updateHint);
             updateHint();
 
@@ -255,18 +265,28 @@
                 var banner = document.getElementById('reply-parent-banner');
                 if (parentInput) parentInput.value = '';
                 if (banner) banner.style.display = 'none';
+                if (recipientEl && recipientAutoSwitched) {
+                  recipientEl.value = prevRecipient;
+                  recipientAutoSwitched = false;
+                  updateHint();
+                }
               });
             }
 
-            document.querySelectorAll('.tg-quote-btn[data-parent]').forEach(function (btn) {
+            document.querySelectorAll('[data-reply-action][data-parent]').forEach(function (btn) {
               btn.addEventListener('click', function () {
                 var parentInput = document.getElementById('reply-parent-id');
                 var banner = document.getElementById('reply-parent-banner');
                 var bannerText = document.getElementById('reply-parent-text');
                 var body = document.getElementById('reply-body');
+                var action = btn.getAttribute('data-reply-action') || 'reply';
                 var authorID = btn.getAttribute('data-author') || '';
                 var authorName = btn.getAttribute('data-author-name') || authorID;
-                parentInput.value = btn.getAttribute('data-parent') || '';
+                var excerpt = btn.getAttribute('data-excerpt') || '';
+                var wasUnbound = !parentInput || !parentInput.value;
+                if (parentInput) {
+                  parentInput.value = btn.getAttribute('data-parent') || '';
+                }
                 if (recipientEl) {
                   var hasOption = false;
                   if (authorID && authorID !== currentActor) {
@@ -277,19 +297,36 @@
                       }
                     }
                   }
-                  recipientEl.value = hasOption ? authorID : '';
-                  updateHint();
+                  if (hasOption) {
+                    if (wasUnbound && !recipientAutoSwitched) {
+                      prevRecipient = recipientEl.value;
+                    }
+                    recipientEl.value = authorID;
+                    recipientAutoSwitched = true;
+                    updateHint();
+                  } else if (recipientAutoSwitched) {
+                    recipientEl.value = prevRecipient;
+                    recipientAutoSwitched = false;
+                    updateHint();
+                  }
                 }
                 if (bannerText) {
-                  bannerText.textContent = 'Ответ на сообщение от ' + authorName + ' (#' + (parentInput.value || '').slice(0, 8) + ')';
+                  var label = 'Ответ для ' + authorName;
+                  if (excerpt) {
+                    label += ': "' + excerpt + '"';
+                  }
+                  bannerText.textContent = label;
                 }
                 if (banner) banner.style.display = 'flex';
-                var q = btn.getAttribute('data-quote') || '';
-                if (q && body.value.indexOf(q) === -1) {
-                  body.value = q + body.value;
+                if (action === 'quote' && body) {
+                  var q = btn.getAttribute('data-quote') || '';
+                  if (q && body.value.indexOf(q) === -1) {
+                    body.value = q + body.value;
+                  }
                 }
-                body.focus();
-                document.getElementById('reply-box').scrollIntoView({ behavior: 'smooth' });
+                if (body) body.focus();
+                var box = document.getElementById('reply-box');
+                if (box) box.scrollIntoView({ behavior: 'smooth' });
               });
             });
           })();
@@ -311,7 +348,8 @@
             <div class="tg-kv-row"><dt>Сообщений</dt><dd>{{len .Messages}}</dd></div>
           </dl>
           <div class="tg-aside-actions">
-            {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование /r</span><span>&rarr;</span></a>{{end}}
+            {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+            <a class="tg-aside-link" href="#task-messages"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
             {{if .CanReply}}<a class="tg-aside-link" href="#reply-box"><span>Написать в тред</span><span>&darr;</span></a>{{end}}
             {{if .TaskPages}}<a class="tg-aside-link" href="#task-docs"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
             <a class="tg-aside-link" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>

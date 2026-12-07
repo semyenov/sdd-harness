@@ -1,0 +1,811 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+func inboxTriageNoRedirectClient() *http.Client {
+	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func inboxTriageLogin(t *testing.T, ts *httptest.Server, token string) ([]*http.Cookie, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/session", strings.NewReader(`{"token":"`+token+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login failed status=%d body=%s", resp.StatusCode, string(raw))
+	}
+	re := regexp.MustCompile(`"csrf_token"\s*:\s*"([^"]+)"`)
+	m := re.FindStringSubmatch(string(raw))
+	if len(m) != 2 {
+		t.Fatalf("failed to extract csrf_token from %s", string(raw))
+	}
+	return resp.Cookies(), m[1]
+}
+
+func inboxTriagePostForm(t *testing.T, ts *httptest.Server, path string, cookies []*http.Cookie, vals url.Values) (int, http.Header, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(vals.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	resp, err := inboxTriageNoRedirectClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, string(raw)
+}
+
+func TestInboxTriageOOBFilterSyncAndNoJSForm(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	_, _, err = repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		RecipientActorID: "dev-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		Title:            "Spec review for OOB",
+		BodyMarkdown:     "Check spec details",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cookies := editorialLoginCookie(t, ts, "dev1-tok")
+
+	// 1. Empty query: permanent #inbox-clear-search must still exist in DOM, without clear link.
+	code, hdr, htmlEmpty := editorialGetHTML(t, ts, "/inbox?scope=mine", cookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("unexpected /inbox headers status=%d csp=%q cc=%q", code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+	}
+	wantOOB := `hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter"`
+	for _, want := range []string{
+		`id="inbox-selection-kicker"`,
+		`id="inbox-scope-tabs"`,
+		`id="inbox-gate-chips"`,
+		`<span id="inbox-clear-search"></span>`,
+		`<div id="inbox-task-filter">`,
+		`<form class="tg-search-bar" method="GET" action="/inbox"`,
+		wantOOB,
+	} {
+		if !strings.Contains(htmlEmpty, want) {
+			t.Fatalf("GET /inbox?scope=mine missing %q", want)
+		}
+	}
+
+	// 2. Active query + gate: OOB containers carry synced hrefs and active selection label, while <input type="search"> stays outside #inbox-list-wrap.
+	codeQ, _, htmlQ := editorialGetHTML(t, ts, "/inbox?scope=all&gate=L2&q=spec", cookies)
+	if codeQ != http.StatusOK {
+		t.Fatalf("GET /inbox with query failed: %d", codeQ)
+	}
+	for _, want := range []string{
+		`Вся почта / L2 / поиск &#34;spec&#34;`,
+		`href="/inbox?gate=L2&amp;q=spec&amp;scope=mine"`,
+		`href="/inbox?gate=L3&amp;q=spec&amp;scope=all"`,
+		`<span id="inbox-clear-search"><a class="tg-chip" href="/inbox?gate=L2&amp;scope=all"`,
+		`Очистить поиск</a></span>`,
+	} {
+		if !strings.Contains(htmlQ, want) {
+			t.Fatalf("GET /inbox?scope=all&gate=L2&q=spec missing %q", want)
+		}
+	}
+	listWrapIdx := strings.Index(htmlQ, `id="inbox-list-wrap"`)
+	searchInputIdx := strings.Index(htmlQ, `type="search" name="q"`)
+	if searchInputIdx < 0 || listWrapIdx < 0 || searchInputIdx > listWrapIdx {
+		t.Fatalf("expected search input outside and before #inbox-list-wrap")
+	}
+}
+
+func TestInboxTriageReturnToThroughActionPageAndOpenRedirectProtection(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	pL2, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		RecipientActorID: "dev-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		Title:            "Deploy approval checkpoint",
+		BodyMarkdown:     "Deploy body",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Ship"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pL1, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		RecipientActorID: "dev-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL1,
+		Title:            "Quick deploy question",
+		BodyMarkdown:     "Quick body",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "Y", Label: "Yes"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cookies, csrf := inboxTriageLogin(t, ts, "dev1-tok")
+
+	// 1. /inbox links to /p/{id}?return_to=... preserving scope, gate, q.
+	inboxPath := "/inbox?gate=L2&q=deploy&scope=all"
+	code, _, inboxHTML := editorialGetHTML(t, ts, inboxPath, cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET %s failed: %d", inboxPath, code)
+	}
+	wantHref := "/p/" + pL2.ID + "?return_to=" + url.QueryEscape(inboxPath)
+	if !strings.Contains(inboxHTML, `href="`+wantHref+`"`) {
+		t.Fatalf("expected /inbox card link %q in HTML", wantHref)
+	}
+
+	// 2. Open /p/{id}?return_to=... -> hidden inbox_return_to present, unsafe return_to rejected.
+	codeP, _, pageHTML := editorialGetHTML(t, ts, wantHref, cookies)
+	if codeP != http.StatusOK {
+		t.Fatalf("GET %s failed: %d", wantHref, codeP)
+	}
+	if !strings.Contains(pageHTML, `name="inbox_return_to" value="/inbox?gate=L2&amp;q=deploy&amp;scope=all"`) {
+		t.Fatalf("expected hidden inbox_return_to in /p/{id} form")
+	}
+
+	for _, evil := range []string{"//evil.com/phish", "https://evil.com/phish", "/tasks", "/inbox\\evil"} {
+		_, _, evilHTML := editorialGetHTML(t, ts, "/p/"+pL2.ID+"?return_to="+url.QueryEscape(evil), cookies)
+		if strings.Contains(evilHTML, "evil.com") || strings.Contains(evilHTML, `name="inbox_return_to"`) {
+			t.Fatalf("unsafe return_to %q was not rejected", evil)
+		}
+	}
+
+	// 3. Submit /p/{id}/respond with inbox_return_to -> 303 to /p/{id}?return_to=... and receipt shows "Вернуться к выборке" without <form>.
+	respCode, respHdr, _ := inboxTriagePostForm(t, ts, "/p/"+pL2.ID+"/respond", cookies, url.Values{
+		"_csrf":           {csrf},
+		"page_sha256":     {pL2.ContentSHA256},
+		"option_id":       {"A"},
+		"inbox_return_to": {inboxPath},
+	})
+	if respCode != http.StatusSeeOther || respHdr.Get("Location") != wantHref {
+		t.Fatalf("expected 303 to %q, got status=%d loc=%q", wantHref, respCode, respHdr.Get("Location"))
+	}
+	_, _, receiptHTML := editorialGetHTML(t, ts, wantHref, cookies)
+	if strings.Contains(receiptHTML, "<form") {
+		t.Fatalf("answered /p/{id} receipt must not contain any <form>")
+	}
+	if !strings.Contains(receiptHTML, `href="/inbox?gate=L2&amp;q=deploy&amp;scope=all"`) || !strings.Contains(receiptHTML, "Вернуться к выборке") {
+		t.Fatalf("expected receipt return link 'Вернуться к выборке' to filtered inbox")
+	}
+
+	// 4. L1 quick-respond with return_to still redirects immediately to /inbox.
+	l1Code, l1Hdr, _ := inboxTriagePostForm(t, ts, "/p/"+pL1.ID+"/respond", cookies, url.Values{
+		"_csrf":       {csrf},
+		"page_sha256": {pL1.ContentSHA256},
+		"option_id":   {"Y"},
+		"return_to":   {"/inbox?scope=mine"},
+	})
+	if l1Code != http.StatusSeeOther || l1Hdr.Get("Location") != "/inbox?scope=mine" {
+		t.Fatalf("expected L1 quick-respond 303 to /inbox?scope=mine, got %d loc=%q", l1Code, l1Hdr.Get("Location"))
+	}
+}
+
+func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	multiPage, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		RecipientActorID: "dev-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		Title:            "Multi-choice triage",
+		BodyMarkdown:     "Pick one or more",
+		Mode:             store.ActionPageModeMulti,
+		AllowComment:     true,
+		Options: []store.ActionPageOption{
+			{ID: "A", Label: "Alpha"},
+			{ID: "B", Label: "Beta"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l3Page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		RecipientActorID: "dev-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL3,
+		Title:            "L3 escalation",
+		BodyMarkdown:     "High risk change",
+		Mode:             store.ActionPageModeSingle,
+		AllowComment:     true,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Proceed"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cookies, csrf := inboxTriageLogin(t, ts, "dev1-tok")
+
+	// A. Empty multi selection -> 422, comment + annotation draft + inbox_return_to preserved, error near options with aria-invalid & autofocus.
+	codeA, _, htmlA := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+		"_csrf":                      {csrf},
+		"page_sha256":                {multiPage.ContentSHA256},
+		"comment":                    {"Сохраненный черновик комментария"},
+		"annotation_file_path":       {"internal/api/action_pages.go"},
+		"annotation_line_range":      {"10-20"},
+		"annotation_requirement_ref": {"R1"},
+		"annotation_comment":         {"Заметка по строкам"},
+		"inbox_return_to":            {"/inbox?scope=all"},
+	})
+	if codeA != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on empty multi selection, got %d", codeA)
+	}
+	for _, want := range []string{
+		"Сохраненный черновик комментария",
+		`value="internal/api/action_pages.go"`,
+		`value="10-20"`,
+		`value="R1"`,
+		`value="Заметка по строкам"`,
+		`<details class="tg-ann-box" open>`,
+		`id="err-options"`,
+		`aria-invalid="true" aria-describedby="err-options" autofocus`,
+		`name="inbox_return_to" value="/inbox?scope=all"`,
+	} {
+		if !strings.Contains(htmlA, want) {
+			t.Fatalf("422 empty multi HTML missing %q", want)
+		}
+	}
+
+	// B. Invalid annotation path format -> 422, selected option + comment + bad path preserved so user can fix.
+	codeB, _, htmlB := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+		"_csrf":                {csrf},
+		"page_sha256":          {multiPage.ContentSHA256},
+		"option_id":            {"B"},
+		"comment":              {"Safe comment"},
+		"annotation_file_path": {"../escape.go"},
+		"annotation_comment":   {"Fix path"},
+	})
+	if codeB != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on invalid annotation path, got %d", codeB)
+	}
+	for _, want := range []string{
+		`value="B" checked`,
+		"Safe comment",
+		`value="../escape.go"`,
+		`id="err-annotations"`,
+		`aria-invalid="true" aria-describedby="err-annotations" autofocus`,
+	} {
+		if !strings.Contains(htmlB, want) {
+			t.Fatalf("422 bad annotation HTML missing %q", want)
+		}
+	}
+
+	// C. Fail-closed PII/secret in comment + separate PII in annotation -> 422, selected option preserved, NEITHER raw PII reflected in HTML!
+	codeC, _, htmlC := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+		"_csrf":                {csrf},
+		"page_sha256":          {multiPage.ContentSHA256},
+		"option_id":            {"A"},
+		"comment":              {"Contact secret-leak@example.com immediately"},
+		"annotation_file_path": {"internal/api/action_pages.go"},
+		"annotation_comment":   {"Also hidden-pii@example.com"},
+	})
+	if codeC != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on PII comment, got %d", codeC)
+	}
+	if strings.Contains(htmlC, "secret-leak@example.com") || strings.Contains(htmlC, "hidden-pii@example.com") {
+		t.Fatalf("fail-closed violation: rejected PII was reflected back in 422 HTML")
+	}
+	if !strings.Contains(htmlC, `value="A" checked`) || !strings.Contains(htmlC, `id="err-comment"`) || !strings.Contains(htmlC, `aria-describedby="err-comment" autofocus`) {
+		t.Fatalf("422 PII comment did not preserve option or mark comment field invalid")
+	}
+
+	// D. Missing confirm_l3 on L3 page -> 422, preserves option & comment, marks confirm_l3 invalid.
+	codeD, _, htmlD := inboxTriagePostForm(t, ts, "/p/"+l3Page.ID+"/respond", cookies, url.Values{
+		"_csrf":       {csrf},
+		"page_sha256": {l3Page.ContentSHA256},
+		"option_id":   {"A"},
+		"comment":     {"Checked L3"},
+	})
+	if codeD != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on missing confirm_l3, got %d", codeD)
+	}
+	for _, want := range []string{
+		`value="A" required checked`,
+		"Checked L3",
+		`id="err-confirm_l3"`,
+		`aria-describedby="err-confirm_l3" autofocus`,
+	} {
+		if !strings.Contains(htmlD, want) {
+			t.Fatalf("422 missing confirm_l3 HTML missing %q", want)
+		}
+	}
+
+	// E. Stale SHA on open page -> 409 with explicit stale banner and current status "Открыт".
+	codeE, _, htmlE := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+		"_csrf":       {csrf},
+		"page_sha256": {"0000000000000000"},
+		"option_id":   {"A"},
+	})
+	if codeE != http.StatusConflict {
+		t.Fatalf("expected 409 on stale SHA, got %d", codeE)
+	}
+	if !strings.Contains(htmlE, `id="err-stale_sha"`) || !strings.Contains(htmlE, "Снимок страницы устарел") || !strings.Contains(htmlE, shortSHA(multiPage.ContentSHA256)) {
+		t.Fatalf("409 stale SHA missing explicit stale banner or fresh SHA")
+	}
+
+	// F. Answer validly, then submit again -> 409 with explicit status "Ответ записан" and ZERO <form>.
+	okCode, _, _ := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+		"_csrf":       {csrf},
+		"page_sha256": {multiPage.ContentSHA256},
+		"option_id":   {"A"},
+	})
+	if okCode != http.StatusSeeOther {
+		t.Fatalf("expected 303 on valid respond, got %d", okCode)
+	}
+	codeF, _, htmlF := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+		"_csrf":       {csrf},
+		"page_sha256": {multiPage.ContentSHA256},
+		"option_id":   {"B"},
+	})
+	if codeF != http.StatusConflict {
+		t.Fatalf("expected 409 on duplicate respond, got %d", codeF)
+	}
+	if strings.Contains(htmlF, "<form") {
+		t.Fatalf("409 on already answered page must not render any <form>")
+	}
+	if !strings.Contains(htmlF, `id="err-stale_sha"`) || !strings.Contains(htmlF, "Ответ записан") {
+		t.Fatalf("409 on already answered page missing stale banner or actual answered status")
+	}
+}
+
+func TestInboxTriageCompactActiveAgentsStripAndRouteSuffixCleanup(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Developer 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-2", Name: "Developer 2", Role: contracts.RoleMember, TokenHash: store.HashToken("dev2-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Cleanup Task", TicketKey: "SDD-300", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restrPage, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-1",
+		RecipientActorID: "admin-1",
+		Audience:         store.AudienceRestricted,
+		Title:            "Restricted agent question",
+		BodyMarkdown:     "Need input",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := repo.AcquireOrHeartbeatAgentLease(ctx, store.AgentLease{
+		WorktreeKey:     "feat/wt-1",
+		Branch:          "feat/wt-1",
+		TaskID:          task.ID,
+		ActorID:         "dev-1",
+		AgentKind:       "agy",
+		SessionID:       "sess-1",
+		Phase:           contracts.PhaseImplement,
+		State:           store.AgentLeaseStateWaitingHuman,
+		WaitingPageID:   restrPage.ID,
+		ConflictSummary: "overlap in inbox.html",
+		HeartbeatAt:     now,
+	}, 10*time.Minute, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.AcquireOrHeartbeatAgentLease(ctx, store.AgentLease{
+		WorktreeKey: "feat/wt-2",
+		Branch:      "feat/wt-2",
+		ActorID:     "admin-1",
+		AgentKind:   "codex",
+		SessionID:   "sess-2",
+		Phase:       contracts.PhaseSpec,
+		State:       store.AgentLeaseStateWorking,
+		HeartbeatAt: now,
+	}, 10*time.Minute, false, true); err != nil {
+		t.Fatal(err)
+	}
+
+	dev1Cookies := editorialLoginCookie(t, ts, "dev1-tok")
+	dev2Cookies := editorialLoginCookie(t, ts, "dev2-tok")
+
+	for _, path := range []string{"/inbox", "/tasks"} {
+		code1, _, h1 := editorialGetHTML(t, ts, path, dev1Cookies)
+		if code1 != http.StatusOK {
+			t.Fatalf("dev-1 GET %s failed: %d", path, code1)
+		}
+		for _, want := range []string{
+			`class="tg-agents-bar"`,
+			"Активные агенты",
+			"2 агента в работе",
+			"1 ждет ответа",
+			"Конфликт: overlap in inbox.html",
+			`<details class="tg-agents-details">`,
+			"Developer 1",
+			"Агент · agy",
+			"/p/" + restrPage.ID,
+			"Освободить",
+		} {
+			if !strings.Contains(h1, want) {
+				t.Fatalf("dev-1 GET %s missing %q", path, want)
+			}
+		}
+		for _, noise := range []string{"(/p)", "(/t)", "(/r)", "return_to=%2Finbox&amp;return_to="} {
+			if strings.Contains(h1, noise) {
+				t.Fatalf("GET %s still contains redundant suffix or duplicate return_to %q", path, noise)
+			}
+		}
+
+		// dev-2 must NOT see restricted page link or release button.
+		code2, _, h2 := editorialGetHTML(t, ts, path, dev2Cookies)
+		if code2 != http.StatusOK {
+			t.Fatalf("dev-2 GET %s failed: %d", path, code2)
+		}
+		if strings.Contains(h2, "/p/"+restrPage.ID) || strings.Contains(h2, "Освободить") {
+			t.Fatalf("dev-2 GET %s leaked restricted page link or release button", path)
+		}
+	}
+}
+
+func TestInboxTriageThreadReplyQuoteCancelAndJumpAnchor(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-2", Name: "Dev 2", Role: contracts.RoleMember, TokenHash: store.HashToken("dev2-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Thread UX Task", TicketKey: "SDD-301", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Long open doc",
+		BodyMarkdown: "Open doc body",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 2; i++ {
+		if _, _, err := repo.PostTaskMessage(ctx, store.TaskMessage{
+			TaskID:        task.ID,
+			AuthorActorID: "dev-2",
+			AuthorKind:    store.TaskMessageAuthorHuman,
+			Audience:      store.AudienceTeam,
+			Kind:          store.TaskMessageKindQuestion,
+			BodyMarkdown:  fmt.Sprintf("Message body number %d with details", i),
+			CreatedAt:     time.Now().UTC(),
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dev1Cookies := editorialLoginCookie(t, ts, "dev1-tok")
+	code, _, html := editorialGetHTML(t, ts, "/t/"+task.ID, dev1Cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /t/%s failed: %d", task.ID, code)
+	}
+
+	jumpIdx := strings.Index(html, `<a href="#task-messages">К переписке (2)</a>`)
+	docsIdx := strings.Index(html, `id="task-docs"`)
+	if jumpIdx < 0 || docsIdx < 0 || jumpIdx > docsIdx {
+		t.Fatalf("expected 'К переписке (2)' anchor near header before #task-docs")
+	}
+	for _, want := range []string{
+		`class="tg-reply-btn" data-reply-action="reply"`,
+		`>Ответить</button>`,
+		`data-excerpt="Message body number 1 with details"`,
+		`class="tg-quote-btn" data-reply-action="quote"`,
+		`>Цитировать</button>`,
+		`id="reply-parent-clear"`,
+		`>Отменить</button>`,
+		`recipientAutoSwitched`,
+		`prevRecipient`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GET /t/%s missing %q", task.ID, want)
+		}
+	}
+}
+
+func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	md := strings.Join([]string{
+		"# Overview",
+		"",
+		"Raw: <script>alert(1)</script>",
+		"",
+		"## Architecture",
+		"",
+		"### Auth Flow",
+		"",
+		"#### Scenario: Token refresh",
+		"- GIVEN a token",
+		"- WHEN refreshed",
+		"- THEN ok",
+		"",
+		"```go",
+		"func refresh() {}",
+		"```",
+	}, "\n")
+	createEditorialSpec(t, ctx, repo, "mobile-h4-spec", "API Guide", md)
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	code, _, html := editorialGetHTML(t, ts, "/s/mobile-h4-spec", adminCookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /s/mobile-h4-spec failed: %d", code)
+	}
+
+	for _, want := range []string{
+		`>Открыть согласование</button>`,
+		`class="tg-split"`,
+		`class="tg-aside"`,
+		`<details class="tg-spec-mobile-toc">`,
+		`Оглавление (2)`,
+		`<h1>Overview</h1>`,
+		`<h4 id="sec-scenario-token-refresh">Scenario: Token refresh</h4>`,
+		`.tg-spec-head`,
+		`.tg-spec-body-wrap`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GET /s/mobile-h4-spec missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{
+		"Утвердить спецификацию (/p)",
+		"<script>alert(1)</script>",
+		`<details class="tg-spec-mobile-toc" open>`,
+	} {
+		if strings.Contains(html, forbidden) {
+			t.Fatalf("GET /s/mobile-h4-spec must not contain %q", forbidden)
+		}
+	}
+
+	// Verify .tg-toc contains ONLY h2/h3, NOT h4 Scenario and NOT h1 Overview.
+	tocStart := strings.Index(html, `class="tg-toc"`)
+	if tocStart < 0 {
+		t.Fatalf("missing .tg-toc")
+	}
+	tocChunk := html[tocStart:]
+	if end := strings.Index(tocChunk, `</nav>`); end > 0 {
+		tocChunk = tocChunk[:end]
+	}
+	if !strings.Contains(tocChunk, `href="#sec-architecture"`) || !strings.Contains(tocChunk, `href="#sec-auth-flow"`) {
+		t.Fatalf(".tg-toc missing h2/h3 links: %s", tocChunk)
+	}
+	if strings.Contains(tocChunk, "Token refresh") || strings.Contains(tocChunk, "Overview") {
+		t.Fatalf(".tg-toc must not include h4 or h1 headings: %s", tocChunk)
+	}
+}
+
+func TestInboxTriageEventsWindowTransparencyPaginationAndACL(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-2", Name: "Dev 2", Role: contracts.RoleMember, TokenHash: store.HashToken("dev2-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// 1. Older events (will sit behind the 400-event scan window).
+	if _, err := repo.AppendEvent(ctx, contracts.Event{
+		Kind:     contracts.EventSpecUpdated,
+		EntityID: "spec-old",
+		SpecID:   "action-pages",
+		Revision: 1,
+		Summary:  "Old Spec Event needle-archive",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	restrPage, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		RecipientActorID: "admin-1",
+		Audience:         store.AudienceRestricted,
+		Title:            "Old Private Checkpoint",
+		BodyMarkdown:     "Secret",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.RecordActionPageResponseTx(ctx, restrPage.ID, restrPage.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "admin-1",
+		ActorName:   "Lead",
+		SelectedIDs: []string{"A"},
+	}, &contracts.Event{
+		Kind:     contracts.EventActionPageResponded,
+		EntityID: restrPage.ID,
+		Summary:  "Old Private Admin Event needle-archive",
+		Payload: map[string]any{
+			"audience":           store.AudienceRestricted,
+			"created_by":         "dev-1",
+			"recipient_actor_id": "admin-1",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Append 405 newer events so the first 400-event window does not include the two older events.
+	for i := 0; i < 405; i++ {
+		if _, err := repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventTaskUpdated,
+			EntityID: fmt.Sprintf("task-%d", i),
+			Summary:  fmt.Sprintf("Recent noise event %d", i),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	dev2Cookies := editorialLoginCookie(t, ts, "dev2-tok")
+
+	// Page 1 (unfiltered): window transparency + GET "Ранее" link.
+	code1, hdr1, html1 := editorialGetHTML(t, ts, "/events", adminCookies)
+	if code1 != http.StatusOK || hdr1.Get("Content-Security-Policy") != actionPageCSP || hdr1.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /events failed status=%d", code1)
+	}
+	for _, want := range []string{
+		"Поиск по недавним событиям (окно до 400): просмотрено 120, показано 120",
+		"Ранее &rarr;",
+		"before_id=",
+	} {
+		if !strings.Contains(html1, want) {
+			t.Fatalf("GET /events page 1 missing %q", want)
+		}
+	}
+
+	// Page 1 with q=needle-archive: 0 matches in latest 400 -> accurate empty state + GET "Ранее" preserving q.
+	codeQ1, _, htmlQ1 := editorialGetHTML(t, ts, "/events?q=needle-archive", adminCookies)
+	if codeQ1 != http.StatusOK {
+		t.Fatalf("GET /events?q=needle-archive failed: %d", codeQ1)
+	}
+	if !strings.Contains(htmlQ1, "В просмотренном окне совпадений не найдено.") || !strings.Contains(htmlQ1, "просмотрено 400, показано 0") {
+		t.Fatalf("expected transparent empty window notice in %s", htmlQ1)
+	}
+	reOlder := regexp.MustCompile(`href="(/events\?[^"]*before_id=\d+[^"]*)"`)
+	m := reOlder.FindStringSubmatch(htmlQ1)
+	if len(m) != 2 {
+		t.Fatalf("expected GET 'Ранее' pagination link preserving q in empty window")
+	}
+	olderPath := strings.ReplaceAll(m[1], "&amp;", "&")
+	if !strings.Contains(olderPath, "q=needle-archive") {
+		t.Fatalf("older pagination link %q did not preserve q", olderPath)
+	}
+
+	// Follow "Ранее" as admin-1 -> sees BOTH older public and older private event.
+	codeAdm2, _, htmlAdm2 := editorialGetHTML(t, ts, olderPath, adminCookies)
+	if codeAdm2 != http.StatusOK {
+		t.Fatalf("admin GET %s failed: %d", olderPath, codeAdm2)
+	}
+	if !strings.Contains(htmlAdm2, "Old Spec Event needle-archive") || !strings.Contains(htmlAdm2, "Old Private Admin Event needle-archive") {
+		t.Fatalf("admin paginated /events missing expected older events")
+	}
+	if !strings.Contains(htmlAdm2, "К новым событиям") {
+		t.Fatalf("paginated /events missing 'К новым событиям' link")
+	}
+
+	// Follow exact same "Ранее" link as dev-2 -> sees public event, MUST NOT see restricted event.
+	codeDev2, _, htmlDev2 := editorialGetHTML(t, ts, olderPath, dev2Cookies)
+	if codeDev2 != http.StatusOK {
+		t.Fatalf("dev-2 GET %s failed: %d", olderPath, codeDev2)
+	}
+	if !strings.Contains(htmlDev2, "Old Spec Event needle-archive") {
+		t.Fatalf("dev-2 paginated /events missing older public event")
+	}
+	if strings.Contains(htmlDev2, "Old Private Admin Event") || strings.Contains(htmlDev2, restrPage.ID) {
+		t.Fatalf("dev-2 paginated /events leaked restricted admin event!")
+	}
+
+	// Reaching beginning of log (before_id=1) -> clear end-of-history empty state without "Ранее".
+	codeEnd, _, htmlEnd := editorialGetHTML(t, ts, "/events?before_id=1", adminCookies)
+	if codeEnd != http.StatusOK || !strings.Contains(htmlEnd, "Более ранних событий нет.") || strings.Contains(htmlEnd, "Ранее &rarr;") {
+		t.Fatalf("unexpected before_id=1 response status=%d", codeEnd)
+	}
+
+	// Invalid before_id safely ignored.
+	codeBad, _, _ := editorialGetHTML(t, ts, "/events?before_id=not-a-number", adminCookies)
+	if codeBad != http.StatusOK {
+		t.Fatalf("expected 200 on invalid before_id, got %d", codeBad)
+	}
+}

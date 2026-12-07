@@ -9,6 +9,7 @@ import (
 )
 
 func TestResolveLocalTokenLoopbackOnly(t *testing.T) {
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
 	t.Setenv("CONTROL_PLANE_TOKEN", "")
 	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
 

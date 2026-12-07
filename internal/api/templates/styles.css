@@ -1282,6 +1282,51 @@ details.tg-details pre {
   margin-bottom: 10px;
 }
 
+.tg-agents-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 13px;
+}
+
+.tg-agents-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.tg-agent-quick-link {
+  font-weight: 600;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tg-agents-details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.tg-agents-details > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+}
+
+.tg-agents-details > summary:hover {
+  color: var(--text-strong);
+}
+
+.tg-agents-details[open] > summary {
+  margin-bottom: 8px;
+}
+
 .tg-agents-list {
   list-style: none;
   padding: 0;
@@ -1830,6 +1875,40 @@ details.tg-details pre {
 .tg-msg-body { font-size: 15px; line-height: 1.68; }
 .tg-msg-body p:last-child { margin-bottom: 0; }
 
+.tg-field-error {
+  margin: 6px 0 10px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+[aria-invalid="true"] {
+  border-color: var(--danger) !important;
+}
+
+.tg-reply-btn {
+  appearance: none;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--link);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.tg-reply-btn:hover {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
 .tg-quote-btn {
   appearance: none;
   border: 1px solid var(--border);
@@ -2027,6 +2106,70 @@ dialog.tg-cmdk::backdrop {
 
 .tg-sse-toast.is-visible { display: flex; }
 
+.tg-spec-mobile-toc {
+  display: none;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.tg-spec-mobile-toc > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.tg-toc-mobile {
+  list-style: none;
+  padding: 8px 0 0;
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tg-toc-mobile a {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.42;
+  text-decoration: none;
+}
+
+.tg-toc-mobile .tg-toc-l2 a {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.tg-toc-mobile .tg-toc-l3 {
+  border-left: 1px solid var(--border);
+  margin-left: 10px;
+  padding-left: 6px;
+}
+
+.tg-events-window {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.tg-pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
 /* Responsive */
 @media (max-width: 1039px) {
   .tg-split {
@@ -2038,6 +2181,27 @@ dialog.tg-cmdk::backdrop {
     max-height: none;
     overflow: visible;
     order: -1;
+  }
+  .tg-split[data-spec-layout] > .tg-main-col {
+    display: contents;
+  }
+  .tg-spec-head {
+    order: 1;
+  }
+  .tg-spec-mobile-toc {
+    display: block;
+    order: 2;
+  }
+  .tg-split[data-spec-layout] > .tg-aside {
+    order: 3;
+    max-height: none;
+  }
+  .tg-spec-desktop-toc {
+    display: none;
+  }
+  .tg-spec-body-wrap {
+    order: 4;
+    min-width: 0;
   }
 }
 

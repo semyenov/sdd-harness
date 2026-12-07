@@ -1537,3 +1537,22 @@ func TestNestedWorktreeShellCommandIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyDeniesCtxApplyForAgents(t *testing.T) {
+	root := t.TempDir()
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	for _, cmd := range []string{"ctx apply", "./bin/ctx apply --force", "ctx apply --all"} {
+		resp := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			WorktreeRoot: root,
+			ToolName:     "run_command",
+			ToolArgs:     map[string]any{"CommandLine": cmd},
+		})
+		if resp.Decision != hookwire.DecisionDeny {
+			t.Fatalf("expected %q denied for AI agent, got %+v", cmd, resp)
+		}
+	}
+}

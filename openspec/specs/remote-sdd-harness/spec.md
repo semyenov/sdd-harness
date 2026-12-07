@@ -536,3 +536,10 @@ The system SHALL parse optional YAML frontmatter (`wave`, `owned_paths`, `depend
 - **GIVEN** два вложенных worktree `.worktrees/feat-a` и `.worktrees/feat-b`
 - **WHEN** shell-команда упоминает оба пути `.worktrees/feat-a` и `.worktrees/feat-b`
 - **THEN** `extractNestedWorktreeFromShell` возвращает пустой путь и не переключает сессию на произвольный worktree
+
+### Requirement: Policy Blocking of `ctx apply` for AI Agents
+`harnessd` `PolicyEngine` SHALL deny shell tool calls invoking `ctx apply` so AI agents cannot autonomously rebuild host binaries, restart `harnessd`, or reload local Docker services.
+
+#### Scenario: Агент пытается выполнить `ctx apply`
+- **WHEN** агент вызывает shell-инструмент с `ctx apply` или `./bin/ctx apply --force`
+- **THEN** `PolicyEngine` отклоняет вызов (`DecisionDeny`) как ручную операторскую операцию хоста

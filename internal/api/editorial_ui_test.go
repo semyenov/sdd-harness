@@ -850,7 +850,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 		`<span data-copy-label>Скопировать ссылку</span>`,
 		`class="tg-copyable" data-copy-text="copy-link-spec"`,
 		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
-		`Утвердить спецификацию (/p)`,
+		`Открыть согласование`,
 	} {
 		if !strings.Contains(htmlSpecAdmin, want) {
 			t.Fatalf("GET /s/copy-link-spec (admin) missing %q", want)
@@ -872,7 +872,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 			t.Fatalf("GET /s/copy-link-spec (viewer) missing %q", want)
 		}
 	}
-	if strings.Contains(htmlSpecViewer, "Утвердить спецификацию (/p)") {
+	if strings.Contains(htmlSpecViewer, "Открыть согласование") {
 		t.Fatalf("GET /s/copy-link-spec (viewer) should not show approval form")
 	}
 

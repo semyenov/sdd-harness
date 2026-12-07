@@ -21,6 +21,7 @@ import (
 func initCLITestRepo(t *testing.T) string {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
 	t.Setenv("SDD_CONFIG_PATH", filepath.Join(t.TempDir(), "config.json"))
 	t.Setenv("CONTROL_PLANE_URL", "")
 	t.Setenv("SDD_DEFAULT_AGENT", "")

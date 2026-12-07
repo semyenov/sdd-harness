@@ -54,23 +54,27 @@ type NextStepInput struct {
 
 // StartFeatureOptions задает параметры создания связанного SDD-worktree и изменения OpenSpec за один шаг.
 type StartFeatureOptions struct {
-	Repo      string
-	Name      string
-	Why       string
-	BaseRef   string
-	ParentDir string
-	Actor     string
-	Ticket    string
-	Project   string
+	Repo       string
+	Name       string
+	Why        string
+	BaseRef    string
+	ParentDir  string
+	Actor      string
+	Ticket     string
+	Project    string
+	Wave       int
+	OwnedPaths []string
+	DependsOn  []string
 }
 
 // StartFeatureResult описывает worktree и изменение OpenSpec, созданные функцией StartFeature.
 type StartFeatureResult struct {
-	Slug        string `json:"slug"`
-	Branch      string `json:"branch"`
-	WorktreeDir string `json:"worktree_dir"`
-	ChangeDir   string `json:"change_dir"`
-	TaskID      string `json:"task_id,omitempty"`
+	Slug            string   `json:"slug"`
+	Branch          string   `json:"branch"`
+	WorktreeDir     string   `json:"worktree_dir"`
+	ChangeDir       string   `json:"change_dir"`
+	TaskID          string   `json:"task_id,omitempty"`
+	OverlapWarnings []string `json:"overlap_warnings,omitempty"`
 }
 
 var branchSlugPrefixes = []string{
@@ -448,6 +452,12 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
 		return nil, fmt.Errorf("создание каркаса openspec %q: %w", slug, err)
 	}
+	if opts.Wave > 0 || len(opts.OwnedPaths) > 0 || len(opts.DependsOn) > 0 {
+		if fmErr := prependProposalWaveFrontmatter(filepath.Join(changeDir, "proposal.md"), opts.Wave, opts.OwnedPaths, opts.DependsOn); fmErr != nil {
+			_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
+			return nil, fmt.Errorf("запись wave frontmatter в proposal.md: %w", fmErr)
+		}
+	}
 
 	// Best-effort создание или привязка серверной задачи в control-plane.
 	var taskID string
@@ -551,11 +561,91 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		_ = os.WriteFile(filepath.Join(changeDir, ".task-id"), []byte(taskID+"\n"), 0o644)
 	}
 
+	// Проверяем кросс-worktree пересечения owned_paths и зависимости blocked_by сразу на старте.
+	var overlapWarnings []string
+	waveRoots := []string{prep.TargetDir, mainRoot}
+	if wts, wtErr := ListWorktrees(ctx, repoAbs, ""); wtErr == nil {
+		for _, wt := range wts {
+			if strings.TrimSpace(wt.Path) != "" {
+				waveRoots = append(waveRoots, wt.Path)
+			}
+		}
+	}
+	if wp, wpErr := openspec.AnalyzeActiveWavesAcrossRoots(waveRoots); wpErr == nil {
+		for _, ov := range wp.PathOverlaps {
+			if ov.ChangeA == slug || ov.ChangeB == slug {
+				other := ov.ChangeB
+				if other == slug {
+					other = ov.ChangeA
+				}
+				overlapWarnings = append(overlapWarnings, fmt.Sprintf("пересечение owned_paths с активной веткой %s (%s <-> %s)", other, ov.PathA, ov.PathB))
+			}
+		}
+		for _, n := range wp.Waves {
+			if n.Change == slug && len(n.BlockedBy) > 0 {
+				overlapWarnings = append(overlapWarnings, fmt.Sprintf("зависимость blocked_by: %s", strings.Join(n.BlockedBy, ", ")))
+			}
+		}
+	}
+
 	return &StartFeatureResult{
-		Slug:        slug,
-		Branch:      branch,
-		WorktreeDir: prep.TargetDir,
-		ChangeDir:   changeDir,
-		TaskID:      taskID,
+		Slug:            slug,
+		Branch:          branch,
+		WorktreeDir:     prep.TargetDir,
+		ChangeDir:       changeDir,
+		TaskID:          taskID,
+		OverlapWarnings: overlapWarnings,
 	}, nil
+}
+
+func prependProposalWaveFrontmatter(proposalPath string, wave int, ownedPaths, dependsOn []string) error {
+	cleanOwned := cleanFrontmatterList(ownedPaths)
+	cleanDeps := cleanFrontmatterList(dependsOn)
+	if wave <= 0 && len(cleanOwned) == 0 && len(cleanDeps) == 0 {
+		return nil
+	}
+	var fm strings.Builder
+	fm.WriteString("---\n")
+	if wave > 0 {
+		fm.WriteString(fmt.Sprintf("wave: %d\n", wave))
+	}
+	if len(cleanOwned) > 0 {
+		fm.WriteString("owned_paths:\n")
+		for _, p := range cleanOwned {
+			fm.WriteString("  - " + p + "\n")
+		}
+	}
+	if len(cleanDeps) > 0 {
+		fm.WriteString("depends_on:\n")
+		for _, d := range cleanDeps {
+			fm.WriteString("  - " + d + "\n")
+		}
+	}
+	fm.WriteString("---\n")
+	existing, err := os.ReadFile(proposalPath)
+	if err != nil {
+		return err
+	}
+	combined := fm.String() + string(existing)
+	if _, _, err := openspec.ParseProposalWaveMetadata(combined); err != nil {
+		return err
+	}
+	return os.WriteFile(proposalPath, []byte(combined), 0o644)
+}
+
+func cleanFrontmatterList(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
 }
