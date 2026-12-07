@@ -69,9 +69,20 @@ func TestSyncPagesRedactsBlocksAndPreservesSnapshotOnOutage(t *testing.T) {
 	if strings.Contains(m.BodyText, "user@example.com") || !strings.Contains(m.BodyText, "[REDACTED:EMAIL]") {
 		t.Fatalf("body not redacted: %q", m.BodyText)
 	}
-	if len(pub.writes) != 1 || strings.Contains(pub.writes[0], "user@example.com") {
+	if len(pub.writes) < 2 || strings.Contains(pub.writes[0], "user@example.com") {
 		t.Fatalf("unexpected publications: %v", pub.writes)
 	}
+	hasOverview := false
+	for _, w := range pub.writes {
+		if strings.Contains(w, "viking://resources/confluence/DOC/.overview.md") {
+			hasOverview = true
+			break
+		}
+	}
+	if !hasOverview {
+		t.Fatalf("expected confluence directory overview to be published, got: %v", pub.writes)
+	}
+	initialWrites := len(pub.writes)
 	audits := repo.AuditEvents()
 	if len(audits) != 1 || audits[0].Decision != "deny" || audits[0].FilePath != "confluence:DOC:2" {
 		t.Fatalf("unexpected audit: %+v", audits)
@@ -83,7 +94,7 @@ func TestSyncPagesRedactsBlocksAndPreservesSnapshotOnOutage(t *testing.T) {
 	if _, err := Sync(ctx, repo, pub, scanner, "source-1", cfg); err != nil {
 		t.Fatal(err)
 	}
-	if len(pub.writes) != 1 {
+	if len(pub.writes) != initialWrites {
 		t.Fatalf("unchanged page republished: %v", pub.writes)
 	}
 	events, _ = repo.ListEventsSince(ctx, 0, 10)

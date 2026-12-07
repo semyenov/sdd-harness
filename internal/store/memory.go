@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -265,10 +266,44 @@ func (m *MemoryStore) RevokeMaterial(_ context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	now := m.now()
 	rec.Exposure = contracts.ExposureRevoked
 	rec.Revision++
-	rec.UpdatedAt = time.Now().UTC()
+	rec.UpdatedAt = now
 	m.materials[id] = rec
+
+	for uri, own := range m.ownership {
+		if own.MaterialID != id {
+			continue
+		}
+		own.DesiredGeneration++
+		own.PublicationStatus = PublicationPendingDelete
+		own.LastError = ""
+		own.UpdatedAt = now
+		m.ownership[uri] = own
+
+		for intentID, it := range m.intents {
+			if it.VikingURI == uri && (it.Status == PublicationPending || it.Status == PublicationDegraded || it.Status == PublicationPendingDelete) {
+				it.Status = PublicationSuperseded
+				it.UpdatedAt = now
+				m.intents[intentID] = it
+			}
+		}
+		intentID := uuid.NewString()
+		tKey := fmt.Sprintf("revoke:%s:%d", id, own.DesiredGeneration)
+		m.intents[intentID] = PublicationIntent{
+			ID:                intentID,
+			TransitionKey:     tKey,
+			VikingURI:         uri,
+			MaterialID:        id,
+			MaterialVersionID: rec.CurrentVersionID,
+			BlobSHA256:        rec.BlobSHA256,
+			Generation:        own.DesiredGeneration,
+			Status:            PublicationPendingDelete,
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		}
+	}
 	return nil
 }
 
