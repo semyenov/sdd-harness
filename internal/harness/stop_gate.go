@@ -166,6 +166,7 @@ type LinkedWorktreeSummary struct {
 	Branch     string
 	Phase      contracts.SDDPhase
 	ChangeName string
+	TaskID     string
 	DoneTasks  int
 	TotalTasks int
 }
@@ -205,10 +206,15 @@ func InspectLinkedWorktrees(ctx context.Context, currentRoot string, maxItems in
 		if s.Branch == "" {
 			s.Branch = filepath.Base(canon)
 		}
-		if loaded, ok := loadSessionFile(canon); ok && loaded.Phase != "" {
-			s.Phase = loaded.Phase
+		if loaded, ok := loadSessionFile(canon); ok {
+			if loaded.Phase != "" {
+				s.Phase = loaded.Phase
+			}
 			if loaded.SpecSlug != "" {
 				s.ChangeName = loaded.SpecSlug
+			}
+			if tid := strings.TrimSpace(loaded.TaskID); tid != "" {
+				s.TaskID = tid
 			}
 		}
 		changes := listActiveOpenSpecChanges(canon)

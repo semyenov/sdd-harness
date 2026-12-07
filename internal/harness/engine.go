@@ -125,10 +125,14 @@ type Engine struct {
 	mu             sync.Mutex
 	scanner        *Scanner
 	policy         *PolicyEngine
-	sessions       map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
-	remoteLeases   map[string]RemoteLease     // ключ -- логический worktree_key
-	pendingByCall  map[string]string          // ключ sessionID:call:toolCallID -> actionID
-	pendingByTool  map[string][]string        // FIFO-очередь sessionID:tool:toolName -> []actionID
+	sessions        map[string]*SessionBinding     // ключ -- очищенный реальный путь worktree
+	remoteLeases    map[string]RemoteLease         // ключ -- логический worktree_key
+	touchedFiles    map[string]map[string]struct{} // ключ -- очищенный путь worktree -> множество измененных relPath
+	touchedPeers    map[string]touchedPeerMeta     // ключ -- очищенный путь worktree -> метаданные peer-сессии
+	touchedWriteSeq map[string]uint64              // seq последней локальной записи PostTool по worktree
+	touchedSeq      uint64
+	pendingByCall   map[string]string   // ключ sessionID:call:toolCallID -> actionID
+	pendingByTool   map[string][]string // FIFO-очередь sessionID:tool:toolName -> []actionID
 	defaultActorID string
 	cb             EngineCallbacks
 }
@@ -144,13 +148,16 @@ func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		scanner:       scanner,
-		policy:        policy,
-		sessions:      make(map[string]*SessionBinding),
-		remoteLeases:  make(map[string]RemoteLease),
-		pendingByCall: make(map[string]string),
-		pendingByTool: make(map[string][]string),
-		cb:            cb,
+		scanner:         scanner,
+		policy:          policy,
+		sessions:        make(map[string]*SessionBinding),
+		remoteLeases:    make(map[string]RemoteLease),
+		touchedFiles:    make(map[string]map[string]struct{}),
+		touchedPeers:    make(map[string]touchedPeerMeta),
+		touchedWriteSeq: make(map[string]uint64),
+		pendingByCall:   make(map[string]string),
+		pendingByTool:   make(map[string][]string),
+		cb:              cb,
 	}, nil
 }
 
@@ -739,7 +746,7 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 	sess.LastGuidedFingerprint = fp
 	e.mu.Unlock()
 
-	msg := buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary)
+	msg := e.buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary)
 	e.seedCoEditBaseline(ctx, sess)
 	if mainNotice := e.detectMainBranchAdvance(sess); mainNotice != "" {
 		msg += "\n" + mainNotice
@@ -880,7 +887,7 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 
 	var parts []string
 	if needFullGuidance {
-		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary))
+		parts = append(parts, e.buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary))
 	} else {
 		specLabel := sess.SpecSlug
 		if specLabel == "" {
@@ -1059,7 +1066,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 	}
 }
 
-func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState, hubSummary string) string {
+func (e *Engine) buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState, hubSummary string) string {
 	var b strings.Builder
 	gitCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	snap, gitErr := InspectGit(gitCtx, sess.WorktreeRoot)
@@ -1092,6 +1099,16 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 				if wt.TotalTasks > 0 {
 					entry += fmt.Sprintf(", tasks=%d/%d", wt.DoneTasks, wt.TotalTasks)
 				}
+			}
+			if wt.TaskID != "" {
+				entry += ", task=" + wt.TaskID
+			}
+			if touched, total := e.TouchedFilesSnapshot(wt.Path, 3); len(touched) > 0 {
+				summary := strings.Join(touched, ",")
+				if total > len(touched) {
+					summary += fmt.Sprintf(",+%d", total-len(touched))
+				}
+				entry += ", files=" + summary
 			}
 			entry += "]"
 			items = append(items, entry)
@@ -1259,6 +1276,13 @@ func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookw
 		if claimed && e.cb.OnLeaseDirty != nil {
 			e.cb.OnLeaseDirty()
 		}
+		if overlap, reason := e.CheckFileOverlapConflict(sess, req); overlap {
+			return hookwire.Response{
+				Decision: hookwire.DecisionDeny,
+				Status:   "file_overlap_conflict",
+				Reason:   reason,
+			}
+		}
 	}
 	return resp
 }
@@ -1273,6 +1297,7 @@ func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req h
 			if ev, err := CaptureFileEvidence(sess.WorktreeRoot, p); err == nil {
 				e.mu.Lock()
 				recordAgentWriteLocked(sess, ev.RelPath, ev.SHA256)
+				e.recordTouchedFileLocked(sess, ev.RelPath)
 				e.mu.Unlock()
 				return hookwire.Response{Decision: hookwire.DecisionAllow}, ev.RelPath, ev.SHA256
 			} else if errors.Is(err, os.ErrNotExist) {
@@ -1280,6 +1305,7 @@ func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req h
 					relSlash := filepath.ToSlash(rel)
 					e.mu.Lock()
 					recordAgentWriteLocked(sess, relSlash, "DELETED")
+					e.recordTouchedFileLocked(sess, relSlash)
 					e.mu.Unlock()
 					return hookwire.Response{Decision: hookwire.DecisionAllow}, relSlash, "DELETED"
 				}
@@ -1730,6 +1756,9 @@ func (e *Engine) EvictSession(worktreeRoot string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.sessions, key)
+	delete(e.touchedFiles, key)
+	delete(e.touchedPeers, key)
+	delete(e.touchedWriteSeq, key)
 }
 
 // tryAttachNestedWorktree атомарно проверяет владельца вложенного worktree (в памяти и в .ctx/session.json)
