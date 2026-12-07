@@ -615,36 +615,40 @@ type tasksOverviewPageView struct {
 }
 
 type specOverviewItemView struct {
-	Slug             string
-	Title            string
-	Excerpt          string
-	RequirementCount int
-	ScenarioCount    int
-	Status           string
-	Revision         int64
-	FullSHA          string
-	ShortSHA         string
-	ApprovedBy       string
-	URLPath          string
-	UpdatedAt        string
+	Slug              string
+	Title             string
+	Excerpt           string
+	RequirementCount  int
+	ScenarioCount     int
+	Status            string
+	Revision          int64
+	FullSHA           string
+	ShortSHA          string
+	ApprovedBy        string
+	MaintainerActorID string
+	MaintainerName    string
+	URLPath           string
+	UpdatedAt         string
 }
 
 type maintainerRowView struct {
 	Capability      string
+	Assigned        bool
 	ReviewerActorID string
 	ReviewerName    string
 	UpdatedAt       string
 }
 
 type specsOverviewPageView struct {
-	Shell        navShellView
-	ActorID      string
-	ActorName    string
-	IsAdmin      bool
-	CSRFToken    string
-	Items        []specOverviewItemView
-	Maintainers  []maintainerRowView
-	ActorOptions []threadRecipientOptionView
+	Shell          navShellView
+	ActorID        string
+	ActorName      string
+	IsAdmin        bool
+	CSRFToken      string
+	Items          []specOverviewItemView
+	Maintainers    []maintainerRowView
+	CapabilityRows []maintainerRowView
+	ActorOptions   []threadRecipientOptionView
 }
 
 type specDetailPageView struct {

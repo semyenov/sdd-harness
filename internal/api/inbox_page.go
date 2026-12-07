@@ -1185,7 +1185,25 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return specs[i].Slug < specs[j].Slug
 	})
 	actorNames := loadActorNames(req.Context(), deps.Repo)
+	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
+	maintRows := make([]maintainerRowView, 0, len(maintRecs))
+	maintByCap := make(map[string]maintainerRowView, len(maintRecs))
+	for _, rec := range maintRecs {
+		row := maintainerRowView{
+			Capability:      rec.Capability,
+			Assigned:        true,
+			ReviewerActorID: rec.ReviewerActorID,
+			ReviewerName:    displayActorName(actorNames, rec.ReviewerActorID),
+			UpdatedAt:       rec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		}
+		maintRows = append(maintRows, row)
+		maintByCap[rec.Capability] = row
+	}
 	items := make([]specOverviewItemView, 0, len(specs))
+	capRowMap := make(map[string]maintainerRowView, len(specs)+len(maintRows))
+	for capName, row := range maintByCap {
+		capRowMap[capName] = row
+	}
 	for _, s := range specs {
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
@@ -1204,31 +1222,34 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		if approvedBy == "" {
 			approvedBy = s.ApprovedBy
 		}
+		maint := maintByCap[s.Slug]
+		if _, ok := capRowMap[s.Slug]; !ok {
+			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}
+		}
 		items = append(items, specOverviewItemView{
-			Slug:             s.Slug,
-			Title:            title,
-			Excerpt:          excerpt,
-			RequirementCount: reqCount,
-			ScenarioCount:    scenarioCount,
-			Status:           string(s.Status),
-			Revision:         s.Revision,
-			FullSHA:          s.CurrentSHA256,
-			ShortSHA:         shortSHA(s.CurrentSHA256),
-			ApprovedBy:       approvedBy,
-			URLPath:          "/s/" + url.PathEscape(s.Slug),
-			UpdatedAt:        s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			Slug:              s.Slug,
+			Title:             title,
+			Excerpt:           excerpt,
+			RequirementCount:  reqCount,
+			ScenarioCount:     scenarioCount,
+			Status:            string(s.Status),
+			Revision:          s.Revision,
+			FullSHA:           s.CurrentSHA256,
+			ShortSHA:          shortSHA(s.CurrentSHA256),
+			ApprovedBy:        approvedBy,
+			MaintainerActorID: maint.ReviewerActorID,
+			MaintainerName:    maint.ReviewerName,
+			URLPath:           "/s/" + url.PathEscape(s.Slug),
+			UpdatedAt:         s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
-	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
-	maintRows := make([]maintainerRowView, 0, len(maintRecs))
-	for _, rec := range maintRecs {
-		maintRows = append(maintRows, maintainerRowView{
-			Capability:      rec.Capability,
-			ReviewerActorID: rec.ReviewerActorID,
-			ReviewerName:    displayActorName(actorNames, rec.ReviewerActorID),
-			UpdatedAt:       rec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-		})
+	capRows := make([]maintainerRowView, 0, len(capRowMap))
+	for _, row := range capRowMap {
+		capRows = append(capRows, row)
 	}
+	sort.Slice(capRows, func(i, j int) bool {
+		return capRows[i].Capability < capRows[j].Capability
+	})
 	var actorOptions []threadRecipientOptionView
 	if actors, aErr := deps.Repo.ListActors(req.Context()); aErr == nil {
 		for _, a := range actors {
@@ -1253,14 +1274,15 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
-			Shell:        buildNavShellForAuth(req.Context(), deps.Repo, res),
-			ActorID:      res.Actor.ID,
-			ActorName:    actorName,
-			IsAdmin:      isAdmin,
-			CSRFToken:    csrfToken,
-			Items:        items,
-			Maintainers:  maintRows,
-			ActorOptions: actorOptions,
+			Shell:          buildNavShellForAuth(req.Context(), deps.Repo, res),
+			ActorID:        res.Actor.ID,
+			ActorName:      actorName,
+			IsAdmin:        isAdmin,
+			CSRFToken:      csrfToken,
+			Items:          items,
+			Maintainers:    maintRows,
+			CapabilityRows: capRows,
+			ActorOptions:   actorOptions,
 		})
 	})
 }

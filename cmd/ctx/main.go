@@ -1123,6 +1123,7 @@ type HelperCmd struct {
 	Dir      string `default:"." help:"Каталог репозитория или worktree"`
 	Agent    string `help:"Агент по умолчанию (agy, codex, pigo)"`
 	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" default:"/tmp" help:"Каталог состояния harnessd, содержащий audit_spool/"`
 	HarnessD string `help:"Путь к бинарному файлу harnessd"`
 	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
 	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
@@ -1145,7 +1146,10 @@ func (c *HelperCmd) Run(cli *CLI) error {
 		WorkDir:           c.Dir,
 		DefaultAgent:      cfg.DefaultAgent,
 		WorktreeParentDir: cfg.WorktreeParentDir,
-		ControlPlaneURL:   cfg.ControlPlaneURL,
+		ControlPlaneURL:   cli.effectiveURL(),
+		ExplicitToken:     strings.TrimSpace(cli.Token),
+		SockPath:          c.Sock,
+		StateDir:          c.StateDir,
 		Client:            cli.clientForDir(c.Dir),
 	}, inFile, outFile)
 	if errors.Is(err, inlinehelper.ErrNoTTY) {
@@ -1172,19 +1176,27 @@ func (c *HelperCmd) Run(cli *CLI) error {
 const conciseUsage = `ctx - CLI разработчика sdd-harness
 
 Быстрый старт:
-  ctx                     Открыть inline-помощник в терминале (без захвата экрана)
-  ctx go [agy|codex|pigo] Запустить агента в текущем worktree
-  ctx start <slug> [-o]   Начать фичу: создать worktree и OpenSpec (-o сразу откроет агента)
-  ctx status              Показать сводку: задачи, worktree и следующий шаг
-  ctx next [-r]           Показать или выполнить (-r) следующий шаг
-  ctx done [-m]           Завершить фичу (-m: слить в main, синхронизировать и удалить worktree)
-  ctx approve [id/slug]   Посмотреть и утвердить предложения/спецификации без копирования SHA
-  ctx unlock [причина]    Снять блокировку аудита harnessd одной командой
-  ctx sync                Синхронизировать общий контекст и локальный .context/
-  ctx search <запрос>     Поиск по командным материалам
+  ctx                                  Открыть inline-помощник в терминале (без захвата экрана)
+  ctx go [agy|codex|pigo]              Запустить агента в текущем worktree
+  ctx start <slug> [-o]                Начать фичу: создать worktree и OpenSpec (-o сразу откроет агента)
+  ctx status                           Показать сводку: задачи, worktree, волны и следующий шаг
+  ctx next [-r]                        Показать или выполнить (-r) следующий шаг
+  ctx done [-m]                        Завершить фичу (-m: слить в main, синхронизировать и удалить worktree)
+  ctx inbox                            Показать единый ящик входящих (/p, /r, /t)
+  ctx open [раздел]                    Открыть Web UI (inbox, tasks, specs, proposals, events)
+  ctx approve [id/slug]                Посмотреть и утвердить предложения/спецификации без копирования SHA
+  ctx apply [--dry-run]                Пересобрать локальные бинарники (ctx/harnessd) и/или control-plane
+  ctx unlock [причина]                 Снять блокировку аудита harnessd одной командой
+  ctx sync                             Синхронизировать общий контекст и локальный .ctx/
+  ctx search <запрос>                  Поиск по командным материалам
+
+Среда, авторизация и волны:
+  ctx doctor                           Проверить control-plane, токен/роль, harnessd, хуки и audit_spool
+  ctx auth login|whoami|switch|logout  Управление профилями авторизации (без утечки токенов)
+  ctx wave plan|status|up|merge        Управление параллельными волнами OpenSpec
 
 Для ИИ-агентов:
-  ctx agent --help        Неинтерактивный интерфейс команд для ИИ-агентов
+  ctx agent --help                     Неинтерактивный интерфейс (log/note, propose, checkpoint, checklist, diff, wave)
 
 Выполните "ctx --help", чтобы увидеть описание команд и флагов.
 `
