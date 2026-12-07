@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -26,11 +27,12 @@ type GitFileStatus struct {
 
 // MergeTreeResult сохраняет результат предпросмотра конфликтов read-only команды `git merge-tree --write-tree`.
 type MergeTreeResult struct {
-	BaseRef string
-	HeadRef string
-	Clean   bool
-	TreeSHA string
-	Output  string
+	BaseRef       string
+	HeadRef       string
+	Clean         bool
+	TreeSHA       string
+	ConflictFiles []string
+	Output        string
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, string, error) {
@@ -215,8 +217,9 @@ func GitMergeTreeCheckRefs(ctx context.Context, dir, baseRef, headRef string) (*
 		head = "HEAD"
 	}
 
-	out, stderr, err := runGit(ctx, dir, "merge-tree", "--write-tree", base, head)
-	combined := strings.TrimSpace(out)
+	out, stderr, err := runGit(ctx, dir, "merge-tree", "--write-tree", "--name-only", "-z", base, head)
+	displayOut := strings.TrimSpace(strings.ReplaceAll(out, "\x00", "\n"))
+	combined := displayOut
 	if s := strings.TrimSpace(stderr); s != "" {
 		if combined != "" {
 			combined += "\n" + s
@@ -227,8 +230,10 @@ func GitMergeTreeCheckRefs(ctx context.Context, dir, baseRef, headRef string) (*
 
 	if err == nil {
 		treeSHA := ""
-		if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) > 0 {
-			treeSHA = strings.TrimSpace(lines[0])
+		if first, _, ok := strings.Cut(out, "\x00"); ok {
+			treeSHA = strings.TrimSpace(first)
+		} else {
+			treeSHA = strings.TrimSpace(out)
 		}
 		return &MergeTreeResult{
 			BaseRef: base,
@@ -242,13 +247,36 @@ func GitMergeTreeCheckRefs(ctx context.Context, dir, baseRef, headRef string) (*
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 		return &MergeTreeResult{
-			BaseRef: base,
-			HeadRef: head,
-			Clean:   false,
-			Output:  combined,
+			BaseRef:       base,
+			HeadRef:       head,
+			Clean:         false,
+			ConflictFiles: parseMergeTreeConflictFilesZ(out),
+			Output:        combined,
 		}, nil
 	}
 	return nil, fmt.Errorf("git merge-tree: %w: %s", err, combined)
+}
+
+func parseMergeTreeConflictFilesZ(stdout string) []string {
+	parts := strings.Split(stdout, "\x00")
+	if len(parts) <= 1 {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	var files []string
+	// Элемент 0 -- tree OID; элементы 1..N до первого пустого токена -- конфликтующие пути (--name-only -z).
+	for _, path := range parts[1:] {
+		if path == "" {
+			break
+		}
+		if _, dup := seen[path]; dup {
+			continue
+		}
+		seen[path] = struct{}{}
+		files = append(files, path)
+	}
+	sort.Strings(files)
+	return files
 }
 
 func isGitAncestor(ctx context.Context, dir, ancestorRef, descendantRef string) bool {

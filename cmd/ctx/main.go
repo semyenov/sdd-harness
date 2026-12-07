@@ -193,6 +193,16 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			fmt.Fprintf(cli.stdout(), "  - %s (задачи: %d/%d, ошибок валидации: %d)\n", ch.Name, ch.DoneTasks, ch.TotalTasks, ch.Issues)
 		}
 	}
+	if len(summary.Conflicts) > 0 {
+		fmt.Fprintln(cli.stdout(), "ВНИМАНИЕ:  КОНФЛИКТЫ MERGE-TREE:")
+		for _, cf := range summary.Conflicts {
+			files := strings.Join(cf.Files, ", ")
+			if files == "" {
+				files = "(детали в git merge-tree)"
+			}
+			fmt.Fprintf(cli.stdout(), "  - конфликт с %s: %s\n", cf.TargetBranch, files)
+		}
+	}
 	if len(summary.LinkedWorktrees) > 0 {
 		fmt.Fprintln(cli.stdout(), "Связанные worktree / задачи:")
 		for _, wt := range summary.LinkedWorktrees {
@@ -209,7 +219,35 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			if wt.BehindMain > 0 {
 				line += fmt.Sprintf(", behind_main=%d", wt.BehindMain)
 			}
+			if len(wt.Conflicts) > 0 {
+				var targets []string
+				for _, cf := range wt.Conflicts {
+					if len(cf.Files) > 0 {
+						targets = append(targets, cf.TargetBranch+": "+strings.Join(cf.Files, ", "))
+					} else {
+						targets = append(targets, cf.TargetBranch)
+					}
+				}
+				line += ", КОНФЛИКТ(" + strings.Join(targets, "; ") + ")"
+			}
 			line += "] " + wt.Path
+			fmt.Fprintln(cli.stdout(), line)
+		}
+	}
+	if len(summary.ActiveLeases) > 0 {
+		fmt.Fprintf(cli.stdout(), "Активные агенты (%d):\n", len(summary.ActiveLeases))
+		for _, l := range summary.ActiveLeases {
+			agent := l.AgentKind
+			if agent == "" {
+				agent = "agent"
+			}
+			line := fmt.Sprintf("  - %s [%s/%s, phase=%s, state=%s]", l.WorktreeKey, l.ActorID, agent, l.Phase, l.State)
+			if l.WaitingPageID != "" {
+				line += " -> /p/" + l.WaitingPageID
+			}
+			if l.ConflictSummary != "" {
+				line += " | КОНФЛИКТ: " + l.ConflictSummary
+			}
 			fmt.Fprintln(cli.stdout(), line)
 		}
 	}

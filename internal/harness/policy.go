@@ -43,7 +43,8 @@ type ToolCheckInput struct {
 var (
 	reDestructiveCmd      = regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f|\bgit\s+push\s+.*--force|\bgit\s+push\s+-f\b|\bgit\s+reset\s+--hard\b|\bdrop\s+(table|database)\b|\bterraform\s+destroy\b|\bmkfs\b|\bdd\s+if=)`)
 	reCredReadCmd         = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|credentials\.json)`)
-	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase)|\s>\s|\s>>\s)`)
+	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase|cherry-pick|revert)|\s>\s|\s>>\s)`)
+	reLeaseMutatingExtra  = regexp.MustCompile(`(?i)((?:^|[^0-9&])(?:[0-9]*)>>?\s*[^\s&]|(?:^|[;&|\s])(?:gofmt\s+-w|perl\s+-i|ruby\s+-i|python3?\s+-c|dd\s+of=))`)
 	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:approve|reject|unlock|spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
 	reInteractiveTTYCmd   = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:tui|helper|go|chat|web|start\s+[^;&|]*(?:--open|\s-o(?:\s|$)))\b`)
 	rePureCtxAgentCmd     = regexp.MustCompile(`^\s*(?:"[^"]+\/ctx"|'[^']+\/ctx'|(?:[^\s;&|` + "`" + `$<>()]*\/)?ctx)\s+agent(?:\s|$)`)
@@ -311,6 +312,28 @@ func isWriteTool(tool string) bool {
 	default:
 		return strings.Contains(tool, "write") || strings.Contains(tool, "edit") || strings.Contains(tool, "patch")
 	}
+}
+
+// isMutatingToolCall сообщает, может ли вызов инструмента изменить состояние worktree (исключая чистый `ctx agent ...`).
+func isMutatingToolCall(toolName string, toolArgs map[string]any) bool {
+	tool := strings.ToLower(strings.TrimSpace(toolName))
+	if isWriteTool(tool) {
+		return true
+	}
+	if isShellTool(tool) {
+		cmd := extractCommand(toolArgs)
+		if cmd != "" && !isPureCtxAgentCommand(cmd) {
+			if reMutatingCmd.MatchString(cmd) {
+				return true
+			}
+			// Проверяем компактные перенаправления (>file, >>file) без ложных срабатываний на >/dev/null.
+			cleaned := strings.ReplaceAll(cmd, "/dev/null", "")
+			if reLeaseMutatingExtra.MatchString(cleaned) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isShellTool(tool string) bool {

@@ -309,3 +309,11 @@ When an agent invokes `ctx agent page close --id <uuid> [--reason "..."]`, `ctx`
 - **GIVEN** запущена команда `ctx agent page create` либо процесс с `SDD_AGENT_KIND=codex` и `.ctx/session.json` (`agent_conversation_id=conv-42`) вызывает `ctx`
 - **WHEN** `ctxclient.Client` отправляет HTTP-запрос к `control-plane`
 - **THEN** запрос содержит заголовки `X-Executor-Kind: agent`, `X-Agent-Kind: codex` (или `agent`) и `X-Agent-Session: conv-42`, тогда как обычный вызов `ctx approve` без `SDD_AGENT_KIND` не отправляет агентские заголовки.
+
+### Requirement: Радар конфликтов `git merge-tree` в `ctx agent brief` / `ctx status` и управление leases через `ctx agent lease`
+`ctxclient.GitMergeTreeCheckRefs` SHALL parse exact conflicting file paths into `ConflictFiles []string` using native `git merge-tree --write-tree --name-only`. `ctxclient.BuildBrief` (used by `ctx agent brief` and `ctx status`) SHALL perform read-only conflict checks for active linked worktrees against `main` and pairwise against sibling active worktrees, and SHALL include active `agent_leases` from `control-plane` (fail-open when offline). CLI `ctx` SHALL provide `ctx agent lease list|takeover|release`.
+
+#### Scenario: Брифинг обнаруживает конфликтный файл между двумя параллельными worktree до слияния
+- **GIVEN** репозиторий с двумя параллельными worktree `feat-a` и `feat-b`, изменившими один и тот же файл `shared.go`
+- **WHEN** разработчик или агент запускает `ctx agent brief --dir <repo> --json` или `ctx status`
+- **THEN** результат содержит предупреждение о конфликте между `feat-a` и `feat-b` с точным путем `shared.go`, без модификации индекса или рабочих деревьев.

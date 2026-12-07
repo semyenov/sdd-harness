@@ -49,9 +49,11 @@ type SessionBinding struct {
 	TargetRepoPath         string             `json:"target_repo_path,omitempty"`
 	AgentConversationID    string             `json:"agent_conversation_id,omitempty"`
 	AgentConversationOwner string             `json:"agent_conversation_owner,omitempty"`
+	Branch                 string             `json:"branch,omitempty"`
 	LastAgentKind          hookwire.AgentKind `json:"-"`
 	LastHookSessionID      string             `json:"-"`
 	IsBusy                 bool               `json:"-"`
+	LeaseReleased          bool               `json:"-"`
 	LastActiveAt           time.Time          `json:"-"`
 	LastGuidedFingerprint  string             `json:"-"`
 	HubChecked             bool               `json:"-"`
@@ -99,6 +101,7 @@ type EngineCallbacks struct {
 	OnLookupContext    func(ctx context.Context, query string) ([]ContextHint, error)
 	OnFetchContextPack func(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error)
 	OnCheckHubUpdates  func(ctx context.Context, sess SessionBinding) (*HubSnapshot, error)
+	OnLeaseDirty       func()
 	AuditSpool         *AuditSpool
 }
 
@@ -113,6 +116,7 @@ type Engine struct {
 	scanner        *Scanner
 	policy         *PolicyEngine
 	sessions       map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
+	remoteLeases   map[string]RemoteLease     // ключ -- логический worktree_key
 	pendingByCall  map[string]string          // ключ sessionID:call:toolCallID -> actionID
 	pendingByTool  map[string][]string        // FIFO-очередь sessionID:tool:toolName -> []actionID
 	defaultActorID string
@@ -133,6 +137,7 @@ func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 		scanner:       scanner,
 		policy:        policy,
 		sessions:      make(map[string]*SessionBinding),
+		remoteLeases:  make(map[string]RemoteLease),
 		pendingByCall: make(map[string]string),
 		pendingByTool: make(map[string][]string),
 		cb:            cb,
@@ -178,6 +183,9 @@ func (e *Engine) RegisterSession(b SessionBinding) {
 	defer e.mu.Unlock()
 	key := canonicalDir(b.WorktreeRoot)
 	b.WorktreeRoot = key
+	if strings.TrimSpace(b.Branch) == "" {
+		b.Branch = readGitBranchFast(key)
+	}
 	if b.SessionID == "" {
 		b.SessionID = uuid.NewString()
 	}
@@ -368,31 +376,44 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	e.mu.Unlock()
 	if (req.Event == hookwire.EventSessionStart || req.Event == hookwire.EventBeforeTurn || req.Event == hookwire.EventStop) &&
 		sessSpecSlug == "" && (sessPhase == contracts.PhaseSpec || !HasSessionFile(sessWorktreeRoot)) {
-		if nested := findSingleActiveNestedWorktree(sessWorktreeRoot); nested != "" {
+		if matchedNested := e.findMatchingNestedWorktreeForSession(sessWorktreeRoot, req.Agent, req.SessionID); matchedNested != "" {
+			if attached, ok := e.tryAttachNestedWorktree(matchedNested, req.Agent, req.SessionID, req.Event); ok {
+				sess = attached
+			}
+		} else if nested := findSingleActiveNestedWorktree(sessWorktreeRoot); nested != "" {
 			if attached, ok := e.tryAttachNestedWorktree(nested, req.Agent, req.SessionID, req.Event); ok {
 				sess = attached
 			}
 		}
 	}
+	now := time.Now().UTC()
 	e.mu.Lock()
 	incomingHookSession := strings.TrimSpace(req.SessionID)
 	isOwnerEvent := req.Event == hookwire.EventSessionStart || req.Event == hookwire.EventBeforeTurn
-	matchesOwner := (sess.LastAgentKind == "" || req.Agent == "" || sess.LastAgentKind == req.Agent) &&
-		(strings.TrimSpace(sess.LastHookSessionID) == "" || incomingHookSession == "" || strings.TrimSpace(sess.LastHookSessionID) == incomingHookSession)
-	if isOwnerEvent {
+	ownerAgent, ownerSess, hasActiveOwner := hasActiveLocalOwnerLocked(sess, now)
+	matchesOwner := (ownerAgent == "" || (req.Agent != "" && strings.EqualFold(ownerAgent, string(req.Agent)))) &&
+		(ownerSess == "" || (incomingHookSession != "" && ownerSess == incomingHookSession))
+	leaseChanged := false
+	if isOwnerEvent && (!hasActiveOwner || matchesOwner) {
 		if req.Agent != "" {
 			sess.LastAgentKind = req.Agent
 		}
 		if incomingHookSession != "" {
 			sess.LastHookSessionID = incomingHookSession
 		}
-		sess.LastActiveAt = time.Now().UTC()
+		sess.LeaseReleased = false
+		sess.LastActiveAt = now
+		leaseChanged = true
 	} else if matchesOwner {
-		sess.LastActiveAt = time.Now().UTC()
+		sess.LastActiveAt = now
 	}
 	switch req.Event {
 	case hookwire.EventBeforeTurn:
-		sess.IsBusy = true
+		if !hasActiveOwner || matchesOwner {
+			sess.IsBusy = true
+			sess.LeaseReleased = false
+			leaseChanged = true
+		}
 	case hookwire.EventPreTool:
 		if matchesOwner {
 			sess.IsBusy = true
@@ -400,6 +421,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	case hookwire.EventStop:
 		if matchesOwner {
 			sess.IsBusy = false
+			leaseChanged = true
 		}
 	}
 	sessID := sess.SessionID
@@ -407,6 +429,9 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	sessPhase = sess.Phase
 	sessWorktreeRoot = sess.WorktreeRoot
 	e.mu.Unlock()
+	if e.cb.OnLeaseDirty != nil && leaseChanged {
+		e.cb.OnLeaseDirty()
+	}
 	spool := e.cb.AuditSpool
 
 	exemptCtxAgent := isExemptCtxAgentCall(req)
@@ -1143,13 +1168,26 @@ func readOpenTasksSummary(worktreeRoot string, maxItems int) []string {
 }
 
 func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookwire.Response {
-	return e.policy.Evaluate(ToolCheckInput{
+	resp := e.policy.Evaluate(ToolCheckInput{
 		Phase:          sess.Phase,
 		WorktreeRoot:   sess.WorktreeRoot,
 		PinnedSpecPath: sess.PinnedSpecPath,
 		ToolName:       req.ToolName,
 		ToolArgs:       req.ToolArgs,
 	})
+	if resp.Decision != hookwire.DecisionAllow {
+		return resp
+	}
+	if isMutatingToolCall(req.ToolName, req.ToolArgs) {
+		if conflict, reason := e.CheckWorktreeLeaseConflict(sess, req); conflict {
+			return hookwire.Response{
+				Decision: hookwire.DecisionDeny,
+				Status:   "lease_conflict",
+				Reason:   reason,
+			}
+		}
+	}
+	return resp
 }
 
 func (e *Engine) handlePostTool(sess *SessionBinding, req hookwire.Request) (hookwire.Response, string, string) {
@@ -1387,6 +1425,43 @@ func findNearestSessionRoot(dir string) string {
 	return ""
 }
 
+func (e *Engine) findMatchingNestedWorktreeForSession(rootDir string, agent hookwire.AgentKind, hookSessionID string) string {
+	want := strings.TrimSpace(hookSessionID)
+	if want == "" {
+		return ""
+	}
+	wtBase := filepath.Join(canonicalDir(rootDir), ".worktrees")
+	entries, err := os.ReadDir(wtBase)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		dir := filepath.Join(wtBase, entry.Name())
+		info, statErr := os.Stat(dir)
+		if statErr != nil || !info.IsDir() || !HasSessionFile(dir) {
+			continue
+		}
+		key := canonicalDir(dir)
+		e.mu.Lock()
+		if existing, ok := e.sessions[key]; ok && sessionMatchesTarget(existing, want) {
+			if existing.LastAgentKind == "" || agent == "" || existing.LastAgentKind == agent {
+				e.mu.Unlock()
+				return dir
+			}
+		}
+		e.mu.Unlock()
+		if loaded, ok := loadSessionFile(dir); ok && sessionMatchesTarget(loaded, want) {
+			if loaded.AgentConversationOwner == "" || agent == "" || strings.EqualFold(loaded.AgentConversationOwner, string(agent)) {
+				return dir
+			}
+		}
+	}
+	return ""
+}
+
 func findSingleActiveNestedWorktree(rootDir string) string {
 	wtBase := filepath.Join(canonicalDir(rootDir), ".worktrees")
 	entries, err := os.ReadDir(wtBase)
@@ -1508,11 +1583,34 @@ func refreshSessionFromDisk(s *SessionBinding) {
 		s.MaxStopRetries = loaded.MaxStopRetries
 	}
 	s.TaskID = loaded.TaskID
-	if loaded.AgentConversationID != "" {
-		s.AgentConversationID = loaded.AgentConversationID
+	if loaded.Branch != "" {
+		s.Branch = loaded.Branch
+	} else if b := readGitBranchFast(s.WorktreeRoot); b != "" {
+		s.Branch = b
 	}
-	if loaded.AgentConversationOwner != "" {
-		s.AgentConversationOwner = loaded.AgentConversationOwner
+	diskConvID := strings.TrimSpace(loaded.AgentConversationID)
+	diskOwner := strings.TrimSpace(loaded.AgentConversationOwner)
+	prevConvID := strings.TrimSpace(s.AgentConversationID)
+	prevOwner := strings.TrimSpace(s.AgentConversationOwner)
+	if diskConvID != prevConvID || !strings.EqualFold(diskOwner, prevOwner) {
+		s.AgentConversationID = diskConvID
+		s.AgentConversationOwner = diskOwner
+		if diskConvID == "" && diskOwner == "" {
+			// Локальный lease освобожден через CLI/файл сессии.
+			s.LastHookSessionID = ""
+			s.LastAgentKind = ""
+			s.IsBusy = false
+			s.LeaseReleased = true
+		} else {
+			// Локальный takeover в .ctx/session.json: немедленно переводим in-memory владельца.
+			s.LastHookSessionID = diskConvID
+			if diskOwner != "" {
+				s.LastAgentKind = hookwire.AgentKind(diskOwner)
+			}
+			s.IsBusy = false
+			s.LeaseReleased = false
+			s.LastActiveAt = time.Now().UTC()
+		}
 	}
 }
 
@@ -1540,6 +1638,9 @@ func (e *Engine) tryAttachNestedWorktree(nestedRoot string, agent hookwire.Agent
 			return nil, false
 		}
 		loaded.WorktreeRoot = key
+		if strings.TrimSpace(loaded.Branch) == "" {
+			loaded.Branch = readGitBranchFast(key)
+		}
 		if loaded.MaxStopRetries <= 0 {
 			loaded.MaxStopRetries = defaultMaxStopRetries
 		}

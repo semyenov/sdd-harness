@@ -16,6 +16,39 @@
     <h1 class="tg-title">Входящие</h1>
     <p class="tg-subtitle">Единый список вопросов (/p), формальных согласований (/r), отчетов и тредов переписки (/t).</p>
 
+    {{if .ActiveAgents}}
+    <section class="tg-section" style="margin-top:10px;margin-bottom:16px">
+      <h2 class="tg-section-title">Активные агенты</h2>
+      <ul class="tg-mail-list">
+        {{range .ActiveAgents}}
+        <li class="tg-mail-item">
+          <div class="tg-mail-meta" style="margin-bottom:4px">
+            <strong>{{.ActorName}}</strong>
+            <span class="tg-pill">{{.AgentBadge}}</span>
+            <span class="tg-pill {{if .IsWaiting}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.StateLabel}}</span>
+            <span class="tg-pill">phase={{.Phase}}</span>
+            <code>{{.WorktreeKey}}</code>
+            <span>heartbeat {{.HeartbeatAt}}</span>
+          </div>
+          {{if .ConflictSummary}}<div class="tg-banner warn" style="margin:6px 0;padding:6px 10px">Конфликт: {{.ConflictSummary}}</div>{{end}}
+          <div class="tg-task-links">
+            {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}">Ответить (/p) &rarr;</a>{{end}}
+            {{if .TaskPath}}<a href="{{.TaskPath}}">Тред (/t)</a>{{end}}
+            {{if .CanRelease}}
+            <form method="POST" action="/leases/release" style="margin:0;display:inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <input type="hidden" name="worktree_key" value="{{.WorktreeKey}}">
+              <input type="hidden" name="return_to" value="/inbox">
+              <button class="tg-btn secondary" type="submit" style="padding:3px 9px;font-size:12px">Освободить</button>
+            </form>
+            {{end}}
+          </div>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+
     <nav class="tg-tabs" aria-label="Разделы почты">
       <a class="tg-tab {{if eq .Scope "mine"}}active{{end}}" href="{{.MineURL}}">Для меня</a>
       <a class="tg-tab {{if eq .Scope "waiting"}}active{{end}}" href="{{.WaitingURL}}">Жду ответа</a>

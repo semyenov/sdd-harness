@@ -290,6 +290,8 @@ type Repository interface {
 	UpsertCapabilityMaintainer(ctx context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error)
 	GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error)
 	ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMaintainer, error)
+
+	AgentLeaseRepository
 }
 
 // HashToken детерминированно хеширует bearer-токен в SHA-256 hex.

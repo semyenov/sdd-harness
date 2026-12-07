@@ -21,16 +21,37 @@ type BriefChangeSummary struct {
 	Issues     int    `json:"issues"`
 }
 
+// BriefConflictWarning описывает обнаруженный read-only `git merge-tree` конфликт с другой веткой.
+type BriefConflictWarning struct {
+	TargetBranch string   `json:"target_branch"`
+	Files        []string `json:"files,omitempty"`
+}
+
+// BriefLeaseSummary описывает активный lease агента из control-plane.
+type BriefLeaseSummary struct {
+	WorktreeKey     string `json:"worktree_key"`
+	TaskID          string `json:"task_id,omitempty"`
+	Branch          string `json:"branch,omitempty"`
+	ActorID         string `json:"actor_id"`
+	AgentKind       string `json:"agent_kind,omitempty"`
+	SessionID       string `json:"session_id"`
+	Phase           string `json:"phase"`
+	State           string `json:"state"`
+	WaitingPageID   string `json:"waiting_page_id,omitempty"`
+	ConflictSummary string `json:"conflict_summary,omitempty"`
+}
+
 // BriefWorktreeSummary описывает связанный worktree в сводке ctx brief.
 type BriefWorktreeSummary struct {
-	Path       string `json:"path"`
-	Branch     string `json:"branch"`
-	Phase      string `json:"phase"`
-	ChangeName string `json:"change_name,omitempty"`
-	DoneTasks  int    `json:"done_tasks,omitempty"`
-	TotalTasks int    `json:"total_tasks,omitempty"`
-	DirtyCount int    `json:"dirty_count"`
-	BehindMain int    `json:"behind_main,omitempty"`
+	Path       string                 `json:"path"`
+	Branch     string                 `json:"branch"`
+	Phase      string                 `json:"phase"`
+	ChangeName string                 `json:"change_name,omitempty"`
+	DoneTasks  int                    `json:"done_tasks,omitempty"`
+	TotalTasks int                    `json:"total_tasks,omitempty"`
+	DirtyCount int                    `json:"dirty_count"`
+	BehindMain int                    `json:"behind_main,omitempty"`
+	Conflicts  []BriefConflictWarning `json:"conflicts,omitempty"`
 }
 
 // BriefControlPlaneSummary описывает доступность control-plane и его хранилищ в сводке ctx brief.
@@ -59,6 +80,8 @@ type BriefSummary struct {
 	LocalSpecDrifted bool                     `json:"local_spec_drifted"`
 	ActiveChanges    []BriefChangeSummary     `json:"active_changes,omitempty"`
 	LinkedWorktrees  []BriefWorktreeSummary   `json:"linked_worktrees,omitempty"`
+	Conflicts        []BriefConflictWarning   `json:"conflicts,omitempty"`
+	ActiveLeases     []BriefLeaseSummary      `json:"active_leases,omitempty"`
 	Materials        []string                 `json:"materials,omitempty"`
 	SkillStep        string                   `json:"skill_step"`
 	NextStep         NextStep                 `json:"next_step"`
@@ -72,7 +95,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 	}
 	absDir := canonicalPath(worktreeDir)
 	branch, _ := GitCurrentBranch(ctx, absDir)
-	if branch == "" {
+	if branch == "" || branch == "HEAD" {
 		branch = "DETACHED"
 	}
 	gitFiles, _ := GitStatus(ctx, absDir)
@@ -124,9 +147,10 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		}
 	}
 
-	linkedSummaries := collectLinkedWorktreeBriefs(ctx, absDir)
+	linkedSummaries, currentConflicts := collectLinkedWorktreeBriefs(ctx, absDir, branch)
 	materials := listBriefMaterialFiles(absDir, 16)
 
+	var activeLeases []BriefLeaseSummary
 	cpSummary := BriefControlPlaneSummary{}
 	if client != nil {
 		cpSummary.URL = client.BaseURL
@@ -155,6 +179,16 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 				}
 			}
 			inboxCancel()
+			leaseCtx, leaseCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			if rawLeases, leaseErr := client.DoJSON(leaseCtx, "GET", "/api/v1/leases?active_only=true", nil); leaseErr == nil {
+				var leaseResp struct {
+					Leases []BriefLeaseSummary `json:"leases"`
+				}
+				if json.Unmarshal(rawLeases, &leaseResp) == nil {
+					activeLeases = leaseResp.Leases
+				}
+			}
+			leaseCancel()
 		}
 	}
 
@@ -170,6 +204,8 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		LocalSpecDrifted: localDrifted,
 		ActiveChanges:    activeSummaries,
 		LinkedWorktrees:  linkedSummaries,
+		Conflicts:        currentConflicts,
+		ActiveLeases:     activeLeases,
 		Materials:        materials,
 		SkillStep:        deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted),
 		NextStep:         step,
@@ -181,10 +217,10 @@ func deriveBriefSkillStep(phase string, activeChangesCount, openTasksCount int, 
 	return harness.DeriveSkillStep(contracts.SDDPhase(phase), specSlug, localDrifted, activeChangesCount, openTasksCount)
 }
 
-func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot string) []BriefWorktreeSummary {
+func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch string) ([]BriefWorktreeSummary, []BriefConflictWarning) {
 	wts, err := ListWorktrees(ctx, currentRoot, "")
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var out []BriefWorktreeSummary
 	for _, wt := range wts {
@@ -218,7 +254,96 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot string) []Brie
 			BehindMain: countCommitsBehindMain(ctx, wt.Path),
 		})
 	}
-	return out
+
+	// Read-only радар конфликтов git merge-tree против базовой ветки и попарно между активными ветками
+	// (с ограничением по числу веток и общему таймауту, чтобы ctx status оставался быстрым).
+	baseBranch := detectBaseBranch(ctx, currentRoot)
+	mtCtx, mtCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer mtCancel()
+	var currentConflicts []BriefConflictWarning
+	checkPair := func(a, b string) (*MergeTreeResult, bool) {
+		if mtCtx.Err() != nil {
+			return nil, false
+		}
+		if a == "" || b == "" || a == "DETACHED" || b == "DETACHED" || a == "HEAD" || b == "HEAD" || a == b {
+			return nil, false
+		}
+		res, mErr := GitMergeTreeCheckRefs(mtCtx, currentRoot, a, b)
+		if mErr != nil || res == nil || res.Clean {
+			return nil, false
+		}
+		return res, true
+	}
+
+	if currentBranch != "" && currentBranch != "DETACHED" && currentBranch != "HEAD" && baseBranch != "" && currentBranch != baseBranch {
+		if res, conflicted := checkPair(baseBranch, currentBranch); conflicted {
+			currentConflicts = append(currentConflicts, BriefConflictWarning{
+				TargetBranch: baseBranch,
+				Files:        res.ConflictFiles,
+			})
+		}
+	}
+	const maxRadarWorktrees = 12
+	checkedCount := len(out)
+	if checkedCount > maxRadarWorktrees {
+		checkedCount = maxRadarWorktrees
+	}
+	for i := 0; i < checkedCount; i++ {
+		b := out[i].Branch
+		if b == "" || b == "DETACHED" || b == "HEAD" {
+			continue
+		}
+		if baseBranch != "" && b != baseBranch {
+			if res, conflicted := checkPair(baseBranch, b); conflicted {
+				out[i].Conflicts = append(out[i].Conflicts, BriefConflictWarning{
+					TargetBranch: baseBranch,
+					Files:        res.ConflictFiles,
+				})
+			}
+		}
+		if currentBranch != "" && currentBranch != "DETACHED" && currentBranch != "HEAD" && currentBranch != baseBranch && b != baseBranch && currentBranch != b {
+			if res, conflicted := checkPair(currentBranch, b); conflicted {
+				currentConflicts = append(currentConflicts, BriefConflictWarning{
+					TargetBranch: b,
+					Files:        res.ConflictFiles,
+				})
+				out[i].Conflicts = append(out[i].Conflicts, BriefConflictWarning{
+					TargetBranch: currentBranch,
+					Files:        res.ConflictFiles,
+				})
+			}
+		}
+	}
+	for i := 0; i < checkedCount; i++ {
+		if out[i].Branch == "" || out[i].Branch == "DETACHED" || out[i].Branch == "HEAD" || out[i].Branch == baseBranch {
+			continue
+		}
+		for j := i + 1; j < checkedCount; j++ {
+			if out[j].Branch == "" || out[j].Branch == "DETACHED" || out[j].Branch == "HEAD" || out[j].Branch == baseBranch || out[j].Branch == out[i].Branch {
+				continue
+			}
+			if res, conflicted := checkPair(out[i].Branch, out[j].Branch); conflicted {
+				out[i].Conflicts = append(out[i].Conflicts, BriefConflictWarning{
+					TargetBranch: out[j].Branch,
+					Files:        res.ConflictFiles,
+				})
+				out[j].Conflicts = append(out[j].Conflicts, BriefConflictWarning{
+					TargetBranch: out[i].Branch,
+					Files:        res.ConflictFiles,
+				})
+			}
+		}
+	}
+	return out, currentConflicts
+}
+
+func detectBaseBranch(ctx context.Context, dir string) string {
+	for _, candidate := range []string{"main", "master"} {
+		if _, _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", candidate); err == nil {
+			return candidate
+		}
+	}
+	return ""
 }
 
 func listBriefMaterialFiles(worktreeRoot string, limit int) []string {

@@ -10,6 +10,7 @@ import (
 var (
 	reValidAgentKind    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	reValidAgentSession = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	reValidWorktreeKey  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,179}$`)
 )
 
 // Role управляет контролем доступа в control-plane.
@@ -64,6 +65,55 @@ func SanitizeAgentSession(raw string) string {
 		return ""
 	}
 	return v
+}
+
+// SanitizeWorktreeKey проверяет логический ключ worktree (<repo>/<branch>) без абсолютных путей хоста и обхода "..".
+func SanitizeWorktreeKey(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" || strings.HasPrefix(v, "/") || strings.Contains(v, "..") || strings.Contains(v, "\\") {
+		return ""
+	}
+	if !reValidWorktreeKey.MatchString(v) {
+		return ""
+	}
+	return v
+}
+
+// NormalizeWorktreeKey нормализует произвольную логическую пару <repo>/<branch> в безопасный ASCII-ключ (<=180 символов).
+func NormalizeWorktreeKey(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return ""
+	}
+	v = strings.ReplaceAll(v, "\\", "/")
+	parts := strings.Split(v, "/")
+	cleanParts := make([]string, 0, len(parts))
+	for _, part := range parts {
+		var b strings.Builder
+		lastDash := false
+		for _, r := range strings.TrimSpace(part) {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+				b.WriteRune(r)
+				lastDash = false
+			} else if !lastDash {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+		seg := strings.Trim(b.String(), ".-")
+		for strings.Contains(seg, "..") {
+			seg = strings.ReplaceAll(seg, "..", ".")
+		}
+		seg = strings.Trim(seg, ".-")
+		if seg != "" {
+			cleanParts = append(cleanParts, seg)
+		}
+	}
+	out := strings.Join(cleanParts, "/")
+	if len(out) > 180 {
+		out = strings.TrimRight(out[:180], "/.-")
+	}
+	return SanitizeWorktreeKey(out)
 }
 
 // SDDPhase определяет, что агенту разрешено изменять в течение сессии.
@@ -135,6 +185,7 @@ const (
 	EventActionPageResponded      EventKind = "action_page.responded"
 	EventWorkflowDecisionRecorded EventKind = "workflow.decision_recorded"
 	EventTaskMessagePosted        EventKind = "task_message.posted"
+	EventAgentLeaseUpdated        EventKind = "agent_lease.updated"
 )
 
 // TaskStatus определяет жизненный цикл командной задачи в control-plane.

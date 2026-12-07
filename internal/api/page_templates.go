@@ -235,9 +235,27 @@ type inboxItemView struct {
 	UpdatedAt        string
 }
 
+type activeAgentLeaseView struct {
+	WorktreeKey     string
+	Branch          string
+	ActorName       string
+	AgentBadge      string
+	Phase           string
+	State           string
+	StateLabel      string
+	IsWaiting       bool
+	WaitingPagePath string
+	TaskPath        string
+	ConflictSummary string
+	HeartbeatAt     string
+	CanRelease      bool
+}
+
 type inboxPageView struct {
 	ActorID          string
 	ActorName        string
+	CSRFToken        string
+	ActiveAgents     []activeAgentLeaseView
 	Scope            string
 	Query            string
 	HasQuery         bool
@@ -343,16 +361,20 @@ type taskOverviewItemView struct {
 	ThreadPath      string
 	ArchivePath     string
 	ReviewPath      string
-	OpenPageCount   int
-	TotalPageCount  int
-	MessageCount    int
-	UpdatedAt       string
+	OpenPageCount    int
+	TotalPageCount   int
+	MessageCount     int
+	ActiveAgentBadge string
+	ActiveAgentState string
+	UpdatedAt        string
 }
 
 type tasksOverviewPageView struct {
-	ActorID   string
-	ActorName string
-	Items     []taskOverviewItemView
+	ActorID      string
+	ActorName    string
+	CSRFToken    string
+	ActiveAgents []activeAgentLeaseView
+	Items        []taskOverviewItemView
 }
 
 type specOverviewItemView struct {

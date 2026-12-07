@@ -186,6 +186,18 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		d.engine.BroadcastNotice(ev.Seq, formatWorkflowDecisionNotice(ev))
 		d.dispatchWake(nil, "", "", ev)
 		return nil
+	case contracts.EventAgentLeaseUpdated:
+		action, _ := ev.Payload["action"].(string)
+		wk, _ := ev.Payload["worktree_key"].(string)
+		if strings.TrimSpace(wk) == "" {
+			wk = ev.EntityID
+		}
+		actorID, _ := ev.Payload["actor_id"].(string)
+		agentKind, _ := ev.Payload["agent_kind"].(string)
+		sessionID, _ := ev.Payload["session_id"].(string)
+		d.engine.HandleRemoteLeaseEvent(action, wk, actorID, agentKind, sessionID)
+		d.notifyLeaseDirty()
+		return nil
 	case contracts.EventSpecUpdated, contracts.EventContextUpdated:
 	default:
 		return nil

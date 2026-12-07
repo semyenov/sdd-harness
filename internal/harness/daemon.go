@@ -37,11 +37,12 @@ type DaemonConfig struct {
 
 // Daemon запускает локальный сервер хуков на Unix-сокете, подписчик SSE и надежный загрузчик аудита.
 type Daemon struct {
-	cfg        DaemonConfig
-	engine     *Engine
-	spool      *AuditSpool
-	wakeRouter *WakeRouter
-	http       *http.Client
+	cfg         DaemonConfig
+	engine      *Engine
+	spool       *AuditSpool
+	wakeRouter  *WakeRouter
+	leaseWakeCh chan struct{}
+	http        *http.Client
 	logger  *slog.Logger
 	ln      net.Listener
 	mu      sync.Mutex
@@ -73,9 +74,10 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	}
 
 	d := &Daemon{
-		cfg:        cfg,
-		spool:      spool,
-		wakeRouter: NewWakeRouterFromConfig(cfg.Wake, logger),
+		cfg:         cfg,
+		spool:       spool,
+		wakeRouter:  NewWakeRouterFromConfig(cfg.Wake, logger),
+		leaseWakeCh: make(chan struct{}, 1),
 		http: &http.Client{
 			Timeout: 15 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -99,6 +101,7 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 		OnLookupContext: func(ctx context.Context, query string) ([]ContextHint, error) {
 			return d.lookupContextHints(ctx, query)
 		},
+		OnLeaseDirty: d.notifyLeaseDirty,
 		OnFetchContextPack: func(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error) {
 			return d.fetchContextPack(ctx, sess)
 		},
@@ -224,6 +227,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	go d.auditLoop(ctx)
 	if strings.TrimSpace(d.cfg.ControlPlaneURL) != "" {
 		go d.sseLoop(ctx)
+		go d.leaseLoop(ctx)
 	}
 	go func() {
 		<-ctx.Done()

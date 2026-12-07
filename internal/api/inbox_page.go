@@ -87,6 +87,18 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 
 	actorNames := loadActorNames(req.Context(), deps.Repo)
+	openVisiblePages, _ := deps.Repo.ListActionPages(req.Context(), store.ActionPageFilter{
+		Status:        store.ActionPageStatusOpen,
+		ViewerActorID: res.Actor.ID,
+		ViewerIsAdmin: res.Actor.Role == contracts.RoleAdmin,
+		EnforceACL:    true,
+		Limit:         200,
+	})
+	activeAgents, _ := buildActiveAgentLeaseViews(req.Context(), deps.Repo, res, actorNames, openVisiblePages)
+	csrfToken := ""
+	if res.Session != nil {
+		csrfToken = res.Session.CSRFToken
+	}
 	viewItems := make([]inboxItemView, 0, len(items))
 	for _, it := range items {
 		typeLabel := "Комментарий"
@@ -164,6 +176,8 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	view := inboxPageView{
 		ActorID:          res.Actor.ID,
 		ActorName:        actorName,
+		CSRFToken:        csrfToken,
+		ActiveAgents:     activeAgents,
 		Scope:            scope,
 		Query:            query,
 		HasQuery:         query != "",
@@ -897,6 +911,20 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return tasks[i].ID > tasks[j].ID
 	})
 
+	actorNames := loadActorNames(ctx, deps.Repo)
+	openVisiblePages, _ := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		Status:        store.ActionPageStatusOpen,
+		ViewerActorID: res.Actor.ID,
+		ViewerIsAdmin: res.Actor.Role == contracts.RoleAdmin,
+		EnforceACL:    true,
+		Limit:         200,
+	})
+	activeAgents, activeByTask := buildActiveAgentLeaseViews(ctx, deps.Repo, res, actorNames, openVisiblePages)
+	csrfToken := ""
+	if res.Session != nil {
+		csrfToken = res.Session.CSRFToken
+	}
+
 	items := make([]taskOverviewItemView, 0, len(tasks))
 	for _, t := range tasks {
 		wf := wfByID[t.ID]
@@ -907,22 +935,30 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				reviewPath = "/r/" + t.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 			}
 		}
+		agentBadge := ""
+		agentState := ""
+		if ag, ok := activeByTask[t.ID]; ok {
+			agentBadge = ag.AgentBadge
+			agentState = ag.StateLabel
+		}
 		items = append(items, taskOverviewItemView{
-			ID:              t.ID,
-			TicketKey:       t.TicketKey,
-			Title:           t.Title,
-			Description:     truncateSnippet(t.Description, 180),
-			Status:          taskStatusLabel(t.Status),
-			AssigneeActorID: t.AssigneeActorID,
-			CreatedBy:       t.CreatedBy,
-			LatestVersion:   latestVer,
-			ThreadPath:      "/t/" + t.ID,
-			ArchivePath:     "/inbox?scope=all&task_id=" + t.ID,
-			ReviewPath:      reviewPath,
-			OpenPageCount:   openPagesByTask[t.ID],
-			TotalPageCount:  totalPagesByTask[t.ID],
-			MessageCount:    msgsByTask[t.ID],
-			UpdatedAt:       t.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			ID:               t.ID,
+			TicketKey:        t.TicketKey,
+			Title:            t.Title,
+			Description:      truncateSnippet(t.Description, 180),
+			Status:           taskStatusLabel(t.Status),
+			AssigneeActorID:  t.AssigneeActorID,
+			CreatedBy:        t.CreatedBy,
+			LatestVersion:    latestVer,
+			ThreadPath:       "/t/" + t.ID,
+			ArchivePath:      "/inbox?scope=all&task_id=" + t.ID,
+			ReviewPath:       reviewPath,
+			OpenPageCount:    openPagesByTask[t.ID],
+			TotalPageCount:   totalPagesByTask[t.ID],
+			MessageCount:     msgsByTask[t.ID],
+			ActiveAgentBadge: agentBadge,
+			ActiveAgentState: agentState,
+			UpdatedAt:        t.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
 
@@ -932,9 +968,11 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-			ActorID:   res.Actor.ID,
-			ActorName: actorName,
-			Items:     items,
+			ActorID:      res.Actor.ID,
+			ActorName:    actorName,
+			CSRFToken:    csrfToken,
+			ActiveAgents: activeAgents,
+			Items:        items,
 		})
 	})
 }

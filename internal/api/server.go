@@ -141,6 +141,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerWorkflowRoutes(humaAPI, deps)
 	registerWorkflowDecisions(humaAPI, deps)
 	registerActionPageRoutes(r, humaAPI, deps)
+	registerAgentLeaseRoutes(r, humaAPI, deps)
 	registerReviewPageRoute(r, deps)
 	registerTaskMailRoutes(humaAPI, deps)
 	registerInboxAndThreadHTMLRoutes(r, deps)
