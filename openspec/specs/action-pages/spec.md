@@ -334,6 +334,7 @@ When an authenticated user views `GET /p/{id}` or `GET /s/{slug}`, `control-plan
 - **GIVEN** спецификация OpenSpec со slug `<slug>` в `control-plane` и авторизованный пользователь (как с правом утверждения, так и без него)
 - **WHEN** пользователь открывает `GET /s/<slug>`
 - **THEN** HTML-страница всегда отображает блок `.tg-aside-actions` с кнопкой `button.tg-aside-link` (`data-copy-url="/s/<slug>"`, подпись «Скопировать ссылку»), сохраняет существующие `.tg-copyable` элементы для `slug` и `SHA-256` и не раскрывает страницу неавторизованному браузеру без `sdd_session`.
+
 ### Requirement: Синхронизация фильтров `/inbox` через `hx-select-oob` и сохранение выборки через `/p/{id}`
 When an authenticated user searches or filters `GET /inbox` and navigates to an `ActionPage` `/p/{id}`, `control-plane` SHALL synchronize the scope tabs (`#inbox-scope-tabs`), gate chips (`#inbox-gate-chips`), permanent clear-search container (`#inbox-clear-search`, rendered even when empty), active selection caption above the page heading (`#inbox-selection-kicker`), and task-filter bar (`#inbox-task-filter`) via `hx-select-oob` alongside `#inbox-list-wrap` without replacing the search `<input>` element, SHALL keep full no-JS GET form navigation working on the same SSR template, and SHALL propagate a `safeInboxReturnPath`-validated `return_to` query parameter into `/p/{id}` so the answered receipt renders a `"Вернуться к выборке"` link preserving `scope`, `gate`, `task_id`, and `q` while preserving immediate `303` redirect for L1 quick-respond forms from `/inbox`.
 
@@ -375,3 +376,16 @@ When `control-plane` renders `GET /s/{slug}`, it SHALL present the document titl
 - **GIVEN** спецификация `/s/{slug}` с заголовками `##` и `###`, открытая задача в `/tasks` с ожидающим согласованием и активная очередь `/inbox`
 - **WHEN** авторизованный пользователь открывает `GET /s/{slug}`, `GET /inbox` и `GET /tasks`
 - **THEN** `/s/{slug}` сохраняет `.tg-split` и `.tg-aside` для десктопа, включает свернутый `<details class="tg-spec-mobile-toc">` `"Оглавление"` без атрибута `open` и CSS-правила `@media (max-width: 1039px)` с порядком заголовок -> оглавление -> паспорт -> текст, а карточки `/inbox` и `/tasks` сохраняют рабочие ссылки на `/p/{id}`, `/t/{id}`, `/r/{id}` без избыточных суффиксов `(/p)` и `(/t)` в тексте ссылок.
+
+### Requirement: Фильтрация L0-заметок во вкладке «Вся почта» (`/inbox?scope=all&gate=L0`) и при поиске `q`
+When an authenticated user requests `GET /inbox?scope=all&gate=L0` or `GET /api/v1/inbox?scope=all&gate=L0` (with or without search query `q`), `control-plane` SHALL select each ACL-visible thread containing at least one `status_note` or `decision_note` message, anchor the inbox item to the newest matching L0 message even when newer non-L0 messages exist in the same thread, and preserve strict `team` vs `restricted` audience ACL.
+
+#### Scenario: Тред со status_note и более поздним вопросом отображается в `/inbox?scope=all&gate=L0`
+- **GIVEN** в задаче `T1` сначала опубликована командная заметка `status_note` (`L0`), а затем более позднее сообщение `question` (`L1`), и в задаче `T2` есть приватная `restricted` заметка `status_note`, недоступная `dev-2`
+- **WHEN** `dev-1` и `dev-2` запрашивают `GET /api/v1/inbox?scope=all&gate=L0` и `GET /inbox?scope=all&gate=L0`
+- **THEN** `dev-1` и `dev-2` видят тред `T1` с якорем на `status_note` и `gate_level=L0`, а `dev-2` не видит приватную заметку задачи `T2`.
+
+#### Scenario: Поиск `q` с фильтром `gate=L0` сопоставляет только L0-сообщения
+- **GIVEN** в задаче `T1` есть `status_note` с текстом `"проверки пройдены"` и более поздняя реплика `reply` с текстом `"проверки пройдены повторно"`
+- **WHEN** участник запрашивает `GET /api/v1/inbox?scope=all&gate=L0&q=проверки`
+- **THEN** выдача возвращает тред `T1` с якорем на `status_note` (`gate_level=L0`), не теряя его из-за совпадения в `reply`.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
@@ -15,25 +14,29 @@ import (
 // Интерактивные TTY-команды (go, chat, --open) и операторские команды утверждения/сверки
 // (spec approve, proposal approve/reject, audit reconcile) намеренно исключены из этого пространства.
 type AgentCmd struct {
-	TeamTask TeamTaskCmd      `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`
-	Page     AgentPageCmd     `cmd:"" help:"Публикация и чтение одноразовых страниц действий в стиле telegra.ph"`
-	Mail     AgentMailCmd     `cmd:"" help:"Асинхронная почта задач: отправка вопросов, ответы, чтение входящих и тредов"`
-	Brief    BriefCmd         `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
-	Start    AgentStartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
-	Phase    WorktreePhaseCmd `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`
-	Task     AgentTaskCmd     `cmd:"" help:"Просмотр и отметка задач в openspec/changes/<slug>/tasks.md"`
-	Spec     AgentSpecCmd     `cmd:"" help:"Чтение, валидация, переприкрепление и архивация спецификаций OpenSpec"`
-	Pack     PackCmd          `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking)"`
-	Search   AgentSearchCmd   `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
-	Proposal AgentProposalCmd `cmd:"" help:"Просмотр и создание командных предложений (note, decision, spec_delta)"`
-	Check    CheckCmd         `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
-	Diff     AgentDiffCmd     `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
-	Finish   AgentFinishCmd   `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
-	Sync     AgentSyncCmd     `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
+	TeamTask    TeamTaskCmd         `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`
+	Page        AgentPageCmd        `cmd:"" help:"Публикация и чтение одноразовых страниц действий в стиле telegra.ph"`
+	Mail        AgentMailCmd        `cmd:"" help:"Асинхронная почта задач: отправка вопросов, ответы, чтение входящих и тредов"`
+	Log         AgentLogCmd         `cmd:"" aliases:"note" help:"Записать неблокирующую L0-заметку (status_note) в тред текущей задачи"`
+	Propose     AgentProposeCmd     `cmd:"" help:"Опубликовать командное предложение (note, decision, spec_delta) в /proposals"`
+	Brief       BriefCmd            `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
+	Start       AgentStartCmd       `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
+	Phase       WorktreePhaseCmd    `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`
+	Task        AgentTaskCmd        `cmd:"" aliases:"checklist" help:"Просмотр и отметка задач в openspec/changes/<slug>/tasks.md"`
+	Spec        AgentSpecCmd        `cmd:"" help:"Чтение, валидация, переприкрепление и архивация спецификаций OpenSpec"`
+	Pack        PackCmd             `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking)"`
+	Search      AgentSearchCmd      `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
+	Proposal    AgentProposalCmd    `cmd:"" help:"Просмотр и создание командных предложений (note, decision, spec_delta)"`
+	Check       CheckCmd            `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
+	Diff        AgentDiffCmd        `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
+	Finish      AgentFinishCmd      `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
+	Sync        AgentSyncCmd        `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
 	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`
 	Handoff     AgentHandoffCmd     `cmd:"" help:"Передача задач между участниками и агентами (create, list, accept, complete, decline)"`
 	Maintainers AgentMaintainersCmd `cmd:"" help:"Read-only просмотр и маршрутизация мейнтейнеров возможностей (list, resolve)"`
 	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита harnessd и черновик пояснения (explain) для оператора"`
+	Checkpoint  AgentCheckpointCmd  `cmd:"" help:"Автоматическая сборка полных документов OpenSpec и публикация чекпоинта (/p/{id})"`
+	Wave        AgentWaveCmd        `cmd:"" help:"Read-only план и статус параллельных волн OpenSpec (plan, status)"`
 }
 
 type AgentAuditCmd struct {
@@ -73,6 +76,7 @@ type AgentStartCmd struct {
 	Dir        string   `help:"Родительский каталог для связанных worktree"`
 	Repo       string   `default:"." help:"Путь к git-репозиторию"`
 	Actor      string   `env:"SDD_ACTOR_ID" default:"dev"`
+	NoLog      bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 }
 
 func (c *AgentStartCmd) Run(cli *CLI) error {
@@ -89,6 +93,7 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 		BaseRef:    c.BaseRef,
 		ParentDir:  cfg.WorktreeParentDir,
 		Actor:      c.Actor,
+		NoLog:      c.NoLog,
 	})
 	if err != nil {
 		return err
@@ -265,21 +270,15 @@ func (c *AgentProposalListCmd) Run(cli *CLI) error {
 }
 
 type AgentDiffCmd struct {
-	Dir  string `default:"." help:"Каталог worktree"`
-	Base string `help:"Базовый ref или коммит (по умолчанию merge-base с main/master или HEAD)"`
+	Dir     string `default:"." help:"Каталог worktree"`
+	Base    string `help:"Базовый ref или коммит (по умолчанию merge-base с main/master или HEAD)"`
+	Stat    bool   `help:"Показать только список измененных файлов и SHA снимка ревью без текста патча"`
+	SHAOnly bool   `name:"sha-only" help:"Вывести только 64-символьный SHA-256 снимка ревью"`
+	JSON    bool   `name:"json" help:"Вывести структурированный отчет diff в формате JSON"`
 }
 
 func (c *AgentDiffCmd) Run(cli *CLI) error {
-	out, err := ctxclient.CleanReviewDiff(context.Background(), c.Dir, c.Base)
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(out) == "" {
-		fmt.Fprintln(cli.stdout(), "Изменений в diff нет.")
-		return nil
-	}
-	fmt.Fprint(cli.stdout(), out)
-	return nil
+	return runAgentDiff(cli, c)
 }
 
 type AgentFinishCmd struct {
@@ -291,6 +290,7 @@ type AgentFinishCmd struct {
 	Merge    bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
 	Cleanup  bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
 	NoSync   bool     `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
+	NoLog    bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 	JSON     bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
 }
 
@@ -304,6 +304,7 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 		Merge:         c.Merge,
 		Cleanup:       c.Cleanup,
 		NoSync:        c.NoSync,
+		NoLog:         c.NoLog,
 	})
 	if err != nil {
 		if c.JSON {
