@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
@@ -51,6 +52,13 @@ type ActionPageOutput struct {
 
 type GetActionPageInput struct {
 	ID string `path:"id" format:"uuid"`
+}
+
+type CloseActionPageInput struct {
+	ID   string `path:"id" format:"uuid"`
+	Body struct {
+		Reason string `json:"reason,omitempty"`
+	}
 }
 
 type ListActionPagesInput struct {
@@ -334,6 +342,73 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		return out, nil
 	})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "close-action-page",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/pages/{id}/close",
+		Summary:     "Закрыть неактуальную открытую страницу действия без подделки ответа человека",
+	}, func(ctx context.Context, in *CloseActionPageInput) (*ActionPageOutput, error) {
+		actor := actorFromCtx(ctx)
+		if actor == nil || actor.Role == contracts.RoleViewer {
+			return nil, huma.Error403Forbidden("viewer role cannot close action pages")
+		}
+		if deps.Scanner == nil {
+			return nil, huma.Error503ServiceUnavailable("action page scanner unavailable")
+		}
+		reason := strings.TrimSpace(in.Body.Reason)
+		if utf8.RuneCountInString(reason) > 300 {
+			return nil, huma.Error422UnprocessableEntity("close reason too long")
+		}
+		if !scanTextClean(deps.Scanner, reason) {
+			return nil, huma.Error422UnprocessableEntity("remove sensitive data or PII from close reason")
+		}
+
+		page, err := deps.Repo.GetActionPage(ctx, in.ID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, huma.Error404NotFound("action page not found")
+			}
+			return nil, huma.Error500InternalServerError("read action page failed")
+		}
+		// Сначала единый ACL (без existence oracle), затем право закрытия (создатель или admin).
+		if !canAccessTaskMail(ctx, deps.Repo, actor, page.Audience, page.CreatedBy, page.RecipientActorID, page.TaskID) {
+			return nil, huma.Error404NotFound("action page not found")
+		}
+		if page.CreatedBy != actor.ID && actor.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("only page creator or admin can close an action page")
+		}
+
+		closed, closedNow, err := deps.Repo.CloseActionPage(ctx, page.ID, actor.ID, reason)
+		if err != nil {
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				return nil, huma.Error404NotFound("action page not found")
+			case errors.Is(err, store.ErrConflict):
+				return nil, huma.Error409Conflict("answered action page cannot be closed")
+			default:
+				return nil, huma.Error500InternalServerError("close action page failed")
+			}
+		}
+		if closedNow {
+			_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+				OccurredAt: time.Now().UTC(),
+				ActorID:    actor.ID,
+				AgentKind:  "api",
+				Phase:      contracts.PhaseSpec,
+				HookEvent:  "action_page.closed",
+				Decision:   "allow",
+				Reason:     "audience=" + closed.Audience,
+				FilePath:   "/p/" + closed.ID,
+				FileSHA256: closed.ContentSHA256,
+			}})
+		}
+
+		out := &ActionPageOutput{}
+		out.Body.Page = closed
+		out.Body.PagePath = "/p/" + closed.ID
+		return out, nil
+	})
+
 	// Чистые Go HTML-маршруты (без Web SPA).
 	r.Get("/p/{id}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetActionPageHTML(w, req, deps)
@@ -555,6 +630,9 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		case errors.Is(err, store.ErrNotFound):
 			writeRespondError(w, req, deps, wantsJSON, http.StatusNotFound, "action page not found", nil, nil)
 		case errors.Is(err, store.ErrConflict):
+			if fresh, gErr := deps.Repo.GetActionPage(req.Context(), id); gErr == nil {
+				page = fresh
+			}
 			writeRespondError(w, req, deps, wantsJSON, http.StatusConflict, "Страница уже закрыта или изменился SHA снимка.", &page, res)
 		case errors.Is(err, store.ErrActionPageInput):
 			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Выберите допустимый вариант ответа.", &page, res)
@@ -696,6 +774,13 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		view.ResponseComment = page.Response.Comment
 		view.ResponseTime = page.Response.RespondedAt.UTC().Format("2006-01-02 15:04 UTC")
 		view.ResponseSHA = page.Response.PageSHA256
+	}
+	if page.Status == store.ActionPageStatusClosed {
+		view.ClosedBy = page.ClosedBy
+		view.CloseReason = page.CloseReason
+		if page.ClosedAt != nil && !page.ClosedAt.IsZero() {
+			view.ClosedAt = page.ClosedAt.UTC().Format("2006-01-02 15:04 UTC")
+		}
 	}
 
 	if res != nil && res.AuthMode == "cookie" && res.Session != nil {

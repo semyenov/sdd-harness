@@ -552,6 +552,9 @@ type actionPageView struct {
 	ResponseComment  string
 	ResponseTime     string
 	ResponseSHA      string
+	ClosedBy         string
+	CloseReason      string
+	ClosedAt         string
 	ErrorMessage     string
 }
 
@@ -569,7 +572,7 @@ var actionPageTmpl = template.Must(template.New("action_page").Parse(`<!doctype 
     <div class="tg-kicker">
       <a href="{{.InboxPath}}" style="color:inherit;text-decoration:none">&larr; Входящие</a>
       <span>·</span>
-      <span class="tg-pill {{if eq .Status "answered"}}tg-pill-ok{{else}}tg-pill-warn{{end}}">{{if eq .Status "answered"}}Ответ записан{{else}}Ожидает решения{{end}}</span>
+      <span class="tg-pill {{if eq .Status "answered"}}tg-pill-ok{{else if eq .Status "closed"}}{{else}}tg-pill-warn{{end}}">{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}</span>
       {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
       {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
       {{if .AudienceLabel}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
@@ -614,7 +617,7 @@ var actionPageTmpl = template.Must(template.New("action_page").Parse(`<!doctype 
     {{end}}
 
     <section class="tg-section">
-      <h2 class="tg-section-title">{{if eq .Status "answered"}}Квитанция решения{{else}}Ваш выбор{{end}}</h2>
+      <h2 class="tg-section-title">{{if eq .Status "answered"}}Квитанция решения{{else if eq .Status "closed"}}Статус запроса{{else}}Ваш выбор{{end}}</h2>
       {{if .ErrorMessage}}
       <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
       {{end}}
@@ -624,6 +627,12 @@ var actionPageTmpl = template.Must(template.New("action_page").Parse(`<!doctype 
         <div><strong>Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</div>
         {{if .ResponseComment}}<div style="margin-top:6px"><strong>Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
         <div style="margin-top:8px;font-size:13px">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
+      </div>
+      {{else if eq .Status "closed"}}
+      <div class="tg-banner neutral" role="status">
+        <div><strong>Запрос закрыт и больше не требует ответа.</strong></div>
+        {{if .CloseReason}}<div style="margin-top:6px">Причина: {{.CloseReason}}</div>{{end}}
+        <div style="margin-top:8px;font-size:13px">{{if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
       </div>
       {{else if not .CanRespond}}
       <div class="tg-banner warn">{{.ReadOnlyReason}}</div>
@@ -975,6 +984,7 @@ type inboxItemView struct {
 	ItemType         string
 	StatusLabel      string
 	IsAnswered       bool
+	IsClosed         bool
 	ResponseSummary  string
 	TaskLabel        string
 	Title            string
@@ -1061,7 +1071,7 @@ var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype ht
         </div>
         <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
         {{if .Subtitle}}<div style="font-size:14px;color:var(--muted);margin-bottom:6px">{{.Subtitle}}</div>{{end}}
-        {{if .ResponseSummary}}<div style="font-size:13.5px;color:var(--ok-text);margin-bottom:6px">{{.ResponseSummary}}</div>{{end}}
+        {{if .ResponseSummary}}<div style="font-size:13.5px;color:{{if .IsClosed}}var(--muted){{else}}var(--ok-text){{end}};margin-bottom:6px">{{.ResponseSummary}}</div>{{end}}
         <div class="tg-mail-meta">
           {{if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
           {{if .RecipientActorID}}<span>Кому: {{.RecipientActorID}}</span>{{end}}
@@ -1091,6 +1101,7 @@ type threadTaskPageView struct {
 	StaleVersion    bool
 	StatusLabel     string
 	IsAnswered      bool
+	IsClosed        bool
 	OpenByDefault   bool
 	BodyHTML        template.HTML
 	ResponseSummary string
@@ -1233,6 +1244,15 @@ var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype 
   color: var(--ok-text);
   font-size: 13.5px;
 }
+.tg-doc-closed {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13.5px;
+}
 .tg-doc-answer-comment { margin-top: 4px; color: var(--text); }
 .tg-msg {
   background: var(--card);
@@ -1344,7 +1364,7 @@ var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype 
         <article class="tg-doc-card"{{if .AnchorMsgID}} id="msg-{{.AnchorMsgID}}"{{end}}>
           <div class="tg-doc-head">
             <div class="tg-mail-meta">
-              <span class="tg-pill {{if .IsAnswered}}tg-pill-ok{{else}}tg-pill-warn{{end}}">{{.StatusLabel}}</span>
+              <span class="tg-pill {{if .IsAnswered}}tg-pill-ok{{else if .IsClosed}}{{else}}tg-pill-warn{{end}}">{{.StatusLabel}}</span>
               {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
               {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
               {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
@@ -1368,6 +1388,10 @@ var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype 
           <div class="tg-doc-answer">
             <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span style="opacity:.8">· {{.ResponseTime}}</span>{{end}}</div>
             {{if .ResponseComment}}<div class="tg-doc-answer-comment">{{.ResponseComment}}</div>{{end}}
+          </div>
+          {{else if .IsClosed}}
+          <div class="tg-doc-closed">
+            <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span style="opacity:.8">· {{.ResponseTime}}</span>{{end}}</div>
           </div>
           {{end}}
         </article>

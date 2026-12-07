@@ -148,4 +148,48 @@ func TestTaskMailPostgresMigrationIdempotencyQuotaAndTxRollback(t *testing.T) {
 	}, nil); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("G4: expected ErrRateLimited on 21st unaddressed PG message, got %v", err)
 	}
+
+	// 4. SDD-7: CloseActionPage в PostgreSQL -- open -> closed (closedNow=true), идемпотентный повтор (closedNow=false),
+	// освобождение idx_action_pages_open_dedup и ErrConflict при попытке закрыть answered-страницу.
+	closePage, createdClose, err := pg.CreateActionPage(ctx, ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        devID,
+		RecipientActorID: leadID,
+		Audience:         AudienceTeam,
+		RequirementRef:   "R-CLOSE",
+		VersionRef:       "v1",
+		Title:            "PG Closeable",
+		BodyMarkdown:     "Body",
+		Mode:             ActionPageModeSingle,
+		Options:          []ActionPageOption{{ID: "a", Label: "A"}},
+	})
+	if err != nil || !createdClose {
+		t.Fatalf("PG CreateActionPage for close: created=%v err=%v", createdClose, err)
+	}
+	closedPG, closedNowPG, err := pg.CloseActionPage(ctx, closePage.ID, devID, "Подтверждено в чате")
+	if err != nil || !closedNowPG || closedPG.Status != ActionPageStatusClosed || closedPG.CloseReason != "Подтверждено в чате" || closedPG.ClosedAt == nil {
+		t.Fatalf("PG CloseActionPage 1: page=%+v closedNow=%v err=%v", closedPG, closedNowPG, err)
+	}
+	closedPG2, closedNowPG2, err := pg.CloseActionPage(ctx, closePage.ID, leadID, "Повтор")
+	if err != nil || closedNowPG2 || closedPG2.ClosedBy != devID || closedPG2.CloseReason != "Подтверждено в чате" {
+		t.Fatalf("PG CloseActionPage idempotent replay: page=%+v closedNow=%v err=%v", closedPG2, closedNowPG2, err)
+	}
+	reopenedSlot, createdSlot, err := pg.CreateActionPage(ctx, ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        devID,
+		RecipientActorID: leadID,
+		Audience:         AudienceTeam,
+		RequirementRef:   "R-CLOSE",
+		VersionRef:       "v1",
+		Title:            "PG New After Close",
+		BodyMarkdown:     "Body 2",
+		Mode:             ActionPageModeSingle,
+		Options:          []ActionPageOption{{ID: "a", Label: "A"}},
+	})
+	if err != nil || !createdSlot || reopenedSlot.ID == closePage.ID {
+		t.Fatalf("PG closed page must free idx_action_pages_open_dedup slot: id=%s created=%v err=%v", reopenedSlot.ID, createdSlot, err)
+	}
+	if _, closedAnsNow, err := pg.CloseActionPage(ctx, p1.ID, devID, "Нельзя"); !errors.Is(err, ErrConflict) || closedAnsNow {
+		t.Fatalf("PG CloseActionPage on answered page must return ErrConflict, got closedNow=%v err=%v", closedAnsNow, err)
+	}
 }

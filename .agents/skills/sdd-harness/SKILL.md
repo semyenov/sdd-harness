@@ -72,7 +72,7 @@ description: Навык командной работы через ctx в Codex,
   - `ctx agent check --dir <wt> [--json]` -- выполнить проверки `.harness/checks.json`.
   - `ctx agent diff [--dir <wt>] [--base <ref>]` -- чистый read-only diff для ревью.
   - `ctx agent proposal create --kind <note|decision|spec_delta> --title "..." --body "..."` -- отправить заметку/решение на ревью команде.
-  - `ctx agent page create|get|list|wait` -- опубликовать одноразовую страницу выбора в стиле `telegra.ph` (`/p/{id}`), запустить фоновый `ctx agent page wait --id <uuid>` (просыпается по SSE сразу после клика в браузере) и получить JSON ответа.
+  - `ctx agent page create|get|list|wait|close` -- опубликовать одноразовую страницу выбора в стиле `telegra.ph` (`/p/{id}`), запустить фоновый `ctx agent page wait --id <uuid>` (просыпается по SSE сразу после клика в браузере), получить JSON ответа или закрыть устаревшую страницу (`close`). **ОБЯЗАТЕЛЬНО:** на каждом `CHECKPOINT` и перед любым важным подтверждением человека агент **ВСЕГДА** (при доступном `control-plane`) публикует страницу подтверждения с полным структурированным Markdown-планом/отчетом через `ctx agent page create --input ...`, дает пользователю прямую ссылку `page_url` и запускает фоновый `wait`; если человек подтвердил переход в чате без клика на странице или открывается новый чекпоинт, агент немедленно закрывает предыдущую открытую страницу через `ctx agent page close --id <uuid> --reason "..."`.
   - `ctx agent finish <slug> --dir <wt> [--commit "<сообщение>"] [--path <путь>...] [--merge] [--cleanup]` -- финализация (проверка drift -> архивация -> валидация -> безопасный коммит -> merge в `main` -> sync -> cleanup).
   - `ctx agent sync [--dir <wt>]` -- синхронизация `control-plane`/OpenViking и локального `.ctx/`.
 

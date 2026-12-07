@@ -806,6 +806,11 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				updatedAt = p.Response.RespondedAt
 			}
 			respSummary = formatActionPageResponseSummary(p)
+		} else if p.Status == store.ActionPageStatusClosed {
+			if p.ClosedAt != nil && !p.ClosedAt.IsZero() {
+				updatedAt = *p.ClosedAt
+			}
+			respSummary = formatActionPageClosedSummary(p)
 		}
 		items = append(items, InboxItem{
 			ItemType:         "action_page",
@@ -1029,6 +1034,21 @@ func formatActionPageResponseSummary(p store.ActionPage) string {
 		return "Ответил " + who
 	default:
 		return "Ответ записан"
+	}
+}
+
+func formatActionPageClosedSummary(p store.ActionPage) string {
+	reason := strings.TrimSpace(p.CloseReason)
+	by := strings.TrimSpace(p.ClosedBy)
+	switch {
+	case reason != "" && by != "":
+		return fmt.Sprintf("Закрыт (%s): %s", by, reason)
+	case reason != "":
+		return "Закрыт: " + reason
+	case by != "":
+		return "Закрыт (" + by + ")"
+	default:
+		return "Запрос закрыт"
 	}
 }
 

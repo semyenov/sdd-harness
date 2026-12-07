@@ -316,11 +316,49 @@ func (s *PGStore) RecordActionPageResponseTx(ctx context.Context, id string, exp
 	return updated, replyMsg, nil
 }
 
+func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason string) (ActionPage, bool, error) {
+	parsed, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return ActionPage{}, false, ErrNotFound
+	}
+	actorID = strings.TrimSpace(actorID)
+	reason = strings.TrimSpace(reason)
+	if actorID == "" {
+		return ActionPage{}, false, ErrActionPageInput
+	}
+	now := time.Now().UTC()
+	row := s.pool.QueryRow(ctx, `
+		UPDATE action_pages
+		SET status = $2, closed_by = $3, close_reason = $4, closed_at = $5
+		WHERE id = $1 AND status = 'open'
+		RETURNING id::text, idempotency_key, COALESCE(task_id::text, ''), created_by,
+		          recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
+		          title, subtitle, body_markdown, mode, options_json, sources_json,
+		          allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at`,
+		parsed.String(), ActionPageStatusClosed, actorID, reason, now,
+	)
+	updated, err := scanActionPage(row)
+	if err == nil {
+		return updated, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return ActionPage{}, false, err
+	}
+	page, err := s.GetActionPage(ctx, parsed.String())
+	if err != nil {
+		return ActionPage{}, false, err
+	}
+	if page.Status == ActionPageStatusClosed {
+		return page, false, nil
+	}
+	return ActionPage{}, false, ErrConflict
+}
+
 const actionPageSelectColumns = `
 	SELECT id::text, idempotency_key, COALESCE(task_id::text, ''), created_by,
 	       recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 	       title, subtitle, body_markdown, mode, options_json, sources_json,
-	       allow_comment, content_sha256, status, response_json, created_at, responded_at
+	       allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at
 	FROM action_pages`
 
 type actionPageScanner interface {
@@ -338,7 +376,7 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 		&p.ID, &p.IdempotencyKey, &p.TaskID, &p.CreatedBy,
 		&p.RecipientActorID, &p.Audience, &p.RequirementRef, &p.VersionRef, &p.Capability, &p.ParentMessageID,
 		&p.Title, &p.Subtitle, &p.BodyMarkdown, &p.Mode, &optionsRaw, &sourcesRaw,
-		&p.AllowComment, &p.ContentSHA256, &p.Status, &responseRaw, &p.CreatedAt, &p.RespondedAt,
+		&p.AllowComment, &p.ContentSHA256, &p.Status, &responseRaw, &p.ClosedBy, &p.CloseReason, &p.CreatedAt, &p.RespondedAt, &p.ClosedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

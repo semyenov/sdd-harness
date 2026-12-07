@@ -236,6 +236,7 @@ type Repository interface {
 	ListActionPages(ctx context.Context, filter ActionPageFilter) ([]ActionPage, error)
 	RecordActionPageResponse(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse) (ActionPage, error)
 	RecordActionPageResponseTx(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse, ev *contracts.Event) (ActionPage, *TaskMessage, error)
+	CloseActionPage(ctx context.Context, id, actorID, reason string) (ActionPage, bool, error)
 
 	PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error)
 	GetTaskMessage(ctx context.Context, id string) (TaskMessage, error)

@@ -81,6 +81,9 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 	page.Status = ActionPageStatusOpen
 	page.Response = nil
 	page.RespondedAt = nil
+	page.ClosedBy = ""
+	page.CloseReason = ""
+	page.ClosedAt = nil
 
 	stored := cloneActionPage(page)
 	m.actionPages[stored.ID] = stored
@@ -233,4 +236,36 @@ func (m *MemoryStore) RecordActionPageResponseTx(_ context.Context, id string, e
 		m.appendEventLocked(evCopy)
 	}
 	return cloneActionPage(p), replyMsg, nil
+}
+
+func (m *MemoryStore) CloseActionPage(_ context.Context, id, actorID, reason string) (ActionPage, bool, error) {
+	parsed, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return ActionPage{}, false, ErrNotFound
+	}
+	actorID = strings.TrimSpace(actorID)
+	reason = strings.TrimSpace(reason)
+	if actorID == "" {
+		return ActionPage{}, false, ErrActionPageInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	p, ok := m.actionPages[parsed.String()]
+	if !ok {
+		return ActionPage{}, false, ErrNotFound
+	}
+	if p.Status == ActionPageStatusClosed {
+		return cloneActionPage(p), false, nil
+	}
+	if p.Status != ActionPageStatusOpen {
+		return ActionPage{}, false, ErrConflict
+	}
+	now := time.Now().UTC()
+	p.Status = ActionPageStatusClosed
+	p.ClosedBy = actorID
+	p.CloseReason = reason
+	p.ClosedAt = &now
+	m.actionPages[parsed.String()] = cloneActionPage(p)
+	return cloneActionPage(p), true, nil
 }

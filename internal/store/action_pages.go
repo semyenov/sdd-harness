@@ -19,6 +19,7 @@ const (
 
 	ActionPageStatusOpen     = "open"
 	ActionPageStatusAnswered = "answered"
+	ActionPageStatusClosed   = "closed"
 
 	MaxActionPageOptions = 32
 )
@@ -65,8 +66,11 @@ type ActionPage struct {
 	ContentSHA256    string              `json:"content_sha256"`
 	Status           string              `json:"status"`
 	Response         *ActionPageResponse `json:"response,omitempty"`
+	ClosedBy         string              `json:"closed_by,omitempty"`
+	CloseReason      string              `json:"close_reason,omitempty"`
 	CreatedAt        time.Time           `json:"created_at"`
 	RespondedAt      *time.Time          `json:"responded_at,omitempty"`
+	ClosedAt         *time.Time          `json:"closed_at,omitempty"`
 }
 
 // ActionPageFilter задает параметры списка страниц действий.
@@ -291,6 +295,10 @@ func cloneActionPage(p ActionPage) ActionPage {
 	if p.RespondedAt != nil {
 		ts := *p.RespondedAt
 		cp.RespondedAt = &ts
+	}
+	if p.ClosedAt != nil {
+		ts := *p.ClosedAt
+		cp.ClosedAt = &ts
 	}
 	return cp
 }

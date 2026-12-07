@@ -615,3 +615,15 @@ The `ctx` CLI SHALL provide non-interactive commands `ctx agent mail send|reply|
 - **GIVEN** в `control-plane` есть адресованный текущему участнику вопрос и ответ в треде задачи `task_id`
 - **WHEN** вызываются `ctx agent mail inbox`, `ctx agent mail thread --task-id <id>`, `ctx agent mail wait --task-id <id>` (при временно отключенном или переподключающемся SSE) и `ctx agent brief`
 - **THEN** `ctx agent mail inbox` и `ctx agent brief` показывают актуальные входящие из БД, `ctx agent mail thread` выводит реплики с явной маркировкой `untrusted_content` и привязкой к версии требования, а `ctx agent mail wait` корректно возвращает уже записанный ответ при старте или переподключении.
+
+# Capability: tui-cli
+
+## ADDED Requirements
+
+### Requirement: Команда `ctx agent page close` и завершение `ctx agent page wait` при закрытии страницы
+When an agent invokes `ctx agent page close --id <uuid> [--reason "..."]`, `ctx` SHALL call `POST /api/v1/pages/{id}/close` and print the closed page JSON summary; and when `ctx agent page wait --id <uuid>` observes `status == "closed"`, it SHALL return the page JSON immediately instead of waiting until timeout.
+
+#### Scenario: Закрытие устаревшей страницы через CLI и выход из wait
+- **GIVEN** открытая страница `ActionPage` в `control-plane`
+- **WHEN** агент выполняет `ctx agent page close --id <uuid> --reason "Подтверждено в чате"`, а затем вызывает `ctx agent page wait --id <uuid>`
+- **THEN** `close` возвращает JSON со статусом `closed` и `close_reason`, а `wait` немедленно завершается и выводит JSON закрытой страницы.

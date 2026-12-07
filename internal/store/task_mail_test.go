@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -258,5 +259,109 @@ func TestTaskMailStoreQuotaUnaddressedWindowOrderingAndUnicodeRefs(t *testing.T)
 	}
 	if len(window) != 3 || window[0].ID != ids[2] || window[1].ID != ids[3] || window[2].ID != ids[4] {
 		t.Fatalf("expected newest 3 messages in ASC order (%v), got %+v", ids[2:], window)
+	}
+}
+
+func TestMemoryStoreCloseActionPageAndRaceWithRespond(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemoryStore()
+
+	_ = st.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("t1"), Active: true})
+	_ = st.UpsertActor(ctx, store.Actor{ID: "lead-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("t2"), Active: true})
+	task, err := st.CreateTask(ctx, store.CreateTaskInput{Title: "Close store", TicketKey: "SDD-7", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p1, _, err := st.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-1",
+		RecipientActorID: "lead-1",
+		Audience:         store.AudienceTeam,
+		RequirementRef:   "R1",
+		VersionRef:       "v1",
+		Title:            "Close target",
+		BodyMarkdown:     "Body",
+		Mode:             store.ActionPageModeConfirm,
+		Options:          []store.ActionPageOption{{ID: "ok", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	closed1, closedNow1, err := st.CloseActionPage(ctx, p1.ID, "dev-1", "Подтверждено в чате")
+	if err != nil || !closedNow1 || closed1.Status != store.ActionPageStatusClosed || closed1.CloseReason != "Подтверждено в чате" || closed1.ClosedAt == nil {
+		t.Fatalf("unexpected first close: page=%+v closedNow=%v err=%v", closed1, closedNow1, err)
+	}
+
+	// Повторное закрытие идемпотентно: closedNow=false, исходная причина и автор сохраняются.
+	closed2, closedNow2, err := st.CloseActionPage(ctx, p1.ID, "lead-1", "Повторная причина")
+	if err != nil || closedNow2 || closed2.ClosedBy != "dev-1" || closed2.CloseReason != "Подтверждено в чате" {
+		t.Fatalf("unexpected second close: page=%+v closedNow=%v err=%v", closed2, closedNow2, err)
+	}
+
+	// Отвеченную страницу закрыть нельзя -> ErrConflict.
+	p2, _, err := st.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Answered page",
+		BodyMarkdown: "Body",
+		Mode:         store.ActionPageModeConfirm,
+		Options:      []store.ActionPageOption{{ID: "ok", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.RecordActionPageResponseTx(ctx, p2.ID, p2.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "lead-1",
+		ActorName:   "Lead",
+		SelectedIDs: []string{"ok"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, closedNowAns, err := st.CloseActionPage(ctx, p2.ID, "dev-1", "Поздно"); !errors.Is(err, store.ErrConflict) || closedNowAns {
+		t.Fatalf("expected ErrConflict on closing answered page, got closedNow=%v err=%v", closedNowAns, err)
+	}
+
+	// Гонка (-race): параллельные CloseActionPage и RecordActionPageResponseTx -- ровно один побеждает, второй получает ErrConflict.
+	pRace, _, err := st.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Race page",
+		BodyMarkdown: "Body",
+		Mode:         store.ActionPageModeConfirm,
+		Options:      []store.ActionPageOption{{ID: "ok", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	var closeErr, respErr error
+	var closeNow bool
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, closeNow, closeErr = st.CloseActionPage(ctx, pRace.ID, "dev-1", "Гонка")
+	}()
+	go func() {
+		defer wg.Done()
+		_, _, respErr = st.RecordActionPageResponseTx(ctx, pRace.ID, pRace.ContentSHA256, store.ActionPageResponse{
+			ActorID:     "lead-1",
+			ActorName:   "Lead",
+			SelectedIDs: []string{"ok"},
+		}, nil)
+	}()
+	wg.Wait()
+
+	if (closeErr == nil && respErr == nil) || (closeErr != nil && respErr != nil) {
+		t.Fatalf("expected exactly one winner in close vs respond race: closeErr=%v closeNow=%v respErr=%v", closeErr, closeNow, respErr)
+	}
+	if closeErr == nil && (!closeNow || !errors.Is(respErr, store.ErrConflict)) {
+		t.Fatalf("when close wins, expected closeNow=true and respErr=ErrConflict, got closeNow=%v respErr=%v", closeNow, respErr)
+	}
+	if respErr == nil && !errors.Is(closeErr, store.ErrConflict) {
+		t.Fatalf("when respond wins, expected closeErr=ErrConflict, got %v", closeErr)
 	}
 }

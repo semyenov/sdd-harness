@@ -23,6 +23,7 @@ type AgentPageCmd struct {
 	Get    AgentPageGetCmd    `cmd:"" help:"Прочитать страницу действия и записанный выбор человека"`
 	List   AgentPageListCmd   `cmd:"" help:"Показать список опубликованных страниц действий"`
 	Wait   AgentPageWaitCmd   `cmd:"" help:"Дождаться ответа человека по странице через SSE и вывести JSON результата"`
+	Close  AgentPageCloseCmd  `cmd:"" help:"Закрыть неактуальную открытую страницу действия без подделки ответа человека"`
 }
 
 type AgentPageCreateCmd struct {
@@ -227,6 +228,10 @@ type AgentPageWaitCmd struct {
 	Timeout time.Duration `default:"10m" help:"Максимальное время ожидания ответа (например 10m, 30s)"`
 }
 
+func isActionPageTerminalStatus(status string) bool {
+	return status == store.ActionPageStatusAnswered || status == store.ActionPageStatusClosed
+}
+
 func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 	id, err := uuid.Parse(strings.TrimSpace(c.ID))
 	if err != nil {
@@ -240,12 +245,12 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 	waitCtx, cancel := context.WithTimeout(context.Background(), c.Timeout)
 	defer cancel()
 
-	// 1. Быстрая проверка: страница могла быть уже отвечена до старта ожидания.
+	// 1. Быстрая проверка: страница могла быть уже отвечена или закрыта до старта ожидания.
 	env, err := fetchActionPageEnvelope(waitCtx, client, id.String())
 	if err != nil {
 		return err
 	}
-	if env.Page.Status == store.ActionPageStatusAnswered {
+	if isActionPageTerminalStatus(env.Page.Status) {
 		return json.NewEncoder(cli.stdout()).Encode(env)
 	}
 
@@ -263,7 +268,7 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 			curr, err := fetchActionPageEnvelope(checkCtx, client, id.String())
 			checkCancel()
 			if err == nil {
-				if curr.Page.Status == store.ActionPageStatusAnswered {
+				if isActionPageTerminalStatus(curr.Page.Status) {
 					mu.Lock()
 					if answered == nil {
 						cp := curr
@@ -293,6 +298,22 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 		}
 	}
 
+	// Периодически перепроверяем статус (на случай закрытия страницы без SSE-пробуждения).
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-waitCtx.Done():
+				return
+			case <-ticker.C:
+				checkAnswered()
+			}
+		}
+	}()
+
 	// 2. Слушаем SSE recovery.v1 и перепроверяем статус на каждом подключении/переподключении.
 	client.StreamEvents(waitCtx, ctxclient.SSEOptions{
 		InitialBackoff: 150 * time.Millisecond,
@@ -315,6 +336,7 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 			}
 		},
 	})
+	<-pollDone
 
 	mu.Lock()
 	res := answered
@@ -330,15 +352,53 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 	// Финальная проверка на границе таймаута.
 	finalCtx, finalCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer finalCancel()
-	if curr, err := fetchActionPageEnvelope(finalCtx, client, id.String()); err == nil && curr.Page.Status == store.ActionPageStatusAnswered {
+	if curr, err := fetchActionPageEnvelope(finalCtx, client, id.String()); err == nil && isActionPageTerminalStatus(curr.Page.Status) {
 		return json.NewEncoder(cli.stdout()).Encode(curr)
 	}
 	return fmt.Errorf("таймаут ожидания ответа по странице %s (%s)", id.String(), c.Timeout)
 }
 
+type AgentPageCloseCmd struct {
+	ID     string `required:"" help:"UUID открытой страницы действия"`
+	Reason string `help:"Краткая причина закрытия (например Подтверждено в чате)"`
+}
+
+func (c *AgentPageCloseCmd) Run(cli *CLI) error {
+	id, err := uuid.Parse(strings.TrimSpace(c.ID))
+	if err != nil {
+		return fmt.Errorf("некорректный UUID страницы: %w", err)
+	}
+	client := cli.client()
+	raw, err := client.DoJSON(context.Background(), "POST", "/api/v1/pages/"+url.PathEscape(id.String())+"/close", map[string]any{
+		"reason": strings.TrimSpace(c.Reason),
+	})
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		Page     store.ActionPage `json:"page"`
+		PagePath string           `json:"page_path"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return err
+	}
+	pageURL, err := buildPageURL(client.BaseURL, resp.PagePath)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(cli.stdout()).Encode(map[string]any{
+		"id":           resp.Page.ID,
+		"status":       resp.Page.Status,
+		"closed_by":    resp.Page.ClosedBy,
+		"close_reason": resp.Page.CloseReason,
+		"page_path":    resp.PagePath,
+		"page_url":     pageURL,
+	})
+}
+
 type AgentPageListCmd struct {
 	TaskID string `name:"task-id" help:"Фильтр по UUID командной задачи"`
-	Status string `help:"Фильтр по статусу: open или answered"`
+	Status string `help:"Фильтр по статусу: open, answered или closed"`
 	Limit  int    `default:"20" help:"Максимальное число записей"`
 }
 

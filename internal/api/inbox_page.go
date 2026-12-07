@@ -91,11 +91,16 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		}
 		statusLabel := ""
 		isAnswered := false
+		isClosed := false
 		if it.ItemType == "action_page" {
-			if it.Status == store.ActionPageStatusAnswered {
+			switch it.Status {
+			case store.ActionPageStatusAnswered:
 				statusLabel = "Отвечен"
 				isAnswered = true
-			} else {
+			case store.ActionPageStatusClosed:
+				statusLabel = "Закрыт"
+				isClosed = true
+			default:
 				statusLabel = "Открыт"
 			}
 		}
@@ -105,6 +110,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ItemType:         it.ItemType,
 			StatusLabel:      statusLabel,
 			IsAnswered:       isAnswered,
+			IsClosed:         isClosed,
 			ResponseSummary:  it.ResponseSummary,
 			TaskLabel:        it.TaskLabel,
 			Title:            it.Title,
@@ -500,6 +506,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			return threadPageView{}, http.StatusInternalServerError, rErr
 		}
 		isAnswered := p.Status == store.ActionPageStatusAnswered && p.Response != nil
+		isClosed := p.Status == store.ActionPageStatusClosed
 		statusLabel := "Ожидает ответа"
 		respSummary := ""
 		respComment := ""
@@ -510,6 +517,12 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			respComment = strings.TrimSpace(p.Response.Comment)
 			if !p.Response.RespondedAt.IsZero() {
 				respTime = p.Response.RespondedAt.UTC().Format("2006-01-02 15:04 UTC")
+			}
+		} else if isClosed {
+			statusLabel = "Закрыт"
+			respSummary = formatActionPageClosedSummary(p)
+			if p.ClosedAt != nil && !p.ClosedAt.IsZero() {
+				respTime = p.ClosedAt.UTC().Format("2006-01-02 15:04 UTC")
 			}
 		}
 		taskPages = append(taskPages, threadTaskPageView{
@@ -527,7 +540,8 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			StaleVersion:    isStaleVersionRef(p.VersionRef, latestVer),
 			StatusLabel:     statusLabel,
 			IsAnswered:      isAnswered,
-			OpenByDefault:   !isAnswered || len(visiblePages) == 1,
+			IsClosed:        isClosed,
+			OpenByDefault:   !isClosed && (!isAnswered || len(visiblePages) == 1),
 			BodyHTML:        pageBodyHTML,
 			ResponseSummary: respSummary,
 			ResponseComment: respComment,
