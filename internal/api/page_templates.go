@@ -1,29 +1,38 @@
 package api
 
 import (
-	"bytes"
+	"context"
 	"embed"
+	stdhtml "html"
 	"html/template"
+	"strconv"
 	"strings"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 //go:embed templates/*
 var templateFS embed.FS
 
 var (
-	safeMarkdown = goldmark.New(
-		goldmark.WithExtensions(extension.GFM),
-	)
 	telegraphBaseCSS = mustReadTemplateFile("templates/styles.css")
+	uiEnhanceJS      = mustReadTemplateFile("templates/ui_enhance.js")
 	baseTemplateFuncs = template.FuncMap{
 		"baseCSS": func() template.CSS {
 			return template.CSS(telegraphBaseCSS)
 		},
+		"themeBootScript": func() template.HTML {
+			return template.HTML(`<script>(function(){try{var t=localStorage.getItem("sdd_theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(_){}})();</script>`)
+		},
 		"topNav": func(active string) template.HTML {
-			return template.HTML(hubTopNavHTML(active))
+			return template.HTML(hubTopNavHTML(active, navShellView{}))
+		},
+		"topNavShell": func(active string, shell navShellView) template.HTML {
+			return template.HTML(hubTopNavHTML(active, shell))
+		},
+		"uiFooter": func() template.HTML {
+			return template.HTML(hubUIFooterHTML())
 		},
 	}
 
@@ -36,6 +45,7 @@ var (
 	specsPageTmpl      = mustParseEmbeddedTemplate("templates/specs.html")
 	specDetailPageTmpl = mustParseEmbeddedTemplate("templates/spec_detail.html")
 	proposalsPageTmpl  = mustParseEmbeddedTemplate("templates/proposals.html")
+	eventsPageTmpl     = mustParseEmbeddedTemplate("templates/events.html")
 )
 
 func mustReadTemplateFile(name string) string {
@@ -51,30 +61,135 @@ func mustParseEmbeddedTemplate(name string) *template.Template {
 	return template.Must(template.New(name).Funcs(baseTemplateFuncs).Parse(raw))
 }
 
-func renderSafeMarkdown(src string) (template.HTML, error) {
-	var buf bytes.Buffer
-	if err := safeMarkdown.Convert([]byte(src), &buf); err != nil {
-		return "", err
-	}
-	return template.HTML(buf.String()), nil
+type navShellView struct {
+	ActorID        string
+	ActorName      string
+	InboxCount     int
+	ProposalsCount int
+	StreamEpoch    string
+	StreamCursor   int64
 }
 
-func hubTopNavHTML(active string) string {
-	cls := func(name string) string {
-		if active == name {
-			return ` class="active"`
-		}
-		return ""
+type navShellOpts struct {
+	InboxCount     *int
+	ProposalsCount *int
+}
+
+func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Actor, opts ...navShellOpts) navShellView {
+	shell := navShellView{}
+	if actor == nil {
+		return shell
 	}
-	return `<nav class="tg-topnav" aria-label="Разделы">` +
-		`<span class="tg-brand">SDD Harness</span>` +
-		`<span class="tg-topnav-links">` +
-		`<a href="/inbox"` + cls("inbox") + `>Входящие</a>` +
-		`<a href="/tasks"` + cls("tasks") + `>Задачи</a>` +
-		`<a href="/proposals"` + cls("proposals") + `>Предложения</a>` +
-		`<a href="/specs"` + cls("specs") + `>Спецификации</a>` +
-		`</span>` +
-		`</nav>`
+	var opt navShellOpts
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	shell.ActorID = actor.ID
+	shell.ActorName = strings.TrimSpace(actor.Name)
+	if shell.ActorName == "" {
+		shell.ActorName = actor.ID
+	}
+	if opt.InboxCount != nil {
+		shell.InboxCount = *opt.InboxCount
+	} else if mine, err := buildUnifiedInbox(ctx, repo, actor, "mine", "", "", 100); err == nil {
+		shell.InboxCount = len(mine)
+	}
+	if opt.ProposalsCount != nil {
+		shell.ProposalsCount = *opt.ProposalsCount
+	} else {
+		if pending, err := repo.ListProposals(ctx, contracts.ProposalPending); err == nil {
+			shell.ProposalsCount += len(pending)
+		}
+		if publishing, err := repo.ListProposals(ctx, contracts.ProposalPublishing); err == nil {
+			shell.ProposalsCount += len(publishing)
+		}
+	}
+	if rel, ok := repo.(store.ReliabilityRepository); ok {
+		if st, err := rel.GetStreamState(ctx); err == nil {
+			shell.StreamEpoch = st.Epoch
+			shell.StreamCursor = st.HighWatermark
+		}
+	}
+	return shell
+}
+
+func hubTopNavHTML(active string, shell navShellView) string {
+	linkAttr := func(name string, count int) string {
+		var b strings.Builder
+		if active == name {
+			b.WriteString(` class="active"`)
+		}
+		if count > 0 {
+			b.WriteString(` data-count="`)
+			b.WriteString(strconv.Itoa(count))
+			b.WriteString(`"`)
+		}
+		return b.String()
+	}
+	actorLabel := strings.TrimSpace(shell.ActorName)
+	if actorLabel == "" {
+		actorLabel = "Настройки"
+	}
+	actorSub := strings.TrimSpace(shell.ActorID)
+
+	var b strings.Builder
+	b.WriteString(`<header class="tg-topbar-wrap"><nav class="tg-topnav" aria-label="Разделы">`)
+	b.WriteString(`<div class="tg-topnav-left">`)
+	b.WriteString(`<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>SDD Harness</a>`)
+	b.WriteString(`<span class="tg-topnav-links">`)
+	b.WriteString(`<a href="/inbox"` + linkAttr("inbox", shell.InboxCount) + `>Входящие</a>`)
+	b.WriteString(`<a href="/tasks"` + linkAttr("tasks", 0) + `>Задачи</a>`)
+	b.WriteString(`<a href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
+	b.WriteString(`<a href="/specs"` + linkAttr("specs", 0) + `>Спецификации</a>`)
+	b.WriteString(`<a href="/events"` + linkAttr("events", 0) + `>События</a>`)
+	b.WriteString(`</span></div>`)
+	b.WriteString(`<div class="tg-topnav-right">`)
+	b.WriteString(`<button type="button" class="tg-nav-action" data-open-cmdk aria-label="Быстрый переход">Переход <span class="tg-kbd">Ctrl+K</span></button>`)
+	b.WriteString(`<button type="button" class="tg-nav-action" popovertarget="tg-prefs-popover" aria-label="Меню темы и профиля">`)
+	b.WriteString(stdhtml.EscapeString(actorLabel))
+	b.WriteString(`</button>`)
+	b.WriteString(`</div></nav></header>`)
+	b.WriteString(`<div id="tg-prefs-popover" popover class="tg-popover">`)
+	if actorSub != "" {
+		b.WriteString(`<div class="tg-popover-user"><strong>`)
+		b.WriteString(stdhtml.EscapeString(actorLabel))
+		b.WriteString(`</strong><code>`)
+		b.WriteString(stdhtml.EscapeString(actorSub))
+		b.WriteString(`</code></div>`)
+	}
+	b.WriteString(`<div class="tg-popover-label">Тема оформления</div>`)
+	b.WriteString(`<div class="tg-theme-group" role="group" aria-label="Выбор темы">`)
+	b.WriteString(`<button type="button" class="tg-theme-btn" data-set-theme="system" aria-pressed="true">Авто</button>`)
+	b.WriteString(`<button type="button" class="tg-theme-btn" data-set-theme="light" aria-pressed="false">Светлая</button>`)
+	b.WriteString(`<button type="button" class="tg-theme-btn" data-set-theme="dark" aria-pressed="false">Темная</button>`)
+	b.WriteString(`</div>`)
+	b.WriteString(`<div class="tg-popover-hint"><span>Клавиши навигации</span><span><span class="tg-kbd">j</span> <span class="tg-kbd">k</span> <span class="tg-kbd">/</span> <span class="tg-kbd">?</span></span></div>`)
+	b.WriteString(`</div>`)
+	return b.String()
+}
+
+func hubUIFooterHTML() string {
+	return `<dialog id="tg-cmdk" class="tg-cmdk" aria-label="Быстрый переход">` +
+		`<div class="tg-cmdk-head">` +
+		`<input id="tg-cmdk-input" class="tg-cmdk-input" type="search" placeholder="Перейти к разделу, задаче или заголовку..." autocomplete="off">` +
+		`<span class="tg-kbd">Esc</span>` +
+		`</div>` +
+		`<ul id="tg-cmdk-list" class="tg-cmdk-list"></ul>` +
+		`<div class="tg-cmdk-foot">` +
+		`<span><span class="tg-kbd">j</span>/<span class="tg-kbd">k</span> список</span>` +
+		`<span><span class="tg-kbd">/</span> поиск</span>` +
+		`<span><span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span> разделы</span>` +
+		`<span><span class="tg-kbd">Ctrl+Enter</span> отправить</span>` +
+		`</div>` +
+		`</dialog>` +
+		`<div id="tg-sse-toast" class="tg-sse-toast" role="status" aria-live="polite">` +
+		`<span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span>` +
+		`<span id="tg-sse-text">Появились новые обновления</span>` +
+		`<a id="tg-sse-open" class="tg-btn" href="/inbox" style="display:none;padding:4px 10px;font-size:12.5px;color:var(--accent-text);text-decoration:none">Открыть</a>` +
+		`<button id="tg-sse-reload" type="button" class="tg-btn secondary" style="padding:4px 10px;font-size:12.5px">Обновить</button>` +
+		`<button id="tg-sse-dismiss" type="button" class="tg-btn secondary" style="padding:4px 8px;font-size:12.5px" aria-label="Скрыть">x</button>` +
+		`</div>` +
+		`<script>` + uiEnhanceJS + `</script>`
 }
 
 func shortSHA(sha string) string {
@@ -110,6 +225,8 @@ type actionPageOptionView struct {
 }
 
 type actionPageView struct {
+	Shell            navShellView
+	TOC              []tocHeadingView
 	ID               string
 	Title            string
 	Subtitle         string
@@ -175,6 +292,7 @@ type reviewSourceView struct {
 }
 
 type reviewPageView struct {
+	Shell              navShellView
 	TaskID             string
 	Snapshot           string
 	Title              string
@@ -252,6 +370,7 @@ type activeAgentLeaseView struct {
 }
 
 type inboxPageView struct {
+	Shell            navShellView
 	ActorID          string
 	ActorName        string
 	CSRFToken        string
@@ -330,6 +449,8 @@ type threadMessageView struct {
 }
 
 type threadPageView struct {
+	Shell               navShellView
+	TOC                 []tocHeadingView
 	TaskID              string
 	TaskLabel           string
 	TaskTitle           string
@@ -370,6 +491,7 @@ type taskOverviewItemView struct {
 }
 
 type tasksOverviewPageView struct {
+	Shell        navShellView
 	ActorID      string
 	ActorName    string
 	CSRFToken    string
@@ -389,12 +511,15 @@ type specOverviewItemView struct {
 }
 
 type specsOverviewPageView struct {
+	Shell     navShellView
 	ActorID   string
 	ActorName string
 	Items     []specOverviewItemView
 }
 
 type specDetailPageView struct {
+	Shell            navShellView
+	TOC              []tocHeadingView
 	Slug             string
 	Title            string
 	Status           string
@@ -423,12 +548,14 @@ type proposalOverviewItemView struct {
 	ReviewedByName   string
 	ShortSHA         string
 	Snippet          string
+	BodyHTML         template.HTML
 	DecisionPagePath string
 	OpenDecisionPath string
 	CreatedAt        string
 }
 
 type proposalsOverviewPageView struct {
+	Shell     navShellView
 	ActorID   string
 	ActorName string
 	CanOpen   bool

@@ -4,42 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Задачи — SDD Harness</title>
+  {{themeBootScript}}
   <style>{{baseCSS}}</style>
 </head>
 <body>
-  <main class="tg-article">
-    {{topNav "tasks"}}
-    <div class="tg-kicker">
-      <span class="tg-pill tg-pill-accent">Задачи</span>
-      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
-    </div>
-    <h1 class="tg-title">Командные задачи</h1>
-    <p class="tg-subtitle">Полный обзор задач проекта, их документов, отчетов, переписки и согласований.</p>
+  {{topNavShell "tasks" .Shell}}
+  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+    <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Задачи</span>
+        <span class="tg-sep">·</span>
+        <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+      </div>
+      <h1 class="tg-title">Командные задачи</h1>
+      <p class="tg-subtitle">Полный обзор задач проекта, их документов, отчетов, переписки и согласований.</p>
+    </header>
 
     {{if .ActiveAgents}}
-    <section class="tg-section" style="margin-top:10px;margin-bottom:16px">
-      <h2 class="tg-section-title">Активные агенты</h2>
-      <ul class="tg-mail-list">
+    <section class="tg-agents-strip" aria-label="Активные агенты">
+      <div class="tg-agents-head">
+        <h2 class="tg-section-title" style="margin:0">Активные агенты</h2>
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span>{{len .ActiveAgents}} в работе</span>
+      </div>
+      <ul class="tg-agents-list">
         {{range .ActiveAgents}}
-        <li class="tg-mail-item">
-          <div class="tg-mail-meta" style="margin-bottom:4px">
+        <li class="tg-agent-row">
+          <div class="tg-agent-info">
+            <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
             <strong>{{.ActorName}}</strong>
             <span class="tg-pill">{{.AgentBadge}}</span>
-            <span class="tg-pill {{if .IsWaiting}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.StateLabel}}</span>
-            <span class="tg-pill">phase={{.Phase}}</span>
+            <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
+            <span class="tg-sep">·</span>
+            <span>phase={{.Phase}}</span>
             <code>{{.WorktreeKey}}</code>
-            <span>heartbeat {{.HeartbeatAt}}</span>
+            <span style="color:var(--muted)">heartbeat {{.HeartbeatAt}}</span>
+            {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
           </div>
-          {{if .ConflictSummary}}<div class="tg-banner warn" style="margin:6px 0;padding:6px 10px">Конфликт: {{.ConflictSummary}}</div>{{end}}
-          <div class="tg-task-links">
-            {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}">Ответить (/p) &rarr;</a>{{end}}
+          <div class="tg-agent-actions">
+            {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}"><strong>Ответить (/p) &rarr;</strong></a>{{end}}
             {{if .TaskPath}}<a href="{{.TaskPath}}">Тред (/t)</a>{{end}}
             {{if .CanRelease}}
             <form method="POST" action="/leases/release" style="margin:0;display:inline">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
               <input type="hidden" name="worktree_key" value="{{.WorktreeKey}}">
               <input type="hidden" name="return_to" value="/tasks">
-              <button class="tg-btn secondary" type="submit" style="padding:3px 9px;font-size:12px">Освободить</button>
+              <button class="tg-btn secondary" type="submit" style="padding:4px 10px;font-size:12px">Освободить</button>
             </form>
             {{end}}
           </div>
@@ -55,31 +64,37 @@
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
-        <a class="tg-mail-title" href="{{.ThreadPath}}">{{.Title}}</a>
-        <div class="tg-mail-meta" style="margin-bottom:6px">
+        <div class="tg-card-top">
+          <div class="tg-card-lead">
+            <span class="tg-dot {{if .OpenPageCount}}tg-dot-warn{{else if .ActiveAgentBadge}}tg-dot-accent{{else}}tg-dot-ok{{end}}" style="margin-top:7px" aria-hidden="true"></span>
+            <a class="tg-mail-title" href="{{.ThreadPath}}">{{.Title}}</a>
+          </div>
+          <span class="tg-card-time">{{.UpdatedAt}}</span>
+        </div>
+        {{if .Description}}<div class="tg-card-snippet">{{.Description}}</div>{{end}}
+        <div class="tg-mail-meta">
           {{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span>{{end}}
-          <span class="tg-pill">{{.Status}}</span>
-          {{if .LatestVersion}}<span class="tg-pill">Версия: {{.LatestVersion}}</span>{{end}}
+          <span>{{.Status}}</span>
+          {{if .LatestVersion}}<span class="tg-sep">·</span><span>Версия: <code>{{.LatestVersion}}</code></span>{{end}}
           {{if .ActiveAgentBadge}}<span class="tg-pill tg-pill-accent">{{.ActiveAgentBadge}} · {{.ActiveAgentState}}</span>{{end}}
           {{if .OpenPageCount}}<span class="tg-pill tg-pill-warn">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
+          <span class="tg-sep">·</span>
           <span>Страниц: {{.TotalPageCount}}</span>
+          <span class="tg-sep">·</span>
           <span>Сообщений: {{.MessageCount}}</span>
-        </div>
-        {{if .Description}}<div style="font-size:14px;color:var(--muted);margin-bottom:6px">{{.Description}}</div>{{end}}
-        <div class="tg-mail-meta">
-          {{if .CreatedBy}}<span>Автор: {{.CreatedBy}}</span>{{end}}
-          {{if .AssigneeActorID}}<span>Исполнитель: {{.AssigneeActorID}}</span>{{end}}
-          <span>{{.UpdatedAt}}</span>
+          {{if .CreatedBy}}<span class="tg-sep">·</span><span>Автор: {{.CreatedBy}}</span>{{end}}
+          {{if .AssigneeActorID}}<span class="tg-sep">·</span><span>Исполнитель: {{.AssigneeActorID}}</span>{{end}}
         </div>
         <div class="tg-task-links">
-          <a href="{{.ThreadPath}}">Тред (/t)</a>
+          <a href="{{.ThreadPath}}">Тред (/t) &rarr;</a>
           <a href="{{.ArchivePath}}">Все страницы и события задачи</a>
-          {{if .ReviewPath}}<a href="{{.ReviewPath}}">Открыть согласование (/r)</a>{{end}}
+          {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Открыть согласование (/r)</strong></a>{{end}}
         </div>
       </li>
       {{end}}
     </ul>
     {{end}}
   </main>
+  {{uiFooter}}
 </body>
 </html>

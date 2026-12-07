@@ -34,6 +34,9 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/specs", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecsHTML(w, req, deps)
 	})
+	r.Get("/events", func(w http.ResponseWriter, req *http.Request) {
+		handleGetEventsHTML(w, req, deps)
+	})
 	r.Get("/s/{slug}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecHTML(w, req, deps)
 	})
@@ -173,7 +176,13 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	clearSearchURL := buildInboxURL(scope, filterTaskID, "")
 	clearTaskURL := buildInboxURL(scope, "", query)
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildInboxEmptyState(scope, filterTaskLabel, invalidTaskFilter, query, clearSearchURL, clearTaskURL)
+	var shellOpts []navShellOpts
+	if scope == "mine" && rawFilterTaskID == "" && query == "" {
+		cnt := len(items)
+		shellOpts = append(shellOpts, navShellOpts{InboxCount: &cnt})
+	}
 	view := inboxPageView{
+		Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
 		ActorID:          res.Actor.ID,
 		ActorName:        actorName,
 		CSRFToken:        csrfToken,
@@ -588,13 +597,16 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		}
 	}
 
+	seenTOC := make(map[string]bool)
+	var threadTOC []tocHeadingView
 	var descHTML template.HTML
 	if strings.TrimSpace(task.Description) != "" {
-		renderedDesc, dErr := renderSafeMarkdown(task.Description)
+		renderedDesc, descTOC, dErr := renderEditorialMarkdownWithSeen(task.Description, seenTOC)
 		if dErr != nil {
 			return threadPageView{}, http.StatusInternalServerError, dErr
 		}
 		descHTML = renderedDesc
+		threadTOC = append(threadTOC, descTOC...)
 	}
 
 	// Все видимые по SQL ACL страницы действий по задаче (и открытые, и отвеченные) -- полноценные карточки документов.
@@ -736,7 +748,13 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	if hasRestricted {
 		visLabel = "Есть приватные записи"
 	}
+	var actor *store.Actor
+	if res != nil {
+		actor = res.Actor
+	}
 	return threadPageView{
+		Shell:               buildNavShell(ctx, deps.Repo, actor),
+		TOC:                 threadTOC,
 		TaskID:              task.ID,
 		TaskLabel:           taskDisplayLabel(task),
 		TaskTitle:           task.Title,
@@ -968,6 +986,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
+			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
 			ActorID:      res.Actor.ID,
 			ActorName:    actorName,
 			CSRFToken:    csrfToken,
@@ -1017,6 +1036,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
+			Shell:     buildNavShell(req.Context(), deps.Repo, res.Actor),
 			ActorID:   res.Actor.ID,
 			ActorName: actorName,
 			Items:     items,
@@ -1082,7 +1102,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		title = spec.Slug
 	}
 	renderBody := stripDuplicateLeadingH1(bodyText, title)
-	bodyHTML, err := renderSafeMarkdown(renderBody)
+	bodyHTML, toc, err := renderEditorialMarkdown(renderBody)
 	if err != nil {
 		http.Error(w, "render error", http.StatusInternalServerError)
 		return
@@ -1094,6 +1114,8 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specDetailPageTmpl.Execute(buf, specDetailPageView{
+			Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor),
+			TOC:              toc,
 			Slug:             spec.Slug,
 			Title:            title,
 			Status:           string(spec.Status),

@@ -757,13 +757,19 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 }
 
 func buildActionPageView(ctx context.Context, deps Dependencies, page store.ActionPage, res *authResult, errMsg string) (actionPageView, error) {
-	bodyHTML, err := renderSafeMarkdown(page.BodyMarkdown)
+	bodyHTML, toc, err := renderEditorialMarkdown(page.BodyMarkdown)
 	if err != nil {
 		return actionPageView{}, err
 	}
 
+	var actor *store.Actor
+	if res != nil {
+		actor = res.Actor
+	}
 	actorNames := loadActorNames(ctx, deps.Repo)
 	view := actionPageView{
+		Shell:            buildNavShell(ctx, deps.Repo, actor),
+		TOC:              toc,
 		ID:               page.ID,
 		Title:            page.Title,
 		Subtitle:         page.Subtitle,

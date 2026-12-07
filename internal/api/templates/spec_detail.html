@@ -4,36 +4,67 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — Спецификация</title>
+  {{themeBootScript}}
   <style>{{baseCSS}}</style>
 </head>
 <body>
-  <main class="tg-article">
-    {{topNav "specs"}}
-    <div class="tg-kicker">
-      <a href="/specs" style="color:inherit;text-decoration:none">&larr; Все спецификации</a>
-      <span>·</span>
-      <span class="tg-pill">{{.Slug}}</span>
-      <span class="tg-pill">{{.Status}}</span>
-      <span class="tg-pill">rev {{.Revision}}</span>
-      {{if .ApprovedBy}}<span>Утвердил: {{.ApprovedBy}}</span>{{end}}
-      <span>·</span>
-      <span>{{.UpdatedAt}}</span>
+  {{topNavShell "specs" .Shell}}
+  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+    <div class="tg-split">
+      <article class="tg-main-col">
+        <div class="tg-kicker">
+          <a href="/specs" class="tg-back-link">&larr; Все спецификации</a>
+          <span class="tg-sep">·</span>
+          <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span>
+          <span class="tg-sep">·</span>
+          <span>rev {{.Revision}}</span>
+        </div>
+        <h1 class="tg-title">{{.Title}}</h1>
+        {{if .BodyHTML}}
+        <div class="tg-body">{{.BodyHTML}}</div>
+        {{else}}
+        <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
+        {{end}}
+        <footer class="tg-footer">
+          <span>SHA-256 спецификации: <code>{{.CurrentSHA256}}</code></span>
+          <button type="button" class="tg-copy-btn" data-copy-text="{{.CurrentSHA256}}">Копировать SHA</button>
+        </footer>
+      </article>
+
+      <aside class="tg-aside" aria-label="Сведения и оглавление">
+        <section class="tg-aside-card">
+          <h2 class="tg-aside-title">Паспорт спецификации</h2>
+          <dl class="tg-kv">
+            <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span></dd></div>
+            <div class="tg-kv-row"><dt>Slug</dt><dd><code>{{.Slug}}</code></dd></div>
+            <div class="tg-kv-row"><dt>Ревизия</dt><dd>rev {{.Revision}}</dd></div>
+            {{if .ApprovedBy}}<div class="tg-kv-row"><dt>Утвердил</dt><dd>{{.ApprovedBy}}</dd></div>{{end}}
+            <div class="tg-kv-row"><dt>Обновлено</dt><dd>{{.UpdatedAt}}</dd></div>
+            {{if .ShortSHA}}<div class="tg-kv-row"><dt>SHA-256</dt><dd><span class="tg-sha-inline"><code>{{.ShortSHA}}</code><button type="button" class="tg-copy-btn" data-copy-text="{{.CurrentSHA256}}">Копировать</button></span></dd></div>{{end}}
+          </dl>
+          {{if .CanOpenDecision}}
+          <div class="tg-aside-actions">
+            <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
+              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+              <button class="tg-btn" type="submit" style="width:100%;font-size:13px;padding:8px 12px">Утвердить спецификацию (/p)</button>
+            </form>
+          </div>
+          {{end}}
+        </section>
+
+        {{if .TOC}}
+        <nav class="tg-aside-card" aria-label="Оглавление">
+          <h2 class="tg-aside-title">Оглавление</h2>
+          <ul class="tg-toc">
+            {{range .TOC}}
+            <li class="tg-toc-l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
+            {{end}}
+          </ul>
+        </nav>
+        {{end}}
+      </aside>
     </div>
-    <h1 class="tg-title">{{.Title}}</h1>
-    {{if .CanOpenDecision}}
-    <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0 0 20px">
-      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-      <button class="tg-btn" type="submit">Открыть страницу утверждения (/p)</button>
-    </form>
-    {{end}}
-    {{if .BodyHTML}}
-    <div class="tg-body">{{.BodyHTML}}</div>
-    {{else}}
-    <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
-    {{end}}
-    <footer class="tg-footer">
-      SHA-256 спецификации: <code>{{.CurrentSHA256}}</code>
-    </footer>
   </main>
+  {{uiFooter}}
 </body>
 </html>

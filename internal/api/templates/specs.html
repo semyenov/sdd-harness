@@ -4,17 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Спецификации — SDD Harness</title>
+  {{themeBootScript}}
   <style>{{baseCSS}}</style>
 </head>
 <body>
-  <main class="tg-article">
-    {{topNav "specs"}}
-    <div class="tg-kicker">
-      <span class="tg-pill tg-pill-accent">Спецификации</span>
-      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
-    </div>
-    <h1 class="tg-title">Спецификации OpenSpec</h1>
-    <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
+  {{topNavShell "specs" .Shell}}
+  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+    <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Спецификации</span>
+        <span class="tg-sep">·</span>
+        <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+      </div>
+      <h1 class="tg-title">Спецификации OpenSpec</h1>
+      <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
+    </header>
 
     {{if not .Items}}
     <div class="tg-banner neutral">Спецификации еще не синхронизированы.</div>
@@ -22,21 +26,26 @@
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
-        <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
-        <div class="tg-mail-meta" style="margin-bottom:6px">
-          <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
-          <span class="tg-pill">{{.Status}}</span>
-          <span class="tg-pill">rev {{.Revision}}</span>
-          {{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}
+        <div class="tg-card-top">
+          <div class="tg-card-lead">
+            <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" style="margin-top:7px" aria-hidden="true"></span>
+            <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+          </div>
+          <span class="tg-card-time">{{.UpdatedAt}}</span>
         </div>
         <div class="tg-mail-meta">
-          {{if .ApprovedBy}}<span>Утвердил: {{.ApprovedBy}}</span>{{end}}
-          <span>{{.UpdatedAt}}</span>
+          <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
+          <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}">{{.Status}}</span>
+          <span class="tg-sep">·</span>
+          <span>rev {{.Revision}}</span>
+          {{if .ShortSHA}}<span class="tg-sep">·</span><code>{{.ShortSHA}}</code>{{end}}
+          {{if .ApprovedBy}}<span class="tg-sep">·</span><span>Утвердил: {{.ApprovedBy}}</span>{{end}}
         </div>
       </li>
       {{end}}
     </ul>
     {{end}}
   </main>
+  {{uiFooter}}
 </body>
 </html>

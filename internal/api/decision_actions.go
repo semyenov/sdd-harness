@@ -526,6 +526,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	actorNames := loadActorNames(ctx, deps.Repo)
 	items := make([]proposalOverviewItemView, 0, len(proposals))
 	for _, pr := range proposals {
+		bodyHTML, _ := renderSafeMarkdown(pr.BodyText)
 		items = append(items, proposalOverviewItemView{
 			ID:               pr.ID,
 			Title:            pr.Title,
@@ -538,7 +539,8 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			ReviewedBy:       pr.ReviewedBy,
 			ReviewedByName:   resolveActorName(actorNames, pr.ReviewedBy),
 			ShortSHA:         shortSHA(pr.BlobSHA256),
-			Snippet:          truncateSnippet(pr.BodyText, 180),
+			Snippet:          truncateSnippet(stripMarkdownSnippetNoise(pr.BodyText), 180),
+			BodyHTML:         bodyHTML,
 			DecisionPagePath: pageByProposalID[pr.ID],
 			OpenDecisionPath: "/proposals/" + url.PathEscape(pr.ID) + "/open-decision",
 			CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
@@ -552,8 +554,15 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	if res.Session != nil {
 		csrf = res.Session.CSRFToken
 	}
+	pendingCount := 0
+	for _, it := range items {
+		if it.IsPending {
+			pendingCount++
+		}
+	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return proposalsPageTmpl.Execute(buf, proposalsOverviewPageView{
+			Shell:     buildNavShell(ctx, deps.Repo, res.Actor, navShellOpts{ProposalsCount: &pendingCount}),
 			ActorID:   res.Actor.ID,
 			ActorName: actorName,
 			CanOpen:   res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
