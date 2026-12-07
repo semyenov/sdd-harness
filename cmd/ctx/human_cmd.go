@@ -51,6 +51,7 @@ type DoneCmd struct {
 	Dir       string   `default:"." help:"Каталог worktree"`
 	Commit    string   `help:"Зафиксировать проверенные изменения в ветке фичи с указанным сообщением коммита"`
 	Paths     []string `name:"path" sep:"none" help:"Точные относительные пути внутри worktree для коммита (повторяемый флаг)"`
+	Snapshot  string   `help:"Ожидаемый SHA-256 (или префикс >= 8 hex) снимка ревью из ctx agent diff"`
 	Merge     bool     `short:"m" help:"Слить ветку в main, синхронизировать контекст и удалить worktree"`
 	NoCleanup bool     `name:"no-cleanup" help:"Не удалять связанный worktree и ветку после --merge"`
 	NoSync    bool     `name:"no-sync" help:"Не запускать синхронизацию control-plane"`
@@ -60,17 +61,23 @@ type DoneCmd struct {
 func (c *DoneCmd) Run(cli *CLI) error {
 	change, err := ctxclient.ResolveActiveChangeName(c.Dir, c.Change)
 	if err != nil {
+		if c.JSON {
+			if raw, mErr := json.MarshalIndent(map[string]any{"error": err.Error()}, "", "  "); mErr == nil {
+				fmt.Fprintln(cli.stdout(), string(raw))
+			}
+		}
 		return err
 	}
 	finish := AgentFinishCmd{
-		Change:  change,
-		Dir:     c.Dir,
-		Commit:  c.Commit,
-		Paths:   c.Paths,
-		Merge:   c.Merge,
-		Cleanup: c.Merge && !c.NoCleanup,
-		NoSync:  c.NoSync,
-		JSON:    c.JSON,
+		Change:   change,
+		Dir:      c.Dir,
+		Commit:   c.Commit,
+		Paths:    c.Paths,
+		Snapshot: c.Snapshot,
+		Merge:    c.Merge,
+		Cleanup:  c.Merge && !c.NoCleanup,
+		NoSync:   c.NoSync,
+		JSON:     c.JSON,
 	}
 	return finish.Run(cli)
 }

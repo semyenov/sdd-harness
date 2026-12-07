@@ -263,14 +263,15 @@ func (c *AgentDiffCmd) Run(cli *CLI) error {
 }
 
 type AgentFinishCmd struct {
-	Change  string   `arg:"" help:"Имя изменения OpenSpec"`
-	Dir     string   `default:"." help:"Каталог worktree"`
-	Commit  string   `help:"Зафиксировать проверенные изменения в ветке фичи с указанным сообщением коммита"`
-	Paths   []string `name:"path" sep:"none" help:"Точные относительные пути внутри worktree для коммита (повторяемый флаг; если не задан, берутся все неслужебные изменения worktree)"`
-	Merge   bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
-	Cleanup bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
-	NoSync  bool     `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
-	JSON    bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
+	Change   string   `arg:"" help:"Имя изменения OpenSpec"`
+	Dir      string   `default:"." help:"Каталог worktree"`
+	Commit   string   `help:"Зафиксировать проверенные изменения в ветке фичи с указанным сообщением коммита"`
+	Paths    []string `name:"path" sep:"none" help:"Точные относительные пути внутри worktree для коммита (повторяемый флаг; если не задан, берутся проверенные файлы снимка и архива)"`
+	Snapshot string   `help:"Ожидаемый SHA-256 (или префикс >= 8 hex) снимка ревью из ctx agent diff"`
+	Merge    bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
+	Cleanup  bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
+	NoSync   bool     `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
+	JSON     bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
 }
 
 func (c *AgentFinishCmd) Run(cli *CLI) error {
@@ -279,20 +280,59 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 		ChangeName:    c.Change,
 		CommitMessage: c.Commit,
 		CommitPaths:   c.Paths,
+		SnapshotSHA:   c.Snapshot,
 		Merge:         c.Merge,
 		Cleanup:       c.Cleanup,
 		NoSync:        c.NoSync,
 	})
 	if err != nil {
-		if res != nil && !c.JSON {
+		if c.JSON {
+			type partialFinishJSON struct {
+				*ctxclient.FinishChangeResult
+				Error string `json:"error"`
+			}
+			partial := res
+			if partial == nil {
+				partial = &ctxclient.FinishChangeResult{}
+			}
+			if raw, mErr := json.MarshalIndent(partialFinishJSON{
+				FinishChangeResult: partial,
+				Error:              err.Error(),
+			}, "", "  "); mErr == nil {
+				fmt.Fprintln(cli.stdout(), string(raw))
+			}
+		} else if res != nil {
 			if res.ArchiveDir != "" {
 				fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: изменение архивировано в %s.\n", res.ArchiveDir)
+			}
+			if res.SnapshotSHA != "" && !res.Committed {
+				fmt.Fprintf(cli.stderr(), "Актуальный снимок ревью: %s.\n", shortHex(res.SnapshotSHA))
 			}
 			if res.Committed {
 				fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: создан коммит %s (файлов: %d).\n", shortHex(res.CommitSHA), len(res.CommittedPaths))
 			}
 			if res.Merged {
-				fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: ветка %s слита в %s.\n", res.Branch, res.MergedInto)
+				if res.AlreadyMerged {
+					fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: ветка %s уже была слита в %s.\n", res.Branch, res.MergedInto)
+				} else {
+					fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: ветка %s слита в %s.\n", res.Branch, res.MergedInto)
+				}
+			}
+			if res.SyncTriggered {
+				fmt.Fprintln(cli.stderr(), "Выполнено до ошибки: запущена синхронизация control-plane.")
+			} else if res.SyncError != "" {
+				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация control-plane не удалась: %s\n", res.SyncError)
+			}
+			if res.LocalContextSynced {
+				fmt.Fprintln(cli.stderr(), "Выполнено до ошибки: локальный .ctx/ обновлен.")
+			} else if res.LocalSyncWarning != "" {
+				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .ctx/ не обновлен: %s\n", res.LocalSyncWarning)
+			}
+			if res.CleanedUp {
+				fmt.Fprintf(cli.stderr(), "Выполнено до ошибки: связанный worktree удален (ветка удалена=%v).\n", res.BranchDeleted)
+			}
+			if res.CleanupWarning != "" {
+				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: %s\n", res.CleanupWarning)
 			}
 		}
 		return err
@@ -311,21 +351,41 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "Изменение %q уже архивировано ранее.\n", c.Change)
 	}
 	if res.BindingCleared {
-		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .context/session.json (phase=spec)\n", c.Change)
+		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .ctx/session.json (phase=spec)\n", c.Change)
 	}
 	if res.Committed {
 		fmt.Fprintf(cli.stdout(), "Создан коммит %s (файлов: %d).\n", shortHex(res.CommitSHA), len(res.CommittedPaths))
 	}
 	if res.Merged {
-		fmt.Fprintf(cli.stdout(), "Ветка %s слита в %s.\n", res.Branch, res.MergedInto)
+		if res.AlreadyMerged {
+			fmt.Fprintf(cli.stdout(), "Ветка %s уже была слита в %s.\n", res.Branch, res.MergedInto)
+		} else {
+			fmt.Fprintf(cli.stdout(), "Ветка %s слита в %s.\n", res.Branch, res.MergedInto)
+		}
 	}
 	if res.SyncTriggered {
-		fmt.Fprintln(cli.stdout(), "Запущена синхронизация control-plane (POST /api/v1/sources/sync) и обновлен .context/.")
+		if res.LocalContextSynced {
+			fmt.Fprintln(cli.stdout(), "Запущена синхронизация control-plane (POST /api/v1/sources/sync) и обновлен .ctx/.")
+		} else {
+			fmt.Fprintln(cli.stdout(), "Запущена синхронизация control-plane (POST /api/v1/sources/sync).")
+			if res.LocalSyncWarning != "" {
+				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .ctx/ не обновлен: %s\n", res.LocalSyncWarning)
+			}
+		}
 	} else if res.SyncError != "" {
 		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация control-plane не удалась: %s\n", res.SyncError)
 	}
 	if res.CleanedUp {
-		fmt.Fprintf(cli.stdout(), "Связанный worktree и ветка %s удалены.\n", res.Branch)
+		if res.BranchDeleted {
+			fmt.Fprintf(cli.stdout(), "Связанный worktree и ветка %s удалены.\n", res.Branch)
+		} else {
+			fmt.Fprintln(cli.stdout(), "Связанный worktree удален.")
+			if res.CleanupWarning != "" {
+				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: %s\n", res.CleanupWarning)
+			}
+		}
+	} else if res.CleanupWarning != "" {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: %s\n", res.CleanupWarning)
 	}
 	return nil
 }

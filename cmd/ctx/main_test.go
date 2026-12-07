@@ -704,16 +704,29 @@ func TestCLIAgentNamespaceTasksDiffCompactReadsAndFinishMergeCleanup(t *testing.
 		t.Fatalf("expected finish blocked on LOCAL SPEC CHANGED with repin hint, got err=%v", err)
 	}
 
-	// После repin -> finish (архивация -> phase=spec) -> finish --commit --merge --cleanup без ручного git commit.
+	// После repin обновляем снимок ревью -> finish (архивация -> phase=spec) -> diff -> finish --commit --merge --cleanup.
 	if err := runCLI([]string{"agent", "spec", "repin", "agent-demo", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx agent spec repin failed: %v\nstderr=%s", err, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "diff", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent diff after repin failed: %v\nstderr=%s", err, stderr.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
 	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "agent-demo", "--dir", wtDir, "--no-sync"}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx agent finish archive failed: %v\nstderr=%s", err, stderr.String())
 	}
-	// После архивации worktree в phase=spec; ctx agent finish --commit --merge --cleanup фиксирует файлы и завершает слияние.
+	// После архивации фиксируем снимок ревью текущего diff, затем ctx agent finish --commit --merge --cleanup фиксирует файлы и завершает слияние.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "diff", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent diff after archive failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "# Review snapshot:") {
+		t.Fatalf("expected # Review snapshot footer in ctx agent diff output:\n%s", stdout.String())
+	}
 	t.Setenv("GIT_AUTHOR_NAME", "Tester")
 	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
 	t.Setenv("GIT_COMMITTER_NAME", "Tester")
@@ -893,10 +906,92 @@ func TestCLIHumanSimplifiedVerbsGoStatusApproveRejectSyncSearchWebAndDone(t *tes
 	}
 	stdout.Reset()
 	stderr.Reset()
+	if err := runCLI([]string{"agent", "diff", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent diff before done --commit failed: %v\nstderr=%s", err, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
 	if err := runCLI([]string{"--url", srv.URL, "done", "--dir", wtDir, "--commit", "docs: add comma path", "--path", "docs/a,b.md", "--no-sync", "--json"}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx done --commit --path comma failed: %v\nstderr=%s", err, stderr.String())
 	}
 	if !strings.Contains(stdout.String(), `"committed": true`) || !strings.Contains(stdout.String(), `"docs/a,b.md"`) {
 		t.Fatalf("expected committed JSON with docs/a,b.md, got:\n%s", stdout.String())
+	}
+}
+
+func TestCLIAgentFinishSnapshotAndHonestSyncReporting(t *testing.T) {
+	repo := initCLITestRepo(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/sources/sync":
+			_, _ = w.Write([]byte(`{"queued":true}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/context/pack":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"pack failed"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"--url", srv.URL, "agent", "start", "sync-honesty", "--why", "Проверка честного отчета sync", "--repo", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent start failed: %v\nstderr=%s", err, stderr.String())
+	}
+	wtDir := filepath.Join(repo, ".worktrees", "feat-sync-honesty")
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wtDir, contracts.PhaseImplement, "sync-honesty"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtDir, "hello.txt"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wtDir, contracts.PhaseReview, "sync-honesty"); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "diff", "--dir", wtDir}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent diff failed: %v\nstderr=%s", err, stderr.String())
+	}
+	snap, err := ctxclient.LoadReviewSnapshot(wtDir)
+	if err != nil {
+		t.Fatalf("LoadReviewSnapshot: %v", err)
+	}
+
+	// Неверный --snapshot отклоняется до архивации и при --json выводит структурированный JSON с полем error.
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "sync-honesty", "--dir", wtDir, "--snapshot", "deadbeef", "--commit", "feat: bad snap", "--json"}, nil, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "--snapshot") {
+		t.Fatalf("expected --snapshot mismatch error, got err=%v", err)
+	}
+	var errPayload map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &errPayload); err != nil || errPayload["error"] == "" {
+		t.Fatalf("expected valid JSON error payload on --json preflight failure, raw=%s err=%v", stdout.String(), err)
+	}
+
+	// Совпадающий --snapshot проходит; при сбое /api/v1/context/pack не печатается ложное сообщение об обновлении .ctx/,
+	// а удаление worktree откладывается для возможности повтора.
+	t.Setenv("GIT_AUTHOR_NAME", "Tester")
+	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Tester")
+	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "agent", "finish", "sync-honesty", "--dir", wtDir, "--snapshot", snap.SnapshotSHA256[:12], "--commit", "feat: honest sync", "--merge", "--cleanup"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent finish failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "и обновлен .ctx/") {
+		t.Fatalf("must not claim .ctx/ updated when /context/pack failed, stdout:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "удалены") {
+		t.Fatalf("must not claim worktree removed when sync failed, stdout:\n%s", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "локальный .ctx/ не обновлен") || !strings.Contains(stderr.String(), "отложено из-за сбоя синхронизации") {
+		t.Fatalf("expected local sync + deferred cleanup warnings in stderr, got:\n%s", stderr.String())
+	}
+	if _, statErr := os.Stat(wtDir); statErr != nil {
+		t.Fatalf("expected worktree %s preserved after sync failure: %v", wtDir, statErr)
 	}
 }

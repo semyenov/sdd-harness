@@ -192,6 +192,12 @@ func GitCommit(ctx context.Context, dir string, stageAll bool, paths []string, m
 
 // GitMergeTreeCheck выполняет read-only проверку `git merge-tree --write-tree <base> HEAD`.
 func GitMergeTreeCheck(ctx context.Context, dir, baseRef string) (*MergeTreeResult, error) {
+	return GitMergeTreeCheckRefs(ctx, dir, baseRef, "HEAD")
+}
+
+// GitMergeTreeCheckRefs выполняет read-only проверку `git merge-tree --write-tree <base> <head>`
+// без изменения рабочего дерева и индекса.
+func GitMergeTreeCheckRefs(ctx context.Context, dir, baseRef, headRef string) (*MergeTreeResult, error) {
 	base := strings.TrimSpace(baseRef)
 	if base == "" {
 		for _, candidate := range []string{"main", "master", "origin/main", "HEAD"} {
@@ -204,8 +210,12 @@ func GitMergeTreeCheck(ctx context.Context, dir, baseRef string) (*MergeTreeResu
 			base = "HEAD"
 		}
 	}
+	head := strings.TrimSpace(headRef)
+	if head == "" {
+		head = "HEAD"
+	}
 
-	out, stderr, err := runGit(ctx, dir, "merge-tree", "--write-tree", base, "HEAD")
+	out, stderr, err := runGit(ctx, dir, "merge-tree", "--write-tree", base, head)
 	combined := strings.TrimSpace(out)
 	if s := strings.TrimSpace(stderr); s != "" {
 		if combined != "" {
@@ -222,7 +232,7 @@ func GitMergeTreeCheck(ctx context.Context, dir, baseRef string) (*MergeTreeResu
 		}
 		return &MergeTreeResult{
 			BaseRef: base,
-			HeadRef: "HEAD",
+			HeadRef: head,
 			Clean:   true,
 			TreeSHA: treeSHA,
 			Output:  combined,
@@ -233,10 +243,15 @@ func GitMergeTreeCheck(ctx context.Context, dir, baseRef string) (*MergeTreeResu
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 		return &MergeTreeResult{
 			BaseRef: base,
-			HeadRef: "HEAD",
+			HeadRef: head,
 			Clean:   false,
 			Output:  combined,
 		}, nil
 	}
 	return nil, fmt.Errorf("git merge-tree: %w: %s", err, combined)
+}
+
+func isGitAncestor(ctx context.Context, dir, ancestorRef, descendantRef string) bool {
+	_, _, err := runGit(ctx, dir, "merge-base", "--is-ancestor", ancestorRef, descendantRef)
+	return err == nil
 }

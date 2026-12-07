@@ -641,16 +641,36 @@ func isArchivedLocalOpenSpec(worktreeRoot, slug string) bool {
 }
 
 // SyncWorktreeContext загружает закрепленную (или явно запрошенную) спецификацию из control-plane,
-// сбрасывает SpecDrifted, обновляет .context/session.json и повторно материализует .context/{brief.md,spec.md}.
+// сбрасывает SpecDrifted, обновляет .ctx/session.json и повторно материализует .ctx/{brief.md,spec.md}.
+// Загрузка материалов из /api/v1/context/pack выполняется в режиме best-effort для сохранения обратной совместимости.
 func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, specSlug string) (*harness.SessionBinding, error) {
+	binding, _, err := syncWorktreeContext(ctx, client, worktreeRoot, specSlug)
+	return binding, err
+}
+
+// SyncWorktreeContextStrict выполняет то же обновление локального .ctx/, но также возвращает ошибку
+// сборки контекст-пакета (POST /api/v1/context/pack), если она произошла, чтобы финализация не рапортовала
+// об успешном обновлении локального контекста при сбое control-plane.
+func SyncWorktreeContextStrict(ctx context.Context, client *Client, worktreeRoot, specSlug string) (*harness.SessionBinding, error) {
+	binding, packErr, err := syncWorktreeContext(ctx, client, worktreeRoot, specSlug)
+	if err != nil {
+		return binding, err
+	}
+	if packErr != nil {
+		return binding, fmt.Errorf("fetch context pack: %w", packErr)
+	}
+	return binding, nil
+}
+
+func syncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, specSlug string) (*harness.SessionBinding, error, error) {
 	absRoot, err := filepath.Abs(worktreeRoot)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	binding, err := LoadSessionBinding(absRoot)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			return nil, err
+			return nil, nil, err
 		}
 		binding = &harness.SessionBinding{
 			SessionID:    uuid.NewString(),
@@ -671,7 +691,7 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 		sp, err := client.GetSpec(ctx, slug)
 		if err != nil {
 			if !(IsStatus(err, 404) && specSlug == "") {
-				return nil, fmt.Errorf("fetch spec %q: %w", slug, err)
+				return nil, nil, fmt.Errorf("fetch spec %q: %w", slug, err)
 			}
 		} else {
 			applySpecToBinding(binding, sp)
@@ -684,40 +704,49 @@ func SyncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 		}
 	}
 
-	materials := fetchContextMaterials(ctx, client, absRoot, binding.SpecSlug, binding.SpecTitle, "")
+	materials, packErr := fetchContextMaterialsWithError(ctx, client, absRoot, binding.SpecSlug, binding.SpecTitle, "")
 	binding.SpecDrifted = false
 	binding.WorktreeRoot = absRoot
 	if _, err := harness.MaterializeContext(harness.BriefInput{
-		WorktreeRoot: absRoot,
-		SessionID:    binding.SessionID,
-		Phase:        binding.Phase,
-		SpecSlug:     binding.SpecSlug,
-		SpecTitle:    binding.SpecTitle,
-		SpecSHA256:   binding.SpecSHA256,
-		SpecBody:     specBody,
-		SpecDrifted:  false,
-		LatestSeq:    binding.LastSeenSeq,
-		TaskKey:      binding.TaskKey,
-		TaskTitle:    binding.TaskTitle,
-		TaskRepoName: binding.TaskRepoName,
-		TaskRepoRole: binding.TaskRepoRole,
-		TaskDocPath:  binding.TaskDocPath,
-		TaskURI:      binding.TaskURI,
-		Materials:    materials,
+		WorktreeRoot:      absRoot,
+		SessionID:         binding.SessionID,
+		Phase:             binding.Phase,
+		SpecSlug:          binding.SpecSlug,
+		SpecTitle:         binding.SpecTitle,
+		SpecSHA256:        binding.SpecSHA256,
+		SpecBody:          specBody,
+		SpecDrifted:       false,
+		LatestSeq:         binding.LastSeenSeq,
+		TaskKey:           binding.TaskKey,
+		TaskTitle:         binding.TaskTitle,
+		TaskRepoName:      binding.TaskRepoName,
+		TaskRepoRole:      binding.TaskRepoRole,
+		TaskDocPath:       binding.TaskDocPath,
+		TaskURI:           binding.TaskURI,
+		Materials:         materials,
+		PreserveMaterials: packErr != nil,
 	}); err != nil {
-		return nil, err
+		return nil, packErr, err
 	}
 	if err := SaveSessionBinding(absRoot, *binding); err != nil {
-		return nil, err
+		return nil, packErr, err
 	}
-	return binding, nil
+	return binding, packErr, nil
 }
 
 // fetchContextMaterials запрашивает гибридный пакет контекста задачи у control-plane (best-effort)
-// и адаптирует его в элементы harness.ContextMaterial для материализации в .context/materials/.
+// и адаптирует его в элементы harness.ContextMaterial для материализации в .ctx/materials/.
 func fetchContextMaterials(ctx context.Context, client *Client, worktreeRoot, specSlug, specTitle, branch string) []harness.ContextMaterial {
-	if client == nil || strings.TrimSpace(client.BaseURL) == "" {
+	materials, err := fetchContextMaterialsWithError(ctx, client, worktreeRoot, specSlug, specTitle, branch)
+	if err != nil {
 		return nil
+	}
+	return materials
+}
+
+func fetchContextMaterialsWithError(ctx context.Context, client *Client, worktreeRoot, specSlug, specTitle, branch string) ([]harness.ContextMaterial, error) {
+	if client == nil || strings.TrimSpace(client.BaseURL) == "" {
+		return nil, nil
 	}
 	query := deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch)
 	pack, err := client.BuildContextPack(ctx, contextpack.Request{
@@ -726,8 +755,11 @@ func fetchContextMaterials(ctx context.Context, client *Client, worktreeRoot, sp
 		Limit:    contextpack.DefaultLimit,
 		MaxBytes: contextpack.DefaultMaxBytes,
 	})
-	if err != nil || pack == nil || len(pack.Materials) == 0 {
-		return nil
+	if err != nil {
+		return nil, err
+	}
+	if pack == nil || len(pack.Materials) == 0 {
+		return nil, nil
 	}
 	out := make([]harness.ContextMaterial, 0, len(pack.Materials))
 	for _, m := range pack.Materials {
@@ -740,7 +772,7 @@ func fetchContextMaterials(ctx context.Context, client *Client, worktreeRoot, sp
 			Body:      m.BodyText,
 		})
 	}
-	return out
+	return out, nil
 }
 
 func deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch string) string {

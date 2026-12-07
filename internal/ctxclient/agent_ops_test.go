@@ -2,10 +2,13 @@ package ctxclient_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -150,7 +153,25 @@ func TestFinishChangeRecoveryAfterArchiveInSpecPhaseAndIdempotentMerge(t *testin
 		t.Fatalf("expected dirty merge hint pointing to --commit, got %v", err)
 	}
 
-	// Шаг 2: коммит уже заархивированного worktree из phase=spec (без merge).
+	// Без зафиксированного снимка ревью коммит уже архивированного грязного worktree должен отклоняться с сохранением правок.
+	if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "archived-recovery",
+		CommitMessage: "feat: should fail without snapshot",
+		NoSync:        true,
+	}); err == nil || !strings.Contains(err.Error(), "снимок ревью") {
+		t.Fatalf("expected archived dirty branch without snapshot rejected, got %v", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(wt, "work.txt")); err != nil || string(raw) != "done\n" {
+		t.Fatalf("expected work.txt preserved after rejection, got %q err=%v", string(raw), err)
+	}
+
+	// Фиксируем снимок ревью текущего diff.
+	if diffOut, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil || !strings.Contains(diffOut, "# Review snapshot:") {
+		t.Fatalf("CleanReviewDiff failed: err=%v out=%s", err, diffOut)
+	}
+
+	// Шаг 2: коммит уже заархивированного worktree из phase=spec при совпадающем снимке (без merge).
 	commitRes, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 		WorktreeDir:   wt,
 		ChangeName:    "archived-recovery",
@@ -170,7 +191,7 @@ func TestFinishChangeRecoveryAfterArchiveInSpecPhaseAndIdempotentMerge(t *testin
 		Cleanup:       true,
 		NoSync:        true,
 	})
-	if err != nil || mergeRes.Committed || !mergeRes.Merged || !mergeRes.CleanedUp {
+	if err != nil || mergeRes.Committed || !mergeRes.Merged || !mergeRes.CleanedUp || !mergeRes.BranchDeleted {
 		t.Fatalf("expected idempotent merge without second commit, got res=%+v err=%v", mergeRes, err)
 	}
 }
@@ -196,9 +217,40 @@ func TestFinishChangeExplicitPathsCommitOnlyRequestedFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wt, "b.txt"), []byte("B\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Даже если b.txt уже в индексе, явный --path a.txt должен зафиксировать только a.txt.
+	// Посторонняя staged-запись b.txt при явном --path a.txt отклоняется fail-closed с сохранением индекса и правок.
 	runFinishGit(t, wt, "add", "b.txt")
+	if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+		t.Fatalf("CleanReviewDiff: %v", err)
+	}
+	if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "explicit-paths",
+		CommitMessage: "feat: reject foreign staged b.txt",
+		CommitPaths:   []string{"a.txt"},
+		NoSync:        true,
+	}); err == nil || !strings.Contains(err.Error(), "посторонняя запись") {
+		t.Fatalf("expected foreign staged b.txt rejected, got %v", err)
+	}
+	// Убеждаемся, что b.txt осталась staged в индексе.
+	stAfterReject, err := ctxclient.GitStatus(context.Background(), wt)
+	if err != nil {
+		t.Fatalf("GitStatus: %v", err)
+	}
+	var bStillStaged bool
+	for _, st := range stAfterReject {
+		if st.Path == "b.txt" && st.Staged {
+			bStillStaged = true
+		}
+	}
+	if !bStillStaged {
+		t.Fatalf("expected b.txt preserved as staged after rejection: %+v", stAfterReject)
+	}
 
+	// После снятия b.txt из индекса явный --path a.txt коммитит строго a.txt, оставляя b.txt в рабочем дереве.
+	runFinishGit(t, wt, "reset", "-q", "HEAD", "--", "b.txt")
+	if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+		t.Fatalf("CleanReviewDiff after reset: %v", err)
+	}
 	res, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 		WorktreeDir:   wt,
 		ChangeName:    "explicit-paths",
@@ -582,6 +634,9 @@ func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
 		if err := os.Symlink("b.txt", filepath.Join(wt, "link.txt")); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatalf("CleanReviewDiff symlink: %v", err)
+		}
 		res, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 			WorktreeDir:   wt,
 			ChangeName:    "symlink-safety",
@@ -597,7 +652,7 @@ func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
 		}
 	})
 
-	t.Run("staged deletion, rename, AD cancel-out, and trailing-space filename", func(t *testing.T) {
+	t.Run("staged deletion, rename, AD divergence rejection, and trailing-space filename", func(t *testing.T) {
 		repo := initFinishTestRepo(t)
 		if err := os.WriteFile(filepath.Join(repo, "delete_me.txt"), []byte("bye\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -620,8 +675,11 @@ func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
 			t.Fatalf("archive: %v", err)
 		}
 
-		// 1. Staged deletion (D ) с явным --path.
+		// 1. Staged deletion (D ) с явным --path и снимком ревью.
 		runFinishGit(t, wt, "rm", "delete_me.txt")
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatalf("CleanReviewDiff delete: %v", err)
+		}
 		resDel, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 			WorktreeDir:   wt,
 			ChangeName:    "git-edge-cases",
@@ -633,16 +691,19 @@ func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
 			t.Fatalf("expected staged deletion committed, got res=%+v err=%v", resDel, err)
 		}
 
-		// 2. Staged rename (R ): частичный --path отклоняется, оба пути коммитятся.
+		// 2. Staged rename (R ): частичный --path отклоняется, оба пути коммитятся после ревью.
 		runFinishGit(t, wt, "mv", "old_name.txt", "new_name.txt")
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatalf("CleanReviewDiff rename: %v", err)
+		}
 		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 			WorktreeDir:   wt,
 			ChangeName:    "git-edge-cases",
 			CommitMessage: "refactor: split rename",
 			CommitPaths:   []string{"old_name.txt"},
 			NoSync:        true,
-		}); err == nil || !strings.Contains(err.Error(), "переименование") {
-			t.Fatalf("expected partial rename rejection, got %v", err)
+		}); err == nil {
+			t.Fatalf("expected partial rename rejection, got nil")
 		}
 		resRen, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 			WorktreeDir:   wt,
@@ -655,10 +716,13 @@ func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
 			t.Fatalf("expected full rename committed, got res=%+v err=%v", resRen, err)
 		}
 
-		// 3. Файл с пробелом в конце имени корректно коммитится без TrimSpace.
+		// 3. Файл с пробелом в конце имени корректно коммитится без TrimSpace после ревью.
 		spacedName := "notes.txt "
 		if err := os.WriteFile(filepath.Join(wt, spacedName), []byte("space\n"), 0o644); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatalf("CleanReviewDiff spaced: %v", err)
 		}
 		resAll, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 			WorktreeDir:   wt,
@@ -670,22 +734,886 @@ func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
 			t.Fatalf("expected trailing-space file committed, got res=%+v err=%v", resAll, err)
 		}
 
-		// 4. AD (добавлен в индекс и удален с диска) при --commit + --merge корректно пропускает пустой коммит и вливает ветку.
+		// 4. AD (добавлен в индекс и удален с диска) отклоняется fail-closed как расхождение индекса с рабочим деревом.
 		if err := os.WriteFile(filepath.Join(wt, "ephemeral.txt"), []byte("tmp\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runFinishGit(t, wt, "add", "ephemeral.txt")
 		_ = os.Remove(filepath.Join(wt, "ephemeral.txt"))
-		resAD, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatalf("CleanReviewDiff AD: %v", err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
 			WorktreeDir:   wt,
 			ChangeName:    "git-edge-cases",
-			CommitMessage: "chore: empty after AD",
+			CommitMessage: "chore: reject AD divergence",
+			Merge:         true,
+			Cleanup:       true,
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), "расхождение с рабочим деревом") {
+			t.Fatalf("expected AD divergence rejected fail-closed, got %v", err)
+		}
+		// После очистки индекса чистая ветка вливается без создания лишнего коммита.
+		runFinishGit(t, wt, "reset", "-q", "HEAD", "--", "ephemeral.txt")
+		ctxclient.ClearReviewSnapshot(wt)
+		resClean, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "git-edge-cases",
+			CommitMessage: "chore: clean merge",
 			Merge:         true,
 			Cleanup:       true,
 			NoSync:        true,
 		})
-		if err != nil || resAD.Committed || !resAD.Merged || !resAD.CleanedUp {
-			t.Fatalf("expected AD cancel-out to skip empty commit and merge cleanly, got res=%+v err=%v", resAD, err)
+		if err != nil || resClean.Committed || !resClean.Merged || !resClean.CleanedUp || !resClean.BranchDeleted {
+			t.Fatalf("expected clean branch to skip empty commit and merge cleanly, got res=%+v err=%v", resClean, err)
+		}
+	})
+}
+
+func TestFinishChangeVerifiedSnapshotFullFlow(t *testing.T) {
+	repo := initFinishTestRepo(t)
+	wt := startFinishFeature(t, repo, "verified-flow")
+
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "verified-flow"); err != nil {
+		t.Fatalf("phase implement: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "app.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "run.sh"), []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("app.go", filepath.Join(wt, "link.go")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseReview, "verified-flow"); err != nil {
+		t.Fatalf("phase review: %v", err)
+	}
+
+	diffOut, err := ctxclient.CleanReviewDiff(context.Background(), wt, "")
+	if err != nil {
+		t.Fatalf("CleanReviewDiff: %v", err)
+	}
+	if !strings.Contains(diffOut, "# Review snapshot:") {
+		t.Fatalf("expected review snapshot footer in diff:\n%s", diffOut)
+	}
+	snap, err := ctxclient.LoadReviewSnapshot(wt)
+	if err != nil {
+		t.Fatalf("LoadReviewSnapshot: %v", err)
+	}
+	kinds := make(map[string]ctxclient.ReviewSnapshotEntry, len(snap.Entries))
+	for _, e := range snap.Entries {
+		kinds[e.Path] = e
+	}
+	if kinds["app.go"].Kind != "file" || kinds["app.go"].SHA256 == "" {
+		t.Fatalf("expected app.go as file with sha256, got %+v", kinds["app.go"])
+	}
+	if kinds["run.sh"].Kind != "exec" || kinds["run.sh"].SHA256 == "" {
+		t.Fatalf("expected run.sh as exec with sha256, got %+v", kinds["run.sh"])
+	}
+	if kinds["link.go"].Kind != "symlink" || kinds["link.go"].LinkTarget != "app.go" {
+		t.Fatalf("expected link.go as symlink->app.go, got %+v", kinds["link.go"])
+	}
+
+	res, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "verified-flow",
+		CommitMessage: "feat(verified-flow): verified snapshot finish",
+		SnapshotSHA:   snap.SnapshotSHA256[:12],
+		Merge:         true,
+		Cleanup:       true,
+		NoSync:        true,
+	})
+	if err != nil {
+		t.Fatalf("FinishChange with verified snapshot failed: %v", err)
+	}
+	if !res.Committed || !res.Merged || !res.CleanedUp || !res.BranchDeleted || res.AlreadyMerged {
+		t.Fatalf("unexpected FinishChange result: %+v", res)
+	}
+	files := runFinishGit(t, repo, "show", "--name-only", "--pretty=format:", "HEAD")
+	for _, want := range []string{"app.go", "run.sh", "link.go", "openspec/specs/verified-flow/spec.md"} {
+		if !strings.Contains(files, want) {
+			t.Fatalf("expected %q in merged commit, got:\n%s", want, files)
+		}
+	}
+}
+
+func TestFinishChangeRejectsPostReviewMutationsAndPreservesUserChanges(t *testing.T) {
+	setupReviewed := func(t *testing.T, slug string) (string, string, *ctxclient.ReviewSnapshot) {
+		t.Helper()
+		repo := initFinishTestRepo(t)
+		wt := startFinishFeature(t, repo, slug)
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, slug); err != nil {
+			t.Fatalf("phase implement: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "app.go"), []byte("package main\n// v1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("app.go", filepath.Join(wt, "alias.go")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseReview, slug); err != nil {
+			t.Fatalf("phase review: %v", err)
+		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatalf("CleanReviewDiff: %v", err)
+		}
+		snap, err := ctxclient.LoadReviewSnapshot(wt)
+		if err != nil {
+			t.Fatalf("LoadReviewSnapshot: %v", err)
+		}
+		return repo, wt, snap
+	}
+
+	t.Run("content modified after review", func(t *testing.T) {
+		_, wt, snap := setupReviewed(t, "mut-content")
+		if err := os.WriteFile(filepath.Join(wt, "app.go"), []byte("package main\n// v2 unreviewed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mut-content",
+			CommitMessage: "feat: should reject",
+			SnapshotSHA:   snap.SnapshotSHA256[:12],
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "содержимое файла") {
+			t.Fatalf("expected content mismatch error, got %v", err)
+		}
+		if raw, _ := os.ReadFile(filepath.Join(wt, "app.go")); !strings.Contains(string(raw), "v2 unreviewed") {
+			t.Fatalf("expected user edit preserved, got %q", string(raw))
+		}
+		if _, statErr := os.Stat(filepath.Join(wt, "openspec", "changes", "mut-content")); statErr != nil {
+			t.Fatalf("expected change unarchived after rejection: %v", statErr)
+		}
+	})
+
+	t.Run("new file added after review", func(t *testing.T) {
+		_, wt, _ := setupReviewed(t, "mut-add")
+		if err := os.WriteFile(filepath.Join(wt, "extra.txt"), []byte("unreviewed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mut-add",
+			CommitMessage: "feat: should reject",
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "extra.txt") {
+			t.Fatalf("expected new file mismatch error, got %v", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(wt, "extra.txt")); statErr != nil {
+			t.Fatalf("expected extra.txt preserved: %v", statErr)
+		}
+	})
+
+	t.Run("file mode changed after review", func(t *testing.T) {
+		_, wt, _ := setupReviewed(t, "mut-mode")
+		if err := os.Chmod(filepath.Join(wt, "app.go"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mut-mode",
+			CommitMessage: "feat: should reject",
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "тип/режим") {
+			t.Fatalf("expected file mode mismatch error, got %v", err)
+		}
+	})
+
+	t.Run("symlink target changed after review", func(t *testing.T) {
+		_, wt, _ := setupReviewed(t, "mut-symlink")
+		_ = os.Remove(filepath.Join(wt, "alias.go"))
+		if err := os.Symlink("README.md", filepath.Join(wt, "alias.go")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mut-symlink",
+			CommitMessage: "feat: should reject",
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "цель симлинка") {
+			t.Fatalf("expected symlink target mismatch error, got %v", err)
+		}
+	})
+
+	t.Run("HEAD changed after review", func(t *testing.T) {
+		_, wt, _ := setupReviewed(t, "mut-head")
+		if err := os.WriteFile(filepath.Join(wt, "side.txt"), []byte("side\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, wt, "add", "side.txt")
+		runFinishGit(t, wt, "commit", "-m", "chore: unreviewed commit")
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mut-head",
+			CommitMessage: "feat: should reject",
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "HEAD изменился") {
+			t.Fatalf("expected HEAD mismatch error, got %v", err)
+		}
+	})
+
+	t.Run("branch changed after review", func(t *testing.T) {
+		_, wt, _ := setupReviewed(t, "mut-branch")
+		runFinishGit(t, wt, "checkout", "-b", "feat/other-branch")
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mut-branch",
+			CommitMessage: "feat: should reject",
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "ветка изменилась") {
+			t.Fatalf("expected branch mismatch error, got %v", err)
+		}
+	})
+
+	t.Run("foreign staged entry without snapshot rejected before archive", func(t *testing.T) {
+		repo := initFinishTestRepo(t)
+		wt := startFinishFeature(t, repo, "foreign-index")
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "foreign-index"); err != nil {
+			t.Fatalf("phase implement: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "foreign.txt"), []byte("staged\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, wt, "add", "foreign.txt")
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "foreign-index",
+			CommitMessage: "feat: reject foreign staged",
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "посторонняя запись") {
+			t.Fatalf("expected foreign staged rejection, got %v", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(wt, "openspec", "changes", "foreign-index")); statErr != nil {
+			t.Fatalf("expected active change untouched: %v", statErr)
+		}
+	})
+
+	t.Run("MM index-worktree divergence rejected before archive", func(t *testing.T) {
+		_, wt, _ := setupReviewed(t, "mut-mm")
+		runFinishGit(t, wt, "add", "app.go")
+		if err := os.WriteFile(filepath.Join(wt, "app.go"), []byte("package main\n// unstaged delta\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mut-mm",
+			CommitMessage: "feat: reject MM",
+			NoSync:        true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "расхождение с рабочим деревом") {
+			t.Fatalf("expected MM divergence rejection, got %v", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(wt, "openspec", "changes", "mut-mm")); statErr != nil {
+			t.Fatalf("expected active change untouched: %v", statErr)
+		}
+	})
+}
+
+func TestFinishChangeGitHookFailureRollsBackIndexAndRetriesCleanly(t *testing.T) {
+	repo := initFinishTestRepo(t)
+	wt := startFinishFeature(t, repo, "hook-retry")
+
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "hook-retry"); err != nil {
+		t.Fatalf("phase implement: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "feature.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseReview, "hook-retry"); err != nil {
+		t.Fatalf("phase review: %v", err)
+	}
+	if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+		t.Fatalf("CleanReviewDiff: %v", err)
+	}
+	initialSnap, err := ctxclient.LoadReviewSnapshot(wt)
+	if err != nil {
+		t.Fatalf("LoadReviewSnapshot: %v", err)
+	}
+
+	hookPath := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	if err := os.MkdirAll(filepath.Dir(hookPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\necho 'pre-commit lint failed' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	res1, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "hook-retry",
+		CommitMessage: "feat(hook-retry): commit blocked by hook",
+		SnapshotSHA:   initialSnap.SnapshotSHA256[:12],
+		Merge:         true,
+		Cleanup:       true,
+		NoSync:        true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "pre-commit lint failed") {
+		t.Fatalf("expected pre-commit hook failure, got res=%+v err=%v", res1, err)
+	}
+	if res1 == nil || res1.ArchiveDir == "" || res1.Committed || res1.Merged {
+		t.Fatalf("expected partial result with archive done and commit=false, got %+v", res1)
+	}
+
+	// Индекс должен быть очищен от добавленных командой путей, а feature.go сохранен.
+	st, err := ctxclient.GitStatus(context.Background(), wt)
+	if err != nil {
+		t.Fatalf("GitStatus after hook failure: %v", err)
+	}
+	for _, entry := range st {
+		if entry.Staged {
+			t.Fatalf("expected index rolled back after hook failure, found staged entry: %+v", entry)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(wt, "feature.go")); err != nil || string(raw) != "package main\n" {
+		t.Fatalf("expected feature.go preserved, got %q err=%v", string(raw), err)
+	}
+
+	// Чиним хук и повторяем с тем же исходным --snapshot (без правки файлов): коммит и слияние проходят чисто.
+	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "hook-retry",
+		CommitMessage: "feat(hook-retry): commit after hook fix",
+		SnapshotSHA:   initialSnap.SnapshotSHA256[:12],
+		Merge:         true,
+		Cleanup:       true,
+		NoSync:        true,
+	})
+	if err != nil {
+		t.Fatalf("retry after hook fix failed: %v", err)
+	}
+	if !res2.AlreadyArchive || !res2.Committed || !res2.Merged || !res2.CleanedUp || !res2.BranchDeleted {
+		t.Fatalf("unexpected retry result: %+v", res2)
+	}
+	logCount := strings.TrimSpace(runFinishGit(t, repo, "rev-list", "--count", "HEAD"))
+	if logCount != "2" {
+		t.Fatalf("expected exactly 2 commits in main (init + 1 feature commit), got %s", logCount)
+	}
+}
+
+func TestFinishChangeMergeConflictAcrossTwoAdjacentBranchesPreservesCleanMain(t *testing.T) {
+	repo := initFinishTestRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, "shared.go"), []byte("package main\n\nconst value = \"base\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, repo, "add", "shared.go")
+	runFinishGit(t, repo, "commit", "-m", "chore: seed shared.go")
+
+	wtA := startFinishFeature(t, repo, "branch-a")
+	wtB := startFinishFeature(t, repo, "branch-b")
+
+	// Ветка A меняет shared.go и успешно вливается в main.
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wtA, contracts.PhaseImplement, "branch-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtA, "shared.go"), []byte("package main\n\nconst value = \"from-branch-a\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wtA, contracts.PhaseReview, "branch-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.CleanReviewDiff(context.Background(), wtA, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wtA,
+		ChangeName:    "branch-a",
+		CommitMessage: "feat(branch-a): update shared.go",
+		Merge:         true,
+		Cleanup:       true,
+		NoSync:        true,
+	}); err != nil {
+		t.Fatalf("FinishChange branch-a failed: %v", err)
+	}
+	mainHeadAfterA, err := ctxclient.GitHeadSHA(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Ветка B вносит конфликтующее изменение в ту же строку shared.go.
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wtB, contracts.PhaseImplement, "branch-b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtB, "shared.go"), []byte("package main\n\nconst value = \"from-branch-b\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wtB, contracts.PhaseReview, "branch-b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.CleanReviewDiff(context.Background(), wtB, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	conflictRes, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wtB,
+		ChangeName:    "branch-b",
+		CommitMessage: "feat(branch-b): conflicting shared.go",
+		Merge:         true,
+		Cleanup:       true,
+		NoSync:        true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "конфликт слияния") {
+		t.Fatalf("expected merge conflict error for branch-b, got res=%+v err=%v", conflictRes, err)
+	}
+	if conflictRes == nil || !conflictRes.Committed || conflictRes.CommitSHA == "" || conflictRes.Merged {
+		t.Fatalf("expected commit preserved and merge=false on conflict, got %+v", conflictRes)
+	}
+
+	// main обязан остаться чистым (без конфликтов и правок, игнорируя служебный каталог .worktrees/) и на прежнем HEAD.
+	mainStatus, err := ctxclient.GitStatus(context.Background(), repo)
+	if err != nil {
+		t.Fatalf("GitStatus(main): %v", err)
+	}
+	for _, st := range mainStatus {
+		if st.Untracked && strings.HasPrefix(st.Path, ".worktrees/") {
+			continue
+		}
+		t.Fatalf("expected main worktree clean on conflict, found unexpected entry: %+v", st)
+	}
+	mainHeadNow, err := ctxclient.GitHeadSHA(context.Background(), repo)
+	if err != nil || mainHeadNow != mainHeadAfterA {
+		t.Fatalf("expected main HEAD unchanged (%s), got %s err=%v", mainHeadAfterA, mainHeadNow, err)
+	}
+	if _, statErr := os.Stat(wtB); statErr != nil {
+		t.Fatalf("expected branch-b worktree preserved: %v", statErr)
+	}
+
+	// Разрешаем конфликт в branch-b (вливаем main в branch-b) и повторяем FinishChange:
+	// второй коммит финализации не создается, слияние и очистка завершаются чисто.
+	mergeCmd := exec.Command("git", "merge", "main")
+	mergeCmd.Dir = wtB
+	_ = mergeCmd.Run() // ожидаем конфликт
+	if err := os.WriteFile(filepath.Join(wtB, "shared.go"), []byte("package main\n\nconst value = \"from-branch-a-and-b\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, wtB, "add", "shared.go")
+	runFinishGit(t, wtB, "commit", "--no-edit")
+	wtBResolvedHead, err := ctxclient.GitHeadSHA(context.Background(), wtB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	retryRes, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wtB,
+		ChangeName:    "branch-b",
+		CommitMessage: "feat(branch-b): must not create second commit",
+		Merge:         true,
+		Cleanup:       true,
+		NoSync:        true,
+	})
+	if err != nil {
+		t.Fatalf("retry FinishChange after conflict resolution failed: %v", err)
+	}
+	if retryRes.Committed || !retryRes.Merged || !retryRes.CleanedUp || !retryRes.BranchDeleted {
+		t.Fatalf("expected clean merge without second commit, got %+v", retryRes)
+	}
+	mainHeadFinal, err := ctxclient.GitHeadSHA(context.Background(), repo)
+	if err != nil || mainHeadFinal != wtBResolvedHead {
+		t.Fatalf("expected main fast-forwarded to resolved branch-b HEAD %s, got %s", wtBResolvedHead, mainHeadFinal)
+	}
+}
+
+func TestFinishChangeAlreadyMergedResumeSyncAndCleanupWithoutSecondCommit(t *testing.T) {
+	repo := initFinishTestRepo(t)
+	wt := startFinishFeature(t, repo, "resume-sync")
+
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "resume-sync"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "svc.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseReview, "resume-sync"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	var syncStatus atomic.Int32
+	var packStatus atomic.Int32
+	syncStatus.Store(http.StatusInternalServerError)
+	packStatus.Store(http.StatusInternalServerError)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/sources/sync":
+			code := int(syncStatus.Load())
+			if code != http.StatusOK {
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(`{"error":"sync temporarily down"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"queued":true}`))
+		case "/api/v1/context/pack":
+			code := int(packStatus.Load())
+			if code != http.StatusOK {
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(`{"error":"pack temporarily down"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"materials":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cl := ctxclient.New(srv.URL, "")
+
+	// 1. Первая попытка с --cleanup: архивация, коммит и merge проходят, но control-plane sync падает ->
+	// worktree и ветка сохраняются для повтора (CleanupWarning != "").
+	res1, err := ctxclient.FinishChange(context.Background(), cl, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "resume-sync",
+		CommitMessage: "feat(resume-sync): add svc",
+		Merge:         true,
+		Cleanup:       true,
+	})
+	if err != nil {
+		t.Fatalf("first finish failed unexpectedly: %v", err)
+	}
+	if !res1.Committed || !res1.Merged || res1.AlreadyMerged || res1.SyncTriggered || res1.SyncError == "" || res1.LocalContextSynced || res1.CleanedUp || res1.CleanupWarning == "" {
+		t.Fatalf("expected merged with SyncError, deferred cleanup, and LocalContextSynced=false, got %+v", res1)
+	}
+	if _, statErr := os.Stat(wt); statErr != nil {
+		t.Fatalf("expected worktree preserved when sync failed: %v", statErr)
+	}
+	mainHeadAfterMerge, err := ctxclient.GitHeadSHA(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Повтор с --cleanup: control-plane sync проходит, но локальный /context/pack еще падает ->
+	// честное LocalSyncWarning и worktree по-прежнему сохранен для повтора.
+	syncStatus.Store(http.StatusOK)
+	res2, err := ctxclient.FinishChange(context.Background(), cl, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "resume-sync",
+		CommitMessage: "feat(resume-sync): should not commit again",
+		Merge:         true,
+		Cleanup:       true,
+	})
+	if err != nil {
+		t.Fatalf("second finish failed: %v", err)
+	}
+	if res2.Committed || !res2.Merged || !res2.AlreadyMerged || !res2.SyncTriggered || res2.LocalContextSynced || res2.LocalSyncWarning == "" || res2.CleanedUp || res2.CleanupWarning == "" {
+		t.Fatalf("expected AlreadyMerged=true, SyncTriggered=true, LocalContextSynced=false, deferred cleanup, got %+v", res2)
+	}
+	if headNow, _ := ctxclient.GitHeadSHA(context.Background(), repo); headNow != mainHeadAfterMerge {
+		t.Fatalf("expected no second commit on already-merged retry: before=%s now=%s", mainHeadAfterMerge, headNow)
+	}
+
+	// 3. Финальный повтор с рабочим /context/pack и --cleanup: все этапы подтверждены, worktree и ветка удалены.
+	packStatus.Store(http.StatusOK)
+	res3, err := ctxclient.FinishChange(context.Background(), cl, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "resume-sync",
+		CommitMessage: "feat(resume-sync): still no second commit",
+		Merge:         true,
+		Cleanup:       true,
+	})
+	if err != nil {
+		t.Fatalf("third finish failed: %v", err)
+	}
+	if res3.Committed || !res3.Merged || !res3.AlreadyMerged || !res3.SyncTriggered || !res3.LocalContextSynced || res3.LocalSyncWarning != "" || !res3.CleanedUp || !res3.BranchDeleted {
+		t.Fatalf("expected clean already-merged resume + full sync + cleanup, got %+v", res3)
+	}
+	if headNow, _ := ctxclient.GitHeadSHA(context.Background(), repo); headNow != mainHeadAfterMerge {
+		t.Fatalf("expected main HEAD unchanged after cleanup: before=%s now=%s", mainHeadAfterMerge, headNow)
+	}
+	if _, statErr := os.Stat(wt); !os.IsNotExist(statErr) {
+		t.Fatalf("expected worktree %s removed on cleanup", wt)
+	}
+}
+
+func TestFinishChangeAdversarialReviewRegressions(t *testing.T) {
+	t.Run("historical archive slug cannot authorize --merge without --commit", func(t *testing.T) {
+		repo := initFinishTestRepo(t)
+		histDir := filepath.Join(repo, "openspec", "changes", "archive", "2026-12-01-old-hist")
+		if err := os.MkdirAll(histDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(histDir, "proposal.md"), []byte("# Old\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, repo, "add", "openspec/changes/archive/2026-12-01-old-hist/proposal.md")
+		runFinishGit(t, repo, "commit", "-m", "chore: historical archive")
+
+		wt := startFinishFeature(t, repo, "unapproved-merge")
+		if err := os.WriteFile(filepath.Join(wt, "unapproved.go"), []byte("package main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, wt, "add", "unapproved.go", "openspec/changes/unapproved-merge")
+		runFinishGit(t, wt, "commit", "-m", "wip: unapproved")
+
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir: wt,
+			ChangeName:  "old-hist",
+			Merge:       true,
+			Cleanup:     true,
+			NoSync:      true,
+		}); err == nil {
+			t.Fatal("expected historical archive slug rejected for --merge without --commit")
+		}
+	})
+
+	t.Run("default auto-commit rejects outside symlink, .env symlink, and nested git repo", func(t *testing.T) {
+		repo := initFinishTestRepo(t)
+		wt := startFinishFeature(t, repo, "auto-safety")
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "auto-safety"); err != nil {
+			t.Fatal(err)
+		}
+
+		// 1. Внешний симлинк без --path.
+		if err := os.Symlink("/nonexistent/outside.txt", filepath.Join(wt, "escape.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "auto-safety",
+			CommitMessage: "feat: reject escape",
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), "за пределы worktree") {
+			t.Fatalf("expected outside symlink rejected in auto-commit, got %v", err)
+		}
+		_ = os.Remove(filepath.Join(wt, "escape.txt"))
+
+		// 2. Симлинк на .env без --path.
+		if err := os.WriteFile(filepath.Join(wt, ".env"), []byte("SECRET=1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(".env", filepath.Join(wt, "alias.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "auto-safety",
+			CommitMessage: "feat: reject .env symlink",
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), ".env") {
+			t.Fatalf("expected .env symlink rejected in auto-commit, got %v", err)
+		}
+		_ = os.Remove(filepath.Join(wt, "alias.txt"))
+		_ = os.Remove(filepath.Join(wt, ".env"))
+
+		// 3. Вложенный git-репозиторий без --path.
+		nested := filepath.Join(wt, "subrepo")
+		if err := os.MkdirAll(nested, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, nested, "init", "-b", "main")
+		if err := os.WriteFile(filepath.Join(nested, "x.txt"), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, nested, "add", "x.txt")
+		runFinishGit(t, nested, "commit", "-m", "nested init")
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "auto-safety",
+			CommitMessage: "feat: reject nested git",
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), "вложенный git-репозиторий") {
+			t.Fatalf("expected nested git repo rejected in auto-commit, got %v", err)
+		}
+	})
+
+	t.Run("pre-staged openspec change files commit cleanly after archive", func(t *testing.T) {
+		repo := initFinishTestRepo(t)
+		wt := startFinishFeature(t, repo, "staged-spec")
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "staged-spec"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "code.go"), []byte("package main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, wt, "add", "openspec/changes/staged-spec")
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatal(err)
+		}
+		res, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "staged-spec",
+			CommitMessage: "feat(staged-spec): archive pre-staged change",
+			Merge:         true,
+			Cleanup:       true,
+			NoSync:        true,
+		})
+		if err != nil || !res.Committed || !res.Merged || !res.CleanedUp {
+			t.Fatalf("expected pre-staged openspec change to archive and commit cleanly, got res=%+v err=%v", res, err)
+		}
+	})
+
+	t.Run("hook failure without prior snapshot does not fabricate snapshot", func(t *testing.T) {
+		repo := initFinishTestRepo(t)
+		wt := startFinishFeature(t, repo, "no-fab-snap")
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "no-fab-snap"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "a.go"), []byte("package main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		hookPath := filepath.Join(repo, ".git", "hooks", "pre-commit")
+		if err := os.MkdirAll(filepath.Dir(hookPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "no-fab-snap",
+			CommitMessage: "feat: hook fails",
+			NoSync:        true,
+		}); err == nil {
+			t.Fatal("expected hook failure")
+		}
+		if _, err := ctxclient.LoadReviewSnapshot(wt); !os.IsNotExist(err) {
+			t.Fatalf("expected no fabricated review snapshot when none existed before archive, got err=%v", err)
+		}
+		if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "no-fab-snap",
+			CommitMessage: "feat: retry without diff must fail",
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), "снимок ревью") {
+			t.Fatalf("expected retry without snapshot rejected, got %v", err)
+		}
+	})
+
+	t.Run("chmod u-x 0755->0655 and D + ?? same-path divergence are rejected", func(t *testing.T) {
+		repo := initFinishTestRepo(t)
+		if err := os.WriteFile(filepath.Join(repo, "tracked.txt"), []byte("v1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, repo, "add", "tracked.txt")
+		runFinishGit(t, repo, "commit", "-m", "chore: seed tracked.txt")
+
+		wt := startFinishFeature(t, repo, "mode-and-du")
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "mode-and-du"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "run.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatal(err)
+		}
+		// 0o755 -> 0o655 меняет Git mode с 100755 на 100644.
+		if err := os.Chmod(filepath.Join(wt, "run.sh"), 0o655); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mode-and-du",
+			CommitMessage: "feat: reject u-x",
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), "тип/режим") {
+			t.Fatalf("expected 0755->0655 mode mismatch error, got %v", err)
+		}
+
+		// D  + ?? по одному пути (git rm + пересоздание файла).
+		if err := os.Chmod(filepath.Join(wt, "run.sh"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, wt, "rm", "tracked.txt")
+		if err := os.WriteFile(filepath.Join(wt, "tracked.txt"), []byte("recreated\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mode-and-du",
+			CommitMessage: "feat: reject D + ??",
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), "расхождение с рабочим деревом") {
+			t.Fatalf("expected D + ?? divergence rejected, got %v", err)
+		}
+
+		// R  new + ?? old (переименование в индексе + пересоздание старого файла на диске).
+		runFinishGit(t, wt, "reset", "-q", "HEAD", "--", "tracked.txt")
+		runFinishGit(t, wt, "checkout", "--", "tracked.txt")
+		runFinishGit(t, wt, "mv", "tracked.txt", "renamed.txt")
+		if err := os.WriteFile(filepath.Join(wt, "tracked.txt"), []byte("recreated old\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "mode-and-du",
+			CommitMessage: "feat: reject R + ?? OrigPath",
+			NoSync:        true,
+		}); err == nil || !strings.Contains(err.Error(), "расхождение с рабочим деревом") {
+			t.Fatalf("expected R + ?? OrigPath divergence rejected, got %v", err)
+		}
+	})
+
+	t.Run("custom-named branch fast-forwarded after merge-conflict resolution resumes cleanly", func(t *testing.T) {
+		repo := initFinishTestRepo(t)
+		if err := os.WriteFile(filepath.Join(repo, "shared.txt"), []byte("base\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, repo, "add", "shared.txt")
+		runFinishGit(t, repo, "commit", "-m", "chore: seed shared.txt")
+
+		wt := startFinishFeature(t, repo, "custom-resume")
+		runFinishGit(t, wt, "branch", "-m", "work/custom-branch")
+		if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "custom-resume"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wt, "shared.txt"), []byte("feature\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.CleanReviewDiff(context.Background(), wt, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "custom-resume",
+			CommitMessage: "feat(custom-resume): archive and commit",
+			NoSync:        true,
+		}); err != nil {
+			t.Fatalf("archive+commit: %v", err)
+		}
+
+		// Продвигаем main параллельным коммитом, затем вливаем main в work/custom-branch (merge-коммит) и FF в main.
+		if err := os.WriteFile(filepath.Join(repo, "other.txt"), []byte("main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runFinishGit(t, repo, "add", "other.txt")
+		runFinishGit(t, repo, "commit", "-m", "chore: main advance")
+		runFinishGit(t, wt, "merge", "--no-edit", "main")
+		runFinishGit(t, repo, "merge", "--ff-only", "work/custom-branch")
+
+		// Повтор финализации должен распознать AlreadyMerged даже на ветке с нестандартным именем и merge-коммитом HEAD.
+		res, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+			WorktreeDir:   wt,
+			ChangeName:    "custom-resume",
+			CommitMessage: "feat: must not commit again",
+			Merge:         true,
+			Cleanup:       true,
+			NoSync:        true,
+		})
+		if err != nil || res.Committed || !res.AlreadyMerged || !res.CleanedUp || !res.BranchDeleted {
+			t.Fatalf("expected AlreadyMerged resume on custom-named FF merge-commit branch, got res=%+v err=%v", res, err)
 		}
 	})
 }
