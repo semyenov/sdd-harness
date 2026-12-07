@@ -136,6 +136,11 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 	recipient := strings.TrimSpace(filter.RecipientActorID)
 	author := strings.TrimSpace(filter.AuthorActorID)
 	kind := strings.TrimSpace(filter.Kind)
+	queryLower := strings.ToLower(strings.TrimSpace(filter.Query))
+	viewerID := strings.TrimSpace(filter.ViewerActorID)
+	if filter.EnforceACL && viewerID == "" && !filter.ViewerIsAdmin {
+		return []TaskMessage{}, nil
+	}
 
 	out := make([]TaskMessage, 0, len(m.taskMessages))
 	for _, msg := range m.taskMessages {
@@ -149,6 +154,12 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 			continue
 		}
 		if kind != "" && msg.Kind != kind {
+			continue
+		}
+		if viewerID != "" && !filter.ViewerIsAdmin && !m.canActorViewTaskMessageLocked(viewerID, msg) {
+			continue
+		}
+		if queryLower != "" && !m.taskMessageMatchesQueryLocked(msg, queryLower) {
 			continue
 		}
 		out = append(out, msg)
@@ -176,6 +187,40 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 		}
 	}
 	return out, nil
+}
+
+func (m *MemoryStore) taskMessageMatchesQueryLocked(msg TaskMessage, queryLower string) bool {
+	if strings.Contains(strings.ToLower(msg.BodyMarkdown), queryLower) ||
+		strings.Contains(strings.ToLower(msg.RequirementRef), queryLower) {
+		return true
+	}
+	if t, ok := m.tasks[msg.TaskID]; ok {
+		if strings.Contains(strings.ToLower(t.TicketKey), queryLower) ||
+			strings.Contains(strings.ToLower(t.Title), queryLower) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *MemoryStore) canActorViewTaskMessageLocked(actorID string, msg TaskMessage) bool {
+	if msg.Audience == "" || msg.Audience == AudienceTeam {
+		return true
+	}
+	if strings.TrimSpace(msg.AuthorActorID) == actorID || strings.TrimSpace(msg.RecipientActorID) == actorID {
+		return true
+	}
+	if m.canActorViewTaskLocked(actorID, msg.TaskID) {
+		return true
+	}
+	if msg.ActionPageID != "" {
+		if p, ok := m.actionPages[msg.ActionPageID]; ok {
+			if strings.TrimSpace(p.CreatedBy) == actorID || strings.TrimSpace(p.RecipientActorID) == actorID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *MemoryStore) UpsertCapabilityMaintainer(_ context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error) {

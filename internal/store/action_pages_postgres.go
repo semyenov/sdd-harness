@@ -85,6 +85,16 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		}
 	}
 
+	if page.TargetID != "" {
+		existing, err := s.findOpenActionPageByTarget(ctx, page.Kind, page.TargetID)
+		if err == nil {
+			return existing, false, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return ActionPage{}, false, err
+		}
+	}
+
 	if page.TaskID != "" && page.RecipientActorID != "" {
 		existing, err := s.findOpenActionPageByDedup(ctx, page.CreatedBy, page.TaskID, page.RecipientActorID, page.VersionRef, page.RequirementRef, page.Mode)
 		if err == nil {
@@ -97,12 +107,12 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO action_pages (
-			id, idempotency_key, task_id, created_by,
+			id, idempotency_key, kind, target_id, target_sha256, target_revision, task_id, created_by,
 			recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id,
 			title, subtitle, body_markdown,
 			mode, options_json, sources_json, allow_comment, content_sha256, status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-		page.ID, page.IdempotencyKey, taskID, page.CreatedBy,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+		page.ID, page.IdempotencyKey, page.Kind, page.TargetID, page.TargetSHA256, page.TargetRevision, taskID, page.CreatedBy,
 		page.RecipientActorID, page.Audience, page.RequirementRef, page.VersionRef, page.Capability, parentMessageID,
 		page.Title, page.Subtitle, page.BodyMarkdown,
 		page.Mode, optionsJSON, sourcesJSON, page.AllowComment, page.ContentSHA256, page.Status, page.CreatedAt,
@@ -117,6 +127,12 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 						if existing.ContentSHA256 != page.ContentSHA256 {
 							return ActionPage{}, false, ErrConflict
 						}
+						return existing, false, nil
+					}
+				}
+				if page.TargetID != "" {
+					existing, lookupErr := s.findOpenActionPageByTarget(ctx, page.Kind, page.TargetID)
+					if lookupErr == nil {
 						return existing, false, nil
 					}
 				}
@@ -139,6 +155,17 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		return ActionPage{}, false, err
 	}
 	return stored, true, nil
+}
+
+func (s *PGStore) findOpenActionPageByTarget(ctx context.Context, kind, targetID string) (ActionPage, error) {
+	row := s.pool.QueryRow(ctx, actionPageSelectColumns+`
+		WHERE status = 'open'
+		  AND kind = $1
+		  AND target_id = $2
+		LIMIT 1`,
+		kind, targetID,
+	)
+	return scanActionPage(row)
 }
 
 func (s *PGStore) findOpenActionPageByDedup(ctx context.Context, createdBy, taskID, recipient, versionRef, reqRef, mode string) (ActionPage, error) {
@@ -200,6 +227,54 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 	if status := strings.TrimSpace(filter.Status); status != "" {
 		args = append(args, status)
 		conds = append(conds, fmt.Sprintf("status = $%d", len(args)))
+	}
+	if kind := strings.TrimSpace(filter.Kind); kind != "" {
+		args = append(args, kind)
+		conds = append(conds, fmt.Sprintf("kind = $%d", len(args)))
+	}
+	if targetID := strings.TrimSpace(filter.TargetID); targetID != "" {
+		args = append(args, targetID)
+		conds = append(conds, fmt.Sprintf("target_id = $%d", len(args)))
+	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		args = append(args, strings.ToLower(q))
+		qi := len(args)
+		conds = append(conds, fmt.Sprintf(`(
+			STRPOS(LOWER(title), $%d) > 0
+			OR STRPOS(LOWER(subtitle), $%d) > 0
+			OR STRPOS(LOWER(body_markdown), $%d) > 0
+			OR STRPOS(LOWER(requirement_ref), $%d) > 0
+			OR STRPOS(LOWER(COALESCE(response_json->>'comment', '')), $%d) > 0
+			OR (task_id IS NOT NULL AND EXISTS (
+				SELECT 1 FROM tasks t WHERE t.id = action_pages.task_id
+				  AND (STRPOS(LOWER(t.ticket_key), $%d) > 0 OR STRPOS(LOWER(t.title), $%d) > 0)
+			))
+		)`, qi, qi, qi, qi, qi, qi, qi))
+	}
+	viewerID := strings.TrimSpace(filter.ViewerActorID)
+	if filter.EnforceACL && viewerID == "" && !filter.ViewerIsAdmin {
+		return []ActionPage{}, nil
+	}
+	if viewerID != "" && !filter.ViewerIsAdmin {
+		args = append(args, viewerID)
+		v := len(args)
+		conds = append(conds, fmt.Sprintf(`(
+			audience = 'team'
+			OR created_by = $%d
+			OR recipient_actor_id = $%d
+			OR (task_id IS NOT NULL AND EXISTS (
+				SELECT 1 FROM tasks t WHERE t.id = action_pages.task_id AND (t.created_by = $%d OR t.assignee_actor_id = $%d)
+			))
+			OR (task_id IS NOT NULL AND EXISTS (
+				SELECT 1 FROM task_workflows w WHERE w.task_id = action_pages.task_id AND (
+					w.record->'pending'->>'reviewer' = $%d
+					OR EXISTS (
+						SELECT 1 FROM jsonb_each(COALESCE(NULLIF(w.record->'assignments', 'null'::jsonb), '{}'::jsonb)) a
+						WHERE a.value->>'assignee' = $%d
+					)
+				)
+			))
+		)`, v, v, v, v, v, v))
 	}
 	query := actionPageSelectColumns
 	if len(conds) > 0 {
@@ -284,23 +359,10 @@ func (s *PGStore) RecordActionPageResponseTx(ctx context.Context, id string, exp
 		return ActionPage{}, nil, ErrConflict
 	}
 
-	var replyMsg *TaskMessage
-	if p.TaskID != "" {
-		reply := buildActionPageReplyMessage(p, resp)
-		if err := insertTaskMessageTx(ctx, tx, reply); err != nil {
-			return ActionPage{}, nil, err
-		}
-		replyCopy := reply
-		replyMsg = &replyCopy
-	}
-
 	if ev != nil {
 		evCopy := *ev
 		if evCopy.Payload == nil {
 			evCopy.Payload = map[string]any{}
-		}
-		if replyMsg != nil {
-			evCopy.Payload["message_id"] = replyMsg.ID
 		}
 		if _, err := s.appendEventTx(ctx, tx, evCopy, ""); err != nil {
 			return ActionPage{}, nil, err
@@ -311,9 +373,9 @@ func (s *PGStore) RecordActionPageResponseTx(ctx context.Context, id string, exp
 	}
 	updated, err := s.GetActionPage(ctx, parsed.String())
 	if err != nil {
-		return ActionPage{}, replyMsg, err
+		return ActionPage{}, nil, err
 	}
-	return updated, replyMsg, nil
+	return updated, nil, nil
 }
 
 func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason string) (ActionPage, bool, error) {
@@ -331,7 +393,7 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 		UPDATE action_pages
 		SET status = $2, closed_by = $3, close_reason = $4, closed_at = $5
 		WHERE id = $1 AND status = 'open'
-		RETURNING id::text, idempotency_key, COALESCE(task_id::text, ''), created_by,
+		RETURNING id::text, idempotency_key, kind, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
 		          recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 		          title, subtitle, body_markdown, mode, options_json, sources_json,
 		          allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at`,
@@ -355,7 +417,7 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 }
 
 const actionPageSelectColumns = `
-	SELECT id::text, idempotency_key, COALESCE(task_id::text, ''), created_by,
+	SELECT id::text, idempotency_key, kind, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
 	       recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 	       title, subtitle, body_markdown, mode, options_json, sources_json,
 	       allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at
@@ -373,7 +435,7 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 		responseRaw []byte
 	)
 	err := row.Scan(
-		&p.ID, &p.IdempotencyKey, &p.TaskID, &p.CreatedBy,
+		&p.ID, &p.IdempotencyKey, &p.Kind, &p.TargetID, &p.TargetSHA256, &p.TargetRevision, &p.TaskID, &p.CreatedBy,
 		&p.RecipientActorID, &p.Audience, &p.RequirementRef, &p.VersionRef, &p.Capability, &p.ParentMessageID,
 		&p.Title, &p.Subtitle, &p.BodyMarkdown, &p.Mode, &optionsRaw, &sourcesRaw,
 		&p.AllowComment, &p.ContentSHA256, &p.Status, &responseRaw, &p.ClosedBy, &p.CloseReason, &p.CreatedAt, &p.RespondedAt, &p.ClosedAt,
@@ -383,6 +445,9 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 			return ActionPage{}, ErrNotFound
 		}
 		return ActionPage{}, err
+	}
+	if p.Kind == "" {
+		p.Kind = ActionPageKindQuestion
 	}
 	if p.Audience == "" {
 		p.Audience = AudienceTeam

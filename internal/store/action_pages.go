@@ -21,6 +21,12 @@ const (
 	ActionPageStatusAnswered = "answered"
 	ActionPageStatusClosed   = "closed"
 
+	ActionPageKindCheckpoint      = "checkpoint"
+	ActionPageKindQuestion        = "question"
+	ActionPageKindProposalApprove = "proposal_approve"
+	ActionPageKindSpecApprove     = "spec_approve"
+	ActionPageKindSignoff         = "signoff"
+
 	MaxActionPageOptions = 32
 )
 
@@ -48,6 +54,10 @@ type ActionPageResponse struct {
 type ActionPage struct {
 	ID               string              `json:"id"`
 	IdempotencyKey   string              `json:"idempotency_key,omitempty"`
+	Kind             string              `json:"kind,omitempty"`
+	TargetID         string              `json:"target_id,omitempty"`
+	TargetSHA256     string              `json:"target_sha256,omitempty"`
+	TargetRevision   int64               `json:"target_revision,omitempty"`
 	TaskID           string              `json:"task_id,omitempty"`
 	CreatedBy        string              `json:"created_by"`
 	RecipientActorID string              `json:"recipient_actor_id,omitempty"`
@@ -78,10 +88,20 @@ type ActionPageFilter struct {
 	TaskID           string
 	RecipientActorID string
 	Status           string
+	Kind             string
+	TargetID         string
+	Query            string
+	ViewerActorID    string
+	ViewerIsAdmin    bool
+	EnforceACL       bool
 	Limit            int
 }
 
 type canonicalActionPageSnapshot struct {
+	Kind             string             `json:"kind,omitempty"`
+	TargetID         string             `json:"target_id,omitempty"`
+	TargetSHA256     string             `json:"target_sha256,omitempty"`
+	TargetRevision   int64              `json:"target_revision,omitempty"`
 	TaskID           string             `json:"task_id,omitempty"`
 	RecipientActorID string             `json:"recipient_actor_id,omitempty"`
 	Audience         string             `json:"audience,omitempty"`
@@ -109,6 +129,12 @@ func (p *ActionPage) Normalize() error {
 		p.ID = parsed.String()
 	}
 	p.IdempotencyKey = strings.TrimSpace(p.IdempotencyKey)
+	p.Kind = strings.TrimSpace(p.Kind)
+	if p.Kind == "" {
+		p.Kind = ActionPageKindQuestion
+	}
+	p.TargetID = strings.TrimSpace(p.TargetID)
+	p.TargetSHA256 = strings.TrimSpace(p.TargetSHA256)
 	p.TaskID = strings.TrimSpace(p.TaskID)
 	if p.TaskID != "" {
 		parsed, err := uuid.Parse(p.TaskID)
@@ -170,7 +196,16 @@ func (p ActionPage) ComputeContentSHA256() string {
 		// Сохраняем обратную совместимость канонического SHA для стандартных командных страниц.
 		aud = ""
 	}
+	kind := strings.TrimSpace(p.Kind)
+	if kind == ActionPageKindQuestion {
+		// Сохраняем обратную совместимость канонического SHA для обычных страниц.
+		kind = ""
+	}
 	snap := canonicalActionPageSnapshot{
+		Kind:             kind,
+		TargetID:         strings.TrimSpace(p.TargetID),
+		TargetSHA256:     strings.TrimSpace(p.TargetSHA256),
+		TargetRevision:   p.TargetRevision,
 		TaskID:           strings.TrimSpace(p.TaskID),
 		RecipientActorID: strings.TrimSpace(p.RecipientActorID),
 		Audience:         aud,
@@ -200,6 +235,14 @@ func (p ActionPage) Validate() error {
 		return ErrActionPageInput
 	}
 	if strings.TrimSpace(p.CreatedBy) == "" {
+		return ErrActionPageInput
+	}
+	switch strings.TrimSpace(p.Kind) {
+	case "", ActionPageKindCheckpoint, ActionPageKindQuestion, ActionPageKindProposalApprove, ActionPageKindSpecApprove, ActionPageKindSignoff:
+	default:
+		return ErrActionPageInput
+	}
+	if (p.Kind == ActionPageKindProposalApprove || p.Kind == ActionPageKindSpecApprove) && strings.TrimSpace(p.TargetID) == "" {
 		return ErrActionPageInput
 	}
 	switch strings.TrimSpace(p.Audience) {

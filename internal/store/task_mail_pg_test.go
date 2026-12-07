@@ -105,8 +105,12 @@ func TestTaskMailPostgresMigrationIdempotencyQuotaAndTxRollback(t *testing.T) {
 		SelectedIDs: []string{"a"},
 		Comment:     "Ок в PG",
 	}, &contracts.Event{Kind: contracts.EventActionPageResponded, EntityID: p1.ID, Summary: "committed"})
-	if err != nil || updated.Status != ActionPageStatusAnswered || replyMsg == nil || replyMsg.ActionPageID != p1.ID {
+	if err != nil || updated.Status != ActionPageStatusAnswered || replyMsg != nil {
 		t.Fatalf("RecordActionPageResponseTx commit failed: updated=%+v reply=%+v err=%v", updated, replyMsg, err)
+	}
+	msgsAfterCommit, _ := pg.ListTaskMessages(ctx, TaskMessageFilter{TaskID: task.ID, Limit: 50})
+	if len(msgsAfterCommit) != len(msgsBefore) {
+		t.Fatalf("expected no echo message in PG task_messages after ActionPage response, before=%d after=%d", len(msgsBefore), len(msgsAfterCommit))
 	}
 
 	// 3. G4: неадресная квота агента + идемпотентный повтор на 20-м сообщении не возвращает ложный ErrRateLimited.
@@ -191,5 +195,177 @@ func TestTaskMailPostgresMigrationIdempotencyQuotaAndTxRollback(t *testing.T) {
 	}
 	if _, closedAnsNow, err := pg.CloseActionPage(ctx, p1.ID, devID, "Нельзя"); !errors.Is(err, ErrConflict) || closedAnsNow {
 		t.Fatalf("PG CloseActionPage on answered page must return ErrConflict, got closedNow=%v err=%v", closedAnsNow, err)
+	}
+}
+
+func TestWave3PostgresDecisionDedupSQLACLSearchAndBatchWorkflows(t *testing.T) {
+	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("SDD_TEST_POSTGRES_DSN not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	defer pool.Close()
+
+	if err := RunMigrations(ctx, pool); err != nil {
+		t.Fatalf("RunMigrations: %v", err)
+	}
+	pg := NewPGStore(pool)
+
+	suffix := uuid.NewString()[:8]
+	adminID := "w3-admin-" + suffix
+	dev1ID := "w3-dev1-" + suffix
+	dev2ID := "w3-dev2-" + suffix
+	for _, a := range []Actor{
+		{ID: adminID, Name: "W3 Admin", Role: contracts.RoleAdmin, TokenHash: HashToken(adminID), Active: true},
+		{ID: dev1ID, Name: "W3 Dev1", Role: contracts.RoleMember, TokenHash: HashToken(dev1ID), Active: true},
+		{ID: dev2ID, Name: "W3 Dev2", Role: contracts.RoleMember, TokenHash: HashToken(dev2ID), Active: true},
+	} {
+		if err := pg.UpsertActor(ctx, a); err != nil {
+			t.Fatalf("UpsertActor %s: %v", a.ID, err)
+		}
+	}
+
+	// 1. 00012: kind/target_id open-target dedup + освобождение слота после закрытия.
+	targetID := "prop-" + suffix
+	dp1, isNew1, err := pg.CreateActionPage(ctx, ActionPage{
+		Kind:         ActionPageKindProposalApprove,
+		TargetID:     targetID,
+		TargetSHA256: "sha-v1",
+		CreatedBy:    dev1ID,
+		Audience:     AudienceTeam,
+		Title:        "Decision " + suffix,
+		BodyMarkdown: "Body",
+		Mode:         ActionPageModeSingle,
+		Options:      []ActionPageOption{{ID: "approve", Label: "Approve"}},
+	})
+	if err != nil || !isNew1 || dp1.Kind != ActionPageKindProposalApprove || dp1.TargetID != targetID {
+		t.Fatalf("CreateActionPage decision 1: page=%+v isNew=%v err=%v", dp1, isNew1, err)
+	}
+	dp2, isNew2, err := pg.CreateActionPage(ctx, ActionPage{
+		Kind:         ActionPageKindProposalApprove,
+		TargetID:     targetID,
+		TargetSHA256: "sha-v1",
+		CreatedBy:    adminID,
+		Audience:     AudienceTeam,
+		Title:        "Decision dup " + suffix,
+		BodyMarkdown: "Body 2",
+		Mode:         ActionPageModeSingle,
+		Options:      []ActionPageOption{{ID: "approve", Label: "Approve"}},
+	})
+	if err != nil || isNew2 || dp2.ID != dp1.ID {
+		t.Fatalf("CreateActionPage open-target dedup failed: id=%s want=%s isNew=%v err=%v", dp2.ID, dp1.ID, isNew2, err)
+	}
+
+	// 2. SQL ACL ДО LIMIT (>200 чужих restricted страниц не вытесняют страницу dev1) + поиск STRPOS с кириллицей и спецсимволами % _ '.
+	minePage, _, err := pg.CreateActionPage(ctx, ActionPage{
+		CreatedBy:        adminID,
+		RecipientActorID: dev1ID,
+		Audience:         AudienceRestricted,
+		Title:            "Кириллица 100%_тест 'кавычка' " + suffix,
+		BodyMarkdown:     "Текст для dev1",
+		Mode:             ActionPageModeConfirm,
+		Options:          []ActionPageOption{{ID: "ok", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateActionPage mine: %v", err)
+	}
+	for i := 0; i < 205; i++ {
+		if _, _, err := pg.CreateActionPage(ctx, ActionPage{
+			CreatedBy:        adminID,
+			RecipientActorID: dev2ID,
+			Audience:         AudienceRestricted,
+			Title:            fmt.Sprintf("Restricted filler %s %d", suffix, i),
+			BodyMarkdown:     "hidden",
+			Mode:             ActionPageModeConfirm,
+			Options:          []ActionPageOption{{ID: "ok", Label: "OK"}},
+		}); err != nil {
+			t.Fatalf("CreateActionPage filler %d: %v", i, err)
+		}
+	}
+	foundPages, err := pg.ListActionPages(ctx, ActionPageFilter{
+		Query:         "100%_ТЕСТ 'кавычка' " + suffix,
+		ViewerActorID: dev1ID,
+		EnforceACL:    true,
+		Limit:         10,
+	})
+	if err != nil || len(foundPages) != 1 || foundPages[0].ID != minePage.ID {
+		t.Fatalf("PG SQL ACL + literal STRPOS search failed: len=%d err=%v", len(foundPages), err)
+	}
+	// Fail-closed EnforceACL с пустым ViewerActorID не возвращает restricted страницы.
+	emptyActorPages, err := pg.ListActionPages(ctx, ActionPageFilter{
+		Query:      "100%_ТЕСТ 'кавычка' " + suffix,
+		EnforceACL: true,
+		Limit:      10,
+	})
+	if err != nil || len(emptyActorPages) != 0 {
+		t.Fatalf("expected fail-closed empty result for EnforceACL without viewer, got len=%d err=%v", len(emptyActorPages), err)
+	}
+
+	// 3. PGStore.ListWorkflows: игнорирует невалидный UUID и включает задачи без строки в task_workflows (LEFT JOIN).
+	taskNoWF, err := pg.CreateTask(ctx, CreateTaskInput{Title: "No WF " + suffix, CreatedBy: dev1ID})
+	if err != nil {
+		t.Fatalf("CreateTask noWF: %v", err)
+	}
+	taskWithWF, err := pg.CreateTask(ctx, CreateTaskInput{Title: "With WF " + suffix, CreatedBy: dev1ID})
+	if err != nil {
+		t.Fatalf("CreateTask withWF: %v", err)
+	}
+	if _, err := pg.WriteWorkflow(ctx, taskWithWF.ID, dev1ID, WorkflowCommand{
+		Key:      "k-draft-" + suffix,
+		Action:   "draft",
+		Expected: 0,
+		Version:  "v1",
+		Spec:     &WorkflowVersion{Requirements: map[string]string{"R1": "Req 1"}},
+	}, false); err != nil {
+		t.Fatalf("WriteWorkflow draft: %v", err)
+	}
+	if _, err := pg.WriteWorkflow(ctx, taskWithWF.ID, dev1ID, WorkflowCommand{
+		Key:      "k-req-" + suffix,
+		Action:   "request",
+		Expected: 1,
+		Decision: &WorkflowDecision{
+			Reviewer: dev2ID,
+			Action:   "approve",
+			Version:  "v1",
+			Key:      "d-" + suffix,
+		},
+	}, false); err != nil {
+		t.Fatalf("WriteWorkflow request: %v", err)
+	}
+	wfs, err := pg.ListWorkflows(ctx, []string{"not-a-uuid", taskNoWF.ID, taskWithWF.ID})
+	if err != nil {
+		t.Fatalf("ListWorkflows: %v", err)
+	}
+	if _, ok := wfs[taskNoWF.ID]; !ok {
+		t.Fatalf("expected task without workflow row to be present in ListWorkflows map")
+	}
+	if wf, ok := wfs[taskWithWF.ID]; !ok || wf.Pending == nil || wf.Pending.Reviewer != dev2ID {
+		t.Fatalf("expected pending workflow in ListWorkflows, got %+v", wf)
+	}
+	// Workflow reviewer (dev2) видит restricted сообщение в задаче через SQL ACL.
+	restrMsg, _, err := pg.PostTaskMessage(ctx, TaskMessage{
+		TaskID:        taskWithWF.ID,
+		AuthorActorID: dev1ID,
+		AuthorKind:    TaskMessageAuthorHuman,
+		Audience:      AudienceRestricted,
+		Kind:          TaskMessageKindQuestion,
+		BodyMarkdown:  "Приватный %_вопрос для ревьюера " + suffix,
+	}, nil)
+	if err != nil {
+		t.Fatalf("PostTaskMessage restricted: %v", err)
+	}
+	reviewerMsgs, err := pg.ListTaskMessages(ctx, TaskMessageFilter{
+		TaskID:        taskWithWF.ID,
+		Query:         "%_ВОПРОС ДЛЯ РЕВЬЮЕРА " + suffix,
+		ViewerActorID: dev2ID,
+		EnforceACL:    true,
+		Limit:         10,
+	})
+	if err != nil || len(reviewerMsgs) != 1 || reviewerMsgs[0].ID != restrMsg.ID {
+		t.Fatalf("expected workflow reviewer to see restricted message via SQL ACL, got len=%d err=%v", len(reviewerMsgs), err)
 	}
 }

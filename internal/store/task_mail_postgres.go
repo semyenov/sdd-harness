@@ -243,6 +243,46 @@ func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter
 		args = append(args, kind)
 		conds = append(conds, fmt.Sprintf("kind = $%d", len(args)))
 	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		args = append(args, strings.ToLower(q))
+		qi := len(args)
+		conds = append(conds, fmt.Sprintf(`(
+			STRPOS(LOWER(body_markdown), $%d) > 0
+			OR STRPOS(LOWER(requirement_ref), $%d) > 0
+			OR EXISTS (
+				SELECT 1 FROM tasks t WHERE t.id = task_messages.task_id
+				  AND (STRPOS(LOWER(t.ticket_key), $%d) > 0 OR STRPOS(LOWER(t.title), $%d) > 0)
+			)
+		)`, qi, qi, qi, qi))
+	}
+	viewerID := strings.TrimSpace(filter.ViewerActorID)
+	if filter.EnforceACL && viewerID == "" && !filter.ViewerIsAdmin {
+		return []TaskMessage{}, nil
+	}
+	if viewerID != "" && !filter.ViewerIsAdmin {
+		args = append(args, viewerID)
+		v := len(args)
+		conds = append(conds, fmt.Sprintf(`(
+			audience = 'team'
+			OR author_actor_id = $%d
+			OR recipient_actor_id = $%d
+			OR EXISTS (
+				SELECT 1 FROM tasks t WHERE t.id = task_messages.task_id AND (t.created_by = $%d OR t.assignee_actor_id = $%d)
+			)
+			OR EXISTS (
+				SELECT 1 FROM task_workflows w WHERE w.task_id = task_messages.task_id AND (
+					w.record->'pending'->>'reviewer' = $%d
+					OR EXISTS (
+						SELECT 1 FROM jsonb_each(COALESCE(NULLIF(w.record->'assignments', 'null'::jsonb), '{}'::jsonb)) a
+						WHERE a.value->>'assignee' = $%d
+					)
+				)
+			)
+			OR (action_page_id IS NOT NULL AND EXISTS (
+				SELECT 1 FROM action_pages ap WHERE ap.id = task_messages.action_page_id AND (ap.created_by = $%d OR ap.recipient_actor_id = $%d)
+			))
+		)`, v, v, v, v, v, v, v, v))
+	}
 	query := taskMessageSelectColumns
 	if len(conds) > 0 {
 		query += " WHERE " + strings.Join(conds, " AND ")

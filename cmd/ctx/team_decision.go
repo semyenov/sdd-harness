@@ -63,7 +63,7 @@ func (c *TeamDecisionCmd) Run(cli *CLI) error {
 		if err != nil {
 			return err
 		}
-		link := url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/review/" + id.String(), RawQuery: fmt.Sprintf("snapshot=%x", sha256.Sum256([]byte(shown)))}
+		link := url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/r/" + id.String(), RawQuery: fmt.Sprintf("snapshot=%x", sha256.Sum256([]byte(shown)))}
 		preview["review_url"], err = json.Marshal(link.String())
 		if err != nil {
 			return err

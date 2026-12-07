@@ -13,12 +13,17 @@ import (
 )
 
 type config struct {
-	SocketPath      string `env:"SDD_HARNESS_SOCK" envDefault:"/run/harness/harnessd.sock"`
-	ControlPlaneURL string `env:"CONTROL_PLANE_URL" envDefault:"http://control-plane:8080"`
-	Token           string `env:"CONTROL_PLANE_TOKEN"`
-	ActorID         string `env:"SDD_ACTOR_ID" envDefault:"agent-host"`
-	ProducerID      string `env:"SDD_AUDIT_PRODUCER_ID"`
-	StateDir        string `env:"SDD_HARNESS_STATE_DIR" envDefault:"/run/harness"`
+	SocketPath         string `env:"SDD_HARNESS_SOCK" envDefault:"/run/harness/harnessd.sock"`
+	ControlPlaneURL    string `env:"CONTROL_PLANE_URL" envDefault:"http://control-plane:8080"`
+	Token              string `env:"CONTROL_PLANE_TOKEN"`
+	ActorID            string `env:"SDD_ACTOR_ID" envDefault:"agent-host"`
+	ProducerID         string `env:"SDD_AUDIT_PRODUCER_ID"`
+	StateDir           string `env:"SDD_HARNESS_STATE_DIR" envDefault:"/run/harness"`
+	WakeAgyURL         string `env:"SDD_WAKE_AGY_URL"`
+	WakeAgyToken       string `env:"SDD_WAKE_AGY_TOKEN"`
+	WakeCodexResume    bool   `env:"SDD_WAKE_CODEX_RESUME"`
+	WakeCodexBin       string `env:"SDD_WAKE_CODEX_BIN"`
+	WakeCmd            string `env:"SDD_WAKE_CMD"`
 }
 
 func main() {
@@ -39,6 +44,13 @@ func main() {
 		ActorID:         cfg.ActorID,
 		ProducerID:      cfg.ProducerID,
 		StateDir:        cfg.StateDir,
+		Wake: harness.WakeConfig{
+			AgyURL:             cfg.WakeAgyURL,
+			AgyToken:           cfg.WakeAgyToken,
+			CodexResumeEnabled: cfg.WakeCodexResume,
+			CodexBin:           cfg.WakeCodexBin,
+			CommandBin:         cfg.WakeCmd,
+		},
 	}, logger)
 	if err != nil {
 		logger.Error("init harnessd", "err", err)

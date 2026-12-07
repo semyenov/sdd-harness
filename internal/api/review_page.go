@@ -20,9 +20,11 @@ import (
 var reSnapshotSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func registerReviewPageRoute(r chi.Router, deps Dependencies) {
-	r.Get("/review/{id}", func(w http.ResponseWriter, req *http.Request) {
+	handler := func(w http.ResponseWriter, req *http.Request) {
 		handleGetReviewPageHTML(w, req, deps)
-	})
+	}
+	r.Get("/r/{id}", handler)
+	r.Get("/review/{id}", handler)
 }
 
 func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {

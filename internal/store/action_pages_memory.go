@@ -56,6 +56,16 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 			return cloneActionPage(existing), false, nil
 		}
 	}
+	// Дедупликация открытых Decision Pages по (kind, target_id) для proposals/specs.
+	if page.TargetID != "" {
+		for _, existing := range m.actionPages {
+			if existing.Status == ActionPageStatusOpen &&
+				existing.Kind == page.Kind &&
+				existing.TargetID == page.TargetID {
+				return cloneActionPage(existing), false, nil
+			}
+		}
+	}
 	// Анти-спам дедупликация в пределах created_by: не более одного открытого запроса на (created_by, task, recipient, version, requirement, mode).
 	if page.TaskID != "" && page.RecipientActorID != "" {
 		for _, existing := range m.actionPages {
@@ -137,6 +147,13 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 	}
 	recipient := strings.TrimSpace(filter.RecipientActorID)
 	status := strings.TrimSpace(filter.Status)
+	kind := strings.TrimSpace(filter.Kind)
+	targetID := strings.TrimSpace(filter.TargetID)
+	queryLower := strings.ToLower(strings.TrimSpace(filter.Query))
+	viewerID := strings.TrimSpace(filter.ViewerActorID)
+	if filter.EnforceACL && viewerID == "" && !filter.ViewerIsAdmin {
+		return []ActionPage{}, nil
+	}
 
 	out := make([]ActionPage, 0, len(m.actionPages))
 	for _, p := range m.actionPages {
@@ -147,6 +164,18 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 			continue
 		}
 		if status != "" && p.Status != status {
+			continue
+		}
+		if kind != "" && p.Kind != kind {
+			continue
+		}
+		if targetID != "" && p.TargetID != targetID {
+			continue
+		}
+		if viewerID != "" && !filter.ViewerIsAdmin && !m.canActorViewActionPageLocked(viewerID, p) {
+			continue
+		}
+		if queryLower != "" && !m.actionPageMatchesQueryLocked(p, queryLower) {
 			continue
 		}
 		out = append(out, cloneActionPage(p))
@@ -215,27 +244,69 @@ func (m *MemoryStore) RecordActionPageResponseTx(_ context.Context, id string, e
 	p.RespondedAt = &ts
 	m.actionPages[parsed.String()] = cloneActionPage(p)
 
-	var replyMsg *TaskMessage
-	if p.TaskID != "" {
-		if m.taskMessages == nil {
-			m.taskMessages = make(map[string]TaskMessage)
-		}
-		reply := buildActionPageReplyMessage(p, resp)
-		m.taskMessages[reply.ID] = reply
-		replyCopy := reply
-		replyMsg = &replyCopy
-	}
 	if ev != nil {
 		evCopy := *ev
 		if evCopy.Payload == nil {
 			evCopy.Payload = map[string]any{}
 		}
-		if replyMsg != nil {
-			evCopy.Payload["message_id"] = replyMsg.ID
-		}
 		m.appendEventLocked(evCopy)
 	}
-	return cloneActionPage(p), replyMsg, nil
+	return cloneActionPage(p), nil, nil
+}
+
+func (m *MemoryStore) canActorViewTaskLocked(actorID, taskID string) bool {
+	if taskID == "" || actorID == "" {
+		return false
+	}
+	if t, ok := m.tasks[taskID]; ok {
+		if strings.TrimSpace(t.CreatedBy) == actorID || strings.TrimSpace(t.AssigneeActorID) == actorID {
+			return true
+		}
+	}
+	if raw, ok := m.workflows[taskID]; ok {
+		if wf, err := decodeWorkflow(raw); err == nil {
+			if wf.Pending != nil && strings.TrimSpace(wf.Pending.Reviewer) == actorID {
+				return true
+			}
+			for _, a := range wf.Assignments {
+				if strings.TrimSpace(a.Assignee) == actorID {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (m *MemoryStore) actionPageMatchesQueryLocked(p ActionPage, queryLower string) bool {
+	if strings.Contains(strings.ToLower(p.Title), queryLower) ||
+		strings.Contains(strings.ToLower(p.Subtitle), queryLower) ||
+		strings.Contains(strings.ToLower(p.BodyMarkdown), queryLower) ||
+		strings.Contains(strings.ToLower(p.RequirementRef), queryLower) {
+		return true
+	}
+	if p.Response != nil && strings.Contains(strings.ToLower(p.Response.Comment), queryLower) {
+		return true
+	}
+	if p.TaskID != "" {
+		if t, ok := m.tasks[p.TaskID]; ok {
+			if strings.Contains(strings.ToLower(t.TicketKey), queryLower) ||
+				strings.Contains(strings.ToLower(t.Title), queryLower) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *MemoryStore) canActorViewActionPageLocked(actorID string, p ActionPage) bool {
+	if p.Audience == "" || p.Audience == AudienceTeam {
+		return true
+	}
+	if strings.TrimSpace(p.CreatedBy) == actorID || strings.TrimSpace(p.RecipientActorID) == actorID {
+		return true
+	}
+	return m.canActorViewTaskLocked(actorID, p.TaskID)
 }
 
 func (m *MemoryStore) CloseActionPage(_ context.Context, id, actorID, reason string) (ActionPage, bool, error) {

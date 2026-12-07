@@ -16,6 +16,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
@@ -60,9 +62,11 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 
 	scope := normalizeInboxScope(req.URL.Query().Get("scope"))
+	query := strings.TrimSpace(req.URL.Query().Get("q"))
 	rawFilterTaskID := strings.TrimSpace(req.URL.Query().Get("task_id"))
 	filterTaskID := ""
 	filterTaskLabel := ""
+	invalidTaskFilter := false
 	if rawFilterTaskID != "" {
 		if parsed, parseErr := uuid.Parse(rawFilterTaskID); parseErr == nil {
 			filterTaskID = parsed.String()
@@ -72,9 +76,11 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			if filterTaskLabel == "" {
 				filterTaskLabel = shortSHA(filterTaskID)
 			}
+		} else {
+			invalidTaskFilter = true
 		}
 	}
-	items, err := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, scope, rawFilterTaskID, 100)
+	items, err := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, scope, rawFilterTaskID, query, 100)
 	if err != nil {
 		http.Error(w, "failed to load inbox", http.StatusInternalServerError)
 		return
@@ -82,12 +88,28 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 
 	viewItems := make([]inboxItemView, 0, len(items))
 	for _, it := range items {
-		typeLabel := "Тред"
+		typeLabel := "Комментарий"
 		switch it.ItemType {
-		case "action_page":
-			typeLabel = "Вопрос / Выбор"
 		case "review":
 			typeLabel = "Согласование"
+		case "action_page":
+			switch {
+			case it.Kind == store.ActionPageKindProposalApprove || it.Kind == store.ActionPageKindSpecApprove:
+				typeLabel = "Согласование"
+			case it.RecipientActorID != "":
+				typeLabel = "Личное обращение"
+			default:
+				typeLabel = "Вопрос команде"
+			}
+		case "thread":
+			switch {
+			case it.RecipientActorID != "" && (it.Kind == store.TaskMessageKindQuestion || it.Kind == store.TaskMessageKindHandoff):
+				typeLabel = "Личное обращение"
+			case it.Kind == store.TaskMessageKindQuestion || it.Kind == store.TaskMessageKindHandoff:
+				typeLabel = "Вопрос команде"
+			default:
+				typeLabel = "Комментарий"
+			}
 		}
 		statusLabel := ""
 		isAnswered := false
@@ -132,17 +154,93 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
+	clearSearchURL := buildInboxURL(scope, filterTaskID, "")
+	clearTaskURL := buildInboxURL(scope, "", query)
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildInboxEmptyState(scope, filterTaskLabel, invalidTaskFilter, query, clearSearchURL, clearTaskURL)
 	view := inboxPageView{
-		ActorID:         res.Actor.ID,
-		ActorName:       actorName,
-		Scope:           scope,
-		FilterTaskID:    filterTaskID,
-		FilterTaskLabel: filterTaskLabel,
-		Items:           viewItems,
+		ActorID:          res.Actor.ID,
+		ActorName:        actorName,
+		Scope:            scope,
+		Query:            query,
+		HasQuery:         query != "",
+		FilterTaskID:     filterTaskID,
+		FilterTaskLabel:  filterTaskLabel,
+		MineURL:          buildInboxURL("mine", filterTaskID, query),
+		WaitingURL:       buildInboxURL("waiting", filterTaskID, query),
+		AllURL:           buildInboxURL("all", filterTaskID, query),
+		ClearSearchURL:   clearSearchURL,
+		ClearTaskURL:     clearTaskURL,
+		EmptyTitle:       emptyTitle,
+		EmptyBody:        emptyBody,
+		EmptyActionLabel: emptyActionLabel,
+		EmptyActionURL:   emptyActionURL,
+		Items:            viewItems,
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return inboxPageTmpl.Execute(buf, view)
 	})
+}
+
+func buildInboxURL(scope, taskID, query string) string {
+	v := url.Values{}
+	if scope != "" {
+		v.Set("scope", scope)
+	}
+	if taskID != "" {
+		v.Set("task_id", taskID)
+	}
+	if strings.TrimSpace(query) != "" {
+		v.Set("q", strings.TrimSpace(query))
+	}
+	if encoded := v.Encode(); encoded != "" {
+		return "/inbox?" + encoded
+	}
+	return "/inbox"
+}
+
+func buildInboxEmptyState(scope, taskLabel string, invalidTaskFilter bool, query, clearSearchURL, clearTaskURL string) (title, body, actionLabel, actionURL string) {
+	if invalidTaskFilter {
+		return "Некорректный фильтр по задаче",
+			"Указан неверный идентификатор задачи в параметре task_id.",
+			"Сбросить фильтр задачи",
+			clearTaskURL
+	}
+	if query != "" {
+		return "Ничего не найдено",
+			fmt.Sprintf("По запросу «%s» в выбранной области совпадений не найдено.", query),
+			"Очистить поиск",
+			clearSearchURL
+	}
+	scopeName := "Для меня"
+	switch scope {
+	case "waiting":
+		scopeName = "Жду ответа"
+	case "all":
+		scopeName = "Вся почта"
+	}
+	if taskLabel != "" {
+		return fmt.Sprintf("В разделе «%s» по задаче %s записей нет", scopeName, taskLabel),
+			"Попробуйте переключить вкладку или снять фильтр по задаче.",
+			"Сбросить фильтр задачи",
+			clearTaskURL
+	}
+	switch scope {
+	case "waiting":
+		return "Нет вопросов, по которым вы ждете ответ",
+			"Когда вы отправите вопрос или handoff коллеге, он появится здесь до получения ответа.",
+			"Открыть всю почту",
+			"/inbox?scope=all"
+	case "all":
+		return "Почта пока пуста",
+			"Вся доступная вам переписка, вопросы и согласования появятся здесь.",
+			"",
+			""
+	default:
+		return "Для вас нет неразобранных обращений",
+			"Новые личные вопросы, согласования и открытые командные треды появятся в этой вкладке.",
+			"Открыть всю почту",
+			"/inbox?scope=all"
+	}
 }
 
 func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
@@ -398,7 +496,7 @@ func messageKindLabel(kind string) string {
 	case store.TaskMessageKindReply:
 		return "Ответ"
 	case store.TaskMessageKindDecisionNote:
-		return "Решение /review"
+		return "Решение /r"
 	default:
 		return kind
 	}
@@ -423,13 +521,28 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		}
 		return threadPageView{}, http.StatusInternalServerError, err
 	}
-	msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{TaskID: task.ID, Limit: 500})
+	viewerID := ""
+	viewerAdmin := false
+	if res != nil && res.Actor != nil {
+		viewerID = res.Actor.ID
+		viewerAdmin = res.Actor.Role == contracts.RoleAdmin
+	}
+	msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+		TaskID:        task.ID,
+		ViewerActorID: viewerID,
+		ViewerIsAdmin: viewerAdmin,
+		EnforceACL:    true,
+		Limit:         500,
+	})
 	if err != nil {
 		return threadPageView{}, http.StatusInternalServerError, err
 	}
 	allPages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
-		TaskID: task.ID,
-		Limit:  100,
+		TaskID:        task.ID,
+		ViewerActorID: viewerID,
+		ViewerIsAdmin: viewerAdmin,
+		EnforceACL:    true,
+		Limit:         100,
 	})
 	if err != nil {
 		return threadPageView{}, http.StatusInternalServerError, err
@@ -463,9 +576,9 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	reviewPath := ""
 	if wf.Pending != nil {
 		if preview, pErr := decisionBody(task.ID, wf); pErr == nil {
-			reviewPath = "/review/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+			reviewPath = "/r/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 		} else {
-			reviewPath = "/review/" + task.ID
+			reviewPath = "/r/" + task.ID
 		}
 	}
 
@@ -478,14 +591,11 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		descHTML = renderedDesc
 	}
 
-	// Все видимые по ACL страницы действий по задаче (и открытые, и отвеченные) — полноценные карточки документов.
-	var visiblePages []store.ActionPage
-	visiblePageIDs := make(map[string]bool)
+	// Все видимые по SQL ACL страницы действий по задаче (и открытые, и отвеченные) -- полноценные карточки документов.
+	visiblePages := make([]store.ActionPage, 0, len(allPages))
+	visiblePageIDs := make(map[string]bool, len(allPages))
 	var hasRestricted bool
 	for _, p := range allPages {
-		if !canAccessTaskMail(ctx, deps.Repo, res.Actor, p.Audience, p.CreatedBy, p.RecipientActorID, task.ID) {
-			continue
-		}
 		if p.Audience == store.AudienceRestricted {
 			hasRestricted = true
 		}
@@ -550,62 +660,26 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		})
 	}
 
-	// Фильтруем сообщения по единому ACL (без existence oracle: пустой видимый список отдает 200 OK).
-	visible := make([]store.TaskMessage, 0, len(msgs))
+	// Сообщения уже отфильтрованы по SQL/store ACL; новые ответы ActionPage не дублируются в task_messages.
+	// Для обратной совместимости мягко скрываем только исторические авто-реплики ActionPage без дочерних ответов.
+	parentSet := make(map[string]bool, len(msgs))
 	for _, m := range msgs {
-		if !canAccessTaskMail(ctx, deps.Repo, res.Actor, m.Audience, m.AuthorActorID, m.RecipientActorID, task.ID, actionPageActorIDs(ctx, deps.Repo, m.ActionPageID)...) {
-			continue
-		}
 		if m.Audience == store.AudienceRestricted {
 			hasRestricted = true
 		}
-		visible = append(visible, m)
-	}
-
-	// Bottom-up дедупликация (fixed-point): убираем листья автозаписей ActionPage (включая цепочки автозаписей),
-	// а их ID переносим в AnchorMsgID на карточку документа, чтобы якоря #msg-<id> из /inbox оставались рабочими.
-	hiddenIDs := make(map[string]bool)
-	hiddenAnchorByPageID := make(map[string]string)
-	for {
-		activeParents := make(map[string]bool)
-		for _, m := range visible {
-			if hiddenIDs[m.ID] {
-				continue
-			}
-			if m.ParentID != "" {
-				activeParents[m.ParentID] = true
-			}
-		}
-		removedAny := false
-		for _, m := range visible {
-			if hiddenIDs[m.ID] {
-				continue
-			}
-			if m.ActionPageID != "" && visiblePageIDs[m.ActionPageID] && !activeParents[m.ID] {
-				hiddenIDs[m.ID] = true
-				hiddenAnchorByPageID[m.ActionPageID] = m.ID
-				removedAny = true
-			}
-		}
-		if !removedAny {
-			break
+		if m.ParentID != "" {
+			parentSet[m.ParentID] = true
 		}
 	}
-	for i := range taskPages {
-		if anchorID := hiddenAnchorByPageID[taskPages[i].ID]; anchorID != "" {
-			taskPages[i].AnchorMsgID = anchorID
-		}
-	}
-
-	dedupMsgs := make([]store.TaskMessage, 0, len(visible))
-	for _, m := range visible {
-		if hiddenIDs[m.ID] {
+	cleanMsgs := make([]store.TaskMessage, 0, len(msgs))
+	for _, m := range msgs {
+		if m.ActionPageID != "" && visiblePageIDs[m.ActionPageID] && !parentSet[m.ID] {
 			continue
 		}
-		dedupMsgs = append(dedupMsgs, m)
+		cleanMsgs = append(cleanMsgs, m)
 	}
 
-	ordered := orderThreadMessagesTree(dedupMsgs)
+	ordered := orderThreadMessagesTree(cleanMsgs)
 	msgViews := make([]threadMessageView, 0, len(ordered))
 	for _, item := range ordered {
 		m := item.msg
@@ -768,93 +842,46 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 	ctx := req.Context()
+	isAdmin := res.Actor.Role == contracts.RoleAdmin
 	tasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
 	if err != nil {
 		http.Error(w, "failed to list tasks", http.StatusInternalServerError)
 		return
 	}
-	pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{Limit: 200})
+	pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		ViewerActorID: res.Actor.ID,
+		ViewerIsAdmin: isAdmin,
+		EnforceACL:    true,
+		Limit:         200,
+	})
 	if err != nil {
 		http.Error(w, "failed to list action pages", http.StatusInternalServerError)
 		return
 	}
-	msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{Limit: 500})
+	msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+		ViewerActorID: res.Actor.ID,
+		ViewerIsAdmin: isAdmin,
+		EnforceACL:    true,
+		Limit:         500,
+	})
 	if err != nil {
 		http.Error(w, "failed to list task messages", http.StatusInternalServerError)
 		return
 	}
 
-	taskByID := make(map[string]*contracts.Task, len(tasks))
-	wfByID := make(map[string]store.Workflow, len(tasks))
+	taskIDs := make([]string, 0, len(tasks))
 	for i := range tasks {
-		t := tasks[i]
-		taskByID[t.ID] = &t
-		if wf, wErr := deps.Repo.ReadWorkflow(ctx, t.ID); wErr == nil {
-			wfByID[t.ID] = wf
-		}
+		taskIDs = append(taskIDs, tasks[i].ID)
 	}
-	pageByID := make(map[string]*store.ActionPage, len(pages))
-	for i := range pages {
-		cp := pages[i]
-		pageByID[cp.ID] = &cp
-	}
-	getPageCached := func(id string) *store.ActionPage {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			return nil
-		}
-		if p, ok := pageByID[id]; ok {
-			return p
-		}
-		p, pErr := deps.Repo.GetActionPage(ctx, id)
-		if pErr != nil {
-			pageByID[id] = nil
-			return nil
-		}
-		cp := p
-		pageByID[id] = &cp
-		return &cp
-	}
-	canAccess := func(audience, authorID, recipientID, taskID, actionPageID string) bool {
-		if res.Actor == nil || !res.Actor.Active {
-			return false
-		}
-		if res.Actor.Role == contracts.RoleAdmin {
-			return true
-		}
-		aud := strings.TrimSpace(audience)
-		if aud == "" || aud == store.AudienceTeam {
-			return true
-		}
-		if res.Actor.ID == strings.TrimSpace(authorID) || res.Actor.ID == strings.TrimSpace(recipientID) {
-			return true
-		}
-		if p := getPageCached(actionPageID); p != nil {
-			if res.Actor.ID == strings.TrimSpace(p.CreatedBy) || res.Actor.ID == strings.TrimSpace(p.RecipientActorID) {
-				return true
-			}
-		}
-		if t := taskByID[taskID]; t != nil {
-			if res.Actor.ID == strings.TrimSpace(t.CreatedBy) || res.Actor.ID == strings.TrimSpace(t.AssigneeActorID) {
-				return true
-			}
-		}
-		wf := wfByID[taskID]
-		if wf.Pending != nil && res.Actor.ID == strings.TrimSpace(wf.Pending.Reviewer) {
-			return true
-		}
-		for _, a := range wf.Assignments {
-			if res.Actor.ID == strings.TrimSpace(a.Assignee) {
-				return true
-			}
-		}
-		return false
+	wfByID, wfErr := deps.Repo.ListWorkflows(ctx, taskIDs)
+	if wfErr != nil || wfByID == nil {
+		wfByID = make(map[string]store.Workflow)
 	}
 
 	openPagesByTask := make(map[string]int)
 	totalPagesByTask := make(map[string]int)
 	for _, p := range pages {
-		if p.TaskID == "" || !canAccess(p.Audience, p.CreatedBy, p.RecipientActorID, p.TaskID, "") {
+		if p.TaskID == "" {
 			continue
 		}
 		totalPagesByTask[p.TaskID]++
@@ -864,7 +891,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	msgsByTask := make(map[string]int)
 	for _, m := range msgs {
-		if m.TaskID == "" || !canAccess(m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID, m.ActionPageID) {
+		if m.TaskID == "" {
 			continue
 		}
 		msgsByTask[m.TaskID]++
@@ -884,7 +911,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		reviewPath := ""
 		if wf.Pending != nil {
 			if preview, pErr := decisionBody(t.ID, wf); pErr == nil {
-				reviewPath = "/review/" + t.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+				reviewPath = "/r/" + t.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 			}
 		}
 		items = append(items, taskOverviewItemView{
@@ -968,7 +995,8 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 
 func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	// Аутентификация строго ДО чтения данных из БД.
-	if _, err := authenticateHTTPRequest(req.Context(), deps.Repo, req); err != nil {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
 		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 			return loginPageTmpl.Execute(buf, nil)
 		})
@@ -1018,29 +1046,125 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 			bodyText = mat.BodyText
 		}
 	}
-	bodyHTML, err := renderSafeMarkdown(bodyText)
-	if err != nil {
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
 	title := strings.TrimSpace(spec.Title)
 	if title == "" {
 		title = spec.Slug
 	}
+	renderBody := stripDuplicateLeadingH1(bodyText, title)
+	bodyHTML, err := renderSafeMarkdown(renderBody)
+	if err != nil {
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	csrf := ""
+	if res.Session != nil {
+		csrf = res.Session.CSRFToken
+	}
+	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specDetailPageTmpl.Execute(buf, specDetailPageView{
-			Slug:           spec.Slug,
-			Title:          title,
-			Status:         string(spec.Status),
-			Revision:       spec.Revision,
-			CurrentSHA256:  spec.CurrentSHA256,
-			ShortSHA:       shortSHA(spec.CurrentSHA256),
-			ApprovedBy:     spec.ApprovedBy,
-			ApprovedSHA256: spec.ApprovedSHA256,
-			UpdatedAt:      spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-			BodyHTML:       bodyHTML,
+			Slug:             spec.Slug,
+			Title:            title,
+			Status:           string(spec.Status),
+			Revision:         spec.Revision,
+			CurrentSHA256:    spec.CurrentSHA256,
+			ShortSHA:         shortSHA(spec.CurrentSHA256),
+			ApprovedBy:       spec.ApprovedBy,
+			ApprovedSHA256:   spec.ApprovedSHA256,
+			UpdatedAt:        spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			BodyHTML:         bodyHTML,
+			CanOpenDecision:  canOpenDecision,
+			OpenDecisionPath: "/s/" + url.PathEscape(spec.Slug) + "/open-decision",
+			CSRFToken:        csrf,
 		})
 	})
+}
+
+// stripDuplicateLeadingH1 убирает первый содержательный Markdown-блок H1 при рендеринге /s/{slug},
+// если его видимый текст совпадает с заголовком страницы (не изменяя исходный документ в хранилище).
+func stripDuplicateLeadingH1(body, title string) string {
+	want := strings.Join(strings.Fields(strings.TrimSpace(title)), " ")
+	if want == "" || strings.TrimSpace(body) == "" {
+		return body
+	}
+	work := strings.TrimPrefix(body, "\uFEFF")
+	work = strings.ReplaceAll(work, "\r\n", "\n")
+	src := []byte(work)
+	doc := safeMarkdown.Parser().Parse(text.NewReader(src))
+	first := doc.FirstChild()
+	if first == nil {
+		return body
+	}
+	h, ok := first.(*ast.Heading)
+	if !ok || h.Level != 1 {
+		return body
+	}
+	var textBuf strings.Builder
+	_ = ast.Walk(h, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch node := n.(type) {
+		case *ast.Text:
+			textBuf.Write(node.Segment.Value(src))
+			if node.SoftLineBreak() || node.HardLineBreak() {
+				textBuf.WriteByte(' ')
+			}
+		case *ast.String:
+			textBuf.Write(node.Value)
+		}
+		return ast.WalkContinue, nil
+	})
+	got := strings.Join(strings.Fields(strings.TrimSpace(textBuf.String())), " ")
+	if !strings.EqualFold(got, want) {
+		return body
+	}
+	lines := h.Lines()
+	if lines.Len() == 0 {
+		return body
+	}
+	end := lines.At(lines.Len() - 1).Stop
+	for end < len(src) && src[end] != '\n' {
+		end++
+	}
+	if end < len(src) && src[end] == '\n' {
+		end++
+	}
+	// Если это Setext-заголовок (Title\n===), пропускаем также строку подчеркивания ===.
+	if end < len(src) {
+		nextEnd := end
+		for nextEnd < len(src) && src[nextEnd] != '\n' {
+			nextEnd++
+		}
+		if isSetextH1Underline(string(src[end:nextEnd])) {
+			end = nextEnd
+			if end < len(src) && src[end] == '\n' {
+				end++
+			}
+		}
+	}
+	restLines := strings.Split(string(src[end:]), "\n")
+	for len(restLines) > 0 && strings.TrimSpace(restLines[0]) == "" {
+		restLines = restLines[1:]
+	}
+	return strings.Join(restLines, "\n")
+}
+
+func isSetextH1Underline(line string) bool {
+	trimmed := strings.TrimRight(line, " \t")
+	spaces := 0
+	for spaces < len(trimmed) && trimmed[spaces] == ' ' {
+		spaces++
+	}
+	if spaces > 3 || spaces >= len(trimmed) {
+		return false
+	}
+	for i := spaces; i < len(trimmed); i++ {
+		if trimmed[i] != '=' {
+			return false
+		}
+	}
+	return true
 }
 
 func nonEmptyPrefix(prefix, val string) string {

@@ -90,6 +90,7 @@ type ListTaskMessagesOutput struct {
 type GetInboxInput struct {
 	Scope  string `query:"scope"` // mine (default), waiting, all
 	TaskID string `query:"task_id"`
+	Q      string `query:"q"`
 	Limit  int    `query:"limit"`
 }
 
@@ -319,7 +320,7 @@ func recordWorkflowDecisionNote(ctx context.Context, repo store.Repository, task
 	if strings.TrimSpace(version) != "" {
 		fmt.Fprintf(&b, ", версия %s", strings.TrimSpace(version))
 	}
-	reviewLink := "/review/" + taskID
+	reviewLink := "/r/" + taskID
 	if sha := strings.TrimSpace(snapshotSHA); sha != "" {
 		reviewLink += "?snapshot=" + sha
 	}
@@ -549,15 +550,12 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 			}
 			return nil, huma.Error500InternalServerError("lookup task failed")
 		}
-		// Читаем буфер до 500 сообщений и применяем in.Limit ПОСЛЕ фильтрации по ACL,
-		// чтобы скрытые restricted-сообщения не обрезали видимые team-реплики.
-		fetchLimit := 500
-		if in.Limit > fetchLimit {
-			fetchLimit = in.Limit
-		}
 		msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{
-			TaskID: task.ID,
-			Limit:  fetchLimit,
+			TaskID:        task.ID,
+			ViewerActorID: actor.ID,
+			ViewerIsAdmin: actor.Role == contracts.RoleAdmin,
+			EnforceACL:    true,
+			Limit:         in.Limit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list task messages failed")
@@ -567,21 +565,15 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		reviewPath := ""
 		if wf.Pending != nil {
 			if preview, err := decisionBody(task.ID, wf); err == nil {
-				reviewPath = "/review/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+				reviewPath = "/r/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 			} else {
-				reviewPath = "/review/" + task.ID
+				reviewPath = "/r/" + task.ID
 			}
 		}
 
 		dtos := make([]TaskMessageDTO, 0, len(msgs))
 		for _, m := range msgs {
-			if !canAccessTaskMail(ctx, deps.Repo, actor, m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID, actionPageActorIDs(ctx, deps.Repo, m.ActionPageID)...) {
-				continue
-			}
 			dtos = append(dtos, toTaskMessageDTO(m, latestVer))
-		}
-		if in.Limit > 0 && len(dtos) > in.Limit {
-			dtos = dtos[len(dtos)-in.Limit:]
 		}
 		out := &ListTaskMessagesOutput{}
 		out.Body.TaskID = task.ID
@@ -596,14 +588,14 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		OperationID: "get-inbox",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/inbox",
-		Summary:     "Единый список входящих вопросов /p/{id}, согласований /review/{id} и тредов задач",
+		Summary:     "Единый список входящих вопросов /p/{id}, согласований /r/{id} и тредов задач",
 	}, func(ctx context.Context, in *GetInboxInput) (*GetInboxOutput, error) {
 		actor := actorFromCtx(ctx)
 		if actor == nil {
 			return nil, huma.Error401Unauthorized("unauthorized")
 		}
 		scope := normalizeInboxScope(in.Scope)
-		items, err := buildUnifiedInbox(ctx, deps.Repo, actor, scope, strings.TrimSpace(in.TaskID), in.Limit)
+		items, err := buildUnifiedInbox(ctx, deps.Repo, actor, scope, strings.TrimSpace(in.TaskID), strings.TrimSpace(in.Q), in.Limit)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("build inbox failed")
 		}
@@ -674,7 +666,10 @@ func normalizeInboxScope(raw string) string {
 	}
 }
 
-func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.Actor, scope, filterTaskID string, limit int) ([]InboxItem, error) {
+func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.Actor, scope, filterTaskID, query string, limit int) ([]InboxItem, error) {
+	if actor == nil || !actor.Active {
+		return []InboxItem{}, nil
+	}
 	if filterTaskID != "" {
 		parsed, err := uuid.Parse(filterTaskID)
 		if err != nil {
@@ -682,16 +677,56 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		}
 		filterTaskID = parsed.String()
 	}
+	query = strings.TrimSpace(query)
+	qLower := strings.ToLower(query)
 	if limit <= 0 {
 		limit = 100
 	}
 	if limit > 200 {
 		limit = 200
 	}
+	isAdmin := actor.Role == contracts.RoleAdmin
 
-	taskCache := make(map[string]*contracts.Task)
-	wfCache := make(map[string]store.Workflow)
-	pageCache := make(map[string]*store.ActionPage)
+	// 1. Загружаем задачи и пакетно workflows (без N+1 ReadWorkflow).
+	var tasks []contracts.Task
+	var err error
+	if filterTaskID != "" {
+		if t, gErr := repo.GetTask(ctx, filterTaskID); gErr == nil && t != nil {
+			tasks = []contracts.Task{*t}
+		} else if gErr != nil && !errors.Is(gErr, store.ErrNotFound) {
+			return nil, gErr
+		}
+	} else {
+		tasks, err = repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
+		if err != nil {
+			return nil, err
+		}
+		if query != "" {
+			if qTasks, qErr := repo.ListTasks(ctx, store.TaskFilter{Query: query, Limit: 200}); qErr == nil && len(qTasks) > 0 {
+				seenTask := make(map[string]struct{}, len(tasks))
+				for i := range tasks {
+					seenTask[tasks[i].ID] = struct{}{}
+				}
+				for _, qt := range qTasks {
+					if _, dup := seenTask[qt.ID]; !dup {
+						seenTask[qt.ID] = struct{}{}
+						tasks = append(tasks, qt)
+					}
+				}
+			}
+		}
+	}
+	taskCache := make(map[string]*contracts.Task, len(tasks))
+	taskIDs := make([]string, 0, len(tasks))
+	for i := range tasks {
+		t := tasks[i]
+		taskCache[t.ID] = &t
+		taskIDs = append(taskIDs, t.ID)
+	}
+	wfCache, wfErr := repo.ListWorkflows(ctx, taskIDs)
+	if wfErr != nil || wfCache == nil {
+		wfCache = make(map[string]store.Workflow)
+	}
 	getTask := func(id string) *contracts.Task {
 		if id == "" {
 			return nil
@@ -714,83 +749,32 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		wfCache[id] = wf
 		return wf
 	}
-	getPage := func(id string) *store.ActionPage {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			return nil
-		}
-		if p, ok := pageCache[id]; ok {
-			return p
-		}
-		p, err := repo.GetActionPage(ctx, id)
-		if err != nil {
-			pageCache[id] = nil
-			return nil
-		}
-		cp := p
-		pageCache[id] = &cp
-		return &cp
-	}
-	canAccessCached := func(audience, authorID, recipientID, taskID, actionPageID string) bool {
-		if actor == nil || !actor.Active {
-			return false
-		}
-		if actor.Role == contracts.RoleAdmin {
-			return true
-		}
-		aud := strings.TrimSpace(audience)
-		if aud == "" || aud == store.AudienceTeam {
-			return true
-		}
-		if actor.ID == strings.TrimSpace(authorID) || actor.ID == strings.TrimSpace(recipientID) {
-			return true
-		}
-		if p := getPage(actionPageID); p != nil {
-			if actor.ID == strings.TrimSpace(p.CreatedBy) || actor.ID == strings.TrimSpace(p.RecipientActorID) {
-				return true
-			}
-		}
-		if strings.TrimSpace(taskID) != "" {
-			if t := getTask(taskID); t != nil {
-				if actor.ID == strings.TrimSpace(t.CreatedBy) || actor.ID == strings.TrimSpace(t.AssigneeActorID) {
-					return true
-				}
-			}
-			wf := getWorkflow(taskID)
-			if wf.Pending != nil && actor.ID == strings.TrimSpace(wf.Pending.Reviewer) {
-				return true
-			}
-			for _, a := range wf.Assignments {
-				if actor.ID == strings.TrimSpace(a.Assignee) {
-					return true
-				}
-			}
-		}
-		return false
-	}
 
 	var items []InboxItem
 
-	// 1. Страницы действий /p/{id}: в scope=all показываем и открытые, и отвеченные (история/архив).
+	// 2. Страницы действий /p/{id}: ACL и поиск выполняются на уровне SQL/store ДО LIMIT.
 	pageStatus := store.ActionPageStatusOpen
 	if scope == "all" {
 		pageStatus = ""
 	}
 	pages, err := repo.ListActionPages(ctx, store.ActionPageFilter{
-		TaskID: filterTaskID,
-		Status: pageStatus,
-		Limit:  200,
+		TaskID:        filterTaskID,
+		Status:        pageStatus,
+		Query:         query,
+		ViewerActorID: actor.ID,
+		ViewerIsAdmin: isAdmin,
+		EnforceACL:    true,
+		Limit:         200,
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range pages {
-		cp := p
-		pageCache[p.ID] = &cp
-		if !canAccessCached(p.Audience, p.CreatedBy, p.RecipientActorID, p.TaskID, "") {
-			continue
-		}
-		if !matchesInboxScope(scope, actor.ID, p.CreatedBy, p.RecipientActorID) {
+		if p.Kind == store.ActionPageKindProposalApprove || p.Kind == store.ActionPageKindSpecApprove {
+			if !matchesDecisionPageInboxScope(scope, actor.ID, isAdmin, p.CreatedBy) {
+				continue
+			}
+		} else if !matchesInboxScope(scope, actor.ID, p.CreatedBy, p.RecipientActorID) {
 			continue
 		}
 		task := getTask(p.TaskID)
@@ -812,6 +796,10 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			}
 			respSummary = formatActionPageClosedSummary(p)
 		}
+		kind := p.Kind
+		if kind == "" || kind == store.ActionPageKindQuestion {
+			kind = p.Mode
+		}
 		items = append(items, InboxItem{
 			ItemType:         "action_page",
 			ID:               p.ID,
@@ -823,7 +811,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			AuthorActorID:    p.CreatedBy,
 			RecipientActorID: p.RecipientActorID,
 			Audience:         aud,
-			Kind:             p.Mode,
+			Kind:             kind,
 			RequirementRef:   p.RequirementRef,
 			VersionRef:       p.VersionRef,
 			LatestVersion:    latestVer,
@@ -834,31 +822,25 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		})
 	}
 
-	// 2. Ожидающие формальные решения /review/{task_id}.
-	var tasks []contracts.Task
-	if filterTaskID != "" {
-		if t, gErr := repo.GetTask(ctx, filterTaskID); gErr == nil && t != nil {
-			tasks = []contracts.Task{*t}
-		} else if gErr != nil && !errors.Is(gErr, store.ErrNotFound) {
-			return nil, gErr
-		}
-	} else {
-		tasks, err = repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
-		if err != nil {
-			return nil, err
-		}
-	}
+	// 3. Ожидающие формальные решения /r/{task_id} (из пакетного wfCache, без N+1).
 	for i := range tasks {
 		t := tasks[i]
-		taskCache[t.ID] = &t
-		wf := getWorkflow(t.ID)
+		wf := wfCache[t.ID]
 		if wf.Pending == nil {
 			continue
 		}
 		if !matchesInboxScope(scope, actor.ID, t.CreatedBy, wf.Pending.Reviewer) {
 			continue
 		}
-		reviewPath := "/review/" + t.ID
+		title := fmt.Sprintf("Согласование (%s): %s", wf.Pending.Action, t.Title)
+		if qLower != "" &&
+			!strings.Contains(strings.ToLower(title), qLower) &&
+			!strings.Contains(strings.ToLower(wf.Pending.Reason), qLower) &&
+			!strings.Contains(strings.ToLower(t.TicketKey), qLower) &&
+			!strings.Contains(strings.ToLower(t.Title), qLower) {
+			continue
+		}
+		reviewPath := "/r/" + t.ID
 		if preview, err := decisionBody(t.ID, wf); err == nil {
 			reviewPath += "?snapshot=" + store.HashBytes([]byte(preview))
 		}
@@ -868,7 +850,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			ID:               t.ID,
 			TaskID:           t.ID,
 			TaskLabel:        taskDisplayLabel(&t),
-			Title:            fmt.Sprintf("Согласование (%s): %s", wf.Pending.Action, t.Title),
+			Title:            title,
 			Subtitle:         wf.Pending.Reason,
 			URLPath:          reviewPath,
 			AuthorActorID:    t.CreatedBy,
@@ -883,10 +865,14 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		})
 	}
 
-	// 3. Активные треды task_messages (сгруппированные по task_id).
+	// 4. Активные треды task_messages: ACL и поиск q выполняются на уровне SQL/store ДО LIMIT.
 	msgs, err := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
-		TaskID: filterTaskID,
-		Limit:  500,
+		TaskID:        filterTaskID,
+		Query:         query,
+		ViewerActorID: actor.ID,
+		ViewerIsAdmin: isAdmin,
+		EnforceACL:    true,
+		Limit:         500,
 	})
 	if err != nil {
 		return nil, err
@@ -899,9 +885,6 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	}
 	threads := make(map[string]*threadAgg)
 	for _, m := range msgs {
-		if !canAccessCached(m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID, m.ActionPageID) {
-			continue
-		}
 		agg, ok := threads[m.TaskID]
 		if !ok {
 			agg = &threadAgg{taskID: m.TaskID, latest: m}
@@ -913,51 +896,106 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			agg.latest = m
 		}
 	}
+	selectNewest := func(candidates []store.TaskMessage) (store.TaskMessage, bool) {
+		if len(candidates) == 0 {
+			return store.TaskMessage{}, false
+		}
+		best := candidates[0]
+		for _, c := range candidates[1:] {
+			if c.CreatedAt.After(best.CreatedAt) || (c.CreatedAt.Equal(best.CreatedAt) && c.ID > best.ID) {
+				best = c
+			}
+		}
+		return best, true
+	}
 	for _, agg := range threads {
-		switch scope {
-		case "mine":
-			repliedParents := make(map[string]bool, len(agg.msgs))
+		scopeMsgs := agg.msgs
+		// Если активен поиск q, подгружаем полный видимый тред и объединяем с найденными сообщениями,
+		// чтобы старые совпадения за пределами 500 последних реплик не терялись, а сортировка и счетчик были точными.
+		if qLower != "" {
+			if fullThread, fErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+				TaskID:        agg.taskID,
+				ViewerActorID: actor.ID,
+				ViewerIsAdmin: isAdmin,
+				EnforceACL:    true,
+				Limit:         500,
+			}); fErr == nil && len(fullThread) > 0 {
+				merged := make([]store.TaskMessage, 0, len(fullThread)+len(agg.msgs))
+				seenMsg := make(map[string]struct{}, len(fullThread))
+				for _, fm := range fullThread {
+					seenMsg[fm.ID] = struct{}{}
+					merged = append(merged, fm)
+				}
+				for _, am := range agg.msgs {
+					if _, dup := seenMsg[am.ID]; !dup {
+						seenMsg[am.ID] = struct{}{}
+						merged = append(merged, am)
+					}
+				}
+				scopeMsgs = merged
+			}
+		}
+		fullLatest, _ := selectNewest(scopeMsgs)
+		repliedParents := make(map[string]bool, len(scopeMsgs))
+		for _, m := range scopeMsgs {
+			if m.ParentID != "" {
+				repliedParents[m.ParentID] = true
+			}
+		}
+
+		// Выбираем самую свежую реплику, непосредственно совпавшую с q в тексте/метаданных сообщения.
+		var textMatchedMsgs []store.TaskMessage
+		if qLower != "" {
 			for _, m := range agg.msgs {
-				if m.ParentID != "" {
-					repliedParents[m.ParentID] = true
+				if taskMessageMatchesText(m, qLower) {
+					textMatchedMsgs = append(textMatchedMsgs, m)
 				}
 			}
-			hasPendingForMe := false
-			for _, m := range agg.msgs {
+		}
+		newestTextMatch, hasTextMatch := selectNewest(textMatchedMsgs)
+
+		anchor := fullLatest
+		if hasTextMatch {
+			anchor = newestTextMatch
+		}
+		switch scope {
+		case "mine":
+			var mineCandidates []store.TaskMessage
+			for _, m := range scopeMsgs {
 				if m.Kind == store.TaskMessageKindDecisionNote {
 					continue
 				}
 				if m.RecipientActorID == actor.ID {
-					if m.ID == agg.latest.ID || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) && !repliedParents[m.ID]) {
-						hasPendingForMe = true
-						break
+					if m.ID == fullLatest.ID || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) && !repliedParents[m.ID]) {
+						mineCandidates = append(mineCandidates, m)
 					}
 				}
 			}
-			unaddressedOpen := agg.latest.RecipientActorID == "" && agg.latest.AuthorActorID != actor.ID &&
-				(agg.latest.Kind == store.TaskMessageKindQuestion || agg.latest.Kind == store.TaskMessageKindHandoff)
-			if !hasPendingForMe && !unaddressedOpen {
+			if fullLatest.RecipientActorID == "" && fullLatest.AuthorActorID != actor.ID &&
+				(fullLatest.Kind == store.TaskMessageKindQuestion || fullLatest.Kind == store.TaskMessageKindHandoff) {
+				mineCandidates = append(mineCandidates, fullLatest)
+			}
+			if len(mineCandidates) == 0 {
 				continue
 			}
-		case "waiting":
-			repliedParents := make(map[string]bool, len(agg.msgs))
-			for _, m := range agg.msgs {
-				if m.ParentID != "" {
-					repliedParents[m.ParentID] = true
-				}
+			if !hasTextMatch {
+				anchor, _ = selectNewest(mineCandidates)
 			}
-			hasUnansweredWait := false
-			for _, m := range agg.msgs {
+		case "waiting":
+			var waitCandidates []store.TaskMessage
+			for _, m := range scopeMsgs {
 				if (m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) &&
 					m.AuthorActorID == actor.ID &&
 					(m.RecipientActorID == "" || m.RecipientActorID != actor.ID) &&
 					!repliedParents[m.ID] {
-					hasUnansweredWait = true
-					break
+					waitCandidates = append(waitCandidates, m)
 				}
 			}
-			if !hasUnansweredWait {
+			if len(waitCandidates) == 0 {
 				continue
+			}
+			if !hasTextMatch {
+				anchor, _ = selectNewest(waitCandidates)
 			}
 		}
 		task := getTask(agg.taskID)
@@ -969,24 +1007,29 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		if title == "" {
 			title = "Тред " + shortSHA(agg.taskID)
 		}
+		updatedAt := fullLatest.CreatedAt
+		if updatedAt.IsZero() {
+			updatedAt = anchor.CreatedAt
+		}
 		items = append(items, InboxItem{
 			ItemType:         "thread",
-			ID:               agg.latest.ID,
+			ID:               anchor.ID,
 			TaskID:           agg.taskID,
 			TaskLabel:        taskDisplayLabel(task),
 			Title:            title,
-			URLPath:          fmt.Sprintf("/t/%s#msg-%s", agg.taskID, agg.latest.ID),
-			AuthorActorID:    agg.latest.AuthorActorID,
-			RecipientActorID: agg.latest.RecipientActorID,
-			Audience:         agg.latest.Audience,
-			Kind:             agg.latest.Kind,
-			RequirementRef:   agg.latest.RequirementRef,
-			VersionRef:       agg.latest.VersionRef,
+			Subtitle:         truncateSnippet(anchor.BodyMarkdown, 140),
+			URLPath:          fmt.Sprintf("/t/%s#msg-%s", agg.taskID, anchor.ID),
+			AuthorActorID:    anchor.AuthorActorID,
+			RecipientActorID: anchor.RecipientActorID,
+			Audience:         anchor.Audience,
+			Kind:             anchor.Kind,
+			RequirementRef:   anchor.RequirementRef,
+			VersionRef:       anchor.VersionRef,
 			LatestVersion:    latestVer,
-			StaleVersion:     isStaleVersionRef(agg.latest.VersionRef, latestVer),
-			MessageCount:     agg.count,
+			StaleVersion:     isStaleVersionRef(anchor.VersionRef, latestVer),
+			MessageCount:     len(scopeMsgs),
 			Status:           "active",
-			UpdatedAt:        agg.latest.CreatedAt,
+			UpdatedAt:        updatedAt,
 		})
 	}
 
@@ -1064,4 +1107,26 @@ func matchesInboxScope(scope, actorID, authorID, recipientID string) bool {
 	default:
 		return true
 	}
+}
+
+func matchesDecisionPageInboxScope(scope, actorID string, isAdmin bool, createdBy string) bool {
+	switch scope {
+	case "mine":
+		return isAdmin
+	case "waiting":
+		return !isAdmin && createdBy == actorID
+	default:
+		return true
+	}
+}
+
+func taskMessageMatchesText(m store.TaskMessage, qLower string) bool {
+	if qLower == "" {
+		return false
+	}
+	return strings.Contains(strings.ToLower(m.BodyMarkdown), qLower) ||
+		strings.Contains(strings.ToLower(m.RequirementRef), qLower) ||
+		strings.Contains(strings.ToLower(m.VersionRef), qLower) ||
+		strings.Contains(strings.ToLower(m.AuthorActorID), qLower) ||
+		strings.Contains(strings.ToLower(m.RecipientActorID), qLower)
 }

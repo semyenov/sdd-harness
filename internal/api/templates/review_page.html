@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — Согласование</title>
+  <style>{{baseCSS}}</style>
+</head>
+<body>
+  <main class="tg-article">
+    {{topNav ""}}
+    <div class="tg-kicker">
+      <span class="tg-pill">{{.StatusBadge}}</span>
+      {{if .Revision}}<span class="tg-pill">Ревизия {{.Revision}}</span>{{end}}
+      {{if .ReviewerName}}<span>Принимающий: {{.ReviewerName}}</span>{{end}}
+    </div>
+    <h1 class="tg-title">{{.Title}}</h1>
+    {{if .Description}}<p class="tg-subtitle">{{.Description}}</p>{{end}}
+
+    {{if .ErrorMessage}}
+    <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
+    {{end}}
+
+    {{if .ClosedReceipt}}
+    <div class="tg-banner" role="status">{{.ClosedReceipt}}</div>
+    {{end}}
+
+    {{if .ClosedNotice}}
+    <div class="tg-banner warn">{{.ClosedNotice}}</div>
+    {{end}}
+
+    {{if .ActionLabel}}
+    <section class="tg-section">
+      <h2 class="tg-section-title">Предмет решения: {{.ActionLabel}}</h2>
+      {{if .EffectText}}<p>{{.EffectText}}</p>{{end}}
+      {{if .Requirements}}
+      <ul class="tg-req-list">
+        {{range .Requirements}}
+        <li class="tg-req-item">
+          <div class="tg-req-key">{{.Key}} · {{.Status}}{{if .Editorial}} · редакторская правка{{end}}</div>
+          <div>{{.Text}}</div>
+          {{if .Prev}}<div style="margin-top:6px;font-size:13px;color:var(--muted)">Ранее: {{.Prev}}</div>{{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+      {{if .HasSpec}}
+      <div class="tg-section">
+        <h3 class="tg-section-title">Открытые вопросы</h3>
+        {{if .Questions}}
+        <ul class="tg-req-list">
+          {{range .Questions}}
+          <li class="tg-req-item">
+            <div>{{.Text}}</div>
+            <div class="tg-req-key" style="margin-top:4px">{{.Requirements}} · {{.StatusText}}</div>
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <p style="color:var(--muted);font-size:14px">В этой версии вопросы не записаны.</p>
+        {{end}}
+      </div>
+      <div class="tg-section">
+        <h3 class="tg-section-title">Основание решения (источники)</h3>
+        {{if .Sources}}
+        <ul class="tg-sources">
+          {{range .Sources}}
+          <li class="tg-source">
+            <code>{{.MaterialID}}</code>
+            <div><span class="tg-pill">{{.Status}}</span> <code>{{.Version}}</code></div>
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <p style="color:var(--muted);font-size:14px">К этой версии не приложены источники. Происхождение правила не подтверждено.</p>
+        {{end}}
+      </div>
+      {{end}}
+      {{if .AssignmentID}}
+      <div class="tg-req-item">
+        <div class="tg-req-key">Поручение {{.AssignmentID}}{{if .AssignmentAssignee}} · Исполнитель: {{.AssignmentAssignee}}{{end}}{{if .SubmissionID}} · Сдача {{.SubmissionID}}{{end}}</div>
+        {{if .AssignmentReqs}}<div style="font-size:13px;color:var(--muted);margin-bottom:6px">Требования: {{.AssignmentReqs}}</div>{{end}}
+        {{if .AssignmentOutcome}}<div><strong>Ожидаемый результат:</strong> {{.AssignmentOutcome}}</div>{{end}}
+        {{if .AssignmentCrit}}<div><strong>Критерий приемки:</strong> {{.AssignmentCrit}}</div>{{end}}
+        {{if .SubmissionResult}}<div style="margin-top:6px"><strong>Сдано:</strong> {{.SubmissionResult}}</div>{{end}}
+        {{if .SubmissionActor}}<div style="font-size:13px;color:var(--muted)">Автор сдачи: {{.SubmissionActor}}</div>{{end}}
+        {{if .SubmissionCoverage}}<div style="font-size:13px;color:var(--muted)">Проверенные редакции: {{.SubmissionCoverage}}</div>{{end}}
+        {{if .SubmissionCheck}}<div style="margin-top:6px"><strong>Проверка:</strong> {{.SubmissionCheck}}</div>{{end}}
+        {{if .ReturnReason}}<div style="margin-top:6px"><strong>Причина возврата:</strong> {{.ReturnReason}}</div>{{end}}
+      </div>
+      {{end}}
+    </section>
+    {{end}}
+
+    {{if .CanSign}}
+    <section class="tg-section" id="sign-section">
+      <div id="key-reg-box" class="tg-banner warn" style="display:none"></div>
+      <div id="sign-error" class="tg-banner error" style="display:none" role="alert"></div>
+      <div id="sign-receipt" class="tg-banner" style="display:none" role="status"></div>
+      <button id="confirm-btn" class="tg-btn" type="button" disabled>Проверка ключа браузера…</button>
+    </section>
+    {{end}}
+
+    {{if .RawSnapshotText}}
+    <details class="tg-details">
+      <summary>Данные снимка версии</summary>
+      {{if .VersionSHA}}<p>Версия: <code>{{.VersionSHA}}</code></p>{{end}}
+      <pre>{{.RawSnapshotText}}</pre>
+    </details>
+    {{end}}
+
+    <footer class="tg-footer">
+      Снимок решения: <code>{{.Snapshot}}</code>
+    </footer>
+  </main>
+
+  {{if .CanSign}}
+  <script>
+    (function() {
+      const taskID = {{.TaskID}};
+      const snapshot = {{.Snapshot}};
+      const actorID = {{.ReviewerID}};
+      const expectedPub = {{.ReviewerPublicKey}};
+      const csrfToken = {{.CSRFToken}};
+      const utf8 = new TextEncoder();
+
+      const btn = document.getElementById("confirm-btn");
+      const regBox = document.getElementById("key-reg-box");
+      const errBox = document.getElementById("sign-error");
+      const receiptBox = document.getElementById("sign-receipt");
+
+      function asBase64(bytes) {
+        return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+      }
+      async function reviewerKey(actor) {
+        const db = await new Promise((resolve, reject) => {
+          const req = indexedDB.open("sdd-reviewer-keys", 1);
+          req.onupgradeneeded = () => req.result.createObjectStore("keys");
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        try {
+          const existing = await new Promise((resolve, reject) => {
+            const req = db.transaction("keys").objectStore("keys").get(actor);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          if (existing) return existing;
+          const candidate = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction("keys", "readwrite");
+            const st = tx.objectStore("keys");
+            const req = st.get(actor);
+            let pair = candidate;
+            req.onsuccess = () => {
+              if (req.result) pair = req.result;
+              else st.add(candidate, actor);
+            };
+            tx.oncomplete = () => resolve(pair);
+            tx.onabort = () => reject(tx.error || new Error("Не удалось сохранить ключ браузера"));
+          });
+        } finally {
+          db.close();
+        }
+      }
+
+      let activePrivateKey = null;
+      (async () => {
+        try {
+          const pair = await reviewerKey(actorID);
+          const pub = asBase64(await crypto.subtle.exportKey("raw", pair.publicKey));
+          if (pub !== expectedPub) {
+            btn.style.display = "none";
+            regBox.textContent = "Для первого подтверждения администратор должен привязать открытый ключ этого браузера к учетной записи " + actorID + ". Открытый ключ: " + pub;
+            regBox.style.display = "block";
+            return;
+          }
+          activePrivateKey = pair.privateKey;
+          btn.textContent = "Подтвердить показанное решение";
+          btn.disabled = false;
+        } catch (e) {
+          btn.style.display = "none";
+          errBox.textContent = e instanceof Error ? e.message : "Ошибка инициализации ключа браузера.";
+          errBox.style.display = "block";
+        }
+      })();
+
+      btn.addEventListener("click", async () => {
+        if (!activePrivateKey) return;
+        btn.disabled = true;
+        errBox.style.display = "none";
+        try {
+          const message = utf8.encode(["sdd-harness/chat-confirmation/v1", taskID, snapshot].join("\n"));
+          const sig = await crypto.subtle.sign("Ed25519", activePrivateKey, message);
+          const res = await fetch("/api/v1/tasks/" + encodeURIComponent(taskID) + "/workflow/decision/confirm", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrfToken,
+            },
+            body: JSON.stringify({ snapshot, signature: asBase64(sig) }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.detail || "Не удалось записать решение.");
+          }
+          btn.style.display = "none";
+          receiptBox.textContent = "Решение записано. Ревизия " + data.revision + ". Можно вернуться в чат.";
+          receiptBox.style.display = "block";
+        } catch (e) {
+          errBox.textContent = e instanceof Error ? e.message : "Не удалось записать решение.";
+          errBox.style.display = "block";
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>
+  {{end}}
+</body>
+</html>

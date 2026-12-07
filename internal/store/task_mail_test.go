@@ -152,8 +152,9 @@ func TestTaskMailStoreIdempotencyQuotaDedupAndTransactionalResponse(t *testing.T
 		t.Fatalf("different creator must NOT deduplicate into dev-1 restricted page %s, got id=%s created=%v err=%v", p1.ID, p2Other.ID, createdOther, err)
 	}
 
-	// 4. Транзакционный RecordActionPageResponseTx атомарно обновляет страницу, добавляет reply в task_messages и пишет SSE event.
+	// 4. Транзакционный RecordActionPageResponseTx атомарно обновляет страницу и пишет SSE event (без эхо-дубля в task_messages).
 	eventsBefore, _ := st.ListEventsSince(ctx, 0, 100)
+	msgsBefore, _ := st.ListTaskMessages(ctx, store.TaskMessageFilter{TaskID: task.ID, Limit: 50})
 	respEv := contracts.Event{
 		Kind:     contracts.EventActionPageResponded,
 		EntityID: p1.ID,
@@ -166,8 +167,12 @@ func TestTaskMailStoreIdempotencyQuotaDedupAndTransactionalResponse(t *testing.T
 		SelectedIDs: []string{"a"},
 		Comment:     "Ок, берем A",
 	}, &respEv)
-	if err != nil || updated.Status != store.ActionPageStatusAnswered || replyMsg == nil || replyMsg.ActionPageID != p1.ID {
+	if err != nil || updated.Status != store.ActionPageStatusAnswered || replyMsg != nil {
 		t.Fatalf("RecordActionPageResponseTx failed: updated=%+v reply=%+v err=%v", updated, replyMsg, err)
+	}
+	msgsAfter, _ := st.ListTaskMessages(ctx, store.TaskMessageFilter{TaskID: task.ID, Limit: 50})
+	if len(msgsAfter) != len(msgsBefore) {
+		t.Fatalf("expected no echo row in task_messages after ActionPage response, before=%d after=%d", len(msgsBefore), len(msgsAfter))
 	}
 	eventsAfter, _ := st.ListEventsSince(ctx, 0, 100)
 	if len(eventsAfter) != len(eventsBefore)+1 {

@@ -830,7 +830,11 @@ func RemoveWorktree(ctx context.Context, repoDir, targetPath string, forceDirty 
 	if err != nil {
 		return err
 	}
-	targetClean := canonicalPath(targetPath)
+	targetAbs := strings.TrimSpace(targetPath)
+	if !filepath.IsAbs(targetAbs) && strings.TrimSpace(repoDir) != "" {
+		targetAbs = filepath.Join(repoDir, targetAbs)
+	}
+	targetClean := canonicalPath(targetAbs)
 	var matched *WorktreeInfo
 	for i := range worktrees {
 		if canonicalPath(worktrees[i].Path) == targetClean {
@@ -842,7 +846,7 @@ func RemoveWorktree(ctx context.Context, repoDir, targetPath string, forceDirty 
 		return ErrMainWorktree
 	}
 	if !forceDirty {
-		if files, err := GitStatus(ctx, targetPath); err == nil && len(files) > 0 {
+		if files, err := GitStatus(ctx, targetClean); err == nil && len(files) > 0 {
 			return fmt.Errorf("%w (%d modified/untracked files)", ErrWorktreeDirty, len(files))
 		}
 	}
@@ -850,9 +854,24 @@ func RemoveWorktree(ctx context.Context, repoDir, targetPath string, forceDirty 
 	if forceDirty {
 		args = append(args, "--force")
 	}
-	args = append(args, targetPath)
+	args = append(args, targetClean)
 	if _, stderr, err := runGit(ctx, repoDir, args...); err != nil {
 		return fmt.Errorf("git worktree remove: %w: %s", err, strings.TrimSpace(stderr))
+	}
+	// После git worktree remove в каталоге могут остаться только gitignored-артефакты (.ctx/.context/.DS_Store).
+	// Удаляем остаток, чтобы в .worktrees/ не копились пустые оболочки.
+	if entries, rErr := os.ReadDir(targetClean); rErr == nil {
+		onlyHarnessJunk := true
+		for _, e := range entries {
+			switch e.Name() {
+			case harness.StateDirName, harness.LegacyStateDirName, ".DS_Store":
+			default:
+				onlyHarnessJunk = false
+			}
+		}
+		if onlyHarnessJunk {
+			_ = os.RemoveAll(targetClean)
+		}
 	}
 	return nil
 }

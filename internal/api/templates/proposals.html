@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Предложения — SDD Harness</title>
+  <style>{{baseCSS}}</style>
+</head>
+<body>
+  <main class="tg-article">
+    {{topNav "proposals"}}
+    <div class="tg-kicker">
+      <span class="tg-pill tg-pill-accent">Предложения</span>
+      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+    </div>
+    <h1 class="tg-title">Командные предложения и решения</h1>
+    <p class="tg-subtitle">Очередь предложений для публикации в общую базу команды через единый Decision UI (/p).</p>
+
+    {{if not .Items}}
+    <div class="tg-banner neutral">Предложений пока нет.</div>
+    {{else}}
+    <ul class="tg-mail-list">
+      {{range .Items}}
+      <li class="tg-mail-item">
+        <div class="tg-mail-meta" style="margin-bottom:6px">
+          <span class="tg-pill tg-pill-accent">{{.Kind}}</span>
+          <span class="tg-pill {{if eq .Status "approved"}}tg-pill-ok{{else if .IsPending}}tg-pill-warn{{end}}">{{.Status}}</span>
+          <code>{{.ShortSHA}}</code>
+        </div>
+        <div style="font-size:17px;font-weight:650;margin-bottom:6px">{{.Title}}</div>
+        {{if .Snippet}}<div style="font-size:14px;color:var(--muted);margin-bottom:8px">{{.Snippet}}</div>{{end}}
+        <div class="tg-mail-meta">
+          <span>Автор: {{.AuthorActorID}}</span>
+          {{if .ReviewedBy}}<span>Ревьюер: {{.ReviewedBy}}</span>{{end}}
+          <span>{{.CreatedAt}}</span>
+        </div>
+        {{if .IsPending}}
+        <div class="tg-task-links">
+          {{if .DecisionPagePath}}
+          <a href="{{.DecisionPagePath}}">Открыть страницу согласования (/p) &rarr;</a>
+          {{else if $.CanOpen}}
+          <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            <button class="tg-btn secondary" type="submit">Открыть согласование (/p)</button>
+          </form>
+          {{end}}
+        </div>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </main>
+</body>
+</html>

@@ -124,6 +124,7 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		recipient = strings.TrimSpace(recipient)
 		if createdBy == "" && recipient == "" {
 			d.engine.BroadcastNotice(ev.Seq, formatActionPageNotice(ev))
+			d.dispatchWake(nil, "", ev)
 			return nil
 		}
 		responder, _ := ev.Payload["actor_id"].(string)
@@ -139,6 +140,7 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		}
 		if len(targets) > 0 {
 			d.engine.BroadcastNoticeForActors(ev.Seq, formatActionPageNotice(ev), targets...)
+			d.dispatchWake(targets, "", ev)
 		}
 		return nil
 	case contracts.EventTaskMessagePosted:
@@ -164,25 +166,33 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 				}
 				if len(targets) > 0 {
 					d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), targets...)
+					d.dispatchWake(targets, author, ev)
 				}
 				return nil
 			}
 			d.engine.BroadcastNoticeExcludingActors(ev.Seq, formatTaskMessageNotice(ev), author)
+			d.dispatchWake(nil, author, ev)
 			return nil
 		}
 		if recipient == author {
 			return nil
 		}
 		d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), recipient)
+		d.dispatchWake([]string{recipient}, author, ev)
 		return nil
 	case contracts.EventWorkflowDecisionRecorded:
 		d.engine.BroadcastNotice(ev.Seq, formatWorkflowDecisionNotice(ev))
+		d.dispatchWake(nil, "", ev)
 		return nil
 	case contracts.EventSpecUpdated, contracts.EventContextUpdated:
 	default:
 		return nil
 	}
 	for _, sess := range d.engine.SessionsSnapshot() {
+		if !isActiveWorktreeDir(sess.WorktreeRoot) {
+			d.engine.EvictSession(sess.WorktreeRoot)
+			continue
+		}
 		drifted := false
 		if ev.Kind == contracts.EventSpecUpdated && sess.SpecSlug != "" {
 			if slug, ok := ev.Payload["slug"].(string); ok && slug == sess.SpecSlug {
@@ -224,6 +234,46 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		d.engine.MarkContextDelta(sess.WorktreeRoot, ev.Seq, ev.Summary, drifted)
 	}
 	return nil
+}
+
+func (d *Daemon) dispatchWake(actorIDs []string, excludeActorID string, ev contracts.Event) {
+	d.mu.Lock()
+	wr := d.wakeRouter
+	d.mu.Unlock()
+	if wr == nil || d.engine == nil {
+		return
+	}
+	taskID, _ := ev.Payload["task_id"].(string)
+	targets := d.engine.FindWakeTargets(actorIDs, excludeActorID, taskID)
+	if len(targets) == 0 {
+		return
+	}
+	wr.Dispatch(targets, buildWakeSignal(ev))
+}
+
+// SetWakeRouter позволяет подменить WakeRouter в тестах.
+func (d *Daemon) SetWakeRouter(r *WakeRouter) {
+	d.mu.Lock()
+	d.wakeRouter = r
+	d.mu.Unlock()
+}
+
+func isActiveWorktreeDir(root string) bool {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return false
+	}
+	info, err := os.Stat(root)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	// Для связанных каталогов под .worktrees/ требуем живой .git,
+	// чтобы удаленный worktree с остаточным .ctx/ не считался активным и не воскрешался.
+	if filepath.Base(filepath.Dir(root)) == ".worktrees" {
+		_, err := os.Stat(filepath.Join(root, ".git"))
+		return err == nil
+	}
+	return true
 }
 
 func sanitizeNoticeToken(s string, maxRunes int) string {

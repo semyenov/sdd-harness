@@ -60,6 +60,10 @@ type TaskMessageFilter struct {
 	RecipientActorID string
 	AuthorActorID    string
 	Kind             string
+	Query            string
+	ViewerActorID    string
+	ViewerIsAdmin    bool
+	EnforceACL       bool
 	Limit            int
 }
 
@@ -190,59 +194,4 @@ func (m TaskMessage) ComputeContentSHA256() string {
 	raw, _ := json.Marshal(snap)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
-}
-
-func buildActionPageReplyMessage(page ActionPage, resp ActionPageResponse) TaskMessage {
-	labelByID := make(map[string]string, len(page.Options))
-	for _, opt := range page.Options {
-		if lbl := strings.TrimSpace(opt.Label); lbl != "" {
-			labelByID[opt.ID] = lbl
-		}
-	}
-	selected := make([]string, 0, len(resp.SelectedIDs))
-	for _, rawID := range resp.SelectedIDs {
-		id := strings.TrimSpace(rawID)
-		if id == "" {
-			continue
-		}
-		if lbl, ok := labelByID[id]; ok {
-			selected = append(selected, lbl)
-		} else {
-			selected = append(selected, id)
-		}
-	}
-
-	var b strings.Builder
-	b.WriteString("Ответ по странице «")
-	b.WriteString(page.Title)
-	b.WriteString("»: выбрано «")
-	b.WriteString(strings.Join(selected, ", "))
-	b.WriteString("»")
-	if strings.TrimSpace(resp.Comment) != "" {
-		b.WriteString("\n\n")
-		b.WriteString(strings.TrimSpace(resp.Comment))
-	}
-	recipient := page.CreatedBy
-	if recipient == resp.ActorID {
-		recipient = ""
-	}
-	msg := TaskMessage{
-		ID:               uuid.NewString(),
-		TaskID:           page.TaskID,
-		ParentID:         page.ParentMessageID,
-		AuthorActorID:    resp.ActorID,
-		AuthorKind:       TaskMessageAuthorHuman,
-		RecipientActorID: recipient,
-		Audience:         page.Audience,
-		Kind:             TaskMessageKindReply,
-		RequirementRef:   page.RequirementRef,
-		VersionRef:       page.VersionRef,
-		Capability:       page.Capability,
-		ActionPageID:     page.ID,
-		BodyMarkdown:     b.String(),
-		CreatedAt:        resp.RespondedAt,
-	}
-	_ = msg.Normalize()
-	msg.ContentSHA256 = msg.ComputeContentSHA256()
-	return msg
 }

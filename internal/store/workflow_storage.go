@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jackc/pgx/v5"
 	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 var ErrWorkflowAuthority = errors.New("action requires the assigned actor or verified operator decision")
@@ -63,6 +65,27 @@ func (m *MemoryStore) ReadWorkflow(ctx context.Context, id string) (Workflow, er
 	}
 	return decodeWorkflow(m.workflows[id])
 }
+func (m *MemoryStore) ListWorkflows(_ context.Context, taskIDs []string) (map[string]Workflow, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make(map[string]Workflow, len(taskIDs))
+	for _, rawID := range taskIDs {
+		parsed, err := uuid.Parse(strings.TrimSpace(rawID))
+		if err != nil {
+			continue
+		}
+		id := parsed.String()
+		if _, ok := m.tasks[id]; !ok {
+			continue
+		}
+		w, err := decodeWorkflow(m.workflows[id])
+		if err != nil {
+			return nil, err
+		}
+		out[id] = w
+	}
+	return out, nil
+}
 func (m *MemoryStore) WriteWorkflow(ctx context.Context, id, actor string, c WorkflowCommand, human bool) (WorkflowReceipt, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -86,6 +109,44 @@ func (s *PGStore) ReadWorkflow(ctx context.Context, id string) (Workflow, error)
 		return Workflow{}, missing(err)
 	}
 	return decodeWorkflow(raw)
+}
+func (s *PGStore) ListWorkflows(ctx context.Context, taskIDs []string) (map[string]Workflow, error) {
+	out := make(map[string]Workflow, len(taskIDs))
+	validIDs := make([]string, 0, len(taskIDs))
+	seen := make(map[string]struct{}, len(taskIDs))
+	for _, rawID := range taskIDs {
+		parsed, err := uuid.Parse(strings.TrimSpace(rawID))
+		if err != nil {
+			continue
+		}
+		id := parsed.String()
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		validIDs = append(validIDs, id)
+	}
+	if len(validIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, "SELECT t.id::text, w.record FROM tasks t LEFT JOIN task_workflows w ON w.task_id=t.id WHERE t.id = ANY($1::uuid[])", validIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tid string
+		var raw []byte
+		if err := rows.Scan(&tid, &raw); err != nil {
+			return nil, err
+		}
+		w, err := decodeWorkflow(raw)
+		if err != nil {
+			return nil, err
+		}
+		out[tid] = w
+	}
+	return out, rows.Err()
 }
 func (s *PGStore) WriteWorkflow(ctx context.Context, id, actor string, c WorkflowCommand, human bool) (WorkflowReceipt, error) {
 	tx, err := s.pool.Begin(ctx)

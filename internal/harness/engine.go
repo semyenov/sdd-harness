@@ -49,6 +49,10 @@ type SessionBinding struct {
 	TargetRepoPath         string             `json:"target_repo_path,omitempty"`
 	AgentConversationID    string             `json:"agent_conversation_id,omitempty"`
 	AgentConversationOwner string             `json:"agent_conversation_owner,omitempty"`
+	LastAgentKind          hookwire.AgentKind `json:"-"`
+	LastHookSessionID      string             `json:"-"`
+	IsBusy                 bool               `json:"-"`
+	LastActiveAt           time.Time          `json:"-"`
 	LastGuidedFingerprint  string             `json:"-"`
 	HubChecked             bool               `json:"-"`
 	LastHubSpecs           map[string]string  `json:"-"`
@@ -311,10 +315,39 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	if (req.Event == hookwire.EventSessionStart || req.Event == hookwire.EventBeforeTurn || req.Event == hookwire.EventStop) &&
 		sessSpecSlug == "" && (sessPhase == contracts.PhaseSpec || !HasSessionFile(sessWorktreeRoot)) {
 		if nested := findSingleActiveNestedWorktree(sessWorktreeRoot); nested != "" {
-			sess = e.resolveSession(nested, req.SessionID)
+			if attached, ok := e.tryAttachNestedWorktree(nested, req.Agent, req.SessionID, req.Event); ok {
+				sess = attached
+			}
 		}
 	}
 	e.mu.Lock()
+	incomingHookSession := strings.TrimSpace(req.SessionID)
+	isOwnerEvent := req.Event == hookwire.EventSessionStart || req.Event == hookwire.EventBeforeTurn
+	matchesOwner := (sess.LastAgentKind == "" || req.Agent == "" || sess.LastAgentKind == req.Agent) &&
+		(strings.TrimSpace(sess.LastHookSessionID) == "" || incomingHookSession == "" || strings.TrimSpace(sess.LastHookSessionID) == incomingHookSession)
+	if isOwnerEvent {
+		if req.Agent != "" {
+			sess.LastAgentKind = req.Agent
+		}
+		if incomingHookSession != "" {
+			sess.LastHookSessionID = incomingHookSession
+		}
+		sess.LastActiveAt = time.Now().UTC()
+	} else if matchesOwner {
+		sess.LastActiveAt = time.Now().UTC()
+	}
+	switch req.Event {
+	case hookwire.EventBeforeTurn:
+		sess.IsBusy = true
+	case hookwire.EventPreTool:
+		if matchesOwner {
+			sess.IsBusy = true
+		}
+	case hookwire.EventStop:
+		if matchesOwner {
+			sess.IsBusy = false
+		}
+	}
 	sessID := sess.SessionID
 	sessActorID := sess.ActorID
 	sessPhase = sess.Phase
@@ -1421,6 +1454,158 @@ func refreshSessionFromDisk(s *SessionBinding) {
 		s.MaxStopRetries = loaded.MaxStopRetries
 	}
 	s.TaskID = loaded.TaskID
+	if loaded.AgentConversationID != "" {
+		s.AgentConversationID = loaded.AgentConversationID
+	}
+	if loaded.AgentConversationOwner != "" {
+		s.AgentConversationOwner = loaded.AgentConversationOwner
+	}
+}
+
+// EvictSession удаляет кэшированную сессию удаленного worktree из памяти Engine.
+func (e *Engine) EvictSession(worktreeRoot string) {
+	key := canonicalDir(worktreeRoot)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.sessions, key)
+}
+
+// tryAttachNestedWorktree атомарно проверяет владельца вложенного worktree (в памяти и в .ctx/session.json)
+// и привязывает текущую сессию, предотвращая перехват активного worktree другим параллельным агентом.
+func (e *Engine) tryAttachNestedWorktree(nestedRoot string, agent hookwire.AgentKind, hookSessionID string, ev hookwire.EventKind) (*SessionBinding, bool) {
+	key := canonicalDir(nestedRoot)
+	incoming := strings.TrimSpace(hookSessionID)
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	existing, ok := e.sessions[key]
+	if !ok || existing == nil {
+		loaded, loadedOK := loadSessionFile(key)
+		if !loadedOK {
+			return nil, false
+		}
+		loaded.WorktreeRoot = key
+		if loaded.MaxStopRetries <= 0 {
+			loaded.MaxStopRetries = defaultMaxStopRetries
+		}
+		if isPlaceholderActorID(loaded.ActorID) && e.defaultActorID != "" {
+			loaded.ActorID = e.defaultActorID
+		}
+		existing = loaded
+		e.sessions[key] = existing
+	} else {
+		refreshSessionFromDisk(existing)
+		if isPlaceholderActorID(existing.ActorID) && e.defaultActorID != "" {
+			existing.ActorID = e.defaultActorID
+		}
+	}
+
+	ownerAgent := existing.LastAgentKind
+	if ownerAgent == "" && strings.TrimSpace(existing.AgentConversationOwner) != "" {
+		ownerAgent = hookwire.AgentKind(strings.TrimSpace(existing.AgentConversationOwner))
+	}
+	ownerSession := strings.TrimSpace(existing.LastHookSessionID)
+	if ownerSession == "" {
+		ownerSession = strings.TrimSpace(existing.AgentConversationID)
+	}
+
+	if ownerAgent != "" {
+		if agent == "" || ownerAgent != agent {
+			return nil, false
+		}
+		if ownerSession != "" {
+			if incoming == "" {
+				return nil, false
+			}
+			if ownerSession != incoming {
+				staleIdle := !existing.IsBusy && !existing.LastActiveAt.IsZero() && time.Since(existing.LastActiveAt) > 30*time.Minute
+				if !staleIdle {
+					return nil, false
+				}
+			}
+		}
+	}
+
+	if ev == hookwire.EventSessionStart || ev == hookwire.EventBeforeTurn {
+		if agent != "" {
+			existing.LastAgentKind = agent
+		}
+		if incoming != "" {
+			existing.LastHookSessionID = incoming
+		}
+		existing.LastActiveAt = time.Now().UTC()
+	}
+	return existing, true
+}
+
+// FindWakeTargets возвращает активные агентские сессии, которым адресовано событие пробуждения.
+func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID string) []WakeTarget {
+	allow := make(map[string]struct{}, len(actorIDs))
+	for _, a := range actorIDs {
+		if trimmed := strings.TrimSpace(a); trimmed != "" {
+			allow[trimmed] = struct{}{}
+		}
+	}
+	exclude := strings.TrimSpace(excludeActorID)
+	wantTask := strings.TrimSpace(taskID)
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var exactTask []WakeTarget
+	var fallbackMatches []WakeTarget
+	for key, s := range e.sessions {
+		if s == nil {
+			continue
+		}
+		if !isActiveWorktreeDir(s.WorktreeRoot) {
+			delete(e.sessions, key)
+			continue
+		}
+		actor := strings.TrimSpace(s.ActorID)
+		if exclude != "" && actor == exclude {
+			continue
+		}
+		if len(allow) > 0 {
+			if _, ok := allow[actor]; !ok {
+				continue
+			}
+		}
+		agentKind := s.LastAgentKind
+		convID := strings.TrimSpace(s.AgentConversationID)
+		if agentKind == "" && strings.EqualFold(strings.TrimSpace(s.AgentConversationOwner), string(hookwire.AgentAgy)) && convID != "" {
+			agentKind = hookwire.AgentAgy
+		}
+		if convID == "" && agentKind == hookwire.AgentAgy {
+			convID = strings.TrimSpace(s.LastHookSessionID)
+		}
+		sessionID := strings.TrimSpace(s.LastHookSessionID)
+		if agentKind == "" && convID == "" {
+			continue
+		}
+		tgt := WakeTarget{
+			WorktreeRoot:   s.WorktreeRoot,
+			ActorID:        actor,
+			TaskID:         strings.TrimSpace(s.TaskID),
+			AgentKind:      agentKind,
+			ConversationID: convID,
+			SessionID:      sessionID,
+			IsBusy:         s.IsBusy,
+		}
+		if wantTask != "" {
+			if strings.EqualFold(tgt.TaskID, wantTask) {
+				exactTask = append(exactTask, tgt)
+			} else if tgt.TaskID == "" {
+				fallbackMatches = append(fallbackMatches, tgt)
+			}
+			continue
+		}
+		fallbackMatches = append(fallbackMatches, tgt)
+	}
+	if len(exactTask) > 0 {
+		return exactTask
+	}
+	return fallbackMatches
 }
 
 func loadSessionFile(dir string) (*SessionBinding, bool) {

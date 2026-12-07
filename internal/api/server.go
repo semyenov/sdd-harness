@@ -131,6 +131,8 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerReviewPageRoute(r, deps)
 	registerTaskMailRoutes(humaAPI, deps)
 	registerInboxAndThreadHTMLRoutes(r, deps)
+	registerDecisionActionRoutes(humaAPI, deps)
+	registerProposalHTMLRoutes(r, deps)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)
@@ -287,28 +289,10 @@ func registerSpecRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/specs/{slug}/approve",
 		Summary:     "Approve a specification at an exact SHA-256 and revision (admin only)",
 	}, func(ctx context.Context, in *ApproveSpecInput) (*SpecOutput, error) {
-		a := actorFromCtx(ctx)
-		if a == nil || a.Role != contracts.RoleAdmin {
-			return nil, huma.Error403Forbidden("admin role required to approve specs")
+		sp, status, msg := approveSpecCore(ctx, deps, actorFromCtx(ctx), in.Slug, in.Body.ExpectedSHA256, in.Body.ExpectedRevision)
+		if status != http.StatusOK {
+			return nil, huma.NewError(status, msg)
 		}
-		sp, err := deps.Repo.ApproveSpec(ctx, in.Slug, in.Body.ExpectedSHA256, in.Body.ExpectedRevision, a.ID)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, huma.Error404NotFound("spec not found")
-		}
-		if errors.Is(err, store.ErrConflict) {
-			return nil, huma.Error409Conflict("spec revision or sha256 mismatch")
-		}
-		if err != nil {
-			return nil, huma.Error500InternalServerError("approve spec failed", err)
-		}
-		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
-			Kind:     contracts.EventSpecUpdated,
-			EntityID: sp.ID,
-			SpecID:   sp.ID,
-			Revision: sp.Revision,
-			Summary:  fmt.Sprintf("Spec %q approved by %s", sp.Slug, a.Name),
-			Payload:  map[string]any{"slug": sp.Slug, "approved_sha256": sp.ApprovedSHA256},
-		})
 		return &SpecOutput{Body: *sp}, nil
 	})
 }
@@ -505,120 +489,9 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/proposals/{id}/approve",
 		Summary:     "Approve a pending proposal by exact SHA-256 and publish to viking://resources/team/ (admin only)",
 	}, func(ctx context.Context, in *ApproveProposalInput) (*ProposalOutput, error) {
-		a := actorFromCtx(ctx)
-		if a == nil || a.Role != contracts.RoleAdmin {
-			return nil, huma.Error403Forbidden("admin role required to approve proposals")
-		}
-		pr, err := deps.Repo.BeginPublication(ctx, in.ID, in.Body.ExpectedSHA256, a.ID)
-		if errors.Is(err, store.ErrConflict) {
-			if done, e := deps.Repo.GetProposal(ctx, in.ID); e == nil && done.Status == contracts.ProposalApproved && done.BlobSHA256 == in.Body.ExpectedSHA256 {
-				return &ProposalOutput{Body: *done}, nil
-			}
-			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
-		}
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, huma.Error404NotFound("proposal not found")
-		}
-		if err != nil {
-			return nil, huma.Error500InternalServerError("get proposal failed", err)
-		}
-		if pr.Status != contracts.ProposalPublishing || pr.BlobSHA256 != in.Body.ExpectedSHA256 {
-			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
-		}
-
-		if deps.OV == nil {
-			return nil, huma.Error503ServiceUnavailable("publisher unavailable; retry the reviewed revision")
-		}
-		if deps.Scanner == nil {
-			return nil, huma.Error503ServiceUnavailable("secret scanner unavailable; approve rejected fail-closed")
-		}
-		sanitizedTitle, titleFindings := deps.Scanner.SanitizeForIngestion(pr.Title)
-		if len(titleFindings) > 0 {
-			return nil, huma.Error422UnprocessableEntity("approve blocked: secret detected in proposal title")
-		}
-		sanitizedBody, bodyFindings := deps.Scanner.SanitizeForIngestion(pr.BodyText)
-		if len(bodyFindings) > 0 {
-			return nil, huma.Error422UnprocessableEntity("approve blocked: secret detected in proposal body")
-		}
-		shortID := pr.ID[:min(8, len(pr.ID))]
-		vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s-%s.md", openviking.Slugify(sanitizedTitle), shortID)
-		prov := map[string]any{
-			"kind":        "team_proposal",
-			"proposal_id": pr.ID,
-			"author":      pr.AuthorActorID,
-			"approved_by": pr.ReviewedBy,
-		}
-		// Публикуем в OpenViking ДО записи активного материала, чтобы ошибка 502
-		// никогда не привела к попаданию неутвержденного предложения в поиск Postgres.
-		if err := deps.OV.PutResource(ctx, vikingURI, sanitizedTitle, sanitizedBody, prov); err != nil {
-			return nil, huma.Error502BadGateway("publish to openviking failed")
-		}
-		matIn := store.UpsertMaterialInput{
-			ExternalKey:   "team:proposal:" + pr.ID,
-			Zone:          contracts.ZoneTeam,
-			VikingURI:     vikingURI,
-			Title:         sanitizedTitle,
-			BodyText:      sanitizedBody,
-			Provenance:    prov,
-			SourceVersion: pr.BlobSHA256[:min(12, len(pr.BlobSHA256))],
-			TOC:           harness.ExtractMarkdownTOC(sanitizedBody),
-		}
-		var mat *store.MaterialRecord
-		if rel, ok := deps.Repo.(store.ReliabilityRepository); ok {
-			res, cErr := rel.CommitSourceVersion(ctx, store.AtomicIngestInput{
-				TransitionKey: "team:proposal:" + pr.ID + ":" + pr.BlobSHA256,
-				Material:      matIn,
-				EventSpecID:   pr.SpecID,
-				EventSummary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
-				EventPayload:  map[string]any{"proposal_id": pr.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
-			})
-			if cErr != nil {
-				if errors.Is(cErr, store.ErrOwnershipConflict) {
-					return nil, huma.Error409Conflict("canonical URI ownership conflict")
-				}
-				return nil, huma.Error500InternalServerError("publish team material failed")
-			}
-			if res.Intent != nil {
-				_ = rel.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
-			}
-			mat = res.Material
-		} else {
-			var uErr error
-			mat, _, uErr = deps.Repo.UpsertMaterial(ctx, matIn)
-			if uErr != nil {
-				return nil, huma.Error500InternalServerError("publish team material failed")
-			}
-		}
-
-		approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, in.Body.ExpectedSHA256, pr.ReviewedBy, mat.ID)
-		if errors.Is(err, store.ErrConflict) {
-			return nil, huma.Error409Conflict("proposal concurrently modified")
-		}
-		if err != nil {
-			return nil, huma.Error500InternalServerError("approve proposal failed", err)
-		}
-
-		if deps.OV != nil {
-			if teamMats, lErr := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneTeam}); lErr == nil {
-				entries := make([]openviking.DirectoryEntry, 0, len(teamMats))
-				for _, m := range teamMats {
-					entries = append(entries, openviking.DirectoryEntry{
-						URI: m.VikingURI, Title: m.Title, Zone: string(m.Zone), SourceVersion: m.SourceVersion,
-					})
-				}
-				_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
-			}
-		}
-
-		if _, ok := deps.Repo.(store.ReliabilityRepository); !ok {
-			_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
-				Kind:     contracts.EventContextUpdated,
-				EntityID: mat.ID,
-				SpecID:   pr.SpecID,
-				Revision: mat.Revision,
-				Summary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, pr.Title),
-				Payload:  map[string]any{"material_id": mat.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
-			})
+		approved, status, msg := approveProposalCore(ctx, deps, actorFromCtx(ctx), in.ID, in.Body.ExpectedSHA256)
+		if status != http.StatusOK {
+			return nil, huma.NewError(status, msg)
 		}
 		return &ProposalOutput{Body: *approved}, nil
 	})
@@ -629,49 +502,10 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/proposals/{id}/reject",
 		Summary:     "Reject a pending proposal by exact SHA-256 without publishing to OpenViking (admin only)",
 	}, func(ctx context.Context, in *RejectProposalInput) (*ProposalOutput, error) {
-		a := actorFromCtx(ctx)
-		if a == nil || a.Role != contracts.RoleAdmin {
-			return nil, huma.Error403Forbidden("admin role required to reject proposals")
+		rejected, status, msg := rejectProposalCore(ctx, deps, actorFromCtx(ctx), in.ID, in.Body.ExpectedSHA256, in.Body.Reason)
+		if status != http.StatusOK {
+			return nil, huma.NewError(status, msg)
 		}
-		safeReason := ""
-		if reason := strings.TrimSpace(in.Body.Reason); reason != "" {
-			if deps.Scanner != nil {
-				sanitized, findings := deps.Scanner.SanitizeForIngestion(reason)
-				if len(findings) == 0 {
-					reason = sanitized
-				} else {
-					reason = "[REDACTED]"
-				}
-			}
-			if len(reason) > 160 {
-				reason = reason[:160] + "..."
-			}
-			safeReason = reason
-
-		}
-		rejected, err := deps.Repo.RejectProposal(ctx, in.ID, in.Body.ExpectedSHA256, a.ID, safeReason)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, huma.Error404NotFound("proposal not found")
-		}
-		if errors.Is(err, store.ErrConflict) {
-			return nil, huma.Error409Conflict("proposal status or sha256 mismatch")
-		}
-		if err != nil {
-			return nil, huma.Error500InternalServerError("reject proposal failed", err)
-		}
-		summary := fmt.Sprintf("Proposal %q rejected by %s", rejected.Title, a.Name)
-		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
-			Kind:     contracts.EventProposalRejected,
-			EntityID: rejected.ID,
-			SpecID:   rejected.SpecID,
-			Summary:  summary,
-			Payload: map[string]any{
-				"proposal_id": rejected.ID,
-				"sha256":      rejected.BlobSHA256,
-				"reason":      safeReason,
-				"reviewed_by": a.ID,
-			},
-		})
 		return &ProposalOutput{Body: *rejected}, nil
 	})
 }

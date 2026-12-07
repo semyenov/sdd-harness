@@ -49,10 +49,6 @@ When a reviewer opens `GET /review/{id}?snapshot=<sha256>`, `control-plane` SHAL
 - **WHEN** принимающий открывает `GET /review/{id}?snapshot=<sha256>` в браузере с `sdd_session`
 - **THEN** сервер рендерит чистую страницу согласования с данными версии, требованиями/сдачей, `snapshot` SHA и встроенным WebCrypto `Ed25519`-скриптом, совместимым с `POST /api/v1/tasks/{id}/workflow/decision/confirm`.
 
-# Capability: action-pages
-
-## ADDED Requirements
-
 ### Requirement: Публикация безопасных SSE-событий при ответе на странице действия и подтверждении решения
 When a human response is recorded via `POST /p/{id}/respond` or a workflow decision is recorded via `POST /api/v1/tasks/{id}/workflow/decision/confirm` or `POST /api/v1/tasks/{id}/workflow/decision`, `control-plane` SHALL append a metadata-only event (`action_page.responded` or `workflow.decision_recorded`) to the `recovery.v1` SSE stream without including raw user comments, secrets, or PII.
 
@@ -65,10 +61,6 @@ When a human response is recorded via `POST /p/{id}/respond` or a workflow decis
 - **GIVEN** задача с ожидающим решением `workflow.Pending`
 - **WHEN** принимающий подтверждает решение через `POST /api/v1/tasks/{id}/workflow/decision/confirm`
 - **THEN** в потоке SSE публикуется событие `workflow.decision_recorded` с `entity_id == task_id`, новой ревизией и `digest`.
-
-# Capability: action-pages
-
-## ADDED Requirements
 
 ### Requirement: Асинхронная переписка задачи `task_messages` с привязкой к версии требования и деревом ответов
 When an authenticated non-viewer participant or agent posts a message via `POST /api/v1/tasks/{id}/messages` or answers an addressed action page, `control-plane` SHALL scan text fields fail-closed for secrets and PII, persist an immutable `task_messages` record linked to `task_id`, optional `parent_id`, `recipient_actor_id`, `requirement_ref`, `version_ref`, and `idempotency_key`, and preserve the exact link to the referenced version even after newer task versions appear.
@@ -84,12 +76,12 @@ When an authenticated non-viewer participant or agent posts a message via `POST 
 - **THEN** при наличии открытого запроса возвращается ссылка на уже существующий открытый запрос без создания дубля, а при превышении квоты сервер отвечает `429 Too Many Requests`.
 
 ### Requirement: Транзакционная фиксация ответа на странице действия, записи в тред и события SSE
-When a human submits a valid response to `POST /p/{id}/respond`, `control-plane` SHALL atomically commit inside a single PostgreSQL transaction the `action_pages` state transition to `answered`, the linked `task_messages` reply entry (when `task_id` is present), and the metadata-only `action_page.responded` event in `events` without leaking raw comment text into SSE, logs, or audit.
+When a human submits a valid response to `POST /p/{id}/respond`, `control-plane` SHALL atomically commit inside a single PostgreSQL transaction the `action_pages` state transition to `answered` and the metadata-only `action_page.responded` event in `events` without duplicating the response as a synthetic `reply` row in `task_messages` and without leaking raw comment text into SSE, logs, or audit.
 
-#### Scenario: Единая транзакция ответа, треда и события SSE
+#### Scenario: Единая транзакция ответа и события SSE без эхо-дубля в task_messages
 - **GIVEN** открытая страница действия `/p/{id}`, привязанная к задаче `task_id` и адресату `recipient_actor_id`
 - **WHEN** адресат отправляет валидный ответ через `POST /p/{id}/respond` с cookie `sdd_session`, CSRF-токеном и точным `page_sha256`
-- **THEN** ответ на `/p/{id}`, связанная реплика в `task_messages` и событие `action_page.responded` фиксируются атомарно в одной транзакции, а при отказе транзакции ни одно из трех состояний не сохраняется частично.
+- **THEN** ответ на `/p/{id}` и метаданные события `action_page.responded` фиксируются атомарно в одной транзакции, в `task_messages` НЕ создается дублирующая запись ответа, а `/t/{task_id}` отображает карточку страницы и ее ответ напрямую из `action_pages`.
 
 ### Requirement: Единая проверка аудитории и защита от подмены формальных решений
 `control-plane` SHALL enforce the same audience access control (`team` vs `restricted`) across HTML pages (`/inbox`, `/p/{id}`, `/t/{task_id}`), REST API endpoints, and SSE event delivery, SHALL honestly label team-visible vs restricted items in the UI, and SHALL treat free-text trailers such as `Acked-by:` inside message bodies strictly as plain text while keeping formal workflow approvals exclusively inside `/review/{id}`.
@@ -112,10 +104,6 @@ When an authenticated user opens `GET /inbox` or `GET /t/{task_id}`, `control-pl
 - **WHEN** агент запрашивает `GET /api/v1/maintainers/resolve?capability=tui-cli` и пользователь открывает `GET /inbox` и `GET /t/{task_id}` в браузере с `sdd_session`
 - **THEN** резолвер возвращает зарегистрированного адресата для `tui-cli`, `/inbox` показывает все три вида входящих в едином списке с бейджами видимости и версии, а `/t/{task_id}` отображает дерево ответов `parent_id`, экранирует сырой HTML и позволяет ответить с цитатой через cookie + CSRF.
 
-# Capability: action-pages
-
-## ADDED Requirements
-
 ### Requirement: Единая Go SSR точка входа и обзор всех задач, архива страниц и спецификаций
 When an authenticated user navigates to `GET /`, `GET /inbox?scope=all`, `GET /tasks`, `GET /specs`, or `GET /s/{slug}`, `control-plane` SHALL redirect `GET /` to `/inbox`, include both `open` and `answered` ACL-visible `ActionPage` records in `/inbox?scope=all` (while keeping `scope=mine` and `scope=waiting` restricted to `open` pages), render pure-Go editorial overview pages for all team tasks (`/tasks`) and OpenSpec specifications (`/specs`, `/s/{slug}`) with unified top navigation across all SSR pages, enforce authentication before database lookups, and escape raw HTML in rendered Markdown.
 
@@ -128,10 +116,6 @@ When an authenticated user navigates to `GET /`, `GET /inbox?scope=all`, `GET /t
 - **GIVEN** в `control-plane` зарегистрированы командная задача (даже без открытых сообщений) и спецификация OpenSpec с тегом `<script>alert(1)</script>` в теле
 - **WHEN** неавторизованный браузер запрашивает `GET /tasks`, `GET /specs` или `GET /s/{slug}`, а затем авторизованный по `sdd_session` пользователь открывает те же маршруты
 - **THEN** до входа сервер отдает минимальную форму входа без раскрытия задач и спецификаций, а после входа `/tasks` отображает список задач со ссылками на `/t/{task_id}`, `/inbox?scope=all&task_id=...` и `/review/{id}?snapshot=...`, `/specs` отображает список спецификаций, `/s/{slug}` безопасно рендерит Markdown с экранированным `<script>`, и все страницы содержат единую верхнюю навигацию.
-
-# Capability: action-pages
-
-## ADDED Requirements
 
 ### Requirement: Контекстная страница задачи `/t/{task_id}` с описанием задачи, карточками писем/отчетов и прозрачной адресной отправкой
 When an authenticated user opens `GET /t/{task_id}` or submits a message via `POST /t/{task_id}/reply`, `control-plane` SHALL render the task cover letter (safe Markdown description, status, creator/assignee names), display all ACL-visible `open` and `answered` `ActionPage` documents for the task inline with expandable safe Markdown bodies and human-readable selected option labels (without duplicating bare auto-reply stubs that have no child replies), use localized Russian role/kind labels, and allow human browser users to select a recipient and choose between a silent thread reply (`kind=reply`) and an addressed notification (`kind=question` or `handoff`) that emits a metadata-only `task_message.posted` SSE event without leaking raw body text.
@@ -146,10 +130,6 @@ When an authenticated user opens `GET /t/{task_id}` or submits a message via `PO
 - **WHEN** `admin-1` выбирает адресата `dev-1`, режим `kind=question` и отправляет валидную форму `POST /t/{task_id}/reply` с CSRF-токеном (а также отдельно отправляет `kind=reply`)
 - **THEN** форма с `kind=question` сохраняет сообщение и публикует metadata-only событие `task_message.posted` в SSE для `dev-1` без сырого текста сообщения, форма с `kind=reply` сохраняет сообщение без пробуждающего SSE-события, а статус `workflow` задачи не изменяется.
 
-# Capability: action-pages
-
-## ADDED Requirements
-
 ### Requirement: Закрытие неактуальной открытой страницы действия без подделки ответа человека
 When the page creator or an `admin` calls `POST /api/v1/pages/{id}/close`, `control-plane` SHALL enforce audience ACL before revealing existence, verify creator or `admin` authorization (denying `viewer` and unrelated `member` actors with `403 Forbidden`), scan `reason` fail-closed for secrets and PII, atomically transition an `open` page to `closed` (idempotently returning an already `closed` page and rejecting an already `answered` page with `409 Conflict`), remove `closed` pages from `/inbox?scope=mine` and `/inbox?scope=waiting`, render a read-only closed banner on `/p/{id}` without choice controls, and display the closed status in `/inbox?scope=all` and `/t/{task_id}`.
 
@@ -162,3 +142,66 @@ When the page creator or an `admin` calls `POST /api/v1/pages/{id}/close`, `cont
 - **GIVEN** открытая `restricted`-страница `P_restr` (создана `dev-1` для `admin-1`) и командная страница `P_team` (создана `dev-1`)
 - **WHEN** чужой `dev-2` пытается закрыть `P_restr` или `P_team`, `viewer` пытается закрыть `P_team`, или `dev-1` передает секрет/PII в `reason`
 - **THEN** `dev-2` получает `404 Not Found` на `P_restr` и `403 Forbidden` на `P_team`, `viewer` получает `403 Forbidden`, а `reason` с PII/секретом отклоняется с `422 Unprocessable Entity` без изменения страницы.
+
+### Requirement: Единый Decision Request для согласования proposals и specs через Go SSR `/p/{id}` и `/proposals`
+`control-plane` SHALL support `kind` (`checkpoint`, `question`, `proposal_approve`, `spec_approve`, `signoff`), `target_id`, `target_sha256`, and `target_revision` on `action_pages` with open-page deduplication by `(kind, target_id)`, SHALL render pure-Go SSR `/proposals` and decision-page creation endpoints for pending proposals and draft specs, and SHALL enforce `RoleAdmin`, exact SHA/revision verification, and fail-closed OpenViking publication BEFORE marking `proposal_approve` or `spec_approve` pages as `answered`.
+
+#### Scenario: Администратор утверждает team proposal через единую страницу /p/{id}
+- **GIVEN** pending proposal в `control-plane` и открытая Decision Page `/p/{id}` с `kind=proposal_approve`, `target_id=<proposal_id>` и `target_sha256=<blob_sha256>`
+- **WHEN** `member` пытается отправить `approve` на `POST /p/{id}/respond`, а затем `admin` отправляет `approve` с cookie `sdd_session`, CSRF и точным `page_sha256`
+- **THEN** запрос `member` отклоняется с `403 Forbidden`, запрос `admin` публикует материал в OpenViking и `CommitSourceVersion`, переводит proposal в `approved` и страницу в `answered`; при ошибке OpenViking возвращается `502` и страница остается `open`.
+
+#### Scenario: Администратор утверждает draft spec через /p/{id} и /proposals рендерится на embed.FS
+- **GIVEN** draft spec с известными `current_sha256` и `revision`, и `control-plane`, запущенный без Web SPA
+- **WHEN** администратор открывает `/proposals` и создает/подтверждает Decision Page `kind=spec_approve` с точным `target_sha256` и `target_revision`
+- **THEN** HTML рендерится из встроенных `embed.FS` шаблонов со строгим заголовком `Content-Security-Policy`, а спецификация переходит в `approved` при фиксации ответа.
+
+### Requirement: SQL-уровень фильтрации ACL и пакетная загрузка workflows в `/inbox` и списках
+`control-plane` SHALL enforce audience ACL (`team` vs `restricted`) inside the store query layer (`ListActionPages` and `ListTaskMessages`) BEFORE applying `LIMIT`, and SHALL batch-load `task_workflows` via `ListWorkflows` without N+1 queries in `/inbox`, `/api/v1/pages`, `/api/v1/tasks/{id}/messages`, and `/tasks`.
+
+#### Scenario: Обилие чужих restricted-страниц не вытесняет видимые элементы во входящих
+- **GIVEN** в хранилище создано более 200 открытых `restricted` страниц действия, недоступных `dev-1`, и 1 более старая страница, адресованная `dev-1`
+- **WHEN** `dev-1` запрашивает `GET /api/v1/inbox?scope=mine` или `GET /api/v1/pages`
+- **THEN** фильтр ACL выполняется до `LIMIT` и страница, адресованная `dev-1`, присутствует в выдаче.
+
+### Requirement: Рабочий экран входящих
+При открытии почты система SHALL показывать один пункт почты в основной навигации, заголовок "Входящие" и вкладки "Для меня", "Жду ответа", "Вся почта". Строка SHALL начинаться с темы, различать личное и командное обращение, согласование и комментарий, сохранять видимость и предупреждение о версии. На узком экране метаданные SHALL переноситься под тему.
+
+#### Scenario: Вкладка ведет к сообщению, объясняющему попадание треда в выборку
+- **GIVEN** старый видимый личный вопрос без ответа и более поздняя посторонняя реплика в том же треде
+- **WHEN** адресат открывает "Для меня", автор открывает "Жду ответа", а затем каждый открывает "Вся почта"
+- **THEN** первые две строки показывают фрагмент вопроса и ведут к его якорю; в полной почте якорь соответствует последней видимой активности. Для нескольких подходящих сообщений выбирается самое свежее видимое.
+
+#### Scenario: Участник различает адресацию и контекст пустой выборки
+- **GIVEN** личное обращение, вопрос команде, согласование и адресованный комментарий
+- **WHEN** участник просматривает строки, затем переключает вкладку при активном фильтре задачи с пустой выдачей
+- **THEN** строки различают причину появления; фильтр сохраняется, пустое состояние называет выбранную задачу и предлагает снять фильтр. Без фильтра текст соответствует выбранной вкладке и не заявляет об отсутствии всей переписки.
+
+### Requirement: Канонический короткий адрес согласования задачи
+При формировании ссылки на согласование задачи система SHALL использовать /r/{id} и сохранять параметр snapshot. Ранее выданные /review/{id} SHALL открывать то же решение с теми же проверками доступа, снимка и подписи.
+
+#### Scenario: Старое приглашение и новая ссылка открывают один снимок
+- **GIVEN** ожидающее согласование и ранее выданный URL /review/{id}?snapshot=...
+- **WHEN** участник открывает этот URL или новую ссылку /r/{id}?snapshot=... из почты
+- **THEN** оба пути применяют одинаковую проверку снимка и поддерживают штатное подписание; устаревший снимок не позволяет подтвердить новое решение.
+
+### Requirement: Поиск в почте
+При открытии /inbox с параметром q система SHALL искать буквальную подстроку без учета регистра в теме, ключе и названии задачи и тексте видимых реплик. Поиск SHALL учитывать scope, task_id и ACL до ограничения числа результатов. Пустая после удаления крайних пробелов строка SHALL показывать обычную вкладку. Переключение вкладок SHALL сохранять q и task_id; очистка q SHALL сохранять вкладку и задачу.
+
+#### Scenario: Поиск по старой реплике
+- **GIVEN** доступный тред выбранной вкладки содержит старую реплику с искомым словом за пределами первой страницы и более позднее сообщение без этого слова
+- **WHEN** участник ищет слово в другом регистре
+- **THEN** строка показывает фрагмент найденной реплики и ведет к ее якорю; при нескольких совпадениях выбирается самая свежая видимая совпавшая реплика.
+
+#### Scenario: Ограничение поиска и выход из пустого результата
+- **GIVEN** выбран фильтр задачи и искомая строка есть только в чужой restricted-реплике или в другой задаче
+- **WHEN** участник отправляет поиск, а затем очищает строку
+- **THEN** появляется "Ничего не найдено" с действием "Очистить поиск", скрытые совпадения не раскрываются; после очистки восстанавливается та же вкладка с тем же фильтром задачи.
+
+### Requirement: Название спецификации при чтении
+При рендеринге /s/{slug} система SHALL показывать название один раз, если первый содержательный блок Markdown является H1 с тем же видимым текстом. Исходная спецификация SHALL сохраняться без изменений.
+
+#### Scenario: Документ начинается с собственного названия
+- **GIVEN** название документа "Capability: action-pages" и совпадающий начальный H1
+- **WHEN** пользователь открывает страницу спецификации
+- **THEN** название показывается один раз; раздел Requirements и последующее содержание сохраняются. При отличающемся или отсутствующем начальном H1 содержание отображается полностью.

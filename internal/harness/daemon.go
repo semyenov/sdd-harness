@@ -32,14 +32,16 @@ type DaemonConfig struct {
 	ActorID         string
 	ProducerID      string
 	StateDir        string
+	Wake            WakeConfig
 }
 
 // Daemon запускает локальный сервер хуков на Unix-сокете, подписчик SSE и надежный загрузчик аудита.
 type Daemon struct {
-	cfg     DaemonConfig
-	engine  *Engine
-	spool   *AuditSpool
-	http    *http.Client
+	cfg        DaemonConfig
+	engine     *Engine
+	spool      *AuditSpool
+	wakeRouter *WakeRouter
+	http       *http.Client
 	logger  *slog.Logger
 	ln      net.Listener
 	mu      sync.Mutex
@@ -71,8 +73,9 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	}
 
 	d := &Daemon{
-		cfg:   cfg,
-		spool: spool,
+		cfg:        cfg,
+		spool:      spool,
+		wakeRouter: NewWakeRouterFromConfig(cfg.Wake, logger),
 		http: &http.Client{
 			Timeout: 15 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -211,6 +214,13 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.ln = ln
 
+	d.mu.Lock()
+	wr := d.wakeRouter
+	d.mu.Unlock()
+	if wr != nil {
+		wr.SetBaseContext(ctx)
+	}
+
 	go d.auditLoop(ctx)
 	if strings.TrimSpace(d.cfg.ControlPlaneURL) != "" {
 		go d.sseLoop(ctx)
@@ -225,6 +235,12 @@ func (d *Daemon) Start(ctx context.Context) error {
 		conn, err := ln.Accept()
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
+				d.mu.Lock()
+				wr = d.wakeRouter
+				d.mu.Unlock()
+				if wr != nil {
+					wr.Wait()
+				}
 				return nil
 			}
 			d.logger.Warn("accept error", "err", err)

@@ -58,7 +58,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, replyMsg, err := repo.RecordActionPageResponseTx(ctx, teamPage.ID, teamPage.ContentSHA256, store.ActionPageResponse{
+	updatedTeamPage, replyMsg, err := repo.RecordActionPageResponseTx(ctx, teamPage.ID, teamPage.ContentSHA256, store.ActionPageResponse{
 		ActorID:     "admin-1",
 		ActorName:   "Тимлид",
 		SelectedIDs: []string{"A"},
@@ -67,9 +67,9 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Проверяем buildActionPageReplyMessage: в БД сохранено человеческое название опции, а не только код "A".
-	if replyMsg == nil || !strings.Contains(replyMsg.BodyMarkdown, "Принять и слить в main") || strings.Contains(replyMsg.BodyMarkdown, "выбран(ы) A") {
-		t.Fatalf("expected human option label in stored reply message, got: %+v", replyMsg)
+	// Ответ на ActionPage фиксируется в action_pages без эхо-дубля в task_messages.
+	if replyMsg != nil || updatedTeamPage.Status != store.ActionPageStatusAnswered {
+		t.Fatalf("expected answered action page without task_messages echo, got page=%+v reply=%+v", updatedTeamPage, replyMsg)
 	}
 
 	// Создаем restricted-страницу для admin-1 (dev-2 не должен ее видеть).
@@ -115,7 +115,6 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"Выглядит отлично",
 		"Ожидает ответа",
 		`class="tg-doc-details"`,
-		`id="msg-` + replyMsg.ID + `"`,
 		restrictedPage.Title,
 		`name="recipient_actor_id"`,
 		`name="kind"`,
@@ -301,10 +300,15 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		t.Fatalf("J2: restricted follow-up SSE leaked to dev-2:\n%s", string(sseDev2Bytes))
 	}
 
-	// 6. J4: Дочерний ответ на автозапись ActionPage сохраняет автозапись в переписке (вместе с depth-1).
+	// 6. J4: Дочерний ответ на сообщение в переписке отображается с глубиной depth-1.
+	allTaskMsgs, _ := repo.ListTaskMessages(ctx, store.TaskMessageFilter{TaskID: task.ID, Limit: 50})
+	if len(allTaskMsgs) == 0 {
+		t.Fatalf("expected existing task messages before child reply")
+	}
+	parentForChild := allTaskMsgs[0].ID
 	childOfAutoForm := url.Values{
 		"_csrf":              {adminCSRF},
-		"parent_id":          {replyMsg.ID},
+		"parent_id":          {parentForChild},
 		"recipient_actor_id": {""},
 		"kind":               {"reply"},
 		"body_markdown":      {"Дополнительное уточнение к решению по чекпоинту"},

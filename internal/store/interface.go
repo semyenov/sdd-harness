@@ -176,6 +176,7 @@ type UpdateTaskInput struct {
 type Repository interface {
 	MyProjectAssignments(context.Context,string,string)([]ProjectAssignment,error)
 	ReadWorkflow(context.Context,string)(Workflow,error)
+	ListWorkflows(ctx context.Context, taskIDs []string) (map[string]Workflow, error)
 	WriteWorkflow(context.Context,string,string,WorkflowCommand,bool)(WorkflowReceipt,error)
 	ResolveProjectTask(context.Context, ProjectTaskKey, string, string, string) (string, error)
 	LookupProjectTask(context.Context, ProjectTaskKey) (string, error)

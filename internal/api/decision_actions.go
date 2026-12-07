@@ -1,0 +1,572 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+func approveSpecCore(ctx context.Context, deps Dependencies, actor *store.Actor, slug, expectedSHA string, expectedRevision int64) (*store.SpecRecord, int, string) {
+	if actor == nil || actor.Role != contracts.RoleAdmin {
+		return nil, http.StatusForbidden, "admin role required to approve specs"
+	}
+	sp, err := deps.Repo.ApproveSpec(ctx, slug, expectedSHA, expectedRevision, actor.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, http.StatusNotFound, "spec not found"
+	}
+	if errors.Is(err, store.ErrConflict) {
+		if cur, gErr := deps.Repo.GetSpecBySlug(ctx, slug); gErr == nil && cur != nil &&
+			cur.Status == contracts.SpecApproved && cur.ApprovedSHA256 == expectedSHA {
+			return cur, http.StatusOK, ""
+		}
+		return nil, http.StatusConflict, "spec revision or sha256 mismatch"
+	}
+	if err != nil {
+		return nil, http.StatusInternalServerError, "approve spec failed"
+	}
+	_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+		Kind:     contracts.EventSpecUpdated,
+		EntityID: sp.ID,
+		SpecID:   sp.ID,
+		Revision: sp.Revision,
+		Summary:  fmt.Sprintf("Spec %q approved by %s", sp.Slug, actor.Name),
+		Payload:  map[string]any{"slug": sp.Slug, "approved_sha256": sp.ApprovedSHA256},
+	})
+	return sp, http.StatusOK, ""
+}
+
+func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Actor, proposalID, expectedSHA string) (*store.ProposalRecord, int, string) {
+	if actor == nil || actor.Role != contracts.RoleAdmin {
+		return nil, http.StatusForbidden, "admin role required to approve proposals"
+	}
+	if deps.Scanner == nil {
+		return nil, http.StatusServiceUnavailable, "secret scanner unavailable; approve rejected fail-closed"
+	}
+	// Предварительная проверка секретов ДО BeginPublication, чтобы 422 (секрет) не переводил proposal в publishing.
+	// При этом отсутствие OpenViking (deps.OV == nil) проверяется ПОСЛЕ BeginPublication, чтобы зафиксированное
+	// решение об утверждении нельзя было отклонить при временной недоступности издателя (recoverable publish).
+	pre, preErr := deps.Repo.GetProposal(ctx, proposalID)
+	if errors.Is(preErr, store.ErrNotFound) {
+		return nil, http.StatusNotFound, "proposal not found"
+	}
+	if preErr != nil {
+		return nil, http.StatusInternalServerError, "get proposal failed"
+	}
+	if pre.Status == contracts.ProposalApproved && pre.BlobSHA256 == expectedSHA {
+		return pre, http.StatusOK, ""
+	}
+	if pre.BlobSHA256 != expectedSHA {
+		return nil, http.StatusConflict, "proposal status or sha256 mismatch"
+	}
+	if _, tf := deps.Scanner.SanitizeForIngestion(pre.Title); len(tf) > 0 {
+		return nil, http.StatusUnprocessableEntity, "approve blocked: secret detected in proposal title"
+	}
+	if _, bf := deps.Scanner.SanitizeForIngestion(pre.BodyText); len(bf) > 0 {
+		return nil, http.StatusUnprocessableEntity, "approve blocked: secret detected in proposal body"
+	}
+
+	pr, err := deps.Repo.BeginPublication(ctx, proposalID, expectedSHA, actor.ID)
+	if errors.Is(err, store.ErrConflict) {
+		if done, e := deps.Repo.GetProposal(ctx, proposalID); e == nil && done.Status == contracts.ProposalApproved && done.BlobSHA256 == expectedSHA {
+			return done, http.StatusOK, ""
+		}
+		return nil, http.StatusConflict, "proposal status or sha256 mismatch"
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, http.StatusNotFound, "proposal not found"
+	}
+	if err != nil {
+		return nil, http.StatusInternalServerError, "get proposal failed"
+	}
+	if pr.Status != contracts.ProposalPublishing || pr.BlobSHA256 != expectedSHA {
+		return nil, http.StatusConflict, "proposal status or sha256 mismatch"
+	}
+	if deps.OV == nil {
+		return nil, http.StatusServiceUnavailable, "publisher unavailable; retry the reviewed revision"
+	}
+
+	sanitizedTitle, titleFindings := deps.Scanner.SanitizeForIngestion(pr.Title)
+	if len(titleFindings) > 0 {
+		return nil, http.StatusUnprocessableEntity, "approve blocked: secret detected in proposal title"
+	}
+	sanitizedBody, bodyFindings := deps.Scanner.SanitizeForIngestion(pr.BodyText)
+	if len(bodyFindings) > 0 {
+		return nil, http.StatusUnprocessableEntity, "approve blocked: secret detected in proposal body"
+	}
+	shortID := pr.ID[:min(8, len(pr.ID))]
+	vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s-%s.md", openviking.Slugify(sanitizedTitle), shortID)
+	prov := map[string]any{
+		"kind":        "team_proposal",
+		"proposal_id": pr.ID,
+		"author":      pr.AuthorActorID,
+		"approved_by": pr.ReviewedBy,
+	}
+	// Публикуем в OpenViking ДО записи активного материала, чтобы ошибка 502
+	// никогда не привела к попаданию неутвержденного предложения в поиск Postgres.
+	if err := deps.OV.PutResource(ctx, vikingURI, sanitizedTitle, sanitizedBody, prov); err != nil {
+		return nil, http.StatusBadGateway, "publish to openviking failed"
+	}
+	matIn := store.UpsertMaterialInput{
+		ExternalKey:   "team:proposal:" + pr.ID,
+		Zone:          contracts.ZoneTeam,
+		VikingURI:     vikingURI,
+		Title:         sanitizedTitle,
+		BodyText:      sanitizedBody,
+		Provenance:    prov,
+		SourceVersion: pr.BlobSHA256[:min(12, len(pr.BlobSHA256))],
+		TOC:           harness.ExtractMarkdownTOC(sanitizedBody),
+	}
+	var mat *store.MaterialRecord
+	if rel, ok := deps.Repo.(store.ReliabilityRepository); ok {
+		res, cErr := rel.CommitSourceVersion(ctx, store.AtomicIngestInput{
+			TransitionKey: "team:proposal:" + pr.ID + ":" + pr.BlobSHA256,
+			Material:      matIn,
+			EventSpecID:   pr.SpecID,
+			EventSummary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
+			EventPayload:  map[string]any{"proposal_id": pr.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
+		})
+		if cErr != nil {
+			if errors.Is(cErr, store.ErrOwnershipConflict) {
+				return nil, http.StatusConflict, "canonical URI ownership conflict"
+			}
+			return nil, http.StatusInternalServerError, "publish team material failed"
+		}
+		if res.Intent != nil {
+			_ = rel.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+		}
+		mat = res.Material
+	} else {
+		var uErr error
+		mat, _, uErr = deps.Repo.UpsertMaterial(ctx, matIn)
+		if uErr != nil {
+			return nil, http.StatusInternalServerError, "publish team material failed"
+		}
+	}
+
+	approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, expectedSHA, pr.ReviewedBy, mat.ID)
+	if errors.Is(err, store.ErrConflict) {
+		return nil, http.StatusConflict, "proposal concurrently modified"
+	}
+	if err != nil {
+		return nil, http.StatusInternalServerError, "approve proposal failed"
+	}
+
+	if deps.OV != nil {
+		if teamMats, lErr := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneTeam}); lErr == nil {
+			entries := make([]openviking.DirectoryEntry, 0, len(teamMats))
+			for _, m := range teamMats {
+				entries = append(entries, openviking.DirectoryEntry{
+					URI: m.VikingURI, Title: m.Title, Zone: string(m.Zone), SourceVersion: m.SourceVersion,
+				})
+			}
+			_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
+		}
+	}
+
+	if _, ok := deps.Repo.(store.ReliabilityRepository); !ok {
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventContextUpdated,
+			EntityID: mat.ID,
+			SpecID:   pr.SpecID,
+			Revision: mat.Revision,
+			Summary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
+			Payload:  map[string]any{"material_id": mat.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
+		})
+	}
+	return approved, http.StatusOK, ""
+}
+
+func rejectProposalCore(ctx context.Context, deps Dependencies, actor *store.Actor, proposalID, expectedSHA, rawReason string) (*store.ProposalRecord, int, string) {
+	if actor == nil || actor.Role != contracts.RoleAdmin {
+		return nil, http.StatusForbidden, "admin role required to reject proposals"
+	}
+	safeReason := ""
+	if reason := strings.TrimSpace(rawReason); reason != "" {
+		if deps.Scanner != nil {
+			sanitized, findings := deps.Scanner.SanitizeForIngestion(reason)
+			if len(findings) == 0 {
+				reason = sanitized
+			} else {
+				reason = "[REDACTED]"
+			}
+		}
+		if runes := []rune(reason); len(runes) > 160 {
+			reason = string(runes[:160]) + "..."
+		}
+		safeReason = reason
+	}
+	rejected, err := deps.Repo.RejectProposal(ctx, proposalID, expectedSHA, actor.ID, safeReason)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, http.StatusNotFound, "proposal not found"
+	}
+	if errors.Is(err, store.ErrConflict) {
+		if cur, gErr := deps.Repo.GetProposal(ctx, proposalID); gErr == nil && cur != nil &&
+			cur.Status == contracts.ProposalRejected && cur.BlobSHA256 == expectedSHA {
+			return cur, http.StatusOK, ""
+		}
+		return nil, http.StatusConflict, "proposal status or sha256 mismatch"
+	}
+	if err != nil {
+		return nil, http.StatusInternalServerError, "reject proposal failed"
+	}
+	safeTitle := rejected.Title
+	if deps.Scanner != nil {
+		if sanitized, f := deps.Scanner.SanitizeForIngestion(safeTitle); len(f) == 0 {
+			safeTitle = sanitized
+		} else {
+			safeTitle = shortSHA(rejected.ID)
+		}
+	}
+	summary := fmt.Sprintf("Proposal %q rejected by %s", safeTitle, actor.Name)
+	_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+		Kind:     contracts.EventProposalRejected,
+		EntityID: rejected.ID,
+		SpecID:   rejected.SpecID,
+		Summary:  summary,
+		Payload: map[string]any{
+			"proposal_id": rejected.ID,
+			"sha256":      rejected.BlobSHA256,
+			"reason":      safeReason,
+			"reviewed_by": actor.ID,
+		},
+	})
+	return rejected, http.StatusOK, ""
+}
+
+func openProposalDecisionPage(ctx context.Context, deps Dependencies, actor *store.Actor, proposalID string) (store.ActionPage, int, string) {
+	if actor == nil || actor.Role == contracts.RoleViewer {
+		return store.ActionPage{}, http.StatusForbidden, "viewer role cannot open decision pages"
+	}
+	pr, err := deps.Repo.GetProposal(ctx, strings.TrimSpace(proposalID))
+	if errors.Is(err, store.ErrNotFound) {
+		return store.ActionPage{}, http.StatusNotFound, "proposal not found"
+	}
+	if err != nil {
+		return store.ActionPage{}, http.StatusInternalServerError, "get proposal failed"
+	}
+	if pr.Status != contracts.ProposalPending && pr.Status != contracts.ProposalPublishing {
+		return store.ActionPage{}, http.StatusConflict, "proposal is already resolved"
+	}
+	if deps.Scanner == nil {
+		return store.ActionPage{}, http.StatusServiceUnavailable, "scanner unavailable"
+	}
+	title := fmt.Sprintf("Утверждение предложения (%s): %s", pr.Kind, pr.Title)
+	subtitle := fmt.Sprintf("Proposal %s · автор %s · sha256 %s", shortSHA(pr.ID), pr.AuthorActorID, shortSHA(pr.BlobSHA256))
+	body := fmt.Sprintf("## Предложение команды (%s)\n\n- **Автор:** `%s`\n- **SHA-256:** `%s`\n\n---\n\n%s", pr.Kind, pr.AuthorActorID, pr.BlobSHA256, pr.BodyText)
+	if !scanTextClean(deps.Scanner, title, subtitle, body) {
+		return store.ActionPage{}, http.StatusUnprocessableEntity, "proposal contains blocked secrets or PII"
+	}
+	// Автоматически закрываем устаревшие открытые Decision Pages для этого proposal при изменении SHA.
+	if existingPages, lErr := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		Kind:     store.ActionPageKindProposalApprove,
+		TargetID: pr.ID,
+		Status:   store.ActionPageStatusOpen,
+		Limit:    5,
+	}); lErr == nil {
+		for _, ep := range existingPages {
+			if ep.TargetSHA256 != pr.BlobSHA256 {
+				_, _, _ = deps.Repo.CloseActionPage(ctx, ep.ID, actor.ID, "Заменено новой редакцией")
+			}
+		}
+	}
+	page, _, cErr := deps.Repo.CreateActionPage(ctx, store.ActionPage{
+		Kind:         store.ActionPageKindProposalApprove,
+		TargetID:     pr.ID,
+		TargetSHA256: pr.BlobSHA256,
+		TaskID:       strings.TrimSpace(pr.TaskUUID),
+		CreatedBy:    actor.ID,
+		Audience:     store.AudienceTeam,
+		Title:        title,
+		Subtitle:     subtitle,
+		BodyMarkdown: body,
+		Mode:         store.ActionPageModeSingle,
+		AllowComment: true,
+		Options: []store.ActionPageOption{
+			{ID: "approve", Label: "Утвердить и опубликовать", Description: "Опубликовать решение в базу команды и OpenViking", Style: "primary"},
+			{ID: "reject", Label: "Отклонить", Description: "Отклонить предложение без публикации (причину укажите в комментарии)", Style: "danger"},
+		},
+	})
+	if cErr != nil {
+		if errors.Is(cErr, store.ErrNotFound) {
+			return store.ActionPage{}, http.StatusNotFound, "linked task not found"
+		}
+		if errors.Is(cErr, store.ErrConflict) {
+			return store.ActionPage{}, http.StatusConflict, "decision page conflict"
+		}
+		return store.ActionPage{}, http.StatusInternalServerError, "create proposal decision page failed"
+	}
+	return page, http.StatusOK, ""
+}
+
+func openSpecDecisionPage(ctx context.Context, deps Dependencies, actor *store.Actor, slug string) (store.ActionPage, int, string) {
+	if actor == nil || actor.Role == contracts.RoleViewer {
+		return store.ActionPage{}, http.StatusForbidden, "viewer role cannot open decision pages"
+	}
+	sp, err := deps.Repo.GetSpecBySlug(ctx, strings.TrimSpace(slug))
+	if errors.Is(err, store.ErrNotFound) {
+		return store.ActionPage{}, http.StatusNotFound, "spec not found"
+	}
+	if err != nil {
+		return store.ActionPage{}, http.StatusInternalServerError, "get spec failed"
+	}
+	if sp.Status == contracts.SpecApproved {
+		return store.ActionPage{}, http.StatusConflict, "spec is already approved"
+	}
+	if deps.Scanner == nil {
+		return store.ActionPage{}, http.StatusServiceUnavailable, "scanner unavailable"
+	}
+	bodyText := strings.TrimSpace(sp.BodyText)
+	if strings.TrimSpace(sp.SourceMaterialID) != "" {
+		mat, mErr := deps.Repo.GetMaterial(ctx, sp.SourceMaterialID)
+		if mErr != nil {
+			if errors.Is(mErr, store.ErrNotFound) {
+				return store.ActionPage{}, http.StatusNotFound, "spec source material not found"
+			}
+			return store.ActionPage{}, http.StatusInternalServerError, "load spec material failed"
+		}
+		if mat == nil || mat.Exposure != contracts.ExposureActive || (mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
+			return store.ActionPage{}, http.StatusNotFound, "spec source material unavailable"
+		}
+		if bodyText == "" {
+			bodyText = strings.TrimSpace(mat.BodyText)
+		}
+	}
+	if bodyText == "" {
+		bodyText = fmt.Sprintf("Спецификация `%s` (ревизия %d, sha256 `%s`).", sp.Slug, sp.Revision, sp.CurrentSHA256)
+	}
+	specTitle := strings.TrimSpace(sp.Title)
+	if specTitle == "" {
+		specTitle = sp.Slug
+	}
+	title := fmt.Sprintf("Утверждение спецификации: %s", specTitle)
+	subtitle := fmt.Sprintf("Spec %s · rev %d · sha256 %s", sp.Slug, sp.Revision, shortSHA(sp.CurrentSHA256))
+	body := fmt.Sprintf("## Спецификация `%s` (rev %d)\n\n- **SHA-256:** `%s`\n\n---\n\n%s", sp.Slug, sp.Revision, sp.CurrentSHA256, bodyText)
+	if !scanTextClean(deps.Scanner, title, subtitle, body) {
+		return store.ActionPage{}, http.StatusUnprocessableEntity, "spec contains blocked secrets or PII"
+	}
+	// Автоматически закрываем устаревшие открытые Decision Pages для этой спецификации при росте ревизии/SHA (без deadlock).
+	if existingPages, lErr := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		Kind:     store.ActionPageKindSpecApprove,
+		TargetID: sp.Slug,
+		Status:   store.ActionPageStatusOpen,
+		Limit:    5,
+	}); lErr == nil {
+		for _, ep := range existingPages {
+			if ep.TargetSHA256 != sp.CurrentSHA256 || ep.TargetRevision != sp.Revision {
+				_, _, _ = deps.Repo.CloseActionPage(ctx, ep.ID, actor.ID, "Заменено новой ревизией спецификации")
+			}
+		}
+	}
+	page, _, cErr := deps.Repo.CreateActionPage(ctx, store.ActionPage{
+		Kind:           store.ActionPageKindSpecApprove,
+		TargetID:       sp.Slug,
+		TargetSHA256:   sp.CurrentSHA256,
+		TargetRevision: sp.Revision,
+		CreatedBy:      actor.ID,
+		Audience:       store.AudienceTeam,
+		Title:          title,
+		Subtitle:       subtitle,
+		BodyMarkdown:   body,
+		Mode:           store.ActionPageModeSingle,
+		AllowComment:   true,
+		Options: []store.ActionPageOption{
+			{ID: "approve", Label: "Утвердить спецификацию", Description: "Закрепить текущую ревизию спецификации как approved", Style: "primary"},
+			{ID: "request_changes", Label: "Вернуть на доработку", Description: "Оставить спецификацию в draft с комментарием", Style: "secondary"},
+		},
+	})
+	if cErr != nil {
+		if errors.Is(cErr, store.ErrConflict) {
+			return store.ActionPage{}, http.StatusConflict, "decision page conflict"
+		}
+		return store.ActionPage{}, http.StatusInternalServerError, "create spec decision page failed"
+	}
+	return page, http.StatusOK, ""
+}
+
+type ProposalDecisionPageInput struct {
+	ID string `path:"id"`
+}
+
+type SpecDecisionPageInput struct {
+	Slug string `path:"slug"`
+}
+
+func registerDecisionActionRoutes(api huma.API, deps Dependencies) {
+	huma.Register(api, huma.Operation{
+		OperationID: "open-proposal-decision-page",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/proposals/{id}/decision-page",
+		Summary:     "Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для согласования предложения",
+	}, func(ctx context.Context, in *ProposalDecisionPageInput) (*ActionPageOutput, error) {
+		page, status, msg := openProposalDecisionPage(ctx, deps, actorFromCtx(ctx), in.ID)
+		if status != http.StatusOK {
+			return nil, huma.NewError(status, msg)
+		}
+		out := &ActionPageOutput{}
+		out.Body.Page = page
+		out.Body.PagePath = "/p/" + page.ID
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "open-spec-decision-page",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/specs/{slug}/decision-page",
+		Summary:     "Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для утверждения спецификации",
+	}, func(ctx context.Context, in *SpecDecisionPageInput) (*ActionPageOutput, error) {
+		page, status, msg := openSpecDecisionPage(ctx, deps, actorFromCtx(ctx), in.Slug)
+		if status != http.StatusOK {
+			return nil, huma.NewError(status, msg)
+		}
+		out := &ActionPageOutput{}
+		out.Body.Page = page
+		out.Body.PagePath = "/p/" + page.ID
+		return out, nil
+	})
+}
+
+func registerProposalHTMLRoutes(r chi.Router, deps Dependencies) {
+	r.Get("/proposals", func(w http.ResponseWriter, req *http.Request) {
+		handleGetProposalsHTML(w, req, deps)
+	})
+	r.Post("/proposals/{id}/open-decision", func(w http.ResponseWriter, req *http.Request) {
+		handleOpenProposalDecisionHTML(w, req, deps)
+	})
+	r.Post("/s/{slug}/open-decision", func(w http.ResponseWriter, req *http.Request) {
+		handleOpenSpecDecisionHTML(w, req, deps)
+	})
+}
+
+func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+	ctx := req.Context()
+	proposals, err := deps.Repo.ListProposals(ctx, "")
+	if err != nil {
+		http.Error(w, "failed to list proposals", http.StatusInternalServerError)
+		return
+	}
+	openPages, _ := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		Kind:          store.ActionPageKindProposalApprove,
+		Status:        store.ActionPageStatusOpen,
+		ViewerActorID: res.Actor.ID,
+		ViewerIsAdmin: res.Actor.Role == contracts.RoleAdmin,
+		EnforceACL:    true,
+		Limit:         200,
+	})
+	pageByProposalID := make(map[string]string, len(openPages))
+	for _, p := range openPages {
+		if p.TargetID != "" {
+			pageByProposalID[p.TargetID] = "/p/" + p.ID
+		}
+	}
+	sort.Slice(proposals, func(i, j int) bool {
+		if !proposals[i].CreatedAt.Equal(proposals[j].CreatedAt) {
+			return proposals[i].CreatedAt.After(proposals[j].CreatedAt)
+		}
+		return proposals[i].ID > proposals[j].ID
+	})
+	items := make([]proposalOverviewItemView, 0, len(proposals))
+	for _, pr := range proposals {
+		items = append(items, proposalOverviewItemView{
+			ID:               pr.ID,
+			Title:            pr.Title,
+			Kind:             string(pr.Kind),
+			Status:           string(pr.Status),
+			IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
+			AuthorActorID:    pr.AuthorActorID,
+			ReviewedBy:       pr.ReviewedBy,
+			ShortSHA:         shortSHA(pr.BlobSHA256),
+			Snippet:          truncateSnippet(pr.BodyText, 180),
+			DecisionPagePath: pageByProposalID[pr.ID],
+			OpenDecisionPath: "/proposals/" + url.PathEscape(pr.ID) + "/open-decision",
+			CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		})
+	}
+	actorName := strings.TrimSpace(res.Actor.Name)
+	if actorName == "" {
+		actorName = res.Actor.ID
+	}
+	csrf := ""
+	if res.Session != nil {
+		csrf = res.Session.CSRFToken
+	}
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return proposalsPageTmpl.Execute(buf, proposalsOverviewPageView{
+			ActorID:   res.Actor.ID,
+			ActorName: actorName,
+			CanOpen:   res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
+			CSRFToken: csrf,
+			Items:     items,
+		})
+	})
+}
+
+func handleOpenProposalDecisionHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil || res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "cookie session required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(req.PostFormValue("csrf_token"), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	page, status, msg := openProposalDecisionPage(req.Context(), deps, res.Actor, chi.URLParam(req, "id"))
+	if status != http.StatusOK {
+		http.Error(w, msg, status)
+		return
+	}
+	http.Redirect(w, req, "/p/"+page.ID, http.StatusSeeOther)
+}
+
+func handleOpenSpecDecisionHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil || res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "cookie session required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(req.PostFormValue("csrf_token"), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	rawSlug := chi.URLParam(req, "slug")
+	if req.URL.RawPath != "" {
+		if unescaped, uErr := url.PathUnescape(rawSlug); uErr == nil {
+			rawSlug = unescaped
+		}
+	}
+	page, status, msg := openSpecDecisionPage(req.Context(), deps, res.Actor, rawSlug)
+	if status != http.StatusOK {
+		http.Error(w, msg, status)
+		return
+	}
+	http.Redirect(w, req, "/p/"+page.ID, http.StatusSeeOther)
+}

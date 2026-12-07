@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Спецификации — SDD Harness</title>
+  <style>{{baseCSS}}</style>
+</head>
+<body>
+  <main class="tg-article">
+    {{topNav "specs"}}
+    <div class="tg-kicker">
+      <span class="tg-pill tg-pill-accent">Спецификации</span>
+      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+    </div>
+    <h1 class="tg-title">Спецификации OpenSpec</h1>
+    <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
+
+    {{if not .Items}}
+    <div class="tg-banner neutral">Спецификации еще не синхронизированы.</div>
+    {{else}}
+    <ul class="tg-mail-list">
+      {{range .Items}}
+      <li class="tg-mail-item">
+        <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+        <div class="tg-mail-meta" style="margin-bottom:6px">
+          <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
+          <span class="tg-pill">{{.Status}}</span>
+          <span class="tg-pill">rev {{.Revision}}</span>
+          {{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}
+        </div>
+        <div class="tg-mail-meta">
+          {{if .ApprovedBy}}<span>Утвердил: {{.ApprovedBy}}</span>{{end}}
+          <span>{{.UpdatedAt}}</span>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </main>
+</body>
+</html>

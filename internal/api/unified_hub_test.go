@@ -257,13 +257,13 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 		t.Fatalf("expected task filter indicator and reset link on /inbox?scope=all&task_id=..., code=%d", codeFilt)
 	}
 
-	// 4. GET /tasks показывает все задачи (включая тихую SDD-6 без сообщений), ссылку на /review/{id}?snapshot=... и ACL-безопасные счетчики (Страниц + Сообщений).
+	// 4. GET /tasks показывает все задачи (включая тихую SDD-6 без сообщений), ссылку на /r/{id}?snapshot=... и ACL-безопасные счетчики (Страниц + Сообщений без эхо-дублей).
 	wfPending, _ := repo.ReadWorkflow(ctx, task1.ID)
 	preview, _ := decisionBody(task1.ID, wfPending)
-	wantReviewPath := "/review/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+	wantReviewPath := "/r/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 
 	codeTasksDev2, hdrTasks, htmlTasksDev2 := getWithCookie("/tasks", dev2Cookie)
-	for _, want := range []string{"SDD-5", "SDD-6", "Тихая задача без сообщений", "/t/" + task1.ID, "/t/" + taskQuiet.ID, "/inbox?scope=all&amp;task_id=" + task1.ID, wantReviewPath, "Страниц: 2", "Сообщений: 1"} {
+	for _, want := range []string{"SDD-5", "SDD-6", "Тихая задача без сообщений", "/t/" + task1.ID, "/t/" + taskQuiet.ID, "/inbox?scope=all&amp;task_id=" + task1.ID, wantReviewPath, "Страниц: 2", "Сообщений: 0"} {
 		if codeTasksDev2 != http.StatusOK || !strings.Contains(htmlTasksDev2, want) {
 			t.Fatalf("expected %q in dev-2 /tasks (code=%d):\n%s", want, codeTasksDev2, htmlTasksDev2)
 		}
@@ -271,16 +271,16 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 	if hdrTasks.Get("Content-Security-Policy") != actionPageCSP || hdrTasks.Get("Cache-Control") != "no-store" {
 		t.Fatalf("missing security headers on /tasks")
 	}
-	// У admin-1 по SDD-5 видны все 3 страницы и 3 сообщения (team reply + restricted reply + restricted question).
+	// У admin-1 по SDD-5 видны все 3 страницы и 1 сообщение (restricted question, без эхо-дублей ActionPage).
 	_, _, htmlTasksAdmin := getWithCookie("/tasks", adminCookie)
-	if !strings.Contains(htmlTasksAdmin, "Страниц: 3") || !strings.Contains(htmlTasksAdmin, "Сообщений: 3") {
-		t.Fatalf("expected admin-1 to see 3 pages and 3 messages on SDD-5 in /tasks:\n%s", htmlTasksAdmin)
+	if !strings.Contains(htmlTasksAdmin, "Страниц: 3") || !strings.Contains(htmlTasksAdmin, "Сообщений: 1") {
+		t.Fatalf("expected admin-1 to see 3 pages and 1 message on SDD-5 in /tasks:\n%s", htmlTasksAdmin)
 	}
 
-	// 5. Единая верхняя навигация .tg-topnav присутствует на всех SSR-страницах (/inbox, /tasks, /specs, /s/{slug}, /t/{id}, /p/{id}, /review/{id}).
-	for _, path := range []string{"/inbox", "/tasks", "/specs", "/s/action-pages", "/t/" + task1.ID, "/p/" + openPage.ID, wantReviewPath} {
+	// 5. Единая верхняя навигация .tg-topnav присутствует на всех SSR-страницах (/inbox, /tasks, /proposals, /specs, /s/{slug}, /t/{id}, /p/{id}, /r/{id}, /review/{id}).
+	for _, path := range []string{"/inbox", "/tasks", "/proposals", "/specs", "/s/action-pages", "/t/" + task1.ID, "/p/" + openPage.ID, wantReviewPath, "/review/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))} {
 		codeNav, _, bodyNav := getWithCookie(path, adminCookie)
-		for _, navLink := range []string{`class="tg-topnav"`, `href="/inbox"`, `href="/inbox?scope=all"`, `href="/tasks"`, `href="/specs"`} {
+		for _, navLink := range []string{`class="tg-topnav"`, `href="/inbox"`, `href="/tasks"`, `href="/proposals"`, `href="/specs"`} {
 			if codeNav != http.StatusOK || !strings.Contains(bodyNav, navLink) {
 				t.Fatalf("expected topnav %q on %s (code=%d)", navLink, path, codeNav)
 			}

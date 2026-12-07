@@ -1,0 +1,14 @@
+# Tasks: Волна 3 -- единый движок решений, чистый тред, SQL ACL, embed.FS шаблоны и Push-Wakeup (`unified-decisions-and-clean-thread`)
+
+- [x] 1. Удалить пустой шаблон `openspec/changes/unified-decisions-and-clean-thread/specs/unified-decisions-and-clean-thread/` в `phase=implement` и выполнить `ctx agent spec repin`.
+- [x] 2. Добавить миграцию `00012_unified_decisions_and_acl.sql` (и обновить `schema.sql`), расширить `ActionPage` (`kind`, `target_id`, `target_sha256`, `target_revision`, дедуп по `(kind, target_id)`), убрать эхо-запись ответа ActionPage в `task_messages` в `RecordActionPageResponseTx`, добавить SQL/store ACL в `ListActionPages`/`ListTaskMessages` и пакетный `ListWorkflows`.
+- [x] 3. Вынести общие `approveProposalCore`/`rejectProposalCore`/`approveSpecCore`, поддержать `kind=proposal_approve|spec_approve` в `POST /p/{id}/respond`, добавить `POST /api/v1/proposals/{id}/decision-page`, `POST /api/v1/specs/{slug}/decision-page`, Go SSR `/proposals` и кнопки открытия Decision Page; убрать fixed-point дедуп и N+1 в `inbox_page.go`, `task_mail.go`, `action_pages.go`.
+- [x] 4. Вынести `internal/api/page_templates.go` в `internal/api/templates/*.html` + `styles.css` через `embed.FS` с сохранением строгого `actionPageCSP`.
+- [x] 5. Реализовать Push-Wakeup в `harnessd`: трекинг `LastAgentKind`/`LastHookSessionID`/`IsBusy` и `FindWakeTargets`/`EvictSession` в `Engine`, `WakeRouter` + `AgyHTTPWakeDriver`/`CodexResumeWakeDriver`/`CommandWakeDriver` в `internal/harness/wake.go`, интеграция и защита от воскрешения удаленных worktree в `recovery_cursor.go`, `cmd/harnessd/main.go` и `internal/ctxclient/worktree.go`.
+- [x] 6. Обновить затронутые тесты (`task_mail_test.go`, `task_mail_pg_test.go`, `task_thread_context_test.go`) и добавить новые автотесты (`internal/api/unified_decisions_test.go`, `internal/harness/wake_test.go`), прогнать `ctx agent check` и `ctx agent spec validate`.
+
+- [x] 7. В internal/api/task_mail.go и шаблонах почты реализовать выбор сообщения по вкладке, навигацию, контекстные пустые состояния и читаемые строки. Проверить HTML и данные списка на личном вопросе, общем вопросе, обычном комментарии, старом вопросе с последующей активностью и фильтре задачи.
+- [x] 8. В internal/api/review_page.go и всех генераторах ссылок перевести согласования на /r/{id}, проверить старые ссылки с snapshot, открытие и подписание решения, актуализировать пользовательские инструкции.
+
+- [x] 9. В internal/api/inbox_page.go, task_mail.go, шаблоне входящих и соответствующих запросах internal/store реализовать серверный поиск q. Покрыть тестами совпадения по теме, ключу задачи и исторической реплике за пределами исходной страницы, ограничение вкладкой и задачей, исключение закрытых для читателя сообщений, сброс строки поиска и пустой результат.
+- [x] 10. В обработчике /s/{slug} и тестах HTML проверить совпадающий, отличающийся и отсутствующий первый H1, неизменность источника.

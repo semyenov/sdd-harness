@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -23,6 +24,15 @@ const (
 	actionPageCSP          = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
+var actionPageRespondLocks sync.Map
+
+func lockActionPageRespond(pageID string) func() {
+	muAny, _ := actionPageRespondLocks.LoadOrStore(pageID, &sync.Mutex{})
+	mu := muAny.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 type CreateActionPageInput struct {
 	Body struct {
 		IdempotencyKey   string                   `json:"idempotency_key,omitempty" maxLength:"128"`
@@ -33,6 +43,10 @@ type CreateActionPageInput struct {
 		VersionRef       string                   `json:"version_ref,omitempty" maxLength:"64"`
 		Capability       string                   `json:"capability,omitempty" maxLength:"128"`
 		ParentMessageID  string                   `json:"parent_message_id,omitempty"`
+		Kind             string                   `json:"kind,omitempty" enum:",checkpoint,question,proposal_approve,spec_approve,signoff"`
+		TargetID         string                   `json:"target_id,omitempty"`
+		TargetSHA256     string                   `json:"target_sha256,omitempty"`
+		TargetRevision   int64                    `json:"target_revision,omitempty"`
 		Title            string                   `json:"title" minLength:"1" maxLength:"240"`
 		Subtitle         string                   `json:"subtitle,omitempty" maxLength:"300"`
 		BodyMarkdown     string                   `json:"body_markdown" minLength:"1"`
@@ -149,12 +163,19 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			}
 		}
 
+		reqKind := strings.TrimSpace(in.Body.Kind)
+		if reqKind == store.ActionPageKindProposalApprove || reqKind == store.ActionPageKindSpecApprove ||
+			strings.TrimSpace(in.Body.TargetID) != "" || strings.TrimSpace(in.Body.TargetSHA256) != "" || in.Body.TargetRevision != 0 {
+			return nil, huma.Error422UnprocessableEntity("governance decision pages must be created via proposal or spec decision-page endpoints")
+		}
+
 		allowComment := true
 		if in.Body.AllowComment != nil {
 			allowComment = *in.Body.AllowComment
 		}
 		page := store.ActionPage{
 			IdempotencyKey:   in.Body.IdempotencyKey,
+			Kind:             reqKind,
 			TaskID:           in.Body.TaskID,
 			CreatedBy:        actor.ID,
 			RecipientActorID: recipient,
@@ -316,29 +337,22 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		Summary:     "Список опубликованных страниц действий",
 	}, func(ctx context.Context, in *ListActionPagesInput) (*ListActionPagesOutput, error) {
 		actor := actorFromCtx(ctx)
-		fetchLimit := 200
-		if in.Limit > fetchLimit {
-			fetchLimit = in.Limit
+		if actor == nil || !actor.Active {
+			return nil, huma.Error401Unauthorized("unauthorized")
 		}
 		pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
-			TaskID: strings.TrimSpace(in.TaskID),
-			Status: strings.TrimSpace(in.Status),
-			Limit:  fetchLimit,
+			TaskID:        strings.TrimSpace(in.TaskID),
+			Status:        strings.TrimSpace(in.Status),
+			ViewerActorID: actor.ID,
+			ViewerIsAdmin: actor.Role == contracts.RoleAdmin,
+			EnforceACL:    true,
+			Limit:         in.Limit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list action pages failed")
 		}
-		visible := make([]store.ActionPage, 0, len(pages))
-		for _, p := range pages {
-			if canAccessTaskMail(ctx, deps.Repo, actor, p.Audience, p.CreatedBy, p.RecipientActorID, p.TaskID) {
-				visible = append(visible, p)
-				if in.Limit > 0 && len(visible) >= in.Limit {
-					break
-				}
-			}
-		}
 		out := &ListActionPagesOutput{}
-		out.Body.Pages = visible
+		out.Body.Pages = pages
 		return out, nil
 	})
 
@@ -549,6 +563,9 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
+	unlockPage := lockActionPageRespond(id)
+	defer unlockPage()
+
 	page, err := deps.Repo.GetActionPage(req.Context(), id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -596,6 +613,56 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	if selErr != nil {
 		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Выберите допустимый вариант ответа.", &page, res)
 		return
+	}
+
+	// Для governance Decision Pages (proposal_approve / spec_approve) требуем RoleAdmin,
+	// строгий режим single-choice и выполняем доменный эффект (включая fail-closed публикацию
+	// в OpenViking) ДО перехода страницы в answered.
+	switch page.Kind {
+	case store.ActionPageKindProposalApprove:
+		if res.Actor.Role != contracts.RoleAdmin {
+			writeRespondError(w, req, deps, wantsJSON, http.StatusForbidden, "Для согласования предложения требуется роль администратора.", &page, res)
+			return
+		}
+		if page.Mode != store.ActionPageModeSingle || len(cleanSelected) != 1 {
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для согласования требуется ровно один выбранный вариант.", &page, res)
+			return
+		}
+		switch cleanSelected[0] {
+		case "approve":
+			if _, status, msg := approveProposalCore(req.Context(), deps, res.Actor, page.TargetID, page.TargetSHA256); status != http.StatusOK {
+				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
+				return
+			}
+		case "reject":
+			if _, status, msg := rejectProposalCore(req.Context(), deps, res.Actor, page.TargetID, page.TargetSHA256, comment); status != http.StatusOK {
+				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
+				return
+			}
+		default:
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Недопустимое решение для предложения.", &page, res)
+			return
+		}
+	case store.ActionPageKindSpecApprove:
+		if res.Actor.Role != contracts.RoleAdmin {
+			writeRespondError(w, req, deps, wantsJSON, http.StatusForbidden, "Для утверждения спецификации требуется роль администратора.", &page, res)
+			return
+		}
+		if page.Mode != store.ActionPageModeSingle || len(cleanSelected) != 1 {
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для утверждения спецификации требуется ровно один выбранный вариант.", &page, res)
+			return
+		}
+		switch cleanSelected[0] {
+		case "approve":
+			if _, status, msg := approveSpecCore(req.Context(), deps, res.Actor, page.TargetID, page.TargetSHA256, page.TargetRevision); status != http.StatusOK {
+				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
+				return
+			}
+		case "request_changes":
+		default:
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Недопустимое решение для спецификации.", &page, res)
+			return
+		}
 	}
 	evPayload := map[string]any{
 		"page_id":            page.ID,
@@ -714,9 +781,9 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 			view.StaleVersion = isStaleVersionRef(page.VersionRef, latestVer)
 			if wf.Pending != nil {
 				if preview, pErr := decisionBody(page.TaskID, wf); pErr == nil {
-					view.ReviewPath = "/review/" + page.TaskID + "?snapshot=" + store.HashBytes([]byte(preview))
+					view.ReviewPath = "/r/" + page.TaskID + "?snapshot=" + store.HashBytes([]byte(preview))
 				} else {
-					view.ReviewPath = "/review/" + page.TaskID
+					view.ReviewPath = "/r/" + page.TaskID
 				}
 			}
 		}
@@ -787,6 +854,8 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		view.CSRFToken = res.Session.CSRFToken
 		if res.Actor == nil || res.Actor.Role == contracts.RoleViewer {
 			view.ReadOnlyReason = "Учетная запись имеет права только на чтение (viewer)."
+		} else if (page.Kind == store.ActionPageKindProposalApprove || page.Kind == store.ActionPageKindSpecApprove) && res.Actor.Role != contracts.RoleAdmin {
+			view.ReadOnlyReason = "Для согласования требуется роль администратора."
 		} else if page.RecipientActorID != "" && res.Actor.ID != page.RecipientActorID && res.Actor.Role != contracts.RoleAdmin {
 			view.ReadOnlyReason = "Ответить на адресный запрос может только адресат (" + page.RecipientActorID + ") или администратор."
 		} else {

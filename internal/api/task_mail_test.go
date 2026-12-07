@@ -258,7 +258,7 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	}
 	inboxHTML, _ := io.ReadAll(respInbox.Body)
 	respInbox.Body.Close()
-	for _, want := range []string{"/p/" + createdPage.Page.ID, "/review/" + task.ID, "R3/v1", "уже есть " + v2ID, "Ограниченный доступ"} {
+	for _, want := range []string{"/p/" + createdPage.Page.ID, "/r/" + task.ID, "R3/v1", "уже есть " + v2ID, "Ограниченный доступ"} {
 		if !strings.Contains(string(inboxHTML), want) {
 			t.Fatalf("expected %q in /inbox HTML:\n%s", want, string(inboxHTML))
 		}
@@ -299,10 +299,15 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 		t.Fatalf("expected 200 on /p/{id}/respond, got %d", respResp.StatusCode)
 	}
 
-	// Новая сессия dev-1 читает тред из БД (без SSE) и видит ответ по странице + привязку R3/v1 + latest v2.
+	// Новая сессия dev-1 читает тред и страницу из БД (без SSE): тред сохраняет R3/v1 + latest v2 без эхо-дубля,
+	// а ответ на ActionPage хранится и читается напрямую через GET /api/v1/pages/{id}.
 	codeThread, rawThread := doAuthJSON(http.MethodGet, "/api/v1/tasks/"+task.ID+"/messages", "dev1-tok", nil)
-	if codeThread != http.StatusOK || !strings.Contains(string(rawThread), createdPage.Page.ID) || !strings.Contains(string(rawThread), `"latest_version":"`+v2ID+`"`) || !strings.Contains(string(rawThread), `"stale_version":true`) {
-		t.Fatalf("expected thread with page reply and stale version metadata, code=%d body=%s", codeThread, string(rawThread))
+	if codeThread != http.StatusOK || strings.Contains(string(rawThread), createdPage.Page.ID) || !strings.Contains(string(rawThread), `"latest_version":"`+v2ID+`"`) || !strings.Contains(string(rawThread), `"stale_version":true`) {
+		t.Fatalf("expected clean thread without page echo and with stale version metadata, code=%d body=%s", codeThread, string(rawThread))
+	}
+	codePage, rawPage := doAuthJSON(http.MethodGet, "/api/v1/pages/"+createdPage.Page.ID, "dev1-tok", nil)
+	if codePage != http.StatusOK || !strings.Contains(string(rawPage), `"status":"answered"`) || !strings.Contains(string(rawPage), "Секретный комментарий человека для треда") {
+		t.Fatalf("expected answered action page from GET /api/v1/pages/{id}, code=%d body=%s", codePage, string(rawPage))
 	}
 
 	// Проверяем, что в SSE событии action_page.responded нет сырого комментария.
@@ -334,8 +339,8 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 		t.Fatalf("decision confirm failed %d: %s", cConf, string(rConf))
 	}
 	_, rawAfterConfirm := doAuthJSON(http.MethodGet, "/api/v1/tasks/"+task.ID+"/messages", "dev1-tok", nil)
-	if !strings.Contains(string(rawAfterConfirm), `"kind":"decision_note"`) || !strings.Contains(string(rawAfterConfirm), "/review/"+task.ID+"?snapshot="+snap) {
-		t.Fatalf("expected system decision_note with ?snapshot=<sha> in thread after /review confirm, got: %s", string(rawAfterConfirm))
+	if !strings.Contains(string(rawAfterConfirm), `"kind":"decision_note"`) || !strings.Contains(string(rawAfterConfirm), "/r/"+task.ID+"?snapshot="+snap) {
+		t.Fatalf("expected system decision_note with ?snapshot=<sha> in thread after /r confirm, got: %s", string(rawAfterConfirm))
 	}
 }
 
@@ -561,10 +566,14 @@ func TestTaskMailSecurityAndEdgeCaseRegressionsF1ToF13(t *testing.T) {
 		t.Fatalf("F6 admin respond failed: %d", respAns.StatusCode)
 	}
 
-	// F6: dev-2 видит авто-reply по своей restricted ActionPage в GET /api/v1/tasks/{id}/messages.
-	cBobThread, rBobThread := doAuthJSON(http.MethodGet, "/api/v1/tasks/"+task1.ID+"/messages", "dev2-tok", nil)
-	if cBobThread != http.StatusOK || !strings.Contains(string(rBobThread), bobPage.Page.ID) {
-		t.Fatalf("F6: dev-2 lost visibility of admin reply to dev-2's restricted page: %d %s", cBobThread, string(rBobThread))
+	// F6: dev-2 видит ответ admin-1 по своей restricted ActionPage через GET /api/v1/pages/{id} и /api/v1/pages?task_id=..., без эхо-дубля в task_messages.
+	cBobPage, rBobPageResp := doAuthJSON(http.MethodGet, "/api/v1/pages/"+bobPage.Page.ID, "dev2-tok", nil)
+	if cBobPage != http.StatusOK || !strings.Contains(string(rBobPageResp), `"status":"answered"`) || !strings.Contains(string(rBobPageResp), "secret_opt") {
+		t.Fatalf("F6: dev-2 lost visibility of admin reply on dev-2's restricted page: %d %s", cBobPage, string(rBobPageResp))
+	}
+	cBobList, rBobList := doAuthJSON(http.MethodGet, "/api/v1/pages?task_id="+task1.ID, "dev2-tok", nil)
+	if cBobList != http.StatusOK || !strings.Contains(string(rBobList), bobPage.Page.ID) {
+		t.Fatalf("F6: dev-2 lost visibility of restricted page in GET /api/v1/pages: %d %s", cBobList, string(rBobList))
 	}
 
 	// F3: GET /api/v1/audit для dev-3 не показывает restricted события; для admin-1 в Reason нет secret_opt.

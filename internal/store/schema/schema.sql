@@ -166,3 +166,84 @@ CREATE TABLE web_sessions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE task_workflows (
+    task_id UUID PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    record JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE TABLE action_pages (
+    id UUID PRIMARY KEY,
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    task_id UUID NULL REFERENCES tasks(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL REFERENCES actors(id),
+    recipient_actor_id TEXT NOT NULL DEFAULT '',
+    audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
+    requirement_ref TEXT NOT NULL DEFAULT '',
+    version_ref TEXT NOT NULL DEFAULT '',
+    capability TEXT NOT NULL DEFAULT '',
+    parent_message_id UUID NULL,
+    kind TEXT NOT NULL DEFAULT 'question' CHECK (kind IN ('checkpoint', 'question', 'proposal_approve', 'spec_approve', 'signoff')),
+    target_id TEXT NOT NULL DEFAULT '',
+    target_sha256 TEXT NOT NULL DEFAULT '',
+    target_revision BIGINT NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '',
+    body_markdown TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('single', 'multi', 'confirm')),
+    options_json JSONB NOT NULL,
+    sources_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    allow_comment BOOLEAN NOT NULL DEFAULT TRUE,
+    content_sha256 TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'closed')),
+    response_json JSONB NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    responded_at TIMESTAMPTZ NULL,
+    closed_by TEXT NOT NULL DEFAULT '',
+    close_reason TEXT NOT NULL DEFAULT '',
+    closed_at TIMESTAMPTZ NULL
+);
+
+CREATE UNIQUE INDEX idx_action_pages_idempotency
+    ON action_pages (created_by, idempotency_key)
+    WHERE idempotency_key <> '';
+CREATE UNIQUE INDEX idx_action_pages_open_dedup
+    ON action_pages (created_by, task_id, recipient_actor_id, version_ref, requirement_ref, mode)
+    WHERE status = 'open' AND task_id IS NOT NULL AND recipient_actor_id <> '';
+CREATE UNIQUE INDEX idx_action_pages_open_target_dedup
+    ON action_pages (kind, target_id)
+    WHERE status = 'open' AND target_id <> '';
+CREATE INDEX idx_action_pages_task_created
+    ON action_pages (task_id, created_at DESC)
+    WHERE task_id IS NOT NULL;
+CREATE INDEX idx_action_pages_status_created
+    ON action_pages (status, created_at DESC);
+CREATE INDEX idx_action_pages_recipient_status
+    ON action_pages (recipient_actor_id, status, created_at DESC)
+    WHERE recipient_actor_id <> '';
+
+CREATE TABLE task_messages (
+    id UUID PRIMARY KEY,
+    task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    parent_id UUID NULL REFERENCES task_messages(id) ON DELETE SET NULL,
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    author_actor_id TEXT NOT NULL REFERENCES actors(id),
+    author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent', 'system')),
+    recipient_actor_id TEXT NOT NULL DEFAULT '',
+    audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
+    kind TEXT NOT NULL CHECK (kind IN ('question', 'reply', 'handoff', 'decision_note')),
+    requirement_ref TEXT NOT NULL DEFAULT '',
+    version_ref TEXT NOT NULL DEFAULT '',
+    capability TEXT NOT NULL DEFAULT '',
+    action_page_id UUID NULL REFERENCES action_pages(id) ON DELETE SET NULL,
+    decision_id TEXT NOT NULL DEFAULT '',
+    body_markdown TEXT NOT NULL,
+    content_sha256 TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE capability_maintainers (
+    capability TEXT PRIMARY KEY,
+    reviewer_actor_id TEXT NOT NULL REFERENCES actors(id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

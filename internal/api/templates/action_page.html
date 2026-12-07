@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — SDD Harness</title>
+  <style>{{baseCSS}}</style>
+</head>
+<body>
+  <main class="tg-article">
+    {{topNav ""}}
+    <div class="tg-kicker">
+      <a href="{{.InboxPath}}" style="color:inherit;text-decoration:none">&larr; Почта</a>
+      <span>·</span>
+      <span class="tg-pill {{if eq .Status "answered"}}tg-pill-ok{{else if eq .Status "closed"}}{{else}}tg-pill-warn{{end}}">{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}</span>
+      {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
+      {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
+      {{if .AudienceLabel}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
+      <span>Автор: {{.CreatedBy}}</span>
+      {{if .RecipientActorID}}<span>· Кому: {{.RecipientActorID}}</span>{{end}}
+      <span>·</span>
+      <span>{{.CreatedAt}}</span>
+    </div>
+    {{if .StaleVersion}}
+    <div class="tg-banner warn" role="status">Вопрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
+    {{end}}
+    {{if or .ThreadPath .ReviewPath .ParentPath}}
+    <div class="tg-kicker" style="margin-bottom:14px">
+      {{if .ThreadPath}}<a href="{{.ThreadPath}}">Тред задачи</a>{{end}}
+      {{if .ReviewPath}}<span>·</span><a href="{{.ReviewPath}}">Формальное согласование (/r)</a>{{end}}
+      {{if .ParentPath}}<span>·</span><a href="{{.ParentPath}}">В ответ на: {{.ParentSummary}}</a>{{end}}
+    </div>
+    {{end}}
+    <h1 class="tg-title">{{.Title}}</h1>
+    {{if .Subtitle}}<p class="tg-subtitle">{{.Subtitle}}</p>{{end}}
+
+    <div class="tg-body">{{.BodyHTML}}</div>
+
+    {{if .Sources}}
+    <section class="tg-section">
+      <h2 class="tg-section-title">Источники контекста</h2>
+      <ul class="tg-sources">
+        {{range .Sources}}
+        <li class="tg-source">
+          <div>
+            <strong>{{.Title}}</strong>
+            {{if .URI}}<div><code>{{.URI}}</code></div>{{end}}
+          </div>
+          <div>
+            <span class="tg-pill">{{.Status}}</span>
+            <code>{{.ShortSHA}}</code>
+          </div>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+
+    <section class="tg-section">
+      <h2 class="tg-section-title">{{if eq .Status "answered"}}Квитанция решения{{else if eq .Status "closed"}}Статус запроса{{else}}Ваш выбор{{end}}</h2>
+      {{if .ErrorMessage}}
+      <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
+      {{end}}
+
+      {{if eq .Status "answered"}}
+      <div class="tg-banner" role="status">
+        <div><strong>Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</div>
+        {{if .ResponseComment}}<div style="margin-top:6px"><strong>Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
+        <div style="margin-top:8px;font-size:13px">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
+      </div>
+      {{else if eq .Status "closed"}}
+      <div class="tg-banner neutral" role="status">
+        <div><strong>Запрос закрыт и больше не требует ответа.</strong></div>
+        {{if .CloseReason}}<div style="margin-top:6px">Причина: {{.CloseReason}}</div>{{end}}
+        <div style="margin-top:8px;font-size:13px">{{if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
+      </div>
+      {{else if not .CanRespond}}
+      <div class="tg-banner warn">{{.ReadOnlyReason}}</div>
+      {{else}}
+      <form method="POST" action="/p/{{.ID}}/respond">
+        <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+        <input type="hidden" name="page_sha256" value="{{.ContentSHA256}}">
+
+        {{if eq .Mode "confirm"}}
+          {{if .AllowComment}}
+          <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально)"></textarea>
+          {{end}}
+          <div class="tg-confirm-grid">
+            {{range .Options}}
+            <div class="tg-confirm-card">
+              <div>
+                <span class="tg-option-label">{{.Label}}</span>
+                {{if .Description}}<span class="tg-option-desc">{{.Description}}</span>{{end}}
+              </div>
+              <button class="tg-btn {{.Style}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+            </div>
+            {{end}}
+          </div>
+        {{else}}
+          <div class="tg-options">
+            {{range .Options}}
+            <label class="tg-option">
+              <input type="{{if eq $.Mode "multi"}}checkbox{{else}}radio{{end}}" name="option_id" value="{{.ID}}"{{if eq $.Mode "single"}} required{{end}}>
+              <span>
+                <span class="tg-option-label">{{.Label}}</span>
+                {{if .Description}}<span class="tg-option-desc">{{.Description}}</span>{{end}}
+              </span>
+            </label>
+            {{end}}
+          </div>
+          {{if .AllowComment}}
+          <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально)"></textarea>
+          {{end}}
+          <button class="tg-btn" type="submit">Подтвердить выбор</button>
+        {{end}}
+      </form>
+      {{end}}
+    </section>
+
+    <footer class="tg-footer">
+      Снимок страницы: <code>{{.ContentSHA256}}</code>
+    </footer>
+  </main>
+</body>
+</html>

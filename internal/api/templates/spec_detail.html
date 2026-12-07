@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — Спецификация</title>
+  <style>{{baseCSS}}</style>
+</head>
+<body>
+  <main class="tg-article">
+    {{topNav "specs"}}
+    <div class="tg-kicker">
+      <a href="/specs" style="color:inherit;text-decoration:none">&larr; Все спецификации</a>
+      <span>·</span>
+      <span class="tg-pill">{{.Slug}}</span>
+      <span class="tg-pill">{{.Status}}</span>
+      <span class="tg-pill">rev {{.Revision}}</span>
+      {{if .ApprovedBy}}<span>Утвердил: {{.ApprovedBy}}</span>{{end}}
+      <span>·</span>
+      <span>{{.UpdatedAt}}</span>
+    </div>
+    <h1 class="tg-title">{{.Title}}</h1>
+    {{if .CanOpenDecision}}
+    <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0 0 20px">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <button class="tg-btn" type="submit">Открыть страницу утверждения (/p)</button>
+    </form>
+    {{end}}
+    {{if .BodyHTML}}
+    <div class="tg-body">{{.BodyHTML}}</div>
+    {{else}}
+    <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
+    {{end}}
+    <footer class="tg-footer">
+      SHA-256 спецификации: <code>{{.CurrentSHA256}}</code>
+    </footer>
+  </main>
+</body>
+</html>
