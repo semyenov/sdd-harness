@@ -242,6 +242,8 @@ func taskStatusLabel(status contracts.TaskStatus) string {
 		return "На ревью"
 	case contracts.TaskStatusDone:
 		return "Завершена"
+	case contracts.TaskStatusArchived:
+		return "В архиве"
 	default:
 		if s := strings.TrimSpace(string(status)); s != "" {
 			return s

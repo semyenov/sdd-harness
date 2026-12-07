@@ -813,6 +813,7 @@ button.tg-aside-link {
 .tg-status-inline.ok { color: var(--ok-text); }
 .tg-status-inline.warn { color: var(--warn-text); }
 .tg-status-inline.accent { color: var(--link); }
+.tg-status-inline.danger { color: var(--danger); }
 
 .tg-pill {
   display: inline-flex;
@@ -1211,7 +1212,7 @@ textarea.tg-comment:focus, input.tg-input:focus, select.tg-select:focus {
 
 textarea.tg-comment, input.tg-input { margin-bottom: 14px; }
 
-button.tg-btn {
+button.tg-btn, a.tg-btn {
   appearance: none;
   border: 1px solid var(--accent);
   background: var(--accent);
@@ -1222,21 +1223,22 @@ button.tg-btn {
   padding: 9px 16px;
   border-radius: 9px;
   cursor: pointer;
+  text-decoration: none;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
 }
 
-button.tg-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-button.tg-btn:active { transform: translateY(1px); }
+button.tg-btn:hover, a.tg-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); text-decoration: none; }
+button.tg-btn:active, a.tg-btn:active { transform: translateY(1px); }
 
-button.tg-btn.secondary {
+button.tg-btn.secondary, a.tg-btn.secondary {
   background: var(--card);
   color: var(--text-strong);
   border-color: var(--border-strong);
 }
 
-button.tg-btn.secondary:hover { background: var(--surface); border-color: var(--border-strong); }
+button.tg-btn.secondary:hover, a.tg-btn.secondary:hover { background: var(--surface); border-color: var(--border-strong); }
 
-button.tg-btn.danger {
+button.tg-btn.danger, a.tg-btn.danger {
   background: var(--danger);
   border-color: var(--danger);
   color: #ffffff;
@@ -2266,6 +2268,35 @@ dialog.tg-cmdk::backdrop {
 }
 
 .tg-sse-toast.is-visible { display: flex; }
+
+.tg-btn.tg-sse-open {
+  display: none;
+  color: var(--accent-text);
+  text-decoration: none;
+}
+.tg-btn.tg-sse-open.is-visible { display: inline-flex; }
+.tg-btn.tg-sse-open:hover { text-decoration: none; }
+
+/* Utility Classes */
+.tg-btn.tg-btn-sm { padding: 4px 10px; font-size: 12.5px; }
+.tg-btn.tg-btn-xs { padding: 3px 9px; font-size: 12px; }
+.tg-btn.tg-btn-search { padding: 8px 14px; }
+.tg-btn.tg-btn-block { width: 100%; }
+.tg-nowrap { white-space: nowrap; }
+.tg-inline-form { margin: 0; display: inline; }
+.tg-m-0 { margin: 0; }
+.tg-mb-0 { margin-bottom: 0; }
+.tg-mb-12 { margin-bottom: 12px; }
+.tg-mt-4 { margin-top: 4px; }
+.tg-mt-8 { margin-top: 8px; }
+.tg-mt-10 { margin-top: 10px; }
+.tg-mt-14 { margin-top: 14px; }
+.tg-mt-24 { margin-top: 24px; }
+.tg-muted { color: var(--muted); }
+.tg-between { justify-content: space-between; }
+.tg-hidden { display: none; }
+h1.tg-title.tg-login-title { font-size: 26px; }
+.tg-subtitle.tg-login-subtitle { font-size: 14.5px; }
 
 .tg-spec-mobile-toc {
   display: none;

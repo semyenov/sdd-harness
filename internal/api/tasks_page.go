@@ -2,13 +2,92 @@ package api
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
+
+func normalizeTaskStatusFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "active", "in_review", "done", "todo", "in_progress", "archived":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "all"
+	}
+}
+
+func matchesTaskStatusFilter(status contracts.TaskStatus, filter string) bool {
+	switch filter {
+	case "active":
+		return status == contracts.TaskStatusTodo || status == contracts.TaskStatusInProgress || status == contracts.TaskStatusInReview
+	case "in_review":
+		return status == contracts.TaskStatusInReview
+	case "done":
+		return status == contracts.TaskStatusDone || status == contracts.TaskStatusArchived
+	case "todo":
+		return status == contracts.TaskStatusTodo
+	case "in_progress":
+		return status == contracts.TaskStatusInProgress
+	case "archived":
+		return status == contracts.TaskStatusArchived
+	default:
+		return true
+	}
+}
+
+func matchesLiteralQuery(needle string, fields ...string) bool {
+	if needle == "" {
+		return true
+	}
+	for _, f := range fields {
+		if f != "" && strings.Contains(strings.ToLower(f), needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildListFilterURL(basePath, status, query string) string {
+	v := url.Values{}
+	if status != "" && status != "all" {
+		v.Set("status", status)
+	}
+	if q := strings.TrimSpace(query); q != "" {
+		v.Set("q", q)
+	}
+	if encoded := v.Encode(); encoded != "" {
+		return basePath + "?" + encoded
+	}
+	return basePath
+}
+
+func buildTasksURL(status, query string) string {
+	return buildListFilterURL("/tasks", status, query)
+}
+
+func buildTasksEmptyState(totalCount int, status, query, clearSearchURL string) (title, body, actionLabel, actionURL string) {
+	if totalCount == 0 && status == "all" && query == "" {
+		return "Задачи еще не созданы.", "", "", ""
+	}
+	if query != "" {
+		return "Ничего не найдено",
+			fmt.Sprintf("По запросу %q в выбранной категории задач совпадений нет.", query),
+			"Сбросить поиск",
+			clearSearchURL
+	}
+	if status != "all" {
+		return "Ничего не найдено",
+			"В выбранной категории задач пока нет.",
+			"Показать все задачи",
+			buildTasksURL("all", "")
+	}
+	return "Задачи еще не созданы.", "", "", ""
+}
 
 func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	// Аутентификация строго ДО чтения данных из БД.
@@ -20,6 +99,10 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 	ctx := req.Context()
+	statusFilter := normalizeTaskStatusFilter(req.URL.Query().Get("status"))
+	query := strings.TrimSpace(req.URL.Query().Get("q"))
+	needle := strings.ToLower(query)
+
 	isAdmin := res.Actor.Role == contracts.RoleAdmin
 	tasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
 	if err != nil {
@@ -98,6 +181,14 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 
 	items := make([]taskOverviewItemView, 0, len(tasks))
 	for _, t := range tasks {
+		if !matchesTaskStatusFilter(t.Status, statusFilter) {
+			continue
+		}
+		assigneeName := resolveActorName(actorNames, t.AssigneeActorID)
+		createdByName := resolveActorName(actorNames, t.CreatedBy)
+		if !matchesLiteralQuery(needle, t.TicketKey, t.Title, t.Description, t.ID, t.CreatedBy, createdByName, t.AssigneeActorID, assigneeName) {
+			continue
+		}
 		wf := wfByID[t.ID]
 		latestVer := latestWorkflowVersion(wf)
 		reviewPath := ""
@@ -119,9 +210,9 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			Description:      truncateSnippet(stripMarkdownSnippetNoise(t.Description), 190),
 			Status:           taskStatusLabel(t.Status),
 			AssigneeActorID:  t.AssigneeActorID,
-			AssigneeName:     resolveActorName(actorNames, t.AssigneeActorID),
+			AssigneeName:     assigneeName,
 			CreatedBy:        t.CreatedBy,
-			CreatedByName:    resolveActorName(actorNames, t.CreatedBy),
+			CreatedByName:    createdByName,
 			LatestVersion:    latestVer,
 			ThreadPath:       "/t/" + t.ID,
 			ArchivePath:      "/inbox?scope=all&task_id=" + t.ID,
@@ -139,6 +230,8 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
+	clearSearchURL := buildTasksURL(statusFilter, "")
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildTasksEmptyState(len(tasks), statusFilter, query, clearSearchURL)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
 			Shell:               buildNavShellForAuth(req.Context(), deps.Repo, res),
@@ -147,6 +240,18 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			CSRFToken:           csrfToken,
 			ActiveAgents:        activeAgents,
 			ActiveAgentsSummary: summarizeActiveAgents(activeAgents, ""),
+			Status:              statusFilter,
+			Query:               query,
+			HasQuery:            query != "",
+			AllURL:              buildTasksURL("all", query),
+			ActiveURL:           buildTasksURL("active", query),
+			InReviewURL:         buildTasksURL("in_review", query),
+			DoneURL:             buildTasksURL("done", query),
+			ClearSearchURL:      clearSearchURL,
+			EmptyTitle:          emptyTitle,
+			EmptyBody:           emptyBody,
+			EmptyActionLabel:    emptyActionLabel,
+			EmptyActionURL:      emptyActionURL,
 			Items:               items,
 		})
 	})

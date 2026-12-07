@@ -202,7 +202,7 @@
       { title: "Лента событий", meta: "g e · /events", href: "/events" }
     ];
     const seen = new Set(base.map((x) => x.href));
-    document.querySelectorAll("a.tg-mail-title, .tg-mail-item .tg-task-links a[href^='/p/'], .tg-toc a").forEach((a) => {
+    document.querySelectorAll("a.tg-mail-title, .tg-mail-item a[href^='/p/'], .tg-toc a").forEach((a) => {
       const href = a.getAttribute("href");
       let title = (a.textContent || "").trim();
       const card = a.closest(".tg-mail-item");
@@ -341,7 +341,7 @@
   document.addEventListener("keydown", (ev) => {
     if (ev.isComposing) return;
     const { cmdk } = getCmdkEls();
-    if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "k") {
+    if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && (ev.code === "KeyK" || ev.key.toLowerCase() === "k")) {
       if (cmdk && typeof cmdk.showModal === "function") {
         ev.preventDefault();
         if (cmdk.open) cmdk.close(); else openCmdk();
@@ -579,9 +579,9 @@
       if (liveOpen) {
         if (href && href !== window.location.pathname) {
           liveOpen.setAttribute("href", href);
-          liveOpen.style.display = "inline-flex";
+          liveOpen.classList.add("is-visible");
         } else {
-          liveOpen.style.display = "none";
+          liveOpen.classList.remove("is-visible");
         }
       }
       if (liveToast) liveToast.classList.add("is-visible");

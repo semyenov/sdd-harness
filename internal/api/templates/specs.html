@@ -20,49 +20,75 @@
       <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
     </header>
 
-    {{if not .Items}}
-    <div class="tg-banner neutral">Спецификации еще не синхронизированы.</div>
-    {{else}}
-    <ul class="tg-mail-list">
-      {{range .Items}}
-      <li class="tg-mail-item">
-        <div class="tg-card-eyebrow">
-          <div class="tg-card-eyebrow-left">
-            <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
-            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}">
-              <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
-              {{.Status}}
-            </span>
-            <span>rev {{.Revision}}</span>
-            {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
-          </div>
-          <div class="tg-card-eyebrow-right">
-            <span class="tg-card-time">{{.UpdatedAt}}</span>
-          </div>
-        </div>
+    <div id="specs-region">
+      <div class="tg-filters-stack">
+        <div class="tg-toolbar">
+          <nav id="specs-tabs" class="tg-tabs" aria-label="Фильтр по статусу спецификаций" hx-boost="true" hx-target="#specs-region" hx-select="#specs-region" hx-swap="outerHTML">
+            <a class="tg-tab {{if eq .Status "all"}}active{{end}}" href="{{.AllURL}}">Все</a>
+            <a class="tg-tab {{if eq .Status "approved"}}active{{end}}" href="{{.ApprovedURL}}">Утвержденные</a>
+            <a class="tg-tab {{if eq .Status "draft"}}active{{end}}" href="{{.DraftURL}}">Черновики</a>
+            <a class="tg-tab {{if eq .Status "superseded"}}active{{end}}" href="{{.SupersededURL}}">Замененные</a>
+          </nav>
 
-        <div class="tg-card-body">
-          <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
-          {{if .Excerpt}}<p class="tg-card-snippet">{{.Excerpt}}</p>{{end}}
+          <form class="tg-search-bar" method="GET" action="/specs" role="search" hx-get="/specs" hx-target="#specs-list-wrap" hx-select="#specs-list-wrap" hx-select-oob="#specs-tabs,#specs-clear-search" hx-swap="outerHTML" hx-push-url="true">
+            {{if ne .Status "all"}}<input type="hidden" name="status" value="{{.Status}}">{{end}}
+            <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по спецификациям" placeholder="Поиск по slug, названию, описанию или утвердившему (/)" hx-get="/specs" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#specs-list-wrap" hx-select="#specs-list-wrap" hx-select-oob="#specs-tabs,#specs-clear-search" hx-swap="outerHTML" hx-push-url="true">
+            <button class="tg-btn secondary tg-btn-search" type="submit">Найти</button>
+            <span id="specs-clear-search">{{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#specs-region" hx-select="#specs-region" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
+          </form>
         </div>
+      </div>
 
-        <div class="tg-card-footer">
-          <div class="tg-card-footer-left">
-            {{if .RequirementCount}}<span class="tg-metric">Требований: <strong>{{.RequirementCount}}</strong></span>{{end}}
-            {{if .ScenarioCount}}<span class="tg-metric">Сценариев: <strong>{{.ScenarioCount}}</strong></span>{{end}}
-            {{if .MaintainerName}}<span class="tg-metric">Мейнтейнер: <strong>{{.MaintainerName}}</strong></span>{{end}}
-            {{if .ApprovedBy}}<span>Утвердил: <strong>{{.ApprovedBy}}</strong></span>{{end}}
-          </div>
-          <div class="tg-card-footer-right">
-            <a href="{{.URLPath}}">Читать спецификацию &rarr;</a>
-          </div>
+      <div id="specs-list-wrap">
+        {{if not .Items}}
+        <div class="tg-banner neutral">
+          <div><strong>{{.EmptyTitle}}</strong></div>
+          {{if .EmptyBody}}<div class="tg-mt-4">{{.EmptyBody}}</div>{{end}}
+          {{if .EmptyActionLabel}}<div class="tg-mt-10"><a href="{{.EmptyActionURL}}" hx-boost="true" hx-target="#specs-region" hx-select="#specs-region" hx-swap="outerHTML">{{.EmptyActionLabel}}</a></div>{{end}}
         </div>
-      </li>
-      {{end}}
-    </ul>
-    {{end}}
+        {{else}}
+        <ul class="tg-mail-list">
+          {{range .Items}}
+          <li class="tg-mail-item">
+            <div class="tg-card-eyebrow">
+              <div class="tg-card-eyebrow-left">
+                <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
+                <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else if eq .Status "draft"}}warn{{end}}">
+                  <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else if eq .Status "draft"}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+                  {{.StatusLabel}}
+                </span>
+                <span>rev {{.Revision}}</span>
+                {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
+              </div>
+              <div class="tg-card-eyebrow-right">
+                <span class="tg-card-time">{{.UpdatedAt}}</span>
+              </div>
+            </div>
 
-    <section class="tg-section" style="margin-top:24px">
+            <div class="tg-card-body">
+              <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+              {{if .Excerpt}}<p class="tg-card-snippet">{{.Excerpt}}</p>{{end}}
+            </div>
+
+            <div class="tg-card-footer">
+              <div class="tg-card-footer-left">
+                {{if .RequirementCount}}<span class="tg-metric">Требований: <strong>{{.RequirementCount}}</strong></span>{{end}}
+                {{if .ScenarioCount}}<span class="tg-metric">Сценариев: <strong>{{.ScenarioCount}}</strong></span>{{end}}
+                {{if .MaintainerName}}<span class="tg-metric">Мейнтейнер: <strong>{{.MaintainerName}}</strong></span>{{end}}
+                {{if .ApprovedBy}}<span>Утвердил: <strong>{{.ApprovedBy}}</strong></span>{{end}}
+              </div>
+              <div class="tg-card-footer-right">
+                <a href="{{.URLPath}}">Читать спецификацию &rarr;</a>
+              </div>
+            </div>
+          </li>
+          {{end}}
+        </ul>
+        {{end}}
+      </div>
+    </div>
+
+    <section class="tg-section tg-mt-24">
       <h2 class="tg-section-title">Мейнтейнеры возможностей (MAINTAINERS)</h2>
       {{if not .CapabilityRows}}
       <div class="tg-banner neutral">Мейнтейнеры еще не назначены. Вопросы и черновики ответов направляются исполнителю задачи или администратору.</div>
@@ -111,7 +137,7 @@
         <div class="tg-maint-add-row">
           <div>
             <label class="tg-field-label" for="maint-capability">Другая возможность (capability)</label>
-            <input id="maint-capability" class="tg-input" style="margin:0" type="text" name="capability" list="maint-capabilities-list" maxlength="128" required placeholder="например action-pages">
+            <input id="maint-capability" class="tg-input tg-m-0" type="text" name="capability" list="maint-capabilities-list" maxlength="128" required placeholder="например action-pages">
             <datalist id="maint-capabilities-list">
               {{range .CapabilityRows}}
               <option value="{{.Capability}}"></option>
@@ -120,13 +146,13 @@
           </div>
           <div>
             <label class="tg-field-label" for="maint-reviewer">Мейнтейнер</label>
-            <select id="maint-reviewer" class="tg-select" style="margin:0" name="reviewer_actor_id" required>
+            <select id="maint-reviewer" class="tg-select tg-m-0" name="reviewer_actor_id" required>
               {{range .ActorOptions}}
               <option value="{{.ID}}">{{.Label}}</option>
               {{end}}
             </select>
           </div>
-          <button class="tg-btn" type="submit" style="white-space:nowrap">Назначить</button>
+          <button class="tg-btn tg-nowrap" type="submit">Назначить</button>
         </div>
       </form>
       {{end}}

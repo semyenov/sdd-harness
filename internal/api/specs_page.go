@@ -17,6 +17,67 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
+func specStatusLabel(status contracts.SpecStatus) string {
+	switch status {
+	case contracts.SpecDraft:
+		return "Черновик"
+	case contracts.SpecApproved:
+		return "Утверждена"
+	case contracts.SpecSuperseded:
+		return "Заменена"
+	default:
+		if s := strings.TrimSpace(string(status)); s != "" {
+			return s
+		}
+		return "Черновик"
+	}
+}
+
+func normalizeSpecStatusFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "approved", "draft", "superseded":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "all"
+	}
+}
+
+func matchesSpecStatusFilter(status contracts.SpecStatus, filter string) bool {
+	switch filter {
+	case "approved":
+		return status == contracts.SpecApproved
+	case "draft":
+		return status == contracts.SpecDraft
+	case "superseded":
+		return status == contracts.SpecSuperseded
+	default:
+		return true
+	}
+}
+
+func buildSpecsURL(status, query string) string {
+	return buildListFilterURL("/specs", status, query)
+}
+
+func buildSpecsEmptyState(totalCount int, status, query, clearSearchURL string) (title, body, actionLabel, actionURL string) {
+	if totalCount == 0 && status == "all" && query == "" {
+		return "Спецификации еще не синхронизированы.", "", "", ""
+	}
+	if query != "" {
+		return "Ничего не найдено",
+			fmt.Sprintf("По запросу %q в выбранной категории спецификаций совпадений нет.", query),
+			"Сбросить поиск",
+			clearSearchURL
+	}
+	if status != "all" {
+		return "Ничего не найдено",
+			"В выбранной категории спецификаций пока нет.",
+			"Показать все спецификации",
+			buildSpecsURL("all", "")
+	}
+	return "Спецификации еще не синхронизированы.", "", "", ""
+}
+
 func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
@@ -26,6 +87,10 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		})
 		return
 	}
+	statusFilter := normalizeSpecStatusFilter(req.URL.Query().Get("status"))
+	query := strings.TrimSpace(req.URL.Query().Get("q"))
+	needle := strings.ToLower(query)
+
 	specs, err := deps.Repo.ListSpecs(req.Context())
 	if err != nil {
 		http.Error(w, "failed to list specs", http.StatusInternalServerError)
@@ -60,6 +125,12 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		capRowMap[capName] = row
 	}
 	for _, s := range specs {
+		if _, ok := capRowMap[s.Slug]; !ok {
+			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}
+		}
+		if !matchesSpecStatusFilter(s.Status, statusFilter) {
+			continue
+		}
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
 			title = s.Slug
@@ -74,6 +145,9 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				if cachedL0 == "" {
 					cachedL0 = strings.TrimSpace(mat.AbstractL0)
 				}
+			} else {
+				bodyText = ""
+				cachedL0 = ""
 			}
 		}
 		excerpt, reqCount, scenarioCount := extractSpecSummary(bodyText, title)
@@ -84,10 +158,10 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		if approvedBy == "" {
 			approvedBy = s.ApprovedBy
 		}
-		maint := maintByCap[s.Slug]
-		if _, ok := capRowMap[s.Slug]; !ok {
-			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}
+		if !matchesLiteralQuery(needle, s.Slug, title, excerpt, bodyText, approvedBy, s.ApprovedBy) {
+			continue
 		}
+		maint := maintByCap[s.Slug]
 		items = append(items, specOverviewItemView{
 			Slug:              s.Slug,
 			Title:             title,
@@ -95,6 +169,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			RequirementCount:  reqCount,
 			ScenarioCount:     scenarioCount,
 			Status:            string(s.Status),
+			StatusLabel:       specStatusLabel(s.Status),
 			Revision:          s.Revision,
 			FullSHA:           s.CurrentSHA256,
 			ShortSHA:          shortSHA(s.CurrentSHA256),
@@ -134,17 +209,31 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
+	clearSearchURL := buildSpecsURL(statusFilter, "")
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildSpecsEmptyState(len(specs), statusFilter, query, clearSearchURL)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
-			Shell:          buildNavShellForAuth(req.Context(), deps.Repo, res),
-			ActorID:        res.Actor.ID,
-			ActorName:      actorName,
-			IsAdmin:        isAdmin,
-			CSRFToken:      csrfToken,
-			Items:          items,
-			Maintainers:    maintRows,
-			CapabilityRows: capRows,
-			ActorOptions:   actorOptions,
+			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
+			ActorID:          res.Actor.ID,
+			ActorName:        actorName,
+			IsAdmin:          isAdmin,
+			CSRFToken:        csrfToken,
+			Status:           statusFilter,
+			Query:            query,
+			HasQuery:         query != "",
+			AllURL:           buildSpecsURL("all", query),
+			ApprovedURL:      buildSpecsURL("approved", query),
+			DraftURL:         buildSpecsURL("draft", query),
+			SupersededURL:    buildSpecsURL("superseded", query),
+			ClearSearchURL:   clearSearchURL,
+			EmptyTitle:       emptyTitle,
+			EmptyBody:        emptyBody,
+			EmptyActionLabel: emptyActionLabel,
+			EmptyActionURL:   emptyActionURL,
+			Items:            items,
+			Maintainers:      maintRows,
+			CapabilityRows:   capRows,
+			ActorOptions:     actorOptions,
 		})
 	})
 }
