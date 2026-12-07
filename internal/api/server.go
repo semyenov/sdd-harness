@@ -51,6 +51,12 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	r.Use(middleware.RequestID)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			// Никогда не доверяем клиентским заголовкам X-OpenViking-* (анти-спуфинг).
+			for k := range req.Header {
+				if strings.HasPrefix(strings.ToLower(k), "x-openviking-") {
+					req.Header.Del(k)
+				}
+			}
 			reqID := strings.TrimSpace(req.Header.Get("X-Request-ID"))
 			if reqID == "" {
 				reqID = middleware.GetReqID(req.Context())
@@ -112,7 +118,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			ctx.Header("X-Workspace-Token"),
 			ctx.Header("Cookie"),
 		)
-		if err != nil || res == nil || res.Actor == nil {
+		if err != nil || res == nil || res.Actor == nil || !res.Actor.Active {
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -132,6 +138,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		}
 		hCtx := huma.WithValue(ctx, actorCtxKey{}, res.Actor)
 		hCtx = huma.WithValue(hCtx, authModeCtxKey{}, res.AuthMode)
+		hCtx = huma.WithContext(hCtx, openviking.WithActorIdentity(hCtx.Context(), "default", res.Actor.ID, "user"))
 		if res.Session != nil {
 			hCtx = huma.WithValue(hCtx, sessionCtxKey{}, res.Session)
 		}
