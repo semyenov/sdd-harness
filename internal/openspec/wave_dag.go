@@ -257,50 +257,86 @@ func isSafeWaveOwnedPath(raw string) bool {
 	return true
 }
 
-// AnalyzeActiveWaves сканирует активные и архивные изменения OpenSpec, проверяет зависимости,
-// обнаруживает циклы и пересечения owned_paths между независимыми параллельными волнами.
+// AnalyzeActiveWaves сканирует активные и архивные изменения OpenSpec в одном каталоге репозитория,
+// проверяет зависимости, обнаруживает циклы и пересечения owned_paths между независимыми параллельными волнами.
 func AnalyzeActiveWaves(repoRoot string) (WavePlanReport, error) {
-	changesDir := filepath.Join(repoRoot, "openspec", "changes")
-	entries, err := os.ReadDir(changesDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return WavePlanReport{}, nil
+	return AnalyzeActiveWavesAcrossRoots([]string{repoRoot})
+}
+
+// AnalyzeActiveWavesAcrossRoots объединяет активные и архивные изменения OpenSpec сразу из нескольких
+// worktree-корней (например, текущего worktree, main и всех связанных feat/* worktree), чтобы
+// зависимости blocked_by и пересечения owned_paths обнаруживались между параллельными сессиями агентов.
+func AnalyzeActiveWavesAcrossRoots(roots []string) (WavePlanReport, error) {
+	seenRoots := make(map[string]struct{}, len(roots))
+	uniqueRoots := make([]string, 0, len(roots))
+	for _, raw := range roots {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
 		}
-		return WavePlanReport{}, err
+		abs, err := filepath.Abs(raw)
+		if err != nil {
+			abs = filepath.Clean(raw)
+		}
+		if real, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = real
+		}
+		if _, dup := seenRoots[abs]; dup {
+			continue
+		}
+		seenRoots[abs] = struct{}{}
+		uniqueRoots = append(uniqueRoots, abs)
+	}
+	if len(uniqueRoots) == 0 {
+		return WavePlanReport{}, nil
 	}
 
 	archived := make(map[string]struct{})
-	if archEntries, aErr := os.ReadDir(filepath.Join(changesDir, "archive")); aErr == nil {
-		for _, ae := range archEntries {
-			if !ae.IsDir() {
-				continue
-			}
-			name := ae.Name()
-			archived[name] = struct{}{}
-			if m := reArchivePrefix.FindStringSubmatch(name); len(m) == 2 {
-				archived[m[1]] = struct{}{}
-			}
-		}
-	}
-
-	activeNames := make([]string, 0, len(entries))
+	activeSet := make(map[string]struct{})
+	activeNames := make([]string, 0)
 	metaByChange := make(map[string]WaveMetadata)
 	parseErrByChange := make(map[string]string)
-	activeSet := make(map[string]struct{})
-	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "archive" || strings.HasPrefix(e.Name(), ".") {
-			continue
+
+	for _, root := range uniqueRoots {
+		changesDir := filepath.Join(root, "openspec", "changes")
+		entries, err := os.ReadDir(changesDir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return WavePlanReport{}, err
 		}
-		name := e.Name()
-		activeNames = append(activeNames, name)
-		activeSet[name] = struct{}{}
-		proposalPath := filepath.Join(changesDir, name, "proposal.md")
-		if raw, rErr := os.ReadFile(proposalPath); rErr == nil {
-			meta, hasMeta, pErr := ParseProposalWaveMetadata(string(raw))
-			if pErr != nil {
-				parseErrByChange[name] = pErr.Error()
-			} else if hasMeta {
-				metaByChange[name] = meta
+		if archEntries, aErr := os.ReadDir(filepath.Join(changesDir, "archive")); aErr == nil {
+			for _, ae := range archEntries {
+				if !ae.IsDir() {
+					continue
+				}
+				name := ae.Name()
+				archived[name] = struct{}{}
+				if m := reArchivePrefix.FindStringSubmatch(name); len(m) == 2 {
+					archived[m[1]] = struct{}{}
+				}
+			}
+		}
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() == "archive" || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			name := e.Name()
+			if _, exists := activeSet[name]; exists {
+				// Приоритет у первого встреченного корня (текущего worktree).
+				continue
+			}
+			activeSet[name] = struct{}{}
+			activeNames = append(activeNames, name)
+			proposalPath := filepath.Join(changesDir, name, "proposal.md")
+			if raw, rErr := os.ReadFile(proposalPath); rErr == nil {
+				meta, hasMeta, pErr := ParseProposalWaveMetadata(string(raw))
+				if pErr != nil {
+					parseErrByChange[name] = pErr.Error()
+				} else if hasMeta {
+					metaByChange[name] = meta
+				}
 			}
 		}
 	}

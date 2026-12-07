@@ -13,6 +13,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
 func initFinishTestRepo(t *testing.T) string {
@@ -1616,4 +1617,69 @@ func TestFinishChangeAdversarialReviewRegressions(t *testing.T) {
 			t.Fatalf("expected AlreadyMerged resume on custom-named FF merge-commit branch, got res=%+v err=%v", res, err)
 		}
 	})
+}
+
+func TestStartFeatureWaveFrontmatterAndCrossWorktreeBriefAndAuditMarkers(t *testing.T) {
+	repo := initFinishTestRepo(t)
+	stateDir := t.TempDir()
+	t.Setenv("SDD_HARNESS_STATE_DIR", stateDir)
+
+	resA, err := ctxclient.StartFeature(context.Background(), nil, ctxclient.StartFeatureOptions{
+		Repo:       repo,
+		Name:       "scope-a",
+		Wave:       1,
+		OwnedPaths: []string{"internal/api/task_mail.go"},
+	})
+	if err != nil {
+		t.Fatalf("StartFeature scope-a: %v", err)
+	}
+	propA, err := os.ReadFile(filepath.Join(resA.ChangeDir, "proposal.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(propA), "owned_paths:") || !strings.Contains(string(propA), "internal/api/task_mail.go") {
+		t.Fatalf("expected wave frontmatter in scope-a proposal.md, got:\n%s", string(propA))
+	}
+
+	resB, err := ctxclient.StartFeature(context.Background(), nil, ctxclient.StartFeatureOptions{
+		Repo:       repo,
+		Name:       "scope-b",
+		Wave:       1,
+		OwnedPaths: []string{"internal/api/task_mail.go"},
+	})
+	if err != nil {
+		t.Fatalf("StartFeature scope-b: %v", err)
+	}
+	if len(resB.OverlapWarnings) == 0 || !strings.Contains(resB.OverlapWarnings[0], "scope-a") {
+		t.Fatalf("expected overlap warning against scope-a on start, got %v", resB.OverlapWarnings)
+	}
+
+	// Записываем незакрытый маркер аудита и проверяем BuildBrief.
+	spool, err := harness.OpenAuditSpool(stateDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	if err := spool.WritePendingMarker(harness.PendingActionMarker{
+		ActionID:     "act-brief-marker",
+		SessionID:    "sess-brief",
+		WorktreeRoot: repo,
+		ActorID:      "dev",
+		AgentKind:    "agy",
+		Phase:        contracts.PhaseSpec,
+		ToolName:     "run_command",
+		HookEvent:    "pre_tool",
+	}); err != nil {
+		t.Fatalf("WritePendingMarker: %v", err)
+	}
+
+	brief, err := ctxclient.BuildBrief(context.Background(), nil, repo)
+	if err != nil {
+		t.Fatalf("BuildBrief: %v", err)
+	}
+	if brief.WavePlan == nil || len(brief.WavePlan.PathOverlaps) == 0 {
+		t.Fatalf("expected cross-worktree WavePlan.PathOverlaps in BriefSummary, got %+v", brief.WavePlan)
+	}
+	if brief.UnresolvedAuditMarkers == nil || brief.UnresolvedAuditMarkers.Count != 1 {
+		t.Fatalf("expected UnresolvedAuditMarkers count=1 in BriefSummary, got %+v", brief.UnresolvedAuditMarkers)
+	}
 }
