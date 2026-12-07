@@ -540,6 +540,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			AuthorBadge:      formatExecutorBadge(pr.AuthorKind, pr.AuthorAgent),
 			ReviewedBy:       pr.ReviewedBy,
 			ReviewedByName:   resolveActorName(actorNames, pr.ReviewedBy),
+			FullSHA:          pr.BlobSHA256,
 			ShortSHA:         shortSHA(pr.BlobSHA256),
 			Snippet:          truncateSnippet(stripMarkdownSnippetNoise(pr.BodyText), 180),
 			BodyHTML:         bodyHTML,

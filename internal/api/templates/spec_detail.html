@@ -26,8 +26,8 @@
         <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
         {{end}}
         <footer class="tg-footer">
-          <span>SHA-256 спецификации: <code>{{.CurrentSHA256}}</code></span>
-          <button type="button" class="tg-copy-btn" data-copy-text="{{.CurrentSHA256}}">Копировать SHA</button>
+          <span>SHA-256 спецификации:</span>
+          <button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать SHA-256">{{.CurrentSHA256}}</button>
         </footer>
       </article>
 
@@ -36,11 +36,11 @@
           <h2 class="tg-aside-title">Паспорт спецификации</h2>
           <dl class="tg-kv">
             <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span></dd></div>
-            <div class="tg-kv-row"><dt>Slug</dt><dd><code>{{.Slug}}</code></dd></div>
+            <div class="tg-kv-row"><dt>Slug</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Slug}}" title="Нажмите, чтобы скопировать slug">{{.Slug}}</button></dd></div>
             <div class="tg-kv-row"><dt>Ревизия</dt><dd>rev {{.Revision}}</dd></div>
             {{if .ApprovedBy}}<div class="tg-kv-row"><dt>Утвердил</dt><dd>{{.ApprovedBy}}</dd></div>{{end}}
             <div class="tg-kv-row"><dt>Обновлено</dt><dd>{{.UpdatedAt}}</dd></div>
-            {{if .ShortSHA}}<div class="tg-kv-row"><dt>SHA-256</dt><dd><span class="tg-sha-inline"><code>{{.ShortSHA}}</code><button type="button" class="tg-copy-btn" data-copy-text="{{.CurrentSHA256}}">Копировать</button></span></dd></div>{{end}}
+            {{if .ShortSHA}}<div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>{{end}}
           </dl>
           {{if .CanOpenDecision}}
           <div class="tg-aside-actions">

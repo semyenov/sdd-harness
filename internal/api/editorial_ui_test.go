@@ -617,4 +617,149 @@ func TestEditorialEventsPageAuthACLCategoryAndSearch(t *testing.T) {
 	}
 }
 
+type pgLikeEmptySpecBodyRepo struct {
+	*store.MemoryStore
+}
+
+func (r *pgLikeEmptySpecBodyRepo) ListSpecs(ctx context.Context) ([]store.SpecRecord, error) {
+	specs, err := r.MemoryStore.ListSpecs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range specs {
+		specs[i].BodyText = ""
+	}
+	return specs, nil
+}
+
+func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+	repo := &pgLikeEmptySpecBodyRepo{MemoryStore: mem}
+
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	activeBody := strings.Join([]string{
+		"# Capability: copy-demo",
+		"",
+		"## Requirements",
+		"",
+		"### Requirement: First Cap",
+		"First body.",
+		"",
+		"#### Scenario: S1",
+		"- GIVEN a",
+		"#### Scenario: S2",
+		"- GIVEN b",
+		"",
+		"### Requirement: Second Cap",
+		"```go",
+		"func ok() {}",
+		"```",
+		"",
+		"#### Scenario: S3",
+		"- GIVEN c",
+	}, "\n")
+	matActive, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/copy-demo/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		Title:       "Capability: copy-demo",
+		BodyText:    activeBody,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	specActive, _, err := mem.UpsertSpec(ctx, "copy-demo", "Capability: copy-demo", matActive.ID, matActive.BlobSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	matRevoked, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/revoked-demo/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		Title:       "Capability: revoked-demo",
+		BodyText:    "### Requirement: REVOKED_SECRET_PREVIEW\nSecret.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mem.UpsertSpec(ctx, "revoked-demo", "Capability: revoked-demo", matRevoked.ID, matRevoked.BlobSHA256); err != nil {
+		t.Fatal(err)
+	}
+	if err := mem.RevokeMaterial(ctx, matRevoked.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	page, _, err := mem.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:    "admin-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Copy SHA Action Page",
+		BodyMarkdown: "Body text",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+
+	// 1. /specs подгружает отрывок и счетчики из активного материала при пустом SpecRecord.BodyText, скрывая revoked.
+	codeSpecs, _, htmlSpecs := editorialGetHTML(t, ts, "/specs", adminCookies)
+	if codeSpecs != http.StatusOK {
+		t.Fatalf("GET /specs status=%d", codeSpecs)
+	}
+	for _, want := range []string{
+		`class="tg-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
+		`Требований: <strong>2</strong>`,
+		`Сценариев: <strong>3</strong>`,
+		`First Cap`,
+	} {
+		if !strings.Contains(htmlSpecs, want) {
+			t.Fatalf("GET /specs missing %q", want)
+		}
+	}
+	if strings.Contains(htmlSpecs, "REVOKED_SECRET_PREVIEW") {
+		t.Fatalf("GET /specs leaked revoked material body into preview")
+	}
+
+	// 2. /s/copy-demo и /p/{id}: без отдельных кнопок Копировать SHA, но с .tg-copyable и сохраненным data-copy-code.
+	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/s/copy-demo", adminCookies)
+	if codeSpec != http.StatusOK {
+		t.Fatalf("GET /s/copy-demo status=%d", codeSpec)
+	}
+	for _, want := range []string{
+		`class="tg-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
+		`data-copy-code`,
+		`border: 1px dashed`,
+	} {
+		if !strings.Contains(htmlSpec, want) {
+			t.Fatalf("GET /s/copy-demo missing %q", want)
+		}
+	}
+	if strings.Contains(htmlSpec, "Копировать SHA") {
+		t.Fatalf("GET /s/copy-demo should not contain standalone Копировать SHA button")
+	}
+
+	codePage, _, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, adminCookies)
+	if codePage != http.StatusOK {
+		t.Fatalf("GET /p/%s status=%d", page.ID, codePage)
+	}
+	if !strings.Contains(htmlPage, `class="tg-copyable" data-copy-text="`+page.ContentSHA256+`"`) {
+		t.Fatalf("GET /p/%s missing clickable .tg-copyable full SHA", page.ID)
+	}
+	if strings.Contains(htmlPage, "Копировать SHA") || strings.Contains(htmlPage, ">Копировать</button>") {
+		t.Fatalf("GET /p/%s should not contain standalone Копировать button next to SHA", page.ID)
+	}
+}
+
+
 

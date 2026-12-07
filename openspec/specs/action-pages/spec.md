@@ -263,6 +263,7 @@ When a user requests `GET /events`, `control-plane` SHALL enforce authentication
 - **GIVEN** в журнале событий есть командное событие `spec.updated` и приватное `restricted`-событие `action_page.responded` для `admin-1` (недоступное `dev-2`)
 - **WHEN** неавторизованный клиент, затем `admin-1` и `dev-2` открывают `GET /events`
 - **THEN** неавторизованный запрос получает только форму входа `id="login-form"` без событий, `admin-1` видит оба события с прямыми ссылками и заголовками `actionPageCSP`/`no-store`, а `dev-2` видит только `spec.updated` и не видит приватное событие `admin-1`.
+
 ### Requirement: Уровни гейтов L0-L3, приоритизация /inbox и быстрый ответ L1
 Система MUST поддерживать классификацию обращений по уровням гейтов (`L0` для `task_messages.kind=status_note`, `L1|L2|L3` для `action_pages.gate_level` со значением по умолчанию `L2`), приоритизировать открытые элементы в `/inbox` и `/api/v1/inbox` в порядке `L3 -> L2 -> L1 -> L0/прочее` (с сортировкой по `updated_at DESC` при равном уровне), поддерживать фильтрацию `?gate=L3|L2|L1|L0`, отображать русские бейджи уровней, обеспечивать быстрый 1-клик ответ для открытых `L1` страниц (`mode=single`) прямо из `/inbox` и требовать явного подтверждения для `L3` на `/p/{id}`.
 
@@ -288,3 +289,19 @@ When a user requests `GET /events`, `control-plane` SHALL enforce authentication
 - GIVEN пользователь или клиент передает в `annotations[]` путь `file_path: "/Users/secret/.env"` или `../escape.go`, либо секретный токен в `comment`
 - WHEN вызывается `POST /p/{id}/respond` или `POST /api/v1/tasks/{id}/workflow/decision/confirm`
 - THEN запрос отклоняется fail-closed со статусом `422 Unprocessable Entity`, и данные не записываются в хранилище
+
+### Requirement: Копирование SHA и идентификаторов кликом по токену с пунктирной обводкой
+When `control-plane` renders SHA-256 digests or copyable identifiers in Go SSR sidebars, footers, or overview cards (`/s/{slug}`, `/p/{id}`, `/r/{id}`, `/specs`, `/proposals`), it SHALL omit separate `"Копировать"` / `"Копировать SHA"` buttons next to the digest and SHALL render the token itself as an accessible `<button type="button" class="tg-copyable" data-copy-text="...">` styled with a dashed border (`border: 1px dashed`) that copies the full value on click while preserving the copy-code control (`data-copy-code`) on fenced code blocks.
+
+#### Scenario: Токены SHA копируются по прямому клику без отдельной кнопки «Копировать»
+- **GIVEN** опубликованная спецификация `/s/{slug}` и страница действия `/p/{id}` с известными SHA-256
+- **WHEN** авторизованный пользователь открывает `GET /s/{slug}`, `GET /p/{id}` и `GET /specs`
+- **THEN** в HTML отсутствуют отдельные кнопки `"Копировать SHA"` и `>Копировать</button>` рядом с SHA, сами токены SHA отрендерены как `class="tg-copyable"` с атрибутом `data-copy-text` содержащим полный 64-символьный SHA-256, в `styles.css` для `.tg-copyable` задана пунктирная обводка `dashed`, а кнопки копирования блоков кода `data-copy-code` сохранены.
+
+### Requirement: Заполнение превью и счетчиков карточек `/specs` из связанного материала при пустом `BodyText`
+When `control-plane` renders `GET /specs` and a `SpecRecord` has an empty `BodyText` with a non-empty `SourceMaterialID`, it SHALL load the referenced material and, if it is `ExposureActive` in zone `confirmed` or `team`, extract the card excerpt, requirement count, and scenario count from the material body so PostgreSQL-backed `/specs` cards display informative summaries without leaking revoked or quarantined materials.
+
+#### Scenario: Карточка `/specs` показывает отрывок и счетчики из активного материала, скрывая отозванный материал
+- **GIVEN** в хранилище есть спецификация со ссылкой `SourceMaterialID` на активный `confirmed`-материал (с 2 `### Requirement:` и 3 `#### Scenario:`) и спецификация со ссылкой на отозванный (`revoked`) материал, при пустом `SpecRecord.BodyText`
+- **WHEN** авторизованный пользователь открывает `GET /specs`
+- **THEN** карточка первой спецификации отображает отрывок текста, `Требований: 2` и `Сценариев: 3`, а содержимое отозванного материала не раскрывается в превью второй карточки.

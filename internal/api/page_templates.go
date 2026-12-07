@@ -542,6 +542,7 @@ type specOverviewItemView struct {
 	ScenarioCount    int
 	Status           string
 	Revision         int64
+	FullSHA          string
 	ShortSHA         string
 	ApprovedBy       string
 	URLPath          string
@@ -584,6 +585,7 @@ type proposalOverviewItemView struct {
 	AuthorBadge      string
 	ReviewedBy       string
 	ReviewedByName   string
+	FullSHA          string
 	ShortSHA         string
 	Snippet          string
 	BodyHTML         template.HTML

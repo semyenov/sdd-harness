@@ -79,8 +79,10 @@
       ok = fallbackCopy(text);
     }
     btn.textContent = ok ? "Скопировано" : "Не удалось";
+    btn.classList.toggle("is-copied", ok);
     btn._copyTimer = window.setTimeout(() => {
       btn.textContent = btn.dataset.origLabel;
+      btn.classList.remove("is-copied");
       btn._copyTimer = null;
     }, 1400);
   }

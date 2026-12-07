@@ -144,8 +144,8 @@
 
         {{if .Snapshot}}
         <footer class="tg-footer">
-          <span>Снимок решения: <code>{{.Snapshot}}</code></span>
-          {{if not .ErrorMessage}}<button type="button" class="tg-copy-btn" data-copy-text="{{.Snapshot}}">Копировать SHA</button>{{end}}
+          <span>Снимок решения:</span>
+          {{if not .ErrorMessage}}<button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать SHA-256 снимка">{{.Snapshot}}</button>{{else}}<code>{{.Snapshot}}</code>{{end}}
         </footer>
         {{end}}
       </article>
@@ -157,8 +157,8 @@
             <div class="tg-kv-row"><dt>Статус</dt><dd>{{.StatusBadge}}</dd></div>
             {{if .Revision}}<div class="tg-kv-row"><dt>Ревизия</dt><dd>{{.Revision}}</dd></div>{{end}}
             {{if .ReviewerName}}<div class="tg-kv-row"><dt>Принимающий</dt><dd>{{.ReviewerName}}</dd></div>{{end}}
-            {{if .VersionSHA}}<div class="tg-kv-row"><dt>Версия</dt><dd><code>{{.VersionSHA}}</code></dd></div>{{end}}
-            {{if and .Snapshot (not .ErrorMessage)}}<div class="tg-kv-row"><dt>Снимок</dt><dd><span class="tg-sha-inline"><code>{{slice .Snapshot 0 12}}</code><button type="button" class="tg-copy-btn" data-copy-text="{{.Snapshot}}">Копировать</button></span></dd></div>{{end}}
+            {{if .VersionSHA}}<div class="tg-kv-row"><dt>Версия</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.VersionSHA}}" title="Нажмите, чтобы скопировать версию">{{.VersionSHA}}</button></dd></div>{{end}}
+            {{if and .Snapshot (not .ErrorMessage)}}<div class="tg-kv-row"><dt>Снимок</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать полный SHA-256 снимка">{{slice .Snapshot 0 12}}</button></dd></div>{{end}}
           </dl>
           <div class="tg-aside-actions">
             {{if .CanSign}}<a class="tg-aside-link primary" href="#sign-section"><span>Подписать решение</span><span>&darr;</span></a>{{end}}

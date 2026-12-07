@@ -174,8 +174,8 @@
         </section>
 
         <footer class="tg-footer">
-          <span>SHA-256 содержимого: <code>{{.ContentSHA256}}</code></span>
-          <button type="button" class="tg-copy-btn" data-copy-text="{{.ContentSHA256}}">Копировать SHA</button>
+          <span>SHA-256 содержимого:</span>
+          <button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать SHA-256">{{.ContentSHA256}}</button>
         </footer>
       </article>
 
@@ -188,7 +188,7 @@
             {{if .TaskLabel}}<div class="tg-kv-row"><dt>Задача</dt><dd>{{.TaskLabel}}</dd></div>{{end}}
             {{if .RefLabel}}<div class="tg-kv-row"><dt>Ссылка</dt><dd><code>{{.RefLabel}}</code></dd></div>{{end}}
             <div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>
-            <div class="tg-kv-row"><dt>SHA-256</dt><dd><span class="tg-sha-inline"><code>{{.ShortSHA}}</code><button type="button" class="tg-copy-btn" data-copy-text="{{.ContentSHA256}}">Копировать</button></span></dd></div>
+            <div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>
           </dl>
           <div class="tg-aside-actions">
             {{if and (eq .Status "open") .CanRespond}}

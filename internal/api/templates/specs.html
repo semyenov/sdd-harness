@@ -34,7 +34,7 @@
               {{.Status}}
             </span>
             <span>rev {{.Revision}}</span>
-            {{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}
+            {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
           </div>
           <div class="tg-card-eyebrow-right">
             <span class="tg-card-time">{{.UpdatedAt}}</span>

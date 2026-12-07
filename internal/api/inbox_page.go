@@ -1083,7 +1083,15 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		if title == "" {
 			title = s.Slug
 		}
-		excerpt, reqCount, scenarioCount := extractSpecSummary(s.BodyText, title)
+		bodyText := s.BodyText
+		if strings.TrimSpace(bodyText) == "" && strings.TrimSpace(s.SourceMaterialID) != "" {
+			if mat, mErr := deps.Repo.GetMaterial(req.Context(), s.SourceMaterialID); mErr == nil && mat != nil &&
+				mat.Exposure == contracts.ExposureActive &&
+				(mat.Zone == contracts.ZoneConfirmed || mat.Zone == contracts.ZoneTeam) {
+				bodyText = mat.BodyText
+			}
+		}
+		excerpt, reqCount, scenarioCount := extractSpecSummary(bodyText, title)
 		approvedBy := resolveActorName(actorNames, s.ApprovedBy)
 		if approvedBy == "" {
 			approvedBy = s.ApprovedBy
@@ -1096,6 +1104,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ScenarioCount:    scenarioCount,
 			Status:           string(s.Status),
 			Revision:         s.Revision,
+			FullSHA:          s.CurrentSHA256,
 			ShortSHA:         shortSHA(s.CurrentSHA256),
 			ApprovedBy:       approvedBy,
 			URLPath:          "/s/" + url.PathEscape(s.Slug),

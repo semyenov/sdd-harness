@@ -33,7 +33,7 @@
               <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else if .IsPending}}tg-dot-warn{{end}}" aria-hidden="true"></span>
               {{.Status}}
             </span>
-            <code>{{.ShortSHA}}</code>
+            {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
           </div>
           <div class="tg-card-eyebrow-right">
             <span class="tg-card-time">{{.CreatedAt}}</span>

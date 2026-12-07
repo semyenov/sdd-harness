@@ -852,6 +852,38 @@ h1.tg-title {
   border-color: var(--border-strong);
 }
 
+.tg-copyable {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+  max-width: 100%;
+  word-break: break-all;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.tg-copyable:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--link);
+}
+
+.tg-copyable.is-copied {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
 .tg-codeblock pre.chroma {
   margin: 0;
   border: 0;
