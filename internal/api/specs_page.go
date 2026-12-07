@@ -1,0 +1,481 @@
+package api
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+)
+
+func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	// Аутентификация строго ДО чтения данных из БД.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+	specs, err := deps.Repo.ListSpecs(req.Context())
+	if err != nil {
+		http.Error(w, "failed to list specs", http.StatusInternalServerError)
+		return
+	}
+	sort.Slice(specs, func(i, j int) bool {
+		return specs[i].Slug < specs[j].Slug
+	})
+	actorNames := loadActorNames(req.Context(), deps.Repo)
+	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
+	maintRows := make([]maintainerRowView, 0, len(maintRecs))
+	maintByCap := make(map[string]maintainerRowView, len(maintRecs))
+	for _, rec := range maintRecs {
+		row := maintainerRowView{
+			Capability:      rec.Capability,
+			Assigned:        true,
+			ReviewerActorID: rec.ReviewerActorID,
+			ReviewerName:    displayActorName(actorNames, rec.ReviewerActorID),
+			UpdatedAt:       rec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		}
+		maintRows = append(maintRows, row)
+		maintByCap[rec.Capability] = row
+	}
+	activeMats, _ := deps.Repo.ListActiveMaterials(req.Context(), []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
+	activeMatByID := make(map[string]store.MaterialRecord, len(activeMats))
+	for _, am := range activeMats {
+		activeMatByID[am.ID] = am
+	}
+	items := make([]specOverviewItemView, 0, len(specs))
+	capRowMap := make(map[string]maintainerRowView, len(specs)+len(maintRows))
+	for capName, row := range maintByCap {
+		capRowMap[capName] = row
+	}
+	for _, s := range specs {
+		title := strings.TrimSpace(s.Title)
+		if title == "" {
+			title = s.Slug
+		}
+		bodyText := s.BodyText
+		cachedL0 := strings.TrimSpace(s.AbstractL0)
+		if strings.TrimSpace(s.SourceMaterialID) != "" {
+			if mat, ok := activeMatByID[s.SourceMaterialID]; ok {
+				if strings.TrimSpace(bodyText) == "" {
+					bodyText = mat.BodyText
+				}
+				if cachedL0 == "" {
+					cachedL0 = strings.TrimSpace(mat.AbstractL0)
+				}
+			}
+		}
+		excerpt, reqCount, scenarioCount := extractSpecSummary(bodyText, title)
+		if excerpt == "" && cachedL0 != "" {
+			excerpt = cachedL0
+		}
+		approvedBy := resolveActorName(actorNames, s.ApprovedBy)
+		if approvedBy == "" {
+			approvedBy = s.ApprovedBy
+		}
+		maint := maintByCap[s.Slug]
+		if _, ok := capRowMap[s.Slug]; !ok {
+			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}
+		}
+		items = append(items, specOverviewItemView{
+			Slug:              s.Slug,
+			Title:             title,
+			Excerpt:           excerpt,
+			RequirementCount:  reqCount,
+			ScenarioCount:     scenarioCount,
+			Status:            string(s.Status),
+			Revision:          s.Revision,
+			FullSHA:           s.CurrentSHA256,
+			ShortSHA:          shortSHA(s.CurrentSHA256),
+			ApprovedBy:        approvedBy,
+			MaintainerActorID: maint.ReviewerActorID,
+			MaintainerName:    maint.ReviewerName,
+			URLPath:           "/s/" + url.PathEscape(s.Slug),
+			UpdatedAt:         s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		})
+	}
+	capRows := make([]maintainerRowView, 0, len(capRowMap))
+	for _, row := range capRowMap {
+		capRows = append(capRows, row)
+	}
+	sort.Slice(capRows, func(i, j int) bool {
+		return capRows[i].Capability < capRows[j].Capability
+	})
+	var actorOptions []threadRecipientOptionView
+	if actors, aErr := deps.Repo.ListActors(req.Context()); aErr == nil {
+		for _, a := range actors {
+			if a.Active && a.Role != contracts.RoleViewer {
+				lbl := a.ID
+				if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
+					lbl = strings.TrimSpace(a.Name) + " (" + a.ID + ")"
+				}
+				actorOptions = append(actorOptions, threadRecipientOptionView{ID: a.ID, Label: lbl})
+			}
+		}
+		sort.Slice(actorOptions, func(i, j int) bool { return actorOptions[i].Label < actorOptions[j].Label })
+	}
+	isAdmin := res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role == contracts.RoleAdmin
+	csrfToken := ""
+	if res.Session != nil {
+		csrfToken = res.Session.CSRFToken
+	}
+	actorName := strings.TrimSpace(res.Actor.Name)
+	if actorName == "" {
+		actorName = res.Actor.ID
+	}
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return specsPageTmpl.Execute(buf, specsOverviewPageView{
+			Shell:          buildNavShellForAuth(req.Context(), deps.Repo, res),
+			ActorID:        res.Actor.ID,
+			ActorName:      actorName,
+			IsAdmin:        isAdmin,
+			CSRFToken:      csrfToken,
+			Items:          items,
+			Maintainers:    maintRows,
+			CapabilityRows: capRows,
+			ActorOptions:   actorOptions,
+		})
+	})
+}
+
+func handleUpsertMaintainerHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "human browser cookie session required", http.StatusForbidden)
+		return
+	}
+	if res.Actor == nil || res.Actor.Role != contracts.RoleAdmin {
+		http.Error(w, "admin role required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 16*1024)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form payload", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(strings.TrimSpace(req.PostFormValue("csrf_token")), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	capName := strings.TrimSpace(req.PostFormValue("capability"))
+	reviewerID := strings.TrimSpace(req.PostFormValue("reviewer_actor_id"))
+	if !store.IsValidCapabilityName(capName) || reviewerID == "" {
+		http.Error(w, "valid capability (1..128 safe chars) and reviewer_actor_id are required", http.StatusUnprocessableEntity)
+		return
+	}
+	if deps.Scanner == nil {
+		http.Error(w, "scanner unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !scanTextClean(deps.Scanner, capName, reviewerID) {
+		http.Error(w, "maintainer input blocked by secret/PII scanner", http.StatusUnprocessableEntity)
+		return
+	}
+	reviewer, err := deps.Repo.GetActorByID(req.Context(), reviewerID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "reviewer actor not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "lookup reviewer failed", http.StatusInternalServerError)
+		return
+	}
+	if !reviewer.Active || reviewer.Role == contracts.RoleViewer {
+		http.Error(w, "reviewer actor must be active and non-viewer", http.StatusUnprocessableEntity)
+		return
+	}
+	rec, err := deps.Repo.UpsertCapabilityMaintainer(req.Context(), capName, reviewerID)
+	if err != nil {
+		http.Error(w, "save maintainer failed", http.StatusInternalServerError)
+		return
+	}
+	_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
+		OccurredAt: time.Now().UTC(),
+		ActorID:    res.Actor.ID,
+		AgentKind:  "web",
+		SessionID:  res.Session.ID,
+		Phase:      contracts.PhaseSpec,
+		HookEvent:  "maintainer_updated",
+		Decision:   "allow",
+		Reason:     fmt.Sprintf("capability=%s reviewer=%s", rec.Capability, rec.ReviewerActorID),
+		FilePath:   "/specs",
+	}})
+	http.Redirect(w, req, "/specs", http.StatusSeeOther)
+}
+
+func handleDeleteMaintainerHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "human browser cookie session required", http.StatusForbidden)
+		return
+	}
+	if res.Actor == nil || res.Actor.Role != contracts.RoleAdmin {
+		http.Error(w, "admin role required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 16*1024)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form payload", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(strings.TrimSpace(req.PostFormValue("csrf_token")), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	capName := strings.TrimSpace(req.PostFormValue("capability"))
+	if capName == "" {
+		http.Error(w, "capability is required", http.StatusUnprocessableEntity)
+		return
+	}
+	if _, err := deps.Repo.DeleteCapabilityMaintainer(req.Context(), capName); err != nil {
+		http.Error(w, "delete maintainer failed", http.StatusInternalServerError)
+		return
+	}
+	_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
+		OccurredAt: time.Now().UTC(),
+		ActorID:    res.Actor.ID,
+		AgentKind:  "web",
+		SessionID:  res.Session.ID,
+		Phase:      contracts.PhaseSpec,
+		HookEvent:  "maintainer_deleted",
+		Decision:   "allow",
+		Reason:     "capability=" + capName,
+		FilePath:   "/specs",
+	}})
+	http.Redirect(w, req, "/specs", http.StatusSeeOther)
+}
+
+func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	// Аутентификация строго ДО чтения данных из БД.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+	rawSlug := chi.URLParam(req, "slug")
+	if req.URL.RawPath != "" {
+		unescaped, uErr := url.PathUnescape(rawSlug)
+		if uErr != nil {
+			http.Error(w, "invalid spec slug", http.StatusBadRequest)
+			return
+		}
+		rawSlug = unescaped
+	}
+	slug := strings.TrimSpace(rawSlug)
+	if slug == "" || len(slug) > 128 || strings.Contains(slug, "/") || strings.Contains(slug, "\\") || strings.Contains(slug, "..") {
+		http.Error(w, "invalid spec slug", http.StatusBadRequest)
+		return
+	}
+	spec, err := deps.Repo.GetSpecBySlug(req.Context(), slug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, req)
+			return
+		}
+		http.Error(w, "failed to load spec", http.StatusInternalServerError)
+		return
+	}
+	bodyText := spec.BodyText
+	// Если спецификация привязана к материалу, всегда проверяем ExposureActive и зону confirmed/team,
+	// чтобы отозванный или карантинный материал не отображался через предзаполненный spec.BodyText.
+	var specAbstractL0, specOverviewL1 string
+	if strings.TrimSpace(spec.SourceMaterialID) != "" {
+		mat, mErr := deps.Repo.GetMaterial(req.Context(), spec.SourceMaterialID)
+		if mErr != nil {
+			if errors.Is(mErr, store.ErrNotFound) {
+				http.NotFound(w, req)
+				return
+			}
+			http.Error(w, "failed to load spec material", http.StatusInternalServerError)
+			return
+		}
+		if mat == nil || mat.Exposure != contracts.ExposureActive || (mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
+			http.NotFound(w, req)
+			return
+		}
+		if strings.TrimSpace(bodyText) == "" {
+			bodyText = mat.BodyText
+		}
+		specAbstractL0 = strings.TrimSpace(mat.AbstractL0)
+		specOverviewL1 = strings.TrimSpace(mat.OverviewL1)
+	}
+	title := strings.TrimSpace(spec.Title)
+	if title == "" {
+		title = spec.Slug
+	}
+	if specAbstractL0 == "" || specOverviewL1 == "" {
+		detL0, detL1 := store.ExtractDeterministicTiers(title, bodyText, nil)
+		if specAbstractL0 == "" {
+			specAbstractL0 = detL0
+		}
+		if specOverviewL1 == "" {
+			specOverviewL1 = detL1
+		}
+	}
+	overviewHTML, _, _ := renderEditorialMarkdown(specOverviewL1)
+	var relatedDecisions []relatedDecisionView
+	if approvedProps, pErr := deps.Repo.ListProposals(req.Context(), contracts.ProposalApproved); pErr == nil {
+		for _, pr := range approvedProps {
+			if pr.SpecID != spec.ID {
+				continue
+			}
+			l0, _ := store.ExtractDeterministicTiers(pr.Title, pr.BodyText, nil)
+			relatedDecisions = append(relatedDecisions, relatedDecisionView{
+				Title:      pr.Title,
+				VikingURI:  "viking://resources/team/decisions/" + pr.ID + ".md",
+				ShortSHA:   shortSHA(pr.BlobSHA256),
+				AbstractL0: l0,
+			})
+		}
+	}
+	renderBody := stripDuplicateLeadingH1(bodyText, title)
+	bodyHTML, toc, err := renderEditorialMarkdown(renderBody)
+	if err != nil {
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	csrf := ""
+	if res.Session != nil {
+		csrf = res.Session.CSRFToken
+	}
+	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return specDetailPageTmpl.Execute(buf, specDetailPageView{
+			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
+			TOC:              toc,
+			Slug:             spec.Slug,
+			Title:            title,
+			Status:           string(spec.Status),
+			Revision:         spec.Revision,
+			CurrentSHA256:    spec.CurrentSHA256,
+			ShortSHA:         shortSHA(spec.CurrentSHA256),
+			ApprovedBy:       spec.ApprovedBy,
+			ApprovedSHA256:   spec.ApprovedSHA256,
+			UpdatedAt:        spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			BodyHTML:         bodyHTML,
+			AbstractL0:       specAbstractL0,
+			OverviewHTML:     overviewHTML,
+			RelatedDecisions: relatedDecisions,
+			CanOpenDecision:  canOpenDecision,
+			CanonicalPath:    "/s/" + url.PathEscape(spec.Slug),
+			OpenDecisionPath: "/s/" + url.PathEscape(spec.Slug) + "/open-decision",
+			CSRFToken:        csrf,
+		})
+	})
+}
+
+// stripDuplicateLeadingH1 убирает первый содержательный Markdown-блок H1 при рендеринге /s/{slug},
+// если его видимый текст совпадает с заголовком страницы (не изменяя исходный документ в хранилище).
+func stripDuplicateLeadingH1(body, title string) string {
+	want := strings.Join(strings.Fields(strings.TrimSpace(title)), " ")
+	if want == "" || strings.TrimSpace(body) == "" {
+		return body
+	}
+	work := strings.TrimPrefix(body, "\uFEFF")
+	work = strings.ReplaceAll(work, "\r\n", "\n")
+	src := []byte(work)
+	doc := safeMarkdown.Parser().Parse(text.NewReader(src))
+	first := doc.FirstChild()
+	if first == nil {
+		return body
+	}
+	h, ok := first.(*ast.Heading)
+	if !ok || h.Level != 1 {
+		return body
+	}
+	var textBuf strings.Builder
+	_ = ast.Walk(h, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch node := n.(type) {
+		case *ast.Text:
+			textBuf.Write(node.Segment.Value(src))
+			if node.SoftLineBreak() || node.HardLineBreak() {
+				textBuf.WriteByte(' ')
+			}
+		case *ast.String:
+			textBuf.Write(node.Value)
+		}
+		return ast.WalkContinue, nil
+	})
+	got := strings.Join(strings.Fields(strings.TrimSpace(textBuf.String())), " ")
+	if !strings.EqualFold(got, want) {
+		return body
+	}
+	lines := h.Lines()
+	if lines.Len() == 0 {
+		return body
+	}
+	end := lines.At(lines.Len() - 1).Stop
+	for end < len(src) && src[end] != '\n' {
+		end++
+	}
+	if end < len(src) && src[end] == '\n' {
+		end++
+	}
+	// Если это Setext-заголовок (Title\n===), пропускаем также строку подчеркивания ===.
+	if end < len(src) {
+		nextEnd := end
+		for nextEnd < len(src) && src[nextEnd] != '\n' {
+			nextEnd++
+		}
+		if isSetextH1Underline(string(src[end:nextEnd])) {
+			end = nextEnd
+			if end < len(src) && src[end] == '\n' {
+				end++
+			}
+		}
+	}
+	restLines := strings.Split(string(src[end:]), "\n")
+	for len(restLines) > 0 && strings.TrimSpace(restLines[0]) == "" {
+		restLines = restLines[1:]
+	}
+	return strings.Join(restLines, "\n")
+}
+
+func isSetextH1Underline(line string) bool {
+	trimmed := strings.TrimRight(line, " \t")
+	spaces := 0
+	for spaces < len(trimmed) && trimmed[spaces] == ' ' {
+		spaces++
+	}
+	if spaces > 3 || spaces >= len(trimmed) {
+		return false
+	}
+	for i := spaces; i < len(trimmed); i++ {
+		if trimmed[i] != '=' {
+			return false
+		}
+	}
+	return true
+}
+
+func nonEmptyPrefix(prefix, val string) string {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return ""
+	}
+	return prefix + val
+}
