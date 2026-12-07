@@ -96,6 +96,10 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 
+	clearSearchURL := buildInboxURL(scope, gate, filterTaskID, "")
+	clearTaskURL := buildInboxURL(scope, gate, "", query)
+	currentURL := buildInboxURL(scope, gate, filterTaskID, query)
+
 	actorNames := loadActorNames(req.Context(), deps.Repo)
 	openVisiblePages, _ := deps.Repo.ListActionPages(req.Context(), store.ActionPageFilter{
 		Status:        store.ActionPageStatusOpen,
@@ -105,6 +109,12 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		Limit:         200,
 	})
 	activeAgents, _ := buildActiveAgentLeaseViews(req.Context(), deps.Repo, res, actorNames, openVisiblePages)
+	for i := range activeAgents {
+		if activeAgents[i].WaitingPagePath != "" {
+			activeAgents[i].WaitingPagePath = appendInboxReturnTo(activeAgents[i].WaitingPagePath, currentURL)
+		}
+	}
+	activeAgentsSummary := summarizeActiveAgents(activeAgents, currentURL)
 	csrfToken := ""
 	if res.Session != nil {
 		csrfToken = res.Session.CSRFToken
@@ -190,6 +200,10 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				isClosed = true
 			}
 		}
+		itemURLPath := it.URLPath
+		if it.ItemType == "action_page" {
+			itemURLPath = appendInboxReturnTo(itemURLPath, currentURL)
+		}
 		refLabel := formatRefVersionLabel(it.RequirementRef, it.VersionRef)
 		viewItems = append(viewItems, inboxItemView{
 			ID:               it.ID,
@@ -208,7 +222,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			TaskLabel:        it.TaskLabel,
 			Title:            it.Title,
 			Subtitle:         it.Subtitle,
-			URLPath:          it.URLPath,
+			URLPath:          itemURLPath,
 			AuthorActorID:    it.AuthorActorID,
 			AuthorName:       resolveActorName(actorNames, it.AuthorActorID),
 			AuthorBadge:      formatExecutorBadge(it.AuthorKind, it.AuthorAgent),
@@ -228,9 +242,6 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
-	clearSearchURL := buildInboxURL(scope, gate, filterTaskID, "")
-	clearTaskURL := buildInboxURL(scope, gate, "", query)
-	currentURL := buildInboxURL(scope, gate, filterTaskID, query)
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildInboxEmptyState(scope, filterTaskLabel, invalidTaskFilter, query, clearSearchURL, clearTaskURL)
 	var shellOpts []navShellOpts
 	if scope == "mine" && gate == "" && rawFilterTaskID == "" && query == "" {
@@ -242,12 +253,14 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		nonL0Gate = ""
 	}
 	view := inboxPageView{
-		Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
-		ActorID:          res.Actor.ID,
-		ActorName:        actorName,
-		CSRFToken:        csrfToken,
-		ActiveAgents:     activeAgents,
-		Scope:            scope,
+		Shell:                buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
+		ActorID:              res.Actor.ID,
+		ActorName:            actorName,
+		CSRFToken:            csrfToken,
+		ActiveAgents:         activeAgents,
+		ActiveAgentsSummary:  activeAgentsSummary,
+		ActiveSelectionLabel: buildInboxSelectionLabel(scope, gate, filterTaskLabel, query),
+		Scope:                scope,
 		Gate:             gate,
 		Query:            query,
 		HasQuery:         query != "",
@@ -273,6 +286,27 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return inboxPageTmpl.Execute(buf, view)
 	})
+}
+
+func buildInboxSelectionLabel(scope, gate, taskLabel, query string) string {
+	scopeName := "Для меня"
+	switch scope {
+	case "waiting":
+		scopeName = "Жду ответа"
+	case "all":
+		scopeName = "Вся почта"
+	}
+	parts := []string{scopeName}
+	if gate != "" {
+		parts = append(parts, gate)
+	}
+	if taskLabel != "" {
+		parts = append(parts, taskLabel)
+	}
+	if query != "" {
+		parts = append(parts, `поиск "`+truncateSnippet(query, 32)+`"`)
+	}
+	return strings.Join(parts, " / ")
 }
 
 func buildInboxURL(scope, gate, taskID, query string) string {
@@ -800,6 +834,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			return threadPageView{}, http.StatusInternalServerError, rErr
 		}
 		quote := buildQuoteSnippet(m.BodyMarkdown)
+		excerpt := truncateSnippet(stripMarkdownSnippetNoise(m.BodyMarkdown), 120)
 		msgViews = append(msgViews, threadMessageView{
 			ID:               m.ID,
 			ShortID:          shortSHA(m.ID),
@@ -823,6 +858,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			DecisionID:       m.DecisionID,
 			BodyHTML:         bodyHTML,
 			QuoteText:        quote,
+			ReplyExcerpt:     excerpt,
 			CreatedAt:        m.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
@@ -1124,12 +1160,13 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
-			ActorID:      res.Actor.ID,
-			ActorName:    actorName,
-			CSRFToken:    csrfToken,
-			ActiveAgents: activeAgents,
-			Items:        items,
+			Shell:               buildNavShell(req.Context(), deps.Repo, res.Actor),
+			ActorID:             res.Actor.ID,
+			ActorName:           actorName,
+			CSRFToken:           csrfToken,
+			ActiveAgents:        activeAgents,
+			ActiveAgentsSummary: summarizeActiveAgents(activeAgents, ""),
+			Items:               items,
 		})
 	})
 }

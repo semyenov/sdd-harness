@@ -140,8 +140,8 @@ func renderSafeMarkdown(src string) (template.HTML, error) {
 	return template.HTML(buf.String()), nil
 }
 
-// renderEditorialMarkdown рендерит Markdown и извлекает оглавление только по h2/h3,
-// назначая уникальные id="sec-..." без изменения h1.
+// renderEditorialMarkdown рендерит Markdown, назначая уникальные id="sec-..." заголовкам h2/h3/h4
+// (без изменения h1) и извлекая оглавление исключительно по h2/h3.
 func renderEditorialMarkdown(src string) (template.HTML, []tocHeadingView, error) {
 	return renderEditorialMarkdownWithSeen(src, make(map[string]bool))
 }
@@ -156,7 +156,7 @@ func renderEditorialMarkdownWithSeen(src string, seenIDs map[string]bool) (templ
 			return ast.WalkContinue, nil
 		}
 		h, ok := node.(*ast.Heading)
-		if !ok || (h.Level != 2 && h.Level != 3) {
+		if !ok || (h.Level != 2 && h.Level != 3 && h.Level != 4) {
 			return ast.WalkContinue, nil
 		}
 		label := strings.TrimSpace(extractMarkdownNodeText(h, srcBytes))
@@ -165,11 +165,13 @@ func renderEditorialMarkdownWithSeen(src string, seenIDs map[string]bool) (templ
 		}
 		id := uniqueHeadingID(label, seenIDs)
 		h.SetAttributeString("id", []byte(id))
-		toc = append(toc, tocHeadingView{
-			ID:    id,
-			Level: h.Level,
-			Text:  label,
-		})
+		if h.Level == 2 || h.Level == 3 {
+			toc = append(toc, tocHeadingView{
+				ID:    id,
+				Level: h.Level,
+				Text:  label,
+			})
+		}
 		return ast.WalkContinue, nil
 	})
 

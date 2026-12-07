@@ -45,6 +45,59 @@ func (q *Queries) AppendEvent(ctx context.Context, arg AppendEventParams) (Appen
 	return i, err
 }
 
+const listEventsBefore = `-- name: ListEventsBefore :many
+SELECT seq, kind, entity_id, COALESCE(spec_id, '')::text AS spec_id, revision, summary, payload_json, created_at
+FROM events
+WHERE ($1::bigint <= 0 OR seq < $1)
+ORDER BY seq DESC
+LIMIT $2
+`
+
+type ListEventsBeforeParams struct {
+	Column1 int64 `json:"column_1"`
+	Limit   int32 `json:"limit"`
+}
+
+type ListEventsBeforeRow struct {
+	Seq         int64           `json:"seq"`
+	Kind        string          `json:"kind"`
+	EntityID    string          `json:"entity_id"`
+	SpecID      string          `json:"spec_id"`
+	Revision    int64           `json:"revision"`
+	Summary     string          `json:"summary"`
+	PayloadJson json.RawMessage `json:"payload_json"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+func (q *Queries) ListEventsBefore(ctx context.Context, arg ListEventsBeforeParams) ([]ListEventsBeforeRow, error) {
+	rows, err := q.db.Query(ctx, listEventsBefore, arg.Column1, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEventsBeforeRow{}
+	for rows.Next() {
+		var i ListEventsBeforeRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.EntityID,
+			&i.SpecID,
+			&i.Revision,
+			&i.Summary,
+			&i.PayloadJson,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEventsSince = `-- name: ListEventsSince :many
 SELECT seq, kind, entity_id, COALESCE(spec_id, '')::text AS spec_id, revision, summary, payload_json, created_at
 FROM events

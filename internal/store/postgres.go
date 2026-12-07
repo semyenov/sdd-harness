@@ -635,6 +635,31 @@ func (s *PGStore) ListEventsSince(ctx context.Context, sinceSeq int64, limit int
 	return out, nil
 }
 
+func (s *PGStore) ListEventsBefore(ctx context.Context, beforeSeq int64, limit int) ([]contracts.Event, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := s.q.ListEventsBefore(ctx, dbgen.ListEventsBeforeParams{Column1: beforeSeq, Limit: int32(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contracts.Event, 0, len(rows))
+	for _, row := range rows {
+		ev := contracts.Event{
+			Seq:       row.Seq,
+			Kind:      contracts.EventKind(row.Kind),
+			EntityID:  row.EntityID,
+			SpecID:    row.SpecID,
+			Revision:  row.Revision,
+			Summary:   row.Summary,
+			CreatedAt: row.CreatedAt,
+		}
+		_ = json.Unmarshal(row.PayloadJson, &ev.Payload)
+		out = append(out, ev)
+	}
+	return out, nil
+}
+
 func (s *PGStore) SubscribeEvents(ctx context.Context) (<-chan int64, func(), error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
