@@ -4,17 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Спецификации — SDD Harness</title>
+  {{themeBootScript}}
   <style>{{baseCSS}}</style>
 </head>
 <body>
-  <main class="tg-article">
-    {{topNav "specs"}}
-    <div class="tg-kicker">
-      <span class="tg-pill tg-pill-accent">Спецификации</span>
-      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
-    </div>
-    <h1 class="tg-title">Спецификации OpenSpec</h1>
-    <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
+  {{topNavShell "specs" .Shell}}
+  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+    <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Спецификации</span>
+        <span class="tg-sep">·</span>
+        <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+      </div>
+      <h1 class="tg-title">Спецификации OpenSpec</h1>
+      <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
+    </header>
 
     {{if not .Items}}
     <div class="tg-banner neutral">Спецификации еще не синхронизированы.</div>
@@ -22,16 +26,35 @@
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
-        <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
-        <div class="tg-mail-meta" style="margin-bottom:6px">
-          <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
-          <span class="tg-pill">{{.Status}}</span>
-          <span class="tg-pill">rev {{.Revision}}</span>
-          {{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}
+        <div class="tg-card-eyebrow">
+          <div class="tg-card-eyebrow-left">
+            <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
+            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}">
+              <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+              {{.Status}}
+            </span>
+            <span>rev {{.Revision}}</span>
+            {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
+          </div>
+          <div class="tg-card-eyebrow-right">
+            <span class="tg-card-time">{{.UpdatedAt}}</span>
+          </div>
         </div>
-        <div class="tg-mail-meta">
-          {{if .ApprovedBy}}<span>Утвердил: {{.ApprovedBy}}</span>{{end}}
-          <span>{{.UpdatedAt}}</span>
+
+        <div class="tg-card-body">
+          <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+          {{if .Excerpt}}<p class="tg-card-snippet">{{.Excerpt}}</p>{{end}}
+        </div>
+
+        <div class="tg-card-footer">
+          <div class="tg-card-footer-left">
+            {{if .RequirementCount}}<span class="tg-metric">Требований: <strong>{{.RequirementCount}}</strong></span>{{end}}
+            {{if .ScenarioCount}}<span class="tg-metric">Сценариев: <strong>{{.ScenarioCount}}</strong></span>{{end}}
+            {{if .ApprovedBy}}<span>Утвердил: <strong>{{.ApprovedBy}}</strong></span>{{end}}
+          </div>
+          <div class="tg-card-footer-right">
+            <a href="{{.URLPath}}">Читать спецификацию &rarr;</a>
+          </div>
         </div>
       </li>
       {{end}}
@@ -71,7 +94,7 @@
         <div class="tg-composer-row">
           <div>
             <label class="tg-field-label" for="maint-capability">Возможность (capability)</label>
-            <input id="maint-capability" class="tg-input" type="text" name="capability" required placeholder="например action-pages">
+            <input id="maint-capability" class="tg-input" type="text" name="capability" maxlength="128" required placeholder="например action-pages">
           </div>
           <div>
             <label class="tg-field-label" for="maint-reviewer">Мейнтейнер</label>
@@ -89,5 +112,6 @@
       {{end}}
     </section>
   </main>
+  {{uiFooter}}
 </body>
 </html>

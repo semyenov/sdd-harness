@@ -7,15 +7,20 @@
   <style>{{baseCSS}}</style>
 </head>
 <body>
-  <main class="tg-article">
-    <div class="tg-kicker"><span class="tg-pill">SDD Harness</span></div>
-    <h1 class="tg-title">Подтвердите вход</h1>
-    <p class="tg-subtitle">Введите ваш токен участника control-plane, чтобы открыть страницу и записать решение. Токен передается в HttpOnly-сессию и не сохраняется в хранилище браузера.</p>
-    <form id="login-form">
-      <input id="token-input" class="tg-input" type="password" autocomplete="off" placeholder="Токен участника" required>
-      <button id="login-btn" class="tg-btn" type="submit">Войти и открыть страницу</button>
-    </form>
-    <p id="login-error" class="tg-banner error" style="display:none" role="alert"></p>
+  <main class="tg-login-shell">
+    <div class="tg-login-card">
+      <div class="tg-kicker">
+        <span class="tg-brand-mark" aria-hidden="true"></span>
+        <span>SDD Harness</span>
+      </div>
+      <h1 class="tg-title" style="font-size:26px">Подтвердите вход</h1>
+      <p class="tg-subtitle" style="font-size:14.5px">Введите ваш токен участника control-plane, чтобы открыть страницу и записать решение. Токен передается в HttpOnly-сессию и не сохраняется в хранилище браузера.</p>
+      <form id="login-form">
+        <input id="token-input" class="tg-input" type="password" autocomplete="off" placeholder="Токен участника" required>
+        <button id="login-btn" class="tg-btn" type="submit" style="width:100%">Войти и открыть страницу</button>
+      </form>
+      <p id="login-error" class="tg-banner error" style="display:none" role="alert"></p>
+    </div>
   </main>
   <script>
     const form = document.getElementById("login-form");

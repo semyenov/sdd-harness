@@ -1,0 +1,584 @@
+(function() {
+  const THEME_KEY = "sdd_theme";
+  const root = document.documentElement;
+
+  function applyTheme(mode) {
+    if (mode === "light" || mode === "dark") {
+      root.setAttribute("data-theme", mode);
+      try { localStorage.setItem(THEME_KEY, mode); } catch (_) {}
+    } else {
+      root.removeAttribute("data-theme");
+      try { localStorage.removeItem(THEME_KEY); } catch (_) {}
+      mode = "system";
+    }
+    document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", btn.getAttribute("data-set-theme") === mode ? "true" : "false");
+    });
+  }
+
+  function syncThemeButtons() {
+    let savedTheme = "system";
+    try {
+      const v = localStorage.getItem(THEME_KEY);
+      if (v === "light" || v === "dark") savedTheme = v;
+    } catch (_) {}
+    applyTheme(savedTheme);
+  }
+  syncThemeButtons();
+
+  if (window.__sddUIEnhanceBound) {
+    return;
+  }
+  window.__sddUIEnhanceBound = true;
+
+  document.addEventListener("htmx:afterSwap", () => {
+    syncThemeButtons();
+  });
+
+  document.addEventListener("click", (ev) => {
+    const themeBtn = ev.target.closest("[data-set-theme]");
+    if (themeBtn) {
+      applyTheme(themeBtn.getAttribute("data-set-theme") || "system");
+      return;
+    }
+  });
+
+  // One-click copy with double-click protection and plain-HTTP fallback
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  async function copyText(text, btn) {
+    if (!text) return;
+    if (!btn.dataset.origLabel) {
+      btn.dataset.origLabel = btn.textContent || "Копировать";
+    }
+    if (btn._copyTimer) {
+      window.clearTimeout(btn._copyTimer);
+      btn._copyTimer = null;
+    }
+    let ok = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } else {
+        ok = fallbackCopy(text);
+      }
+    } catch (_) {
+      ok = fallbackCopy(text);
+    }
+    btn.textContent = ok ? "Скопировано" : "Не удалось";
+    btn.classList.toggle("is-copied", ok);
+    btn._copyTimer = window.setTimeout(() => {
+      btn.textContent = btn.dataset.origLabel;
+      btn.classList.remove("is-copied");
+      btn._copyTimer = null;
+    }, 1400);
+  }
+
+  document.addEventListener("click", (ev) => {
+    const codeBtn = ev.target.closest("[data-copy-code]");
+    if (codeBtn) {
+      const block = codeBtn.closest(".tg-codeblock");
+      const code = block ? block.querySelector("pre code") : null;
+      if (code) copyText(code.textContent || "", codeBtn);
+      return;
+    }
+    const textBtn = ev.target.closest("[data-copy-text]");
+    if (textBtn) {
+      copyText(textBtn.getAttribute("data-copy-text") || "", textBtn);
+    }
+  });
+
+  // Command Palette (<dialog id="tg-cmdk">) — live lookup so hx-boost body swaps stay wired
+  let cmdkItems = [];
+  let cmdkActive = 0;
+
+  function getCmdkEls() {
+    return {
+      cmdk: document.getElementById("tg-cmdk"),
+      cmdkInput: document.getElementById("tg-cmdk-input"),
+      cmdkList: document.getElementById("tg-cmdk-list")
+    };
+  }
+
+  function collectCmdkItems() {
+    const base = [
+      { title: "Входящие", meta: "g i · /inbox", href: "/inbox" },
+      { title: "Входящие: Вся почта", meta: "/inbox?scope=all", href: "/inbox?scope=all" },
+      { title: "Командные задачи", meta: "g t · /tasks", href: "/tasks" },
+      { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals" },
+      { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs" },
+      { title: "Лента событий", meta: "g e · /events", href: "/events" }
+    ];
+    const seen = new Set(base.map((x) => x.href));
+    document.querySelectorAll("a.tg-mail-title, .tg-mail-item .tg-task-links a[href^='/p/'], .tg-toc a").forEach((a) => {
+      const href = a.getAttribute("href");
+      let title = (a.textContent || "").trim();
+      const card = a.closest(".tg-mail-item");
+      if (card && !a.classList.contains("tg-mail-title")) {
+        const plain = card.querySelector(".tg-mail-title-plain");
+        if (plain && plain.textContent) title = plain.textContent.trim();
+      }
+      if (!href || !title || seen.has(href)) return;
+      seen.add(href);
+      base.push({ title: title, meta: href.startsWith("#") ? "Раздел" : href, href: href });
+    });
+    return base;
+  }
+
+  function renderCmdk(query) {
+    const { cmdk, cmdkList } = getCmdkEls();
+    if (!cmdkList) return;
+    const q = (query || "").trim().toLowerCase();
+    const filtered = cmdkItems.filter((it) => !q || it.title.toLowerCase().includes(q) || it.meta.toLowerCase().includes(q));
+    cmdkList.textContent = "";
+    cmdkActive = 0;
+    if (!filtered.length) {
+      const li = document.createElement("li");
+      li.className = "tg-cmdk-item";
+      li.textContent = "Ничего не найдено";
+      cmdkList.appendChild(li);
+      return;
+    }
+    filtered.slice(0, 24).forEach((it, idx) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.className = "tg-cmdk-item" + (idx === 0 ? " is-active" : "");
+      a.href = it.href;
+      const t = document.createElement("span");
+      t.textContent = it.title;
+      const m = document.createElement("span");
+      m.className = "tg-cmdk-meta";
+      m.textContent = it.meta;
+      a.appendChild(t);
+      a.appendChild(m);
+      a.addEventListener("click", () => {
+        if (it.href.startsWith("#") && cmdk && cmdk.open) cmdk.close();
+      });
+      li.appendChild(a);
+      cmdkList.appendChild(li);
+    });
+  }
+
+  function openCmdk() {
+    const { cmdk, cmdkInput } = getCmdkEls();
+    if (!cmdk || typeof cmdk.showModal !== "function") return false;
+    cmdkItems = collectCmdkItems();
+    if (cmdkInput) cmdkInput.value = "";
+    renderCmdk("");
+    if (!cmdk.open) cmdk.showModal();
+    if (cmdkInput) cmdkInput.focus();
+    return true;
+  }
+
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-open-cmdk]")) {
+      openCmdk();
+      return;
+    }
+    const { cmdk } = getCmdkEls();
+    if (cmdk && ev.target === cmdk) {
+      cmdk.close();
+    }
+  });
+
+  document.addEventListener("input", (ev) => {
+    if (ev.target && ev.target.id === "tg-cmdk-input") {
+      renderCmdk(ev.target.value);
+    }
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (!ev.target || ev.target.id !== "tg-cmdk-input") return;
+    if (ev.isComposing) return;
+    const { cmdkList } = getCmdkEls();
+    if (!cmdkList) return;
+    const links = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item"));
+    if (!links.length) return;
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      cmdkActive = (cmdkActive + 1) % links.length;
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      cmdkActive = (cmdkActive - 1 + links.length) % links.length;
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      links[cmdkActive].click();
+      return;
+    } else {
+      return;
+    }
+    links.forEach((el, i) => el.classList.toggle("is-active", i === cmdkActive));
+    links[cmdkActive].scrollIntoView({ block: "nearest" });
+  });
+
+  // Keyboard Navigation (j/k, Enter, /, g+i/t/p/s, Cmd/Ctrl+K, Cmd/Ctrl+Enter, ?)
+  let listIdx = -1;
+  let pendingG = 0;
+
+  function clearListFocus() {
+    if (listIdx < 0) return;
+    document.querySelectorAll(".tg-mail-list > .tg-mail-item.is-kbd-focus").forEach((el) => {
+      el.classList.remove("is-kbd-focus");
+    });
+    listIdx = -1;
+  }
+
+  function isEditable(el) {
+    if (!el) return false;
+    const tag = (el.tagName || "").toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+  }
+
+  function isInteractiveControl(el) {
+    if (!el || !el.closest) return false;
+    return Boolean(el.closest("a, button, summary, input, textarea, select, [tabindex]"));
+  }
+
+  function moveListFocus(delta) {
+    const items = Array.from(document.querySelectorAll(".tg-mail-list > .tg-mail-item"));
+    if (!items.length) return;
+    if (listIdx >= 0 && items[listIdx]) items[listIdx].classList.remove("is-kbd-focus");
+    listIdx = listIdx < 0 ? (delta > 0 ? 0 : items.length - 1) : (listIdx + delta + items.length) % items.length;
+    items[listIdx].classList.add("is-kbd-focus");
+    items[listIdx].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  document.addEventListener("pointerdown", () => { clearListFocus(); });
+  document.addEventListener("htmx:afterSwap", () => { clearListFocus(); });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.isComposing) return;
+    const { cmdk } = getCmdkEls();
+    if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "k") {
+      if (cmdk && typeof cmdk.showModal === "function") {
+        ev.preventDefault();
+        if (cmdk.open) cmdk.close(); else openCmdk();
+      }
+      return;
+    }
+    if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key === "Enter") {
+      const form = ev.target && ev.target.closest ? ev.target.closest("form") : null;
+      if (form && ev.target.tagName && ev.target.tagName.toLowerCase() === "textarea") {
+        // В confirm-режиме /p/{id} нет дефолтного option_id — не отправляем без выбранной кнопки.
+        const confirmOptionBtns = form.querySelectorAll('button[type="submit"][name="option_id"]');
+        if (confirmOptionBtns.length > 0) return;
+        ev.preventDefault();
+        if (typeof form.requestSubmit === "function") form.requestSubmit(); else form.submit();
+      }
+      return;
+    }
+    if (cmdk && cmdk.open) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || isEditable(ev.target)) return;
+
+    const now = Date.now();
+    if (pendingG && now - pendingG < 900) {
+      pendingG = 0;
+      const map = { i: "/inbox", t: "/tasks", p: "/proposals", s: "/specs", e: "/events" };
+      const dest = map[ev.key.toLowerCase()];
+      if (dest) {
+        ev.preventDefault();
+        window.location.href = dest;
+        return;
+      }
+    }
+
+    if (ev.key === "Escape") {
+      clearListFocus();
+    } else if (ev.key === "g") {
+      pendingG = now;
+    } else if (ev.key === "j") {
+      ev.preventDefault();
+      moveListFocus(1);
+    } else if (ev.key === "k") {
+      ev.preventDefault();
+      moveListFocus(-1);
+    } else if (ev.key === "Enter" && listIdx >= 0 && !isInteractiveControl(ev.target)) {
+      const items = document.querySelectorAll(".tg-mail-list > .tg-mail-item");
+      const link = items[listIdx] ? items[listIdx].querySelector("a.tg-mail-title, a[href]") : null;
+      if (link) {
+        ev.preventDefault();
+        window.location.href = link.getAttribute("href");
+      }
+    } else if (ev.key === "/") {
+      const search = document.querySelector('main input[type="search"]');
+      if (search) {
+        ev.preventDefault();
+        search.focus();
+        search.select();
+      } else if (openCmdk()) {
+        ev.preventDefault();
+      }
+    } else if (ev.key === "?") {
+      if (openCmdk()) ev.preventDefault();
+    }
+  });
+
+  // Live SSE Update Banner:
+  // - Single leader per browser via Web Locks API + BroadcastChannel (avoids HTTP/1.1 & pgxpool starvation)
+  // - Pauses immediately when tab is hidden or notified, resumes cleanly on visibilitychange / bfcache pageshow
+  const mainEl = document.querySelector("main[data-stream-epoch]");
+  const toast = document.getElementById("tg-sse-toast");
+  const toastText = document.getElementById("tg-sse-text");
+  const openLink = document.getElementById("tg-sse-open");
+  const reloadBtn = document.getElementById("tg-sse-reload");
+  const dismissBtn = document.getElementById("tg-sse-dismiss");
+
+  function describeSSEEvent(rawData) {
+    let ev = null;
+    try { ev = JSON.parse(rawData); } catch (_) { return null; }
+    if (!ev || typeof ev !== "object") return null;
+    const kind = String(ev.kind || "");
+    const entityID = String(ev.entity_id || "").trim();
+    const specID = String(ev.spec_id || "").trim();
+    const payload = ev.payload && typeof ev.payload === "object" ? ev.payload : {};
+    const taskID = String(payload.task_id || entityID).trim();
+
+    switch (kind) {
+      case "action_page.responded":
+        return { label: "Записан ответ по запросу", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox" };
+      case "task_message.posted":
+        return { label: "Новое сообщение в треде", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/inbox" };
+      case "workflow.decision_recorded":
+        return { label: "Записано решение по задаче", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/tasks" };
+      case "proposal.created":
+      case "proposal.rejected":
+        return { label: "Обновились предложения", href: "/proposals" };
+      case "spec.updated":
+        return { label: "Обновилась спецификация", href: specID ? "/s/" + encodeURIComponent(specID) : "/specs" };
+      case "task.created":
+      case "task.updated":
+        return { label: "Обновилась задача", href: entityID ? "/t/" + encodeURIComponent(entityID) : "/tasks" };
+      default:
+        // Фоновые события (agent_lease.updated, admission.recorded, context.updated и т.п.) не спамят баннером.
+        return null;
+    }
+  }
+
+  if (mainEl && toast && typeof fetch === "function" && typeof ReadableStream !== "undefined") {
+    const epoch = mainEl.getAttribute("data-stream-epoch") || "";
+    let cursor = parseInt(mainEl.getAttribute("data-stream-cursor") || "0", 10);
+    if (Number.isNaN(cursor) || cursor < 0) cursor = 0;
+
+    let backoffMs = 2000;
+    let notified = false;
+    let paused = document.visibilityState === "hidden";
+    let activeCtrl = null;
+    let retryTimer = null;
+    let streamRunning = false;
+
+    const bc = typeof BroadcastChannel === "function" ? new BroadcastChannel("sdd-sse-v1") : null;
+
+    function abortStream() {
+      if (retryTimer) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (activeCtrl) {
+        activeCtrl.abort();
+        activeCtrl = null;
+      }
+      streamRunning = false;
+    }
+
+    function notifyUpdate(newCursor, info, fromBroadcast) {
+      if (typeof newCursor === "number" && newCursor > cursor) {
+        cursor = newCursor;
+      }
+      const label = (info && info.label) ? info.label : "Появились новые обновления";
+      const href = (info && info.href) ? info.href : "";
+      const liveToast = document.getElementById("tg-sse-toast");
+      const liveText = document.getElementById("tg-sse-text");
+      const liveOpen = document.getElementById("tg-sse-open");
+      if (liveText) liveText.textContent = label;
+      if (liveOpen) {
+        if (href && href !== window.location.pathname) {
+          liveOpen.setAttribute("href", href);
+          liveOpen.style.display = "inline-flex";
+        } else {
+          liveOpen.style.display = "none";
+        }
+      }
+      notified = true;
+      if (liveToast) liveToast.classList.add("is-visible");
+      abortStream();
+      if (!fromBroadcast && bc) {
+        try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href }); } catch (_) {}
+      }
+    }
+
+    document.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "tg-sse-reload") {
+        window.location.reload();
+        return;
+      }
+      if (ev.target && ev.target.id === "tg-sse-dismiss") {
+        const liveToast = document.getElementById("tg-sse-toast");
+        if (liveToast) liveToast.classList.remove("is-visible");
+        notified = false;
+        scheduleStart(500);
+      }
+    });
+
+    if (bc) {
+      bc.addEventListener("message", (ev) => {
+        const msg = ev.data;
+        if (!msg || msg.type !== "update") return;
+        const info = { label: msg.label, href: msg.href };
+        if (msg.epoch && epoch && msg.epoch !== epoch) {
+          notifyUpdate(cursor, info, true);
+        } else if (typeof msg.cursor === "number" && msg.cursor > cursor) {
+          notifyUpdate(msg.cursor, info, true);
+        }
+      });
+    }
+
+    async function runStreamOnce() {
+      if (paused || notified || !epoch || streamRunning) return;
+      streamRunning = true;
+      activeCtrl = new AbortController();
+      try {
+        const res = await fetch("/api/v1/events", {
+          method: "GET",
+          credentials: "same-origin",
+          headers: {
+            "Accept": "text/event-stream",
+            "Recovery-Version": "recovery.v1",
+            "Stream-Epoch": epoch,
+            "Last-Event-ID": String(cursor)
+          },
+          signal: activeCtrl.signal
+        });
+        if (res.status === 401 || res.status === 403) {
+          notified = true;
+          return;
+        }
+        if (res.status === 409) {
+          notifyUpdate(cursor, { label: "Лента обновилась — перезагрузите страницу", href: "" }, false);
+          return;
+        }
+        if (!res.ok || !res.body) throw new Error("sse " + res.status);
+        backoffMs = 2000;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let curID = null;
+        let dataLines = [];
+
+        function processLines(lines) {
+          for (const line of lines) {
+            if (line === "") {
+              if (dataLines.length > 0) {
+                const isNew = curID === null || curID > cursor;
+                if (curID !== null && curID > cursor) {
+                  cursor = curID;
+                }
+                if (isNew) {
+                  const info = describeSSEEvent(dataLines.join("\n"));
+                  if (info) {
+                    notifyUpdate(cursor, info, false);
+                    return true;
+                  }
+                }
+              }
+              curID = null;
+              dataLines = [];
+            } else if (line.startsWith("id:")) {
+              const rawID = line.slice(3).trim();
+              if (/^\d+$/.test(rawID)) {
+                curID = parseInt(rawID, 10);
+              }
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+          return false;
+        }
+
+        while (!paused && !notified) {
+          const { value, done } = await reader.read();
+          if (done) {
+            buf += decoder.decode();
+            if (buf) processLines(buf.split(/\r?\n/).concat(""));
+            break;
+          }
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() || "";
+          if (processLines(lines)) break;
+        }
+      } catch (_) {
+        // Silent retry with capped backoff
+      } finally {
+        activeCtrl = null;
+        streamRunning = false;
+      }
+      if (!paused && !notified) {
+        const wait = backoffMs;
+        backoffMs = Math.min(backoffMs * 2, 30000);
+        scheduleStart(wait);
+      }
+    }
+
+    function startAsLeader() {
+      if (paused || notified || !epoch || streamRunning) return;
+      if (navigator.locks && typeof navigator.locks.request === "function") {
+        navigator.locks.request("sdd-sse-stream", { ifAvailable: true }, async (lock) => {
+          if (!lock) {
+            // Another visible tab already holds the single browser SSE stream.
+            if (!paused && !notified) scheduleStart(8000);
+            return;
+          }
+          await runStreamOnce();
+        }).catch(() => {});
+      } else {
+        runStreamOnce();
+      }
+    }
+
+    function scheduleStart(delayMs) {
+      if (paused || notified || !epoch) return;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        startAsLeader();
+      }, delayMs);
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        paused = true;
+        abortStream();
+      } else {
+        paused = false;
+        if (!notified) scheduleStart(250);
+      }
+    });
+
+    window.addEventListener("pagehide", () => {
+      paused = true;
+      abortStream();
+    });
+
+    window.addEventListener("pageshow", (ev) => {
+      if (ev.persisted) {
+        paused = document.visibilityState === "hidden";
+        if (!paused && !notified) scheduleStart(300);
+      }
+    });
+
+    if (!paused) scheduleStart(350);
+  }
+})();

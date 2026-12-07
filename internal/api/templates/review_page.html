@@ -4,139 +4,170 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — Согласование</title>
+  {{themeBootScript}}
   <style>{{baseCSS}}</style>
 </head>
 <body>
-  <main class="tg-article">
-    {{topNav ""}}
-    <div class="tg-kicker">
-      <span class="tg-pill">{{.StatusBadge}}</span>
-      {{if .Revision}}<span class="tg-pill">Ревизия {{.Revision}}</span>{{end}}
-      {{if .ReviewerName}}<span>Принимающий: {{.ReviewerName}}</span>{{end}}
-    </div>
-    <h1 class="tg-title">{{.Title}}</h1>
-    {{if .Description}}<p class="tg-subtitle">{{.Description}}</p>{{end}}
-
-    {{if .ErrorMessage}}
-    <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
-    {{end}}
-
-    {{if .ClosedReceipt}}
-    <div class="tg-banner" role="status">
-      <div>{{.ClosedReceipt}}</div>
-      {{if .RecordedAnnotations}}
-      <div style="margin-top:8px"><strong>Структурированные замечания ({{len .RecordedAnnotations}}):</strong></div>
-      <ul class="tg-ann-list">
-        {{range .RecordedAnnotations}}
-        <li class="tg-ann-item">
-          {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
-          {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
-          <div>{{.Comment}}</div>
-        </li>
-        {{end}}
-      </ul>
-      {{end}}
-    </div>
-    {{end}}
-
-    {{if .ClosedNotice}}
-    <div class="tg-banner warn">{{.ClosedNotice}}</div>
-    {{end}}
-
-    {{if .ActionLabel}}
-    <section class="tg-section">
-      <h2 class="tg-section-title">Предмет решения: {{.ActionLabel}}</h2>
-      {{if .EffectText}}<p>{{.EffectText}}</p>{{end}}
-      {{if .Requirements}}
-      <ul class="tg-req-list">
-        {{range .Requirements}}
-        <li class="tg-req-item">
-          <div class="tg-req-key">{{.Key}} · {{.Status}}{{if .Editorial}} · редакторская правка{{end}}</div>
-          <div>{{.Text}}</div>
-          {{if .Prev}}<div style="margin-top:6px;font-size:13px;color:var(--muted)">Ранее: {{.Prev}}</div>{{end}}
-        </li>
-        {{end}}
-      </ul>
-      {{end}}
-      {{if .HasSpec}}
-      <div class="tg-section">
-        <h3 class="tg-section-title">Открытые вопросы</h3>
-        {{if .Questions}}
-        <ul class="tg-req-list">
-          {{range .Questions}}
-          <li class="tg-req-item">
-            <div>{{.Text}}</div>
-            <div class="tg-req-key" style="margin-top:4px">{{.Requirements}} · {{.StatusText}}</div>
-          </li>
-          {{end}}
-        </ul>
-        {{else}}
-        <p style="color:var(--muted);font-size:14px">В этой версии вопросы не записаны.</p>
-        {{end}}
-      </div>
-      <div class="tg-section">
-        <h3 class="tg-section-title">Основание решения (источники)</h3>
-        {{if .Sources}}
-        <ul class="tg-sources">
-          {{range .Sources}}
-          <li class="tg-source">
-            <code>{{.MaterialID}}</code>
-            <div><span class="tg-pill">{{.Status}}</span> <code>{{.Version}}</code></div>
-          </li>
-          {{end}}
-        </ul>
-        {{else}}
-        <p style="color:var(--muted);font-size:14px">К этой версии не приложены источники. Происхождение правила не подтверждено.</p>
-        {{end}}
-      </div>
-      {{end}}
-      {{if .AssignmentID}}
-      <div class="tg-req-item">
-        <div class="tg-req-key">Поручение {{.AssignmentID}}{{if .AssignmentAssignee}} · Исполнитель: {{.AssignmentAssignee}}{{end}}{{if .SubmissionID}} · Сдача {{.SubmissionID}}{{end}}</div>
-        {{if .AssignmentReqs}}<div style="font-size:13px;color:var(--muted);margin-bottom:6px">Требования: {{.AssignmentReqs}}</div>{{end}}
-        {{if .AssignmentOutcome}}<div><strong>Ожидаемый результат:</strong> {{.AssignmentOutcome}}</div>{{end}}
-        {{if .AssignmentCrit}}<div><strong>Критерий приемки:</strong> {{.AssignmentCrit}}</div>{{end}}
-        {{if .SubmissionResult}}<div style="margin-top:6px"><strong>Сдано:</strong> {{.SubmissionResult}}</div>{{end}}
-        {{if .SubmissionActor}}<div style="font-size:13px;color:var(--muted)">Автор сдачи: {{.SubmissionActor}}</div>{{end}}
-        {{if .SubmissionCoverage}}<div style="font-size:13px;color:var(--muted)">Проверенные редакции: {{.SubmissionCoverage}}</div>{{end}}
-        {{if .SubmissionCheck}}<div style="margin-top:6px"><strong>Проверка:</strong> {{.SubmissionCheck}}</div>{{end}}
-        {{if .ReturnReason}}<div style="margin-top:6px"><strong>Причина возврата:</strong> {{.ReturnReason}}</div>{{end}}
-      </div>
-      {{end}}
-    </section>
-    {{end}}
-
-    {{if .CanSign}}
-    <section class="tg-section" id="sign-section">
-      <div id="key-reg-box" class="tg-banner warn" style="display:none"></div>
-      <div id="sign-error" class="tg-banner error" style="display:none" role="alert"></div>
-      <div id="sign-receipt" class="tg-banner" style="display:none" role="status"></div>
-      <details id="ann-box" class="tg-ann-box">
-        <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к решению (опционально)</summary>
-        <div style="margin-top:8px">
-          <div class="tg-ann-grid">
-            <input id="ann-file" class="tg-input" style="margin:0" type="text" placeholder="Файл (например internal/api/server.go)">
-            <input id="ann-lines" class="tg-input" style="margin:0" type="text" placeholder="Строки 10-20">
-            <input id="ann-req" class="tg-input" style="margin:0" type="text" placeholder="Треб. R1">
-          </div>
-          <input id="ann-comment" class="tg-input" style="margin:0" type="text" placeholder="Текст замечания">
+  {{topNavShell "" .Shell}}
+  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+    <div class="tg-split">
+      <article class="tg-main-col">
+        <div class="tg-kicker">
+          <a href="/inbox" class="tg-back-link">&larr; Почта</a>
+          <span class="tg-sep">·</span>
+          <span class="tg-status-inline {{if .ErrorMessage}}warn{{else if .ClosedReceipt}}ok{{else if .CanSign}}warn{{end}}">
+            <span class="tg-dot {{if .ErrorMessage}}tg-dot-danger{{else if .ClosedReceipt}}tg-dot-ok{{else if .CanSign}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
+            {{.StatusBadge}}
+          </span>
+          {{if .Revision}}<span class="tg-sep">·</span><span>Ревизия {{.Revision}}</span>{{end}}
+          {{if .ReviewerName}}<span class="tg-sep">·</span><span>Принимающий: {{.ReviewerName}}</span>{{end}}
         </div>
-      </details>
-      <button id="confirm-btn" class="tg-btn" type="button" disabled>Проверка ключа браузера…</button>
-    </section>
-    {{end}}
+        <h1 class="tg-title">{{.Title}}</h1>
+        {{if .Description}}<p class="tg-subtitle">{{.Description}}</p>{{end}}
 
-    {{if .RawSnapshotText}}
-    <details class="tg-details">
-      <summary>Данные снимка версии</summary>
-      {{if .VersionSHA}}<p>Версия: <code>{{.VersionSHA}}</code></p>{{end}}
-      <pre>{{.RawSnapshotText}}</pre>
-    </details>
-    {{end}}
+        {{if .ErrorMessage}}
+        <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
+        {{end}}
 
-    <footer class="tg-footer">
-      Снимок решения: <code>{{.Snapshot}}</code>
-    </footer>
+        {{if .ClosedReceipt}}
+        <div class="tg-banner" role="status">
+          <div>{{.ClosedReceipt}}</div>
+          {{if .RecordedAnnotations}}
+          <div style="margin-top:8px"><strong>Структурированные замечания ({{len .RecordedAnnotations}}):</strong></div>
+          <ul class="tg-ann-list">
+            {{range .RecordedAnnotations}}
+            <li class="tg-ann-item">
+              {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
+              {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
+              <div>{{.Comment}}</div>
+            </li>
+            {{end}}
+          </ul>
+          {{end}}
+        </div>
+        {{end}}
+
+        {{if .ClosedNotice}}
+        <div class="tg-banner warn">{{.ClosedNotice}}</div>
+        {{end}}
+
+        {{if .ActionLabel}}
+        <section class="tg-section">
+          <h2 class="tg-section-title">Предмет решения: {{.ActionLabel}}</h2>
+          {{if .EffectText}}<p>{{.EffectText}}</p>{{end}}
+          {{if .Requirements}}
+          <ul class="tg-req-list">
+            {{range .Requirements}}
+            <li class="tg-req-item">
+              <div class="tg-req-key">{{.Key}} · {{.Status}}{{if .Editorial}} · редакторская правка{{end}}</div>
+              <div>{{.Text}}</div>
+              {{if .Prev}}<div style="margin-top:6px;font-size:13px;color:var(--muted)">Ранее: {{.Prev}}</div>{{end}}
+            </li>
+            {{end}}
+          </ul>
+          {{end}}
+          {{if .HasSpec}}
+          <div class="tg-section">
+            <h3 class="tg-section-title">Открытые вопросы</h3>
+            {{if .Questions}}
+            <ul class="tg-req-list">
+              {{range .Questions}}
+              <li class="tg-req-item">
+                <div>{{.Text}}</div>
+                <div class="tg-req-key" style="margin-top:4px">{{.Requirements}} · {{.StatusText}}</div>
+              </li>
+              {{end}}
+            </ul>
+            {{else}}
+            <p style="color:var(--muted);font-size:14px">В этой версии вопросы не записаны.</p>
+            {{end}}
+          </div>
+          <div class="tg-section">
+            <h3 class="tg-section-title">Основание решения (источники)</h3>
+            {{if .Sources}}
+            <ul class="tg-sources">
+              {{range .Sources}}
+              <li class="tg-source">
+                <code>{{.MaterialID}}</code>
+                <div><span class="tg-pill">{{.Status}}</span> <code>{{.Version}}</code></div>
+              </li>
+              {{end}}
+            </ul>
+            {{else}}
+            <p style="color:var(--muted);font-size:14px">К этой версии не приложены источники. Происхождение правила не подтверждено.</p>
+            {{end}}
+          </div>
+          {{end}}
+          {{if .AssignmentID}}
+          <div class="tg-req-item">
+            <div class="tg-req-key">Поручение {{.AssignmentID}}{{if .AssignmentAssignee}} · Исполнитель: {{.AssignmentAssignee}}{{end}}{{if .SubmissionID}} · Сдача {{.SubmissionID}}{{end}}</div>
+            {{if .AssignmentReqs}}<div style="font-size:13px;color:var(--muted);margin-bottom:6px">Требования: {{.AssignmentReqs}}</div>{{end}}
+            {{if .AssignmentOutcome}}<div><strong>Ожидаемый результат:</strong> {{.AssignmentOutcome}}</div>{{end}}
+            {{if .AssignmentCrit}}<div><strong>Критерий приемки:</strong> {{.AssignmentCrit}}</div>{{end}}
+            {{if .SubmissionResult}}<div style="margin-top:6px"><strong>Сдано:</strong> {{.SubmissionResult}}</div>{{end}}
+            {{if .SubmissionActor}}<div style="font-size:13px;color:var(--muted)">Автор сдачи: {{.SubmissionActor}}</div>{{end}}
+            {{if .SubmissionCoverage}}<div style="font-size:13px;color:var(--muted)">Проверенные редакции: {{.SubmissionCoverage}}</div>{{end}}
+            {{if .SubmissionCheck}}<div style="margin-top:6px"><strong>Проверка:</strong> {{.SubmissionCheck}}</div>{{end}}
+            {{if .ReturnReason}}<div style="margin-top:6px"><strong>Причина возврата:</strong> {{.ReturnReason}}</div>{{end}}
+          </div>
+          {{end}}
+        </section>
+        {{end}}
+
+        {{if .CanSign}}
+        <section class="tg-section" id="sign-section">
+          <div id="key-reg-box" class="tg-banner warn" style="display:none"></div>
+          <div id="sign-error" class="tg-banner error" style="display:none" role="alert"></div>
+          <div id="sign-receipt" class="tg-banner" style="display:none" role="status"></div>
+          <details id="ann-box" class="tg-ann-box">
+            <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к решению (опционально)</summary>
+            <div style="margin-top:8px">
+              <div class="tg-ann-grid">
+                <input id="ann-file" class="tg-input" style="margin:0" type="text" placeholder="Файл (например internal/api/server.go)">
+                <input id="ann-lines" class="tg-input" style="margin:0" type="text" placeholder="Строки 10-20">
+                <input id="ann-req" class="tg-input" style="margin:0" type="text" placeholder="Треб. R1">
+              </div>
+              <input id="ann-comment" class="tg-input" style="margin:0" type="text" placeholder="Текст замечания">
+            </div>
+          </details>
+          <button id="confirm-btn" class="tg-btn" type="button" disabled>Проверка ключа браузера…</button>
+        </section>
+        {{end}}
+
+        {{if .RawSnapshotText}}
+        <details class="tg-details">
+          <summary>Данные снимка версии</summary>
+          {{if .VersionSHA}}<p>Версия: <code>{{.VersionSHA}}</code></p>{{end}}
+          <pre>{{.RawSnapshotText}}</pre>
+        </details>
+        {{end}}
+
+        {{if .Snapshot}}
+        <footer class="tg-footer">
+          <span>Снимок решения:</span>
+          {{if not .ErrorMessage}}<button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать SHA-256 снимка">{{.Snapshot}}</button>{{else}}<code>{{.Snapshot}}</code>{{end}}
+        </footer>
+        {{end}}
+      </article>
+
+      <aside class="tg-aside" aria-label="Сведения о согласовании">
+        <section class="tg-aside-card">
+          <h2 class="tg-aside-title">Согласование</h2>
+          <dl class="tg-kv">
+            <div class="tg-kv-row"><dt>Статус</dt><dd>{{.StatusBadge}}</dd></div>
+            {{if .Revision}}<div class="tg-kv-row"><dt>Ревизия</dt><dd>{{.Revision}}</dd></div>{{end}}
+            {{if .ReviewerName}}<div class="tg-kv-row"><dt>Принимающий</dt><dd>{{.ReviewerName}}</dd></div>{{end}}
+            {{if .VersionSHA}}<div class="tg-kv-row"><dt>Версия</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.VersionSHA}}" title="Нажмите, чтобы скопировать версию">{{.VersionSHA}}</button></dd></div>{{end}}
+            {{if and .Snapshot (not .ErrorMessage)}}<div class="tg-kv-row"><dt>Снимок</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать полный SHA-256 снимка">{{slice .Snapshot 0 12}}</button></dd></div>{{end}}
+          </dl>
+          <div class="tg-aside-actions">
+            {{if .CanSign}}<a class="tg-aside-link primary" href="#sign-section"><span>Подписать решение</span><span>&darr;</span></a>{{end}}
+            <a class="tg-aside-link" href="/t/{{.TaskID}}"><span>Тред задачи</span><span>&rarr;</span></a>
+            <a class="tg-aside-link" href="/inbox"><span>Входящие</span><span>&rarr;</span></a>
+          </div>
+        </section>
+      </aside>
+    </div>
   </main>
 
   {{if .CanSign}}
@@ -270,5 +301,6 @@
     })();
   </script>
   {{end}}
+  {{uiFooter}}
 </body>
 </html>

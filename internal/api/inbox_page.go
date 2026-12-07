@@ -40,6 +40,9 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Post("/specs/maintainers/delete", func(w http.ResponseWriter, req *http.Request) {
 		handleDeleteMaintainerHTML(w, req, deps)
 	})
+	r.Get("/events", func(w http.ResponseWriter, req *http.Request) {
+		handleGetEventsHTML(w, req, deps)
+	})
 	r.Get("/s/{slug}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecHTML(w, req, deps)
 	})
@@ -172,6 +175,20 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 					}
 				}
 			}
+		} else if it.ItemType == "handoff" {
+			switch it.Status {
+			case store.TaskHandoffStatusOpen:
+				statusLabel = "Ожидает принятия"
+			case store.TaskHandoffStatusAccepted:
+				statusLabel = "Принята"
+				isAnswered = true
+			case store.TaskHandoffStatusCompleted:
+				statusLabel = "Завершена"
+				isAnswered = true
+			case store.TaskHandoffStatusDeclined:
+				statusLabel = "Отклонена"
+				isClosed = true
+			}
 		}
 		refLabel := formatRefVersionLabel(it.RequirementRef, it.VersionRef)
 		viewItems = append(viewItems, inboxItemView{
@@ -215,11 +232,17 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	clearTaskURL := buildInboxURL(scope, gate, "", query)
 	currentURL := buildInboxURL(scope, gate, filterTaskID, query)
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildInboxEmptyState(scope, filterTaskLabel, invalidTaskFilter, query, clearSearchURL, clearTaskURL)
+	var shellOpts []navShellOpts
+	if scope == "mine" && gate == "" && rawFilterTaskID == "" && query == "" {
+		cnt := len(items)
+		shellOpts = append(shellOpts, navShellOpts{InboxCount: &cnt})
+	}
 	nonL0Gate := gate
 	if nonL0Gate == store.GateLevelL0 {
 		nonL0Gate = ""
 	}
 	view := inboxPageView{
+		Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
 		ActorID:          res.Actor.ID,
 		ActorName:        actorName,
 		CSRFToken:        csrfToken,
@@ -650,13 +673,16 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		}
 	}
 
+	seenTOC := make(map[string]bool)
+	var threadTOC []tocHeadingView
 	var descHTML template.HTML
 	if strings.TrimSpace(task.Description) != "" {
-		renderedDesc, dErr := renderSafeMarkdown(task.Description)
+		renderedDesc, descTOC, dErr := renderEditorialMarkdownWithSeen(task.Description, seenTOC)
 		if dErr != nil {
 			return threadPageView{}, http.StatusInternalServerError, dErr
 		}
 		descHTML = renderedDesc
+		threadTOC = append(threadTOC, descTOC...)
 	}
 
 	// Все видимые по SQL ACL страницы действий по задаче (и открытые, и отвеченные) -- полноценные карточки документов.
@@ -857,7 +883,13 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	if hasRestricted {
 		visLabel = "Есть приватные записи"
 	}
+	var actor *store.Actor
+	if res != nil {
+		actor = res.Actor
+	}
 	return threadPageView{
+		Shell:               buildNavShell(ctx, deps.Repo, actor),
+		TOC:                 threadTOC,
 		TaskID:              task.ID,
 		TaskLabel:           taskDisplayLabel(task),
 		TaskTitle:           task.Title,
@@ -1067,10 +1099,12 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ID:               t.ID,
 			TicketKey:        t.TicketKey,
 			Title:            t.Title,
-			Description:      truncateSnippet(t.Description, 180),
+			Description:      truncateSnippet(stripMarkdownSnippetNoise(t.Description), 190),
 			Status:           taskStatusLabel(t.Status),
 			AssigneeActorID:  t.AssigneeActorID,
+			AssigneeName:     resolveActorName(actorNames, t.AssigneeActorID),
 			CreatedBy:        t.CreatedBy,
+			CreatedByName:    resolveActorName(actorNames, t.CreatedBy),
 			LatestVersion:    latestVer,
 			ThreadPath:       "/t/" + t.ID,
 			ArchivePath:      "/inbox?scope=all&task_id=" + t.ID,
@@ -1090,6 +1124,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
+			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
 			ActorID:      res.Actor.ID,
 			ActorName:    actorName,
 			CSRFToken:    csrfToken,
@@ -1116,21 +1151,39 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	sort.Slice(specs, func(i, j int) bool {
 		return specs[i].Slug < specs[j].Slug
 	})
+	actorNames := loadActorNames(req.Context(), deps.Repo)
 	items := make([]specOverviewItemView, 0, len(specs))
 	for _, s := range specs {
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
 			title = s.Slug
 		}
+		bodyText := s.BodyText
+		if strings.TrimSpace(bodyText) == "" && strings.TrimSpace(s.SourceMaterialID) != "" {
+			if mat, mErr := deps.Repo.GetMaterial(req.Context(), s.SourceMaterialID); mErr == nil && mat != nil &&
+				mat.Exposure == contracts.ExposureActive &&
+				(mat.Zone == contracts.ZoneConfirmed || mat.Zone == contracts.ZoneTeam) {
+				bodyText = mat.BodyText
+			}
+		}
+		excerpt, reqCount, scenarioCount := extractSpecSummary(bodyText, title)
+		approvedBy := resolveActorName(actorNames, s.ApprovedBy)
+		if approvedBy == "" {
+			approvedBy = s.ApprovedBy
+		}
 		items = append(items, specOverviewItemView{
-			Slug:       s.Slug,
-			Title:      title,
-			Status:     string(s.Status),
-			Revision:   s.Revision,
-			ShortSHA:   shortSHA(s.CurrentSHA256),
-			ApprovedBy: s.ApprovedBy,
-			URLPath:    "/s/" + url.PathEscape(s.Slug),
-			UpdatedAt:  s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			Slug:             s.Slug,
+			Title:            title,
+			Excerpt:          excerpt,
+			RequirementCount: reqCount,
+			ScenarioCount:    scenarioCount,
+			Status:           string(s.Status),
+			Revision:         s.Revision,
+			FullSHA:          s.CurrentSHA256,
+			ShortSHA:         shortSHA(s.CurrentSHA256),
+			ApprovedBy:       approvedBy,
+			URLPath:          "/s/" + url.PathEscape(s.Slug),
+			UpdatedAt:        s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
 	actorNames := loadActorNames(req.Context(), deps.Repo)
@@ -1168,6 +1221,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
+			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
 			ActorID:      res.Actor.ID,
 			ActorName:    actorName,
 			IsAdmin:      isAdmin,
@@ -1204,8 +1258,16 @@ func handleUpsertMaintainerHTML(w http.ResponseWriter, req *http.Request, deps D
 	}
 	capName := strings.TrimSpace(req.PostFormValue("capability"))
 	reviewerID := strings.TrimSpace(req.PostFormValue("reviewer_actor_id"))
-	if capName == "" || reviewerID == "" {
-		http.Error(w, "capability and reviewer_actor_id are required", http.StatusUnprocessableEntity)
+	if !store.IsValidCapabilityName(capName) || reviewerID == "" {
+		http.Error(w, "valid capability (1..128 safe chars) and reviewer_actor_id are required", http.StatusUnprocessableEntity)
+		return
+	}
+	if deps.Scanner == nil {
+		http.Error(w, "scanner unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !scanTextClean(deps.Scanner, capName, reviewerID) {
+		http.Error(w, "maintainer input blocked by secret/PII scanner", http.StatusUnprocessableEntity)
 		return
 	}
 	reviewer, err := deps.Repo.GetActorByID(req.Context(), reviewerID)
@@ -1344,7 +1406,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		title = spec.Slug
 	}
 	renderBody := stripDuplicateLeadingH1(bodyText, title)
-	bodyHTML, err := renderSafeMarkdown(renderBody)
+	bodyHTML, toc, err := renderEditorialMarkdown(renderBody)
 	if err != nil {
 		http.Error(w, "render error", http.StatusInternalServerError)
 		return
@@ -1356,6 +1418,8 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specDetailPageTmpl.Execute(buf, specDetailPageView{
+			Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor),
+			TOC:              toc,
 			Slug:             spec.Slug,
 			Title:            title,
 			Status:           string(spec.Status),
