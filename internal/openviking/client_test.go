@@ -348,18 +348,14 @@ func TestClientURIValidationRequestIDAndTieredAPIs(t *testing.T) {
 }
 
 func TestClientFindUsesNormalizedTargetURI(t *testing.T) {
-	var gotTargetURI string
+	var gotPayload map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/search/find" {
 			http.NotFound(w, r)
 			return
 		}
-		var payload map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&gotPayload); err != nil {
 			t.Errorf("decode find body: %v", err)
-		}
-		if v, ok := payload["target_uri"].(string); ok {
-			gotTargetURI = v
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok","result":{"resources":[]}}`))
@@ -372,7 +368,13 @@ func TestClientFindUsesNormalizedTargetURI(t *testing.T) {
 	if _, err := c.Find(context.Background(), "policy check", 5); err != nil {
 		t.Fatalf("Find failed: %v", err)
 	}
-	if gotTargetURI != "viking://resources" {
-		t.Fatalf("Find target_uri=%q, want %q", gotTargetURI, "viking://resources")
+	if got, _ := gotPayload["target_uri"].(string); got != "viking://resources" {
+		t.Fatalf("Find target_uri=%q, want %q", got, "viking://resources")
+	}
+	for _, field := range []string{"include_provenance", "read_content"} {
+		v, ok := gotPayload[field].(bool)
+		if !ok || v {
+			t.Fatalf("Find %s=%#v, want explicit bool false (not null)", field, gotPayload[field])
+		}
 	}
 }
