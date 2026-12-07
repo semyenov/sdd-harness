@@ -20,15 +20,6 @@
             {{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}
           </span>
           {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
-          {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
-          {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-          {{if .AudienceLabel}}<span class="tg-sep">·</span><span>{{.AudienceLabel}}</span>{{end}}
-          <span class="tg-sep">·</span>
-          <span>Автор: {{if .CreatedByName}}{{.CreatedByName}}{{else}}{{.CreatedBy}}{{end}}</span>
-          {{if .CreatedByBadge}}<span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}
-          {{if .RecipientName}}<span class="tg-sep">·</span><span>Кому: {{.RecipientName}}</span>{{else if .RecipientActorID}}<span class="tg-sep">·</span><span>Кому: {{.RecipientActorID}}</span>{{end}}
-          <span class="tg-sep">·</span>
-          <span>{{.CreatedAt}}</span>
         </div>
 
         {{if .StaleVersion}}
@@ -38,16 +29,16 @@
         </div>
         {{end}}
 
-        {{if or .ThreadPath .ReviewPath .ParentPath}}
+        {{if .ParentPath}}
         <div class="tg-kicker" style="margin-bottom:14px">
-          {{if .ThreadPath}}<a href="{{.ThreadPath}}">Тред задачи</a>{{end}}
-          {{if .ReviewPath}}<span class="tg-sep">·</span><a href="{{.ReviewPath}}">Формальное согласование</a>{{end}}
-          {{if .ParentPath}}<span class="tg-sep">·</span><a href="{{.ParentPath}}">В ответ на: {{.ParentSummary}}</a>{{end}}
+          <a href="{{.ParentPath}}">В ответ на: {{.ParentSummary}}</a>
         </div>
         {{end}}
 
         <h1 class="tg-title">{{.Title}}</h1>
         {{if .Subtitle}}<p class="tg-subtitle">{{.Subtitle}}</p>{{end}}
+
+        {{tocMobile .TOC}}
 
         <div class="tg-body">{{.BodyHTML}}</div>
 
@@ -143,14 +134,22 @@
               {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
                 <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
-                <div style="margin-top:8px">
-                  <div class="tg-ann-grid">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
+                  <div class="tg-ann-row">
+                    <div class="tg-ann-grid">
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                    </div>
+                    <div class="tg-ann-row-actions">
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                      <button type="button" class="tg-btn secondary tg-ann-remove" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+                    </div>
                   </div>
-                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
-                  {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
+                </div>
+                {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
+                <div class="tg-ann-actions">
+                  <button type="button" class="tg-btn secondary tg-ann-add" data-ann-add>+ Добавить замечание</button>
                 </div>
               </details>
               {{end}}
@@ -184,14 +183,22 @@
               {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
                 <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
-                <div style="margin-top:8px">
-                  <div class="tg-ann-grid">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
+                  <div class="tg-ann-row">
+                    <div class="tg-ann-grid">
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                    </div>
+                    <div class="tg-ann-row-actions">
+                      <input class="tg-input" style="margin:0" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                      <button type="button" class="tg-btn secondary tg-ann-remove" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+                    </div>
                   </div>
-                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
-                  {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
+                </div>
+                {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
+                <div class="tg-ann-actions">
+                  <button type="button" class="tg-btn secondary tg-ann-add" data-ann-add>+ Добавить замечание</button>
                 </div>
               </details>
               {{end}}
@@ -215,6 +222,9 @@
             {{if .GateLabel}}<div class="tg-kv-row"><dt>Уровень</dt><dd>{{.GateLabel}}</dd></div>{{end}}
             {{if .TaskLabel}}<div class="tg-kv-row"><dt>Задача</dt><dd>{{.TaskLabel}}</dd></div>{{end}}
             {{if .RefLabel}}<div class="tg-kv-row"><dt>Ссылка</dt><dd><code>{{.RefLabel}}</code></dd></div>{{end}}
+            <div class="tg-kv-row"><dt>Автор</dt><dd>{{if .CreatedByName}}{{.CreatedByName}}{{else}}{{.CreatedBy}}{{end}}{{if .CreatedByBadge}} <span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}</dd></div>
+            {{if .RecipientName}}<div class="tg-kv-row"><dt>Кому</dt><dd>{{.RecipientName}}</dd></div>{{else if .RecipientActorID}}<div class="tg-kv-row"><dt>Кому</dt><dd>{{.RecipientActorID}}</dd></div>{{end}}
+            {{if .CreatedAt}}<div class="tg-kv-row"><dt>Создано</dt><dd>{{.CreatedAt}}</dd></div>{{end}}
             <div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>
             <div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>
           </dl>
@@ -232,16 +242,7 @@
           </div>
         </section>
 
-        {{if .TOC}}
-        <nav class="tg-aside-card" aria-label="Оглавление">
-          <h2 class="tg-aside-title">Оглавление</h2>
-          <ul class="tg-toc">
-            {{range .TOC}}
-            <li class="tg-toc-l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
-            {{end}}
-          </ul>
-        </nav>
-        {{end}}
+        {{tocDesktop .TOC}}
       </aside>
     </div>
   </main>

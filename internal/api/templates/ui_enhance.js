@@ -31,9 +31,14 @@
   }
   window.__sddUIEnhanceBound = true;
 
-  document.addEventListener("htmx:afterSwap", () => {
+  function reinitEnhancedUI() {
     syncThemeButtons();
-  });
+    initTocScrollspy();
+    initThreadComposer();
+  }
+
+  document.addEventListener("htmx:afterSwap", reinitEnhancedUI);
+  document.addEventListener("htmx:historyRestore", reinitEnhancedUI);
 
   // Global HTMX loading progress bar (#tg-htmx-bar)
   let htmxInFlight = 0;
@@ -770,4 +775,342 @@
 
     if (!paused) scheduleStart(350);
   }
+
+  // TOC Scrollspy + mobile TOC auto-collapse (supports hx-boost via htmx:afterSwap)
+  let tocObserver = null;
+  let tocScrollHandler = null;
+  let tocScrollRaf = 0;
+
+  function cleanupTocScrollspy() {
+    if (tocObserver) {
+      tocObserver.disconnect();
+      tocObserver = null;
+    }
+    if (tocScrollHandler) {
+      window.removeEventListener("scroll", tocScrollHandler);
+      tocScrollHandler = null;
+    }
+    if (tocScrollRaf) {
+      window.cancelAnimationFrame(tocScrollRaf);
+      tocScrollRaf = 0;
+    }
+  }
+
+  function initTocScrollspy() {
+    cleanupTocScrollspy();
+    const links = Array.from(document.querySelectorAll('.tg-toc a[href^="#"], .tg-toc-mobile-list a[href^="#"]'));
+    if (!links.length) return;
+
+    const seenIDs = new Set();
+    const headings = [];
+    for (const a of links) {
+      const rawHref = a.getAttribute("href") || "";
+      const id = rawHref.slice(1);
+      if (!id || seenIDs.has(id)) continue;
+      const target = document.getElementById(id);
+      if (!target) continue;
+      seenIDs.add(id);
+      headings.push(target);
+    }
+    if (!headings.length) return;
+
+    let currentActiveID = "";
+    function setActiveToc(id) {
+      if (!id || id === currentActiveID) return;
+      currentActiveID = id;
+      const expectedHref = "#" + id;
+      for (const a of links) {
+        const isActive = a.getAttribute("href") === expectedHref;
+        a.classList.toggle("is-active", isActive);
+        if (isActive) {
+          a.setAttribute("aria-current", "location");
+        } else {
+          a.removeAttribute("aria-current");
+        }
+      }
+    }
+
+    function syncActiveByScroll() {
+      let chosen = headings[0].id;
+      for (const h of headings) {
+        if (h.getBoundingClientRect().top <= 110) {
+          chosen = h.id;
+        } else {
+          break;
+        }
+      }
+      setActiveToc(chosen);
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      tocObserver = new IntersectionObserver((entries) => {
+        let best = null;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          if (!best || entry.boundingClientRect.top < best.boundingClientRect.top) {
+            best = entry;
+          }
+        }
+        if (best && best.target && best.target.id) {
+          setActiveToc(best.target.id);
+        } else {
+          syncActiveByScroll();
+        }
+      }, { rootMargin: "-76px 0px -65% 0px", threshold: [0, 1] });
+      for (const h of headings) {
+        tocObserver.observe(h);
+      }
+    }
+
+    tocScrollHandler = () => {
+      if (tocScrollRaf) return;
+      tocScrollRaf = window.requestAnimationFrame(() => {
+        tocScrollRaf = 0;
+        syncActiveByScroll();
+      });
+    };
+    window.addEventListener("scroll", tocScrollHandler, { passive: true });
+    syncActiveByScroll();
+  }
+
+  document.addEventListener("click", (ev) => {
+    const mobileTocLink = ev.target.closest('.tg-toc-mobile a[href^="#"]');
+    if (mobileTocLink) {
+      const details = mobileTocLink.closest("details.tg-toc-mobile");
+      if (details) details.open = false;
+    }
+  });
+
+  // Thread Composer (/t/{id}) with sessionStorage drafts and hx-boost support
+  const THREAD_DRAFT_PREFIX = "sdd_thread_draft_v1:";
+
+  function getThreadDraftKey(form) {
+    const taskID = form ? (form.getAttribute("data-task-id") || "").trim() : "";
+    return taskID ? THREAD_DRAFT_PREFIX + taskID : "";
+  }
+
+  function updateThreadDeliveryHint(form) {
+    if (!form) return;
+    const recipientEl = form.querySelector("#reply-recipient");
+    const kindEl = form.querySelector("#reply-kind");
+    const hintEl = form.querySelector("#reply-delivery-hint");
+    if (!kindEl || !hintEl) return;
+    const targetLabel = recipientEl && recipientEl.value && recipientEl.selectedIndex >= 0
+      ? recipientEl.options[recipientEl.selectedIndex].text
+      : "участникам задачи";
+    if (kindEl.value === "question") {
+      hintEl.textContent = "Сохранится в треде задачи и отправит уведомление " + targetLabel + " (включая агентскую сессию через control-plane).";
+    } else {
+      hintEl.textContent = "Сохранится в истории треда задачи без push-уведомления.";
+    }
+  }
+
+  function clearThreadDraft(form) {
+    const key = getThreadDraftKey(form);
+    if (!key) return;
+    try {
+      sessionStorage.removeItem(key);
+    } catch (_) {}
+  }
+
+  function saveThreadDraft(form) {
+    const key = getThreadDraftKey(form);
+    if (!key) return;
+    const bodyEl = form.querySelector("#reply-body");
+    const recipientEl = form.querySelector("#reply-recipient");
+    const kindEl = form.querySelector("#reply-kind");
+    const parentEl = form.querySelector("#reply-parent-id");
+    const parentTextEl = form.querySelector("#reply-parent-text");
+    const draft = {
+      body: bodyEl ? bodyEl.value : "",
+      recipient: recipientEl ? recipientEl.value : "",
+      kind: kindEl ? kindEl.value : "question",
+      parent_id: parentEl ? parentEl.value : "",
+      parent_text: parentTextEl ? (parentTextEl.textContent || "") : ""
+    };
+    if (!draft.body && !draft.parent_id && !draft.recipient && (!draft.kind || draft.kind === "question")) {
+      clearThreadDraft(form);
+      return;
+    }
+    try {
+      sessionStorage.setItem(key, JSON.stringify(draft));
+    } catch (_) {}
+  }
+
+  function hasSelectOption(selectEl, value) {
+    if (!selectEl) return false;
+    for (let i = 0; i < selectEl.options.length; i++) {
+      if (selectEl.options[i].value === value) return true;
+    }
+    return false;
+  }
+
+  function initThreadComposer() {
+    const form = document.querySelector("form[data-thread-composer]");
+    if (!form) return;
+    const key = getThreadDraftKey(form);
+    const bodyEl = form.querySelector("#reply-body");
+    const recipientEl = form.querySelector("#reply-recipient");
+    const kindEl = form.querySelector("#reply-kind");
+    const parentEl = form.querySelector("#reply-parent-id");
+    const bannerEl = form.querySelector("#reply-parent-banner");
+    const bannerTextEl = form.querySelector("#reply-parent-text");
+
+    if (key && bodyEl && !bodyEl.value) {
+      try {
+        const raw = sessionStorage.getItem(key);
+        if (raw) {
+          const draft = JSON.parse(raw);
+          if (draft && typeof draft === "object") {
+            if (typeof draft.body === "string") bodyEl.value = draft.body;
+            if (typeof draft.recipient === "string" && hasSelectOption(recipientEl, draft.recipient)) {
+              recipientEl.value = draft.recipient;
+            }
+            if (typeof draft.kind === "string" && hasSelectOption(kindEl, draft.kind)) {
+              kindEl.value = draft.kind;
+            }
+            if (typeof draft.parent_id === "string" && draft.parent_id && parentEl) {
+              parentEl.value = draft.parent_id;
+              if (bannerTextEl) {
+                bannerTextEl.textContent = typeof draft.parent_text === "string" && draft.parent_text
+                  ? draft.parent_text
+                  : "Ответ на сообщение (#" + draft.parent_id.slice(0, 8) + ")";
+              }
+              if (bannerEl) bannerEl.style.display = "flex";
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    updateThreadDeliveryHint(form);
+  }
+
+  document.addEventListener("input", (ev) => {
+    const form = ev.target && ev.target.closest ? ev.target.closest("form[data-thread-composer]") : null;
+    if (form) {
+      saveThreadDraft(form);
+    }
+  });
+
+  document.addEventListener("change", (ev) => {
+    const form = ev.target && ev.target.closest ? ev.target.closest("form[data-thread-composer]") : null;
+    if (form) {
+      updateThreadDeliveryHint(form);
+      saveThreadDraft(form);
+    }
+  });
+
+  document.addEventListener("submit", (ev) => {
+    const form = ev.target;
+    if (form && form.matches && form.matches("form[data-thread-composer]")) {
+      clearThreadDraft(form);
+    }
+  });
+
+  document.addEventListener("click", (ev) => {
+    const clearBtn = ev.target.closest("#reply-parent-clear");
+    if (clearBtn) {
+      const form = clearBtn.closest("form[data-thread-composer]") || document.querySelector("form[data-thread-composer]");
+      const parentInput = document.getElementById("reply-parent-id");
+      const banner = document.getElementById("reply-parent-banner");
+      const bannerText = document.getElementById("reply-parent-text");
+      if (parentInput) parentInput.value = "";
+      if (bannerText) bannerText.textContent = "";
+      if (banner) banner.style.display = "none";
+      if (form) saveThreadDraft(form);
+      return;
+    }
+
+    const quoteBtn = ev.target.closest(".tg-quote-btn[data-parent]");
+    if (quoteBtn) {
+      const form = document.querySelector("form[data-thread-composer]");
+      if (!form) return;
+      const currentActor = form.getAttribute("data-current-actor") || "";
+      const recipientEl = form.querySelector("#reply-recipient");
+      const parentInput = form.querySelector("#reply-parent-id");
+      const banner = form.querySelector("#reply-parent-banner");
+      const bannerText = form.querySelector("#reply-parent-text");
+      const body = form.querySelector("#reply-body");
+      const authorID = quoteBtn.getAttribute("data-author") || "";
+      const authorName = quoteBtn.getAttribute("data-author-name") || authorID;
+      const parentID = quoteBtn.getAttribute("data-parent") || "";
+
+      if (parentInput) parentInput.value = parentID;
+      if (recipientEl) {
+        const useAuthor = Boolean(authorID && authorID !== currentActor && hasSelectOption(recipientEl, authorID));
+        recipientEl.value = useAuthor ? authorID : "";
+        updateThreadDeliveryHint(form);
+      }
+      if (bannerText) {
+        bannerText.textContent = "Ответ на сообщение от " + authorName + " (#" + parentID.slice(0, 8) + ")";
+      }
+      if (banner) banner.style.display = "flex";
+      const q = quoteBtn.getAttribute("data-quote") || "";
+      if (body) {
+        if (q && body.value.indexOf(q) === -1) {
+          body.value = q + body.value;
+        }
+        body.focus();
+      }
+      saveThreadDraft(form);
+      const replyBox = document.getElementById("reply-box");
+      if (replyBox) replyBox.scrollIntoView({ behavior: "smooth" });
+    }
+  });
+
+  // Repeatable structured annotations ([data-ann-add] / [data-ann-remove])
+  function syncAnnBox(box) {
+    if (!box) return;
+    const rowsEl = box.querySelector("[data-ann-rows]");
+    const addBtn = box.querySelector("[data-ann-add]");
+    if (!rowsEl || !addBtn) return;
+    const max = parseInt(rowsEl.getAttribute("data-ann-max") || "50", 10) || 50;
+    const count = rowsEl.querySelectorAll(".tg-ann-row").length;
+    addBtn.disabled = count >= max;
+  }
+
+  document.addEventListener("click", (ev) => {
+    const addBtn = ev.target.closest("[data-ann-add]");
+    if (addBtn) {
+      const box = addBtn.closest(".tg-ann-box") || addBtn.parentElement;
+      const rowsEl = box ? box.querySelector("[data-ann-rows]") : null;
+      if (!rowsEl) return;
+      const max = parseInt(rowsEl.getAttribute("data-ann-max") || "50", 10) || 50;
+      const rows = rowsEl.querySelectorAll(".tg-ann-row");
+      if (!rows.length || rows.length >= max) {
+        syncAnnBox(box);
+        return;
+      }
+      const clone = rows[0].cloneNode(true);
+      clone.querySelectorAll("input, textarea").forEach((el) => {
+        el.value = "";
+        if (el.id) el.removeAttribute("id");
+      });
+      rowsEl.appendChild(clone);
+      syncAnnBox(box);
+      const firstInput = clone.querySelector("input, textarea");
+      if (firstInput) firstInput.focus();
+      return;
+    }
+
+    const removeBtn = ev.target.closest("[data-ann-remove]");
+    if (removeBtn) {
+      const row = removeBtn.closest(".tg-ann-row");
+      const rowsEl = removeBtn.closest("[data-ann-rows]");
+      const box = removeBtn.closest(".tg-ann-box");
+      if (!row || !rowsEl) return;
+      const rows = rowsEl.querySelectorAll(".tg-ann-row");
+      if (rows.length > 1) {
+        row.remove();
+      } else {
+        row.querySelectorAll("input, textarea").forEach((el) => {
+          el.value = "";
+        });
+      }
+      syncAnnBox(box);
+    }
+  });
+
+  initTocScrollspy();
+  initThreadComposer();
 })();

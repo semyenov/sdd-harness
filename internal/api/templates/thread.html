@@ -17,13 +17,12 @@
           <span class="tg-sep">·</span>
           {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
           {{if .TaskStatusLabel}}<span class="tg-status-inline"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.TaskStatusLabel}}</span>{{end}}
-          {{if .LatestVersion}}<span class="tg-sep">·</span><span>Версия: <code>{{.LatestVersion}}</code></span>{{end}}
-          <span class="tg-sep">·</span>
-          <span>{{.AudienceLabel}}</span>
           <span class="tg-sep">·</span>
           <a href="#task-messages">К переписке ({{len .Messages}})</a>
         </div>
         <h1 class="tg-title">{{.TaskTitle}}</h1>
+
+        {{tocMobile .TOC}}
 
         <section class="tg-cover">
           {{if .TaskDescriptionHTML}}
@@ -31,13 +30,6 @@
           {{else}}
           <div class="tg-cover-desc" style="color:var(--muted)">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
           {{end}}
-          <div class="tg-cover-meta">
-            {{if .TaskCreatedByName}}<span>Автор: <strong>{{.TaskCreatedByName}}</strong></span>{{end}}
-            {{if .TaskAssigneeName}}<span>Исполнитель: <strong>{{.TaskAssigneeName}}</strong></span>{{end}}
-            <span>Документов: {{len .TaskPages}}</span>
-            <a href="#task-messages">К переписке ({{len .Messages}})</a>
-            <a href="/inbox?scope=all&amp;task_id={{.TaskID}}">Вся лента задачи</a>
-          </div>
         </section>
 
         {{if .TaskContextItems}}
@@ -217,7 +209,7 @@
         {{if .CanReply}}
         <section class="tg-section" id="reply-box">
           <h2 class="tg-section-title">Написать в тред задачи</h2>
-          <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply">
+          <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
             <div id="reply-parent-banner" class="tg-reply-ctx" style="display:none">
@@ -248,107 +240,6 @@
               <button class="tg-btn" type="submit">Отправить</button>
             </div>
           </form>
-          <script>
-          (function () {
-            var currentActor = {{.CurrentActorID}};
-            var recipientEl = document.getElementById('reply-recipient');
-            var kindEl = document.getElementById('reply-kind');
-            var hintEl = document.getElementById('reply-delivery-hint');
-            function updateHint() {
-              if (!kindEl || !hintEl) return;
-              var targetLabel = recipientEl && recipientEl.value
-                ? recipientEl.options[recipientEl.selectedIndex].text
-                : 'участникам задачи';
-              if (kindEl.value === 'question') {
-                hintEl.textContent = 'Сохранится в треде задачи и отправит уведомление ' + targetLabel + ' (включая агентскую сессию через control-plane).';
-              } else {
-                hintEl.textContent = 'Сохранится в истории треда задачи без push-уведомления.';
-              }
-            }
-            var prevRecipient = '';
-            var recipientAutoSwitched = false;
-            if (recipientEl) {
-              recipientEl.addEventListener('change', function () {
-                recipientAutoSwitched = false;
-                updateHint();
-              });
-            }
-            if (kindEl) kindEl.addEventListener('change', updateHint);
-            updateHint();
-
-            var clearParentBtn = document.getElementById('reply-parent-clear');
-            if (clearParentBtn) {
-              clearParentBtn.addEventListener('click', function () {
-                var parentInput = document.getElementById('reply-parent-id');
-                var banner = document.getElementById('reply-parent-banner');
-                if (parentInput) parentInput.value = '';
-                if (banner) banner.style.display = 'none';
-                if (recipientEl && recipientAutoSwitched) {
-                  recipientEl.value = prevRecipient;
-                  recipientAutoSwitched = false;
-                  updateHint();
-                }
-              });
-            }
-
-            document.querySelectorAll('[data-reply-action][data-parent]').forEach(function (btn) {
-              btn.addEventListener('click', function () {
-                var parentInput = document.getElementById('reply-parent-id');
-                var banner = document.getElementById('reply-parent-banner');
-                var bannerText = document.getElementById('reply-parent-text');
-                var body = document.getElementById('reply-body');
-                var action = btn.getAttribute('data-reply-action') || 'reply';
-                var authorID = btn.getAttribute('data-author') || '';
-                var authorName = btn.getAttribute('data-author-name') || authorID;
-                var excerpt = btn.getAttribute('data-excerpt') || '';
-                var wasUnbound = !parentInput || !parentInput.value;
-                if (parentInput) {
-                  parentInput.value = btn.getAttribute('data-parent') || '';
-                }
-                if (recipientEl) {
-                  var hasOption = false;
-                  if (authorID && authorID !== currentActor) {
-                    for (var i = 0; i < recipientEl.options.length; i++) {
-                      if (recipientEl.options[i].value === authorID) {
-                        hasOption = true;
-                        break;
-                      }
-                    }
-                  }
-                  if (hasOption) {
-                    if (wasUnbound && !recipientAutoSwitched) {
-                      prevRecipient = recipientEl.value;
-                    }
-                    recipientEl.value = authorID;
-                    recipientAutoSwitched = true;
-                    updateHint();
-                  } else if (recipientAutoSwitched) {
-                    recipientEl.value = prevRecipient;
-                    recipientAutoSwitched = false;
-                    updateHint();
-                  }
-                }
-                if (bannerText) {
-                  var label = 'Ответ для ' + authorName;
-                  if (excerpt) {
-                    label += ': "' + excerpt + '"';
-                  }
-                  bannerText.textContent = label;
-                }
-                if (banner) banner.style.display = 'flex';
-                if (action === 'quote' && body) {
-                  var q = btn.getAttribute('data-quote') || '';
-                  if (q && body.value.indexOf(q) === -1) {
-                    body.value = q + body.value;
-                  }
-                }
-                if (body) body.focus();
-                var box = document.getElementById('reply-box');
-                if (box) box.scrollIntoView({ behavior: 'smooth' });
-              });
-            });
-          })();
-          </script>
         </section>
         {{end}}
       </div>
@@ -360,6 +251,7 @@
             {{if .TaskLabel}}<div class="tg-kv-row"><dt>Ключ</dt><dd><code>{{.TaskLabel}}</code></dd></div>{{end}}
             {{if .TaskStatusLabel}}<div class="tg-kv-row"><dt>Статус</dt><dd>{{.TaskStatusLabel}}</dd></div>{{end}}
             {{if .LatestVersion}}<div class="tg-kv-row"><dt>Версия</dt><dd><code>{{.LatestVersion}}</code></dd></div>{{end}}
+            {{if .AudienceLabel}}<div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>{{end}}
             {{if .TaskCreatedByName}}<div class="tg-kv-row"><dt>Автор</dt><dd>{{.TaskCreatedByName}}</dd></div>{{end}}
             {{if .TaskAssigneeName}}<div class="tg-kv-row"><dt>Исполнитель</dt><dd>{{.TaskAssigneeName}}</dd></div>{{end}}
             <div class="tg-kv-row"><dt>Документов</dt><dd>{{len .TaskPages}}</dd></div>
@@ -374,16 +266,7 @@
           </div>
         </section>
 
-        {{if .TOC}}
-        <nav class="tg-aside-card" aria-label="Оглавление">
-          <h2 class="tg-aside-title">Оглавление</h2>
-          <ul class="tg-toc">
-            {{range .TOC}}
-            <li class="tg-toc-l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
-            {{end}}
-          </ul>
-        </nav>
-        {{end}}
+        {{tocDesktop .TOC}}
       </aside>
     </div>
   </main>

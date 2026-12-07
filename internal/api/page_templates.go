@@ -38,6 +38,12 @@ var (
 		"uiFooter": func() template.HTML {
 			return template.HTML(hubUIFooterHTML())
 		},
+		"tocMobile": func(items []tocHeadingView) template.HTML {
+			return template.HTML(renderTOCMobileHTML(items))
+		},
+		"tocDesktop": func(items []tocHeadingView) template.HTML {
+			return template.HTML(renderTOCDesktopHTML(items))
+		},
 	}
 
 	loginPageTmpl      = mustParseEmbeddedTemplate("templates/login.html")
@@ -221,6 +227,46 @@ func hubUIFooterHTML() string {
 		`<script src="` + uiAssets.uiEnhance.path + `"></script>`
 }
 
+func renderTOCMobileHTML(items []tocHeadingView) string {
+	if len(items) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(`<details class="tg-toc-mobile"><summary class="tg-toc-mobile-summary">Оглавление (`)
+	b.WriteString(strconv.Itoa(len(items)))
+	b.WriteString(`)</summary><ul class="tg-toc-mobile-list">`)
+	for _, it := range items {
+		b.WriteString(`<li class="tg-toc-l`)
+		b.WriteString(strconv.Itoa(it.Level))
+		b.WriteString(`"><a href="#`)
+		b.WriteString(stdhtml.EscapeString(it.ID))
+		b.WriteString(`">`)
+		b.WriteString(stdhtml.EscapeString(it.Text))
+		b.WriteString(`</a></li>`)
+	}
+	b.WriteString(`</ul></details>`)
+	return b.String()
+}
+
+func renderTOCDesktopHTML(items []tocHeadingView) string {
+	if len(items) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(`<nav class="tg-aside-card tg-toc-desktop" aria-label="Оглавление"><h2 class="tg-aside-title">Оглавление</h2><ul class="tg-toc">`)
+	for _, it := range items {
+		b.WriteString(`<li class="tg-toc-l`)
+		b.WriteString(strconv.Itoa(it.Level))
+		b.WriteString(`"><a href="#`)
+		b.WriteString(stdhtml.EscapeString(it.ID))
+		b.WriteString(`">`)
+		b.WriteString(stdhtml.EscapeString(it.Text))
+		b.WriteString(`</a></li>`)
+	}
+	b.WriteString(`</ul></nav>`)
+	return b.String()
+}
+
 func shortSHA(sha string) string {
 	s := strings.TrimSpace(sha)
 	if len(s) > 12 {
@@ -324,11 +370,12 @@ type actionPageView struct {
 }
 
 type reviewReqDiffView struct {
-	Key       string
-	Text      string
-	Status    string
-	Editorial bool
-	Prev      string
+	Key        string
+	Text       string
+	Status     string
+	StatusKind string
+	Editorial  bool
+	Prev       string
 }
 
 type reviewQuestionView struct {
