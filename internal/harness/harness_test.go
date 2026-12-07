@@ -2,6 +2,7 @@ package harness_test
 
 import (
 	"context"
+        "fmt"
 	"encoding/json"
 	"os"
 	"os/exec"
