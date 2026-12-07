@@ -314,7 +314,45 @@ details.tg-details pre {
   overflow-x: auto;
   font-size: 12.5px;
 }
+.tg-topnav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.tg-topnav a {
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+}
+.tg-topnav a:hover { color: var(--text); text-decoration: underline; }
+.tg-topnav a.active { color: var(--text); }
+.tg-topnav .tg-brand {
+  color: var(--text);
+  font-weight: 700;
+  margin-right: 6px;
+}
 `
+
+func hubTopNavHTML(active string) string {
+	cls := func(name string) string {
+		if active == name {
+			return ` class="active"`
+		}
+		return ""
+	}
+	return `<nav class="tg-topnav" aria-label="Разделы">` +
+		`<span class="tg-brand">SDD Harness</span>` +
+		`<a href="/inbox"` + cls("inbox") + `>Входящие</a>` +
+		`<a href="/inbox?scope=all"` + cls("archive") + `>Все и архив</a>` +
+		`<a href="/tasks"` + cls("tasks") + `>Задачи</a>` +
+		`<a href="/specs"` + cls("specs") + `>Спецификации</a>` +
+		`</nav>`
+}
 
 var loginPageTmpl = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="ru">
@@ -428,6 +466,7 @@ var actionPageTmpl = template.Must(template.New("action_page").Parse(`<!doctype 
 </head>
 <body>
   <main class="tg-article">
+    ` + hubTopNavHTML("") + `
     <div class="tg-kicker">
       <a href="{{.InboxPath}}" style="color:inherit;text-decoration:none">&larr; Входящие</a>
       <span>·</span>
@@ -603,6 +642,7 @@ var reviewPageTmpl = template.Must(template.New("review_page").Parse(`<!doctype 
 </head>
 <body>
   <main class="tg-article">
+    ` + hubTopNavHTML("") + `
     <div class="tg-kicker">
       <span class="tg-pill">{{.StatusBadge}}</span>
       {{if .Revision}}<span class="tg-pill">Ревизия {{.Revision}}</span>{{end}}
@@ -834,6 +874,9 @@ func truncateSnippet(s string, maxRunes int) string {
 type inboxItemView struct {
 	TypeLabel        string
 	ItemType         string
+	StatusLabel      string
+	IsAnswered       bool
+	ResponseSummary  string
 	TaskLabel        string
 	Title            string
 	Subtitle         string
@@ -850,11 +893,12 @@ type inboxItemView struct {
 }
 
 type inboxPageView struct {
-	ActorID      string
-	ActorName    string
-	Scope        string
-	FilterTaskID string
-	Items        []inboxItemView
+	ActorID         string
+	ActorName       string
+	Scope           string
+	FilterTaskID    string
+	FilterTaskLabel string
+	Items           []inboxItemView
 }
 
 var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype html>
@@ -873,31 +917,47 @@ var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype ht
 .tg-mail-item a.tg-mail-title:hover { text-decoration: underline; }
 .tg-mail-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tg-stale { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+.tg-answered { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
 </style>
 </head>
 <body>
   <main class="tg-article">
+    <nav class="tg-topnav" aria-label="Разделы">
+      <span class="tg-brand">SDD Harness</span>
+      <a href="/inbox"{{if ne .Scope "all"}} class="active"{{end}}>Входящие</a>
+      <a href="/inbox?scope=all"{{if eq .Scope "all"}} class="active"{{end}}>Все и архив</a>
+      <a href="/tasks">Задачи</a>
+      <a href="/specs">Спецификации</a>
+    </nav>
     <div class="tg-kicker">
-      <span class="tg-pill">Входящие</span>
+      <span class="tg-pill">{{if eq .Scope "all"}}Все и архив{{else}}Входящие{{end}}</span>
       <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
     </div>
     <h1 class="tg-title">Почта задач и согласований</h1>
-    <p class="tg-subtitle">Единый список вопросов (/p), формальных согласований (/review) и тредов переписки (/t).</p>
+    <p class="tg-subtitle">Единый список вопросов (/p), формальных согласований (/review), отчетов и тредов переписки (/t).</p>
 
     <nav class="tg-tabs">
-      <a class="tg-tab {{if eq .Scope "mine"}}active{{end}}" href="/inbox?scope=mine{{if .FilterTaskID}}&task_id={{.FilterTaskID}}{{end}}">Мне</a>
-      <a class="tg-tab {{if eq .Scope "waiting"}}active{{end}}" href="/inbox?scope=waiting{{if .FilterTaskID}}&task_id={{.FilterTaskID}}{{end}}">Жду ответа</a>
-      <a class="tg-tab {{if eq .Scope "all"}}active{{end}}" href="/inbox?scope=all{{if .FilterTaskID}}&task_id={{.FilterTaskID}}{{end}}">Все</a>
+      <a class="tg-tab {{if eq .Scope "mine"}}active{{end}}" href="/inbox?scope=mine{{if .FilterTaskID}}&amp;task_id={{.FilterTaskID}}{{end}}">Мне</a>
+      <a class="tg-tab {{if eq .Scope "waiting"}}active{{end}}" href="/inbox?scope=waiting{{if .FilterTaskID}}&amp;task_id={{.FilterTaskID}}{{end}}">Жду ответа</a>
+      <a class="tg-tab {{if eq .Scope "all"}}active{{end}}" href="/inbox?scope=all{{if .FilterTaskID}}&amp;task_id={{.FilterTaskID}}{{end}}">Все и архив</a>
     </nav>
 
+    {{if .FilterTaskID}}
+    <div class="tg-kicker" style="margin-bottom:16px">
+      <span class="tg-pill">Фильтр по задаче: {{.FilterTaskLabel}}</span>
+      <a href="/inbox?scope={{.Scope}}">Сбросить фильтр</a>
+    </div>
+    {{end}}
+
     {{if not .Items}}
-    <div class="tg-banner">В этом разделе пока нет открытых вопросов, согласований или тредов.</div>
+    <div class="tg-banner">В этом разделе пока нет вопросов, согласований или тредов.</div>
     {{else}}
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
         <div class="tg-mail-meta">
           <span class="tg-pill">{{.TypeLabel}}</span>
+          {{if .StatusLabel}}<span class="tg-pill {{if .IsAnswered}}tg-answered{{end}}">{{.StatusLabel}}</span>{{end}}
           {{if .TaskLabel}}<span class="tg-pill">{{.TaskLabel}}</span>{{end}}
           {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
           {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
@@ -906,6 +966,7 @@ var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype ht
         </div>
         <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
         {{if .Subtitle}}<div style="font-size:14px;color:var(--muted);margin-bottom:6px">{{.Subtitle}}</div>{{end}}
+        {{if .ResponseSummary}}<div style="font-size:13.5px;color:var(--ok-text);margin-bottom:6px">{{.ResponseSummary}}</div>{{end}}
         <div class="tg-mail-meta">
           {{if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
           {{if .RecipientActorID}}<span>Кому: {{.RecipientActorID}}</span>{{end}}
@@ -984,6 +1045,7 @@ var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype 
 </head>
 <body>
   <main class="tg-article">
+    ` + hubTopNavHTML("tasks") + `
     <div class="tg-kicker">
       <a href="/inbox" style="color:inherit;text-decoration:none">&larr; Входящие</a>
       <span>·</span>
@@ -1082,6 +1144,202 @@ var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype 
       </script>
     </section>
     {{end}}
+  </main>
+</body>
+</html>`))
+
+type taskOverviewItemView struct {
+	ID              string
+	TicketKey       string
+	Title           string
+	Description     string
+	Status          string
+	AssigneeActorID string
+	CreatedBy       string
+	LatestVersion   string
+	ThreadPath      string
+	ArchivePath     string
+	ReviewPath      string
+	OpenPageCount   int
+	TotalPageCount  int
+	MessageCount    int
+	UpdatedAt       string
+}
+
+type tasksOverviewPageView struct {
+	ActorID   string
+	ActorName string
+	Items     []taskOverviewItemView
+}
+
+var tasksPageTmpl = template.Must(template.New("tasks_page").Parse(`<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Задачи — SDD Harness</title>
+  <style>` + telegraphBaseCSS + `
+.tg-mail-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.tg-mail-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tg-mail-item a.tg-mail-title { font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; display: block; margin: 6px 0 4px; }
+.tg-mail-item a.tg-mail-title:hover { text-decoration: underline; }
+.tg-mail-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tg-task-links { font-size: 13.5px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 12px; }
+</style>
+</head>
+<body>
+  <main class="tg-article">
+    ` + hubTopNavHTML("tasks") + `
+    <div class="tg-kicker">
+      <span class="tg-pill">Задачи</span>
+      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+    </div>
+    <h1 class="tg-title">Командные задачи</h1>
+    <p class="tg-subtitle">Полный обзор задач проекта, их переписки, опубликованных страниц действий и согласований.</p>
+
+    {{if not .Items}}
+    <div class="tg-banner">Задачи еще не созданы.</div>
+    {{else}}
+    <ul class="tg-mail-list">
+      {{range .Items}}
+      <li class="tg-mail-item">
+        <div class="tg-mail-meta">
+          {{if .TicketKey}}<span class="tg-pill">{{.TicketKey}}</span>{{end}}
+          <span class="tg-pill">{{.Status}}</span>
+          {{if .LatestVersion}}<span class="tg-pill">Версия: {{.LatestVersion}}</span>{{end}}
+          {{if .OpenPageCount}}<span class="tg-pill">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
+          <span>Страниц: {{.TotalPageCount}}</span>
+          <span>Сообщений: {{.MessageCount}}</span>
+        </div>
+        <a class="tg-mail-title" href="{{.ThreadPath}}">{{.Title}}</a>
+        {{if .Description}}<div style="font-size:14px;color:var(--muted);margin-bottom:6px">{{.Description}}</div>{{end}}
+        <div class="tg-mail-meta">
+          {{if .CreatedBy}}<span>Автор: {{.CreatedBy}}</span>{{end}}
+          {{if .AssigneeActorID}}<span>Исполнитель: {{.AssigneeActorID}}</span>{{end}}
+          <span>{{.UpdatedAt}}</span>
+        </div>
+        <div class="tg-task-links">
+          <a href="{{.ThreadPath}}">Тред (/t)</a>
+          <a href="{{.ArchivePath}}">Все страницы и события задачи</a>
+          {{if .ReviewPath}}<a href="{{.ReviewPath}}">Открыть согласование (/review)</a>{{end}}
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </main>
+</body>
+</html>`))
+
+type specOverviewItemView struct {
+	Slug       string
+	Title      string
+	Status     string
+	Revision   int64
+	ShortSHA   string
+	ApprovedBy string
+	URLPath    string
+	UpdatedAt  string
+}
+
+type specsOverviewPageView struct {
+	ActorID   string
+	ActorName string
+	Items     []specOverviewItemView
+}
+
+var specsPageTmpl = template.Must(template.New("specs_page").Parse(`<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Спецификации — SDD Harness</title>
+  <style>` + telegraphBaseCSS + `
+.tg-mail-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.tg-mail-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tg-mail-item a.tg-mail-title { font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; display: block; margin: 6px 0 4px; }
+.tg-mail-item a.tg-mail-title:hover { text-decoration: underline; }
+.tg-mail-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+  <main class="tg-article">
+    ` + hubTopNavHTML("specs") + `
+    <div class="tg-kicker">
+      <span class="tg-pill">Спецификации</span>
+      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+    </div>
+    <h1 class="tg-title">Спецификации OpenSpec</h1>
+    <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
+
+    {{if not .Items}}
+    <div class="tg-banner">Спецификации еще не синхронизированы.</div>
+    {{else}}
+    <ul class="tg-mail-list">
+      {{range .Items}}
+      <li class="tg-mail-item">
+        <div class="tg-mail-meta">
+          <span class="tg-pill">{{.Slug}}</span>
+          <span class="tg-pill">{{.Status}}</span>
+          <span class="tg-pill">rev {{.Revision}}</span>
+          {{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}
+        </div>
+        <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+        <div class="tg-mail-meta">
+          {{if .ApprovedBy}}<span>Утвердил: {{.ApprovedBy}}</span>{{end}}
+          <span>{{.UpdatedAt}}</span>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </main>
+</body>
+</html>`))
+
+type specDetailPageView struct {
+	Slug           string
+	Title          string
+	Status         string
+	Revision       int64
+	CurrentSHA256  string
+	ShortSHA       string
+	ApprovedBy     string
+	ApprovedSHA256 string
+	UpdatedAt      string
+	BodyHTML       template.HTML
+}
+
+var specDetailPageTmpl = template.Must(template.New("spec_detail_page").Parse(`<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — Спецификация</title>
+  <style>` + telegraphBaseCSS + `</style>
+</head>
+<body>
+  <main class="tg-article">
+    ` + hubTopNavHTML("specs") + `
+    <div class="tg-kicker">
+      <a href="/specs" style="color:inherit;text-decoration:none">&larr; Все спецификации</a>
+      <span>·</span>
+      <span class="tg-pill">{{.Slug}}</span>
+      <span class="tg-pill">{{.Status}}</span>
+      <span class="tg-pill">rev {{.Revision}}</span>
+      {{if .ApprovedBy}}<span>Утвердил: {{.ApprovedBy}}</span>{{end}}
+      <span>·</span>
+      <span>{{.UpdatedAt}}</span>
+    </div>
+    <h1 class="tg-title">{{.Title}}</h1>
+    {{if .BodyHTML}}
+    <div class="tg-body">{{.BodyHTML}}</div>
+    {{else}}
+    <div class="tg-banner">Текст спецификации пока пуст.</div>
+    {{end}}
+    <footer class="tg-footer">
+      SHA-256 спецификации: <code>{{.CurrentSHA256}}</code>
+    </footer>
   </main>
 </body>
 </html>`))

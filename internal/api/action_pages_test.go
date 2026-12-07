@@ -553,11 +553,18 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 		t.Fatalf("expected %s event in SSE stream, got %+v", contracts.EventWorkflowDecisionRecorded, wfEvents)
 	}
 
-	// 6. Несуществующие маршруты (/, /p/<missing>, /review/not-a-uuid, /p/foo/bar) возвращают 404/400 без SPA fallback.
-	resp, _ = http.Get(tsNoSPA.URL + "/")
+	// 6. Корневой маршрут / ведет на /inbox (302), а несуществующие маршруты (/nonexistent-spa-route, /p/<missing>, /review/not-a-uuid, /p/foo/bar) возвращают 404/400 без SPA fallback.
+	noRedirectClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, _ = noRedirectClient.Get(tsNoSPA.URL + "/")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/inbox" {
+		t.Fatalf("expected 302 -> /inbox for /, got %d loc=%q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	resp, _ = http.Get(tsNoSPA.URL + "/nonexistent-spa-route")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for /, got %d", resp.StatusCode)
+		t.Fatalf("expected 404 for /nonexistent-spa-route, got %d", resp.StatusCode)
 	}
 
 	req, _ = http.NewRequest(http.MethodGet, tsNoSPA.URL+"/p/00000000-0000-0000-0000-000000000000", nil)

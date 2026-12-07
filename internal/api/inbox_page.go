@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,8 +17,21 @@ import (
 )
 
 func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
+	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, req, "/inbox", http.StatusFound)
+	})
 	r.Get("/inbox", func(w http.ResponseWriter, req *http.Request) {
 		handleGetInboxHTML(w, req, deps)
+	})
+	r.Get("/tasks", func(w http.ResponseWriter, req *http.Request) {
+		handleGetTasksHTML(w, req, deps)
+	})
+	r.Get("/specs", func(w http.ResponseWriter, req *http.Request) {
+		handleGetSpecsHTML(w, req, deps)
+	})
+	r.Get("/s/{slug}", func(w http.ResponseWriter, req *http.Request) {
+		handleGetSpecHTML(w, req, deps)
 	})
 	r.Get("/t/{task_id}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetTaskThreadHTML(w, req, deps)
@@ -43,8 +58,21 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 
 	scope := normalizeInboxScope(req.URL.Query().Get("scope"))
-	filterTaskID := strings.TrimSpace(req.URL.Query().Get("task_id"))
-	items, err := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, scope, filterTaskID, 100)
+	rawFilterTaskID := strings.TrimSpace(req.URL.Query().Get("task_id"))
+	filterTaskID := ""
+	filterTaskLabel := ""
+	if rawFilterTaskID != "" {
+		if parsed, parseErr := uuid.Parse(rawFilterTaskID); parseErr == nil {
+			filterTaskID = parsed.String()
+			if t, tErr := deps.Repo.GetTask(req.Context(), filterTaskID); tErr == nil && t != nil {
+				filterTaskLabel = taskDisplayLabel(t)
+			}
+			if filterTaskLabel == "" {
+				filterTaskLabel = shortSHA(filterTaskID)
+			}
+		}
+	}
+	items, err := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, scope, rawFilterTaskID, 100)
 	if err != nil {
 		http.Error(w, "failed to load inbox", http.StatusInternalServerError)
 		return
@@ -59,10 +87,23 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		case "review":
 			typeLabel = "Согласование"
 		}
+		statusLabel := ""
+		isAnswered := false
+		if it.ItemType == "action_page" {
+			if it.Status == store.ActionPageStatusAnswered {
+				statusLabel = "Отвечен"
+				isAnswered = true
+			} else {
+				statusLabel = "Открыт"
+			}
+		}
 		refLabel := formatRefVersionLabel(it.RequirementRef, it.VersionRef)
 		viewItems = append(viewItems, inboxItemView{
 			TypeLabel:        typeLabel,
 			ItemType:         it.ItemType,
+			StatusLabel:      statusLabel,
+			IsAnswered:       isAnswered,
+			ResponseSummary:  it.ResponseSummary,
 			TaskLabel:        it.TaskLabel,
 			Title:            it.Title,
 			Subtitle:         it.Subtitle,
@@ -84,11 +125,12 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		actorName = res.Actor.ID
 	}
 	view := inboxPageView{
-		ActorID:      res.Actor.ID,
-		ActorName:    actorName,
-		Scope:        scope,
-		FilterTaskID: filterTaskID,
-		Items:        viewItems,
+		ActorID:         res.Actor.ID,
+		ActorName:       actorName,
+		Scope:           scope,
+		FilterTaskID:    filterTaskID,
+		FilterTaskLabel: filterTaskLabel,
+		Items:           viewItems,
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return inboxPageTmpl.Execute(buf, view)
@@ -455,6 +497,291 @@ func formatRefVersionLabel(reqRef, verRef string) string {
 	default:
 		return ""
 	}
+}
+
+func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	// Аутентификация строго ДО чтения данных из БД.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+	ctx := req.Context()
+	tasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
+	if err != nil {
+		http.Error(w, "failed to list tasks", http.StatusInternalServerError)
+		return
+	}
+	pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{Limit: 200})
+	if err != nil {
+		http.Error(w, "failed to list action pages", http.StatusInternalServerError)
+		return
+	}
+	msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{Limit: 500})
+	if err != nil {
+		http.Error(w, "failed to list task messages", http.StatusInternalServerError)
+		return
+	}
+
+	taskByID := make(map[string]*contracts.Task, len(tasks))
+	wfByID := make(map[string]store.Workflow, len(tasks))
+	for i := range tasks {
+		t := tasks[i]
+		taskByID[t.ID] = &t
+		if wf, wErr := deps.Repo.ReadWorkflow(ctx, t.ID); wErr == nil {
+			wfByID[t.ID] = wf
+		}
+	}
+	pageByID := make(map[string]*store.ActionPage, len(pages))
+	for i := range pages {
+		cp := pages[i]
+		pageByID[cp.ID] = &cp
+	}
+	getPageCached := func(id string) *store.ActionPage {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil
+		}
+		if p, ok := pageByID[id]; ok {
+			return p
+		}
+		p, pErr := deps.Repo.GetActionPage(ctx, id)
+		if pErr != nil {
+			pageByID[id] = nil
+			return nil
+		}
+		cp := p
+		pageByID[id] = &cp
+		return &cp
+	}
+	canAccess := func(audience, authorID, recipientID, taskID, actionPageID string) bool {
+		if res.Actor == nil || !res.Actor.Active {
+			return false
+		}
+		if res.Actor.Role == contracts.RoleAdmin {
+			return true
+		}
+		aud := strings.TrimSpace(audience)
+		if aud == "" || aud == store.AudienceTeam {
+			return true
+		}
+		if res.Actor.ID == strings.TrimSpace(authorID) || res.Actor.ID == strings.TrimSpace(recipientID) {
+			return true
+		}
+		if p := getPageCached(actionPageID); p != nil {
+			if res.Actor.ID == strings.TrimSpace(p.CreatedBy) || res.Actor.ID == strings.TrimSpace(p.RecipientActorID) {
+				return true
+			}
+		}
+		if t := taskByID[taskID]; t != nil {
+			if res.Actor.ID == strings.TrimSpace(t.CreatedBy) || res.Actor.ID == strings.TrimSpace(t.AssigneeActorID) {
+				return true
+			}
+		}
+		wf := wfByID[taskID]
+		if wf.Pending != nil && res.Actor.ID == strings.TrimSpace(wf.Pending.Reviewer) {
+			return true
+		}
+		for _, a := range wf.Assignments {
+			if res.Actor.ID == strings.TrimSpace(a.Assignee) {
+				return true
+			}
+		}
+		return false
+	}
+
+	openPagesByTask := make(map[string]int)
+	totalPagesByTask := make(map[string]int)
+	for _, p := range pages {
+		if p.TaskID == "" || !canAccess(p.Audience, p.CreatedBy, p.RecipientActorID, p.TaskID, "") {
+			continue
+		}
+		totalPagesByTask[p.TaskID]++
+		if p.Status == store.ActionPageStatusOpen {
+			openPagesByTask[p.TaskID]++
+		}
+	}
+	msgsByTask := make(map[string]int)
+	for _, m := range msgs {
+		if m.TaskID == "" || !canAccess(m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID, m.ActionPageID) {
+			continue
+		}
+		msgsByTask[m.TaskID]++
+	}
+
+	sort.Slice(tasks, func(i, j int) bool {
+		if !tasks[i].UpdatedAt.Equal(tasks[j].UpdatedAt) {
+			return tasks[i].UpdatedAt.After(tasks[j].UpdatedAt)
+		}
+		return tasks[i].ID > tasks[j].ID
+	})
+
+	items := make([]taskOverviewItemView, 0, len(tasks))
+	for _, t := range tasks {
+		wf := wfByID[t.ID]
+		latestVer := latestWorkflowVersion(wf)
+		reviewPath := ""
+		if wf.Pending != nil {
+			if preview, pErr := decisionBody(t.ID, wf); pErr == nil {
+				reviewPath = "/review/" + t.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+			}
+		}
+		items = append(items, taskOverviewItemView{
+			ID:              t.ID,
+			TicketKey:       t.TicketKey,
+			Title:           t.Title,
+			Description:     truncateSnippet(t.Description, 180),
+			Status:          string(t.Status),
+			AssigneeActorID: t.AssigneeActorID,
+			CreatedBy:       t.CreatedBy,
+			LatestVersion:   latestVer,
+			ThreadPath:      "/t/" + t.ID,
+			ArchivePath:     "/inbox?scope=all&task_id=" + t.ID,
+			ReviewPath:      reviewPath,
+			OpenPageCount:   openPagesByTask[t.ID],
+			TotalPageCount:  totalPagesByTask[t.ID],
+			MessageCount:    msgsByTask[t.ID],
+			UpdatedAt:       t.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		})
+	}
+
+	actorName := strings.TrimSpace(res.Actor.Name)
+	if actorName == "" {
+		actorName = res.Actor.ID
+	}
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
+			ActorID:   res.Actor.ID,
+			ActorName: actorName,
+			Items:     items,
+		})
+	})
+}
+
+func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	// Аутентификация строго ДО чтения данных из БД.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+	specs, err := deps.Repo.ListSpecs(req.Context())
+	if err != nil {
+		http.Error(w, "failed to list specs", http.StatusInternalServerError)
+		return
+	}
+	sort.Slice(specs, func(i, j int) bool {
+		return specs[i].Slug < specs[j].Slug
+	})
+	items := make([]specOverviewItemView, 0, len(specs))
+	for _, s := range specs {
+		title := strings.TrimSpace(s.Title)
+		if title == "" {
+			title = s.Slug
+		}
+		items = append(items, specOverviewItemView{
+			Slug:       s.Slug,
+			Title:      title,
+			Status:     string(s.Status),
+			Revision:   s.Revision,
+			ShortSHA:   shortSHA(s.CurrentSHA256),
+			ApprovedBy: s.ApprovedBy,
+			URLPath:    "/s/" + url.PathEscape(s.Slug),
+			UpdatedAt:  s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		})
+	}
+	actorName := strings.TrimSpace(res.Actor.Name)
+	if actorName == "" {
+		actorName = res.Actor.ID
+	}
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return specsPageTmpl.Execute(buf, specsOverviewPageView{
+			ActorID:   res.Actor.ID,
+			ActorName: actorName,
+			Items:     items,
+		})
+	})
+}
+
+func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	// Аутентификация строго ДО чтения данных из БД.
+	if _, err := authenticateHTTPRequest(req.Context(), deps.Repo, req); err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+	rawSlug := chi.URLParam(req, "slug")
+	if req.URL.RawPath != "" {
+		unescaped, uErr := url.PathUnescape(rawSlug)
+		if uErr != nil {
+			http.Error(w, "invalid spec slug", http.StatusBadRequest)
+			return
+		}
+		rawSlug = unescaped
+	}
+	slug := strings.TrimSpace(rawSlug)
+	if slug == "" || len(slug) > 128 || strings.Contains(slug, "/") || strings.Contains(slug, "\\") || strings.Contains(slug, "..") {
+		http.Error(w, "invalid spec slug", http.StatusBadRequest)
+		return
+	}
+	spec, err := deps.Repo.GetSpecBySlug(req.Context(), slug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, req)
+			return
+		}
+		http.Error(w, "failed to load spec", http.StatusInternalServerError)
+		return
+	}
+	bodyText := spec.BodyText
+	// Если спецификация привязана к материалу, всегда проверяем ExposureActive и зону confirmed/team,
+	// чтобы отозванный или карантинный материал не отображался через предзаполненный spec.BodyText.
+	if strings.TrimSpace(spec.SourceMaterialID) != "" {
+		mat, mErr := deps.Repo.GetMaterial(req.Context(), spec.SourceMaterialID)
+		if mErr != nil {
+			if errors.Is(mErr, store.ErrNotFound) {
+				http.NotFound(w, req)
+				return
+			}
+			http.Error(w, "failed to load spec material", http.StatusInternalServerError)
+			return
+		}
+		if mat == nil || mat.Exposure != contracts.ExposureActive || (mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
+			http.NotFound(w, req)
+			return
+		}
+		if strings.TrimSpace(bodyText) == "" {
+			bodyText = mat.BodyText
+		}
+	}
+	bodyHTML, err := renderSafeMarkdown(bodyText)
+	if err != nil {
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	title := strings.TrimSpace(spec.Title)
+	if title == "" {
+		title = spec.Slug
+	}
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return specDetailPageTmpl.Execute(buf, specDetailPageView{
+			Slug:           spec.Slug,
+			Title:          title,
+			Status:         string(spec.Status),
+			Revision:       spec.Revision,
+			CurrentSHA256:  spec.CurrentSHA256,
+			ShortSHA:       shortSHA(spec.CurrentSHA256),
+			ApprovedBy:     spec.ApprovedBy,
+			ApprovedSHA256: spec.ApprovedSHA256,
+			UpdatedAt:      spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			BodyHTML:       bodyHTML,
+		})
+	})
 }
 
 func nonEmptyPrefix(prefix, val string) string {

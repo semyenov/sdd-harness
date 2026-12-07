@@ -45,6 +45,7 @@ type InboxItem struct {
 	StaleVersion     bool      `json:"stale_version,omitempty"`
 	MessageCount     int       `json:"message_count,omitempty"`
 	Status           string    `json:"status"`
+	ResponseSummary  string    `json:"response_summary,omitempty"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
@@ -770,10 +771,14 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 
 	var items []InboxItem
 
-	// 1. Открытые страницы действий /p/{id}.
+	// 1. Страницы действий /p/{id}: в scope=all показываем и открытые, и отвеченные (история/архив).
+	pageStatus := store.ActionPageStatusOpen
+	if scope == "all" {
+		pageStatus = ""
+	}
 	pages, err := repo.ListActionPages(ctx, store.ActionPageFilter{
 		TaskID: filterTaskID,
-		Status: store.ActionPageStatusOpen,
+		Status: pageStatus,
 		Limit:  200,
 	})
 	if err != nil {
@@ -794,6 +799,14 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		if aud == "" {
 			aud = store.AudienceTeam
 		}
+		updatedAt := p.CreatedAt
+		respSummary := ""
+		if p.Status == store.ActionPageStatusAnswered && p.Response != nil {
+			if !p.Response.RespondedAt.IsZero() {
+				updatedAt = p.Response.RespondedAt
+			}
+			respSummary = formatActionPageResponseSummary(p)
+		}
 		items = append(items, InboxItem{
 			ItemType:         "action_page",
 			ID:               p.ID,
@@ -811,7 +824,8 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			LatestVersion:    latestVer,
 			StaleVersion:     isStaleVersionRef(p.VersionRef, latestVer),
 			Status:           p.Status,
-			UpdatedAt:        p.CreatedAt,
+			ResponseSummary:  respSummary,
+			UpdatedAt:        updatedAt,
 		})
 	}
 
@@ -984,6 +998,38 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		items = []InboxItem{}
 	}
 	return items, nil
+}
+
+func formatActionPageResponseSummary(p store.ActionPage) string {
+	if p.Response == nil {
+		return ""
+	}
+	labelByID := make(map[string]string, len(p.Options))
+	for _, opt := range p.Options {
+		labelByID[opt.ID] = opt.Label
+	}
+	selected := make([]string, 0, len(p.Response.SelectedIDs))
+	for _, id := range p.Response.SelectedIDs {
+		if lbl, ok := labelByID[id]; ok && strings.TrimSpace(lbl) != "" {
+			selected = append(selected, lbl)
+		} else if strings.TrimSpace(id) != "" {
+			selected = append(selected, id)
+		}
+	}
+	who := strings.TrimSpace(p.Response.ActorName)
+	if who == "" {
+		who = strings.TrimSpace(p.Response.ActorID)
+	}
+	switch {
+	case who != "" && len(selected) > 0:
+		return fmt.Sprintf("Ответил %s: %s", who, strings.Join(selected, ", "))
+	case len(selected) > 0:
+		return "Выбрано: " + strings.Join(selected, ", ")
+	case who != "":
+		return "Ответил " + who
+	default:
+		return "Ответ записан"
+	}
 }
 
 func matchesInboxScope(scope, actorID, authorID, recipientID string) bool {
