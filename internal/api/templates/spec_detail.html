@@ -34,11 +34,38 @@
         </details>
         {{end}}
 
+        {{if or .AbstractL0 .OverviewHTML}}
+        <details class="tg-ann-box" style="margin-bottom:16px">
+          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Краткий обзор (L0/L1)</summary>
+          <div style="margin-top:8px">
+            {{if .AbstractL0}}<p style="margin:0 0 8px 0;font-size:13.5px"><strong>L0:</strong> {{.AbstractL0}}</p>{{end}}
+            {{if .OverviewHTML}}<div class="tg-body" style="font-size:13.5px">{{.OverviewHTML}}</div>{{end}}
+          </div>
+        </details>
+        {{end}}
+
         <div class="tg-spec-body-wrap">
           {{if .BodyHTML}}
           <div class="tg-body">{{.BodyHTML}}</div>
           {{else}}
           <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
+          {{end}}
+          {{if .RelatedDecisions}}
+          <section class="tg-section" style="margin-top:20px">
+            <h2 class="tg-section-title">Связанные решения и источники</h2>
+            <ul class="tg-sources">
+              {{range .RelatedDecisions}}
+              <li class="tg-source">
+                <div>
+                  <strong>{{.Title}}</strong>
+                  {{if .AbstractL0}}<div style="font-size:13px;color:var(--text-muted);margin-top:3px">{{.AbstractL0}}</div>{{end}}
+                  {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
+                </div>
+                <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
+              </li>
+              {{end}}
+            </ul>
+          </section>
           {{end}}
           <footer class="tg-footer">
             <span>SHA-256 спецификации:</span>

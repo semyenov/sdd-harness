@@ -180,6 +180,16 @@ func (m *MemoryStore) UpsertMaterial(_ context.Context, in UpsertMaterialInput) 
 	defer m.mu.Unlock()
 	sha := HashBytes([]byte(in.BodyText))
 	now := time.Now().UTC()
+	l0, l1 := strings.TrimSpace(in.AbstractL0), strings.TrimSpace(in.OverviewL1)
+	if l0 == "" || l1 == "" {
+		detL0, detL1 := ExtractDeterministicTiers(in.Title, in.BodyText, in.TOC)
+		if l0 == "" {
+			l0 = detL0
+		}
+		if l1 == "" {
+			l1 = detL1
+		}
+	}
 
 	for id, existing := range m.materials {
 		if existing.SourceID == in.SourceID && existing.ExternalKey == in.ExternalKey {
@@ -191,6 +201,8 @@ func (m *MemoryStore) UpsertMaterial(_ context.Context, in UpsertMaterialInput) 
 			existing.BlobSHA256 = sha
 			existing.Title = in.Title
 			existing.BodyText = in.BodyText
+			existing.AbstractL0 = l0
+			existing.OverviewL1 = l1
 			existing.VikingURI = in.VikingURI
 			existing.Zone = in.Zone
 			existing.Exposure = contracts.ExposureActive
@@ -217,6 +229,8 @@ func (m *MemoryStore) UpsertMaterial(_ context.Context, in UpsertMaterialInput) 
 		BlobSHA256:       sha,
 		Title:            in.Title,
 		BodyText:         in.BodyText,
+		AbstractL0:       l0,
+		OverviewL1:       l1,
 		Provenance:       in.Provenance,
 		SourceVersion:    in.SourceVersion,
 		TOC:              in.TOC,

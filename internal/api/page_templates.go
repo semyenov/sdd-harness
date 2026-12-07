@@ -580,6 +580,23 @@ type threadPageView struct {
 	CanReply            bool
 	CSRFToken           string
 	ErrorMessage        string
+	TaskContextItems    []taskContextItemView
+}
+
+type taskContextItemView struct {
+	Title      string
+	VikingURI  string
+	ShortSHA   string
+	FullSHA    string
+	AbstractL0 string
+	URLPath    string
+}
+
+type relatedDecisionView struct {
+	Title      string
+	VikingURI  string
+	ShortSHA   string
+	AbstractL0 string
 }
 
 type taskOverviewItemView struct {
@@ -664,6 +681,9 @@ type specDetailPageView struct {
 	ApprovedSHA256   string
 	UpdatedAt        string
 	BodyHTML         template.HTML
+	AbstractL0       string
+	OverviewHTML     template.HTML
+	RelatedDecisions []relatedDecisionView
 	CanOpenDecision  bool
 	CanonicalPath    string
 	OpenDecisionPath string

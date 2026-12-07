@@ -299,16 +299,44 @@ func (c *Client) BuildContextPack(ctx context.Context, req contextpack.Request) 
 }
 
 func (c *Client) Search(ctx context.Context, query, zone, source string, limit int) ([]store.SearchHit, error) {
+	return c.SearchWithOptions(ctx, SearchParams{
+		Query:  query,
+		Zone:   zone,
+		Source: source,
+		Limit:  limit,
+	})
+}
+
+type SearchParams struct {
+	Query          string
+	Zone           string
+	Source         string
+	Mode           string
+	TargetURI      string
+	ScoreThreshold float64
+	Limit          int
+}
+
+func (c *Client) SearchWithOptions(ctx context.Context, p SearchParams) ([]store.SearchHit, error) {
 	q := url.Values{}
-	q.Set("q", query)
-	if zone != "" && zone != "all" {
-		q.Set("zone", zone)
+	q.Set("q", p.Query)
+	if p.Zone != "" && p.Zone != "all" {
+		q.Set("zone", p.Zone)
 	}
-	if source != "" {
-		q.Set("source", source)
+	if p.Source != "" {
+		q.Set("source", p.Source)
 	}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
+	if p.Mode != "" {
+		q.Set("mode", p.Mode)
+	}
+	if p.TargetURI != "" {
+		q.Set("target_uri", p.TargetURI)
+	}
+	if p.ScoreThreshold > 0 {
+		q.Set("score_threshold", strconv.FormatFloat(p.ScoreThreshold, 'f', 3, 64))
+	}
+	if p.Limit > 0 {
+		q.Set("limit", strconv.Itoa(p.Limit))
 	}
 	raw, err := c.DoJSON(ctx, http.MethodGet, "/api/v1/search?"+q.Encode(), nil)
 	if err != nil {

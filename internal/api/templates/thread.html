@@ -40,6 +40,24 @@
           </div>
         </section>
 
+        {{if .TaskContextItems}}
+        <details class="tg-ann-box" style="margin-bottom:16px">
+          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Контекст задачи (L0/L1 · {{len .TaskContextItems}})</summary>
+          <ul class="tg-sources" style="margin-top:10px">
+            {{range .TaskContextItems}}
+            <li class="tg-source">
+              <div>
+                {{if .URLPath}}<a href="{{.URLPath}}"><strong>{{.Title}}</strong></a>{{else}}<strong>{{.Title}}</strong>{{end}}
+                {{if .AbstractL0}}<div style="font-size:13px;color:var(--text-muted);margin-top:3px">{{.AbstractL0}}</div>{{end}}
+                {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
+              </div>
+              <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
+            </li>
+            {{end}}
+          </ul>
+        </details>
+        {{end}}
+
         {{if .ReviewPath}}
         <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования</strong></a>. Сообщения в треде не меняют статус согласования.</div>
         {{end}}

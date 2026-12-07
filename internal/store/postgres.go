@@ -236,6 +236,17 @@ func (s *PGStore) writeMaterial(ctx context.Context, q *dbgen.Queries, lookupErr
 		}); err != nil {
 			return false, "", 0, err
 		}
+		l0, l1 := strings.TrimSpace(in.AbstractL0), strings.TrimSpace(in.OverviewL1)
+		if l0 == "" || l1 == "" {
+			detL0, detL1 := ExtractDeterministicTiers(in.Title, in.BodyText, in.TOC)
+			if l0 == "" {
+				l0 = detL0
+			}
+			if l1 == "" {
+				l1 = detL1
+			}
+		}
+		_, _ = s.pool.Exec(ctx, `UPDATE material_versions SET abstract_l0 = $1, overview_l1 = $2 WHERE id = $3`, l0, l1, verID)
 		rev, err := q.UpdateMaterialCurrentVersion(ctx, dbgen.UpdateMaterialCurrentVersionParams{
 			ID:               matID,
 			CurrentVersionID: &verID,
@@ -898,6 +909,7 @@ func materialRecord(id string, sourceID *string, externalKey, zone, exposure, vi
 	}
 	_ = json.Unmarshal(prov, &rec.Provenance)
 	_ = json.Unmarshal(toc, &rec.TOC)
+	rec.AbstractL0, rec.OverviewL1 = ExtractDeterministicTiers(title, body, rec.TOC)
 	return rec
 }
 

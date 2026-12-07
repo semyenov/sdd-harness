@@ -258,3 +258,122 @@ func TestAssembleKeepsPinnedRevisionAndValidUTF8Truncation(t *testing.T) {
 		t.Fatalf("expected TotalBytes <= 575, got %d", pack.TotalBytes)
 	}
 }
+
+type fakeTieredRelOV struct {
+	fakeSemanticOV
+	relations map[string][]openviking.Relation
+}
+
+func (f *fakeTieredRelOV) Relations(_ context.Context, uri string) ([]openviking.Relation, error) {
+	return f.relations[uri], nil
+}
+func (f *fakeTieredRelOV) Link(_ context.Context, _, _, _ string) error { return nil }
+func (f *fakeTieredRelOV) Unlink(_ context.Context, _, _ string) error  { return nil }
+
+func TestAssembleProgressiveTiersRRFRelationsAndPostFilter(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	// Активная спецификация + связанное решение + большой документ + отозванный документ.
+	specMat, _, _ := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "repo:openspec/specs/auth/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/specs/auth/spec.md",
+		Title:       "Auth Spec",
+		BodyText:    "# Auth Spec\n\nAuthentication specification.",
+	})
+	_, _, _ = repo.UpsertSpec(ctx, "auth", "Auth Spec", specMat.ID, specMat.BlobSHA256)
+
+	relDoc, _, _ := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:docs/adr-auth.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/git/docs/adr-auth.md",
+		Title:       "ADR Auth",
+		BodyText:    "# ADR Auth\n\nShort ADR body.\n\n" + strings.Repeat("Detailed ADR notes. ", 120),
+		AbstractL0:  "ADR Auth: short L0 summary",
+		OverviewL1:  "# ADR Auth\n\nConcise L1 overview.",
+	})
+	bigDoc, _, _ := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:docs/big-guide.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/git/docs/big-guide.md",
+		Title:       "Big Guide",
+		BodyText:    "# Big Guide\n\nAuthentication big guide.\n\n" + strings.Repeat("Long paragraph text. ", 250),
+		AbstractL0:  "Big Guide: L0 summary for auth",
+		OverviewL1:  "# Big Guide\n\nL1 structured overview for auth.",
+	})
+	revokedDoc, _, _ := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:docs/revoked.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/git/docs/revoked.md",
+		Title:       "Revoked Secret",
+		BodyText:    "REVOKED_CONTENT_MUST_NOT_APPEAR",
+	})
+	_ = repo.RevokeMaterial(ctx, revokedDoc.ID)
+
+	ov := &fakeTieredRelOV{
+		fakeSemanticOV: fakeSemanticOV{
+			hits: []openviking.SemanticHit{
+				{URI: revokedDoc.VikingURI, Score: 0.99, Abstract: "REVOKED_ABSTRACT_LEAK"},
+				{URI: bigDoc.VikingURI, Score: 0.85},
+				{URI: "viking://resources/git/docs/.abstract.md", Score: 0.70},
+			},
+		},
+		relations: map[string][]openviking.Relation{
+			specMat.VikingURI: {
+				{URI: relDoc.VikingURI, Reason: "spec-adr"},
+				{URI: revokedDoc.VikingURI, Reason: "revoked-link"},
+			},
+		},
+	}
+
+	// 1. Assemble с ограниченным бюджетом: деградация в L1/L0, 1-hop Relations и post-filter revoked.
+	pack, err := contextpack.Assemble(ctx, repo, ov, contextpack.Request{
+		SpecSlug: "auth",
+		Query:    "authentication",
+		MaxBytes: 600,
+		Tier:     "auto",
+	})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	if !pack.SemanticUsed || !pack.RelationsUsed {
+		t.Fatalf("expected semantic_used=true and relations_used=true, got %+v", pack)
+	}
+	if pack.TotalBytes > 600 {
+		t.Fatalf("expected TotalBytes <= 600, got %d", pack.TotalBytes)
+	}
+	var sawRelated, sawBig bool
+	for _, m := range pack.Materials {
+		if m.VikingURI == revokedDoc.VikingURI || strings.Contains(m.BodyText, "REVOKED") || strings.Contains(m.Abstract, "REVOKED") {
+			t.Fatalf("revoked material leaked into context pack: %+v", m)
+		}
+		if m.VikingURI == relDoc.VikingURI && m.Reason == "related" && m.Tier == "l1" {
+			sawRelated = true
+		}
+		if m.VikingURI == bigDoc.VikingURI && (m.Tier == "l1" || m.Tier == "l0") {
+			sawBig = true
+		}
+	}
+	if !sawRelated || !sawBig {
+		t.Fatalf("expected related(l1) and degraded bigDoc(l1/l0), got materials=%+v", pack.Materials)
+	}
+
+	// 2. HybridSearch объединяет FTS + semantic, отбрасывает revoked и возвращает AbstractL0.
+	hits, semUsed, err := contextpack.HybridSearch(ctx, repo, ov, contextpack.SearchOptions{
+		Query: "authentication",
+		Mode:  "hybrid",
+		Limit: 10,
+	})
+	if err != nil || !semUsed || len(hits) == 0 {
+		t.Fatalf("HybridSearch: hits=%d semUsed=%v err=%v", len(hits), semUsed, err)
+	}
+	for _, h := range hits {
+		if h.VikingURI == revokedDoc.VikingURI {
+			t.Fatalf("HybridSearch leaked revoked URI")
+		}
+		if h.VikingURI == bigDoc.VikingURI && h.AbstractL0 == "" {
+			t.Fatalf("HybridSearch missing AbstractL0 for bigDoc")
+		}
+	}
+}
