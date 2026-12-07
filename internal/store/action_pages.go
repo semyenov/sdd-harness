@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -28,10 +30,98 @@ const (
 	ActionPageKindSpecApprove     = "spec_approve"
 	ActionPageKindSignoff         = "signoff"
 
+	GateLevelL0 = "L0"
+	GateLevelL1 = "L1"
+	GateLevelL2 = "L2"
+	GateLevelL3 = "L3"
+
 	MaxActionPageOptions = 32
+	MaxReviewAnnotations = 50
 )
 
-var ErrActionPageInput = errors.New("invalid action page payload")
+var (
+	ErrActionPageInput = errors.New("invalid action page payload")
+	reValidLineRange   = regexp.MustCompile(`^[0-9]{1,7}(-[0-9]{1,7})?$`)
+)
+
+// ReviewAnnotation описывает структурированное замечание ревьюера к конкретному файлу/строкам/требованию.
+type ReviewAnnotation struct {
+	FilePath       string `json:"file_path,omitempty"`
+	LineRange      string `json:"line_range,omitempty"`
+	RequirementRef string `json:"requirement_ref,omitempty"`
+	Comment        string `json:"comment"`
+}
+
+func hasControlRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// HashReviewAnnotations возвращает канонический SHA-256 hex нормализованного списка замечаний ревью.
+// Используется для криптографической привязки annotations[] к Ed25519-подписи оператора (v2).
+func HashReviewAnnotations(in []ReviewAnnotation) string {
+	norm, err := NormalizeReviewAnnotations(in)
+	if err != nil || len(norm) == 0 {
+		sum := sha256.Sum256([]byte("[]"))
+		return hex.EncodeToString(sum[:])
+	}
+	raw, _ := json.Marshal(norm)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// NormalizeReviewAnnotations проверяет и санитизирует список структурированных замечаний ревью.
+// Запрещает абсолютные пути хоста (POSIX/Windows/URI/home), обход "..", обратные слэши и управляющие символы.
+func NormalizeReviewAnnotations(in []ReviewAnnotation) ([]ReviewAnnotation, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	if len(in) > MaxReviewAnnotations {
+		return nil, ErrActionPageInput
+	}
+	out := make([]ReviewAnnotation, 0, len(in))
+	for _, a := range in {
+		comment := strings.TrimSpace(a.Comment)
+		if comment == "" || utf8.RuneCountInString(comment) > 1000 {
+			return nil, ErrActionPageInput
+		}
+		fp := strings.TrimSpace(a.FilePath)
+		if fp != "" {
+			if utf8.RuneCountInString(fp) > 240 ||
+				strings.HasPrefix(fp, "/") ||
+				strings.HasPrefix(fp, "~") ||
+				strings.Contains(fp, "..") ||
+				strings.Contains(fp, "\\") ||
+				strings.Contains(fp, ":") ||
+				hasControlRune(fp) {
+				return nil, ErrActionPageInput
+			}
+		}
+		lr := strings.TrimSpace(a.LineRange)
+		if lr != "" {
+			if len(lr) > 32 || !reValidLineRange.MatchString(lr) {
+				return nil, ErrActionPageInput
+			}
+		}
+		reqRef := strings.TrimSpace(a.RequirementRef)
+		if reqRef != "" {
+			if utf8.RuneCountInString(reqRef) > 64 || hasControlRune(reqRef) {
+				return nil, ErrActionPageInput
+			}
+		}
+		out = append(out, ReviewAnnotation{
+			FilePath:       fp,
+			LineRange:      lr,
+			RequirementRef: reqRef,
+			Comment:        comment,
+		})
+	}
+	return out, nil
+}
 
 // ActionPageOption описывает один вариант выбора на странице действия.
 type ActionPageOption struct {
@@ -43,12 +133,13 @@ type ActionPageOption struct {
 
 // ActionPageResponse фиксирует неизменяемый человеческий выбор по странице.
 type ActionPageResponse struct {
-	ActorID     string    `json:"actor_id"`
-	ActorName   string    `json:"actor_name,omitempty"`
-	SelectedIDs []string  `json:"selected_ids"`
-	Comment     string    `json:"comment,omitempty"`
-	PageSHA256  string    `json:"page_sha256"`
-	RespondedAt time.Time `json:"responded_at"`
+	ActorID     string             `json:"actor_id"`
+	ActorName   string             `json:"actor_name,omitempty"`
+	SelectedIDs []string           `json:"selected_ids"`
+	Comment     string             `json:"comment,omitempty"`
+	Annotations []ReviewAnnotation `json:"annotations,omitempty"`
+	PageSHA256  string             `json:"page_sha256"`
+	RespondedAt time.Time          `json:"responded_at"`
 }
 
 // ActionPage описывает неизменяемую одноразовую страницу действия в стиле telegra.ph.
@@ -56,6 +147,7 @@ type ActionPage struct {
 	ID               string              `json:"id"`
 	IdempotencyKey   string              `json:"idempotency_key,omitempty"`
 	Kind             string              `json:"kind,omitempty"`
+	GateLevel        string              `json:"gate_level,omitempty"`
 	TargetID         string              `json:"target_id,omitempty"`
 	TargetSHA256     string              `json:"target_sha256,omitempty"`
 	TargetRevision   int64               `json:"target_revision,omitempty"`
@@ -93,6 +185,7 @@ type ActionPageFilter struct {
 	RecipientActorID string
 	Status           string
 	Kind             string
+	GateLevel        string
 	TargetID         string
 	Query            string
 	ViewerActorID    string
@@ -103,6 +196,7 @@ type ActionPageFilter struct {
 
 type canonicalActionPageSnapshot struct {
 	Kind             string             `json:"kind,omitempty"`
+	GateLevel        string             `json:"gate_level,omitempty"`
 	TargetID         string             `json:"target_id,omitempty"`
 	TargetSHA256     string             `json:"target_sha256,omitempty"`
 	TargetRevision   int64              `json:"target_revision,omitempty"`
@@ -136,6 +230,10 @@ func (p *ActionPage) Normalize() error {
 	p.Kind = strings.TrimSpace(p.Kind)
 	if p.Kind == "" {
 		p.Kind = ActionPageKindQuestion
+	}
+	p.GateLevel = strings.ToUpper(strings.TrimSpace(p.GateLevel))
+	if p.GateLevel == "" {
+		p.GateLevel = GateLevelL2
 	}
 	p.TargetID = strings.TrimSpace(p.TargetID)
 	p.TargetSHA256 = strings.TrimSpace(p.TargetSHA256)
@@ -208,8 +306,14 @@ func (p ActionPage) ComputeContentSHA256() string {
 		// Сохраняем обратную совместимость канонического SHA для обычных страниц.
 		kind = ""
 	}
+	gate := strings.ToUpper(strings.TrimSpace(p.GateLevel))
+	if gate == GateLevelL2 {
+		// Сохраняем обратную совместимость канонического SHA для дефолтного L2.
+		gate = ""
+	}
 	snap := canonicalActionPageSnapshot{
 		Kind:             kind,
+		GateLevel:        gate,
 		TargetID:         strings.TrimSpace(p.TargetID),
 		TargetSHA256:     strings.TrimSpace(p.TargetSHA256),
 		TargetRevision:   p.TargetRevision,
@@ -246,6 +350,11 @@ func (p ActionPage) Validate() error {
 	}
 	switch strings.TrimSpace(p.Kind) {
 	case "", ActionPageKindCheckpoint, ActionPageKindQuestion, ActionPageKindProposalApprove, ActionPageKindSpecApprove, ActionPageKindSignoff:
+	default:
+		return ErrActionPageInput
+	}
+	switch strings.ToUpper(strings.TrimSpace(p.GateLevel)) {
+	case "", GateLevelL1, GateLevelL2, GateLevelL3:
 	default:
 		return ErrActionPageInput
 	}
@@ -340,6 +449,9 @@ func cloneActionPage(p ActionPage) ActionPage {
 	if p.Response != nil {
 		resp := *p.Response
 		resp.SelectedIDs = append([]string(nil), p.Response.SelectedIDs...)
+		if len(p.Response.Annotations) > 0 {
+			resp.Annotations = append([]ReviewAnnotation(nil), p.Response.Annotations...)
+		}
 		cp.Response = &resp
 	}
 	if p.RespondedAt != nil {

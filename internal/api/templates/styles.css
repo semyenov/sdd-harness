@@ -391,6 +391,13 @@ details.tg-details pre {
   transition: border-color 0.15s ease;
 }
 .tg-mail-item:hover { border-color: var(--muted); }
+.tg-mail-item.gate-l3 { border-color: var(--danger); border-left: 4px solid var(--danger); }
+.tg-pill-danger { background: rgba(220, 38, 38, 0.12); color: var(--danger); border: 1px solid rgba(220, 38, 38, 0.35); font-weight: 600; }
+.tg-quick-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.tg-ann-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.tg-ann-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.tg-ann-grid { display: grid; grid-template-columns: 1fr 110px 110px; gap: 6px; margin-bottom: 6px; }
+.tg-ann-box { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 12px 0; background: var(--surface); }
 .tg-mail-item a.tg-mail-title {
   font-size: 17px;
   font-weight: 650;

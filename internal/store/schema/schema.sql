@@ -213,6 +213,7 @@ CREATE TABLE action_pages (
     capability TEXT NOT NULL DEFAULT '',
     parent_message_id UUID NULL,
     kind TEXT NOT NULL DEFAULT 'question' CHECK (kind IN ('checkpoint', 'question', 'proposal_approve', 'spec_approve', 'signoff')),
+    gate_level TEXT NOT NULL DEFAULT 'L2' CHECK (gate_level IN ('L1', 'L2', 'L3')),
     target_id TEXT NOT NULL DEFAULT '',
     target_sha256 TEXT NOT NULL DEFAULT '',
     target_revision BIGINT NOT NULL DEFAULT 0,
@@ -226,6 +227,7 @@ CREATE TABLE action_pages (
     content_sha256 TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'closed')),
     response_json JSONB NULL,
+    annotations_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     responded_at TIMESTAMPTZ NULL,
     closed_by TEXT NOT NULL DEFAULT '',
@@ -250,6 +252,8 @@ CREATE INDEX idx_action_pages_status_created
 CREATE INDEX idx_action_pages_recipient_status
     ON action_pages (recipient_actor_id, status, created_at DESC)
     WHERE recipient_actor_id <> '';
+CREATE INDEX idx_action_pages_gate_status
+    ON action_pages (gate_level, status, created_at DESC);
 
 CREATE TABLE task_messages (
     id UUID PRIMARY KEY,
@@ -262,7 +266,7 @@ CREATE TABLE task_messages (
     author_session TEXT NOT NULL DEFAULT '',
     recipient_actor_id TEXT NOT NULL DEFAULT '',
     audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
-    kind TEXT NOT NULL CHECK (kind IN ('question', 'reply', 'handoff', 'decision_note')),
+    kind TEXT NOT NULL CHECK (kind IN ('question', 'reply', 'handoff', 'decision_note', 'status_note')),
     requirement_ref TEXT NOT NULL DEFAULT '',
     version_ref TEXT NOT NULL DEFAULT '',
     capability TEXT NOT NULL DEFAULT '',

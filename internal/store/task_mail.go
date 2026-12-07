@@ -24,6 +24,7 @@ const (
 	TaskMessageKindReply        = "reply"
 	TaskMessageKindHandoff      = "handoff"
 	TaskMessageKindDecisionNote = "decision_note"
+	TaskMessageKindStatusNote   = "status_note"
 
 	DefaultAgentMailHourlyQuota = 20
 )
@@ -168,7 +169,7 @@ func (m TaskMessage) Validate() error {
 		return ErrTaskMessageInput
 	}
 	switch m.Kind {
-	case TaskMessageKindQuestion, TaskMessageKindReply, TaskMessageKindHandoff, TaskMessageKindDecisionNote:
+	case TaskMessageKindQuestion, TaskMessageKindReply, TaskMessageKindHandoff, TaskMessageKindDecisionNote, TaskMessageKindStatusNote:
 	default:
 		return ErrTaskMessageInput
 	}

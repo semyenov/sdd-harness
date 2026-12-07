@@ -15,22 +15,32 @@ import (
 type ChatConfirmationInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Body struct {
-		Snapshot  string `json:"snapshot" pattern:"^[0-9a-f]{64}$"`
-		Signature string `json:"signature" minLength:"1" maxLength:"100"`
+		Snapshot    string                   `json:"snapshot" pattern:"^[0-9a-f]{64}$"`
+		Signature   string                   `json:"signature" minLength:"1" maxLength:"100"`
+		Annotations []store.ReviewAnnotation `json:"annotations,omitempty"`
 	}
 }
 
-// The viewer signs the exact UTF-8 snapshot after an explicit native UI action.
-// The domain and task ID prevent the signature being reused for other operations.
+// The viewer signs the exact UTF-8 snapshot (v1) or snapshot + canonical annotations SHA-256 (v2)
+// after an explicit native UI action. The domain and task ID prevent signature reuse.
 func registerChatConfirmation(api huma.API, deps Dependencies) {
 	huma.Register(api, huma.Operation{OperationID: "confirm-team-task-in-chat", Method: http.MethodPost, Path: "/api/v1/tasks/{id}/workflow/decision/confirm"}, func(ctx context.Context, in *ChatConfirmationInput) (*WorkflowReceiptOutput, error) {
 		reviewer := actorFromCtx(ctx)
 		if reviewer.Role != contracts.RoleAdmin || !reviewer.Active {
 			return nil, workflowError(store.ErrWorkflowAuthority)
 		}
+		normAnns, annStatus, annMsg := validateAndScanAnnotations(deps.Scanner, in.Body.Annotations)
+		if annStatus != http.StatusOK {
+			return nil, huma.NewError(annStatus, annMsg)
+		}
 		key, err := base64.StdEncoding.DecodeString(deps.WorkflowReviewerKeys[reviewer.ID])
 		sig, sigErr := base64.StdEncoding.DecodeString(in.Body.Signature)
-		message := "sdd-harness/chat-confirmation/v1\n" + in.ID + "\n" + in.Body.Snapshot
+		var message string
+		if len(normAnns) > 0 {
+			message = "sdd-harness/chat-confirmation/v2\n" + in.ID + "\n" + in.Body.Snapshot + "\n" + store.HashReviewAnnotations(normAnns)
+		} else {
+			message = "sdd-harness/chat-confirmation/v1\n" + in.ID + "\n" + in.Body.Snapshot
+		}
 		if err != nil || sigErr != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, []byte(message), sig) {
 			return nil, workflowError(store.ErrWorkflowAuthority)
 		}
@@ -41,6 +51,9 @@ func registerChatConfirmation(api huma.API, deps Dependencies) {
 		decisionID := "chat/" + in.Body.Snapshot
 		for _, event := range w.Events {
 			if event.DecisionID == decisionID && event.Actor == reviewer.ID {
+				if store.HashReviewAnnotations(event.Annotations) != store.HashReviewAnnotations(normAnns) {
+					return nil, workflowError(store.ErrConflict)
+				}
 				return &WorkflowReceiptOutput{Body: store.WorkflowReceipt{Revision: event.Revision, Digest: event.DecisionDigest}}, nil
 			}
 		}
@@ -55,7 +68,7 @@ func registerChatConfirmation(api huma.API, deps Dependencies) {
 		if d.Reviewer != reviewer.ID {
 			return nil, workflowError(store.ErrWorkflowAuthority)
 		}
-		command := store.WorkflowCommand{Action: d.Action, AssignmentID: d.Assignment, SubmissionID: d.SubmissionID, Version: d.Version, Reason: d.Reason, Expected: w.Revision, DecisionID: decisionID, Key: decisionID}
+		command := store.WorkflowCommand{Action: d.Action, AssignmentID: d.Assignment, SubmissionID: d.SubmissionID, Version: d.Version, Reason: d.Reason, Annotations: normAnns, Expected: w.Revision, DecisionID: decisionID, Key: decisionID}
 		receipt, err := deps.Repo.WriteWorkflow(ctx, in.ID, reviewer.ID, command, true)
 		if err != nil {
 			return nil, workflowError(err)
@@ -67,11 +80,12 @@ func registerChatConfirmation(api huma.API, deps Dependencies) {
 			Revision: receipt.Revision,
 			Summary:  fmt.Sprintf("Workflow decision (%s) recorded for task %s (rev=%d)", d.Action, in.ID, receipt.Revision),
 			Payload: map[string]any{
-				"task_id":     in.ID,
-				"revision":    receipt.Revision,
-				"digest":      receipt.Digest,
-				"action":      d.Action,
-				"decision_id": decisionID,
+				"task_id":           in.ID,
+				"revision":          receipt.Revision,
+				"digest":            receipt.Digest,
+				"action":            d.Action,
+				"decision_id":       decisionID,
+				"annotations_count": len(normAnns),
 			},
 		})
 		return &WorkflowReceiptOutput{Body: receipt}, nil

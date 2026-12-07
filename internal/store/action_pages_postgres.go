@@ -108,13 +108,13 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO action_pages (
-			id, idempotency_key, kind, target_id, target_sha256, target_revision, task_id, created_by,
+			id, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, task_id, created_by,
 			created_by_kind, created_by_agent, created_by_session,
 			recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id,
 			title, subtitle, body_markdown,
 			mode, options_json, sources_json, allow_comment, content_sha256, status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
-		page.ID, page.IdempotencyKey, page.Kind, page.TargetID, page.TargetSHA256, page.TargetRevision, taskID, page.CreatedBy,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
+		page.ID, page.IdempotencyKey, page.Kind, page.GateLevel, page.TargetID, page.TargetSHA256, page.TargetRevision, taskID, page.CreatedBy,
 		page.CreatedByKind, page.CreatedByAgent, page.CreatedBySession,
 		page.RecipientActorID, page.Audience, page.RequirementRef, page.VersionRef, page.Capability, parentMessageID,
 		page.Title, page.Subtitle, page.BodyMarkdown,
@@ -235,6 +235,10 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 		args = append(args, kind)
 		conds = append(conds, fmt.Sprintf("kind = $%d", len(args)))
 	}
+	if gate := strings.ToUpper(strings.TrimSpace(filter.GateLevel)); gate != "" {
+		args = append(args, gate)
+		conds = append(conds, fmt.Sprintf("gate_level = $%d", len(args)))
+	}
 	if targetID := strings.TrimSpace(filter.TargetID); targetID != "" {
 		args = append(args, targetID)
 		conds = append(conds, fmt.Sprintf("target_id = $%d", len(args)))
@@ -331,10 +335,14 @@ func (s *PGStore) RecordActionPageResponseTx(ctx context.Context, id string, exp
 		return ActionPage{}, nil, ErrActionPageInput
 	}
 	resp.Comment = strings.TrimSpace(resp.Comment)
-	if resp.Comment != "" && !p.AllowComment {
+	if (resp.Comment != "" || len(resp.Annotations) > 0) && !p.AllowComment {
 		return ActionPage{}, nil, ErrActionPageInput
 	}
 	clean, err := p.ValidateSelection(resp.SelectedIDs)
+	if err != nil {
+		return ActionPage{}, nil, err
+	}
+	normAnnotations, err := NormalizeReviewAnnotations(resp.Annotations)
 	if err != nil {
 		return ActionPage{}, nil, err
 	}
@@ -343,17 +351,26 @@ func (s *PGStore) RecordActionPageResponseTx(ctx context.Context, id string, exp
 	}
 	resp.ActorID = strings.TrimSpace(resp.ActorID)
 	resp.SelectedIDs = clean
+	resp.Annotations = normAnnotations
 	resp.PageSHA256 = p.ContentSHA256
 
 	respJSON, err := json.Marshal(resp)
 	if err != nil {
 		return ActionPage{}, nil, err
 	}
+	annSlice := normAnnotations
+	if annSlice == nil {
+		annSlice = []ReviewAnnotation{}
+	}
+	annJSON, err := json.Marshal(annSlice)
+	if err != nil {
+		return ActionPage{}, nil, err
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE action_pages
-		SET status = $3, response_json = $4, responded_at = $5
+		SET status = $3, response_json = $4, annotations_json = $5, responded_at = $6
 		WHERE id = $1 AND status = 'open' AND content_sha256 = $2`,
-		parsed.String(), p.ContentSHA256, ActionPageStatusAnswered, respJSON, resp.RespondedAt,
+		parsed.String(), p.ContentSHA256, ActionPageStatusAnswered, respJSON, annJSON, resp.RespondedAt,
 	)
 	if err != nil {
 		return ActionPage{}, nil, err
@@ -409,11 +426,11 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 		UPDATE action_pages
 		SET status = $2, closed_by = $3, close_reason = $4, closed_at = $5
 		WHERE id = $1 AND status = 'open'
-		RETURNING id::text, idempotency_key, kind, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
+		RETURNING id::text, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
 		          created_by_kind, created_by_agent, created_by_session,
 		          recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 		          title, subtitle, body_markdown, mode, options_json, sources_json,
-		          allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at`,
+		          allow_comment, content_sha256, status, response_json, annotations_json, closed_by, close_reason, created_at, responded_at, closed_at`,
 		parsed.String(), ActionPageStatusClosed, actorID, reason, now,
 	)
 	updated, err := scanActionPage(row)
@@ -434,11 +451,11 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 }
 
 const actionPageSelectColumns = `
-	SELECT id::text, idempotency_key, kind, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
+	SELECT id::text, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
 	       created_by_kind, created_by_agent, created_by_session,
 	       recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 	       title, subtitle, body_markdown, mode, options_json, sources_json,
-	       allow_comment, content_sha256, status, response_json, closed_by, close_reason, created_at, responded_at, closed_at
+	       allow_comment, content_sha256, status, response_json, annotations_json, closed_by, close_reason, created_at, responded_at, closed_at
 	FROM action_pages`
 
 type actionPageScanner interface {
@@ -447,17 +464,18 @@ type actionPageScanner interface {
 
 func scanActionPage(row actionPageScanner) (ActionPage, error) {
 	var (
-		p           ActionPage
-		optionsRaw  []byte
-		sourcesRaw  []byte
-		responseRaw []byte
+		p              ActionPage
+		optionsRaw     []byte
+		sourcesRaw     []byte
+		responseRaw    []byte
+		annotationsRaw []byte
 	)
 	err := row.Scan(
-		&p.ID, &p.IdempotencyKey, &p.Kind, &p.TargetID, &p.TargetSHA256, &p.TargetRevision, &p.TaskID, &p.CreatedBy,
+		&p.ID, &p.IdempotencyKey, &p.Kind, &p.GateLevel, &p.TargetID, &p.TargetSHA256, &p.TargetRevision, &p.TaskID, &p.CreatedBy,
 		&p.CreatedByKind, &p.CreatedByAgent, &p.CreatedBySession,
 		&p.RecipientActorID, &p.Audience, &p.RequirementRef, &p.VersionRef, &p.Capability, &p.ParentMessageID,
 		&p.Title, &p.Subtitle, &p.BodyMarkdown, &p.Mode, &optionsRaw, &sourcesRaw,
-		&p.AllowComment, &p.ContentSHA256, &p.Status, &responseRaw, &p.ClosedBy, &p.CloseReason, &p.CreatedAt, &p.RespondedAt, &p.ClosedAt,
+		&p.AllowComment, &p.ContentSHA256, &p.Status, &responseRaw, &annotationsRaw, &p.ClosedBy, &p.CloseReason, &p.CreatedAt, &p.RespondedAt, &p.ClosedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -468,6 +486,9 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 	p.CreatedByKind = contracts.NormalizeExecutorKind(p.CreatedByKind)
 	if p.Kind == "" {
 		p.Kind = ActionPageKindQuestion
+	}
+	if p.GateLevel == "" {
+		p.GateLevel = GateLevelL2
 	}
 	if p.Audience == "" {
 		p.Audience = AudienceTeam
@@ -486,6 +507,12 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 		var resp ActionPageResponse
 		if err := json.Unmarshal(responseRaw, &resp); err != nil {
 			return ActionPage{}, err
+		}
+		if len(resp.Annotations) == 0 && len(annotationsRaw) > 0 {
+			var anns []ReviewAnnotation
+			if err := json.Unmarshal(annotationsRaw, &anns); err == nil && len(anns) > 0 {
+				resp.Annotations = anns
+			}
 		}
 		p.Response = &resp
 	}

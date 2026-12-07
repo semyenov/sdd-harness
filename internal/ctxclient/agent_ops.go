@@ -392,6 +392,7 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		res.Merged = true
 		res.MergedInto = mainBranch
 		res.CompletedStages = append(res.CompletedStages, "merge")
+		notifySiblingsMainAdvanced(ctx, client, mainRoot, absDir, mainBranch, branch)
 	}
 
 	if boundTaskID != "" && client != nil && strings.TrimSpace(client.BaseURL) != "" {

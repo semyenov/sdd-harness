@@ -310,6 +310,7 @@ func openProposalDecisionPage(ctx context.Context, deps Dependencies, actor *sto
 	}
 	page, _, cErr := deps.Repo.CreateActionPage(ctx, store.ActionPage{
 		Kind:             store.ActionPageKindProposalApprove,
+		GateLevel:        store.GateLevelL2,
 		TargetID:         pr.ID,
 		TargetSHA256:     pr.BlobSHA256,
 		TaskID:           strings.TrimSpace(pr.TaskUUID),
@@ -408,6 +409,7 @@ func openSpecDecisionPage(ctx context.Context, deps Dependencies, actor *store.A
 	}
 	page, _, cErr := deps.Repo.CreateActionPage(ctx, store.ActionPage{
 		Kind:             store.ActionPageKindSpecApprove,
+		GateLevel:        store.GateLevelL2,
 		TargetID:         sp.Slug,
 		TargetSHA256:     sp.CurrentSHA256,
 		TargetRevision:   sp.Revision,

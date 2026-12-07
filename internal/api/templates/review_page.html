@@ -22,7 +22,21 @@
     {{end}}
 
     {{if .ClosedReceipt}}
-    <div class="tg-banner" role="status">{{.ClosedReceipt}}</div>
+    <div class="tg-banner" role="status">
+      <div>{{.ClosedReceipt}}</div>
+      {{if .RecordedAnnotations}}
+      <div style="margin-top:8px"><strong>Структурированные замечания ({{len .RecordedAnnotations}}):</strong></div>
+      <ul class="tg-ann-list">
+        {{range .RecordedAnnotations}}
+        <li class="tg-ann-item">
+          {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
+          {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
+          <div>{{.Comment}}</div>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+    </div>
     {{end}}
 
     {{if .ClosedNotice}}
@@ -97,6 +111,17 @@
       <div id="key-reg-box" class="tg-banner warn" style="display:none"></div>
       <div id="sign-error" class="tg-banner error" style="display:none" role="alert"></div>
       <div id="sign-receipt" class="tg-banner" style="display:none" role="status"></div>
+      <details id="ann-box" class="tg-ann-box">
+        <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к решению (опционально)</summary>
+        <div style="margin-top:8px">
+          <div class="tg-ann-grid">
+            <input id="ann-file" class="tg-input" style="margin:0" type="text" placeholder="Файл (например internal/api/server.go)">
+            <input id="ann-lines" class="tg-input" style="margin:0" type="text" placeholder="Строки 10-20">
+            <input id="ann-req" class="tg-input" style="margin:0" type="text" placeholder="Треб. R1">
+          </div>
+          <input id="ann-comment" class="tg-input" style="margin:0" type="text" placeholder="Текст замечания">
+        </div>
+      </details>
       <button id="confirm-btn" class="tg-btn" type="button" disabled>Проверка ключа браузера…</button>
     </section>
     {{end}}
@@ -185,13 +210,39 @@
         }
       })();
 
+      async function sha256Hex(text) {
+        const digest = await crypto.subtle.digest("SHA-256", utf8.encode(text));
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
+      }
+
       btn.addEventListener("click", async () => {
         if (!activePrivateKey) return;
-        btn.disabled = true;
         errBox.style.display = "none";
+        const annFile = (document.getElementById("ann-file")?.value || "").trim();
+        const annLines = (document.getElementById("ann-lines")?.value || "").trim();
+        const annReq = (document.getElementById("ann-req")?.value || "").trim();
+        const annComment = (document.getElementById("ann-comment")?.value || "").trim();
+        if (!annComment && (annFile || annLines || annReq)) {
+          errBox.textContent = "Заполните текст замечания или очистите поля файла/строк/требования.";
+          errBox.style.display = "block";
+          return;
+        }
+        btn.disabled = true;
         try {
-          const message = utf8.encode(["sdd-harness/chat-confirmation/v1", taskID, snapshot].join("\n"));
-          const sig = await crypto.subtle.sign("Ed25519", activePrivateKey, message);
+          const payload = { snapshot };
+          let signText = ["sdd-harness/chat-confirmation/v1", taskID, snapshot].join("\n");
+          if (annComment) {
+            const annObj = {};
+            if (annFile) annObj.file_path = annFile;
+            if (annLines) annObj.line_range = annLines;
+            if (annReq) annObj.requirement_ref = annReq;
+            annObj.comment = annComment;
+            payload.annotations = [annObj];
+            const annSHA = await sha256Hex(JSON.stringify(payload.annotations));
+            signText = ["sdd-harness/chat-confirmation/v2", taskID, snapshot, annSHA].join("\n");
+          }
+          const sig = await crypto.subtle.sign("Ed25519", activePrivateKey, utf8.encode(signText));
+          payload.signature = asBase64(sig);
           const res = await fetch("/api/v1/tasks/" + encodeURIComponent(taskID) + "/workflow/decision/confirm", {
             method: "POST",
             credentials: "same-origin",
@@ -199,13 +250,15 @@
               "Content-Type": "application/json",
               "X-CSRF-Token": csrfToken,
             },
-            body: JSON.stringify({ snapshot, signature: asBase64(sig) }),
+            body: JSON.stringify(payload),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             throw new Error(data.detail || "Не удалось записать решение.");
           }
           btn.style.display = "none";
+          const annBox = document.getElementById("ann-box");
+          if (annBox) annBox.style.display = "none";
           receiptBox.textContent = "Решение записано. Ревизия " + data.revision + ". Можно вернуться в чат.";
           receiptBox.style.display = "block";
         } catch (e) {

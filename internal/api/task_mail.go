@@ -40,15 +40,21 @@ type InboxItem struct {
 	AuthorAgent      string    `json:"author_agent,omitempty"`
 	RecipientActorID string    `json:"recipient_actor_id,omitempty"`
 	Audience         string    `json:"audience"`
-	Kind             string    `json:"kind,omitempty"`
-	RequirementRef   string    `json:"requirement_ref,omitempty"`
-	VersionRef       string    `json:"version_ref,omitempty"`
-	LatestVersion    string    `json:"latest_version,omitempty"`
-	StaleVersion     bool      `json:"stale_version,omitempty"`
-	MessageCount     int       `json:"message_count,omitempty"`
-	Status           string    `json:"status"`
-	ResponseSummary  string    `json:"response_summary,omitempty"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	Kind             string                   `json:"kind,omitempty"`
+	GateLevel        string                   `json:"gate_level,omitempty"`
+	RequirementRef   string                   `json:"requirement_ref,omitempty"`
+	VersionRef       string                   `json:"version_ref,omitempty"`
+	LatestVersion    string                   `json:"latest_version,omitempty"`
+	StaleVersion     bool                     `json:"stale_version,omitempty"`
+	MessageCount     int                      `json:"message_count,omitempty"`
+	Status           string                   `json:"status"`
+	ResponseSummary  string                   `json:"response_summary,omitempty"`
+	UpdatedAt        time.Time                `json:"updated_at"`
+	// Внутренние метаданные для SSR 1-клик ответа L1 в /inbox (не сериализуются в JSON API).
+	PageSHA256  string                   `json:"-"`
+	PageMode    string                   `json:"-"`
+	PageOptions []store.ActionPageOption `json:"-"`
+	PageKind    string                   `json:"-"`
 }
 
 type PostTaskMessageInput struct {
@@ -58,7 +64,7 @@ type PostTaskMessageInput struct {
 		IdempotencyKey   string `json:"idempotency_key,omitempty" maxLength:"128"`
 		RecipientActorID string `json:"recipient_actor_id,omitempty"`
 		Audience         string `json:"audience,omitempty" enum:",team,restricted"`
-		Kind             string `json:"kind,omitempty" enum:",question,reply,handoff"`
+		Kind             string `json:"kind,omitempty" enum:",question,reply,handoff,status_note"`
 		RequirementRef   string `json:"requirement_ref,omitempty" maxLength:"64"`
 		VersionRef       string `json:"version_ref,omitempty" maxLength:"64"`
 		Capability       string `json:"capability,omitempty" maxLength:"128"`
@@ -91,6 +97,7 @@ type ListTaskMessagesOutput struct {
 
 type GetInboxInput struct {
 	Scope  string `query:"scope"` // mine (default), waiting, all
+	Gate   string `query:"gate"`  // L3, L2, L1, L0
 	TaskID string `query:"task_id"`
 	Q      string `query:"q"`
 	Limit  int    `query:"limit"`
@@ -617,7 +624,8 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 			return nil, huma.Error401Unauthorized("unauthorized")
 		}
 		scope := normalizeInboxScope(in.Scope)
-		items, err := buildUnifiedInbox(ctx, deps.Repo, actor, scope, strings.TrimSpace(in.TaskID), strings.TrimSpace(in.Q), in.Limit)
+		gate := normalizeGateFilter(in.Gate)
+		items, err := buildUnifiedInbox(ctx, deps.Repo, actor, scope, gate, strings.TrimSpace(in.TaskID), strings.TrimSpace(in.Q), in.Limit)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("build inbox failed")
 		}
@@ -688,7 +696,59 @@ func normalizeInboxScope(raw string) string {
 	}
 }
 
-func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.Actor, scope, filterTaskID, query string, limit int) ([]InboxItem, error) {
+func normalizeGateFilter(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case store.GateLevelL0:
+		return store.GateLevelL0
+	case store.GateLevelL1:
+		return store.GateLevelL1
+	case store.GateLevelL2:
+		return store.GateLevelL2
+	case store.GateLevelL3:
+		return store.GateLevelL3
+	default:
+		return ""
+	}
+}
+
+func gateLevelLabel(gate string) string {
+	switch strings.ToUpper(strings.TrimSpace(gate)) {
+	case store.GateLevelL3:
+		return "L3 · Эскалация"
+	case store.GateLevelL2:
+		return "L2 · Чекпоинт"
+	case store.GateLevelL1:
+		return "L1 · Уточнение"
+	case store.GateLevelL0:
+		return "L0 · Инфо"
+	default:
+		return ""
+	}
+}
+
+func gatePriorityRank(gate string) int {
+	switch strings.ToUpper(strings.TrimSpace(gate)) {
+	case store.GateLevelL3:
+		return 3
+	case store.GateLevelL2:
+		return 2
+	case store.GateLevelL1:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func isInboxStatusOpen(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case store.ActionPageStatusOpen, "pending", "active":
+		return true
+	default:
+		return false
+	}
+}
+
+func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.Actor, scope, gateFilter, filterTaskID, query string, limit int) ([]InboxItem, error) {
 	if actor == nil || !actor.Active {
 		return []InboxItem{}, nil
 	}
@@ -775,119 +835,135 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	var items []InboxItem
 
 	// 2. Страницы действий /p/{id}: ACL и поиск выполняются на уровне SQL/store ДО LIMIT.
-	pageStatus := store.ActionPageStatusOpen
-	if scope == "all" {
-		pageStatus = ""
-	}
-	pages, err := repo.ListActionPages(ctx, store.ActionPageFilter{
-		TaskID:        filterTaskID,
-		Status:        pageStatus,
-		Query:         query,
-		ViewerActorID: actor.ID,
-		ViewerIsAdmin: isAdmin,
-		EnforceACL:    true,
-		Limit:         200,
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range pages {
-		if p.Kind == store.ActionPageKindProposalApprove || p.Kind == store.ActionPageKindSpecApprove {
-			if !matchesDecisionPageInboxScope(scope, actor.ID, isAdmin, p.CreatedBy) {
+	gateFilter = normalizeGateFilter(gateFilter)
+	if gateFilter != store.GateLevelL0 {
+		pageStatus := store.ActionPageStatusOpen
+		if scope == "all" {
+			pageStatus = ""
+		}
+		pages, err := repo.ListActionPages(ctx, store.ActionPageFilter{
+			TaskID:        filterTaskID,
+			Status:        pageStatus,
+			GateLevel:     gateFilter,
+			Query:         query,
+			ViewerActorID: actor.ID,
+			ViewerIsAdmin: isAdmin,
+			EnforceACL:    true,
+			Limit:         200,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range pages {
+			if p.Kind == store.ActionPageKindProposalApprove || p.Kind == store.ActionPageKindSpecApprove {
+				if !matchesDecisionPageInboxScope(scope, actor.ID, isAdmin, p.CreatedBy) {
+					continue
+				}
+			} else if !matchesInboxScope(scope, actor.ID, p.CreatedBy, p.RecipientActorID) {
 				continue
 			}
-		} else if !matchesInboxScope(scope, actor.ID, p.CreatedBy, p.RecipientActorID) {
-			continue
-		}
-		task := getTask(p.TaskID)
-		latestVer := latestWorkflowVersion(getWorkflow(p.TaskID))
-		aud := p.Audience
-		if aud == "" {
-			aud = store.AudienceTeam
-		}
-		updatedAt := p.CreatedAt
-		respSummary := ""
-		if p.Status == store.ActionPageStatusAnswered && p.Response != nil {
-			if !p.Response.RespondedAt.IsZero() {
-				updatedAt = p.Response.RespondedAt
+			task := getTask(p.TaskID)
+			latestVer := latestWorkflowVersion(getWorkflow(p.TaskID))
+			aud := p.Audience
+			if aud == "" {
+				aud = store.AudienceTeam
 			}
-			respSummary = formatActionPageResponseSummary(p)
-		} else if p.Status == store.ActionPageStatusClosed {
-			if p.ClosedAt != nil && !p.ClosedAt.IsZero() {
-				updatedAt = *p.ClosedAt
+			updatedAt := p.CreatedAt
+			respSummary := ""
+			if p.Status == store.ActionPageStatusAnswered && p.Response != nil {
+				if !p.Response.RespondedAt.IsZero() {
+					updatedAt = p.Response.RespondedAt
+				}
+				respSummary = formatActionPageResponseSummary(p)
+			} else if p.Status == store.ActionPageStatusClosed {
+				if p.ClosedAt != nil && !p.ClosedAt.IsZero() {
+					updatedAt = *p.ClosedAt
+				}
+				respSummary = formatActionPageClosedSummary(p)
 			}
-			respSummary = formatActionPageClosedSummary(p)
+			kind := p.Kind
+			if kind == "" || kind == store.ActionPageKindQuestion {
+				kind = p.Mode
+			}
+			gateLvl := p.GateLevel
+			if gateLvl == "" {
+				gateLvl = store.GateLevelL2
+			}
+			items = append(items, InboxItem{
+				ItemType:         "action_page",
+				ID:               p.ID,
+				TaskID:           p.TaskID,
+				TaskLabel:        taskDisplayLabel(task),
+				Title:            p.Title,
+				Subtitle:         p.Subtitle,
+				URLPath:          "/p/" + p.ID,
+				AuthorActorID:    p.CreatedBy,
+				AuthorKind:       p.CreatedByKind,
+				AuthorAgent:      p.CreatedByAgent,
+				RecipientActorID: p.RecipientActorID,
+				Audience:         aud,
+				Kind:             kind,
+				GateLevel:        gateLvl,
+				RequirementRef:   p.RequirementRef,
+				VersionRef:       p.VersionRef,
+				LatestVersion:    latestVer,
+				StaleVersion:     isStaleVersionRef(p.VersionRef, latestVer),
+				Status:           p.Status,
+				ResponseSummary:  respSummary,
+				UpdatedAt:        updatedAt,
+				PageSHA256:       p.ContentSHA256,
+				PageMode:         p.Mode,
+				PageOptions:      p.Options,
+				PageKind:         p.Kind,
+			})
 		}
-		kind := p.Kind
-		if kind == "" || kind == store.ActionPageKindQuestion {
-			kind = p.Mode
-		}
-		items = append(items, InboxItem{
-			ItemType:         "action_page",
-			ID:               p.ID,
-			TaskID:           p.TaskID,
-			TaskLabel:        taskDisplayLabel(task),
-			Title:            p.Title,
-			Subtitle:         p.Subtitle,
-			URLPath:          "/p/" + p.ID,
-			AuthorActorID:    p.CreatedBy,
-			AuthorKind:       p.CreatedByKind,
-			AuthorAgent:      p.CreatedByAgent,
-			RecipientActorID: p.RecipientActorID,
-			Audience:         aud,
-			Kind:             kind,
-			RequirementRef:   p.RequirementRef,
-			VersionRef:       p.VersionRef,
-			LatestVersion:    latestVer,
-			StaleVersion:     isStaleVersionRef(p.VersionRef, latestVer),
-			Status:           p.Status,
-			ResponseSummary:  respSummary,
-			UpdatedAt:        updatedAt,
-		})
 	}
 
 	// 3. Ожидающие формальные решения /r/{task_id} (из пакетного wfCache, без N+1).
-	for i := range tasks {
-		t := tasks[i]
-		wf := wfCache[t.ID]
-		if wf.Pending == nil {
-			continue
+	if gateFilter == "" || gateFilter == store.GateLevelL2 {
+		for i := range tasks {
+			t := tasks[i]
+			wf := wfCache[t.ID]
+			if wf.Pending == nil {
+				continue
+			}
+			if !matchesInboxScope(scope, actor.ID, t.CreatedBy, wf.Pending.Reviewer) {
+				continue
+			}
+			title := fmt.Sprintf("Согласование (%s): %s", wf.Pending.Action, t.Title)
+			if qLower != "" &&
+				!strings.Contains(strings.ToLower(title), qLower) &&
+				!strings.Contains(strings.ToLower(wf.Pending.Reason), qLower) &&
+				!strings.Contains(strings.ToLower(t.TicketKey), qLower) &&
+				!strings.Contains(strings.ToLower(t.Title), qLower) {
+				continue
+			}
+			reviewPath := "/r/" + t.ID
+			if preview, err := decisionBody(t.ID, wf); err == nil {
+				reviewPath += "?snapshot=" + store.HashBytes([]byte(preview))
+			}
+			latestVer := latestWorkflowVersion(wf)
+			items = append(items, InboxItem{
+				ItemType:         "review",
+				ID:               t.ID,
+				TaskID:           t.ID,
+				TaskLabel:        taskDisplayLabel(&t),
+				Title:            title,
+				Subtitle:         wf.Pending.Reason,
+				URLPath:          reviewPath,
+				AuthorActorID:    t.CreatedBy,
+				AuthorKind:       contracts.ExecutorHuman,
+				RecipientActorID: wf.Pending.Reviewer,
+				Audience:         store.AudienceTeam,
+				Kind:             wf.Pending.Action,
+				GateLevel:        store.GateLevelL2,
+				VersionRef:       wf.Pending.Version,
+				LatestVersion:    latestVer,
+				StaleVersion:     isStaleVersionRef(wf.Pending.Version, latestVer),
+				Status:           "pending",
+				UpdatedAt:        t.UpdatedAt,
+			})
 		}
-		if !matchesInboxScope(scope, actor.ID, t.CreatedBy, wf.Pending.Reviewer) {
-			continue
-		}
-		title := fmt.Sprintf("Согласование (%s): %s", wf.Pending.Action, t.Title)
-		if qLower != "" &&
-			!strings.Contains(strings.ToLower(title), qLower) &&
-			!strings.Contains(strings.ToLower(wf.Pending.Reason), qLower) &&
-			!strings.Contains(strings.ToLower(t.TicketKey), qLower) &&
-			!strings.Contains(strings.ToLower(t.Title), qLower) {
-			continue
-		}
-		reviewPath := "/r/" + t.ID
-		if preview, err := decisionBody(t.ID, wf); err == nil {
-			reviewPath += "?snapshot=" + store.HashBytes([]byte(preview))
-		}
-		latestVer := latestWorkflowVersion(wf)
-		items = append(items, InboxItem{
-			ItemType:         "review",
-			ID:               t.ID,
-			TaskID:           t.ID,
-			TaskLabel:        taskDisplayLabel(&t),
-			Title:            title,
-			Subtitle:         wf.Pending.Reason,
-			URLPath:          reviewPath,
-			AuthorActorID:    t.CreatedBy,
-			AuthorKind:       contracts.ExecutorHuman,
-			RecipientActorID: wf.Pending.Reviewer,
-			Audience:         store.AudienceTeam,
-			Kind:             wf.Pending.Action,
-			VersionRef:       wf.Pending.Version,
-			LatestVersion:    latestVer,
-			StaleVersion:     isStaleVersionRef(wf.Pending.Version, latestVer),
-			Status:           "pending",
-			UpdatedAt:        t.UpdatedAt,
-		})
 	}
 
 	// 4. Активные треды task_messages: ACL и поиск q выполняются на уровне SQL/store ДО LIMIT.
@@ -962,16 +1038,25 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		}
 		fullLatest, _ := selectNewest(scopeMsgs)
 		repliedParents := make(map[string]bool, len(scopeMsgs))
+		var nonStatusMsgs []store.TaskMessage
 		for _, m := range scopeMsgs {
-			if m.ParentID != "" {
-				repliedParents[m.ParentID] = true
+			if m.Kind != store.TaskMessageKindStatusNote && m.Kind != store.TaskMessageKindDecisionNote {
+				nonStatusMsgs = append(nonStatusMsgs, m)
+				if m.ParentID != "" {
+					repliedParents[m.ParentID] = true
+				}
 			}
 		}
+		nonStatusLatest, hasNonStatus := selectNewest(nonStatusMsgs)
 
 		// Выбираем самую свежую реплику, непосредственно совпавшую с q в тексте/метаданных сообщения.
 		var textMatchedMsgs []store.TaskMessage
 		if qLower != "" {
 			for _, m := range agg.msgs {
+				if (scope == "mine" || scope == "waiting") && gateFilter != store.GateLevelL0 &&
+					(m.Kind == store.TaskMessageKindStatusNote || m.Kind == store.TaskMessageKindDecisionNote) {
+					continue
+				}
 				if taskMessageMatchesText(m, qLower) {
 					textMatchedMsgs = append(textMatchedMsgs, m)
 				}
@@ -980,31 +1065,50 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		newestTextMatch, hasTextMatch := selectNewest(textMatchedMsgs)
 
 		anchor := fullLatest
+		if hasNonStatus && gateFilter != store.GateLevelL0 &&
+			(fullLatest.Kind == store.TaskMessageKindStatusNote || fullLatest.Kind == store.TaskMessageKindDecisionNote) {
+			anchor = nonStatusLatest
+		}
 		if hasTextMatch {
 			anchor = newestTextMatch
 		}
 		switch scope {
 		case "mine":
-			var mineCandidates []store.TaskMessage
-			for _, m := range scopeMsgs {
-				if m.Kind == store.TaskMessageKindDecisionNote {
+			if gateFilter == store.GateLevelL0 {
+				var l0Candidates []store.TaskMessage
+				for _, m := range scopeMsgs {
+					if m.Kind == store.TaskMessageKindStatusNote || m.Kind == store.TaskMessageKindDecisionNote {
+						l0Candidates = append(l0Candidates, m)
+					}
+				}
+				if len(l0Candidates) == 0 {
 					continue
 				}
-				if m.RecipientActorID == actor.ID {
-					if m.ID == fullLatest.ID || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) && !repliedParents[m.ID]) {
+				if !hasTextMatch {
+					anchor, _ = selectNewest(l0Candidates)
+				}
+			} else {
+				var mineCandidates []store.TaskMessage
+				for _, m := range scopeMsgs {
+					if m.Kind == store.TaskMessageKindDecisionNote || m.Kind == store.TaskMessageKindStatusNote {
+						continue
+					}
+					if m.RecipientActorID == actor.ID {
+						if (hasNonStatus && m.ID == nonStatusLatest.ID) || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) && !repliedParents[m.ID]) {
+							mineCandidates = append(mineCandidates, m)
+						}
+					} else if m.RecipientActorID == "" && m.AuthorActorID != actor.ID &&
+						(m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) &&
+						!repliedParents[m.ID] {
 						mineCandidates = append(mineCandidates, m)
 					}
 				}
-			}
-			if fullLatest.RecipientActorID == "" && fullLatest.AuthorActorID != actor.ID &&
-				(fullLatest.Kind == store.TaskMessageKindQuestion || fullLatest.Kind == store.TaskMessageKindHandoff) {
-				mineCandidates = append(mineCandidates, fullLatest)
-			}
-			if len(mineCandidates) == 0 {
-				continue
-			}
-			if !hasTextMatch {
-				anchor, _ = selectNewest(mineCandidates)
+				if len(mineCandidates) == 0 {
+					continue
+				}
+				if !hasTextMatch {
+					anchor, _ = selectNewest(mineCandidates)
+				}
 			}
 		case "waiting":
 			var waitCandidates []store.TaskMessage
@@ -1032,9 +1136,16 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		if title == "" {
 			title = "Тред " + shortSHA(agg.taskID)
 		}
-		updatedAt := fullLatest.CreatedAt
+		updatedAt := anchor.CreatedAt
 		if updatedAt.IsZero() {
-			updatedAt = anchor.CreatedAt
+			updatedAt = fullLatest.CreatedAt
+		}
+		threadGate := store.GateLevelL1
+		if anchor.Kind == store.TaskMessageKindStatusNote || anchor.Kind == store.TaskMessageKindDecisionNote {
+			threadGate = store.GateLevelL0
+		}
+		if gateFilter != "" && threadGate != gateFilter {
+			continue
 		}
 		items = append(items, InboxItem{
 			ItemType:         "thread",
@@ -1050,6 +1161,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			RecipientActorID: anchor.RecipientActorID,
 			Audience:         anchor.Audience,
 			Kind:             anchor.Kind,
+			GateLevel:        threadGate,
 			RequirementRef:   anchor.RequirementRef,
 			VersionRef:       anchor.VersionRef,
 			LatestVersion:    latestVer,
@@ -1061,6 +1173,18 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	}
 
 	sort.Slice(items, func(i, j int) bool {
+		openI := isInboxStatusOpen(items[i].Status)
+		openJ := isInboxStatusOpen(items[j].Status)
+		if openI != openJ {
+			return openI
+		}
+		if openI {
+			rankI := gatePriorityRank(items[i].GateLevel)
+			rankJ := gatePriorityRank(items[j].GateLevel)
+			if rankI != rankJ {
+				return rankI > rankJ
+			}
+		}
 		if !items[i].UpdatedAt.Equal(items[j].UpdatedAt) {
 			return items[i].UpdatedAt.After(items[j].UpdatedAt)
 		}

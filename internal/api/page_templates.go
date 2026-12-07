@@ -109,49 +109,60 @@ type actionPageOptionView struct {
 	Style       string
 }
 
+type reviewAnnotationView struct {
+	FilePath       string
+	LineRange      string
+	RequirementRef string
+	Comment        string
+}
+
 type actionPageView struct {
-	ID               string
-	Title            string
-	Subtitle         string
-	CreatedBy        string
-	CreatedByName    string
-	CreatedByBadge   string
-	RecipientActorID string
-	RecipientName    string
-	AudienceLabel    string
-	IsRestricted     bool
-	RefLabel         string
-	VersionRef       string
-	LatestVersion    string
-	StaleVersion     bool
-	InboxPath        string
-	ThreadPath       string
-	ReviewPath       string
-	ParentSummary    string
-	ParentPath       string
-	CreatedAt        string
-	TaskLabel        string
-	BodyHTML         template.HTML
-	Mode             string
-	Options          []actionPageOptionView
-	Sources          []actionPageSourceView
-	AllowComment     bool
-	ContentSHA256    string
-	ShortSHA         string
-	Status           string
-	CSRFToken        string
-	CanRespond       bool
-	ReadOnlyReason   string
-	SelectedLabels   []string
-	ResponseActor    string
-	ResponseComment  string
-	ResponseTime     string
-	ResponseSHA      string
-	ClosedBy         string
-	ClosedByName     string
-	CloseReason      string
-	ClosedAt         string
-	ErrorMessage     string
+	ID                  string
+	Title               string
+	Subtitle            string
+	GateLevel           string
+	GateLabel           string
+	IsL3                bool
+	CreatedBy           string
+	CreatedByName       string
+	CreatedByBadge      string
+	RecipientActorID    string
+	RecipientName       string
+	AudienceLabel       string
+	IsRestricted        bool
+	RefLabel            string
+	VersionRef          string
+	LatestVersion       string
+	StaleVersion        bool
+	InboxPath           string
+	ThreadPath          string
+	ReviewPath          string
+	ParentSummary       string
+	ParentPath          string
+	CreatedAt           string
+	TaskLabel           string
+	BodyHTML            template.HTML
+	Mode                string
+	Options             []actionPageOptionView
+	Sources             []actionPageSourceView
+	AllowComment        bool
+	ContentSHA256       string
+	ShortSHA            string
+	Status              string
+	CSRFToken           string
+	CanRespond          bool
+	ReadOnlyReason      string
+	SelectedLabels      []string
+	ResponseActor       string
+	ResponseComment     string
+	ResponseAnnotations []reviewAnnotationView
+	ResponseTime        string
+	ResponseSHA         string
+	ClosedBy            string
+	ClosedByName        string
+	CloseReason         string
+	ClosedAt            string
+	ErrorMessage        string
 }
 
 type reviewReqDiffView struct {
@@ -189,9 +200,10 @@ type reviewPageView struct {
 	ReviewerPublicKey  string
 	CanSign            bool
 	CSRFToken          string
-	ClosedReceipt      string
-	ClosedNotice       string
-	ErrorMessage       string
+	ClosedReceipt       string
+	ClosedNotice        string
+	RecordedAnnotations []reviewAnnotationView
+	ErrorMessage        string
 	Requirements       []reviewReqDiffView
 	Questions          []reviewQuestionView
 	Sources            []reviewSourceView
@@ -211,11 +223,18 @@ type reviewPageView struct {
 }
 
 type inboxItemView struct {
+	ID               string
 	TypeLabel        string
 	ItemType         string
+	GateLevel        string
+	GateLabel        string
+	IsL3             bool
 	StatusLabel      string
 	IsAnswered       bool
 	IsClosed         bool
+	CanQuickRespond  bool
+	PageSHA256       string
+	QuickOptions     []actionPageOptionView
 	ResponseSummary  string
 	TaskLabel        string
 	Title            string
@@ -257,13 +276,20 @@ type inboxPageView struct {
 	CSRFToken        string
 	ActiveAgents     []activeAgentLeaseView
 	Scope            string
+	Gate             string
 	Query            string
 	HasQuery         bool
 	FilterTaskID     string
 	FilterTaskLabel  string
+	CurrentURL       string
 	MineURL          string
 	WaitingURL       string
 	AllURL           string
+	GateAllURL       string
+	GateL3URL        string
+	GateL2URL        string
+	GateL1URL        string
+	GateL0URL        string
 	ClearSearchURL   string
 	ClearTaskURL     string
 	EmptyTitle       string
@@ -274,28 +300,32 @@ type inboxPageView struct {
 }
 
 type threadTaskPageView struct {
-	ID              string
-	Title           string
-	Subtitle        string
-	Path            string
-	CreatedByName   string
-	CreatedByBadge  string
-	RecipientName   string
-	AudienceLabel   string
-	IsRestricted    bool
-	RefLabel        string
-	VersionRef      string
-	LatestVersion   string
-	StaleVersion    bool
-	StatusLabel     string
-	IsAnswered      bool
-	IsClosed        bool
-	OpenByDefault   bool
-	BodyHTML        template.HTML
-	ResponseSummary string
-	ResponseComment string
-	ResponseTime    string
-	CreatedAt       string
+	ID                  string
+	Title               string
+	Subtitle            string
+	GateLevel           string
+	GateLabel           string
+	IsL3                bool
+	Path                string
+	CreatedByName       string
+	CreatedByBadge      string
+	RecipientName       string
+	AudienceLabel       string
+	IsRestricted        bool
+	RefLabel            string
+	VersionRef          string
+	LatestVersion       string
+	StaleVersion        bool
+	StatusLabel         string
+	IsAnswered          bool
+	IsClosed            bool
+	OpenByDefault       bool
+	BodyHTML            template.HTML
+	ResponseSummary     string
+	ResponseComment     string
+	ResponseAnnotations []reviewAnnotationView
+	ResponseTime        string
+	CreatedAt           string
 }
 
 type threadRecipientOptionView struct {

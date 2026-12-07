@@ -55,8 +55,17 @@
       <a class="tg-tab {{if eq .Scope "all"}}active{{end}}" href="{{.AllURL}}">Вся почта</a>
     </nav>
 
+    <nav class="tg-tabs" aria-label="Фильтр по уровню гейта" style="margin-top:-6px">
+      <a class="tg-tab {{if eq .Gate ""}}active{{end}}" href="{{.GateAllURL}}">Все уровни</a>
+      <a class="tg-tab {{if eq .Gate "L3"}}active{{end}}" href="{{.GateL3URL}}">L3 · Эскалация</a>
+      <a class="tg-tab {{if eq .Gate "L2"}}active{{end}}" href="{{.GateL2URL}}">L2 · Чекпоинт</a>
+      <a class="tg-tab {{if eq .Gate "L1"}}active{{end}}" href="{{.GateL1URL}}">L1 · Уточнение</a>
+      <a class="tg-tab {{if eq .Gate "L0"}}active{{end}}" href="{{.GateL0URL}}">L0 · Инфо</a>
+    </nav>
+
     <form class="tg-search-bar" method="GET" action="/inbox" role="search">
       <input type="hidden" name="scope" value="{{.Scope}}">
+      {{if .Gate}}<input type="hidden" name="gate" value="{{.Gate}}">{{end}}
       {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
       <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск по теме, задаче или тексту реплик">
       <button class="tg-btn secondary" type="submit">Найти</button>
@@ -79,9 +88,10 @@
     {{else}}
     <ul class="tg-mail-list">
       {{range .Items}}
-      <li class="tg-mail-item">
+      <li class="tg-mail-item{{if .IsL3}} gate-l3{{end}}">
         <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
         <div class="tg-mail-meta" style="margin-bottom:6px">
+          {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
           <span class="tg-pill tg-pill-accent">{{.TypeLabel}}</span>
           {{if .StatusLabel}}<span class="tg-pill {{if .IsAnswered}}tg-answered{{end}}">{{.StatusLabel}}</span>{{end}}
           {{if .TaskLabel}}<span class="tg-pill">{{.TaskLabel}}</span>{{end}}
@@ -91,6 +101,16 @@
           {{if .MessageCount}}<span>Реплик: {{.MessageCount}}</span>{{end}}
         </div>
         {{if .Subtitle}}<div style="font-size:14px;color:var(--muted);margin-bottom:6px;overflow-wrap:anywhere">{{.Subtitle}}</div>{{end}}
+        {{if .CanQuickRespond}}
+        <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond">
+          <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+          <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
+          <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
+          {{range .QuickOptions}}
+          <button class="tg-btn {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}" style="padding:4px 10px;font-size:12.5px">{{.Label}}</button>
+          {{end}}
+        </form>
+        {{end}}
         {{if .ResponseSummary}}<div style="font-size:13.5px;color:{{if .IsClosed}}var(--muted){{else}}var(--ok-text){{end}};margin-bottom:6px">{{.ResponseSummary}}</div>{{end}}
         <div class="tg-mail-meta">
           {{if .AuthorName}}<span>От: {{.AuthorName}}</span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}

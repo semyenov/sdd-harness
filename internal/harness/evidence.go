@@ -28,7 +28,16 @@ func CaptureFileEvidence(worktreeRoot, targetPath string) (*FileEvidence, error)
 	}
 	absPath := filepath.Join(worktreeRoot, rel)
 
-	f, err := os.OpenFile(absPath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	// Предпроверка Lstat до OpenFile исключает блокировку на именованных каналах (FIFO) и симлинках.
+	linfo, err := os.Lstat(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("lstat evidence target: %w", err)
+	}
+	if !linfo.Mode().IsRegular() {
+		return nil, fmt.Errorf("not a regular file: %s", rel)
+	}
+
+	f, err := os.OpenFile(absPath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open with O_NOFOLLOW: %w", err)
 	}

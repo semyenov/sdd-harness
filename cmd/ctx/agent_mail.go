@@ -19,7 +19,7 @@ import (
 )
 
 type AgentMailCmd struct {
-	Send   AgentMailSendCmd   `cmd:"" help:"Отправить вопрос или handoff в асинхронный тред задачи"`
+	Send   AgentMailSendCmd   `cmd:"" aliases:"post" help:"Отправить вопрос, handoff или L0 status_note в асинхронный тред задачи"`
 	Reply  AgentMailReplyCmd  `cmd:"" help:"Ответить в тред задачи со ссылкой на родительскую реплику"`
 	Inbox  AgentMailInboxCmd  `cmd:"" help:"Показать единый список входящих (вопросы, ревью, треды)"`
 	Thread AgentMailThreadCmd `cmd:"" help:"Прочитать тред переписки задачи с метками версий и untrusted_content"`
@@ -31,7 +31,7 @@ type AgentMailSendCmd struct {
 	Dir        string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	To         string `help:"ID адресата (если пусто и задан --capability, резолвится через MAINTAINERS)"`
 	Capability string `help:"Имя capability OpenSpec для маршрутизации адресата"`
-	Kind       string `default:"question" enum:"question,handoff,reply" help:"Тип сообщения: question, handoff или reply"`
+	Kind       string `default:"question" enum:"question,handoff,reply,status_note" help:"Тип сообщения: question, handoff, reply или status_note (L0 FYI)"`
 	Ref        string `help:"Идентификатор требования (например R3)"`
 	Version    string `help:"Версия спецификации/задачи (например v1)"`
 	Parent     string `help:"UUID родительского сообщения"`
@@ -123,6 +123,7 @@ func postTaskMailAndPrint(cli *CLI, dir, taskID string, payload map[string]any) 
 
 type AgentMailInboxCmd struct {
 	Scope  string `default:"mine" enum:"mine,waiting,all" help:"Раздел: mine, waiting или all"`
+	Gate   string `help:"Фильтр по уровню гейта: L3, L2, L1 или L0"`
 	TaskID string `name:"task-id" help:"Фильтр по UUID задачи"`
 	Limit  int    `default:"50" help:"Максимальное число записей"`
 }
@@ -131,6 +132,12 @@ func (c *AgentMailInboxCmd) Run(cli *CLI) error {
 	client := cli.client()
 	q := url.Values{}
 	q.Set("scope", strings.TrimSpace(c.Scope))
+	if gate := strings.ToUpper(strings.TrimSpace(c.Gate)); gate != "" {
+		if gate != store.GateLevelL0 && gate != store.GateLevelL1 && gate != store.GateLevelL2 && gate != store.GateLevelL3 {
+			return fmt.Errorf("некорректный --gate %q: допустимы L0, L1, L2 или L3", c.Gate)
+		}
+		q.Set("gate", gate)
+	}
 	if tid := strings.TrimSpace(c.TaskID); tid != "" {
 		parsed, err := uuid.Parse(tid)
 		if err != nil {
@@ -160,6 +167,7 @@ func (c *AgentMailInboxCmd) Run(cli *CLI) error {
 			RecipientActorID string    `json:"recipient_actor_id,omitempty"`
 			Audience         string    `json:"audience"`
 			Kind             string    `json:"kind,omitempty"`
+			GateLevel        string    `json:"gate_level,omitempty"`
 			RequirementRef   string    `json:"requirement_ref,omitempty"`
 			VersionRef       string    `json:"version_ref,omitempty"`
 			LatestVersion    string    `json:"latest_version,omitempty"`
@@ -189,6 +197,7 @@ func (c *AgentMailInboxCmd) Run(cli *CLI) error {
 			"recipient_actor_id": it.RecipientActorID,
 			"audience":           it.Audience,
 			"kind":               it.Kind,
+			"gate_level":         it.GateLevel,
 			"requirement_ref":    it.RequirementRef,
 			"version_ref":        it.VersionRef,
 			"latest_version":     it.LatestVersion,
@@ -313,6 +322,9 @@ func (c *AgentMailWaitCmd) Run(cli *CLI) error {
 	findReply := func(env taskThreadEnvelope, seen map[string]bool) *taskThreadMsgItem {
 		for i := range env.Messages {
 			m := env.Messages[i]
+			if m.Kind == store.TaskMessageKindStatusNote {
+				continue
+			}
 			if parentID != "" {
 				if m.ParentID == parentID {
 					return &env.Messages[i]
