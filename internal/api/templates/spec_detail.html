@@ -16,10 +16,9 @@
           <a href="/specs" class="tg-back-link">&larr; Все спецификации</a>
           <span class="tg-sep">·</span>
           <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span>
-          <span class="tg-sep">·</span>
-          <span>rev {{.Revision}}</span>
         </div>
         <h1 class="tg-title">{{.Title}}</h1>
+        {{tocMobile .TOC}}
         {{if .BodyHTML}}
         <div class="tg-body">{{.BodyHTML}}</div>
         {{else}}
@@ -53,16 +52,7 @@
           </div>
         </section>
 
-        {{if .TOC}}
-        <nav class="tg-aside-card" aria-label="Оглавление">
-          <h2 class="tg-aside-title">Оглавление</h2>
-          <ul class="tg-toc">
-            {{range .TOC}}
-            <li class="tg-toc-l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
-            {{end}}
-          </ul>
-        </nav>
-        {{end}}
+        {{tocDesktop .TOC}}
       </aside>
     </div>
   </main>

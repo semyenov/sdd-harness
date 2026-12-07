@@ -19,8 +19,6 @@
             <span class="tg-dot {{if .ErrorMessage}}tg-dot-danger{{else if .ClosedReceipt}}tg-dot-ok{{else if .CanSign}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
             {{.StatusBadge}}
           </span>
-          {{if .Revision}}<span class="tg-sep">·</span><span>Ревизия {{.Revision}}</span>{{end}}
-          {{if .ReviewerName}}<span class="tg-sep">·</span><span>Принимающий: {{.ReviewerName}}</span>{{end}}
         </div>
         <h1 class="tg-title">{{.Title}}</h1>
         {{if .Description}}<p class="tg-subtitle">{{.Description}}</p>{{end}}
@@ -58,10 +56,20 @@
           {{if .Requirements}}
           <ul class="tg-req-list">
             {{range .Requirements}}
-            <li class="tg-req-item">
-              <div class="tg-req-key">{{.Key}} · {{.Status}}{{if .Editorial}} · редакторская правка{{end}}</div>
+            <li class="tg-req-item{{if .StatusKind}} tg-req-{{.StatusKind}}{{end}}">
+              <div class="tg-req-key">
+                <span>{{.Key}}</span>
+                <span class="tg-pill {{if eq .StatusKind "added"}}tg-pill-ok{{else if eq .StatusKind "removed"}}tg-pill-danger{{else if eq .StatusKind "changed"}}tg-pill-warn{{end}}">{{.Status}}</span>
+                {{if .Editorial}}<span class="tg-pill">редакторская правка</span>{{end}}
+              </div>
+              {{if .Prev}}
+              <div class="tg-req-diff">
+                <div class="tg-req-diff-prev"><span class="tg-req-diff-label">Было</span><div>{{.Prev}}</div></div>
+                <div class="tg-req-diff-curr"><span class="tg-req-diff-label">Стало</span><div>{{.Text}}</div></div>
+              </div>
+              {{else}}
               <div>{{.Text}}</div>
-              {{if .Prev}}<div style="margin-top:6px;font-size:13px;color:var(--muted)">Ранее: {{.Prev}}</div>{{end}}
+              {{end}}
             </li>
             {{end}}
           </ul>
@@ -121,16 +129,24 @@
           <div id="sign-receipt" class="tg-banner" style="display:none" role="status"></div>
           <details id="ann-box" class="tg-ann-box">
             <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к решению (опционально)</summary>
-            <div style="margin-top:8px">
-              <div class="tg-ann-grid">
-                <input id="ann-file" class="tg-input" style="margin:0" type="text" placeholder="Файл (например internal/api/server.go)">
-                <input id="ann-lines" class="tg-input" style="margin:0" type="text" placeholder="Строки 10-20">
-                <input id="ann-req" class="tg-input" style="margin:0" type="text" placeholder="Треб. R1">
+            <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
+              <div class="tg-ann-row">
+                <div class="tg-ann-grid">
+                  <input class="tg-input" style="margin:0" type="text" data-ann-field="file_path" placeholder="Файл (например internal/api/server.go)">
+                  <input class="tg-input" style="margin:0" type="text" data-ann-field="line_range" placeholder="Строки 10-20">
+                  <input class="tg-input" style="margin:0" type="text" data-ann-field="requirement_ref" placeholder="Треб. R1">
+                </div>
+                <div class="tg-ann-row-actions">
+                  <input class="tg-input" style="margin:0" type="text" data-ann-field="comment" placeholder="Текст замечания">
+                  <button type="button" class="tg-btn secondary tg-ann-remove" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+                </div>
               </div>
-              <input id="ann-comment" class="tg-input" style="margin:0" type="text" placeholder="Текст замечания">
+            </div>
+            <div class="tg-ann-actions">
+              <button type="button" class="tg-btn secondary tg-ann-add" data-ann-add>+ Добавить замечание</button>
             </div>
           </details>
-          <button id="confirm-btn" class="tg-btn" type="button" disabled>Проверка ключа браузера…</button>
+          <button id="confirm-btn" class="tg-btn" type="button" disabled>Проверка ключа браузера...</button>
         </section>
         {{end}}
 
@@ -159,6 +175,7 @@
             {{if .ReviewerName}}<div class="tg-kv-row"><dt>Принимающий</dt><dd>{{.ReviewerName}}</dd></div>{{end}}
             {{if .VersionSHA}}<div class="tg-kv-row"><dt>Версия</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.VersionSHA}}" title="Нажмите, чтобы скопировать версию">{{.VersionSHA}}</button></dd></div>{{end}}
             {{if and .Snapshot (not .ErrorMessage)}}<div class="tg-kv-row"><dt>Снимок</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать полный SHA-256 снимка">{{slice .Snapshot 0 12}}</button></dd></div>{{end}}
+            {{if .CanSign}}<div class="tg-kv-row" id="browser-key-row" style="display:none"><dt>Ключ браузера</dt><dd><button type="button" id="browser-key-copy" class="tg-copyable" data-copy-text="" title="Нажмите, чтобы скопировать открытый ключ Ed25519"></button></dd></div>{{end}}
           </dl>
           <div class="tg-aside-actions">
             {{if .CanSign}}<a class="tg-aside-link primary" href="#sign-section"><span>Подписать решение</span><span>&darr;</span></a>{{end}}
@@ -225,9 +242,28 @@
         try {
           const pair = await reviewerKey(actorID);
           const pub = asBase64(await crypto.subtle.exportKey("raw", pair.publicKey));
+          const keyRow = document.getElementById("browser-key-row");
+          const keyCopyBtn = document.getElementById("browser-key-copy");
+          if (keyCopyBtn) {
+            keyCopyBtn.setAttribute("data-copy-text", pub);
+            keyCopyBtn.textContent = pub.length > 12 ? pub.slice(0, 12) + "..." : pub;
+          }
+          if (keyRow) {
+            keyRow.style.display = "";
+          }
           if (pub !== expectedPub) {
             btn.style.display = "none";
-            regBox.textContent = "Для первого подтверждения администратор должен привязать открытый ключ этого браузера к учетной записи " + actorID + ". Открытый ключ: " + pub;
+            regBox.textContent = "";
+            const msgSpan = document.createElement("span");
+            msgSpan.textContent = "Для первого подтверждения администратор должен привязать открытый ключ этого браузера к учетной записи " + actorID + ". Открытый ключ: ";
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "tg-copyable";
+            copyBtn.setAttribute("data-copy-text", pub);
+            copyBtn.title = "Нажмите, чтобы скопировать открытый ключ Ed25519";
+            copyBtn.textContent = pub;
+            regBox.appendChild(msgSpan);
+            regBox.appendChild(copyBtn);
             regBox.style.display = "block";
             return;
           }
@@ -249,26 +285,34 @@
       btn.addEventListener("click", async () => {
         if (!activePrivateKey) return;
         errBox.style.display = "none";
-        const annFile = (document.getElementById("ann-file")?.value || "").trim();
-        const annLines = (document.getElementById("ann-lines")?.value || "").trim();
-        const annReq = (document.getElementById("ann-req")?.value || "").trim();
-        const annComment = (document.getElementById("ann-comment")?.value || "").trim();
-        if (!annComment && (annFile || annLines || annReq)) {
-          errBox.textContent = "Заполните текст замечания или очистите поля файла/строк/требования.";
-          errBox.style.display = "block";
-          return;
+        const annRows = Array.from(document.querySelectorAll("#ann-box .tg-ann-row"));
+        const annotations = [];
+        for (const row of annRows) {
+          const annFile = (row.querySelector('[data-ann-field="file_path"]')?.value || "").trim();
+          const annLines = (row.querySelector('[data-ann-field="line_range"]')?.value || "").trim();
+          const annReq = (row.querySelector('[data-ann-field="requirement_ref"]')?.value || "").trim();
+          const annComment = (row.querySelector('[data-ann-field="comment"]')?.value || "").trim();
+          if (!annFile && !annLines && !annReq && !annComment) {
+            continue;
+          }
+          if (!annComment) {
+            errBox.textContent = "Заполните текст замечания или очистите поля файла/строк/требования.";
+            errBox.style.display = "block";
+            return;
+          }
+          const annObj = {};
+          if (annFile) annObj.file_path = annFile;
+          if (annLines) annObj.line_range = annLines;
+          if (annReq) annObj.requirement_ref = annReq;
+          annObj.comment = annComment;
+          annotations.push(annObj);
         }
         btn.disabled = true;
         try {
           const payload = { snapshot };
           let signText = ["sdd-harness/chat-confirmation/v1", taskID, snapshot].join("\n");
-          if (annComment) {
-            const annObj = {};
-            if (annFile) annObj.file_path = annFile;
-            if (annLines) annObj.line_range = annLines;
-            if (annReq) annObj.requirement_ref = annReq;
-            annObj.comment = annComment;
-            payload.annotations = [annObj];
+          if (annotations.length > 0) {
+            payload.annotations = annotations;
             const annSHA = await sha256Hex(JSON.stringify(payload.annotations));
             signText = ["sdd-harness/chat-confirmation/v2", taskID, snapshot, annSHA].join("\n");
           }

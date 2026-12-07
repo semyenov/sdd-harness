@@ -2,6 +2,12 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -892,6 +898,759 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 	}
 	if !strings.Contains(htmlSpecial, `data-copy-url="`+escapedPath+`"`) {
 		t.Fatalf("GET %s missing path-escaped data-copy-url=%q", escapedPath, escapedPath)
+	}
+}
+
+func extractHTMLChunk(t *testing.T, html, startMarker, endMarker string) string {
+	t.Helper()
+	start := strings.Index(html, startMarker)
+	if start < 0 {
+		t.Fatalf("marker %q not found in HTML", startMarker)
+	}
+	rest := html[start:]
+	end := strings.Index(rest, endMarker)
+	if end < 0 {
+		t.Fatalf("end marker %q not found after %q", endMarker, startMarker)
+	}
+	return rest[:end+len(endMarker)]
+}
+
+func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "dev-1",
+		Name:      "Dev Agent",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("dev1-tok"),
+		Active:    true,
+	})
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "admin-1",
+		Name:      "Lead Reviewer",
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken("admin-tok"),
+		Active:    true,
+	})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Kicker Dedup Task",
+		TicketKey:       "SDD-201",
+		CreatedBy:       "dev-1",
+		AssigneeActorID: "dev-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-1",
+		Expected: 0,
+		Action:   "draft",
+		Spec: &store.WorkflowVersion{
+			Requirements: map[string]string{"R1": "Первое требование"},
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "req-1",
+		Expected: wf.Revision,
+		Action:   "request",
+		Decision: &store.WorkflowDecision{
+			Key:      "req-1",
+			Reviewer: "admin-1",
+			Action:   "approve",
+			Version:  wf.Draft,
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	body, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.HashBytes([]byte(body))
+
+	page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-1",
+		CreatedByKind:    "agent",
+		CreatedByAgent:   "agy",
+		RecipientActorID: "admin-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		RequirementRef:   "R1",
+		VersionRef:       "v2",
+		Title:            "L2 Gate Question",
+		BodyMarkdown:     "Need review.",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	createEditorialSpec(t, ctx, repo, "kicker-spec", "Kicker Spec", "## Section\nBody.")
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+
+	// 1. /p/{id}: компактный .tg-kicker и полные метаданные в .tg-aside.
+	code, hdr, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /p/%s bad response code=%d csp=%q cc=%q", page.ID, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+	}
+	pageKicker := extractHTMLChunk(t, htmlPage, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Почта`, `Ожидает решения`, `L2`} {
+		if !strings.Contains(pageKicker, want) {
+			t.Fatalf("/p kicker missing %q: %s", want, pageKicker)
+		}
+	}
+	for _, forbid := range []string{"SDD-201", "R1", "Автор:", "Кому:", "Тред задачи", "Формальное согласование (/r)"} {
+		if strings.Contains(pageKicker, forbid) {
+			t.Fatalf("/p kicker must not duplicate %q: %s", forbid, pageKicker)
+		}
+	}
+	pageAside := extractHTMLChunk(t, htmlPage, `<aside class="tg-aside"`, `</aside>`)
+	for _, want := range []string{"SDD-201", "R1", "<dt>Автор</dt>", "Dev Agent", "Агент · agy", "<dt>Кому</dt>", "Lead Reviewer", "<dt>Создано</dt>", "<dt>Доступ</dt>", "Тред задачи", "Согласование /r"} {
+		if !strings.Contains(pageAside, want) {
+			t.Fatalf("/p aside missing %q", want)
+		}
+	}
+
+	// 2. /t/{id}: компактный .tg-kicker и Версия + Доступ в .tg-aside.
+	code, hdr, htmlThread := editorialGetHTML(t, ts, "/t/"+task.ID, adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /t/%s bad response code=%d", task.ID, code)
+	}
+	threadKicker := extractHTMLChunk(t, htmlThread, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Все задачи`, `SDD-201`} {
+		if !strings.Contains(threadKicker, want) {
+			t.Fatalf("/t kicker missing %q: %s", want, threadKicker)
+		}
+	}
+	for _, forbid := range []string{"Версия:", "Видно команде"} {
+		if strings.Contains(threadKicker, forbid) {
+			t.Fatalf("/t kicker must not duplicate %q: %s", forbid, threadKicker)
+		}
+	}
+	threadAside := extractHTMLChunk(t, htmlThread, `<aside class="tg-aside"`, `</aside>`)
+	for _, want := range []string{"<dt>Версия</dt>", "<dt>Доступ</dt>", "Видно команде"} {
+		if !strings.Contains(threadAside, want) {
+			t.Fatalf("/t aside missing %q", want)
+		}
+	}
+
+	// 3. /r/{id}: компактный .tg-kicker без Ревизия и Принимающий; оба поля в .tg-aside.
+	code, hdr, htmlReview := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /r/%s bad response code=%d", task.ID, code)
+	}
+	reviewKicker := extractHTMLChunk(t, htmlReview, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Почта`, `Согласование`} {
+		if !strings.Contains(reviewKicker, want) {
+			t.Fatalf("/r kicker missing %q: %s", want, reviewKicker)
+		}
+	}
+	for _, forbid := range []string{"Ревизия", "Принимающий:"} {
+		if strings.Contains(reviewKicker, forbid) {
+			t.Fatalf("/r kicker must not duplicate %q: %s", forbid, reviewKicker)
+		}
+	}
+	reviewAside := extractHTMLChunk(t, htmlReview, `<aside class="tg-aside"`, `</aside>`)
+	for _, want := range []string{"<dt>Ревизия</dt>", "<dt>Принимающий</dt>", "Lead Reviewer"} {
+		if !strings.Contains(reviewAside, want) {
+			t.Fatalf("/r aside missing %q", want)
+		}
+	}
+
+	// 4. /s/{slug}: компактный .tg-kicker без rev; Ревизия сохранена в .tg-aside.
+	code, hdr, htmlSpec := editorialGetHTML(t, ts, "/s/kicker-spec", adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /s/kicker-spec bad response code=%d", code)
+	}
+	specKicker := extractHTMLChunk(t, htmlSpec, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Все спецификации`} {
+		if !strings.Contains(specKicker, want) {
+			t.Fatalf("/s kicker missing %q: %s", want, specKicker)
+		}
+	}
+	if strings.Contains(specKicker, "rev ") {
+		t.Fatalf("/s kicker must not duplicate rev: %s", specKicker)
+	}
+	specAside := extractHTMLChunk(t, htmlSpec, `<aside class="tg-aside"`, `</aside>`)
+	if !strings.Contains(specAside, "<dt>Ревизия</dt><dd>rev ") {
+		t.Fatalf("/s aside missing revision row")
+	}
+}
+
+func TestEditorialMobileTOCAndScrollspy(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	createEditorialSpec(t, ctx, repo, "mobile-toc-spec", "Mobile TOC Spec", "# Overview\n\n## Architecture\nBody.\n\n### Auth Flow\nDetails.")
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:       "Mobile TOC Task",
+		TicketKey:   "SDD-202",
+		Description: "## Scope\nDetails.\n\n### Risks\nNotes.",
+		CreatedBy:   "admin-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "admin-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Mobile TOC Action Page",
+		BodyMarkdown: "## Context\nText.\n\n### Decision\nPick one.",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Option A"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	for _, tc := range []struct {
+		path    string
+		wantH2  string
+		wantH3  string
+		noTitle string
+	}{
+		{path: "/s/mobile-toc-spec", wantH2: "Architecture", wantH3: "Auth Flow", noTitle: "Overview"},
+		{path: "/p/" + page.ID, wantH2: "Context", wantH3: "Decision"},
+		{path: "/t/" + task.ID, wantH2: "Scope", wantH3: "Risks"},
+	} {
+		code, _, html := editorialGetHTML(t, ts, tc.path, adminCookies)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", tc.path, code)
+		}
+		mobileTOC := extractHTMLChunk(t, html, `<details class="tg-toc-mobile">`, `</details>`)
+		if strings.Contains(mobileTOC, `<details class="tg-toc-mobile" open`) {
+			t.Fatalf("GET %s mobile TOC must be collapsed by default", tc.path)
+		}
+		for _, want := range []string{`Оглавление (2)`, `class="tg-toc-mobile-list"`, tc.wantH2, tc.wantH3} {
+			if !strings.Contains(mobileTOC, want) {
+				t.Fatalf("GET %s mobile TOC missing %q", tc.path, want)
+			}
+		}
+		desktopTOC := extractHTMLChunk(t, html, `<nav class="tg-aside-card tg-toc-desktop" aria-label="Оглавление">`, `</nav>`)
+		for _, want := range []string{`class="tg-toc"`, tc.wantH2, tc.wantH3} {
+			if !strings.Contains(desktopTOC, want) {
+				t.Fatalf("GET %s desktop TOC missing %q", tc.path, want)
+			}
+		}
+		if tc.noTitle != "" {
+			if strings.Contains(mobileTOC, tc.noTitle) || strings.Contains(desktopTOC, tc.noTitle) {
+				t.Fatalf("GET %s TOC must exclude h1 %q", tc.path, tc.noTitle)
+			}
+		}
+	}
+
+	for _, wantJS := range []string{"initTocScrollspy", "IntersectionObserver", "is-active", "aria-current", "location", "htmx:afterSwap", "htmx:historyRestore", "details.tg-toc-mobile"} {
+		if !strings.Contains(uiEnhanceJS, wantJS) {
+			t.Fatalf("ui_enhance.js missing scrollspy logic %q", wantJS)
+		}
+	}
+	for _, wantCSS := range []string{".tg-toc-mobile", ".tg-toc-desktop", "@media (max-width: 1039px)", ".tg-toc a.is-active"} {
+		if !strings.Contains(telegraphBaseCSS, wantCSS) {
+			t.Fatalf("styles.css missing TOC style %q", wantCSS)
+		}
+	}
+}
+
+func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev", Role: contracts.RoleMember, TokenHash: store.HashToken("dev-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Diff Review Task", TicketKey: "SDD-203", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// v1: R1 + R2, затем утверждаем v1.
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-v1",
+		Expected: 0,
+		Action:   "draft",
+		Spec: &store.WorkflowVersion{
+			Requirements: map[string]string{
+				"R1": "Старое требование R1",
+				"R2": "Удаляемое требование R2",
+			},
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "admin-1", store.WorkflowCommand{
+		Key:      "approve-v1",
+		Expected: wf.Revision,
+		Action:   "approve",
+		Version:  wf.Draft,
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// v2: R1 изменено, R2 удалено, R3 добавлено.
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-v2",
+		Expected: wf.Revision,
+		Action:   "draft",
+		Spec: &store.WorkflowVersion{
+			Requirements: map[string]string{
+				"R1": "Новое требование R1",
+				"R3": "Добавленное требование R3",
+			},
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "req-v2",
+		Expected: wf.Revision,
+		Action:   "request",
+		Decision: &store.WorkflowDecision{Key: "req-v2", Reviewer: "admin-1", Action: "approve", Version: wf.Draft},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	bodyV2, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapV2 := store.HashBytes([]byte(bodyV2))
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{
+		Repo:                 repo,
+		Scanner:              scanner,
+		WorkflowReviewerKeys: map[string]string{"admin-1": pubB64},
+	})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	code, _, html := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapV2, adminCookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /r/%s status=%d", task.ID, code)
+	}
+
+	// Проверяем копируемый ключ браузера без innerHTML в скрипте согласования.
+	reviewScript := extractHTMLChunk(t, html, `const expectedPub =`, `</script>`)
+	for _, want := range []string{
+		`id="browser-key-row"`,
+		`id="browser-key-copy" class="tg-copyable"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GET /r missing key copy markup %q", want)
+		}
+	}
+	for _, want := range []string{
+		`createElement("button")`,
+		`copyBtn.className = "tg-copyable"`,
+		`setAttribute("data-copy-text", pub)`,
+		`sdd-reviewer-keys`,
+	} {
+		if !strings.Contains(reviewScript, want) {
+			t.Fatalf("GET /r review script missing %q", want)
+		}
+	}
+	if strings.Contains(reviewScript, "innerHTML") {
+		t.Fatalf("GET /r review script must not use innerHTML")
+	}
+
+	// Проверяем структурированный diff требований вместо плоского "Ранее:".
+	for _, want := range []string{
+		`tg-req-changed`,
+		`tg-req-removed`,
+		`tg-req-added`,
+		`class="tg-req-diff"`,
+		`class="tg-req-diff-prev"`,
+		`>Было</span>`,
+		`Старое требование R1`,
+		`class="tg-req-diff-curr"`,
+		`>Стало</span>`,
+		`Новое требование R1`,
+		`Удаляемое требование R2`,
+		`Добавленное требование R3`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GET /r missing diff markup %q", want)
+		}
+	}
+	if strings.Contains(html, "Ранее:") {
+		t.Fatalf("GET /r must not render legacy flat 'Ранее:' line")
+	}
+	for _, wantCSS := range []string{".tg-req-diff", ".tg-req-diff-prev", ".tg-req-diff-curr", ".tg-req-added", ".tg-req-removed", ".tg-req-changed"} {
+		if !strings.Contains(telegraphBaseCSS, wantCSS) {
+			t.Fatalf("styles.css missing requirement diff style %q", wantCSS)
+		}
+	}
+}
+
+func TestEditorialThreadComposerDraftAndNoInlineScript(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Composer Draft Task", TicketKey: "SDD-204", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	devCookie, devCSRF := loginCookieSession(t, ts.URL, "dev1-tok")
+	code, _, html := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{devCookie})
+	if code != http.StatusOK {
+		t.Fatalf("GET /t/%s status=%d", task.ID, code)
+	}
+
+	replyBox := extractHTMLChunk(t, html, `<section class="tg-section" id="reply-box">`, `</section>`)
+	if strings.Contains(strings.ToLower(replyBox), "<script") {
+		t.Fatalf("#reply-box must not contain inline <script>")
+	}
+	for _, want := range []string{
+		`data-thread-composer`,
+		`data-task-id="` + task.ID + `"`,
+		`data-current-actor="dev-1"`,
+	} {
+		if !strings.Contains(replyBox, want) {
+			t.Fatalf("#reply-box missing %q", want)
+		}
+	}
+
+	for _, wantJS := range []string{
+		"initThreadComposer",
+		"sdd_thread_draft_v1:",
+		"sessionStorage",
+		".tg-quote-btn[data-parent]",
+		"#reply-delivery-hint",
+		"htmx:afterSwap",
+		"htmx:historyRestore",
+	} {
+		if !strings.Contains(uiEnhanceJS, wantJS) {
+			t.Fatalf("ui_enhance.js missing composer logic %q", wantJS)
+		}
+	}
+	for _, forbidJS := range []string{"_csrf", "sdd_session"} {
+		if strings.Contains(uiEnhanceJS, forbidJS) {
+			t.Fatalf("ui_enhance.js must not reference %q", forbidJS)
+		}
+	}
+
+	// Проверяем no-JS отправку POST /t/{id}/reply -> 303 See Other.
+	form := url.Values{
+		"_csrf":         {devCSRF},
+		"body_markdown": {"Ответ без JavaScript"},
+		"kind":          {"reply"},
+	}
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(devCookie)
+	noRedirectClient := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := noRedirectClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /t/%s/reply status=%d want 303", task.ID, resp.StatusCode)
+	}
+	_, _, updatedHTML := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{devCookie})
+	if !strings.Contains(updatedHTML, "Ответ без JavaScript") {
+		t.Fatalf("reply posted without JS did not appear in thread")
+	}
+}
+
+func TestEditorialMultipleReviewAnnotations(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{
+		Repo:                 repo,
+		Scanner:              scanner,
+		WorkflowReviewerKeys: map[string]string{"admin-1": pubB64},
+	})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Multi Annotations Task", TicketKey: "SDD-205", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageSingle, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Multi-Annotation Single Page",
+		BodyMarkdown: "Review both files.",
+		Mode:         store.ActionPageModeSingle,
+		AllowComment: true,
+		Options:      []store.ActionPageOption{{ID: "changes", Label: "Нужны правки"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageConfirm, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Single-Row No-JS Confirm Page",
+		BodyMarkdown: "Confirm with one note.",
+		Mode:         store.ActionPageModeConfirm,
+		AllowComment: true,
+		Options:      []store.ActionPageOption{{ID: "ok", Label: "Ок"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
+	noRedirectClient := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	// 1. /p/{id}: разметка data-ann-rows / .tg-ann-row / data-ann-add / data-ann-remove.
+	code, _, htmlSingle := editorialGetHTML(t, ts, "/p/"+pageSingle.ID, []*http.Cookie{adminCookie})
+	if code != http.StatusOK {
+		t.Fatalf("GET /p/%s status=%d", pageSingle.ID, code)
+	}
+	for _, want := range []string{`data-ann-rows`, `data-ann-max="50"`, `class="tg-ann-row"`, `data-ann-add`, `data-ann-remove`, `name="annotation_file_path"`, `name="annotation_comment"`} {
+		if !strings.Contains(htmlSingle, want) {
+			t.Fatalf("GET /p/%s missing %q", pageSingle.ID, want)
+		}
+	}
+
+	// 2. Fail-closed: секрет в замечании блокируется.
+	secretForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageSingle.ContentSHA256},
+		"option_id":                  {"changes"},
+		"annotation_file_path":       {"internal/api/server.go"},
+		"annotation_line_range":      {"1-5"},
+		"annotation_requirement_ref": {"R1"},
+		"annotation_comment":         {"token ghp_1234567890abcdefghijklmnopqrstuvwx1234"},
+	}
+	reqSec, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageSingle.ID+"/respond", strings.NewReader(secretForm.Encode()))
+	reqSec.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSec.AddCookie(adminCookie)
+	respSec, err := noRedirectClient.Do(reqSec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respSec.Body.Close()
+	if respSec.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on secret in annotation, got %d", respSec.StatusCode)
+	}
+
+	// 3. Отправка двух структурированных замечаний на /p/{id}/respond.
+	multiForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageSingle.ContentSHA256},
+		"option_id":                  {"changes"},
+		"annotation_file_path":       {"internal/api/review_page.go", "internal/api/templates/thread.html"},
+		"annotation_line_range":      {"10-20", "45-60"},
+		"annotation_requirement_ref": {"R1", "R2"},
+		"annotation_comment":         {"Первое замечание к diff", "Второе замечание к композеру"},
+	}
+	reqMulti, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageSingle.ID+"/respond", strings.NewReader(multiForm.Encode()))
+	reqMulti.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqMulti.AddCookie(adminCookie)
+	respMulti, err := noRedirectClient.Do(reqMulti)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respMulti.Body.Close()
+	if respMulti.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /p/%s/respond status=%d want 303", pageSingle.ID, respMulti.StatusCode)
+	}
+	storedPage, err := repo.GetActionPage(ctx, pageSingle.ID)
+	if err != nil || storedPage.Response == nil || len(storedPage.Response.Annotations) != 2 {
+		t.Fatalf("expected 2 stored annotations on action page, got %+v err=%v", storedPage.Response, err)
+	}
+	_, _, receiptPageHTML := editorialGetHTML(t, ts, "/p/"+pageSingle.ID, []*http.Cookie{adminCookie})
+	_, _, threadHTML := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{adminCookie})
+	for _, want := range []string{"Первое замечание к diff", "Второе замечание к композеру"} {
+		if !strings.Contains(receiptPageHTML, want) {
+			t.Fatalf("/p receipt missing annotation %q", want)
+		}
+		if !strings.Contains(threadHTML, want) {
+			t.Fatalf("/t thread missing annotation %q", want)
+		}
+	}
+
+	// 4. Graceful degradation без JS: отправка одной базовой строки на confirm-странице.
+	singleRowForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageConfirm.ContentSHA256},
+		"option_id":                  {"ok"},
+		"annotation_file_path":       {"internal/api/page_templates.go"},
+		"annotation_line_range":      {"1-10"},
+		"annotation_requirement_ref": {"R3"},
+		"annotation_comment":         {"Базовое замечание без JS"},
+	}
+	reqOne, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageConfirm.ID+"/respond", strings.NewReader(singleRowForm.Encode()))
+	reqOne.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqOne.AddCookie(adminCookie)
+	respOne, err := noRedirectClient.Do(reqOne)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respOne.Body.Close()
+	if respOne.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /p/%s/respond status=%d want 303", pageConfirm.ID, respOne.StatusCode)
+	}
+
+	// 5. /r/{id}: разметка #ann-box + подпись v2 для массива из 2 замечаний.
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-ann",
+		Expected: 0,
+		Action:   "draft",
+		Spec:     &store.WorkflowVersion{Requirements: map[string]string{"R1": "Требование для замечаний"}},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "req-ann",
+		Expected: wf.Revision,
+		Action:   "request",
+		Decision: &store.WorkflowDecision{Key: "req-ann", Reviewer: "admin-1", Action: "approve", Version: wf.Draft},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	body, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.HashBytes([]byte(body))
+
+	codeR, _, htmlR := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
+	if codeR != http.StatusOK {
+		t.Fatalf("GET /r/%s status=%d", task.ID, codeR)
+	}
+	for _, want := range []string{
+		`id="ann-box"`,
+		`data-ann-rows`,
+		`class="tg-ann-row"`,
+		`data-ann-field="file_path"`,
+		`data-ann-field="line_range"`,
+		`data-ann-field="requirement_ref"`,
+		`data-ann-field="comment"`,
+		`data-ann-add`,
+		`data-ann-remove`,
+		`#ann-box .tg-ann-row`,
+		`sdd-harness/chat-confirmation/v2`,
+	} {
+		if !strings.Contains(htmlR, want) {
+			t.Fatalf("GET /r/%s missing %q", task.ID, want)
+		}
+	}
+
+	anns := []store.ReviewAnnotation{
+		{FilePath: "internal/api/review_page.go", LineRange: "20-30", RequirementRef: "R1", Comment: "Замечание 1 при подписи v2"},
+		{FilePath: "internal/api/templates/review_page.html", LineRange: "50-65", RequirementRef: "R1", Comment: "Замечание 2 при подписи v2"},
+	}
+	annJSON, err := json.Marshal(anns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	annSum := sha256.Sum256(annJSON)
+	annSHA := hex.EncodeToString(annSum[:])
+	signText := strings.Join([]string{"sdd-harness/chat-confirmation/v2", task.ID, snapshot, annSHA}, "\n")
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(signText)))
+
+	confirmPayload, err := json.Marshal(map[string]any{
+		"snapshot":    snapshot,
+		"signature":   sig,
+		"annotations": anns,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqConf, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/tasks/"+task.ID+"/workflow/decision/confirm", strings.NewReader(string(confirmPayload)))
+	reqConf.Header.Set("Content-Type", "application/json")
+	reqConf.Header.Set("X-CSRF-Token", adminCSRF)
+	reqConf.AddCookie(adminCookie)
+	respConf, err := http.DefaultClient.Do(reqConf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawConf, _ := io.ReadAll(respConf.Body)
+	respConf.Body.Close()
+	if respConf.StatusCode != http.StatusOK {
+		t.Fatalf("confirm with 2 annotations failed status=%d body=%s", respConf.StatusCode, string(rawConf))
+	}
+
+	_, _, closedReviewHTML := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
+	for _, want := range []string{"Замечание 1 при подписи v2", "Замечание 2 при подписи v2"} {
+		if !strings.Contains(closedReviewHTML, want) {
+			t.Fatalf("closed /r receipt missing %q", want)
+		}
 	}
 }
 
