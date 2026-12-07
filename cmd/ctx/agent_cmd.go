@@ -61,6 +61,8 @@ func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
 type AgentStartCmd struct {
 	Slug    string `arg:"" help:"Название или slug фичи (например, team-web-ui)"`
 	Why     string `help:"Краткое описание проблемы или задачи"`
+	Ticket  string `help:"Необязательный ключ тикета (например SDD-9) для привязки задачи проекта"`
+	Project string `help:"Необязательный ключ проекта (по умолчанию имя каталога репозитория)"`
 	BaseRef string `default:"HEAD" help:"Базовый коммит или ветка"`
 	Dir     string `help:"Родительский каталог для связанных worktree"`
 	Repo    string `default:"." help:"Путь к git-репозиторию"`
@@ -73,6 +75,8 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 		Repo:      c.Repo,
 		Name:      c.Slug,
 		Why:       c.Why,
+		Ticket:    c.Ticket,
+		Project:   c.Project,
 		BaseRef:   c.BaseRef,
 		ParentDir: cfg.WorktreeParentDir,
 		Actor:     c.Actor,
@@ -82,6 +86,9 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Worktree: %s (%s, phase=spec)\n", res.WorktreeDir, res.Branch)
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
+	if res.TaskID != "" {
+		fmt.Fprintf(cli.stdout(), "TaskID:   %s\n", res.TaskID)
+	}
 	fmt.Fprintf(cli.stdout(), "Далее:    заполните спецификацию и выполните `ctx agent spec validate --dir %s --change %s`\n", res.WorktreeDir, res.Slug)
 	return nil
 }

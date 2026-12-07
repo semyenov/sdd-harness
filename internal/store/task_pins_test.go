@@ -25,15 +25,31 @@ func TestTaskCollaborationPostgres(t *testing.T) {
 	}
 	s := store.NewPGStore(pool)
 	ctx := t.Context()
-	task := uuid.NewString()
 	actor := store.Actor{ID: uuid.NewString(), Name: "reviewer", Role: contracts.RoleAdmin, TokenHash: uuid.NewString(), Active: true}
 	if err = s.UpsertActor(ctx, actor); err != nil {
 		t.Fatal(err)
 	}
+	createdTask, err := s.CreateTask(ctx, store.CreateTaskInput{
+		ChangeSlug: "collab-" + uuid.NewString()[:8],
+		Title:      "Collaboration PG task",
+		Status:     contracts.TaskStatusInProgress,
+		Phase:      contracts.PhaseSpec,
+		CreatedBy:  actor.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createdTask.ID
 	in := store.UpsertMaterialInput{Title: "Pin", ExternalKey: task, Zone: contracts.ZoneTeam, VikingURI: "viking://resources/team/" + task, BodyText: "first"}
 	r, _, err := s.UpsertMaterial(ctx, in)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err = s.SetTaskPin(ctx, uuid.NewString(), r.ID, "", r.BlobSHA256); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing task pin, got %v", err)
+	}
+	if _, err = s.CreateProposal(ctx, "", actor.ID, contracts.ProposalDecision, "missing-task", "body", uuid.NewString()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing task proposal, got %v", err)
 	}
 	if err = s.SetTaskPin(ctx, task, r.ID, "", r.BlobSHA256); err != nil {
 		t.Fatal(err)

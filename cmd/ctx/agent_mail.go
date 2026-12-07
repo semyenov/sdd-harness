@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,7 +27,8 @@ type AgentMailCmd struct {
 }
 
 type AgentMailSendCmd struct {
-	TaskID     string `name:"task-id" required:"" help:"UUID командной задачи"`
+	TaskID     string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir        string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	To         string `help:"ID адресата (если пусто и задан --capability, резолвится через MAINTAINERS)"`
 	Capability string `help:"Имя capability OpenSpec для маршрутизации адресата"`
 	Kind       string `default:"question" enum:"question,handoff,reply" help:"Тип сообщения: question, handoff или reply"`
@@ -38,7 +41,11 @@ type AgentMailSendCmd struct {
 }
 
 func (c *AgentMailSendCmd) Run(cli *CLI) error {
-	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	if rawTaskID == "" {
+		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+	}
+	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
 		return fmt.Errorf("некорректный --task-id: %w", err)
 	}
@@ -53,11 +60,12 @@ func (c *AgentMailSendCmd) Run(cli *CLI) error {
 		"capability":         strings.TrimSpace(c.Capability),
 		"body_markdown":      c.Body,
 	}
-	return postTaskMailAndPrint(cli, taskID.String(), payload)
+	return postTaskMailAndPrint(cli, c.Dir, taskID.String(), payload)
 }
 
 type AgentMailReplyCmd struct {
-	TaskID  string `name:"task-id" required:"" help:"UUID командной задачи"`
+	TaskID  string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir     string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	Parent  string `help:"UUID родительского сообщения"`
 	To      string `help:"Необязательный ID адресата"`
 	Ref     string `help:"Идентификатор требования"`
@@ -67,7 +75,11 @@ type AgentMailReplyCmd struct {
 }
 
 func (c *AgentMailReplyCmd) Run(cli *CLI) error {
-	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	if rawTaskID == "" {
+		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+	}
+	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
 		return fmt.Errorf("некорректный --task-id: %w", err)
 	}
@@ -80,11 +92,11 @@ func (c *AgentMailReplyCmd) Run(cli *CLI) error {
 		"version_ref":        strings.TrimSpace(c.Version),
 		"body_markdown":      c.Body,
 	}
-	return postTaskMailAndPrint(cli, taskID.String(), payload)
+	return postTaskMailAndPrint(cli, c.Dir, taskID.String(), payload)
 }
 
-func postTaskMailAndPrint(cli *CLI, taskID string, payload map[string]any) error {
-	client := cli.client()
+func postTaskMailAndPrint(cli *CLI, dir, taskID string, payload map[string]any) error {
+	client := cli.clientForDir(dir)
 	raw, err := client.DoJSON(context.Background(), "POST", "/api/v1/tasks/"+url.PathEscape(taskID)+"/messages", payload)
 	if err != nil {
 		return err
@@ -195,7 +207,8 @@ func (c *AgentMailInboxCmd) Run(cli *CLI) error {
 }
 
 type AgentMailThreadCmd struct {
-	TaskID string `name:"task-id" required:"" help:"UUID командной задачи"`
+	TaskID string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir    string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	Limit  int    `default:"100" help:"Максимальное число сообщений"`
 }
 
@@ -242,11 +255,15 @@ func fetchTaskThreadEnvelope(ctx context.Context, client *ctxclient.Client, task
 }
 
 func (c *AgentMailThreadCmd) Run(cli *CLI) error {
-	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	if rawTaskID == "" {
+		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+	}
+	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
 		return fmt.Errorf("некорректный --task-id: %w", err)
 	}
-	env, err := fetchTaskThreadEnvelope(context.Background(), cli.client(), taskID.String(), c.Limit)
+	env, err := fetchTaskThreadEnvelope(context.Background(), cli.clientForDir(c.Dir), taskID.String(), c.Limit)
 	if err != nil {
 		return err
 	}
@@ -254,13 +271,18 @@ func (c *AgentMailThreadCmd) Run(cli *CLI) error {
 }
 
 type AgentMailWaitCmd struct {
-	TaskID    string        `name:"task-id" required:"" help:"UUID командной задачи"`
+	TaskID    string        `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir       string        `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	MessageID string        `name:"message-id" help:"UUID исходного сообщения (ожидание ответа на него)"`
-	Timeout   time.Duration `default:"10m" help:"Максимальное время ожидания ответа"`
+	Timeout   time.Duration `default:"2h" help:"Максимальное время ожидания ответа (0 -- ждать без ограничения)"`
 }
 
 func (c *AgentMailWaitCmd) Run(cli *CLI) error {
-	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	if rawTaskID == "" {
+		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+	}
+	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
 		return fmt.Errorf("некорректный --task-id: %w", err)
 	}
@@ -272,12 +294,20 @@ func (c *AgentMailWaitCmd) Run(cli *CLI) error {
 		}
 		parentID = parsedParent.String()
 	}
-	if c.Timeout <= 0 {
-		return fmt.Errorf("флаг --timeout должен быть больше нуля")
+	if c.Timeout < 0 {
+		return fmt.Errorf("флаг --timeout не может быть отрицательным")
 	}
 
-	client := cli.client()
-	waitCtx, cancel := context.WithTimeout(context.Background(), c.Timeout)
+	client := cli.clientForDir(c.Dir)
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSig()
+	var waitCtx context.Context
+	var cancel context.CancelFunc
+	if c.Timeout == 0 {
+		waitCtx, cancel = context.WithCancel(sigCtx)
+	} else {
+		waitCtx, cancel = context.WithTimeout(sigCtx, c.Timeout)
+	}
 	defer cancel()
 
 	findReply := func(env taskThreadEnvelope, seen map[string]bool) *taskThreadMsgItem {
@@ -432,6 +462,9 @@ func (c *AgentMailWaitCmd) Run(cli *CLI) error {
 	}
 	if tErr != nil {
 		return tErr
+	}
+	if c.Timeout == 0 {
+		return fmt.Errorf("ожидание ответа в треде задачи %s прервано", taskID.String())
 	}
 	return fmt.Errorf("таймаут ожидания ответа в треде задачи %s (%s)", taskID.String(), c.Timeout)
 }

@@ -468,6 +468,9 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 			kind = contracts.ProposalNote
 		}
 		pr, err := deps.Repo.CreateProposal(ctx, in.Body.SpecID, a.ID, kind, title, sanitized, in.Body.TaskUUID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("referenced task or spec not found")
+		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("create proposal failed", err)
 		}

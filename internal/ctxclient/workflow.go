@@ -60,6 +60,8 @@ type StartFeatureOptions struct {
 	BaseRef   string
 	ParentDir string
 	Actor     string
+	Ticket    string
+	Project   string
 }
 
 // StartFeatureResult описывает worktree и изменение OpenSpec, созданные функцией StartFeature.
@@ -68,6 +70,7 @@ type StartFeatureResult struct {
 	Branch      string `json:"branch"`
 	WorktreeDir string `json:"worktree_dir"`
 	ChangeDir   string `json:"change_dir"`
+	TaskID      string `json:"task_id,omitempty"`
 }
 
 var branchSlugPrefixes = []string{
@@ -348,7 +351,7 @@ func InspectNextStep(ctx context.Context, worktreeDir string, checksPassed bool)
 	}
 	gitFiles, _ := GitStatus(ctx, absDir)
 	localDrifted := false
-	if session != nil && session.Phase == contracts.PhaseImplement && session.SpecID == "" && session.SpecSlug != "" && session.SpecSHA256 != "" {
+	if session != nil && (session.Phase == contracts.PhaseImplement || session.Phase == contracts.PhaseReview) && session.SpecSlug != "" && session.SpecSHA256 != "" {
 		if _, liveSHA, ok := openspec.ChangeSpecBundle(absDir, session.SpecSlug); ok && !strings.EqualFold(liveSHA, session.SpecSHA256) {
 			localDrifted = true
 		}
@@ -392,17 +395,17 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		return nil, err
 	}
 
-	parentDir := strings.TrimSpace(opts.ParentDir)
-	if parentDir == "" {
-		mainRoot := repoAbs
-		if wts, wtErr := ListWorktrees(ctx, repoAbs, ""); wtErr == nil {
-			for _, wt := range wts {
-				if wt.IsMain && wt.Path != "" {
-					mainRoot = wt.Path
-					break
-				}
+	mainRoot := repoAbs
+	if wts, wtErr := ListWorktrees(ctx, repoAbs, ""); wtErr == nil {
+		for _, wt := range wts {
+			if wt.IsMain && wt.Path != "" {
+				mainRoot = wt.Path
+				break
 			}
 		}
+	}
+	parentDir := strings.TrimSpace(opts.ParentDir)
+	if parentDir == "" {
 		parentDir = filepath.Join(mainRoot, ".worktrees")
 	}
 
@@ -412,41 +415,140 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 	}
 	branch := "feat/" + slug
 
+	// Best-effort резолв реального actor_id с control-plane, чтобы .ctx/session.json не оставался на placeholder "dev".
+	actor := strings.TrimSpace(opts.Actor)
+	isPlaceholderActor := func(a string) bool {
+		return a == "" || a == "dev" || a == "agent-host" || a == "unknown"
+	}
+	resolvedActor := !isPlaceholderActor(actor)
+	if client != nil && strings.TrimSpace(client.BaseURL) != "" && !resolvedActor {
+		meCtx, meCancel := context.WithTimeout(ctx, 2*time.Second)
+		if me, err := client.Me(meCtx); err == nil && me != nil && strings.TrimSpace(me.ID) != "" {
+			actor = strings.TrimSpace(me.ID)
+			resolvedActor = true
+		}
+		meCancel()
+	}
+
 	prep, err := PrepareWorktree(ctx, client, PrepareWorktreeOptions{
 		Repo:    repoAbs,
 		Branch:  branch,
 		BaseRef: baseRef,
 		Dir:     parentDir,
 		Phase:   contracts.PhaseSpec,
-		Actor:   opts.Actor,
+		Actor:   actor,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	// Привязываем локальную сессию к новому slug фичи и пересоздаем .context/brief.md.
+	// Сначала создаем каркас OpenSpec: при ошибке откатываем worktree без создания orphan-задачи на сервере.
+	changeDir, err := ScaffoldOpenSpecChange(prep.TargetDir, slug, slug, rawName, opts.Why)
+	if err != nil {
+		_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
+		return nil, fmt.Errorf("создание каркаса openspec %q: %w", slug, err)
+	}
+
+	// Best-effort создание или привязка серверной задачи в control-plane.
+	var taskID string
+	if client != nil && strings.TrimSpace(client.BaseURL) != "" {
+		taskCtx, taskCancel := context.WithTimeout(ctx, 3*time.Second)
+		ticket := strings.TrimSpace(opts.Ticket)
+		assignee := ""
+		if resolvedActor {
+			assignee = actor
+		}
+		if ticket != "" {
+			project := strings.TrimSpace(opts.Project)
+			if project == "" {
+				project = filepath.Base(mainRoot)
+			}
+			if id, err := client.ResolveProjectTask(taskCtx, project, ticket, rawName); err == nil && id != "" {
+				taskID = id
+				if cur, gErr := client.GetTask(taskCtx, taskID); gErr == nil && cur != nil {
+					patch := PatchTaskRequest{ExpectedRevision: cur.Revision}
+					needPatch := false
+					if strings.TrimSpace(cur.ChangeSlug) == "" {
+						cs := slug
+						patch.ChangeSlug = &cs
+						needPatch = true
+					}
+					if strings.TrimSpace(cur.Description) == "" && strings.TrimSpace(opts.Why) != "" {
+						desc := strings.TrimSpace(opts.Why)
+						patch.Description = &desc
+						needPatch = true
+					}
+					if strings.TrimSpace(cur.AssigneeActorID) == "" && assignee != "" {
+						a := assignee
+						patch.AssigneeActorID = &a
+						needPatch = true
+					}
+					if cur.Status == "" || cur.Status == contracts.TaskStatusTodo {
+						st := contracts.TaskStatusInProgress
+						ph := contracts.PhaseSpec
+						patch.Status = &st
+						patch.Phase = &ph
+						needPatch = true
+					}
+					if needPatch {
+						_, _ = client.PatchTask(taskCtx, taskID, patch)
+					}
+				}
+			}
+		} else {
+			if existing, listErr := client.ListTasksByChangeSlug(taskCtx, slug); listErr == nil {
+				for _, t := range existing {
+					if strings.EqualFold(strings.TrimSpace(t.ChangeSlug), slug) &&
+						t.Status != contracts.TaskStatusDone && t.Status != contracts.TaskStatusArchived {
+						taskID = t.ID
+						break
+					}
+				}
+				if taskID == "" {
+					created, err := client.CreateTask(taskCtx, CreateTaskRequest{
+						ChangeSlug:      slug,
+						Title:           rawName,
+						Description:     strings.TrimSpace(opts.Why),
+						Status:          contracts.TaskStatusInProgress,
+						Phase:           contracts.PhaseSpec,
+						AssigneeActorID: assignee,
+					})
+					if err == nil && created != nil {
+						taskID = created.ID
+					}
+				}
+			}
+		}
+		taskCancel()
+	}
+
+	// Привязываем локальную сессию к новому slug фичи (и task_id) и пересоздаем .ctx/brief.md, сохраняя .ctx/materials/.
 	binding := prep.Binding
 	binding.SpecSlug = slug
 	binding.SpecTitle = rawName
+	if actor != "" {
+		binding.ActorID = actor
+	}
+	if taskID != "" {
+		binding.TaskID = taskID
+	}
 	if _, err := harness.MaterializeContext(harness.BriefInput{
-		WorktreeRoot: prep.TargetDir,
-		SessionID:    binding.SessionID,
-		Phase:        binding.Phase,
-		SpecSlug:     binding.SpecSlug,
-		SpecTitle:    binding.SpecTitle,
-		SpecSHA256:   binding.SpecSHA256,
+		WorktreeRoot:      prep.TargetDir,
+		SessionID:         binding.SessionID,
+		Phase:             binding.Phase,
+		SpecSlug:          binding.SpecSlug,
+		SpecTitle:         binding.SpecTitle,
+		SpecSHA256:        binding.SpecSHA256,
+		TaskID:            binding.TaskID,
+		PreserveMaterials: true,
 	}); err != nil {
 		return nil, fmt.Errorf("материализация .context в %s: %w", prep.TargetDir, err)
 	}
 	if err := SaveSessionBinding(prep.TargetDir, binding); err != nil {
 		return nil, fmt.Errorf("сохранение привязки сессии в %s: %w", prep.TargetDir, err)
 	}
-
-	changeDir, err := ScaffoldOpenSpecChange(prep.TargetDir, slug, slug, rawName, opts.Why)
-	if err != nil {
-		// Пробуем откатить только что созданный worktree при ошибке генерации каркаса.
-		_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
-		return nil, fmt.Errorf("создание каркаса openspec %q: %w", slug, err)
+	if taskID != "" {
+		_ = os.WriteFile(filepath.Join(changeDir, ".task-id"), []byte(taskID+"\n"), 0o644)
 	}
 
 	return &StartFeatureResult{
@@ -454,5 +556,6 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		Branch:      branch,
 		WorktreeDir: prep.TargetDir,
 		ChangeDir:   changeDir,
+		TaskID:      taskID,
 	}, nil
 }

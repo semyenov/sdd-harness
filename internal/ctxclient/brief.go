@@ -98,7 +98,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		} else {
 			specSHAShort = session.SpecSHA256
 		}
-		if session.Phase == contracts.PhaseImplement && session.SpecID == "" && specSlug != "" && session.SpecSHA256 != "" {
+		if (session.Phase == contracts.PhaseImplement || session.Phase == contracts.PhaseReview) && specSlug != "" && session.SpecSHA256 != "" {
 			if _, liveSHA, ok := openspec.ChangeSpecBundle(absDir, specSlug); ok && !strings.EqualFold(liveSHA, session.SpecSHA256) {
 				localDrifted = true
 			}
@@ -178,23 +178,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 }
 
 func deriveBriefSkillStep(phase string, activeChangesCount, openTasksCount int, specSlug string, localDrifted bool) string {
-	switch contracts.SDDPhase(phase) {
-	case contracts.PhaseSpec:
-		if activeChangesCount == 1 {
-			return "step-02-spec.md"
-		}
-		return "step-01-brief-and-route.md"
-	case contracts.PhaseImplement:
-		if localDrifted || openTasksCount > 0 {
-			return "step-03-implement.md"
-		}
-		if specSlug != "" {
-			return "step-04-review.md"
-		}
-		return "step-03-implement.md"
-	default:
-		return "step-01-brief-and-route.md"
-	}
+	return harness.DeriveSkillStep(contracts.SDDPhase(phase), specSlug, localDrifted, activeChangesCount, openTasksCount)
 }
 
 func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot string) []BriefWorktreeSummary {

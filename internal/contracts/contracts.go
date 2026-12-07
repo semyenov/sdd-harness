@@ -126,6 +126,7 @@ type PublicActor struct {
 type Task struct {
 	ID              string     `json:"id"`
 	TicketKey       string     `json:"ticket_key,omitempty"`
+	ChangeSlug      string     `json:"change_slug,omitempty"`
 	Title           string     `json:"title"`
 	Description     string     `json:"description"`
 	Status          TaskStatus `json:"status"`

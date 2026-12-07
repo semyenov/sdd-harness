@@ -14,12 +14,13 @@ import (
 )
 
 type ListTasksInput struct {
-	Status   string `query:"status"`
-	Phase    string `query:"phase"`
-	Assignee string `query:"assignee"`
-	SpecID   string `query:"spec_id"`
-	Q        string `query:"q"`
-	Limit    int    `query:"limit" default:"100"`
+	Status     string `query:"status"`
+	Phase      string `query:"phase"`
+	Assignee   string `query:"assignee"`
+	SpecID     string `query:"spec_id"`
+	ChangeSlug string `query:"change_slug"`
+	Q          string `query:"q"`
+	Limit      int    `query:"limit" default:"100"`
 }
 
 type ListTasksOutput struct {
@@ -31,6 +32,7 @@ type ListTasksOutput struct {
 type CreateTaskRequestInput struct {
 	Body struct {
 		TicketKey       string               `json:"ticket_key,omitempty"`
+		ChangeSlug      string               `json:"change_slug,omitempty"`
 		Title           string               `json:"title" minLength:"1"`
 		Description     string               `json:"description,omitempty"`
 		Status          contracts.TaskStatus `json:"status,omitempty"`
@@ -63,6 +65,7 @@ type PatchTaskInput struct {
 	Body struct {
 		ExpectedRevision int64                 `json:"expected_revision" minimum:"1"`
 		TicketKey        *string               `json:"ticket_key,omitempty"`
+		ChangeSlug       *string               `json:"change_slug,omitempty"`
 		Title            *string               `json:"title,omitempty"`
 		Description      *string               `json:"description,omitempty"`
 		Status           *contracts.TaskStatus `json:"status,omitempty"`
@@ -110,6 +113,7 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		filter := store.TaskFilter{
 			AssigneeActorID: strings.TrimSpace(in.Assignee),
 			SpecID:          strings.TrimSpace(in.SpecID),
+			ChangeSlug:      strings.TrimSpace(in.ChangeSlug),
 			Query:           strings.TrimSpace(in.Q),
 			Limit:           limit,
 		}
@@ -166,6 +170,7 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 
 		created, err := deps.Repo.CreateTask(ctx, store.CreateTaskInput{
 			TicketKey:       strings.TrimSpace(in.Body.TicketKey),
+			ChangeSlug:      strings.TrimSpace(in.Body.ChangeSlug),
 			Title:           title,
 			Description:     in.Body.Description,
 			Status:          status,
@@ -293,6 +298,7 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		updated, err := deps.Repo.UpdateTask(ctx, in.ID, store.UpdateTaskInput{
 			ExpectedRevision: in.Body.ExpectedRevision,
 			TicketKey:        in.Body.TicketKey,
+			ChangeSlug:       in.Body.ChangeSlug,
 			Title:            in.Body.Title,
 			Description:      in.Body.Description,
 			Status:           in.Body.Status,

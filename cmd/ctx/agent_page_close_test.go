@@ -16,6 +16,7 @@ import (
 )
 
 func TestCLIAgentPageCloseAndWaitExitsOnClosed(t *testing.T) {
+	t.Chdir(t.TempDir())
 	ctx := context.Background()
 	st := store.NewMemoryStore()
 	_ = st.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})

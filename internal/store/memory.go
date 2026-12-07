@@ -441,7 +441,13 @@ func (m *MemoryStore) CreateProposal(_ context.Context, specID, authorID string,
 		CreatedAt:     time.Now().UTC(),
 	}
 	if len(taskUUID) > 0 {
-		rec.TaskUUID = taskUUID[0]
+		origin := strings.TrimSpace(taskUUID[0])
+		if origin != "" {
+			if _, ok := m.tasks[origin]; !ok {
+				return nil, ErrNotFound
+			}
+			rec.TaskUUID = origin
+		}
 	}
 	m.proposals[rec.ID] = rec
 	return &rec, nil

@@ -647,7 +647,7 @@ func TestBeforeTurnGuidanceDeduplicationActionablePolicyAndSessionSync(t *testin
 	if turn1.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected turn1 allow, got %+v", turn1)
 	}
-	for _, want := range []string{"SDD harness active", "Next step:", "MANDATORY:", "demo-change", "ctx worktree phase implement"} {
+	for _, want := range []string{"SDD harness active", "Next step:", "MANDATORY:", "demo-change", "ctx agent spec validate", "ctx agent phase implement", "| mail |"} {
 		if !strings.Contains(turn1.InjectContext, want) {
 			t.Fatalf("expected %q in first BeforeTurn guidance, got:\n%s", want, turn1.InjectContext)
 		}
@@ -675,7 +675,7 @@ func TestBeforeTurnGuidanceDeduplicationActionablePolicyAndSessionSync(t *testin
 	if denyResp.Decision != hookwire.DecisionDeny {
 		t.Fatalf("expected PreToolUse deny in spec phase, got %+v", denyResp)
 	}
-	for _, want := range []string{"ctx spec validate", "ctx worktree phase implement"} {
+	for _, want := range []string{"ctx agent spec validate", "ctx agent phase implement"} {
 		if !strings.Contains(denyResp.Reason, want) {
 			t.Fatalf("expected actionable guidance %q in deny reason, got %q", want, denyResp.Reason)
 		}
@@ -838,7 +838,7 @@ func TestLocalSpecChangeDetectedOnBeforeTurnAndBlocksStopAdmission(t *testing.T)
 		CWD:    root,
 		Prompt: "continue",
 	})
-	if turnResp.Decision != hookwire.DecisionAllow || !strings.Contains(turnResp.InjectContext, "LOCAL SPEC CHANGED") || !strings.Contains(turnResp.InjectContext, "ctx spec repin demo") {
+	if turnResp.Decision != hookwire.DecisionAllow || !strings.Contains(turnResp.InjectContext, "LOCAL SPEC CHANGED") || !strings.Contains(turnResp.InjectContext, "ctx agent spec repin demo") {
 		t.Fatalf("expected LOCAL SPEC CHANGED notice on BeforeTurn, got %+v", turnResp)
 	}
 

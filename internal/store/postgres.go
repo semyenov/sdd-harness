@@ -439,6 +439,9 @@ func (s *PGStore) CreateProposal(ctx context.Context, specID, authorID string, k
 		BlobSha256:    sha,
 		Column7:       origin,
 	}); err != nil {
+		if isForeignKeyViolation(err) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

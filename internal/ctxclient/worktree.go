@@ -304,6 +304,7 @@ func ClearArchivedSpecBinding(worktreeRoot, archivedChange string) (bool, error)
 		SessionID:         binding.SessionID,
 		Phase:             binding.Phase,
 		LatestSeq:         binding.LastSeenSeq,
+		TaskID:            binding.TaskID,
 		TaskKey:           binding.TaskKey,
 		TaskTitle:         binding.TaskTitle,
 		TaskRepoName:      binding.TaskRepoName,
@@ -384,7 +385,7 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 			}
 		}
 		if ok {
-			if binding.SpecSlug != slug || binding.SpecSHA256 != sha {
+			if binding.SpecSlug != slug {
 				binding.SpecID = ""
 				binding.PinnedSpecPath = ""
 			}
@@ -407,6 +408,7 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 		SpecBody:          specBody,
 		SpecDrifted:       binding.SpecDrifted,
 		LatestSeq:         binding.LastSeenSeq,
+		TaskID:            binding.TaskID,
 		TaskKey:           binding.TaskKey,
 		TaskTitle:         binding.TaskTitle,
 		TaskRepoName:      binding.TaskRepoName,
@@ -520,8 +522,10 @@ func RepinLocalSpec(worktreeRoot, changeName string) (*harness.SessionBinding, s
 	}
 	prevSHA := binding.SpecSHA256
 	binding.WorktreeRoot = absRoot
-	binding.SpecID = ""
-	binding.PinnedSpecPath = ""
+	if binding.SpecSlug != slug {
+		binding.SpecID = ""
+		binding.PinnedSpecPath = ""
+	}
 	binding.SpecSlug = slug
 	binding.SpecTitle = title
 	binding.SpecSHA256 = sha
@@ -538,6 +542,7 @@ func RepinLocalSpec(worktreeRoot, changeName string) (*harness.SessionBinding, s
 		SpecBody:          body,
 		SpecDrifted:       false,
 		LatestSeq:         binding.LastSeenSeq,
+		TaskID:            binding.TaskID,
 		TaskKey:           binding.TaskKey,
 		TaskTitle:         binding.TaskTitle,
 		TaskRepoName:      binding.TaskRepoName,
@@ -717,6 +722,7 @@ func syncWorktreeContext(ctx context.Context, client *Client, worktreeRoot, spec
 		SpecBody:          specBody,
 		SpecDrifted:       false,
 		LatestSeq:         binding.LastSeenSeq,
+		TaskID:            binding.TaskID,
 		TaskKey:           binding.TaskKey,
 		TaskTitle:         binding.TaskTitle,
 		TaskRepoName:      binding.TaskRepoName,

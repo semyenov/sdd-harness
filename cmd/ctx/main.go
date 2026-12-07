@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
@@ -226,6 +227,8 @@ func (c *CheckCmd) Run(cli *CLI) error {
 type StartCmd struct {
 	Slug     string `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
 	Why      string `help:"Краткое описание проблемы или задачи"`
+	Ticket   string `help:"Ключ командного тикета (например SDD-9) для привязки к существующей задаче"`
+	Project  string `help:"Имя проекта в control-plane (используется вместе с --ticket)"`
 	BaseRef  string `default:"HEAD" help:"Базовый коммит или ветка"`
 	Dir      string `help:"Родительский каталог для связанных worktree"`
 	Repo     string `default:"." help:"Путь к git-репозиторию"`
@@ -243,10 +246,12 @@ func (c *StartCmd) Run(cli *CLI) error {
 	if err != nil && c.Agent != "" && !ctxclient.IsValidAgent(c.Agent) {
 		return err
 	}
-	res, err := ctxclient.StartFeature(context.Background(), cli.client(), ctxclient.StartFeatureOptions{
+	res, err := ctxclient.StartFeature(context.Background(), cli.clientForDir(c.Repo), ctxclient.StartFeatureOptions{
 		Repo:      c.Repo,
 		Name:      c.Slug,
 		Why:       c.Why,
+		Ticket:    c.Ticket,
+		Project:   c.Project,
 		BaseRef:   c.BaseRef,
 		ParentDir: cfg.WorktreeParentDir,
 		Actor:     c.Actor,
@@ -341,6 +346,7 @@ func (c *NextCmd) Run(cli *CLI) error {
 		if err != nil {
 			return err
 		}
+		syncWorktreeTaskStageBestEffort(cli, c.Dir, b)
 		fmt.Fprintf(cli.stdout(), "Рабочее дерево %s переведено в phase=%s\n", b.WorktreeRoot, b.Phase)
 		return nil
 
@@ -783,11 +789,41 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
+	syncWorktreeTaskStageBestEffort(cli, c.Dir, b)
 	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", b.WorktreeRoot, b.Phase, b.SpecSlug, b.SpecApproved)
 	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
 		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; harnessd отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
 	}
 	return nil
+}
+
+func syncWorktreeTaskStageBestEffort(cli *CLI, dir string, b *harness.SessionBinding) {
+	if b == nil {
+		return
+	}
+	tid := resolveWorktreeTaskID(b.TaskID, dir)
+	if tid == "" {
+		return
+	}
+	cl := cli.clientForDir(dir)
+	if cl == nil || strings.TrimSpace(cl.BaseURL) == "" {
+		return
+	}
+	syncCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	st := contracts.TaskStatusInProgress
+	if b.Phase == contracts.PhaseReview {
+		st = contracts.TaskStatusInReview
+	} else if b.Phase == contracts.PhaseSpec {
+		if cur, err := cl.GetTask(syncCtx, tid); err == nil && cur != nil {
+			if cur.Status == contracts.TaskStatusDone || cur.Status == contracts.TaskStatusArchived {
+				st = ""
+			}
+		}
+	}
+	if err := cl.SyncTaskStage(syncCtx, tid, b.Phase, st, b.SpecID, b.SpecSlug); err != nil {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: не удалось синхронизировать этап задачи %s в control-plane: %v\n", tid, err)
+	}
 }
 
 type WorktreeSyncCmd struct {

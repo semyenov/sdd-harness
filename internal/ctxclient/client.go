@@ -315,6 +315,139 @@ func (c *Client) ListSources(ctx context.Context) ([]store.Source, error) {
 	return out.Sources, nil
 }
 
+type CreateTaskRequest struct {
+	TicketKey       string               `json:"ticket_key,omitempty"`
+	ChangeSlug      string               `json:"change_slug,omitempty"`
+	Title           string               `json:"title"`
+	Description     string               `json:"description,omitempty"`
+	Status          contracts.TaskStatus `json:"status,omitempty"`
+	Phase           contracts.SDDPhase   `json:"phase,omitempty"`
+	AssigneeActorID string               `json:"assignee_actor_id,omitempty"`
+	SpecID          string               `json:"spec_id,omitempty"`
+}
+
+type PatchTaskRequest struct {
+	ExpectedRevision int64                 `json:"expected_revision"`
+	TicketKey        *string               `json:"ticket_key,omitempty"`
+	ChangeSlug       *string               `json:"change_slug,omitempty"`
+	Title            *string               `json:"title,omitempty"`
+	Description      *string               `json:"description,omitempty"`
+	Status           *contracts.TaskStatus `json:"status,omitempty"`
+	Phase            *contracts.SDDPhase   `json:"phase,omitempty"`
+	AssigneeActorID  *string               `json:"assignee_actor_id,omitempty"`
+	SpecID           *string               `json:"spec_id,omitempty"`
+}
+
+func (c *Client) CreateTask(ctx context.Context, req CreateTaskRequest) (*contracts.Task, error) {
+	raw, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/tasks", req)
+	if err != nil {
+		return nil, err
+	}
+	var out contracts.Task
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) GetTask(ctx context.Context, id string) (*contracts.Task, error) {
+	raw, err := c.DoJSON(ctx, http.MethodGet, "/api/v1/tasks/"+url.PathEscape(strings.TrimSpace(id)), nil)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Task contracts.Task `json:"task"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out.Task, nil
+}
+
+func (c *Client) ListTasksByChangeSlug(ctx context.Context, slug string) ([]contracts.Task, error) {
+	q := url.Values{}
+	q.Set("change_slug", strings.TrimSpace(slug))
+	raw, err := c.DoJSON(ctx, http.MethodGet, "/api/v1/tasks?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Tasks []contracts.Task `json:"tasks"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out.Tasks, nil
+}
+
+func (c *Client) PatchTask(ctx context.Context, id string, req PatchTaskRequest) (*contracts.Task, error) {
+	raw, err := c.DoJSON(ctx, http.MethodPatch, "/api/v1/tasks/"+url.PathEscape(strings.TrimSpace(id)), req)
+	if err != nil {
+		return nil, err
+	}
+	var out contracts.Task
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ResolveProjectTask создает или находит задачу проекта по (project, ticket).
+func (c *Client) ResolveProjectTask(ctx context.Context, project, ticket, title string) (string, error) {
+	path := fmt.Sprintf("/api/v1/projects/%s/tickets/%s", url.PathEscape(strings.TrimSpace(project)), url.PathEscape(strings.TrimSpace(ticket)))
+	raw, err := c.DoJSON(ctx, http.MethodPut, path, map[string]string{"title": strings.TrimSpace(title)})
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.ID), nil
+}
+
+// SyncTaskStage best-effort обновляет этап/статус/slug серверной задачи с оптимистичной ревизией (1 повтор при 409).
+func (c *Client) SyncTaskStage(ctx context.Context, taskID string, phase contracts.SDDPhase, status contracts.TaskStatus, specID, changeSlug string) error {
+	if c == nil || strings.TrimSpace(c.BaseURL) == "" || strings.TrimSpace(taskID) == "" {
+		return nil
+	}
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		cur, err := c.GetTask(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		patch := PatchTaskRequest{ExpectedRevision: cur.Revision}
+		if phase != "" {
+			p := phase
+			patch.Phase = &p
+		}
+		if status != "" {
+			st := status
+			patch.Status = &st
+		}
+		if strings.TrimSpace(specID) != "" {
+			sid := strings.TrimSpace(specID)
+			patch.SpecID = &sid
+		}
+		if strings.TrimSpace(changeSlug) != "" {
+			cs := strings.TrimSpace(changeSlug)
+			patch.ChangeSlug = &cs
+		}
+		_, err = c.PatchTask(ctx, taskID, patch)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !IsStatus(err, http.StatusConflict) {
+			return err
+		}
+	}
+	return lastErr
+}
+
 func (c *Client) SyncSources(ctx context.Context, req SyncSourcesRequest) (*SyncSourcesResult, error) {
 	raw, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/sources/sync", req)
 	if err != nil {

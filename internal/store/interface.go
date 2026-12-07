@@ -138,6 +138,7 @@ type TaskFilter struct {
 	Phase           contracts.SDDPhase
 	AssigneeActorID string
 	SpecID          string
+	ChangeSlug      string
 	Query           string
 	Limit           int
 }
@@ -146,6 +147,7 @@ type TaskFilter struct {
 type CreateTaskInput struct {
 	ID              string
 	TicketKey       string
+	ChangeSlug      string
 	Title           string
 	Description     string
 	Status          contracts.TaskStatus
@@ -160,6 +162,7 @@ type CreateTaskInput struct {
 type UpdateTaskInput struct {
 	ExpectedRevision int64
 	TicketKey        *string
+	ChangeSlug       *string
 	Title            *string
 	Description      *string
 	Status           *contracts.TaskStatus

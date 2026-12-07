@@ -443,3 +443,19 @@ When `harnessd` receives `task_message.posted` or `action_page.responded` events
 - **GIVEN** базовая спецификация `openspec/specs/demo/spec.md` содержит `### Requirement: Alpha` и `### Requirement: Beta`
 - **WHEN** архивируется изменение с `## MODIFIED Requirements` для `Alpha`, `## REMOVED Requirements` для `Beta` и `## ADDED Requirements` для `Gamma`
 - **THEN** итоговый `openspec/specs/demo/spec.md` содержит ровно одну секцию `## Requirements` с обновленным `Alpha` и новым `Gamma`, без `Beta` и без заголовков `## ADDED/MODIFIED/REMOVED Requirements`
+
+### Requirement: SessionBinding MUST Persist Server TaskID and Local Drift Detection MUST Work Alongside SpecID
+Файл локальной сессии `.ctx/session.json` (`harness.SessionBinding`) MUST сохранять `task_id` серверной задачи `control-plane`, а детектор локальных изменений `detectLocalSpecChange` MUST проверять `openspec/changes/<SpecSlug>/specs/*/spec.md` всегда при непустом `SpecSlug`, даже если одновременно задан `SpecID`.
+
+#### Scenario: Local spec drift is detected even when SpecID is also set
+- **GIVEN** worktree в `phase=implement` имеет и `SpecSlug="demo"`, и `SpecID="spec-1"` с закрепленным `SpecSHA256`
+- **WHEN** локальный файл `openspec/changes/demo/specs/team-context-hub/spec.md` изменяется
+- **THEN** `harnessd` фиксирует `LOCAL SPEC CHANGED` без взаимного исключения между `SpecID` и `SpecSlug`
+
+### Requirement: Harnessd Guidance MUST Use Canonical DeriveSkillStep and Agent-Safe CLI Hints
+`harnessd` и `ctxclient` MUST использовать единую функцию `harness.DeriveSkillStep` для маршрутизации шагов навыка, а подсказки `Next step:` и список `CLI (ctx agent):` в `harnessd` MUST рекомендовать только команды `ctx agent ...` (включая `mail`).
+
+#### Scenario: Guidance lists mail and recommends ctx agent commands
+- **GIVEN** worktree находится в `phase=spec` с активным изменением `demo`
+- **WHEN** `harnessd` формирует guidance-блок на `BeforeTurn`
+- **THEN** подсказка содержит `ctx agent spec validate`, `ctx agent phase implement` и подкоманду `mail` в списке `CLI (ctx agent):`

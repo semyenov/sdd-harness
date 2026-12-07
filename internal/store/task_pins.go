@@ -53,6 +53,9 @@ func (m *MemoryStore) SetTaskPin(ctx context.Context, task, id, expected, next s
 		delete(p, id)
 		return nil
 	}
+	if _, ok := m.tasks[task]; !ok {
+		return ErrNotFound
+	}
 	r, ok := m.materials[id]
 	if !ok || !shareable(r) {
 		return ErrNotFound
@@ -131,6 +134,9 @@ func (s *PGStore) SetTaskPin(ctx context.Context, task, id, expected, next strin
 		return ErrConflict
 	}
 	if err != nil {
+		if isForeignKeyViolation(err) {
+			return ErrNotFound
+		}
 		return err
 	}
 	return tx.Commit(ctx)

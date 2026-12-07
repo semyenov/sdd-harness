@@ -103,17 +103,17 @@ func DefaultCELRules() []PolicyRule {
 		{
 			Name:   "review-no-write",
 			Expr:   `phase == "review" && is_write_tool`,
-			Reason: "SDD review phase is strictly read-only; switch phase via `ctx worktree phase implement --dir .` or `ctx worktree phase spec --dir .` before editing",
+			Reason: "SDD review phase is strictly read-only; switch phase via `ctx agent phase implement --dir .` or `ctx agent phase spec --dir .` before editing",
 		},
 		{
 			Name:   "spec-only-spec-paths",
 			Expr:   `phase == "spec" && is_write_tool && rel_path != "" && !(rel_path.startsWith("openspec/") || rel_path.startsWith("specs/") || rel_path.startsWith("docs/"))`,
-			Reason: "SDD spec phase allows writes only under openspec/, specs/, or docs/; validate via `ctx spec validate --dir .`, obtain approval, and switch via `ctx worktree phase implement --dir . --spec <change>` before editing production code",
+			Reason: "SDD spec phase allows writes only under openspec/, specs/, or docs/; validate via `ctx agent spec validate --dir .`, obtain approval, and switch via `ctx agent phase implement --dir . --spec <change>` before editing production code",
 		},
 		{
 			Name:   "implement-freeze-approved-specs",
 			Expr:   `phase == "implement" && is_write_tool && rel_path != "" && (rel_path.startsWith("openspec/specs/") || (pinned_spec_path != "" && rel_path == pinned_spec_path))`,
-			Reason: "SDD implement phase forbids mutating frozen approved specs; file a spec-delta proposal under openspec/changes/ or run `ctx spec archive <change> --dir .` after verification",
+			Reason: "SDD implement phase forbids mutating frozen approved specs; file a spec-delta proposal under openspec/changes/ or run `ctx agent finish <change> --dir .` after verification",
 		},
 	}
 }

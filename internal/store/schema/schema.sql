@@ -136,6 +136,7 @@ CREATE TABLE task_material_pins (
 CREATE TABLE tasks (
     id UUID PRIMARY KEY,
     ticket_key TEXT NOT NULL DEFAULT '',
+    change_slug TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'in_review', 'done', 'archived')),
@@ -148,6 +149,13 @@ CREATE TABLE tasks (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX idx_tasks_change_slug ON tasks (change_slug) WHERE change_slug <> '';
+ALTER TABLE task_material_pins
+    ADD CONSTRAINT fk_task_material_pins_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE;
+ALTER TABLE proposals
+    ADD CONSTRAINT fk_proposals_task_uuid FOREIGN KEY (task_uuid) REFERENCES tasks(id) ON DELETE SET NULL;
+CREATE INDEX idx_proposals_task_uuid ON proposals (task_uuid) WHERE task_uuid IS NOT NULL;
 
 CREATE TABLE web_sessions (
     id TEXT PRIMARY KEY,

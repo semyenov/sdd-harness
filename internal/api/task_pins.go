@@ -37,7 +37,7 @@ func registerPinRoutes(api huma.API, deps Dependencies) {
 			return nil, huma.Error409Conflict("material or pin revision changed")
 		}
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, huma.Error404NotFound("material unavailable")
+			return nil, huma.Error404NotFound("task or material unavailable")
 		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("cannot set task pin")

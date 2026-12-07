@@ -87,6 +87,7 @@ type BriefInput struct {
 	SpecDrifted  bool
 	LatestSeq    int64
 	DeltaSummary string
+	TaskID       string
 	TaskKey      string
 	TaskTitle    string
 	TaskRepoName string
@@ -256,6 +257,9 @@ func MaterializeContext(in BriefInput) (*BriefResult, error) {
 	if in.SpecSlug != "" {
 		fmt.Fprintf(&brief, "- Pinned Spec: `%s` (%s) sha256=`%s`\n", in.SpecSlug, in.SpecTitle, in.SpecSHA256)
 		brief.WriteString("- Spec File: `.ctx/spec.md`\n")
+	}
+	if strings.TrimSpace(in.TaskID) != "" {
+		fmt.Fprintf(&brief, "- Task ID: `%s`\n", strings.TrimSpace(in.TaskID))
 	}
 	if in.TaskKey != "" || in.TaskTitle != "" {
 		taskLabel := strings.TrimSpace(in.TaskKey + " " + in.TaskTitle)

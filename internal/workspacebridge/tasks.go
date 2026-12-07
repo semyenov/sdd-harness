@@ -128,7 +128,7 @@ func (c *connection) handle(req request) {
 			c.fail(req, "task_missing", "Выберите задачу с активной спецификацией.")
 			return
 		}
-		id, err := ctxclient.SharedTaskID(task.ChangeDir, req.Method == "task.pin")
+		id, err := ensureSharedTaskID(ctx, c.server.client, task, req.Method == "task.pin")
 		if errors.Is(err, os.ErrNotExist) && req.Method == "task.pins" {
 			c.success(req, map[string]any{"items": []any{}})
 			return
@@ -194,7 +194,7 @@ func (c *connection) handle(req request) {
 				return
 			}
 			var origin string
-			origin, err = ctxclient.SharedTaskID(task.ChangeDir, true)
+			origin, err = ensureSharedTaskID(ctx, client, task, true)
 			if err == nil {
 				result, err = client.CreateProposal(ctx, ctxclient.CreateProposalRequest{TaskUUID: origin, Kind: args.Kind, Title: args.Title, Body: args.Text})
 			}
@@ -610,4 +610,35 @@ func (s *Server) clean(text string) string {
 		}
 		return r
 	}, text)
+}
+
+func ensureSharedTaskID(ctx context.Context, client *ctxclient.Client, task ctxclient.WorkspaceTaskItem, create bool) (string, error) {
+	id, err := ctxclient.SharedTaskID(task.ChangeDir, false)
+	if err == nil && id != "" {
+		return id, nil
+	}
+	if !create {
+		return "", err
+	}
+	if client != nil && strings.TrimSpace(client.BaseURL) != "" {
+		slug := strings.TrimSpace(task.ChangeName)
+		title := strings.TrimSpace(task.Title)
+		if title == "" {
+			title = slug
+		}
+		if title == "" {
+			title = "task"
+		}
+		created, cErr := client.CreateTask(ctx, ctxclient.CreateTaskRequest{
+			ChangeSlug: slug,
+			Title:      title,
+			Status:     contracts.TaskStatusInProgress,
+			Phase:      contracts.PhaseSpec,
+		})
+		if cErr == nil && created != nil && created.ID != "" {
+			_ = os.WriteFile(filepath.Join(task.ChangeDir, ".task-id"), []byte(created.ID+"\n"), 0o644)
+			return created.ID, nil
+		}
+	}
+	return ctxclient.SharedTaskID(task.ChangeDir, true)
 }

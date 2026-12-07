@@ -3,55 +3,6 @@
 ## Requirements
 
 ### Requirement: Многовкладочный терминальный интерфейс на Bubble Tea
-Команда `ctx tui` SHALL запускать терминальный интерфейс на Bubble Tea (`github.com/charmbracelet/bubbletea`), подключающийся к `control-plane` и предоставляющий четыре представления с навигацией с клавиатуры: `Specs`, `Proposals`, `Search` и `Live`.
-
-#### Scenario: Пользователь переключает вкладки и просматривает спецификации и предложения
-- **GIVEN** `ctx tui` запущен и подключен к исправному `control-plane`
-- **WHEN** пользователь нажимает клавиши `1`, `2`, `3` и `4` (или `Tab`)
-- **THEN** TUI переключает активное представление без блокировки цикла UI и отрисовывает панели списка и деталей, адаптированные к текущему размеру терминала
-
-### Requirement: Обнаружение локальных и worktree-спецификаций OpenSpec
-Вкладка `Specs` SHALL обнаруживать и отображать локальные активные изменения OpenSpec (`openspec/changes/<name>/`) и базовые спецификации (`openspec/specs/<cap>/spec.md`) как в корне репозитория, так и во всех активных worktree под `.worktrees/*`, наряду со спецификациями, синхронизированными из `control-plane`, позволяя переключать файлы (`h`/`l`) и запускать чат напрямую в worktree этой спецификации.
-
-#### Scenario: Незакоммиченная спецификация внутри worktree отображается на вкладке Specs
-- **GIVEN** агент создал `openspec/changes/ctx-operator-tui/{proposal.md,tasks.md,specs/operator-tui/spec.md}` внутри `.worktrees/feat-next-change`
-- **WHEN** `ctx tui` загружает или обновляет снимки
-- **THEN** `[wt:feat-next-change] ctx-operator-tui` появляется вверху вкладки `Specs` со своим статусом валидации OpenSpec, вкладками переключения файлов (`proposal.md`, `tasks.md`, `specs/operator-tui/spec.md`), а `c`/`Enter` запускает чат внутри `.worktrees/feat-next-change`
-
-### Requirement: Интерактивное утверждение по SHA-256 и создание предложений
-TUI SHALL позволять роли `admin` утверждать выбранную спецификацию или ожидающее предложение по его точному загруженному SHA-256 (и ревизии для спецификаций), а также SHALL позволять роли `member` или `admin` отправлять новое предложение прямо из интерфейса.
-
-#### Scenario: Admin утверждает ожидающее предложение на вкладке Proposals
-- **GIVEN** на вкладке `Proposals` выбрано ожидающее предложение
-- **WHEN** `admin` нажимает `a`
-- **THEN** TUI вызывает `POST /api/v1/proposals/{id}/approve` с точным `blob_sha256` предложения, обновляет список и показывает статусное сообщение с подтверждением
-
-#### Scenario: Member отправляет новое предложение прямо из интерфейса
-- **GIVEN** пользователь открывает модальное окно предложения клавишей `n` на вкладке `Proposals`
-- **WHEN** пользователь вводит заголовок и текст и отправляет форму
-- **THEN** TUI вызывает `POST /api/v1/proposals` и обновляет список ожидающих предложений
-
-### Requirement: Интерактивный поиск и поток SSE-событий в реальном времени
-TUI SHALL выполнять запросы к `GET /api/v1/search` со вкладки `Search` и поддерживать фоновую SSE-подписку на `GET /api/v1/events`, обновляя вкладку `Live` и инициируя обновление состояния при получении `spec.updated` или `context.updated`.
-
-#### Scenario: Входящее SSE-событие автоматически обновляет ленту Live
-- **GIVEN** у `ctx tui` есть активная SSE-подписка на `control-plane`
-- **WHEN** `control-plane` порождает событие `spec.updated` или `context.updated`
-- **THEN** событие появляется вверху ленты `Live`, и TUI запускает фоновое обновление
-
-### Requirement: Бесшовная передача управления в интерактивный чат агента
-Нажатие `c` на worktree или спецификации SHALL приостанавливать Bubble Tea TUI через `tea.ExecProcess`, при необходимости автоматически запускать `harnessd`, настраивать исключенные из Git хуки для активного агента (`agy`, `codex` или `pigo`), запускать интерактивный CLI агента и корректно возобновлять TUI после завершения работы агента.
-
-#### Scenario: Переключение целевого агента и запуск чата подготавливают ExecProcess
-- **GIVEN** в TUI выбран обнаруженный worktree на вкладке `Live`
-- **WHEN** пользователь переключает выбор агента клавишей `g` и нажимает `c`
-- **THEN** TUI формирует команду интерактивного запуска выбранного агента с привязкой к этому worktree и передает управление TTY через `tea.ExecProcess`
-
-# Capability: tui-cli
-
-## MODIFIED Requirements
-
-### Requirement: Многовкладочный терминальный интерфейс на Bubble Tea
 
 Точка входа `ctx tui` SHALL запускать рабочее пространство задач, определенное в
 `operator-tui`. Рабочее пространство и его палитра команд SHALL предоставлять доступ
@@ -66,16 +17,12 @@ TUI SHALL выполнять запросы к `GET /api/v1/search` со вкл�
 - **THEN** открывается лента живых событий, а возврат восстанавливает исходное представление задачи
 
 ### Requirement: Обнаружение локальных и worktree-спецификаций OpenSpec
-
-TUI SHALL обнаруживать локальные активные изменения и базовые спецификации в
-репозитории и его связанных worktree. Он SHALL отображать локальные документы в
-Spec & Tasks для их worktree и синхронизированные спецификации в Remote Specs.
+Go TUI SHALL обнаруживать локальные активные изменения и базовые спецификации в репозитории и связанных worktree, отображать документы и состояние валидации в worktree-владельце, а также поддерживать переключение доступных файлов изменения и явно обнаруживаемую передачу управления локальному клиенту для этого worktree. Синхронизированные спецификации остаются доступными через Remote Specs.
 
 #### Scenario: Незакоммиченная спецификация в worktree обнаруживается
-
 - **GIVEN** активное изменение существует только в связанном worktree
-- **WHEN** оператор обновляет данные и открывает представление Spec & Tasks этой задачи
-- **THEN** отображаются его документы и состояние валидации, а Chat нацелен на тот же worktree
+- **WHEN** оператор обновляет данные и открывает его документы
+- **THEN** TUI отображает статус валидации и доступные файлы и предлагает передачу управления локальному клиенту, нацеленную на тот же worktree
 
 ### Requirement: Интерактивное утверждение по SHA-256 и создание предложений
 
@@ -102,36 +49,12 @@ TUI SHALL выполнять удаленные запросы контекст�
 - **THEN** событие доступно в Live Events, а соответствующие удаленные данные обновляются без смены активного экрана
 
 ### Requirement: Бесшовная передача управления в интерактивный чат агента
-
-Chat SHALL открывать встроенную сессию для выбранного worktree. Команда
-Open External Agent Terminal SHALL поддерживать явную передачу управления через
-`tea.ExecProcess` для `agy`, `codex` и `pigo`.
-
-#### Scenario: Оператор явно открывает и завершает внешний агент
-
-- **GIVEN** оператор выбрал worktree с настроенным агентом
-- **WHEN** оператор выбирает Open External Agent Terminal и позже выходит из агента
-- **THEN** TUI настраивает хуки для этого worktree, передает управление терминалом и возобновляется с обновленным состоянием для этого worktree
-
-## MODIFIED Requirements
-
-### Requirement: Обнаружение локальных и worktree-спецификаций OpenSpec
-Go TUI SHALL обнаруживать локальные активные изменения и базовые спецификации в репозитории и связанных worktree, отображать документы и состояние валидации в worktree-владельце, а также поддерживать переключение доступных файлов изменения и явно обнаруживаемую передачу управления локальному клиенту для этого worktree. Синхронизированные спецификации остаются доступными через Remote Specs.
-
-#### Scenario: Незакоммиченная спецификация в worktree обнаруживается
-- **GIVEN** активное изменение существует только в связанном worktree
-- **WHEN** оператор обновляет данные и открывает его документы
-- **THEN** TUI отображает статус валидации и доступные файлы и предлагает передачу управления локальному клиенту, нацеленную на тот же worktree
-
-### Requirement: Бесшовная передача управления в интерактивный чат агента
 Go TUI SHALL предлагать выбор из доступных поддерживаемых локальных интерактивных клиентов для выбранного worktree задачи вместо встроенного чата. Он SHALL подготавливать существующие хуки и сервисы harness, передавать релевантный контекст задачи и изменения, приостанавливать владение терминалом на время работы клиента, восстанавливать его после выхода и обновлять исходный worktree. OpenTUI и его чат остаются без изменений.
 
 #### Scenario: Выбор и выход из локального интерактивного клиента
 - **GIVEN** оператор выбирает worktree и доступный поддерживаемый клиент
 - **WHEN** оператор запускает клиент и тот завершает работу
 - **THEN** TUI подготавливает хуки, запускает клиент в этом worktree с контекстом задачи и изменения, восстанавливает управление терминалом и обновляет исходный worktree
-
-## ADDED Requirements
 
 ### Requirement: Сохранение локального обнаружения и передачи управления агенту
 Улучшенный Go TUI SHALL сохранять локальное и worktree-обнаружение OpenSpec и переключение между доступными файлами изменений. Он SHALL удалить встроенный чат только из Go TUI и вместо этого позволять оператору выбирать доступный поддерживаемый локальный интерактивный клиент. Он SHALL запускать этот клиент в выбранном worktree задачи с релевантным контекстом задачи и изменения при сохранении существующих SDD-хуков. Он SHALL восстанавливать управление терминалом и обновлять исходный worktree после штатного или неуспешного завершения клиента, не приписывая результат другой задаче. OpenTUI и его чат SHALL оставаться без изменений.
@@ -201,10 +124,6 @@ Go TUI SHALL снимать снимок выбранного идентифик
 - **WHEN** оператор просматривает руководство по миграции
 - **THEN** руководство указывает на это ограничение, не раскрывая ссылку в логах и не привязывая ее автоматически к задаче или клиенту
 
-# Capability: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Локализация справки и человекочитаемого вывода CLI на русский язык
 Интерфейс `ctx` CLI (`cmd/ctx`) и подсказки рабочего процесса (`internal/ctxclient/workflow.go`) SHALL выводить описания `--help`, заголовки и причины следующего шага workflow, а также человекочитаемые сообщения о статусе и действиях на русском языке, сохраняя имена подкоманд, флаги, технические идентификаторы и машиночитаемые `--json` схемы без изменений.
 
@@ -217,10 +136,6 @@ Go TUI SHALL снимать снимок выбранного идентифик
 - **GIVEN** стандартный ввод или вывод не подключен к TTY
 - **WHEN** оператор запускает `ctx` или `ctx tui` в неинтерактивном режиме
 - **THEN** CLI выводит краткую русскоязычную подсказку со ссылкой на неизменные англоязычные подкоманды `ctx`
-
-# Возможность: tui-cli
-
-## ADDED Requirements
 
 ### Requirement: Архивация очищает устаревшую привязку спецификации в сессии
 После успешного выполнения `ctx spec archive <change>` команда SHALL проверять `.context/session.json` в целевом каталоге и, если `spec_slug` совпадает с архивированным изменением, очищать поля привязки спецификации, сбрасывать `phase` в `spec` и обновлять `.context/brief.md`.
@@ -247,10 +162,6 @@ Go TUI SHALL снимать снимок выбранного идентифик
 - **GIVEN** в `openspec/changes/` существуют два валидных активных изменения (`alpha`, `beta`)
 - **WHEN** разработчик запускает `ctx worktree phase --dir . --spec beta implement`
 - **THEN** `ctx` закрепляет `beta` с `spec_approved=true` и `phase=implement`
-
-# Возможность: tui-cli
-
-## ADDED Requirements
 
 ### Requirement: Переприкрепление обновленной локальной спецификации командой ctx spec repin
 CLI `ctx` SHALL предоставлять команду `ctx spec repin [<change>] --dir <dir>`, которая валидирует обновленное активное изменение в `openspec/changes/<change>/`, пересчитывает его SHA-256, обновляет `.context/spec.md` и `.context/session.json` (`SpecSHA256`, `SpecApproved=true`, `SpecDrifted=false`), сохраняет `.context/materials/` и выводит прежний и новый SHA-256. При обнаружении локального расхождения в фазе `implement` `ctx next` SHALL предлагать шаг `repin_spec`.
@@ -281,10 +192,6 @@ CLI `ctx` SHALL предоставлять подкоманду `ctx worktree sy
 - **WHEN** разработчик запускает `ctx worktree sync --dir <worktree>`
 - **THEN** `.context/materials/` и `.context/brief.md` обновляются без загрязнения `git status`
 
-# Возможность: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Единый read-only брифинг командой ctx brief
 CLI `ctx` SHALL предоставлять команду `ctx brief [--dir .] [--json]`, которая за один read-only вызов без раскрытия секретов или сырого `.context/session.json` возвращает состояние текущего worktree (ветка, чистота, фаза SDD, закрепленная спецификация, флаги `SPEC DRIFT` и `LOCAL SPEC CHANGED`), активные изменения OpenSpec с прогрессом `tasks.md`, связанные worktree, список файлов `.context/materials/`, рекомендуемый шаг (`SkillStep` и `NextStep`) и состояние доступности `control-plane` и `OpenViking`.
 
@@ -309,10 +216,6 @@ CLI `ctx` SHALL предоставлять команды `ctx pack <query> [--s
 - **WHEN** вызывается `ResolveLocalToken` для `http://127.0.0.1:8799` и для `https://cp.example.com`
 - **THEN** для `http://127.0.0.1:8799` возвращается токен из `.env`, а для `https://cp.example.com` возвращается пустая строка
 
-# Возможность: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Структурированный каркас границ и журналов правок в ScaffoldOpenSpecChange
 `ctxclient.ScaffoldOpenSpecChange` SHALL генерировать в `proposal.md` раздел `## Boundaries & Constraints` с тремя уровнями (`Always`, `Ask First`, `Never`), а в `design.md` -- разделы `## Code Map`, `## Spec Change Log` (append-only журнал инженерных правок с `KEEP`-инструкциями) и `## Review Triage Log`, сохраняя валидность OpenSpec и распознавание нетронутого шаблона функцией `IsScaffoldPlaceholder`.
 
@@ -320,10 +223,6 @@ CLI `ctx` SHALL предоставлять команды `ctx pack <query> [--s
 - **GIVEN** пустой репозиторий без активных изменений
 - **WHEN** вызывается `ctxclient.ScaffoldOpenSpecChange(repo, "demo", "demo", "Demo", "Why")`
 - **THEN** `proposal.md` содержит `## Boundaries & Constraints` (`Always`, `Ask First`, `Never`), `design.md` содержит `## Code Map`, `## Spec Change Log` и `## Review Triage Log`, `openspec.ValidateChange` возвращает `0` ошибок, а `IsScaffoldPlaceholder` возвращает `true`
-
-# Возможность: tui-cli
-
-## ADDED Requirements
 
 ### Requirement: Выделенный неймспейс команд агента `ctx agent`
 CLI `ctx` SHALL предоставлять выделенное подпространство `ctx agent` для всех неинтерактивных операций ИИ-агента (`brief`, `start`, `phase`, `task`, `spec`, `pack`, `search`, `proposal`, `check`, `diff`, `finish`, `sync`, `audit`), физически исключая из него интерактивные TTY-команды (`tui`, `go`, `chat`, `--open`) и операторские команды утверждения/сверки (`spec approve`, `proposal approve/reject`, `audit reconcile`), при сохранении обратной совместимости корневых команд `ctx`. Команды чтения `ctx agent search`, `ctx agent spec list` и `ctx agent proposal list` SHALL возвращать компактный человекочитаемый вывод по умолчанию и полный JSON по флагу `--json`.
@@ -334,21 +233,22 @@ CLI `ctx` SHALL предоставлять выделенное подпрост
 - **THEN** задача #1 отмечается `- [x]` в `tasks.md`, `ctx agent diff` исключает `.context/`, а `ctx agent search` и `ctx agent proposal list` возвращают компактный вывод без `"$schema"`
 
 ### Requirement: Единая финализация задачи командой `ctx agent finish`
-Команда `ctx agent finish <slug> --dir <wt> [--merge] [--cleanup] [--no-sync]` SHALL проверять отсутствие неразрешенного `LOCAL SPEC CHANGED` (отклоняя финализацию до `ctx agent spec repin`), выполнять архивацию и валидацию OpenSpec, а при `--merge` -- безопасно сливать чистую ветку в чистый основной worktree, запускать `POST /api/v1/sources/sync` и обновление `.context/` основного worktree, и при `--cleanup` -- удалять чистый связанный worktree и слитую ветку.
+Команда `ctx agent finish <slug> --dir <wt> [--commit "<сообщение>"] [--path <путь>...] [--merge] [--cleanup] [--no-sync]` SHALL проверять отсутствие неразрешенного `LOCAL SPEC CHANGED` в фазах `implement` и `review` (отклоняя финализацию до `ctx agent spec repin`), выполнять архивацию и валидацию OpenSpec (если изменение еще не заархивировано), при `--commit` безопасно индексировать проверенные пути без `git add -A` и создавать коммит в ветке фичи, а при `--merge` -- безопасно сливать чистую ветку в чистый основной worktree, запускать `POST /api/v1/sources/sync` и обновление `.context/` основного worktree, и при `--cleanup` -- удалять чистый связанный worktree и слитую ветку.
 
-#### Scenario: ctx agent finish блокируется при неразрешенном LOCAL SPEC CHANGED
-- **GIVEN** worktree в фазе `implement`, где `openspec/changes/demo/specs/demo/spec.md` изменен относительно `SpecSHA256`
+#### Scenario: ctx agent finish блокируется при неразрешенном LOCAL SPEC CHANGED в implement и review
+- **GIVEN** worktree в фазе `implement` или `review`, где `openspec/changes/demo/specs/demo/spec.md` изменен относительно `SpecSHA256`
 - **WHEN** запускается `ctx agent finish demo --dir <wt>`
-- **THEN** команда завершается ошибкой с указанием `ctx agent spec repin`, не выполняя архивацию
+- **THEN** команда завершается ошибкой с указанием `ctx agent spec repin`, не выполняя архивацию и коммит
 
-#### Scenario: ctx agent finish --merge --cleanup сливает чистую ветку, синхронизирует контекст и убирает worktree
-- **GIVEN** связанный worktree на ветке `feat/demo` с закоммиченным изменением, чистый основной worktree на `main` и доступный `control-plane`
-- **WHEN** после архивации и коммита запускается `ctx agent finish` (или финализация с `--merge --cleanup`)
-- **THEN** ветка сливается в `main`, вызывается `POST /api/v1/sources/sync`, а связанный worktree удаляется
+#### Scenario: Единый цикл финализации из фазы review с архивацией, коммитом и слиянием
+- **GIVEN** связанный worktree на ветке `feat/demo` в фазе `review` с измененным кодом, валидным изменением OpenSpec `demo`, untracked-артефактами `.ctx/`/`.context/` и чистым основным worktree на `main`
+- **WHEN** запускается `ctx agent finish demo --dir <wt> --commit "feat(demo): завершить фичу" --merge --cleanup`
+- **THEN** изменение архивируется и валидируется, все неслужебные файлы (включая архив и обновленный `openspec/specs/`) индексируются точными путями и коммитятся без `.ctx/`/`.context/`, ветка сливается в `main`, запускается `POST /api/v1/sources/sync`, а связанный worktree удаляется
 
-# Capability: tui-cli
-
-## ADDED Requirements
+#### Scenario: Восстановление уже заархивированного worktree в фазе spec через ctx agent finish --commit --merge
+- **GIVEN** связанный worktree на ветке `feat/demo`, где изменение `demo` уже перенесено в `openspec/changes/archive/`, сессия сброшена в `phase=spec`, а изменения и архив еще не закоммичены
+- **WHEN** запускается `ctx agent finish demo --dir <wt> --commit "feat(demo): зафиксировать изменения" --merge --cleanup`
+- **THEN** `PreToolUse` разрешает чистую команду `ctx agent finish` (продолжая блокировать сырые `git add`/`git commit`), команда фиксирует проверенные файлы и завершает слияние в `main`
 
 ### Requirement: Simplified Human CLI Verbs and Clean Help Output
 The `ctx` CLI SHALL present a concise set of everyday human commands (`go`, `start`, `status`, `next`, `done`/`finish`, `approve`, `reject`, `sync`, `search`, `web`) plus `agent` in `ctx --help`, while keeping legacy and plumbing commands (`brief`, `pack`, `check`, `spec`, `proposal`, `worktree`, `audit`, `chat`, `tui`) hidden from default help yet fully functional.
@@ -381,27 +281,12 @@ The `ctx` CLI SHALL provide readable, low-friction defaults for human status ins
 - **THEN** `ctx` SHALL automatically resolve the active OpenSpec change, archive and validate it, and when `-m`/`--merge` is supplied, merge into `main`, trigger sync, and clean up the linked worktree and branch unless `--no-cleanup` is set
 
 ### Requirement: Frictionless Governance Approval and Web Portal Shortcut
-The `ctx` CLI SHALL let humans approve or reject pending proposals and draft specs without manually copying 64-character SHA-256 hashes, and open the Web Portal directly.
+The `ctx` CLI SHALL preserve `ctx approve` and `ctx reject` for governance approvals while removing the legacy `ctx web` Web Portal shortcut, the `Web Portal:` status line in `ctx status`, and the `"web"` menu item in `inlinehelper`, because all browser interactions are served through direct per-action page URLs (`/p/{id}` and `/review/{id}`).
 
-#### Scenario: List pending governance items with ctx approve
-- **WHEN** a developer runs `ctx approve` with no arguments
-- **THEN** `ctx` SHALL list pending proposals and draft specifications with short IDs/slugs, titles, and short SHA-256 prefixes
-
-#### Scenario: Approve a proposal or spec by ID prefix or slug
-- **WHEN** a developer runs `ctx approve <id-or-slug>` and confirms `[y/N]` (or passes `-y`/`--yes`)
-- **THEN** `ctx` SHALL fetch the current record, display its summary and short SHA-256, and submit the exact `expected_sha256` (and `expected_revision` for specs) to control-plane
-
-#### Scenario: Reject a pending proposal with reason
-- **WHEN** a developer runs `ctx reject <id> [reason]` and confirms `[y/N]` (or passes `-y`/`--yes`)
-- **THEN** `ctx` SHALL submit `POST /api/v1/proposals/{id}/reject` using the exact fetched `blob_sha256`
-
-#### Scenario: Print or open Web Portal URL with ctx web
-- **WHEN** a developer runs `ctx web --print`
-- **THEN** `ctx` SHALL output the effective control-plane Web Portal URL without launching a browser
-
-# Capability: tui-cli
-
-## ADDED Requirements
+#### Scenario: Удаление ctx web и строки Web Portal при сохранении ctx approve и ctx reject
+- **GIVEN** собранный бинарник `ctx` после удаления legacy Web-панели
+- **WHEN** пользователь запускает `ctx status` или просматривает `ctx --help`
+- **THEN** вывод не содержит команды `web` и строки `Web Portal:`, а команды `ctx approve`, `ctx reject` и `ctx agent page` продолжают работать.
 
 ### Requirement: Default Inline Terminal Helper for Interactive ctx
 When invoked with no arguments inside an interactive TTY, `ctx` SHALL launch a compact inline terminal helper (`AltScreen = false`) rather than a fullscreen alt-screen TUI, while preserving `ctx tui` for the legacy fullscreen workbench and concise usage output outside a TTY.
@@ -421,10 +306,6 @@ When invoked with no arguments inside an interactive TTY, `ctx` SHALL launch a c
 #### Scenario: Non-TTY invocation prints concise usage without hanging
 - **WHEN** `ctx` is invoked with no arguments outside a TTY
 - **THEN** `ctx` SHALL print the concise Russian usage summary and exit with code 0
-
-# Capability: tui-cli
-
-## ADDED Requirements
 
 ### Requirement: Idiomatic Charm v2 Inline Helper Ergonomics
 The inline terminal helper (`internal/tui/inlinehelper`) SHALL adopt Bubble Tea v2 and Lip Gloss v2 inline conventions: reactive light/dark styling via `tea.BackgroundColorMsg` and `lipgloss.LightDark`, persistent scrollback output via `tea.Println`, animated spinner with terminal `ProgressBar`/`ProgramStatus`, real terminal cursor forwarding via `tea.View.Cursor`, Markdown preview via `glamour/v2` in a scrollable `viewport`, and adaptive `bubbles/v2/help` keybindings.
@@ -452,10 +333,6 @@ When `ctx approve` or `ctx reject` is run in an interactive TTY without `--json`
 - **WHEN** `ctx approve` is run outside a TTY or with `--json` or `-y`
 - **THEN** `ctx` SHALL bypass interactive `huh/v2` forms and keep deterministic non-interactive behavior
 
-# Capability: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Simple Human Audit Unlock Command and Inline Helper Action
 The `ctx` CLI SHALL provide a single-word human command `ctx unlock [reason]` (with optional reason and interactive `huh/v2` confirmation in a TTY) and an inline helper action when unresolved audit markers exist, while keeping `ctx audit reconcile` working for compatibility.
 
@@ -467,10 +344,6 @@ The `ctx` CLI SHALL provide a single-word human command `ctx unlock [reason]` (w
 - **WHEN** unresolved audit markers exist in the local `AuditSpool`
 - **THEN** `internal/tui/inlinehelper` SHALL display the blocked marker count and offer an interactive unlock action that reconciles the markers and returns to the refreshed menu
 
-# Capability: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Agent-Drafted Unlock Explanation for Human Confirmation
 The `ctx agent` namespace SHALL provide `ctx agent audit explain "<explanation>"` so a local agent can draft a human-readable explanation for unresolved audit markers without unlocking them, and `ctx unlock` plus the inline helper SHALL display and pre-fill that explanation (or a clear marker-based summary) for one-step human confirmation.
 
@@ -478,40 +351,12 @@ The `ctx agent` namespace SHALL provide `ctx agent audit explain "<explanation>"
 - **WHEN** an agent runs `ctx agent audit explain "Проверен git status, изменений нет"` and the developer runs `ctx unlock -y`
 - **THEN** `ctx agent audit explain` SHALL NOT remove the unresolved markers, and `ctx unlock` SHALL display the drafted explanation, record it in the reconciliation event, clear the markers, and remove the draft note
 
-# Capability: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Codex Auto-Allow Rules for ctx agent Namespace
 `ctx` worktree setup (`WriteWorktreeHooks` for `codex`) and local installation (`make install-local`) SHALL install a dedicated `sdd-harness.rules` file with `prefix_rule(..., decision="allow")` entries for `ctx agent` invocations so Codex CLI executes all `ctx agent ...` commands without prompting the user for confirmation.
 
 #### Scenario: Preparing Codex hooks writes git-excluded sdd-harness.rules
 - **WHEN** `ctxclient.WriteWorktreeHooks` configures Codex for a worktree
 - **THEN** it SHALL write `.codex/rules/sdd-harness.rules` containing `prefix_rule(pattern=["ctx", "agent"], decision="allow")` and exclude `.codex/rules/` in `.git/info/exclude`
-
-# Возможность: tui-cli
-
-## MODIFIED Requirements
-
-### Requirement: Единая финализация задачи командой `ctx agent finish`
-Команда `ctx agent finish <slug> --dir <wt> [--commit "<сообщение>"] [--path <путь>...] [--merge] [--cleanup] [--no-sync]` SHALL проверять отсутствие неразрешенного `LOCAL SPEC CHANGED` в фазах `implement` и `review` (отклоняя финализацию до `ctx agent spec repin`), выполнять архивацию и валидацию OpenSpec (если изменение еще не заархивировано), при `--commit` безопасно индексировать проверенные пути без `git add -A` и создавать коммит в ветке фичи, а при `--merge` -- безопасно сливать чистую ветку в чистый основной worktree, запускать `POST /api/v1/sources/sync` и обновление `.context/` основного worktree, и при `--cleanup` -- удалять чистый связанный worktree и слитую ветку.
-
-#### Scenario: ctx agent finish блокируется при неразрешенном LOCAL SPEC CHANGED в implement и review
-- **GIVEN** worktree в фазе `implement` или `review`, где `openspec/changes/demo/specs/demo/spec.md` изменен относительно `SpecSHA256`
-- **WHEN** запускается `ctx agent finish demo --dir <wt>`
-- **THEN** команда завершается ошибкой с указанием `ctx agent spec repin`, не выполняя архивацию и коммит
-
-#### Scenario: Единый цикл финализации из фазы review с архивацией, коммитом и слиянием
-- **GIVEN** связанный worktree на ветке `feat/demo` в фазе `review` с измененным кодом, валидным изменением OpenSpec `demo`, untracked-артефактами `.ctx/`/`.context/` и чистым основным worktree на `main`
-- **WHEN** запускается `ctx agent finish demo --dir <wt> --commit "feat(demo): завершить фичу" --merge --cleanup`
-- **THEN** изменение архивируется и валидируется, все неслужебные файлы (включая архив и обновленный `openspec/specs/`) индексируются точными путями и коммитятся без `.ctx/`/`.context/`, ветка сливается в `main`, запускается `POST /api/v1/sources/sync`, а связанный worktree удаляется
-
-#### Scenario: Восстановление уже заархивированного worktree в фазе spec через ctx agent finish --commit --merge
-- **GIVEN** связанный worktree на ветке `feat/demo`, где изменение `demo` уже перенесено в `openspec/changes/archive/`, сессия сброшена в `phase=spec`, а изменения и архив еще не закоммичены
-- **WHEN** запускается `ctx agent finish demo --dir <wt> --commit "feat(demo): зафиксировать изменения" --merge --cleanup`
-- **THEN** `PreToolUse` разрешает чистую команду `ctx agent finish` (продолжая блокировать сырые `git add`/`git commit`), команда фиксирует проверенные файлы и завершает слияние в `main`
-
-## ADDED Requirements
 
 ### Requirement: Безопасность путей, фаз и секретов при коммите в `ctx agent finish`
 При использовании `--commit` (и опциональных `--path`) `ctxclient.FinishChange` SHALL проверять все ограничения fail-closed до изменения состояния репозитория и SHALL запрещать:
@@ -535,27 +380,6 @@ The `ctx agent` namespace SHALL provide `ctx agent audit explain "<explanation>"
 - **WHEN** запускается `ctx agent finish demo --dir <wt> --commit "feat(demo): add a" --path a.txt`
 - **THEN** коммит включает только `a.txt`, а `b.txt` остается незакоммиченным в рабочем дереве
 
-# Capability: tui-cli
-
-## ADDED Requirements
-
-### Requirement: Команды публикации и чтения страниц действий в ctx agent page
-The `ctx agent` CLI namespace SHALL provide `ctx agent page create`, `ctx agent page get`, and `ctx agent page list` so an agent in any SDD phase can publish an immutable action page (via single-line flags, `--input`, or `--input-file`), return the full `page_url` to the user in chat, and read back the recorded human choice.
-
-#### Scenario: Публикация страницы через --input-file и чтение ответа через ctx agent page
-- **GIVEN** запущенный `control-plane` и JSON-файл описания страницы с заголовком, Markdown-текстом и вариантами выбора
-- **WHEN** агент выполняет `ctx agent page create --input-file <path>` и после ответа человека выполняет `ctx agent page get --id <uuid>`
-- **THEN** `create` печатает JSON с `id`, `content_sha256`, `status: "open"` и полным `page_url` вида `<base_url>/p/<id>`, а `get` возвращает записанный `response` с выбранными вариантами и комментарием.
-
-#### Scenario: Однострочный вызов ctx agent page разрешен политикой harnessd во всех фазах
-- **GIVEN** рабочая сессия `harnessd` в фазе `spec`, `implement` или `review`
-- **WHEN** агент вызывает однострочную команду `ctx agent page create ...` или `ctx agent page get --id <uuid>`
-- **THEN** `PolicyEngine` распознает ее как чистую команду `ctx agent` и разрешает выполнение без обхода SDD-ворот.
-
-# Capability: tui-cli
-
-## MODIFIED Requirements
-
 ### Requirement: Команды публикации и чтения страниц действий в ctx agent page
 The `ctx agent` CLI namespace SHALL provide `ctx agent page create`, `ctx agent page get`, `ctx agent page list`, and `ctx agent page wait --id <uuid> [--timeout 10m]` so an agent in any SDD phase can publish an immutable action page, wait asynchronously over `recovery.v1` SSE for the human response (preserving server `Stream-Epoch`, recovering from `409 replay_gap`/`stream_reset`, failing fast on terminal `401`/`403`/`404`/`426`, and rechecking state on reconnect), and immediately wake up with the recorded JSON choice.
 
@@ -568,18 +392,6 @@ The `ctx agent` CLI namespace SHALL provide `ctx agent page create`, `ctx agent 
 - **GIVEN** уже отвеченная страница `P1` и открытая страница `P2` без ответа
 - **WHEN** выполняются `ctx agent page wait --id <P1>` и `ctx agent page wait --id <P2> --timeout 150ms`
 - **THEN** для `P1` команда сразу возвращает JSON с ответом и кодом `0`, а для `P2` завершается с ошибкой таймаута.
-
-### Requirement: Frictionless Governance Approval and Web Portal Shortcut
-The `ctx` CLI SHALL preserve `ctx approve` and `ctx reject` for governance approvals while removing the legacy `ctx web` Web Portal shortcut, the `Web Portal:` status line in `ctx status`, and the `"web"` menu item in `inlinehelper`, because all browser interactions are served through direct per-action page URLs (`/p/{id}` and `/review/{id}`).
-
-#### Scenario: Удаление ctx web и строки Web Portal при сохранении ctx approve и ctx reject
-- **GIVEN** собранный бинарник `ctx` после удаления legacy Web-панели
-- **WHEN** пользователь запускает `ctx status` или просматривает `ctx --help`
-- **THEN** вывод не содержит команды `web` и строки `Web Portal:`, а команды `ctx approve`, `ctx reject` и `ctx agent page` продолжают работать.
-
-# Capability: tui-cli
-
-## ADDED Requirements
 
 ### Requirement: Фиксация проверенного изменения внутри финализации
 После подтверждения финализации команда `ctx agent finish` SHALL проверять соответствие рабочего дерева и индекса Git проверенному снимку ревью (`HEAD`, ветка, пути, типы и содержимое файлов), создавать локальный коммит строго из проверенных файлов и производных файлов архива OpenSpec, продолжать запрошенное слияние в чистый `main` и честно сообщать фактически пройденные этапы слияния, синхронизации и очистки.
@@ -604,10 +416,6 @@ The `ctx` CLI SHALL preserve `ctx approve` and `ctx reject` for governance appro
 - **WHEN** пользователь получает отчет и повторяет `ctx agent finish` после устранения причины
 - **THEN** при отказе Git-хука индекс очищается от добавленных командой путей с сохранением правок, при конфликте `main` остается чистым, а ветка и коммит сохраняются, при повторе после коммита или слияния второй коммит не создается, а сообщение об успешной синхронизации выводится только после фактического подтверждения.
 
-# Capability: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Команды почты задач `ctx agent mail`, `ctx inbox` и индикатор входящих в `ctx agent brief`
 The `ctx` CLI SHALL provide non-interactive commands `ctx agent mail send|reply|inbox|thread|wait`, human command `ctx inbox`, optional addressing flags (`--to`, `--ref`, `--version`, `--capability`, `--audience`, `--parent`) on `ctx agent page create`, and an open inbox counter in `ctx agent brief` read from PostgreSQL via `control-plane` so that agent sessions recover unanswered and answered mail even after SSE disconnects.
 
@@ -616,10 +424,6 @@ The `ctx` CLI SHALL provide non-interactive commands `ctx agent mail send|reply|
 - **WHEN** вызываются `ctx agent mail inbox`, `ctx agent mail thread --task-id <id>`, `ctx agent mail wait --task-id <id>` (при временно отключенном или переподключающемся SSE) и `ctx agent brief`
 - **THEN** `ctx agent mail inbox` и `ctx agent brief` показывают актуальные входящие из БД, `ctx agent mail thread` выводит реплики с явной маркировкой `untrusted_content` и привязкой к версии требования, а `ctx agent mail wait` корректно возвращает уже записанный ответ при старте или переподключении.
 
-# Capability: tui-cli
-
-## ADDED Requirements
-
 ### Requirement: Команда `ctx agent page close` и завершение `ctx agent page wait` при закрытии страницы
 When an agent invokes `ctx agent page close --id <uuid> [--reason "..."]`, `ctx` SHALL call `POST /api/v1/pages/{id}/close` and print the closed page JSON summary; and when `ctx agent page wait --id <uuid>` observes `status == "closed"`, it SHALL return the page JSON immediately instead of waiting until timeout.
 
@@ -627,3 +431,19 @@ When an agent invokes `ctx agent page close --id <uuid> [--reason "..."]`, `ctx`
 - **GIVEN** открытая страница `ActionPage` в `control-plane`
 - **WHEN** агент выполняет `ctx agent page close --id <uuid> --reason "Подтверждено в чате"`, а затем вызывает `ctx agent page wait --id <uuid>`
 - **THEN** `close` возвращает JSON со статусом `closed` и `close_reason`, а `wait` немедленно завершается и выводит JSON закрытой страницы.
+
+### Requirement: CLI Start, Phase, Finish, Page, and Mail MUST Auto-Bind and Sync Server TaskID
+Команда `ctx agent start <slug>` (с опциональными `--ticket` и `--project`) MUST при доступном `control-plane` best-effort создавать или находить серверную задачу в `tasks`, резолвить реальный `actor_id` через `/api/v1/me` и сохранять `task_id` в `.ctx/session.json`; команды `ctx agent phase` и `ctx agent finish` MUST best-effort синхронизировать этап и статус этой задачи; команды `ctx agent page` и `ctx agent mail` MUST автоматически подхватывать `task_id` из `.ctx/session.json` при отсутствии явного `--task-id`.
+
+#### Scenario: Start binds task_id and page/mail reuse it automatically
+- **GIVEN** запущен `control-plane` и выполнена команда `ctx agent start demo-slug --why "Test"`
+- **WHEN** затем вызываются `ctx agent page create --dir <wt>` и `ctx agent mail send --dir <wt> --body "Question"` без явного `--task-id`, а затем `ctx agent phase implement --dir <wt> --spec demo-slug`
+- **THEN** созданная задача привязана к `.ctx/session.json`, страница и письмо автоматически прикрепляются к этой задаче, а этап задачи на сервере обновляется до `implement`
+
+### Requirement: Page and Mail Wait Commands MUST Support Long and Unlimited Timeouts
+Команды `ctx agent page wait` и `ctx agent mail wait` MUST использовать длительный таймаут по умолчанию (`2h`) и принимать `--timeout 0` (ожидание без ограничения до ответа, закрытия или отмены процесса), чтобы фоновое пробуждение чата не обрывалось через 10 минут.
+
+#### Scenario: Page wait accepts timeout 0 and exits on close or answer
+- **GIVEN** опубликована открытая страница действия
+- **WHEN** запускается `ctx agent page wait --id <uuid> --timeout 0` и страница получает ответ или закрывается
+- **THEN** команда корректно завершается с JSON результата без преждевременного таймаута

@@ -136,14 +136,15 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO tasks (
-			id, ticket_key, title, description, status, phase,
+			id, ticket_key, change_slug, title, description, status, phase,
 			assignee_actor_id, created_by, spec_id, pinned_uris_json,
 			revision, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $11)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $12)
 	`,
 		taskUUID,
 		strings.TrimSpace(in.TicketKey),
+		strings.TrimSpace(in.ChangeSlug),
 		strings.TrimSpace(in.Title),
 		in.Description,
 		string(status),
@@ -170,6 +171,7 @@ const taskSelectBase = `
 	SELECT
 		t.id::text,
 		t.ticket_key,
+		t.change_slug,
 		t.title,
 		t.description,
 		t.status,
@@ -206,6 +208,7 @@ func scanTaskRow(scan func(dest ...any) error) (contracts.Task, error) {
 	err := scan(
 		&t.ID,
 		&t.TicketKey,
+		&t.ChangeSlug,
 		&t.Title,
 		&t.Description,
 		&status,
@@ -275,9 +278,14 @@ func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts
 		args = append(args, filter.SpecID)
 		argIdx++
 	}
+	if cs := strings.TrimSpace(filter.ChangeSlug); cs != "" {
+		where = append(where, fmt.Sprintf("t.change_slug = $%d", argIdx))
+		args = append(args, cs)
+		argIdx++
+	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		pattern := "%" + escapeLikePattern(strings.ToLower(q)) + "%"
-		where = append(where, fmt.Sprintf("(lower(t.ticket_key) LIKE $%d ESCAPE '\\' OR lower(t.title) LIKE $%d ESCAPE '\\' OR lower(t.description) LIKE $%d ESCAPE '\\')", argIdx, argIdx, argIdx))
+		where = append(where, fmt.Sprintf("(lower(t.ticket_key) LIKE $%d ESCAPE '\\' OR lower(t.change_slug) LIKE $%d ESCAPE '\\' OR lower(t.title) LIKE $%d ESCAPE '\\' OR lower(t.description) LIKE $%d ESCAPE '\\')", argIdx, argIdx, argIdx, argIdx))
 		args = append(args, pattern)
 		argIdx++
 	}
@@ -325,15 +333,15 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var curRevision int64
-	var curTicket, curTitle, curDesc, curStatus, curPhase string
+	var curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase string
 	var curAssignee, curSpec sql.NullString
 	var curURIsRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT ticket_key, title, description, status, phase, assignee_actor_id, spec_id, pinned_uris_json, revision
+		SELECT ticket_key, change_slug, title, description, status, phase, assignee_actor_id, spec_id, pinned_uris_json, revision
 		FROM tasks
 		WHERE id = $1
 		FOR UPDATE
-	`, taskUUID).Scan(&curTicket, &curTitle, &curDesc, &curStatus, &curPhase, &curAssignee, &curSpec, &curURIsRaw, &curRevision)
+	`, taskUUID).Scan(&curTicket, &curChangeSlug, &curTitle, &curDesc, &curStatus, &curPhase, &curAssignee, &curSpec, &curURIsRaw, &curRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -355,6 +363,9 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 			return nil, ErrConflict
 		}
 		curTicket = strings.TrimSpace(*in.TicketKey)
+	}
+	if in.ChangeSlug != nil {
+		curChangeSlug = strings.TrimSpace(*in.ChangeSlug)
 	}
 	if in.Title != nil {
 		curTitle = strings.TrimSpace(*in.Title)
@@ -403,17 +414,18 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 	_, err = tx.Exec(ctx, `
 		UPDATE tasks
 		SET ticket_key = $2,
-		    title = $3,
-		    description = $4,
-		    status = $5,
-		    phase = $6,
-		    assignee_actor_id = $7,
-		    spec_id = $8,
-		    pinned_uris_json = $9,
+		    change_slug = $3,
+		    title = $4,
+		    description = $5,
+		    status = $6,
+		    phase = $7,
+		    assignee_actor_id = $8,
+		    spec_id = $9,
+		    pinned_uris_json = $10,
 		    revision = revision + 1,
-		    updated_at = $10
+		    updated_at = $11
 		WHERE id = $1
-	`, taskUUID, curTicket, curTitle, curDesc, curStatus, curPhase, assigneePtr, specPtr, urisRaw, now)
+	`, taskUUID, curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase, assigneePtr, specPtr, urisRaw, now)
 	if err != nil {
 		if isForeignKeyViolation(err) {
 			return nil, fmt.Errorf("referenced actor or spec: %w", ErrNotFound)

@@ -21,6 +21,7 @@ import (
 )
 
 func TestAgentPageCLICreateRespondGetList(t *testing.T) {
+	t.Chdir(t.TempDir())
 	ctx := context.Background()
 	repo := store.NewMemoryStore()
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev", Role: contracts.RoleMember, TokenHash: store.HashToken("dev-tok"), Active: true})
@@ -191,6 +192,7 @@ func TestAgentPageCLICreateRespondGetList(t *testing.T) {
 }
 
 func TestAgentPageCLIWaitLiveSSEAndTimeout(t *testing.T) {
+	t.Chdir(t.TempDir())
 	ctx := context.Background()
 	repo := store.NewMemoryStore()
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev", Role: contracts.RoleMember, TokenHash: store.HashToken("dev-tok"), Active: true})
@@ -337,11 +339,11 @@ func TestAgentPageCLIWaitLiveSSEAndTimeout(t *testing.T) {
 		t.Fatalf("expected timeout error for unanswered page, got err=%v", err)
 	}
 
-	// 4. Некорректный --timeout <= 0 и несуществующая страница (404) завершаются сразу ошибкой.
+	// 4. Некорректный отрицательный --timeout и несуществующая страница (404) завершаются сразу ошибкой.
 	stdout.Reset()
 	stderr.Reset()
-	if err := runCLI([]string{"--url", srv.URL, "--token", "dev-tok", "agent", "page", "wait", "--id", p2.ID, "--timeout", "0s"}, nil, &stdout, &stderr); err == nil {
-		t.Fatalf("expected error for --timeout 0s")
+	if err := runCLI([]string{"--url", srv.URL, "--token", "dev-tok", "agent", "page", "wait", "--id", p2.ID, "--timeout", "-1s"}, nil, &stdout, &stderr); err == nil {
+		t.Fatalf("expected error for negative --timeout")
 	}
 	if err := runCLI([]string{"--url", srv.URL, "--token", "dev-tok", "agent", "page", "wait", "--id", "00000000-0000-0000-0000-000000000000", "--timeout", "1s"}, nil, &stdout, &stderr); err == nil {
 		t.Fatalf("expected 404 error for missing page")

@@ -468,9 +468,13 @@ func TestTaskPinKeepsReviewedEditionAcrossActors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	task, err := repo.CreateTask(t.Context(), store.CreateTaskInput{Title: "Pin review task", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	member := ctxclient.New(ts.URL, "tok-member")
 	viewer := ctxclient.New(ts.URL, "tok-viewer")
-	path := "/api/v1/tasks/5387c673-6a80-46eb-a78b-a6ad728511bb/pins"
+	path := "/api/v1/tasks/" + task.ID + "/pins"
 	change := func(expected, next string) error {
 		_, err := member.DoJSON(t.Context(), "PUT", path+"/"+first.ID, map[string]string{"expected": expected, "next": next})
 		return err
@@ -508,7 +512,11 @@ func TestTaskPinKeepsReviewedEditionAcrossActors(t *testing.T) {
 func TestTaskDecisionPublicationIsRecoverable(t *testing.T) {
 	ts, repo, _, scanner := setupTestServer(t)
 	member := ctxclient.New(ts.URL, "tok-member")
-	const origin = "5387c673-6a80-46eb-a78b-a6ad728511bb"
+	task, err := repo.CreateTask(t.Context(), store.CreateTaskInput{Title: "SSO decision task", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := task.ID
 	p, err := member.CreateProposal(t.Context(), ctxclient.CreateProposalRequest{TaskUUID: origin, Kind: contracts.ProposalDecision, Title: "SSO", Body: "Reviewed decision"})
 	if err != nil || p.TaskUUID != origin {
 		t.Fatalf("submit: %v %v", p, err)

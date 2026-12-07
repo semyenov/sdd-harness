@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,7 +37,8 @@ type AgentPageCreateCmd struct {
 	Body       string   `help:"Markdown-содержимое страницы"`
 	Mode       string   `help:"Режим выбора: single, multi или confirm"`
 	Option     []string `help:"Вариант выбора в формате id:label[:description[:style]] (можно повторять)"`
-	TaskID     string   `name:"task-id" help:"Необязательный UUID командной задачи"`
+	TaskID     string   `name:"task-id" help:"Необязательный UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir        string   `default:"." help:"Каталог worktree для авто-подхвата task_id из .ctx/session.json"`
 	To         string   `help:"Необязательный ID адресата"`
 	Ref        string   `help:"Необязательный идентификатор требования (например R3)"`
 	Version    string   `help:"Необязательная версия спецификации/задачи (например v1)"`
@@ -117,6 +121,11 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 	if strings.TrimSpace(c.TaskID) != "" {
 		payload.TaskID = strings.TrimSpace(c.TaskID)
 	}
+	if strings.TrimSpace(payload.TaskID) == "" {
+		if autoID := resolveWorktreeTaskID("", c.Dir); autoID != "" {
+			payload.TaskID = autoID
+		}
+	}
 	if strings.TrimSpace(c.To) != "" {
 		payload.RecipientActorID = strings.TrimSpace(c.To)
 	}
@@ -146,7 +155,7 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 		payload.Mode = store.ActionPageModeSingle
 	}
 
-	client := cli.client()
+	client := cli.clientForDir(c.Dir)
 	raw, err := client.DoJSON(context.Background(), "POST", "/api/v1/pages", payload)
 	if err != nil {
 		return err
@@ -225,11 +234,90 @@ func (c *AgentPageGetCmd) Run(cli *CLI) error {
 
 type AgentPageWaitCmd struct {
 	ID      string        `required:"" help:"UUID страницы действия"`
-	Timeout time.Duration `default:"10m" help:"Максимальное время ожидания ответа (например 10m, 30s)"`
+	Timeout time.Duration `default:"2h" help:"Максимальное время ожидания ответа (0 -- ждать без ограничения до ответа/закрытия)"`
 }
 
 func isActionPageTerminalStatus(status string) bool {
 	return status == store.ActionPageStatusAnswered || status == store.ActionPageStatusClosed
+}
+
+// resolveWorktreeTaskID возвращает явный task_id либо авто-подхватывает валидный UUID задачи
+// из .ctx/session.json (с fallback на openspec/changes/<slug>/.task-id), поднимаясь от целевого
+// каталога к корню worktree/репозитория.
+func resolveWorktreeTaskID(explicit, dir string) string {
+	if id := strings.TrimSpace(explicit); id != "" {
+		return id
+	}
+	target := strings.TrimSpace(dir)
+	if target == "" {
+		target = "."
+	}
+	absDir, err := filepath.Abs(target)
+	if err != nil {
+		absDir = target
+	}
+	parseValidUUID := func(raw string) string {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return ""
+		}
+		if parsed, pErr := uuid.Parse(trimmed); pErr == nil {
+			return parsed.String()
+		}
+		return ""
+	}
+
+	cur := absDir
+	for {
+		if b, loadErr := ctxclient.LoadSessionBinding(cur); loadErr == nil && b != nil {
+			if valid := parseValidUUID(b.TaskID); valid != "" {
+				return valid
+			}
+			root := strings.TrimSpace(b.WorktreeRoot)
+			if root == "" {
+				root = cur
+			}
+			if slug := strings.TrimSpace(b.SpecSlug); slug != "" {
+				if raw, rErr := os.ReadFile(filepath.Join(root, "openspec", "changes", slug, ".task-id")); rErr == nil {
+					if valid := parseValidUUID(string(raw)); valid != "" {
+						return valid
+					}
+				}
+			}
+		}
+		// Fallback: если есть единственное активное изменение OpenSpec с валидным .task-id.
+		if entries, rErr := os.ReadDir(filepath.Join(cur, "openspec", "changes")); rErr == nil {
+			var found string
+			multiple := false
+			for _, e := range entries {
+				if !e.IsDir() || e.Name() == "archive" || strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
+				if raw, fErr := os.ReadFile(filepath.Join(cur, "openspec", "changes", e.Name(), ".task-id")); fErr == nil {
+					if valid := parseValidUUID(string(raw)); valid != "" {
+						if found != "" && found != valid {
+							multiple = true
+							break
+						}
+						found = valid
+					}
+				}
+			}
+			if found != "" && !multiple {
+				return found
+			}
+		}
+		// Не выходим за пределы git-корня worktree/репозитория.
+		if _, gErr := os.Stat(filepath.Join(cur, ".git")); gErr == nil {
+			break
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return ""
 }
 
 func (c *AgentPageWaitCmd) Run(cli *CLI) error {
@@ -237,12 +325,20 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 	if err != nil {
 		return fmt.Errorf("некорректный UUID страницы: %w", err)
 	}
-	if c.Timeout <= 0 {
-		return fmt.Errorf("флаг --timeout должен быть больше нуля")
+	if c.Timeout < 0 {
+		return fmt.Errorf("флаг --timeout не может быть отрицательным")
 	}
 
 	client := cli.client()
-	waitCtx, cancel := context.WithTimeout(context.Background(), c.Timeout)
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSig()
+	var waitCtx context.Context
+	var cancel context.CancelFunc
+	if c.Timeout == 0 {
+		waitCtx, cancel = context.WithCancel(sigCtx)
+	} else {
+		waitCtx, cancel = context.WithTimeout(sigCtx, c.Timeout)
+	}
 	defer cancel()
 
 	// 1. Быстрая проверка: страница могла быть уже отвечена или закрыта до старта ожидания.
@@ -354,6 +450,9 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 	defer finalCancel()
 	if curr, err := fetchActionPageEnvelope(finalCtx, client, id.String()); err == nil && isActionPageTerminalStatus(curr.Page.Status) {
 		return json.NewEncoder(cli.stdout()).Encode(curr)
+	}
+	if c.Timeout == 0 {
+		return fmt.Errorf("ожидание ответа по странице %s прервано", id.String())
 	}
 	return fmt.Errorf("таймаут ожидания ответа по странице %s (%s)", id.String(), c.Timeout)
 }

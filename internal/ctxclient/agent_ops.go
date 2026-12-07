@@ -106,6 +106,21 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		return nil, fmt.Errorf("не удалось прочитать привязку сессии worktree %s: %w", absDir, sessErr)
 	}
 
+	var boundTaskID string
+	if sess != nil {
+		boundTaskID = strings.TrimSpace(sess.TaskID)
+	}
+	if boundTaskID == "" {
+		if rawID, rErr := os.ReadFile(filepath.Join(absDir, "openspec", "changes", change, ".task-id")); rErr == nil {
+			boundTaskID = strings.TrimSpace(string(rawID))
+		} else if matches, gErr := filepath.Glob(filepath.Join(absDir, "openspec", "changes", "archive", "*-"+change, ".task-id")); gErr == nil && len(matches) > 0 {
+			sort.Strings(matches)
+			if rawID, rErr := os.ReadFile(matches[len(matches)-1]); rErr == nil {
+				boundTaskID = strings.TrimSpace(string(rawID))
+			}
+		}
+	}
+
 	activeDir := filepath.Join(absDir, "openspec", "changes", change)
 	_, statErr := os.Stat(activeDir)
 	isActive := statErr == nil
@@ -116,7 +131,7 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 			}
 			// Fail-closed: не архивировать при неразрешенном локальном расхождении спецификации.
 			if (sess.Phase == contracts.PhaseImplement || sess.Phase == contracts.PhaseReview) &&
-				sess.SpecID == "" && sess.SpecSlug == change && sess.SpecSHA256 != "" {
+				sess.SpecSlug == change && sess.SpecSHA256 != "" {
 				if _, liveSHA, ok := openspec.ChangeSpecBundle(absDir, change); ok && !strings.EqualFold(liveSHA, sess.SpecSHA256) {
 					return nil, fmt.Errorf("обнаружено неразрешенное изменение локальной спецификации %q (LOCAL SPEC CHANGED); сначала проверьте и переприкрепите через `ctx agent spec repin %s --dir %s`", change, change, absDir)
 				}
@@ -321,6 +336,13 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 	}
 
 	if !opts.Merge {
+		if (res.Committed || res.ArchiveDir != "") && boundTaskID != "" && client != nil && strings.TrimSpace(client.BaseURL) != "" {
+			taskCtx, taskCancel := context.WithTimeout(ctx, 3*time.Second)
+			if tErr := client.SyncTaskStage(taskCtx, boundTaskID, contracts.PhaseReview, contracts.TaskStatusInReview, "", ""); tErr != nil {
+				res.LocalSyncWarning = fmt.Sprintf("не удалось обновить статус задачи %s (in_review): %v", boundTaskID, tErr)
+			}
+			taskCancel()
+		}
 		return res, nil
 	}
 
@@ -372,12 +394,28 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		res.CompletedStages = append(res.CompletedStages, "merge")
 	}
 
+	if boundTaskID != "" && client != nil && strings.TrimSpace(client.BaseURL) != "" {
+		taskCtx, taskCancel := context.WithTimeout(ctx, 4*time.Second)
+		if tErr := client.SyncTaskStage(taskCtx, boundTaskID, contracts.PhaseReview, contracts.TaskStatusDone, "", ""); tErr != nil {
+			if opts.NoSync {
+				res.LocalSyncWarning = fmt.Sprintf("не удалось закрыть задачу %s (done): %v", boundTaskID, tErr)
+			} else {
+				res.SyncError = fmt.Sprintf("не удалось закрыть задачу %s (done): %v", boundTaskID, tErr)
+			}
+		}
+		taskCancel()
+	}
+
 	if !opts.NoSync && client != nil && strings.TrimSpace(client.BaseURL) != "" {
 		syncCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		_, syncErr := client.SyncSources(syncCtx, SyncSourcesRequest{})
 		cancel()
 		if syncErr != nil {
-			res.SyncError = syncErr.Error()
+			if res.SyncError == "" {
+				res.SyncError = syncErr.Error()
+			} else {
+				res.SyncError += "; " + syncErr.Error()
+			}
 		} else {
 			res.SyncTriggered = true
 			res.CompletedStages = append(res.CompletedStages, "sync_control_plane")

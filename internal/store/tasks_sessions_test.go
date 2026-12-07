@@ -76,6 +76,7 @@ func runTasksAndSessionsContractTest(t *testing.T, repo Repository, advanceClock
 
 	created, err := repo.CreateTask(ctx, CreateTaskInput{
 		TicketKey:       "RISKINT-200",
+		ChangeSlug:      "web-ui-contract",
 		Title:           "Реализовать Web UI",
 		Description:     "Командный интерфейс задач и контекста",
 		Status:          contracts.TaskStatusTodo,
@@ -88,8 +89,12 @@ func runTasksAndSessionsContractTest(t *testing.T, repo Repository, advanceClock
 	if err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	if created.Revision != 1 || created.SpecSlug != "auth" || len(created.PinnedURIs) != 1 {
+	if created.Revision != 1 || created.SpecSlug != "auth" || created.ChangeSlug != "web-ui-contract" || len(created.PinnedURIs) != 1 {
 		t.Fatalf("unexpected created task: %+v", created)
+	}
+	bySlug, err := repo.ListTasks(ctx, TaskFilter{ChangeSlug: "web-ui-contract"})
+	if err != nil || len(bySlug) != 1 || bySlug[0].ID != created.ID {
+		t.Fatalf("expected ListTasks by ChangeSlug, got %v %+v", err, bySlug)
 	}
 
 	// Связать material pin и proposal с задачей.

@@ -108,6 +108,7 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 	task := contracts.Task{
 		ID:              id,
 		TicketKey:       strings.TrimSpace(in.TicketKey),
+		ChangeSlug:      strings.TrimSpace(in.ChangeSlug),
 		Title:           strings.TrimSpace(in.Title),
 		Description:     in.Description,
 		Status:          status,
@@ -160,8 +161,11 @@ func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contrac
 		if filter.SpecID != "" && t.SpecID != filter.SpecID {
 			continue
 		}
+		if cs := strings.TrimSpace(filter.ChangeSlug); cs != "" && t.ChangeSlug != cs {
+			continue
+		}
 		if q != "" {
-			hay := strings.ToLower(t.TicketKey + " " + t.Title + " " + t.Description)
+			hay := strings.ToLower(t.TicketKey + " " + t.ChangeSlug + " " + t.Title + " " + t.Description)
 			if !strings.Contains(hay, q) {
 				continue
 			}
@@ -227,6 +231,9 @@ func (m *MemoryStore) UpdateTask(_ context.Context, id string, in UpdateTaskInpu
 			}
 		}
 		t.TicketKey = strings.TrimSpace(*in.TicketKey)
+	}
+	if in.ChangeSlug != nil {
+		t.ChangeSlug = strings.TrimSpace(*in.ChangeSlug)
 	}
 	if in.Title != nil {
 		t.Title = strings.TrimSpace(*in.Title)

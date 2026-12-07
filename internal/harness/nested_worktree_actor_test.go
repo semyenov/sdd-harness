@@ -204,3 +204,35 @@ func TestDaemonResolvesRealActorIDFromControlPlaneForSSENotices(t *testing.T) {
 		t.Fatalf("expected targeted SSE notice for resolved actor dev-1 in BeforeTurn, got:\n%s", resp.InjectContext)
 	}
 }
+
+func TestLocalSpecDriftDetectedEvenWithSpecIDSet(t *testing.T) {
+	wt := t.TempDir()
+	specDir := filepath.Join(wt, "openspec", "changes", "demo", "specs", "team-context-hub")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(wt, "openspec", "changes", "demo", "proposal.md"), []byte("# Demo\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(wt, "openspec", "changes", "demo", "tasks.md"), []byte("- [ ] task 1\n"), 0o644)
+	specContent := "# Capability: team-context-hub\n\n## ADDED Requirements\n\n### Requirement: Demo\nThe system SHALL work.\n\n#### Scenario: Works\n- **WHEN** called\n- **THEN** ok\n"
+	_ = os.WriteFile(filepath.Join(specDir, "spec.md"), []byte(specContent), 0o644)
+
+	writeSessionJSON(t, wt, harness.SessionBinding{
+		SessionID:    "s-drift",
+		ActorID:      "dev-1",
+		WorktreeRoot: wt,
+		Phase:        contracts.PhaseImplement,
+		SpecID:       "server-spec-id-1",
+		SpecSlug:     "demo",
+		SpecSHA256:   "0000000000000000000000000000000000000000000000000000000000000000",
+		SpecApproved: true,
+	})
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := eng.Handle(context.Background(), hookwire.Request{Event: hookwire.EventBeforeTurn, CWD: wt})
+	if !strings.Contains(resp.InjectContext, "LOCAL SPEC CHANGED") {
+		t.Fatalf("expected LOCAL SPEC CHANGED even when SpecID is also set, got:\n%s", resp.InjectContext)
+	}
+}

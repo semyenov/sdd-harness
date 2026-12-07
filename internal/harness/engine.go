@@ -38,6 +38,7 @@ type SessionBinding struct {
 	PendingDelta           string             `json:"pending_delta,omitempty"`
 	StopRetries            int                `json:"stop_retries"`
 	MaxStopRetries         int                `json:"max_stop_retries,omitempty"`
+	TaskID                 string             `json:"task_id,omitempty"`
 	TaskKey                string             `json:"task_key,omitempty"`
 	TaskTitle              string             `json:"task_title,omitempty"`
 	TaskRepoName           string             `json:"task_repo_name,omitempty"`
@@ -579,7 +580,7 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
-			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx worktree phase implement --dir . --spec <change>` or `ctx worktree prepare --phase implement --spec <slug>`",
+			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx agent phase implement --dir . --spec <change>`",
 		}
 	}
 	hubDelta, hubSummary := e.checkHubUpdates(ctx, sess)
@@ -695,7 +696,7 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
-			Reason:   "SDD implement phase requires an approved spec binding before invoking the model; run `ctx worktree phase implement --dir . --spec <change>`",
+			Reason:   "SDD implement phase requires an approved spec binding before invoking the model; run `ctx agent phase implement --dir . --spec <change>`",
 		}
 	}
 	if findings := e.scanner.DetectSecrets(req.Prompt); len(findings) > 0 {
@@ -795,7 +796,7 @@ type localSpecState struct {
 }
 
 func detectLocalSpecChange(sess *SessionBinding) localSpecState {
-	if sess == nil || sess.Phase != contracts.PhaseImplement || sess.SpecSlug == "" || sess.SpecSHA256 == "" || sess.SpecID != "" || sess.WorktreeRoot == "" {
+	if sess == nil || (sess.Phase != contracts.PhaseImplement && sess.Phase != contracts.PhaseReview) || sess.SpecSlug == "" || sess.SpecSHA256 == "" || sess.WorktreeRoot == "" {
 		return localSpecState{}
 	}
 	changeDir := filepath.Join(sess.WorktreeRoot, "openspec", "changes", sess.SpecSlug)
@@ -817,9 +818,9 @@ func detectLocalSpecChange(sess *SessionBinding) localSpecState {
 
 func formatLocalSpecChangedNotice(slug, pinnedSHA string, st localSpecState) string {
 	if st.Invalid {
-		return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/` fails validation. Fix and run `ctx spec validate --dir . --change %s`, review with user, and re-pin via `ctx spec repin %s --dir .`.", slug, slug, slug)
+		return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/` fails validation. Fix and run `ctx agent spec validate --dir . --change %s`, review with user, and re-pin via `ctx agent spec repin %s --dir .`.", slug, slug, slug)
 	}
-	return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/specs/*/spec.md` differs from pinned sha256 (%s != %s). Run `ctx spec validate --dir . --change %s`, confirm diff with user, and run `ctx spec repin %s --dir .`.", slug, shortSHA(pinnedSHA), shortSHA(st.LiveSHA), slug, slug)
+	return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/specs/*/spec.md` differs from pinned sha256 (%s != %s). Run `ctx agent spec validate --dir . --change %s`, confirm diff with user, and run `ctx agent spec repin %s --dir .`.", slug, shortSHA(pinnedSHA), shortSHA(st.LiveSHA), slug, slug)
 }
 
 func guidanceFingerprint(sess *SessionBinding, activeChanges []string, localSpec localSpecState, hasOpenTasks bool) string {
@@ -838,26 +839,38 @@ func guidanceFingerprint(sess *SessionBinding, activeChanges []string, localSpec
 	)
 }
 
-func deriveWorkflowStepFile(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
-	switch sess.Phase {
+// DeriveSkillStep является единым источником маршрутизации шагов навыка sdd-harness
+// для harnessd и ctxclient.
+func DeriveSkillStep(phase contracts.SDDPhase, specSlug string, localDrifted bool, activeChangesCount, openTasksCount int) string {
+	switch phase {
 	case contracts.PhaseSpec:
-		if len(activeChanges) == 1 {
+		if activeChangesCount == 1 {
 			return "step-02-spec.md"
 		}
 		return "step-01-brief-and-route.md"
 	case contracts.PhaseImplement:
-		if localSpec.Changed || openTasksCount > 0 {
+		if localDrifted || openTasksCount > 0 {
 			return "step-03-implement.md"
 		}
-		if sess.SpecSlug != "" {
+		if specSlug != "" {
 			return "step-04-review.md"
 		}
 		return "step-03-implement.md"
 	case contracts.PhaseReview:
+		if specSlug != "" {
+			if localDrifted {
+				return "step-03-implement.md"
+			}
+			return "step-05-finalize-and-sync.md"
+		}
 		return "step-01-brief-and-route.md"
 	default:
 		return "step-01-brief-and-route.md"
 	}
+}
+
+func deriveWorkflowStepFile(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
+	return DeriveSkillStep(sess.Phase, sess.SpecSlug, localSpec.Changed, len(activeChanges), openTasksCount)
 }
 
 func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
@@ -865,27 +878,27 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 	case contracts.PhaseSpec:
 		switch len(activeChanges) {
 		case 0:
-			return "ctx start <slug>"
+			return "ctx agent start <slug>"
 		case 1:
-			return fmt.Sprintf("ctx spec validate --dir . -> approval -> ctx worktree phase implement --dir . --spec %s", activeChanges[0])
+			return fmt.Sprintf("ctx agent spec validate --dir . --change %s -> approval -> ctx agent phase implement --dir . --spec %s", activeChanges[0], activeChanges[0])
 		default:
-			return fmt.Sprintf("choose active change (%s) and run ctx worktree phase implement --dir . --spec <change>", strings.Join(activeChanges, ", "))
+			return fmt.Sprintf("choose active change (%s) and run ctx agent phase implement --dir . --spec <change>", strings.Join(activeChanges, ", "))
 		}
 	case contracts.PhaseImplement:
 		if localSpec.Changed && sess.SpecSlug != "" {
-			return fmt.Sprintf("ctx spec validate --dir . --change %s -> user confirmation -> ctx spec repin %s --dir .", sess.SpecSlug, sess.SpecSlug)
+			return fmt.Sprintf("ctx agent spec validate --dir . --change %s -> user confirmation -> ctx agent spec repin %s --dir .", sess.SpecSlug, sess.SpecSlug)
 		}
 		if openTasksCount > 0 {
 			return "implement open tasks in tasks.md and run verification checks"
 		}
 		if sess.SpecSlug != "" {
-			return fmt.Sprintf("run verification checks -> approval -> ctx spec archive %s --dir .", sess.SpecSlug)
+			return fmt.Sprintf("run verification checks -> approval -> ctx agent finish %s --dir .", sess.SpecSlug)
 		}
 		return "run verification checks before stopping"
 	case contracts.PhaseReview:
-		return "read-only review; switch phase via ctx worktree phase if edits are required"
+		return "read-only review; switch phase via ctx agent phase if edits are required"
 	default:
-		return "ctx next --dir . --no-auto-d"
+		return "ctx agent brief --dir ."
 	}
 }
 
@@ -944,7 +957,7 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
 		}
 	}
-	b.WriteString("\nCLI (ctx agent): brief | start | phase | task | team-task | page | spec | pack | search | proposal | check | diff | finish | sync.")
+	b.WriteString("\nCLI (ctx agent): brief | start | phase | task | team-task | page | mail | spec | pack | search | proposal | check | diff | finish | sync.")
 	b.WriteString("\nMANDATORY: Use `ctx agent ...` as the single SDD/context interface; follow sdd-harness skill (load only the current Skill step file); halt at checkpoints; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx agent spec repin` with user confirmation; report actual check results when finishing.")
 	msg := b.String()
 	if len(msg) > 1800 {
@@ -1407,6 +1420,7 @@ func refreshSessionFromDisk(s *SessionBinding) {
 	if loaded.MaxStopRetries > 0 {
 		s.MaxStopRetries = loaded.MaxStopRetries
 	}
+	s.TaskID = loaded.TaskID
 }
 
 func loadSessionFile(dir string) (*SessionBinding, bool) {
