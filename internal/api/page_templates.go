@@ -285,6 +285,7 @@ type actionPageView struct {
 	ReturnTo                      string
 	ThreadPath                    string
 	ReviewPath                    string
+	SpecPath                      string
 	ParentSummary                 string
 	ParentPath                    string
 	CreatedAt                     string

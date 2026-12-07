@@ -32,7 +32,10 @@
         </div>
 
         {{if .StaleVersion}}
-        <div class="tg-banner warn" role="status">Вопрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
+        <div class="tg-banner warn" role="status">
+          <div>Запрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
+          {{if .SpecPath}}<div style="margin-top:8px"><a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a></div>{{end}}
+        </div>
         {{end}}
 
         {{if or .ThreadPath .ReviewPath .ParentPath}}
@@ -76,7 +79,10 @@
             <div style="margin-top:6px;font-size:13px">Актуальный статус: <strong>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</strong> · SHA-256: <code>{{.ShortSHA}}</code></div>
           </div>
           {{else if .ErrorMessage}}
-          <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
+          <div class="tg-banner error" role="alert">
+            <div>{{.ErrorMessage}}</div>
+            {{if .SpecPath}}<div style="margin-top:8px"><a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a></div>{{end}}
+          </div>
           {{end}}
 
           {{if eq .Status "answered"}}
@@ -105,6 +111,9 @@
             <div><strong>Запрос закрыт и больше не требует ответа.</strong></div>
             {{if .CloseReason}}<div style="margin-top:6px">Причина: {{.CloseReason}}</div>{{end}}
             <div style="margin-top:8px;font-size:13px">{{if .ClosedByName}}Закрыл: {{.ClosedByName}}{{else if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
+            {{if .SpecPath}}
+            <div style="margin-top:10px"><a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a></div>
+            {{end}}
             {{if .ReturnTo}}
             <div style="margin-top:10px"><a class="tg-btn secondary" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a></div>
             {{end}}
@@ -216,6 +225,7 @@
             <a class="tg-aside-link" href="#decision-section"><span>К итогам решения</span><span>&darr;</span></a>
             {{end}}
             {{if .ReturnTo}}<a class="tg-aside-link" href="{{.ReturnTo}}"><span>Вернуться к выборке</span><span>&larr;</span></a>{{end}}
+            {{if .SpecPath}}<a class="tg-aside-link" href="{{.SpecPath}}"><span>Актуальная спецификация</span><span>&rarr;</span></a>{{end}}
             {{if .ThreadPath}}<a class="tg-aside-link" href="{{.ThreadPath}}"><span>Тред задачи</span><span>&rarr;</span></a>{{end}}
             <button type="button" class="tg-aside-link" data-copy-url="/p/{{.ID}}" title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
             {{if .ReviewPath}}<a class="tg-aside-link" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
