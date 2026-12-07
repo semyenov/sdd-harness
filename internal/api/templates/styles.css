@@ -2233,3 +2233,97 @@ dialog.tg-cmdk::backdrop {
   .tg-msg.depth-4 { margin-left: 36px; }
   .tg-sse-toast { left: 14px; right: 14px; bottom: 14px; }
 }
+
+/* Compact Capability Maintainers Matrix (/specs) */
+.tg-maint-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.tg-maint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.tg-maint-row:last-child {
+  border-bottom: 0;
+}
+
+.tg-maint-cap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.tg-maint-meta {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.tg-maint-meta.muted {
+  opacity: 0.75;
+}
+
+.tg-maint-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tg-maint-inline-form,
+.tg-maint-del-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.tg-maint-select {
+  margin: 0;
+  padding: 5px 8px;
+  font-size: 13px;
+  min-width: 180px;
+  width: auto;
+}
+
+.tg-maint-btn {
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+.tg-maint-add-form {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.tg-maint-add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 720px) {
+  .tg-maint-add-row {
+    grid-template-columns: 1fr;
+  }
+  .tg-maint-select {
+    min-width: 0;
+    width: 100%;
+  }
+}

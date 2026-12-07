@@ -350,6 +350,7 @@ When an authenticated browser user opens any Go SSR page with an active `sdd_ses
 - **GIVEN** аутентифицированные по `sdd_session` cookie пользователи (`member` и `viewer`) и уже отвеченная страница действия `/p/{id}`
 - **WHEN** пользователи открывают `/inbox` и отвеченную `/p/{id}`, а затем выполняют выход через `DELETE /api/v1/auth/session` с CSRF-токеном из кнопки `data-logout`
 - **THEN** `#tg-prefs-popover` содержит кнопку `data-logout` с валидным `data-csrf-token`, отвеченная `/p/{id}` по-прежнему не содержит ни одного элемента `<form>`, в `styles.css` под `@media (max-width: 640px)` задана однострочная горизонтальная прокрутка `.tg-topnav-links` и скрытие `.tg-kbd`, а вызов `DELETE /api/v1/auth/session` с этим `X-CSRF-Token` отзывает сессию и для `member`, и для `viewer` (после чего повторный `GET /inbox` рендерит `login.html` без `data-logout`).
+
 ### Requirement: Синхронизация фильтров `/inbox` через `hx-select-oob` и сохранение выборки через `/p/{id}`
 When an authenticated user searches or filters `GET /inbox` and navigates to an `ActionPage` `/p/{id}`, `control-plane` SHALL synchronize the scope tabs (`#inbox-scope-tabs`), gate chips (`#inbox-gate-chips`), permanent clear-search container (`#inbox-clear-search`, rendered even when empty), active selection caption above the page heading (`#inbox-selection-kicker`), and task-filter bar (`#inbox-task-filter`) via `hx-select-oob` alongside `#inbox-list-wrap` without replacing the search `<input>` element, SHALL keep full no-JS GET form navigation working on the same SSR template, and SHALL propagate a `safeInboxReturnPath`-validated `return_to` query parameter into `/p/{id}` so the answered receipt renders a `"Вернуться к выборке"` link preserving `scope`, `gate`, `task_id`, and `q` while preserving immediate `303` redirect for L1 quick-respond forms from `/inbox`.
 
@@ -404,6 +405,7 @@ When `store.HashReviewAnnotations` computes the canonical SHA-256 digest of norm
 - **GIVEN** список замечаний пуст (`nil` или `[]`) либо содержит только строки без `<`, `>`, `&`
 - **WHEN** вызывается `store.HashReviewAnnotations`
 - **THEN** возвращается `sha256("[]")` для пустого списка и побайтово прежний SHA-256 для обычных замечаний
+
 ### Requirement: Фильтрация L0-заметок во вкладке «Вся почта» (`/inbox?scope=all&gate=L0`) и при поиске `q`
 When an authenticated user requests `GET /inbox?scope=all&gate=L0` or `GET /api/v1/inbox?scope=all&gate=L0` (with or without search query `q`), `control-plane` SHALL select each ACL-visible thread containing at least one `status_note` or `decision_note` message, anchor the inbox item to the newest matching L0 message even when newer non-L0 messages exist in the same thread, and preserve strict `team` vs `restricted` audience ACL.
 
@@ -416,3 +418,16 @@ When an authenticated user requests `GET /inbox?scope=all&gate=L0` or `GET /api/
 - **GIVEN** в задаче `T1` есть `status_note` с текстом `"проверки пройдены"` и более поздняя реплика `reply` с текстом `"проверки пройдены повторно"`
 - **WHEN** участник запрашивает `GET /api/v1/inbox?scope=all&gate=L0&q=проверки`
 - **THEN** выдача возвращает тред `T1` с якорем на `status_note` (`gate_level=L0`), не теряя его из-за совпадения в `reply`.
+
+### Requirement: Компактное inline-управление мейнтейнерами возможностей на `/specs`
+When an authenticated user opens `GET /specs`, `control-plane` SHALL display the assigned maintainer badge on each specification card when present, SHALL render a compact list of all known capabilities (union of registered specification slugs and `capability_maintainers` entries) showing each capability's current maintainer, and for `admin` users SHALL render inline per-capability `<select>` + save/remove forms (with CSRF protection) plus a compact single-row custom capability form with a `<datalist>` of existing capabilities, while hiding all mutation forms from non-admin users.
+
+#### Scenario: Администратор видит компактную матрицу capabilities с предвыбранными мейнтейнерами и datalist
+- **GIVEN** спецификация со slug `action-pages` (назначен мейнтейнер `dev-1`) и спецификация `tui-cli` (без мейнтейнера), а пользователь авторизован с ролью `admin`
+- **WHEN** администратор открывает `GET /specs`
+- **THEN** карточка `action-pages` отображает бейдж мейнтейнера, секция `MAINTAINERS` содержит строки для обеих capabilities с inline-формами `POST /specs/maintainers` (с предвыбранным `dev-1` для `action-pages`), кнопкой снятия для назначенной capability и компактной формой добавления с `<datalist id="maint-capabilities-list">`.
+
+#### Scenario: Не-администратор видит текущих мейнтейнеров в режиме только чтения
+- **GIVEN** пользователь с ролью `member` или `viewer` открывает `GET /specs`
+- **WHEN** страница рендерится
+- **THEN** пользователь видит бейджи и список текущих мейнтейнеров, но страница не содержит форм `POST /specs/maintainers` и `POST /specs/maintainers/delete`.
