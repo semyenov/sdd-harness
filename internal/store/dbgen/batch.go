@@ -20,8 +20,8 @@ var (
 const insertAuditEvent = `-- name: InsertAuditEvent :batchexec
 INSERT INTO audit_events (
     occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
-    tool_name, decision, reason, file_path, file_sha256, command_sha256, duration_ms
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    tool_name, decision, audience, reason, file_path, file_sha256, command_sha256, duration_ms
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `
 
 type InsertAuditEventBatchResults struct {
@@ -39,6 +39,7 @@ type InsertAuditEventParams struct {
 	HookEvent     string    `json:"hook_event"`
 	ToolName      string    `json:"tool_name"`
 	Decision      string    `json:"decision"`
+	Audience      string    `json:"audience"`
 	Reason        string    `json:"reason"`
 	FilePath      string    `json:"file_path"`
 	FileSha256    string    `json:"file_sha256"`
@@ -58,6 +59,7 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg []InsertAuditEventPa
 			a.HookEvent,
 			a.ToolName,
 			a.Decision,
+			a.Audience,
 			a.Reason,
 			a.FilePath,
 			a.FileSha256,

@@ -79,7 +79,7 @@ description: Навык командной работы через ctx в Codex,
 ### Команды строго для человека-оператора (заблокированы для агентов в `PolicyEngine`)
 
 - **Governance:** `ctx approve`, `ctx reject`, `ctx unlock`, `ctx spec approve`, `ctx proposal approve`, `ctx proposal reject`, `ctx audit reconcile`.
-- **Интерактивный TTY:** `ctx tui`, `ctx go`, `ctx chat`, `ctx start ... --open`.
+- **Интерактивный TTY:** `ctx go`, `ctx chat`, `ctx start ... --open`.
 
 ### Безопасность и типовая диагностика
 

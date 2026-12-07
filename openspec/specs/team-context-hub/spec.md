@@ -89,17 +89,12 @@
 - **THEN** `control-plane` возвращает HTTP `403 Forbidden` для вызывающих без роли `admin` или HTTP `409 Conflict` при несовпадении хеша и оставляет предложение в статусе `pending`
 
 ### Requirement: Эндпоинты чтения для admissions и редактированной телеметрии аудита хуков
-`control-plane` SHALL предоставлять `GET /api/v1/admissions` (с фильтрацией по `spec_id` и `limit`) и `GET /api/v1/audit` (с фильтрацией по `session_id`, `decision` и `limit`) аутентифицированным акторам (`admin`, `member`, `viewer`), возвращая детерминированные записи верификации и редактированные события аудита хуков в порядке от новых к старым.
+`control-plane` SHALL предоставлять аутентифицированные эндпоинты чтения `GET /api/v1/admissions` и `GET /api/v1/audit` с явным полем `audience` (`team` или `restricted`) в `audit_events` и фильтрацией ACL на уровне SQL/store ДО `LIMIT`. Актор без роли `admin` MUST видеть только события с `audience = 'team'` и собственные `restricted` события (`actor_id = viewer_actor_id`), а `EnforceACL` при пустом `ViewerActorID` MUST работать в режиме fail-closed. `GET /api/v1/audit` MUST NOT зависеть от строкового поиска `audience=restricted` в поле `reason`.
 
-#### Scenario: Аутентифицированный актор запрашивает недавние Stop-gate admissions
-- **GIVEN** через `POST /api/v1/admissions` записаны admissions для спецификаций `spec-a` и `spec-b`
-- **WHEN** аутентифицированный актор вызывает `GET /api/v1/admissions?spec_id=spec-a&limit=10`
-- **THEN** `control-plane` возвращает HTTP `200 OK` с записями admissions для `spec-a`, отсортированными по `created_at` по убыванию, включая пошаговые сводки проверок
-
-#### Scenario: Аутентифицированный актор запрашивает редактированную телеметрию аудита хуков
-- **GIVEN** `harnessd` загрузил редактированные события аудита хуков через `POST /api/v1/audit/batch`
-- **WHEN** аутентифицированный актор вызывает `GET /api/v1/audit?decision=deny&limit=50`
-- **THEN** `control-plane` возвращает HTTP `200 OK` с подходящими редактированными записями `AuditEvent` (только хеши, идентификаторы, пути, решения и причины), отсортированными по `occurred_at` по убыванию
+#### Scenario: SQL ACL на audit_events скрывает чужие restricted-события до LIMIT
+- **GIVEN** в `audit_events` записано более 200 новых событий с `audience = 'restricted'` другого актора и 1 более старое событие с `audience = 'team'` или принадлежащее `dev-1`
+- **WHEN** `dev-1` (роль `member`) вызывает `GET /api/v1/audit?limit=10`, а `admin` вызывает `GET /api/v1/audit?limit=10`
+- **THEN** `dev-1` получает свое видимое событие без утечки чужих `restricted` записей, а `admin` видит все события; при `EnforceACL=true` и пустом `ViewerActorID` чужие `restricted` записи не возвращаются.
 
 ### Requirement: Надежное намерение публикации источника
 `control-plane` SHALL атомарно фиксировать каждую проверенную, редактированную версию источника, связанную ревизию спецификации и логическое событие обновления, а также намерение публикации (publication intent). Повторные попытки MUST NOT дублировать логические версии или события. `control-plane` SHALL повторять незавершенную публикацию независимо от обнаружения изменений источника и периодически сверять текущую авторитетную версию. Без проверенного удаленного протокола условной записи он MUST NOT обещать, что более старая асинхронная запись не сможет временно перезаписать более новую. Он SHALL отображать очищенный от чувствительных данных статус публикации (`pending`, неизвестный или `degraded`) без утечки содержимого или учетных данных.
@@ -245,24 +240,6 @@
 - **WHEN** браузер вызывает `DELETE /api/v1/auth/session` с валидным `X-CSRF-Token`, а затем повторяет `GET /api/v1/me` с той же cookie
 - **THEN** сессия удаляется из `web_sessions`, cookie сбрасывается (`Max-Age=-1`), а повторный запрос `GET /api/v1/me` возвращает HTTP `401 Unauthorized`
 
-### Requirement: Read-only проводник OpenViking (дерево и слои L0/L1/L2) с деградацией на PostgreSQL
-`control-plane` SHALL предоставлять аутентифицированным акторам (`admin`, `member`, `viewer`) read-only эндпоинты `GET /api/v1/context/tree`, `GET /api/v1/context/node` (параметр `layer=l0|l1|l2`) и `GET /api/v1/context/skills`, проксирующие чтение дерева и слоев L0/L1/L2 из немодифицированного OpenViking строго в пределах разрешенных префиксов `viking://resources` и `viking://agent/skills`. При недоступности OpenViking `control-plane` MUST деградировать на авторитетную проекцию PostgreSQL (`materials`/`blobs`, детерминированные L0/L1 сводки каталогов и `BuiltinSkills`), возвращая `source = "postgres_fallback"` и `degraded = true` без раскрытия `OPENVIKING_API_KEY`.
-
-#### Scenario: Чтение дерева viking://resources и слоев L0/L1/L2 при доступном OpenViking
-- **GIVEN** OpenViking доступен и содержит опубликованные материалы в `viking://resources/specs/` и навыки в `viking://agent/skills/`
-- **WHEN** аутентифицированный актор вызывает `GET /api/v1/context/tree?uri=viking://resources&depth=3`, `GET /api/v1/context/node?uri=viking://resources/specs&layer=l1` и `GET /api/v1/context/skills`
-- **THEN** `control-plane` возвращает HTTP `200 OK` с `source = "openviking"`, `degraded = false`, иерархическим деревом (обогащенным `material_id` и `zone` из PostgreSQL), содержимым выбранного слоя и списком навыков
-
-#### Scenario: Деградация проводника на PostgreSQL при недоступном OpenViking
-- **GIVEN** в PostgreSQL есть активные материалы зон `confirmed` и `team`, а HTTP-сервер OpenViking возвращает `503` или недоступен
-- **WHEN** аутентифицированный актор вызывает `GET /api/v1/context/tree?uri=viking://resources` и `GET /api/v1/context/node?uri=<material_uri>&layer=l2`
-- **THEN** `control-plane` возвращает HTTP `200 OK` с `source = "postgres_fallback"`, `degraded = true`, деревом, построенным из активных материалов PostgreSQL, и очищенным содержимым материала из `blobs`
-
-#### Scenario: Запрос к приватным или некорректным URI viking:// блокируется
-- **GIVEN** аутентифицированный актор любой роли
-- **WHEN** актор вызывает `GET /api/v1/context/tree?uri=viking://user/admin/memories` или `GET /api/v1/context/node?uri=viking://resources/../system/secret`
-- **THEN** `control-plane` возвращает HTTP `400 Bad Request` или `403 Forbidden` и не выполняет запрос к OpenViking
-
 ### Requirement: Общая задача и основания работы
 При открытии или создании командной задачи реестр SHALL сохранять постоянную идентичность в проекте и различать версионные источники, договоренности и открытые вопросы.
 
@@ -364,3 +341,11 @@
 - **GIVEN** актор создает задачу через `POST /api/v1/tasks` с `change_slug: "demo-feature"`
 - **WHEN** клиент запрашивает `GET /api/v1/tasks?change_slug=demo-feature` и обновляет `phase`/`status` через `PATCH /api/v1/tasks/{id}`
 - **THEN** задача находится по `change_slug`, а `PATCH` атомарно обновляет `phase`, `status` и `revision`
+
+### Requirement: Единый интерфейс store.Repository с обязательной поддержкой ReliabilityRepository
+`store.Repository` SHALL встраивать `ReliabilityRepository` как обязательную часть контракта хранилища (реализованную и в `PGStore`, и в `MemoryStore`). `control-plane`, синхронизаторы источников и фоновые воркеры MUST всегда использовать надежные пути (`CommitSourceVersion`, `audit.v1`, `recovery.v1` SSE) без мертвых fallback-веток на legacy `UpsertMaterial`, legacy `POST /api/v1/audit/batch` или неверсионированный SSE-поток.
+
+#### Scenario: Все маршруты надежности активны без fallback-веток
+- **GIVEN** `control-plane` запущен поверх любого валидного `store.Repository` (`MemoryStore` или `PGStore`)
+- **WHEN** клиент обращается к `GET /api/v1/events` (`Recovery-Version: recovery.v1`), `POST /api/v1/audit/batch` (`audit.v1`) и утверждению предложения через `CommitSourceVersion`
+- **THEN** все операции выполняются через единый надежный путь без 501-заглушек и без устаревших fallback-обработчиков.

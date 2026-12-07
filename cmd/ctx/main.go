@@ -1,6 +1,6 @@
 // Команда ctx -- CLI разработчика для управления синхронизацией control-plane,
 // поиском, подтверждением спецификаций и предложений по SHA-256, подготовкой
-// SDD-worktree, пошаговыми подсказками workflow и интерактивным Operator TUI.
+// SDD-worktree, пошаговыми подсказками workflow и компактным inline-помощником.
 package main
 
 import (
@@ -22,7 +22,6 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/tui/inlinehelper"
-	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
 )
 
 type CLI struct {
@@ -57,7 +56,6 @@ type CLI struct {
 	Audit    AuditCmd    `cmd:"" hidden:"" help:"Диагностика и операторская сверка буфера аудита harnessd"`
 	Chat     ChatCmd     `cmd:"" hidden:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
 	Helper   HelperCmd   `cmd:"" hidden:"" help:"Запустить компактный inline-помощник в терминале (действие по умолчанию для ctx в TTY)"`
-	Tui      TuiCmd      `cmd:"" name:"tui" hidden:"" help:"Запустить интерактивный Operator TUI workbench"`
 
 	in     *os.File
 	out    io.Writer
@@ -928,53 +926,6 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	return cmd.Run()
 }
 
-type TuiCmd struct {
-	Repo        string `default:"." help:"Каталог репозитория или worktree"`
-	Agent       string `help:"Переопределение интерактивного агента CLI по умолчанию (agy, codex, pigo)"`
-	Sock        string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
-	HarnessD    string `help:"Путь к бинарному файлу harnessd"`
-	HookBin     string `help:"Путь к бинарному файлу harness-hook"`
-	NoAutoD     bool   `help:"Не запускать harnessd автоматически при запуске агентов"`
-	Headless    bool   `hidden:"" help:"Запустить headless-инициализацию для автоматических тестов"`
-	OpenTUI     bool   `name:"opentui" help:"Запустить рабочее пространство OpenTUI"`
-	OpenTUIDir  string `name:"opentui-dir" env:"SDD_OPENTUI_DIR" help:"Каталог клиента OpenTUI"`
-	BridgeStdio bool   `hidden:"" help:"Обслуживать протокол bridge OpenTUI через stdio"`
-}
-
-func (c *TuiCmd) Run(cli *CLI) error {
-	cfg, err := cli.resolvedConfig(c.Agent, "")
-	if err != nil && c.Agent != "" && !ctxclient.IsValidAgent(c.Agent) {
-		return err
-	}
-	inFile := cli.in
-	if inFile == nil {
-		inFile = os.Stdin
-	}
-	outFile := os.Stdout
-	if f, ok := cli.out.(*os.File); ok && f != nil {
-		outFile = f
-	}
-	if c.OpenTUI || c.BridgeStdio {
-		return c.runOpenTUI(cli, cfg, inFile, outFile)
-	}
-	err = workbench.Run(workbench.Config{
-		ControlPlaneURL:   cfg.ControlPlaneURL,
-		Token:             cli.Token,
-		RepoDir:           c.Repo,
-		DefaultAgent:      cfg.DefaultAgent,
-		WorktreeParentDir: cfg.WorktreeParentDir,
-		ManagedRepos:      cfg.ManagedRepos,
-		SockPath:          c.Sock,
-		HarnessDBin:       c.HarnessD,
-		HookBin:           c.HookBin,
-		NoAutoDaemon:      c.NoAutoD,
-	}, inFile, outFile, c.Headless)
-	if errors.Is(err, workbench.ErrNoTTY) {
-		_, _ = io.WriteString(cli.stderr(), conciseUsage)
-	}
-	return err
-}
-
 type HelperCmd struct {
 	Dir      string `default:"." help:"Каталог репозитория или worktree"`
 	Agent    string `help:"Агент по умолчанию (agy, codex, pigo)"`
@@ -1048,7 +999,7 @@ const conciseUsage = `ctx - CLI разработчика sdd-harness
 func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	if len(args) == 0 {
 		outFile, isOutFile := out.(*os.File)
-		if workbench.IsTerminal(in) && isOutFile && workbench.IsTerminal(outFile) {
+		if inlinehelper.IsTerminal(in) && isOutFile && inlinehelper.IsTerminal(outFile) {
 			args = []string{"helper"}
 		} else {
 			_, err := io.WriteString(out, conciseUsage)

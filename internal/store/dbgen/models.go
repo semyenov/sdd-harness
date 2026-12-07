@@ -44,11 +44,15 @@ type AuditEvent struct {
 	HookEvent     string    `json:"hook_event"`
 	ToolName      string    `json:"tool_name"`
 	Decision      string    `json:"decision"`
+	Audience      string    `json:"audience"`
 	Reason        string    `json:"reason"`
 	FilePath      string    `json:"file_path"`
 	FileSha256    string    `json:"file_sha256"`
 	CommandSha256 string    `json:"command_sha256"`
 	DurationMs    int64     `json:"duration_ms"`
+	ProducerID    string    `json:"producer_id"`
+	EventID       string    `json:"event_id"`
+	PayloadHash   string    `json:"payload_hash"`
 }
 
 type Blob struct {
@@ -60,14 +64,15 @@ type Blob struct {
 }
 
 type Event struct {
-	Seq         int64           `json:"seq"`
-	Kind        string          `json:"kind"`
-	EntityID    string          `json:"entity_id"`
-	SpecID      *string         `json:"spec_id"`
-	Revision    int64           `json:"revision"`
-	Summary     string          `json:"summary"`
-	PayloadJson json.RawMessage `json:"payload_json"`
-	CreatedAt   time.Time       `json:"created_at"`
+	Seq           int64           `json:"seq"`
+	Kind          string          `json:"kind"`
+	EntityID      string          `json:"entity_id"`
+	SpecID        *string         `json:"spec_id"`
+	Revision      int64           `json:"revision"`
+	Summary       string          `json:"summary"`
+	PayloadJson   json.RawMessage `json:"payload_json"`
+	TransitionKey *string         `json:"transition_key"`
+	CreatedAt     time.Time       `json:"created_at"`
 }
 
 type Material struct {

@@ -145,113 +145,56 @@ func Sync(
 			TOC:           toc,
 		}
 
-		if relRepo, ok := repo.(store.ReliabilityRepository); ok {
-			sha := store.HashBytes([]byte(sanitized))
-			tKey := fmt.Sprintf("git:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
-			ingestIn := store.AtomicIngestInput{
-				TransitionKey: tKey,
-				Material:      matInput,
-				EventKind:     contracts.EventContextUpdated,
-				EventSummary:  fmt.Sprintf("Git doc %s/%s updated (%s)", cfg.RepoName, rel, commitSHA[:min(12, len(commitSHA))]),
-				EventPayload: map[string]any{
-					"viking_uri": vikingURI,
-					"commit_sha": commitSHA,
-				},
-			}
-			if specSlug != "" && strings.HasSuffix(rel, "/spec.md") {
-				ingestIn.SpecSlug = specSlug
-				ingestIn.SpecTitle = title
-				ingestIn.EventKind = contracts.EventSpecUpdated
-				ingestIn.EventSummary = fmt.Sprintf("Spec %q updated at commit %s", specSlug, commitSHA[:min(12, len(commitSHA))])
-				ingestIn.EventPayload = map[string]any{
-					"slug":           specSlug,
-					"current_sha256": sha,
-					"commit_sha":     commitSHA,
-					"viking_uri":     vikingURI,
-				}
-			}
-			res, err := relRepo.CommitSourceVersion(ctx, ingestIn)
-			if err != nil {
-				if err == store.ErrOwnershipConflict {
-					summary.OwnershipConflicts++
-					continue
-				}
-				_ = repo.RecordSourceSyncResult(ctx, sourceID, "source version commit failed")
-				return nil, err
-			}
-			summary.SyncedFiles++
-			if res.Spec != nil && !res.Deduplicated {
-				summary.UpdatedSpecs++
-			}
-			syncedEntries = append(syncedEntries, openviking.DirectoryEntry{
-				URI:           vikingURI,
-				Title:         title,
-				Zone:          string(contracts.ZoneConfirmed),
-				SourceVersion: commitSHA,
-			})
-			if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
-				if err := ov.PutResource(ctx, vikingURI, title, sanitized, prov); err != nil {
-					_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
-					_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
-					return nil, fmt.Errorf("publish to openviking: %w", err)
-				}
-				_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
-			}
-			continue
+		sha := store.HashBytes([]byte(sanitized))
+		tKey := fmt.Sprintf("git:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
+		ingestIn := store.AtomicIngestInput{
+			TransitionKey: tKey,
+			Material:      matInput,
+			EventKind:     contracts.EventContextUpdated,
+			EventSummary:  fmt.Sprintf("Git doc %s/%s updated (%s)", cfg.RepoName, rel, commitSHA[:min(12, len(commitSHA))]),
+			EventPayload: map[string]any{
+				"viking_uri": vikingURI,
+				"commit_sha": commitSHA,
+			},
 		}
-
-		mat, changed, err := repo.UpsertMaterial(ctx, matInput)
+		if specSlug != "" && strings.HasSuffix(rel, "/spec.md") {
+			ingestIn.SpecSlug = specSlug
+			ingestIn.SpecTitle = title
+			ingestIn.EventKind = contracts.EventSpecUpdated
+			ingestIn.EventSummary = fmt.Sprintf("Spec %q updated at commit %s", specSlug, commitSHA[:min(12, len(commitSHA))])
+			ingestIn.EventPayload = map[string]any{
+				"slug":           specSlug,
+				"current_sha256": sha,
+				"commit_sha":     commitSHA,
+				"viking_uri":     vikingURI,
+			}
+		}
+		res, err := repo.CommitSourceVersion(ctx, ingestIn)
 		if err != nil {
-			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+			if err == store.ErrOwnershipConflict {
+				summary.OwnershipConflicts++
+				continue
+			}
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, "source version commit failed")
 			return nil, err
 		}
 		summary.SyncedFiles++
+		if res.Spec != nil && !res.Deduplicated {
+			summary.UpdatedSpecs++
+		}
 		syncedEntries = append(syncedEntries, openviking.DirectoryEntry{
 			URI:           vikingURI,
 			Title:         title,
 			Zone:          string(contracts.ZoneConfirmed),
 			SourceVersion: commitSHA,
 		})
-
-		if changed && ov != nil {
+		if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
 			if err := ov.PutResource(ctx, vikingURI, title, sanitized, prov); err != nil {
+				_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
 				_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
 				return nil, fmt.Errorf("publish to openviking: %w", err)
 			}
-		}
-
-		if specSlug != "" && strings.HasSuffix(rel, "/spec.md") {
-			sp, specChanged, err := repo.UpsertSpec(ctx, specSlug, title, mat.ID, mat.BlobSHA256)
-			if err != nil {
-				return nil, err
-			}
-			if specChanged {
-				summary.UpdatedSpecs++
-				_, _ = repo.AppendEvent(ctx, contracts.Event{
-					Kind:     contracts.EventSpecUpdated,
-					EntityID: sp.ID,
-					SpecID:   sp.ID,
-					Revision: sp.Revision,
-					Summary:  fmt.Sprintf("Spec %q updated at commit %s", sp.Slug, commitSHA[:min(12, len(commitSHA))]),
-					Payload: map[string]any{
-						"slug":           sp.Slug,
-						"current_sha256": sp.CurrentSHA256,
-						"commit_sha":     commitSHA,
-						"viking_uri":     vikingURI,
-					},
-				})
-			}
-		} else if changed {
-			_, _ = repo.AppendEvent(ctx, contracts.Event{
-				Kind:     contracts.EventContextUpdated,
-				EntityID: mat.ID,
-				Revision: mat.Revision,
-				Summary:  fmt.Sprintf("Git doc %s/%s updated (%s)", cfg.RepoName, rel, commitSHA[:min(12, len(commitSHA))]),
-				Payload: map[string]any{
-					"viking_uri": vikingURI,
-					"commit_sha": commitSHA,
-				},
-			})
+			_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
 		}
 	}
 

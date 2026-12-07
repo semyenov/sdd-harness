@@ -3,12 +3,12 @@
 ## Requirements
 
 ### Requirement: Стек Docker Compose из пяти сервисов
-Проект SHALL поставлять воспроизводимый `deploy/docker/docker-compose.yml`, запускающий пять сервисов в изолированной сети Docker: `postgres` (`pgvector/pgvector:pg17`), `llm-proxy` (`maximhq/bifrost`), `openviking` (`ghcr.io/volcengine/openviking:latest`), `control-plane` (Go/Huma v2) и `agent-host` (dev-контейнер Linux с `pi-go`, `codex`, `agy`, `hc`, `harnessd` и `harness-hook`).
+Локальная и серверная Docker-топология (`deploy/docker/docker-compose.yml`) SHALL включать пять сервисов: `postgres` (стандартный образ `${POSTGRES_IMAGE:-postgres:17}` без неиспользуемого расширения `pgvector`), `llm-proxy` (Bifrost), `openviking`, `control-plane` и `agent-host`, сохраняя изоляцию сети агентов, единственный шлюз `control-plane` для записи в OpenViking и совместимость с ранее примененными миграциями Goose.
 
-#### Scenario: Стек запускается чисто с прохождением проверок состояния
-- **GIVEN** валидный файл `.env`, настроенный на основе `deploy/docker/.env.example`
-- **WHEN** оператор запускает `docker compose up -d`
-- **THEN** `postgres`, `llm-proxy`, `openviking` и `control-plane` переходят в статус healthy в порядке зависимостей, а `agent-host` подключает `harnessd` к SSE-потоку `control-plane` без ручного вмешательства
+#### Scenario: Стек из пяти сервисов запускается на стандартном PostgreSQL 17
+- **GIVEN** `deploy/docker/docker-compose.yml` настроен на `${POSTGRES_IMAGE:-postgres:17}` для сервиса `postgres`
+- **WHEN** запускаются сервисы и применяются миграции `00001`--`00013`
+- **THEN** `control-plane` стартует и проходит все миграции без требования установленного расширения `pgvector`, сохраняя изоляцию сети агентов и единственный шлюз OpenViking.
 
 ### Requirement: Виртуальные ключи и бюджеты единого LLM-прокси
 `llm-proxy` (`maximhq/bifrost`, использующий собственную базу данных внутри `postgres`) SHALL терминировать OpenAI-совместимый трафик от `pi-go`, `codex` и `openviking` (эндпоинты `embedding` и `vlm`) с использованием виртуальных ключей с настраиваемыми лимитами расходов и частоты запросов, не допуская попадания API-ключей вышестоящих провайдеров в `agent-host`.

@@ -106,8 +106,13 @@ CREATE TABLE events (
     revision BIGINT NOT NULL DEFAULT 0,
     summary TEXT NOT NULL DEFAULT '',
     payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    transition_key TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX idx_events_transition_key
+    ON events (transition_key)
+    WHERE transition_key IS NOT NULL;
 
 CREATE TABLE audit_events (
     id BIGSERIAL PRIMARY KEY,
@@ -119,12 +124,24 @@ CREATE TABLE audit_events (
     hook_event TEXT NOT NULL,
     tool_name TEXT NOT NULL DEFAULT '',
     decision TEXT NOT NULL,
+    audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
     reason TEXT NOT NULL DEFAULT '',
     file_path TEXT NOT NULL DEFAULT '',
     file_sha256 TEXT NOT NULL DEFAULT '',
     command_sha256 TEXT NOT NULL DEFAULT '',
-    duration_ms BIGINT NOT NULL DEFAULT 0
+    duration_ms BIGINT NOT NULL DEFAULT 0,
+    producer_id TEXT NOT NULL DEFAULT '',
+    event_id TEXT NOT NULL DEFAULT '',
+    payload_hash TEXT NOT NULL DEFAULT ''
 );
+
+CREATE INDEX idx_audit_events_session
+    ON audit_events (session_id, occurred_at DESC);
+CREATE UNIQUE INDEX idx_audit_events_producer_event
+    ON audit_events (producer_id, event_id)
+    WHERE producer_id <> '' AND event_id <> '';
+CREATE INDEX idx_audit_events_occurred
+    ON audit_events (occurred_at DESC, id DESC);
 
 CREATE TABLE task_material_pins (
     task_id UUID NOT NULL,
@@ -150,6 +167,10 @@ CREATE TABLE tasks (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX idx_tasks_status_updated ON tasks (status, updated_at DESC);
+CREATE INDEX idx_tasks_assignee ON tasks (assignee_actor_id) WHERE assignee_actor_id IS NOT NULL;
+CREATE INDEX idx_tasks_spec ON tasks (spec_id) WHERE spec_id IS NOT NULL;
+CREATE INDEX idx_tasks_ticket_lower ON tasks (LOWER(ticket_key)) WHERE ticket_key <> '';
 CREATE INDEX idx_tasks_change_slug ON tasks (change_slug) WHERE change_slug <> '';
 ALTER TABLE task_material_pins
     ADD CONSTRAINT fk_task_material_pins_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE;
@@ -167,9 +188,12 @@ CREATE TABLE web_sessions (
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX idx_web_sessions_expires ON web_sessions (expires_at);
+CREATE INDEX idx_web_sessions_actor ON web_sessions (actor_id);
+
 CREATE TABLE task_workflows (
-    task_id UUID PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-    record JSONB NOT NULL DEFAULT '{}'::jsonb
+    task_id UUID PRIMARY KEY REFERENCES tasks(id),
+    record JSONB NOT NULL
 );
 
 CREATE TABLE action_pages (
@@ -242,8 +266,129 @@ CREATE TABLE task_messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX idx_task_messages_idempotency
+    ON task_messages (author_actor_id, idempotency_key)
+    WHERE idempotency_key <> '';
+CREATE INDEX idx_task_messages_task_created
+    ON task_messages (task_id, created_at ASC, id ASC);
+CREATE INDEX idx_task_messages_recipient_created
+    ON task_messages (recipient_actor_id, created_at DESC)
+    WHERE recipient_actor_id <> '';
+CREATE INDEX idx_task_messages_quota
+    ON task_messages (author_actor_id, recipient_actor_id, created_at DESC)
+    WHERE author_kind = 'agent';
+
+ALTER TABLE action_pages
+    ADD CONSTRAINT fk_action_pages_parent_message FOREIGN KEY (parent_message_id) REFERENCES task_messages(id) ON DELETE SET NULL;
+
 CREATE TABLE capability_maintainers (
     capability TEXT PRIMARY KEY,
     reviewer_actor_id TEXT NOT NULL REFERENCES actors(id),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE project_task_keys (
+    project_key TEXT NOT NULL,
+    ticket_key TEXT NOT NULL,
+    task_id UUID NOT NULL UNIQUE REFERENCES tasks(id),
+    PRIMARY KEY (project_key, ticket_key)
+);
+
+CREATE TABLE uri_ownership (
+    viking_uri TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    external_key TEXT NOT NULL,
+    material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+    desired_generation BIGINT NOT NULL DEFAULT 1,
+    confirmed_generation BIGINT NOT NULL DEFAULT 0,
+    confirmed_version_id TEXT NOT NULL DEFAULT '',
+    confirmed_sha256 TEXT NOT NULL DEFAULT '',
+    publication_status TEXT NOT NULL DEFAULT 'pending' CHECK (publication_status IN ('pending', 'confirmed', 'superseded', 'degraded')),
+    last_error TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE publication_intents (
+    id TEXT PRIMARY KEY,
+    transition_key TEXT NOT NULL UNIQUE,
+    viking_uri TEXT NOT NULL REFERENCES uri_ownership(viking_uri) ON DELETE CASCADE,
+    material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+    material_version_id TEXT NOT NULL,
+    blob_sha256 TEXT NOT NULL,
+    generation BIGINT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'superseded', 'degraded')),
+    attempts INT NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_publication_intents_status ON publication_intents (status, updated_at ASC);
+CREATE INDEX idx_publication_intents_uri_gen ON publication_intents (viking_uri, generation DESC);
+
+CREATE TABLE uri_ownership_conflicts (
+    id BIGSERIAL PRIMARY KEY,
+    viking_uri TEXT NOT NULL,
+    owner_source_id TEXT NOT NULL,
+    owner_external_key TEXT NOT NULL,
+    claimant_source_id TEXT NOT NULL,
+    claimant_external_key TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_uri_ownership_conflicts_uri ON uri_ownership_conflicts (viking_uri, created_at DESC);
+
+CREATE TABLE audit_producers (
+    producer_id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE stream_state (
+    id INT PRIMARY KEY CHECK (id = 1),
+    epoch TEXT NOT NULL,
+    retention_boundary BIGINT NOT NULL DEFAULT 0,
+    high_watermark BIGINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE recovery_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    epoch TEXT NOT NULL,
+    cursor BIGINT NOT NULL,
+    boundary BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE recovery_snapshot_items (
+    snapshot_id TEXT NOT NULL REFERENCES recovery_snapshots(snapshot_id) ON DELETE CASCADE,
+    seq INT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('context', 'spec')),
+    uri TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('present', 'deleted')),
+    value_json JSONB,
+    PRIMARY KEY (snapshot_id, seq),
+    UNIQUE (snapshot_id, kind, uri)
+);
+
+CREATE TABLE recovery_leases (
+    snapshot_id TEXT PRIMARY KEY REFERENCES recovery_snapshots(snapshot_id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    lease_token_hash TEXT NOT NULL,
+    page_secret_hash TEXT NOT NULL,
+    cursor BIGINT NOT NULL,
+    epoch TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    max_expires_at TIMESTAMPTZ NOT NULL,
+    released BOOLEAN NOT NULL DEFAULT FALSE,
+    handoff_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_recovery_leases_active ON recovery_leases (released, expires_at);

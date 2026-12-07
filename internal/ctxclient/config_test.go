@@ -86,6 +86,19 @@ func TestUserConfigLoadSavePrecedenceAndNoSecrets(t *testing.T) {
 		t.Fatalf("expected built-in defaults on corrupt config, got %+v", fallback)
 	}
 
+	// Устаревшее поле managed_repos в существующем config.json безопасно игнорируется.
+	legacyJSON := `{"default_agent":"codex","control_plane_url":"http://127.0.0.1:8799","worktree_parent_dir":"/tmp/wt","managed_repos":[{"name":"old","path":"/tmp/old","role":"code"}]}`
+	if err := os.WriteFile(cfgPath, []byte(legacyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	compat, err := ctxclient.LoadUserConfig()
+	if err != nil {
+		t.Fatalf("expected legacy config with managed_repos to load without error, got %v", err)
+	}
+	if compat.DefaultAgent != "codex" || compat.WorktreeParentDir != "/tmp/wt" {
+		t.Fatalf("unexpected compat config: %+v", compat)
+	}
+
 	// Недопустимый агент отклоняется при сохранении.
 	if err := ctxclient.SaveUserConfig(ctxclient.UserConfig{DefaultAgent: "unknown"}); err == nil {
 		t.Fatalf("expected error for unsupported agent")

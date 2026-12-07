@@ -128,32 +128,23 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 		SourceVersion: pr.BlobSHA256[:min(12, len(pr.BlobSHA256))],
 		TOC:           harness.ExtractMarkdownTOC(sanitizedBody),
 	}
-	var mat *store.MaterialRecord
-	if rel, ok := deps.Repo.(store.ReliabilityRepository); ok {
-		res, cErr := rel.CommitSourceVersion(ctx, store.AtomicIngestInput{
-			TransitionKey: "team:proposal:" + pr.ID + ":" + pr.BlobSHA256,
-			Material:      matIn,
-			EventSpecID:   pr.SpecID,
-			EventSummary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
-			EventPayload:  map[string]any{"proposal_id": pr.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
-		})
-		if cErr != nil {
-			if errors.Is(cErr, store.ErrOwnershipConflict) {
-				return nil, http.StatusConflict, "canonical URI ownership conflict"
-			}
-			return nil, http.StatusInternalServerError, "publish team material failed"
+	res, cErr := deps.Repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+		TransitionKey: "team:proposal:" + pr.ID + ":" + pr.BlobSHA256,
+		Material:      matIn,
+		EventSpecID:   pr.SpecID,
+		EventSummary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
+		EventPayload:  map[string]any{"proposal_id": pr.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
+	})
+	if cErr != nil {
+		if errors.Is(cErr, store.ErrOwnershipConflict) {
+			return nil, http.StatusConflict, "canonical URI ownership conflict"
 		}
-		if res.Intent != nil {
-			_ = rel.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
-		}
-		mat = res.Material
-	} else {
-		var uErr error
-		mat, _, uErr = deps.Repo.UpsertMaterial(ctx, matIn)
-		if uErr != nil {
-			return nil, http.StatusInternalServerError, "publish team material failed"
-		}
+		return nil, http.StatusInternalServerError, "publish team material failed"
 	}
+	if res.Intent != nil {
+		_ = deps.Repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+	}
+	mat := res.Material
 
 	approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, expectedSHA, pr.ReviewedBy, mat.ID)
 	if errors.Is(err, store.ErrConflict) {
@@ -173,17 +164,6 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 			}
 			_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
 		}
-	}
-
-	if _, ok := deps.Repo.(store.ReliabilityRepository); !ok {
-		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
-			Kind:     contracts.EventContextUpdated,
-			EntityID: mat.ID,
-			SpecID:   pr.SpecID,
-			Revision: mat.Revision,
-			Summary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
-			Payload:  map[string]any{"material_id": mat.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
-		})
 	}
 	return approved, http.StatusOK, ""
 }

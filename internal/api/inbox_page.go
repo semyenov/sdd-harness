@@ -447,7 +447,8 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 			Phase:      contracts.PhaseSpec,
 			HookEvent:  "task_message.posted",
 			Decision:   "allow",
-			Reason:     "kind=" + created.Kind + " audience=" + created.Audience,
+			Audience:   created.Audience,
+			Reason:     "kind=" + created.Kind,
 			FilePath:   "/t/" + created.TaskID + "#msg-" + created.ID,
 			FileSHA256: created.ContentSHA256,
 		}})

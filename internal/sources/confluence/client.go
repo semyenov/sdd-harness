@@ -297,65 +297,35 @@ func Sync(
 			SourceVersion: strconv.Itoa(p.Version),
 			TOC:           harness.ExtractMarkdownTOC(sanitized),
 		}
-		if relRepo, ok := repo.(store.ReliabilityRepository); ok {
-			sha := store.HashBytes([]byte(sanitized))
-			tKey := fmt.Sprintf("confluence:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
-			res, err := relRepo.CommitSourceVersion(ctx, store.AtomicIngestInput{
-				TransitionKey: tKey,
-				Material:      matInput,
-				EventKind:     contracts.EventContextUpdated,
-				EventSummary:  fmt.Sprintf("Confluence page %s (v%d) updated", p.Title, p.Version),
-				EventPayload: map[string]any{
-					"page_id":    p.ID,
-					"version":    p.Version,
-					"viking_uri": vikingURI,
-				},
-			})
-			if err != nil {
-				if err == store.ErrOwnershipConflict {
-					summary.OwnershipConflicts++
-					continue
-				}
-				_ = repo.RecordSourceSyncResult(ctx, sourceID, "source version commit failed")
-				return nil, err
-			}
-			summary.SyncedPages++
-			if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
-				if err := ov.PutResource(ctx, vikingURI, p.Title, sanitized, prov); err != nil {
-					_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
-					_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
-					return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
-				}
-				_ = relRepo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
-			}
-			continue
-		}
-
-		mat, changed, err := repo.UpsertMaterial(ctx, matInput)
+		sha := store.HashBytes([]byte(sanitized))
+		tKey := fmt.Sprintf("confluence:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
+		res, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+			TransitionKey: tKey,
+			Material:      matInput,
+			EventKind:     contracts.EventContextUpdated,
+			EventSummary:  fmt.Sprintf("Confluence page %s (v%d) updated", p.Title, p.Version),
+			EventPayload: map[string]any{
+				"page_id":    p.ID,
+				"version":    p.Version,
+				"viking_uri": vikingURI,
+			},
+		})
 		if err != nil {
-			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+			if err == store.ErrOwnershipConflict {
+				summary.OwnershipConflicts++
+				continue
+			}
+			_ = repo.RecordSourceSyncResult(ctx, sourceID, "source version commit failed")
 			return nil, err
 		}
 		summary.SyncedPages++
-
-		if changed && ov != nil {
+		if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
 			if err := ov.PutResource(ctx, vikingURI, p.Title, sanitized, prov); err != nil {
-				_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+				_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+				_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
 				return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
 			}
-		}
-		if changed {
-			_, _ = repo.AppendEvent(ctx, contracts.Event{
-				Kind:     contracts.EventContextUpdated,
-				EntityID: mat.ID,
-				Revision: mat.Revision,
-				Summary:  fmt.Sprintf("Confluence page %s (v%d) updated", p.Title, p.Version),
-				Payload: map[string]any{
-					"page_id":    p.ID,
-					"version":    p.Version,
-					"viking_uri": vikingURI,
-				},
-			})
+			_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
 		}
 	}
 

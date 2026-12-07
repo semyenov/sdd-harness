@@ -26,6 +26,11 @@ import (
 // ErrNoTTY возвращается при запуске inline-помощника вне интерактивного терминала.
 var ErrNoTTY = errors.New("для inline-помощника ctx требуется интерактивный терминал (TTY)")
 
+// IsTerminal сообщает, подключен ли файловый дескриптор к интерактивному терминалу (TTY).
+func IsTerminal(f *os.File) bool {
+	return f != nil && term.IsTerminal(f.Fd())
+}
+
 // Config задает параметры inline terminal helper.
 type Config struct {
 	WorkDir           string

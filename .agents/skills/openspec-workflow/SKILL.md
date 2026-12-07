@@ -35,7 +35,7 @@ description: Используйте при создании, обновлени�
 1. Убедитесь, что каждый `Scenario:` в `openspec/changes/<change-name>/specs/*/spec.md` покрыт автоматизированными тестами.
 2. Убедитесь, что каждый затронутый адаптер хуков (`pi-go`, `codex`, `agy`) имеет автоматизированные тесты.
 3. Убедитесь, что все задачи в `openspec/changes/<change-name>/tasks.md` отмечены как `[x]` (не архивируйте изменения с открытыми этапами поставки или миграции).
-4. Выполните `make check` (`go vet ./...`, `go test -race ./...`, `make spec-validate`, `make opentui-test`).
+4. Выполните `make check` (`go vet ./...`, `go test -race ./...`, `make spec-validate`).
 5. Заархивируйте в согласованном порядке зависимостей командами:
    ```sh
    go run ./cmd/ctx spec archive <change-name> --dir .

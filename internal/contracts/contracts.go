@@ -232,6 +232,7 @@ type AuditEvent struct {
 	HookEvent     string    `json:"hook_event"`
 	ToolName      string    `json:"tool_name,omitempty"`
 	Decision      string    `json:"decision"`
+	Audience      string    `json:"audience,omitempty"`
 	Reason        string    `json:"reason,omitempty"`
 	FilePath      string    `json:"file_path,omitempty"`
 	FileSHA256    string    `json:"file_sha256,omitempty"`

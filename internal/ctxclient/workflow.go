@@ -189,7 +189,7 @@ func IsScaffoldPlaceholder(change *OpenSpecChangeInfo) bool {
 }
 
 // ComputeNextStep детерминированно оценивает состояние worktree и возвращает
-// единственное приоритетное действие жизненного цикла для ctx tui и ctx next.
+// единственное приоритетное действие жизненного цикла для CLI (ctx next и inlinehelper).
 func ComputeNextStep(in NextStepInput) NextStep {
 	phase := string(contracts.PhaseSpec)
 	if in.Session != nil && strings.TrimSpace(string(in.Session.Phase)) != "" {

@@ -63,10 +63,7 @@ func parseCanonicalCursor(raw string) (int64, bool) {
 }
 
 func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
-	rel, ok := deps.Repo.(store.ReliabilityRepository)
-	if !ok {
-		return
-	}
+	rel := deps.Repo
 	defaultPageSize := deps.RecoveryPageSize
 	if defaultPageSize <= 0 {
 		defaultPageSize = 50

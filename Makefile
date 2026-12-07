@@ -1,8 +1,8 @@
 GO ?= go
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
-.DEFAULT_GOAL := tui
-.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate tui tui-open opentui-install opentui-test
+.DEFAULT_GOAL := build
+.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate
 
 .PHONY: agent-status agent
 agent-status:
@@ -42,25 +42,11 @@ agent: agent-status
 	fi
 	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
 
-check: test spec-validate opentui-test
+check: test spec-validate
 
 test-postgres:
 	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN должен указывать на одноразовую базу данных PostgreSQL' >&2; exit 1)
-	$(GO) test -count=1 -run '^Test(TaskCollaboration|TasksAndWebSessions)Postgres$$' ./internal/store
-
-tui: build
-	CONTROL_PLANE_URL=$${CONTROL_PLANE_URL:-http://127.0.0.1:8799} \
-	CONTROL_PLANE_TOKEN=$${CONTROL_PLANE_TOKEN:-sdd-admin-change-me} \
-	./bin/ctx tui --repo .
-
-opentui-install:
-	cd ui/opentui && bun install --frozen-lockfile
-
-opentui-test: opentui-install
-	cd ui/opentui && bun run typecheck && bun test
-
-tui-open: build opentui-install
-	./bin/ctx tui --opentui --repo .
+	$(GO) test -count=1 -run 'Postgres|PGStore' ./internal/store
 
 test:
 	$(GO) vet ./...

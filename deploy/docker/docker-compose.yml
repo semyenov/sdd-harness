@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17}
+    image: ${POSTGRES_IMAGE:-postgres:17}
     container_name: sdd-postgres
     restart: unless-stopped
     environment:

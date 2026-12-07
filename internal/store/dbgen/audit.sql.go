@@ -12,20 +12,30 @@ import (
 
 const listAuditEvents = `-- name: ListAuditEvents :many
 SELECT occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
-       COALESCE(tool_name, '')::text AS tool_name, decision, COALESCE(reason, '')::text AS reason,
+       COALESCE(tool_name, '')::text AS tool_name, decision, COALESCE(audience, 'team')::text AS audience,
+       COALESCE(reason, '')::text AS reason,
        COALESCE(file_path, '')::text AS file_path, COALESCE(file_sha256, '')::text AS file_sha256,
        COALESCE(command_sha256, '')::text AS command_sha256, duration_ms
 FROM audit_events
-WHERE ($1 = '' OR session_id = $1)
-  AND ($2 = '' OR LOWER(decision) = LOWER($2))
+WHERE ($1::text = '' OR session_id = $1::text)
+  AND ($2::text = '' OR LOWER(decision) = LOWER($2::text))
+  AND (
+      NOT $3::boolean
+      OR $4::boolean
+      OR audience <> 'restricted'
+      OR ($5::text <> '' AND actor_id = $5::text)
+  )
 ORDER BY occurred_at DESC, id DESC
-LIMIT $3
+LIMIT $6::int4
 `
 
 type ListAuditEventsParams struct {
-	Column1 interface{} `json:"column_1"`
-	Column2 interface{} `json:"column_2"`
-	Limit   int32       `json:"limit"`
+	SessionID     string `json:"session_id"`
+	Decision      string `json:"decision"`
+	EnforceAcl    bool   `json:"enforce_acl"`
+	ViewerIsAdmin bool   `json:"viewer_is_admin"`
+	ViewerActorID string `json:"viewer_actor_id"`
+	LimitRows     int32  `json:"limit_rows"`
 }
 
 type ListAuditEventsRow struct {
@@ -37,6 +47,7 @@ type ListAuditEventsRow struct {
 	HookEvent     string    `json:"hook_event"`
 	ToolName      string    `json:"tool_name"`
 	Decision      string    `json:"decision"`
+	Audience      string    `json:"audience"`
 	Reason        string    `json:"reason"`
 	FilePath      string    `json:"file_path"`
 	FileSha256    string    `json:"file_sha256"`
@@ -45,7 +56,7 @@ type ListAuditEventsRow struct {
 }
 
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
-	rows, err := q.db.Query(ctx, listAuditEvents, arg.Column1, arg.Column2, arg.Limit)
+	rows, err := q.db.Query(ctx, listAuditEvents, arg.SessionID, arg.Decision, arg.EnforceAcl, arg.ViewerIsAdmin, arg.ViewerActorID, arg.LimitRows)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +73,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 			&i.HookEvent,
 			&i.ToolName,
 			&i.Decision,
+			&i.Audience,
 			&i.Reason,
 			&i.FilePath,
 			&i.FileSha256,

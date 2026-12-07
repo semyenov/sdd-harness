@@ -12,7 +12,7 @@ import (
 )
 
 // AgentCmd объединяет все неинтерактивные команды для ИИ-агентов под единым префиксом `ctx agent`.
-// Интерактивные TTY-команды (tui, go, chat, --open) и операторские команды утверждения/сверки
+// Интерактивные TTY-команды (go, chat, --open) и операторские команды утверждения/сверки
 // (spec approve, proposal approve/reject, audit reconcile) намеренно исключены из этого пространства.
 type AgentCmd struct {
 	TeamTask TeamTaskCmd      `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`

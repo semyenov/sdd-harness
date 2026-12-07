@@ -627,6 +627,7 @@ func (m *MemoryStore) InsertAuditEvents(_ context.Context, events []contracts.Au
 		if ev.OccurredAt.IsZero() {
 			ev.OccurredAt = time.Now().UTC()
 		}
+		ev.Audience = normalizeAuditAudience(ev.Audience)
 		m.auditEvents = append(m.auditEvents, ev)
 	}
 	return nil
@@ -642,14 +643,22 @@ func (m *MemoryStore) ListAuditEvents(_ context.Context, filter AuditFilter) ([]
 	if limit > 500 {
 		limit = 500
 	}
+	viewerID := strings.TrimSpace(filter.ViewerActorID)
+	enforceACL := filter.EnforceACL || viewerID != ""
 	out := make([]contracts.AuditEvent, 0)
 	for i := len(m.auditEvents) - 1; i >= 0; i-- {
 		ev := m.auditEvents[i]
+		ev.Audience = normalizeAuditAudience(ev.Audience)
 		if filter.SessionID != "" && ev.SessionID != filter.SessionID {
 			continue
 		}
 		if filter.Decision != "" && !strings.EqualFold(ev.Decision, filter.Decision) {
 			continue
+		}
+		if enforceACL && !filter.ViewerIsAdmin && ev.Audience == AudienceRestricted {
+			if viewerID == "" || ev.ActorID != viewerID {
+				continue
+			}
 		}
 		out = append(out, ev)
 	}

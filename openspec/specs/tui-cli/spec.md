@@ -2,140 +2,13 @@
 
 ## Requirements
 
-### Requirement: Многовкладочный терминальный интерфейс на Bubble Tea
-
-Точка входа `ctx tui` SHALL запускать рабочее пространство задач, определенное в
-`operator-tui`. Рабочее пространство и его палитра команд SHALL предоставлять доступ
-к локальной работе, удаленному управлению (governance), поиску контекста и живым событиям. `ctx`
-без аргументов SHALL открывать TUI в интерактивном терминале и печатать
-краткую справку по использованию в неинтерактивном режиме.
-
-#### Scenario: Оператор открывает живые события из задачи
-
-- **GIVEN** `ctx` открыт интерактивно на выбранной задаче
-- **WHEN** оператор выбирает Live Events в Commands и затем возвращается назад
-- **THEN** открывается лента живых событий, а возврат восстанавливает исходное представление задачи
-
-### Requirement: Обнаружение локальных и worktree-спецификаций OpenSpec
-Go TUI SHALL обнаруживать локальные активные изменения и базовые спецификации в репозитории и связанных worktree, отображать документы и состояние валидации в worktree-владельце, а также поддерживать переключение доступных файлов изменения и явно обнаруживаемую передачу управления локальному клиенту для этого worktree. Синхронизированные спецификации остаются доступными через Remote Specs.
-
-#### Scenario: Незакоммиченная спецификация в worktree обнаруживается
-- **GIVEN** активное изменение существует только в связанном worktree
-- **WHEN** оператор обновляет данные и открывает его документы
-- **THEN** TUI отображает статус валидации и доступные файлы и предлагает передачу управления локальному клиенту, нацеленную на тот же worktree
-
-### Requirement: Интерактивное утверждение по SHA-256 и создание предложений
-
-Proposals SHALL позволять ролям `member` и `admin` отправлять предложения, а `admin` --
-подтверждать утверждение или отклонение по точному SHA-256. Remote Specs SHALL позволять
-роли `admin` подтверждать утверждение по точному SHA-256 и ревизии.
-
-#### Scenario: Оператор отправляет и рассматривает предложение
-
-- **GIVEN** у `member` есть валидный черновик предложения
-- **WHEN** `member` отправляет его, а `admin` позже подтверждает утверждение
-- **THEN** предложение появляется в очереди, а запрос на утверждение использует точный хеш, просмотренный `admin`
-
-### Requirement: Интерактивный поиск и поток SSE-событий в реальном времени
-
-TUI SHALL выполнять удаленные запросы контекста из Context Search и поддерживать
-фоновую SSE-подписку. Live Events SHALL показывать полученные события, а
-соответствующие удаленные списки SHALL обновляться при получении обновлений без смещения фокуса задачи.
-
-#### Scenario: Обновленная спецификация приходит, пока оператор работает с задачей
-
-- **GIVEN** TUI подписан на события, а оператор просматривает задачу
-- **WHEN** приходит событие `spec.updated` или `context.updated`
-- **THEN** событие доступно в Live Events, а соответствующие удаленные данные обновляются без смены активного экрана
-
-### Requirement: Бесшовная передача управления в интерактивный чат агента
-Go TUI SHALL предлагать выбор из доступных поддерживаемых локальных интерактивных клиентов для выбранного worktree задачи вместо встроенного чата. Он SHALL подготавливать существующие хуки и сервисы harness, передавать релевантный контекст задачи и изменения, приостанавливать владение терминалом на время работы клиента, восстанавливать его после выхода и обновлять исходный worktree. OpenTUI и его чат остаются без изменений.
-
-#### Scenario: Выбор и выход из локального интерактивного клиента
-- **GIVEN** оператор выбирает worktree и доступный поддерживаемый клиент
-- **WHEN** оператор запускает клиент и тот завершает работу
-- **THEN** TUI подготавливает хуки, запускает клиент в этом worktree с контекстом задачи и изменения, восстанавливает управление терминалом и обновляет исходный worktree
-
-### Requirement: Сохранение локального обнаружения и передачи управления агенту
-Улучшенный Go TUI SHALL сохранять локальное и worktree-обнаружение OpenSpec и переключение между доступными файлами изменений. Он SHALL удалить встроенный чат только из Go TUI и вместо этого позволять оператору выбирать доступный поддерживаемый локальный интерактивный клиент. Он SHALL запускать этот клиент в выбранном worktree задачи с релевантным контекстом задачи и изменения при сохранении существующих SDD-хуков. Он SHALL восстанавливать управление терминалом и обновлять исходный worktree после штатного или неуспешного завершения клиента, не приписывая результат другой задаче. OpenTUI и его чат SHALL оставаться без изменений.
-
-#### Scenario: Запуск и возврат к выбранному worktree
-- **GIVEN** оператор выбирает локально обнаруженное изменение OpenSpec в связанном worktree
-- **WHEN** оператор запускает поддерживаемого интерактивного агента и агент завершает работу
-- **THEN** выбранный клиент получает контекст задачи и изменения в этом worktree с сохраненными SDD-хуками, управление терминалом возвращается в TUI, исходный worktree обновляется, и оператор по-прежнему может просматривать файлы изменения
-
-#### Scenario: Локальный клиент недоступен или не удается запустить
-- **GIVEN** оператор выбирает задачу, а поддерживаемый локальный клиент отсутствует или не запускается
-- **WHEN** предпринимается попытка передачи управления
-- **THEN** TUI восстанавливает управление терминалом и контекст выбранной задачи, сообщает понятную ошибку с рекомендацией и позволяет выбрать другой доступный клиент
-
-#### Scenario: Клиент завершается с ошибкой
-- **GIVEN** локальный клиент был запущен для worktree A
-- **WHEN** он завершается с ошибкой после того, как выбранная задача сменилась
-- **THEN** TUI восстанавливает управление терминалом, сообщает о сбое и обновляет A, не приписывая результат другому worktree
-
-#### Scenario: Миграция сценариев встроенного чата
-- **GIVEN** в Go TUI есть сценарии встроенного чата или сохраненные данные переписок
-- **WHEN** миграция рассматривается перед реализацией в продакшен-коде
-- **THEN** точки входа и SDD-хуки сопоставлены с передачей управления локальному клиенту, судьба данных и доступ оператора задокументированы без молчаливого удаления, а неразрешенные несовместимости блокируют реализацию
-
-#### Scenario: Область изменений и утверждение перед реализацией
-- **GIVEN** данное изменение предлагает удалить встроенный чат из Go TUI
-- **WHEN** рассматривается реализация в продакшен-коде
-- **THEN** существующее утверждение зафиксировано, неразрешенные ворота координации и миграции продолжают действовать, а OpenTUI и его чат остаются без изменений
-
-### Requirement: Безопасные границы передачи управления локальному клиенту
-Go TUI SHALL снимать снимок выбранного идентификатора задачи, абсолютного пути worktree и точного slug изменения в момент активации. Перед запуском он SHALL проверять, что задача и изменение принадлежат этому worktree и что существующая сессия явно привязана к той же задаче и точному slug изменения; выведенный из ветки/worktree или из наиболее свежего изменения fallback обнаружения недостаточен для авторизации. Если явная привязка отсутствует, не совпадает или неоднозначна, он SHALL блокировать запуск с предложением корректирующего действия вместо отката к другому изменению. Он SHALL использовать существующую сессию и материализованный контекст и SHALL NOT помещать промпты или секреты в аргументы, логи или новые файлы передачи. Он SHALL сохранять существующую подготовку harness и MCP, ворота фаз, элементы управления stop/check/admission и защиты конкурентности worktree.
-
-Клиент доступен для передачи управления только тогда, когда его исполняемый файл присутствует, а его установленная интеграция проверена на вызов всех обратных вызовов (callbacks), требуемых активными политиками harness и доставки контекста. В частности, `pigo`/`pi-go` SHALL NOT предлагаться, когда требуется доставка `SessionStart` или `BeforeTurn`, если не поддерживается независимо проверенный эквивалент; одной лишь сгенерированной конфигурации недостаточно. Если ни один клиент не соответствует требованиям, необходимо объяснить недостающие предпосылки и оставить локальную работу доступной. Изменение SHALL NOT модифицировать OpenTUI, его хранилище переписок или общие потоковые API.
-
-#### Scenario: Неоднозначное изменение блокирует передачу управления
-- **GIVEN** несколько изменений разделяют один worktree, а его сессия не разрешается в выбранное изменение
-- **WHEN** оператор запускает клиент
-- **THEN** ни один клиент не запускается, а TUI объясняет, как выбрать или согласовать правильную сессию и изменение
-
-#### Scenario: Отсутствующий обязательный callback блокирует клиент
-- **GIVEN** установленный клиент не продемонстрировал callback, требуемый активной политикой harness
-- **WHEN** оператор открывает выбор клиента
-- **THEN** этот клиент недоступен с понятным объяснением, даже если его файл конфигурации был сгенерирован
-
-### Requirement: Сохранение ссылок на переписки Go TUI
-Отдельно поставляемый миграционный релиз SHALL сохранять встроенный чат и предлагать локальный управляемый оператором экспорт текущего черновика и транскрипта из памяти в выбранный пользователем приватный файл, предупреждать, что он может содержать секреты, и никогда не выполнять экспорт автоматически. Релиз с удалением SHALL NOT выходить до тех пор, пока миграционный релиз не станет доступен операторам, его экспорт и руководство не будут проверены, а операторы не получат уведомление и возможность воспользоваться им, пока их существующая сессия еще работает; единый релиз, одновременно добавляющий экспорт и удаляющий чат, не удовлетворяет этому требованию. Содержимое в памяти, утраченное до миграционного релиза, восстановлению не подлежит. Go TUI SHALL сохранять существующие идентификаторы переписок и владельцев в `.context/session.json`, включая ссылки без владельца, без их перезаписи или удаления в рамках миграции. Он SHALL документировать локальный доступ к этому приватному файлу и ссылке сессии, включая его чувствительность и то, что ссылка не является транскриптом. Он SHALL NOT автоматически возобновлять какую-либо старую ссылку; ручное возобновление, специфичное для клиента, MAY быть задокументировано только после проверки владения и фактической поддержки клиентом. Там, где проверенного возобновления не существует, необходимо явно указать, что восстановление истории не гарантируется. Уже утраченное содержимое в памяти SHALL NOT представляться как подлежащее восстановлению.
-
-#### Scenario: Экспорт и сохранение существующих ссылок
-- **GIVEN** у оператора есть транскрипт в памяти и существующая ссылка сессии с владельцем-задачей или без владельца
-- **WHEN** оператор выбирает экспорт перед удалением
-- **THEN** TUI предупреждает о секретах, записывает данные только в выбранный приватный локальный файл и оставляет существующую ссылку без изменений
-- **AND** автоматическое возобновление или конвертация истории не заявляются
-
-#### Scenario: Экспорт доступен до удаления чата
-- **GIVEN** операторы используют версию Go TUI со встроенным чатом
-- **WHEN** поставляется миграционный релиз
-- **THEN** встроенный чат остается доступен с задокументированным действием экспорта, а операторы получают уведомление и возможность выполнить экспорт до последующего релиза с удалением
-- **AND** релиз с удалением заблокирован до тех пор, пока не выполнены эта поставка, проверка и оповещение
-
-#### Scenario: Fallback обнаружения не может авторизовать передачу управления
-- **GIVEN** обнаружение выводит изменение по ветке или по наиболее недавно измененному изменению, но в сессии отсутствует явная совпадающая привязка задачи и изменения
-- **WHEN** оператор пытается выполнить передачу управления клиенту
-- **THEN** запуск блокируется с понятной инструкцией по исправлению привязки вместо того, чтобы трактовать вывод обнаружения как авторизацию
-
-#### Scenario: Нет проверенного доступа к истории
-- **GIVEN** сохраненная ссылка не имеет проверенного пути возобновления для конкретного клиента или не имеет владельца
-- **WHEN** оператор просматривает руководство по миграции
-- **THEN** руководство указывает на это ограничение, не раскрывая ссылку в логах и не привязывая ее автоматически к задаче или клиенту
-
 ### Requirement: Локализация справки и человекочитаемого вывода CLI на русский язык
-Интерфейс `ctx` CLI (`cmd/ctx`) и подсказки рабочего процесса (`internal/ctxclient/workflow.go`) SHALL выводить описания `--help`, заголовки и причины следующего шага workflow, а также человекочитаемые сообщения о статусе и действиях на русском языке, сохраняя имена подкоманд, флаги, технические идентификаторы и машиночитаемые `--json` схемы без изменений.
+Справка (`ctx --help`), сообщения об ошибках и человекочитаемый вывод команд `ctx` и `inlinehelper` SHALL отображаться на русском языке без упоминаний удаленной команды `ctx tui`.
 
-#### Scenario: Оператор запускает ctx next в человекочитаемом и JSON режимах
-- **GIVEN** worktree репозитория проверяется командой `ctx next --dir .`
-- **WHEN** оператор запускает `ctx next` без `--json` и с `--json`
-- **THEN** человекочитаемый вывод показывает русскоязычные описания и метки при неизменных CLI-командах, а режим `--json` продолжает возвращать прежние имена JSON-полей и стабильные значения `id`
-
-#### Scenario: Неинтерактивный вызов ctx выводит русскоязычную подсказку по использованию
-- **GIVEN** стандартный ввод или вывод не подключен к TTY
-- **WHEN** оператор запускает `ctx` или `ctx tui` в неинтерактивном режиме
-- **THEN** CLI выводит краткую русскоязычную подсказку со ссылкой на неизменные англоязычные подкоманды `ctx`
+#### Scenario: Справка CLI выводится на русском языке без ctx tui
+- **GIVEN** бинарник `ctx` собран после удаления `TuiCmd`
+- **WHEN** оператор запускает `ctx --help`
+- **THEN** справка выводится на русском языке и не содержит подкоманду `tui`.
 
 ### Requirement: Архивация очищает устаревшую привязку спецификации в сессии
 После успешного выполнения `ctx spec archive <change>` команда SHALL проверять `.context/session.json` в целевом каталоге и, если `spec_slug` совпадает с архивированным изменением, очищать поля привязки спецификации, сбрасывать `phase` в `spec` и обновлять `.context/brief.md`.
@@ -172,17 +45,12 @@ CLI `ctx` SHALL предоставлять команду `ctx spec repin [<chan
 - **THEN** `.context/session.json` получает новый `SpecSHA256`, `.context/spec.md` обновляется, существующие `.context/materials/` сохраняются, а `ctx next` больше не сообщает о расхождении
 
 ### Requirement: Единая архивация с очисткой привязки и синхронизацией общего контекста
-Все точки архивации (`ctx spec archive`, `ctx next --run` при `archive_change` и действие архивации в `ctx tui`) SHALL использовать единую операцию `ctxclient.ArchiveChange`, которая архивирует изменение OpenSpec, сбрасывает устаревшую привязку спецификации в `.context/session.json` с сохранением `.context/materials/` и инициирует синхронизацию источников `control-plane` (`POST /api/v1/sources/sync`), если не указан флаг `--no-sync`. Недоступность `control-plane` SHALL отображаться предупреждением без отмены выполненной локальной архивации.
+Архивация OpenSpec (`ctx done`, `ctx agent finish`, `ctx spec archive`) SHALL структурно сливать дельты в `openspec/specs/`, очищать архивную привязку в `.ctx/session.json` и синхронизировать `control-plane` без участия удаленного `ctx tui`.
 
-#### Scenario: Архивация через ctx spec archive очищает привязку и вызывает синхронизацию control-plane
-- **GIVEN** в worktree в фазе `implement` закреплено валидное изменение `demo`, а `control-plane` доступен
-- **WHEN** выполняется `ctx spec archive demo --dir <worktree>`
-- **THEN** изменение архивируется в `openspec/changes/archive/`, привязка в `.context/session.json` сбрасывается в `phase=spec` с сохранением `.context/materials/`, и отправляется запрос `POST /api/v1/sources/sync`
-
-#### Scenario: Архивация через ctx next --run использует ту же очистку привязки и синхронизацию
-- **GIVEN** в worktree проверки пройдены, рабочее дерево чистое и `ctx next` рекомендует `archive_change`
-- **WHEN** выполняется `ctx next --dir <worktree> --run`
-- **THEN** изменение архивируется через единую `ctxclient.ArchiveChange`, очищая привязку сессии и запуская синхронизацию `control-plane`
+#### Scenario: Единая архивация работает через CLI без ctx tui
+- **GIVEN** активное изменение OpenSpec готово к финализации
+- **WHEN** выполняется `ctx agent finish` или `ctx done`
+- **THEN** изменение архивируется, дельты сливаются, привязка очищается и синхронизация запускается штатно.
 
 ### Requirement: Команда явной синхронизации контекста worktree и автозапуск локального harnessd
 CLI `ctx` SHALL предоставлять подкоманду `ctx worktree sync --dir <dir> [--spec <slug>]` для ручного обновления `.context/{brief.md,spec.md,materials/}` из `control-plane`. Цель `make install-local` на macOS SHALL устанавливать LaunchAgent `io.sdd-harness.harnessd`, запускающий `harnessd` через локальный скрипт-обертку без хранения секретов в plist-файле или Git.
@@ -251,15 +119,12 @@ CLI `ctx` SHALL предоставлять выделенное подпрост
 - **THEN** `PreToolUse` разрешает чистую команду `ctx agent finish` (продолжая блокировать сырые `git add`/`git commit`), команда фиксирует проверенные файлы и завершает слияние в `main`
 
 ### Requirement: Simplified Human CLI Verbs and Clean Help Output
-The `ctx` CLI SHALL present a concise set of everyday human commands (`go`, `start`, `status`, `next`, `done`/`finish`, `approve`, `reject`, `sync`, `search`, `web`) plus `agent` in `ctx --help`, while keeping legacy and plumbing commands (`brief`, `pack`, `check`, `spec`, `proposal`, `worktree`, `audit`, `chat`, `tui`) hidden from default help yet fully functional.
+CLI `ctx` SHALL предоставлять простые повседневные глаголы (`go`, `start`, `status`, `next`, `done`, `inbox`, `sync`, `approve`, `reject`, `unlock`, `search`) и неймспейс `ctx agent`, скрывая низкоуровневые служебные команды (`brief`, `pack`, `check`, `spec`, `proposal`, `worktree`, `audit`, `chat`, `helper`) из базового `ctx --help`. Удаленные команды `tui` и `web` MUST NOT присутствовать в CLI.
 
-#### Scenario: Human runs ctx --help or non-TTY ctx
-- **WHEN** a developer runs `ctx --help` or runs `ctx` without arguments outside a TTY
-- **THEN** the output SHALL highlight the everyday human commands (`go`, `start`, `status`, `next`, `done`, `approve`, `sync`, `search`, `web`) and the `ctx agent` namespace without cluttering the screen with hidden plumbing commands
-
-#### Scenario: Positional agent shortcut in ctx go
-- **WHEN** a developer runs `ctx go codex` (or `ctx go agy` / `ctx go pigo`)
-- **THEN** `ctx` SHALL select that agent without requiring the `--agent` flag, while continuing to accept `--agent` for backward compatibility
+#### Scenario: Справка ctx --help чиста и не содержит tui или web
+- **GIVEN** бинарник `ctx` собран в Волне 4
+- **WHEN** пользователь запускает `ctx --help`, `ctx tui` или `ctx web`
+- **THEN** `ctx --help` показывает компактный список глаголов, а `ctx tui` и `ctx web` отклоняются как неизвестные команды.
 
 ### Requirement: Human-Friendly Status, Unified Sync, Clean Search, and One-Step Done
 The `ctx` CLI SHALL provide readable, low-friction defaults for human status inspection, context synchronization, search, and feature completion.
@@ -289,23 +154,12 @@ The `ctx` CLI SHALL preserve `ctx approve` and `ctx reject` for governance appro
 - **THEN** вывод не содержит команды `web` и строки `Web Portal:`, а команды `ctx approve`, `ctx reject` и `ctx agent page` продолжают работать.
 
 ### Requirement: Default Inline Terminal Helper for Interactive ctx
-When invoked with no arguments inside an interactive TTY, `ctx` SHALL launch a compact inline terminal helper (`AltScreen = false`) rather than a fullscreen alt-screen TUI, while preserving `ctx tui` for the legacy fullscreen workbench and concise usage output outside a TTY.
+При запуске `ctx` без аргументов в интерактивном TTY система SHALL открывать компактный `internal/tui/inlinehelper`, а в неинтерактивном режиме печатать справку по командам. Пакет `internal/tui/inlinehelper` SHALL предоставлять проверку `IsTerminal` без зависимости от удаленного `internal/tui/workbench`, а бинарник `ctx` MUST NOT содержать подкоманду `ctx tui` или зависимости на OpenTUI/Bun.
 
-#### Scenario: Inline helper renders without alt-screen takeover
-- **WHEN** the inline terminal helper renders its view
-- **THEN** `tea.View.AltScreen` SHALL be `false` and the view SHALL display worktree status, control-plane status, and an interactive menu navigable via arrows, numbers, `Tab`, `Enter`, and `q`/`Esc`
-
-#### Scenario: Quick actions return to refreshed inline menu
-- **WHEN** a user runs a quick action (`sync`, `search`, `approve`, `reject`, `done`, or `web`) inside the inline terminal helper
-- **THEN** the helper SHALL execute the action, display a concise result, refresh local/control-plane summary, and remain in the inline menu until the user exits with `q`/`Esc`
-
-#### Scenario: Agent launch hands off the native TTY cleanly
-- **WHEN** a user chooses to launch an agent (from the current worktree, a linked worktree, or after creating a new feature) in the inline terminal helper
-- **THEN** the helper SHALL exit cleanly with a `LaunchAgent` result so `ctx` launches the selected agent (`agy`, `codex`, or `pigo`) directly on the native terminal without an embedded PTY
-
-#### Scenario: Non-TTY invocation prints concise usage without hanging
-- **WHEN** `ctx` is invoked with no arguments outside a TTY
-- **THEN** `ctx` SHALL print the concise Russian usage summary and exit with code 0
+#### Scenario: Интерактивный ctx запускает inlinehelper без workbench и OpenTUI
+- **GIVEN** репозиторий собран как 100% чистый Go-стек без `internal/tui/workbench`, `internal/workspacebridge` и `ui/opentui`
+- **WHEN** пользователь запускает `ctx --help` или использует `inlinehelper.IsTerminal` / `inlinehelper.RenderMarkdown`
+- **THEN** подкоманда `tui` отсутствует в CLI, `inlinehelper` работает штатно, а `make check` проходит только на Go (`go vet`, `go test -race`, `spec validate`).
 
 ### Requirement: Idiomatic Charm v2 Inline Helper Ergonomics
 The inline terminal helper (`internal/tui/inlinehelper`) SHALL adopt Bubble Tea v2 and Lip Gloss v2 inline conventions: reactive light/dark styling via `tea.BackgroundColorMsg` and `lipgloss.LightDark`, persistent scrollback output via `tea.Println`, animated spinner with terminal `ProgressBar`/`ProgramStatus`, real terminal cursor forwarding via `tea.View.Cursor`, Markdown preview via `glamour/v2` in a scrollable `viewport`, and adaptive `bubbles/v2/help` keybindings.

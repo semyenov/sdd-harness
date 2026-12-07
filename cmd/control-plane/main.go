@@ -196,22 +196,20 @@ func seedBootstrap(ctx context.Context, logger *slog.Logger, repo store.Reposito
 	}
 
 	if cfg.BootstrapAuditProducers != "" {
-		if rel, ok := repo.(store.ReliabilityRepository); ok {
-			var producers []bootstrapAuditProducer
-			if err := json.Unmarshal([]byte(cfg.BootstrapAuditProducers), &producers); err != nil {
-				logger.Warn("parse BOOTSTRAP_AUDIT_PRODUCERS failed", "err", err)
-			} else {
-				for _, p := range producers {
-					if p.ProducerID == "" || p.ActorID == "" {
-						continue
-					}
-					active := true
-					if p.Active != nil {
-						active = *p.Active
-					}
-					if err := rel.ProvisionAuditProducer(ctx, p.ProducerID, p.ActorID, active); err != nil {
-						logger.Warn("seed audit producer failed", "producer_id", p.ProducerID, "actor_id", p.ActorID, "err", err)
-					}
+		var producers []bootstrapAuditProducer
+		if err := json.Unmarshal([]byte(cfg.BootstrapAuditProducers), &producers); err != nil {
+			logger.Warn("parse BOOTSTRAP_AUDIT_PRODUCERS failed", "err", err)
+		} else {
+			for _, p := range producers {
+				if p.ProducerID == "" || p.ActorID == "" {
+					continue
+				}
+				active := true
+				if p.Active != nil {
+					active = *p.Active
+				}
+				if err := repo.ProvisionAuditProducer(ctx, p.ProducerID, p.ActorID, active); err != nil {
+					logger.Warn("seed audit producer failed", "producer_id", p.ProducerID, "actor_id", p.ActorID, "err", err)
 				}
 			}
 		}

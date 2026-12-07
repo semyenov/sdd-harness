@@ -536,7 +536,9 @@ func (m *MemoryStore) InsertAuditV1Batch(_ context.Context, producerID, actorID 
 		key := producerID + "::" + it.EventID
 		if _, exists := m.auditByProdEvent[key]; !exists {
 			m.auditByProdEvent[key] = it.PayloadHash
-			m.auditEvents = append(m.auditEvents, it.Event)
+			ev := it.Event
+			ev.Audience = AudienceTeam
+			m.auditEvents = append(m.auditEvents, ev)
 		}
 		acks = append(acks, AuditV1AckItem{EventID: it.EventID, PayloadHash: it.PayloadHash})
 	}

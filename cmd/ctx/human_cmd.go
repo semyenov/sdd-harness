@@ -17,7 +17,6 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 	"github.com/sdd-harness/sdd-harness/internal/tui/inlinehelper"
-	"github.com/sdd-harness/sdd-harness/internal/tui/workbench"
 )
 
 type GoCmd struct {
@@ -374,7 +373,7 @@ func (cli *CLI) isInteractiveTTY() bool {
 	if !ok || outFile == nil {
 		return false
 	}
-	return workbench.IsTerminal(inFile) && workbench.IsTerminal(outFile)
+	return inlinehelper.IsTerminal(inFile) && inlinehelper.IsTerminal(outFile)
 }
 
 func selectApprovalTargetHuh(cli *CLI, proposals []store.ProposalRecord, specs []store.SpecRecord) (string, bool, error) {

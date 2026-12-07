@@ -295,7 +295,8 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				Phase:      contracts.PhaseSpec,
 				HookEvent:  "action_page.created",
 				Decision:   "allow",
-				Reason:     "mode=" + created.Mode + " audience=" + created.Audience,
+				Audience:   created.Audience,
+				Reason:     "mode=" + created.Mode,
 				FilePath:   "/p/" + created.ID,
 				FileSHA256: created.ContentSHA256,
 			}})
@@ -411,7 +412,8 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				Phase:      contracts.PhaseSpec,
 				HookEvent:  "action_page.closed",
 				Decision:   "allow",
-				Reason:     "audience=" + closed.Audience,
+				Audience:   closed.Audience,
+				Reason:     "closed",
 				FilePath:   "/p/" + closed.ID,
 				FileSHA256: closed.ContentSHA256,
 			}})
@@ -709,9 +711,9 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
-	auditReason := "audience=" + updated.Audience
+	auditReason := ""
 	if updated.Audience != store.AudienceRestricted {
-		auditReason += " selected=" + strings.Join(updated.Response.SelectedIDs, ",")
+		auditReason = "selected=" + strings.Join(updated.Response.SelectedIDs, ",")
 	}
 	_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
 		OccurredAt: time.Now().UTC(),
@@ -721,6 +723,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		Phase:      contracts.PhaseSpec,
 		HookEvent:  "action_page.responded",
 		Decision:   "allow",
+		Audience:   updated.Audience,
 		Reason:     auditReason,
 		FilePath:   "/p/" + updated.ID,
 		FileSHA256: updated.ContentSHA256,

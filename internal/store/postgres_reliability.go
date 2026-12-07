@@ -742,13 +742,13 @@ func (s *PGStore) InsertAuditV1Batch(ctx context.Context, producerID, actorID st
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO audit_events (
 				occurred_at, actor_id, agent_kind, session_id, phase, hook_event,
-				tool_name, decision, reason, file_path, file_sha256, command_sha256, duration_ms,
+				tool_name, decision, audience, reason, file_path, file_sha256, command_sha256, duration_ms,
 				producer_id, event_id, payload_hash
 			)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 			ON CONFLICT (producer_id, event_id) WHERE producer_id <> '' AND event_id <> '' DO NOTHING
 		`, ev.OccurredAt, ev.ActorID, ev.AgentKind, ev.SessionID, string(ev.Phase), ev.HookEvent,
-			ev.ToolName, ev.Decision, ev.Reason, ev.FilePath, ev.FileSHA256, ev.CommandSHA256, ev.DurationMS,
+			ev.ToolName, ev.Decision, AudienceTeam, ev.Reason, ev.FilePath, ev.FileSHA256, ev.CommandSHA256, ev.DurationMS,
 			producerID, it.EventID, it.PayloadHash)
 		if err != nil {
 			return nil, err

@@ -666,6 +666,13 @@ func (s *PGStore) SubscribeEvents(ctx context.Context) (<-chan int64, func(), er
 	return ch, cancel, nil
 }
 
+func normalizeAuditAudience(aud string) string {
+	if strings.EqualFold(strings.TrimSpace(aud), AudienceRestricted) {
+		return AudienceRestricted
+	}
+	return AudienceTeam
+}
+
 func (s *PGStore) InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error {
 	if len(events) == 0 {
 		return nil
@@ -685,6 +692,7 @@ func (s *PGStore) InsertAuditEvents(ctx context.Context, events []contracts.Audi
 			HookEvent:     ev.HookEvent,
 			ToolName:      ev.ToolName,
 			Decision:      ev.Decision,
+			Audience:      normalizeAuditAudience(ev.Audience),
 			Reason:        ev.Reason,
 			FilePath:      ev.FilePath,
 			FileSha256:    ev.FileSHA256,
@@ -709,10 +717,15 @@ func (s *PGStore) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]co
 	if limit > 500 {
 		limit = 500
 	}
+	viewerID := strings.TrimSpace(filter.ViewerActorID)
+	enforceACL := filter.EnforceACL || viewerID != ""
 	rows, err := s.q.ListAuditEvents(ctx, dbgen.ListAuditEventsParams{
-		Column1: filter.SessionID,
-		Column2: filter.Decision,
-		Limit:   int32(limit),
+		SessionID:     filter.SessionID,
+		Decision:      filter.Decision,
+		EnforceAcl:    enforceACL,
+		ViewerIsAdmin: filter.ViewerIsAdmin,
+		ViewerActorID: viewerID,
+		LimitRows:     int32(limit),
 	})
 	if err != nil {
 		return nil, err
@@ -728,6 +741,7 @@ func (s *PGStore) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]co
 			HookEvent:     row.HookEvent,
 			ToolName:      row.ToolName,
 			Decision:      row.Decision,
+			Audience:      normalizeAuditAudience(row.Audience),
 			Reason:        row.Reason,
 			FilePath:      row.FilePath,
 			FileSHA256:    row.FileSha256,

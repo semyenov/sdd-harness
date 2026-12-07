@@ -12,10 +12,7 @@ import (
 )
 
 func registerAuditV1Route(r chi.Router, deps Dependencies) {
-	rel, ok := deps.Repo.(store.ReliabilityRepository)
-	if !ok {
-		return
-	}
+	rel := deps.Repo
 
 	r.Post("/api/v1/audit/batch", func(w http.ResponseWriter, req *http.Request) {
 		actor, err := authenticateRequest(req.Context(), deps.Repo, req.Header.Get("Authorization"), req.Header.Get("X-Workspace-Token"))

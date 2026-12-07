@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
-	"github.com/danielgtaylor/huma/v2/sse"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
@@ -137,17 +135,12 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerSearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)
 	registerContextPackRoutes(humaAPI, deps)
-	registerContextExplorerRoutes(humaAPI, deps)
 	registerOwnershipRoutes(humaAPI, deps)
 	registerProposalRoutes(humaAPI, deps)
 	registerSourceRoutes(humaAPI, deps)
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
-	if _, ok := deps.Repo.(store.ReliabilityRepository); ok {
-		registerAuditV1Route(r, deps)
-		registerRecoveryAndSSERoutes(r, deps)
-	} else {
-		registerSSERoutes(humaAPI, deps)
-	}
+	registerAuditV1Route(r, deps)
+	registerRecoveryAndSSERoutes(r, deps)
 
 	// Монтируем Streamable HTTP MCP на /mcp с той же токен-аутентификацией.
 	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)
@@ -726,18 +719,6 @@ type ListAdmissionsOutput struct {
 	}
 }
 
-type AuditBatchInput struct {
-	Body struct {
-		Events []contracts.AuditEvent `json:"events"`
-	}
-}
-
-type AuditBatchOutput struct {
-	Body struct {
-		Accepted int `json:"accepted"`
-	}
-}
-
 type ListAuditInput struct {
 	SessionID string `query:"session_id"`
 	Decision  string `query:"decision"`
@@ -797,132 +778,24 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/audit",
 		Summary:     "List redacted hook audit telemetry ordered newest-first",
 	}, func(ctx context.Context, in *ListAuditInput) (*ListAuditOutput, error) {
-		fetchLimit := 200
-		if in.Limit > fetchLimit {
-			fetchLimit = in.Limit
+		actor := actorFromCtx(ctx)
+		if actor == nil || !actor.Active {
+			return nil, huma.Error401Unauthorized("unauthorized")
 		}
 		items, err := deps.Repo.ListAuditEvents(ctx, store.AuditFilter{
-			SessionID: in.SessionID,
-			Decision:  in.Decision,
-			Limit:     fetchLimit,
+			SessionID:     in.SessionID,
+			Decision:      in.Decision,
+			ViewerActorID: actor.ID,
+			ViewerIsAdmin: actor.Role == contracts.RoleAdmin,
+			EnforceACL:    true,
+			Limit:         in.Limit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list audit events failed", err)
 		}
-		actor := actorFromCtx(ctx)
-		visible := make([]contracts.AuditEvent, 0, len(items))
-		for _, ev := range items {
-			if strings.Contains(ev.Reason, "audience=restricted") {
-				if actor == nil || (actor.Role != contracts.RoleAdmin && ev.ActorID != actor.ID) {
-					continue
-				}
-			}
-			visible = append(visible, ev)
-			if in.Limit > 0 && len(visible) >= in.Limit {
-				break
-			}
-		}
 		out := &ListAuditOutput{}
-		out.Body.Events = visible
+		out.Body.Events = items
 		return out, nil
-	})
-
-	if _, ok := deps.Repo.(store.ReliabilityRepository); !ok {
-		huma.Register(api, huma.Operation{
-			OperationID: "ingest-audit-batch",
-			Method:      http.MethodPost,
-			Path:        "/api/v1/audit/batch",
-			Summary:     "Ingest redacted hook audit telemetry from harnessd",
-		}, func(ctx context.Context, in *AuditBatchInput) (*AuditBatchOutput, error) {
-			if err := deps.Repo.InsertAuditEvents(ctx, in.Body.Events); err != nil {
-				return nil, huma.Error500InternalServerError("insert audit events failed", err)
-			}
-			out := &AuditBatchOutput{}
-			out.Body.Accepted = len(in.Body.Events)
-			return out, nil
-		})
-	}
-}
-
-type EventsStreamInput struct {
-	Since       int64  `query:"since"`
-	LastEventID string `header:"Last-Event-ID"`
-	Once        bool   `query:"once"` // вспомогательный флаг для тестов: закрыть поток после воспроизведения накопленных событий
-}
-
-func registerSSERoutes(api huma.API, deps Dependencies) {
-	sse.Register(api, huma.Operation{
-		OperationID: "stream-events",
-		Method:      http.MethodGet,
-		Path:        "/api/v1/events",
-		Summary:     "Persistent SSE stream with Last-Event-ID replay and Postgres LISTEN/NOTIFY",
-	}, map[string]any{
-		"sdd": contracts.Event{},
-	}, func(ctx context.Context, in *EventsStreamInput, send sse.Sender) {
-		since := in.Since
-		if in.LastEventID != "" {
-			if parsed, err := strconv.ParseInt(strings.TrimSpace(in.LastEventID), 10, 64); err == nil && parsed > since {
-				since = parsed
-			}
-		}
-
-		subCh, cancelSub, err := deps.Repo.SubscribeEvents(ctx)
-		if err == nil {
-			defer cancelSub()
-		}
-
-		// Сбрасываем заголовки HTTP 200 SSE немедленно, чтобы клиенты не блокировались на пустом списке событий.
-		if !in.Once {
-			if err := send(sse.Message{Comment: "connected"}); err != nil {
-				return
-			}
-		}
-
-		actor := actorFromCtx(ctx)
-		sendPending := func() bool {
-			events, listErr := deps.Repo.ListEventsSince(ctx, since, 200)
-			if listErr != nil {
-				return false
-			}
-			for _, ev := range events {
-				if !canActorSeeEvent(ctx, deps.Repo, actor, ev) {
-					since = ev.Seq
-					continue
-				}
-				if err := send(sse.Message{
-					IDString: strconv.FormatInt(ev.Seq, 10),
-					Data:     ev,
-				}); err != nil {
-					return false
-				}
-				since = ev.Seq
-			}
-			return true
-		}
-
-		if !sendPending() || in.Once {
-			return
-		}
-
-		heartbeat := time.NewTicker(25 * time.Second)
-		defer heartbeat.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case _, ok := <-subCh:
-				if !ok {
-					return
-				}
-				if !sendPending() {
-					return
-				}
-			case <-heartbeat.C:
-				if err := send(sse.Message{Comment: "ping"}); err != nil {
-					return
-				}
-			}
-		}
 	})
 }
 

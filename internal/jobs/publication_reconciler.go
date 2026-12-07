@@ -30,11 +30,7 @@ func ReconcilePendingPublications(
 	scanner *harness.Scanner,
 	limit int,
 ) (*ReconcileSummary, error) {
-	rel, ok := repo.(store.ReliabilityRepository)
-	if !ok {
-		return &ReconcileSummary{}, nil
-	}
-	intents, err := rel.ListPendingPublicationIntents(ctx, limit)
+	intents, err := repo.ListPendingPublicationIntents(ctx, limit)
 	if err != nil {
 		return nil, errors.New("list pending publication intents failed")
 	}
@@ -45,21 +41,21 @@ func ReconcilePendingPublications(
 		summary.Attempted++
 		mat, err := repo.GetMaterial(ctx, intent.MaterialID)
 		if err != nil {
-			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "authoritative material unavailable")
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "authoritative material unavailable")
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("intent %s: material lookup failed", intent.ID))
 			continue
 		}
 
 		if mat.Exposure == contracts.ExposureRevoked || mat.Zone == contracts.ZonePrivate {
-			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationSuperseded, "material revoked or private")
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationSuperseded, "material revoked or private")
 			summary.Blocked++
 			continue
 		}
 
 		// Fail-closed проверка на секреты (заголовок и тело) перед удаленной публикацией.
 		if scanner == nil {
-			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "secret scanner unavailable")
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "secret scanner unavailable")
 			summary.Blocked++
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("intent %s: secret scanner unavailable", intent.ID))
@@ -68,7 +64,7 @@ func ReconcilePendingPublications(
 		sanitizedTitle, titleFindings := scanner.SanitizeForIngestion(mat.Title)
 		if len(titleFindings) > 0 {
 			reason := fmt.Sprintf("secret blocked in title during publication (%s)", titleFindings[0].RuleID)
-			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, reason)
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, reason)
 			summary.Blocked++
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, reason))
@@ -77,7 +73,7 @@ func ReconcilePendingPublications(
 		sanitized, findings := scanner.SanitizeForIngestion(mat.BodyText)
 		if len(findings) > 0 {
 			reason := fmt.Sprintf("secret blocked during publication (%s)", findings[0].RuleID)
-			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, reason)
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, reason)
 			summary.Blocked++
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, reason))
@@ -85,7 +81,7 @@ func ReconcilePendingPublications(
 		}
 
 		if ov == nil {
-			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "openviking publisher unavailable")
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "openviking publisher unavailable")
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("intent %s: openviking publisher unavailable", intent.ID))
 			continue
@@ -93,12 +89,12 @@ func ReconcilePendingPublications(
 
 		if err := ov.PutResource(ctx, intent.VikingURI, sanitizedTitle, sanitized, mat.Provenance); err != nil {
 			sanitizedErr := sanitizePublicationError(err)
-			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, sanitizedErr)
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, sanitizedErr)
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, sanitizedErr))
 			continue
 		}
-		if err := rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationConfirmed, ""); err != nil {
+		if err := repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationConfirmed, ""); err != nil {
 			errs = append(errs, fmt.Errorf("intent %s: mark confirmed failed", intent.ID))
 			continue
 		}
@@ -116,15 +112,11 @@ func ReconcileAuthoritativeProjections(
 	ov openviking.Publisher,
 	scanner *harness.Scanner,
 ) (*ReconcileSummary, error) {
-	rel, ok := repo.(store.ReliabilityRepository)
-	if !ok {
-		return &ReconcileSummary{}, nil
-	}
 	if _, err := ReconcilePendingPublications(ctx, repo, ov, scanner, 200); err != nil {
 		// Продолжить попытки сходимости для оставшихся принадлежащих URI.
 	}
 
-	owners, err := rel.ListURIOwnership(ctx)
+	owners, err := repo.ListURIOwnership(ctx)
 	if err != nil {
 		return nil, errors.New("list uri ownership failed")
 	}

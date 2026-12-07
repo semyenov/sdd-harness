@@ -46,10 +46,7 @@ type OwnershipTransferOutput struct {
 }
 
 func registerOwnershipRoutes(api huma.API, deps Dependencies) {
-	rel, ok := deps.Repo.(store.ReliabilityRepository)
-	if !ok {
-		return
-	}
+	rel := deps.Repo
 
 	huma.Register(api, huma.Operation{
 		OperationID: "list-uri-ownership",

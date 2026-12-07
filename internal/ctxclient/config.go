@@ -9,38 +9,18 @@ import (
 )
 
 const (
-	// DefaultControlPlaneURL -- единый локальный базовый URL control-plane для CLI, TUI и Makefile.
+	// DefaultControlPlaneURL -- единый локальный базовый URL control-plane для CLI и Makefile.
 	DefaultControlPlaneURL = "http://127.0.0.1:8799"
 	// DefaultAgent -- встроенный интерактивный CLI-агент по умолчанию.
 	DefaultAgent = "agy"
-
-	// Роли управляемых репозиториев для мультирепозиторных портфелей SDD.
-	RepoRoleAnalytics    = "analytics"
-	RepoRoleArchitecture = "architecture"
-	RepoRoleCode         = "code"
 )
-
-// ManagedRepo описывает один локальный репозиторий без секретов, управляемый ctx tui.
-type ManagedRepo struct {
-	Name           string `json:"name"`
-	Path           string `json:"path"`
-	Role           string `json:"role"` // analytics | architecture | code
-	DefaultBaseRef string `json:"default_base_ref,omitempty"`
-}
-
-// WorkspaceConfig хранит опциональную локальную конфигурацию управляемого портфеля репозиториев
-// по пути <repo>/.harness/workspace.json (никогда не хранит токены и секреты).
-type WorkspaceConfig struct {
-	ManagedRepos []ManagedRepo `json:"managed_repos,omitempty"`
-}
 
 // UserConfig хранит локальные UX-настройки разработчика без секретов.
 // Bearer-токены, API-ключи и другие секреты намеренно исключены и НИКОГДА не должны сохраняться здесь.
 type UserConfig struct {
-	DefaultAgent      string        `json:"default_agent,omitempty"`
-	ControlPlaneURL   string        `json:"control_plane_url,omitempty"`
-	WorktreeParentDir string        `json:"worktree_parent_dir,omitempty"`
-	ManagedRepos      []ManagedRepo `json:"managed_repos,omitempty"`
+	DefaultAgent      string `json:"default_agent,omitempty"`
+	ControlPlaneURL   string `json:"control_plane_url,omitempty"`
+	WorktreeParentDir string `json:"worktree_parent_dir,omitempty"`
 }
 
 // DefaultUserConfig возвращает встроенные UX-настройки по умолчанию.
@@ -59,176 +39,6 @@ func IsValidAgent(agent string) bool {
 	default:
 		return false
 	}
-}
-
-// IsValidRepoRole сообщает, является ли role поддерживаемой ролью управляемого репозитория.
-func IsValidRepoRole(role string) bool {
-	switch strings.ToLower(strings.TrimSpace(role)) {
-	case RepoRoleAnalytics, RepoRoleArchitecture, RepoRoleCode:
-		return true
-	default:
-		return false
-	}
-}
-
-// NormalizeManagedRepo валидирует и нормализует запись ManagedRepo.
-func NormalizeManagedRepo(r ManagedRepo) (ManagedRepo, error) {
-	p := strings.TrimSpace(r.Path)
-	if p == "" {
-		return ManagedRepo{}, fmt.Errorf("managed repo path is required")
-	}
-	if strings.HasPrefix(p, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			p = filepath.Join(home, strings.TrimPrefix(p, "~/"))
-		}
-	}
-	p = canonicalPath(p)
-	role := strings.ToLower(strings.TrimSpace(r.Role))
-	if role == "" {
-		role = RepoRoleCode
-	}
-	if !IsValidRepoRole(role) {
-		return ManagedRepo{}, fmt.Errorf("unsupported managed repo role %q (expected analytics, architecture, or code)", r.Role)
-	}
-	name := strings.TrimSpace(r.Name)
-	if name == "" {
-		name = filepath.Base(p)
-	}
-	return ManagedRepo{
-		Name:           name,
-		Path:           p,
-		Role:           role,
-		DefaultBaseRef: strings.TrimSpace(r.DefaultBaseRef),
-	}, nil
-}
-
-// sanitizeManagedRepos нормализует и дедуплицирует управляемые репозитории по каноническому пути.
-func sanitizeManagedRepos(in []ManagedRepo) []ManagedRepo {
-	if len(in) == 0 {
-		return nil
-	}
-	seen := make(map[string]int, len(in))
-	var out []ManagedRepo
-	for _, raw := range in {
-		norm, err := NormalizeManagedRepo(raw)
-		if err != nil {
-			continue
-		}
-		if idx, exists := seen[norm.Path]; exists {
-			out[idx] = norm
-			continue
-		}
-		seen[norm.Path] = len(out)
-		out = append(out, norm)
-	}
-	return out
-}
-
-// UpsertManagedRepo добавляет или обновляет запись управляемого репозитория по каноническому пути.
-func UpsertManagedRepo(repos []ManagedRepo, entry ManagedRepo) ([]ManagedRepo, error) {
-	norm, err := NormalizeManagedRepo(entry)
-	if err != nil {
-		return nil, err
-	}
-	out := append([]ManagedRepo(nil), sanitizeManagedRepos(repos)...)
-	for i := range out {
-		if canonicalPath(out[i].Path) == norm.Path {
-			out[i] = norm
-			return out, nil
-		}
-	}
-	return append(out, norm), nil
-}
-
-// RemoveManagedRepo удаляет управляемый репозиторий, совпадающий по пути.
-func RemoveManagedRepo(repos []ManagedRepo, path string) []ManagedRepo {
-	target := canonicalPath(path)
-	var out []ManagedRepo
-	for _, r := range repos {
-		if canonicalPath(r.Path) == target {
-			continue
-		}
-		out = append(out, r)
-	}
-	return out
-}
-
-// WorkspaceConfigPath возвращает <repoDir>/.harness/workspace.json.
-func WorkspaceConfigPath(repoDir string) string {
-	return filepath.Join(repoDir, ".harness", "workspace.json")
-}
-
-// LoadWorkspaceConfig читает опциональный .harness/workspace.json из repoDir.
-// Отсутствующие файлы возвращают пустой WorkspaceConfig без ошибки.
-func LoadWorkspaceConfig(repoDir string) (WorkspaceConfig, error) {
-	if strings.TrimSpace(repoDir) == "" {
-		return WorkspaceConfig{}, nil
-	}
-	p := WorkspaceConfigPath(repoDir)
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return WorkspaceConfig{}, nil
-		}
-		return WorkspaceConfig{}, fmt.Errorf("read workspace config %s: %w", p, err)
-	}
-	var cfg WorkspaceConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return WorkspaceConfig{}, fmt.Errorf("parse workspace config %s: %w", p, err)
-	}
-	cfg.ManagedRepos = sanitizeManagedRepos(cfg.ManagedRepos)
-	return cfg, nil
-}
-
-// SaveWorkspaceConfig записывает .harness/workspace.json без секретов внутрь repoDir.
-func SaveWorkspaceConfig(repoDir string, cfg WorkspaceConfig) error {
-	if strings.TrimSpace(repoDir) == "" {
-		return fmt.Errorf("repo directory is required")
-	}
-	clean := WorkspaceConfig{
-		ManagedRepos: sanitizeManagedRepos(cfg.ManagedRepos),
-	}
-	p := WorkspaceConfigPath(repoDir)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return fmt.Errorf("create .harness dir: %w", err)
-	}
-	raw, err := json.MarshalIndent(clean, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(p, append(raw, '\n'), 0o644)
-}
-
-// ResolveManagedRepos объединяет UserConfig.ManagedRepos и ManagedRepos из .harness/workspace.json,
-// гарантируя присутствие текущего репозитория (с ролью code по умолчанию, если его нет в списке).
-func ResolveManagedRepos(repoDir string, userCfg UserConfig) []ManagedRepo {
-	var merged []ManagedRepo
-	merged = append(merged, userCfg.ManagedRepos...)
-	if strings.TrimSpace(repoDir) != "" {
-		if wsCfg, err := LoadWorkspaceConfig(repoDir); err == nil {
-			merged = append(merged, wsCfg.ManagedRepos...)
-		}
-	}
-	result := sanitizeManagedRepos(merged)
-	if strings.TrimSpace(repoDir) != "" {
-		curPath := canonicalPath(repoDir)
-		found := false
-		for _, r := range result {
-			if canonicalPath(r.Path) == curPath {
-				found = true
-				break
-			}
-		}
-		if !found {
-			cur := ManagedRepo{
-				Name: filepath.Base(curPath),
-				Path: curPath,
-				Role: RepoRoleCode,
-			}
-			result = append([]ManagedRepo{cur}, result...)
-		}
-	}
-	return result
 }
 
 // UserConfigPath возвращает путь к локальному файлу конфигурации: сначала SDD_CONFIG_PATH,
@@ -276,9 +86,6 @@ func LoadUserConfig() (UserConfig, error) {
 	if d := strings.TrimSpace(disk.WorktreeParentDir); d != "" {
 		cfg.WorktreeParentDir = d
 	}
-	if len(disk.ManagedRepos) > 0 {
-		cfg.ManagedRepos = sanitizeManagedRepos(disk.ManagedRepos)
-	}
 	return cfg, nil
 }
 
@@ -310,9 +117,6 @@ func ResolveUserConfig(overrides UserConfig) (UserConfig, error) {
 	if flagDir := strings.TrimSpace(overrides.WorktreeParentDir); flagDir != "" {
 		cfg.WorktreeParentDir = flagDir
 	}
-	if len(overrides.ManagedRepos) > 0 {
-		cfg.ManagedRepos = sanitizeManagedRepos(overrides.ManagedRepos)
-	}
 	return cfg, warnErr
 }
 
@@ -322,7 +126,6 @@ func SaveUserConfig(cfg UserConfig) error {
 	clean := UserConfig{
 		ControlPlaneURL:   strings.TrimSpace(cfg.ControlPlaneURL),
 		WorktreeParentDir: strings.TrimSpace(cfg.WorktreeParentDir),
-		ManagedRepos:      sanitizeManagedRepos(cfg.ManagedRepos),
 	}
 	if a := strings.TrimSpace(cfg.DefaultAgent); a != "" {
 		if !IsValidAgent(a) {

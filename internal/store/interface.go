@@ -127,9 +127,12 @@ type SearchQuery struct {
 
 // AuditFilter фильтрует запросы отредактированной телеметрии аудита хуков.
 type AuditFilter struct {
-	SessionID string
-	Decision  string
-	Limit     int
+	SessionID     string
+	Decision      string
+	ViewerActorID string
+	ViewerIsAdmin bool
+	EnforceACL    bool
+	Limit         int
 }
 
 // TaskFilter фильтрует список командных задач.
@@ -174,6 +177,8 @@ type UpdateTaskInput struct {
 
 // Repository определяет все операции персистентности, необходимые control-plane.
 type Repository interface {
+	ReliabilityRepository
+
 	MyProjectAssignments(context.Context,string,string)([]ProjectAssignment,error)
 	ReadWorkflow(context.Context,string)(Workflow,error)
 	ListWorkflows(ctx context.Context, taskIDs []string) (map[string]Workflow, error)

@@ -521,7 +521,8 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 				Phase:      contracts.PhaseSpec,
 				HookEvent:  "task_message.posted",
 				Decision:   "allow",
-				Reason:     "kind=" + created.Kind + " audience=" + created.Audience,
+				Audience:   created.Audience,
+				Reason:     "kind=" + created.Kind,
 				FilePath:   fmt.Sprintf("/t/%s#msg-%s", created.TaskID, created.ID),
 				FileSHA256: created.ContentSHA256,
 			}})
