@@ -334,6 +334,7 @@ When an authenticated user views `GET /p/{id}` or `GET /s/{slug}`, `control-plan
 - **GIVEN** спецификация OpenSpec со slug `<slug>` в `control-plane` и авторизованный пользователь (как с правом утверждения, так и без него)
 - **WHEN** пользователь открывает `GET /s/<slug>`
 - **THEN** HTML-страница всегда отображает блок `.tg-aside-actions` с кнопкой `button.tg-aside-link` (`data-copy-url="/s/<slug>"`, подпись «Скопировать ссылку»), сохраняет существующие `.tg-copyable` элементы для `slug` и `SHA-256` и не раскрывает страницу неавторизованному браузеру без `sdd_session`.
+
 ### Requirement: Синхронизация фильтров `/inbox` через `hx-select-oob` и сохранение выборки через `/p/{id}`
 When an authenticated user searches or filters `GET /inbox` and navigates to an `ActionPage` `/p/{id}`, `control-plane` SHALL synchronize the scope tabs (`#inbox-scope-tabs`), gate chips (`#inbox-gate-chips`), permanent clear-search container (`#inbox-clear-search`, rendered even when empty), active selection caption above the page heading (`#inbox-selection-kicker`), and task-filter bar (`#inbox-task-filter`) via `hx-select-oob` alongside `#inbox-list-wrap` without replacing the search `<input>` element, SHALL keep full no-JS GET form navigation working on the same SSR template, and SHALL propagate a `safeInboxReturnPath`-validated `return_to` query parameter into `/p/{id}` so the answered receipt renders a `"Вернуться к выборке"` link preserving `scope`, `gate`, `task_id`, and `q` while preserving immediate `303` redirect for L1 quick-respond forms from `/inbox`.
 
@@ -375,3 +376,16 @@ When `control-plane` renders `GET /s/{slug}`, it SHALL present the document titl
 - **GIVEN** спецификация `/s/{slug}` с заголовками `##` и `###`, открытая задача в `/tasks` с ожидающим согласованием и активная очередь `/inbox`
 - **WHEN** авторизованный пользователь открывает `GET /s/{slug}`, `GET /inbox` и `GET /tasks`
 - **THEN** `/s/{slug}` сохраняет `.tg-split` и `.tg-aside` для десктопа, включает свернутый `<details class="tg-spec-mobile-toc">` `"Оглавление"` без атрибута `open` и CSS-правила `@media (max-width: 1039px)` с порядком заголовок -> оглавление -> паспорт -> текст, а карточки `/inbox` и `/tasks` сохраняют рабочие ссылки на `/p/{id}`, `/t/{id}`, `/r/{id}` без избыточных суффиксов `(/p)` и `(/t)` в тексте ссылок.
+
+### Requirement: Каноническая сериализация JSON без HTML-экранирования в `HashReviewAnnotations`
+When `store.HashReviewAnnotations` computes the canonical SHA-256 digest of normalized `ReviewAnnotation` entries for `sdd-harness/chat-confirmation/v2` Ed25519 signature verification, the system SHALL serialize JSON with HTML escaping disabled (`SetEscapeHTML(false)`) and without a trailing newline so that characters `<`, `>`, and `&` match browser `JSON.stringify` byte-for-byte.
+
+#### Scenario: Подпись v2 с символами `<`, `>`, `&` в замечаниях проходит проверку
+- **GIVEN** администратор-принимающий подписывает решение на `/r/{id}` с массивом `annotations[]`, где `comment` содержит `a -> b && x < 10` и `requirement_ref` содержит `R1&R2`, а SHA-256 вычислен от неэкранированного JSON (эквивалентно браузерному `JSON.stringify`)
+- **WHEN** клиент отправляет `POST /api/v1/tasks/{id}/workflow/decision/confirm` с этой Ed25519-подписью `v2`
+- **THEN** `store.HashReviewAnnotations` вычисляет идентичный SHA-256, `ed25519.Verify` принимает подпись, решение записывается с сохраненными `annotations[]`, а повторный запрос с тем же набором замечаний возвращает идемпотентную квитанцию
+
+#### Scenario: Обратная совместимость для пустого списка и замечаний без `<`, `>`, `&`
+- **GIVEN** список замечаний пуст (`nil` или `[]`) либо содержит только строки без `<`, `>`, `&`
+- **WHEN** вызывается `store.HashReviewAnnotations`
+- **THEN** возвращается `sha256("[]")` для пустого списка и побайтово прежний SHA-256 для обычных замечаний

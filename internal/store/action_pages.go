@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -69,7 +70,11 @@ func HashReviewAnnotations(in []ReviewAnnotation) string {
 		sum := sha256.Sum256([]byte("[]"))
 		return hex.EncodeToString(sum[:])
 	}
-	raw, _ := json.Marshal(norm)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(norm)
+	raw := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
