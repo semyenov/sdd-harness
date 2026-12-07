@@ -23,6 +23,13 @@ func updateWorkflow(raw []byte, actor string, c WorkflowCommand, human bool) ([]
 	if strings.TrimSpace(c.Key) == "" {
 		return nil, WorkflowReceipt{}, ErrWorkflowInput
 	}
+	if len(c.Annotations) > 0 {
+		norm, err := NormalizeReviewAnnotations(c.Annotations)
+		if err != nil {
+			return nil, WorkflowReceipt{}, ErrWorkflowInput
+		}
+		c.Annotations = norm
+	}
 	key := digest([]string{actor, c.Key})
 	sha := digest(c)
 	if receipt, ok := record.Receipts[key]; ok {

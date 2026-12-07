@@ -149,6 +149,7 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 	recipient := strings.TrimSpace(filter.RecipientActorID)
 	status := strings.TrimSpace(filter.Status)
 	kind := strings.TrimSpace(filter.Kind)
+	gateLevel := strings.ToUpper(strings.TrimSpace(filter.GateLevel))
 	targetID := strings.TrimSpace(filter.TargetID)
 	queryLower := strings.ToLower(strings.TrimSpace(filter.Query))
 	viewerID := strings.TrimSpace(filter.ViewerActorID)
@@ -168,6 +169,9 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 			continue
 		}
 		if kind != "" && p.Kind != kind {
+			continue
+		}
+		if gateLevel != "" && strings.ToUpper(p.GateLevel) != gateLevel {
 			continue
 		}
 		if targetID != "" && p.TargetID != targetID {
@@ -224,10 +228,14 @@ func (m *MemoryStore) RecordActionPageResponseTx(_ context.Context, id string, e
 		return ActionPage{}, nil, ErrActionPageInput
 	}
 	resp.Comment = strings.TrimSpace(resp.Comment)
-	if resp.Comment != "" && !p.AllowComment {
+	if (resp.Comment != "" || len(resp.Annotations) > 0) && !p.AllowComment {
 		return ActionPage{}, nil, ErrActionPageInput
 	}
 	clean, err := p.ValidateSelection(resp.SelectedIDs)
+	if err != nil {
+		return ActionPage{}, nil, err
+	}
+	normAnnotations, err := NormalizeReviewAnnotations(resp.Annotations)
 	if err != nil {
 		return ActionPage{}, nil, err
 	}
@@ -236,6 +244,7 @@ func (m *MemoryStore) RecordActionPageResponseTx(_ context.Context, id string, e
 	}
 	resp.ActorID = strings.TrimSpace(resp.ActorID)
 	resp.SelectedIDs = clean
+	resp.Annotations = normAnnotations
 	resp.PageSHA256 = p.ContentSHA256
 	ts := resp.RespondedAt
 

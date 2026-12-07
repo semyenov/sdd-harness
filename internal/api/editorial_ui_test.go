@@ -597,6 +597,24 @@ func TestEditorialEventsPageAuthACLCategoryAndSearch(t *testing.T) {
 	if codeCat != http.StatusOK || !strings.Contains(htmlCat, "Обновлена спецификация action-pages") || strings.Contains(htmlCat, "Приватный ответ admin-1") {
 		t.Fatalf("category/search filter on /events failed status=%d", codeCat)
 	}
+
+	// Проверяем локально встроенный HTMX (allowEval=false, selfRequestsOnly=true, live search) и информативность карточек /specs.
+	createEditorialSpec(t, ctx, repo, "cards-spec", "Cards Spec", "# Cards Spec\n\n## Requirements\n\n### Requirement: Rich Cards\nCards show excerpts.\n\n#### Scenario: Excerpt visible\n- GIVEN spec\n- WHEN open\n- THEN visible\n")
+	sCode, _, sHTML := editorialGetHTML(t, ts, "/specs", adminCookies)
+	for _, want := range []string{
+		`hx-boost="true"`,
+		`htmx.config.allowEval=false`,
+		`Требований: <strong>1</strong>`,
+		`Сценариев: <strong>1</strong>`,
+		`Rich Cards`,
+	} {
+		if sCode != http.StatusOK || !strings.Contains(sHTML, want) {
+			t.Fatalf("/specs missing %q (status=%d)", want, sCode)
+		}
+	}
+	if !strings.Contains(htmlAdmin, `hx-get="/events"`) {
+		t.Fatalf("/events missing live HTMX search attributes")
+	}
 }
 
 

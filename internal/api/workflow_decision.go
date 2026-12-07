@@ -58,8 +58,9 @@ type DecisionPreviewOutput struct {
 type ApplyDecisionInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Body struct {
-		Proposal  string `json:"proposal" minLength:"1"`
-		Signature string `json:"signature" minLength:"1"`
+		Proposal    string                   `json:"proposal" minLength:"1"`
+		Signature   string                   `json:"signature" minLength:"1"`
+		Annotations []store.ReviewAnnotation `json:"annotations,omitempty"`
 	}
 }
 
@@ -90,9 +91,18 @@ func registerWorkflowDecisions(api huma.API, deps Dependencies) {
 		if pr.Kind != contracts.ProposalDecision || pr.TaskUUID != in.ID || pr.ReviewedBy == "" || pr.Status != contracts.ProposalApproved {
 			return nil, workflowError(store.ErrWorkflowAuthority)
 		}
+		normAnns, annStatus, annMsg := validateAndScanAnnotations(deps.Scanner, in.Body.Annotations)
+		if annStatus != http.StatusOK {
+			return nil, huma.NewError(annStatus, annMsg)
+		}
 		key, err := base64.StdEncoding.DecodeString(deps.WorkflowReviewerKeys[pr.ReviewedBy])
 		signature, sigErr := base64.StdEncoding.DecodeString(in.Body.Signature)
-		message := []byte("sdd-harness/workflow-decision/v1\n" + pr.ID + "\n" + pr.BodyText)
+		var message []byte
+		if len(normAnns) > 0 {
+			message = []byte("sdd-harness/workflow-decision/v2\n" + pr.ID + "\n" + pr.BodyText + "\n" + store.HashReviewAnnotations(normAnns))
+		} else {
+			message = []byte("sdd-harness/workflow-decision/v1\n" + pr.ID + "\n" + pr.BodyText)
+		}
 		if err != nil || len(key) != ed25519.PublicKeySize || sigErr != nil || !ed25519.Verify(key, message, signature) {
 			return nil, workflowError(store.ErrWorkflowAuthority)
 		}
@@ -109,6 +119,9 @@ func registerWorkflowDecisions(api huma.API, deps Dependencies) {
 		}
 		for _, event := range w.Events {
 			if event.DecisionID == pr.ID {
+				if store.HashReviewAnnotations(event.Annotations) != store.HashReviewAnnotations(normAnns) {
+					return nil, workflowError(store.ErrConflict)
+				}
 				return &WorkflowReceiptOutput{Body: store.WorkflowReceipt{Revision: event.Revision, Digest: event.DecisionDigest}}, nil
 			}
 		}
@@ -120,7 +133,7 @@ func registerWorkflowDecisions(api huma.API, deps Dependencies) {
 			return nil, workflowError(store.ErrConflict)
 		}
 		d := w.Pending
-		c := store.WorkflowCommand{Key: fmt.Sprintf("decision/%s", pr.ID), Expected: w.Revision, Action: d.Action, SubmissionID: d.SubmissionID, AssignmentID: d.Assignment, Version: d.Version, Reason: d.Reason, DecisionID: pr.ID}
+		c := store.WorkflowCommand{Key: fmt.Sprintf("decision/%s", pr.ID), Expected: w.Revision, Action: d.Action, SubmissionID: d.SubmissionID, AssignmentID: d.Assignment, Version: d.Version, Reason: d.Reason, Annotations: normAnns, DecisionID: pr.ID}
 		receipt, err := deps.Repo.WriteWorkflow(ctx, in.ID, pr.ReviewedBy, c, true)
 		if err != nil {
 			return nil, workflowError(err)

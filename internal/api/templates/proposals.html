@@ -26,42 +26,51 @@
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
-        <div class="tg-card-top">
-          <div class="tg-card-lead">
-            <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else if .IsPending}}tg-dot-warn{{end}}" style="margin-top:7px" aria-hidden="true"></span>
-            <div class="tg-mail-title-plain">{{.Title}}</div>
+        <div class="tg-card-eyebrow">
+          <div class="tg-card-eyebrow-left">
+            <span class="tg-pill tg-pill-accent">{{.Kind}}</span>
+            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else if .IsPending}}warn{{end}}">
+              <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else if .IsPending}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+              {{.Status}}
+            </span>
+            <code>{{.ShortSHA}}</code>
           </div>
-          <span class="tg-card-time">{{.CreatedAt}}</span>
+          <div class="tg-card-eyebrow-right">
+            <span class="tg-card-time">{{.CreatedAt}}</span>
+          </div>
         </div>
-        {{if .Snippet}}<div class="tg-card-snippet">{{.Snippet}}</div>{{end}}
-        <div class="tg-mail-meta">
-          <span class="tg-pill tg-pill-accent">{{.Kind}}</span>
-          <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else if .IsPending}}warn{{end}}">{{.Status}}</span>
-          <span class="tg-sep">·</span>
-          <code>{{.ShortSHA}}</code>
-          <span class="tg-sep">·</span>
-          <span>Автор: {{if .AuthorName}}{{.AuthorName}}{{else}}{{.AuthorActorID}}{{end}}</span>
-          {{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}
-          {{if .ReviewedByName}}<span class="tg-sep">·</span><span>Ревьюер: {{.ReviewedByName}}</span>{{else if .ReviewedBy}}<span class="tg-sep">·</span><span>Ревьюер: {{.ReviewedBy}}</span>{{end}}
+
+        <div class="tg-card-body">
+          <div class="tg-mail-title-plain">{{.Title}}</div>
+          {{if .Snippet}}<p class="tg-card-snippet">{{.Snippet}}</p>{{end}}
         </div>
+
         {{if .BodyHTML}}
         <details class="tg-doc-details">
           <summary><span class="tg-doc-closed-lbl">&#9656; Показать полный текст предложения</span><span class="tg-doc-open-lbl">&#9662; Свернуть текст предложения</span></summary>
           <div class="tg-doc-body tg-body" style="margin-bottom:0">{{.BodyHTML}}</div>
         </details>
         {{end}}
-        {{if .IsPending}}
-        <div class="tg-task-links">
-          {{if .DecisionPagePath}}
-          <a href="{{.DecisionPagePath}}"><strong>Открыть страницу согласования (/p) &rarr;</strong></a>
-          {{else if $.CanOpen}}
-          <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
-            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-            <button class="tg-btn secondary" type="submit">Открыть согласование (/p)</button>
-          </form>
+
+        <div class="tg-card-footer">
+          <div class="tg-card-footer-left">
+            <span>Автор: <strong>{{if .AuthorName}}{{.AuthorName}}{{else}}{{.AuthorActorID}}{{end}}</strong></span>
+            {{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}
+            {{if .ReviewedByName}}<span>Ревьюер: <strong>{{.ReviewedByName}}</strong></span>{{else if .ReviewedBy}}<span>Ревьюер: {{.ReviewedBy}}</span>{{end}}
+          </div>
+          {{if .IsPending}}
+          <div class="tg-card-footer-right">
+            {{if .DecisionPagePath}}
+            <a href="{{.DecisionPagePath}}"><strong>Открыть согласование (/p) &rarr;</strong></a>
+            {{else if $.CanOpen}}
+            <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="tg-btn secondary" type="submit" style="padding:5px 11px;font-size:12.5px">Открыть согласование (/p)</button>
+            </form>
+            {{end}}
+          </div>
           {{end}}
         </div>
-        {{end}}
       </li>
       {{end}}
     </ul>

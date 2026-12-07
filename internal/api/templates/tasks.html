@@ -34,7 +34,6 @@
             <strong>{{.ActorName}}</strong>
             <span class="tg-pill">{{.AgentBadge}}</span>
             <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
-            <span class="tg-sep">·</span>
             <span>phase={{.Phase}}</span>
             <code>{{.WorktreeKey}}</code>
             <span style="color:var(--muted)">heartbeat {{.HeartbeatAt}}</span>
@@ -64,31 +63,39 @@
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
-        <div class="tg-card-top">
-          <div class="tg-card-lead">
-            <span class="tg-dot {{if .OpenPageCount}}tg-dot-warn{{else if .ActiveAgentBadge}}tg-dot-accent{{else}}tg-dot-ok{{end}}" style="margin-top:7px" aria-hidden="true"></span>
-            <a class="tg-mail-title" href="{{.ThreadPath}}">{{.Title}}</a>
+        <div class="tg-card-eyebrow">
+          <div class="tg-card-eyebrow-left">
+            {{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span>{{end}}
+            <span class="tg-status-inline {{if .OpenPageCount}}warn{{else if .ActiveAgentBadge}}accent{{else}}ok{{end}}">
+              <span class="tg-dot {{if .OpenPageCount}}tg-dot-warn{{else if .ActiveAgentBadge}}tg-dot-accent tg-dot-pulse{{else}}tg-dot-ok{{end}}" aria-hidden="true"></span>
+              {{.Status}}
+            </span>
+            {{if .LatestVersion}}<code>{{.LatestVersion}}</code>{{end}}
+            {{if .ActiveAgentBadge}}<span class="tg-pill tg-pill-accent">{{.ActiveAgentBadge}} · {{.ActiveAgentState}}</span>{{end}}
           </div>
-          <span class="tg-card-time">{{.UpdatedAt}}</span>
+          <div class="tg-card-eyebrow-right">
+            {{if .OpenPageCount}}<span class="tg-pill tg-pill-warn">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
+            <span class="tg-card-time">{{.UpdatedAt}}</span>
+          </div>
         </div>
-        {{if .Description}}<div class="tg-card-snippet">{{.Description}}</div>{{end}}
-        <div class="tg-mail-meta">
-          {{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span>{{end}}
-          <span>{{.Status}}</span>
-          {{if .LatestVersion}}<span class="tg-sep">·</span><span>Версия: <code>{{.LatestVersion}}</code></span>{{end}}
-          {{if .ActiveAgentBadge}}<span class="tg-pill tg-pill-accent">{{.ActiveAgentBadge}} · {{.ActiveAgentState}}</span>{{end}}
-          {{if .OpenPageCount}}<span class="tg-pill tg-pill-warn">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
-          <span class="tg-sep">·</span>
-          <span>Страниц: {{.TotalPageCount}}</span>
-          <span class="tg-sep">·</span>
-          <span>Сообщений: {{.MessageCount}}</span>
-          {{if .CreatedBy}}<span class="tg-sep">·</span><span>Автор: {{.CreatedBy}}</span>{{end}}
-          {{if .AssigneeActorID}}<span class="tg-sep">·</span><span>Исполнитель: {{.AssigneeActorID}}</span>{{end}}
+
+        <div class="tg-card-body">
+          <a class="tg-mail-title" href="{{.ThreadPath}}">{{.Title}}</a>
+          {{if .Description}}<p class="tg-card-snippet">{{.Description}}</p>{{end}}
         </div>
-        <div class="tg-task-links">
-          <a href="{{.ThreadPath}}">Тред (/t) &rarr;</a>
-          <a href="{{.ArchivePath}}">Все страницы и события задачи</a>
-          {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Открыть согласование (/r)</strong></a>{{end}}
+
+        <div class="tg-card-footer">
+          <div class="tg-card-footer-left">
+            {{if .CreatedByName}}<span>Автор: <strong>{{.CreatedByName}}</strong></span>{{else if .CreatedBy}}<span>Автор: {{.CreatedBy}}</span>{{end}}
+            {{if .AssigneeName}}<span>Исполнитель: <strong>{{.AssigneeName}}</strong></span>{{else if .AssigneeActorID}}<span>Исполнитель: {{.AssigneeActorID}}</span>{{end}}
+            <span class="tg-metric">Страниц: {{.TotalPageCount}}</span>
+            <span class="tg-metric">Сообщений: {{.MessageCount}}</span>
+          </div>
+          <div class="tg-card-footer-right">
+            <a href="{{.ArchivePath}}">Вся лента</a>
+            {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Согласование (/r)</strong></a>{{end}}
+            <a href="{{.ThreadPath}}">Тред (/t) &rarr;</a>
+          </div>
         </div>
       </li>
       {{end}}

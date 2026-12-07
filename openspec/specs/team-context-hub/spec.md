@@ -378,3 +378,11 @@
 - **GIVEN** активный lease `dev-1` (`agent_kind=agy`, `session_id=sess-1`) на `worktree_key=sdd-harness/feat-w2` с неистекшим TTL
 - **WHEN** вторая сессия `dev-1` (`agent_kind=codex`, `session_id=sess-2`) вызывает `POST /api/v1/leases/heartbeat`, затем чужой `dev-2` вызывает `POST /api/v1/leases/takeover`, а затем `dev-1` (`sess-2`) вызывает `POST /api/v1/leases/takeover`
 - **THEN** `heartbeat` от `sess-2` возвращает `409 Conflict` с держателем `sess-1`, `takeover` от `dev-2` отклоняется с `403 Forbidden`, а `takeover` от `dev-1` (`sess-2`) атомарно передает lease, записывает событие в `audit_events` и публикует metadata-only SSE `agent_lease.updated`.
+
+### Requirement: Схема хранения gate_level, annotations_json и status_note с паритетом PGStore и MemoryStore
+Control-plane MUST хранить `action_pages.gate_level` (`L1|L2|L3`, по умолчанию `L2`), `action_pages.annotations_json` (JSONB) и поддерживать `task_messages.kind = 'status_note'` (неблокирующее L0-уведомление, не генерирующее пробуждающее SSE-событие) в PostgreSQL (`20261207200000_tiered_gates_and_annotations.sql` с `Up` и `Down` + `schema.sql`) и `MemoryStore`, а также сохранять `Annotations` в `WorkflowEvent` для решений `/r/{id}` и `/workflow/decision`.
+
+#### Scenario: Паритет хранения, фильтрации и обратимость миграции PostgreSQL
+- GIVEN применена миграция `20261207200000_tiered_gates_and_annotations.sql`
+- WHEN создаются `ActionPage` с `gate_level=L1|L2|L3`, фиксируется ответ с `annotations[]`, отправляется `task_messages` с `kind=status_note` и записывается `WorkflowEvent` с `annotations[]`
+- THEN `PGStore` и `MemoryStore` возвращают идентичные поля, фильтрация по `gate_level` работает корректно, `ComputeContentSHA256` сохраняет обратную совместимость для дефолтного `L2`, `status_note` не эмитит пробуждающее SSE-событие, а `goose Down` и повторный `RunMigrations` выполняются без ошибок

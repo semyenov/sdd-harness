@@ -44,6 +44,7 @@ type AgentPageCreateCmd struct {
 	Version    string   `help:"Необязательная версия спецификации/задачи (например v1)"`
 	Capability string   `help:"Необязательное имя capability для автоподбора адресата (MAINTAINERS)"`
 	Audience   string   `help:"Аудитория: team или restricted"`
+	Gate       string   `help:"Уровень гейта: L1 (уточнение), L2 (чекпоинт, по умолчанию) или L3 (эскалация)"`
 	Parent     string   `help:"Необязательный UUID родительского сообщения треда"`
 	Key        string   `help:"Ключ идемпотентности (idempotency_key)"`
 	NoComment  bool     `name:"no-comment" help:"Отключить поле комментария на странице"`
@@ -54,6 +55,7 @@ type actionPageCreatePayload struct {
 	TaskID           string                   `json:"task_id,omitempty"`
 	RecipientActorID string                   `json:"recipient_actor_id,omitempty"`
 	Audience         string                   `json:"audience,omitempty"`
+	GateLevel        string                   `json:"gate_level,omitempty"`
 	RequirementRef   string                   `json:"requirement_ref,omitempty"`
 	VersionRef       string                   `json:"version_ref,omitempty"`
 	Capability       string                   `json:"capability,omitempty"`
@@ -141,6 +143,18 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 	if strings.TrimSpace(c.Audience) != "" {
 		payload.Audience = strings.TrimSpace(c.Audience)
 	}
+	if strings.TrimSpace(c.Gate) != "" {
+		payload.GateLevel = c.Gate
+	}
+	if strings.TrimSpace(payload.GateLevel) == "" {
+		payload.GateLevel = store.GateLevelL2
+	} else {
+		g := strings.ToUpper(strings.TrimSpace(payload.GateLevel))
+		if g != store.GateLevelL1 && g != store.GateLevelL2 && g != store.GateLevelL3 {
+			return fmt.Errorf("некорректный gate_level %q: допустимы L1, L2 или L3", payload.GateLevel)
+		}
+		payload.GateLevel = g
+	}
 	if strings.TrimSpace(c.Parent) != "" {
 		payload.ParentMessageID = strings.TrimSpace(c.Parent)
 	}
@@ -173,12 +187,14 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 	}
 	out := struct {
 		ID            string `json:"id"`
+		GateLevel     string `json:"gate_level"`
 		ContentSHA256 string `json:"content_sha256"`
 		Status        string `json:"status"`
 		PagePath      string `json:"page_path"`
 		PageURL       string `json:"page_url"`
 	}{
 		ID:            resp.Page.ID,
+		GateLevel:     resp.Page.GateLevel,
 		ContentSHA256: resp.Page.ContentSHA256,
 		Status:        resp.Page.Status,
 		PagePath:      resp.PagePath,
@@ -498,6 +514,7 @@ func (c *AgentPageCloseCmd) Run(cli *CLI) error {
 type AgentPageListCmd struct {
 	TaskID string `name:"task-id" help:"Фильтр по UUID командной задачи"`
 	Status string `help:"Фильтр по статусу: open, answered или closed"`
+	Gate   string `help:"Фильтр по уровню гейта: L1, L2 или L3"`
 	Limit  int    `default:"20" help:"Максимальное число записей"`
 }
 
@@ -515,6 +532,12 @@ func (c *AgentPageListCmd) Run(cli *CLI) error {
 	}
 	if status := strings.TrimSpace(c.Status); status != "" {
 		q.Set("status", status)
+	}
+	if gate := strings.ToUpper(strings.TrimSpace(c.Gate)); gate != "" {
+		if gate != store.GateLevelL1 && gate != store.GateLevelL2 && gate != store.GateLevelL3 {
+			return fmt.Errorf("некорректный --gate %q: допустимы L1, L2 или L3", c.Gate)
+		}
+		q.Set("gate_level", gate)
 	}
 	if c.Limit > 0 {
 		q.Set("limit", strconv.Itoa(c.Limit))

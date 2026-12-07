@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	maxActionPageBodyBytes = 128 * 1024
+	maxActionPageBodyBytes = 256 * 1024
 	actionPageCSP          = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
@@ -44,6 +44,7 @@ type CreateActionPageInput struct {
 		Capability       string                   `json:"capability,omitempty" maxLength:"128"`
 		ParentMessageID  string                   `json:"parent_message_id,omitempty"`
 		Kind             string                   `json:"kind,omitempty" enum:",checkpoint,question,proposal_approve,spec_approve,signoff"`
+		GateLevel        string                   `json:"gate_level,omitempty" enum:",L1,L2,L3"`
 		TargetID         string                   `json:"target_id,omitempty"`
 		TargetSHA256     string                   `json:"target_sha256,omitempty"`
 		TargetRevision   int64                    `json:"target_revision,omitempty"`
@@ -76,15 +77,48 @@ type CloseActionPageInput struct {
 }
 
 type ListActionPagesInput struct {
-	TaskID string `query:"task_id"`
-	Status string `query:"status"`
-	Limit  int    `query:"limit"`
+	TaskID    string `query:"task_id"`
+	Status    string `query:"status"`
+	GateLevel string `query:"gate_level"`
+	Limit     int    `query:"limit"`
 }
 
 type ListActionPagesOutput struct {
 	Body struct {
 		Pages []store.ActionPage `json:"pages"`
 	}
+}
+
+func validateAndScanAnnotations(scanner *harness.Scanner, raw []store.ReviewAnnotation) ([]store.ReviewAnnotation, int, string) {
+	if len(raw) == 0 {
+		return nil, http.StatusOK, ""
+	}
+	norm, err := store.NormalizeReviewAnnotations(raw)
+	if err != nil {
+		return nil, http.StatusUnprocessableEntity, "Некорректный формат замечаний annotations[] (проверьте file_path, line_range и comment)."
+	}
+	if scanner == nil {
+		return nil, http.StatusServiceUnavailable, "scanner unavailable"
+	}
+	var fields []string
+	for _, a := range norm {
+		fields = append(fields, a.FilePath, a.LineRange, a.RequirementRef, a.Comment)
+	}
+	if !scanTextClean(scanner, fields...) {
+		return nil, http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из замечаний annotations[]."
+	}
+	return norm, http.StatusOK, ""
+}
+
+func safeInboxReturnPath(raw string) string {
+	ret := strings.TrimSpace(raw)
+	if ret == "" || strings.ContainsAny(ret, "\r\n\\") || strings.Contains(ret, "//") {
+		return ""
+	}
+	if ret == "/inbox" || strings.HasPrefix(ret, "/inbox?") {
+		return ret
+	}
+	return ""
 }
 
 func scanTextClean(scanner *harness.Scanner, fields ...string) bool {
@@ -183,6 +217,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		page := store.ActionPage{
 			IdempotencyKey:   in.Body.IdempotencyKey,
 			Kind:             reqKind,
+			GateLevel:        strings.ToUpper(strings.TrimSpace(in.Body.GateLevel)),
 			TaskID:           in.Body.TaskID,
 			CreatedBy:        actor.ID,
 			CreatedByKind:    exec.Kind,
@@ -355,6 +390,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
 			TaskID:        strings.TrimSpace(in.TaskID),
 			Status:        strings.TrimSpace(in.Status),
+			GateLevel:     strings.ToUpper(strings.TrimSpace(in.GateLevel)),
 			ViewerActorID: actor.ID,
 			ViewerIsAdmin: actor.Role == contracts.RoleAdmin,
 			EnforceACL:    true,
@@ -536,18 +572,24 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	}
 
 	var (
-		csrfToken   = strings.TrimSpace(req.Header.Get("X-CSRF-Token"))
-		pageSHA     string
-		selectedIDs []string
-		comment     string
+		csrfToken          = strings.TrimSpace(req.Header.Get("X-CSRF-Token"))
+		pageSHA            string
+		selectedIDs        []string
+		comment            string
+		annotations        []store.ReviewAnnotation
+		rawAnnotationsJSON string
+		confirmL3          bool
+		returnTo           string
 	)
 
 	if strings.HasPrefix(ct, "application/json") {
 		var payload struct {
-			CSRFToken   string   `json:"csrf_token"`
-			PageSHA256  string   `json:"page_sha256"`
-			SelectedIDs []string `json:"selected_ids"`
-			Comment     string   `json:"comment"`
+			CSRFToken   string                   `json:"csrf_token"`
+			PageSHA256  string                   `json:"page_sha256"`
+			SelectedIDs []string                 `json:"selected_ids"`
+			Comment     string                   `json:"comment"`
+			Annotations []store.ReviewAnnotation `json:"annotations,omitempty"`
+			ConfirmL3   bool                     `json:"confirm_l3,omitempty"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)).Decode(&payload); err != nil {
 			writeRespondError(w, req, deps, wantsJSON, http.StatusBadRequest, "invalid json payload", nil, nil)
@@ -559,6 +601,8 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		pageSHA = strings.TrimSpace(payload.PageSHA256)
 		selectedIDs = payload.SelectedIDs
 		comment = strings.TrimSpace(payload.Comment)
+		annotations = payload.Annotations
+		confirmL3 = payload.ConfirmL3
 	} else {
 		req.Body = http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)
 		if err := req.ParseForm(); err != nil {
@@ -571,6 +615,37 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		pageSHA = strings.TrimSpace(req.PostForm.Get("page_sha256"))
 		selectedIDs = req.PostForm["option_id"]
 		comment = strings.TrimSpace(req.PostForm.Get("comment"))
+		confirmRaw := strings.ToLower(strings.TrimSpace(req.PostForm.Get("confirm_l3")))
+		confirmL3 = confirmRaw == "true" || confirmRaw == "on" || confirmRaw == "1"
+		returnTo = safeInboxReturnPath(req.PostForm.Get("return_to"))
+		if annRaw := strings.TrimSpace(req.PostForm.Get("annotations_json")); annRaw != "" {
+			rawAnnotationsJSON = annRaw
+		} else {
+			fps := req.PostForm["annotation_file_path"]
+			lrs := req.PostForm["annotation_line_range"]
+			refs := req.PostForm["annotation_requirement_ref"]
+			cmts := req.PostForm["annotation_comment"]
+			n := max(len(fps), max(len(lrs), max(len(refs), len(cmts))))
+			for i := 0; i < n; i++ {
+				var a store.ReviewAnnotation
+				if i < len(fps) {
+					a.FilePath = strings.TrimSpace(fps[i])
+				}
+				if i < len(lrs) {
+					a.LineRange = strings.TrimSpace(lrs[i])
+				}
+				if i < len(refs) {
+					a.RequirementRef = strings.TrimSpace(refs[i])
+				}
+				if i < len(cmts) {
+					a.Comment = strings.TrimSpace(cmts[i])
+				}
+				if a.FilePath == "" && a.LineRange == "" && a.RequirementRef == "" && a.Comment == "" {
+					continue
+				}
+				annotations = append(annotations, a)
+			}
+		}
 	}
 
 	if !constantTimeEqual(csrfToken, res.Session.CSRFToken) {
@@ -605,11 +680,17 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
-	if comment != "" {
-		if !page.AllowComment {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Комментарии отключены на этой странице.", &page, res)
+	if rawAnnotationsJSON != "" {
+		if err := json.Unmarshal([]byte(rawAnnotationsJSON), &annotations); err != nil {
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Некорректный JSON в annotations_json.", &page, res)
 			return
 		}
+	}
+	if (comment != "" || len(annotations) > 0) && !page.AllowComment {
+		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Комментарии и замечания отключены на этой странице.", &page, res)
+		return
+	}
+	if comment != "" {
 		if deps.Scanner == nil {
 			writeRespondError(w, req, deps, wantsJSON, http.StatusServiceUnavailable, "scanner unavailable", &page, res)
 			return
@@ -618,6 +699,17 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из комментария.", &page, res)
 			return
 		}
+	}
+
+	if strings.EqualFold(page.GateLevel, store.GateLevelL3) && !confirmL3 {
+		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для эскалации L3 требуется явное подтверждение (confirm_l3).", &page, res)
+		return
+	}
+
+	normAnnotations, annStatus, annMsg := validateAndScanAnnotations(deps.Scanner, annotations)
+	if annStatus != http.StatusOK {
+		writeRespondError(w, req, deps, wantsJSON, annStatus, annMsg, &page, res)
+		return
 	}
 
 	actorName := strings.TrimSpace(res.Actor.Name)
@@ -687,6 +779,8 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		"created_by":         page.CreatedBy,
 		"recipient_actor_id": page.RecipientActorID,
 		"audience":           page.Audience,
+		"gate_level":         page.GateLevel,
+		"annotations_count":  len(normAnnotations),
 		"selected_ids":       cleanSelected,
 		"page_sha256":        page.ContentSHA256,
 		"page_path":          "/p/" + page.ID,
@@ -705,6 +799,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		ActorName:   actorName,
 		SelectedIDs: cleanSelected,
 		Comment:     comment,
+		Annotations: normAnnotations,
 		PageSHA256:  pageSHA,
 		RespondedAt: time.Now().UTC(),
 	}, &ev)
@@ -753,6 +848,10 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		})
 		return
 	}
+	if returnTo != "" {
+		http.Redirect(w, req, returnTo, http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, req, "/p/"+updated.ID, http.StatusSeeOther)
 }
 
@@ -766,6 +865,10 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	if res != nil {
 		actor = res.Actor
 	}
+	gateLevel := page.GateLevel
+	if gateLevel == "" {
+		gateLevel = store.GateLevelL2
+	}
 	actorNames := loadActorNames(ctx, deps.Repo)
 	view := actionPageView{
 		Shell:            buildNavShell(ctx, deps.Repo, actor),
@@ -773,6 +876,9 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		ID:               page.ID,
 		Title:            page.Title,
 		Subtitle:         page.Subtitle,
+		GateLevel:        gateLevel,
+		GateLabel:        gateLevelLabel(gateLevel),
+		IsL3:             gateLevel == store.GateLevelL3,
 		CreatedBy:        page.CreatedBy,
 		CreatedByName:    resolveActorName(actorNames, page.CreatedBy),
 		CreatedByBadge:   formatExecutorBadge(page.CreatedByKind, page.CreatedByAgent),
@@ -866,6 +972,14 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 			view.ResponseActor = page.Response.ActorID
 		}
 		view.ResponseComment = page.Response.Comment
+		for _, a := range page.Response.Annotations {
+			view.ResponseAnnotations = append(view.ResponseAnnotations, reviewAnnotationView{
+				FilePath:       a.FilePath,
+				LineRange:      a.LineRange,
+				RequirementRef: a.RequirementRef,
+				Comment:        a.Comment,
+			})
+		}
 		view.ResponseTime = page.Response.RespondedAt.UTC().Format("2006-01-02 15:04 UTC")
 		view.ResponseSHA = page.Response.PageSHA256
 	}

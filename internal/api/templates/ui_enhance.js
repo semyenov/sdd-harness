@@ -16,17 +16,31 @@
     });
   }
 
-  let savedTheme = "system";
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    if (v === "light" || v === "dark") savedTheme = v;
-  } catch (_) {}
-  applyTheme(savedTheme);
+  function syncThemeButtons() {
+    let savedTheme = "system";
+    try {
+      const v = localStorage.getItem(THEME_KEY);
+      if (v === "light" || v === "dark") savedTheme = v;
+    } catch (_) {}
+    applyTheme(savedTheme);
+  }
+  syncThemeButtons();
 
-  document.querySelectorAll("[data-set-theme]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      applyTheme(btn.getAttribute("data-set-theme") || "system");
-    });
+  if (window.__sddUIEnhanceBound) {
+    return;
+  }
+  window.__sddUIEnhanceBound = true;
+
+  document.addEventListener("htmx:afterSwap", () => {
+    syncThemeButtons();
+  });
+
+  document.addEventListener("click", (ev) => {
+    const themeBtn = ev.target.closest("[data-set-theme]");
+    if (themeBtn) {
+      applyTheme(themeBtn.getAttribute("data-set-theme") || "system");
+      return;
+    }
   });
 
   // One-click copy with double-click protection and plain-HTTP fallback
@@ -85,12 +99,17 @@
     }
   });
 
-  // Command Palette (<dialog id="tg-cmdk">)
-  const cmdk = document.getElementById("tg-cmdk");
-  const cmdkInput = document.getElementById("tg-cmdk-input");
-  const cmdkList = document.getElementById("tg-cmdk-list");
+  // Command Palette (<dialog id="tg-cmdk">) — live lookup so hx-boost body swaps stay wired
   let cmdkItems = [];
   let cmdkActive = 0;
+
+  function getCmdkEls() {
+    return {
+      cmdk: document.getElementById("tg-cmdk"),
+      cmdkInput: document.getElementById("tg-cmdk-input"),
+      cmdkList: document.getElementById("tg-cmdk-list")
+    };
+  }
 
   function collectCmdkItems() {
     const base = [
@@ -118,6 +137,7 @@
   }
 
   function renderCmdk(query) {
+    const { cmdk, cmdkList } = getCmdkEls();
     if (!cmdkList) return;
     const q = (query || "").trim().toLowerCase();
     const filtered = cmdkItems.filter((it) => !q || it.title.toLowerCase().includes(q) || it.meta.toLowerCase().includes(q));
@@ -151,6 +171,7 @@
   }
 
   function openCmdk() {
+    const { cmdk, cmdkInput } = getCmdkEls();
     if (!cmdk || typeof cmdk.showModal !== "function") return false;
     cmdkItems = collectCmdkItems();
     if (cmdkInput) cmdkInput.value = "";
@@ -160,39 +181,46 @@
     return true;
   }
 
-  document.querySelectorAll("[data-open-cmdk]").forEach((btn) => {
-    btn.addEventListener("click", openCmdk);
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-open-cmdk]")) {
+      openCmdk();
+      return;
+    }
+    const { cmdk } = getCmdkEls();
+    if (cmdk && ev.target === cmdk) {
+      cmdk.close();
+    }
   });
 
-  if (cmdk) {
-    cmdk.addEventListener("click", (ev) => {
-      if (ev.target === cmdk) cmdk.close();
-    });
-  }
+  document.addEventListener("input", (ev) => {
+    if (ev.target && ev.target.id === "tg-cmdk-input") {
+      renderCmdk(ev.target.value);
+    }
+  });
 
-  if (cmdkInput && cmdkList) {
-    cmdkInput.addEventListener("input", () => renderCmdk(cmdkInput.value));
-    cmdkInput.addEventListener("keydown", (ev) => {
-      if (ev.isComposing) return;
-      const links = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item"));
-      if (!links.length) return;
-      if (ev.key === "ArrowDown") {
-        ev.preventDefault();
-        cmdkActive = (cmdkActive + 1) % links.length;
-      } else if (ev.key === "ArrowUp") {
-        ev.preventDefault();
-        cmdkActive = (cmdkActive - 1 + links.length) % links.length;
-      } else if (ev.key === "Enter") {
-        ev.preventDefault();
-        links[cmdkActive].click();
-        return;
-      } else {
-        return;
-      }
-      links.forEach((el, i) => el.classList.toggle("is-active", i === cmdkActive));
-      links[cmdkActive].scrollIntoView({ block: "nearest" });
-    });
-  }
+  document.addEventListener("keydown", (ev) => {
+    if (!ev.target || ev.target.id !== "tg-cmdk-input") return;
+    if (ev.isComposing) return;
+    const { cmdkList } = getCmdkEls();
+    if (!cmdkList) return;
+    const links = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item"));
+    if (!links.length) return;
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      cmdkActive = (cmdkActive + 1) % links.length;
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      cmdkActive = (cmdkActive - 1 + links.length) % links.length;
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      links[cmdkActive].click();
+      return;
+    } else {
+      return;
+    }
+    links.forEach((el, i) => el.classList.toggle("is-active", i === cmdkActive));
+    links[cmdkActive].scrollIntoView({ block: "nearest" });
+  });
 
   // Keyboard Navigation (j/k, Enter, /, g+i/t/p/s, Cmd/Ctrl+K, Cmd/Ctrl+Enter, ?)
   let listIdx = -1;
@@ -227,9 +255,11 @@
   }
 
   document.addEventListener("pointerdown", () => { clearListFocus(); });
+  document.addEventListener("htmx:afterSwap", () => { clearListFocus(); });
 
   document.addEventListener("keydown", (ev) => {
     if (ev.isComposing) return;
+    const { cmdk } = getCmdkEls();
     if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "k") {
       if (cmdk && typeof cmdk.showModal === "function") {
         ev.preventDefault();
@@ -367,31 +397,38 @@
       }
       const label = (info && info.label) ? info.label : "Появились новые обновления";
       const href = (info && info.href) ? info.href : "";
-      if (toastText) toastText.textContent = label;
-      if (openLink) {
+      const liveToast = document.getElementById("tg-sse-toast");
+      const liveText = document.getElementById("tg-sse-text");
+      const liveOpen = document.getElementById("tg-sse-open");
+      if (liveText) liveText.textContent = label;
+      if (liveOpen) {
         if (href && href !== window.location.pathname) {
-          openLink.setAttribute("href", href);
-          openLink.style.display = "inline-flex";
+          liveOpen.setAttribute("href", href);
+          liveOpen.style.display = "inline-flex";
         } else {
-          openLink.style.display = "none";
+          liveOpen.style.display = "none";
         }
       }
       notified = true;
-      toast.classList.add("is-visible");
+      if (liveToast) liveToast.classList.add("is-visible");
       abortStream();
       if (!fromBroadcast && bc) {
         try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href }); } catch (_) {}
       }
     }
 
-    if (reloadBtn) reloadBtn.addEventListener("click", () => window.location.reload());
-    if (dismissBtn) {
-      dismissBtn.addEventListener("click", () => {
-        toast.classList.remove("is-visible");
+    document.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "tg-sse-reload") {
+        window.location.reload();
+        return;
+      }
+      if (ev.target && ev.target.id === "tg-sse-dismiss") {
+        const liveToast = document.getElementById("tg-sse-toast");
+        if (liveToast) liveToast.classList.remove("is-visible");
         notified = false;
         scheduleStart(500);
-      });
-    }
+      }
+    });
 
     if (bc) {
       bc.addEventListener("message", (ev) => {

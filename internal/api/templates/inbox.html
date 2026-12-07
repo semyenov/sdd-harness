@@ -34,7 +34,6 @@
             <strong>{{.ActorName}}</strong>
             <span class="tg-pill">{{.AgentBadge}}</span>
             <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
-            <span class="tg-sep">·</span>
             <span>phase={{.Phase}}</span>
             <code>{{.WorktreeKey}}</code>
             <span style="color:var(--muted)">heartbeat {{.HeartbeatAt}}</span>
@@ -58,64 +57,107 @@
     </section>
     {{end}}
 
-    <div class="tg-toolbar">
-      <nav class="tg-tabs" aria-label="Разделы почты">
-        <a class="tg-tab {{if eq .Scope "mine"}}active{{end}}" href="{{.MineURL}}">Для меня</a>
-        <a class="tg-tab {{if eq .Scope "waiting"}}active{{end}}" href="{{.WaitingURL}}">Жду ответа</a>
-        <a class="tg-tab {{if eq .Scope "all"}}active{{end}}" href="{{.AllURL}}">Вся почта</a>
-      </nav>
+    <div id="inbox-region">
+      <div class="tg-filters-stack">
+        <div class="tg-toolbar">
+          <nav class="tg-tabs" aria-label="Разделы почты" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+            <a class="tg-tab {{if eq .Scope "mine"}}active{{end}}" href="{{.MineURL}}">Для меня</a>
+            <a class="tg-tab {{if eq .Scope "waiting"}}active{{end}}" href="{{.WaitingURL}}">Жду ответа</a>
+            <a class="tg-tab {{if eq .Scope "all"}}active{{end}}" href="{{.AllURL}}">Вся почта</a>
+          </nav>
 
-      <form class="tg-search-bar" method="GET" action="/inbox" role="search">
-        <input type="hidden" name="scope" value="{{.Scope}}">
-        {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
-        <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск по теме, задаче или тексту (/)">
-        <button class="tg-btn secondary" type="submit" style="padding:8px 14px">Найти</button>
-        {{if .HasQuery}}<a class="tg-tab" href="{{.ClearSearchURL}}">Очистить поиск</a>{{end}}
-      </form>
-    </div>
-
-    {{if .FilterTaskID}}
-    <div class="tg-kicker" style="margin-bottom:16px">
-      <span class="tg-pill tg-pill-accent">Фильтр по задаче: {{.FilterTaskLabel}}</span>
-      <a href="{{.ClearTaskURL}}">Сбросить фильтр задачи</a>
-    </div>
-    {{end}}
-
-    {{if not .Items}}
-    <div class="tg-banner neutral">
-      <div><strong>{{.EmptyTitle}}</strong></div>
-      {{if .EmptyBody}}<div style="margin-top:4px">{{.EmptyBody}}</div>{{end}}
-      {{if .EmptyActionLabel}}<div style="margin-top:10px"><a href="{{.EmptyActionURL}}">{{.EmptyActionLabel}}</a></div>{{end}}
-    </div>
-    {{else}}
-    <ul class="tg-mail-list">
-      {{range .Items}}
-      <li class="tg-mail-item">
-        <div class="tg-card-top">
-          <div class="tg-card-lead">
-            <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else if .StaleVersion}}tg-dot-warn{{else}}tg-dot-accent{{end}}" style="margin-top:7px" aria-hidden="true"></span>
-            <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
-          </div>
-          <span class="tg-card-time">{{.UpdatedAt}}</span>
+          <form class="tg-search-bar" method="GET" action="/inbox" role="search" hx-get="/inbox" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-swap="outerHTML" hx-push-url="true">
+            <input type="hidden" name="scope" value="{{.Scope}}">
+            {{if .Gate}}<input type="hidden" name="gate" value="{{.Gate}}">{{end}}
+            {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
+            <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск по теме, задаче или тексту (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-swap="outerHTML" hx-push-url="true">
+            <button class="tg-btn secondary" type="submit" style="padding:8px 14px">Найти</button>
+            {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">Очистить поиск</a>{{end}}
+          </form>
         </div>
-        {{if .Subtitle}}<div class="tg-card-snippet">{{.Subtitle}}</div>{{end}}
-        {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
-        <div class="tg-mail-meta">
-          <span class="tg-pill tg-pill-accent">{{.TypeLabel}}</span>
-          {{if .StatusLabel}}<span class="tg-status-inline {{if .IsAnswered}}ok{{end}}">{{.StatusLabel}}</span>{{end}}
-          {{if .TaskLabel}}<span class="tg-sep">·</span><span>{{.TaskLabel}}</span>{{end}}
-          {{if .RefLabel}}<span class="tg-sep">·</span><code>{{.RefLabel}}</code>{{end}}
-          {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
-          <span class="tg-sep">·</span>
-          <span>{{.AudienceLabel}}</span>
-          {{if .MessageCount}}<span class="tg-sep">·</span><span>Реплик: {{.MessageCount}}</span>{{end}}
-          {{if .AuthorName}}<span class="tg-sep">·</span><span>От: {{.AuthorName}}</span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span class="tg-sep">·</span><span>От: {{.AuthorActorID}}</span>{{end}}
-          {{if .RecipientName}}<span class="tg-sep">·</span><span>Кому: {{.RecipientName}}</span>{{else if .RecipientActorID}}<span class="tg-sep">·</span><span>Кому: {{.RecipientActorID}}</span>{{end}}
-        </div>
-      </li>
+
+        <nav class="tg-subfilter" aria-label="Фильтр по уровню гейта" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+          <span class="tg-subfilter-label">Уровень:</span>
+          <a class="tg-chip {{if eq .Gate ""}}active{{end}}" href="{{.GateAllURL}}">Все уровни</a>
+          <a class="tg-chip {{if eq .Gate "L3"}}active{{end}}" href="{{.GateL3URL}}">L3 · Эскалация</a>
+          <a class="tg-chip {{if eq .Gate "L2"}}active{{end}}" href="{{.GateL2URL}}">L2 · Чекпоинт</a>
+          <a class="tg-chip {{if eq .Gate "L1"}}active{{end}}" href="{{.GateL1URL}}">L1 · Уточнение</a>
+          <a class="tg-chip {{if eq .Gate "L0"}}active{{end}}" href="{{.GateL0URL}}">L0 · Инфо</a>
+        </nav>
+      </div>
+
+      {{if .FilterTaskID}}
+      <div class="tg-kicker" style="margin-bottom:12px">
+        <span class="tg-pill tg-pill-accent">Фильтр по задаче: {{.FilterTaskLabel}}</span>
+        <a href="{{.ClearTaskURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">Сбросить фильтр задачи</a>
+      </div>
       {{end}}
-    </ul>
-    {{end}}
+
+      <div id="inbox-list-wrap">
+        {{if not .Items}}
+        <div class="tg-banner neutral">
+          <div><strong>{{.EmptyTitle}}</strong></div>
+          {{if .EmptyBody}}<div style="margin-top:4px">{{.EmptyBody}}</div>{{end}}
+          {{if .EmptyActionLabel}}<div style="margin-top:10px"><a href="{{.EmptyActionURL}}">{{.EmptyActionLabel}}</a></div>{{end}}
+        </div>
+        {{else}}
+        <ul class="tg-mail-list">
+          {{range .Items}}
+          <li class="tg-mail-item{{if .IsL3}} gate-l3{{end}}">
+            <div class="tg-card-eyebrow">
+              <div class="tg-card-eyebrow-left">
+                {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
+                <span class="tg-pill tg-pill-accent">{{.TypeLabel}}</span>
+                {{if .TaskLabel}}<span><strong>{{.TaskLabel}}</strong></span>{{end}}
+                {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
+                {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
+              </div>
+              <div class="tg-card-eyebrow-right">
+                {{if .StatusLabel}}
+                <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else if .IsL3}}{{else}}warn{{end}}">
+                  <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+                  {{.StatusLabel}}
+                </span>
+                {{else}}
+                <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else if .StaleVersion}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
+                {{end}}
+                <span class="tg-card-time">{{.UpdatedAt}}</span>
+              </div>
+            </div>
+
+            <div class="tg-card-body">
+              <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+              {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
+              {{if .CanQuickRespond}}
+              <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
+                <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
+                {{range .QuickOptions}}
+                <button class="tg-btn {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}" style="padding:4px 10px;font-size:12.5px">{{.Label}}</button>
+                {{end}}
+              </form>
+              {{end}}
+              {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
+            </div>
+
+            <div class="tg-card-footer">
+              <div class="tg-card-footer-left">
+                {{if .AuthorName}}<span>От: <strong>{{.AuthorName}}</strong></span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
+                {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
+              </div>
+              <div class="tg-card-footer-right">
+                <span>{{.AudienceLabel}}</span>
+                {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
+                <a href="{{.URLPath}}">Открыть &rarr;</a>
+              </div>
+            </div>
+          </li>
+          {{end}}
+        </ul>
+        {{end}}
+      </div>
+    </div>
   </main>
   {{uiFooter}}
 </body>

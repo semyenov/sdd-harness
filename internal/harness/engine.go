@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,6 +62,11 @@ type SessionBinding struct {
 	LastHubProposals       map[string]string  `json:"-"`
 	LastHubSummary         string             `json:"-"`
 	PendingNotices         []string           `json:"-"`
+	AgentWrittenHashes     map[string]string  `json:"-"`
+	ObservedFileHashes     map[string]string  `json:"-"`
+	AgentWriteSeqs         map[string]uint64  `json:"-"`
+	WriteSeq               uint64             `json:"-"`
+	LastKnownMainSHA       string             `json:"-"`
 	IsFallback             bool               `json:"-"`
 }
 
@@ -487,7 +493,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			}
 		}
 	case hookwire.EventPostTool:
-		resp, filePath, fileSHA = e.handlePostTool(sess, req)
+		resp, filePath, fileSHA = e.handlePostTool(ctx, sess, req)
 	case hookwire.EventStop:
 		resp = e.handleStop(ctx, sess, req)
 	default:
@@ -705,6 +711,10 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 	e.mu.Unlock()
 
 	msg := buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary)
+	e.seedCoEditBaseline(ctx, sess)
+	if mainNotice := e.detectMainBranchAdvance(sess); mainNotice != "" {
+		msg += "\n" + mainNotice
+	}
 	if hubDelta != "" {
 		msg += "\n" + hubDelta
 	}
@@ -853,6 +863,12 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	}
 	if localSpec.Changed {
 		parts = append(parts, formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec))
+	}
+	if humanNotice := e.detectHumanEdits(ctx, sess); humanNotice != "" {
+		parts = append(parts, humanNotice)
+	}
+	if mainNotice := e.detectMainBranchAdvance(sess); mainNotice != "" {
+		parts = append(parts, mainNotice)
 	}
 	if drifted {
 		parts = append(parts, "SPEC DRIFT: pinned spec has a newer revision in control-plane. Inspect via `ctx agent spec get` before finishing.")
@@ -1190,16 +1206,35 @@ func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookw
 	return resp
 }
 
-func (e *Engine) handlePostTool(sess *SessionBinding, req hookwire.Request) (hookwire.Response, string, string) {
+func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req hookwire.Request) (hookwire.Response, string, string) {
 	if req.ToolError != "" {
 		return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
 	}
-	if isWriteTool(strings.ToLower(req.ToolName)) {
+	toolLower := strings.ToLower(strings.TrimSpace(req.ToolName))
+	if isWriteTool(toolLower) {
 		if p := extractPath(req.ToolArgs); p != "" {
 			if ev, err := CaptureFileEvidence(sess.WorktreeRoot, p); err == nil {
+				e.mu.Lock()
+				recordAgentWriteLocked(sess, ev.RelPath, ev.SHA256)
+				e.mu.Unlock()
 				return hookwire.Response{Decision: hookwire.DecisionAllow}, ev.RelPath, ev.SHA256
+			} else if errors.Is(err, os.ErrNotExist) {
+				if rel, rErr := resolveInsideWorktree(sess.WorktreeRoot, p); rErr == nil {
+					relSlash := filepath.ToSlash(rel)
+					e.mu.Lock()
+					recordAgentWriteLocked(sess, relSlash, "DELETED")
+					e.mu.Unlock()
+					return hookwire.Response{Decision: hookwire.DecisionAllow}, relSlash, "DELETED"
+				}
 			}
+			return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
 		}
+		// Инструменты без одиночного пути (например apply_patch): обновляем снимок измененных файлов.
+		e.recordAgentDirtySnapshot(ctx, sess)
+		return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
+	}
+	if isMutatingToolCall(req.ToolName, req.ToolArgs) {
+		e.recordAgentDirtySnapshot(ctx, sess)
 	}
 	return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
 }

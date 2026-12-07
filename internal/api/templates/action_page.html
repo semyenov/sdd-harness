@@ -19,6 +19,7 @@
             <span class="tg-dot {{if eq .Status "answered"}}tg-dot-ok{{else if eq .Status "closed"}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
             {{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}
           </span>
+          {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
           {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
           {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
           {{if .AudienceLabel}}<span class="tg-sep">·</span><span>{{.AudienceLabel}}</span>{{end}}
@@ -77,6 +78,18 @@
           <div class="tg-banner" role="status">
             <div><strong>Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</div>
             {{if .ResponseComment}}<div style="margin-top:6px"><strong>Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
+            {{if .ResponseAnnotations}}
+            <div style="margin-top:8px"><strong>Структурированные замечания ({{len .ResponseAnnotations}}):</strong></div>
+            <ul class="tg-ann-list">
+              {{range .ResponseAnnotations}}
+              <li class="tg-ann-item">
+                {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
+                {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
+                <div>{{.Comment}}</div>
+              </li>
+              {{end}}
+            </ul>
+            {{end}}
             <div style="margin-top:8px;font-size:13px">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
           </div>
           {{else if eq .Status "closed"}}
@@ -92,9 +105,30 @@
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" name="page_sha256" value="{{.ContentSHA256}}">
 
+            {{if .IsL3}}
+            <div class="tg-banner error" role="alert">
+              <strong>Эскалация уровня L3 (высокий риск).</strong>
+              <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-weight:500">
+                <input type="checkbox" name="confirm_l3" value="true" required>
+                <span>Я проверил последствия и подтверждаю решение L3</span>
+              </label>
+            </div>
+            {{end}}
+
             {{if eq .Mode "confirm"}}
               {{if .AllowComment}}
               <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально)"></textarea>
+              <details class="tg-ann-box">
+                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
+                <div style="margin-top:8px">
+                  <div class="tg-ann-grid">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" placeholder="Файл (например internal/api/server.go)">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" placeholder="Строки 10-20">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" placeholder="Треб. R1">
+                  </div>
+                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" placeholder="Текст замечания">
+                </div>
+              </details>
               {{end}}
               <div class="tg-confirm-grid">
                 {{range .Options}}
@@ -121,6 +155,17 @@
               </div>
               {{if .AllowComment}}
               <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально, Ctrl+Enter для отправки)"></textarea>
+              <details class="tg-ann-box">
+                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
+                <div style="margin-top:8px">
+                  <div class="tg-ann-grid">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" placeholder="Файл (например internal/api/server.go)">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" placeholder="Строки 10-20">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" placeholder="Треб. R1">
+                  </div>
+                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" placeholder="Текст замечания">
+                </div>
+              </details>
               {{end}}
               <button class="tg-btn" type="submit">Подтвердить выбор</button>
             {{end}}
@@ -139,6 +184,7 @@
           <h2 class="tg-aside-title">Сводка запроса</h2>
           <dl class="tg-kv">
             <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "answered"}}ok{{else if eq .Status "closed"}}{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "answered"}}tg-dot-ok{{else if eq .Status "closed"}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if eq .Status "answered"}}Отвечен{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</span></dd></div>
+            {{if .GateLabel}}<div class="tg-kv-row"><dt>Уровень</dt><dd>{{.GateLabel}}</dd></div>{{end}}
             {{if .TaskLabel}}<div class="tg-kv-row"><dt>Задача</dt><dd>{{.TaskLabel}}</dd></div>{{end}}
             {{if .RefLabel}}<div class="tg-kv-row"><dt>Ссылка</dt><dd><code>{{.RefLabel}}</code></dd></div>{{end}}
             <div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>

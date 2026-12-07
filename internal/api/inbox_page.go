@@ -65,6 +65,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 
 	scope := normalizeInboxScope(req.URL.Query().Get("scope"))
+	gate := normalizeGateFilter(req.URL.Query().Get("gate"))
 	query := strings.TrimSpace(req.URL.Query().Get("q"))
 	rawFilterTaskID := strings.TrimSpace(req.URL.Query().Get("task_id"))
 	filterTaskID := ""
@@ -83,7 +84,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			invalidTaskFilter = true
 		}
 	}
-	items, err := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, scope, rawFilterTaskID, query, 100)
+	items, err := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, scope, gate, rawFilterTaskID, query, 100)
 	if err != nil {
 		http.Error(w, "failed to load inbox", http.StatusInternalServerError)
 		return
@@ -119,6 +120,8 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			}
 		case "thread":
 			switch {
+			case it.Kind == store.TaskMessageKindStatusNote:
+				typeLabel = "Статус"
 			case it.RecipientActorID != "" && (it.Kind == store.TaskMessageKindQuestion || it.Kind == store.TaskMessageKindHandoff):
 				typeLabel = "Личное обращение"
 			case it.Kind == store.TaskMessageKindQuestion || it.Kind == store.TaskMessageKindHandoff:
@@ -130,6 +133,8 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		statusLabel := ""
 		isAnswered := false
 		isClosed := false
+		canQuickRespond := false
+		var quickOptions []actionPageOptionView
 		if it.ItemType == "action_page" {
 			switch it.Status {
 			case store.ActionPageStatusAnswered:
@@ -140,15 +145,37 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				isClosed = true
 			default:
 				statusLabel = "Открыт"
+				isGov := it.PageKind == store.ActionPageKindProposalApprove || it.PageKind == store.ActionPageKindSpecApprove
+				canAct := res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer &&
+					(!isGov || res.Actor.Role == contracts.RoleAdmin) &&
+					(it.RecipientActorID == "" || it.RecipientActorID == res.Actor.ID || res.Actor.Role == contracts.RoleAdmin)
+				if canAct && it.GateLevel == store.GateLevelL1 && it.PageMode == store.ActionPageModeSingle && len(it.PageOptions) > 0 {
+					canQuickRespond = true
+					for _, opt := range it.PageOptions {
+						quickOptions = append(quickOptions, actionPageOptionView{
+							ID:          opt.ID,
+							Label:       opt.Label,
+							Description: opt.Description,
+							Style:       opt.Style,
+						})
+					}
+				}
 			}
 		}
 		refLabel := formatRefVersionLabel(it.RequirementRef, it.VersionRef)
 		viewItems = append(viewItems, inboxItemView{
+			ID:               it.ID,
 			TypeLabel:        typeLabel,
 			ItemType:         it.ItemType,
+			GateLevel:        it.GateLevel,
+			GateLabel:        gateLevelLabel(it.GateLevel),
+			IsL3:             it.GateLevel == store.GateLevelL3,
 			StatusLabel:      statusLabel,
 			IsAnswered:       isAnswered,
 			IsClosed:         isClosed,
+			CanQuickRespond:  canQuickRespond,
+			PageSHA256:       it.PageSHA256,
+			QuickOptions:     quickOptions,
 			ResponseSummary:  it.ResponseSummary,
 			TaskLabel:        it.TaskLabel,
 			Title:            it.Title,
@@ -173,13 +200,18 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
-	clearSearchURL := buildInboxURL(scope, filterTaskID, "")
-	clearTaskURL := buildInboxURL(scope, "", query)
+	clearSearchURL := buildInboxURL(scope, gate, filterTaskID, "")
+	clearTaskURL := buildInboxURL(scope, gate, "", query)
+	currentURL := buildInboxURL(scope, gate, filterTaskID, query)
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildInboxEmptyState(scope, filterTaskLabel, invalidTaskFilter, query, clearSearchURL, clearTaskURL)
 	var shellOpts []navShellOpts
-	if scope == "mine" && rawFilterTaskID == "" && query == "" {
+	if scope == "mine" && gate == "" && rawFilterTaskID == "" && query == "" {
 		cnt := len(items)
 		shellOpts = append(shellOpts, navShellOpts{InboxCount: &cnt})
+	}
+	nonL0Gate := gate
+	if nonL0Gate == store.GateLevelL0 {
+		nonL0Gate = ""
 	}
 	view := inboxPageView{
 		Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
@@ -188,13 +220,20 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		CSRFToken:        csrfToken,
 		ActiveAgents:     activeAgents,
 		Scope:            scope,
+		Gate:             gate,
 		Query:            query,
 		HasQuery:         query != "",
 		FilterTaskID:     filterTaskID,
 		FilterTaskLabel:  filterTaskLabel,
-		MineURL:          buildInboxURL("mine", filterTaskID, query),
-		WaitingURL:       buildInboxURL("waiting", filterTaskID, query),
-		AllURL:           buildInboxURL("all", filterTaskID, query),
+		CurrentURL:       currentURL,
+		MineURL:          buildInboxURL("mine", nonL0Gate, filterTaskID, query),
+		WaitingURL:       buildInboxURL("waiting", nonL0Gate, filterTaskID, query),
+		AllURL:           buildInboxURL("all", gate, filterTaskID, query),
+		GateAllURL:       buildInboxURL(scope, "", filterTaskID, query),
+		GateL3URL:        buildInboxURL(scope, store.GateLevelL3, filterTaskID, query),
+		GateL2URL:        buildInboxURL(scope, store.GateLevelL2, filterTaskID, query),
+		GateL1URL:        buildInboxURL(scope, store.GateLevelL1, filterTaskID, query),
+		GateL0URL:        buildInboxURL("all", store.GateLevelL0, filterTaskID, query),
 		ClearSearchURL:   clearSearchURL,
 		ClearTaskURL:     clearTaskURL,
 		EmptyTitle:       emptyTitle,
@@ -208,10 +247,13 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	})
 }
 
-func buildInboxURL(scope, taskID, query string) string {
+func buildInboxURL(scope, gate, taskID, query string) string {
 	v := url.Values{}
 	if scope != "" {
 		v.Set("scope", scope)
+	}
+	if gate != "" {
+		v.Set("gate", gate)
 	}
 	if taskID != "" {
 		v.Set("task_id", taskID)
@@ -512,6 +554,8 @@ func messageKindLabel(kind string) string {
 		return "Ответ"
 	case store.TaskMessageKindDecisionNote:
 		return "Решение /r"
+	case store.TaskMessageKindStatusNote:
+		return "L0 · Инфо"
 	default:
 		return kind
 	}
@@ -639,10 +683,19 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		respSummary := ""
 		respComment := ""
 		respTime := ""
+		var respAnns []reviewAnnotationView
 		if isAnswered {
 			statusLabel = "Ответ записан"
 			respSummary = formatActionPageResponseSummary(p)
 			respComment = strings.TrimSpace(p.Response.Comment)
+			for _, a := range p.Response.Annotations {
+				respAnns = append(respAnns, reviewAnnotationView{
+					FilePath:       a.FilePath,
+					LineRange:      a.LineRange,
+					RequirementRef: a.RequirementRef,
+					Comment:        a.Comment,
+				})
+			}
 			if !p.Response.RespondedAt.IsZero() {
 				respTime = p.Response.RespondedAt.UTC().Format("2006-01-02 15:04 UTC")
 			}
@@ -653,29 +706,37 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 				respTime = p.ClosedAt.UTC().Format("2006-01-02 15:04 UTC")
 			}
 		}
+		pGate := p.GateLevel
+		if pGate == "" {
+			pGate = store.GateLevelL2
+		}
 		taskPages = append(taskPages, threadTaskPageView{
-			ID:              p.ID,
-			Title:           p.Title,
-			Subtitle:        p.Subtitle,
-			Path:            "/p/" + p.ID,
-			CreatedByName:   displayActorName(actorNames, p.CreatedBy),
-			CreatedByBadge:  formatExecutorBadge(p.CreatedByKind, p.CreatedByAgent),
-			RecipientName:   displayActorName(actorNames, p.RecipientActorID),
-			AudienceLabel:   audienceLabel(p.Audience),
-			IsRestricted:    p.Audience == store.AudienceRestricted,
-			RefLabel:        formatRefVersionLabel(p.RequirementRef, p.VersionRef),
-			VersionRef:      p.VersionRef,
-			LatestVersion:   latestVer,
-			StaleVersion:    isStaleVersionRef(p.VersionRef, latestVer),
-			StatusLabel:     statusLabel,
-			IsAnswered:      isAnswered,
-			IsClosed:        isClosed,
-			OpenByDefault:   !isClosed && (!isAnswered || len(visiblePages) == 1),
-			BodyHTML:        pageBodyHTML,
-			ResponseSummary: respSummary,
-			ResponseComment: respComment,
-			ResponseTime:    respTime,
-			CreatedAt:       p.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			ID:                  p.ID,
+			Title:               p.Title,
+			Subtitle:            p.Subtitle,
+			GateLevel:           pGate,
+			GateLabel:           gateLevelLabel(pGate),
+			IsL3:                pGate == store.GateLevelL3,
+			Path:                "/p/" + p.ID,
+			CreatedByName:       displayActorName(actorNames, p.CreatedBy),
+			CreatedByBadge:      formatExecutorBadge(p.CreatedByKind, p.CreatedByAgent),
+			RecipientName:       displayActorName(actorNames, p.RecipientActorID),
+			AudienceLabel:       audienceLabel(p.Audience),
+			IsRestricted:        p.Audience == store.AudienceRestricted,
+			RefLabel:            formatRefVersionLabel(p.RequirementRef, p.VersionRef),
+			VersionRef:          p.VersionRef,
+			LatestVersion:       latestVer,
+			StaleVersion:        isStaleVersionRef(p.VersionRef, latestVer),
+			StatusLabel:         statusLabel,
+			IsAnswered:          isAnswered,
+			IsClosed:            isClosed,
+			OpenByDefault:       !isClosed && (!isAnswered || len(visiblePages) == 1),
+			BodyHTML:            pageBodyHTML,
+			ResponseSummary:     respSummary,
+			ResponseComment:     respComment,
+			ResponseAnnotations: respAnns,
+			ResponseTime:        respTime,
+			CreatedAt:           p.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
 
@@ -963,10 +1024,12 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ID:               t.ID,
 			TicketKey:        t.TicketKey,
 			Title:            t.Title,
-			Description:      truncateSnippet(t.Description, 180),
+			Description:      truncateSnippet(stripMarkdownSnippetNoise(t.Description), 190),
 			Status:           taskStatusLabel(t.Status),
 			AssigneeActorID:  t.AssigneeActorID,
+			AssigneeName:     resolveActorName(actorNames, t.AssigneeActorID),
 			CreatedBy:        t.CreatedBy,
+			CreatedByName:    resolveActorName(actorNames, t.CreatedBy),
 			LatestVersion:    latestVer,
 			ThreadPath:       "/t/" + t.ID,
 			ArchivePath:      "/inbox?scope=all&task_id=" + t.ID,
@@ -1013,21 +1076,30 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	sort.Slice(specs, func(i, j int) bool {
 		return specs[i].Slug < specs[j].Slug
 	})
+	actorNames := loadActorNames(req.Context(), deps.Repo)
 	items := make([]specOverviewItemView, 0, len(specs))
 	for _, s := range specs {
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
 			title = s.Slug
 		}
+		excerpt, reqCount, scenarioCount := extractSpecSummary(s.BodyText, title)
+		approvedBy := resolveActorName(actorNames, s.ApprovedBy)
+		if approvedBy == "" {
+			approvedBy = s.ApprovedBy
+		}
 		items = append(items, specOverviewItemView{
-			Slug:       s.Slug,
-			Title:      title,
-			Status:     string(s.Status),
-			Revision:   s.Revision,
-			ShortSHA:   shortSHA(s.CurrentSHA256),
-			ApprovedBy: s.ApprovedBy,
-			URLPath:    "/s/" + url.PathEscape(s.Slug),
-			UpdatedAt:  s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			Slug:             s.Slug,
+			Title:            title,
+			Excerpt:          excerpt,
+			RequirementCount: reqCount,
+			ScenarioCount:    scenarioCount,
+			Status:           string(s.Status),
+			Revision:         s.Revision,
+			ShortSHA:         shortSHA(s.CurrentSHA256),
+			ApprovedBy:       approvedBy,
+			URLPath:          "/s/" + url.PathEscape(s.Slug),
+			UpdatedAt:        s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
 	actorName := strings.TrimSpace(res.Actor.Name)

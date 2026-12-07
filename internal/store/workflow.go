@@ -51,8 +51,9 @@ type WorkflowEvent struct {
 	Plan                 *Assignment      `json:"plan,omitempty"`
 	Version              string           `json:"version,omitempty"`
 	Evidence             string           `json:"evidence,omitempty"`
-	Check                string           `json:"check,omitempty"`
-	Reason               string           `json:"reason,omitempty"`
+	Check                string             `json:"check,omitempty"`
+	Reason               string             `json:"reason,omitempty"`
+	Annotations          []ReviewAnnotation `json:"annotations,omitempty"`
 }
 type Workflow struct {
 	RequirementRevisions map[string]int64           `json:"requirement_revisions,omitempty"` // Retain counters for deleted keys.
@@ -90,8 +91,9 @@ type WorkflowCommand struct {
 	Outcome      string            `json:"outcome,omitempty"`
 	Criterion    string            `json:"criterion,omitempty"`
 	Result       string            `json:"result,omitempty"`
-	Check        string            `json:"check,omitempty"`
-	Reason       string            `json:"reason,omitempty"`
+	Check        string             `json:"check,omitempty"`
+	Reason       string             `json:"reason,omitempty"`
+	Annotations  []ReviewAnnotation `json:"annotations,omitempty"`
 }
 type WorkflowReceipt struct {
 	Revision int64  `json:"revision"`
@@ -249,6 +251,14 @@ func (w *Workflow) apply(actor string, c WorkflowCommand, human bool) error {
 		w.Assignments[a.ID] = a
 	default:
 		return ErrWorkflowInput
+	}
+	if len(c.Annotations) > 0 {
+		norm, err := NormalizeReviewAnnotations(c.Annotations)
+		if err != nil {
+			return ErrWorkflowInput
+		}
+		c.Annotations = norm
+		entry.Annotations = norm
 	}
 	if c.DecisionID != "" {
 		entry.DecisionID = c.DecisionID

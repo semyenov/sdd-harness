@@ -111,6 +111,14 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 			default:
 				view.ClosedReceipt = "Решение записано · Ревизия " + formatInt64(ev.Revision)
 			}
+			for _, a := range ev.Annotations {
+				view.RecordedAnnotations = append(view.RecordedAnnotations, reviewAnnotationView{
+					FilePath:       a.FilePath,
+					LineRange:      a.LineRange,
+					RequirementRef: a.RequirementRef,
+					Comment:        a.Comment,
+				})
+			}
 			renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 				return reviewPageTmpl.Execute(buf, view)
 			})

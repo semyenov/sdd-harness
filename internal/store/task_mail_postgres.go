@@ -132,20 +132,23 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 				return TaskMessage{}, false, lookupErr
 			}
 		}
-		var recentCount int
-		cutoff := time.Now().UTC().Add(-1 * time.Hour)
-		if err := tx.QueryRow(ctx, `
-			SELECT COUNT(*) FROM task_messages
-			WHERE author_kind = 'agent'
-			  AND author_actor_id = $1
-			  AND recipient_actor_id = $2
-			  AND created_at >= $3`,
-			msg.AuthorActorID, msg.RecipientActorID, cutoff,
-		).Scan(&recentCount); err != nil {
-			return TaskMessage{}, false, err
-		}
-		if recentCount >= DefaultAgentMailHourlyQuota {
-			return TaskMessage{}, false, ErrRateLimited
+		if msg.Kind != TaskMessageKindStatusNote {
+			var recentCount int
+			cutoff := time.Now().UTC().Add(-1 * time.Hour)
+			if err := tx.QueryRow(ctx, `
+				SELECT COUNT(*) FROM task_messages
+				WHERE author_kind = 'agent'
+				  AND kind <> 'status_note'
+				  AND author_actor_id = $1
+				  AND recipient_actor_id = $2
+				  AND created_at >= $3`,
+				msg.AuthorActorID, msg.RecipientActorID, cutoff,
+			).Scan(&recentCount); err != nil {
+				return TaskMessage{}, false, err
+			}
+			if recentCount >= DefaultAgentMailHourlyQuota {
+				return TaskMessage{}, false, ErrRateLimited
+			}
 		}
 	}
 

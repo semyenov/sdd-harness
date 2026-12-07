@@ -63,12 +63,13 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 	if m.nowFn != nil {
 		now = m.nowFn().UTC()
 	}
-	// Почасовая квота для агента на пару (author, recipient) включая неадресные сообщения (recipient == "").
-	if msg.AuthorKind == TaskMessageAuthorAgent {
+	// Почасовая квота для агента на пару (author, recipient) включая неадресные сообщения (кроме L0 status_note).
+	if msg.AuthorKind == TaskMessageAuthorAgent && msg.Kind != TaskMessageKindStatusNote {
 		cutoff := now.Add(-1 * time.Hour)
 		var count int
 		for _, existing := range m.taskMessages {
 			if existing.AuthorKind == TaskMessageAuthorAgent &&
+				existing.Kind != TaskMessageKindStatusNote &&
 				existing.AuthorActorID == msg.AuthorActorID &&
 				existing.RecipientActorID == msg.RecipientActorID &&
 				!existing.CreatedAt.Before(cutoff) {

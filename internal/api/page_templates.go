@@ -17,6 +17,7 @@ var templateFS embed.FS
 
 var (
 	telegraphBaseCSS = mustReadTemplateFile("templates/styles.css")
+	htmxJS           = mustReadTemplateFile("templates/htmx.min.js")
 	uiEnhanceJS      = mustReadTemplateFile("templates/ui_enhance.js")
 	baseTemplateFuncs = template.FuncMap{
 		"baseCSS": func() template.CSS {
@@ -91,7 +92,7 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 	}
 	if opt.InboxCount != nil {
 		shell.InboxCount = *opt.InboxCount
-	} else if mine, err := buildUnifiedInbox(ctx, repo, actor, "mine", "", "", 100); err == nil {
+	} else if mine, err := buildUnifiedInbox(ctx, repo, actor, "mine", "", "", "", 100); err == nil {
 		shell.InboxCount = len(mine)
 	}
 	if opt.ProposalsCount != nil {
@@ -136,7 +137,7 @@ func hubTopNavHTML(active string, shell navShellView) string {
 	b.WriteString(`<header class="tg-topbar-wrap"><nav class="tg-topnav" aria-label="Разделы">`)
 	b.WriteString(`<div class="tg-topnav-left">`)
 	b.WriteString(`<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>SDD Harness</a>`)
-	b.WriteString(`<span class="tg-topnav-links">`)
+	b.WriteString(`<span class="tg-topnav-links" hx-boost="true">`)
 	b.WriteString(`<a href="/inbox"` + linkAttr("inbox", shell.InboxCount) + `>Входящие</a>`)
 	b.WriteString(`<a href="/tasks"` + linkAttr("tasks", 0) + `>Задачи</a>`)
 	b.WriteString(`<a href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
@@ -189,6 +190,8 @@ func hubUIFooterHTML() string {
 		`<button id="tg-sse-reload" type="button" class="tg-btn secondary" style="padding:4px 10px;font-size:12.5px">Обновить</button>` +
 		`<button id="tg-sse-dismiss" type="button" class="tg-btn secondary" style="padding:4px 8px;font-size:12.5px" aria-label="Скрыть">x</button>` +
 		`</div>` +
+		`<script>` + htmxJS + `</script>` +
+		`<script>if(window.htmx){htmx.config.allowEval=false;htmx.config.selfRequestsOnly=true;htmx.config.includeIndicatorStyles=false;}</script>` +
 		`<script>` + uiEnhanceJS + `</script>`
 }
 
@@ -224,51 +227,62 @@ type actionPageOptionView struct {
 	Style       string
 }
 
+type reviewAnnotationView struct {
+	FilePath       string
+	LineRange      string
+	RequirementRef string
+	Comment        string
+}
+
 type actionPageView struct {
-	Shell            navShellView
-	TOC              []tocHeadingView
-	ID               string
-	Title            string
-	Subtitle         string
-	CreatedBy        string
-	CreatedByName    string
-	CreatedByBadge   string
-	RecipientActorID string
-	RecipientName    string
-	AudienceLabel    string
-	IsRestricted     bool
-	RefLabel         string
-	VersionRef       string
-	LatestVersion    string
-	StaleVersion     bool
-	InboxPath        string
-	ThreadPath       string
-	ReviewPath       string
-	ParentSummary    string
-	ParentPath       string
-	CreatedAt        string
-	TaskLabel        string
-	BodyHTML         template.HTML
-	Mode             string
-	Options          []actionPageOptionView
-	Sources          []actionPageSourceView
-	AllowComment     bool
-	ContentSHA256    string
-	ShortSHA         string
-	Status           string
-	CSRFToken        string
-	CanRespond       bool
-	ReadOnlyReason   string
-	SelectedLabels   []string
-	ResponseActor    string
-	ResponseComment  string
-	ResponseTime     string
-	ResponseSHA      string
-	ClosedBy         string
-	ClosedByName     string
-	CloseReason      string
-	ClosedAt         string
-	ErrorMessage     string
+	Shell               navShellView
+	TOC                 []tocHeadingView
+	ID                  string
+	Title               string
+	Subtitle            string
+	GateLevel           string
+	GateLabel           string
+	IsL3                bool
+	CreatedBy           string
+	CreatedByName       string
+	CreatedByBadge      string
+	RecipientActorID    string
+	RecipientName       string
+	AudienceLabel       string
+	IsRestricted        bool
+	RefLabel            string
+	VersionRef          string
+	LatestVersion       string
+	StaleVersion        bool
+	InboxPath           string
+	ThreadPath          string
+	ReviewPath          string
+	ParentSummary       string
+	ParentPath          string
+	CreatedAt           string
+	TaskLabel           string
+	BodyHTML            template.HTML
+	Mode                string
+	Options             []actionPageOptionView
+	Sources             []actionPageSourceView
+	AllowComment        bool
+	ContentSHA256       string
+	ShortSHA            string
+	Status              string
+	CSRFToken           string
+	CanRespond          bool
+	ReadOnlyReason      string
+	SelectedLabels      []string
+	ResponseActor       string
+	ResponseComment     string
+	ResponseAnnotations []reviewAnnotationView
+	ResponseTime        string
+	ResponseSHA         string
+	ClosedBy            string
+	ClosedByName        string
+	CloseReason         string
+	ClosedAt            string
+	ErrorMessage        string
 }
 
 type reviewReqDiffView struct {
@@ -307,9 +321,10 @@ type reviewPageView struct {
 	ReviewerPublicKey  string
 	CanSign            bool
 	CSRFToken          string
-	ClosedReceipt      string
-	ClosedNotice       string
-	ErrorMessage       string
+	ClosedReceipt       string
+	ClosedNotice        string
+	RecordedAnnotations []reviewAnnotationView
+	ErrorMessage        string
 	Requirements       []reviewReqDiffView
 	Questions          []reviewQuestionView
 	Sources            []reviewSourceView
@@ -329,11 +344,18 @@ type reviewPageView struct {
 }
 
 type inboxItemView struct {
+	ID               string
 	TypeLabel        string
 	ItemType         string
+	GateLevel        string
+	GateLabel        string
+	IsL3             bool
 	StatusLabel      string
 	IsAnswered       bool
 	IsClosed         bool
+	CanQuickRespond  bool
+	PageSHA256       string
+	QuickOptions     []actionPageOptionView
 	ResponseSummary  string
 	TaskLabel        string
 	Title            string
@@ -376,13 +398,20 @@ type inboxPageView struct {
 	CSRFToken        string
 	ActiveAgents     []activeAgentLeaseView
 	Scope            string
+	Gate             string
 	Query            string
 	HasQuery         bool
 	FilterTaskID     string
 	FilterTaskLabel  string
+	CurrentURL       string
 	MineURL          string
 	WaitingURL       string
 	AllURL           string
+	GateAllURL       string
+	GateL3URL        string
+	GateL2URL        string
+	GateL1URL        string
+	GateL0URL        string
 	ClearSearchURL   string
 	ClearTaskURL     string
 	EmptyTitle       string
@@ -393,28 +422,32 @@ type inboxPageView struct {
 }
 
 type threadTaskPageView struct {
-	ID              string
-	Title           string
-	Subtitle        string
-	Path            string
-	CreatedByName   string
-	CreatedByBadge  string
-	RecipientName   string
-	AudienceLabel   string
-	IsRestricted    bool
-	RefLabel        string
-	VersionRef      string
-	LatestVersion   string
-	StaleVersion    bool
-	StatusLabel     string
-	IsAnswered      bool
-	IsClosed        bool
-	OpenByDefault   bool
-	BodyHTML        template.HTML
-	ResponseSummary string
-	ResponseComment string
-	ResponseTime    string
-	CreatedAt       string
+	ID                  string
+	Title               string
+	Subtitle            string
+	GateLevel           string
+	GateLabel           string
+	IsL3                bool
+	Path                string
+	CreatedByName       string
+	CreatedByBadge      string
+	RecipientName       string
+	AudienceLabel       string
+	IsRestricted        bool
+	RefLabel            string
+	VersionRef          string
+	LatestVersion       string
+	StaleVersion        bool
+	StatusLabel         string
+	IsAnswered          bool
+	IsClosed            bool
+	OpenByDefault       bool
+	BodyHTML            template.HTML
+	ResponseSummary     string
+	ResponseComment     string
+	ResponseAnnotations []reviewAnnotationView
+	ResponseTime        string
+	CreatedAt           string
 }
 
 type threadRecipientOptionView struct {
@@ -471,17 +504,19 @@ type threadPageView struct {
 }
 
 type taskOverviewItemView struct {
-	ID              string
-	TicketKey       string
-	Title           string
-	Description     string
-	Status          string
-	AssigneeActorID string
-	CreatedBy       string
-	LatestVersion   string
-	ThreadPath      string
-	ArchivePath     string
-	ReviewPath      string
+	ID               string
+	TicketKey        string
+	Title            string
+	Description      string
+	Status           string
+	AssigneeActorID  string
+	AssigneeName     string
+	CreatedBy        string
+	CreatedByName    string
+	LatestVersion    string
+	ThreadPath       string
+	ArchivePath      string
+	ReviewPath       string
 	OpenPageCount    int
 	TotalPageCount   int
 	MessageCount     int
@@ -500,14 +535,17 @@ type tasksOverviewPageView struct {
 }
 
 type specOverviewItemView struct {
-	Slug       string
-	Title      string
-	Status     string
-	Revision   int64
-	ShortSHA   string
-	ApprovedBy string
-	URLPath    string
-	UpdatedAt  string
+	Slug             string
+	Title            string
+	Excerpt          string
+	RequirementCount int
+	ScenarioCount    int
+	Status           string
+	Revision         int64
+	ShortSHA         string
+	ApprovedBy       string
+	URLPath          string
+	UpdatedAt        string
 }
 
 type specsOverviewPageView struct {

@@ -20,61 +20,64 @@
       <p class="tg-subtitle">Журнал метаданных control-plane в реальном времени с учетом прав доступа (без сырых комментариев и секретов).</p>
     </header>
 
-    <div class="tg-toolbar">
-      <nav class="tg-tabs" aria-label="Категории событий">
-        <a class="tg-tab {{if eq .Category "all"}}active{{end}}" href="{{.AllURL}}">Все</a>
-        <a class="tg-tab {{if eq .Category "mail"}}active{{end}}" href="{{.MailURL}}">Почта и решения</a>
-        <a class="tg-tab {{if eq .Category "tasks"}}active{{end}}" href="{{.TasksURL}}">Задачи</a>
-        <a class="tg-tab {{if eq .Category "specs"}}active{{end}}" href="{{.SpecsURL}}">Спецификации и предложения</a>
-        <a class="tg-tab {{if eq .Category "system"}}active{{end}}" href="{{.SystemURL}}">Система</a>
-      </nav>
+    <div id="events-region">
+      <div class="tg-filters-stack">
+        <div class="tg-toolbar">
+          <nav class="tg-tabs" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
+            <a class="tg-tab {{if eq .Category "all"}}active{{end}}" href="{{.AllURL}}">Все</a>
+            <a class="tg-tab {{if eq .Category "mail"}}active{{end}}" href="{{.MailURL}}">Почта и решения</a>
+            <a class="tg-tab {{if eq .Category "tasks"}}active{{end}}" href="{{.TasksURL}}">Задачи</a>
+            <a class="tg-tab {{if eq .Category "specs"}}active{{end}}" href="{{.SpecsURL}}">Спецификации и предложения</a>
+            <a class="tg-tab {{if eq .Category "system"}}active{{end}}" href="{{.SystemURL}}">Система</a>
+          </nav>
 
-      <form class="tg-search-bar" method="GET" action="/events" role="search">
-        {{if ne .Category "all"}}<input type="hidden" name="category" value="{{.Category}}">{{end}}
-        <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)">
-        <button class="tg-btn secondary" type="submit" style="padding:8px 14px">Найти</button>
-        {{if .HasQuery}}<a class="tg-tab" href="{{.ClearSearchURL}}">Сбросить</a>{{end}}
-      </form>
-    </div>
+          <form class="tg-search-bar" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-swap="outerHTML" hx-push-url="true">
+            {{if ne .Category "all"}}<input type="hidden" name="category" value="{{.Category}}">{{end}}
+            <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-swap="outerHTML" hx-push-url="true">
+            <button class="tg-btn secondary" type="submit" style="padding:8px 14px">Найти</button>
+            {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}
+          </form>
+        </div>
+      </div>
 
-    {{if not .Items}}
-    <div class="tg-banner neutral">
-      <div><strong>Событий по выбранному фильтру пока нет.</strong></div>
-      {{if .HasQuery}}<div style="margin-top:8px"><a href="{{.ClearSearchURL}}">Сбросить поиск</a></div>{{end}}
-    </div>
-    {{else}}
-    <ul class="tg-mail-list">
-      {{range .Items}}
-      <li class="tg-mail-item">
-        <div class="tg-card-top">
-          <div class="tg-card-lead">
-            <span class="tg-dot {{.DotClass}}" style="margin-top:7px" aria-hidden="true"></span>
-            {{if .TargetPath}}
-            <a class="tg-mail-title" href="{{.TargetPath}}">{{.Summary}}</a>
-            {{else}}
-            <div class="tg-mail-title-plain">{{.Summary}}</div>
-            {{end}}
-          </div>
-          <span class="tg-card-time">{{.CreatedAt}}</span>
+      <div id="events-list-wrap">
+        {{if not .Items}}
+        <div class="tg-banner neutral">
+          <div><strong>Событий по выбранному фильтру пока нет.</strong></div>
+          {{if .HasQuery}}<div style="margin-top:8px"><a href="{{.ClearSearchURL}}">Сбросить поиск</a></div>{{end}}
         </div>
-        <div class="tg-mail-meta">
-          <span class="tg-pill tg-pill-accent">{{.KindLabel}}</span>
-          <code>{{.Kind}}</code>
-          <span class="tg-sep">·</span>
-          <span>#{{.Seq}}</span>
-          {{if .SpecID}}<span class="tg-sep">·</span><span>spec: <code>{{.SpecID}}</code></span>{{end}}
-          {{if .Revision}}<span class="tg-sep">·</span><span>rev {{.Revision}}</span>{{end}}
-          {{if .EntityID}}<span class="tg-sep">·</span><code>{{.EntityID}}</code>{{end}}
-        </div>
-        {{if .TargetPath}}
-        <div class="tg-task-links">
-          <a href="{{.TargetPath}}"><strong>{{.TargetLabel}} &rarr;</strong></a>
-        </div>
+        {{else}}
+        <ul class="tg-mail-list">
+          {{range .Items}}
+          <li class="tg-mail-item tg-compact">
+            <div class="tg-card-eyebrow">
+              <div class="tg-card-eyebrow-left">
+                <span class="tg-dot {{.DotClass}}" aria-hidden="true"></span>
+                <span class="tg-pill tg-pill-accent">{{.KindLabel}}</span>
+                <code>{{.Kind}}</code>
+                <span>#{{.Seq}}</span>
+                {{if .SpecID}}<span>spec: <code>{{.SpecID}}</code></span>{{end}}
+                {{if .Revision}}<span>rev {{.Revision}}</span>{{end}}
+                {{if .EntityID}}<code>{{.EntityID}}</code>{{end}}
+              </div>
+              <div class="tg-card-eyebrow-right">
+                <span class="tg-card-time">{{.CreatedAt}}</span>
+              </div>
+            </div>
+            <div class="tg-card-title-row">
+              {{if .TargetPath}}
+              <a class="tg-mail-title" href="{{.TargetPath}}">{{.Summary}}</a>
+              <a href="{{.TargetPath}}" style="font-size:13px;font-weight:600;white-space:nowrap">{{.TargetLabel}} &rarr;</a>
+              {{else}}
+              <div class="tg-mail-title-plain">{{.Summary}}</div>
+              {{end}}
+            </div>
+          </li>
+          {{end}}
+        </ul>
         {{end}}
-      </li>
-      {{end}}
-    </ul>
-    {{end}}
+      </div>
+    </div>
   </main>
   {{uiFooter}}
 </body>

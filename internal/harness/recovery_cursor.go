@@ -339,6 +339,19 @@ func formatActionPageNotice(ev contracts.Event) string {
 	if len(selected) > 0 {
 		parts = append(parts, "selected=["+strings.Join(selected, ",")+"]")
 	}
+	if gate, ok := ev.Payload["gate_level"].(string); ok && strings.TrimSpace(gate) != "" {
+		parts = append(parts, "gate="+sanitizeSafeIdentifier(gate, 8))
+	}
+	switch cnt := ev.Payload["annotations_count"].(type) {
+	case float64:
+		if int(cnt) > 0 {
+			parts = append(parts, fmt.Sprintf("annotations=%d", int(cnt)))
+		}
+	case int:
+		if cnt > 0 {
+			parts = append(parts, fmt.Sprintf("annotations=%d", cnt))
+		}
+	}
 	return strings.Join(parts, " ") + " (run `ctx agent page get --id " + pageID + "`)"
 }
 

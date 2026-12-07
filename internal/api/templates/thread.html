@@ -54,6 +54,7 @@
                     <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
                     {{.StatusLabel}}
                   </span>
+                  {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                   {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                   {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
@@ -79,6 +80,17 @@
               <div class="tg-doc-answer">
                 <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span style="opacity:.8">· {{.ResponseTime}}</span>{{end}}</div>
                 {{if .ResponseComment}}<div class="tg-doc-answer-comment">{{.ResponseComment}}</div>{{end}}
+                {{if .ResponseAnnotations}}
+                <ul class="tg-ann-list">
+                  {{range .ResponseAnnotations}}
+                  <li class="tg-ann-item">
+                    {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
+                    {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
+                    <div>{{.Comment}}</div>
+                  </li>
+                  {{end}}
+                </ul>
+                {{end}}
               </div>
               {{else if .IsClosed}}
               <div class="tg-doc-closed">

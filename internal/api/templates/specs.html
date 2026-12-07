@@ -26,20 +26,35 @@
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
-        <div class="tg-card-top">
-          <div class="tg-card-lead">
-            <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" style="margin-top:7px" aria-hidden="true"></span>
-            <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+        <div class="tg-card-eyebrow">
+          <div class="tg-card-eyebrow-left">
+            <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
+            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}">
+              <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+              {{.Status}}
+            </span>
+            <span>rev {{.Revision}}</span>
+            {{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}
           </div>
-          <span class="tg-card-time">{{.UpdatedAt}}</span>
+          <div class="tg-card-eyebrow-right">
+            <span class="tg-card-time">{{.UpdatedAt}}</span>
+          </div>
         </div>
-        <div class="tg-mail-meta">
-          <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
-          <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}">{{.Status}}</span>
-          <span class="tg-sep">·</span>
-          <span>rev {{.Revision}}</span>
-          {{if .ShortSHA}}<span class="tg-sep">·</span><code>{{.ShortSHA}}</code>{{end}}
-          {{if .ApprovedBy}}<span class="tg-sep">·</span><span>Утвердил: {{.ApprovedBy}}</span>{{end}}
+
+        <div class="tg-card-body">
+          <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+          {{if .Excerpt}}<p class="tg-card-snippet">{{.Excerpt}}</p>{{end}}
+        </div>
+
+        <div class="tg-card-footer">
+          <div class="tg-card-footer-left">
+            {{if .RequirementCount}}<span class="tg-metric">Требований: <strong>{{.RequirementCount}}</strong></span>{{end}}
+            {{if .ScenarioCount}}<span class="tg-metric">Сценариев: <strong>{{.ScenarioCount}}</strong></span>{{end}}
+            {{if .ApprovedBy}}<span>Утвердил: <strong>{{.ApprovedBy}}</strong></span>{{end}}
+          </div>
+          <div class="tg-card-footer-right">
+            <a href="{{.URLPath}}">Читать спецификацию &rarr;</a>
+          </div>
         </div>
       </li>
       {{end}}
