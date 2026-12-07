@@ -12,10 +12,12 @@ import (
 type PublicationStatus string
 
 const (
-	PublicationPending    PublicationStatus = "pending"
-	PublicationConfirmed  PublicationStatus = "confirmed"
-	PublicationSuperseded PublicationStatus = "superseded"
-	PublicationDegraded   PublicationStatus = "degraded"
+	PublicationPending       PublicationStatus = "pending"
+	PublicationConfirmed     PublicationStatus = "confirmed"
+	PublicationSuperseded    PublicationStatus = "superseded"
+	PublicationDegraded      PublicationStatus = "degraded"
+	PublicationPendingDelete PublicationStatus = "pending_delete"
+	PublicationDeleted       PublicationStatus = "deleted"
 )
 
 var (

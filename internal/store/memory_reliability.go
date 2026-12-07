@@ -419,7 +419,7 @@ func (m *MemoryStore) ListPendingPublicationIntents(_ context.Context, limit int
 	}
 	var out []PublicationIntent
 	for _, it := range m.intents {
-		if it.Status == PublicationPending || it.Status == PublicationDegraded {
+		if it.Status == PublicationPending || it.Status == PublicationDegraded || it.Status == PublicationPendingDelete {
 			out = append(out, it)
 		}
 	}
@@ -452,11 +452,15 @@ func (m *MemoryStore) MarkPublicationIntentResult(_ context.Context, intentID st
 			own.ConfirmedSHA256 = it.BlobSHA256
 			own.PublicationStatus = PublicationConfirmed
 			own.LastError = ""
+		case PublicationDeleted:
+			own.ConfirmedGeneration = it.Generation
+			own.PublicationStatus = PublicationDeleted
+			own.LastError = ""
 		case PublicationDegraded:
 			own.PublicationStatus = PublicationDegraded
 			own.LastError = sanitizedErr
-		case PublicationPending:
-			own.PublicationStatus = PublicationPending
+		case PublicationPending, PublicationPendingDelete:
+			own.PublicationStatus = status
 			own.LastError = sanitizedErr
 		}
 		own.UpdatedAt = now

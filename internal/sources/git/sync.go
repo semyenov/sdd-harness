@@ -200,6 +200,11 @@ func Sync(
 
 	if ov != nil && len(syncedEntries) > 0 {
 		_ = openviking.PublishDirectoryOverviews(ctx, ov, syncedEntries)
+		if waiter, ok := ov.(openviking.SyncWaiter); ok {
+			waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			_, _ = waiter.WaitProcessed(waitCtx)
+			cancel()
+		}
 	}
 	_ = repo.RecordSourceSyncResult(ctx, sourceID, "")
 	return summary, nil

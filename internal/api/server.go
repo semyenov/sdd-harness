@@ -686,6 +686,9 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 			// чтобы OpenViking никогда не получал последовательные перезаписи одного и того же URI.
 			byURI := make(map[string]store.MaterialRecord, len(mats))
 			for _, m := range mats {
+				if m.Exposure != contracts.ExposureActive {
+					continue
+				}
 				prev, exists := byURI[m.VikingURI]
 				if !exists {
 					byURI[m.VikingURI] = m
@@ -728,6 +731,20 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 					URI: m.VikingURI, Title: sanitizedTitles[uri], Zone: string(m.Zone), SourceVersion: m.SourceVersion,
 				})
 				out.Body.Republished++
+			}
+			if deleter, ok := deps.OV.(openviking.Deleter); ok {
+				if owners, err := deps.Repo.ListURIOwnership(ctx); err == nil {
+					for _, own := range owners {
+						if _, active := byURI[own.VikingURI]; active {
+							continue
+						}
+						if own.PublicationStatus == store.PublicationPendingDelete || own.PublicationStatus == store.PublicationDegraded {
+							if mat, err := deps.Repo.GetMaterial(ctx, own.MaterialID); err == nil && mat.Exposure == contracts.ExposureRevoked {
+								_ = deleter.Rm(ctx, own.VikingURI, false)
+							}
+						}
+					}
+				}
 			}
 			_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
 			_ = openviking.PublishBuiltinSkills(ctx, deps.OV)
