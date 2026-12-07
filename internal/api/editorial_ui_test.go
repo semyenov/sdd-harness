@@ -1304,6 +1304,77 @@ func TestUIPopoverLogoutForMemberAndViewerAndNoFormOnAnsweredPage(t *testing.T) 
 	}
 }
 
+func TestEditorialSpecsMaintainersCompactMatrix(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Team Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Developer 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: mem, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	for _, slug := range []string{"action-pages", "tui-cli"} {
+		mat, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+			ExternalKey: "openspec/specs/" + slug + "/spec.md",
+			Zone:        contracts.ZoneConfirmed,
+			Title:       "Capability: " + slug,
+			BodyText:    "# Capability: " + slug + "\n\n### Requirement: R1\nBody.",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := mem.UpsertSpec(ctx, slug, "Capability: "+slug, mat.ID, mat.BlobSHA256); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := mem.UpsertCapabilityMaintainer(ctx, "action-pages", "dev-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	memberCookies := editorialLoginCookie(t, ts, "dev-tok")
+
+	// 1. Администратор видит бейдж на карточке action-pages, матрицу обеих capabilities, предвыбранного dev-1 и datalist.
+	codeAdmin, _, htmlAdmin := editorialGetHTML(t, ts, "/specs", adminCookies)
+	if codeAdmin != http.StatusOK {
+		t.Fatalf("GET /specs (admin) status=%d", codeAdmin)
+	}
+	for _, want := range []string{
+		`Мейнтейнер: <strong>Developer 1</strong>`,
+		`class="tg-maint-table"`,
+		`<input type="hidden" name="capability" value="action-pages">`,
+		`<input type="hidden" name="capability" value="tui-cli">`,
+		`<option value="dev-1" selected>Developer 1 (dev-1)</option>`,
+		`action="/specs/maintainers/delete"`,
+		`list="maint-capabilities-list"`,
+		`<datalist id="maint-capabilities-list">`,
+	} {
+		if !strings.Contains(htmlAdmin, want) {
+			t.Fatalf("GET /specs (admin) missing %q", want)
+		}
+	}
+
+	// 2. Не-администратор видит текущих мейнтейнеров, но не видит форм изменения/удаления.
+	codeMember, _, htmlMember := editorialGetHTML(t, ts, "/specs", memberCookies)
+	if codeMember != http.StatusOK {
+		t.Fatalf("GET /specs (member) status=%d", codeMember)
+	}
+	if !strings.Contains(htmlMember, `Мейнтейнер: <strong>Developer 1</strong>`) || !strings.Contains(htmlMember, `class="tg-maint-table"`) {
+		t.Fatalf("GET /specs (member) missing read-only maintainer display")
+	}
+	for _, forbidden := range []string{`action="/specs/maintainers"`, `action="/specs/maintainers/delete"`} {
+		if strings.Contains(htmlMember, forbidden) {
+			t.Fatalf("GET /specs (member) leaked mutation form %q", forbidden)
+		}
+	}
+}
+
 
 
 
