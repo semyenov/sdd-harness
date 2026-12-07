@@ -10,29 +10,45 @@
 <body>
   {{topNavShell "specs" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
-    <div class="tg-split">
+    <div class="tg-split" data-spec-layout="true">
       <article class="tg-main-col">
-        <div class="tg-kicker">
-          <a href="/specs" class="tg-back-link">&larr; Все спецификации</a>
-          <span class="tg-sep">·</span>
-          <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span>
-          <span class="tg-sep">·</span>
-          <span>rev {{.Revision}}</span>
-        </div>
-        <h1 class="tg-title">{{.Title}}</h1>
-        {{if .BodyHTML}}
-        <div class="tg-body">{{.BodyHTML}}</div>
-        {{else}}
-        <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
+        <header class="tg-spec-head">
+          <div class="tg-kicker">
+            <a href="/specs" class="tg-back-link">&larr; Все спецификации</a>
+            <span class="tg-sep">·</span>
+            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span>
+            <span class="tg-sep">·</span>
+            <span>rev {{.Revision}}</span>
+          </div>
+          <h1 class="tg-title">{{.Title}}</h1>
+        </header>
+
+        {{if .TOC}}
+        <details class="tg-spec-mobile-toc">
+          <summary>Оглавление ({{len .TOC}})</summary>
+          <ul class="tg-toc-mobile">
+            {{range .TOC}}
+            <li class="tg-toc-l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
+            {{end}}
+          </ul>
+        </details>
         {{end}}
-        <footer class="tg-footer">
-          <span>SHA-256 спецификации:</span>
-          <button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать SHA-256">{{.CurrentSHA256}}</button>
-        </footer>
+
+        <div class="tg-spec-body-wrap">
+          {{if .BodyHTML}}
+          <div class="tg-body">{{.BodyHTML}}</div>
+          {{else}}
+          <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
+          {{end}}
+          <footer class="tg-footer">
+            <span>SHA-256 спецификации:</span>
+            <button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать SHA-256">{{.CurrentSHA256}}</button>
+          </footer>
+        </div>
       </article>
 
       <aside class="tg-aside" aria-label="Сведения и оглавление">
-        <section class="tg-aside-card">
+        <section class="tg-aside-card tg-spec-passport">
           <h2 class="tg-aside-title">Паспорт спецификации</h2>
           <dl class="tg-kv">
             <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span></dd></div>
@@ -46,14 +62,14 @@
           <div class="tg-aside-actions">
             <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
               <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-              <button class="tg-btn" type="submit" style="width:100%;font-size:13px;padding:8px 12px">Утвердить спецификацию (/p)</button>
+              <button class="tg-btn" type="submit" style="width:100%;font-size:13px;padding:8px 12px">Открыть согласование</button>
             </form>
           </div>
           {{end}}
         </section>
 
         {{if .TOC}}
-        <nav class="tg-aside-card" aria-label="Оглавление">
+        <nav class="tg-aside-card tg-spec-desktop-toc" aria-label="Оглавление">
           <h2 class="tg-aside-title">Оглавление</h2>
           <ul class="tg-toc">
             {{range .TOC}}

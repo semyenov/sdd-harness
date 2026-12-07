@@ -260,6 +260,7 @@ type Repository interface {
 
 	AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error)
 	ListEventsSince(ctx context.Context, sinceSeq int64, limit int) ([]contracts.Event, error)
+	ListEventsBefore(ctx context.Context, beforeSeq int64, limit int) ([]contracts.Event, error)
 	SubscribeEvents(ctx context.Context) (<-chan int64, func(), error)
 
 	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error

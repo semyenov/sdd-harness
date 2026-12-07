@@ -225,6 +225,7 @@ type actionPageOptionView struct {
 	Label       string
 	Description string
 	Style       string
+	Selected    bool
 }
 
 type reviewAnnotationView struct {
@@ -254,35 +255,45 @@ type actionPageView struct {
 	VersionRef          string
 	LatestVersion       string
 	StaleVersion        bool
-	InboxPath           string
-	ThreadPath          string
-	ReviewPath          string
-	ParentSummary       string
-	ParentPath          string
-	CreatedAt           string
-	TaskLabel           string
-	BodyHTML            template.HTML
-	Mode                string
-	Options             []actionPageOptionView
-	Sources             []actionPageSourceView
-	AllowComment        bool
-	ContentSHA256       string
-	ShortSHA            string
-	Status              string
-	CSRFToken           string
-	CanRespond          bool
-	ReadOnlyReason      string
-	SelectedLabels      []string
-	ResponseActor       string
-	ResponseComment     string
-	ResponseAnnotations []reviewAnnotationView
-	ResponseTime        string
-	ResponseSHA         string
-	ClosedBy            string
-	ClosedByName        string
-	CloseReason         string
-	ClosedAt            string
-	ErrorMessage        string
+	InboxPath                     string
+	ReturnTo                      string
+	ThreadPath                    string
+	ReviewPath                    string
+	ParentSummary                 string
+	ParentPath                    string
+	CreatedAt                     string
+	TaskLabel                     string
+	BodyHTML                      template.HTML
+	Mode                          string
+	Options                       []actionPageOptionView
+	Sources                       []actionPageSourceView
+	AllowComment                  bool
+	ContentSHA256                 string
+	ShortSHA                      string
+	Status                        string
+	CSRFToken                     string
+	CanRespond                    bool
+	ReadOnlyReason                string
+	SelectedLabels                []string
+	ResponseActor                 string
+	ResponseComment               string
+	ResponseAnnotations           []reviewAnnotationView
+	ResponseTime                  string
+	ResponseSHA                   string
+	ClosedBy                      string
+	ClosedByName                  string
+	CloseReason                   string
+	ClosedAt                      string
+	ErrorMessage                  string
+	ErrorField                    string
+	IsStaleSHA                    bool
+	DraftConfirmL3                bool
+	DraftComment                  string
+	DraftAnnotationFilePath       string
+	DraftAnnotationLineRange      string
+	DraftAnnotationRequirementRef string
+	DraftAnnotationComment        string
+	DraftAnnotationsOpen          bool
 }
 
 type reviewReqDiffView struct {
@@ -391,13 +402,30 @@ type activeAgentLeaseView struct {
 	CanRelease      bool
 }
 
+type activeAgentQuickLink struct {
+	ActorName string
+	PagePath  string
+}
+
+type activeAgentsSummaryView struct {
+	TotalCount        int
+	ActiveLabel       string
+	WaitingCount      int
+	WaitingLabel      string
+	WaitingLinks      []activeAgentQuickLink
+	ConflictCount     int
+	ConflictSummaries []string
+}
+
 type inboxPageView struct {
-	Shell            navShellView
-	ActorID          string
-	ActorName        string
-	CSRFToken        string
-	ActiveAgents     []activeAgentLeaseView
-	Scope            string
+	Shell                navShellView
+	ActorID              string
+	ActorName            string
+	CSRFToken            string
+	ActiveAgents         []activeAgentLeaseView
+	ActiveAgentsSummary  activeAgentsSummaryView
+	ActiveSelectionLabel string
+	Scope                string
 	Gate             string
 	Query            string
 	HasQuery         bool
@@ -478,6 +506,7 @@ type threadMessageView struct {
 	DecisionID       string
 	BodyHTML         template.HTML
 	QuoteText        string
+	ReplyExcerpt     string
 	CreatedAt        string
 }
 
@@ -526,12 +555,13 @@ type taskOverviewItemView struct {
 }
 
 type tasksOverviewPageView struct {
-	Shell        navShellView
-	ActorID      string
-	ActorName    string
-	CSRFToken    string
-	ActiveAgents []activeAgentLeaseView
-	Items        []taskOverviewItemView
+	Shell               navShellView
+	ActorID             string
+	ActorName           string
+	CSRFToken           string
+	ActiveAgents        []activeAgentLeaseView
+	ActiveAgentsSummary activeAgentsSummaryView
+	Items               []taskOverviewItemView
 }
 
 type specOverviewItemView struct {

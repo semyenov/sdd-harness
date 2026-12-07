@@ -13,7 +13,7 @@
     <div class="tg-split">
       <article class="tg-main-col">
         <div class="tg-kicker">
-          <a href="{{.InboxPath}}" class="tg-back-link">&larr; Почта</a>
+          <a href="{{.InboxPath}}" class="tg-back-link">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Почта{{end}}</a>
           <span class="tg-sep">·</span>
           <span class="tg-status-inline {{if eq .Status "answered"}}ok{{else if eq .Status "closed"}}{{else}}warn{{end}}">
             <span class="tg-dot {{if eq .Status "answered"}}tg-dot-ok{{else if eq .Status "closed"}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
@@ -38,7 +38,7 @@
         {{if or .ThreadPath .ReviewPath .ParentPath}}
         <div class="tg-kicker" style="margin-bottom:14px">
           {{if .ThreadPath}}<a href="{{.ThreadPath}}">Тред задачи</a>{{end}}
-          {{if .ReviewPath}}<span class="tg-sep">·</span><a href="{{.ReviewPath}}">Формальное согласование (/r)</a>{{end}}
+          {{if .ReviewPath}}<span class="tg-sep">·</span><a href="{{.ReviewPath}}">Формальное согласование</a>{{end}}
           {{if .ParentPath}}<span class="tg-sep">·</span><a href="{{.ParentPath}}">В ответ на: {{.ParentSummary}}</a>{{end}}
         </div>
         {{end}}
@@ -70,7 +70,12 @@
 
         <section class="tg-section" id="decision-section">
           <h2 class="tg-section-title">{{if eq .Status "answered"}}Квитанция решения{{else if eq .Status "closed"}}Статус запроса{{else}}Ваш выбор{{end}}</h2>
-          {{if .ErrorMessage}}
+          {{if .IsStaleSHA}}
+          <div id="err-stale_sha" class="tg-banner warn" role="alert">
+            <div><strong>Снимок страницы устарел.</strong> {{.ErrorMessage}}</div>
+            <div style="margin-top:6px;font-size:13px">Актуальный статус: <strong>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</strong> · SHA-256: <code>{{.ShortSHA}}</code></div>
+          </div>
+          {{else if .ErrorMessage}}
           <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
           {{end}}
 
@@ -91,12 +96,18 @@
             </ul>
             {{end}}
             <div style="margin-top:8px;font-size:13px">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
+            {{if .ReturnTo}}
+            <div style="margin-top:10px"><a class="tg-btn secondary" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a></div>
+            {{end}}
           </div>
           {{else if eq .Status "closed"}}
           <div class="tg-banner neutral" role="status">
             <div><strong>Запрос закрыт и больше не требует ответа.</strong></div>
             {{if .CloseReason}}<div style="margin-top:6px">Причина: {{.CloseReason}}</div>{{end}}
             <div style="margin-top:8px;font-size:13px">{{if .ClosedByName}}Закрыл: {{.ClosedByName}}{{else if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
+            {{if .ReturnTo}}
+            <div style="margin-top:10px"><a class="tg-btn secondary" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a></div>
+            {{end}}
           </div>
           {{else if not .CanRespond}}
           <div class="tg-banner warn">{{.ReadOnlyReason}}</div>
@@ -104,66 +115,74 @@
           <form method="POST" action="/p/{{.ID}}/respond">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" name="page_sha256" value="{{.ContentSHA256}}">
+            {{if .ReturnTo}}<input type="hidden" name="inbox_return_to" value="{{.ReturnTo}}">{{end}}
 
             {{if .IsL3}}
             <div class="tg-banner error" role="alert">
               <strong>Эскалация уровня L3 (высокий риск).</strong>
               <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-weight:500">
-                <input type="checkbox" name="confirm_l3" value="true" required>
+                <input type="checkbox" name="confirm_l3" value="true" required{{if .DraftConfirmL3}} checked{{end}}{{if eq .ErrorField "confirm_l3"}} aria-invalid="true" aria-describedby="err-confirm_l3" autofocus{{end}}>
                 <span>Я проверил последствия и подтверждаю решение L3</span>
               </label>
+              {{if eq .ErrorField "confirm_l3"}}<div id="err-confirm_l3" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
             </div>
             {{end}}
 
             {{if eq .Mode "confirm"}}
               {{if .AllowComment}}
-              <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально)"></textarea>
-              <details class="tg-ann-box">
+              <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
+              {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
+              <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
                 <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
                 <div style="margin-top:8px">
                   <div class="tg-ann-grid">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" placeholder="Файл (например internal/api/server.go)">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" placeholder="Строки 10-20">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" placeholder="Треб. R1">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
                   </div>
-                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" placeholder="Текст замечания">
+                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                  {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
                 </div>
               </details>
               {{end}}
+              {{if eq .ErrorField "options"}}<div id="err-options" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               <div class="tg-confirm-grid">
-                {{range .Options}}
+                {{range $idx, $opt := .Options}}
                 <div class="tg-confirm-card">
                   <div>
-                    <span class="tg-option-label">{{.Label}}</span>
-                    {{if .Description}}<span class="tg-option-desc">{{.Description}}</span>{{end}}
+                    <span class="tg-option-label">{{$opt.Label}}</span>
+                    {{if $opt.Description}}<span class="tg-option-desc">{{$opt.Description}}</span>{{end}}
                   </div>
-                  <button class="tg-btn {{.Style}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+                  <button class="tg-btn {{$opt.Style}}" type="submit" name="option_id" value="{{$opt.ID}}"{{if and (eq $.ErrorField "options") (eq $idx 0)}} aria-invalid="true" aria-describedby="err-options" autofocus{{end}}>{{$opt.Label}}</button>
                 </div>
                 {{end}}
               </div>
             {{else}}
-              <div class="tg-options">
-                {{range .Options}}
+              <div class="tg-options"{{if eq .ErrorField "options"}} aria-invalid="true" aria-describedby="err-options"{{end}}>
+                {{range $idx, $opt := .Options}}
                 <label class="tg-option">
-                  <input type="{{if eq $.Mode "multi"}}checkbox{{else}}radio{{end}}" name="option_id" value="{{.ID}}"{{if eq $.Mode "single"}} required{{end}}>
+                  <input type="{{if eq $.Mode "multi"}}checkbox{{else}}radio{{end}}" name="option_id" value="{{$opt.ID}}"{{if eq $.Mode "single"}} required{{end}}{{if $opt.Selected}} checked{{end}}{{if and (eq $.ErrorField "options") (eq $idx 0)}} aria-invalid="true" aria-describedby="err-options" autofocus{{end}}>
                   <span>
-                    <span class="tg-option-label">{{.Label}}</span>
-                    {{if .Description}}<span class="tg-option-desc">{{.Description}}</span>{{end}}
+                    <span class="tg-option-label">{{$opt.Label}}</span>
+                    {{if $opt.Description}}<span class="tg-option-desc">{{$opt.Description}}</span>{{end}}
                   </span>
                 </label>
                 {{end}}
               </div>
+              {{if eq .ErrorField "options"}}<div id="err-options" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               {{if .AllowComment}}
-              <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально, Ctrl+Enter для отправки)"></textarea>
-              <details class="tg-ann-box">
+              <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально, Ctrl+Enter для отправки)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
+              {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
+              <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
                 <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
                 <div style="margin-top:8px">
                   <div class="tg-ann-grid">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" placeholder="Файл (например internal/api/server.go)">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" placeholder="Строки 10-20">
-                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" placeholder="Треб. R1">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                    <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
                   </div>
-                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" placeholder="Текст замечания">
+                  <input class="tg-input" style="margin:0" type="text" name="annotation_comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                  {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
                 </div>
               </details>
               {{end}}
@@ -196,8 +215,9 @@
             {{else}}
             <a class="tg-aside-link" href="#decision-section"><span>К итогам решения</span><span>&darr;</span></a>
             {{end}}
+            {{if .ReturnTo}}<a class="tg-aside-link" href="{{.ReturnTo}}"><span>Вернуться к выборке</span><span>&larr;</span></a>{{end}}
             {{if .ThreadPath}}<a class="tg-aside-link" href="{{.ThreadPath}}"><span>Тред задачи</span><span>&rarr;</span></a>{{end}}
-            {{if .ReviewPath}}<a class="tg-aside-link" href="{{.ReviewPath}}"><span>Согласование /r</span><span>&rarr;</span></a>{{end}}
+            {{if .ReviewPath}}<a class="tg-aside-link" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
           </div>
         </section>
 

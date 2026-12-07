@@ -607,6 +607,26 @@ func (m *MemoryStore) ListEventsSince(_ context.Context, sinceSeq int64, limit i
 	return out, nil
 }
 
+func (m *MemoryStore) ListEventsBefore(_ context.Context, beforeSeq int64, limit int) ([]contracts.Event, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	out := make([]contracts.Event, 0)
+	for i := len(m.events) - 1; i >= 0; i-- {
+		ev := m.events[i]
+		if beforeSeq > 0 && ev.Seq >= beforeSeq {
+			continue
+		}
+		out = append(out, ev)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (m *MemoryStore) SubscribeEvents(_ context.Context) (<-chan int64, func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

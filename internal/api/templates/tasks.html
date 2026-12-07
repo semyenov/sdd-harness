@@ -22,38 +22,54 @@
 
     {{if .ActiveAgents}}
     <section class="tg-agents-strip" aria-label="Активные агенты">
-      <div class="tg-agents-head">
-        <h2 class="tg-section-title" style="margin:0">Активные агенты</h2>
-        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span>{{len .ActiveAgents}} в работе</span>
+      <div class="tg-agents-bar">
+        <div class="tg-agents-summary">
+          <span class="tg-dot {{if .ActiveAgentsSummary.WaitingCount}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
+          <strong>Активные агенты:</strong>
+          <span>{{.ActiveAgentsSummary.ActiveLabel}}</span>
+          {{if .ActiveAgentsSummary.WaitingLabel}}
+          <span class="tg-sep">·</span>
+          <span class="tg-status-inline warn">{{.ActiveAgentsSummary.WaitingLabel}}</span>
+          {{end}}
+          {{range .ActiveAgentsSummary.WaitingLinks}}
+          <a class="tg-agent-quick-link" href="{{.PagePath}}">Ответить {{.ActorName}} &rarr;</a>
+          {{end}}
+          {{range .ActiveAgentsSummary.ConflictSummaries}}
+          <span class="tg-pill tg-pill-warn">Конфликт: {{.}}</span>
+          {{end}}
+        </div>
       </div>
-      <ul class="tg-agents-list">
-        {{range .ActiveAgents}}
-        <li class="tg-agent-row">
-          <div class="tg-agent-info">
-            <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
-            <strong>{{.ActorName}}</strong>
-            <span class="tg-pill">{{.AgentBadge}}</span>
-            <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
-            <span>phase={{.Phase}}</span>
-            <code>{{.WorktreeKey}}</code>
-            <span style="color:var(--muted)">heartbeat {{.HeartbeatAt}}</span>
-            {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
-          </div>
-          <div class="tg-agent-actions">
-            {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}"><strong>Ответить (/p) &rarr;</strong></a>{{end}}
-            {{if .TaskPath}}<a href="{{.TaskPath}}">Тред (/t)</a>{{end}}
-            {{if .CanRelease}}
-            <form method="POST" action="/leases/release" style="margin:0;display:inline">
-              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <input type="hidden" name="worktree_key" value="{{.WorktreeKey}}">
-              <input type="hidden" name="return_to" value="/tasks">
-              <button class="tg-btn secondary" type="submit" style="padding:4px 10px;font-size:12px">Освободить</button>
-            </form>
-            {{end}}
-          </div>
-        </li>
-        {{end}}
-      </ul>
+      <details class="tg-agents-details">
+        <summary>Подробнее о worktree и сессиях ({{len .ActiveAgents}})</summary>
+        <ul class="tg-agents-list">
+          {{range .ActiveAgents}}
+          <li class="tg-agent-row">
+            <div class="tg-agent-info">
+              <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
+              <strong>{{.ActorName}}</strong>
+              <span class="tg-pill">{{.AgentBadge}}</span>
+              <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
+              <span>phase={{.Phase}}</span>
+              <code>{{.WorktreeKey}}</code>
+              <span style="color:var(--muted)">heartbeat {{.HeartbeatAt}}</span>
+              {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
+            </div>
+            <div class="tg-agent-actions">
+              {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}"><strong>Ответить &rarr;</strong></a>{{end}}
+              {{if .TaskPath}}<a href="{{.TaskPath}}">Тред задачи</a>{{end}}
+              {{if .CanRelease}}
+              <form method="POST" action="/leases/release" style="margin:0;display:inline">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="worktree_key" value="{{.WorktreeKey}}">
+                <input type="hidden" name="return_to" value="/tasks">
+                <button class="tg-btn secondary" type="submit" style="padding:4px 10px;font-size:12px">Освободить</button>
+              </form>
+              {{end}}
+            </div>
+          </li>
+          {{end}}
+        </ul>
+      </details>
     </section>
     {{end}}
 
@@ -93,8 +109,8 @@
           </div>
           <div class="tg-card-footer-right">
             <a href="{{.ArchivePath}}">Вся лента</a>
-            {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Согласование (/r)</strong></a>{{end}}
-            <a href="{{.ThreadPath}}">Тред (/t) &rarr;</a>
+            {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Согласование</strong></a>{{end}}
+            <a href="{{.ThreadPath}}">Тред задачи &rarr;</a>
           </div>
         </div>
       </li>
