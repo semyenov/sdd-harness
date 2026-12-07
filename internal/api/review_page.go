@@ -60,7 +60,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		title = task.TicketKey + " · " + title
 	}
 	view := reviewPageView{
-		Shell:       buildNavShell(req.Context(), deps.Repo, res.Actor),
+		Shell:       buildNavShellForAuth(req.Context(), deps.Repo, res),
 		TaskID:      id,
 		Snapshot:    snapshot,
 		Title:       title,

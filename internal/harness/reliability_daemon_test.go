@@ -116,9 +116,9 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 		Event:      hookwire.EventPreTool,
 		SessionID:  "sess-marker",
 		CWD:        workDir,
-		ToolName:   "read_file",
+		ToolName:   "write_file",
 		ToolCallID: "call-1",
-		ToolArgs:   map[string]any{"path": filepath.Join(workDir, "a.go")},
+		ToolArgs:   map[string]any{"path": filepath.Join(workDir, "a.go"), "content": "package a\n"},
 	})
 	if preResp.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected pre_tool allow, got %+v", preResp)
@@ -149,7 +149,8 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 		t.Fatal(err)
 	}
 	unblockedResp := restartedEng.Handle(context.Background(), hookwire.Request{
-		Agent: hookwire.AgentAgy, Event: hookwire.EventPreTool, SessionID: "sess-marker", CWD: workDir, ToolName: "read_file", ToolCallID: "call-2",
+		Agent: hookwire.AgentAgy, Event: hookwire.EventPreTool, SessionID: "sess-marker", CWD: workDir, ToolName: "write_file", ToolCallID: "call-2",
+		ToolArgs: map[string]any{"path": filepath.Join(workDir, "a.go"), "content": "package a\n"},
 	})
 	if unblockedResp.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected reconciled session to allow, got %+v", unblockedResp)
@@ -164,7 +165,7 @@ func TestPrePostActionMarkersCrashFailClosedAndAdapterFormatting(t *testing.T) {
 	defer func() { _ = os.Chmod(eventsDir, 0o700) }()
 
 	postResp := restartedEng.Handle(context.Background(), hookwire.Request{
-		Agent: hookwire.AgentCodex, Event: hookwire.EventPostTool, SessionID: "sess-marker", CWD: workDir, ToolName: "read_file", ToolCallID: "call-2",
+		Agent: hookwire.AgentCodex, Event: hookwire.EventPostTool, SessionID: "sess-marker", CWD: workDir, ToolName: "write_file", ToolCallID: "call-2",
 	})
 	if postResp.Decision != hookwire.DecisionAuditUnavailable || !strings.Contains(postResp.Reason, "not undone") {
 		t.Fatalf("expected distinct post-action audit_unavailable without claiming undo, got %+v", postResp)
@@ -309,14 +310,14 @@ func TestParallelToolCallsWithoutCallIDResolveAllMarkersAndLiveReconcile(t *test
 		Phase:        contracts.PhaseSpec,
 	})
 
-	// 3 параллельных pre_tool без ToolCallID (как в pi-go).
+	// 3 параллельных мутирующих pre_tool без ToolCallID (как в pi-go).
 	for i := 0; i < 3; i++ {
 		resp := eng.Handle(ctx, hookwire.Request{
 			Agent:    hookwire.AgentPiGo,
 			Event:    hookwire.EventPreTool,
 			CWD:      worktree,
-			ToolName: "bash",
-			ToolArgs: map[string]any{"command": "echo ok"},
+			ToolName: "write_file",
+			ToolArgs: map[string]any{"path": filepath.Join(worktree, "openspec", "changes", "demo", "notes.md"), "content": "note"},
 		})
 		if resp.Decision != hookwire.DecisionAllow {
 			t.Fatalf("pre_tool %d denied: %+v", i, resp)
@@ -333,7 +334,7 @@ func TestParallelToolCallsWithoutCallIDResolveAllMarkersAndLiveReconcile(t *test
 			Agent:    hookwire.AgentPiGo,
 			Event:    hookwire.EventPostTool,
 			CWD:      worktree,
-			ToolName: "bash",
+			ToolName: "write_file",
 		})
 		if resp.Decision != hookwire.DecisionAllow {
 			t.Fatalf("post_tool %d failed: %+v", i, resp)
@@ -425,15 +426,15 @@ func TestSubagentOrchestrationSkipsMarkerAndRestartRecoversPostTool(t *testing.T
 		t.Fatalf("expected 0 unresolved markers for subagent, got %d (err=%v)", len(markers), err)
 	}
 
-	// 2. Ин-флайт run_command записывает маркер, переживает перезапуск harnessd, блокирует PreToolUse до PostToolUse,
+	// 2. Ин-флайт мутирующий write_file записывает маркер, переживает перезапуск harnessd, блокирует PreToolUse до PostToolUse,
 	//    а затем закрывается и снимает стартовую блокировку при поступлении PostToolUse.
 	preCmd := eng.Handle(ctx, hookwire.Request{
 		Agent:      hookwire.AgentAgy,
 		Event:      hookwire.EventPreTool,
 		CWD:        worktree,
-		ToolName:   "run_command",
+		ToolName:   "write_file",
 		ToolCallID: "call-42",
-		ToolArgs:   map[string]any{"command": "git status"},
+		ToolArgs:   map[string]any{"path": filepath.Join(worktree, "openspec", "changes", "demo", "notes.md"), "content": "note"},
 	})
 	if preCmd.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected run_command allow, got %+v", preCmd)
@@ -472,7 +473,7 @@ func TestSubagentOrchestrationSkipsMarkerAndRestartRecoversPostTool(t *testing.T
 		Agent:      hookwire.AgentAgy,
 		Event:      hookwire.EventPostTool,
 		CWD:        worktree,
-		ToolName:   "run_command",
+		ToolName:   "write_file",
 		ToolCallID: "call-42",
 	})
 	if postCmd.Decision != hookwire.DecisionAllow {

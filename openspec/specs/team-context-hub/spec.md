@@ -420,3 +420,54 @@ The system SHALL extend `task_messages` with kinds `consult` and `draft_answer` 
 - **GIVEN** для возможности `action-pages` назначен мейнтейнер `dev-2`, а агент отправляет `POST /api/v1/tasks/{id}/messages` с `kind=draft_answer` и `capability=action-pages`
 - **WHEN** сообщение проходит fail-closed проверку секретов и сохраняется
 - **THEN** система создает `L2` ActionPage (`kind=signoff`, `recipient_actor_id=dev-2`), связывает `task_messages.action_page_id` с этой страницей, возвращает `action_page_id` и `action_page_url`, а попытка агента ответить на страницу отклоняется со статусом `403 Forbidden`
+
+<<<<<<< HEAD
+
+### Requirement: Типизированный адаптер OpenViking поверх официального Go SDK с отказоустойчивостью
+When `control-plane` communicates with OpenViking, `internal/openviking` SHALL wrap `github.com/volcengine/OpenViking/sdk/go` behind narrow domain interfaces (`Publisher`, `Searcher`, `SkillPublisher`, `TieredReader`, `Deleter`, `RelationManager`, `Browser`, `SyncWaiter`) without leaking SDK types into other packages or adding dependencies to `cmd/harness-hook`, SHALL propagate request-scoped `RequestID` via `WithOptions`, SHALL enforce per-operation timeouts, `409 path_busy` exponential backoff with jitter, idempotent `404` handling on `Rm`, a fast-fail circuit breaker for read operations, and fail-closed `viking://resources/` URI validation on all mutating calls.
+
+#### Scenario: Повторные попытки при 409 path_busy и идемпотентное удаление Rm
+- **GIVEN** OpenViking возвращает `409 Conflict` (`path_busy`) на первые две попытки `PutResource` или `Rm`, а при повторном `Rm` возвращает `404 Not Found`
+- **WHEN** `control-plane` вызывает `PutResource` и `Rm` для валидного URI под `viking://resources/`
+- **THEN** клиент повторяет запрос с экспоненциальной задержкой и jitter до успеха, `Rm` трактует `404 Not Found` как успешное идемпотентное удаление (`nil`), а тексты ошибок не содержат сырого тела документа или `APIKey`.
+
+#### Scenario: Fast-fail circuit breaker при деградации OpenViking
+- **GIVEN** OpenViking недоступен или превышает таймаут чтения подряд заданное число раз
+- **WHEN** вызываются read-методы `Find`, `Abstract` или `Overview`
+- **THEN** circuit breaker немедленно возвращает `ErrUnavailable` без ожидания сетевого таймаута до истечения окна cooldown, а после восстановления `Health`/read снова замыкает цепь.
+
+#### Scenario: Fail-closed блокировка URI за пределами viking://resources/ и сквозной RequestID
+- **GIVEN** вызов `PutResource`, `Rm`, `Link` или `Unlink` с URI вне `viking://resources/` (либо с path traversal `..` или корнем `viking://resources/` для `Rm`), а также валидный вызов с `WithRequestID(ctx, "req-123")`
+- **WHEN** адаптер обрабатывает вызовы
+- **THEN** невалидный URI отклоняется до сетевого вызова с `ErrInvalidURI`, а валидный вызов передает `X-Request-ID: req-123` через `WithOptions` без мутации базового клиента.
+=======
+
+### Requirement: Автоматическое закрытие открытых ActionPage при завершении задачи
+When `PATCH /api/v1/tasks/{id}` transitions a task to status `done` or `archived`, `control-plane` SHALL automatically close all remaining `open` `ActionPage` records associated with that `task_id` (leaving already `answered` or `closed` pages and pages of other tasks untouched), recording `action_page.closed` audit events and `action_page.closed` SSE events honoring audience visibility.
+
+#### Scenario: Перевод задачи в `done` закрывает только ее открытые ActionPage
+- **GIVEN** у задачи `T1` есть одна открытая (`open`) и одна отвеченная (`answered`) `ActionPage`, а у задачи `T2` есть одна открытая `ActionPage`
+- **WHEN** авторизованный участник переводит `T1` в статус `done` через `PATCH /api/v1/tasks/{T1}`
+- **THEN** открытая страница `T1` переводится в статус `closed` с причиной завершения задачи, отвеченная страница `T1` остается `answered`, а открытая страница `T2` остается `open`
+>>>>>>> main
+
+### Requirement: Надежное удаление отозванных проекций из OpenViking и актуализация обзоров
+When `RevokeMaterial` marks a material as `revoked` in PostgreSQL, `control-plane` SHALL atomically record a deletion intent, SHALL NOT roll back the PostgreSQL revocation if OpenViking is unavailable, and `ReconcileAuthoritativeProjections` SHALL delete the corresponding `viking://resources/` projection via `openviking.Deleter.Rm`, rebuild parent directory `.abstract.md`/`.overview.md` overviews, and prevent `republish_openviking` from re-publishing revoked materials.
+
+#### Scenario: Отзыв материала удаляет проекцию в OpenViking и обновляет обзор каталога
+- **GIVEN** активный материал в зоне `confirmed`, опубликованный в `viking://resources/git/repo/doc.md`
+- **WHEN** вызывается `RevokeMaterial` и выполняется `ReconcileAuthoritativeProjections`
+- **THEN** материал немедленно скрывается в PostgreSQL, `Deleter.Rm` удаляет `viking://resources/git/repo/doc.md`, родительские `.abstract.md`/`.overview.md` пересобираются без этого документа, а повторный `republish_openviking` не восстанавливает его.
+
+#### Scenario: Сходимость удаления после временной недоступности OpenViking
+- **GIVEN** OpenViking временно недоступен во время `RevokeMaterial`
+- **WHEN** `RevokeMaterial` завершается, а затем OpenViking восстанавливается и запускается `ReconcilePublicationsWorker`
+- **THEN** отзыв остается зафиксированным в PostgreSQL, намерение удаления сначала помечается `degraded`, а после восстановления OpenViking ресурс удаляется через `Rm` и намерение переходит в `published`/`deleted`.
+
+### Requirement: Фоновая синхронизация индексации через WaitProcessed и обзоры Confluence
+When a background sync worker (`gitsource.Sync`, `confluence.Sync`, or `ReconcilePublicationsWorker`) publishes one or more resources to OpenViking, the worker SHALL publish directory overviews (including for Confluence) and SHALL invoke `openviking.SyncWaiter.WaitProcessed` with a bounded timeout (`<= 30s`) strictly off synchronous HTTP request paths.
+
+#### Scenario: Фоновый батч вызывает WaitProcessed без блокировки HTTP и без отката Postgres
+- **GIVEN** фоновая синхронизация Git или Confluence опубликовала обновленные ресурсы, а `SyncWaiter.WaitProcessed` возвращает `ErrorCount > 0`
+- **WHEN** воркер завершает пакетную синхронизацию
+- **THEN** `PublishDirectoryOverviews` и `WaitProcessed` вызываются один раз в конце батча, ошибка логируется санитизированно без сырого содержимого, а зафиксированные в PostgreSQL материалы сохраняются.

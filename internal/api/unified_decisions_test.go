@@ -504,6 +504,64 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 		BodyText:    "# Evolving Spec\n\nRev 2 updated.",
 	})
 	_, _, _ = repo.UpsertSpec(ctx, "evolving", "Evolving Spec", mat2.ID, mat2.BlobSHA256)
+
+	// Проверка UX устаревшей открытой страницы spec_approve до ее автозакрытия:
+	// 1) GET /p/{id} показывает StaleVersion-баннер и прямую ссылку на /s/evolving.
+	staleGetReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/"+spPage1.ID, nil)
+	staleGetReq.AddCookie(adminCookie)
+	staleGetResp, err := http.DefaultClient.Do(staleGetReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleGetBody, _ := io.ReadAll(staleGetResp.Body)
+	staleGetResp.Body.Close()
+	if staleGetResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on stale spec_approve GET, got %d", staleGetResp.StatusCode)
+	}
+	if !strings.Contains(string(staleGetBody), "rev 1") || !strings.Contains(string(staleGetBody), "rev 2") || !strings.Contains(string(staleGetBody), "/s/evolving") {
+		t.Fatalf("expected stale spec_approve GET to show rev 1/rev 2 notice and /s/evolving link")
+	}
+
+	// 2) HTML POST /p/{id}/respond возвращает русскоязычное сообщение и ссылку /s/evolving без сырого "spec revision or sha256 mismatch".
+	staleForm := url.Values{
+		"_csrf":       {adminCSRF},
+		"page_sha256": {spPage1.ContentSHA256},
+		"option_id":   {"approve"},
+	}
+	staleHTMLReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+spPage1.ID+"/respond", strings.NewReader(staleForm.Encode()))
+	staleHTMLReq.AddCookie(adminCookie)
+	staleHTMLReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	staleHTMLResp, err := http.DefaultClient.Do(staleHTMLReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleHTMLBody, _ := io.ReadAll(staleHTMLResp.Body)
+	staleHTMLResp.Body.Close()
+	if staleHTMLResp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 on stale spec_approve HTML POST, got %d", staleHTMLResp.StatusCode)
+	}
+	if strings.Contains(string(staleHTMLBody), "spec revision or sha256 mismatch") {
+		t.Fatalf("expected localized Russian error in HTML response, got raw English error")
+	}
+	if !strings.Contains(string(staleHTMLBody), "Спецификация обновилась") || !strings.Contains(string(staleHTMLBody), "/s/evolving") {
+		t.Fatalf("expected Russian stale-spec error and /s/evolving link in HTML response")
+	}
+
+	// 3) JSON POST /p/{id}/respond сохраняет 409 Conflict и "spec revision or sha256 mismatch".
+	staleJSONReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+spPage1.ID+"/respond", strings.NewReader(staleForm.Encode()))
+	staleJSONReq.AddCookie(adminCookie)
+	staleJSONReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	staleJSONReq.Header.Set("Accept", "application/json")
+	staleJSONResp, err := http.DefaultClient.Do(staleJSONReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleJSONBody, _ := io.ReadAll(staleJSONResp.Body)
+	staleJSONResp.Body.Close()
+	if staleJSONResp.StatusCode != http.StatusConflict || !strings.Contains(string(staleJSONBody), "spec revision or sha256 mismatch") {
+		t.Fatalf("expected JSON 409 with spec revision or sha256 mismatch, got %d: %s", staleJSONResp.StatusCode, string(staleJSONBody))
+	}
+
 	spPage2 := openSpec()
 	if spPage2.ID == spPage1.ID || spPage2.TargetRevision != 2 {
 		t.Fatalf("expected new decision page for rev 2, p1=%s p2=%+v", spPage1.ID, spPage2)

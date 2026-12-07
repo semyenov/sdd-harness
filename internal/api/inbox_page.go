@@ -96,6 +96,10 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 
+	clearSearchURL := buildInboxURL(scope, gate, filterTaskID, "")
+	clearTaskURL := buildInboxURL(scope, gate, "", query)
+	currentURL := buildInboxURL(scope, gate, filterTaskID, query)
+
 	actorNames := loadActorNames(req.Context(), deps.Repo)
 	openVisiblePages, _ := deps.Repo.ListActionPages(req.Context(), store.ActionPageFilter{
 		Status:        store.ActionPageStatusOpen,
@@ -105,6 +109,12 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		Limit:         200,
 	})
 	activeAgents, _ := buildActiveAgentLeaseViews(req.Context(), deps.Repo, res, actorNames, openVisiblePages)
+	for i := range activeAgents {
+		if activeAgents[i].WaitingPagePath != "" {
+			activeAgents[i].WaitingPagePath = appendInboxReturnTo(activeAgents[i].WaitingPagePath, currentURL)
+		}
+	}
+	activeAgentsSummary := summarizeActiveAgents(activeAgents, currentURL)
 	csrfToken := ""
 	if res.Session != nil {
 		csrfToken = res.Session.CSRFToken
@@ -190,6 +200,10 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				isClosed = true
 			}
 		}
+		itemURLPath := it.URLPath
+		if it.ItemType == "action_page" {
+			itemURLPath = appendInboxReturnTo(itemURLPath, currentURL)
+		}
 		refLabel := formatRefVersionLabel(it.RequirementRef, it.VersionRef)
 		viewItems = append(viewItems, inboxItemView{
 			ID:               it.ID,
@@ -208,7 +222,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			TaskLabel:        it.TaskLabel,
 			Title:            it.Title,
 			Subtitle:         it.Subtitle,
-			URLPath:          it.URLPath,
+			URLPath:          itemURLPath,
 			AuthorActorID:    it.AuthorActorID,
 			AuthorName:       resolveActorName(actorNames, it.AuthorActorID),
 			AuthorBadge:      formatExecutorBadge(it.AuthorKind, it.AuthorAgent),
@@ -228,9 +242,6 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
-	clearSearchURL := buildInboxURL(scope, gate, filterTaskID, "")
-	clearTaskURL := buildInboxURL(scope, gate, "", query)
-	currentURL := buildInboxURL(scope, gate, filterTaskID, query)
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildInboxEmptyState(scope, filterTaskLabel, invalidTaskFilter, query, clearSearchURL, clearTaskURL)
 	var shellOpts []navShellOpts
 	if scope == "mine" && gate == "" && rawFilterTaskID == "" && query == "" {
@@ -242,12 +253,14 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		nonL0Gate = ""
 	}
 	view := inboxPageView{
-		Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
-		ActorID:          res.Actor.ID,
-		ActorName:        actorName,
-		CSRFToken:        csrfToken,
-		ActiveAgents:     activeAgents,
-		Scope:            scope,
+		Shell:                buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
+		ActorID:              res.Actor.ID,
+		ActorName:            actorName,
+		CSRFToken:            csrfToken,
+		ActiveAgents:         activeAgents,
+		ActiveAgentsSummary:  activeAgentsSummary,
+		ActiveSelectionLabel: buildInboxSelectionLabel(scope, gate, filterTaskLabel, query),
+		Scope:                scope,
 		Gate:             gate,
 		Query:            query,
 		HasQuery:         query != "",
@@ -273,6 +286,27 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return inboxPageTmpl.Execute(buf, view)
 	})
+}
+
+func buildInboxSelectionLabel(scope, gate, taskLabel, query string) string {
+	scopeName := "Для меня"
+	switch scope {
+	case "waiting":
+		scopeName = "Жду ответа"
+	case "all":
+		scopeName = "Вся почта"
+	}
+	parts := []string{scopeName}
+	if gate != "" {
+		parts = append(parts, gate)
+	}
+	if taskLabel != "" {
+		parts = append(parts, taskLabel)
+	}
+	if query != "" {
+		parts = append(parts, `поиск "`+truncateSnippet(query, 32)+`"`)
+	}
+	return strings.Join(parts, " / ")
 }
 
 func buildInboxURL(scope, gate, taskID, query string) string {
@@ -800,6 +834,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			return threadPageView{}, http.StatusInternalServerError, rErr
 		}
 		quote := buildQuoteSnippet(m.BodyMarkdown)
+		excerpt := truncateSnippet(stripMarkdownSnippetNoise(m.BodyMarkdown), 120)
 		msgViews = append(msgViews, threadMessageView{
 			ID:               m.ID,
 			ShortID:          shortSHA(m.ID),
@@ -823,6 +858,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			DecisionID:       m.DecisionID,
 			BodyHTML:         bodyHTML,
 			QuoteText:        quote,
+			ReplyExcerpt:     excerpt,
 			CreatedAt:        m.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
@@ -883,12 +919,68 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	if hasRestricted {
 		visLabel = "Есть приватные записи"
 	}
-	var actor *store.Actor
-	if res != nil {
-		actor = res.Actor
+	var taskContextItems []taskContextItemView
+	if task.SpecSlug != "" {
+		if sp, sErr := deps.Repo.GetSpecBySlug(ctx, task.SpecSlug); sErr == nil && sp != nil {
+			l0 := strings.TrimSpace(sp.AbstractL0)
+			if l0 == "" {
+				l0, _ = store.ExtractDeterministicTiers(sp.Title, sp.BodyText, nil)
+			}
+			taskContextItems = append(taskContextItems, taskContextItemView{
+				Title:      firstNonEmpty(sp.Title, sp.Slug),
+				VikingURI:  "viking://resources/specs/" + sp.Slug + "/spec.md",
+				ShortSHA:   shortSHA(sp.CurrentSHA256),
+				FullSHA:    sp.CurrentSHA256,
+				AbstractL0: l0,
+				URLPath:    "/s/" + url.PathEscape(sp.Slug),
+			})
+		}
+	}
+	if pins, pErr := deps.Repo.TaskPins(ctx, task.ID); pErr == nil {
+		for _, pin := range pins {
+			l0, _ := store.ExtractDeterministicTiers(pin.Title, pin.Body, nil)
+			taskContextItems = append(taskContextItems, taskContextItemView{
+				Title:      firstNonEmpty(pin.Title, pin.ID),
+				VikingURI:  pin.ID,
+				ShortSHA:   shortSHA(pin.SHA),
+				FullSHA:    pin.SHA,
+				AbstractL0: l0,
+			})
+		}
+	}
+	if len(task.PinnedURIs) > 0 {
+		if activeMats, mErr := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam}); mErr == nil {
+			byURI := make(map[string]store.MaterialRecord, len(activeMats))
+			for _, am := range activeMats {
+				byURI[am.VikingURI] = am
+			}
+			seenURI := make(map[string]bool, len(taskContextItems))
+			for _, it := range taskContextItems {
+				seenURI[it.VikingURI] = true
+			}
+			for _, pu := range task.PinnedURIs {
+				if seenURI[pu] {
+					continue
+				}
+				if m, ok := byURI[pu]; ok {
+					seenURI[pu] = true
+					l0 := strings.TrimSpace(m.AbstractL0)
+					if l0 == "" {
+						l0, _ = store.ExtractDeterministicTiers(m.Title, m.BodyText, m.TOC)
+					}
+					taskContextItems = append(taskContextItems, taskContextItemView{
+						Title:      firstNonEmpty(m.Title, m.VikingURI),
+						VikingURI:  m.VikingURI,
+						ShortSHA:   shortSHA(m.BlobSHA256),
+						FullSHA:    m.BlobSHA256,
+						AbstractL0: l0,
+					})
+				}
+			}
+		}
 	}
 	return threadPageView{
-		Shell:               buildNavShell(ctx, deps.Repo, actor),
+		Shell:               buildNavShellForAuth(ctx, deps.Repo, res),
 		TOC:                 threadTOC,
 		TaskID:              task.ID,
 		TaskLabel:           taskDisplayLabel(task),
@@ -908,6 +1000,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		CanReply:            canReply,
 		CSRFToken:           csrfToken,
 		ErrorMessage:        errMsg,
+		TaskContextItems:    taskContextItems,
 	}, http.StatusOK, nil
 }
 
@@ -1124,12 +1217,13 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
-			ActorID:      res.Actor.ID,
-			ActorName:    actorName,
-			CSRFToken:    csrfToken,
-			ActiveAgents: activeAgents,
-			Items:        items,
+			Shell:               buildNavShellForAuth(req.Context(), deps.Repo, res),
+			ActorID:             res.Actor.ID,
+			ActorName:           actorName,
+			CSRFToken:           csrfToken,
+			ActiveAgents:        activeAgents,
+			ActiveAgentsSummary: summarizeActiveAgents(activeAgents, ""),
+			Items:               items,
 		})
 	})
 }
@@ -1152,50 +1246,83 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return specs[i].Slug < specs[j].Slug
 	})
 	actorNames := loadActorNames(req.Context(), deps.Repo)
+	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
+	maintRows := make([]maintainerRowView, 0, len(maintRecs))
+	maintByCap := make(map[string]maintainerRowView, len(maintRecs))
+	for _, rec := range maintRecs {
+		row := maintainerRowView{
+			Capability:      rec.Capability,
+			Assigned:        true,
+			ReviewerActorID: rec.ReviewerActorID,
+			ReviewerName:    displayActorName(actorNames, rec.ReviewerActorID),
+			UpdatedAt:       rec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		}
+		maintRows = append(maintRows, row)
+		maintByCap[rec.Capability] = row
+	}
+	activeMats, _ := deps.Repo.ListActiveMaterials(req.Context(), []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
+	activeMatByID := make(map[string]store.MaterialRecord, len(activeMats))
+	for _, am := range activeMats {
+		activeMatByID[am.ID] = am
+	}
 	items := make([]specOverviewItemView, 0, len(specs))
+	capRowMap := make(map[string]maintainerRowView, len(specs)+len(maintRows))
+	for capName, row := range maintByCap {
+		capRowMap[capName] = row
+	}
 	for _, s := range specs {
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
 			title = s.Slug
 		}
 		bodyText := s.BodyText
-		if strings.TrimSpace(bodyText) == "" && strings.TrimSpace(s.SourceMaterialID) != "" {
-			if mat, mErr := deps.Repo.GetMaterial(req.Context(), s.SourceMaterialID); mErr == nil && mat != nil &&
-				mat.Exposure == contracts.ExposureActive &&
-				(mat.Zone == contracts.ZoneConfirmed || mat.Zone == contracts.ZoneTeam) {
-				bodyText = mat.BodyText
+		cachedL0 := strings.TrimSpace(s.AbstractL0)
+		if strings.TrimSpace(s.SourceMaterialID) != "" {
+			if mat, ok := activeMatByID[s.SourceMaterialID]; ok {
+				if strings.TrimSpace(bodyText) == "" {
+					bodyText = mat.BodyText
+				}
+				if cachedL0 == "" {
+					cachedL0 = strings.TrimSpace(mat.AbstractL0)
+				}
 			}
 		}
 		excerpt, reqCount, scenarioCount := extractSpecSummary(bodyText, title)
+		if excerpt == "" && cachedL0 != "" {
+			excerpt = cachedL0
+		}
 		approvedBy := resolveActorName(actorNames, s.ApprovedBy)
 		if approvedBy == "" {
 			approvedBy = s.ApprovedBy
 		}
+		maint := maintByCap[s.Slug]
+		if _, ok := capRowMap[s.Slug]; !ok {
+			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}
+		}
 		items = append(items, specOverviewItemView{
-			Slug:             s.Slug,
-			Title:            title,
-			Excerpt:          excerpt,
-			RequirementCount: reqCount,
-			ScenarioCount:    scenarioCount,
-			Status:           string(s.Status),
-			Revision:         s.Revision,
-			FullSHA:          s.CurrentSHA256,
-			ShortSHA:         shortSHA(s.CurrentSHA256),
-			ApprovedBy:       approvedBy,
-			URLPath:          "/s/" + url.PathEscape(s.Slug),
-			UpdatedAt:        s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			Slug:              s.Slug,
+			Title:             title,
+			Excerpt:           excerpt,
+			RequirementCount:  reqCount,
+			ScenarioCount:     scenarioCount,
+			Status:            string(s.Status),
+			Revision:          s.Revision,
+			FullSHA:           s.CurrentSHA256,
+			ShortSHA:          shortSHA(s.CurrentSHA256),
+			ApprovedBy:        approvedBy,
+			MaintainerActorID: maint.ReviewerActorID,
+			MaintainerName:    maint.ReviewerName,
+			URLPath:           "/s/" + url.PathEscape(s.Slug),
+			UpdatedAt:         s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
-	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
-	maintRows := make([]maintainerRowView, 0, len(maintRecs))
-	for _, rec := range maintRecs {
-		maintRows = append(maintRows, maintainerRowView{
-			Capability:      rec.Capability,
-			ReviewerActorID: rec.ReviewerActorID,
-			ReviewerName:    displayActorName(actorNames, rec.ReviewerActorID),
-			UpdatedAt:       rec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-		})
+	capRows := make([]maintainerRowView, 0, len(capRowMap))
+	for _, row := range capRowMap {
+		capRows = append(capRows, row)
 	}
+	sort.Slice(capRows, func(i, j int) bool {
+		return capRows[i].Capability < capRows[j].Capability
+	})
 	var actorOptions []threadRecipientOptionView
 	if actors, aErr := deps.Repo.ListActors(req.Context()); aErr == nil {
 		for _, a := range actors {
@@ -1220,14 +1347,15 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
-			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
-			ActorID:      res.Actor.ID,
-			ActorName:    actorName,
-			IsAdmin:      isAdmin,
-			CSRFToken:    csrfToken,
-			Items:        items,
-			Maintainers:  maintRows,
-			ActorOptions: actorOptions,
+			Shell:          buildNavShellForAuth(req.Context(), deps.Repo, res),
+			ActorID:        res.Actor.ID,
+			ActorName:      actorName,
+			IsAdmin:        isAdmin,
+			CSRFToken:      csrfToken,
+			Items:          items,
+			Maintainers:    maintRows,
+			CapabilityRows: capRows,
+			ActorOptions:   actorOptions,
 		})
 	})
 }
@@ -1382,6 +1510,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	bodyText := spec.BodyText
 	// Если спецификация привязана к материалу, всегда проверяем ExposureActive и зону confirmed/team,
 	// чтобы отозванный или карантинный материал не отображался через предзаполненный spec.BodyText.
+	var specAbstractL0, specOverviewL1 string
 	if strings.TrimSpace(spec.SourceMaterialID) != "" {
 		mat, mErr := deps.Repo.GetMaterial(req.Context(), spec.SourceMaterialID)
 		if mErr != nil {
@@ -1399,10 +1528,37 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		if strings.TrimSpace(bodyText) == "" {
 			bodyText = mat.BodyText
 		}
+		specAbstractL0 = strings.TrimSpace(mat.AbstractL0)
+		specOverviewL1 = strings.TrimSpace(mat.OverviewL1)
 	}
 	title := strings.TrimSpace(spec.Title)
 	if title == "" {
 		title = spec.Slug
+	}
+	if specAbstractL0 == "" || specOverviewL1 == "" {
+		detL0, detL1 := store.ExtractDeterministicTiers(title, bodyText, nil)
+		if specAbstractL0 == "" {
+			specAbstractL0 = detL0
+		}
+		if specOverviewL1 == "" {
+			specOverviewL1 = detL1
+		}
+	}
+	overviewHTML, _, _ := renderEditorialMarkdown(specOverviewL1)
+	var relatedDecisions []relatedDecisionView
+	if approvedProps, pErr := deps.Repo.ListProposals(req.Context(), contracts.ProposalApproved); pErr == nil {
+		for _, pr := range approvedProps {
+			if pr.SpecID != spec.ID {
+				continue
+			}
+			l0, _ := store.ExtractDeterministicTiers(pr.Title, pr.BodyText, nil)
+			relatedDecisions = append(relatedDecisions, relatedDecisionView{
+				Title:      pr.Title,
+				VikingURI:  "viking://resources/team/decisions/" + pr.ID + ".md",
+				ShortSHA:   shortSHA(pr.BlobSHA256),
+				AbstractL0: l0,
+			})
+		}
 	}
 	renderBody := stripDuplicateLeadingH1(bodyText, title)
 	bodyHTML, toc, err := renderEditorialMarkdown(renderBody)
@@ -1417,7 +1573,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specDetailPageTmpl.Execute(buf, specDetailPageView{
-			Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor),
+			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
 			TOC:              toc,
 			Slug:             spec.Slug,
 			Title:            title,
@@ -1429,6 +1585,9 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 			ApprovedSHA256:   spec.ApprovedSHA256,
 			UpdatedAt:        spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 			BodyHTML:         bodyHTML,
+			AbstractL0:       specAbstractL0,
+			OverviewHTML:     overviewHTML,
+			RelatedDecisions: relatedDecisions,
 			CanOpenDecision:  canOpenDecision,
 			CanonicalPath:    "/s/" + url.PathEscape(spec.Slug),
 			OpenDecisionPath: "/s/" + url.PathEscape(spec.Slug) + "/open-decision",

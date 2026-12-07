@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>События — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "events" .Shell}}
@@ -23,7 +23,7 @@
     <div id="events-region">
       <div class="tg-filters-stack">
         <div class="tg-toolbar">
-          <nav class="tg-tabs" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
+          <nav id="events-tabs" class="tg-tabs" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
             <a class="tg-tab {{if eq .Category "all"}}active{{end}}" href="{{.AllURL}}">Все</a>
             <a class="tg-tab {{if eq .Category "mail"}}active{{end}}" href="{{.MailURL}}">Почта и решения</a>
             <a class="tg-tab {{if eq .Category "tasks"}}active{{end}}" href="{{.TasksURL}}">Задачи</a>
@@ -31,20 +31,33 @@
             <a class="tg-tab {{if eq .Category "system"}}active{{end}}" href="{{.SystemURL}}">Система</a>
           </nav>
 
-          <form class="tg-search-bar" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-swap="outerHTML" hx-push-url="true">
+          <form class="tg-search-bar" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
             {{if ne .Category "all"}}<input type="hidden" name="category" value="{{.Category}}">{{end}}
-            <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-swap="outerHTML" hx-push-url="true">
+            <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
             <button class="tg-btn secondary" type="submit" style="padding:8px 14px">Найти</button>
-            {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}
+            <span id="events-clear-search">{{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
           </form>
         </div>
       </div>
 
       <div id="events-list-wrap">
+        <div class="tg-events-window">
+          <span>{{.WindowSummary}}</span>
+          {{if .BeforeID}}
+          <a href="{{.LatestURL}}">&larr; К новым событиям</a>
+          {{end}}
+        </div>
+
         {{if not .Items}}
         <div class="tg-banner neutral">
-          <div><strong>Событий по выбранному фильтру пока нет.</strong></div>
-          {{if .HasQuery}}<div style="margin-top:8px"><a href="{{.ClearSearchURL}}">Сбросить поиск</a></div>{{end}}
+          <div><strong>{{.EmptyTitle}}</strong></div>
+          {{if .EmptyBody}}<div style="margin-top:4px">{{.EmptyBody}}</div>{{end}}
+          {{if or .HasOlder .HasQuery}}
+          <div class="tg-pagination-bar" style="margin-top:10px">
+            {{if .HasOlder}}<a class="tg-btn secondary" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
+            {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}">Сбросить поиск</a>{{end}}
+          </div>
+          {{end}}
         </div>
         {{else}}
         <ul class="tg-mail-list">
@@ -75,6 +88,12 @@
           </li>
           {{end}}
         </ul>
+        {{if or .HasOlder .BeforeID}}
+        <div class="tg-pagination-bar">
+          {{if .BeforeID}}<a class="tg-chip" href="{{.LatestURL}}">&larr; К новым событиям</a>{{end}}
+          {{if .HasOlder}}<a class="tg-btn secondary" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
+        </div>
+        {{end}}
         {{end}}
       </div>
     </div>

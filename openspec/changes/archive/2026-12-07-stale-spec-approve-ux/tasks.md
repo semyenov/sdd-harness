@@ -1,0 +1,7 @@
+# Tasks: stale-spec-approve-ux
+
+- [x] **1.1 Автозакрытие устаревших `spec_approve` страниц в `internal/sources/git/sync.go`** -- после `IngestMaterialTx` при `res.Spec != nil && !res.Deduplicated` закрывать открытые `ActionPageKindSpecApprove` страницы для `res.Spec.Slug` с устаревшей ревизией или SHA-256.
+- [x] **1.2 Добавить `SpecPath`, детект устаревшей ревизии и русскоязычный ответ на 409 в `internal/api/page_templates.go` и `internal/api/action_pages.go`** -- пробросить `SpecPath = "/s/" + url.PathEscape(page.TargetID)`, выставлять `StaleVersion` для открытой устаревшей `spec_approve` страницы и возвращать понятное русское сообщение для HTML-форм (сохраняя `"spec revision or sha256 mismatch"` для JSON API).
+- [x] **1.3 Обновить `internal/api/templates/action_page.html`** -- показать ссылку на актуальную спецификацию `{{.SpecPath}}` в баннерах (`StaleVersion`, `ErrorMessage`, `closed`) и в `.tg-aside-actions`.
+- [x] **1.4 Добавить автоматические тесты в `internal/api/unified_decisions_test.go` и `internal/sources/git/sync_test.go`** -- покрыть автозакрытие при git sync, отображение `StaleVersion` + ссылки `/s/{slug}` на `/p/{id}`, русскоязычную ошибку при HTML POST на устаревшую ревизию и сохранение `"spec revision or sha256 mismatch"` для JSON API.
+- [x] **1.5 Выполнить полную верификацию** -- прогнать `go vet ./...`, `go test -race ./internal/sources/git/... ./internal/api/...` и `ctx agent spec validate --dir <wt> --change stale-spec-approve-ux`.

@@ -596,7 +596,7 @@ func (s *PGStore) ListPendingPublicationIntents(ctx context.Context, limit int) 
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, transition_key, viking_uri, material_id, material_version_id, blob_sha256, generation, status, attempts, last_error, created_at, updated_at
 		FROM publication_intents
-		WHERE status IN ('pending', 'degraded')
+		WHERE status IN ('pending', 'degraded', 'pending_delete')
 		ORDER BY updated_at ASC
 		LIMIT $1
 	`, limit)
@@ -647,7 +647,16 @@ func (s *PGStore) MarkPublicationIntentResult(ctx context.Context, intentID stri
 		`, gen, verID, sha, uri); err != nil {
 			return err
 		}
-	case PublicationDegraded, PublicationPending:
+	case PublicationDeleted:
+		if _, err := tx.Exec(ctx, `
+			UPDATE uri_ownership
+			SET confirmed_generation = $1,
+			    publication_status = 'deleted', last_error = '', updated_at = NOW()
+			WHERE viking_uri = $2 AND desired_generation <= $1
+		`, gen, uri); err != nil {
+			return err
+		}
+	case PublicationDegraded, PublicationPending, PublicationPendingDelete:
 		if _, err := tx.Exec(ctx, `
 			UPDATE uri_ownership
 			SET publication_status = $1, last_error = $2, updated_at = NOW()

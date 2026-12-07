@@ -104,6 +104,21 @@ func (m *Model) renderHeader(b *strings.Builder) {
 	if len(m.reviewItems) > 0 {
 		sub = append(sub, m.theme.Warn.Render(fmt.Sprintf("на утверждении: %d", len(m.reviewItems))))
 	}
+	if wp := m.brief.WavePlan; wp != nil && (len(wp.Waves) > 0 || len(wp.PathOverlaps) > 0 || len(wp.Cycles) > 0) {
+		waveTag := fmt.Sprintf("волн: %d", len(wp.Waves))
+		var warnings []string
+		if len(wp.PathOverlaps) > 0 {
+			warnings = append(warnings, fmt.Sprintf("конфликтов путей: %d", len(wp.PathOverlaps)))
+		}
+		if len(wp.Cycles) > 0 {
+			warnings = append(warnings, fmt.Sprintf("циклов: %d", len(wp.Cycles)))
+		}
+		if len(warnings) > 0 {
+			sub = append(sub, m.theme.Warn.Render(fmt.Sprintf("%s (%s)", waveTag, strings.Join(warnings, ", "))))
+		} else {
+			sub = append(sub, m.theme.Muted.Render(waveTag))
+		}
+	}
 	if len(m.unresolvedMarkers) > 0 {
 		sub = append(sub, m.theme.Err.Render(fmt.Sprintf("блокировка аудита: %d", len(m.unresolvedMarkers))))
 	}
@@ -114,7 +129,12 @@ func (m *Model) renderMenu(b *strings.Builder) {
 	actions := m.menuActions()
 	for i, act := range actions {
 		prefix := "  "
-		label := fmt.Sprintf("%d. %s", i+1, act.Label)
+		var label string
+		if i < 9 {
+			label = fmt.Sprintf("%d. %s", i+1, act.Label)
+		} else {
+			label = "   " + act.Label
+		}
 		if i == m.cursor {
 			prefix = m.theme.Cursor.Render("> ")
 			label = m.theme.Cursor.Render(label)
@@ -125,6 +145,12 @@ func (m *Model) renderMenu(b *strings.Builder) {
 		}
 		b.WriteString(prefix + label + hint + "\n")
 	}
+	hintLine := lipgloss.NewStyle().
+		Inherit(m.theme.Muted).
+		PaddingLeft(2).
+		Width(max(40, m.width)).
+		Render("Команды: ctx open [inbox|proposals] | ctx auth whoami | ctx wave status | ctx doctor")
+	b.WriteString(hintLine + "\n")
 }
 
 func (m *Model) renderWorktrees(b *strings.Builder) {

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +23,7 @@ import (
 
 const (
 	maxActionPageBodyBytes = 256 * 1024
-	actionPageCSP          = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+	actionPageCSP          = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
 var actionPageRespondLocks sync.Map
@@ -90,24 +92,29 @@ type ListActionPagesOutput struct {
 }
 
 func validateAndScanAnnotations(scanner *harness.Scanner, raw []store.ReviewAnnotation) ([]store.ReviewAnnotation, int, string) {
+	norm, status, msg, _ := validateAndScanAnnotationsDetailed(scanner, raw)
+	return norm, status, msg
+}
+
+func validateAndScanAnnotationsDetailed(scanner *harness.Scanner, raw []store.ReviewAnnotation) ([]store.ReviewAnnotation, int, string, bool) {
 	if len(raw) == 0 {
-		return nil, http.StatusOK, ""
+		return nil, http.StatusOK, "", false
 	}
 	norm, err := store.NormalizeReviewAnnotations(raw)
 	if err != nil {
-		return nil, http.StatusUnprocessableEntity, "Некорректный формат замечаний annotations[] (проверьте file_path, line_range и comment)."
+		return nil, http.StatusUnprocessableEntity, "Некорректный формат замечаний annotations[] (проверьте file_path, line_range и comment).", false
 	}
 	if scanner == nil {
-		return nil, http.StatusServiceUnavailable, "scanner unavailable"
+		return nil, http.StatusServiceUnavailable, "scanner unavailable", false
 	}
 	var fields []string
 	for _, a := range norm {
 		fields = append(fields, a.FilePath, a.LineRange, a.RequirementRef, a.Comment)
 	}
 	if !scanTextClean(scanner, fields...) {
-		return nil, http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из замечаний annotations[]."
+		return nil, http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из замечаний annotations[].", true
 	}
-	return norm, http.StatusOK, ""
+	return norm, http.StatusOK, "", false
 }
 
 func safeInboxReturnPath(raw string) string {
@@ -115,10 +122,39 @@ func safeInboxReturnPath(raw string) string {
 	if ret == "" || strings.ContainsAny(ret, "\r\n\\") || strings.Contains(ret, "//") {
 		return ""
 	}
+	u, err := url.Parse(ret)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.Path != "/inbox" {
+		return ""
+	}
 	if ret == "/inbox" || strings.HasPrefix(ret, "/inbox?") {
 		return ret
 	}
 	return ""
+}
+
+type actionPageDraft struct {
+	SelectedIDs              map[string]bool
+	ConfirmL3                bool
+	Comment                  string
+	AnnotationFilePath       string
+	AnnotationLineRange      string
+	AnnotationRequirementRef string
+	AnnotationComment        string
+	AnnotationsOpen          bool
+	ReturnTo                 string
+	ErrorField               string
+	IsStaleSHA               bool
+}
+
+func staleActionPageMessage(page store.ActionPage) string {
+	switch page.Status {
+	case store.ActionPageStatusAnswered:
+		return "Ответ по этой странице уже записан -- ниже показана актуальная квитанция решения."
+	case store.ActionPageStatusClosed:
+		return "Страница уже закрыта -- ниже показан актуальный статус запроса."
+	default:
+		return "Снимок страницы устарел (SHA изменился) -- ниже показана актуальная версия, проверьте ее и повторите отправку."
+	}
 }
 
 func scanTextClean(scanner *harness.Scanner, fields ...string) bool {
@@ -514,7 +550,12 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
-	view, err := buildActionPageView(req.Context(), deps, page, res, "")
+	returnTo := safeInboxReturnPath(req.URL.Query().Get("return_to"))
+	var draft *actionPageDraft
+	if returnTo != "" {
+		draft = &actionPageDraft{ReturnTo: returnTo}
+	}
+	view, err := buildActionPageView(req.Context(), deps, page, res, "", draft)
 	if err != nil {
 		http.Error(w, "render error", http.StatusInternalServerError)
 		return
@@ -524,7 +565,23 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	})
 }
 
-func writeRespondError(w http.ResponseWriter, req *http.Request, deps Dependencies, wantsJSON bool, status int, msg string, page *store.ActionPage, res *authResult) {
+func sanitizeDraftForErrorRender(scanner *harness.Scanner, draft *actionPageDraft) {
+	if draft == nil {
+		return
+	}
+	if draft.Comment != "" && (scanner == nil || !scanTextClean(scanner, draft.Comment)) {
+		draft.Comment = ""
+	}
+	if (draft.AnnotationFilePath != "" || draft.AnnotationLineRange != "" || draft.AnnotationRequirementRef != "" || draft.AnnotationComment != "") &&
+		(scanner == nil || !scanTextClean(scanner, draft.AnnotationFilePath, draft.AnnotationLineRange, draft.AnnotationRequirementRef, draft.AnnotationComment)) {
+		draft.AnnotationFilePath = ""
+		draft.AnnotationLineRange = ""
+		draft.AnnotationRequirementRef = ""
+		draft.AnnotationComment = ""
+	}
+}
+
+func writeRespondError(w http.ResponseWriter, req *http.Request, deps Dependencies, wantsJSON bool, status int, msg string, page *store.ActionPage, res *authResult, draft ...*actionPageDraft) {
 	if wantsJSON {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -536,7 +593,12 @@ func writeRespondError(w http.ResponseWriter, req *http.Request, deps Dependenci
 		return
 	}
 	if page != nil && res != nil {
-		if view, err := buildActionPageView(req.Context(), deps, *page, res, msg); err == nil {
+		var d *actionPageDraft
+		if len(draft) > 0 {
+			d = draft[0]
+			sanitizeDraftForErrorRender(deps.Scanner, d)
+		}
+		if view, err := buildActionPageView(req.Context(), deps, *page, res, msg, d); err == nil {
 			renderHTML(w, status, func(buf *bytes.Buffer) error {
 				return actionPageTmpl.Execute(buf, view)
 			})
@@ -580,6 +642,8 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		rawAnnotationsJSON string
 		confirmL3          bool
 		returnTo           string
+		inboxReturnTo      string
+		draft              = &actionPageDraft{SelectedIDs: make(map[string]bool)}
 	)
 
 	if strings.HasPrefix(ct, "application/json") {
@@ -618,6 +682,15 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		confirmRaw := strings.ToLower(strings.TrimSpace(req.PostForm.Get("confirm_l3")))
 		confirmL3 = confirmRaw == "true" || confirmRaw == "on" || confirmRaw == "1"
 		returnTo = safeInboxReturnPath(req.PostForm.Get("return_to"))
+		inboxReturnTo = safeInboxReturnPath(req.PostForm.Get("inbox_return_to"))
+		draft.ReturnTo = inboxReturnTo
+		draft.ConfirmL3 = confirmL3
+		draft.Comment = comment
+		for _, sel := range selectedIDs {
+			if s := strings.TrimSpace(sel); s != "" {
+				draft.SelectedIDs[s] = true
+			}
+		}
 		if annRaw := strings.TrimSpace(req.PostForm.Get("annotations_json")); annRaw != "" {
 			rawAnnotationsJSON = annRaw
 		} else {
@@ -642,6 +715,13 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 				}
 				if a.FilePath == "" && a.LineRange == "" && a.RequirementRef == "" && a.Comment == "" {
 					continue
+				}
+				if !draft.AnnotationsOpen {
+					draft.AnnotationFilePath = a.FilePath
+					draft.AnnotationLineRange = a.LineRange
+					draft.AnnotationRequirementRef = a.RequirementRef
+					draft.AnnotationComment = a.Comment
+					draft.AnnotationsOpen = true
 				}
 				annotations = append(annotations, a)
 			}
@@ -676,39 +756,82 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 
 	// Сначала проверяем статус и SHA снимка, чтобы устаревший/повторный запрос всегда давал 409.
 	if page.Status != store.ActionPageStatusOpen || page.ContentSHA256 != pageSHA {
-		writeRespondError(w, req, deps, wantsJSON, http.StatusConflict, "Страница уже закрыта или изменился SHA снимка.", &page, res)
+		draft.IsStaleSHA = true
+		draft.ErrorField = "stale_sha"
+		// На случай устаревшего SHA не отражаем потенциально несканированные поля в HTML.
+		if deps.Scanner == nil || !scanTextClean(deps.Scanner, draft.Comment) {
+			draft.Comment = ""
+		}
+		if deps.Scanner == nil || !scanTextClean(deps.Scanner, draft.AnnotationFilePath, draft.AnnotationLineRange, draft.AnnotationRequirementRef, draft.AnnotationComment) {
+			draft.AnnotationFilePath = ""
+			draft.AnnotationLineRange = ""
+			draft.AnnotationRequirementRef = ""
+			draft.AnnotationComment = ""
+			draft.AnnotationsOpen = false
+		}
+		writeRespondError(w, req, deps, wantsJSON, http.StatusConflict, staleActionPageMessage(page), &page, res, draft)
 		return
 	}
 
 	if rawAnnotationsJSON != "" {
 		if err := json.Unmarshal([]byte(rawAnnotationsJSON), &annotations); err != nil {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Некорректный JSON в annotations_json.", &page, res)
+			draft.ErrorField = "annotations"
+			draft.AnnotationsOpen = true
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Некорректный JSON в annotations_json.", &page, res, draft)
 			return
 		}
 	}
 	if (comment != "" || len(annotations) > 0) && !page.AllowComment {
-		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Комментарии и замечания отключены на этой странице.", &page, res)
+		draft.Comment = ""
+		draft.AnnotationFilePath = ""
+		draft.AnnotationLineRange = ""
+		draft.AnnotationRequirementRef = ""
+		draft.AnnotationComment = ""
+		draft.AnnotationsOpen = false
+		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Комментарии и замечания отключены на этой странице.", &page, res, draft)
 		return
 	}
 	if comment != "" {
 		if deps.Scanner == nil {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusServiceUnavailable, "scanner unavailable", &page, res)
+			draft.Comment = ""
+			writeRespondError(w, req, deps, wantsJSON, http.StatusServiceUnavailable, "scanner unavailable", &page, res, draft)
 			return
 		}
 		if !scanTextClean(deps.Scanner, comment) {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из комментария.", &page, res)
+			// Fail-closed: не отражаем отклоненный секрет/PII обратно в HTML.
+			draft.Comment = ""
+			draft.ErrorField = "comment"
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из комментария.", &page, res, draft)
 			return
 		}
 	}
 
 	if strings.EqualFold(page.GateLevel, store.GateLevelL3) && !confirmL3 {
-		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для эскалации L3 требуется явное подтверждение (confirm_l3).", &page, res)
+		// Прежде чем отражать поля черновика, убеждаемся, что замечания не содержат секретов/PII.
+		if deps.Scanner == nil || !scanTextClean(deps.Scanner, draft.AnnotationFilePath, draft.AnnotationLineRange, draft.AnnotationRequirementRef, draft.AnnotationComment) {
+			draft.AnnotationFilePath = ""
+			draft.AnnotationLineRange = ""
+			draft.AnnotationRequirementRef = ""
+			draft.AnnotationComment = ""
+			draft.AnnotationsOpen = false
+		}
+		draft.ErrorField = "confirm_l3"
+		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для эскалации L3 требуется явное подтверждение (confirm_l3).", &page, res, draft)
 		return
 	}
 
-	normAnnotations, annStatus, annMsg := validateAndScanAnnotations(deps.Scanner, annotations)
+	normAnnotations, annStatus, annMsg, annSecret := validateAndScanAnnotationsDetailed(deps.Scanner, annotations)
 	if annStatus != http.StatusOK {
-		writeRespondError(w, req, deps, wantsJSON, annStatus, annMsg, &page, res)
+		draft.ErrorField = "annotations"
+		draft.AnnotationsOpen = true
+		if annSecret || deps.Scanner == nil {
+			// Fail-closed: не отражаем отклоненные секреты/PII обратно в HTML.
+			draft.AnnotationFilePath = ""
+			draft.AnnotationLineRange = ""
+			draft.AnnotationRequirementRef = ""
+			draft.AnnotationComment = ""
+		}
+		writeRespondError(w, req, deps, wantsJSON, annStatus, annMsg, &page, res, draft)
 		return
 	}
 
@@ -718,7 +841,8 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	}
 	cleanSelected, selErr := page.ValidateSelection(selectedIDs)
 	if selErr != nil {
-		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Выберите допустимый вариант ответа.", &page, res)
+		draft.ErrorField = "options"
+		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Выберите допустимый вариант ответа.", &page, res, draft)
 		return
 	}
 
@@ -729,46 +853,57 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	switch page.Kind {
 	case store.ActionPageKindProposalApprove:
 		if res.Actor.Role != contracts.RoleAdmin {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusForbidden, "Для согласования предложения требуется роль администратора.", &page, res)
+			writeRespondError(w, req, deps, wantsJSON, http.StatusForbidden, "Для согласования предложения требуется роль администратора.", &page, res, draft)
 			return
 		}
 		if page.Mode != store.ActionPageModeSingle || len(cleanSelected) != 1 {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для согласования требуется ровно один выбранный вариант.", &page, res)
+			draft.ErrorField = "options"
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для согласования требуется ровно один выбранный вариант.", &page, res, draft)
 			return
 		}
 		switch cleanSelected[0] {
 		case "approve":
 			if _, status, msg := approveProposalCore(webCtx, deps, res.Actor, page.TargetID, page.TargetSHA256); status != http.StatusOK {
-				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
+				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res, draft)
 				return
 			}
 		case "reject":
 			if _, status, msg := rejectProposalCore(webCtx, deps, res.Actor, page.TargetID, page.TargetSHA256, comment); status != http.StatusOK {
-				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
+				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res, draft)
 				return
 			}
 		default:
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Недопустимое решение для предложения.", &page, res)
+			draft.ErrorField = "options"
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Недопустимое решение для предложения.", &page, res, draft)
 			return
 		}
 	case store.ActionPageKindSpecApprove:
 		if res.Actor.Role != contracts.RoleAdmin {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusForbidden, "Для утверждения спецификации требуется роль администратора.", &page, res)
+			writeRespondError(w, req, deps, wantsJSON, http.StatusForbidden, "Для утверждения спецификации требуется роль администратора.", &page, res, draft)
 			return
 		}
 		if page.Mode != store.ActionPageModeSingle || len(cleanSelected) != 1 {
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для утверждения спецификации требуется ровно один выбранный вариант.", &page, res)
+			draft.ErrorField = "options"
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Для утверждения спецификации требуется ровно один выбранный вариант.", &page, res, draft)
 			return
 		}
 		switch cleanSelected[0] {
 		case "approve":
 			if _, status, msg := approveSpecCore(webCtx, deps, res.Actor, page.TargetID, page.TargetSHA256, page.TargetRevision); status != http.StatusOK {
-				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res)
+				if status == http.StatusConflict && !wantsJSON {
+					if cur, gErr := deps.Repo.GetSpecBySlug(req.Context(), page.TargetID); gErr == nil && cur != nil {
+						msg = fmt.Sprintf("Спецификация обновилась (эта страница для rev %d, актуальная -- rev %d). Откройте актуальную спецификацию, чтобы утвердить новую ревизию.", page.TargetRevision, cur.Revision)
+					} else {
+						msg = "Ревизия или SHA-256 спецификации устарели. Откройте актуальную спецификацию и повторите согласование."
+					}
+				}
+				writeRespondError(w, req, deps, wantsJSON, status, msg, &page, res, draft)
 				return
 			}
 		case "request_changes":
 		default:
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Недопустимое решение для спецификации.", &page, res)
+			draft.ErrorField = "options"
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Недопустимое решение для спецификации.", &page, res, draft)
 			return
 		}
 	}
@@ -811,11 +946,14 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 			if fresh, gErr := deps.Repo.GetActionPage(req.Context(), id); gErr == nil {
 				page = fresh
 			}
-			writeRespondError(w, req, deps, wantsJSON, http.StatusConflict, "Страница уже закрыта или изменился SHA снимка.", &page, res)
+			draft.IsStaleSHA = true
+			draft.ErrorField = "stale_sha"
+			writeRespondError(w, req, deps, wantsJSON, http.StatusConflict, staleActionPageMessage(page), &page, res, draft)
 		case errors.Is(err, store.ErrActionPageInput):
-			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Выберите допустимый вариант ответа.", &page, res)
+			draft.ErrorField = "options"
+			writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Выберите допустимый вариант ответа.", &page, res, draft)
 		default:
-			writeRespondError(w, req, deps, wantsJSON, http.StatusInternalServerError, "record response failed", &page, res)
+			writeRespondError(w, req, deps, wantsJSON, http.StatusInternalServerError, "record response failed", &page, res, draft)
 		}
 		return
 	}
@@ -852,26 +990,32 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		http.Redirect(w, req, returnTo, http.StatusSeeOther)
 		return
 	}
+	if inboxReturnTo != "" {
+		http.Redirect(w, req, "/p/"+updated.ID+"?return_to="+url.QueryEscape(inboxReturnTo), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, req, "/p/"+updated.ID, http.StatusSeeOther)
 }
 
-func buildActionPageView(ctx context.Context, deps Dependencies, page store.ActionPage, res *authResult, errMsg string) (actionPageView, error) {
+func buildActionPageView(ctx context.Context, deps Dependencies, page store.ActionPage, res *authResult, errMsg string, draft *actionPageDraft) (actionPageView, error) {
 	bodyHTML, toc, err := renderEditorialMarkdown(page.BodyMarkdown)
 	if err != nil {
 		return actionPageView{}, err
 	}
 
-	var actor *store.Actor
-	if res != nil {
-		actor = res.Actor
-	}
 	gateLevel := page.GateLevel
 	if gateLevel == "" {
 		gateLevel = store.GateLevelL2
 	}
 	actorNames := loadActorNames(ctx, deps.Repo)
+	inboxPath := "/inbox"
+	returnTo := ""
+	if draft != nil && safeInboxReturnPath(draft.ReturnTo) != "" {
+		returnTo = safeInboxReturnPath(draft.ReturnTo)
+		inboxPath = returnTo
+	}
 	view := actionPageView{
-		Shell:            buildNavShell(ctx, deps.Repo, actor),
+		Shell:            buildNavShellForAuth(ctx, deps.Repo, res),
 		TOC:              toc,
 		ID:               page.ID,
 		Title:            page.Title,
@@ -895,8 +1039,31 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		ContentSHA256:    page.ContentSHA256,
 		ShortSHA:         shortSHA(page.ContentSHA256),
 		Status:           page.Status,
-		InboxPath:        "/inbox",
+		InboxPath:        inboxPath,
+		ReturnTo:         returnTo,
 		ErrorMessage:     errMsg,
+	}
+	if draft != nil {
+		view.ErrorField = draft.ErrorField
+		view.IsStaleSHA = draft.IsStaleSHA
+		view.DraftConfirmL3 = draft.ConfirmL3
+		view.DraftComment = draft.Comment
+		view.DraftAnnotationFilePath = draft.AnnotationFilePath
+		view.DraftAnnotationLineRange = draft.AnnotationLineRange
+		view.DraftAnnotationRequirementRef = draft.AnnotationRequirementRef
+		view.DraftAnnotationComment = draft.AnnotationComment
+		view.DraftAnnotationsOpen = draft.AnnotationsOpen
+	}
+
+	if page.Kind == store.ActionPageKindSpecApprove && strings.TrimSpace(page.TargetID) != "" {
+		view.SpecPath = "/s/" + url.PathEscape(strings.TrimSpace(page.TargetID))
+		if cur, err := deps.Repo.GetSpecBySlug(ctx, page.TargetID); err == nil && cur != nil {
+			if page.Status == store.ActionPageStatusOpen && (cur.Revision != page.TargetRevision || cur.CurrentSHA256 != page.TargetSHA256) {
+				view.StaleVersion = true
+				view.VersionRef = fmt.Sprintf("rev %d", page.TargetRevision)
+				view.LatestVersion = fmt.Sprintf("rev %d", cur.Revision)
+			}
+		}
 	}
 
 	if page.TaskID != "" {
@@ -933,11 +1100,13 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	labelByID := make(map[string]string, len(page.Options))
 	for _, opt := range page.Options {
 		labelByID[opt.ID] = opt.Label
+		isSel := draft != nil && draft.SelectedIDs[opt.ID]
 		view.Options = append(view.Options, actionPageOptionView{
 			ID:          opt.ID,
 			Label:       opt.Label,
 			Description: opt.Description,
 			Style:       opt.Style,
+			Selected:    isSel,
 		})
 	}
 

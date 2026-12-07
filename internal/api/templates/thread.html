@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.TaskLabel}} · {{.TaskTitle}} — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "tasks" .Shell}}
@@ -17,6 +17,8 @@
           <span class="tg-sep">·</span>
           {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
           {{if .TaskStatusLabel}}<span class="tg-status-inline"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.TaskStatusLabel}}</span>{{end}}
+          <span class="tg-sep">·</span>
+          <a href="#task-messages">К переписке ({{len .Messages}})</a>
         </div>
         <h1 class="tg-title">{{.TaskTitle}}</h1>
 
@@ -30,8 +32,26 @@
           {{end}}
         </section>
 
+        {{if .TaskContextItems}}
+        <details class="tg-ann-box" style="margin-bottom:16px">
+          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Контекст задачи (L0/L1 · {{len .TaskContextItems}})</summary>
+          <ul class="tg-sources" style="margin-top:10px">
+            {{range .TaskContextItems}}
+            <li class="tg-source">
+              <div>
+                {{if .URLPath}}<a href="{{.URLPath}}"><strong>{{.Title}}</strong></a>{{else}}<strong>{{.Title}}</strong>{{end}}
+                {{if .AbstractL0}}<div style="font-size:13px;color:var(--text-muted);margin-top:3px">{{.AbstractL0}}</div>{{end}}
+                {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
+              </div>
+              <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
+            </li>
+            {{end}}
+          </ul>
+        </details>
+        {{end}}
+
         {{if .ReviewPath}}
-        <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования /r</strong></a>. Сообщения в треде не меняют статус согласования.</div>
+        <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования</strong></a>. Сообщения в треде не меняют статус согласования.</div>
         {{end}}
 
         {{if .Handoffs}}
@@ -175,7 +195,8 @@
                 <a href="#msg-{{.ID}}" style="color:var(--muted)" title="Постоянная ссылка">{{.CreatedAt}}</a>
                 {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
                 {{if and $.CanReply (ne .AuthorKind "system")}}
-                <button type="button" class="tg-quote-btn" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}">Цитировать</button>
+                <button type="button" class="tg-reply-btn" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
+                <button type="button" class="tg-quote-btn" data-reply-action="quote" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Цитировать</button>
                 {{end}}
               </div>
             </div>
@@ -237,7 +258,8 @@
             <div class="tg-kv-row"><dt>Сообщений</dt><dd>{{len .Messages}}</dd></div>
           </dl>
           <div class="tg-aside-actions">
-            {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование /r</span><span>&rarr;</span></a>{{end}}
+            {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+            <a class="tg-aside-link" href="#task-messages"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
             {{if .CanReply}}<a class="tg-aside-link" href="#reply-box"><span>Написать в тред</span><span>&darr;</span></a>{{end}}
             {{if .TaskPages}}<a class="tg-aside-link" href="#task-docs"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
             <a class="tg-aside-link" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>

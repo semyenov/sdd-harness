@@ -8,23 +8,35 @@ import (
 	"strings"
 )
 
-// ResolveLocalToken возвращает bearer-токен control-plane без записи в UserConfig и без логирования:
-//  1. Явно переданный токен (--token / CONTROL_PLANE_TOKEN).
-//  2. Переменная окружения AGENT_CONTROL_PLANE_TOKEN.
-//  3. Локальный deploy/docker/.env (поиск вверх от searchDir и каталога бинарника) --
-//     строго только если baseURL указывает на loopback (127.0.0.1, localhost, ::1).
-func ResolveLocalToken(baseURL, explicitToken, searchDir string) string {
+// ResolveTokenWithSource возвращает bearer-токен control-plane и точный источник его получения
+// без записи в UserConfig и без логирования, со строгим приоритетом:
+//  1. Явно переданный токен (--token) -> "flag".
+//  2. Переменная окружения CONTROL_PLANE_TOKEN -> "env:CONTROL_PLANE_TOKEN".
+//  3. Переменная окружения AGENT_CONTROL_PLANE_TOKEN -> "env:AGENT_CONTROL_PLANE_TOKEN".
+//  4. Активный профиль из credentials.json при совпадении нормализованного origin URL -> "profile:<name>".
+//  5. Локальный deploy/docker/.env (строго только для loopback URL) -> "dotenv:<path>".
+//  6. Иначе ("", "none").
+func ResolveTokenWithSource(baseURL, explicitToken, searchDir string) (string, string) {
 	if tok := strings.TrimSpace(explicitToken); tok != "" {
-		return tok
+		return tok, "flag"
 	}
 	if tok := strings.TrimSpace(os.Getenv("CONTROL_PLANE_TOKEN")); tok != "" {
-		return tok
+		return tok, "env:CONTROL_PLANE_TOKEN"
 	}
 	if tok := strings.TrimSpace(os.Getenv("AGENT_CONTROL_PLANE_TOKEN")); tok != "" {
-		return tok
+		return tok, "env:AGENT_CONTROL_PLANE_TOKEN"
+	}
+	if store, err := LoadCredentials(); err == nil {
+		if prof, ok := store.ActiveAuthProfile(); ok {
+			if tok := strings.TrimSpace(prof.Token); tok != "" {
+				if profileMatchesBaseURL(prof.URL, baseURL) {
+					return tok, "profile:" + prof.Name
+				}
+			}
+		}
 	}
 	if !isLoopbackURL(baseURL) {
-		return ""
+		return "", "none"
 	}
 	var roots []string
 	if d := strings.TrimSpace(searchDir); d != "" {
@@ -49,7 +61,7 @@ func ResolveLocalToken(baseURL, explicitToken, searchDir string) string {
 			seen[cur] = true
 			envPath := filepath.Join(cur, "deploy", "docker", ".env")
 			if tok := readTokenFromDotEnv(envPath); tok != "" {
-				return tok
+				return tok, "dotenv:" + envPath
 			}
 			parent := filepath.Dir(cur)
 			if parent == cur {
@@ -58,12 +70,55 @@ func ResolveLocalToken(baseURL, explicitToken, searchDir string) string {
 			cur = parent
 		}
 	}
-	return ""
+	return "", "none"
+}
+
+// ResolveLocalToken возвращает bearer-токен control-plane, делегируя в ResolveTokenWithSource.
+func ResolveLocalToken(baseURL, explicitToken, searchDir string) string {
+	tok, _ := ResolveTokenWithSource(baseURL, explicitToken, searchDir)
+	return tok
+}
+
+// ActiveProfileURL возвращает сохраненный URL активного профиля из credentials.json
+// (или пустую строку, если активный профиль отсутствует или некорректен).
+func ActiveProfileURL() string {
+	store, err := LoadCredentials()
+	if err != nil {
+		return ""
+	}
+	prof, ok := store.ActiveAuthProfile()
+	if !ok {
+		return ""
+	}
+	norm, err := normalizeStoredProfileURL(prof.URL)
+	if err != nil {
+		return ""
+	}
+	return norm
+}
+
+func profileMatchesBaseURL(profileURL, baseURL string) bool {
+	profOrigin, err := NormalizeOriginURL(profileURL)
+	if err != nil {
+		return false
+	}
+	if strings.TrimSpace(baseURL) == "" {
+		return true
+	}
+	reqOrigin, err := NormalizeOriginURL(baseURL)
+	if err != nil {
+		return false
+	}
+	return profOrigin == reqOrigin
 }
 
 func isLoopbackURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.User != nil {
+		return false
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	if scheme != "http" && scheme != "https" {
 		return false
 	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))

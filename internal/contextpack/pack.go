@@ -1,11 +1,14 @@
 // Пакет contextpack собирает ограниченные по бюджету, дедуплицированные пакеты контекста задачи,
-// объединяя закрепленные URI, утвержденные командные решения, Postgres FTS и семантический поиск OpenViking.
+// объединяя закрепленные URI, утвержденные командные решения, Postgres FTS, семантический поиск OpenViking
+// (через RRF), граф связей Relations и прогрессивную деградацию уровней L2 -> L1 -> L0.
 package contextpack
 
 import (
 	"context"
 	"path"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -15,10 +18,13 @@ import (
 )
 
 const (
-	DefaultLimit    = 8
-	MaxLimit        = 16
-	DefaultMaxBytes = 120 * 1024
-	MaxAllowedBytes = 400 * 1024
+	DefaultLimit          = 8
+	MaxLimit              = 16
+	DefaultMaxBytes       = 120 * 1024
+	MaxAllowedBytes       = 400 * 1024
+	DefaultScoreThreshold = 0.35
+	semanticTimeout       = 1800 * time.Millisecond
+	tierLookupTimeout     = 400 * time.Millisecond
 )
 
 // Request задает входные параметры для гибридной сборки контекста задачи.
@@ -28,6 +34,10 @@ type Request struct {
 	SpecSlug             string   `json:"spec_slug,omitempty"`
 	PinnedURIs           []string `json:"pinned_uris,omitempty"`
 	IncludeTeamDecisions *bool    `json:"include_team_decisions,omitempty"`
+	IncludeRelations     *bool    `json:"include_relations,omitempty"`
+	Tier                 string   `json:"tier,omitempty"` // auto | l0 | l1 | l2
+	TargetURIs           []string `json:"target_uris,omitempty"`
+	ScoreThreshold       float64  `json:"score_threshold,omitempty"`
 	Limit                int      `json:"limit,omitempty"`
 	MaxBytes             int      `json:"max_bytes,omitempty"`
 }
@@ -40,21 +50,27 @@ type MaterialItem struct {
 	VikingURI     string                `json:"viking_uri"`
 	BlobSHA256    string                `json:"blob_sha256"`
 	SourceVersion string                `json:"source_version"`
-	Reason        string                `json:"reason"` // pinned | team_decision | fts | semantic
+	Reason        string                `json:"reason"` // pinned | team_decision | related | hybrid | fts | semantic
+	Tier          string                `json:"tier,omitempty"`
 	Score         float64               `json:"score,omitempty"`
+	Abstract      string                `json:"abstract,omitempty"`
+	Overview      string                `json:"overview,omitempty"`
+	Truncated     bool                  `json:"truncated,omitempty"`
 	BodyText      string                `json:"body_text"`
 }
 
 // Response возвращается эндпоинтом POST /api/v1/context/pack и MCP-инструментом sdd_get_context_pack.
 type Response struct {
-	Spec         *store.SpecRecord `json:"spec,omitempty"`
-	Materials    []MaterialItem    `json:"materials"`
-	TotalBytes   int               `json:"total_bytes"`
-	SemanticUsed bool              `json:"semantic_used"`
+	Spec          *store.SpecRecord `json:"spec,omitempty"`
+	Materials     []MaterialItem    `json:"materials"`
+	TotalBytes    int               `json:"total_bytes"`
+	SemanticUsed  bool              `json:"semantic_used"`
+	RelationsUsed bool              `json:"relations_used,omitempty"`
+	TierCounts    map[string]int    `json:"tier_counts,omitempty"`
 }
 
-// Assemble объединяет закрепленные URI, активные командные решения, результаты Postgres FTS и best-effort
-// семантические совпадения OpenViking в дедуплицированный пакет контекста с ограничением по байтам.
+// Assemble объединяет закрепленные URI, активные командные решения, 1-hop связи Relations,
+// параллельный Postgres FTS + OpenViking semantic (RRF) с прогрессивной деградацией L2 -> L1 -> L0.
 func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publisher, req Request) (*Response, error) {
 	limit := req.Limit
 	if limit <= 0 {
@@ -70,13 +86,23 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 	if maxBytes > MaxAllowedBytes {
 		maxBytes = MaxAllowedBytes
 	}
+	tierMode := normalizeTier(req.Tier)
 	includeTeam := true
 	if req.IncludeTeamDecisions != nil {
 		includeTeam = *req.IncludeTeamDecisions
 	}
+	includeRelations := true
+	if req.IncludeRelations != nil {
+		includeRelations = *req.IncludeRelations
+	}
+	scoreThreshold := req.ScoreThreshold
+	if scoreThreshold <= 0 {
+		scoreThreshold = DefaultScoreThreshold
+	}
 
 	out := &Response{
-		Materials: make([]MaterialItem, 0),
+		Materials:  make([]MaterialItem, 0),
+		TierCounts: make(map[string]int),
 	}
 
 	var taskPinnedMaterials []store.PinnedMaterial
@@ -111,16 +137,17 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
-	// Предзагружаем активные материалы зон confirmed и team, индексируя по VikingURI и ID для быстрого поиска.
+	// Предзагружаем активные материалы зон confirmed и team (источник истины для post-filtering).
 	activeMats, err := repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
 	if err != nil {
 		return nil, err
 	}
 	byURI := make(map[string]store.MaterialRecord, len(activeMats))
 	byID := make(map[string]store.MaterialRecord, len(activeMats))
+	byDir := make(map[string][]store.MaterialRecord)
 	var teamDecisions []store.MaterialRecord
 	for _, m := range activeMats {
-		if prev, ok := byURI[m.VikingURI]; !ok || m.UpdatedAt.After(prev.UpdatedAt) {
+		if prev, ok := byURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
 			byURI[m.VikingURI] = m
 		}
 		byID[m.ID] = m
@@ -128,30 +155,38 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			teamDecisions = append(teamDecisions, m)
 		}
 	}
+	for _, m := range byURI {
+		dir := path.Dir(m.VikingURI) + "/"
+		byDir[dir] = append(byDir[dir], m)
+	}
+	for dir := range byDir {
+		sortMaterialsDeterministic(byDir[dir])
+	}
+	sortMaterialsDeterministic(teamDecisions)
 
 	seen := make(map[string]bool)
 	if specURI != "" {
 		seen[specURI] = true
 	}
 
-	tryAdd := func(m store.MaterialRecord, reason string, score float64) bool {
+	tryAdd := func(m store.MaterialRecord, reason string, score float64, requestedTier string, isPinned, historicalPin bool) bool {
 		if len(out.Materials) >= limit {
 			return false
 		}
 		if seen[m.VikingURI] {
 			return false
 		}
-		body := m.BodyText
-		if remaining := maxBytes - out.TotalBytes; remaining <= 0 {
+		remaining := maxBytes - out.TotalBytes
+		if remaining <= 0 {
 			return false
-		} else if len(body) > remaining {
-			if remaining < 512 {
-				return false
-			}
-			body = truncateUTF8(body, remaining)
+		}
+
+		body, actualTier, l0, l1, truncated, ok := selectTieredBody(ctx, m, ov, requestedTier, remaining, maxBytes, len(out.Materials), isPinned, historicalPin)
+		if !ok {
+			return false
 		}
 		seen[m.VikingURI] = true
-		out.Materials = append(out.Materials, MaterialItem{
+		item := MaterialItem{
 			MaterialID:    m.ID,
 			Title:         m.Title,
 			Zone:          m.Zone,
@@ -159,17 +194,29 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			BlobSHA256:    m.BlobSHA256,
 			SourceVersion: m.SourceVersion,
 			Reason:        reason,
+			Tier:          actualTier,
 			Score:         score,
+			Abstract:      l0,
+			Overview:      l1,
+			Truncated:     truncated,
 			BodyText:      body,
-		})
+		}
+		out.Materials = append(out.Materials, item)
 		out.TotalBytes += len(body)
+		out.TierCounts[actualTier]++
 		return true
 	}
 
-	// 1. Закрепленные материалы задачи (task_material_pins с точной закрепленной ревизией) и закрепленные URI.
+	var relationAnchors []string
+	if specURI != "" {
+		relationAnchors = append(relationAnchors, specURI)
+	}
+
+	// 1. Закрепленные материалы задачи (с защитой точной закрепленной ревизии) и закрепленные URI.
 	for _, pin := range taskPinnedMaterials {
 		if m, ok := byID[pin.ID]; ok {
 			pinned := m
+			historicalPin := pin.SHA != "" && pin.SHA != m.BlobSHA256
 			if pin.Body != "" {
 				pinned.BodyText = pin.Body
 			}
@@ -182,7 +229,9 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			if pin.Title != "" {
 				pinned.Title = pin.Title
 			}
-			tryAdd(pinned, "pinned", 100.0)
+			if tryAdd(pinned, "pinned", 100.0, tierMode, true, historicalPin) {
+				relationAnchors = append(relationAnchors, pinned.VikingURI)
+			}
 		}
 	}
 	for _, u := range combinedPinnedURIs {
@@ -191,19 +240,25 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			continue
 		}
 		if m, ok := byURI[u]; ok {
-			tryAdd(m, "pinned", 100.0)
+			if tryAdd(m, "pinned", 100.0, tierMode, true, false) {
+				relationAnchors = append(relationAnchors, m.VikingURI)
+			}
 			continue
 		}
-		// Если закреплен префикс каталога OpenViking, включаем активные материалы из этого поддерева.
 		prefix := strings.TrimRight(u, "/") + "/"
-		for _, m := range activeMats {
+		var matched []store.MaterialRecord
+		for _, m := range byURI {
 			if strings.HasPrefix(m.VikingURI, prefix) {
-				tryAdd(m, "pinned", 100.0)
+				matched = append(matched, m)
 			}
+		}
+		sortMaterialsDeterministic(matched)
+		for _, m := range matched {
+			tryAdd(m, "pinned", 100.0, tierMode, true, false)
 		}
 	}
 
-	// 2. Утвержденные командные решения (до 3 слотов, чтобы оставалось место для результатов поиска).
+	// 2. Утвержденные командные решения (до 3 слотов).
 	if includeTeam {
 		teamCap := min(3, limit)
 		addedTeam := 0
@@ -211,8 +266,42 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			if addedTeam >= teamCap {
 				break
 			}
-			if tryAdd(m, "team_decision", 50.0) {
+			if tryAdd(m, "team_decision", 50.0, tierMode, false, false) {
 				addedTeam++
+			}
+		}
+	}
+
+	// 3. 1-hop расширение графа Relations от якорной спеки и закрепленных URI (до 2 слотов в L1/L0).
+	if includeRelations && ov != nil && len(relationAnchors) > 0 && len(out.Materials) < limit {
+		if relMgr, ok := ov.(openviking.RelationManager); ok {
+			relTier := tierMode
+			if relTier == "auto" {
+				relTier = "l1"
+			}
+			addedRel := 0
+			for _, anchor := range relationAnchors {
+				if addedRel >= 2 || len(out.Materials) >= limit {
+					break
+				}
+				relCtx, cancel := context.WithTimeout(ctx, tierLookupTimeout)
+				rels, err := relMgr.Relations(relCtx, anchor)
+				cancel()
+				if err != nil {
+					continue
+				}
+				for _, r := range rels {
+					if addedRel >= 2 || len(out.Materials) >= limit {
+						break
+					}
+					target := strings.TrimSpace(r.URI)
+					if m, ok := byURI[target]; ok {
+						if tryAdd(m, "related", 30.0, relTier, false, false) {
+							addedRel++
+							out.RelationsUsed = true
+						}
+					}
+				}
 			}
 		}
 	}
@@ -222,58 +311,280 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		query = strings.TrimSpace(out.Spec.Slug + " " + out.Spec.Title)
 	}
 
-	// 3. Поиск Postgres FTS + точное совпадение по ID.
+	// 4. Параллельный Postgres FTS + OpenViking semantic (bge-m3) со слиянием по RRF.
 	if query != "" && len(out.Materials) < limit {
-		if hits, err := repo.SearchMaterials(ctx, store.SearchQuery{
-			Query: query,
-			Limit: limit * 2,
-		}); err == nil {
-			for _, h := range hits {
-				if m, ok := byID[h.MaterialID]; ok {
-					tryAdd(m, "fts", h.Score)
-				} else if m, ok := byURI[h.VikingURI]; ok {
-					tryAdd(m, "fts", h.Score)
+		var (
+			wg      sync.WaitGroup
+			ftsHits []store.SearchHit
+			semHits []openviking.SemanticHit
+			semOK   bool
+		)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if hits, err := repo.SearchMaterials(ctx, store.SearchQuery{
+				Query: query,
+				Limit: limit * 2,
+			}); err == nil {
+				ftsHits = hits
+			}
+		}()
+
+		if ov != nil {
+			if searcher, ok := ov.(openviking.Searcher); ok {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
+					defer cancel()
+					hits, err := searcher.Find(semCtx, query, limit*2)
+					if err == nil {
+						semHits = hits
+						semOK = true
+					}
+				}()
+			}
+		}
+		wg.Wait()
+
+		if semOK {
+			out.SemanticUsed = true
+		}
+
+		type rrfCandidate struct {
+			mat    store.MaterialRecord
+			score  float64
+			hasFTS bool
+			hasSem bool
+		}
+		candidates := make(map[string]*rrfCandidate)
+		addCandidate := func(m store.MaterialRecord, rank int, isSem bool) {
+			if !matchesTargetURIs(m.VikingURI, req.TargetURIs) {
+				return
+			}
+			c, exists := candidates[m.VikingURI]
+			if !exists {
+				c = &rrfCandidate{mat: m}
+				candidates[m.VikingURI] = c
+			}
+			c.score += 1.0 / float64(60+rank+1)
+			if isSem {
+				c.hasSem = true
+			} else {
+				c.hasFTS = true
+			}
+		}
+
+		for rank, h := range ftsHits {
+			if m, ok := byID[h.MaterialID]; ok {
+				addCandidate(m, rank, false)
+			} else if m, ok := byURI[h.VikingURI]; ok {
+				addCandidate(m, rank, false)
+			}
+		}
+
+		for rank, h := range semHits {
+			uri := strings.TrimSpace(h.URI)
+			if uri == "" {
+				continue
+			}
+			if h.Score > 0 && h.Score < scoreThreshold {
+				continue
+			}
+			if m, ok := byURI[uri]; ok {
+				addCandidate(m, rank, true)
+				continue
+			}
+			// Детерминированное разрешение директории (.abstract.md / .overview.md) через отсортированный byDir.
+			base := path.Base(uri)
+			if strings.HasPrefix(base, ".") {
+				dirPrefix := strings.TrimSuffix(uri, base)
+				if children := byDir[dirPrefix]; len(children) > 0 {
+					addCandidate(children[0], rank, true)
 				}
 			}
 		}
-	}
 
-	// 4. Best-effort семантический поиск OpenViking (bge-m3).
-	if query != "" && ov != nil {
-		if searcher, ok := ov.(openviking.Searcher); ok {
-			semCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-			hits, err := searcher.Find(semCtx, query, limit*2)
-			cancel()
-			if err == nil {
-				out.SemanticUsed = true
-				for _, h := range hits {
-					uri := strings.TrimSpace(h.URI)
-					if uri == "" {
-						continue
-					}
-					if m, ok := byURI[uri]; ok {
-						tryAdd(m, "semantic", h.Score)
-						continue
-					}
-					// Если OpenViking вернул файл директории L0/L1 (.overview.md/.abstract.md),
-					// сопоставляем его с активными материалами непосредственно в этой директории.
-					base := path.Base(uri)
-					if strings.HasPrefix(base, ".") {
-						prefix := strings.TrimSuffix(uri, base)
-						for mURI, m := range byURI {
-							if strings.HasPrefix(mURI, prefix) {
-								if tryAdd(m, "semantic", h.Score) {
-									break
-								}
-							}
-						}
-					}
-				}
+		ranked := make([]*rrfCandidate, 0, len(candidates))
+		for _, c := range candidates {
+			ranked = append(ranked, c)
+		}
+		sort.Slice(ranked, func(i, j int) bool {
+			if ranked[i].score != ranked[j].score {
+				return ranked[i].score > ranked[j].score
 			}
+			return ranked[i].mat.VikingURI < ranked[j].mat.VikingURI
+		})
+		for _, c := range ranked {
+			reason := "fts"
+			if !c.hasFTS && c.hasSem {
+				reason = "semantic"
+			}
+			tryAdd(c.mat, reason, c.score, tierMode, false, false)
 		}
 	}
 
+	if len(out.TierCounts) == 0 {
+		out.TierCounts = nil
+	}
 	return out, nil
+}
+
+func normalizeTier(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "l0", "l1", "l2":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "auto"
+	}
+}
+
+func preferMaterial(cur, prev store.MaterialRecord) bool {
+	curCanonical := strings.Contains(cur.ExternalKey, ":openspec/specs/")
+	prevCanonical := strings.Contains(prev.ExternalKey, ":openspec/specs/")
+	if curCanonical != prevCanonical {
+		return curCanonical
+	}
+	if !cur.UpdatedAt.Equal(prev.UpdatedAt) {
+		return cur.UpdatedAt.After(prev.UpdatedAt)
+	}
+	return cur.VikingURI < prev.VikingURI
+}
+
+func sortMaterialsDeterministic(list []store.MaterialRecord) {
+	sort.Slice(list, func(i, j int) bool {
+		return preferMaterial(list[i], list[j])
+	})
+}
+
+func matchesTargetURIs(uri string, targets []string) bool {
+	if len(targets) == 0 {
+		return true
+	}
+	for _, t := range targets {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		if uri == t || strings.HasPrefix(uri, strings.TrimRight(t, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func selectTieredBody(
+	ctx context.Context,
+	m store.MaterialRecord,
+	ov openviking.Publisher,
+	requestedTier string,
+	remaining int,
+	maxBytes int,
+	existingCount int,
+	isPinned bool,
+	historicalPin bool,
+) (body, actualTier, l0, l1 string, truncated, ok bool) {
+	// Для закрепленной старой ревизии сохраняем точный текст этой ревизии без подмены live-L0/L1.
+	if historicalPin {
+		b := m.BodyText
+		if len(b) > remaining {
+			if remaining < 128 {
+				return "", "", "", "", false, false
+			}
+			return truncateUTF8(b, remaining), "l2", "", "", true, true
+		}
+		return b, "l2", "", "", false, true
+	}
+
+	l0 = strings.TrimSpace(m.AbstractL0)
+	l1 = strings.TrimSpace(m.OverviewL1)
+	if l0 == "" || l1 == "" {
+		detL0, detL1 := store.ExtractDeterministicTiers(m.Title, m.BodyText, m.TOC)
+		if l0 == "" {
+			l0 = detL0
+		}
+		if l1 == "" {
+			l1 = detL1
+		}
+	}
+	// Best-effort догрузка L0/L1 из OpenViking только если кэш пуст.
+	if ov != nil && (m.AbstractL0 == "" || m.OverviewL1 == "") {
+		if reader, okReader := ov.(openviking.TieredReader); okReader {
+			if m.AbstractL0 == "" {
+				tCtx, cancel := context.WithTimeout(ctx, tierLookupTimeout)
+				if ovL0, err := reader.Abstract(tCtx, m.VikingURI); err == nil && strings.TrimSpace(ovL0) != "" {
+					l0 = strings.TrimSpace(ovL0)
+				}
+				cancel()
+			}
+			if m.OverviewL1 == "" && (requestedTier == "l1" || requestedTier == "auto") {
+				tCtx, cancel := context.WithTimeout(ctx, tierLookupTimeout)
+				if ovL1, err := reader.Overview(tCtx, m.VikingURI); err == nil && strings.TrimSpace(ovL1) != "" {
+					l1 = strings.TrimSpace(ovL1)
+				}
+				cancel()
+			}
+		}
+	}
+
+	l2 := m.BodyText
+	switch requestedTier {
+	case "l0":
+		if l0 == "" {
+			l0 = truncateUTF8(l2, min(remaining, 240))
+		}
+		if len(l0) <= remaining {
+			return l0, "l0", l0, l1, false, true
+		}
+		if remaining < 128 {
+			return "", "", l0, l1, false, false
+		}
+		return truncateUTF8(l0, remaining), "l0", l0, l1, true, true
+	case "l1":
+		if l1 != "" && len(l1) <= remaining {
+			return l1, "l1", l0, l1, false, true
+		}
+		if l0 != "" && len(l0) <= remaining {
+			return l0, "l0", l0, l1, false, true
+		}
+		if remaining < 128 {
+			return "", "", l0, l1, false, false
+		}
+		return truncateUTF8(l1, remaining), "l1", l0, l1, true, true
+	case "l2":
+		if len(l2) <= remaining {
+			return l2, "l2", l0, l1, false, true
+		}
+		if remaining < 128 {
+			return "", "", l0, l1, false, false
+		}
+		return truncateUTF8(l2, remaining), "l2", l0, l1, true, true
+	default: // auto: L2 -> L1 -> L0
+		// Не-pinned документ не должен единолично сжирать >40% общего бюджета (кроме первого элемента),
+		// если доступен компактный L1/L0.
+		softCap := remaining
+		if !isPinned && existingCount > 0 && maxBytes > 2048 {
+			if cap40 := (maxBytes * 2) / 5; cap40 < softCap {
+				softCap = cap40
+			}
+		}
+		if len(l2) <= softCap {
+			return l2, "l2", l0, l1, false, true
+		}
+		if l1 != "" && len(l1) <= remaining {
+			return l1, "l1", l0, l1, false, true
+		}
+		if l0 != "" && len(l0) <= remaining {
+			return l0, "l0", l0, l1, false, true
+		}
+		if isPinned && remaining >= 128 {
+			return truncateUTF8(l2, remaining), "l2", l0, l1, true, true
+		}
+		if remaining >= 128 && l0 != "" {
+			return truncateUTF8(l0, remaining), "l0", l0, l1, true, true
+		}
+		return "", "", l0, l1, false, false
+	}
 }
 
 func truncateUTF8(s string, maxBytes int) string {

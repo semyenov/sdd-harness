@@ -30,6 +30,9 @@ type config struct {
 	DatabaseURL             string            `env:"DATABASE_URL,required"`
 	OpenVikingURL           string            `env:"OPENVIKING_URL"`
 	OpenVikingAPIKey        string            `env:"OPENVIKING_API_KEY"`
+	OpenVikingAccount       string            `env:"OPENVIKING_ACCOUNT" envDefault:"default"`
+	OpenVikingUser          string            `env:"OPENVIKING_USER" envDefault:"control-plane"`
+	OpenVikingActorPeerID   string            `env:"OPENVIKING_ACTOR_PEER_ID"`
 	SyncInterval            time.Duration     `env:"SYNC_INTERVAL" envDefault:"2m"`
 	WebSessionTTL           time.Duration     `env:"WEB_SESSION_TTL" envDefault:"12h"`
 	SecureCookies           bool              `env:"WEB_SECURE_COOKIES" envDefault:"false"`
@@ -91,7 +94,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	ovClient := openviking.NewClient(cfg.OpenVikingURL, cfg.OpenVikingAPIKey)
+	ovClient := openviking.NewClientWithConfig(openviking.ClientConfig{
+		BaseURL:     cfg.OpenVikingURL,
+		APIKey:      cfg.OpenVikingAPIKey,
+		Account:     cfg.OpenVikingAccount,
+		User:        cfg.OpenVikingUser,
+		ActorPeerID: cfg.OpenVikingActorPeerID,
+	})
+	defer ovClient.CloseIdleConnections()
 	if cfg.OpenVikingURL != "" {
 		go func() {
 			skillCtx, cancel := context.WithTimeout(ctx, 15*time.Second)

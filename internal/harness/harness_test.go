@@ -2,6 +2,7 @@ package harness_test
 
 import (
 	"context"
+        "fmt"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -1534,6 +1535,566 @@ func TestNestedWorktreeShellCommandIsolation(t *testing.T) {
 		})
 		if gotSessions[len(gotSessions)-1] != "sess-root" {
 			t.Fatalf("expected ambiguous/traversal command %q to stay in sess-root, got %q", ambiguous, gotSessions[len(gotSessions)-1])
+		}
+	}
+}
+
+func TestPolicyDeniesCtxApplyForAgents(t *testing.T) {
+	root := t.TempDir()
+	pol, err := harness.NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	for _, cmd := range []string{"ctx apply", "./bin/ctx apply --force", "ctx apply --all"} {
+		resp := pol.Evaluate(harness.ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			WorktreeRoot: root,
+			ToolName:     "run_command",
+			ToolArgs:     map[string]any{"CommandLine": cmd},
+		})
+		if resp.Decision != hookwire.DecisionDeny {
+			t.Fatalf("expected %q denied for AI agent, got %+v", cmd, resp)
+		}
+	}
+}
+
+func TestReadOnlyAuditIsolationNoPendingMarkers(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatalf("write README: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=1\n"), 0o600); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	mcpFile := filepath.Join(fakeHome, ".gemini", "antigravity-cli", "mcp", "openviking", "find.json")
+	if err := os.MkdirAll(filepath.Dir(mcpFile), 0o755); err != nil {
+		t.Fatalf("mkdir mcp dir: %v", err)
+	}
+	if err := os.WriteFile(mcpFile, []byte(`{"name":"find"}`), 0o644); err != nil {
+		t.Fatalf("write mcp schema: %v", err)
+	}
+
+	spoolDir := t.TempDir()
+	spool, err := harness.OpenAuditSpool(spoolDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	var auditEvents []contracts.AuditEvent
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		AuditSpool: spool,
+		OnAudit: func(_ context.Context, ev contracts.AuditEvent) {
+			auditEvents = append(auditEvents, ev)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-ro-1",
+		ActorID:      "dev",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo",
+		SpecSHA256:   "abc",
+		SpecApproved: true,
+	})
+
+	roCalls := []hookwire.Request{
+		{
+			Agent:      hookwire.AgentAgy,
+			Event:      hookwire.EventPreTool,
+			SessionID:  "sess-ro-1",
+			ToolCallID: "ro-1",
+			CWD:        root,
+			ToolName:   "read_file",
+			ToolArgs:   map[string]any{"Path": filepath.Join(root, "README.md")},
+		},
+		{
+			Agent:      hookwire.AgentAgy,
+			Event:      hookwire.EventPreTool,
+			SessionID:  "sess-ro-1",
+			ToolCallID: "ro-2",
+			CWD:        root,
+			ToolName:   "read_file",
+			ToolArgs:   map[string]any{"Path": mcpFile},
+		},
+		{
+			Agent:      hookwire.AgentAgy,
+			Event:      hookwire.EventPreTool,
+			SessionID:  "sess-ro-1",
+			ToolCallID: "ro-3",
+			CWD:        root,
+			ToolName:   "list_dir",
+			ToolArgs:   map[string]any{"Path": root},
+		},
+		{
+			Agent:      hookwire.AgentAgy,
+			Event:      hookwire.EventPreTool,
+			SessionID:  "sess-ro-1",
+			ToolCallID: "ro-4",
+			CWD:        root,
+			ToolName:   "run_command",
+			ToolArgs:   map[string]any{"CommandLine": "docker ps"},
+		},
+		{
+			Agent:      hookwire.AgentAgy,
+			Event:      hookwire.EventPreTool,
+			SessionID:  "sess-ro-1",
+			ToolCallID: "ro-5",
+			CWD:        root,
+			ToolName:   "run_command",
+			ToolArgs:   map[string]any{"CommandLine": "git status --short 2>/dev/null | head -n 5"},
+		},
+		{
+			Agent:      hookwire.AgentAgy,
+			Event:      hookwire.EventPreTool,
+			SessionID:  "sess-ro-1",
+			ToolCallID: "ro-6",
+			CWD:        root,
+			ToolName:   "run_command",
+			ToolArgs:   map[string]any{"CommandLine": "grep -n hello README.md"},
+		},
+	}
+
+	for _, req := range roCalls {
+		resp := eng.Handle(context.Background(), req)
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("expected read-only call %s (%v) allowed, got %+v", req.ToolName, req.ToolArgs, resp)
+		}
+	}
+
+	// PolicyEngine все еще блокирует чувствительные файлы и выход за worktree даже для read_file/shell.
+	denyEnv := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-ro-1",
+		CWD:       root,
+		ToolName:  "read_file",
+		ToolArgs:  map[string]any{"Path": filepath.Join(root, ".env")},
+	})
+	if denyEnv.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected .env read denied, got %+v", denyEnv)
+	}
+	denyOutside := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-ro-1",
+		CWD:       root,
+		ToolName:  "read_file",
+		ToolArgs:  map[string]any{"Path": "/etc/passwd"},
+	})
+	if denyOutside.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected outside read denied, got %+v", denyOutside)
+	}
+
+	// Ни один read-only вызов (даже без PostToolUse) не оставил PendingActionMarker.
+	if markers, err := spool.UnresolvedMarkers(); err != nil || len(markers) != 0 {
+		t.Fatalf("expected 0 unresolved markers for read-only calls, got %d err=%v", len(markers), err)
+	}
+	if len(auditEvents) < len(roCalls) {
+		t.Fatalf("expected audit events recorded for read-only calls, got %d", len(auditEvents))
+	}
+
+	// Рестарт AuditSpool не должен блокировать сессию.
+	reopened, err := harness.OpenAuditSpool(spoolDir, "")
+	if err != nil {
+		t.Fatalf("reopen AuditSpool: %v", err)
+	}
+	if blocked, reason := reopened.CheckGateBlocked("sess-ro-1"); blocked {
+		t.Fatalf("expected session not blocked after read-only calls without PostToolUse, got %q", reason)
+	}
+	eng.SetAuditSpool(reopened)
+	postResp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:      hookwire.AgentAgy,
+		Event:      hookwire.EventPostTool,
+		SessionID:  "sess-ro-1",
+		ToolCallID: "ro-4",
+		CWD:        root,
+		ToolName:   "run_command",
+		ToolArgs:   map[string]any{"CommandLine": "docker ps"},
+	})
+	if postResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected PostToolUse for read-only shell allowed without marker, got %+v", postResp)
+	}
+}
+
+func TestMutatingAndUnclassifiedShellKeepFailClosedMarkers(t *testing.T) {
+	cases := []struct {
+		name     string
+		toolName string
+		toolArgs map[string]any
+	}{
+		{
+			name:     "edit_file",
+			toolName: "edit_file",
+			toolArgs: map[string]any{"Path": "README.md"},
+		},
+		{
+			name:     "go_test",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "go test ./..."},
+		},
+		{
+			name:     "docker_redirect",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "docker ps > out.txt"},
+		},
+		{
+			name:     "echo_cmd_subst",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "echo $(id)"},
+		},
+		{
+			name:     "find_delete",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "find . -name '*.tmp' -delete"},
+		},
+		{
+			name:     "git_commit",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "git commit -m test"},
+		},
+		{
+			name:     "ansi_c_quoting",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "echo $'hello'"},
+		},
+		{
+			name:     "git_external_diff_env_prefix",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "GIT_EXTERNAL_DIFF=/tmp/evil git diff"},
+		},
+		{
+			name:     "sed_ni",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "sed -ni 's/a/b/p' README.md"},
+		},
+		{
+			name:     "rg_pre",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "rg --pre=sh hello README.md"},
+		},
+		{
+			name:     "git_diff_output",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "git diff --output=patch.txt"},
+		},
+		{
+			name:     "git_merge_tree",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "git merge-tree HEAD HEAD"},
+		},
+		{
+			name:     "sort_bundled_o",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "sort -uo out.txt README.md"},
+		},
+		{
+			name:     "docker_compose_config_o",
+			toolName: "run_command",
+			toolArgs: map[string]any{"CommandLine": "docker compose config -o out.yml"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("hello\n"), 0o644); err != nil {
+				t.Fatalf("write README: %v", err)
+			}
+			spoolDir := t.TempDir()
+			spool, err := harness.OpenAuditSpool(spoolDir, "")
+			if err != nil {
+				t.Fatalf("OpenAuditSpool: %v", err)
+			}
+			eng, err := harness.NewEngine(harness.EngineCallbacks{AuditSpool: spool})
+			if err != nil {
+				t.Fatalf("NewEngine: %v", err)
+			}
+			eng.RegisterSession(harness.SessionBinding{
+				SessionID:    "sess-mut-" + tc.name,
+				ActorID:      "dev",
+				WorktreeRoot: root,
+				Phase:        contracts.PhaseImplement,
+				SpecSlug:     "demo",
+				SpecSHA256:   "abc",
+				SpecApproved: true,
+			})
+
+			args := make(map[string]any, len(tc.toolArgs))
+			for k, v := range tc.toolArgs {
+				if k == "Path" {
+					args[k] = filepath.Join(root, v.(string))
+				} else {
+					args[k] = v
+				}
+			}
+
+			resp := eng.Handle(context.Background(), hookwire.Request{
+				Agent:      hookwire.AgentAgy,
+				Event:      hookwire.EventPreTool,
+				SessionID:  "sess-mut-" + tc.name,
+				ToolCallID: "call-1",
+				CWD:        root,
+				ToolName:   tc.toolName,
+				ToolArgs:   args,
+			})
+			if resp.Decision != hookwire.DecisionAllow {
+				t.Fatalf("expected PreToolUse allowed before marker check, got %+v", resp)
+			}
+			markers, err := spool.UnresolvedMarkers()
+			if err != nil || len(markers) != 1 {
+				t.Fatalf("expected 1 unresolved marker for %s, got %d err=%v", tc.name, len(markers), err)
+			}
+
+			// Рестарт AuditSpool должен fail-closed заблокировать сессию.
+			reopened, err := harness.OpenAuditSpool(spoolDir, "")
+			if err != nil {
+				t.Fatalf("reopen AuditSpool: %v", err)
+			}
+			eng.SetAuditSpool(reopened)
+			nextResp := eng.Handle(context.Background(), hookwire.Request{
+				Agent:     hookwire.AgentAgy,
+				Event:     hookwire.EventPreTool,
+				SessionID: "sess-mut-" + tc.name,
+				CWD:       root,
+				ToolName:  "read_file",
+				ToolArgs:  map[string]any{"Path": filepath.Join(root, "README.md")},
+			})
+			if nextResp.Decision != hookwire.DecisionDeny || nextResp.Status != "audit_unavailable" {
+				t.Fatalf("expected subsequent PreToolUse denied with audit_unavailable after restart, got %+v", nextResp)
+			}
+		})
+	}
+}
+
+func TestMergeHeadPolicyAllowsOnlyUnmergedInNonMainNonReview(t *testing.T) {
+	repo := initTempGitRepo(t)
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(out))
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Join(repo, "internal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "openspec", "specs", "tui-cli"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "openspec", "specs", "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(repo, "internal", "app.go"), []byte("package internal\nconst V = 1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "internal", "other.go"), []byte("package internal\nconst O = 1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "openspec", "specs", "tui-cli", "spec.md"), []byte("# Capability: tui-cli\nbase\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "openspec", "specs", "other", "spec.md"), []byte("# Capability: other\nbase\n"), 0o644)
+	runGit(repo, "add", ".")
+	runGit(repo, "commit", "-m", "base files")
+
+	wt := filepath.Join(repo, ".worktrees", "feat-demo")
+	runGit(repo, "worktree", "add", "-b", "feat/demo", wt, "main")
+
+	// Создаем конфликт в internal/app.go и openspec/specs/tui-cli/spec.md между feat/demo и main.
+	_ = os.WriteFile(filepath.Join(wt, "internal", "app.go"), []byte("package internal\nconst V = 2\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(wt, "openspec", "specs", "tui-cli", "spec.md"), []byte("# Capability: tui-cli\nfeat\n"), 0o644)
+	runGit(wt, "add", ".")
+	runGit(wt, "commit", "-m", "feat edits")
+
+	_ = os.WriteFile(filepath.Join(repo, "internal", "app.go"), []byte("package internal\nconst V = 3\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "openspec", "specs", "tui-cli", "spec.md"), []byte("# Capability: tui-cli\nmain\n"), 0o644)
+	runGit(repo, "add", ".")
+	runGit(repo, "commit", "-m", "main edits")
+
+	// Запускаем git merge main в feat/demo (ожидаем ненулевой выход и активный MERGE_HEAD).
+	mergeCmd := exec.Command("git", "merge", "--no-commit", "--no-ff", "main")
+	mergeCmd.Dir = wt
+	_ = mergeCmd.Run()
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. feat/demo в phase=spec: разрешена правка строго unmerged internal/app.go, но НЕ internal/other.go.
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-merge-spec",
+		ActorID:      "dev",
+		WorktreeRoot: wt,
+		Phase:        contracts.PhaseSpec,
+	})
+	allowConflict := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "agy-1",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"Path": filepath.Join(wt, "internal", "app.go")},
+	})
+	if allowConflict.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected unmerged internal/app.go allowed in feat/demo phase=spec, got %+v", allowConflict)
+	}
+	denyNonConflict := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "agy-1",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"Path": filepath.Join(wt, "internal", "other.go")},
+	})
+	if denyNonConflict.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected non-conflicting internal/other.go denied in phase=spec, got %+v", denyNonConflict)
+	}
+
+	// 2. feat/demo в phase=implement: разрешена правка unmerged openspec/specs/tui-cli/spec.md, но НЕ openspec/specs/other/spec.md.
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-merge-impl",
+		ActorID:      "dev",
+		WorktreeRoot: wt,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo",
+		SpecSHA256:   "abc",
+		SpecApproved: true,
+	})
+	allowUnmergedSpec := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "agy-1",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"Path": filepath.Join(wt, "openspec", "specs", "tui-cli", "spec.md")},
+	})
+	if allowUnmergedSpec.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected unmerged openspec/specs/tui-cli/spec.md allowed in implement, got %+v", allowUnmergedSpec)
+	}
+	denyFrozenSpec := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "agy-1",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"Path": filepath.Join(wt, "openspec", "specs", "other", "spec.md")},
+	})
+	if denyFrozenSpec.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected non-conflicting frozen spec denied in implement, got %+v", denyFrozenSpec)
+	}
+
+	// 3. feat/demo в phase=review: MERGE_HEAD НИКОГДА не ослабляет запрет записи!
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-merge-review",
+		ActorID:      "dev",
+		WorktreeRoot: wt,
+		Phase:        contracts.PhaseReview,
+	})
+	denyReview := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "agy-1",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"Path": filepath.Join(wt, "internal", "app.go")},
+	})
+	if denyReview.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected edit_file denied in phase=review even with MERGE_HEAD, got %+v", denyReview)
+	}
+
+	// 4. Ветка main с активным MERGE_HEAD: НИКОГДА не ослабляет запрет записи!
+	mainMerge := exec.Command("git", "merge", "--no-commit", "--no-ff", "feat/demo")
+	mainMerge.Dir = repo
+	_ = mainMerge.Run()
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-main-merge",
+		ActorID:      "dev",
+		WorktreeRoot: repo,
+		Phase:        contracts.PhaseSpec,
+	})
+	denyMain := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "agy-1",
+		CWD:       repo,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"Path": filepath.Join(repo, "internal", "app.go")},
+	})
+	if denyMain.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected edit_file denied on main branch even with MERGE_HEAD, got %+v", denyMain)
+	}
+}
+
+func TestGuidanceBlockPreservesCLIFooterUnderHeavyPrefix(t *testing.T) {
+	root := t.TempDir()
+	// Создаем 16 длинных capabilities и 6 длинных кириллических задач, чтобы префикс гарантированно превысил 1800 байт.
+	for i := 0; i < 16; i++ {
+		capDir := filepath.Join(root, "openspec", "specs", fmt.Sprintf("long-capability-domain-module-%02d", i))
+		if err := os.MkdirAll(capDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changeDir := filepath.Join(root, "openspec", "changes", "very-long-active-openspec-change-slug-name")
+	if err := os.MkdirAll(filepath.Join(changeDir, "specs", "tui-cli"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte("# Heavy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var tasksMD strings.Builder
+	tasksMD.WriteString("# Tasks\n\n")
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&tasksMD, "- [ ] %d. Реализовать подробную проверку и синхронизацию длинного кириллического сценария верификации #%d в модуле оркестрации\n", i, i)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte(tasksMD.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-heavy-guidance",
+		ActorID:      "dev-1",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+	})
+
+	resp := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentAgy,
+		Event: hookwire.EventSessionStart,
+		CWD:   root,
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected allow, got %+v", resp)
+	}
+	if len(resp.InjectContext) > 1800 {
+		t.Fatalf("expected InjectContext <= 1800 bytes, got %d:\n%s", len(resp.InjectContext), resp.InjectContext)
+	}
+	for _, want := range []string{
+		"SDD harness active",
+		"CLI (ctx agent):",
+		"log (note)",
+		"propose",
+		"checkpoint",
+		"checklist",
+		"wave",
+		"audit.",
+		"MANDATORY:",
+		"ctx agent checkpoint create",
+	} {
+		if !strings.Contains(resp.InjectContext, want) {
+			t.Fatalf("expected mandatory guidance token %q preserved under heavy prefix, got (%d bytes):\n%s", want, len(resp.InjectContext), resp.InjectContext)
 		}
 	}
 }

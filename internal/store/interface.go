@@ -50,6 +50,9 @@ type MaterialRecord struct {
 	BlobSHA256       string                  `json:"blob_sha256"`
 	Title            string                  `json:"title"`
 	BodyText         string                  `json:"body_text"`
+	AbstractL0       string                  `json:"abstract_l0,omitempty"`
+	OverviewL1       string                  `json:"overview_l1,omitempty"`
+	TierSyncedAt     *time.Time              `json:"tier_synced_at,omitempty"`
 	Provenance       map[string]any          `json:"provenance"`
 	SourceVersion    string                  `json:"source_version"`
 	TOC              []contracts.TOCEntry    `json:"toc,omitempty"`
@@ -64,6 +67,8 @@ type UpsertMaterialInput struct {
 	VikingURI     string
 	Title         string
 	BodyText      string
+	AbstractL0    string
+	OverviewL1    string
 	ContentType   string
 	Provenance    map[string]any
 	SourceVersion string
@@ -84,6 +89,8 @@ type SpecRecord struct {
 	Revision         int64                `json:"revision"`
 	UpdatedAt        time.Time            `json:"updated_at"`
 	BodyText         string               `json:"body_text,omitempty"`
+	AbstractL0       string               `json:"abstract_l0,omitempty"`
+	OverviewL1       string               `json:"overview_l1,omitempty"`
 }
 
 // ProposalRecord отслеживает предложение агента или разработчика, ожидающее утверждения по SHA-256.
@@ -149,6 +156,8 @@ type SearchHit struct {
 	VikingURI     string                `json:"viking_uri"`
 	Title         string                `json:"title"`
 	Snippet       string                `json:"snippet"`
+	AbstractL0    string                `json:"abstract_l0,omitempty"`
+	MatchSource   string                `json:"match_source,omitempty"`
 	BlobSHA256    string                `json:"blob_sha256"`
 	SourceVersion string                `json:"source_version"`
 	Score         float64               `json:"score"`
@@ -260,6 +269,7 @@ type Repository interface {
 
 	AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error)
 	ListEventsSince(ctx context.Context, sinceSeq int64, limit int) ([]contracts.Event, error)
+	ListEventsBefore(ctx context.Context, beforeSeq int64, limit int) ([]contracts.Event, error)
 	SubscribeEvents(ctx context.Context) (<-chan int64, func(), error)
 
 	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error

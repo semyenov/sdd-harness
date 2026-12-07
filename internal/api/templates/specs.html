@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Спецификации — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "specs" .Shell}}
@@ -50,6 +50,7 @@
           <div class="tg-card-footer-left">
             {{if .RequirementCount}}<span class="tg-metric">Требований: <strong>{{.RequirementCount}}</strong></span>{{end}}
             {{if .ScenarioCount}}<span class="tg-metric">Сценариев: <strong>{{.ScenarioCount}}</strong></span>{{end}}
+            {{if .MaintainerName}}<span class="tg-metric">Мейнтейнер: <strong>{{.MaintainerName}}</strong></span>{{end}}
             {{if .ApprovedBy}}<span>Утвердил: <strong>{{.ApprovedBy}}</strong></span>{{end}}
           </div>
           <div class="tg-card-footer-right">
@@ -63,50 +64,69 @@
 
     <section class="tg-section" style="margin-top:24px">
       <h2 class="tg-section-title">Мейнтейнеры возможностей (MAINTAINERS)</h2>
-      {{if not .Maintainers}}
+      {{if not .CapabilityRows}}
       <div class="tg-banner neutral">Мейнтейнеры еще не назначены. Вопросы и черновики ответов направляются исполнителю задачи или администратору.</div>
       {{else}}
-      <ul class="tg-mail-list">
-        {{range .Maintainers}}
-        <li class="tg-mail-item">
-          <div class="tg-mail-meta" style="justify-content:space-between">
-            <div>
-              <span class="tg-pill tg-pill-accent">{{.Capability}}</span>
-              <span>&rarr; <strong>{{.ReviewerName}}</strong> (<code>{{.ReviewerActorID}}</code>)</span>
-              <span>{{.UpdatedAt}}</span>
-            </div>
-            {{if $.IsAdmin}}
-            <form method="POST" action="/specs/maintainers/delete" style="margin:0;display:inline">
+      <div class="tg-maint-table">
+        {{range $row := .CapabilityRows}}
+        <div class="tg-maint-row">
+          <div class="tg-maint-cap">
+            <span class="tg-pill tg-pill-accent">{{$row.Capability}}</span>
+            {{if $row.Assigned}}
+            <span class="tg-maint-meta">{{$row.ReviewerName}} (<code>{{$row.ReviewerActorID}}</code>){{if $row.UpdatedAt}} · {{$row.UpdatedAt}}{{end}}</span>
+            {{else}}
+            <span class="tg-maint-meta muted">Не назначен</span>
+            {{end}}
+          </div>
+          {{if $.IsAdmin}}
+          <div class="tg-maint-controls">
+            <form method="POST" action="/specs/maintainers" class="tg-maint-inline-form">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <input type="hidden" name="capability" value="{{.Capability}}">
-              <button class="tg-btn secondary" type="submit" style="padding:3px 9px;font-size:12px">Удалить</button>
+              <input type="hidden" name="capability" value="{{$row.Capability}}">
+              <select class="tg-select tg-maint-select" name="reviewer_actor_id" aria-label="Мейнтейнер для {{$row.Capability}}" required>
+                {{if not $row.Assigned}}<option value="" disabled selected>Выбрать мейнтейнера...</option>{{end}}
+                {{range $.ActorOptions}}
+                <option value="{{.ID}}"{{if eq .ID $row.ReviewerActorID}} selected{{end}}>{{.Label}}</option>
+                {{end}}
+              </select>
+              <button class="tg-btn secondary tg-maint-btn" type="submit">Сохранить</button>
+            </form>
+            {{if $row.Assigned}}
+            <form method="POST" action="/specs/maintainers/delete" class="tg-maint-del-form">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <input type="hidden" name="capability" value="{{$row.Capability}}">
+              <button class="tg-btn secondary tg-maint-btn" type="submit">Снять</button>
             </form>
             {{end}}
           </div>
-        </li>
+          {{end}}
+        </div>
         {{end}}
-      </ul>
+      </div>
       {{end}}
 
       {{if .IsAdmin}}
-      <form method="POST" action="/specs/maintainers" class="tg-composer" style="margin-top:14px">
+      <form method="POST" action="/specs/maintainers" class="tg-maint-add-form">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <div class="tg-composer-row">
+        <div class="tg-maint-add-row">
           <div>
-            <label class="tg-field-label" for="maint-capability">Возможность (capability)</label>
-            <input id="maint-capability" class="tg-input" type="text" name="capability" maxlength="128" required placeholder="например action-pages">
+            <label class="tg-field-label" for="maint-capability">Другая возможность (capability)</label>
+            <input id="maint-capability" class="tg-input" style="margin:0" type="text" name="capability" list="maint-capabilities-list" maxlength="128" required placeholder="например action-pages">
+            <datalist id="maint-capabilities-list">
+              {{range .CapabilityRows}}
+              <option value="{{.Capability}}"></option>
+              {{end}}
+            </datalist>
           </div>
           <div>
             <label class="tg-field-label" for="maint-reviewer">Мейнтейнер</label>
-            <select id="maint-reviewer" class="tg-select" name="reviewer_actor_id" required>
+            <select id="maint-reviewer" class="tg-select" style="margin:0" name="reviewer_actor_id" required>
               {{range .ActorOptions}}
               <option value="{{.ID}}">{{.Label}}</option>
               {{end}}
             </select>
           </div>
-        </div>
-        <div class="tg-composer-foot" style="margin-top:10px">
-          <button class="tg-btn" type="submit">Назначить мейнтейнера</button>
+          <button class="tg-btn" type="submit" style="white-space:nowrap">Назначить</button>
         </div>
       </form>
       {{end}}

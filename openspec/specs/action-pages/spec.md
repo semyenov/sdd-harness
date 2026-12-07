@@ -220,49 +220,49 @@ When an authenticated principal or agent creates an `ActionPage` via `POST /api/
 - **THEN** middleware игнорирует агентские заголовки для cookie-сессии, фиксирует `executor.Kind = human`, `agent_kind = web` и `session_id = web_session.id`, и рендерит бейдж `Участник`.
 
 ### Requirement: Живая панель активных агентов в Go SSR `/inbox` и `/tasks` с соблюдением ACL
-When an authenticated user opens `GET /inbox` or `GET /tasks` while active unexpired `agent_leases` exist, `control-plane` SHALL render a compact pure-Go SSR `"Активные агенты"` panel showing each agent's resolved actor name, executor badge, logical `worktree_key`/branch, SDD phase, state (`working`, `waiting_human`, `idle`), conflict summary, and a direct link to an open `/p/{id}` page ONLY when the viewer passes audience ACL for that page, and SHALL provide a CSRF-protected `POST /leases/release` control for the owner's own leases or `RoleAdmin`.
+When an authenticated user opens `GET /inbox` or `GET /tasks` while active unexpired `agent_leases` exist, `control-plane` SHALL render a compact 1-line `"Активные агенты"` summary strip above the queue showing the count of active agents, the count of waiting agents with direct ACL-verified links to open `/p/{id}` pages (only when the viewer passes audience ACL for that page), and explicit conflict summaries when present, and SHALL place the detailed per-agent rows (resolved actor name, executor badge, logical `worktree_key`/branch, SDD phase, state, heartbeat, thread link, and the CSRF-protected `POST /leases/release` `"Освободить"` control for the owner or `RoleAdmin`) inside a native collapsed-by-default `<details>` element.
 
-#### Scenario: Панель активных агентов показывает статус ожидания с ACL-проверенной ссылкой на /p/{id}
-- **GIVEN** активный lease `dev-1` (`agy`, `state=waiting_human`) привязан к открытой `restricted` странице `P1` (видимой `dev-1` и `admin-1`, но скрытой от `dev-2`)
+#### Scenario: Компактная 1-строчная сводка активных агентов с ACL-проверенными ссылками и деталями в `<details>`
+- **GIVEN** активный lease `dev-1` (`agy`, `state=waiting_human`, с конфликтом) привязан к открытой `restricted` странице `P1` (видимой `dev-1` и `admin-1`, но скрытой от `dev-2`)
 - **WHEN** `dev-1` и `dev-2` открывают `GET /inbox` и `GET /tasks` в браузере с `sdd_session`
-- **THEN** оба видят панель `"Активные агенты"` с именем `dev-1`, бейджем `Агент · agy` и статусом ожидания, `dev-1` видит прямую ссылку на `/p/P1` и кнопку `"Освободить"`, а `dev-2` не получает ссылку на скрытую `restricted` страницу и не может освободить чужой lease.
+- **THEN** оба видят компактную полосу `"Активные агенты"` со сводкой в 1 строку, индикатором конфликта и нативным `<details>` (без атрибута `open`), содержащим подробную строку `Developer 1` / `Агент · agy`, при этом `dev-1` получает прямую ссылку на `/p/P1` и кнопку `"Освободить"`, а `dev-2` не получает ссылку на скрытую `restricted` страницу и не может освободить чужой lease.
 
 ### Requirement: Мягкая editorial/Notion дизайн-система, адаптивный 2-колоночный макет и ACL-счетчики шапки на чистом CSS
-When an authenticated user opens any Go SSR page (`/inbox`, `/tasks`, `/proposals`, `/specs`, `/s/{slug}`, `/t/{id}`, `/p/{id}`, `/r/{id}`), `control-plane` SHALL render a pure-CSS editorial/Notion design system embedded via `embed.FS` without external CDN assets or Node.js build runtimes, preserving the exact `Content-Security-Policy` (`img-src 'none'`, `default-src 'none'`, `frame-ancestors 'none'`) and `Cache-Control: no-store`, providing light/dark theming with an explicit theme toggle, sticky top navigation with ACL-filtered pending counters (`data-count`) while preserving exact section links, and a responsive 2-column reading layout (`.tg-split` with sticky `.tg-aside`) on detail pages (`/s/{slug}`, `/t/{id}`, `/p/{id}`, `/r/{id}`).
+When an authenticated user opens any Go SSR page (`/inbox`, `/tasks`, `/proposals`, `/specs`, `/s/{slug}`, `/t/{id}`, `/p/{id}`, `/r/{id}`), `control-plane` SHALL serve the pure-CSS editorial/Notion design system from embedded `embed.FS` via versioned same-origin `/assets/<name>.<hash>.<ext>` routes without external CDN assets or Node.js build runtimes, enforcing strict `Content-Security-Policy` (`default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`) and `Cache-Control: no-store` on HTML responses, providing light/dark theming with an explicit theme toggle, sticky top navigation with ACL-filtered pending counters (`data-count`) while preserving exact section links, and a responsive 2-column reading layout (`.tg-split` with sticky `.tg-aside`) on detail pages (`/s/{slug}`, `/t/{id}`, `/p/{id}`, `/r/{id}`).
 
-#### Scenario: Единая editorial-шапка показывает ACL-безопасные счетчики без раскрытия чужих restricted-страниц
+#### Scenario: Единая editorial-шапка с внешним кэшируемым CSS и ACL-безопасными счетчиками без утечки restricted-страниц
 - **GIVEN** в `control-plane` есть 1 открытая командная страница для `dev-1`, 1 открытая `restricted`-страница для `admin-1` (скрытая от `dev-2`) и 1 ожидающее предложение `pending`
 - **WHEN** `admin-1` и `dev-2` открывают `GET /inbox` и `GET /s/{slug}` по cookie `sdd_session`
-- **THEN** оба ответа возвращают строгий `Content-Security-Policy` и `Cache-Control: no-store`, содержат `.tg-topnav` с точными ссылками `>Входящие</a>`, `>Задачи</a>`, `>Предложения</a>`, `>Спецификации</a>`, при этом счетчик `data-count` на ссылке `/inbox` у `dev-2` не учитывает скрытую `restricted`-страницу `admin-1`, а в HTML и CSS отсутствуют внешние ссылки на шрифты, скрипты или изображения.
+- **THEN** оба HTML-ответа возвращают строгий `Content-Security-Policy` (с `default-src 'none'`, `img-src 'none'`, `frame-ancestors 'none'`, `style-src 'self' 'unsafe-inline'`, `script-src 'self' 'unsafe-inline'`) и `Cache-Control: no-store`, подключают версионированный `<link rel="stylesheet" href="/assets/styles.<hash>.css">` без инлайна `styles.css`, содержат `.tg-topnav` с точными ссылками `>Входящие</a>`, `>Задачи</a>`, `>Предложения</a>`, `>Спецификации</a>`, при этом счетчик `data-count` на ссылке `/inbox` у `dev-2` не учитывает скрытую `restricted`-страницу `admin-1`, а в HTML и CSS отсутствуют внешние ссылки на шрифты, скрипты или изображения.
 
 #### Scenario: Адаптивный 2-колоночный макет на страницах чтения и сохранение безопасности формы входа
 - **GIVEN** опубликованная спецификация `/s/{slug}`, страница действия `/p/{id}` и задача `/t/{id}`
 - **WHEN** неавторизованный пользователь запрашивает `/s/{slug}`, а затем авторизованный пользователь открывает `/s/{slug}`, `/p/{id}` и `/t/{id}`
-- **THEN** неавторизованный запрос рендерит только форму входа `id="login-form"` без счетчиков и без метаданных потока событий, а авторизованные страницы рендерят 2-колоночную структуру `.tg-split` с боковой панелью `.tg-aside`, статус-точками и встроенным переключателем темы без использования `<img>` или `data:image/`.
+- **THEN** неавторизованный запрос рендерит только форму входа `id="login-form"` со ссылкой на `/assets/styles.<hash>.css` без счетчиков, без `data-logout` и без метаданных потока событий, а авторизованные страницы рендерят 2-колоночную структуру `.tg-split` с боковой панелью `.tg-aside`, статус-точками и встроенным переключателем темы без использования `<img>` или `data:image/`.
 
 ### Requirement: Серверная подсветка кода на чистом Go и автоматическое оглавление `h2`/`h3` в Markdown
-When `control-plane` renders Markdown content on `/s/{slug}`, `/p/{id}`, or `/t/{id}`, it SHALL highlight fenced code blocks with known languages server-side in pure Go using CSS classes (`.chroma`) and a copy-code control, fall back safely to HTML-escaped code for unknown languages, escape all raw HTML in Markdown and code blocks fail-closed, wrap tables in a scrollable container (`.tg-table-wrap`), and extract deterministic anchor IDs and a table of contents (`.tg-toc`) exclusively from `<h2>` and `<h3>` headings without altering or duplicating `<h1>` headings.
+When `control-plane` renders Markdown content on `/s/{slug}`, `/p/{id}`, or `/t/{id}`, it SHALL highlight fenced code blocks with known languages server-side in pure Go using CSS classes (`.chroma`) and a copy-code control, fall back safely to HTML-escaped code for unknown languages, escape all raw HTML in Markdown and code blocks fail-closed, wrap tables in a scrollable container (`.tg-table-wrap`), assign deterministic unique anchor `id` attributes to `<h2>`, `<h3>`, and `<h4>` headings (including OpenSpec `Scenario:` headings), populate the table of contents (`.tg-toc`) exclusively from `<h2>` and `<h3>` headings, and leave `<h1>` headings without `id` attributes and unaltered.
 
-#### Scenario: Подсветка Go-кода, безопасное экранирование XSS и оглавление по h2/h3 без порчи H1
-- **GIVEN** спецификация `/s/{slug}` с названием `"API Guide"`, отличающимся заголовком `# Overview`, разделами `## Architecture`, `### Auth Flow`, блоком ````go` с кодом и raw-тегом `<script>alert(1)</script>` внутри текста и внутри блока кода
+#### Scenario: Подсветка Go-кода, якоря на `<h4>` `Scenario:` без попадания в `.tg-toc` и сохранность `<h1>`
+- **GIVEN** спецификация `/s/{slug}` с названием `"API Guide"`, отличающимся заголовком `# Overview`, разделами `## Architecture`, `### Auth Flow`, `#### Scenario: Token refresh`, блоком ````go` с кодом и raw-тегом `<script>alert(1)</script>`
 - **WHEN** авторизованный пользователь открывает `GET /s/{slug}`
-- **THEN** блок Go-кода рендерится с классами `.chroma` и кнопкой копирования, сырой `<script>alert(1)</script>` экранирован и не появляется в HTML, `<h1>Overview</h1>` сохраняется без изменений, а оглавление `.tg-toc` в `.tg-aside` содержит якорные ссылки только на `Architecture` и `Auth Flow`.
+- **THEN** блок Go-кода рендерится с классами `.chroma` и кнопкой копирования, сырой `<script>alert(1)</script>` экранирован, `<h1>Overview</h1>` сохраняется без атрибута `id`, заголовок `<h4>` получает детерминированный `id="sec-scenario-token-refresh"`, а оглавление `.tg-toc` содержит якорные ссылки только на `Architecture` и `Auth Flow` и не включает `Scenario: Token refresh` или `Overview`.
 
 ### Requirement: Progressive Enhancement -- live SSE-баннер, клавиатурная навигация и палитра команд `<dialog>`
-When an authenticated user opens a Go SSR page, `control-plane` SHALL embed a progressive-enhancement script within the existing CSP that connects to `GET /api/v1/events` using same-origin `sdd_session` cookies and `Recovery-Version: recovery.v1` starting from the SSR-provided `data-stream-epoch` and `data-stream-cursor` attributes to display a non-intrusive refresh banner on new ACL-visible events without storing auth tokens in browser storage, and SHALL provide keyboard navigation (`j`/`k`, `Enter`, `/`, `g+i/t/p/s`, `Cmd/Ctrl+Enter`) and a native `<dialog id="tg-cmdk">` command palette (`Cmd/Ctrl+K`) while keeping all core reading, search, and form workflows fully functional when JavaScript is disabled.
+When an authenticated user opens a Go SSR page, `control-plane` SHALL load the progressive-enhancement scripts (`htmx` and `ui_enhance.js`) from versioned same-origin `/assets/<name>.<hash>.<ext>` routes within the existing CSP, connect to `GET /api/v1/events` using same-origin `sdd_session` cookies and `Recovery-Version: recovery.v1` starting from the SSR-provided `data-stream-epoch` and `data-stream-cursor` attributes, keep listening to the SSE stream without aborting after the first event, perform debounced soft list updates via `htmx.ajax` on `/inbox`, `/events`, `/tasks`, and `/proposals` (preserving scroll position, updating `.tg-topnav` `data-count` badges, and deferring auto-swap to the `#tg-sse-toast` banner while the user is editing a form or has a modal open), display a visual HTMX loading progress indicator (`#tg-htmx-bar`) during HTMX requests, and provide keyboard navigation (`j`/`k`, `Enter`, `/`, `g+i/t/p/s`, `Cmd/Ctrl+Enter`) and a native `<dialog id="tg-cmdk">` command palette (`Cmd/Ctrl+K`) while keeping all core reading, search, and form workflows fully functional when JavaScript is disabled.
 
-#### Scenario: Авторизованные SSR-страницы передают курсор SSE, палитру команд и сохраняют работоспособность без JS
-- **GIVEN** авторизованный участник с валидной cookie `sdd_session` открывает `/inbox` и `/p/{id}`
-- **WHEN** сервер рендерит HTML этих страниц
-- **THEN** элемент `<main>` содержит валидные атрибуты `data-stream-epoch` и `data-stream-cursor` для подписки на `/api/v1/events` по `recovery.v1`, разметка содержит нативный `<dialog id="tg-cmdk">` и встроенный progressive-enhancement скрипт без сохранения токенов в `localStorage`/`sessionStorage`, а формы поиска `/inbox` и ответа `/p/{id}/respond` остаются стандартными HTML-формами, работающими без JavaScript.
+#### Scenario: Авторизованные SSR-страницы подключают версионированные скрипты, контейнеры мягкого SSE-обновления и индикатор HTMX
+- **GIVEN** авторизованный участник с валидной cookie `sdd_session` открывает `/inbox`, `/events`, `/tasks`, `/proposals` и `/p/{id}`
+- **WHEN** сервер рендерит HTML этих страниц и отдает подключенный скрипт `/assets/ui_enhance.<hash>.js`
+- **THEN** HTML каждой страницы подключает версионированные `/assets/htmx.<hash>.js` и `/assets/ui_enhance.<hash>.js` (сохраняя `htmx.config.allowEval=false`), содержит `<main>` с `data-stream-epoch` и `data-stream-cursor`, индикатор загрузки `#tg-htmx-bar`, `<dialog id="tg-cmdk">`, `#tg-sse-toast`, стабильные контейнеры списков (`#inbox-list-wrap`, `#events-list-wrap`, `#tasks-list-wrap`, `#proposals-list-wrap`) и стабильные ссылки счетчиков шапки (`#tg-nav-inbox`, `#tg-nav-proposals`), а `ui_enhance.js` использует `Recovery-Version: recovery.v1` и `htmx.ajax` без остановки SSE-потока после первого события и без сохранения токенов в `localStorage`/`sessionStorage`, при этом стандартные HTML-формы работают без JavaScript.
 
 ### Requirement: Отдельная чистая Go SSR-страница ленты событий `/events` с фильтрацией по ACL
-When a user requests `GET /events`, `control-plane` SHALL enforce authentication before reading any events from storage (rendering `login.html` when unauthenticated), filter all loaded `events` through `canActorSeeEvent` so restricted events are never revealed to unauthorized viewers, render a pure-Go SSR editorial feed ordered newest-first with category tabs (`all`, `mail`, `tasks`, `specs`, `system`), literal metadata search (`q`), deep links to the related SSR pages (`/p/{id}`, `/t/{id}`, `/s/{slug}`, `/proposals`, `/tasks`), and a `"События"` link in `.tg-topnav`, preserving exact `Content-Security-Policy` and `Cache-Control: no-store`.
+When a user requests `GET /events`, `control-plane` SHALL enforce authentication before reading any events from storage (rendering `login.html` when unauthenticated), load the requested window newest-first via cursor pagination (`before_id` corresponding to `seq < before_id`, defaulting to the latest window), filter every loaded event through `canActorSeeEvent` so restricted events are never revealed on any page, render a pure-Go SSR editorial feed with category tabs (`all`, `mail`, `tasks`, `specs`, `system`), literal metadata search (`q`), explicit search-window depth labeling (scanned window and shown count) with accurate empty states, a standard GET `"Ранее"` pagination link (`before_id`) preserving `category` and `q`, deep links to related SSR pages (`/p/{id}`, `/t/{id}`, `/s/{slug}`, `/proposals`, `/tasks`), and a `"События"` link in `.tg-topnav`, preserving exact `Content-Security-Policy` and `Cache-Control: no-store`.
 
-#### Scenario: Страница `/events` защищена до чтения БД и скрывает чужие restricted-события
-- **GIVEN** в журнале событий есть командное событие `spec.updated` и приватное `restricted`-событие `action_page.responded` для `admin-1` (недоступное `dev-2`)
-- **WHEN** неавторизованный клиент, затем `admin-1` и `dev-2` открывают `GET /events`
-- **THEN** неавторизованный запрос получает только форму входа `id="login-form"` без событий, `admin-1` видит оба события с прямыми ссылками и заголовками `actionPageCSP`/`no-store`, а `dev-2` видит только `spec.updated` и не видит приватное событие `admin-1`.
+#### Scenario: Страница `/events` защищена до чтения БД, показывает глубину окна и пагинирует "Ранее" с соблюдением ACL
+- **GIVEN** в журнале событий записано более одного окна/страницы событий, включая более старое командное событие `spec.updated` и более старое приватное `restricted`-событие `action_page.responded` для `admin-1` (недоступное `dev-2`)
+- **WHEN** неавторизованный клиент, затем `admin-1` и `dev-2` открывают `GET /events?category=all&q=...` и переходят по GET-ссылке `"Ранее"` (`before_id=...`)
+- **THEN** неавторизованный запрос получает только форму входа `id="login-form"` без событий, авторизованные страницы явно отображают подпись окна (`Поиск по недавним событиям`, сколько просмотрено и показано) и сохраняют `category` и `q` в ссылке `"Ранее"`, переход по `before_id` возвращает более ранние события с точным пустым состоянием при отсутствии совпадений, `admin-1` видит старое приватное событие, а `dev-2` не видит чужое `restricted`-событие ни на первой, ни на последующих страницах пагинации.
 
 ### Requirement: Уровни гейтов L0-L3, приоритизация /inbox и быстрый ответ L1
 Система MUST поддерживать классификацию обращений по уровням гейтов (`L0` для `task_messages.kind=status_note`, `L1|L2|L3` для `action_pages.gate_level` со значением по умолчанию `L2`), приоритизировать открытые элементы в `/inbox` и `/api/v1/inbox` в порядке `L3 -> L2 -> L1 -> L0/прочее` (с сортировкой по `updated_at DESC` при равном уровне), поддерживать фильтрацию `?gate=L3|L2|L1|L0`, отображать русские бейджи уровней, обеспечивать быстрый 1-клик ответ для открытых `L1` страниц (`mode=single`) прямо из `/inbox` и требовать явного подтверждения для `L3` на `/p/{id}`.
@@ -399,3 +399,121 @@ When `control-plane` renders an open commentable `/p/{id}` (`AllowComment=true`,
 - **GIVEN** ожидающее согласование `/r/{id}?snapshot=<sha>` с `CanSign=true`
 - **WHEN** принимающий открывает `GET /r/{id}?snapshot=<sha>`
 - **THEN** блок `#ann-box` содержит контейнер `data-ann-rows`, базовую строку `.tg-ann-row` с полями `data-ann-field="file_path|line_range|requirement_ref|comment"` и кнопки `data-ann-add`/`data-ann-remove`, а скрипт подписания собирает все непустые `.tg-ann-row` в массив `payload.annotations`, отклоняет строку без текста комментария до отправки и вычисляет подпись `sdd-harness/chat-confirmation/v2` по полному массиву `payload.annotations`.
+
+### Requirement: Версионированная раздача кэшируемых статических ассетов `/assets/<name>.<hash>.<ext>`
+When a browser requests `GET` or `HEAD` for `/assets/<name>.<hash>.<ext>` matching an embedded UI asset (`styles.css`, `htmx.min.js`, `ui_enhance.js`) by its SHA-256 content hash, `control-plane` SHALL serve the asset directly from `embed.FS` without requiring `sdd_session` authentication (so unauthenticated login pages receive full styling), with `Cache-Control: public, max-age=31536000, immutable`, strong `ETag`, `X-Content-Type-Options: nosniff`, `304 Not Modified` on matching `If-None-Match`, and `404 Not Found` for unknown or mismatched asset filenames without reading from the host filesystem.
+
+#### Scenario: Публичная выдача версионированных ассетов, ETag 304 и 404 для неверных путей
+- **GIVEN** запущенный `control-plane` со встроенными `styles.css`, `htmx.min.js` и `ui_enhance.js`
+- **WHEN** неавторизованный клиент без cookie `sdd_session` открывает защищенную страницу (получая `login.html`), извлекает URL таблицы стилей `/assets/styles.<hash>.css`, запрашивает его через `GET`, затем повторяет запрос с `If-None-Match: <ETag>`, а также запрашивает `/assets/styles.invalid.css`
+- **THEN** `login.html` содержит `<link rel="stylesheet" href="/assets/styles.<hash>.css">` без инлайна `styles.css`, первый запрос ассета возвращает `200 OK` с `Content-Type: text/css; charset=utf-8`, `Cache-Control: public, max-age=31536000, immutable`, `ETag` и `X-Content-Type-Options: nosniff`, повторный запрос с `If-None-Match` возвращает `304 Not Modified`, а запрос `/assets/styles.invalid.css` возвращает `404 Not Found`.
+
+### Requirement: Компактная мобильная навигация (`<640px`) и выход из браузерной сессии в меню профиля
+When an authenticated browser user opens any Go SSR page with an active `sdd_session` cookie, `control-plane` SHALL render a compact responsive `.tg-topnav` stylesheet rule for viewports narrower than `640px` (keeping `.tg-topnav-links` in a single horizontally scrollable row and hiding keyboard shortcut badges `.tg-kbd`), and SHALL render a Logout button (`data-logout` with `data-csrf-token`) inside `#tg-prefs-popover` without adding a `<form>` element, invoking `DELETE /api/v1/auth/session` with `X-CSRF-Token` to revoke the session for any role including `viewer` while never rendering the Logout control on unauthenticated login pages.
+
+#### Scenario: Выход из сессии через `#tg-prefs-popover` без `<form>` и сохранение инварианта отвеченной `/p/{id}`
+- **GIVEN** аутентифицированные по `sdd_session` cookie пользователи (`member` и `viewer`) и уже отвеченная страница действия `/p/{id}`
+- **WHEN** пользователи открывают `/inbox` и отвеченную `/p/{id}`, а затем выполняют выход через `DELETE /api/v1/auth/session` с CSRF-токеном из кнопки `data-logout`
+- **THEN** `#tg-prefs-popover` содержит кнопку `data-logout` с валидным `data-csrf-token`, отвеченная `/p/{id}` по-прежнему не содержит ни одного элемента `<form>`, в `styles.css` под `@media (max-width: 640px)` задана однострочная горизонтальная прокрутка `.tg-topnav-links` и скрытие `.tg-kbd`, а вызов `DELETE /api/v1/auth/session` с этим `X-CSRF-Token` отзывает сессию и для `member`, и для `viewer` (после чего повторный `GET /inbox` рендерит `login.html` без `data-logout`).
+
+### Requirement: Синхронизация фильтров `/inbox` через `hx-select-oob` и сохранение выборки через `/p/{id}`
+When an authenticated user searches or filters `GET /inbox` and navigates to an `ActionPage` `/p/{id}`, `control-plane` SHALL synchronize the scope tabs (`#inbox-scope-tabs`), gate chips (`#inbox-gate-chips`), permanent clear-search container (`#inbox-clear-search`, rendered even when empty), active selection caption above the page heading (`#inbox-selection-kicker`), and task-filter bar (`#inbox-task-filter`) via `hx-select-oob` alongside `#inbox-list-wrap` without replacing the search `<input>` element, SHALL keep full no-JS GET form navigation working on the same SSR template, and SHALL propagate a `safeInboxReturnPath`-validated `return_to` query parameter into `/p/{id}` so the answered receipt renders a `"Вернуться к выборке"` link preserving `scope`, `gate`, `task_id`, and `q` while preserving immediate `303` redirect for L1 quick-respond forms from `/inbox`.
+
+#### Scenario: Поиск в `/inbox` синхронизирует все элементы фильтра через `hx-select-oob` без потери поля ввода
+- **GIVEN** авторизованный участник открывает `GET /inbox?scope=all&gate=L2&q=spec` и затем `GET /inbox?scope=mine`
+- **WHEN** сервер рендерит SSR-шаблон `/inbox`
+- **THEN** поисковая форма и `<input type="search" name="q">` содержат `hx-select-oob` с целями `#inbox-scope-tabs`, `#inbox-gate-chips`, `#inbox-clear-search`, `#inbox-selection-kicker` и `#inbox-task-filter`, контейнер `#inbox-clear-search` присутствует в DOM даже при пустом `q`, сам `<input type="search">` находится вне целевых контейнеров подмены, ссылки вкладок и чипов содержат актуальный `q`, а стандартная GET-форма `<form class="tg-search-bar" method="GET" action="/inbox">` работает без JavaScript.
+
+#### Scenario: Переход из отфильтрованного `/inbox` в `/p/{id}` и возврат из квитанции ответа с защитой от open redirect
+- **GIVEN** открытая `ActionPage` `P1` уровня `L2`, видимая в `/inbox?scope=all&gate=L2&q=deploy`
+- **WHEN** авторизованный участник переходит из `/inbox` на `/p/P1?return_to=...`, отправляет валидный ответ через форму `/p/P1` (`inbox_return_to`), а также отдельно открывает `/p/P1?return_to=//evil.com/phish`
+- **THEN** ссылка на `P1` в `/inbox` содержит безопасный `return_to`, после ответа `POST /p/P1/respond` перенаправляет на квитанцию `/p/P1?return_to=...` со ссылкой `"Вернуться к выборке"` на `/inbox?scope=all&gate=L2&q=deploy` и без тегов `<form>`, небезопасный `return_to=//evil.com/phish` отбрасывается (`safeInboxReturnPath`), а 1-клик L1 ответ из `/inbox` с полем `return_to` по-прежнему возвращает `303 See Other` сразу в `/inbox`.
+
+### Requirement: Сохранение ввода при исправимой ошибке на `/p/{id}`, явное состояние устаревшего SHA и кнопка на `/s/{slug}`
+When a user submits an HTML form to `POST /p/{id}/respond` and hits a recoverable validation error (`422 Unprocessable Entity`), `control-plane` SHALL preserve the user's submitted `selected` option IDs, `confirm_l3`, `comment`, and annotation fields in the re-rendered form (except clearing any field explicitly rejected by the fail-closed secret/PII scanner so raw secrets or PII are never reflected), SHALL render the error message adjacent to the offending control with `aria-invalid="true"`, `aria-describedby`, and `autofocus`, SHALL display an explicit stale-snapshot state with the reloaded current page status on `409 Conflict` SHA mismatch, and SHALL label the decision-page CTA button in `/s/{slug}` as `"Открыть согласование"`.
+
+#### Scenario: Исправимая ошибка на `/p/{id}` сохраняет ввод пользователя, а секреты fail-closed не отражаются в HTML
+- **GIVEN** открытая `ActionPage` в режиме `multi` с включенными комментариями и замечаниями
+- **WHEN** пользователь отправляет `POST /p/{id}/respond` без выбранных опций с текстом в `comment` и заполненным `annotation_file_path`, а затем отдельно отправляет запрос с секретным токеном в `comment`
+- **THEN** первый запрос возвращает `422` с перерисованной формой, где сохранены введенный `comment` и поля замечаний, ошибка отображена рядом с блоком выбора с `aria-invalid="true"` и `autofocus`; второй запрос возвращает `422` без сохранения записи и без отражения сырого секрета в HTML, но с сохранением выбранных безопасных опций.
+
+#### Scenario: Конфликт устаревшего SHA на `/p/{id}` показывает актуальный статус, а паспорт `/s/{slug}` называет кнопку честно
+- **GIVEN** страница `/p/{id}` (открытая либо уже отвеченная/закрытая) и черновая спецификация `/s/{slug}`
+- **WHEN** пользователь отправляет `POST /p/{id}/respond` с устаревшим `page_sha256` и открывает `GET /s/{slug}`
+- **THEN** `POST /p/{id}/respond` возвращает `409 Conflict` с явным баннером устаревшего снимка и актуальным статусом страницы (без `<form>`, если страница уже отвечена или закрыта), а в паспорте `/s/{slug}` кнопка открытия согласования имеет текст `"Открыть согласование"` вместо `"Утвердить спецификацию (/p)"`.
+
+### Requirement: Предсказуемый ответ и цитирование на `/t/{id}` и быстрая навигация к переписке
+When an authenticated user views `GET /t/{id}`, `control-plane` SHALL render an anchor link `"К переписке (N)"` pointing to `#task-messages` near the thread header, SHALL provide `"Ответить"` as the primary action on non-system message cards (binding `parent_id`, displaying the original author and a safe plain-text excerpt above the composer, and auto-switching the recipient without injecting quote text) and `"Цитировать"` as a separate action that also inserts a Markdown quote, and SHALL ensure `"Отменить"` removes the parent binding and restores the auto-switched recipient (when not manually overridden) without erasing user-typed text, while keeping the recipient selector markup independent of Wave 1 capability-addressing controls.
+
+#### Scenario: Раздельные кнопки "Ответить" и "Цитировать", безопасная отмена и якорь "К переписке (N)" на `/t/{id}`
+- **GIVEN** задача с открытыми документами `ActionPage` и двумя несистемными сообщениями в переписке
+- **WHEN** авторизованный пользователь с правом ответа открывает `GET /t/{id}`
+- **THEN** рядом с заголовком треда присутствует якорная ссылка `"К переписке (2)"` на `#task-messages`, на каждой несистемной карточке рендерятся отдельная основная кнопка `"Ответить"` (с `data-reply-action="reply"`, `data-parent`, `data-author`, `data-excerpt`) и отдельная кнопка `"Цитировать"` (с `data-reply-action="quote"`, `data-quote`), а встроенный скрипт при `"Отменить"` очищает `parent_id` и восстанавливает автоматически переключенного адресата, не изменяя содержимое `#reply-body`.
+
+### Requirement: Мобильный порядок чтения на `/s/{slug}` и чистка избыточных суффиксов маршрутов
+When `control-plane` renders `GET /s/{slug}`, it SHALL present the document title and revision first on narrow screens (`@media (max-width: 1039px)`), followed by a collapsed-by-default native `<details>` `"Оглавление"` and the spec passport before the body while preserving the 2-column `.tg-split` layout on desktop (`>= 1040px`), and across `/inbox`, `/tasks`, `/proposals`, `/p/{id}`, `/t/{id}`, and `/events` it SHALL omit redundant technical route suffixes `(/p)`, `(/t)`, `(/r)` from card/link labels where the destination is already clear while preserving all actual route `href` targets and required test hooks.
+
+#### Scenario: Мобильная разметка `/s/{slug}` выводит заголовок перед свернутым оглавлением и паспортом, а карточки не содержат лишних суффиксов
+- **GIVEN** спецификация `/s/{slug}` с заголовками `##` и `###`, открытая задача в `/tasks` с ожидающим согласованием и активная очередь `/inbox`
+- **WHEN** авторизованный пользователь открывает `GET /s/{slug}`, `GET /inbox` и `GET /tasks`
+- **THEN** `/s/{slug}` сохраняет `.tg-split` и `.tg-aside` для десктопа, включает свернутый `<details class="tg-spec-mobile-toc">` `"Оглавление"` без атрибута `open` и CSS-правила `@media (max-width: 1039px)` с порядком заголовок -> оглавление -> паспорт -> текст, а карточки `/inbox` и `/tasks` сохраняют рабочие ссылки на `/p/{id}`, `/t/{id}`, `/r/{id}` без избыточных суффиксов `(/p)` и `(/t)` в тексте ссылок.
+
+### Requirement: Каноническая сериализация JSON без HTML-экранирования в `HashReviewAnnotations`
+When `store.HashReviewAnnotations` computes the canonical SHA-256 digest of normalized `ReviewAnnotation` entries for `sdd-harness/chat-confirmation/v2` Ed25519 signature verification, the system SHALL serialize JSON with HTML escaping disabled (`SetEscapeHTML(false)`) and without a trailing newline so that characters `<`, `>`, and `&` match browser `JSON.stringify` byte-for-byte.
+
+#### Scenario: Подпись v2 с символами `<`, `>`, `&` в замечаниях проходит проверку
+- **GIVEN** администратор-принимающий подписывает решение на `/r/{id}` с массивом `annotations[]`, где `comment` содержит `a -> b && x < 10` и `requirement_ref` содержит `R1&R2`, а SHA-256 вычислен от неэкранированного JSON (эквивалентно браузерному `JSON.stringify`)
+- **WHEN** клиент отправляет `POST /api/v1/tasks/{id}/workflow/decision/confirm` с этой Ed25519-подписью `v2`
+- **THEN** `store.HashReviewAnnotations` вычисляет идентичный SHA-256, `ed25519.Verify` принимает подпись, решение записывается с сохраненными `annotations[]`, а повторный запрос с тем же набором замечаний возвращает идемпотентную квитанцию
+
+#### Scenario: Обратная совместимость для пустого списка и замечаний без `<`, `>`, `&`
+- **GIVEN** список замечаний пуст (`nil` или `[]`) либо содержит только строки без `<`, `>`, `&`
+- **WHEN** вызывается `store.HashReviewAnnotations`
+- **THEN** возвращается `sha256("[]")` для пустого списка и побайтово прежний SHA-256 для обычных замечаний
+
+### Requirement: Фильтрация L0-заметок во вкладке «Вся почта» (`/inbox?scope=all&gate=L0`) и при поиске `q`
+When an authenticated user requests `GET /inbox?scope=all&gate=L0` or `GET /api/v1/inbox?scope=all&gate=L0` (with or without search query `q`), `control-plane` SHALL select each ACL-visible thread containing at least one `status_note` or `decision_note` message, anchor the inbox item to the newest matching L0 message even when newer non-L0 messages exist in the same thread, and preserve strict `team` vs `restricted` audience ACL.
+
+#### Scenario: Тред со status_note и более поздним вопросом отображается в `/inbox?scope=all&gate=L0`
+- **GIVEN** в задаче `T1` сначала опубликована командная заметка `status_note` (`L0`), а затем более позднее сообщение `question` (`L1`), и в задаче `T2` есть приватная `restricted` заметка `status_note`, недоступная `dev-2`
+- **WHEN** `dev-1` и `dev-2` запрашивают `GET /api/v1/inbox?scope=all&gate=L0` и `GET /inbox?scope=all&gate=L0`
+- **THEN** `dev-1` и `dev-2` видят тред `T1` с якорем на `status_note` и `gate_level=L0`, а `dev-2` не видит приватную заметку задачи `T2`.
+
+#### Scenario: Поиск `q` с фильтром `gate=L0` сопоставляет только L0-сообщения
+- **GIVEN** в задаче `T1` есть `status_note` с текстом `"проверки пройдены"` и более поздняя реплика `reply` с текстом `"проверки пройдены повторно"`
+- **WHEN** участник запрашивает `GET /api/v1/inbox?scope=all&gate=L0&q=проверки`
+- **THEN** выдача возвращает тред `T1` с якорем на `status_note` (`gate_level=L0`), не теряя его из-за совпадения в `reply`.
+
+### Requirement: Компактное inline-управление мейнтейнерами возможностей на `/specs`
+When an authenticated user opens `GET /specs`, `control-plane` SHALL display the assigned maintainer badge on each specification card when present, SHALL render a compact list of all known capabilities (union of registered specification slugs and `capability_maintainers` entries) showing each capability's current maintainer, and for `admin` users SHALL render inline per-capability `<select>` + save/remove forms (with CSRF protection) plus a compact single-row custom capability form with a `<datalist>` of existing capabilities, while hiding all mutation forms from non-admin users.
+
+#### Scenario: Администратор видит компактную матрицу capabilities с предвыбранными мейнтейнерами и datalist
+- **GIVEN** спецификация со slug `action-pages` (назначен мейнтейнер `dev-1`) и спецификация `tui-cli` (без мейнтейнера), а пользователь авторизован с ролью `admin`
+- **WHEN** администратор открывает `GET /specs`
+- **THEN** карточка `action-pages` отображает бейдж мейнтейнера, секция `MAINTAINERS` содержит строки для обеих capabilities с inline-формами `POST /specs/maintainers` (с предвыбранным `dev-1` для `action-pages`), кнопкой снятия для назначенной capability и компактной формой добавления с `<datalist id="maint-capabilities-list">`.
+
+#### Scenario: Не-администратор видит текущих мейнтейнеров в режиме только чтения
+- **GIVEN** пользователь с ролью `member` или `viewer` открывает `GET /specs`
+- **WHEN** страница рендерится
+- **THEN** пользователь видит бейджи и список текущих мейнтейнеров, но страница не содержит форм `POST /specs/maintainers` и `POST /specs/maintainers/delete`.
+
+### Requirement: Отображение кэшированных L0/L1 обзоров и связанных решений в Web UI
+When an authenticated user opens `GET /specs`, `GET /s/{slug}`, or `GET /t/{task_id}`, `control-plane` SHALL render cached `abstract_l0` on `/specs` without N+1 material queries, SHALL render a collapsible `<details>` L0/L1 overview and related decisions section on `/s/{slug}`, and SHALL render a collapsible `<details>` task context (L0/L1) block on `/t/{task_id}` in pure Go `html/template` with escaped Markdown and intact ACL checks.
+
+#### Scenario: Карточки /specs без N+1 и блоки L0/L1 на /s/{slug} и /t/{task_id}
+- **GIVEN** спецификация с кэшированными `abstract_l0`/`overview_l1`, связанным командным решением и задачей с закрепленными материалами
+- **WHEN** авторизованный пользователь открывает `GET /specs`, `GET /s/{slug}` и `GET /t/{task_id}`
+- **THEN** `/specs` отображает L0-описание, `/s/{slug}` отображает сворачиваемый блок L0/L1 и секцию связанных решений, `/t/{task_id}` отображает сворачиваемый блок «Контекст задачи (L0/L1)» с SHA-256, а неавторизованный доступ по-прежнему блокируется формой входа.
+
+### Requirement: Автозакрытие устаревших страниц `spec_approve` и понятный UX при устаревании ревизии спецификации
+When a Git sync updates a baseline OpenSpec specification to a newer revision or SHA-256, the system SHALL automatically close any open `spec_approve` action pages bound to an older revision or SHA-256 of that specification slug; and when an operator views or submits an HTML response on an open or closed `spec_approve` page whose bound revision or SHA-256 no longer matches the latest specification, the system SHALL display a clear Russian notice with a direct link to `/s/{slug}` while preserving HTTP `409 Conflict` (`spec revision or sha256 mismatch`) for JSON API callers.
+
+#### Scenario: Git sync автоматически закрывает устаревшую открытую страницу `spec_approve`
+- **GIVEN** существует открытая страница `ActionPageKindSpecApprove` для спецификации `action-pages` на `rev 1`
+- **WHEN** `gitsource.Sync` синхронизирует коммит с обновленным `openspec/specs/action-pages/spec.md` (`rev 2`, новый SHA-256)
+- **THEN** старая страница `spec_approve` (`rev 1`) автоматически переводится в статус `closed` с причиной, содержащей `rev 2`, и перестает отображаться как открытая во Входящих
+
+#### Scenario: Устаревшая страница `spec_approve` показывает русскоязычное предупреждение и ссылку на `/s/{slug}` при просмотре и отправке формы
+- **GIVEN** открытая страница `ActionPageKindSpecApprove` привязана к `rev 1`, но в хранилище уже сохранена `rev 2` той же спецификации
+- **WHEN** администратор открывает `GET /p/{id}` или отправляет HTML-форму `POST /p/{id}/respond` с выбором `approve`
+- **THEN** HTML-страница показывает понятное русскоязычное сообщение об устаревании ревизии (без сырого `spec revision or sha256 mismatch`) и прямую ссылку на `/s/{slug}`, а при JSON-запросе (`Accept: application/json`) возвращается `409 Conflict` с `"spec revision or sha256 mismatch"`

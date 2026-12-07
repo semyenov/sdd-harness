@@ -46,6 +46,7 @@ services:
       retries: 10
     networks:
       - sdd-net
+      - cp-internal
 
   # Optional fallback proxy profile if Codex CLI hits /v1/responses edge cases in Bifrost:
   # docker compose --profile litellm up -d
@@ -93,7 +94,7 @@ services:
       retries: 10
       start_period: 30s
     networks:
-      - sdd-net
+      - cp-internal
 
   control-plane:
     build:
@@ -128,6 +129,7 @@ services:
       retries: 10
     networks:
       - sdd-net
+      - cp-internal
 
   agent-host:
     build:
@@ -151,7 +153,6 @@ services:
       ANTHROPIC_API_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
       GEMINI_BASE_URL: http://llm-proxy:8080/v1
       GEMINI_API_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
-      OPENVIKING_MCP_URL: http://openviking:1933/mcp
       CONTROL_PLANE_MCP_URL: http://control-plane:8080/mcp
     volumes:
       - ../..:/workspace/repos/sdd-harness
@@ -174,3 +175,6 @@ volumes:
 networks:
   sdd-net:
     driver: bridge
+  cp-internal:
+    driver: bridge
+    internal: true

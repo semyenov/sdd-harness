@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -334,6 +335,61 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 				"revision": updated.Revision,
 			},
 		})
+		if updated.Status == contracts.TaskStatusDone || updated.Status == contracts.TaskStatusArchived {
+			autoCloseOpenTaskActionPages(ctx, deps, actor, updated)
+		}
 		return &TaskOutput{Body: *updated}, nil
 	})
+}
+
+func autoCloseOpenTaskActionPages(ctx context.Context, deps Dependencies, actor *store.Actor, task *contracts.Task) {
+	if deps.Repo == nil || task == nil || actor == nil {
+		return
+	}
+	openPages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		TaskID: task.ID,
+		Status: store.ActionPageStatusOpen,
+		Limit:  200,
+	})
+	if err != nil || len(openPages) == 0 {
+		return
+	}
+	closeReason := fmt.Sprintf("Задача завершена (%s)", task.Status)
+	auditAgent, auditSession := auditAgentAndSession(ctx)
+	for _, p := range openPages {
+		closed, closedNow, cErr := deps.Repo.CloseActionPage(ctx, p.ID, actor.ID, closeReason)
+		if cErr != nil || !closedNow {
+			continue
+		}
+		_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+			OccurredAt: time.Now().UTC(),
+			ActorID:    actor.ID,
+			AgentKind:  auditAgent,
+			SessionID:  auditSession,
+			Phase:      contracts.PhaseSpec,
+			HookEvent:  "action_page.closed",
+			Decision:   "allow",
+			Audience:   closed.Audience,
+			Reason:     "auto_close_on_task_" + string(task.Status),
+			FilePath:   "/p/" + closed.ID,
+			FileSHA256: closed.ContentSHA256,
+		}})
+		evPayload := map[string]any{
+			"page_id":            closed.ID,
+			"task_id":            closed.TaskID,
+			"actor_id":           actor.ID,
+			"recipient_actor_id": closed.RecipientActorID,
+			"audience":           closed.Audience,
+			"reason":             closeReason,
+		}
+		if closed.Audience == store.AudienceRestricted {
+			evPayload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, closed.CreatedBy, closed.RecipientActorID, closed.TaskID)
+		}
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventActionPageClosed,
+			EntityID: closed.ID,
+			Summary:  "Action page " + shortSHA(closed.ID) + " auto-closed on task " + string(task.Status),
+			Payload:  evPayload,
+		})
+	}
 }

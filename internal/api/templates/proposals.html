@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Предложения — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "proposals" .Shell}}
@@ -17,9 +17,10 @@
         <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
       </div>
       <h1 class="tg-title">Командные предложения и решения</h1>
-      <p class="tg-subtitle">Очередь предложений для публикации в общую базу команды через единый Decision UI (/p).</p>
+      <p class="tg-subtitle">Очередь предложений для публикации в общую базу команды через единую страницу согласования.</p>
     </header>
 
+    <div id="proposals-list-wrap">
     {{if not .Items}}
     <div class="tg-banner neutral">Предложений пока нет.</div>
     {{else}}
@@ -61,11 +62,11 @@
           {{if .IsPending}}
           <div class="tg-card-footer-right">
             {{if .DecisionPagePath}}
-            <a href="{{.DecisionPagePath}}"><strong>Открыть согласование (/p) &rarr;</strong></a>
+            <a href="{{.DecisionPagePath}}"><strong>Открыть согласование &rarr;</strong></a>
             {{else if $.CanOpen}}
             <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <button class="tg-btn secondary" type="submit" style="padding:5px 11px;font-size:12.5px">Открыть согласование (/p)</button>
+              <button class="tg-btn secondary" type="submit" style="padding:5px 11px;font-size:12.5px">Открыть согласование</button>
             </form>
             {{end}}
           </div>
@@ -75,6 +76,7 @@
       {{end}}
     </ul>
     {{end}}
+    </div>
   </main>
   {{uiFooter}}
 </body>

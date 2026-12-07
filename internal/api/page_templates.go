@@ -23,6 +23,9 @@ var (
 		"baseCSS": func() template.CSS {
 			return template.CSS(telegraphBaseCSS)
 		},
+		"baseCSSLink": func() template.HTML {
+			return template.HTML(`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`)
+		},
 		"themeBootScript": func() template.HTML {
 			return template.HTML(`<script>(function(){try{var t=localStorage.getItem("sdd_theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(_){}})();</script>`)
 		},
@@ -71,6 +74,7 @@ func mustParseEmbeddedTemplate(name string) *template.Template {
 type navShellView struct {
 	ActorID        string
 	ActorName      string
+	CSRFToken      string
 	InboxCount     int
 	ProposalsCount int
 	StreamEpoch    string
@@ -80,6 +84,22 @@ type navShellView struct {
 type navShellOpts struct {
 	InboxCount     *int
 	ProposalsCount *int
+	CSRFToken      string
+}
+
+func buildNavShellForAuth(ctx context.Context, repo store.Repository, res *authResult, opts ...navShellOpts) navShellView {
+	var actor *store.Actor
+	var opt navShellOpts
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	if res != nil {
+		actor = res.Actor
+		if opt.CSRFToken == "" && res.Session != nil {
+			opt.CSRFToken = res.Session.CSRFToken
+		}
+	}
+	return buildNavShell(ctx, repo, actor, opt)
 }
 
 func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Actor, opts ...navShellOpts) navShellView {
@@ -96,6 +116,7 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 	if shell.ActorName == "" {
 		shell.ActorName = actor.ID
 	}
+	shell.CSRFToken = strings.TrimSpace(opt.CSRFToken)
 	if opt.InboxCount != nil {
 		shell.InboxCount = *opt.InboxCount
 	} else if mine, err := buildUnifiedInbox(ctx, repo, actor, "mine", "", "", "", 100); err == nil {
@@ -144,9 +165,9 @@ func hubTopNavHTML(active string, shell navShellView) string {
 	b.WriteString(`<div class="tg-topnav-left">`)
 	b.WriteString(`<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>SDD Harness</a>`)
 	b.WriteString(`<span class="tg-topnav-links" hx-boost="true">`)
-	b.WriteString(`<a href="/inbox"` + linkAttr("inbox", shell.InboxCount) + `>Входящие</a>`)
+	b.WriteString(`<a id="tg-nav-inbox" href="/inbox"` + linkAttr("inbox", shell.InboxCount) + `>Входящие</a>`)
 	b.WriteString(`<a href="/tasks"` + linkAttr("tasks", 0) + `>Задачи</a>`)
-	b.WriteString(`<a href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
+	b.WriteString(`<a id="tg-nav-proposals" href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
 	b.WriteString(`<a href="/specs"` + linkAttr("specs", 0) + `>Спецификации</a>`)
 	b.WriteString(`<a href="/events"` + linkAttr("events", 0) + `>События</a>`)
 	b.WriteString(`</span></div>`)
@@ -155,7 +176,7 @@ func hubTopNavHTML(active string, shell navShellView) string {
 	b.WriteString(`<button type="button" class="tg-nav-action" popovertarget="tg-prefs-popover" aria-label="Меню темы и профиля">`)
 	b.WriteString(stdhtml.EscapeString(actorLabel))
 	b.WriteString(`</button>`)
-	b.WriteString(`</div></nav></header>`)
+	b.WriteString(`</div></nav><div id="tg-htmx-bar" class="tg-htmx-bar" role="progressbar" aria-hidden="true"></div></header>`)
 	b.WriteString(`<div id="tg-prefs-popover" popover class="tg-popover">`)
 	if actorSub != "" {
 		b.WriteString(`<div class="tg-popover-user"><strong>`)
@@ -171,6 +192,11 @@ func hubTopNavHTML(active string, shell navShellView) string {
 	b.WriteString(`<button type="button" class="tg-theme-btn" data-set-theme="dark" aria-pressed="false">Темная</button>`)
 	b.WriteString(`</div>`)
 	b.WriteString(`<div class="tg-popover-hint"><span>Клавиши навигации</span><span><span class="tg-kbd">j</span> <span class="tg-kbd">k</span> <span class="tg-kbd">/</span> <span class="tg-kbd">?</span></span></div>`)
+	if csrf := strings.TrimSpace(shell.CSRFToken); csrf != "" {
+		b.WriteString(`<div class="tg-popover-actions"><button type="button" class="tg-btn secondary tg-popover-logout" data-logout data-csrf-token="`)
+		b.WriteString(stdhtml.EscapeString(csrf))
+		b.WriteString(`">Выйти</button></div>`)
+	}
 	b.WriteString(`</div>`)
 	return b.String()
 }
@@ -196,9 +222,9 @@ func hubUIFooterHTML() string {
 		`<button id="tg-sse-reload" type="button" class="tg-btn secondary" style="padding:4px 10px;font-size:12.5px">Обновить</button>` +
 		`<button id="tg-sse-dismiss" type="button" class="tg-btn secondary" style="padding:4px 8px;font-size:12.5px" aria-label="Скрыть">x</button>` +
 		`</div>` +
-		`<script>` + htmxJS + `</script>` +
+		`<script src="` + uiAssets.htmx.path + `"></script>` +
 		`<script>if(window.htmx){htmx.config.allowEval=false;htmx.config.selfRequestsOnly=true;htmx.config.includeIndicatorStyles=false;}</script>` +
-		`<script>` + uiEnhanceJS + `</script>`
+		`<script src="` + uiAssets.uiEnhance.path + `"></script>`
 }
 
 func renderTOCMobileHTML(items []tocHeadingView) string {
@@ -271,6 +297,7 @@ type actionPageOptionView struct {
 	Label       string
 	Description string
 	Style       string
+	Selected    bool
 }
 
 type reviewAnnotationView struct {
@@ -300,35 +327,46 @@ type actionPageView struct {
 	VersionRef          string
 	LatestVersion       string
 	StaleVersion        bool
-	InboxPath           string
-	ThreadPath          string
-	ReviewPath          string
-	ParentSummary       string
-	ParentPath          string
-	CreatedAt           string
-	TaskLabel           string
-	BodyHTML            template.HTML
-	Mode                string
-	Options             []actionPageOptionView
-	Sources             []actionPageSourceView
-	AllowComment        bool
-	ContentSHA256       string
-	ShortSHA            string
-	Status              string
-	CSRFToken           string
-	CanRespond          bool
-	ReadOnlyReason      string
-	SelectedLabels      []string
-	ResponseActor       string
-	ResponseComment     string
-	ResponseAnnotations []reviewAnnotationView
-	ResponseTime        string
-	ResponseSHA         string
-	ClosedBy            string
-	ClosedByName        string
-	CloseReason         string
-	ClosedAt            string
-	ErrorMessage        string
+	InboxPath                     string
+	ReturnTo                      string
+	ThreadPath                    string
+	ReviewPath                    string
+	SpecPath                      string
+	ParentSummary                 string
+	ParentPath                    string
+	CreatedAt                     string
+	TaskLabel                     string
+	BodyHTML                      template.HTML
+	Mode                          string
+	Options                       []actionPageOptionView
+	Sources                       []actionPageSourceView
+	AllowComment                  bool
+	ContentSHA256                 string
+	ShortSHA                      string
+	Status                        string
+	CSRFToken                     string
+	CanRespond                    bool
+	ReadOnlyReason                string
+	SelectedLabels                []string
+	ResponseActor                 string
+	ResponseComment               string
+	ResponseAnnotations           []reviewAnnotationView
+	ResponseTime                  string
+	ResponseSHA                   string
+	ClosedBy                      string
+	ClosedByName                  string
+	CloseReason                   string
+	ClosedAt                      string
+	ErrorMessage                  string
+	ErrorField                    string
+	IsStaleSHA                    bool
+	DraftConfirmL3                bool
+	DraftComment                  string
+	DraftAnnotationFilePath       string
+	DraftAnnotationLineRange      string
+	DraftAnnotationRequirementRef string
+	DraftAnnotationComment        string
+	DraftAnnotationsOpen          bool
 }
 
 type reviewReqDiffView struct {
@@ -438,13 +476,30 @@ type activeAgentLeaseView struct {
 	CanRelease      bool
 }
 
+type activeAgentQuickLink struct {
+	ActorName string
+	PagePath  string
+}
+
+type activeAgentsSummaryView struct {
+	TotalCount        int
+	ActiveLabel       string
+	WaitingCount      int
+	WaitingLabel      string
+	WaitingLinks      []activeAgentQuickLink
+	ConflictCount     int
+	ConflictSummaries []string
+}
+
 type inboxPageView struct {
-	Shell            navShellView
-	ActorID          string
-	ActorName        string
-	CSRFToken        string
-	ActiveAgents     []activeAgentLeaseView
-	Scope            string
+	Shell                navShellView
+	ActorID              string
+	ActorName            string
+	CSRFToken            string
+	ActiveAgents         []activeAgentLeaseView
+	ActiveAgentsSummary  activeAgentsSummaryView
+	ActiveSelectionLabel string
+	Scope                string
 	Gate             string
 	Query            string
 	HasQuery         bool
@@ -525,6 +580,7 @@ type threadMessageView struct {
 	DecisionID       string
 	BodyHTML         template.HTML
 	QuoteText        string
+	ReplyExcerpt     string
 	CreatedAt        string
 }
 
@@ -572,6 +628,23 @@ type threadPageView struct {
 	CanReply            bool
 	CSRFToken           string
 	ErrorMessage        string
+	TaskContextItems    []taskContextItemView
+}
+
+type taskContextItemView struct {
+	Title      string
+	VikingURI  string
+	ShortSHA   string
+	FullSHA    string
+	AbstractL0 string
+	URLPath    string
+}
+
+type relatedDecisionView struct {
+	Title      string
+	VikingURI  string
+	ShortSHA   string
+	AbstractL0 string
 }
 
 type taskOverviewItemView struct {
@@ -597,45 +670,50 @@ type taskOverviewItemView struct {
 }
 
 type tasksOverviewPageView struct {
-	Shell        navShellView
-	ActorID      string
-	ActorName    string
-	CSRFToken    string
-	ActiveAgents []activeAgentLeaseView
-	Items        []taskOverviewItemView
+	Shell               navShellView
+	ActorID             string
+	ActorName           string
+	CSRFToken           string
+	ActiveAgents        []activeAgentLeaseView
+	ActiveAgentsSummary activeAgentsSummaryView
+	Items               []taskOverviewItemView
 }
 
 type specOverviewItemView struct {
-	Slug             string
-	Title            string
-	Excerpt          string
-	RequirementCount int
-	ScenarioCount    int
-	Status           string
-	Revision         int64
-	FullSHA          string
-	ShortSHA         string
-	ApprovedBy       string
-	URLPath          string
-	UpdatedAt        string
+	Slug              string
+	Title             string
+	Excerpt           string
+	RequirementCount  int
+	ScenarioCount     int
+	Status            string
+	Revision          int64
+	FullSHA           string
+	ShortSHA          string
+	ApprovedBy        string
+	MaintainerActorID string
+	MaintainerName    string
+	URLPath           string
+	UpdatedAt         string
 }
 
 type maintainerRowView struct {
 	Capability      string
+	Assigned        bool
 	ReviewerActorID string
 	ReviewerName    string
 	UpdatedAt       string
 }
 
 type specsOverviewPageView struct {
-	Shell        navShellView
-	ActorID      string
-	ActorName    string
-	IsAdmin      bool
-	CSRFToken    string
-	Items        []specOverviewItemView
-	Maintainers  []maintainerRowView
-	ActorOptions []threadRecipientOptionView
+	Shell          navShellView
+	ActorID        string
+	ActorName      string
+	IsAdmin        bool
+	CSRFToken      string
+	Items          []specOverviewItemView
+	Maintainers    []maintainerRowView
+	CapabilityRows []maintainerRowView
+	ActorOptions   []threadRecipientOptionView
 }
 
 type specDetailPageView struct {
@@ -651,6 +729,9 @@ type specDetailPageView struct {
 	ApprovedSHA256   string
 	UpdatedAt        string
 	BodyHTML         template.HTML
+	AbstractL0       string
+	OverviewHTML     template.HTML
+	RelatedDecisions []relatedDecisionView
 	CanOpenDecision  bool
 	CanonicalPath    string
 	OpenDecisionPath string

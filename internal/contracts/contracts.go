@@ -183,6 +183,7 @@ const (
 	EventTaskUpdated              EventKind = "task.updated"
 	EventTaskPinsUpdated          EventKind = "task.pins_updated"
 	EventActionPageResponded      EventKind = "action_page.responded"
+	EventActionPageClosed         EventKind = "action_page.closed"
 	EventWorkflowDecisionRecorded EventKind = "workflow.decision_recorded"
 	EventTaskMessagePosted        EventKind = "task_message.posted"
 	EventAgentLeaseUpdated        EventKind = "agent_lease.updated"

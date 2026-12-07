@@ -236,6 +236,17 @@ func (s *PGStore) writeMaterial(ctx context.Context, q *dbgen.Queries, lookupErr
 		}); err != nil {
 			return false, "", 0, err
 		}
+		l0, l1 := strings.TrimSpace(in.AbstractL0), strings.TrimSpace(in.OverviewL1)
+		if l0 == "" || l1 == "" {
+			detL0, detL1 := ExtractDeterministicTiers(in.Title, in.BodyText, in.TOC)
+			if l0 == "" {
+				l0 = detL0
+			}
+			if l1 == "" {
+				l1 = detL1
+			}
+		}
+		_, _ = s.pool.Exec(ctx, `UPDATE material_versions SET abstract_l0 = $1, overview_l1 = $2 WHERE id = $3`, l0, l1, verID)
 		rev, err := q.UpdateMaterialCurrentVersion(ctx, dbgen.UpdateMaterialCurrentVersionParams{
 			ID:               matID,
 			CurrentVersionID: &verID,
@@ -278,14 +289,77 @@ func (s *PGStore) ListActiveMaterials(ctx context.Context, zones []contracts.Con
 }
 
 func (s *PGStore) RevokeMaterial(ctx context.Context, id string) error {
-	n, err := s.q.RevokeMaterial(ctx, id)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return ErrNotFound
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var currentVerID string
+	if err := tx.QueryRow(ctx, `
+		UPDATE materials
+		SET exposure = 'revoked', revision = revision + 1, updated_at = NOW()
+		WHERE id = $1
+		RETURNING COALESCE(current_version_id, '')
+	`, id).Scan(&currentVerID); err != nil {
+		return missing(err)
 	}
-	return nil
+
+	var blobSHA string
+	if currentVerID != "" {
+		_ = tx.QueryRow(ctx, `SELECT COALESCE(blob_sha256, '') FROM material_versions WHERE id = $1`, currentVerID).Scan(&blobSHA)
+	}
+
+	rows, err := tx.Query(ctx, `
+		UPDATE uri_ownership
+		SET desired_generation = desired_generation + 1,
+		    publication_status = 'pending_delete',
+		    last_error = '',
+		    updated_at = NOW()
+		WHERE material_id = $1
+		RETURNING viking_uri, desired_generation
+	`, id)
+	if err != nil {
+		return err
+	}
+	type ownedRevoke struct {
+		uri string
+		gen int64
+	}
+	var owned []ownedRevoke
+	for rows.Next() {
+		var r ownedRevoke
+		if err := rows.Scan(&r.uri, &r.gen); err != nil {
+			rows.Close()
+			return err
+		}
+		owned = append(owned, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	for _, o := range owned {
+		if _, err := tx.Exec(ctx, `
+			UPDATE publication_intents
+			SET status = 'superseded', updated_at = NOW()
+			WHERE viking_uri = $1 AND status IN ('pending', 'degraded', 'pending_delete')
+		`, o.uri); err != nil {
+			return err
+		}
+		intentID := uuid.NewString()
+		tKey := fmt.Sprintf("revoke:%s:%d", id, o.gen)
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO publication_intents (id, transition_key, viking_uri, material_id, material_version_id, blob_sha256, generation, status, attempts, last_error, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending_delete', 0, '', NOW(), NOW())
+			ON CONFLICT (transition_key) DO NOTHING
+		`, intentID, tKey, o.uri, id, currentVerID, blobSHA, o.gen); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PGStore) SearchMaterials(ctx context.Context, q SearchQuery) ([]SearchHit, error) {
@@ -635,6 +709,31 @@ func (s *PGStore) ListEventsSince(ctx context.Context, sinceSeq int64, limit int
 	return out, nil
 }
 
+func (s *PGStore) ListEventsBefore(ctx context.Context, beforeSeq int64, limit int) ([]contracts.Event, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := s.q.ListEventsBefore(ctx, dbgen.ListEventsBeforeParams{Column1: beforeSeq, Limit: int32(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contracts.Event, 0, len(rows))
+	for _, row := range rows {
+		ev := contracts.Event{
+			Seq:       row.Seq,
+			Kind:      contracts.EventKind(row.Kind),
+			EntityID:  row.EntityID,
+			SpecID:    row.SpecID,
+			Revision:  row.Revision,
+			Summary:   row.Summary,
+			CreatedAt: row.CreatedAt,
+		}
+		_ = json.Unmarshal(row.PayloadJson, &ev.Payload)
+		out = append(out, ev)
+	}
+	return out, nil
+}
+
 func (s *PGStore) SubscribeEvents(ctx context.Context) (<-chan int64, func(), error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
@@ -810,6 +909,7 @@ func materialRecord(id string, sourceID *string, externalKey, zone, exposure, vi
 	}
 	_ = json.Unmarshal(prov, &rec.Provenance)
 	_ = json.Unmarshal(toc, &rec.TOC)
+	rec.AbstractL0, rec.OverviewL1 = ExtractDeterministicTiers(title, body, rec.TOC)
 	return rec
 }
 

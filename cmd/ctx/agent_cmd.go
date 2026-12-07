@@ -15,25 +15,30 @@ import (
 // Интерактивные TTY-команды (go, chat, --open) и операторские команды утверждения/сверки
 // (spec approve, proposal approve/reject, audit reconcile) намеренно исключены из этого пространства.
 type AgentCmd struct {
-	TeamTask TeamTaskCmd      `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`
-	Page     AgentPageCmd     `cmd:"" help:"Публикация и чтение одноразовых страниц действий в стиле telegra.ph"`
-	Mail     AgentMailCmd     `cmd:"" help:"Асинхронная почта задач: отправка вопросов, ответы, чтение входящих и тредов"`
-	Brief    BriefCmd         `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
-	Start    AgentStartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
-	Phase    WorktreePhaseCmd `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`
-	Task     AgentTaskCmd     `cmd:"" help:"Просмотр и отметка задач в openspec/changes/<slug>/tasks.md"`
-	Spec     AgentSpecCmd     `cmd:"" help:"Чтение, валидация, переприкрепление и архивация спецификаций OpenSpec"`
-	Pack     PackCmd          `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking)"`
-	Search   AgentSearchCmd   `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
-	Proposal AgentProposalCmd `cmd:"" help:"Просмотр и создание командных предложений (note, decision, spec_delta)"`
-	Check    CheckCmd         `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
-	Diff     AgentDiffCmd     `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
-	Finish   AgentFinishCmd   `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
-	Sync     AgentSyncCmd     `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
+	TeamTask    TeamTaskCmd         `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`
+	Page        AgentPageCmd        `cmd:"" help:"Публикация и чтение одноразовых страниц действий в стиле telegra.ph"`
+	Mail        AgentMailCmd        `cmd:"" help:"Асинхронная почта задач: отправка вопросов, ответы, чтение входящих и тредов"`
+	Log         AgentLogCmd         `cmd:"" aliases:"note" help:"Записать неблокирующую L0-заметку (status_note) в тред текущей задачи"`
+	Propose     AgentProposeCmd     `cmd:"" help:"Опубликовать командное предложение (note, decision, spec_delta) в /proposals"`
+	Brief       BriefCmd            `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
+	Start       AgentStartCmd       `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
+	Phase       WorktreePhaseCmd    `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`
+	Task        AgentTaskCmd        `cmd:"" aliases:"checklist" help:"Просмотр и отметка задач в openspec/changes/<slug>/tasks.md"`
+	Spec        AgentSpecCmd        `cmd:"" help:"Чтение, валидация, переприкрепление и архивация спецификаций OpenSpec"`
+	Pack        PackCmd             `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking)"`
+	Search      AgentSearchCmd      `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
+	Proposal    AgentProposalCmd    `cmd:"" help:"Просмотр и создание командных предложений (note, decision, spec_delta)"`
+	Check       CheckCmd            `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
+	Diff        AgentDiffCmd        `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
+	Finish      AgentFinishCmd      `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
+	MergeSync   AgentMergeSyncCmd   `cmd:"" name:"merge-sync" help:"Безопасно слить main в feat/* worktree с автослиянием OpenSpec и режимами --continue/--abort"`
+	Sync        AgentSyncCmd        `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
 	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`
 	Handoff     AgentHandoffCmd     `cmd:"" help:"Передача задач между участниками и агентами (create, list, accept, complete, decline)"`
 	Maintainers AgentMaintainersCmd `cmd:"" help:"Read-only просмотр и маршрутизация мейнтейнеров возможностей (list, resolve)"`
 	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита harnessd и черновик пояснения (explain) для оператора"`
+	Checkpoint  AgentCheckpointCmd  `cmd:"" help:"Автоматическая сборка полных документов OpenSpec и публикация чекпоинта (/p/{id})"`
+	Wave        AgentWaveCmd        `cmd:"" help:"Read-only план и статус параллельных волн OpenSpec (plan, status)"`
 }
 
 type AgentAuditCmd struct {
@@ -62,27 +67,35 @@ func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
 }
 
 type AgentStartCmd struct {
-	Slug    string `arg:"" help:"Название или slug фичи (например, team-web-ui)"`
-	Why     string `help:"Краткое описание проблемы или задачи"`
-	Ticket  string `help:"Необязательный ключ тикета (например SDD-9) для привязки задачи проекта"`
-	Project string `help:"Необязательный ключ проекта (по умолчанию имя каталога репозитория)"`
-	BaseRef string `default:"HEAD" help:"Базовый коммит или ветка"`
-	Dir     string `help:"Родительский каталог для связанных worktree"`
-	Repo    string `default:"." help:"Путь к git-репозиторию"`
-	Actor   string `env:"SDD_ACTOR_ID" default:"dev"`
+	Slug       string   `arg:"" help:"Название или slug фичи (например, team-web-ui)"`
+	Why        string   `help:"Краткое описание проблемы или задачи"`
+	Ticket     string   `help:"Необязательный ключ тикета (например SDD-9) для привязки задачи проекта"`
+	Project    string   `help:"Необязательный ключ проекта (по умолчанию имя каталога репозитория)"`
+	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
+	OwnedPaths []string `name:"owned-path" sep:"none" help:"Заявленный путь или каталог изменений (повторяемый флаг для обнаружения пересечений)"`
+	DependsOn  []string `name:"depends-on" sep:"none" help:"Slug изменения, от которого зависит эта ветка (повторяемый флаг)"`
+	BaseRef    string   `default:"HEAD" help:"Базовый коммит или ветка"`
+	Dir        string   `help:"Родительский каталог для связанных worktree"`
+	Repo       string   `default:"." help:"Путь к git-репозиторию"`
+	Actor      string   `env:"SDD_ACTOR_ID" default:"dev"`
+	NoLog      bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 }
 
 func (c *AgentStartCmd) Run(cli *CLI) error {
 	cfg, _ := cli.resolvedConfig("", c.Dir)
 	res, err := ctxclient.StartFeature(context.Background(), cli.clientForDir(c.Repo), ctxclient.StartFeatureOptions{
-		Repo:      c.Repo,
-		Name:      c.Slug,
-		Why:       c.Why,
-		Ticket:    c.Ticket,
-		Project:   c.Project,
-		BaseRef:   c.BaseRef,
-		ParentDir: cfg.WorktreeParentDir,
-		Actor:     c.Actor,
+		Repo:       c.Repo,
+		Name:       c.Slug,
+		Why:        c.Why,
+		Ticket:     c.Ticket,
+		Project:    c.Project,
+		Wave:       c.Wave,
+		OwnedPaths: c.OwnedPaths,
+		DependsOn:  c.DependsOn,
+		BaseRef:    c.BaseRef,
+		ParentDir:  cfg.WorktreeParentDir,
+		Actor:      c.Actor,
+		NoLog:      c.NoLog,
 	})
 	if err != nil {
 		return err
@@ -91,6 +104,9 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
 	if res.TaskID != "" {
 		fmt.Fprintf(cli.stdout(), "TaskID:   %s\n", res.TaskID)
+	}
+	for _, w := range res.OverlapWarnings {
+		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ: %s\n", w)
 	}
 	fmt.Fprintf(cli.stdout(), "Далее:    заполните спецификацию и выполните `ctx agent spec validate --dir %s --change %s`\n", res.WorktreeDir, res.Slug)
 	return nil
@@ -256,21 +272,15 @@ func (c *AgentProposalListCmd) Run(cli *CLI) error {
 }
 
 type AgentDiffCmd struct {
-	Dir  string `default:"." help:"Каталог worktree"`
-	Base string `help:"Базовый ref или коммит (по умолчанию merge-base с main/master или HEAD)"`
+	Dir     string `default:"." help:"Каталог worktree"`
+	Base    string `help:"Базовый ref или коммит (по умолчанию merge-base с main/master или HEAD)"`
+	Stat    bool   `help:"Показать только список измененных файлов и SHA снимка ревью без текста патча"`
+	SHAOnly bool   `name:"sha-only" help:"Вывести только 64-символьный SHA-256 снимка ревью"`
+	JSON    bool   `name:"json" help:"Вывести структурированный отчет diff в формате JSON"`
 }
 
 func (c *AgentDiffCmd) Run(cli *CLI) error {
-	out, err := ctxclient.CleanReviewDiff(context.Background(), c.Dir, c.Base)
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(out) == "" {
-		fmt.Fprintln(cli.stdout(), "Изменений в diff нет.")
-		return nil
-	}
-	fmt.Fprint(cli.stdout(), out)
-	return nil
+	return runAgentDiff(cli, c)
 }
 
 type AgentFinishCmd struct {
@@ -282,6 +292,7 @@ type AgentFinishCmd struct {
 	Merge    bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
 	Cleanup  bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
 	NoSync   bool     `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
+	NoLog    bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 	JSON     bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
 }
 
@@ -295,6 +306,7 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 		Merge:         c.Merge,
 		Cleanup:       c.Cleanup,
 		NoSync:        c.NoSync,
+		NoLog:         c.NoLog,
 	})
 	if err != nil {
 		if c.JSON {
@@ -420,5 +432,53 @@ func (c *AgentSyncCmd) Run(cli *CLI) error {
 		return nil
 	}
 	fmt.Fprintf(cli.stdout(), "Локальный .context/ обновлен: %s (phase=%s, spec=%s)\n", b.WorktreeRoot, b.Phase, b.SpecSlug)
+	return nil
+}
+
+type AgentMergeSyncCmd struct {
+	Dir      string `default:"." help:"Каталог связанного worktree ветки фичи (запрещено в main/master)"`
+	Base     string `help:"Базовая ветка или коммит (по умолчанию автоопределение main/master)"`
+	Continue bool   `help:"Проверить отсутствие маркеров конфликта, проиндексировать и завершить активный merge"`
+	Abort    bool   `help:"Откатить активный merge (git merge --abort)"`
+	JSON     bool   `name:"json" help:"Вывести результат в формате JSON"`
+}
+
+func (c *AgentMergeSyncCmd) Run(cli *CLI) error {
+	res, err := ctxclient.MergeSyncWorktree(context.Background(), ctxclient.MergeSyncOptions{
+		WorktreeDir: c.Dir,
+		BaseRef:     c.Base,
+		Continue:    c.Continue,
+		Abort:       c.Abort,
+	})
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		out, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Fprintln(cli.stdout(), string(out))
+		return nil
+	}
+	switch res.Status {
+	case "up_to_date":
+		fmt.Fprintf(cli.stdout(), "Ветка %s уже актуальна относительно %s.\n", res.Branch, res.BaseRef)
+	case "aborted":
+		fmt.Fprintf(cli.stdout(), "Активное слияние в %s отменено (git merge --abort).\n", res.Branch)
+	case "merged":
+		if len(res.ResolvedSpecs) > 0 {
+			fmt.Fprintf(cli.stdout(), "Семантически объединены спецификации OpenSpec: %s\n", strings.Join(res.ResolvedSpecs, ", "))
+		}
+		fmt.Fprintf(cli.stdout(), "Слияние в %s завершено (commit %s).\n", res.Branch, shortHex(res.CommitSHA))
+	case "conflicts":
+		if len(res.ResolvedSpecs) > 0 {
+			fmt.Fprintf(cli.stdout(), "Семантически объединены спецификации OpenSpec: %s\n", strings.Join(res.ResolvedSpecs, ", "))
+		}
+		fmt.Fprintf(cli.stdout(), "Обнаружены конфликты слияния в %s (%d):\n", res.Branch, len(res.ConflictFiles))
+		for _, f := range res.ConflictFiles {
+			fmt.Fprintf(cli.stdout(), "  - %s\n", f)
+		}
+		if res.NextStep != "" {
+			fmt.Fprintln(cli.stdout(), res.NextStep)
+		}
+	}
 	return nil
 }
