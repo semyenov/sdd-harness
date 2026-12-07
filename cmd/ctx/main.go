@@ -27,7 +27,7 @@ import (
 
 type CLI struct {
 	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
-	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer-токен аутентификации"`
+	Token string `help:"Bearer-токен аутентификации (по умолчанию CONTROL_PLANE_TOKEN, AGENT_CONTROL_PLANE_TOKEN, активный профиль или локальный .env)"`
 
 	// Повседневные команды человека.
 	Go     GoCmd     `cmd:"" group:"Повседневные команды:" help:"Запустить агента в текущем worktree (ctx go [agy|codex|pigo])"`
@@ -36,6 +36,7 @@ type CLI struct {
 	Next   NextCmd   `cmd:"" group:"Повседневные команды:" help:"Показать или выполнить (-r) рекомендуемый следующий шаг"`
 	Done   DoneCmd   `cmd:"" aliases:"finish" group:"Повседневные команды:" help:"Завершить фичу: архивация, валидация, при -m слияние в main и очистка"`
 	Inbox  InboxCmd  `cmd:"" group:"Повседневные команды:" help:"Показать единый ящик входящих вопросов (/p), согласований (/r) и тредов (/t)"`
+	Open   OpenCmd   `cmd:"" group:"Повседневные команды:" help:"Открыть раздел Go SSR Web UI в браузере (inbox, tasks, specs, proposals, events)"`
 	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (control-plane + локальный .context/)"`
 
 	// Утверждение и поиск (человек).
@@ -44,6 +45,8 @@ type CLI struct {
 	Unlock      UnlockCmd      `cmd:"" group:"Утверждение и поиск:" help:"Снять блокировку аудита harnessd (если остались незавершенные маркеры)"`
 	Search      SearchCmd      `cmd:"" group:"Утверждение и поиск:" help:"Поиск по командным материалам и спецификациям"`
 	Maintainers MaintainersCmd `cmd:"" group:"Утверждение и поиск:" help:"Управление мейнтейнерами возможностей OpenSpec (MAINTAINERS)"`
+	Auth        AuthCmd        `cmd:"" group:"Утверждение и поиск:" help:"Управление профилями авторизации (login, whoami, switch, logout)"`
+	Doctor      DoctorCmd      `cmd:"" group:"Утверждение и поиск:" help:"Диагностика среды: control-plane, токен, harnessd, бинарники, хуки и audit_spool"`
 
 	// Выделенный неинтерактивный интерфейс для ИИ-агентов.
 	Agent AgentCmd `cmd:"" group:"Для ИИ-агентов:" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`
@@ -88,17 +91,45 @@ func (cli *CLI) resolvedConfig(agentOverride, worktreeDirOverride string) (ctxcl
 	})
 }
 
+func isCustomControlPlaneURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	normDefault, err := ctxclient.NormalizeControlPlaneURL(ctxclient.DefaultControlPlaneURL)
+	if err != nil {
+		return trimmed != ctxclient.DefaultControlPlaneURL
+	}
+	normVal, err := ctxclient.NormalizeControlPlaneURL(trimmed)
+	if err != nil {
+		return true
+	}
+	return normVal != normDefault
+}
+
 func (cli *CLI) effectiveURL() string {
-	cfg, _ := cli.resolvedConfig("", "")
-	if cfg.ControlPlaneURL != "" {
+	if u := strings.TrimSpace(cli.URL); u != "" {
+		return u
+	}
+	if u := strings.TrimSpace(os.Getenv("CONTROL_PLANE_URL")); u != "" {
+		return u
+	}
+	cfg, _ := ctxclient.LoadUserConfig()
+	if isCustomControlPlaneURL(cfg.ControlPlaneURL) {
 		return cfg.ControlPlaneURL
+	}
+	if u := ctxclient.ActiveProfileURL(); u != "" {
+		return u
+	}
+	if u := strings.TrimSpace(cfg.ControlPlaneURL); u != "" {
+		return u
 	}
 	return ctxclient.DefaultControlPlaneURL
 }
 
 func (cli *CLI) clientForDir(dir string) *ctxclient.Client {
 	u := cli.effectiveURL()
-	tok := ctxclient.ResolveLocalToken(u, cli.Token, dir)
+	tok := ctxclient.ResolveLocalToken(u, strings.TrimSpace(cli.Token), dir)
 	c := ctxclient.New(u, tok)
 	envAgent := strings.TrimSpace(os.Getenv("SDD_AGENT_KIND"))
 	if cli.executorKind == contracts.ExecutorAgent || envAgent != "" {
@@ -1018,12 +1049,14 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	if err != nil && c.Agent != "" && !ctxclient.IsValidAgent(c.Agent) {
 		return err
 	}
+	cpURL := cli.effectiveURL()
+	tok := ctxclient.ResolveLocalToken(cpURL, strings.TrimSpace(cli.Token), c.Dir)
 	cmd, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
 		Agent:           cfg.DefaultAgent,
 		WorkDir:         c.Dir,
 		SockPath:        c.Sock,
-		ControlPlaneURL: cfg.ControlPlaneURL,
-		Token:           cli.Token,
+		ControlPlaneURL: cpURL,
+		Token:           tok,
 		HarnessDBin:     c.HarnessD,
 		HookBin:         c.HookBin,
 		NoAutoStart:     c.NoAutoD,
@@ -1031,7 +1064,7 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Запуск %s в %s (harnessd=%s, control-plane=%s)\n", cmd.Path, cmd.Dir, c.Sock, cfg.ControlPlaneURL)
+	fmt.Fprintf(cli.stdout(), "Запуск %s в %s (harnessd=%s, control-plane=%s)\n", cmd.Path, cmd.Dir, c.Sock, ctxclient.RedactURL(cpURL))
 	if cli.in != nil {
 		cmd.Stdin = cli.in
 	} else {
