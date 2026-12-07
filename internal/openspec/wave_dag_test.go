@@ -132,3 +132,32 @@ depends_on:
 		t.Fatalf("unexpected BOM/comment frontmatter parse: meta=%+v has=%v err=%v", metaBOM, hasBOM, err)
 	}
 }
+
+func TestAnalyzeActiveWavesAcrossRootsDetectsCrossWorktreeOverlapsAndArchivedDeps(t *testing.T) {
+	mainRoot := t.TempDir()
+	wtA := t.TempDir()
+	wtB := t.TempDir()
+
+	// Архив в mainRoot удовлетворяет depends_on для волн в связанных worktree.
+	if err := os.MkdirAll(filepath.Join(mainRoot, "openspec", "changes", "archive", "2026-12-07-base-wave"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeMinimalChange(t, wtA, "wave-a", "---\nwave: 1\nowned_paths:\n  - internal/api/task_mail.go\ndepends_on:\n  - base-wave\n---\n# Wave A\n")
+	writeMinimalChange(t, wtB, "wave-b", "---\nwave: 1\nowned_paths:\n  - internal/api/task_mail.go\n---\n# Wave B\n")
+
+	rep, err := AnalyzeActiveWavesAcrossRoots([]string{mainRoot, wtA, wtB})
+	if err != nil {
+		t.Fatalf("AnalyzeActiveWavesAcrossRoots: %v", err)
+	}
+	if len(rep.Waves) != 2 {
+		t.Fatalf("expected 2 waves across roots, got %+v", rep.Waves)
+	}
+	for _, w := range rep.Waves {
+		if !w.Ready || len(w.BlockedBy) != 0 || len(w.MissingDependencies) != 0 {
+			t.Fatalf("expected wave %s ready (base-wave archived in main), got %+v", w.Change, w)
+		}
+	}
+	if len(rep.PathOverlaps) != 1 || rep.PathOverlaps[0].PathA != "internal/api/task_mail.go" {
+		t.Fatalf("expected cross-worktree PathOverlaps on internal/api/task_mail.go, got %+v", rep.PathOverlaps)
+	}
+}

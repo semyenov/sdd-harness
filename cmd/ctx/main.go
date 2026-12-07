@@ -42,6 +42,7 @@ type CLI struct {
 	Approve     ApproveCmd     `cmd:"" group:"Утверждение и поиск:" help:"Посмотреть и утвердить ожидающее предложение или спецификацию без копирования SHA"`
 	Reject      RejectCmd      `cmd:"" group:"Утверждение и поиск:" help:"Отклонить ожидающее предложение без копирования SHA"`
 	Unlock      UnlockCmd      `cmd:"" group:"Утверждение и поиск:" help:"Снять блокировку аудита harnessd (если остались незавершенные маркеры)"`
+	Apply       ApplyCmd       `cmd:"" group:"Утверждение и поиск:" help:"Безопасно пересобрать локальные бинарники (ctx/harnessd) и/или control-plane по измененным файлам"`
 	Search      SearchCmd      `cmd:"" group:"Утверждение и поиск:" help:"Поиск по командным материалам и спецификациям"`
 	Maintainers MaintainersCmd `cmd:"" group:"Утверждение и поиск:" help:"Управление мейнтейнерами возможностей OpenSpec (MAINTAINERS)"`
 
@@ -187,6 +188,10 @@ func (c *BriefCmd) Run(cli *CLI) error {
 	}
 	if summary.LocalSpecDrifted {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  LOCAL SPEC CHANGED (выполните ctx spec validate и после подтверждения ctx spec repin %s)\n", summary.SpecSlug)
+	}
+	if summary.UnresolvedAuditMarkers != nil && summary.UnresolvedAuditMarkers.Count > 0 {
+		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  НЕРАЗРЕШЕННЫЕ МАРКЕРЫ АУДИТА harnessd (%d): %s -> выполните `ctx unlock`\n",
+			summary.UnresolvedAuditMarkers.Count, strings.Join(summary.UnresolvedAuditMarkers.Markers, ", "))
 	}
 	if len(summary.ActiveChanges) > 0 {
 		fmt.Fprintln(cli.stdout(), "Активные изменения OpenSpec:")
@@ -339,20 +344,23 @@ func (c *CheckCmd) Run(cli *CLI) error {
 }
 
 type StartCmd struct {
-	Slug     string `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
-	Why      string `help:"Краткое описание проблемы или задачи"`
-	Ticket   string `help:"Ключ командного тикета (например SDD-9) для привязки к существующей задаче"`
-	Project  string `help:"Имя проекта в control-plane (используется вместе с --ticket)"`
-	BaseRef  string `default:"HEAD" help:"Базовый коммит или ветка"`
-	Dir      string `help:"Родительский каталог для связанных worktree"`
-	Repo     string `default:"." help:"Путь к git-репозиторию"`
-	Agent    string `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
-	Open     bool   `short:"o" help:"Запустить агента по умолчанию внутри нового worktree"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
-	HarnessD string `help:"Путь к бинарному файлу harnessd"`
-	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
-	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
-	Actor    string `env:"SDD_ACTOR_ID" default:"dev"`
+	Slug       string   `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
+	Why        string   `help:"Краткое описание проблемы или задачи"`
+	Ticket     string   `help:"Ключ командного тикета (например SDD-9) для привязки к существующей задаче"`
+	Project    string   `help:"Имя проекта в control-plane (используется вместе с --ticket)"`
+	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
+	OwnedPaths []string `name:"owned-path" sep:"none" help:"Заявленный путь или каталог изменений (повторяемый флаг для обнаружения пересечений)"`
+	DependsOn  []string `name:"depends-on" sep:"none" help:"Slug изменения, от которого зависит эта ветка (повторяемый флаг)"`
+	BaseRef    string   `default:"HEAD" help:"Базовый коммит или ветка"`
+	Dir        string   `help:"Родительский каталог для связанных worktree"`
+	Repo       string   `default:"." help:"Путь к git-репозиторию"`
+	Agent      string   `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
+	Open       bool     `short:"o" help:"Запустить агента по умолчанию внутри нового worktree"`
+	Sock       string   `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	HarnessD   string   `help:"Путь к бинарному файлу harnessd"`
+	HookBin    string   `help:"Путь к бинарному файлу harness-hook"`
+	NoAutoD    bool     `help:"Не запускать harnessd автоматически"`
+	Actor      string   `env:"SDD_ACTOR_ID" default:"dev"`
 }
 
 func (c *StartCmd) Run(cli *CLI) error {
@@ -361,20 +369,26 @@ func (c *StartCmd) Run(cli *CLI) error {
 		return err
 	}
 	res, err := ctxclient.StartFeature(context.Background(), cli.clientForDir(c.Repo), ctxclient.StartFeatureOptions{
-		Repo:      c.Repo,
-		Name:      c.Slug,
-		Why:       c.Why,
-		Ticket:    c.Ticket,
-		Project:   c.Project,
-		BaseRef:   c.BaseRef,
-		ParentDir: cfg.WorktreeParentDir,
-		Actor:     c.Actor,
+		Repo:       c.Repo,
+		Name:       c.Slug,
+		Why:        c.Why,
+		Ticket:     c.Ticket,
+		Project:    c.Project,
+		Wave:       c.Wave,
+		OwnedPaths: c.OwnedPaths,
+		DependsOn:  c.DependsOn,
+		BaseRef:    c.BaseRef,
+		ParentDir:  cfg.WorktreeParentDir,
+		Actor:      c.Actor,
 	})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(cli.stdout(), "Worktree: %s (%s, phase=spec)\n", res.WorktreeDir, res.Branch)
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
+	for _, w := range res.OverlapWarnings {
+		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ: %s\n", w)
+	}
 	fmt.Fprintf(cli.stdout(), "Далее:    cd %s && ctx go\n", res.WorktreeDir)
 
 	if c.Open {
