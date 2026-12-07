@@ -359,7 +359,11 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 
 	// Regression: ActionPage CSS prevents sidebar horizontal clipping (.tg-aside grid-template-columns + overflow-x: hidden + .tg-toc wrap).
 	code, _, pageHTML := doHTML(http.MethodGet, "/p/"+dResp.ActionPageID, "cookie-dev2", nil)
-	if code != http.StatusOK || !strings.Contains(pageHTML, "grid-template-columns: minmax(0, 1fr);") || !strings.Contains(pageHTML, "overflow-x: hidden;") {
-		t.Fatalf("GET /p/%s missing sidebar overflow CSS fix (code=%d)", dResp.ActionPageID, code)
+	if code != http.StatusOK || !strings.Contains(pageHTML, `<link rel="stylesheet" href="`+uiAssets.styles.path+`">`) {
+		t.Fatalf("GET /p/%s missing versioned stylesheet link (code=%d)", dResp.ActionPageID, code)
+	}
+	cssCode, _, cssBody := doHTML(http.MethodGet, uiAssets.styles.path, "", nil)
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, "grid-template-columns: minmax(0, 1fr);") || !strings.Contains(cssBody, "overflow-x: hidden;") {
+		t.Fatalf("GET %s missing sidebar overflow CSS fix (code=%d)", uiAssets.styles.path, cssCode)
 	}
 }

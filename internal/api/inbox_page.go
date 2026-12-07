@@ -242,7 +242,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		nonL0Gate = ""
 	}
 	view := inboxPageView{
-		Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor, shellOpts...),
+		Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
 		ActorID:          res.Actor.ID,
 		ActorName:        actorName,
 		CSRFToken:        csrfToken,
@@ -883,12 +883,8 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	if hasRestricted {
 		visLabel = "Есть приватные записи"
 	}
-	var actor *store.Actor
-	if res != nil {
-		actor = res.Actor
-	}
 	return threadPageView{
-		Shell:               buildNavShell(ctx, deps.Repo, actor),
+		Shell:               buildNavShellForAuth(ctx, deps.Repo, res),
 		TOC:                 threadTOC,
 		TaskID:              task.ID,
 		TaskLabel:           taskDisplayLabel(task),
@@ -1124,7 +1120,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
+			Shell:        buildNavShellForAuth(req.Context(), deps.Repo, res),
 			ActorID:      res.Actor.ID,
 			ActorName:    actorName,
 			CSRFToken:    csrfToken,
@@ -1220,7 +1216,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
-			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
+			Shell:        buildNavShellForAuth(req.Context(), deps.Repo, res),
 			ActorID:      res.Actor.ID,
 			ActorName:    actorName,
 			IsAdmin:      isAdmin,
@@ -1417,7 +1413,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specDetailPageTmpl.Execute(buf, specDetailPageView{
-			Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor),
+			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
 			TOC:              toc,
 			Slug:             spec.Slug,
 			Title:            title,

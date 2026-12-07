@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Предложения — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "proposals" .Shell}}
@@ -20,6 +20,7 @@
       <p class="tg-subtitle">Очередь предложений для публикации в общую базу команды через единый Decision UI (/p).</p>
     </header>
 
+    <div id="proposals-list-wrap">
     {{if not .Items}}
     <div class="tg-banner neutral">Предложений пока нет.</div>
     {{else}}
@@ -75,6 +76,7 @@
       {{end}}
     </ul>
     {{end}}
+    </div>
   </main>
   {{uiFooter}}
 </body>
