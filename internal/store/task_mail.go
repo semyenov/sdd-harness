@@ -193,11 +193,31 @@ func (m TaskMessage) ComputeContentSHA256() string {
 }
 
 func buildActionPageReplyMessage(page ActionPage, resp ActionPageResponse) TaskMessage {
+	labelByID := make(map[string]string, len(page.Options))
+	for _, opt := range page.Options {
+		if lbl := strings.TrimSpace(opt.Label); lbl != "" {
+			labelByID[opt.ID] = lbl
+		}
+	}
+	selected := make([]string, 0, len(resp.SelectedIDs))
+	for _, rawID := range resp.SelectedIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			continue
+		}
+		if lbl, ok := labelByID[id]; ok {
+			selected = append(selected, lbl)
+		} else {
+			selected = append(selected, id)
+		}
+	}
+
 	var b strings.Builder
-	b.WriteString("Ответ по странице действия «")
+	b.WriteString("Ответ по странице «")
 	b.WriteString(page.Title)
-	b.WriteString("»: выбран(ы) ")
-	b.WriteString(strings.Join(resp.SelectedIDs, ", "))
+	b.WriteString("»: выбрано «")
+	b.WriteString(strings.Join(selected, ", "))
+	b.WriteString("»")
 	if strings.TrimSpace(resp.Comment) != "" {
 		b.WriteString("\n\n")
 		b.WriteString(strings.TrimSpace(resp.Comment))

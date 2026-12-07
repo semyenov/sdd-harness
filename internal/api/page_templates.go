@@ -24,39 +24,49 @@ func renderSafeMarkdown(src string) (template.HTML, error) {
 const telegraphBaseCSS = `
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
-  --surface: #f7f7f5;
-  --text: #191919;
-  --muted: #666660;
-  --border: #e5e5e0;
-  --accent: #1f6feb;
+  --bg: #fafafa;
+  --card: #ffffff;
+  --surface: #f2f3f5;
+  --text: #151618;
+  --muted: #646770;
+  --border: #e3e5e8;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
   --accent-text: #ffffff;
-  --danger: #c9372c;
-  --ok-bg: #eef7f0;
-  --ok-border: #b8dfc1;
-  --ok-text: #1b5e2e;
-  --warn-bg: #fff8e6;
-  --warn-border: #f0d78c;
-  --warn-text: #7a5200;
-  --code-bg: #f3f3ef;
+  --link: #2563eb;
+  --danger: #dc2626;
+  --ok-bg: #ecfdf3;
+  --ok-border: #abefc6;
+  --ok-text: #067647;
+  --warn-bg: #fffaeb;
+  --warn-border: #fedf89;
+  --warn-text: #b54708;
+  --code-bg: #f3f4f6;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121212;
-    --surface: #1b1b1d;
-    --text: #ecece8;
-    --muted: #9a9a94;
-    --border: #2c2c30;
-    --accent: #58a6ff;
-    --accent-text: #0b111a;
+    --bg: #0e0f12;
+    --card: #15171c;
+    --surface: #1d2027;
+    --text: #eef0f4;
+    --muted: #9398a4;
+    --border: #262a33;
+    --accent: #3b82f6;
+    --accent-hover: #60a5fa;
+    --accent-soft: rgba(59, 130, 246, 0.14);
+    --accent-text: #ffffff;
+    --link: #7cb3ff;
     --danger: #f87171;
-    --ok-bg: #122619;
-    --ok-border: #234d31;
-    --ok-text: #8ce0a3;
-    --warn-bg: #2a210c;
-    --warn-border: #594414;
-    --warn-text: #f6cf71;
-    --code-bg: #1d1d21;
+    --ok-bg: rgba(16, 185, 129, 0.11);
+    --ok-border: rgba(52, 211, 153, 0.28);
+    --ok-text: #6ee7b7;
+    --warn-bg: rgba(245, 158, 11, 0.11);
+    --warn-border: rgba(251, 191, 36, 0.28);
+    --warn-text: #fcd34d;
+    --code-bg: #1a1d24;
+    --shadow-sm: none;
   }
 }
 * { box-sizing: border-box; }
@@ -64,18 +74,20 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-  line-height: 1.65;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.62;
   -webkit-font-smoothing: antialiased;
 }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
 main.tg-article {
-  max-width: 720px;
+  max-width: 780px;
   margin: 0 auto;
-  padding: 40px 20px 80px;
+  padding: 28px 20px 88px;
 }
 .tg-kicker {
   font-size: 13px;
-  letter-spacing: 0.02em;
   color: var(--muted);
   margin-bottom: 10px;
   display: flex;
@@ -84,50 +96,80 @@ main.tg-article {
   align-items: center;
 }
 .tg-pill {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
   color: var(--muted);
+}
+.tg-pill-accent {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--link);
+  font-weight: 600;
+}
+.tg-pill-ok, .tg-answered {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+.tg-pill-warn, .tg-stale {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
 }
 h1.tg-title {
-  font-family: Georgia, "Times New Roman", Charter, serif;
-  font-size: clamp(28px, 4vw, 38px);
-  line-height: 1.2;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif;
+  font-size: clamp(24px, 3.4vw, 32px);
+  line-height: 1.24;
   font-weight: 700;
-  margin: 0 0 10px;
-  letter-spacing: -0.015em;
+  margin: 0 0 8px;
+  letter-spacing: -0.02em;
 }
 .tg-subtitle {
-  font-size: 18px;
+  font-size: 15.5px;
   color: var(--muted);
-  margin: 0 0 28px;
+  margin: 0 0 24px;
+  line-height: 1.55;
 }
 .tg-body {
-  font-family: Georgia, "Times New Roman", Charter, serif;
-  font-size: 18px;
+  font-size: 15.5px;
   line-height: 1.7;
-  margin-bottom: 32px;
+  margin-bottom: 28px;
+  color: var(--text);
 }
-.tg-body h2, .tg-body h3 {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  margin-top: 28px;
-  margin-bottom: 10px;
-  line-height: 1.3;
+.tg-body h2 {
+  font-size: 19px;
+  font-weight: 650;
+  margin: 26px 0 10px;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
 }
+.tg-body h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 20px 0 8px;
+  line-height: 1.35;
+}
+.tg-body p { margin: 0 0 12px; }
+.tg-body ul, .tg-body ol { margin: 0 0 14px; padding-left: 22px; }
+.tg-body li { margin-bottom: 5px; }
 .tg-body pre {
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 14px 16px;
+  padding: 13px 15px;
   overflow-x: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
 }
-.tg-body code {
+.tg-body code, code {
   background: var(--code-bg);
   padding: 1px 5px;
   border-radius: 4px;
@@ -136,16 +178,15 @@ h1.tg-title {
 }
 .tg-body pre code { background: transparent; padding: 0; }
 .tg-body blockquote {
-  margin: 16px 0;
-  padding: 4px 16px;
+  margin: 14px 0;
+  padding: 4px 14px;
   border-left: 3px solid var(--border);
   color: var(--muted);
 }
 .tg-body table {
   width: 100%;
   border-collapse: collapse;
-  margin: 18px 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  margin: 16px 0;
   font-size: 14px;
 }
 .tg-body th, .tg-body td {
@@ -155,11 +196,12 @@ h1.tg-title {
 }
 .tg-section {
   border-top: 1px solid var(--border);
-  padding-top: 24px;
-  margin-top: 28px;
+  padding-top: 22px;
+  margin-top: 26px;
 }
 .tg-section-title {
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
@@ -170,17 +212,18 @@ h1.tg-title {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 .tg-source {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
   font-size: 14px;
 }
 .tg-source code {
@@ -199,14 +242,14 @@ label.tg-option {
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--card);
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
-label.tg-option:hover { border-color: var(--accent); }
-label.tg-option input { margin-top: 4px; transform: scale(1.1); }
+label.tg-option:hover { border-color: var(--accent); background: var(--surface); }
+label.tg-option input { margin-top: 4px; transform: scale(1.08); }
 .tg-option-label { font-weight: 600; display: block; }
-.tg-option-desc { font-size: 14px; color: var(--muted); display: block; margin-top: 2px; }
+.tg-option-desc { font-size: 13.5px; color: var(--muted); display: block; margin-top: 2px; }
 .tg-confirm-grid {
   display: grid;
   gap: 10px;
@@ -218,34 +261,41 @@ label.tg-option input { margin-top: 4px; transform: scale(1.1); }
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--card);
 }
-textarea.tg-comment, input.tg-input {
+textarea.tg-comment, input.tg-input, select.tg-select {
   width: 100%;
-  padding: 11px 14px;
+  padding: 10px 13px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--card);
   color: var(--text);
   font: inherit;
-  font-size: 15px;
-  margin-bottom: 14px;
+  font-size: 14.5px;
+  transition: border-color 0.15s ease;
 }
+textarea.tg-comment:focus, input.tg-input:focus, select.tg-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+textarea.tg-comment, input.tg-input { margin-bottom: 14px; }
 button.tg-btn {
   appearance: none;
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--accent-text);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  padding: 10px 18px;
+  padding: 9px 16px;
   border-radius: 8px;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
+button.tg-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 button.tg-btn.secondary {
   background: var(--surface);
   color: var(--text);
@@ -258,12 +308,18 @@ button.tg-btn.danger {
 }
 button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .tg-banner {
-  padding: 16px 18px;
+  padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid var(--ok-border);
   background: var(--ok-bg);
   color: var(--ok-text);
-  margin: 20px 0;
+  font-size: 14px;
+  margin: 16px 0;
+}
+.tg-banner.neutral {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--muted);
 }
 .tg-banner.warn {
   border-color: var(--warn-border);
@@ -272,7 +328,7 @@ button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .tg-banner.error {
   border-color: var(--danger);
-  background: var(--surface);
+  background: var(--card);
   color: var(--danger);
 }
 .tg-req-list {
@@ -285,8 +341,8 @@ button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .tg-req-item {
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: 10px;
+  background: var(--card);
 }
 .tg-req-key {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -303,7 +359,7 @@ button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   word-break: break-all;
 }
 details.tg-details {
-  margin-top: 16px;
+  margin-top: 14px;
   font-size: 14px;
 }
 details.tg-details pre {
@@ -318,23 +374,64 @@ details.tg-details pre {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  margin: 0 0 24px;
-  padding-bottom: 12px;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 0 0 28px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
   font-size: 13.5px;
+}
+.tg-topnav-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 .tg-topnav a {
   color: var(--muted);
   text-decoration: none;
-  font-weight: 600;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  transition: color 0.15s ease, background 0.15s ease;
 }
-.tg-topnav a:hover { color: var(--text); text-decoration: underline; }
-.tg-topnav a.active { color: var(--text); }
+.tg-topnav a:hover { color: var(--text); background: var(--surface); text-decoration: none; }
+.tg-topnav a.active { color: var(--text); background: var(--surface); border-color: var(--border); font-weight: 600; }
 .tg-topnav .tg-brand {
   color: var(--text);
   font-weight: 700;
-  margin-right: 6px;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+}
+.tg-mail-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.tg-mail-item {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  transition: border-color 0.15s ease;
+}
+.tg-mail-item:hover { border-color: var(--muted); }
+.tg-mail-item a.tg-mail-title {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--text);
+  text-decoration: none;
+  display: block;
+  margin: 8px 0 4px;
+  line-height: 1.35;
+}
+.tg-mail-item a.tg-mail-title:hover { color: var(--link); text-decoration: none; }
+.tg-mail-meta {
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 `
 
@@ -347,10 +444,12 @@ func hubTopNavHTML(active string) string {
 	}
 	return `<nav class="tg-topnav" aria-label="Разделы">` +
 		`<span class="tg-brand">SDD Harness</span>` +
+		`<span class="tg-topnav-links">` +
 		`<a href="/inbox"` + cls("inbox") + `>Входящие</a>` +
 		`<a href="/inbox?scope=all"` + cls("archive") + `>Все и архив</a>` +
 		`<a href="/tasks"` + cls("tasks") + `>Задачи</a>` +
 		`<a href="/specs"` + cls("specs") + `>Спецификации</a>` +
+		`</span>` +
 		`</nav>`
 }
 
@@ -470,8 +569,8 @@ var actionPageTmpl = template.Must(template.New("action_page").Parse(`<!doctype 
     <div class="tg-kicker">
       <a href="{{.InboxPath}}" style="color:inherit;text-decoration:none">&larr; Входящие</a>
       <span>·</span>
-      <span class="tg-pill">{{if eq .Status "answered"}}Ответ записан{{else}}Ожидает решения{{end}}</span>
-      {{if .TaskLabel}}<span class="tg-pill">{{.TaskLabel}}</span>{{end}}
+      <span class="tg-pill {{if eq .Status "answered"}}tg-pill-ok{{else}}tg-pill-warn{{end}}">{{if eq .Status "answered"}}Ответ записан{{else}}Ожидает решения{{end}}</span>
+      {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
       {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
       {{if .AudienceLabel}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
       <span>Автор: {{.CreatedBy}}</span>
@@ -908,26 +1007,22 @@ var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype ht
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Входящие — SDD Harness</title>
   <style>` + telegraphBaseCSS + `
-.tg-tabs { display: flex; gap: 10px; margin: 0 0 24px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-.tg-tab { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px; padding: 6px 12px; border-radius: 999px; }
-.tg-tab.active { color: var(--text); background: var(--surface); border: 1px solid var(--border); }
-.tg-mail-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-.tg-mail-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
-.tg-mail-item a.tg-mail-title { font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; display: block; margin: 6px 0 4px; }
-.tg-mail-item a.tg-mail-title:hover { text-decoration: underline; }
-.tg-mail-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.tg-stale { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
-.tg-answered { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
+.tg-tabs { display: flex; gap: 6px; margin: 0 0 22px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.tg-tab { text-decoration: none; color: var(--muted); font-weight: 500; font-size: 13.5px; padding: 6px 12px; border-radius: 8px; border: 1px solid transparent; }
+.tg-tab:hover { color: var(--text); background: var(--surface); text-decoration: none; }
+.tg-tab.active { color: var(--text); background: var(--surface); border-color: var(--border); font-weight: 600; }
 </style>
 </head>
 <body>
   <main class="tg-article">
     <nav class="tg-topnav" aria-label="Разделы">
       <span class="tg-brand">SDD Harness</span>
-      <a href="/inbox"{{if ne .Scope "all"}} class="active"{{end}}>Входящие</a>
-      <a href="/inbox?scope=all"{{if eq .Scope "all"}} class="active"{{end}}>Все и архив</a>
-      <a href="/tasks">Задачи</a>
-      <a href="/specs">Спецификации</a>
+      <span class="tg-topnav-links">
+        <a href="/inbox"{{if ne .Scope "all"}} class="active"{{end}}>Входящие</a>
+        <a href="/inbox?scope=all"{{if eq .Scope "all"}} class="active"{{end}}>Все и архив</a>
+        <a href="/tasks">Задачи</a>
+        <a href="/specs">Спецификации</a>
+      </span>
     </nav>
     <div class="tg-kicker">
       <span class="tg-pill">{{if eq .Scope "all"}}Все и архив{{else}}Входящие{{end}}</span>
@@ -950,7 +1045,7 @@ var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype ht
     {{end}}
 
     {{if not .Items}}
-    <div class="tg-banner">В этом разделе пока нет вопросов, согласований или тредов.</div>
+    <div class="tg-banner neutral">В этом разделе пока нет вопросов, согласований или тредов.</div>
     {{else}}
     <ul class="tg-mail-list">
       {{range .Items}}
@@ -980,12 +1075,33 @@ var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype ht
 </body>
 </html>`))
 
-type threadOpenPageView struct {
-	Title            string
-	Path             string
-	RecipientActorID string
-	RefLabel         string
-	StaleVersion     bool
+type threadTaskPageView struct {
+	ID              string
+	AnchorMsgID     string
+	Title           string
+	Subtitle        string
+	Path            string
+	CreatedByName   string
+	RecipientName   string
+	AudienceLabel   string
+	IsRestricted    bool
+	RefLabel        string
+	VersionRef      string
+	LatestVersion   string
+	StaleVersion    bool
+	StatusLabel     string
+	IsAnswered      bool
+	OpenByDefault   bool
+	BodyHTML        template.HTML
+	ResponseSummary string
+	ResponseComment string
+	ResponseTime    string
+	CreatedAt       string
+}
+
+type threadRecipientOptionView struct {
+	ID    string
+	Label string
 }
 
 type threadMessageView struct {
@@ -994,11 +1110,15 @@ type threadMessageView struct {
 	ParentID         string
 	Depth            int
 	AuthorActorID    string
+	AuthorName       string
 	AuthorKind       string
+	AuthorKindLabel  string
 	RecipientActorID string
+	RecipientName    string
 	AudienceLabel    string
 	IsRestricted     bool
 	Kind             string
+	KindLabel        string
 	RefLabel         string
 	VersionRef       string
 	LatestVersion    string
@@ -1011,17 +1131,23 @@ type threadMessageView struct {
 }
 
 type threadPageView struct {
-	TaskID        string
-	TaskLabel     string
-	TaskTitle     string
-	LatestVersion string
-	ReviewPath    string
-	AudienceLabel string
-	OpenPages     []threadOpenPageView
-	Messages      []threadMessageView
-	CanReply      bool
-	CSRFToken     string
-	ErrorMessage  string
+	TaskID              string
+	TaskLabel           string
+	TaskTitle           string
+	TaskDescriptionHTML template.HTML
+	TaskStatusLabel     string
+	TaskCreatedByName   string
+	TaskAssigneeName    string
+	LatestVersion       string
+	ReviewPath          string
+	AudienceLabel       string
+	TaskPages           []threadTaskPageView
+	Messages            []threadMessageView
+	RecipientOptions    []threadRecipientOptionView
+	CurrentActorID      string
+	CanReply            bool
+	CSRFToken           string
+	ErrorMessage        string
 }
 
 var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype html>
@@ -1029,81 +1155,256 @@ var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Тред {{.TaskLabel}} — SDD Harness</title>
+  <title>{{.TaskLabel}} · {{.TaskTitle}} — SDD Harness</title>
   <style>` + telegraphBaseCSS + `
-.tg-msg { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
-.tg-msg.depth-1 { margin-left: 20px; border-left: 3px solid var(--border); }
-.tg-msg.depth-2 { margin-left: 40px; border-left: 3px solid var(--border); }
-.tg-msg.depth-3 { margin-left: 60px; border-left: 3px solid var(--border); }
-.tg-msg.depth-4 { margin-left: 80px; border-left: 3px solid var(--border); }
-.tg-msg-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
-.tg-msg-body { font-size: 16px; }
+.tg-cover {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin: 16px 0 24px;
+  box-shadow: var(--shadow-sm);
+}
+.tg-cover-desc { font-size: 15px; line-height: 1.65; color: var(--text); }
+.tg-cover-desc p:last-child { margin-bottom: 0; }
+.tg-cover-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.tg-doc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.tg-doc-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+.tg-doc-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.tg-doc-title {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--text);
+  margin: 6px 0 2px;
+  line-height: 1.35;
+}
+.tg-doc-subtitle {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+.tg-doc-details {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.tg-doc-details summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--link);
+  list-style: none;
+}
+.tg-doc-details summary::-webkit-details-marker { display: none; }
+.tg-doc-details[open] summary { margin-bottom: 12px; }
+.tg-doc-details[open] .tg-doc-closed-lbl { display: none; }
+.tg-doc-details:not([open]) .tg-doc-open-lbl { display: none; }
+.tg-doc-body { font-size: 14.5px; line-height: 1.65; }
+.tg-doc-body p:last-child { margin-bottom: 0; }
+.tg-doc-answer {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  font-size: 13.5px;
+}
+.tg-doc-answer-comment { margin-top: 4px; color: var(--text); }
+.tg-msg {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+.tg-msg.depth-1 { margin-left: 20px; border-left: 3px solid var(--accent); }
+.tg-msg.depth-2 { margin-left: 40px; border-left: 3px solid var(--accent); }
+.tg-msg.depth-3 { margin-left: 60px; border-left: 3px solid var(--accent); }
+.tg-msg.depth-4 { margin-left: 80px; border-left: 3px solid var(--accent); }
+.tg-msg-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.tg-msg-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tg-msg-who strong { color: var(--text); font-weight: 600; }
+.tg-msg-actions { display: flex; align-items: center; gap: 10px; }
+.tg-msg-body { font-size: 15px; line-height: 1.65; }
 .tg-msg-body p:last-child { margin-bottom: 0; }
-.tg-stale { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
-.tg-quote-btn { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; color: var(--text); }
+.tg-quote-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.tg-quote-btn:hover { color: var(--text); border-color: var(--muted); }
+.tg-composer {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+}
+.tg-composer-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.tg-field-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.tg-composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tg-composer-hint {
+  font-size: 12.5px;
+  color: var(--muted);
+  flex: 1;
+  min-width: 200px;
+}
 </style>
 </head>
 <body>
   <main class="tg-article">
     ` + hubTopNavHTML("tasks") + `
     <div class="tg-kicker">
-      <a href="/inbox" style="color:inherit;text-decoration:none">&larr; Входящие</a>
-      <span>·</span>
-      {{if .TaskLabel}}<span class="tg-pill">{{.TaskLabel}}</span>{{end}}
-      {{if .LatestVersion}}<span class="tg-pill">Актуальная версия: {{.LatestVersion}}</span>{{end}}
+      {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
+      {{if .TaskStatusLabel}}<span class="tg-pill">{{.TaskStatusLabel}}</span>{{end}}
+      {{if .LatestVersion}}<span class="tg-pill">Версия: {{.LatestVersion}}</span>{{end}}
       <span class="tg-pill">{{.AudienceLabel}}</span>
     </div>
     <h1 class="tg-title">{{.TaskTitle}}</h1>
+
+    <section class="tg-cover">
+      {{if .TaskDescriptionHTML}}
+      <div class="tg-cover-desc tg-body" style="margin-bottom:0">{{.TaskDescriptionHTML}}</div>
+      {{else}}
+      <div class="tg-cover-desc" style="color:var(--muted)">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
+      {{end}}
+      <div class="tg-cover-meta">
+        {{if .TaskCreatedByName}}<span>Автор: <strong>{{.TaskCreatedByName}}</strong></span>{{end}}
+        {{if .TaskAssigneeName}}<span>Исполнитель: <strong>{{.TaskAssigneeName}}</strong></span>{{end}}
+        <span>Документов: {{len .TaskPages}}</span>
+        <span>Сообщений: {{len .Messages}}</span>
+        <a href="/inbox?scope=all&amp;task_id={{.TaskID}}">Вся лента задачи</a>
+      </div>
+    </section>
+
     {{if .ReviewPath}}
-    <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}">открыть /review</a>. (Текстовые сообщения в треде не меняют статус согласования.)</div>
+    <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования /review</strong></a>. Сообщения в треде не меняют статус согласования.</div>
     {{end}}
 
-    {{if .OpenPages}}
+    {{if .TaskPages}}
     <section class="tg-section">
-      <h2 class="tg-section-title">Открытые запросы выбора (/p)</h2>
-      <ul class="tg-sources">
-        {{range .OpenPages}}
-        <li class="tg-source">
-          <div>
-            <a href="{{.Path}}"><strong>{{.Title}}</strong></a>
-            {{if .RecipientActorID}}<div style="font-size:13px;color:var(--muted)">Кому: {{.RecipientActorID}}</div>{{end}}
+      <h2 class="tg-section-title">Документы, чекпоинты и отчеты</h2>
+      <div class="tg-doc-list">
+        {{range .TaskPages}}
+        <article class="tg-doc-card"{{if .AnchorMsgID}} id="msg-{{.AnchorMsgID}}"{{end}}>
+          <div class="tg-doc-head">
+            <div class="tg-mail-meta">
+              <span class="tg-pill {{if .IsAnswered}}tg-pill-ok{{else}}tg-pill-warn{{end}}">{{.StatusLabel}}</span>
+              {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
+              {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
+              {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
+            </div>
+            <a href="{{.Path}}" style="font-size:13px;font-weight:600">Открыть полностью &rarr;</a>
           </div>
-          <div>
-            {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
-            {{if .StaleVersion}}<span class="tg-pill tg-stale">устарело</span>{{end}}
+          <div class="tg-doc-title"><a href="{{.Path}}" style="color:inherit">{{.Title}}</a></div>
+          {{if .Subtitle}}<div class="tg-doc-subtitle">{{.Subtitle}}</div>{{end}}
+          <div class="tg-mail-meta">
+            {{if .CreatedByName}}<span>От: {{.CreatedByName}}</span>{{end}}
+            {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
+            <span>{{.CreatedAt}}</span>
           </div>
-        </li>
+
+          <details class="tg-doc-details"{{if .OpenByDefault}} open{{end}}>
+            <summary><span class="tg-doc-closed-lbl">&#9656; Показать содержание документа</span><span class="tg-doc-open-lbl">&#9662; Свернуть содержание документа</span></summary>
+            <div class="tg-doc-body tg-body" style="margin-bottom:0">{{.BodyHTML}}</div>
+          </details>
+
+          {{if .IsAnswered}}
+          <div class="tg-doc-answer">
+            <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span style="opacity:.8">· {{.ResponseTime}}</span>{{end}}</div>
+            {{if .ResponseComment}}<div class="tg-doc-answer-comment">{{.ResponseComment}}</div>{{end}}
+          </div>
+          {{end}}
+        </article>
         {{end}}
-      </ul>
+      </div>
     </section>
     {{end}}
 
     <section class="tg-section">
-      <h2 class="tg-section-title">Переписка задачи</h2>
+      <h2 class="tg-section-title">Переписка по задаче</h2>
       {{if .ErrorMessage}}
       <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
       {{end}}
       {{if not .Messages}}
-      <div class="tg-banner">Сообщений пока нет.</div>
+      <div class="tg-banner neutral">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
       {{else}}
       {{range .Messages}}
       <article id="msg-{{.ID}}" class="tg-msg depth-{{.Depth}}">
-        <div class="tg-msg-meta">
-          <strong>{{.AuthorActorID}}</strong>
-          <span class="tg-pill">{{.AuthorKind}}</span>
-          <span class="tg-pill">{{.Kind}}</span>
-          {{if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
-          {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
-          {{if .StaleVersion}}<span class="tg-pill tg-stale">Обсуждалось на {{.VersionRef}}, уже есть {{.LatestVersion}}</span>{{end}}
-          <span class="tg-pill">{{.AudienceLabel}}</span>
-          <a href="#msg-{{.ID}}" style="color:var(--muted)">#{{.ShortID}}</a>
-          <span>{{.CreatedAt}}</span>
-          {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Страница /p</a>{{end}}
-          {{if $.CanReply}}
-          <button type="button" class="tg-quote-btn" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}">Ответить с цитатой</button>
-          {{end}}
+        <div class="tg-msg-head">
+          <div class="tg-msg-who">
+            <strong>{{.AuthorName}}</strong>
+            <span class="tg-pill">{{.AuthorKindLabel}}</span>
+            <span class="tg-pill {{if or (eq .Kind "question") (eq .Kind "handoff")}}tg-pill-accent{{else if eq .Kind "decision_note"}}tg-pill-ok{{end}}">{{.KindLabel}}</span>
+            {{if .RecipientName}}<span>&rarr; <strong>{{.RecipientName}}</strong></span>{{end}}
+            {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
+            {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Обсуждалось на {{.VersionRef}}, уже есть {{.LatestVersion}}</span>{{end}}
+            {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
+          </div>
+          <div class="tg-msg-actions">
+            <a href="#msg-{{.ID}}" style="color:var(--muted)" title="Постоянная ссылка">{{.CreatedAt}}</a>
+            {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
+            {{if and $.CanReply (ne .AuthorKind "system")}}
+            <button type="button" class="tg-quote-btn" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}">Цитировать</button>
+            {{end}}
+          </div>
         </div>
-        <div class="tg-msg-body">{{.BodyHTML}}</div>
+        <div class="tg-msg-body tg-body" style="margin-bottom:0">{{.BodyHTML}}</div>
       </article>
       {{end}}
       {{end}}
@@ -1111,27 +1412,95 @@ var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype 
 
     {{if .CanReply}}
     <section class="tg-section" id="reply-box">
-      <h2 class="tg-section-title">Ответить в тред</h2>
-      <form method="POST" action="/t/{{.TaskID}}/reply">
+      <h2 class="tg-section-title">Написать в тред задачи</h2>
+      <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply">
         <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
         <input type="hidden" id="reply-parent-id" name="parent_id" value="">
-        <input type="hidden" id="reply-recipient" name="recipient_actor_id" value="">
-        <div id="reply-parent-banner" style="display:none;font-size:13px;color:var(--muted);margin-bottom:8px"></div>
-        <textarea id="reply-body" class="tg-comment" name="body_markdown" rows="5" required placeholder="Текст ответа (поддерживается Markdown и цитирование > ...)"></textarea>
-        <button class="tg-btn" type="submit">Отправить ответ</button>
+        <div id="reply-parent-banner" style="display:none;font-size:13px;color:var(--link);margin-bottom:10px;align-items:center;gap:10px">
+          <span id="reply-parent-text"></span>
+          <button type="button" id="reply-parent-clear" class="tg-quote-btn">Отменить</button>
+        </div>
+        <div class="tg-composer-row">
+          <div>
+            <label class="tg-field-label" for="reply-recipient">Кому</label>
+            <select id="reply-recipient" class="tg-select" name="recipient_actor_id">
+              <option value="">Всей команде (в общий тред задачи)</option>
+              {{range .RecipientOptions}}
+              <option value="{{.ID}}">{{.Label}}</option>
+              {{end}}
+            </select>
+          </div>
+          <div>
+            <label class="tg-field-label" for="reply-kind">Режим отправки</label>
+            <select id="reply-kind" class="tg-select" name="kind">
+              <option value="question">Вопрос / поручение — уведомить адресата</option>
+              <option value="reply">Заметка / ответ — только в тред, без уведомления</option>
+            </select>
+          </div>
+        </div>
+        <textarea id="reply-body" class="tg-comment" name="body_markdown" rows="5" required placeholder="Напишите вопрос, поручение или комментарий (поддерживается Markdown и цитирование > ...)"></textarea>
+        <div class="tg-composer-foot">
+          <button class="tg-btn" type="submit">Отправить сообщение</button>
+          <span id="reply-delivery-hint" class="tg-composer-hint">Сообщение сохранится в треде задачи и отправит уведомление адресату (и его агенту через control-plane).</span>
+        </div>
       </form>
       <script>
       (function () {
-        document.querySelectorAll('.tg-quote-btn').forEach(function (btn) {
+        var currentActor = {{.CurrentActorID}};
+        var recipientEl = document.getElementById('reply-recipient');
+        var kindEl = document.getElementById('reply-kind');
+        var hintEl = document.getElementById('reply-delivery-hint');
+        function updateHint() {
+          if (!kindEl || !hintEl) return;
+          var targetLabel = recipientEl && recipientEl.value
+            ? recipientEl.options[recipientEl.selectedIndex].text
+            : 'участникам задачи';
+          if (kindEl.value === 'question') {
+            hintEl.textContent = 'Сохранится в треде задачи и отправит уведомление ' + targetLabel + ' (включая агентскую сессию через control-plane).';
+          } else {
+            hintEl.textContent = 'Сохранится в истории треда задачи без push-уведомления.';
+          }
+        }
+        if (recipientEl) recipientEl.addEventListener('change', updateHint);
+        if (kindEl) kindEl.addEventListener('change', updateHint);
+        updateHint();
+
+        var clearParentBtn = document.getElementById('reply-parent-clear');
+        if (clearParentBtn) {
+          clearParentBtn.addEventListener('click', function () {
+            var parentInput = document.getElementById('reply-parent-id');
+            var banner = document.getElementById('reply-parent-banner');
+            if (parentInput) parentInput.value = '';
+            if (banner) banner.style.display = 'none';
+          });
+        }
+
+        document.querySelectorAll('.tg-quote-btn[data-parent]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             var parentInput = document.getElementById('reply-parent-id');
-            var recipientInput = document.getElementById('reply-recipient');
             var banner = document.getElementById('reply-parent-banner');
+            var bannerText = document.getElementById('reply-parent-text');
             var body = document.getElementById('reply-body');
+            var authorID = btn.getAttribute('data-author') || '';
+            var authorName = btn.getAttribute('data-author-name') || authorID;
             parentInput.value = btn.getAttribute('data-parent') || '';
-            recipientInput.value = btn.getAttribute('data-author') || '';
-            banner.style.display = 'block';
-            banner.textContent = 'Ответ на реплику #' + (parentInput.value || '').slice(0, 8) + ' (' + recipientInput.value + ')';
+            if (recipientEl) {
+              var hasOption = false;
+              if (authorID && authorID !== currentActor) {
+                for (var i = 0; i < recipientEl.options.length; i++) {
+                  if (recipientEl.options[i].value === authorID) {
+                    hasOption = true;
+                    break;
+                  }
+                }
+              }
+              recipientEl.value = hasOption ? authorID : '';
+              updateHint();
+            }
+            if (bannerText) {
+              bannerText.textContent = 'Ответ на сообщение от ' + authorName + ' (#' + (parentInput.value || '').slice(0, 8) + ')';
+            }
+            if (banner) banner.style.display = 'flex';
             var q = btn.getAttribute('data-quote') || '';
             if (q && body.value.indexOf(q) === -1) {
               body.value = q + body.value;
@@ -1179,35 +1548,30 @@ var tasksPageTmpl = template.Must(template.New("tasks_page").Parse(`<!doctype ht
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Задачи — SDD Harness</title>
   <style>` + telegraphBaseCSS + `
-.tg-mail-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-.tg-mail-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
-.tg-mail-item a.tg-mail-title { font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; display: block; margin: 6px 0 4px; }
-.tg-mail-item a.tg-mail-title:hover { text-decoration: underline; }
-.tg-mail-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.tg-task-links { font-size: 13.5px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 12px; }
+.tg-task-links { font-size: 13.5px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 14px; }
 </style>
 </head>
 <body>
   <main class="tg-article">
     ` + hubTopNavHTML("tasks") + `
     <div class="tg-kicker">
-      <span class="tg-pill">Задачи</span>
+      <span class="tg-pill tg-pill-accent">Задачи</span>
       <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
     </div>
     <h1 class="tg-title">Командные задачи</h1>
-    <p class="tg-subtitle">Полный обзор задач проекта, их переписки, опубликованных страниц действий и согласований.</p>
+    <p class="tg-subtitle">Полный обзор задач проекта, их документов, отчетов, переписки и согласований.</p>
 
     {{if not .Items}}
-    <div class="tg-banner">Задачи еще не созданы.</div>
+    <div class="tg-banner neutral">Задачи еще не созданы.</div>
     {{else}}
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
         <div class="tg-mail-meta">
-          {{if .TicketKey}}<span class="tg-pill">{{.TicketKey}}</span>{{end}}
+          {{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span>{{end}}
           <span class="tg-pill">{{.Status}}</span>
           {{if .LatestVersion}}<span class="tg-pill">Версия: {{.LatestVersion}}</span>{{end}}
-          {{if .OpenPageCount}}<span class="tg-pill">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
+          {{if .OpenPageCount}}<span class="tg-pill tg-pill-warn">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
           <span>Страниц: {{.TotalPageCount}}</span>
           <span>Сообщений: {{.MessageCount}}</span>
         </div>
@@ -1254,32 +1618,26 @@ var specsPageTmpl = template.Must(template.New("specs_page").Parse(`<!doctype ht
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Спецификации — SDD Harness</title>
-  <style>` + telegraphBaseCSS + `
-.tg-mail-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-.tg-mail-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
-.tg-mail-item a.tg-mail-title { font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; display: block; margin: 6px 0 4px; }
-.tg-mail-item a.tg-mail-title:hover { text-decoration: underline; }
-.tg-mail-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-</style>
+  <style>` + telegraphBaseCSS + `</style>
 </head>
 <body>
   <main class="tg-article">
     ` + hubTopNavHTML("specs") + `
     <div class="tg-kicker">
-      <span class="tg-pill">Спецификации</span>
+      <span class="tg-pill tg-pill-accent">Спецификации</span>
       <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
     </div>
     <h1 class="tg-title">Спецификации OpenSpec</h1>
     <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
 
     {{if not .Items}}
-    <div class="tg-banner">Спецификации еще не синхронизированы.</div>
+    <div class="tg-banner neutral">Спецификации еще не синхронизированы.</div>
     {{else}}
     <ul class="tg-mail-list">
       {{range .Items}}
       <li class="tg-mail-item">
         <div class="tg-mail-meta">
-          <span class="tg-pill">{{.Slug}}</span>
+          <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
           <span class="tg-pill">{{.Status}}</span>
           <span class="tg-pill">rev {{.Revision}}</span>
           {{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}
@@ -1335,7 +1693,7 @@ var specDetailPageTmpl = template.Must(template.New("spec_detail_page").Parse(`<
     {{if .BodyHTML}}
     <div class="tg-body">{{.BodyHTML}}</div>
     {{else}}
-    <div class="tg-banner">Текст спецификации пока пуст.</div>
+    <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
     {{end}}
     <footer class="tg-footer">
       SHA-256 спецификации: <code>{{.CurrentSHA256}}</code>

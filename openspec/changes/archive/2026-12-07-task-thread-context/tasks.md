@@ -1,0 +1,7 @@
+# Tasks: Понятный контекст на странице задачи `/t/{task_id}` (`task-thread-context`)
+
+- [x] 1. Обновить `buildActionPageReplyMessage` в `internal/store/task_mail.go`, чтобы в автозапись `task_messages` подставлялись человеческие названия выбранных опций (`opt.Label`) с fallback на ID.
+- [x] 2. Обновить `buildTaskThreadView` в `internal/api/inbox_page.go`: добавить Cover Letter задачи (`DescriptionHTML`, русский статус, имена акторов), загрузку всех видимых по ACL `ActionPage` с раскрываемым Markdown и человеческим итогом ответа, дедупликацию голых авто-реплик без дочерних ответов, русские бейджи и список доступных адресатов.
+- [x] 3. Обновить `handlePostTaskThreadReplyHTML` в `internal/api/inbox_page.go`: поддержать выбор `kind` (`reply` / `question` / `handoff`) из браузерной формы с публикацией metadata-only SSE `task_message.posted` при `question`/`handoff` от человека (с `visible_actors` для `restricted` и без утечки текста).
+- [x] 4. Обновить `telegraphBaseCSS` и Go SSR шаблоны в `internal/api/page_templates.go`: привести в порядок общую типографику, палитру (light/dark), верхнюю навигацию `.tg-topnav`, карточки и форму отправки на `/t/{task_id}` (шапка задачи Cover Letter, карточки документов/отчетов с `<details>`, русские подписи, выбор «Кому» и режима уведомления).
+- [x] 5. Написать автоматизированные тесты в `internal/api/task_thread_context_test.go` (и проверить существующие тесты `store`/`api`) и прогнать `ctx agent check` и `ctx agent spec validate`.

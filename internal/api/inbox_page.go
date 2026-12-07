@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -214,10 +216,20 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 	body := strings.TrimSpace(req.PostForm.Get("body_markdown"))
 	parentID := strings.TrimSpace(req.PostForm.Get("parent_id"))
 	recipient := strings.TrimSpace(req.PostForm.Get("recipient_actor_id"))
+	kind := strings.TrimSpace(req.PostForm.Get("kind"))
+	if kind == "" {
+		kind = store.TaskMessageKindReply
+	}
+	switch kind {
+	case store.TaskMessageKindReply, store.TaskMessageKindQuestion, store.TaskMessageKindHandoff:
+	default:
+		renderErr(http.StatusUnprocessableEntity, "Недопустимый тип сообщения.")
+		return
+	}
 	reqRef := strings.TrimSpace(req.PostForm.Get("requirement_ref"))
 	verRef := strings.TrimSpace(req.PostForm.Get("version_ref"))
 	if body == "" {
-		renderErr(http.StatusUnprocessableEntity, "Введите текст ответа.")
+		renderErr(http.StatusUnprocessableEntity, "Введите текст сообщения.")
 		return
 	}
 	if deps.Scanner == nil {
@@ -225,11 +237,12 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		return
 	}
 	if !scanTextClean(deps.Scanner, body, reqRef, verRef, recipient) {
-		renderErr(http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из текста ответа.")
+		renderErr(http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из текста сообщения.")
 		return
 	}
 
-	if _, err := deps.Repo.GetTask(req.Context(), taskID); err != nil {
+	task, err := deps.Repo.GetTask(req.Context(), taskID)
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			http.NotFound(w, req)
 			return
@@ -239,14 +252,18 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 	}
 
 	audience := store.AudienceTeam
+	var extraRestrictedActors []string
 	if parentID != "" {
 		parent, err := deps.Repo.GetTaskMessage(req.Context(), parentID)
 		if err != nil || !canAccessTaskMail(req.Context(), deps.Repo, res.Actor, parent.Audience, parent.AuthorActorID, parent.RecipientActorID, parent.TaskID, actionPageActorIDs(req.Context(), deps.Repo, parent.ActionPageID)...) || parent.TaskID != taskID {
 			renderErr(http.StatusNotFound, "Родительская реплика не найдена.")
 			return
 		}
+		parentID = parent.ID
 		if parent.Audience == store.AudienceRestricted {
 			audience = store.AudienceRestricted
+			extraRestrictedActors = append(extraRestrictedActors, parent.AuthorActorID, parent.RecipientActorID)
+			extraRestrictedActors = append(extraRestrictedActors, actionPageActorIDs(req.Context(), deps.Repo, parent.ActionPageID)...)
 		}
 		if reqRef == "" {
 			reqRef = parent.RequirementRef
@@ -254,7 +271,9 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		if verRef == "" {
 			verRef = parent.VersionRef
 		}
-		if recipient == "" && parent.AuthorActorID != res.Actor.ID {
+		// Автоподставляем автора родителя только если поле recipient_actor_id не было явно передано формой
+		// и автор родителя является активным non-viewer участником.
+		if !req.PostForm.Has("recipient_actor_id") && recipient == "" && parent.AuthorActorID != res.Actor.ID && isActiveAssignableActor(req.Context(), deps.Repo, parent.AuthorActorID) {
 			recipient = parent.AuthorActorID
 		}
 	}
@@ -269,6 +288,35 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		}
 	}
 
+	// Письмо от человека (cookie-сессия) в режиме question/handoff публикует metadata-only SSE-уведомление адресату.
+	var ev *contracts.Event
+	if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff {
+		payload := map[string]any{
+			"task_id":            task.ID,
+			"parent_id":          parentID,
+			"author_actor_id":    res.Actor.ID,
+			"author_kind":        store.TaskMessageAuthorHuman,
+			"recipient_actor_id": recipient,
+			"kind":               kind,
+			"requirement_ref":    reqRef,
+			"version_ref":        verRef,
+			"audience":           audience,
+			"thread_path":        "/t/" + task.ID,
+		}
+		if audience == store.AudienceRestricted {
+			payload["visible_actors"] = collectRestrictedAudienceActors(req.Context(), deps.Repo, res.Actor.ID, recipient, task.ID, extraRestrictedActors...)
+		}
+		summary := fmt.Sprintf("Task %s %s from %s", taskDisplayLabel(task), kind, res.Actor.ID)
+		if recipient != "" {
+			summary += " to " + recipient
+		}
+		ev = &contracts.Event{
+			Kind:    contracts.EventTaskMessagePosted,
+			Summary: summary,
+			Payload: payload,
+		}
+	}
+
 	created, isNew, err := deps.Repo.PostTaskMessage(req.Context(), store.TaskMessage{
 		TaskID:           taskID,
 		ParentID:         parentID,
@@ -276,14 +324,14 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		AuthorKind:       store.TaskMessageAuthorHuman,
 		RecipientActorID: recipient,
 		Audience:         audience,
-		Kind:             store.TaskMessageKindReply,
+		Kind:             kind,
 		RequirementRef:   reqRef,
 		VersionRef:       verRef,
 		BodyMarkdown:     body,
 		CreatedAt:        time.Now().UTC(),
-	}, nil)
+	}, ev)
 	if err != nil {
-		renderErr(http.StatusUnprocessableEntity, "Не удалось сохранить ответ.")
+		renderErr(http.StatusUnprocessableEntity, "Не удалось сохранить сообщение.")
 		return
 	}
 	if isNew {
@@ -304,6 +352,63 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 	http.Redirect(w, req, "/t/"+taskID+"#msg-"+created.ID, http.StatusSeeOther)
 }
 
+func taskStatusLabel(status contracts.TaskStatus) string {
+	switch status {
+	case contracts.TaskStatusTodo:
+		return "Новая"
+	case contracts.TaskStatusInProgress:
+		return "В работе"
+	case contracts.TaskStatusInReview:
+		return "На ревью"
+	case contracts.TaskStatusDone:
+		return "Завершена"
+	default:
+		if s := strings.TrimSpace(string(status)); s != "" {
+			return s
+		}
+		return "Открыта"
+	}
+}
+
+func authorKindLabel(kind string) string {
+	switch strings.TrimSpace(kind) {
+	case store.TaskMessageAuthorHuman:
+		return "Участник"
+	case store.TaskMessageAuthorAgent:
+		return "Агент"
+	case store.TaskMessageAuthorSystem:
+		return "Система"
+	default:
+		return kind
+	}
+}
+
+func messageKindLabel(kind string) string {
+	switch strings.TrimSpace(kind) {
+	case store.TaskMessageKindQuestion:
+		return "Вопрос"
+	case store.TaskMessageKindHandoff:
+		return "Поручение"
+	case store.TaskMessageKindReply:
+		return "Ответ"
+	case store.TaskMessageKindDecisionNote:
+		return "Решение /review"
+	default:
+		return kind
+	}
+}
+
+func displayActorName(actorNames map[string]string, actorID string) string {
+	actorID = strings.TrimSpace(actorID)
+	if actorID == "" {
+		return ""
+	}
+	if name := strings.TrimSpace(actorNames[actorID]); name != "" {
+		return name
+	}
+	return actorID
+}
+
 func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, res *authResult, errMsg string) (threadPageView, int, error) {
 	task, err := deps.Repo.GetTask(ctx, taskID)
 	if err != nil {
@@ -316,6 +421,37 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	if err != nil {
 		return threadPageView{}, http.StatusInternalServerError, err
 	}
+	allPages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		TaskID: task.ID,
+		Limit:  100,
+	})
+	if err != nil {
+		return threadPageView{}, http.StatusInternalServerError, err
+	}
+
+	actorNames := make(map[string]string)
+	var recipientOptions []threadRecipientOptionView
+	if actors, aErr := deps.Repo.ListActors(ctx); aErr == nil {
+		for _, a := range actors {
+			if strings.TrimSpace(a.Name) != "" {
+				actorNames[a.ID] = strings.TrimSpace(a.Name)
+			}
+			if a.Active && a.Role != contracts.RoleViewer && (res == nil || res.Actor == nil || a.ID != res.Actor.ID) {
+				label := a.ID
+				if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
+					label = strings.TrimSpace(a.Name) + " (" + a.ID + ")"
+				}
+				recipientOptions = append(recipientOptions, threadRecipientOptionView{
+					ID:    a.ID,
+					Label: label,
+				})
+			}
+		}
+	}
+	sort.Slice(recipientOptions, func(i, j int) bool {
+		return recipientOptions[i].Label < recipientOptions[j].Label
+	})
+
 	wf, _ := deps.Repo.ReadWorkflow(ctx, task.ID)
 	latestVer := latestWorkflowVersion(wf)
 	reviewPath := ""
@@ -327,9 +463,81 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		}
 	}
 
+	var descHTML template.HTML
+	if strings.TrimSpace(task.Description) != "" {
+		renderedDesc, dErr := renderSafeMarkdown(task.Description)
+		if dErr != nil {
+			return threadPageView{}, http.StatusInternalServerError, dErr
+		}
+		descHTML = renderedDesc
+	}
+
+	// Все видимые по ACL страницы действий по задаче (и открытые, и отвеченные) — полноценные карточки документов.
+	var visiblePages []store.ActionPage
+	visiblePageIDs := make(map[string]bool)
+	var hasRestricted bool
+	for _, p := range allPages {
+		if !canAccessTaskMail(ctx, deps.Repo, res.Actor, p.Audience, p.CreatedBy, p.RecipientActorID, task.ID) {
+			continue
+		}
+		if p.Audience == store.AudienceRestricted {
+			hasRestricted = true
+		}
+		visiblePages = append(visiblePages, p)
+		visiblePageIDs[p.ID] = true
+	}
+	sort.Slice(visiblePages, func(i, j int) bool {
+		if !visiblePages[i].CreatedAt.Equal(visiblePages[j].CreatedAt) {
+			return visiblePages[i].CreatedAt.Before(visiblePages[j].CreatedAt)
+		}
+		return visiblePages[i].ID < visiblePages[j].ID
+	})
+
+	taskPages := make([]threadTaskPageView, 0, len(visiblePages))
+	for _, p := range visiblePages {
+		pageBodyHTML, rErr := renderSafeMarkdown(p.BodyMarkdown)
+		if rErr != nil {
+			return threadPageView{}, http.StatusInternalServerError, rErr
+		}
+		isAnswered := p.Status == store.ActionPageStatusAnswered && p.Response != nil
+		statusLabel := "Ожидает ответа"
+		respSummary := ""
+		respComment := ""
+		respTime := ""
+		if isAnswered {
+			statusLabel = "Ответ записан"
+			respSummary = formatActionPageResponseSummary(p)
+			respComment = strings.TrimSpace(p.Response.Comment)
+			if !p.Response.RespondedAt.IsZero() {
+				respTime = p.Response.RespondedAt.UTC().Format("2006-01-02 15:04 UTC")
+			}
+		}
+		taskPages = append(taskPages, threadTaskPageView{
+			ID:              p.ID,
+			Title:           p.Title,
+			Subtitle:        p.Subtitle,
+			Path:            "/p/" + p.ID,
+			CreatedByName:   displayActorName(actorNames, p.CreatedBy),
+			RecipientName:   displayActorName(actorNames, p.RecipientActorID),
+			AudienceLabel:   audienceLabel(p.Audience),
+			IsRestricted:    p.Audience == store.AudienceRestricted,
+			RefLabel:        formatRefVersionLabel(p.RequirementRef, p.VersionRef),
+			VersionRef:      p.VersionRef,
+			LatestVersion:   latestVer,
+			StaleVersion:    isStaleVersionRef(p.VersionRef, latestVer),
+			StatusLabel:     statusLabel,
+			IsAnswered:      isAnswered,
+			OpenByDefault:   !isAnswered || len(visiblePages) == 1,
+			BodyHTML:        pageBodyHTML,
+			ResponseSummary: respSummary,
+			ResponseComment: respComment,
+			ResponseTime:    respTime,
+			CreatedAt:       p.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		})
+	}
+
 	// Фильтруем сообщения по единому ACL (без existence oracle: пустой видимый список отдает 200 OK).
 	visible := make([]store.TaskMessage, 0, len(msgs))
-	var hasRestricted bool
 	for _, m := range msgs {
 		if !canAccessTaskMail(ctx, deps.Repo, res.Actor, m.Audience, m.AuthorActorID, m.RecipientActorID, task.ID, actionPageActorIDs(ctx, deps.Repo, m.ActionPageID)...) {
 			continue
@@ -340,7 +548,50 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		visible = append(visible, m)
 	}
 
-	ordered := orderThreadMessagesTree(visible)
+	// Bottom-up дедупликация (fixed-point): убираем листья автозаписей ActionPage (включая цепочки автозаписей),
+	// а их ID переносим в AnchorMsgID на карточку документа, чтобы якоря #msg-<id> из /inbox оставались рабочими.
+	hiddenIDs := make(map[string]bool)
+	hiddenAnchorByPageID := make(map[string]string)
+	for {
+		activeParents := make(map[string]bool)
+		for _, m := range visible {
+			if hiddenIDs[m.ID] {
+				continue
+			}
+			if m.ParentID != "" {
+				activeParents[m.ParentID] = true
+			}
+		}
+		removedAny := false
+		for _, m := range visible {
+			if hiddenIDs[m.ID] {
+				continue
+			}
+			if m.ActionPageID != "" && visiblePageIDs[m.ActionPageID] && !activeParents[m.ID] {
+				hiddenIDs[m.ID] = true
+				hiddenAnchorByPageID[m.ActionPageID] = m.ID
+				removedAny = true
+			}
+		}
+		if !removedAny {
+			break
+		}
+	}
+	for i := range taskPages {
+		if anchorID := hiddenAnchorByPageID[taskPages[i].ID]; anchorID != "" {
+			taskPages[i].AnchorMsgID = anchorID
+		}
+	}
+
+	dedupMsgs := make([]store.TaskMessage, 0, len(visible))
+	for _, m := range visible {
+		if hiddenIDs[m.ID] {
+			continue
+		}
+		dedupMsgs = append(dedupMsgs, m)
+	}
+
+	ordered := orderThreadMessagesTree(dedupMsgs)
 	msgViews := make([]threadMessageView, 0, len(ordered))
 	for _, item := range ordered {
 		m := item.msg
@@ -355,11 +606,15 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			ParentID:         m.ParentID,
 			Depth:            item.depth,
 			AuthorActorID:    m.AuthorActorID,
+			AuthorName:       displayActorName(actorNames, m.AuthorActorID),
 			AuthorKind:       m.AuthorKind,
+			AuthorKindLabel:  authorKindLabel(m.AuthorKind),
 			RecipientActorID: m.RecipientActorID,
+			RecipientName:    displayActorName(actorNames, m.RecipientActorID),
 			AudienceLabel:    audienceLabel(m.Audience),
 			IsRestricted:     m.Audience == store.AudienceRestricted,
 			Kind:             m.Kind,
+			KindLabel:        messageKindLabel(m.Kind),
 			RefLabel:         formatRefVersionLabel(m.RequirementRef, m.VersionRef),
 			VersionRef:       m.VersionRef,
 			LatestVersion:    latestVer,
@@ -372,48 +627,38 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		})
 	}
 
-	// Открытые страницы действий по задаче (также фильтруем по ACL).
-	openPages, _ := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
-		TaskID: task.ID,
-		Status: store.ActionPageStatusOpen,
-		Limit:  20,
-	})
-	var openPageLinks []threadOpenPageView
-	for _, p := range openPages {
-		if !canAccessTaskMail(ctx, deps.Repo, res.Actor, p.Audience, p.CreatedBy, p.RecipientActorID, task.ID) {
-			continue
-		}
-		openPageLinks = append(openPageLinks, threadOpenPageView{
-			Title:            p.Title,
-			Path:             "/p/" + p.ID,
-			RecipientActorID: p.RecipientActorID,
-			RefLabel:         formatRefVersionLabel(p.RequirementRef, p.VersionRef),
-			StaleVersion:     isStaleVersionRef(p.VersionRef, latestVer),
-		})
-	}
-
 	canReply := res != nil && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	csrfToken := ""
+	currentActorID := ""
 	if res != nil && res.Session != nil {
 		csrfToken = res.Session.CSRFToken
+	}
+	if res != nil && res.Actor != nil {
+		currentActorID = res.Actor.ID
 	}
 
 	visLabel := "Видно команде"
 	if hasRestricted {
-		visLabel = "Содержит ограниченные реплики"
+		visLabel = "Есть приватные записи"
 	}
 	return threadPageView{
-		TaskID:        task.ID,
-		TaskLabel:     taskDisplayLabel(task),
-		TaskTitle:     task.Title,
-		LatestVersion: latestVer,
-		ReviewPath:    reviewPath,
-		AudienceLabel: visLabel,
-		OpenPages:     openPageLinks,
-		Messages:      msgViews,
-		CanReply:      canReply,
-		CSRFToken:     csrfToken,
-		ErrorMessage:  errMsg,
+		TaskID:              task.ID,
+		TaskLabel:           taskDisplayLabel(task),
+		TaskTitle:           task.Title,
+		TaskDescriptionHTML: descHTML,
+		TaskStatusLabel:     taskStatusLabel(task.Status),
+		TaskCreatedByName:   displayActorName(actorNames, task.CreatedBy),
+		TaskAssigneeName:    displayActorName(actorNames, task.AssigneeActorID),
+		LatestVersion:       latestVer,
+		ReviewPath:          reviewPath,
+		AudienceLabel:       visLabel,
+		TaskPages:           taskPages,
+		Messages:            msgViews,
+		RecipientOptions:    recipientOptions,
+		CurrentActorID:      currentActorID,
+		CanReply:            canReply,
+		CSRFToken:           csrfToken,
+		ErrorMessage:        errMsg,
 	}, http.StatusOK, nil
 }
 
@@ -633,7 +878,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			TicketKey:       t.TicketKey,
 			Title:           t.Title,
 			Description:     truncateSnippet(t.Description, 180),
-			Status:          string(t.Status),
+			Status:          taskStatusLabel(t.Status),
 			AssigneeActorID: t.AssigneeActorID,
 			CreatedBy:       t.CreatedBy,
 			LatestVersion:   latestVer,
