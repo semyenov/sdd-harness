@@ -202,8 +202,8 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 		if r.StatusCode != http.StatusOK || !strings.Contains(string(unauthHTML), "/api/v1/auth/session") {
 			t.Fatalf("expected 200 login page for unauth %s, got %d", path, r.StatusCode)
 		}
-		if strings.Contains(string(unauthHTML), "Выбор стратегии релиза") || strings.Contains(string(unauthHTML), "localStorage") {
-			t.Fatalf("login page leaked content or referenced localStorage")
+		if strings.Contains(string(unauthHTML), "Выбор стратегии релиза") || strings.Contains(string(unauthHTML), "localStorage.setItem") || strings.Contains(string(unauthHTML), "sessionStorage") {
+			t.Fatalf("login page leaked content or wrote tokens to browser storage")
 		}
 	}
 

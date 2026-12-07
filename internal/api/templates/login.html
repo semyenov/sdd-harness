@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Вход — SDD Harness</title>
+  {{themeBootScript}}
   <style>{{baseCSS}}</style>
 </head>
 <body>
@@ -13,13 +14,14 @@
         <span class="tg-brand-mark" aria-hidden="true"></span>
         <span>SDD Harness</span>
       </div>
-      <h1 class="tg-title" style="font-size:26px">Подтвердите вход</h1>
-      <p class="tg-subtitle" style="font-size:14.5px">Введите ваш токен участника control-plane, чтобы открыть страницу и записать решение. Токен передается в HttpOnly-сессию и не сохраняется в хранилище браузера.</p>
+      <h1 class="tg-title tg-login-title">Подтвердите вход</h1>
+      <p class="tg-subtitle tg-login-subtitle">Введите ваш токен участника control-plane, чтобы открыть страницу и записать решение. Токен передается в HttpOnly-сессию и не сохраняется в хранилище браузера.</p>
       <form id="login-form">
+        <label class="tg-field-label" for="token-input">Токен участника</label>
         <input id="token-input" class="tg-input" type="password" autocomplete="off" placeholder="Токен участника" required>
-        <button id="login-btn" class="tg-btn" type="submit" style="width:100%">Войти и открыть страницу</button>
+        <button id="login-btn" class="tg-btn tg-btn-block" type="submit">Войти и открыть страницу</button>
       </form>
-      <p id="login-error" class="tg-banner error" style="display:none" role="alert"></p>
+      <p id="login-error" class="tg-banner error tg-hidden" role="alert"></p>
     </div>
   </main>
   <script>
@@ -29,7 +31,7 @@
     const errBox = document.getElementById("login-error");
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      errBox.style.display = "none";
+      errBox.classList.add("tg-hidden");
       btn.disabled = true;
       try {
         const res = await fetch("/api/v1/auth/session", {
@@ -44,7 +46,7 @@
         window.location.reload();
       } catch (e) {
         errBox.textContent = e instanceof Error ? e.message : "Ошибка входа.";
-        errBox.style.display = "block";
+        errBox.classList.remove("tg-hidden");
         btn.disabled = false;
       }
     });

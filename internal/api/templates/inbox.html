@@ -20,42 +20,7 @@
       <p class="tg-subtitle">Единая лента вопросов (/p), формальных согласований (/r), отчетов и тредов переписки (/t).</p>
     </header>
 
-    {{if .ActiveAgents}}
-    <section class="tg-agents-strip" aria-label="Активные агенты">
-      <div class="tg-agents-head">
-        <h2 class="tg-section-title" style="margin:0">Активные агенты</h2>
-        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span>{{len .ActiveAgents}} в работе</span>
-      </div>
-      <ul class="tg-agents-list">
-        {{range .ActiveAgents}}
-        <li class="tg-agent-row">
-          <div class="tg-agent-info">
-            <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
-            <strong>{{.ActorName}}</strong>
-            <span class="tg-pill">{{.AgentBadge}}</span>
-            <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
-            <span>phase={{.Phase}}</span>
-            <code>{{.WorktreeKey}}</code>
-            <span style="color:var(--muted)">heartbeat {{.HeartbeatAt}}</span>
-            {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
-          </div>
-          <div class="tg-agent-actions">
-            {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}"><strong>Ответить (/p) &rarr;</strong></a>{{end}}
-            {{if .TaskPath}}<a href="{{.TaskPath}}">Тред (/t)</a>{{end}}
-            {{if .CanRelease}}
-            <form method="POST" action="/leases/release" style="margin:0;display:inline">
-              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <input type="hidden" name="worktree_key" value="{{.WorktreeKey}}">
-              <input type="hidden" name="return_to" value="/inbox">
-              <button class="tg-btn secondary" type="submit" style="padding:4px 10px;font-size:12px">Освободить</button>
-            </form>
-            {{end}}
-          </div>
-        </li>
-        {{end}}
-      </ul>
-    </section>
-    {{end}}
+    {{activeAgentsStrip .ActiveAgents .CSRFToken "/inbox"}}
 
     <div id="inbox-region">
       <div class="tg-filters-stack">
@@ -71,7 +36,7 @@
             {{if .Gate}}<input type="hidden" name="gate" value="{{.Gate}}">{{end}}
             {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
             <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск по теме, задаче или тексту (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-swap="outerHTML" hx-push-url="true">
-            <button class="tg-btn secondary" type="submit" style="padding:8px 14px">Найти</button>
+            <button class="tg-btn secondary tg-btn-search" type="submit">Найти</button>
             {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">Очистить поиск</a>{{end}}
           </form>
         </div>
@@ -87,7 +52,7 @@
       </div>
 
       {{if .FilterTaskID}}
-      <div class="tg-kicker" style="margin-bottom:12px">
+      <div class="tg-kicker tg-mb-12">
         <span class="tg-pill tg-pill-accent">Фильтр по задаче: {{.FilterTaskLabel}}</span>
         <a href="{{.ClearTaskURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">Сбросить фильтр задачи</a>
       </div>
@@ -97,13 +62,13 @@
         {{if not .Items}}
         <div class="tg-banner neutral">
           <div><strong>{{.EmptyTitle}}</strong></div>
-          {{if .EmptyBody}}<div style="margin-top:4px">{{.EmptyBody}}</div>{{end}}
-          {{if .EmptyActionLabel}}<div style="margin-top:10px"><a href="{{.EmptyActionURL}}">{{.EmptyActionLabel}}</a></div>{{end}}
+          {{if .EmptyBody}}<div class="tg-mt-4">{{.EmptyBody}}</div>{{end}}
+          {{if .EmptyActionLabel}}<div class="tg-mt-10"><a href="{{.EmptyActionURL}}">{{.EmptyActionLabel}}</a></div>{{end}}
         </div>
         {{else}}
         <ul class="tg-mail-list">
           {{range .Items}}
-          <li class="tg-mail-item{{if .IsL3}} gate-l3{{end}}">
+          <li class="tg-mail-item{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3{{end}}">
             <div class="tg-card-eyebrow">
               <div class="tg-card-eyebrow-left">
                 {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
@@ -114,12 +79,12 @@
               </div>
               <div class="tg-card-eyebrow-right">
                 {{if .StatusLabel}}
-                <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else if .IsL3}}{{else}}warn{{end}}">
-                  <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+                <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else if .IsL3}}danger{{else}}warn{{end}}">
+                  <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else if .IsL3}}tg-dot-danger{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
                   {{.StatusLabel}}
                 </span>
                 {{else}}
-                <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else if .StaleVersion}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
+                <span class="tg-dot {{if and .IsL3 (not .IsAnswered) (not .IsClosed)}}tg-dot-danger{{else if .StaleVersion}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
                 {{end}}
                 <span class="tg-card-time">{{.UpdatedAt}}</span>
               </div>
@@ -134,7 +99,7 @@
                 <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
                 <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
                 {{range .QuickOptions}}
-                <button class="tg-btn {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}" style="padding:4px 10px;font-size:12.5px">{{.Label}}</button>
+                <button class="tg-btn tg-btn-sm {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
                 {{end}}
               </form>
               {{end}}

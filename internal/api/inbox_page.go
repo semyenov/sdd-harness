@@ -564,11 +564,29 @@ func taskStatusLabel(status contracts.TaskStatus) string {
 		return "На ревью"
 	case contracts.TaskStatusDone:
 		return "Завершена"
+	case contracts.TaskStatusArchived:
+		return "В архиве"
 	default:
 		if s := strings.TrimSpace(string(status)); s != "" {
 			return s
 		}
 		return "Открыта"
+	}
+}
+
+func specStatusLabel(status contracts.SpecStatus) string {
+	switch status {
+	case contracts.SpecDraft:
+		return "Черновик"
+	case contracts.SpecApproved:
+		return "Утверждена"
+	case contracts.SpecSuperseded:
+		return "Заменена"
+	default:
+		if s := strings.TrimSpace(string(status)); s != "" {
+			return s
+		}
+		return "Черновик"
 	}
 }
 
@@ -993,6 +1011,83 @@ func formatRefVersionLabel(reqRef, verRef string) string {
 	}
 }
 
+func normalizeTaskStatusFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "active", "in_review", "done", "todo", "in_progress", "archived":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "all"
+	}
+}
+
+func matchesTaskStatusFilter(status contracts.TaskStatus, filter string) bool {
+	switch filter {
+	case "active":
+		return status == contracts.TaskStatusTodo || status == contracts.TaskStatusInProgress || status == contracts.TaskStatusInReview
+	case "in_review":
+		return status == contracts.TaskStatusInReview
+	case "done":
+		return status == contracts.TaskStatusDone || status == contracts.TaskStatusArchived
+	case "todo":
+		return status == contracts.TaskStatusTodo
+	case "in_progress":
+		return status == contracts.TaskStatusInProgress
+	case "archived":
+		return status == contracts.TaskStatusArchived
+	default:
+		return true
+	}
+}
+
+func matchesLiteralQuery(needle string, fields ...string) bool {
+	if needle == "" {
+		return true
+	}
+	for _, f := range fields {
+		if f != "" && strings.Contains(strings.ToLower(f), needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildListFilterURL(basePath, status, query string) string {
+	v := url.Values{}
+	if status != "" && status != "all" {
+		v.Set("status", status)
+	}
+	if q := strings.TrimSpace(query); q != "" {
+		v.Set("q", q)
+	}
+	if encoded := v.Encode(); encoded != "" {
+		return basePath + "?" + encoded
+	}
+	return basePath
+}
+
+func buildTasksURL(status, query string) string {
+	return buildListFilterURL("/tasks", status, query)
+}
+
+func buildTasksEmptyState(totalCount int, status, query, clearSearchURL string) (title, body, actionLabel, actionURL string) {
+	if totalCount == 0 && status == "all" && query == "" {
+		return "Задачи еще не созданы.", "", "", ""
+	}
+	if query != "" {
+		return "Ничего не найдено",
+			fmt.Sprintf("По запросу %q в выбранной категории задач совпадений нет.", query),
+			"Сбросить поиск",
+			clearSearchURL
+	}
+	if status != "all" {
+		return "Ничего не найдено",
+			"В выбранной категории задач пока нет.",
+			"Показать все задачи",
+			buildTasksURL("all", "")
+	}
+	return "Задачи еще не созданы.", "", "", ""
+}
+
 func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
@@ -1003,6 +1098,10 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 	ctx := req.Context()
+	statusFilter := normalizeTaskStatusFilter(req.URL.Query().Get("status"))
+	query := strings.TrimSpace(req.URL.Query().Get("q"))
+	needle := strings.ToLower(query)
+
 	isAdmin := res.Actor.Role == contracts.RoleAdmin
 	tasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
 	if err != nil {
@@ -1081,6 +1180,14 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 
 	items := make([]taskOverviewItemView, 0, len(tasks))
 	for _, t := range tasks {
+		if !matchesTaskStatusFilter(t.Status, statusFilter) {
+			continue
+		}
+		assigneeName := resolveActorName(actorNames, t.AssigneeActorID)
+		createdByName := resolveActorName(actorNames, t.CreatedBy)
+		if !matchesLiteralQuery(needle, t.TicketKey, t.Title, t.Description, t.ID, t.CreatedBy, createdByName, t.AssigneeActorID, assigneeName) {
+			continue
+		}
 		wf := wfByID[t.ID]
 		latestVer := latestWorkflowVersion(wf)
 		reviewPath := ""
@@ -1102,9 +1209,9 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			Description:      truncateSnippet(stripMarkdownSnippetNoise(t.Description), 190),
 			Status:           taskStatusLabel(t.Status),
 			AssigneeActorID:  t.AssigneeActorID,
-			AssigneeName:     resolveActorName(actorNames, t.AssigneeActorID),
+			AssigneeName:     assigneeName,
 			CreatedBy:        t.CreatedBy,
-			CreatedByName:    resolveActorName(actorNames, t.CreatedBy),
+			CreatedByName:    createdByName,
 			LatestVersion:    latestVer,
 			ThreadPath:       "/t/" + t.ID,
 			ArchivePath:      "/inbox?scope=all&task_id=" + t.ID,
@@ -1122,16 +1229,75 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
+	clearSearchURL := buildTasksURL(statusFilter, "")
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildTasksEmptyState(len(tasks), statusFilter, query, clearSearchURL)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
-			ActorID:      res.Actor.ID,
-			ActorName:    actorName,
-			CSRFToken:    csrfToken,
-			ActiveAgents: activeAgents,
-			Items:        items,
+			Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor),
+			ActorID:          res.Actor.ID,
+			ActorName:        actorName,
+			CSRFToken:        csrfToken,
+			ActiveAgents:     activeAgents,
+			Status:           statusFilter,
+			Query:            query,
+			HasQuery:         query != "",
+			AllURL:           buildTasksURL("all", query),
+			ActiveURL:        buildTasksURL("active", query),
+			InReviewURL:      buildTasksURL("in_review", query),
+			DoneURL:          buildTasksURL("done", query),
+			ClearSearchURL:   clearSearchURL,
+			EmptyTitle:       emptyTitle,
+			EmptyBody:        emptyBody,
+			EmptyActionLabel: emptyActionLabel,
+			EmptyActionURL:   emptyActionURL,
+			Items:            items,
 		})
 	})
+}
+
+func normalizeSpecStatusFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "approved", "draft", "superseded":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "all"
+	}
+}
+
+func matchesSpecStatusFilter(status contracts.SpecStatus, filter string) bool {
+	switch filter {
+	case "approved":
+		return status == contracts.SpecApproved
+	case "draft":
+		return status == contracts.SpecDraft
+	case "superseded":
+		return status == contracts.SpecSuperseded
+	default:
+		return true
+	}
+}
+
+func buildSpecsURL(status, query string) string {
+	return buildListFilterURL("/specs", status, query)
+}
+
+func buildSpecsEmptyState(totalCount int, status, query, clearSearchURL string) (title, body, actionLabel, actionURL string) {
+	if totalCount == 0 && status == "all" && query == "" {
+		return "Спецификации еще не синхронизированы.", "", "", ""
+	}
+	if query != "" {
+		return "Ничего не найдено",
+			fmt.Sprintf("По запросу %q в выбранной категории спецификаций совпадений нет.", query),
+			"Сбросить поиск",
+			clearSearchURL
+	}
+	if status != "all" {
+		return "Ничего не найдено",
+			"В выбранной категории спецификаций пока нет.",
+			"Показать все спецификации",
+			buildSpecsURL("all", "")
+	}
+	return "Спецификации еще не синхронизированы.", "", "", ""
 }
 
 func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
@@ -1143,6 +1309,10 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		})
 		return
 	}
+	statusFilter := normalizeSpecStatusFilter(req.URL.Query().Get("status"))
+	query := strings.TrimSpace(req.URL.Query().Get("q"))
+	needle := strings.ToLower(query)
+
 	specs, err := deps.Repo.ListSpecs(req.Context())
 	if err != nil {
 		http.Error(w, "failed to list specs", http.StatusInternalServerError)
@@ -1154,15 +1324,20 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	actorNames := loadActorNames(req.Context(), deps.Repo)
 	items := make([]specOverviewItemView, 0, len(specs))
 	for _, s := range specs {
+		if !matchesSpecStatusFilter(s.Status, statusFilter) {
+			continue
+		}
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
 			title = s.Slug
 		}
 		bodyText := s.BodyText
-		if strings.TrimSpace(bodyText) == "" && strings.TrimSpace(s.SourceMaterialID) != "" {
-			if mat, mErr := deps.Repo.GetMaterial(req.Context(), s.SourceMaterialID); mErr == nil && mat != nil &&
-				mat.Exposure == contracts.ExposureActive &&
-				(mat.Zone == contracts.ZoneConfirmed || mat.Zone == contracts.ZoneTeam) {
+		if strings.TrimSpace(s.SourceMaterialID) != "" {
+			mat, mErr := deps.Repo.GetMaterial(req.Context(), s.SourceMaterialID)
+			if mErr != nil || mat == nil || mat.Exposure != contracts.ExposureActive ||
+				(mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
+				bodyText = ""
+			} else if strings.TrimSpace(bodyText) == "" {
 				bodyText = mat.BodyText
 			}
 		}
@@ -1171,6 +1346,9 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		if approvedBy == "" {
 			approvedBy = s.ApprovedBy
 		}
+		if !matchesLiteralQuery(needle, s.Slug, title, excerpt, bodyText, approvedBy, s.ApprovedBy) {
+			continue
+		}
 		items = append(items, specOverviewItemView{
 			Slug:             s.Slug,
 			Title:            title,
@@ -1178,6 +1356,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			RequirementCount: reqCount,
 			ScenarioCount:    scenarioCount,
 			Status:           string(s.Status),
+			StatusLabel:      specStatusLabel(s.Status),
 			Revision:         s.Revision,
 			FullSHA:          s.CurrentSHA256,
 			ShortSHA:         shortSHA(s.CurrentSHA256),
@@ -1218,16 +1397,30 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
+	clearSearchURL := buildSpecsURL(statusFilter, "")
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildSpecsEmptyState(len(specs), statusFilter, query, clearSearchURL)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
-			Shell:        buildNavShell(req.Context(), deps.Repo, res.Actor),
-			ActorID:      res.Actor.ID,
-			ActorName:    actorName,
-			IsAdmin:      isAdmin,
-			CSRFToken:    csrfToken,
-			Items:        items,
-			Maintainers:  maintRows,
-			ActorOptions: actorOptions,
+			Shell:            buildNavShell(req.Context(), deps.Repo, res.Actor),
+			ActorID:          res.Actor.ID,
+			ActorName:        actorName,
+			IsAdmin:          isAdmin,
+			CSRFToken:        csrfToken,
+			Status:           statusFilter,
+			Query:            query,
+			HasQuery:         query != "",
+			AllURL:           buildSpecsURL("all", query),
+			ApprovedURL:      buildSpecsURL("approved", query),
+			DraftURL:         buildSpecsURL("draft", query),
+			SupersededURL:    buildSpecsURL("superseded", query),
+			ClearSearchURL:   clearSearchURL,
+			EmptyTitle:       emptyTitle,
+			EmptyBody:        emptyBody,
+			EmptyActionLabel: emptyActionLabel,
+			EmptyActionURL:   emptyActionURL,
+			Items:            items,
+			Maintainers:      maintRows,
+			ActorOptions:     actorOptions,
 		})
 	})
 }

@@ -203,15 +203,17 @@ func TestEditorialUIReadingSplitLayoutAndLoginIsolation(t *testing.T) {
 	}
 	createEditorialSpec(t, ctx, repo, "split-spec", "Split Spec", "## One\nText\n\n## Two\nMore")
 
-	// Неавторизованный запрос на /s/split-spec: только login-form без счетчиков, SSE и localStorage.
+	// Неавторизованный запрос на /s/split-spec: только login-form с themeBootScript и label, без счетчиков, SSE и записи токенов в storage.
 	code, hdr, loginHTML := editorialGetHTML(t, ts, "/s/split-spec", nil)
 	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP {
 		t.Fatalf("unexpected unauth response code=%d csp=%q", code, hdr.Get("Content-Security-Policy"))
 	}
-	if !strings.Contains(loginHTML, `id="login-form"`) {
-		t.Fatalf("expected login-form on unauth /s/split-spec")
+	for _, want := range []string{`id="login-form"`, `sdd_theme`, `for="token-input"`} {
+		if !strings.Contains(loginHTML, want) {
+			t.Fatalf("expected %q on unauth /s/split-spec", want)
+		}
 	}
-	for _, forbidden := range []string{"data-stream-epoch", "data-count=", "localStorage", `class="tg-split"`, "Split Spec"} {
+	for _, forbidden := range []string{"data-stream-epoch", "data-count=", "localStorage.setItem", "sessionStorage", `class="tg-split"`, "Split Spec", `style="`} {
 		if strings.Contains(loginHTML, forbidden) {
 			t.Fatalf("unauth login page must not contain %q", forbidden)
 		}
@@ -892,6 +894,599 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 	}
 	if !strings.Contains(htmlSpecial, `data-copy-url="`+escapedPath+`"`) {
 		t.Fatalf("GET %s missing path-escaped data-copy-url=%q", escapedPath, escapedPath)
+	}
+}
+
+func TestEditorialTasksFiltersSearchAndLocalization(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev One", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	tInProgress, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Alpha InProgress Task", TicketKey: "SDD-101", CreatedBy: "dev-1", AssigneeActorID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stIP := contracts.TaskStatusInProgress
+	if _, err := repo.UpdateTask(ctx, tInProgress.ID, store.UpdateTaskInput{ExpectedRevision: tInProgress.Revision, Status: &stIP}); err != nil {
+		t.Fatal(err)
+	}
+
+	tInReview, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Beta InReview Task", TicketKey: "SDD-102", CreatedBy: "dev-1", AssigneeActorID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stIR := contracts.TaskStatusInReview
+	if _, err := repo.UpdateTask(ctx, tInReview.ID, store.UpdateTaskInput{ExpectedRevision: tInReview.Revision, Status: &stIR}); err != nil {
+		t.Fatal(err)
+	}
+
+	tDone, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Gamma Done Task", TicketKey: "SDD-103", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stDone := contracts.TaskStatusDone
+	if _, err := repo.UpdateTask(ctx, tDone.ID, store.UpdateTaskInput{ExpectedRevision: tDone.Revision, Status: &stDone}); err != nil {
+		t.Fatal(err)
+	}
+
+	tArchived, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Delta Archived Task", TicketKey: "SDD-104", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stArch := contracts.TaskStatusArchived
+	if _, err := repo.UpdateTask(ctx, tArchived.ID, store.UpdateTaskInput{ExpectedRevision: tArchived.Revision, Status: &stArch}); err != nil {
+		t.Fatal(err)
+	}
+
+	cookies := editorialLoginCookie(t, ts, "dev1-tok")
+
+	// 1. Все задачи: локализованные статусы, GET-форма поиска и HTMX-атрибуты.
+	code, hdr, htmlAll := editorialGetHTML(t, ts, "/tasks", cookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /tasks unexpected status=%d csp=%q cc=%q", code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+	}
+	for _, want := range []string{
+		`id="tasks-region"`,
+		`id="tasks-tabs"`,
+		`id="tasks-clear-search"`,
+		`id="tasks-list-wrap"`,
+		`hx-boost="true"`,
+		`hx-get="/tasks"`,
+		`hx-select-oob="#tasks-tabs,#tasks-clear-search"`,
+		`<form class="tg-search-bar" method="GET" action="/tasks"`,
+		`button.tg-btn, a.tg-btn`,
+		`.tg-btn.tg-btn-sm`,
+		"В работе",
+		"На ревью",
+		"Завершена",
+		"В архиве",
+		"Alpha InProgress Task",
+		"Beta InReview Task",
+		"Gamma Done Task",
+		"Delta Archived Task",
+	} {
+		if !strings.Contains(htmlAll, want) {
+			t.Fatalf("GET /tasks missing %q", want)
+		}
+	}
+
+	// 2. Фильтр status=in_review.
+	code, _, htmlRev := editorialGetHTML(t, ts, "/tasks?status=in_review", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /tasks?status=in_review status=%d", code)
+	}
+	if !strings.Contains(htmlRev, "Beta InReview Task") {
+		t.Fatalf("GET /tasks?status=in_review missing Beta InReview Task")
+	}
+	for _, hidden := range []string{"Alpha InProgress Task", "Gamma Done Task", "Delta Archived Task"} {
+		if strings.Contains(htmlRev, hidden) {
+			t.Fatalf("GET /tasks?status=in_review should not contain %q", hidden)
+		}
+	}
+
+	// 3. Фильтр status=done + регистронезависимый поиск q=delta сохраняет параметры во вкладках и форме.
+	code, _, htmlDoneQ := editorialGetHTML(t, ts, "/tasks?status=done&q=delta", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /tasks?status=done&q=delta status=%d", code)
+	}
+	for _, want := range []string{
+		"Delta Archived Task",
+		"В архиве",
+		`<input type="hidden" name="status" value="done">`,
+		`href="/tasks?q=delta&amp;status=in_review"`,
+		`href="/tasks?status=done"`,
+	} {
+		if !strings.Contains(htmlDoneQ, want) {
+			t.Fatalf("GET /tasks?status=done&q=delta missing %q", want)
+		}
+	}
+	if strings.Contains(htmlDoneQ, "Gamma Done Task") || strings.Contains(htmlDoneQ, "Alpha InProgress Task") {
+		t.Fatalf("GET /tasks?status=done&q=delta leaked non-matching tasks")
+	}
+
+	// 4. Пустой результат поиска: "Ничего не найдено" со ссылкой сброса.
+	code, _, htmlEmpty := editorialGetHTML(t, ts, "/tasks?status=done&q=no_such_task_xyz", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /tasks empty search status=%d", code)
+	}
+	if !strings.Contains(htmlEmpty, "Ничего не найдено") || !strings.Contains(htmlEmpty, `href="/tasks?status=done"`) {
+		t.Fatalf("GET /tasks empty search missing empty state or reset link")
+	}
+}
+
+func TestEditorialProposalsFiltersSearchLocalizationAndNavCounter(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev One", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// 1. pending (decision)
+	if _, err := repo.CreateProposal(ctx, "", "dev-1", contracts.ProposalDecision, "Pending Decision Prop", "Pending body text."); err != nil {
+		t.Fatal(err)
+	}
+	// 2. approved (note)
+	prApp, err := repo.CreateProposal(ctx, "", "dev-1", contracts.ProposalNote, "Approved Note Prop", "Unique approved search phrase.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.BeginPublication(ctx, prApp.ID, prApp.BlobSHA256, "admin-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ApproveProposal(ctx, prApp.ID, prApp.BlobSHA256, "admin-1", "mat-approved"); err != nil {
+		t.Fatal(err)
+	}
+	// 3. rejected (spec_delta)
+	prRej, err := repo.CreateProposal(ctx, "", "dev-1", contracts.ProposalSpecDelta, "Rejected SpecDelta Prop", "Rejected delta body.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.RejectProposal(ctx, prRej.ID, prRej.BlobSHA256, "admin-1", "Out of scope"); err != nil {
+		t.Fatal(err)
+	}
+
+	cookies := editorialLoginCookie(t, ts, "admin-tok")
+
+	// 1. Общий список /proposals.
+	code, hdr, htmlAll := editorialGetHTML(t, ts, "/proposals", cookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /proposals unexpected status=%d", code)
+	}
+	for _, want := range []string{
+		`id="proposals-region"`,
+		`id="proposals-tabs"`,
+		`id="proposals-clear-search"`,
+		`id="proposals-list-wrap"`,
+		`<form class="tg-search-bar" method="GET" action="/proposals"`,
+		`hx-get="/proposals"`,
+		`hx-select-oob="#proposals-tabs,#proposals-clear-search"`,
+		`data-count="1">Предложения</a>`,
+		"Ожидает",
+		"Утверждено",
+		"Отклонено",
+		"Решение",
+		"Заметка",
+		"Дельта спецификации",
+		`class="tg-status-inline danger"`,
+		`class="tg-dot tg-dot-danger"`,
+	} {
+		if !strings.Contains(htmlAll, want) {
+			t.Fatalf("GET /proposals missing %q", want)
+		}
+	}
+
+	// 2. Фильтр status=rejected: только отклоненное предложение, но счетчик шапки по-прежнему 1.
+	code, _, htmlRej := editorialGetHTML(t, ts, "/proposals?status=rejected", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /proposals?status=rejected status=%d", code)
+	}
+	for _, want := range []string{
+		"Rejected SpecDelta Prop",
+		"Отклонено",
+		"Дельта спецификации",
+		`class="tg-status-inline danger"`,
+		`class="tg-dot tg-dot-danger"`,
+		`data-count="1">Предложения</a>`,
+	} {
+		if !strings.Contains(htmlRej, want) {
+			t.Fatalf("GET /proposals?status=rejected missing %q", want)
+		}
+	}
+	if strings.Contains(htmlRej, "Pending Decision Prop") || strings.Contains(htmlRej, "Approved Note Prop") {
+		t.Fatalf("GET /proposals?status=rejected leaked non-rejected proposals")
+	}
+
+	// 3. Фильтр status=approved + поиск q=UNIQUE: находит только утвержденное, счетчик шапки по-прежнему 1.
+	code, _, htmlAppQ := editorialGetHTML(t, ts, "/proposals?status=approved&q=UNIQUE", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /proposals?status=approved&q=UNIQUE status=%d", code)
+	}
+	if !strings.Contains(htmlAppQ, "Approved Note Prop") || !strings.Contains(htmlAppQ, `data-count="1">Предложения</a>`) {
+		t.Fatalf("GET /proposals?status=approved&q=UNIQUE failed")
+	}
+	if strings.Contains(htmlAppQ, "Pending Decision Prop") || strings.Contains(htmlAppQ, "Rejected SpecDelta Prop") {
+		t.Fatalf("GET /proposals?status=approved&q=UNIQUE leaked other proposals")
+	}
+
+	// 4. Пустой поиск.
+	code, _, htmlEmpty := editorialGetHTML(t, ts, "/proposals?status=approved&q=nonexistent_prop", cookies)
+	if code != http.StatusOK || !strings.Contains(htmlEmpty, "Ничего не найдено") {
+		t.Fatalf("GET /proposals empty search missing empty state")
+	}
+}
+
+func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// 1. Approved spec (with deep body text beyond 190 chars)
+	longAuthBody := "# Auth Core\n\n### Requirement: Sessions\nCookie sessions. " + strings.Repeat("Padding text for excerpt truncation check. ", 6) + "DEEP_SPEC_BODY_TERM_404."
+	matApp, _, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/auth-core/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		Title:       "Auth Core",
+		BodyText:    longAuthBody,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spApp, _, err := repo.UpsertSpec(ctx, "auth-core", "Auth Core", matApp.ID, matApp.BlobSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ApproveSpec(ctx, spApp.Slug, spApp.CurrentSHA256, spApp.Revision, "admin-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Draft spec bound to a revoked material containing a secret word
+	matRev, _, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/draft-revoked/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		Title:       "Draft Revoked Spec",
+		BodyText:    "# Draft Revoked Spec\n\n### Requirement: Hidden\nREVOKED_SECRET_NEEDLE_999.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.UpsertSpec(ctx, "draft-revoked", "Draft Revoked Spec", matRev.ID, matRev.BlobSHA256); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RevokeMaterial(ctx, matRev.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Configure maintainer in MAINTAINERS
+	if _, err := repo.UpsertCapabilityMaintainer(ctx, "auth-core", "admin-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify superseded label helper directly as well.
+	if got := specStatusLabel(contracts.SpecSuperseded); got != "Заменена" {
+		t.Fatalf("specStatusLabel(superseded) = %q, want Заменена", got)
+	}
+
+	cookies := editorialLoginCookie(t, ts, "admin-tok")
+
+	// 1. Общий список /specs: локализованные статусы + MAINTAINERS + админская форма.
+	code, hdr, htmlAll := editorialGetHTML(t, ts, "/specs", cookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /specs unexpected status=%d", code)
+	}
+	for _, want := range []string{
+		`id="specs-region"`,
+		`id="specs-tabs"`,
+		`id="specs-clear-search"`,
+		`id="specs-list-wrap"`,
+		`<form class="tg-search-bar" method="GET" action="/specs"`,
+		`hx-get="/specs"`,
+		`hx-select-oob="#specs-tabs,#specs-clear-search"`,
+		"Утверждена",
+		"Черновик",
+		"Мейнтейнеры возможностей (MAINTAINERS)",
+		`action="/specs/maintainers"`,
+	} {
+		if !strings.Contains(htmlAll, want) {
+			t.Fatalf("GET /specs missing %q", want)
+		}
+	}
+	if strings.Contains(htmlAll, "REVOKED_SECRET_NEEDLE_999") {
+		t.Fatalf("GET /specs leaked revoked material text")
+	}
+
+	// 2. Фильтр status=draft: только черновик, MAINTAINERS сохранен.
+	code, _, htmlDraft := editorialGetHTML(t, ts, "/specs?status=draft", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /specs?status=draft status=%d", code)
+	}
+	if !strings.Contains(htmlDraft, "Draft Revoked Spec") || !strings.Contains(htmlDraft, "Мейнтейнеры возможностей (MAINTAINERS)") {
+		t.Fatalf("GET /specs?status=draft missing draft spec or MAINTAINERS")
+	}
+	if strings.Contains(htmlDraft, `href="/s/auth-core"`) {
+		t.Fatalf("GET /specs?status=draft leaked approved spec")
+	}
+
+	// 3. Поиск по термину за пределами первых 190 символов тела активной спецификации находит ее.
+	code, _, htmlDeepSearch := editorialGetHTML(t, ts, "/specs?q=deep_spec_body_term_404", cookies)
+	if code != http.StatusOK || !strings.Contains(htmlDeepSearch, `href="/s/auth-core"`) {
+		t.Fatalf("GET /specs?q=deep_spec_body_term_404 failed to match deep body text (status=%d)", code)
+	}
+	if strings.Contains(htmlDeepSearch, `href="/s/draft-revoked"`) {
+		t.Fatalf("GET /specs?q=deep_spec_body_term_404 leaked non-matching spec")
+	}
+
+	// 4. Поиск по слову из отозванного материала не возвращает скрытую спецификацию и не раскрывает текст.
+	code, _, htmlRevSearch := editorialGetHTML(t, ts, "/specs?q=REVOKED_SECRET_NEEDLE_999", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 status=%d", code)
+	}
+	if strings.Contains(htmlRevSearch, "Draft Revoked Spec") || strings.Contains(htmlRevSearch, `href="/s/draft-revoked"`) {
+		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 matched revoked material content!")
+	}
+	if !strings.Contains(htmlRevSearch, "Ничего не найдено") || !strings.Contains(htmlRevSearch, "Мейнтейнеры возможностей (MAINTAINERS)") {
+		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 missing empty state or MAINTAINERS")
+	}
+}
+
+func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// P_open: открытая L3
+	pOpen, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:    "admin-1",
+		Audience:     store.AudienceTeam,
+		GateLevel:    store.GateLevelL3,
+		Title:        "L3 Open Escalation",
+		BodyMarkdown: "Needs immediate attention.",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// P_ans: отвеченная L3
+	pAns, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:    "admin-1",
+		Audience:     store.AudienceTeam,
+		GateLevel:    store.GateLevelL3,
+		Title:        "L3 Answered Escalation",
+		BodyMarkdown: "Already answered.",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.RecordActionPageResponseTx(ctx, pAns.ID, pAns.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "admin-1",
+		ActorName:   "Lead",
+		SelectedIDs: []string{"A"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// P_closed: закрытая L3
+	pClosed, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:    "admin-1",
+		Audience:     store.AudienceTeam,
+		GateLevel:    store.GateLevelL3,
+		Title:        "L3 Closed Escalation",
+		BodyMarkdown: "Closed escalation.",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.CloseActionPage(ctx, pClosed.ID, "admin-1", "Superseded"); err != nil {
+		t.Fatal(err)
+	}
+
+	cookies := editorialLoginCookie(t, ts, "admin-tok")
+	code, _, htmlAll := editorialGetHTML(t, ts, "/inbox?scope=all", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /inbox?scope=all status=%d", code)
+	}
+
+	// Проверяем CSS и JS в странице.
+	for _, want := range []string{
+		`.tg-status-inline.danger { color: var(--danger); }`,
+		`ev.code === "KeyK"`,
+		`.tg-mail-item a[href^='/p/']`,
+	} {
+		if !strings.Contains(htmlAll, want) {
+			t.Fatalf("GET /inbox?scope=all missing %q", want)
+		}
+	}
+
+	extractCard := func(pageID string) string {
+		marker := `href="/p/` + pageID + `"`
+		idx := strings.Index(htmlAll, marker)
+		if idx < 0 {
+			t.Fatalf("card for page %s not found in /inbox?scope=all", pageID)
+		}
+		start := strings.LastIndex(htmlAll[:idx], `<li class="tg-mail-item`)
+		endRel := strings.Index(htmlAll[idx:], `</li>`)
+		if start < 0 || endRel < 0 {
+			t.Fatalf("could not isolate <li> card for page %s", pageID)
+		}
+		return htmlAll[start : idx+endRel+len(`</li>`)]
+	}
+
+	openCard := extractCard(pOpen.ID)
+	for _, want := range []string{`gate-l3`, `tg-status-inline danger`, `tg-dot-danger`} {
+		if !strings.Contains(openCard, want) {
+			t.Fatalf("open L3 card missing %q:\n%s", want, openCard)
+		}
+	}
+
+	ansCard := extractCard(pAns.ID)
+	for _, want := range []string{`tg-status-inline ok`, `tg-dot-ok`} {
+		if !strings.Contains(ansCard, want) {
+			t.Fatalf("answered L3 card missing %q:\n%s", want, ansCard)
+		}
+	}
+	for _, forbidden := range []string{`gate-l3`, `tg-dot-danger`} {
+		if strings.Contains(ansCard, forbidden) {
+			t.Fatalf("answered L3 card must not contain %q:\n%s", forbidden, ansCard)
+		}
+	}
+
+	closedCard := extractCard(pClosed.ID)
+	for _, forbidden := range []string{`gate-l3`, `tg-dot-danger`, `tg-status-inline danger`} {
+		if strings.Contains(closedCard, forbidden) {
+			t.Fatalf("closed L3 card must not contain %q:\n%s", forbidden, closedCard)
+		}
+	}
+}
+
+func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev One", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Lease Strip Task", TicketKey: "SDD-201", CreatedBy: "dev-1", AssigneeActorID: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitPage, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Waiting Human Page",
+		BodyMarkdown: "Waiting for decision.",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Continue"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createEditorialSpec(t, ctx, repo, "no-inline-spec", "No Inline Spec", "## Section\nBody.")
+	if _, err := repo.CreateProposal(ctx, "", "dev-1", contracts.ProposalDecision, "No Inline Proposal", "Body text."); err != nil {
+		t.Fatal(err)
+	}
+
+	// Register active agent lease in waiting_human state via API.
+	hbBody := `{"worktree_key":"feat-strip","branch":"feat/strip","task_id":"` + task.ID + `","phase":"implement","state":"waiting_human","waiting_page_id":"` + waitPage.ID + `"}`
+	hbReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/leases/heartbeat", strings.NewReader(hbBody))
+	hbReq.Header.Set("Authorization", "Bearer dev1-tok")
+	hbReq.Header.Set("Content-Type", "application/json")
+	hbReq.Header.Set(HeaderExecutorKind, "agent")
+	hbReq.Header.Set(HeaderAgentKind, "agy")
+	hbReq.Header.Set(HeaderAgentSession, "sess-strip-1")
+	hbResp, err := http.DefaultClient.Do(hbReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hbResp.Body.Close()
+	if hbResp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat failed: %d", hbResp.StatusCode)
+	}
+
+	// 1. Unauthenticated GET /tasks and GET /s/no-inline-spec: theme boot, label, isolation, no inline styles.
+	for _, path := range []string{"/tasks", "/s/no-inline-spec"} {
+		code, hdr, loginHTML := editorialGetHTML(t, ts, path, nil)
+		if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+			t.Fatalf("unauth %s bad headers code=%d csp=%q cc=%q", path, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+		}
+		for _, want := range []string{`sdd_theme`, `<label class="tg-field-label" for="token-input">`, `id="login-form"`} {
+			if !strings.Contains(loginHTML, want) {
+				t.Fatalf("unauth %s missing %q", path, want)
+			}
+		}
+		for _, forbidden := range []string{"localStorage.setItem", "sessionStorage", "data-stream-epoch", "data-count=", "Lease Strip Task", "No Inline Spec", `style="`} {
+			if strings.Contains(loginHTML, forbidden) {
+				t.Fatalf("unauth %s must not contain %q", path, forbidden)
+			}
+		}
+	}
+
+	// 2. Authenticated /inbox and /tasks render shared activeAgentsStrip with proper return_to, /p/{id}, CSRF release form, and no inline styles.
+	devCookies := editorialLoginCookie(t, ts, "dev1-tok")
+	for _, tc := range []struct {
+		path     string
+		returnTo string
+	}{
+		{path: "/inbox", returnTo: "/inbox"},
+		{path: "/tasks", returnTo: "/tasks"},
+	} {
+		code, _, html := editorialGetHTML(t, ts, tc.path, devCookies)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", tc.path, code)
+		}
+		for _, want := range []string{
+			`class="tg-agents-strip"`,
+			`href="/p/` + waitPage.ID + `"`,
+			`action="/leases/release"`,
+			`<input type="hidden" name="return_to" value="` + tc.returnTo + `">`,
+		} {
+			if !strings.Contains(html, want) {
+				t.Fatalf("GET %s missing %q", tc.path, want)
+			}
+		}
+		if strings.Contains(html, `style="`) {
+			t.Fatalf("GET %s must not contain inline style= attributes", tc.path)
+		}
+	}
+
+	// 3. Authenticated /proposals and /specs also contain zero inline style= attributes.
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	for _, path := range []string{"/proposals", "/specs"} {
+		code, _, html := editorialGetHTML(t, ts, path, adminCookies)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", path, code)
+		}
+		if strings.Contains(html, `style="`) {
+			t.Fatalf("GET %s must not contain inline style= attributes", path)
+		}
 	}
 }
 

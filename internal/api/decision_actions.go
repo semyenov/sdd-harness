@@ -491,6 +491,82 @@ func registerProposalHTMLRoutes(r chi.Router, deps Dependencies) {
 	})
 }
 
+func proposalStatusLabel(status contracts.ProposalStatus) string {
+	switch status {
+	case contracts.ProposalPending:
+		return "Ожидает"
+	case contracts.ProposalPublishing:
+		return "Публикуется"
+	case contracts.ProposalApproved:
+		return "Утверждено"
+	case contracts.ProposalRejected:
+		return "Отклонено"
+	default:
+		if s := strings.TrimSpace(string(status)); s != "" {
+			return s
+		}
+		return "Ожидает"
+	}
+}
+
+func proposalKindLabel(kind contracts.ProposalKind) string {
+	switch kind {
+	case contracts.ProposalDecision:
+		return "Решение"
+	case contracts.ProposalNote:
+		return "Заметка"
+	case contracts.ProposalSpecDelta:
+		return "Дельта спецификации"
+	default:
+		return strings.TrimSpace(string(kind))
+	}
+}
+
+func normalizeProposalStatusFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "pending", "approved", "rejected":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "all"
+	}
+}
+
+func matchesProposalStatusFilter(status contracts.ProposalStatus, filter string) bool {
+	switch filter {
+	case "pending":
+		return status == contracts.ProposalPending || status == contracts.ProposalPublishing
+	case "approved":
+		return status == contracts.ProposalApproved
+	case "rejected":
+		return status == contracts.ProposalRejected
+	default:
+		return true
+	}
+}
+
+func buildProposalsURL(status, query string) string {
+	return buildListFilterURL("/proposals", status, query)
+}
+
+func buildProposalsEmptyState(totalCount int, status, query, clearSearchURL string) (title, body, actionLabel, actionURL string) {
+	if totalCount == 0 && status == "all" && query == "" {
+		return "Предложений пока нет.", "", "", ""
+	}
+	if query != "" {
+		return "Ничего не найдено",
+			fmt.Sprintf("По запросу %q в выбранной категории предложений совпадений нет.", query),
+			"Сбросить поиск",
+			clearSearchURL
+	}
+	if status != "all" {
+		return "Ничего не найдено",
+			"В выбранной категории предложений пока нет.",
+			"Показать все предложения",
+			buildProposalsURL("all", "")
+	}
+	return "Предложений пока нет.", "", "", ""
+}
+
 func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
@@ -500,10 +576,20 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 		return
 	}
 	ctx := req.Context()
+	statusFilter := normalizeProposalStatusFilter(req.URL.Query().Get("status"))
+	query := strings.TrimSpace(req.URL.Query().Get("q"))
+	needle := strings.ToLower(query)
+
 	proposals, err := deps.Repo.ListProposals(ctx, "")
 	if err != nil {
 		http.Error(w, "failed to list proposals", http.StatusInternalServerError)
 		return
+	}
+	pendingCount := 0
+	for _, pr := range proposals {
+		if pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing {
+			pendingCount++
+		}
 	}
 	openPages, _ := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
 		Kind:          store.ActionPageKindProposalApprove,
@@ -528,18 +614,30 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	actorNames := loadActorNames(ctx, deps.Repo)
 	items := make([]proposalOverviewItemView, 0, len(proposals))
 	for _, pr := range proposals {
+		if !matchesProposalStatusFilter(pr.Status, statusFilter) {
+			continue
+		}
+		kindLabel := proposalKindLabel(pr.Kind)
+		authorName := resolveActorName(actorNames, pr.AuthorActorID)
+		reviewedByName := resolveActorName(actorNames, pr.ReviewedBy)
+		if !matchesLiteralQuery(needle, pr.Title, pr.BodyText, string(pr.Kind), kindLabel, pr.BlobSHA256, pr.AuthorActorID, authorName, pr.ReviewedBy, reviewedByName) {
+			continue
+		}
 		bodyHTML, _ := renderSafeMarkdown(pr.BodyText)
 		items = append(items, proposalOverviewItemView{
 			ID:               pr.ID,
 			Title:            pr.Title,
 			Kind:             string(pr.Kind),
+			KindLabel:        kindLabel,
 			Status:           string(pr.Status),
+			StatusLabel:      proposalStatusLabel(pr.Status),
 			IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
+			IsRejected:       pr.Status == contracts.ProposalRejected,
 			AuthorActorID:    pr.AuthorActorID,
-			AuthorName:       resolveActorName(actorNames, pr.AuthorActorID),
+			AuthorName:       authorName,
 			AuthorBadge:      formatExecutorBadge(pr.AuthorKind, pr.AuthorAgent),
 			ReviewedBy:       pr.ReviewedBy,
-			ReviewedByName:   resolveActorName(actorNames, pr.ReviewedBy),
+			ReviewedByName:   reviewedByName,
 			FullSHA:          pr.BlobSHA256,
 			ShortSHA:         shortSHA(pr.BlobSHA256),
 			Snippet:          truncateSnippet(stripMarkdownSnippetNoise(pr.BodyText), 180),
@@ -557,20 +655,28 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	if res.Session != nil {
 		csrf = res.Session.CSRFToken
 	}
-	pendingCount := 0
-	for _, it := range items {
-		if it.IsPending {
-			pendingCount++
-		}
-	}
+	clearSearchURL := buildProposalsURL(statusFilter, "")
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildProposalsEmptyState(len(proposals), statusFilter, query, clearSearchURL)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return proposalsPageTmpl.Execute(buf, proposalsOverviewPageView{
-			Shell:     buildNavShell(ctx, deps.Repo, res.Actor, navShellOpts{ProposalsCount: &pendingCount}),
-			ActorID:   res.Actor.ID,
-			ActorName: actorName,
-			CanOpen:   res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
-			CSRFToken: csrf,
-			Items:     items,
+			Shell:            buildNavShell(ctx, deps.Repo, res.Actor, navShellOpts{ProposalsCount: &pendingCount}),
+			ActorID:          res.Actor.ID,
+			ActorName:        actorName,
+			CanOpen:          res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
+			CSRFToken:        csrf,
+			Status:           statusFilter,
+			Query:            query,
+			HasQuery:         query != "",
+			AllURL:           buildProposalsURL("all", query),
+			PendingURL:       buildProposalsURL("pending", query),
+			ApprovedURL:      buildProposalsURL("approved", query),
+			RejectedURL:      buildProposalsURL("rejected", query),
+			ClearSearchURL:   clearSearchURL,
+			EmptyTitle:       emptyTitle,
+			EmptyBody:        emptyBody,
+			EmptyActionLabel: emptyActionLabel,
+			EmptyActionURL:   emptyActionURL,
+			Items:            items,
 		})
 	})
 }
