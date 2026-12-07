@@ -439,3 +439,11 @@ The `ctx` CLI SHALL provide `ctx wave plan`, `ctx wave status`, `ctx wave up`, a
 - **GIVEN** репозиторий с двумя независимыми активными волнами (`wave-a`, `wave-b`) без пересечения `owned_paths`
 - **WHEN** оператор запускает `ctx wave plan --json`, `ctx wave status --json`, `ctx wave up w1 w2 w3 w4 w5` (5 волн > лимита 4) и `ctx wave up wave-c`
 - **THEN** `plan` и `status` возвращают граф готовности и конфликты, попытка поднять 5 волн одновременно отклоняется с ошибкой лимита concurrency, а `ctx wave up wave-c` создает связанный worktree `feat/wave-c` в фазе `spec`.
+
+### Requirement: Актуальные inline-подсказки в `conciseUsage` и `internal/tui/inlinehelper` с read-only действием `doctor`
+The non-TTY quick-start usage (`conciseUsage`) in `cmd/ctx` SHALL list the current human and agent commands (`ctx inbox`, `ctx open`, `ctx doctor`, `ctx auth`, `ctx wave`, `ctx apply`, `ctx agent --help`) using `.ctx/` wording and omitting removed commands (`ctx web`, `ctx tui`). The interactive inline terminal helper (`internal/tui/inlinehelper`) SHALL display a compact inline CLI hints line (`ctx open`, `ctx auth whoami`, `ctx wave status`, `ctx doctor`), surface active wave count/overlap warnings in the header when present, and provide a read-only `"Диагностика среды"` (`doctor`) menu action backed by `ctxclient.RunDoctor` that emits a token-free summary to scrollback without quitting or re-introducing a legacy `web` menu item.
+
+#### Scenario: Краткая справка и inline-помощник отражают новые команды `ctx` и запускают read-only `doctor`
+- **GIVEN** неинтерактивный запуск `ctx` без аргументов и модель `inlinehelper.New` с доступным тестовым `control-plane`
+- **WHEN** проверяется вывод `ctx` без TTY и выполняется действие меню `doctor` в `inlinehelper`
+- **THEN** `conciseUsage` содержит `ctx open`, `ctx doctor`, `ctx auth`, `ctx wave`, `ctx inbox` и `ctx apply` без `ctx web`/`ctx tui`, а `inlinehelper` отображает строку inline-подсказок, выполняет read-only `RunDoctor` без раскрытия токенов, остается в `modeMenu` и не содержит пункта `ID == "web"`.

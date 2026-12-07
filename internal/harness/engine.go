@@ -1012,7 +1012,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 		case 0:
 			return "ctx agent start <slug>"
 		case 1:
-			return fmt.Sprintf("ctx agent spec validate --dir . --change %s -> approval -> ctx agent phase implement --dir . --spec %s", activeChanges[0], activeChanges[0])
+			return fmt.Sprintf("ctx agent spec validate --dir . --change %s -> ctx agent checkpoint create --stage plan --change %s -> ctx agent phase implement --dir . --spec %s", activeChanges[0], activeChanges[0], activeChanges[0])
 		default:
 			return fmt.Sprintf("choose active change (%s) and run ctx agent phase implement --dir . --spec <change>", strings.Join(activeChanges, ", "))
 		}
@@ -1024,7 +1024,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 			return "implement open tasks in tasks.md and run verification checks"
 		}
 		if sess.SpecSlug != "" {
-			return fmt.Sprintf("run verification checks -> approval -> ctx agent finish %s --dir .", sess.SpecSlug)
+			return fmt.Sprintf("ctx agent check --dir . -> ctx agent checkpoint create --stage review --change %s -> ctx agent finish %s --dir .", sess.SpecSlug, sess.SpecSlug)
 		}
 		return "run verification checks before stopping"
 	case contracts.PhaseReview:
@@ -1089,11 +1089,22 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
 		}
 	}
-	b.WriteString("\nCLI (ctx agent): brief | start | phase | task | team-task | page | mail | spec | pack | search | proposal | check | diff | finish | sync.")
-	b.WriteString("\nMANDATORY: Use `ctx agent ...` as the single SDD/context interface; follow sdd-harness skill (load only the current Skill step file); halt at checkpoints; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx agent spec repin` with user confirmation; report actual check results when finishing.")
-	msg := b.String()
-	if len(msg) > 1800 {
-		msg = truncateUTF8(msg, 1780)
+	const maxGuidanceBytes = 1800
+	const truncatedSuffixBytes = len("\n\n... (truncated)\n")
+	footer := "\nCLI (ctx agent): brief | start | phase | task (checklist) | team-task | log (note) | propose | checkpoint | page | mail | spec | pack | search | proposal | check | diff | wave | finish | sync | lease | handoff | maintainers | audit." +
+		"\nMANDATORY: Use `ctx agent ...` for SDD/context; log L0 progress via `ctx agent log`, discoveries via `ctx agent propose`, full-doc gates via `ctx agent checkpoint create`; follow current Skill step; never bypass SDD gates; re-pin spec drift via `ctx agent spec repin` with confirmation; report actual checks."
+	prefix := b.String()
+	maxPrefix := maxGuidanceBytes - len(footer)
+	if len(prefix) > maxPrefix {
+		cut := maxPrefix - truncatedSuffixBytes
+		if cut < 0 {
+			cut = 0
+		}
+		prefix = strings.TrimRight(truncateUTF8(prefix, cut), "\n")
+	}
+	msg := prefix + footer
+	if len(msg) > maxGuidanceBytes {
+		msg = truncateUTF8(msg, maxGuidanceBytes-truncatedSuffixBytes)
 	}
 	return msg
 }
