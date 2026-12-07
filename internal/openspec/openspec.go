@@ -152,7 +152,35 @@ func ValidateSpecMarkdown(relPath, content string, isDelta bool) []Issue {
 		curScenarios = 0
 	}
 
+	inFence := false
+	var fenceCh byte
+	var fenceLen int
 	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if inFence {
+			if isFenceClose(trimmed, fenceCh, fenceLen) {
+				inFence = false
+				fenceCh = 0
+				fenceLen = 0
+			}
+			if curScenName != "" {
+				curScenBody.WriteString(line + "\n")
+			} else if curReqName != "" {
+				curReqBody.WriteString(line + "\n")
+			}
+			continue
+		}
+		if ch, n, ok := parseFenceOpen(trimmed); ok {
+			inFence = true
+			fenceCh = ch
+			fenceLen = n
+			if curScenName != "" {
+				curScenBody.WriteString(line + "\n")
+			} else if curReqName != "" {
+				curReqBody.WriteString(line + "\n")
+			}
+			continue
+		}
 		if reDeltaHeading.MatchString(line) {
 			flushReq()
 			hasDeltaSection = true
@@ -242,17 +270,252 @@ func ArchiveChange(repoRoot, changeName string) (string, error) {
 	return dstArchive, nil
 }
 
-func mergeDeltaIntoBaseline(existing, delta, capName string) string {
-	// Преобразовать "## ADDED Requirements" в "## Requirements" для новой базовой спецификации
-	// или аккуратно дописать delta-разделы, если базовая спецификация уже существует.
-	cleaned := strings.ReplaceAll(delta, "## ADDED Requirements", "## Requirements")
-	if strings.TrimSpace(existing) == "" {
-		if !strings.HasPrefix(strings.TrimSpace(cleaned), "# ") {
-			return fmt.Sprintf("# Capability: %s\n\n%s", capName, strings.TrimSpace(cleaned)+"\n")
+type reqBlock struct {
+	Key   string
+	Title string
+	Body  string
+}
+
+func normalizeReqKey(name string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(name)), " "))
+}
+
+// NormalizeBaselineSpec сворачивает базовую спецификацию (включая исторически дописанные delta-секции
+// ADDED/MODIFIED/REMOVED) в единый канонический документ с одной секцией "## Requirements".
+func NormalizeBaselineSpec(raw, capName string) string {
+	return mergeDeltaIntoBaseline(raw, "", capName)
+}
+
+// NormalizeAllBaselines приводит все существующие файлы openspec/specs/<cap>/spec.md к каноническому
+// формату без сырых delta-заголовков и дубликатов требований. Перезаписывает только изменившиеся файлы.
+func NormalizeAllBaselines(repoRoot string) ([]string, error) {
+	specsRoot := filepath.Join(repoRoot, "openspec", "specs")
+	entries, err := os.ReadDir(specsRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
 		}
-		return strings.TrimSpace(cleaned) + "\n"
+		return nil, err
 	}
-	return strings.TrimRight(existing, "\n") + "\n\n" + strings.TrimSpace(delta) + "\n"
+	var updated []string
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		specPath := filepath.Join(specsRoot, e.Name(), "spec.md")
+		raw, err := os.ReadFile(specPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return updated, err
+		}
+		normalized := NormalizeBaselineSpec(string(raw), e.Name())
+		if normalized == string(raw) {
+			continue
+		}
+		if err := os.WriteFile(specPath, []byte(normalized), 0o644); err != nil {
+			return updated, err
+		}
+		updated = append(updated, relOr(repoRoot, specPath))
+	}
+	sort.Strings(updated)
+	return updated, nil
+}
+
+func mergeDeltaIntoBaseline(existing, delta, capName string) string {
+	heading := fmt.Sprintf("# Capability: %s", capName)
+	hasHeading := false
+	var preamble []string
+	var reqs []reqBlock
+	applySpecSections(&heading, &hasHeading, &preamble, &reqs, existing, true)
+	applySpecSections(&heading, &hasHeading, nil, &reqs, delta, false)
+
+	var out strings.Builder
+	out.WriteString(strings.TrimSpace(heading))
+	if p := strings.TrimSpace(strings.Join(preamble, "\n")); p != "" {
+		out.WriteString("\n\n")
+		out.WriteString(p)
+	}
+	out.WriteString("\n\n## Requirements\n")
+	for _, r := range reqs {
+		out.WriteString("\n")
+		out.WriteString(strings.TrimSpace(r.Body))
+		out.WriteString("\n")
+	}
+	return out.String()
+}
+
+// parseFenceOpen проверяет, открывает ли строка fenced code block (CommonMark: 3+ '`' или '~').
+// Однострочные конструкции вида ```code``` с закрывающими бэктиками на той же строке не считаются открытием блока.
+func parseFenceOpen(trimmed string) (byte, int, bool) {
+	if len(trimmed) < 3 {
+		return 0, 0, false
+	}
+	ch := trimmed[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0, false
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0, false
+	}
+	rest := trimmed[n:]
+	// В CommonMark info-string для backtick-ограждения не может содержать '`'.
+	if ch == '`' && strings.ContainsRune(rest, '`') {
+		return 0, 0, false
+	}
+	return ch, n, true
+}
+
+func isFenceClose(trimmed string, openCh byte, openLen int) bool {
+	if len(trimmed) < openLen || trimmed[0] != openCh {
+		return false
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == openCh {
+		n++
+	}
+	if n < openLen {
+		return false
+	}
+	return strings.TrimSpace(trimmed[n:]) == ""
+}
+
+func applySpecSections(heading *string, hasHeading *bool, preamble *[]string, reqs *[]reqBlock, content string, capturePreamble bool) {
+	if strings.TrimSpace(content) == "" {
+		return
+	}
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+
+	mode := "ADD" // ADD (базовые Requirements и ADDED), MODIFY, REMOVE
+	inFence := false
+	var fenceCh byte
+	var fenceLen int
+	inPreamble := false
+	var curName string
+	var curLines []string
+
+	flushReq := func() {
+		if curName == "" {
+			return
+		}
+		key := normalizeReqKey(curName)
+		body := strings.TrimSpace(strings.Join(curLines, "\n"))
+		idx := -1
+		for i, r := range *reqs {
+			if r.Key == key {
+				idx = i
+				break
+			}
+		}
+		switch mode {
+		case "REMOVE":
+			if idx >= 0 {
+				*reqs = append((*reqs)[:idx], (*reqs)[idx+1:]...)
+			}
+		case "MODIFY":
+			if idx >= 0 {
+				(*reqs)[idx] = reqBlock{Key: key, Title: curName, Body: body}
+			} else {
+				*reqs = append(*reqs, reqBlock{Key: key, Title: curName, Body: body})
+			}
+		default: // ADD
+			if idx >= 0 {
+				(*reqs)[idx] = reqBlock{Key: key, Title: curName, Body: body}
+			} else {
+				*reqs = append(*reqs, reqBlock{Key: key, Title: curName, Body: body})
+			}
+		}
+		curName = ""
+		curLines = nil
+	}
+
+	for _, rawLine := range lines {
+		trimmed := strings.TrimSpace(rawLine)
+		if inFence {
+			if isFenceClose(trimmed, fenceCh, fenceLen) {
+				inFence = false
+				fenceCh = 0
+				fenceLen = 0
+			}
+			if curName != "" {
+				curLines = append(curLines, rawLine)
+			} else if inPreamble && preamble != nil {
+				*preamble = append(*preamble, rawLine)
+			}
+			continue
+		}
+		if ch, n, ok := parseFenceOpen(trimmed); ok {
+			inFence = true
+			fenceCh = ch
+			fenceLen = n
+			if curName != "" {
+				curLines = append(curLines, rawLine)
+			} else if inPreamble && preamble != nil {
+				*preamble = append(*preamble, rawLine)
+			}
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "# ") && !strings.HasPrefix(trimmed, "## ") {
+			flushReq()
+			mode = "ADD"
+			if hasHeading != nil && !*hasHeading && heading != nil {
+				*heading = trimmed
+				*hasHeading = true
+				inPreamble = capturePreamble
+			} else {
+				inPreamble = false
+			}
+			continue
+		}
+		if m := reDeltaHeading.FindStringSubmatch(trimmed); len(m) == 2 {
+			flushReq()
+			inPreamble = false
+			switch m[1] {
+			case "ADDED":
+				mode = "ADD"
+			case "MODIFIED":
+				mode = "MODIFY"
+			case "REMOVED":
+				mode = "REMOVE"
+			}
+			continue
+		}
+		if strings.EqualFold(trimmed, "## Requirements") {
+			flushReq()
+			inPreamble = false
+			mode = "ADD"
+			continue
+		}
+		if strings.HasPrefix(trimmed, "## ") {
+			// Прочие H2-разделы (например, ## Purpose / ## Overview) завершают текущее требование и сбрасывают mode.
+			flushReq()
+			mode = "ADD"
+			inPreamble = capturePreamble
+			if inPreamble && preamble != nil {
+				*preamble = append(*preamble, rawLine)
+			}
+			continue
+		}
+		if m := reReqHeading.FindStringSubmatch(trimmed); len(m) == 2 {
+			flushReq()
+			inPreamble = false
+			curName = strings.TrimSpace(m[1])
+			curLines = []string{trimmed}
+			continue
+		}
+		if curName != "" {
+			curLines = append(curLines, rawLine)
+		} else if inPreamble && preamble != nil {
+			*preamble = append(*preamble, rawLine)
+		}
+	}
+	flushReq()
 }
 
 func relOr(root, p string) string {

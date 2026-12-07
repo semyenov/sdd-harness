@@ -75,10 +75,6 @@
 - **WHEN** `member` выполняет запрос `GET /api/v1/search?q=RISKINT-168` или MCP `sdd_search_context`
 - **THEN** возвращаются только активные авторизованные материалы с приоритетом точных совпадений идентификатора, а материал со статусом `revoked` исключается
 
-# Capability: team-context-hub
-
-## ADDED Requirements
-
 ### Requirement: Отклонение предложения с защитой конкурентности по точному SHA-256
 `control-plane` SHALL предоставлять `POST /api/v1/proposals/{id}/reject`, позволяющий аутентифицированному `admin` отклонить предложение со статусом `pending` только при совпадении `expected_sha256` с текущим `blob_sha256` предложения, без публикации предложения в `materials` или OpenViking `viking://resources/team/`.
 
@@ -104,8 +100,6 @@
 - **GIVEN** `harnessd` загрузил редактированные события аудита хуков через `POST /api/v1/audit/batch`
 - **WHEN** аутентифицированный актор вызывает `GET /api/v1/audit?decision=deny&limit=50`
 - **THEN** `control-plane` возвращает HTTP `200 OK` с подходящими редактированными записями `AuditEvent` (только хеши, идентификаторы, пути, решения и причины), отсортированными по `occurred_at` по убыванию
-
-## ADDED Requirements
 
 ### Requirement: Надежное намерение публикации источника
 `control-plane` SHALL атомарно фиксировать каждую проверенную, редактированную версию источника, связанную ревизию спецификации и логическое событие обновления, а также намерение публикации (publication intent). Повторные попытки MUST NOT дублировать логические версии или события. `control-plane` SHALL повторять незавершенную публикацию независимо от обнаружения изменений источника и периодически сверять текущую авторитетную версию. Без проверенного удаленного протокола условной записи он MUST NOT обещать, что более старая асинхронная запись не сможет временно перезаписать более новую. Он SHALL отображать очищенный от чувствительных данных статус публикации (`pending`, неизвестный или `degraded`) без утечки содержимого или учетных данных.
@@ -210,10 +204,6 @@
 - **WHEN** клиент переподключается с сохраненного курсора
 - **THEN** сервер воспроизводит все сохраненные подходящие события по порядку, не сообщая о пробеле только из-за числового скачка
 
-# Capability: team-context-hub
-
-## ADDED Requirements
-
 ### Requirement: Командный реестр задач в PostgreSQL и Huma API с оптимистичной конкурентностью
 `control-plane` SHALL предоставлять эндпоинты `GET /api/v1/tasks`, `POST /api/v1/tasks`, `GET /api/v1/tasks/{id}`, `PATCH /api/v1/tasks/{id}` и `GET /api/v1/actors` поверх таблицы PostgreSQL `tasks` (миграция `00005_team_tasks_and_web_sessions.sql`), поддерживая статусы (`todo`, `in_progress`, `in_review`, `done`, `archived`), SDD-фазы (`spec`, `implement`, `review`), привязку к актору-исполнителю, спецификации (`spec_id`), `task_material_pins` и дополнительным URI `viking://resources/...`, а также публикуя события `task.created`, `task.updated` и `task.pins_updated` в поток `events`. `GET /api/v1/actors` MUST NOT возвращать `token_hash` или сырые токены.
 
@@ -273,18 +263,6 @@
 - **WHEN** актор вызывает `GET /api/v1/context/tree?uri=viking://user/admin/memories` или `GET /api/v1/context/node?uri=viking://resources/../system/secret`
 - **THEN** `control-plane` возвращает HTTP `400 Bad Request` или `403 Forbidden` и не выполняет запрос к OpenViking
 
-### Requirement: Раздача собранного Web SPA на одном origin без перехвата API и MCP
-При заданной переменной `CONTROL_PLANE_WEB_DIST_DIR` (или переданном `WebUI fs.FS`), содержащей `index.html`, `control-plane` SHALL раздавать статические ассеты Web SPA и выполнять history fallback на `index.html` для маршрутов браузера, не перехватывая пути `/api/*`, `/mcp`, `/health`, `/openapi*`, `/docs` и `/schemas/*` и выставляя заголовки безопасности (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`).
-
-#### Scenario: SPA маршруты отдают index.html, а несуществующий API-путь возвращает 404 JSON
-- **GIVEN** `control-plane` запущен с `WebUI`, содержащим `index.html` и `assets/app.js`
-- **WHEN** клиент запрашивает `GET /tasks/1234`, `GET /assets/app.js` и `GET /api/v1/unknown`
-- **THEN** `GET /tasks/1234` возвращает `200 OK` с `index.html` и заголовками безопасности, `GET /assets/app.js` возвращает JS-ассет, а `GET /api/v1/unknown` возвращает HTTP `404 Not Found` без подмены на HTML
-
-# Capability: team-context-hub
-
-## ADDED Requirements
-
 ### Requirement: Общая задача и основания работы
 При открытии или создании командной задачи реестр SHALL сохранять постоянную идентичность в проекте и различать версионные источники, договоренности и открытые вопросы.
 
@@ -334,10 +312,6 @@
 - **WHEN** до записи решения поступает новая сдача по поручению либо утверждается смысловое изменение или удаление покрытого требования
 - **THEN** реестр атомарно отклоняет подтверждение старого снимка. Агент показывает, что изменилось, и запрашивает новое решение. Повторная сдача и прежние решения остаются различимы.
 
-# Capability: team-context-hub
-
-## ADDED Requirements
-
 ### Requirement: Изоляция серверных маршрутов страниц действий и ревью от Web SPA
 `control-plane` SHALL register `/p/...` and `/review/...` directly on the HTTP router before the Web SPA fallback handler and reserve both prefixes in `isReservedBackendPath`, ensuring action pages and task decision review pages operate independently of whether `ui/web/dist` is built or mounted.
 
@@ -346,14 +320,39 @@
 - **WHEN** клиент запрашивает несуществующий путь `GET /p/00000000-0000-0000-0000-000000000000` или `GET /review/not-a-uuid`
 - **THEN** сервер возвращает `404 Not Found` (или `400 Bad Request` для невалидного UUID), а не `index.html` Web SPA.
 
-# Capability: team-context-hub
+### Requirement: Recovery Lease Secrets MUST Be Hashed and Handoff Pin MUST Persist
+Система MUST НЕ хранить открытые секреты в `recovery_leases.page_secret_hash` и MUST сохранять состояние `handoff_pinned` в БД на время передачи воспроизведения SSE.
 
-## REMOVED Requirements
+#### Scenario: Recovery page token derives from lease token and hashed secret
+- **GIVEN** клиент создает снимок восстановления `CreateRecoverySnapshot`
+- **WHEN** запись сохраняется в `recovery_leases`
+- **THEN** в `page_secret_hash` сохраняется только SHA-256 хеш (64 hex-символа), `page_token` валидируется только с исходным `lease_token`, а активный `ValidateRecoveryHandoff` выставляет `handoff_pinned = TRUE` до освобождения последнего пина
 
-### Requirement: Раздача собранного Web SPA на одном origin без перехвата API и MCP
-`control-plane` SHALL no longer mount or serve a static Web SPA directory (`CONTROL_PLANE_WEB_DIST_DIR`, `web_static.go`), serving only API, MCP, health, and pure-Go action/review HTML pages (`/p/{id}`, `/review/{id}`) while preserving `sdd_session` cookie authentication and CSRF protection.
+### Requirement: Fail-Closed Secret Scanning Across MCP and Republish Paths
+Все пути записи и повторной публикации контента в `control-plane` (включая MCP `sdd_propose_note` и `POST /api/v1/sources/sync {republish_openviking: true}`) MUST выполнять fail-closed сканирование секретов и PII в заголовках и теле документа.
 
-#### Scenario: Несуществующий маршрут возвращает 404 без SPA fallback
-- **GIVEN** запущенный `control-plane` без `ui/web/` и без `web_static.go`
-- **WHEN** клиент запрашивает `GET /` или `GET /p/00000000-0000-0000-0000-000000000000` (с авторизацией) или `GET /review/not-a-uuid`
-- **THEN** сервер возвращает `404 Not Found` (или `400 Bad Request` для невалидного UUID), не отдавая HTML SPA-оболочки, а `GET /p/{id}`, `POST /p/{id}/respond`, `GET /review/{id}` и `POST /api/v1/auth/session` работают штатно.
+#### Scenario: MCP proposal rejects secret in title, masks PII, and fails closed on nil scanner
+- **GIVEN** клиент вызывает MCP-инструмент `sdd_propose_note`
+- **WHEN** заголовок `title` содержит секрет либо сканер недоступен (`nil`)
+- **THEN** запрос отклоняется fail-closed без создания записи в `proposals`, а PII в чистом `title` маскируется перед сохранением
+
+#### Scenario: Republish OpenViking and reconciler scan titles and bodies fail-closed and skip revoked materials
+- **GIVEN** клиент вызывает `POST /api/v1/sources/sync` с `republish_openviking: true` или запускается реконсилятор
+- **WHEN** сканер недоступен, материал отозван (`revoked`) или заголовок/тело содержит секрет
+- **THEN** материал НЕ отправляется в `OV.PutResource`, а `republish_openviking` возвращает `503` или `422` без утечки секрета
+
+### Requirement: Approved Proposals MUST Publish Through Authoritative URI Ownership
+Утверждение командного предложения (`POST /api/v1/proposals/{id}/approve`) MUST фиксировать опубликованный командный материал через `CommitSourceVersion` (`uri_ownership` и `publication_intents`), чтобы периодический реконсилятор `ReconcileAuthoritativeProjections` поддерживал сходимость командных решений в OpenViking, при сохранении необратимости начатого подтверждения (`publishing` не допускает отклонения и не попадает в поиск до успешной записи в OpenViking).
+
+#### Scenario: Proposal approval registers URI ownership for reconciliation
+- **GIVEN** администратор утверждает `pending`-предложение через `POST /api/v1/proposals/{id}/approve`
+- **WHEN** `OV.PutResource` завершается успешно
+- **THEN** материал фиксируется через `CommitSourceVersion` с записью в `uri_ownership` и `publication_intents` (`confirmed`), и последующий `ReconcileAuthoritativeProjections` восстанавливает его в OpenViking при дрейфе проекции
+
+### Requirement: UpsertSpec MUST Reset Approved Status When Content Changes
+При обновлении существующей спецификации через `UpsertSpec` с изменившимся `current_sha256` система MUST сбрасывать `status` из `approved` в `draft` единообразно с `CommitSourceVersion`.
+
+#### Scenario: Spec content change invalidates prior approval
+- **GIVEN** спецификация `demo` имеет статус `approved` и `current_sha256 = sha1`
+- **WHEN** вызывается `UpsertSpec` для `demo` с новым `current_sha256 = sha2`
+- **THEN** статус спецификации сбрасывается в `draft`

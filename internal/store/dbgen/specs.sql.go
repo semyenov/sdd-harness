@@ -172,10 +172,11 @@ const updateSpec = `-- name: UpdateSpec :exec
 UPDATE specs
 SET title = $2,
     source_material_id = COALESCE($3, source_material_id),
+    status = CASE WHEN status = 'approved' AND COALESCE(approved_sha256, '') <> $4 THEN 'draft' ELSE status END,
     current_sha256 = $4,
     revision = revision + 1,
     updated_at = NOW()
-WHERE slug = $1
+WHERE slug = $1 AND (current_sha256 <> $4 OR title <> $2)
 `
 
 type UpdateSpecParams struct {

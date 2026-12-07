@@ -3,6 +3,7 @@ package openspec_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
@@ -81,5 +82,174 @@ func TestChangeSpecBundleDeterministicHash(t *testing.T) {
 	_, sha2, ok := openspec.ChangeSpecBundle(root, "demo")
 	if !ok || sha2 == sha1 {
 		t.Fatalf("expected sha to change after spec edit: sha1=%q sha2=%q", sha1, sha2)
+	}
+}
+
+func TestArchiveChangeStructuralDeltaMerge(t *testing.T) {
+	root := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(root, "openspec", "specs", "demo"), 0o755)
+	_ = os.MkdirAll(filepath.Join(root, "openspec", "changes", "evolve-demo", "specs", "demo"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "evolve-demo", "proposal.md"), []byte("# Evolve\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "evolve-demo", "tasks.md"), []byte("- [x] done\n"), 0o644)
+
+	baseline := `# Capability: demo
+
+## Requirements
+
+### Requirement: Alpha
+The system SHALL do old alpha.
+
+#### Scenario: Old alpha
+- **WHEN** old alpha runs
+- **THEN** returns v1
+
+### Requirement: Beta
+The system SHALL do beta.
+
+#### Scenario: Old beta
+- **WHEN** beta runs
+- **THEN** returns beta
+`
+	_ = os.WriteFile(filepath.Join(root, "openspec", "specs", "demo", "spec.md"), []byte(baseline), 0o644)
+
+	delta := `# Capability: demo
+
+## MODIFIED Requirements
+
+### Requirement: Alpha
+The system SHALL do new alpha v2.
+
+#### Scenario: New alpha
+- **WHEN** alpha runs
+- **THEN** returns v2
+
+## REMOVED Requirements
+
+### Requirement: Beta
+The system SHALL no longer do beta.
+
+#### Scenario: Beta removed
+- **WHEN** beta is invoked
+- **THEN** it is absent
+
+## ADDED Requirements
+
+### Requirement: Gamma
+The system SHALL provide gamma.
+
+#### Scenario: Gamma works
+- **WHEN** gamma runs
+- **THEN** returns gamma
+`
+	_ = os.WriteFile(filepath.Join(root, "openspec", "changes", "evolve-demo", "specs", "demo", "spec.md"), []byte(delta), 0o644)
+
+	if _, err := openspec.ArchiveChange(root, "evolve-demo"); err != nil {
+		t.Fatalf("ArchiveChange: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "openspec", "specs", "demo", "spec.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged := string(raw)
+	if strings.Contains(merged, "## ADDED Requirements") || strings.Contains(merged, "## MODIFIED Requirements") || strings.Contains(merged, "## REMOVED Requirements") {
+		t.Fatalf("merged baseline must not contain raw delta headers:\n%s", merged)
+	}
+	if strings.Contains(merged, "old alpha") || strings.Contains(merged, "### Requirement: Beta") {
+		t.Fatalf("MODIFIED/REMOVED did not replace/remove old requirements:\n%s", merged)
+	}
+	if !strings.Contains(merged, "new alpha v2") || !strings.Contains(merged, "### Requirement: Gamma") {
+		t.Fatalf("missing updated Alpha or added Gamma:\n%s", merged)
+	}
+	if strings.Count(merged, "# Capability: demo") != 1 || strings.Count(merged, "## Requirements") != 1 {
+		t.Fatalf("expected single Capability and Requirements headings:\n%s", merged)
+	}
+	if issues := openspec.ValidateSpecMarkdown("openspec/specs/demo/spec.md", merged, false); len(issues) != 0 {
+		t.Fatalf("merged baseline failed validation: %+v", issues)
+	}
+}
+
+func TestNormalizeBaselineSpecsInRepository(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	specsDir := filepath.Join(repoRoot, "openspec", "specs")
+	entries, err := os.ReadDir(specsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		p := filepath.Join(specsDir, e.Name(), "spec.md")
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		norm := openspec.NormalizeBaselineSpec(string(raw), e.Name())
+		if strings.Contains(norm, "## ADDED Requirements") || strings.Contains(norm, "## MODIFIED Requirements") || strings.Contains(norm, "## REMOVED Requirements") {
+			t.Fatalf("%s still contains raw delta headings after normalization", e.Name())
+		}
+		if !strings.Contains(norm, "### Requirement:") {
+			t.Fatalf("%s lost all requirements after normalization", e.Name())
+		}
+		if issues := openspec.ValidateSpecMarkdown("openspec/specs/"+e.Name()+"/spec.md", norm, false); len(issues) != 0 {
+			t.Fatalf("%s failed ValidateSpecMarkdown after normalization: %+v", e.Name(), issues)
+		}
+	}
+}
+
+func TestNormalizeBaselineSpecCommonMarkFencesPreambleAndNonStickyRemove(t *testing.T) {
+	raw := `# Capability: fenced
+
+## Purpose
+
+Preserved intro text with inline ` + "```code```" + ` snippet.
+
+## Requirements
+
+### Requirement: KeepMe
+The system SHALL preserve tilde and nested backtick fences.
+
+` + "~~~~markdown\n## REMOVED Requirements\n### Requirement: KeepMe\n~~~~" + `
+
+` + "````markdown\n```\n### Requirement: FakeInsideNestedFence\n```\n````" + `
+
+#### Scenario: Fences stay intact
+- **WHEN** normalized
+- **THEN** KeepMe remains intact
+
+## REMOVED Requirements
+
+### Requirement: NonExistent
+The system SHALL remove NonExistent.
+
+#### Scenario: Removed
+- **WHEN** archived
+- **THEN** removed
+
+## Notes
+
+### Requirement: AfterNonDeltaSection
+The system SHALL NOT be deleted by a sticky REMOVE mode.
+
+#### Scenario: Mode resets on H2
+- **WHEN** normalized
+- **THEN** AfterNonDeltaSection is kept
+`
+	norm := openspec.NormalizeBaselineSpec(raw, "fenced")
+	if !strings.Contains(norm, "## Purpose") || !strings.Contains(norm, "Preserved intro text") {
+		t.Fatalf("expected ## Purpose preamble to be preserved:\n%s", norm)
+	}
+	if !strings.Contains(norm, "### Requirement: KeepMe") || !strings.Contains(norm, "### Requirement: AfterNonDeltaSection") {
+		t.Fatalf("expected KeepMe and AfterNonDeltaSection to survive normalization:\n%s", norm)
+	}
+	if strings.Contains(norm, "### Requirement: FakeInsideNestedFence\n\n####") {
+		t.Fatalf("nested fence content must not become a separate requirement:\n%s", norm)
+	}
+	if issues := openspec.ValidateSpecMarkdown("openspec/specs/fenced/spec.md", norm, false); len(issues) != 0 {
+		t.Fatalf("normalized fenced spec failed validation: %+v", issues)
 	}
 }

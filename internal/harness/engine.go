@@ -54,6 +54,7 @@ type SessionBinding struct {
 	LastHubProposals       map[string]string  `json:"-"`
 	LastHubSummary         string             `json:"-"`
 	PendingNotices         []string           `json:"-"`
+	IsFallback             bool               `json:"-"`
 }
 
 // HubSpecDigest содержит легкие метаданные спецификации в control-plane без тела документа.
@@ -103,13 +104,14 @@ var (
 
 // Engine детерминированно обрабатывает канонические сообщения hookwire.Request.
 type Engine struct {
-	mu            sync.Mutex
-	scanner       *Scanner
-	policy        *PolicyEngine
-	sessions      map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
-	pendingByCall map[string]string          // ключ sessionID:call:toolCallID -> actionID
-	pendingByTool map[string][]string        // FIFO-очередь sessionID:tool:toolName -> []actionID
-	cb            EngineCallbacks
+	mu             sync.Mutex
+	scanner        *Scanner
+	policy         *PolicyEngine
+	sessions       map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
+	pendingByCall  map[string]string          // ключ sessionID:call:toolCallID -> actionID
+	pendingByTool  map[string][]string        // FIFO-очередь sessionID:tool:toolName -> []actionID
+	defaultActorID string
+	cb             EngineCallbacks
 }
 
 // NewEngine создает готовый к работе Engine со сканером секретов и движком CEL-политик.
@@ -139,6 +141,32 @@ func (e *Engine) SetAuditSpool(spool *AuditSpool) {
 	e.cb.AuditSpool = spool
 }
 
+// SetDefaultActorID задает реальный actor_id из control-plane (GET /api/v1/me), который
+// подставляется вместо placeholder-значений ("", "unknown", "dev", "agent-host").
+func (e *Engine) SetDefaultActorID(actorID string) {
+	id := strings.TrimSpace(actorID)
+	if id == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.defaultActorID = id
+	for _, s := range e.sessions {
+		if s != nil && isPlaceholderActorID(s.ActorID) {
+			s.ActorID = id
+		}
+	}
+}
+
+func isPlaceholderActorID(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "", "unknown", "dev", "agent-host":
+		return true
+	default:
+		return false
+	}
+}
+
 // RegisterSession регистрирует (или обновляет) активную SDD-привязку worktree.
 func (e *Engine) RegisterSession(b SessionBinding) {
 	e.mu.Lock()
@@ -150,6 +178,9 @@ func (e *Engine) RegisterSession(b SessionBinding) {
 	}
 	if b.MaxStopRetries <= 0 {
 		b.MaxStopRetries = defaultMaxStopRetries
+	}
+	if isPlaceholderActorID(b.ActorID) && e.defaultActorID != "" {
+		b.ActorID = e.defaultActorID
 	}
 	e.sessions[key] = &b
 }
@@ -271,6 +302,23 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		}
 	}
 	sess := e.resolveSession(effectiveCWD, req.SessionID)
+	e.mu.Lock()
+	sessSpecSlug := sess.SpecSlug
+	sessPhase := sess.Phase
+	sessWorktreeRoot := sess.WorktreeRoot
+	e.mu.Unlock()
+	if (req.Event == hookwire.EventSessionStart || req.Event == hookwire.EventBeforeTurn || req.Event == hookwire.EventStop) &&
+		sessSpecSlug == "" && (sessPhase == contracts.PhaseSpec || !HasSessionFile(sessWorktreeRoot)) {
+		if nested := findSingleActiveNestedWorktree(sessWorktreeRoot); nested != "" {
+			sess = e.resolveSession(nested, req.SessionID)
+		}
+	}
+	e.mu.Lock()
+	sessID := sess.SessionID
+	sessActorID := sess.ActorID
+	sessPhase = sess.Phase
+	sessWorktreeRoot = sess.WorktreeRoot
+	e.mu.Unlock()
 	spool := e.cb.AuditSpool
 
 	exemptCtxAgent := isExemptCtxAgentCall(req)
@@ -278,7 +326,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	// Fail-closed блокировка при наличии неразрешенных pre-action маркеров или пробелов пост-аудита.
 	// Чистые команды `ctx agent ...` остаются доступными, чтобы агент всегда мог прочитать статус и оставить пояснение.
 	if spool != nil && (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventStop) && !exemptCtxAgent {
-		if blocked, reason := spool.CheckGateBlocked(sess.SessionID); blocked {
+		if blocked, reason := spool.CheckGateBlocked(sessID); blocked {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Status:   "audit_unavailable",
@@ -306,11 +354,11 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			actionID := strings.ToLower(uuid.NewString())
 			if err := spool.WritePendingMarker(PendingActionMarker{
 				ActionID:     actionID,
-				SessionID:    sess.SessionID,
-				WorktreeRoot: sess.WorktreeRoot,
-				ActorID:      sess.ActorID,
+				SessionID:    sessID,
+				WorktreeRoot: sessWorktreeRoot,
+				ActorID:      sessActorID,
 				AgentKind:    string(req.Agent),
-				Phase:        sess.Phase,
+				Phase:        sessPhase,
 				ToolName:     req.ToolName,
 				ToolCallID:   req.ToolCallID,
 				HookEvent:    string(req.Event),
@@ -322,7 +370,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 				}
 			} else {
 				markerActionID = actionID
-				e.rememberPendingAction(sess.SessionID, req.ToolCallID, req.ToolName, actionID)
+				e.rememberPendingAction(sessID, req.ToolCallID, req.ToolName, actionID)
 			}
 		}
 	case hookwire.EventPostTool:
@@ -333,12 +381,17 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		resp = hookwire.Response{Decision: hookwire.DecisionAllow}
 	}
 
+	e.mu.Lock()
+	auditActorID := sess.ActorID
+	auditSessionID := sess.SessionID
+	auditPhase := sess.Phase
+	e.mu.Unlock()
 	auditEv := contracts.AuditEvent{
 		OccurredAt:    time.Now().UTC(),
-		ActorID:       sess.ActorID,
+		ActorID:       auditActorID,
 		AgentKind:     string(req.Agent),
-		SessionID:     sess.SessionID,
-		Phase:         sess.Phase,
+		SessionID:     auditSessionID,
+		Phase:         auditPhase,
 		HookEvent:     string(req.Event),
 		ToolName:      req.ToolName,
 		Decision:      string(resp.Decision),
@@ -1159,12 +1212,18 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 	if nearest := findNearestSessionRoot(key); nearest != "" {
 		if s, ok := e.sessions[nearest]; ok {
 			refreshSessionFromDisk(s)
+			if isPlaceholderActorID(s.ActorID) && e.defaultActorID != "" {
+				s.ActorID = e.defaultActorID
+			}
 			return s
 		}
 		if loaded, ok := loadSessionFile(nearest); ok {
 			loaded.WorktreeRoot = nearest
 			if loaded.MaxStopRetries <= 0 {
 				loaded.MaxStopRetries = defaultMaxStopRetries
+			}
+			if isPlaceholderActorID(loaded.ActorID) && e.defaultActorID != "" {
+				loaded.ActorID = e.defaultActorID
 			}
 			e.sessions[nearest] = loaded
 			return loaded
@@ -1173,6 +1232,9 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 
 	if s, ok := e.sessions[key]; ok {
 		refreshSessionFromDisk(s)
+		if isPlaceholderActorID(s.ActorID) && e.defaultActorID != "" {
+			s.ActorID = e.defaultActorID
+		}
 		return s
 	}
 
@@ -1187,16 +1249,24 @@ func (e *Engine) resolveSession(cwd, sessionID string) *SessionBinding {
 	}
 	if bestSession != nil {
 		refreshSessionFromDisk(bestSession)
+		if isPlaceholderActorID(bestSession.ActorID) && e.defaultActorID != "" {
+			bestSession.ActorID = e.defaultActorID
+		}
 		return bestSession
 	}
 
 	// 3. Безопасный режим по умолчанию: review (только чтение), если явная SDD-сессия не была подготовлена.
+	actorID := "unknown"
+	if e.defaultActorID != "" {
+		actorID = e.defaultActorID
+	}
 	s := &SessionBinding{
 		SessionID:      firstNonEmpty(sessionID, uuid.NewString()),
-		ActorID:        "unknown",
+		ActorID:        actorID,
 		WorktreeRoot:   key,
 		Phase:          contracts.PhaseReview,
 		MaxStopRetries: defaultMaxStopRetries,
+		IsFallback:     true,
 	}
 	e.sessions[key] = s
 	return s
@@ -1213,6 +1283,42 @@ func findNearestSessionRoot(dir string) string {
 			break
 		}
 		cur = parent
+	}
+	return ""
+}
+
+func findSingleActiveNestedWorktree(rootDir string) string {
+	wtBase := filepath.Join(canonicalDir(rootDir), ".worktrees")
+	entries, err := os.ReadDir(wtBase)
+	if err != nil {
+		return ""
+	}
+	var activeFeatureCount int
+	var implOrReview []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		dir := filepath.Join(wtBase, e.Name())
+		info, statErr := os.Stat(dir)
+		if statErr != nil || !info.IsDir() || !HasSessionFile(dir) {
+			continue
+		}
+		loaded, ok := loadSessionFile(dir)
+		if !ok {
+			continue
+		}
+		// Игнорируем холостые/архивированные worktree (phase=spec и пустой spec_slug).
+		if loaded.Phase == contracts.PhaseSpec && strings.TrimSpace(loaded.SpecSlug) == "" {
+			continue
+		}
+		activeFeatureCount++
+		if (loaded.Phase == contracts.PhaseImplement || loaded.Phase == contracts.PhaseReview) && strings.TrimSpace(loaded.SpecSlug) != "" {
+			implOrReview = append(implOrReview, dir)
+		}
+	}
+	if activeFeatureCount == 1 && len(implOrReview) == 1 {
+		return implOrReview[0]
 	}
 	return ""
 }
@@ -1276,9 +1382,10 @@ func refreshSessionFromDisk(s *SessionBinding) {
 	if !ok {
 		return
 	}
-	if loaded.SessionID != "" && (s.SessionID == "" || s.ActorID == "unknown") {
+	if loaded.SessionID != "" && (s.SessionID == "" || s.IsFallback || s.ActorID == "unknown") {
 		s.SessionID = loaded.SessionID
 	}
+	s.IsFallback = false
 	if loaded.Phase != "" {
 		s.Phase = loaded.Phase
 	}

@@ -71,9 +71,14 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	}
 
 	d := &Daemon{
-		cfg:    cfg,
-		spool:  spool,
-		http:   &http.Client{Timeout: 15 * time.Second},
+		cfg:   cfg,
+		spool: spool,
+		http: &http.Client{
+			Timeout: 15 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		logger: logger,
 	}
 	if cp, err := d.LoadCursorCheckpoint(); err == nil {
@@ -100,6 +105,9 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !isPlaceholderActorID(cfg.ActorID) {
+		eng.SetDefaultActorID(cfg.ActorID)
 	}
 	d.engine = eng
 	return d, nil
@@ -135,6 +143,56 @@ func (d *Daemon) ConsumeSSEOnce(ctx context.Context, streamURL string) error {
 
 // Engine возвращает базовый детерминированный движок хуков.
 func (d *Daemon) Engine() *Engine { return d.engine }
+
+// ResolveActorFromControlPlane запрашивает реальный actor_id по токену (GET /api/v1/me)
+// и пробрасывает его в Engine, чтобы целевые SSE-уведомления совпадали с актором control-plane.
+func (d *Daemon) ResolveActorFromControlPlane(ctx context.Context) string {
+	base := strings.TrimRight(strings.TrimSpace(d.cfg.ControlPlaneURL), "/")
+	token := strings.TrimSpace(d.cfg.Token)
+	if base == "" || token == "" {
+		return ""
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return ""
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/v1/me", nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := d.http.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var payload struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&payload); err != nil {
+		return ""
+	}
+	id := strings.TrimSpace(payload.ID)
+	if id == "" {
+		return ""
+	}
+	d.mu.Lock()
+	d.cfg.ActorID = id
+	d.mu.Unlock()
+	d.engine.SetDefaultActorID(id)
+	return id
+}
+
+func (d *Daemon) currentActorID() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cfg.ActorID
+}
 
 // Start открывает Unix-сокет и запускает фоновые горутины SSE и аудита до отмены ctx.
 func (d *Daemon) Start(ctx context.Context) error {
@@ -202,6 +260,11 @@ func (d *Daemon) sseLoop(ctx context.Context) {
 	for {
 		if ctx.Err() != nil {
 			return
+		}
+		if isPlaceholderActorID(d.currentActorID()) && strings.TrimSpace(d.cfg.Token) != "" {
+			if resolved := d.ResolveActorFromControlPlane(ctx); resolved != "" {
+				d.logger.Info("resolved control-plane actor", "actor_id", resolved)
+			}
 		}
 		err := d.consumeSSEOnce(ctx, base+"/api/v1/events")
 		if ctx.Err() != nil {

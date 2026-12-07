@@ -159,15 +159,32 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *harness
 		if actor.Role == contracts.RoleViewer {
 			return nil, proposeNoteOut{}, fmt.Errorf("viewer role cannot create proposals")
 		}
-		sanitized, findings := scanner.SanitizeForIngestion(in.Body)
+		if scanner == nil {
+			return nil, proposeNoteOut{}, fmt.Errorf("secret scanner unavailable; proposal rejected fail-closed")
+		}
+		rawTitle := strings.TrimSpace(in.Title)
+		rawBody := strings.TrimSpace(in.Body)
+		if rawTitle == "" || rawBody == "" {
+			return nil, proposeNoteOut{}, fmt.Errorf("title and body are required")
+		}
+		sanitizedTitle, titleFindings := scanner.SanitizeForIngestion(rawTitle)
+		if len(titleFindings) > 0 {
+			return nil, proposeNoteOut{}, fmt.Errorf("secret detected in title (%s); proposal rejected fail-closed", titleFindings[0].RuleID)
+		}
+		sanitized, findings := scanner.SanitizeForIngestion(rawBody)
 		if len(findings) > 0 {
 			return nil, proposeNoteOut{}, fmt.Errorf("secret detected (%s); proposal rejected fail-closed", findings[0].RuleID)
 		}
-		kind := contracts.ProposalKind(in.Kind)
+		kind := contracts.ProposalKind(strings.TrimSpace(in.Kind))
 		if kind == "" {
 			kind = contracts.ProposalNote
 		}
-		pr, err := repo.CreateProposal(ctx, in.SpecID, actor.ID, kind, strings.TrimSpace(in.Title), sanitized)
+		switch kind {
+		case contracts.ProposalDecision, contracts.ProposalNote, contracts.ProposalSpecDelta:
+		default:
+			return nil, proposeNoteOut{}, fmt.Errorf("unsupported proposal kind %q", kind)
+		}
+		pr, err := repo.CreateProposal(ctx, in.SpecID, actor.ID, kind, sanitizedTitle, sanitized)
 		if err != nil {
 			return nil, proposeNoteOut{}, err
 		}

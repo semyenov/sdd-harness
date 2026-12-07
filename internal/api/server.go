@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -451,6 +452,9 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Summary:     "Submit a pending team decision, note, or spec_delta proposal",
 	}, func(ctx context.Context, in *CreateProposalInput) (*ProposalOutput, error) {
 		a := actorFromCtx(ctx)
+		if deps.Scanner == nil {
+			return nil, huma.Error503ServiceUnavailable("secret scanner unavailable")
+		}
 		title, findTitle := deps.Scanner.SanitizeForIngestion(in.Body.Title)
 		if len(findTitle) > 0 {
 			return nil, huma.Error422UnprocessableEntity("secret detected in proposal title")
@@ -522,8 +526,19 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if deps.OV == nil {
 			return nil, huma.Error503ServiceUnavailable("publisher unavailable; retry the reviewed revision")
 		}
+		if deps.Scanner == nil {
+			return nil, huma.Error503ServiceUnavailable("secret scanner unavailable; approve rejected fail-closed")
+		}
+		sanitizedTitle, titleFindings := deps.Scanner.SanitizeForIngestion(pr.Title)
+		if len(titleFindings) > 0 {
+			return nil, huma.Error422UnprocessableEntity("approve blocked: secret detected in proposal title")
+		}
+		sanitizedBody, bodyFindings := deps.Scanner.SanitizeForIngestion(pr.BodyText)
+		if len(bodyFindings) > 0 {
+			return nil, huma.Error422UnprocessableEntity("approve blocked: secret detected in proposal body")
+		}
 		shortID := pr.ID[:min(8, len(pr.ID))]
-		vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s-%s.md", openviking.Slugify(pr.Title), shortID)
+		vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s-%s.md", openviking.Slugify(sanitizedTitle), shortID)
 		prov := map[string]any{
 			"kind":        "team_proposal",
 			"proposal_id": pr.ID,
@@ -532,23 +547,44 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		}
 		// Публикуем в OpenViking ДО записи активного материала, чтобы ошибка 502
 		// никогда не привела к попаданию неутвержденного предложения в поиск Postgres.
-		if deps.OV != nil {
-			if err := deps.OV.PutResource(ctx, vikingURI, pr.Title, pr.BodyText, prov); err != nil {
-				return nil, huma.Error502BadGateway("publish to openviking failed", err)
-			}
+		if err := deps.OV.PutResource(ctx, vikingURI, sanitizedTitle, sanitizedBody, prov); err != nil {
+			return nil, huma.Error502BadGateway("publish to openviking failed")
 		}
-		mat, _, err := deps.Repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		matIn := store.UpsertMaterialInput{
 			ExternalKey:   "team:proposal:" + pr.ID,
 			Zone:          contracts.ZoneTeam,
 			VikingURI:     vikingURI,
-			Title:         pr.Title,
-			BodyText:      pr.BodyText,
+			Title:         sanitizedTitle,
+			BodyText:      sanitizedBody,
 			Provenance:    prov,
 			SourceVersion: pr.BlobSHA256[:min(12, len(pr.BlobSHA256))],
-			TOC:           harness.ExtractMarkdownTOC(pr.BodyText),
-		})
-		if err != nil {
-			return nil, huma.Error500InternalServerError("publish team material failed", err)
+			TOC:           harness.ExtractMarkdownTOC(sanitizedBody),
+		}
+		var mat *store.MaterialRecord
+		if rel, ok := deps.Repo.(store.ReliabilityRepository); ok {
+			res, cErr := rel.CommitSourceVersion(ctx, store.AtomicIngestInput{
+				TransitionKey: "team:proposal:" + pr.ID + ":" + pr.BlobSHA256,
+				Material:      matIn,
+				EventSpecID:   pr.SpecID,
+				EventSummary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
+				EventPayload:  map[string]any{"proposal_id": pr.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
+			})
+			if cErr != nil {
+				if errors.Is(cErr, store.ErrOwnershipConflict) {
+					return nil, huma.Error409Conflict("canonical URI ownership conflict")
+				}
+				return nil, huma.Error500InternalServerError("publish team material failed")
+			}
+			if res.Intent != nil {
+				_ = rel.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+			}
+			mat = res.Material
+		} else {
+			var uErr error
+			mat, _, uErr = deps.Repo.UpsertMaterial(ctx, matIn)
+			if uErr != nil {
+				return nil, huma.Error500InternalServerError("publish team material failed")
+			}
 		}
 
 		approved, err := deps.Repo.ApproveProposal(ctx, pr.ID, in.Body.ExpectedSHA256, pr.ReviewedBy, mat.ID)
@@ -571,14 +607,16 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 			}
 		}
 
-		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
-			Kind:     contracts.EventContextUpdated,
-			EntityID: mat.ID,
-			SpecID:   pr.SpecID,
-			Revision: mat.Revision,
-			Summary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, pr.Title),
-			Payload:  map[string]any{"material_id": mat.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
-		})
+		if _, ok := deps.Repo.(store.ReliabilityRepository); !ok {
+			_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+				Kind:     contracts.EventContextUpdated,
+				EntityID: mat.ID,
+				SpecID:   pr.SpecID,
+				Revision: mat.Revision,
+				Summary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, pr.Title),
+				Payload:  map[string]any{"material_id": mat.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
+			})
+		}
 		return &ProposalOutput{Body: *approved}, nil
 	})
 
@@ -737,9 +775,15 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 	}, func(ctx context.Context, in *SyncSourceInput) (*SyncSourceOutput, error) {
 		out := &SyncSourceOutput{}
 		if in.Body.RepublishOpenViking {
+			if deps.Scanner == nil {
+				return nil, huma.Error503ServiceUnavailable("secret scanner unavailable; republish rejected fail-closed")
+			}
+			if deps.OV == nil {
+				return nil, huma.Error503ServiceUnavailable("openviking publisher unavailable")
+			}
 			mats, err := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
 			if err != nil {
-				return nil, huma.Error500InternalServerError("list active materials failed", err)
+				return nil, huma.Error500InternalServerError("list active materials failed")
 			}
 			// Дедуплицируем по VikingURI (отдавая приоритет каноническому openspec/specs/ и самому свежему UpdatedAt),
 			// чтобы OpenViking никогда не получал последовательные перезаписи одного и того же URI.
@@ -756,22 +800,40 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 					byURI[m.VikingURI] = m
 				}
 			}
-			entries := make([]openviking.DirectoryEntry, 0, len(byURI))
-			for _, m := range byURI {
-				if deps.OV != nil {
-					if err := deps.OV.PutResource(ctx, m.VikingURI, m.Title, m.BodyText, m.Provenance); err != nil {
-						return nil, huma.Error502BadGateway("republish to openviking failed", err)
-					}
+			uris := make([]string, 0, len(byURI))
+			for uri := range byURI {
+				uris = append(uris, uri)
+			}
+			sort.Strings(uris)
+			// Fail-closed сканирование заголовков и тел всех материалов ДО отправки в OpenViking.
+			sanitizedTitles := make(map[string]string, len(uris))
+			sanitizedBodies := make(map[string]string, len(uris))
+			for _, uri := range uris {
+				m := byURI[uri]
+				cleanTitle, titleFindings := deps.Scanner.SanitizeForIngestion(m.Title)
+				if len(titleFindings) > 0 {
+					return nil, huma.Error422UnprocessableEntity("republish blocked: secret detected in material title")
+				}
+				cleanBody, bodyFindings := deps.Scanner.SanitizeForIngestion(m.BodyText)
+				if len(bodyFindings) > 0 {
+					return nil, huma.Error422UnprocessableEntity("republish blocked: secret detected in active material")
+				}
+				sanitizedTitles[uri] = cleanTitle
+				sanitizedBodies[uri] = cleanBody
+			}
+			entries := make([]openviking.DirectoryEntry, 0, len(uris))
+			for _, uri := range uris {
+				m := byURI[uri]
+				if err := deps.OV.PutResource(ctx, m.VikingURI, sanitizedTitles[uri], sanitizedBodies[uri], m.Provenance); err != nil {
+					return nil, huma.Error502BadGateway("republish to openviking failed")
 				}
 				entries = append(entries, openviking.DirectoryEntry{
-					URI: m.VikingURI, Title: m.Title, Zone: string(m.Zone), SourceVersion: m.SourceVersion,
+					URI: m.VikingURI, Title: sanitizedTitles[uri], Zone: string(m.Zone), SourceVersion: m.SourceVersion,
 				})
 				out.Body.Republished++
 			}
-			if deps.OV != nil {
-				_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
-				_ = openviking.PublishBuiltinSkills(ctx, deps.OV)
-			}
+			_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
+			_ = openviking.PublishBuiltinSkills(ctx, deps.OV)
 			return out, nil
 		}
 

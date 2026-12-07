@@ -43,6 +43,7 @@ type MemoryStore struct {
 	retentionBound   int64
 	snapshots        map[string]*memRecoverySnapshot
 	activePins       map[string]int64 // pinID -> cursor
+	pinRefCount      map[string]int   // snapshotID -> active handoff pin count
 	nextPinID        int64
 
 	// Командные задачи и браузерные сессии
@@ -74,6 +75,7 @@ func NewMemoryStore() *MemoryStore {
 		streamEpoch:           "e1",
 		snapshots:             make(map[string]*memRecoverySnapshot),
 		activePins:            make(map[string]int64),
+		pinRefCount:           make(map[string]int),
 		tasks:                 make(map[string]contracts.Task),
 		webSessions:           make(map[string]memWebSession),
 		actionPages:           make(map[string]ActionPage),
@@ -363,6 +365,9 @@ func (m *MemoryStore) UpsertSpec(_ context.Context, slug, title, materialID, sha
 			existing.SourceMaterialID = materialID
 		}
 		existing.CurrentSHA256 = sha256Hex
+		if existing.Status == contracts.SpecApproved && existing.ApprovedSHA256 != sha256Hex {
+			existing.Status = contracts.SpecDraft
+		}
 		existing.Revision++
 		existing.UpdatedAt = now
 		if mat, ok := m.materials[existing.SourceMaterialID]; ok {

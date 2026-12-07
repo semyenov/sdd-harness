@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -50,12 +51,27 @@ func ReconcilePendingPublications(
 			continue
 		}
 
-		// Fail-closed проверка на секреты перед удаленной публикацией.
+		if mat.Exposure == contracts.ExposureRevoked || mat.Zone == contracts.ZonePrivate {
+			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationSuperseded, "material revoked or private")
+			summary.Blocked++
+			continue
+		}
+
+		// Fail-closed проверка на секреты (заголовок и тело) перед удаленной публикацией.
 		if scanner == nil {
 			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "secret scanner unavailable")
 			summary.Blocked++
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("intent %s: secret scanner unavailable", intent.ID))
+			continue
+		}
+		sanitizedTitle, titleFindings := scanner.SanitizeForIngestion(mat.Title)
+		if len(titleFindings) > 0 {
+			reason := fmt.Sprintf("secret blocked in title during publication (%s)", titleFindings[0].RuleID)
+			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, reason)
+			summary.Blocked++
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, reason))
 			continue
 		}
 		sanitized, findings := scanner.SanitizeForIngestion(mat.BodyText)
@@ -75,7 +91,7 @@ func ReconcilePendingPublications(
 			continue
 		}
 
-		if err := ov.PutResource(ctx, intent.VikingURI, mat.Title, sanitized, mat.Provenance); err != nil {
+		if err := ov.PutResource(ctx, intent.VikingURI, sanitizedTitle, sanitized, mat.Provenance); err != nil {
 			sanitizedErr := sanitizePublicationError(err)
 			_ = rel.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, sanitizedErr)
 			summary.Degraded++
@@ -114,6 +130,7 @@ func ReconcileAuthoritativeProjections(
 	}
 	summary := &ReconcileSummary{}
 	var errs []error
+	entries := make([]openviking.DirectoryEntry, 0, len(owners))
 	for _, own := range owners {
 		summary.Attempted++
 		mat, err := repo.GetMaterial(ctx, own.MaterialID)
@@ -122,10 +139,21 @@ func ReconcileAuthoritativeProjections(
 			errs = append(errs, fmt.Errorf("uri %s: authoritative material unavailable", own.VikingURI))
 			continue
 		}
+		if mat.Exposure == contracts.ExposureRevoked || mat.Zone == contracts.ZonePrivate {
+			summary.Blocked++
+			continue
+		}
 		if scanner == nil {
 			summary.Blocked++
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("uri %s: secret scanner unavailable", own.VikingURI))
+			continue
+		}
+		sanitizedTitle, titleFindings := scanner.SanitizeForIngestion(mat.Title)
+		if len(titleFindings) > 0 {
+			summary.Blocked++
+			summary.Degraded++
+			errs = append(errs, fmt.Errorf("uri %s: secret blocked in title (%s)", own.VikingURI, titleFindings[0].RuleID))
 			continue
 		}
 		sanitized, findings := scanner.SanitizeForIngestion(mat.BodyText)
@@ -140,12 +168,20 @@ func ReconcileAuthoritativeProjections(
 			errs = append(errs, fmt.Errorf("uri %s: openviking publisher unavailable", own.VikingURI))
 			continue
 		}
-		if err := ov.PutResource(ctx, own.VikingURI, mat.Title, sanitized, mat.Provenance); err != nil {
+		if err := ov.PutResource(ctx, own.VikingURI, sanitizedTitle, sanitized, mat.Provenance); err != nil {
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("uri %s: %s", own.VikingURI, sanitizePublicationError(err)))
 			continue
 		}
+		entries = append(entries, openviking.DirectoryEntry{
+			URI: own.VikingURI, Title: sanitizedTitle, Zone: string(mat.Zone), SourceVersion: mat.SourceVersion,
+		})
 		summary.Confirmed++
+	}
+	if ov != nil && len(errs) == 0 && len(entries) > 0 {
+		if err := openviking.PublishDirectoryOverviews(ctx, ov, entries); err != nil {
+			errs = append(errs, fmt.Errorf("publish directory overviews: %s", sanitizePublicationError(err)))
+		}
 	}
 	return summary, errors.Join(errs...)
 }

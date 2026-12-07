@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -23,7 +24,7 @@ type memRecoverySnapshot struct {
 	Cursor         int64
 	Boundary       int64
 	LeaseTokenHash string
-	PageSecret     string
+	PageSecretHash string
 	ExpiresAt      time.Time
 	MaxExpiresAt   time.Time
 	Released       bool
@@ -51,12 +52,12 @@ func randomSecretHex(nBytes int) string {
 	return hex.EncodeToString(b)
 }
 
-func makePageToken(snapshotID, secret string, offset int) string {
-	mac := HashBytes([]byte(snapshotID + "|" + secret + "|" + strconv.Itoa(offset)))
+func makePageToken(snapshotID, leaseToken, pageSecretHash string, offset int) string {
+	mac := HashBytes([]byte(snapshotID + "|" + leaseToken + "|" + pageSecretHash + "|" + strconv.Itoa(offset)))
 	return fmt.Sprintf("p%d.%s", offset, mac[:32])
 }
 
-func parsePageToken(snapshotID, secret, token string) (int, bool) {
+func parsePageToken(snapshotID, leaseToken, pageSecretHash, token string) (int, bool) {
 	if !strings.HasPrefix(token, "p") {
 		return 0, false
 	}
@@ -68,7 +69,8 @@ func parsePageToken(snapshotID, secret, token string) (int, bool) {
 	if err != nil || offset < 0 {
 		return 0, false
 	}
-	if makePageToken(snapshotID, secret, offset) != token {
+	expected := makePageToken(snapshotID, leaseToken, pageSecretHash, offset)
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(token)) != 1 {
 		return 0, false
 	}
 	return offset, true
@@ -277,14 +279,22 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 			evKind = contracts.EventContextUpdated
 		}
 	}
+	evPayload := make(map[string]any, len(in.EventPayload)+1)
+	for k, v := range in.EventPayload {
+		evPayload[k] = v
+	}
+	if _, exists := evPayload["material_id"]; !exists {
+		evPayload["material_id"] = mat.ID
+	}
 	m.nextSeq++
 	ev := contracts.Event{
 		Seq:       m.nextSeq,
 		Kind:      evKind,
 		EntityID:  mat.ID,
+		SpecID:    in.EventSpecID,
 		Revision:  mat.Revision,
 		Summary:   in.EventSummary,
-		Payload:   in.EventPayload,
+		Payload:   evPayload,
 		CreatedAt: now,
 	}
 	if specPtr != nil {
@@ -575,7 +585,7 @@ func (m *MemoryStore) minProtectedCursorLocked(now time.Time) (int64, bool) {
 			continue
 		}
 		activeLease := !snap.Released && now.Before(snap.ExpiresAt)
-		if activeLease || snap.HandoffPinned {
+		if activeLease || (snap.HandoffPinned && now.Before(snap.MaxExpiresAt)) {
 			if !has || snap.Cursor < minCur {
 				minCur = snap.Cursor
 				has = true
@@ -657,7 +667,7 @@ func (m *MemoryStore) CreateRecoverySnapshot(_ context.Context, actorID, scope s
 	}
 	snapID := "s-" + uuid.NewString()
 	leaseToken := randomSecretHex(24)
-	pageSecret := randomSecretHex(24)
+	pageSecretHash := HashToken(randomSecretHex(24))
 
 	var items []RecoveryItem
 	matKeys := make([]string, 0, len(m.materials))
@@ -727,7 +737,7 @@ func (m *MemoryStore) CreateRecoverySnapshot(_ context.Context, actorID, scope s
 		Cursor:         m.nextSeq,
 		Boundary:       m.retentionBound,
 		LeaseTokenHash: HashToken(leaseToken),
-		PageSecret:     pageSecret,
+		PageSecretHash: pageSecretHash,
 		ExpiresAt:      now.Add(leaseTTL),
 		MaxExpiresAt:   now.Add(maxLeaseTTL),
 		Items:          items,
@@ -742,7 +752,7 @@ func (m *MemoryStore) CreateRecoverySnapshot(_ context.Context, actorID, scope s
 		Boundary:     snap.Boundary,
 		ExpiresAt:    snap.ExpiresAt,
 		MaxExpiresAt: snap.MaxExpiresAt,
-		PageToken:    makePageToken(snapID, pageSecret, 0),
+		PageToken:    makePageToken(snapID, leaseToken, pageSecretHash, 0),
 	}, nil
 }
 
@@ -752,7 +762,7 @@ func (m *MemoryStore) validateLeaseLocked(actorID, snapshotID, leaseToken string
 		return nil, ErrForbiddenScope
 	}
 	snap, ok := m.snapshots[snapshotID]
-	if !ok || snap.ActorID != actorID || snap.LeaseTokenHash != HashToken(leaseToken) {
+	if !ok || snap.ActorID != actorID || subtle.ConstantTimeCompare([]byte(snap.LeaseTokenHash), []byte(HashToken(leaseToken))) != 1 {
 		return nil, ErrInvalidRecovery
 	}
 	if snap.Epoch != m.streamEpoch {
@@ -775,7 +785,7 @@ func (m *MemoryStore) GetRecoveryPage(_ context.Context, actorID, snapshotID, le
 	if pageSize <= 0 {
 		pageSize = 50
 	}
-	offset, ok := parsePageToken(snap.SnapshotID, snap.PageSecret, pageToken)
+	offset, ok := parsePageToken(snap.SnapshotID, leaseToken, snap.PageSecretHash, pageToken)
 	if !ok || (offset > 0 && offset >= len(snap.Items)) {
 		return nil, ErrInvalidRecovery
 	}
@@ -784,7 +794,7 @@ func (m *MemoryStore) GetRecoveryPage(_ context.Context, actorID, snapshotID, le
 	copy(pageItems, snap.Items[offset:end])
 	var nextTok *string
 	if end < len(snap.Items) {
-		tok := makePageToken(snap.SnapshotID, snap.PageSecret, end)
+		tok := makePageToken(snap.SnapshotID, leaseToken, snap.PageSecretHash, end)
 		nextTok = &tok
 	}
 	return &RecoveryPage{
@@ -862,10 +872,28 @@ func (m *MemoryStore) ValidateRecoveryHandoff(_ context.Context, actorID, snapsh
 	m.nextPinID++
 	pinID := fmt.Sprintf("pin-%d", m.nextPinID)
 	m.activePins[pinID] = cursor
+	snap.HandoffPinned = true
+	if m.pinRefCount == nil {
+		m.pinRefCount = make(map[string]int)
+	}
+	m.pinRefCount[snapshotID]++
+	released := false
 	releasePin := func() {
 		m.mu.Lock()
+		defer m.mu.Unlock()
+		if released {
+			return
+		}
+		released = true
 		delete(m.activePins, pinID)
-		m.mu.Unlock()
+		if m.pinRefCount[snapshotID] > 1 {
+			m.pinRefCount[snapshotID]--
+		} else {
+			delete(m.pinRefCount, snapshotID)
+			if s, ok := m.snapshots[snapshotID]; ok {
+				s.HandoffPinned = false
+			}
+		}
 	}
 	return st, releasePin, nil
 }

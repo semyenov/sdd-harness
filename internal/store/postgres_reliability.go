@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -361,12 +363,20 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 			evKind = contracts.EventContextUpdated
 		}
 	}
+	evPayload := make(map[string]any, len(in.EventPayload)+1)
+	for k, v := range in.EventPayload {
+		evPayload[k] = v
+	}
+	if _, exists := evPayload["material_id"]; !exists {
+		evPayload["material_id"] = matID
+	}
 	evInput := contracts.Event{
 		Kind:     evKind,
 		EntityID: matID,
+		SpecID:   in.EventSpecID,
 		Revision: matRev,
 		Summary:  in.EventSummary,
-		Payload:  in.EventPayload,
+		Payload:  evPayload,
 	}
 	if specPtr != nil {
 		evInput.SpecID = specPtr.ID
@@ -816,7 +826,7 @@ func (s *PGStore) PruneEvents(ctx context.Context, upToCursor int64) (StreamStat
 	var minLeaseCursor *int64
 	if err := tx.QueryRow(ctx, `
 		SELECT MIN(cursor) FROM recovery_leases
-		WHERE epoch = $1 AND ((NOT released AND expires_at > $2) OR handoff_pinned)
+		WHERE epoch = $1 AND ((NOT released AND expires_at > $2) OR (handoff_pinned AND max_expires_at > $2))
 	`, st.Epoch, now).Scan(&minLeaseCursor); err != nil {
 		return st, err
 	}
@@ -906,7 +916,7 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 	}
 	snapID := "s-" + uuid.NewString()
 	leaseToken := randomSecretHex(24)
-	pageSecret := randomSecretHex(24)
+	pageSecretHash := HashToken(randomSecretHex(24))
 	expAt := now.Add(leaseTTL)
 	maxExpAt := now.Add(maxLeaseTTL)
 
@@ -919,7 +929,7 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO recovery_leases (snapshot_id, actor_id, scope, lease_token_hash, page_secret_hash, cursor, epoch, expires_at, max_expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-	`, snapID, actorID, scope, HashToken(leaseToken), pageSecret, st.HighWatermark, st.Epoch, expAt, maxExpAt); err != nil {
+	`, snapID, actorID, scope, HashToken(leaseToken), pageSecretHash, st.HighWatermark, st.Epoch, expAt, maxExpAt); err != nil {
 		return nil, err
 	}
 
@@ -1018,20 +1028,20 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 		Boundary:     st.RetentionBoundary,
 		ExpiresAt:    expAt,
 		MaxExpiresAt: maxExpAt,
-		PageToken:    makePageToken(snapID, pageSecret, 0),
+		PageToken:    makePageToken(snapID, leaseToken, pageSecretHash, 0),
 	}, nil
 }
 
 type pgLeaseRow struct {
-	ActorID      string
-	Scope        string
-	TokenHash    string
-	PageSecret   string
-	Cursor       int64
-	Epoch        string
-	ExpiresAt    time.Time
-	MaxExpiresAt time.Time
-	Released     bool
+	ActorID        string
+	Scope          string
+	TokenHash      string
+	PageSecretHash string
+	Cursor         int64
+	Epoch          string
+	ExpiresAt      time.Time
+	MaxExpiresAt   time.Time
+	Released       bool
 }
 
 func (s *PGStore) loadValidLease(ctx context.Context, q interface {
@@ -1045,8 +1055,8 @@ func (s *PGStore) loadValidLease(ctx context.Context, q interface {
 	err := q.QueryRow(ctx, `
 		SELECT actor_id, scope, lease_token_hash, page_secret_hash, cursor, epoch, expires_at, max_expires_at, released
 		FROM recovery_leases WHERE snapshot_id = $1
-	`, snapshotID).Scan(&row.ActorID, &row.Scope, &row.TokenHash, &row.PageSecret, &row.Cursor, &row.Epoch, &row.ExpiresAt, &row.MaxExpiresAt, &row.Released)
-	if err != nil || row.ActorID != actorID || row.TokenHash != HashToken(leaseToken) {
+	`, snapshotID).Scan(&row.ActorID, &row.Scope, &row.TokenHash, &row.PageSecretHash, &row.Cursor, &row.Epoch, &row.ExpiresAt, &row.MaxExpiresAt, &row.Released)
+	if err != nil || row.ActorID != actorID || subtle.ConstantTimeCompare([]byte(row.TokenHash), []byte(HashToken(leaseToken))) != 1 {
 		return nil, ErrInvalidRecovery
 	}
 	if row.Epoch != currentEpoch {
@@ -1070,7 +1080,7 @@ func (s *PGStore) GetRecoveryPage(ctx context.Context, actorID, snapshotID, leas
 	if pageSize <= 0 {
 		pageSize = 50
 	}
-	offset, ok := parsePageToken(snapshotID, lease.PageSecret, pageToken)
+	offset, ok := parsePageToken(snapshotID, leaseToken, lease.PageSecretHash, pageToken)
 	if !ok {
 		return nil, ErrInvalidRecovery
 	}
@@ -1111,7 +1121,7 @@ func (s *PGStore) GetRecoveryPage(ctx context.Context, actorID, snapshotID, leas
 
 	var nextTok *string
 	if offset+len(items) < total {
-		tok := makePageToken(snapshotID, lease.PageSecret, offset+len(items))
+		tok := makePageToken(snapshotID, leaseToken, lease.PageSecretHash, offset+len(items))
 		nextTok = &tok
 	}
 	return &RecoveryPage{
@@ -1183,6 +1193,9 @@ func (s *PGStore) ReleaseRecoveryLease(ctx context.Context, actorID, snapshotID,
 }
 
 func (s *PGStore) ValidateRecoveryHandoff(ctx context.Context, actorID, snapshotID, leaseToken, epoch string, cursor int64) (StreamState, func(), error) {
+	s.handoffMu.Lock()
+	defer s.handoffMu.Unlock()
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StreamState{}, nil, err
@@ -1205,23 +1218,53 @@ func (s *PGStore) ValidateRecoveryHandoff(ctx context.Context, actorID, snapshot
 		return st, nil, ErrReplayGap
 	}
 
+	if _, err := tx.Exec(ctx, `UPDATE recovery_leases SET handoff_pinned = TRUE WHERE snapshot_id = $1`, snapshotID); err != nil {
+		return st, nil, err
+	}
+
 	s.pinMu.Lock()
 	s.nextPinID++
 	pinID := fmt.Sprintf("pin-%d", s.nextPinID)
 	s.activePins[pinID] = cursor
+	if s.pinRefCount == nil {
+		s.pinRefCount = make(map[string]int)
+	}
+	s.pinRefCount[snapshotID]++
 	s.pinMu.Unlock()
 
 	if err := tx.Commit(ctx); err != nil {
 		s.pinMu.Lock()
 		delete(s.activePins, pinID)
+		if s.pinRefCount[snapshotID] > 1 {
+			s.pinRefCount[snapshotID]--
+		} else {
+			delete(s.pinRefCount, snapshotID)
+		}
 		s.pinMu.Unlock()
 		return st, nil, err
 	}
 
+	var releaseOnce sync.Once
 	releasePin := func() {
-		s.pinMu.Lock()
-		delete(s.activePins, pinID)
-		s.pinMu.Unlock()
+		releaseOnce.Do(func() {
+			s.handoffMu.Lock()
+			defer s.handoffMu.Unlock()
+			s.pinMu.Lock()
+			delete(s.activePins, pinID)
+			clearDB := false
+			if s.pinRefCount[snapshotID] > 1 {
+				s.pinRefCount[snapshotID]--
+			} else {
+				delete(s.pinRefCount, snapshotID)
+				clearDB = true
+			}
+			s.pinMu.Unlock()
+			if clearDB {
+				unpinCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _ = s.pool.Exec(unpinCtx, `UPDATE recovery_leases SET handoff_pinned = FALSE WHERE snapshot_id = $1`, snapshotID)
+			}
+		})
 	}
 	return st, releasePin, nil
 }

@@ -23,14 +23,21 @@ type PGStore struct {
 	q              *dbgen.Queries
 	nowFn          func() time.Time
 	pinMu          sync.Mutex
+	handoffMu      sync.Mutex
 	activePins     map[string]int64
+	pinRefCount    map[string]int
 	nextPinID      int64
 	beforeCommitFn func(ctx context.Context) error // тестовый хук для паузы и инъекции сбоев
 }
 
 // NewPGStore оборачивает инициализированный pgxpool.Pool.
 func NewPGStore(pool *pgxpool.Pool) *PGStore {
-	return &PGStore{pool: pool, q: dbgen.New(pool), activePins: make(map[string]int64)}
+	return &PGStore{
+		pool:        pool,
+		q:           dbgen.New(pool),
+		activePins:  make(map[string]int64),
+		pinRefCount: make(map[string]int),
+	}
 }
 
 // Pool предоставляет базовый pgxpool для подключения воркеров River.

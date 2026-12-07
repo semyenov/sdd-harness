@@ -81,6 +81,7 @@ type AtomicIngestInput struct {
 	SpecSlug      string // опционально: если не пусто, атомарно обновляет таблицу specs
 	SpecTitle     string
 	EventKind     contracts.EventKind
+	EventSpecID   string
 	EventSummary  string
 	EventPayload  map[string]any
 }

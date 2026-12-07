@@ -85,8 +85,6 @@ Harness SHALL разделяться на долгоживущий демон (`
 - **WHEN** выполняется `Stop`
 - **THEN** `harnessd` записывает `.context/admission.json` с привязкой `(spec_id, spec_sha256=S1, commit_sha=C1, checks_passed=true)` и отправляет admission в `control-plane`
 
-## ADDED Requirements
-
 ### Requirement: Надежная локальная очередь редактированного аудита
 Демон SHALL сохранять каждое редактированное событие аудита со стабильными идентификаторами продюсера и события на надежном локальном томе состояния до того, как сообщить об успешном аудите, и удерживать его до получения полного совпадающего подтверждения `audit.v1`, идентифицирующего продюсера, пакет и каждый ID события и хеш полезной нагрузки. Он MUST сохранять пакет при общем HTTP-успехе, несовместимых, неполных, поврежденных или несовпадающих подтверждениях и повторять попытку при неизвестном исходе без тихой потери данных. Очередь (spool) SHALL иметь ограниченный доступ и MUST NOT содержать исходные промпты, учетные данные, PII или содержимое файлов.
 
@@ -156,10 +154,6 @@ Harness SHALL разделяться на долгоживущий демон (`
 - **WHEN** демон обрабатывает воспроизведение
 - **THEN** он обрабатывает события по порядку, не рассматривая один лишь числовой пропуск как потерю истории
 
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Живая проверка доступности сокета при автозапуске локального harnessd
 При подготовке локального окружения агента с включенным автозапуском `ctx` MUST проверять доступность Unix-сокета подключением (`net.DialTimeout`), а не только наличием файла, чтобы битый сокет после падения демона инициировал перезапуск `harnessd` до срабатывания хуков.
 
@@ -192,10 +186,6 @@ Harness SHALL разделяться на долгоживущий демон (`
 - **WHEN** `WriteWorktreeMCP` выполняется для `pigo` с пустыми `cpToken` и `ovAPIKey` для тех же URL
 - **THEN** оба заголовка `Authorization` и `X-API-Key` сохраняются в `.pi-go/config.json`
 
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Детерминированный SDD-контракт ведения и обязательный вывод данных на SessionStart и BeforeTurn
 `harnessd` MUST формировать и инжектировать в модель ограниченный по размеру (<= 1800 байт) блок состояния и инструкций маршрута на `SessionStart` и на `BeforeTurn` при первом ходе сессии или при любом изменении фазы, закрепленной спецификации или активного набора изменений. Блок SHALL содержать worktree, ветку/чистоту Git, фазу SDD, статус закрепленной спецификации, активные изменения OpenSpec, число материалов в `.context/materials/`, рекомендуемый следующий шаг и явное требование выводить пользователю наблюдаемый статус и фактические результаты проверок.
 
@@ -225,10 +215,6 @@ Harness SHALL разделяться на долгоживущий демон (`
 - **WHEN** вызывается `WriteWorktreeHooks(workDir, "pigo", hookBin, sockPath)`
 - **THEN** `.pi-go/config.json` содержит запись хука `before_turn` с вызовом `harness-hook --agent=pigo --event=before_turn` наряду с `before_tool`, `after_tool` и `turn_complete`
 
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: FIFO-корреляция параллельных pre-action маркеров без tool_call_id
 `Engine` MUST хранить очередь ожидающих `action_id` по ключу `(session_id, tool_name)`, чтобы несколько параллельных вызовов одного инструмента без `tool_call_id` (например, в `pi-go`) не перезаписывали друг друга и полностью закрывали все маркеры при поступлении соответствующих `post_tool` событий.
 
@@ -245,10 +231,6 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **WHEN** оператор выполняет `ctx audit reconcile --session <id> --reason "verified" --state-dir <dir>`
 - **THEN** в буфер записывается событие `audit.reconcile`, маркер удаляется и запущенный `AuditSpool.CheckGateBlocked(<id>)` снимает блокировку
 
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Приоритет ближайшего .context/session.json для вложенных worktree
 При разрешении SDD-сессии `Engine` MUST выбирать ближайший каталог с `.context/session.json` вверх от рабочего каталога (а для `PreToolUse`/`PostToolUse` -- от целевого пути внутри границ `cwd`), чтобы вложенный worktree `.worktrees/<name>` никогда не перехватывался сессией родительского репозитория и корректно применял правила своей фазы.
 
@@ -261,10 +243,6 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **GIVEN** в `.worktrees/feat-demo` существует `.context/session.json` с `phase="spec"`
 - **WHEN** агент с `CWD=<repo>` вызывает `write_file` для `<repo>/.worktrees/feat-demo/internal/app.go`
 - **THEN** `Engine` разрешает сессию `.worktrees/feat-demo` и возвращает `DecisionDeny` по правилу фазы `spec`
-
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
 
 ### Requirement: Обнаружение локального изменения активной спецификации в фазе implement
 В фазе `implement`, когда сессия закреплена за локальным изменением OpenSpec (`SpecID == ""`, непустые `SpecSlug` и `SpecSHA256`), `harnessd` MUST сравнивать актуальный SHA-256 файлов `openspec/changes/<slug>/specs/*/spec.md` с закрепленным `SpecSHA256`. При расхождении или ошибке валидации локальной спецификации `BeforeTurn` SHALL внедрять предупреждение `LOCAL SPEC CHANGED` с инструкцией переутвердить и переприкрепить спецификацию через `ctx spec repin`, а `Stop` MUST блокировать выпуск `admission` со статусом `local_spec_changed_blocks_admission`.
@@ -308,10 +286,6 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **WHEN** срабатывает `SessionStart` в корневом репозитории
 - **THEN** `InjectContext` в пределах `<= 1800` байт содержит сводку по связанному worktree `feat/demo`, изменению `demo` и прогрессу задач `1/3`
 
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Детерминированная маршрутизация микрофайла шага навыка sdd-harness
 `harnessd` SHALL детерминированно определять текущий микрофайл шага навыка `sdd-harness` (`step-01-brief-and-route.md`, `step-02-spec.md`, `step-03-implement.md`, `step-04-review.md`) по фазе SDD, числу активных изменений, числу открытых задач `tasks.md` и состоянию `LOCAL SPEC CHANGED`, и включать его в `buildGuidanceBlock` (`Skill step: <file>`, в пределах `<= 1800` байт) и в компактный якорь повторного `BeforeTurn` (`step=<file>`).
 
@@ -330,10 +304,6 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **WHEN** поступает следующий `BeforeTurn` без смены состояния
 - **THEN** компактный однострочный якорь содержит `step=<file>`
 
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Исключение оркестрационных вызовов subagent из fail-closed маркеров и восстановление корреляции после рестарта
 `Engine` MUST NOT создавать crash-блокирующий `PendingActionMarker` для чистых оркестрационных инструментов (`subagent`, `invoke_subagent`), сохраняя при этом оценку `PolicyEngine` и надежную запись `AuditEvent` в `AuditSpool`. Для контролируемых инструментов `PendingActionMarker` SHALL сохранять `tool_call_id`, а при поступлении `PostToolUse` после перезапуска `harnessd` (когда in-memory карта очищена) `Engine` и `AuditSpool` SHALL восстанавливать совпадение маркера с диска (по `tool_call_id` или FIFO по `tool_name`), надежно записывать `PostToolUse`, удалять маркер и снимать стартовую блокировку сессии, если для нее не осталось неразрешенных маркеров и не было сбоя записи пост-аудита.
 
@@ -346,10 +316,6 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **GIVEN** `PreToolUse` для `run_command` с `tool_call_id="call-42"` записал маркер на диск, после чего `AuditSpool` и `Engine` были перезапущены
 - **WHEN** до `PostToolUse` приходит новый `PreToolUse`, он отклоняется fail-closed; затем приходит `PostToolUse` для `run_command` с `tool_call_id="call-42"`
 - **THEN** `AuditSpool` надежно сохраняет пост-аудит, удаляет маркер `call-42` с диска и автоматически снимает стартовую блокировку сессии
-
-# Возможность: remote-sdd-harness
-
-## ADDED Requirements
 
 ### Requirement: Запрет интерактивных TTY-команд `ctx` для агентов и корректное обновление очищенной сессии
 `PolicyEngine` MUST отклонять shell-вызовы агента для интерактивных TTY-команд (`ctx tui`, `ctx go`, `ctx chat`, `ctx start ... --open`). `isOrchestrationTool` SHALL исключать интерактивные UI/оркестрационные инструменты (`ask_question`, `update_steps`, `manage_task`) из создания crash-маркеров, сохраняя их запись в аудит. `refreshSessionFromDisk` MUST очищать `SpecSlug`, `SpecID`, `SpecSHA256` и `PinnedSpecPath` в памяти `Engine`, когда они очищены в `.context/session.json` на диске.
@@ -364,10 +330,6 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **WHEN** на диске `.context/session.json` обновляется с `phase="spec"` и пустым `spec_slug=""`
 - **THEN** следующий `BeforeTurn` отражает `phase=spec` и `spec=none` без упоминания `demo`
 
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Policy Blocking of Simplified Human Governance and UI Shortcuts
 `harnessd` `PolicyEngine` SHALL block agents from invoking the simplified human governance commands (`ctx approve`, `ctx reject`) and human interactive shortcuts (`ctx web`, `ctx start ... -o`).
 
@@ -379,20 +341,12 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **WHEN** an agent invokes a shell tool with `ctx web` or `ctx start feat-x -o`
 - **THEN** `PolicyEngine` SHALL deny the tool call and direct the agent to use `ctx agent ...`
 
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Codex CLI Native PascalCase hookEventName in Hook Responses
 The Codex CLI hook adapter (`internal/adapters/codex`) SHALL emit native Codex PascalCase `hookEventName` values (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`) inside `hookSpecificOutput` JSON responses rather than internal snake_case `hookwire` event identifiers.
 
 #### Scenario: Codex SessionStart and UserPromptSubmit context injection
 - **WHEN** `codex.FormatResponse` formats an `allow` verdict with `InjectContext` for `EventSessionStart` or `EventBeforeTurn`
 - **THEN** stdout SHALL be valid JSON with `hookSpecificOutput.hookEventName` equal to `"SessionStart"` or `"UserPromptSubmit"` respectively and `hookSpecificOutput.additionalContext` set to `InjectContext`
-
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
 
 ### Requirement: Lightweight Control-Plane Check on Every BeforeTurn with On-Demand Agent Material Pull
 `harnessd` SHALL NOT auto-materialize `.context/materials/` via `/api/v1/context/pack` on `SessionStart` or `BeforeTurn`; instead, `BeforeTurn` SHALL perform a lightweight, fast check against `control-plane` metadata (`specs` and `approved proposals`), remaining silent when nothing changed and injecting a concise delta notice only when new or updated specs or approved decisions appear.
@@ -420,10 +374,6 @@ Local worktree state (`session.json`, `admission.json`, and explicit materialize
 - **WHEN** a worktree still contains `.context/session.json` and has no `.ctx/session.json`
 - **THEN** `harnessd` and `ctxclient.LoadSessionBinding` SHALL read the legacy `.context/session.json` without failing
 
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Policy Blocking of ctx unlock for AI Agents
 `harnessd` `PolicyEngine` SHALL deny shell tool calls invoking `ctx unlock` so agents cannot self-reconcile fail-closed audit markers.
 
@@ -431,20 +381,12 @@ Local worktree state (`session.json`, `admission.json`, and explicit materialize
 - **WHEN** an agent invokes a shell tool with `ctx unlock` or `ctx unlock -y`
 - **THEN** `PolicyEngine` SHALL deny the call as a manual operator governance action
 
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Non-Bypassing Unlock Draft Note in AuditSpool
 `AuditSpool` SHALL persist optional agent-drafted unlock notes bound to the current unresolved marker IDs and clear them automatically upon operator reconciliation, without weakening fail-closed marker enforcement.
 
 #### Scenario: Saving an unlock note keeps session blocked until operator reconciles
 - **WHEN** `AuditSpool.SaveUnlockNote` stores a draft explanation for active markers
 - **THEN** `AuditSpool.UnresolvedMarkers` SHALL still report the markers and fail-closed blocking SHALL remain active until `ReconcileAuditGap` is invoked by the operator
-
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
 
 ### Requirement: Unconditional Availability of Pure ctx agent Commands Without Confirmation
 `harnessd` SHALL allow single, unchained `ctx agent ...` shell commands across all SDD phases (`spec`, `implement`, `review`) and even when a session has an unresolved audit marker (without creating new crash markers, while still recording audit events), while strictly rejecting chained or redirected shell commands attempting to smuggle non-agent operations.
@@ -457,10 +399,6 @@ Local worktree state (`session.json`, `admission.json`, and explicit materialize
 - **WHEN** an agent invokes `ctx agent brief && rm -rf /` or `ctx agent brief && git commit -m hack` in `phase=spec`
 - **THEN** `isPureCtxAgentCommand` SHALL return false and `PolicyEngine` SHALL enforce all phase and destructive command blocks
 
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Доставка уведомлений об ответах страниц действий и решений в BeforeTurn через SSE
 When `harnessd` receives `action_page.responded` or `workflow.decision_recorded` from the `control-plane` `recovery.v1` SSE stream, `harnessd` SHALL queue a bounded metadata-only notice on active sessions without overwriting unread `PendingDelta` context updates and inject that notice on the next `BeforeTurn` hook invocation.
 
@@ -469,10 +407,6 @@ When `harnessd` receives `action_page.responded` or `workflow.decision_recorded`
 - **WHEN** через SSE поступает событие `action_page.responded` для страницы `<id>` и затем вызывается `BeforeTurn`
 - **THEN** `BeforeTurn` возвращает в `InjectContext` и исходное обновление контекста, и уведомление об ответе по странице `<id>` с подсказкой `ctx agent page get --id <id>`, после чего очищает очередь уведомлений.
 
-# Capability: remote-sdd-harness
-
-## ADDED Requirements
-
 ### Requirement: Адресная доставка почтовых уведомлений SSE в `harnessd` без пробуждения от обычных реплик
 When `harnessd` receives `task_message.posted` or `action_page.responded` events from the `recovery.v1` SSE stream, it SHALL route `BeforeTurn` notices only to local sessions whose `ActorID` matches the event's addressed actor(s) (falling back to broadcast only when no actor targeting metadata is present), and SHALL NOT inject wakeup notices for plain `reply` messages to unrelated agents.
 
@@ -480,3 +414,32 @@ When `harnessd` receives `task_message.posted` or `action_page.responded` events
 - **GIVEN** в `harnessd` зарегистрированы две локальные сессии: `dev-1` и `dev-2`
 - **WHEN** приходит событие `task_message.posted` с `kind=question` для `recipient_actor_id=dev-1`, затем событие `task_message.posted` с `kind=reply` от `dev-1` для `dev-2`, и затем `action_page.responded` по странице, созданной `dev-1`
 - **THEN** `dev-1` получает уведомление о вопросе и об ответе на свою страницу, `dev-2` не получает чужие уведомления и не получает пробуждающее уведомление от обычной `reply`, а сами уведомления содержат только метаданные без сырого текста переписки.
+
+### Requirement: Harnessd MUST Auto-Resolve Single Active Nested Worktree Across Lifecycle Hooks
+Когда агент работает из корневого репозитория в холостом состоянии (`phase=spec`, `spec_slug=""`) и в `.worktrees/` присутствует ровно один worktree с файлом сессии `.ctx/session.json` (или `.context/session.json`), находящийся в активной фазе `implement` или `review` с привязанной спецификацией, `harnessd` MUST автоматически резолвить `SessionStart`, `BeforeTurn` и `Stop` на этот worktree (при `phase=spec` корень продолжает показывать сводку `Linked worktrees/tasks`).
+
+#### Scenario: Single active nested worktree is resolved on BeforeTurn and Stop
+- **GIVEN** корневой репозиторий находится в `phase=spec` без спецификации, а в `.worktrees/feat-demo/` существует единственный активный worktree в `phase=implement` с утвержденной спецификацией
+- **WHEN** `harnessd` обрабатывает `SessionStart`, `BeforeTurn` или `Stop` с `CWD`, равным корню репозитория
+- **THEN** движок использует сессию `.worktrees/feat-demo/` (выводит ее фазу, спецификацию и запускает ее проверки на `Stop`)
+
+#### Scenario: Multiple active nested worktrees remain ambiguous and do not hijack root
+- **GIVEN** в `.worktrees/` присутствуют два активных worktree с файлами сессий
+- **WHEN** `harnessd` обрабатывает `BeforeTurn` с `CWD`, равным корню репозитория
+- **THEN** движок оставляет корневую сессию без самовольного переключения на случайный worktree
+
+### Requirement: Harnessd MUST Resolve Real ActorID From Control Plane
+При запуске `harnessd` с заданными `ControlPlaneURL` и `Token` (и отсутствующим либо дефолтным `ActorID` равным `"agent-host"`) демон MUST запрашивать реальный `actor_id` через `GET /api/v1/me` и подставлять его вместо placeholder-значений (`dev`, `agent-host`, `unknown`), чтобы целевые SSE-уведомления доставлялись в `BeforeTurn`.
+
+#### Scenario: SSE notice reaches session with resolved real actor ID
+- **GIVEN** `control-plane` возвращает `actor.id = "dev-1"` на `GET /api/v1/me`, а локальный `.ctx/session.json` содержит placeholder `actor_id = "dev"`
+- **WHEN** `harnessd` получает целевое SSE-уведомление для `dev-1`
+- **THEN** `BroadcastNoticeForActors` доставляет уведомление в `PendingNotices` активной сессии
+
+### Requirement: OpenSpec Archive MUST Perform Structural Delta Merge Into Baseline Specs
+Функция `ArchiveChange` (`mergeDeltaIntoBaseline`) MUST выполнять структурное слияние секций `## ADDED Requirements`, `## MODIFIED Requirements` и `## REMOVED Requirements` по имени блока `### Requirement: <name>` в единую секцию `## Requirements` базового файла `openspec/specs/<cap>/spec.md`, не оставляя сырых delta-заголовков и дубликатов.
+
+#### Scenario: MODIFIED replaces and REMOVED deletes existing baseline requirement
+- **GIVEN** базовая спецификация `openspec/specs/demo/spec.md` содержит `### Requirement: Alpha` и `### Requirement: Beta`
+- **WHEN** архивируется изменение с `## MODIFIED Requirements` для `Alpha`, `## REMOVED Requirements` для `Beta` и `## ADDED Requirements` для `Gamma`
+- **THEN** итоговый `openspec/specs/demo/spec.md` содержит ровно одну секцию `## Requirements` с обновленным `Alpha` и новым `Gamma`, без `Beta` и без заголовков `## ADDED/MODIFIED/REMOVED Requirements`
