@@ -118,7 +118,62 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	}
 	switch ev.Kind {
 	case contracts.EventActionPageResponded:
-		d.engine.BroadcastNotice(ev.Seq, formatActionPageNotice(ev))
+		createdBy, _ := ev.Payload["created_by"].(string)
+		createdBy = strings.TrimSpace(createdBy)
+		recipient, _ := ev.Payload["recipient_actor_id"].(string)
+		recipient = strings.TrimSpace(recipient)
+		if createdBy == "" && recipient == "" {
+			d.engine.BroadcastNotice(ev.Seq, formatActionPageNotice(ev))
+			return nil
+		}
+		responder, _ := ev.Payload["actor_id"].(string)
+		responder = strings.TrimSpace(responder)
+		var targets []string
+		// Всегда уведомляем создателя страницы (в т.ч. когда сам разработчик ответил в браузере на запрос своего агента).
+		if createdBy != "" {
+			targets = append(targets, createdBy)
+		}
+		// Адресата уведомляем только если ответил кто-то другой (например admin) и он еще не в списке.
+		if recipient != "" && recipient != responder && recipient != createdBy {
+			targets = append(targets, recipient)
+		}
+		if len(targets) > 0 {
+			d.engine.BroadcastNoticeForActors(ev.Seq, formatActionPageNotice(ev), targets...)
+		}
+		return nil
+	case contracts.EventTaskMessagePosted:
+		kind, _ := ev.Payload["kind"].(string)
+		kind = strings.TrimSpace(kind)
+		// Обычная реплика reply не пробуждает чужих агентов (анти-петля).
+		if kind != "question" && kind != "handoff" {
+			return nil
+		}
+		author, _ := ev.Payload["author_actor_id"].(string)
+		author = strings.TrimSpace(author)
+		recipient, _ := ev.Payload["recipient_actor_id"].(string)
+		recipient = strings.TrimSpace(recipient)
+		if recipient == "" {
+			audience, _ := ev.Payload["audience"].(string)
+			if strings.TrimSpace(audience) == "restricted" {
+				visible := extractEventStringSlice(ev, "visible_actors")
+				targets := make([]string, 0, len(visible))
+				for _, id := range visible {
+					if id != "" && id != author {
+						targets = append(targets, id)
+					}
+				}
+				if len(targets) > 0 {
+					d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), targets...)
+				}
+				return nil
+			}
+			d.engine.BroadcastNoticeExcludingActors(ev.Seq, formatTaskMessageNotice(ev), author)
+			return nil
+		}
+		if recipient == author {
+			return nil
+		}
+		d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), recipient)
 		return nil
 	case contracts.EventWorkflowDecisionRecorded:
 		d.engine.BroadcastNotice(ev.Seq, formatWorkflowDecisionNotice(ev))
@@ -221,6 +276,84 @@ func formatActionPageNotice(ev contracts.Event) string {
 		parts = append(parts, "selected=["+strings.Join(selected, ",")+"]")
 	}
 	return strings.Join(parts, " ") + " (run `ctx agent page get --id " + pageID + "`)"
+}
+
+func extractEventStringSlice(ev contracts.Event, key string) []string {
+	if ev.Payload == nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]struct{})
+	add := func(raw string) {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return
+		}
+		if _, dup := seen[id]; !dup {
+			seen[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
+	switch raw := ev.Payload[key].(type) {
+	case []string:
+		for _, item := range raw {
+			add(item)
+		}
+	case []any:
+		for _, item := range raw {
+			if s, ok := item.(string); ok {
+				add(s)
+			}
+		}
+	}
+	return out
+}
+
+func sanitizeSafeIdentifier(s string, maxRunes int) string {
+	s = sanitizeNoticeToken(s, maxRunes)
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '/' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func formatTaskMessageNotice(ev contracts.Event) string {
+	taskID := ""
+	if v, ok := ev.Payload["task_id"].(string); ok {
+		taskID = sanitizeSafeIdentifier(v, 64)
+	}
+	kind := "message"
+	if v, ok := ev.Payload["kind"].(string); ok && strings.TrimSpace(v) != "" {
+		kind = sanitizeSafeIdentifier(v, 32)
+	}
+	author := ""
+	if v, ok := ev.Payload["author_actor_id"].(string); ok {
+		author = sanitizeSafeIdentifier(v, 64)
+	}
+	reqRef := ""
+	if v, ok := ev.Payload["requirement_ref"].(string); ok {
+		reqRef = sanitizeSafeIdentifier(v, 32)
+	}
+	verRef := ""
+	if v, ok := ev.Payload["version_ref"].(string); ok {
+		verRef = sanitizeSafeIdentifier(v, 32)
+	}
+	if taskID == "" {
+		return "New task mail (" + kind + ") received (run `ctx agent mail inbox`)"
+	}
+	parts := []string{"Task mail (" + kind + ") for " + taskID}
+	if author != "" {
+		parts = append(parts, "from "+author)
+	}
+	if reqRef != "" || verRef != "" {
+		ref := strings.Trim(reqRef+"/"+verRef, "/")
+		parts = append(parts, "ref="+ref)
+	}
+	return strings.Join(parts, " ") + " (run `ctx agent mail thread --task-id " + taskID + "`)"
 }
 
 func formatWorkflowDecisionNotice(ev contracts.Event) string {

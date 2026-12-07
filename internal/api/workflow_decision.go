@@ -125,6 +125,7 @@ func registerWorkflowDecisions(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, workflowError(err)
 		}
+		recordWorkflowDecisionNote(ctx, deps.Repo, in.ID, pr.ReviewedBy, d.Action, d.Version, pr.ID, pr.BlobSHA256, receipt.Revision)
 		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventWorkflowDecisionRecorded,
 			EntityID: in.ID,

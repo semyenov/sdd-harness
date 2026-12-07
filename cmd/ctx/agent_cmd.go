@@ -17,6 +17,7 @@ import (
 type AgentCmd struct {
 	TeamTask TeamTaskCmd      `cmd:"" help:"Командная задача в проекте, общая для чатов участников"`
 	Page     AgentPageCmd     `cmd:"" help:"Публикация и чтение одноразовых страниц действий в стиле telegra.ph"`
+	Mail     AgentMailCmd     `cmd:"" help:"Асинхронная почта задач: отправка вопросов, ответы, чтение входящих и тредов"`
 	Brief    BriefCmd         `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
 	Start    AgentStartCmd    `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
 	Phase    WorktreePhaseCmd `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`

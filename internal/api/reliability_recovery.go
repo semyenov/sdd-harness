@@ -349,6 +349,10 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies) {
 					return false
 				}
 				for _, ev := range events {
+					if !canActorSeeEvent(ctx, deps.Repo, actor, ev) {
+						since = ev.Seq
+						continue
+					}
 					cursorStr := strconv.FormatInt(ev.Seq, 10)
 					frameData := map[string]any{
 						"version":    RecoveryV1Version,

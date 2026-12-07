@@ -381,29 +381,41 @@ type actionPageOptionView struct {
 }
 
 type actionPageView struct {
-	ID              string
-	Title           string
-	Subtitle        string
-	CreatedBy       string
-	CreatedAt       string
-	TaskLabel       string
-	BodyHTML        template.HTML
-	Mode            string
-	Options         []actionPageOptionView
-	Sources         []actionPageSourceView
-	AllowComment    bool
-	ContentSHA256   string
-	ShortSHA        string
-	Status          string
-	CSRFToken       string
-	CanRespond      bool
-	ReadOnlyReason  string
-	SelectedLabels  []string
-	ResponseActor   string
-	ResponseComment string
-	ResponseTime    string
-	ResponseSHA     string
-	ErrorMessage    string
+	ID               string
+	Title            string
+	Subtitle         string
+	CreatedBy        string
+	RecipientActorID string
+	AudienceLabel    string
+	IsRestricted     bool
+	RefLabel         string
+	VersionRef       string
+	LatestVersion    string
+	StaleVersion     bool
+	InboxPath        string
+	ThreadPath       string
+	ReviewPath       string
+	ParentSummary    string
+	ParentPath       string
+	CreatedAt        string
+	TaskLabel        string
+	BodyHTML         template.HTML
+	Mode             string
+	Options          []actionPageOptionView
+	Sources          []actionPageSourceView
+	AllowComment     bool
+	ContentSHA256    string
+	ShortSHA         string
+	Status           string
+	CSRFToken        string
+	CanRespond       bool
+	ReadOnlyReason   string
+	SelectedLabels   []string
+	ResponseActor    string
+	ResponseComment  string
+	ResponseTime     string
+	ResponseSHA      string
+	ErrorMessage     string
 }
 
 var actionPageTmpl = template.Must(template.New("action_page").Parse(`<!doctype html>
@@ -417,12 +429,27 @@ var actionPageTmpl = template.Must(template.New("action_page").Parse(`<!doctype 
 <body>
   <main class="tg-article">
     <div class="tg-kicker">
+      <a href="{{.InboxPath}}" style="color:inherit;text-decoration:none">&larr; Входящие</a>
+      <span>·</span>
       <span class="tg-pill">{{if eq .Status "answered"}}Ответ записан{{else}}Ожидает решения{{end}}</span>
       {{if .TaskLabel}}<span class="tg-pill">{{.TaskLabel}}</span>{{end}}
+      {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
+      {{if .AudienceLabel}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
       <span>Автор: {{.CreatedBy}}</span>
+      {{if .RecipientActorID}}<span>· Кому: {{.RecipientActorID}}</span>{{end}}
       <span>·</span>
       <span>{{.CreatedAt}}</span>
     </div>
+    {{if .StaleVersion}}
+    <div class="tg-banner warn" role="status">Вопрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
+    {{end}}
+    {{if or .ThreadPath .ReviewPath .ParentPath}}
+    <div class="tg-kicker" style="margin-bottom:14px">
+      {{if .ThreadPath}}<a href="{{.ThreadPath}}">Тред задачи</a>{{end}}
+      {{if .ReviewPath}}<span>·</span><a href="{{.ReviewPath}}">Формальное согласование (/review)</a>{{end}}
+      {{if .ParentPath}}<span>·</span><a href="{{.ParentPath}}">В ответ на: {{.ParentSummary}}</a>{{end}}
+    </div>
+    {{end}}
     <h1 class="tg-title">{{.Title}}</h1>
     {{if .Subtitle}}<p class="tg-subtitle">{{.Subtitle}}</p>{{end}}
 
@@ -794,3 +821,267 @@ func shortSHA(sha string) string {
 	}
 	return s
 }
+
+func truncateSnippet(s string, maxRunes int) string {
+	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes]) + "..."
+}
+
+type inboxItemView struct {
+	TypeLabel        string
+	ItemType         string
+	TaskLabel        string
+	Title            string
+	Subtitle         string
+	URLPath          string
+	AuthorActorID    string
+	RecipientActorID string
+	AudienceLabel    string
+	IsRestricted     bool
+	RefLabel         string
+	LatestVersion    string
+	StaleVersion     bool
+	MessageCount     int
+	UpdatedAt        string
+}
+
+type inboxPageView struct {
+	ActorID      string
+	ActorName    string
+	Scope        string
+	FilterTaskID string
+	Items        []inboxItemView
+}
+
+var inboxPageTmpl = template.Must(template.New("inbox_page").Parse(`<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Входящие — SDD Harness</title>
+  <style>` + telegraphBaseCSS + `
+.tg-tabs { display: flex; gap: 10px; margin: 0 0 24px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.tg-tab { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px; padding: 6px 12px; border-radius: 999px; }
+.tg-tab.active { color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+.tg-mail-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.tg-mail-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tg-mail-item a.tg-mail-title { font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; display: block; margin: 6px 0 4px; }
+.tg-mail-item a.tg-mail-title:hover { text-decoration: underline; }
+.tg-mail-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tg-stale { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+</style>
+</head>
+<body>
+  <main class="tg-article">
+    <div class="tg-kicker">
+      <span class="tg-pill">Входящие</span>
+      <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+    </div>
+    <h1 class="tg-title">Почта задач и согласований</h1>
+    <p class="tg-subtitle">Единый список вопросов (/p), формальных согласований (/review) и тредов переписки (/t).</p>
+
+    <nav class="tg-tabs">
+      <a class="tg-tab {{if eq .Scope "mine"}}active{{end}}" href="/inbox?scope=mine{{if .FilterTaskID}}&task_id={{.FilterTaskID}}{{end}}">Мне</a>
+      <a class="tg-tab {{if eq .Scope "waiting"}}active{{end}}" href="/inbox?scope=waiting{{if .FilterTaskID}}&task_id={{.FilterTaskID}}{{end}}">Жду ответа</a>
+      <a class="tg-tab {{if eq .Scope "all"}}active{{end}}" href="/inbox?scope=all{{if .FilterTaskID}}&task_id={{.FilterTaskID}}{{end}}">Все</a>
+    </nav>
+
+    {{if not .Items}}
+    <div class="tg-banner">В этом разделе пока нет открытых вопросов, согласований или тредов.</div>
+    {{else}}
+    <ul class="tg-mail-list">
+      {{range .Items}}
+      <li class="tg-mail-item">
+        <div class="tg-mail-meta">
+          <span class="tg-pill">{{.TypeLabel}}</span>
+          {{if .TaskLabel}}<span class="tg-pill">{{.TaskLabel}}</span>{{end}}
+          {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
+          {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
+          <span class="tg-pill">{{.AudienceLabel}}</span>
+          {{if .MessageCount}}<span>Реплик: {{.MessageCount}}</span>{{end}}
+        </div>
+        <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+        {{if .Subtitle}}<div style="font-size:14px;color:var(--muted);margin-bottom:6px">{{.Subtitle}}</div>{{end}}
+        <div class="tg-mail-meta">
+          {{if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
+          {{if .RecipientActorID}}<span>Кому: {{.RecipientActorID}}</span>{{end}}
+          <span>{{.UpdatedAt}}</span>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </main>
+</body>
+</html>`))
+
+type threadOpenPageView struct {
+	Title            string
+	Path             string
+	RecipientActorID string
+	RefLabel         string
+	StaleVersion     bool
+}
+
+type threadMessageView struct {
+	ID               string
+	ShortID          string
+	ParentID         string
+	Depth            int
+	AuthorActorID    string
+	AuthorKind       string
+	RecipientActorID string
+	AudienceLabel    string
+	IsRestricted     bool
+	Kind             string
+	RefLabel         string
+	VersionRef       string
+	LatestVersion    string
+	StaleVersion     bool
+	ActionPagePath   string
+	DecisionID       string
+	BodyHTML         template.HTML
+	QuoteText        string
+	CreatedAt        string
+}
+
+type threadPageView struct {
+	TaskID        string
+	TaskLabel     string
+	TaskTitle     string
+	LatestVersion string
+	ReviewPath    string
+	AudienceLabel string
+	OpenPages     []threadOpenPageView
+	Messages      []threadMessageView
+	CanReply      bool
+	CSRFToken     string
+	ErrorMessage  string
+}
+
+var threadPageTmpl = template.Must(template.New("thread_page").Parse(`<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Тред {{.TaskLabel}} — SDD Harness</title>
+  <style>` + telegraphBaseCSS + `
+.tg-msg { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.tg-msg.depth-1 { margin-left: 20px; border-left: 3px solid var(--border); }
+.tg-msg.depth-2 { margin-left: 40px; border-left: 3px solid var(--border); }
+.tg-msg.depth-3 { margin-left: 60px; border-left: 3px solid var(--border); }
+.tg-msg.depth-4 { margin-left: 80px; border-left: 3px solid var(--border); }
+.tg-msg-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.tg-msg-body { font-size: 16px; }
+.tg-msg-body p:last-child { margin-bottom: 0; }
+.tg-stale { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+.tg-quote-btn { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; color: var(--text); }
+</style>
+</head>
+<body>
+  <main class="tg-article">
+    <div class="tg-kicker">
+      <a href="/inbox" style="color:inherit;text-decoration:none">&larr; Входящие</a>
+      <span>·</span>
+      {{if .TaskLabel}}<span class="tg-pill">{{.TaskLabel}}</span>{{end}}
+      {{if .LatestVersion}}<span class="tg-pill">Актуальная версия: {{.LatestVersion}}</span>{{end}}
+      <span class="tg-pill">{{.AudienceLabel}}</span>
+    </div>
+    <h1 class="tg-title">{{.TaskTitle}}</h1>
+    {{if .ReviewPath}}
+    <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}">открыть /review</a>. (Текстовые сообщения в треде не меняют статус согласования.)</div>
+    {{end}}
+
+    {{if .OpenPages}}
+    <section class="tg-section">
+      <h2 class="tg-section-title">Открытые запросы выбора (/p)</h2>
+      <ul class="tg-sources">
+        {{range .OpenPages}}
+        <li class="tg-source">
+          <div>
+            <a href="{{.Path}}"><strong>{{.Title}}</strong></a>
+            {{if .RecipientActorID}}<div style="font-size:13px;color:var(--muted)">Кому: {{.RecipientActorID}}</div>{{end}}
+          </div>
+          <div>
+            {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
+            {{if .StaleVersion}}<span class="tg-pill tg-stale">устарело</span>{{end}}
+          </div>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+
+    <section class="tg-section">
+      <h2 class="tg-section-title">Переписка задачи</h2>
+      {{if .ErrorMessage}}
+      <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
+      {{end}}
+      {{if not .Messages}}
+      <div class="tg-banner">Сообщений пока нет.</div>
+      {{else}}
+      {{range .Messages}}
+      <article id="msg-{{.ID}}" class="tg-msg depth-{{.Depth}}">
+        <div class="tg-msg-meta">
+          <strong>{{.AuthorActorID}}</strong>
+          <span class="tg-pill">{{.AuthorKind}}</span>
+          <span class="tg-pill">{{.Kind}}</span>
+          {{if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
+          {{if .RefLabel}}<span class="tg-pill">{{.RefLabel}}</span>{{end}}
+          {{if .StaleVersion}}<span class="tg-pill tg-stale">Обсуждалось на {{.VersionRef}}, уже есть {{.LatestVersion}}</span>{{end}}
+          <span class="tg-pill">{{.AudienceLabel}}</span>
+          <a href="#msg-{{.ID}}" style="color:var(--muted)">#{{.ShortID}}</a>
+          <span>{{.CreatedAt}}</span>
+          {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Страница /p</a>{{end}}
+          {{if $.CanReply}}
+          <button type="button" class="tg-quote-btn" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}">Ответить с цитатой</button>
+          {{end}}
+        </div>
+        <div class="tg-msg-body">{{.BodyHTML}}</div>
+      </article>
+      {{end}}
+      {{end}}
+    </section>
+
+    {{if .CanReply}}
+    <section class="tg-section" id="reply-box">
+      <h2 class="tg-section-title">Ответить в тред</h2>
+      <form method="POST" action="/t/{{.TaskID}}/reply">
+        <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+        <input type="hidden" id="reply-parent-id" name="parent_id" value="">
+        <input type="hidden" id="reply-recipient" name="recipient_actor_id" value="">
+        <div id="reply-parent-banner" style="display:none;font-size:13px;color:var(--muted);margin-bottom:8px"></div>
+        <textarea id="reply-body" class="tg-comment" name="body_markdown" rows="5" required placeholder="Текст ответа (поддерживается Markdown и цитирование > ...)"></textarea>
+        <button class="tg-btn" type="submit">Отправить ответ</button>
+      </form>
+      <script>
+      (function () {
+        document.querySelectorAll('.tg-quote-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var parentInput = document.getElementById('reply-parent-id');
+            var recipientInput = document.getElementById('reply-recipient');
+            var banner = document.getElementById('reply-parent-banner');
+            var body = document.getElementById('reply-body');
+            parentInput.value = btn.getAttribute('data-parent') || '';
+            recipientInput.value = btn.getAttribute('data-author') || '';
+            banner.style.display = 'block';
+            banner.textContent = 'Ответ на реплику #' + (parentInput.value || '').slice(0, 8) + ' (' + recipientInput.value + ')';
+            var q = btn.getAttribute('data-quote') || '';
+            if (q && body.value.indexOf(q) === -1) {
+              body.value = q + body.value;
+            }
+            body.focus();
+            document.getElementById('reply-box').scrollIntoView({ behavior: 'smooth' });
+          });
+        });
+      })();
+      </script>
+    </section>
+    {{end}}
+  </main>
+</body>
+</html>`))

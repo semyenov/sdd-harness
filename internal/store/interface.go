@@ -235,6 +235,14 @@ type Repository interface {
 	GetActionPageByIdempotency(ctx context.Context, createdBy, key string) (ActionPage, error)
 	ListActionPages(ctx context.Context, filter ActionPageFilter) ([]ActionPage, error)
 	RecordActionPageResponse(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse) (ActionPage, error)
+	RecordActionPageResponseTx(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse, ev *contracts.Event) (ActionPage, *TaskMessage, error)
+
+	PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error)
+	GetTaskMessage(ctx context.Context, id string) (TaskMessage, error)
+	ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error)
+	UpsertCapabilityMaintainer(ctx context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error)
+	GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error)
+	ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMaintainer, error)
 }
 
 // HashToken детерминированно хеширует bearer-токен в SHA-256 hex.

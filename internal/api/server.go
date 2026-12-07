@@ -128,6 +128,8 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerWorkflowDecisions(humaAPI, deps)
 	registerActionPageRoutes(r, humaAPI, deps)
 	registerReviewPageRoute(r, deps)
+	registerTaskMailRoutes(humaAPI, deps)
+	registerInboxAndThreadHTMLRoutes(r, deps)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)
@@ -896,16 +898,33 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/audit",
 		Summary:     "List redacted hook audit telemetry ordered newest-first",
 	}, func(ctx context.Context, in *ListAuditInput) (*ListAuditOutput, error) {
+		fetchLimit := 200
+		if in.Limit > fetchLimit {
+			fetchLimit = in.Limit
+		}
 		items, err := deps.Repo.ListAuditEvents(ctx, store.AuditFilter{
 			SessionID: in.SessionID,
 			Decision:  in.Decision,
-			Limit:     in.Limit,
+			Limit:     fetchLimit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list audit events failed", err)
 		}
+		actor := actorFromCtx(ctx)
+		visible := make([]contracts.AuditEvent, 0, len(items))
+		for _, ev := range items {
+			if strings.Contains(ev.Reason, "audience=restricted") {
+				if actor == nil || (actor.Role != contracts.RoleAdmin && ev.ActorID != actor.ID) {
+					continue
+				}
+			}
+			visible = append(visible, ev)
+			if in.Limit > 0 && len(visible) >= in.Limit {
+				break
+			}
+		}
 		out := &ListAuditOutput{}
-		out.Body.Events = items
+		out.Body.Events = visible
 		return out, nil
 	})
 
@@ -960,12 +979,17 @@ func registerSSERoutes(api huma.API, deps Dependencies) {
 			}
 		}
 
+		actor := actorFromCtx(ctx)
 		sendPending := func() bool {
 			events, listErr := deps.Repo.ListEventsSince(ctx, since, 200)
 			if listErr != nil {
 				return false
 			}
 			for _, ev := range events {
+				if !canActorSeeEvent(ctx, deps.Repo, actor, ev) {
+					since = ev.Seq
+					continue
+				}
 				if err := send(sse.Message{
 					IDString: strconv.FormatInt(ev.Seq, 10),
 					Data:     ev,

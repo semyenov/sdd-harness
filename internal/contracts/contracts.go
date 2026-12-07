@@ -80,6 +80,7 @@ const (
 	EventTaskPinsUpdated          EventKind = "task.pins_updated"
 	EventActionPageResponded      EventKind = "action_page.responded"
 	EventWorkflowDecisionRecorded EventKind = "workflow.decision_recorded"
+	EventTaskMessagePosted        EventKind = "task_message.posted"
 )
 
 // TaskStatus определяет жизненный цикл командной задачи в control-plane.

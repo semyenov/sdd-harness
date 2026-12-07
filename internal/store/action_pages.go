@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -44,40 +45,53 @@ type ActionPageResponse struct {
 
 // ActionPage описывает неизменяемую одноразовую страницу действия в стиле telegra.ph.
 type ActionPage struct {
-	ID             string              `json:"id"`
-	IdempotencyKey string              `json:"idempotency_key,omitempty"`
-	TaskID         string              `json:"task_id,omitempty"`
-	CreatedBy      string              `json:"created_by"`
-	Title          string              `json:"title"`
-	Subtitle       string              `json:"subtitle,omitempty"`
-	BodyMarkdown   string              `json:"body_markdown"`
-	Mode           string              `json:"mode"`
-	Options        []ActionPageOption  `json:"options"`
-	Sources        []SourceReference   `json:"sources,omitempty"`
-	AllowComment   bool                `json:"allow_comment"`
-	ContentSHA256  string              `json:"content_sha256"`
-	Status         string              `json:"status"`
-	Response       *ActionPageResponse `json:"response,omitempty"`
-	CreatedAt      time.Time           `json:"created_at"`
-	RespondedAt    *time.Time          `json:"responded_at,omitempty"`
+	ID               string              `json:"id"`
+	IdempotencyKey   string              `json:"idempotency_key,omitempty"`
+	TaskID           string              `json:"task_id,omitempty"`
+	CreatedBy        string              `json:"created_by"`
+	RecipientActorID string              `json:"recipient_actor_id,omitempty"`
+	Audience         string              `json:"audience,omitempty"`
+	RequirementRef   string              `json:"requirement_ref,omitempty"`
+	VersionRef       string              `json:"version_ref,omitempty"`
+	Capability       string              `json:"capability,omitempty"`
+	ParentMessageID  string              `json:"parent_message_id,omitempty"`
+	Title            string              `json:"title"`
+	Subtitle         string              `json:"subtitle,omitempty"`
+	BodyMarkdown     string              `json:"body_markdown"`
+	Mode             string              `json:"mode"`
+	Options          []ActionPageOption  `json:"options"`
+	Sources          []SourceReference   `json:"sources,omitempty"`
+	AllowComment     bool                `json:"allow_comment"`
+	ContentSHA256    string              `json:"content_sha256"`
+	Status           string              `json:"status"`
+	Response         *ActionPageResponse `json:"response,omitempty"`
+	CreatedAt        time.Time           `json:"created_at"`
+	RespondedAt      *time.Time          `json:"responded_at,omitempty"`
 }
 
 // ActionPageFilter задает параметры списка страниц действий.
 type ActionPageFilter struct {
-	TaskID string
-	Status string
-	Limit  int
+	TaskID           string
+	RecipientActorID string
+	Status           string
+	Limit            int
 }
 
 type canonicalActionPageSnapshot struct {
-	TaskID       string             `json:"task_id,omitempty"`
-	Title        string             `json:"title"`
-	Subtitle     string             `json:"subtitle,omitempty"`
-	BodyMarkdown string             `json:"body_markdown"`
-	Mode         string             `json:"mode"`
-	Options      []ActionPageOption `json:"options"`
-	Sources      []SourceReference  `json:"sources,omitempty"`
-	AllowComment bool               `json:"allow_comment"`
+	TaskID           string             `json:"task_id,omitempty"`
+	RecipientActorID string             `json:"recipient_actor_id,omitempty"`
+	Audience         string             `json:"audience,omitempty"`
+	RequirementRef   string             `json:"requirement_ref,omitempty"`
+	VersionRef       string             `json:"version_ref,omitempty"`
+	Capability       string             `json:"capability,omitempty"`
+	ParentMessageID  string             `json:"parent_message_id,omitempty"`
+	Title            string             `json:"title"`
+	Subtitle         string             `json:"subtitle,omitempty"`
+	BodyMarkdown     string             `json:"body_markdown"`
+	Mode             string             `json:"mode"`
+	Options          []ActionPageOption `json:"options"`
+	Sources          []SourceReference  `json:"sources,omitempty"`
+	AllowComment     bool               `json:"allow_comment"`
 }
 
 // Normalize приводит строковые идентификаторы и поля к каноническому виду.
@@ -100,6 +114,22 @@ func (p *ActionPage) Normalize() error {
 		p.TaskID = parsed.String()
 	}
 	p.CreatedBy = strings.TrimSpace(p.CreatedBy)
+	p.RecipientActorID = strings.TrimSpace(p.RecipientActorID)
+	p.Audience = strings.TrimSpace(p.Audience)
+	if p.Audience == "" {
+		p.Audience = AudienceTeam
+	}
+	p.RequirementRef = strings.TrimSpace(p.RequirementRef)
+	p.VersionRef = strings.TrimSpace(p.VersionRef)
+	p.Capability = strings.TrimSpace(p.Capability)
+	p.ParentMessageID = strings.TrimSpace(p.ParentMessageID)
+	if p.ParentMessageID != "" {
+		parsedParent, err := uuid.Parse(p.ParentMessageID)
+		if err != nil {
+			return ErrActionPageInput
+		}
+		p.ParentMessageID = parsedParent.String()
+	}
 	p.Title = strings.TrimSpace(p.Title)
 	p.Subtitle = strings.TrimSpace(p.Subtitle)
 	p.Mode = strings.TrimSpace(p.Mode)
@@ -131,15 +161,26 @@ func (p *ActionPage) Normalize() error {
 
 // ComputeContentSHA256 вычисляет канонический SHA-256 снимка содержимого страницы.
 func (p ActionPage) ComputeContentSHA256() string {
+	aud := strings.TrimSpace(p.Audience)
+	if aud == AudienceTeam {
+		// Сохраняем обратную совместимость канонического SHA для стандартных командных страниц.
+		aud = ""
+	}
 	snap := canonicalActionPageSnapshot{
-		TaskID:       strings.TrimSpace(p.TaskID),
-		Title:        strings.TrimSpace(p.Title),
-		Subtitle:     strings.TrimSpace(p.Subtitle),
-		BodyMarkdown: p.BodyMarkdown,
-		Mode:         p.Mode,
-		Options:      p.Options,
-		Sources:      p.Sources,
-		AllowComment: p.AllowComment,
+		TaskID:           strings.TrimSpace(p.TaskID),
+		RecipientActorID: strings.TrimSpace(p.RecipientActorID),
+		Audience:         aud,
+		RequirementRef:   strings.TrimSpace(p.RequirementRef),
+		VersionRef:       strings.TrimSpace(p.VersionRef),
+		Capability:       strings.TrimSpace(p.Capability),
+		ParentMessageID:  strings.TrimSpace(p.ParentMessageID),
+		Title:            strings.TrimSpace(p.Title),
+		Subtitle:         strings.TrimSpace(p.Subtitle),
+		BodyMarkdown:     p.BodyMarkdown,
+		Mode:             p.Mode,
+		Options:          p.Options,
+		Sources:          p.Sources,
+		AllowComment:     p.AllowComment,
 	}
 	raw, _ := json.Marshal(snap)
 	sum := sha256.Sum256(raw)
@@ -155,6 +196,14 @@ func (p ActionPage) Validate() error {
 		return ErrActionPageInput
 	}
 	if strings.TrimSpace(p.CreatedBy) == "" {
+		return ErrActionPageInput
+	}
+	switch strings.TrimSpace(p.Audience) {
+	case "", AudienceTeam, AudienceRestricted:
+	default:
+		return ErrActionPageInput
+	}
+	if utf8.RuneCountInString(p.RequirementRef) > 64 || utf8.RuneCountInString(p.VersionRef) > 64 || utf8.RuneCountInString(p.Capability) > 128 {
 		return ErrActionPageInput
 	}
 	switch p.Mode {

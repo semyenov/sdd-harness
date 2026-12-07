@@ -1,0 +1,342 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+const taskMessageSelectColumns = `
+	SELECT id::text, task_id::text, COALESCE(parent_id::text, ''), idempotency_key,
+	       author_actor_id, author_kind, recipient_actor_id, audience, kind,
+	       requirement_ref, version_ref, capability, COALESCE(action_page_id::text, ''),
+	       decision_id, body_markdown, content_sha256, created_at
+	FROM task_messages`
+
+func scanTaskMessage(row actionPageScanner) (TaskMessage, error) {
+	var m TaskMessage
+	err := row.Scan(
+		&m.ID, &m.TaskID, &m.ParentID, &m.IdempotencyKey,
+		&m.AuthorActorID, &m.AuthorKind, &m.RecipientActorID, &m.Audience, &m.Kind,
+		&m.RequirementRef, &m.VersionRef, &m.Capability, &m.ActionPageID,
+		&m.DecisionID, &m.BodyMarkdown, &m.ContentSHA256, &m.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return TaskMessage{}, ErrNotFound
+		}
+		return TaskMessage{}, err
+	}
+	if m.Audience == "" {
+		m.Audience = AudienceTeam
+	}
+	return m, nil
+}
+
+func insertTaskMessageTx(ctx context.Context, tx pgx.Tx, msg TaskMessage) error {
+	var parentID any
+	if msg.ParentID != "" {
+		parentID = msg.ParentID
+	}
+	var actionPageID any
+	if msg.ActionPageID != "" {
+		actionPageID = msg.ActionPageID
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO task_messages (
+			id, task_id, parent_id, idempotency_key,
+			author_actor_id, author_kind, recipient_actor_id, audience, kind,
+			requirement_ref, version_ref, capability, action_page_id,
+			decision_id, body_markdown, content_sha256, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		msg.ID, msg.TaskID, parentID, msg.IdempotencyKey,
+		msg.AuthorActorID, msg.AuthorKind, msg.RecipientActorID, msg.Audience, msg.Kind,
+		msg.RequirementRef, msg.VersionRef, msg.Capability, actionPageID,
+		msg.DecisionID, msg.BodyMarkdown, msg.ContentSHA256, msg.CreatedAt,
+	)
+	return err
+}
+
+func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error) {
+	if err := msg.Normalize(); err != nil {
+		return TaskMessage{}, false, err
+	}
+	if err := msg.Validate(); err != nil {
+		return TaskMessage{}, false, err
+	}
+	msg.ContentSHA256 = msg.ComputeContentSHA256()
+	if msg.ID == "" {
+		msg.ID = uuid.NewString()
+	}
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = time.Now().UTC()
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return TaskMessage{}, false, err
+	}
+	defer tx.Rollback(ctx)
+
+	if msg.IdempotencyKey != "" {
+		row := tx.QueryRow(ctx, taskMessageSelectColumns+` WHERE author_actor_id = $1 AND idempotency_key = $2`, msg.AuthorActorID, msg.IdempotencyKey)
+		existing, lookupErr := scanTaskMessage(row)
+		if lookupErr == nil {
+			if existing.ContentSHA256 != msg.ContentSHA256 {
+				return TaskMessage{}, false, ErrConflict
+			}
+			return existing, false, nil
+		}
+		if !errors.Is(lookupErr, ErrNotFound) {
+			return TaskMessage{}, false, lookupErr
+		}
+	}
+
+	if msg.ParentID != "" {
+		var parentTaskID string
+		if err := tx.QueryRow(ctx, `SELECT task_id::text FROM task_messages WHERE id = $1`, msg.ParentID).Scan(&parentTaskID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return TaskMessage{}, false, ErrNotFound
+			}
+			return TaskMessage{}, false, err
+		}
+		if parentTaskID != msg.TaskID {
+			return TaskMessage{}, false, ErrNotFound
+		}
+	}
+
+	if msg.AuthorKind == TaskMessageAuthorAgent {
+		// Сериализуем проверку идемпотентности и квоты по (author, recipient) на транзакционном advisory lock (64-bit).
+		lockKey := "task_mail_quota:" + msg.AuthorActorID + "\x00" + msg.RecipientActorID
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
+			return TaskMessage{}, false, err
+		}
+		// Повторяем проверку IdempotencyKey уже под lock, чтобы исключить TOCTOU на границе 19/20.
+		if msg.IdempotencyKey != "" {
+			row := tx.QueryRow(ctx, taskMessageSelectColumns+` WHERE author_actor_id = $1 AND idempotency_key = $2`, msg.AuthorActorID, msg.IdempotencyKey)
+			existing, lookupErr := scanTaskMessage(row)
+			if lookupErr == nil {
+				if existing.ContentSHA256 != msg.ContentSHA256 {
+					return TaskMessage{}, false, ErrConflict
+				}
+				return existing, false, nil
+			}
+			if !errors.Is(lookupErr, ErrNotFound) {
+				return TaskMessage{}, false, lookupErr
+			}
+		}
+		var recentCount int
+		cutoff := time.Now().UTC().Add(-1 * time.Hour)
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM task_messages
+			WHERE author_kind = 'agent'
+			  AND author_actor_id = $1
+			  AND recipient_actor_id = $2
+			  AND created_at >= $3`,
+			msg.AuthorActorID, msg.RecipientActorID, cutoff,
+		).Scan(&recentCount); err != nil {
+			return TaskMessage{}, false, err
+		}
+		if recentCount >= DefaultAgentMailHourlyQuota {
+			return TaskMessage{}, false, ErrRateLimited
+		}
+	}
+
+	if err := insertTaskMessageTx(ctx, tx, msg); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			if pgErr.Code == "23505" {
+				// Закрываем aborted-транзакцию до чтения из пула, чтобы избежать deadlock при MaxConns=1.
+				_ = tx.Rollback(ctx)
+				if msg.IdempotencyKey != "" {
+					existing, lookupErr := s.getTaskMessageByIdempotency(ctx, msg.AuthorActorID, msg.IdempotencyKey)
+					if lookupErr == nil {
+						if existing.ContentSHA256 != msg.ContentSHA256 {
+							return TaskMessage{}, false, ErrConflict
+						}
+						return existing, false, nil
+					}
+				}
+				return TaskMessage{}, false, ErrConflict
+			}
+			if pgErr.Code == "23503" {
+				return TaskMessage{}, false, ErrNotFound
+			}
+		}
+		return TaskMessage{}, false, err
+	}
+
+	if ev != nil {
+		evCopy := *ev
+		if evCopy.EntityID == "" {
+			evCopy.EntityID = msg.ID
+		}
+		if evCopy.Payload == nil {
+			evCopy.Payload = map[string]any{}
+		}
+		evCopy.Payload["message_id"] = msg.ID
+		if _, err := s.appendEventTx(ctx, tx, evCopy, ""); err != nil {
+			return TaskMessage{}, false, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return TaskMessage{}, false, err
+	}
+	stored, err := s.GetTaskMessage(ctx, msg.ID)
+	if err != nil {
+		return TaskMessage{}, false, err
+	}
+	return stored, true, nil
+}
+
+func (s *PGStore) getTaskMessageByIdempotency(ctx context.Context, authorID, key string) (TaskMessage, error) {
+	row := s.pool.QueryRow(ctx, taskMessageSelectColumns+` WHERE author_actor_id = $1 AND idempotency_key = $2`, authorID, key)
+	return scanTaskMessage(row)
+}
+
+func (s *PGStore) GetTaskMessage(ctx context.Context, id string) (TaskMessage, error) {
+	parsed, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return TaskMessage{}, ErrNotFound
+	}
+	row := s.pool.QueryRow(ctx, taskMessageSelectColumns+` WHERE id = $1`, parsed.String())
+	return scanTaskMessage(row)
+}
+
+func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	var conds []string
+	var args []any
+	hasTask := false
+	if taskID := strings.TrimSpace(filter.TaskID); taskID != "" {
+		parsed, err := uuid.Parse(taskID)
+		if err != nil {
+			return []TaskMessage{}, nil
+		}
+		hasTask = true
+		args = append(args, parsed.String())
+		conds = append(conds, fmt.Sprintf("task_id = $%d", len(args)))
+	}
+	if recipient := strings.TrimSpace(filter.RecipientActorID); recipient != "" {
+		args = append(args, recipient)
+		conds = append(conds, fmt.Sprintf("recipient_actor_id = $%d", len(args)))
+	}
+	if author := strings.TrimSpace(filter.AuthorActorID); author != "" {
+		args = append(args, author)
+		conds = append(conds, fmt.Sprintf("author_actor_id = $%d", len(args)))
+	}
+	if kind := strings.TrimSpace(filter.Kind); kind != "" {
+		args = append(args, kind)
+		conds = append(conds, fmt.Sprintf("kind = $%d", len(args)))
+	}
+	query := taskMessageSelectColumns
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []TaskMessage{}
+	for rows.Next() {
+		m, err := scanTaskMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Для чтения конкретного треда возвращаем последние limit сообщений в хронологическом порядке (ASC).
+	if hasTask {
+		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+			out[i], out[j] = out[j], out[i]
+		}
+	}
+	return out, nil
+}
+
+func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error) {
+	capability = strings.TrimSpace(capability)
+	reviewerActorID = strings.TrimSpace(reviewerActorID)
+	if capability == "" || reviewerActorID == "" {
+		return CapabilityMaintainer{}, ErrTaskMessageInput
+	}
+	now := time.Now().UTC()
+	var rec CapabilityMaintainer
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO capability_maintainers (capability, reviewer_actor_id, updated_at)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (capability) DO UPDATE
+		SET reviewer_actor_id = EXCLUDED.reviewer_actor_id, updated_at = EXCLUDED.updated_at
+		RETURNING capability, reviewer_actor_id, updated_at`,
+		capability, reviewerActorID, now,
+	).Scan(&rec.Capability, &rec.ReviewerActorID, &rec.UpdatedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return CapabilityMaintainer{}, ErrNotFound
+		}
+		return CapabilityMaintainer{}, err
+	}
+	return rec, nil
+}
+
+func (s *PGStore) GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error) {
+	capability = strings.TrimSpace(capability)
+	if capability == "" {
+		return CapabilityMaintainer{}, ErrNotFound
+	}
+	var rec CapabilityMaintainer
+	err := s.pool.QueryRow(ctx, `
+		SELECT capability, reviewer_actor_id, updated_at
+		FROM capability_maintainers
+		WHERE capability = $1`, capability,
+	).Scan(&rec.Capability, &rec.ReviewerActorID, &rec.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return CapabilityMaintainer{}, ErrNotFound
+		}
+		return CapabilityMaintainer{}, err
+	}
+	return rec, nil
+}
+
+func (s *PGStore) ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMaintainer, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT capability, reviewer_actor_id, updated_at
+		FROM capability_maintainers
+		ORDER BY capability ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []CapabilityMaintainer{}
+	for rows.Next() {
+		var rec CapabilityMaintainer
+		if err := rows.Scan(&rec.Capability, &rec.ReviewerActorID, &rec.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}

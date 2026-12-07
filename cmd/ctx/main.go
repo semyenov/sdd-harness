@@ -34,6 +34,7 @@ type CLI struct {
 	Status StatusCmd `cmd:"" group:"Повседневные команды:" help:"Показать сводку: задачи, worktree и следующий шаг"`
 	Next   NextCmd   `cmd:"" group:"Повседневные команды:" help:"Показать или выполнить (-r) рекомендуемый следующий шаг"`
 	Done   DoneCmd   `cmd:"" aliases:"finish" group:"Повседневные команды:" help:"Завершить фичу: архивация, валидация, при -m слияние в main и очистка"`
+	Inbox  InboxCmd  `cmd:"" group:"Повседневные команды:" help:"Показать единый ящик входящих вопросов (/p), согласований (/review) и тредов (/t)"`
 	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (control-plane + локальный .context/)"`
 
 	// Утверждение и поиск (человек).
@@ -169,6 +170,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "Control Plane: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
 		if summary.ControlPlane.PendingProposals > 0 {
 			fmt.Fprintf(cli.stdout(), "На утверждении: %d предл. (выполните ctx approve)\n", summary.ControlPlane.PendingProposals)
+		}
+		if summary.ControlPlane.OpenInboxCount > 0 {
+			fmt.Fprintf(cli.stdout(), "Входящие:       %d открытых (выполните ctx inbox или откройте %s/inbox)\n", summary.ControlPlane.OpenInboxCount, strings.TrimRight(summary.ControlPlane.URL, "/"))
 		}
 	} else {
 		fmt.Fprintf(cli.stdout(), "Control Plane: недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)

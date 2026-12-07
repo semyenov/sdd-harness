@@ -2,6 +2,7 @@ package ctxclient
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"sort"
 	"strings"
@@ -40,6 +41,7 @@ type BriefControlPlaneSummary struct {
 	PostgresOK       bool   `json:"postgres_ok"`
 	OpenVikingOK     bool   `json:"openviking_ok"`
 	PendingProposals int    `json:"pending_proposals,omitempty"`
+	OpenInboxCount   int    `json:"open_inbox_count,omitempty"`
 	Error            string `json:"error,omitempty"`
 }
 
@@ -143,6 +145,16 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 				cpSummary.PendingProposals = len(props)
 			}
 			propCancel()
+			inboxCtx, inboxCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			if rawInbox, inboxErr := client.DoJSON(inboxCtx, "GET", "/api/v1/inbox?scope=mine", nil); inboxErr == nil {
+				var inboxResp struct {
+					Items []json.RawMessage `json:"items"`
+				}
+				if json.Unmarshal(rawInbox, &inboxResp) == nil {
+					cpSummary.OpenInboxCount = len(inboxResp.Items)
+				}
+			}
+			inboxCancel()
 		}
 	}
 

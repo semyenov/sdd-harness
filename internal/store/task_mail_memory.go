@@ -1,0 +1,229 @@
+package store
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := msg.Normalize(); err != nil {
+		return TaskMessage{}, false, err
+	}
+	if err := msg.Validate(); err != nil {
+		return TaskMessage{}, false, err
+	}
+	if _, ok := m.tasks[msg.TaskID]; !ok {
+		return TaskMessage{}, false, ErrNotFound
+	}
+	if len(m.actors) > 0 {
+		if _, ok := m.actors[msg.AuthorActorID]; !ok {
+			return TaskMessage{}, false, ErrNotFound
+		}
+	}
+	if m.taskMessages == nil {
+		m.taskMessages = make(map[string]TaskMessage)
+	}
+	if m.taskMessageIdem == nil {
+		m.taskMessageIdem = make(map[string]string)
+	}
+	if msg.ParentID != "" {
+		parent, ok := m.taskMessages[msg.ParentID]
+		if !ok || parent.TaskID != msg.TaskID {
+			return TaskMessage{}, false, ErrNotFound
+		}
+	}
+	if msg.ActionPageID != "" {
+		if _, ok := m.actionPages[msg.ActionPageID]; !ok {
+			return TaskMessage{}, false, ErrNotFound
+		}
+	}
+
+	msg.ContentSHA256 = msg.ComputeContentSHA256()
+
+	if msg.IdempotencyKey != "" {
+		composite := msg.AuthorActorID + "\x00" + msg.IdempotencyKey
+		if existingID, ok := m.taskMessageIdem[composite]; ok {
+			existing := m.taskMessages[existingID]
+			if existing.ContentSHA256 != msg.ContentSHA256 {
+				return TaskMessage{}, false, ErrConflict
+			}
+			return existing, false, nil
+		}
+	}
+
+	now := time.Now().UTC()
+	if m.nowFn != nil {
+		now = m.nowFn().UTC()
+	}
+	// Почасовая квота для агента на пару (author, recipient) включая неадресные сообщения (recipient == "").
+	if msg.AuthorKind == TaskMessageAuthorAgent {
+		cutoff := now.Add(-1 * time.Hour)
+		var count int
+		for _, existing := range m.taskMessages {
+			if existing.AuthorKind == TaskMessageAuthorAgent &&
+				existing.AuthorActorID == msg.AuthorActorID &&
+				existing.RecipientActorID == msg.RecipientActorID &&
+				!existing.CreatedAt.Before(cutoff) {
+				count++
+			}
+		}
+		if count >= DefaultAgentMailHourlyQuota {
+			return TaskMessage{}, false, ErrRateLimited
+		}
+	}
+
+	if msg.ID == "" {
+		msg.ID = uuid.NewString()
+	} else if _, dup := m.taskMessages[msg.ID]; dup {
+		return TaskMessage{}, false, ErrConflict
+	}
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = now
+	}
+
+	m.taskMessages[msg.ID] = msg
+	if msg.IdempotencyKey != "" {
+		m.taskMessageIdem[msg.AuthorActorID+"\x00"+msg.IdempotencyKey] = msg.ID
+	}
+	if ev != nil {
+		evCopy := *ev
+		if evCopy.EntityID == "" {
+			evCopy.EntityID = msg.ID
+		}
+		if evCopy.Payload == nil {
+			evCopy.Payload = map[string]any{}
+		}
+		evCopy.Payload["message_id"] = msg.ID
+		m.appendEventLocked(evCopy)
+	}
+	return msg, true, nil
+}
+
+func (m *MemoryStore) GetTaskMessage(_ context.Context, id string) (TaskMessage, error) {
+	parsed, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return TaskMessage{}, ErrNotFound
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	msg, ok := m.taskMessages[parsed.String()]
+	if !ok {
+		return TaskMessage{}, ErrNotFound
+	}
+	return msg, nil
+}
+
+func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilter) ([]TaskMessage, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	taskID := strings.TrimSpace(filter.TaskID)
+	if taskID != "" {
+		parsed, err := uuid.Parse(taskID)
+		if err != nil {
+			return []TaskMessage{}, nil
+		}
+		taskID = parsed.String()
+	}
+	recipient := strings.TrimSpace(filter.RecipientActorID)
+	author := strings.TrimSpace(filter.AuthorActorID)
+	kind := strings.TrimSpace(filter.Kind)
+
+	out := make([]TaskMessage, 0, len(m.taskMessages))
+	for _, msg := range m.taskMessages {
+		if taskID != "" && msg.TaskID != taskID {
+			continue
+		}
+		if recipient != "" && msg.RecipientActorID != recipient {
+			continue
+		}
+		if author != "" && msg.AuthorActorID != author {
+			continue
+		}
+		if kind != "" && msg.Kind != kind {
+			continue
+		}
+		out = append(out, msg)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID > out[j].ID
+	})
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	// Для чтения конкретного треда возвращаем последние limit сообщений в хронологическом порядке (ASC).
+	if taskID != "" {
+		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+			out[i], out[j] = out[j], out[i]
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) UpsertCapabilityMaintainer(_ context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error) {
+	capability = strings.TrimSpace(capability)
+	reviewerActorID = strings.TrimSpace(reviewerActorID)
+	if capability == "" || reviewerActorID == "" {
+		return CapabilityMaintainer{}, ErrTaskMessageInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.actors[reviewerActorID]; !ok {
+		return CapabilityMaintainer{}, ErrNotFound
+	}
+	if m.capabilityMaintainers == nil {
+		m.capabilityMaintainers = make(map[string]CapabilityMaintainer)
+	}
+	rec := CapabilityMaintainer{
+		Capability:      capability,
+		ReviewerActorID: reviewerActorID,
+		UpdatedAt:       time.Now().UTC(),
+	}
+	m.capabilityMaintainers[capability] = rec
+	return rec, nil
+}
+
+func (m *MemoryStore) GetCapabilityMaintainer(_ context.Context, capability string) (CapabilityMaintainer, error) {
+	capability = strings.TrimSpace(capability)
+	if capability == "" {
+		return CapabilityMaintainer{}, ErrNotFound
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rec, ok := m.capabilityMaintainers[capability]
+	if !ok {
+		return CapabilityMaintainer{}, ErrNotFound
+	}
+	return rec, nil
+}
+
+func (m *MemoryStore) ListCapabilityMaintainers(_ context.Context) ([]CapabilityMaintainer, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]CapabilityMaintainer, 0, len(m.capabilityMaintainers))
+	for _, rec := range m.capabilityMaintainers {
+		out = append(out, rec)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Capability < out[j].Capability
+	})
+	return out, nil
+}

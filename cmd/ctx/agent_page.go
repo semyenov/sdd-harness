@@ -26,28 +26,40 @@ type AgentPageCmd struct {
 }
 
 type AgentPageCreateCmd struct {
-	Input     string   `help:"JSON-описание страницы одной строкой"`
-	InputFile string   `name:"input-file" help:"Путь к JSON-файлу с описанием страницы (удобно для многострочного Markdown)"`
-	Title     string   `help:"Заголовок страницы"`
-	Subtitle  string   `help:"Подзаголовок страницы"`
-	Body      string   `help:"Markdown-содержимое страницы"`
-	Mode      string   `help:"Режим выбора: single, multi или confirm"`
-	Option    []string `help:"Вариант выбора в формате id:label[:description[:style]] (можно повторять)"`
-	TaskID    string   `name:"task-id" help:"Необязательный UUID командной задачи"`
-	Key       string   `help:"Ключ идемпотентности (idempotency_key)"`
-	NoComment bool     `name:"no-comment" help:"Отключить поле комментария на странице"`
+	Input      string   `help:"JSON-описание страницы одной строкой"`
+	InputFile  string   `name:"input-file" help:"Путь к JSON-файлу с описанием страницы (удобно для многострочного Markdown)"`
+	Title      string   `help:"Заголовок страницы"`
+	Subtitle   string   `help:"Подзаголовок страницы"`
+	Body       string   `help:"Markdown-содержимое страницы"`
+	Mode       string   `help:"Режим выбора: single, multi или confirm"`
+	Option     []string `help:"Вариант выбора в формате id:label[:description[:style]] (можно повторять)"`
+	TaskID     string   `name:"task-id" help:"Необязательный UUID командной задачи"`
+	To         string   `help:"Необязательный ID адресата"`
+	Ref        string   `help:"Необязательный идентификатор требования (например R3)"`
+	Version    string   `help:"Необязательная версия спецификации/задачи (например v1)"`
+	Capability string   `help:"Необязательное имя capability для автоподбора адресата (MAINTAINERS)"`
+	Audience   string   `help:"Аудитория: team или restricted"`
+	Parent     string   `help:"Необязательный UUID родительского сообщения треда"`
+	Key        string   `help:"Ключ идемпотентности (idempotency_key)"`
+	NoComment  bool     `name:"no-comment" help:"Отключить поле комментария на странице"`
 }
 
 type actionPageCreatePayload struct {
-	IdempotencyKey string                   `json:"idempotency_key,omitempty"`
-	TaskID         string                   `json:"task_id,omitempty"`
-	Title          string                   `json:"title"`
-	Subtitle       string                   `json:"subtitle,omitempty"`
-	BodyMarkdown   string                   `json:"body_markdown"`
-	Mode           string                   `json:"mode"`
-	Options        []store.ActionPageOption `json:"options"`
-	Sources        []store.SourceReference  `json:"sources,omitempty"`
-	AllowComment   *bool                    `json:"allow_comment,omitempty"`
+	IdempotencyKey   string                   `json:"idempotency_key,omitempty"`
+	TaskID           string                   `json:"task_id,omitempty"`
+	RecipientActorID string                   `json:"recipient_actor_id,omitempty"`
+	Audience         string                   `json:"audience,omitempty"`
+	RequirementRef   string                   `json:"requirement_ref,omitempty"`
+	VersionRef       string                   `json:"version_ref,omitempty"`
+	Capability       string                   `json:"capability,omitempty"`
+	ParentMessageID  string                   `json:"parent_message_id,omitempty"`
+	Title            string                   `json:"title"`
+	Subtitle         string                   `json:"subtitle,omitempty"`
+	BodyMarkdown     string                   `json:"body_markdown"`
+	Mode             string                   `json:"mode"`
+	Options          []store.ActionPageOption `json:"options"`
+	Sources          []store.SourceReference  `json:"sources,omitempty"`
+	AllowComment     *bool                    `json:"allow_comment,omitempty"`
 }
 
 func decodeStrictJSON(raw []byte, dst any) error {
@@ -103,6 +115,24 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 	}
 	if strings.TrimSpace(c.TaskID) != "" {
 		payload.TaskID = strings.TrimSpace(c.TaskID)
+	}
+	if strings.TrimSpace(c.To) != "" {
+		payload.RecipientActorID = strings.TrimSpace(c.To)
+	}
+	if strings.TrimSpace(c.Ref) != "" {
+		payload.RequirementRef = strings.TrimSpace(c.Ref)
+	}
+	if strings.TrimSpace(c.Version) != "" {
+		payload.VersionRef = strings.TrimSpace(c.Version)
+	}
+	if strings.TrimSpace(c.Capability) != "" {
+		payload.Capability = strings.TrimSpace(c.Capability)
+	}
+	if strings.TrimSpace(c.Audience) != "" {
+		payload.Audience = strings.TrimSpace(c.Audience)
+	}
+	if strings.TrimSpace(c.Parent) != "" {
+		payload.ParentMessageID = strings.TrimSpace(c.Parent)
 	}
 	if strings.TrimSpace(c.Mode) != "" {
 		payload.Mode = strings.TrimSpace(c.Mode)
@@ -397,14 +427,21 @@ func buildPageURL(baseURL, pagePath string) (string, error) {
 	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
 		return "", fmt.Errorf("некорректный базовый URL control-plane: %q", baseURL)
 	}
-	if !strings.HasPrefix(pagePath, "/") {
-		pagePath = "/" + pagePath
+	rel, err := url.Parse(strings.TrimSpace(pagePath))
+	if err != nil {
+		return "", fmt.Errorf("некорректный путь страницы: %q", pagePath)
+	}
+	relPath := rel.Path
+	if !strings.HasPrefix(relPath, "/") {
+		relPath = "/" + relPath
 	}
 	prefix := strings.TrimRight(base.Path, "/")
 	link := url.URL{
-		Scheme: base.Scheme,
-		Host:   base.Host,
-		Path:   prefix + pagePath,
+		Scheme:   base.Scheme,
+		Host:     base.Host,
+		Path:     prefix + relPath,
+		RawQuery: rel.RawQuery,
+		Fragment: rel.Fragment,
 	}
 	return link.String(), nil
 }

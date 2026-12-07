@@ -1,0 +1,151 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+func TestTaskMailPostgresMigrationIdempotencyQuotaAndTxRollback(t *testing.T) {
+	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("SDD_TEST_POSTGRES_DSN not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	defer pool.Close()
+
+	if err := RunMigrations(ctx, pool); err != nil {
+		t.Fatalf("RunMigrations: %v", err)
+	}
+	pg := NewPGStore(pool)
+
+	suffix := uuid.NewString()[:8]
+	devID := "pg-dev-" + suffix
+	leadID := "pg-lead-" + suffix
+	if err := pg.UpsertActor(ctx, Actor{ID: devID, Name: "PG Dev", Role: contracts.RoleMember, TokenHash: HashToken("pg-dev-" + suffix), Active: true}); err != nil {
+		t.Fatalf("UpsertActor dev: %v", err)
+	}
+	if err := pg.UpsertActor(ctx, Actor{ID: leadID, Name: "PG Lead", Role: contracts.RoleAdmin, TokenHash: HashToken("pg-lead-" + suffix), Active: true}); err != nil {
+		t.Fatalf("UpsertActor lead: %v", err)
+	}
+	task, err := pg.CreateTask(ctx, CreateTaskInput{Title: "PG Mail " + suffix, TicketKey: "PG-" + suffix, CreatedBy: devID})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	// 1. G3: restricted parent + CreateActionPage с IdempotencyKey и Audience="team" -> наследование restricted + идемпотентный повтор без ложного ErrConflict.
+	parentMsg, isNew, err := pg.PostTaskMessage(ctx, TaskMessage{
+		TaskID:           task.ID,
+		IdempotencyKey:   "pg-parent-" + suffix,
+		AuthorActorID:    devID,
+		AuthorKind:       TaskMessageAuthorAgent,
+		RecipientActorID: leadID,
+		Audience:         AudienceRestricted,
+		Kind:             TaskMessageKindQuestion,
+		RequirementRef:   "R3",
+		VersionRef:       "v1",
+		BodyMarkdown:     "Restricted PG parent",
+	}, nil)
+	if err != nil || !isNew {
+		t.Fatalf("PostTaskMessage parent: isNew=%v err=%v", isNew, err)
+	}
+	pageReq := ActionPage{
+		IdempotencyKey:   "pg-page-" + suffix,
+		TaskID:           task.ID,
+		CreatedBy:        devID,
+		RecipientActorID: leadID,
+		Audience:         AudienceTeam,
+		RequirementRef:   "R3",
+		VersionRef:       "v1",
+		ParentMessageID:  parentMsg.ID,
+		Title:            "PG Restricted Child",
+		BodyMarkdown:     "Выберите вариант",
+		Mode:             ActionPageModeSingle,
+		Options:          []ActionPageOption{{ID: "a", Label: "A"}},
+		AllowComment:     true,
+	}
+	p1, created1, err := pg.CreateActionPage(ctx, pageReq)
+	if err != nil || !created1 || p1.Audience != AudienceRestricted {
+		t.Fatalf("G3 PG CreateActionPage 1: audience=%s created=%v err=%v", p1.Audience, created1, err)
+	}
+	p2, created2, err := pg.CreateActionPage(ctx, pageReq)
+	if err != nil || created2 || p2.ID != p1.ID {
+		t.Fatalf("G3 PG CreateActionPage idempotent replay failed: id=%s want=%s created=%v err=%v", p2.ID, p1.ID, created2, err)
+	}
+
+	// 2. Атомарный откат RecordActionPageResponseTx при конфликте SHA и последующий атомарный коммит.
+	msgsBefore, _ := pg.ListTaskMessages(ctx, TaskMessageFilter{TaskID: task.ID, Limit: 50})
+	eventsBefore, _ := pg.ListEventsSince(ctx, 0, 500)
+	if _, _, err := pg.RecordActionPageResponseTx(ctx, p1.ID, "wrong-sha", ActionPageResponse{
+		ActorID:     leadID,
+		ActorName:   "PG Lead",
+		SelectedIDs: []string{"a"},
+	}, &contracts.Event{Kind: contracts.EventActionPageResponded, EntityID: p1.ID, Summary: "should rollback"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict on wrong SHA, got %v", err)
+	}
+	msgsAfterFail, _ := pg.ListTaskMessages(ctx, TaskMessageFilter{TaskID: task.ID, Limit: 50})
+	eventsAfterFail, _ := pg.ListEventsSince(ctx, 0, 500)
+	if len(msgsAfterFail) != len(msgsBefore) || len(eventsAfterFail) != len(eventsBefore) {
+		t.Fatalf("RecordActionPageResponseTx leaked partial state on rollback: msgs %d->%d events %d->%d", len(msgsBefore), len(msgsAfterFail), len(eventsBefore), len(eventsAfterFail))
+	}
+
+	updated, replyMsg, err := pg.RecordActionPageResponseTx(ctx, p1.ID, p1.ContentSHA256, ActionPageResponse{
+		ActorID:     leadID,
+		ActorName:   "PG Lead",
+		SelectedIDs: []string{"a"},
+		Comment:     "Ок в PG",
+	}, &contracts.Event{Kind: contracts.EventActionPageResponded, EntityID: p1.ID, Summary: "committed"})
+	if err != nil || updated.Status != ActionPageStatusAnswered || replyMsg == nil || replyMsg.ActionPageID != p1.ID {
+		t.Fatalf("RecordActionPageResponseTx commit failed: updated=%+v reply=%+v err=%v", updated, replyMsg, err)
+	}
+
+	// 3. G4: неадресная квота агента + идемпотентный повтор на 20-м сообщении не возвращает ложный ErrRateLimited.
+	var key20 string
+	for i := 0; i < DefaultAgentMailHourlyQuota; i++ {
+		k := fmt.Sprintf("pg-unaddr-%s-%d", suffix, i)
+		if i == DefaultAgentMailHourlyQuota-1 {
+			key20 = k
+		}
+		if _, _, err := pg.PostTaskMessage(ctx, TaskMessage{
+			TaskID:         task.ID,
+			IdempotencyKey: k,
+			AuthorActorID:  devID,
+			AuthorKind:     TaskMessageAuthorAgent,
+			Kind:           TaskMessageKindQuestion,
+			BodyMarkdown:   fmt.Sprintf("unaddr %d", i),
+		}, nil); err != nil {
+			t.Fatalf("PG unaddressed msg %d failed: %v", i, err)
+		}
+	}
+	// Повтор 20-го сообщения с тем же ключом должен вернуть существующее сообщение, а НЕ ErrRateLimited.
+	if _, isNewReplay, err := pg.PostTaskMessage(ctx, TaskMessage{
+		TaskID:         task.ID,
+		IdempotencyKey: key20,
+		AuthorActorID:  devID,
+		AuthorKind:     TaskMessageAuthorAgent,
+		Kind:           TaskMessageKindQuestion,
+		BodyMarkdown:   fmt.Sprintf("unaddr %d", DefaultAgentMailHourlyQuota-1),
+	}, nil); err != nil || isNewReplay {
+		t.Fatalf("G4: idempotent replay at quota boundary must succeed, isNew=%v err=%v", isNewReplay, err)
+	}
+	// 21-е новое сообщение -> ErrRateLimited.
+	if _, _, err := pg.PostTaskMessage(ctx, TaskMessage{
+		TaskID:        task.ID,
+		AuthorActorID: devID,
+		AuthorKind:    TaskMessageAuthorAgent,
+		Kind:          TaskMessageKindQuestion,
+		BodyMarkdown:  "unaddr overflow",
+	}, nil); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("G4: expected ErrRateLimited on 21st unaddressed PG message, got %v", err)
+	}
+}

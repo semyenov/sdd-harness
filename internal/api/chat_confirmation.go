@@ -60,6 +60,7 @@ func registerChatConfirmation(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, workflowError(err)
 		}
+		recordWorkflowDecisionNote(ctx, deps.Repo, in.ID, reviewer.ID, d.Action, d.Version, decisionID, in.Body.Snapshot, receipt.Revision)
 		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventWorkflowDecisionRecorded,
 			EntityID: in.ID,

@@ -1,0 +1,509 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+type AgentMailCmd struct {
+	Send   AgentMailSendCmd   `cmd:"" help:"Отправить вопрос или handoff в асинхронный тред задачи"`
+	Reply  AgentMailReplyCmd  `cmd:"" help:"Ответить в тред задачи со ссылкой на родительскую реплику"`
+	Inbox  AgentMailInboxCmd  `cmd:"" help:"Показать единый список входящих (вопросы, ревью, треды)"`
+	Thread AgentMailThreadCmd `cmd:"" help:"Прочитать тред переписки задачи с метками версий и untrusted_content"`
+	Wait   AgentMailWaitCmd   `cmd:"" help:"Дождаться нового ответа в треде задачи (устойчиво к обрыву SSE)"`
+}
+
+type AgentMailSendCmd struct {
+	TaskID     string `name:"task-id" required:"" help:"UUID командной задачи"`
+	To         string `help:"ID адресата (если пусто и задан --capability, резолвится через MAINTAINERS)"`
+	Capability string `help:"Имя capability OpenSpec для маршрутизации адресата"`
+	Kind       string `default:"question" enum:"question,handoff,reply" help:"Тип сообщения: question, handoff или reply"`
+	Ref        string `help:"Идентификатор требования (например R3)"`
+	Version    string `help:"Версия спецификации/задачи (например v1)"`
+	Parent     string `help:"UUID родительского сообщения"`
+	Audience   string `default:"team" enum:"team,restricted" help:"Аудитория: team (видно команде) или restricted"`
+	Key        string `help:"Ключ идемпотентности"`
+	Body       string `required:"" help:"Markdown-текст сообщения"`
+}
+
+func (c *AgentMailSendCmd) Run(cli *CLI) error {
+	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	if err != nil {
+		return fmt.Errorf("некорректный --task-id: %w", err)
+	}
+	payload := map[string]any{
+		"parent_id":          strings.TrimSpace(c.Parent),
+		"idempotency_key":    strings.TrimSpace(c.Key),
+		"recipient_actor_id": strings.TrimSpace(c.To),
+		"audience":           strings.TrimSpace(c.Audience),
+		"kind":               strings.TrimSpace(c.Kind),
+		"requirement_ref":    strings.TrimSpace(c.Ref),
+		"version_ref":        strings.TrimSpace(c.Version),
+		"capability":         strings.TrimSpace(c.Capability),
+		"body_markdown":      c.Body,
+	}
+	return postTaskMailAndPrint(cli, taskID.String(), payload)
+}
+
+type AgentMailReplyCmd struct {
+	TaskID  string `name:"task-id" required:"" help:"UUID командной задачи"`
+	Parent  string `help:"UUID родительского сообщения"`
+	To      string `help:"Необязательный ID адресата"`
+	Ref     string `help:"Идентификатор требования"`
+	Version string `help:"Версия спецификации/задачи"`
+	Key     string `help:"Ключ идемпотентности"`
+	Body    string `required:"" help:"Markdown-текст ответа"`
+}
+
+func (c *AgentMailReplyCmd) Run(cli *CLI) error {
+	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	if err != nil {
+		return fmt.Errorf("некорректный --task-id: %w", err)
+	}
+	payload := map[string]any{
+		"parent_id":          strings.TrimSpace(c.Parent),
+		"idempotency_key":    strings.TrimSpace(c.Key),
+		"recipient_actor_id": strings.TrimSpace(c.To),
+		"kind":               store.TaskMessageKindReply,
+		"requirement_ref":    strings.TrimSpace(c.Ref),
+		"version_ref":        strings.TrimSpace(c.Version),
+		"body_markdown":      c.Body,
+	}
+	return postTaskMailAndPrint(cli, taskID.String(), payload)
+}
+
+func postTaskMailAndPrint(cli *CLI, taskID string, payload map[string]any) error {
+	client := cli.client()
+	raw, err := client.DoJSON(context.Background(), "POST", "/api/v1/tasks/"+url.PathEscape(taskID)+"/messages", payload)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		Message     json.RawMessage `json:"message"`
+		ThreadPath  string          `json:"thread_path"`
+		MessagePath string          `json:"message_path"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return err
+	}
+	threadURL, _ := buildPageURL(client.BaseURL, resp.ThreadPath)
+	msgURL, _ := buildPageURL(client.BaseURL, resp.MessagePath)
+	out := map[string]any{
+		"message":      resp.Message,
+		"thread_path":  resp.ThreadPath,
+		"thread_url":   threadURL,
+		"message_path": resp.MessagePath,
+		"message_url":  msgURL,
+	}
+	return json.NewEncoder(cli.stdout()).Encode(out)
+}
+
+type AgentMailInboxCmd struct {
+	Scope  string `default:"mine" enum:"mine,waiting,all" help:"Раздел: mine, waiting или all"`
+	TaskID string `name:"task-id" help:"Фильтр по UUID задачи"`
+	Limit  int    `default:"50" help:"Максимальное число записей"`
+}
+
+func (c *AgentMailInboxCmd) Run(cli *CLI) error {
+	client := cli.client()
+	q := url.Values{}
+	q.Set("scope", strings.TrimSpace(c.Scope))
+	if tid := strings.TrimSpace(c.TaskID); tid != "" {
+		parsed, err := uuid.Parse(tid)
+		if err != nil {
+			return fmt.Errorf("некорректный --task-id: %w", err)
+		}
+		q.Set("task_id", parsed.String())
+	}
+	if c.Limit > 0 {
+		q.Set("limit", strconv.Itoa(c.Limit))
+	}
+	raw, err := client.DoJSON(context.Background(), "GET", "/api/v1/inbox?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		ActorID string `json:"actor_id"`
+		Scope   string `json:"scope"`
+		Items   []struct {
+			ItemType         string    `json:"item_type"`
+			ID               string    `json:"id"`
+			TaskID           string    `json:"task_id,omitempty"`
+			TaskLabel        string    `json:"task_label,omitempty"`
+			Title            string    `json:"title"`
+			Subtitle         string    `json:"subtitle,omitempty"`
+			URLPath          string    `json:"url_path"`
+			AuthorActorID    string    `json:"author_actor_id,omitempty"`
+			RecipientActorID string    `json:"recipient_actor_id,omitempty"`
+			Audience         string    `json:"audience"`
+			Kind             string    `json:"kind,omitempty"`
+			RequirementRef   string    `json:"requirement_ref,omitempty"`
+			VersionRef       string    `json:"version_ref,omitempty"`
+			LatestVersion    string    `json:"latest_version,omitempty"`
+			StaleVersion     bool      `json:"stale_version,omitempty"`
+			MessageCount     int       `json:"message_count,omitempty"`
+			Status           string    `json:"status"`
+			UpdatedAt        time.Time `json:"updated_at"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return err
+	}
+	inboxURL, _ := buildPageURL(client.BaseURL, "/inbox?scope="+url.QueryEscape(resp.Scope))
+	enriched := make([]map[string]any, 0, len(resp.Items))
+	for _, it := range resp.Items {
+		fullURL, _ := buildPageURL(client.BaseURL, it.URLPath)
+		enriched = append(enriched, map[string]any{
+			"item_type":          it.ItemType,
+			"id":                 it.ID,
+			"task_id":            it.TaskID,
+			"task_label":         it.TaskLabel,
+			"title":              it.Title,
+			"subtitle":           it.Subtitle,
+			"url_path":           it.URLPath,
+			"url":                fullURL,
+			"author_actor_id":    it.AuthorActorID,
+			"recipient_actor_id": it.RecipientActorID,
+			"audience":           it.Audience,
+			"kind":               it.Kind,
+			"requirement_ref":    it.RequirementRef,
+			"version_ref":        it.VersionRef,
+			"latest_version":     it.LatestVersion,
+			"stale_version":      it.StaleVersion,
+			"message_count":      it.MessageCount,
+			"status":             it.Status,
+			"updated_at":         it.UpdatedAt,
+		})
+	}
+	return json.NewEncoder(cli.stdout()).Encode(map[string]any{
+		"actor_id":  resp.ActorID,
+		"scope":     resp.Scope,
+		"inbox_url": inboxURL,
+		"items":     enriched,
+	})
+}
+
+type AgentMailThreadCmd struct {
+	TaskID string `name:"task-id" required:"" help:"UUID командной задачи"`
+	Limit  int    `default:"100" help:"Максимальное число сообщений"`
+}
+
+type taskThreadEnvelope struct {
+	TaskID        string              `json:"task_id"`
+	TaskLabel     string              `json:"task_label,omitempty"`
+	LatestVersion string              `json:"latest_version,omitempty"`
+	ReviewPath    string              `json:"review_path,omitempty"`
+	ReviewURL     string              `json:"review_url,omitempty"`
+	ThreadURL     string              `json:"thread_url,omitempty"`
+	Messages      []taskThreadMsgItem `json:"messages"`
+}
+
+type taskThreadMsgItem struct {
+	store.TaskMessage
+	LatestVersion    string `json:"latest_version,omitempty"`
+	StaleVersion     bool   `json:"stale_version,omitempty"`
+	UntrustedContent bool   `json:"untrusted_content"`
+	MessagePath      string `json:"message_path"`
+}
+
+func fetchTaskThreadEnvelope(ctx context.Context, client *ctxclient.Client, taskID string, limit int) (taskThreadEnvelope, error) {
+	q := url.Values{}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	endpoint := "/api/v1/tasks/" + url.PathEscape(taskID) + "/messages"
+	if encoded := q.Encode(); encoded != "" {
+		endpoint += "?" + encoded
+	}
+	raw, err := client.DoJSON(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return taskThreadEnvelope{}, err
+	}
+	var env taskThreadEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return taskThreadEnvelope{}, err
+	}
+	env.ThreadURL, _ = buildPageURL(client.BaseURL, "/t/"+taskID)
+	if env.ReviewPath != "" {
+		env.ReviewURL, _ = buildPageURL(client.BaseURL, env.ReviewPath)
+	}
+	return env, nil
+}
+
+func (c *AgentMailThreadCmd) Run(cli *CLI) error {
+	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	if err != nil {
+		return fmt.Errorf("некорректный --task-id: %w", err)
+	}
+	env, err := fetchTaskThreadEnvelope(context.Background(), cli.client(), taskID.String(), c.Limit)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(cli.stdout()).Encode(env)
+}
+
+type AgentMailWaitCmd struct {
+	TaskID    string        `name:"task-id" required:"" help:"UUID командной задачи"`
+	MessageID string        `name:"message-id" help:"UUID исходного сообщения (ожидание ответа на него)"`
+	Timeout   time.Duration `default:"10m" help:"Максимальное время ожидания ответа"`
+}
+
+func (c *AgentMailWaitCmd) Run(cli *CLI) error {
+	taskID, err := uuid.Parse(strings.TrimSpace(c.TaskID))
+	if err != nil {
+		return fmt.Errorf("некорректный --task-id: %w", err)
+	}
+	var parentID string
+	if rawParent := strings.TrimSpace(c.MessageID); rawParent != "" {
+		parsedParent, err := uuid.Parse(rawParent)
+		if err != nil {
+			return fmt.Errorf("некорректный --message-id: %w", err)
+		}
+		parentID = parsedParent.String()
+	}
+	if c.Timeout <= 0 {
+		return fmt.Errorf("флаг --timeout должен быть больше нуля")
+	}
+
+	client := cli.client()
+	waitCtx, cancel := context.WithTimeout(context.Background(), c.Timeout)
+	defer cancel()
+
+	findReply := func(env taskThreadEnvelope, seen map[string]bool) *taskThreadMsgItem {
+		for i := range env.Messages {
+			m := env.Messages[i]
+			if parentID != "" {
+				if m.ParentID == parentID {
+					return &env.Messages[i]
+				}
+				continue
+			}
+			if seen != nil && !seen[m.ID] {
+				return &env.Messages[i]
+			}
+		}
+		return nil
+	}
+
+	findExistingTrailingReply := func(msgs []taskThreadMsgItem) *taskThreadMsgItem {
+		lastPromptIdx := -1
+		for i, m := range msgs {
+			if m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff {
+				lastPromptIdx = i
+			}
+		}
+		if lastPromptIdx < 0 {
+			return nil
+		}
+		var trailing *taskThreadMsgItem
+		for i := lastPromptIdx + 1; i < len(msgs); i++ {
+			if msgs[i].Kind == store.TaskMessageKindReply || msgs[i].Kind == store.TaskMessageKindDecisionNote {
+				trailing = &msgs[i]
+			}
+		}
+		return trailing
+	}
+
+	// 1. Первичная проверка БД: ответ мог прийти до старта ожидания или пока SSE был отключен.
+	initial, err := fetchTaskThreadEnvelope(waitCtx, client, taskID.String(), 200)
+	if err != nil {
+		return err
+	}
+	if parentID != "" {
+		if found := findReply(initial, nil); found != nil {
+			return json.NewEncoder(cli.stdout()).Encode(map[string]any{
+				"task_id":        initial.TaskID,
+				"latest_version": initial.LatestVersion,
+				"reply":          found,
+				"thread_url":     initial.ThreadURL,
+			})
+		}
+	} else if found := findExistingTrailingReply(initial.Messages); found != nil {
+		return json.NewEncoder(cli.stdout()).Encode(map[string]any{
+			"task_id":        initial.TaskID,
+			"latest_version": initial.LatestVersion,
+			"reply":          found,
+			"thread_url":     initial.ThreadURL,
+		})
+	}
+	seenIDs := make(map[string]bool, len(initial.Messages))
+	for _, m := range initial.Messages {
+		seenIDs[m.ID] = true
+	}
+
+	var (
+		mu          sync.Mutex
+		matchedEnv  *taskThreadEnvelope
+		matchedMsg  *taskThreadMsgItem
+		terminalErr error
+	)
+	checkThread := func() {
+		checkCtx, checkCancel := context.WithTimeout(waitCtx, 5*time.Second)
+		curr, fetchErr := fetchTaskThreadEnvelope(checkCtx, client, taskID.String(), 200)
+		checkCancel()
+		if fetchErr != nil {
+			if ctxclient.IsStatus(fetchErr, 401) || ctxclient.IsStatus(fetchErr, 403) || ctxclient.IsStatus(fetchErr, 404) {
+				mu.Lock()
+				if terminalErr == nil {
+					terminalErr = fetchErr
+				}
+				mu.Unlock()
+				cancel()
+			}
+			return
+		}
+		if found := findReply(curr, seenIDs); found != nil {
+			mu.Lock()
+			if matchedMsg == nil {
+				cpEnv := curr
+				cpMsg := *found
+				matchedEnv = &cpEnv
+				matchedMsg = &cpMsg
+			}
+			mu.Unlock()
+			cancel()
+		}
+	}
+
+	// 2. Слушаем SSE + периодически сверяем БД (обычная reply не шлет SSE-пробуждение, поэтому короткий poll гарантирует доставку!).
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		ticker := time.NewTicker(1 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-waitCtx.Done():
+				return
+			case <-ticker.C:
+				checkThread()
+			}
+		}
+	}()
+
+	client.StreamEvents(waitCtx, ctxclient.SSEOptions{
+		InitialBackoff: 150 * time.Millisecond,
+		MaxBackoff:     2 * time.Second,
+		OnState: func(st ctxclient.SSEState, stErr error) {
+			if st == ctxclient.SSEConnected {
+				checkThread()
+			} else if st == ctxclient.SSEDisconnected && stErr != nil {
+				mu.Lock()
+				if terminalErr == nil {
+					terminalErr = stErr
+				}
+				mu.Unlock()
+				cancel()
+			}
+		},
+		OnEvent: func(ev contracts.Event) {
+			if ev.Kind == contracts.EventActionPageResponded || ev.Kind == contracts.EventTaskMessagePosted || ev.Kind == contracts.EventWorkflowDecisionRecorded {
+				if tid, _ := ev.Payload["task_id"].(string); tid == "" || strings.EqualFold(tid, taskID.String()) {
+					checkThread()
+				}
+			}
+		},
+	})
+	<-pollDone
+
+	mu.Lock()
+	resEnv := matchedEnv
+	resMsg := matchedMsg
+	tErr := terminalErr
+	mu.Unlock()
+	if resMsg != nil && resEnv != nil {
+		return json.NewEncoder(cli.stdout()).Encode(map[string]any{
+			"task_id":        resEnv.TaskID,
+			"latest_version": resEnv.LatestVersion,
+			"reply":          resMsg,
+			"thread_url":     resEnv.ThreadURL,
+		})
+	}
+	if tErr != nil {
+		return tErr
+	}
+	return fmt.Errorf("таймаут ожидания ответа в треде задачи %s (%s)", taskID.String(), c.Timeout)
+}
+
+// InboxCmd — человеческая команда `ctx inbox` для просмотра единого почтового ящика задач и согласований.
+type InboxCmd struct {
+	Scope  string `default:"mine" enum:"mine,waiting,all" help:"Раздел: mine (мне), waiting (жду ответа) или all (все)"`
+	TaskID string `name:"task-id" help:"Фильтр по UUID задачи"`
+	JSON   bool   `name:"json" help:"Вывести результат в формате JSON"`
+}
+
+func (c *InboxCmd) Run(cli *CLI) error {
+	if c.JSON {
+		cmd := AgentMailInboxCmd{Scope: c.Scope, TaskID: c.TaskID, Limit: 50}
+		return cmd.Run(cli)
+	}
+	client := cli.client()
+	q := url.Values{}
+	q.Set("scope", strings.TrimSpace(c.Scope))
+	if tid := strings.TrimSpace(c.TaskID); tid != "" {
+		parsed, err := uuid.Parse(tid)
+		if err != nil {
+			return fmt.Errorf("некорректный --task-id: %w", err)
+		}
+		q.Set("task_id", parsed.String())
+	}
+	raw, err := client.DoJSON(context.Background(), "GET", "/api/v1/inbox?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		ActorID string `json:"actor_id"`
+		Scope   string `json:"scope"`
+		Items   []struct {
+			ItemType         string `json:"item_type"`
+			TaskLabel        string `json:"task_label,omitempty"`
+			Title            string `json:"title"`
+			URLPath          string `json:"url_path"`
+			RecipientActorID string `json:"recipient_actor_id,omitempty"`
+			Audience         string `json:"audience"`
+			RequirementRef   string `json:"requirement_ref,omitempty"`
+			VersionRef       string `json:"version_ref,omitempty"`
+			LatestVersion    string `json:"latest_version,omitempty"`
+			StaleVersion     bool   `json:"stale_version,omitempty"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return err
+	}
+	inboxURL, _ := buildPageURL(client.BaseURL, "/inbox?scope="+url.QueryEscape(resp.Scope))
+	fmt.Fprintf(cli.stdout(), "Входящие [%s] (%d) — %s\n", resp.Scope, len(resp.Items), inboxURL)
+	if len(resp.Items) == 0 {
+		fmt.Fprintln(cli.stdout(), "  Открытых вопросов, согласований и тредов нет.")
+		return nil
+	}
+	for _, it := range resp.Items {
+		fullURL, _ := buildPageURL(client.BaseURL, it.URLPath)
+		meta := []string{it.ItemType}
+		if it.TaskLabel != "" {
+			meta = append(meta, it.TaskLabel)
+		}
+		if it.RequirementRef != "" || it.VersionRef != "" {
+			ref := strings.Trim(it.RequirementRef+"/"+it.VersionRef, "/")
+			if it.StaleVersion {
+				ref += " -> " + it.LatestVersion
+			}
+			meta = append(meta, ref)
+		}
+		if it.Audience == store.AudienceRestricted {
+			meta = append(meta, "restricted")
+		}
+		fmt.Fprintf(cli.stdout(), "  - [%s] %s\n    %s\n", strings.Join(meta, ", "), it.Title, fullURL)
+	}
+	return nil
+}

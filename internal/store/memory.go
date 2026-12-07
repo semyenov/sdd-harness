@@ -46,35 +46,41 @@ type MemoryStore struct {
 	nextPinID        int64
 
 	// Командные задачи и браузерные сессии
-	tasks          map[string]contracts.Task
-	webSessions    map[string]memWebSession // ключ -- id сессии
-	actionPages    map[string]ActionPage
-	actionPageIdem map[string]string
+	tasks                 map[string]contracts.Task
+	webSessions           map[string]memWebSession // ключ -- id сессии
+	actionPages           map[string]ActionPage
+	actionPageIdem        map[string]string
+	taskMessages          map[string]TaskMessage
+	taskMessageIdem       map[string]string
+	capabilityMaintainers map[string]CapabilityMaintainer
 }
 
 // NewMemoryStore создает пустой MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		pins:             make(map[string]map[string]PinnedMaterial),
-		actors:           make(map[string]Actor),
-		sources:          make(map[string]Source),
-		materials:        make(map[string]MaterialRecord),
-		specs:            make(map[string]SpecRecord),
-		proposals:        make(map[string]ProposalRecord),
-		subs:             make(map[int]chan int64),
-		ownership:        make(map[string]URIOwnership),
-		intents:          make(map[string]PublicationIntent),
-		intentByTransKey: make(map[string]string),
-		eventByTransKey:  make(map[string]int64),
-		auditProducers:   make(map[string]AuditProducerBinding),
-		auditByProdEvent: make(map[string]string),
-		streamEpoch:      "e1",
-		snapshots:        make(map[string]*memRecoverySnapshot),
-		activePins:       make(map[string]int64),
-		tasks:            make(map[string]contracts.Task),
-		webSessions:      make(map[string]memWebSession),
-		actionPages:      make(map[string]ActionPage),
-		actionPageIdem:   make(map[string]string),
+		pins:                  make(map[string]map[string]PinnedMaterial),
+		actors:                make(map[string]Actor),
+		sources:               make(map[string]Source),
+		materials:             make(map[string]MaterialRecord),
+		specs:                 make(map[string]SpecRecord),
+		proposals:             make(map[string]ProposalRecord),
+		subs:                  make(map[int]chan int64),
+		ownership:             make(map[string]URIOwnership),
+		intents:               make(map[string]PublicationIntent),
+		intentByTransKey:      make(map[string]string),
+		eventByTransKey:       make(map[string]int64),
+		auditProducers:        make(map[string]AuditProducerBinding),
+		auditByProdEvent:      make(map[string]string),
+		streamEpoch:           "e1",
+		snapshots:             make(map[string]*memRecoverySnapshot),
+		activePins:            make(map[string]int64),
+		tasks:                 make(map[string]contracts.Task),
+		webSessions:           make(map[string]memWebSession),
+		actionPages:           make(map[string]ActionPage),
+		actionPageIdem:        make(map[string]string),
+		taskMessages:          make(map[string]TaskMessage),
+		taskMessageIdem:       make(map[string]string),
+		capabilityMaintainers: make(map[string]CapabilityMaintainer),
 	}
 }
 
@@ -548,6 +554,10 @@ func (m *MemoryStore) ListAdmissionsBySpec(ctx context.Context, specID string, l
 func (m *MemoryStore) AppendEvent(_ context.Context, ev contracts.Event) (contracts.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.appendEventLocked(ev), nil
+}
+
+func (m *MemoryStore) appendEventLocked(ev contracts.Event) contracts.Event {
 	m.nextSeq++
 	ev.Seq = m.nextSeq
 	if ev.CreatedAt.IsZero() {
@@ -560,7 +570,7 @@ func (m *MemoryStore) AppendEvent(_ context.Context, ev contracts.Event) (contra
 		default:
 		}
 	}
-	return ev, nil
+	return ev
 }
 
 func (m *MemoryStore) ListEventsSince(_ context.Context, sinceSeq int64, limit int) ([]contracts.Event, error) {

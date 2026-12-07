@@ -186,28 +186,78 @@ func (e *Engine) MarkContextDelta(worktreeRoot string, seq int64, summary string
 // BroadcastNotice ставит безопасное метаданные-уведомление (например, ответ на ActionPage
 // или подтверждение решения team-task) в ограниченную очередь всех активных сессий,
 // не затирая непрочитанный PendingDelta.
-func (e *Engine) BroadcastNotice(_ int64, notice string) {
+func (e *Engine) BroadcastNotice(seq int64, notice string) {
+	e.BroadcastNoticeForActors(seq, notice)
+}
+
+// BroadcastNoticeForActors доставляет уведомление только сессиям с ActorID из targetActors.
+// Если targetActors пуст (обратная совместимость для неадресных событий), уведомление получают все активные сессии.
+func (e *Engine) BroadcastNoticeForActors(_ int64, notice string, targetActors ...string) {
 	notice = strings.TrimSpace(notice)
 	if notice == "" {
 		return
 	}
+	var allowed map[string]struct{}
+	for _, raw := range targetActors {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if allowed == nil {
+			allowed = make(map[string]struct{}, len(targetActors))
+		}
+		allowed[id] = struct{}{}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, s := range e.sessions {
-		dup := false
-		for _, existing := range s.PendingNotices {
-			if existing == notice {
-				dup = true
-				break
+		if allowed != nil {
+			if _, ok := allowed[strings.TrimSpace(s.ActorID)]; !ok {
+				continue
 			}
 		}
-		if dup {
+		appendPendingNotice(s, notice)
+	}
+}
+
+// BroadcastNoticeExcludingActors доставляет уведомление всем активным сессиям, кроме перечисленных ActorID (защита от self-wakeup).
+func (e *Engine) BroadcastNoticeExcludingActors(_ int64, notice string, excludeActors ...string) {
+	notice = strings.TrimSpace(notice)
+	if notice == "" {
+		return
+	}
+	var excluded map[string]struct{}
+	for _, raw := range excludeActors {
+		id := strings.TrimSpace(raw)
+		if id == "" {
 			continue
 		}
-		s.PendingNotices = append(s.PendingNotices, notice)
-		if len(s.PendingNotices) > 10 {
-			s.PendingNotices = s.PendingNotices[len(s.PendingNotices)-10:]
+		if excluded == nil {
+			excluded = make(map[string]struct{}, len(excludeActors))
 		}
+		excluded[id] = struct{}{}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, s := range e.sessions {
+		if excluded != nil {
+			if _, skip := excluded[strings.TrimSpace(s.ActorID)]; skip {
+				continue
+			}
+		}
+		appendPendingNotice(s, notice)
+	}
+}
+
+func appendPendingNotice(s *SessionBinding, notice string) {
+	for _, existing := range s.PendingNotices {
+		if existing == notice {
+			return
+		}
+	}
+	s.PendingNotices = append(s.PendingNotices, notice)
+	if len(s.PendingNotices) > 10 {
+		s.PendingNotices = s.PendingNotices[len(s.PendingNotices)-10:]
 	}
 }
 

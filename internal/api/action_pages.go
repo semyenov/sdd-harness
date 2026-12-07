@@ -24,15 +24,21 @@ const (
 
 type CreateActionPageInput struct {
 	Body struct {
-		IdempotencyKey string                   `json:"idempotency_key,omitempty" maxLength:"128"`
-		TaskID         string                   `json:"task_id,omitempty"`
-		Title          string                   `json:"title" minLength:"1" maxLength:"240"`
-		Subtitle       string                   `json:"subtitle,omitempty" maxLength:"300"`
-		BodyMarkdown   string                   `json:"body_markdown" minLength:"1"`
-		Mode           string                   `json:"mode" enum:"single,multi,confirm"`
-		Options        []store.ActionPageOption `json:"options" minItems:"1"`
-		Sources        []store.SourceReference  `json:"sources,omitempty"`
-		AllowComment   *bool                    `json:"allow_comment,omitempty"`
+		IdempotencyKey   string                   `json:"idempotency_key,omitempty" maxLength:"128"`
+		TaskID           string                   `json:"task_id,omitempty"`
+		RecipientActorID string                   `json:"recipient_actor_id,omitempty"`
+		Audience         string                   `json:"audience,omitempty" enum:",team,restricted"`
+		RequirementRef   string                   `json:"requirement_ref,omitempty" maxLength:"64"`
+		VersionRef       string                   `json:"version_ref,omitempty" maxLength:"64"`
+		Capability       string                   `json:"capability,omitempty" maxLength:"128"`
+		ParentMessageID  string                   `json:"parent_message_id,omitempty"`
+		Title            string                   `json:"title" minLength:"1" maxLength:"240"`
+		Subtitle         string                   `json:"subtitle,omitempty" maxLength:"300"`
+		BodyMarkdown     string                   `json:"body_markdown" minLength:"1"`
+		Mode             string                   `json:"mode" enum:"single,multi,confirm"`
+		Options          []store.ActionPageOption `json:"options" minItems:"1"`
+		Sources          []store.SourceReference  `json:"sources,omitempty"`
+		AllowComment     *bool                    `json:"allow_comment,omitempty"`
 	}
 }
 
@@ -101,6 +107,9 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		// Сканируем исходные декодированные текстовые поля без JSON-экранирования.
 		fields := []string{
 			in.Body.IdempotencyKey,
+			in.Body.RequirementRef,
+			in.Body.VersionRef,
+			in.Body.Capability,
 			in.Body.Title,
 			in.Body.Subtitle,
 			in.Body.BodyMarkdown,
@@ -115,24 +124,74 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			return nil, huma.Error422UnprocessableEntity("remove sensitive data or PII from action page content")
 		}
 
+		recipient := strings.TrimSpace(in.Body.RecipientActorID)
+		if recipient == "" && strings.TrimSpace(in.Body.Capability) != "" {
+			recipient, _ = resolveMaintainerActor(ctx, deps.Repo, in.Body.Capability, in.Body.TaskID)
+		}
+		if recipient != "" {
+			recActor, err := deps.Repo.GetActorByID(ctx, recipient)
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return nil, huma.Error404NotFound("recipient actor not found")
+				}
+				return nil, huma.Error500InternalServerError("lookup recipient actor failed")
+			}
+			if !recActor.Active || recActor.Role == contracts.RoleViewer {
+				return nil, huma.Error422UnprocessableEntity("recipient actor must be active and non-viewer")
+			}
+		}
+
 		allowComment := true
 		if in.Body.AllowComment != nil {
 			allowComment = *in.Body.AllowComment
 		}
 		page := store.ActionPage{
-			IdempotencyKey: in.Body.IdempotencyKey,
-			TaskID:         in.Body.TaskID,
-			CreatedBy:      actor.ID,
-			Title:          in.Body.Title,
-			Subtitle:       in.Body.Subtitle,
-			BodyMarkdown:   in.Body.BodyMarkdown,
-			Mode:           in.Body.Mode,
-			Options:        in.Body.Options,
-			Sources:        in.Body.Sources,
-			AllowComment:   allowComment,
+			IdempotencyKey:   in.Body.IdempotencyKey,
+			TaskID:           in.Body.TaskID,
+			CreatedBy:        actor.ID,
+			RecipientActorID: recipient,
+			Audience:         strings.TrimSpace(in.Body.Audience),
+			RequirementRef:   strings.TrimSpace(in.Body.RequirementRef),
+			VersionRef:       strings.TrimSpace(in.Body.VersionRef),
+			Capability:       strings.TrimSpace(in.Body.Capability),
+			ParentMessageID:  strings.TrimSpace(in.Body.ParentMessageID),
+			Title:            in.Body.Title,
+			Subtitle:         in.Body.Subtitle,
+			BodyMarkdown:     in.Body.BodyMarkdown,
+			Mode:             in.Body.Mode,
+			Options:          in.Body.Options,
+			Sources:          in.Body.Sources,
+			AllowComment:     allowComment,
 		}
 		if err := page.Normalize(); err != nil {
 			return nil, huma.Error422UnprocessableEntity("invalid action page identifiers")
+		}
+		if page.ParentMessageID != "" {
+			if page.TaskID == "" {
+				return nil, huma.Error422UnprocessableEntity("parent_message_id requires task_id")
+			}
+			parent, err := deps.Repo.GetTaskMessage(ctx, page.ParentMessageID)
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return nil, huma.Error404NotFound("parent message not found")
+				}
+				return nil, huma.Error500InternalServerError("lookup parent message failed")
+			}
+			if !canAccessTaskMail(ctx, deps.Repo, actor, parent.Audience, parent.AuthorActorID, parent.RecipientActorID, parent.TaskID, actionPageActorIDs(ctx, deps.Repo, parent.ActionPageID)...) || parent.TaskID != page.TaskID {
+				return nil, huma.Error404NotFound("parent message not found")
+			}
+			if parent.Audience == store.AudienceRestricted {
+				page.Audience = store.AudienceRestricted
+			}
+			if page.RequirementRef == "" {
+				page.RequirementRef = parent.RequirementRef
+			}
+			if page.VersionRef == "" {
+				page.VersionRef = parent.VersionRef
+			}
+			if page.Capability == "" {
+				page.Capability = parent.Capability
+			}
 		}
 		if err := page.Validate(); err != nil {
 			return nil, huma.Error422UnprocessableEntity("invalid action page fields")
@@ -194,6 +253,10 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			}
 		}
 
+		if !canAccessTaskMail(ctx, deps.Repo, actor, created.Audience, created.CreatedBy, created.RecipientActorID, created.TaskID) {
+			return nil, huma.Error403Forbidden("cannot access deduplicated action page")
+		}
+
 		if isNew {
 			_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
 				OccurredAt: time.Now().UTC(),
@@ -203,7 +266,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				Phase:      contracts.PhaseSpec,
 				HookEvent:  "action_page.created",
 				Decision:   "allow",
-				Reason:     "mode=" + created.Mode,
+				Reason:     "mode=" + created.Mode + " audience=" + created.Audience,
 				FilePath:   "/p/" + created.ID,
 				FileSHA256: created.ContentSHA256,
 			}})
@@ -221,12 +284,16 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		Path:        "/api/v1/pages/{id}",
 		Summary:     "Прочитать страницу действия и записанный ответ",
 	}, func(ctx context.Context, in *GetActionPageInput) (*ActionPageOutput, error) {
+		actor := actorFromCtx(ctx)
 		p, err := deps.Repo.GetActionPage(ctx, in.ID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return nil, huma.Error404NotFound("action page not found")
 			}
 			return nil, huma.Error500InternalServerError("read action page failed")
+		}
+		if !canAccessTaskMail(ctx, deps.Repo, actor, p.Audience, p.CreatedBy, p.RecipientActorID, p.TaskID) {
+			return nil, huma.Error404NotFound("action page not found")
 		}
 		out := &ActionPageOutput{}
 		out.Body.Page = p
@@ -240,19 +307,30 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		Path:        "/api/v1/pages",
 		Summary:     "Список опубликованных страниц действий",
 	}, func(ctx context.Context, in *ListActionPagesInput) (*ListActionPagesOutput, error) {
+		actor := actorFromCtx(ctx)
+		fetchLimit := 200
+		if in.Limit > fetchLimit {
+			fetchLimit = in.Limit
+		}
 		pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
 			TaskID: strings.TrimSpace(in.TaskID),
 			Status: strings.TrimSpace(in.Status),
-			Limit:  in.Limit,
+			Limit:  fetchLimit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list action pages failed")
 		}
-		if pages == nil {
-			pages = []store.ActionPage{}
+		visible := make([]store.ActionPage, 0, len(pages))
+		for _, p := range pages {
+			if canAccessTaskMail(ctx, deps.Repo, actor, p.Audience, p.CreatedBy, p.RecipientActorID, p.TaskID) {
+				visible = append(visible, p)
+				if in.Limit > 0 && len(visible) >= in.Limit {
+					break
+				}
+			}
 		}
 		out := &ListActionPagesOutput{}
-		out.Body.Pages = pages
+		out.Body.Pages = visible
 		return out, nil
 	})
 
@@ -289,6 +367,10 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 			return
 		}
 		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if !canAccessTaskMail(req.Context(), deps.Repo, res.Actor, page.Audience, page.CreatedBy, page.RecipientActorID, page.TaskID) {
+		http.NotFound(w, req)
 		return
 	}
 
@@ -401,6 +483,14 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		writeRespondError(w, req, deps, wantsJSON, http.StatusInternalServerError, "internal error", nil, nil)
 		return
 	}
+	if !canAccessTaskMail(req.Context(), deps.Repo, res.Actor, page.Audience, page.CreatedBy, page.RecipientActorID, page.TaskID) {
+		writeRespondError(w, req, deps, wantsJSON, http.StatusNotFound, "action page not found", nil, nil)
+		return
+	}
+	if page.RecipientActorID != "" && res.Actor.ID != page.RecipientActorID && res.Actor.Role != contracts.RoleAdmin {
+		writeRespondError(w, req, deps, wantsJSON, http.StatusForbidden, "Ответить на адресный запрос может только адресат или администратор.", &page, res)
+		return
+	}
 
 	// Сначала проверяем статус и SHA снимка, чтобы устаревший/повторный запрос всегда давал 409.
 	if page.Status != store.ActionPageStatusOpen || page.ContentSHA256 != pageSHA {
@@ -427,14 +517,39 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
-	updated, err := deps.Repo.RecordActionPageResponse(req.Context(), id, pageSHA, store.ActionPageResponse{
+	cleanSelected, selErr := page.ValidateSelection(selectedIDs)
+	if selErr != nil {
+		writeRespondError(w, req, deps, wantsJSON, http.StatusUnprocessableEntity, "Выберите допустимый вариант ответа.", &page, res)
+		return
+	}
+	evPayload := map[string]any{
+		"page_id":            page.ID,
+		"task_id":            page.TaskID,
+		"actor_id":           res.Actor.ID,
+		"created_by":         page.CreatedBy,
+		"recipient_actor_id": page.RecipientActorID,
+		"audience":           page.Audience,
+		"selected_ids":       cleanSelected,
+		"page_sha256":        page.ContentSHA256,
+		"page_path":          "/p/" + page.ID,
+	}
+	if page.Audience == store.AudienceRestricted {
+		evPayload["visible_actors"] = collectRestrictedAudienceActors(req.Context(), deps.Repo, page.CreatedBy, page.RecipientActorID, page.TaskID)
+	}
+	ev := contracts.Event{
+		Kind:     contracts.EventActionPageResponded,
+		EntityID: page.ID,
+		Summary:  "Action page " + shortSHA(page.ID) + " answered by " + res.Actor.ID + " (selected=" + strings.Join(cleanSelected, ",") + ")",
+		Payload:  evPayload,
+	}
+	updated, _, err := deps.Repo.RecordActionPageResponseTx(req.Context(), id, pageSHA, store.ActionPageResponse{
 		ActorID:     res.Actor.ID,
 		ActorName:   actorName,
-		SelectedIDs: selectedIDs,
+		SelectedIDs: cleanSelected,
 		Comment:     comment,
 		PageSHA256:  pageSHA,
 		RespondedAt: time.Now().UTC(),
-	})
+	}, &ev)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
@@ -449,6 +564,10 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
+	auditReason := "audience=" + updated.Audience
+	if updated.Audience != store.AudienceRestricted {
+		auditReason += " selected=" + strings.Join(updated.Response.SelectedIDs, ",")
+	}
 	_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
 		OccurredAt: time.Now().UTC(),
 		ActorID:    res.Actor.ID,
@@ -457,24 +576,10 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		Phase:      contracts.PhaseSpec,
 		HookEvent:  "action_page.responded",
 		Decision:   "allow",
-		Reason:     "selected=" + strings.Join(updated.Response.SelectedIDs, ","),
+		Reason:     auditReason,
 		FilePath:   "/p/" + updated.ID,
 		FileSHA256: updated.ContentSHA256,
 	}})
-
-	_, _ = deps.Repo.AppendEvent(req.Context(), contracts.Event{
-		Kind:     contracts.EventActionPageResponded,
-		EntityID: updated.ID,
-		Summary:  "Action page " + shortSHA(updated.ID) + " answered by " + updated.Response.ActorID + " (selected=" + strings.Join(updated.Response.SelectedIDs, ",") + ")",
-		Payload: map[string]any{
-			"page_id":      updated.ID,
-			"task_id":      updated.TaskID,
-			"actor_id":     updated.Response.ActorID,
-			"selected_ids": updated.Response.SelectedIDs,
-			"page_sha256":  updated.ContentSHA256,
-			"page_path":    "/p/" + updated.ID,
-		},
-	})
 
 	if wantsJSON {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -496,26 +601,53 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	}
 
 	view := actionPageView{
-		ID:            page.ID,
-		Title:         page.Title,
-		Subtitle:      page.Subtitle,
-		CreatedBy:     page.CreatedBy,
-		CreatedAt:     page.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-		BodyHTML:      bodyHTML,
-		Mode:          page.Mode,
-		AllowComment:  page.AllowComment,
-		ContentSHA256: page.ContentSHA256,
-		ShortSHA:      shortSHA(page.ContentSHA256),
-		Status:        page.Status,
-		ErrorMessage:  errMsg,
+		ID:               page.ID,
+		Title:            page.Title,
+		Subtitle:         page.Subtitle,
+		CreatedBy:        page.CreatedBy,
+		RecipientActorID: page.RecipientActorID,
+		AudienceLabel:    audienceLabel(page.Audience),
+		IsRestricted:     page.Audience == store.AudienceRestricted,
+		RefLabel:         formatRefVersionLabel(page.RequirementRef, page.VersionRef),
+		VersionRef:       page.VersionRef,
+		CreatedAt:        page.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		BodyHTML:         bodyHTML,
+		Mode:             page.Mode,
+		AllowComment:     page.AllowComment,
+		ContentSHA256:    page.ContentSHA256,
+		ShortSHA:         shortSHA(page.ContentSHA256),
+		Status:           page.Status,
+		InboxPath:        "/inbox",
+		ErrorMessage:     errMsg,
 	}
 
 	if page.TaskID != "" {
+		view.ThreadPath = "/t/" + page.TaskID
 		if task, err := deps.Repo.GetTask(ctx, page.TaskID); err == nil && task != nil {
 			if task.TicketKey != "" {
 				view.TaskLabel = task.TicketKey
 			} else {
 				view.TaskLabel = task.Title
+			}
+		}
+		if wf, err := deps.Repo.ReadWorkflow(ctx, page.TaskID); err == nil {
+			latestVer := latestWorkflowVersion(wf)
+			view.LatestVersion = latestVer
+			view.StaleVersion = isStaleVersionRef(page.VersionRef, latestVer)
+			if wf.Pending != nil {
+				if preview, pErr := decisionBody(page.TaskID, wf); pErr == nil {
+					view.ReviewPath = "/review/" + page.TaskID + "?snapshot=" + store.HashBytes([]byte(preview))
+				} else {
+					view.ReviewPath = "/review/" + page.TaskID
+				}
+			}
+		}
+		if page.ParentMessageID != "" {
+			if pm, err := deps.Repo.GetTaskMessage(ctx, page.ParentMessageID); err == nil {
+				if canAccessTaskMail(ctx, deps.Repo, res.Actor, pm.Audience, pm.AuthorActorID, pm.RecipientActorID, pm.TaskID, actionPageActorIDs(ctx, deps.Repo, pm.ActionPageID)...) {
+					view.ParentSummary = pm.AuthorActorID + ": " + truncateSnippet(pm.BodyMarkdown, 140)
+					view.ParentPath = "/t/" + page.TaskID + "#msg-" + pm.ID
+				}
 			}
 		}
 	}
@@ -568,10 +700,12 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 
 	if res != nil && res.AuthMode == "cookie" && res.Session != nil {
 		view.CSRFToken = res.Session.CSRFToken
-		if res.Actor != nil && res.Actor.Role != contracts.RoleViewer {
-			view.CanRespond = true
-		} else {
+		if res.Actor == nil || res.Actor.Role == contracts.RoleViewer {
 			view.ReadOnlyReason = "Учетная запись имеет права только на чтение (viewer)."
+		} else if page.RecipientActorID != "" && res.Actor.ID != page.RecipientActorID && res.Actor.Role != contracts.RoleAdmin {
+			view.ReadOnlyReason = "Ответить на адресный запрос может только адресат (" + page.RecipientActorID + ") или администратор."
+		} else {
+			view.CanRespond = true
 		}
 	} else {
 		view.ReadOnlyReason = "Для отправки решения откройте страницу в браузере через вход по сессии."

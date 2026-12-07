@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (ActionPage, bool, error) {
@@ -22,6 +23,18 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 	if page.TaskID != "" {
 		if _, ok := m.tasks[page.TaskID]; !ok {
 			return ActionPage{}, false, ErrNotFound
+		}
+	}
+	if page.ParentMessageID != "" {
+		if m.taskMessages == nil || page.TaskID == "" {
+			return ActionPage{}, false, ErrNotFound
+		}
+		parent, ok := m.taskMessages[page.ParentMessageID]
+		if !ok || parent.TaskID != page.TaskID {
+			return ActionPage{}, false, ErrNotFound
+		}
+		if parent.Audience == AudienceRestricted {
+			page.Audience = AudienceRestricted
 		}
 	}
 	// Всегда пересчитываем канонический SHA-256 снимка.
@@ -41,6 +54,20 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 				return ActionPage{}, false, ErrConflict
 			}
 			return cloneActionPage(existing), false, nil
+		}
+	}
+	// Анти-спам дедупликация в пределах created_by: не более одного открытого запроса на (created_by, task, recipient, version, requirement, mode).
+	if page.TaskID != "" && page.RecipientActorID != "" {
+		for _, existing := range m.actionPages {
+			if existing.Status == ActionPageStatusOpen &&
+				existing.CreatedBy == page.CreatedBy &&
+				existing.TaskID == page.TaskID &&
+				existing.RecipientActorID == page.RecipientActorID &&
+				existing.VersionRef == page.VersionRef &&
+				existing.RequirementRef == page.RequirementRef &&
+				existing.Mode == page.Mode {
+				return cloneActionPage(existing), false, nil
+			}
 		}
 	}
 	if page.ID == "" {
@@ -105,11 +132,15 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 		}
 		taskID = parsed.String()
 	}
+	recipient := strings.TrimSpace(filter.RecipientActorID)
 	status := strings.TrimSpace(filter.Status)
 
 	out := make([]ActionPage, 0, len(m.actionPages))
 	for _, p := range m.actionPages {
 		if taskID != "" && p.TaskID != taskID {
+			continue
+		}
+		if recipient != "" && p.RecipientActorID != recipient {
 			continue
 		}
 		if status != "" && p.Status != status {
@@ -136,31 +167,36 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 	return out, nil
 }
 
-func (m *MemoryStore) RecordActionPageResponse(_ context.Context, id string, expectedSHA string, resp ActionPageResponse) (ActionPage, error) {
+func (m *MemoryStore) RecordActionPageResponse(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse) (ActionPage, error) {
+	updated, _, err := m.RecordActionPageResponseTx(ctx, id, expectedSHA, resp, nil)
+	return updated, err
+}
+
+func (m *MemoryStore) RecordActionPageResponseTx(_ context.Context, id string, expectedSHA string, resp ActionPageResponse, ev *contracts.Event) (ActionPage, *TaskMessage, error) {
 	parsed, err := uuid.Parse(strings.TrimSpace(id))
 	if err != nil {
-		return ActionPage{}, ErrNotFound
+		return ActionPage{}, nil, ErrNotFound
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	p, ok := m.actionPages[parsed.String()]
 	if !ok {
-		return ActionPage{}, ErrNotFound
+		return ActionPage{}, nil, ErrNotFound
 	}
 	if p.Status != ActionPageStatusOpen || p.ContentSHA256 != strings.TrimSpace(expectedSHA) {
-		return ActionPage{}, ErrConflict
+		return ActionPage{}, nil, ErrConflict
 	}
 	if strings.TrimSpace(resp.ActorID) == "" {
-		return ActionPage{}, ErrActionPageInput
+		return ActionPage{}, nil, ErrActionPageInput
 	}
 	resp.Comment = strings.TrimSpace(resp.Comment)
 	if resp.Comment != "" && !p.AllowComment {
-		return ActionPage{}, ErrActionPageInput
+		return ActionPage{}, nil, ErrActionPageInput
 	}
 	clean, err := p.ValidateSelection(resp.SelectedIDs)
 	if err != nil {
-		return ActionPage{}, err
+		return ActionPage{}, nil, err
 	}
 	if resp.RespondedAt.IsZero() {
 		resp.RespondedAt = time.Now().UTC()
@@ -175,5 +211,26 @@ func (m *MemoryStore) RecordActionPageResponse(_ context.Context, id string, exp
 	p.Response = &respCopy
 	p.RespondedAt = &ts
 	m.actionPages[parsed.String()] = cloneActionPage(p)
-	return cloneActionPage(p), nil
+
+	var replyMsg *TaskMessage
+	if p.TaskID != "" {
+		if m.taskMessages == nil {
+			m.taskMessages = make(map[string]TaskMessage)
+		}
+		reply := buildActionPageReplyMessage(p, resp)
+		m.taskMessages[reply.ID] = reply
+		replyCopy := reply
+		replyMsg = &replyCopy
+	}
+	if ev != nil {
+		evCopy := *ev
+		if evCopy.Payload == nil {
+			evCopy.Payload = map[string]any{}
+		}
+		if replyMsg != nil {
+			evCopy.Payload["message_id"] = replyMsg.ID
+		}
+		m.appendEventLocked(evCopy)
+	}
+	return cloneActionPage(p), replyMsg, nil
 }

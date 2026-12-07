@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (ActionPage, bool, error) {
@@ -20,7 +21,26 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 	if err := page.Validate(); err != nil {
 		return ActionPage{}, false, err
 	}
-	// Всегда пересчитываем канонический SHA-256 снимка.
+	// Проверяем родительскую реплику и наследуем restricted-аудиторию ДО вычисления SHA-256 и проверки идемпотентности (паритет с MemoryStore).
+	if page.ParentMessageID != "" {
+		if page.TaskID == "" {
+			return ActionPage{}, false, ErrNotFound
+		}
+		var parentTaskID, parentAudience string
+		if err := s.pool.QueryRow(ctx, `SELECT task_id::text, audience FROM task_messages WHERE id = $1`, page.ParentMessageID).Scan(&parentTaskID, &parentAudience); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ActionPage{}, false, ErrNotFound
+			}
+			return ActionPage{}, false, err
+		}
+		if parentTaskID != page.TaskID {
+			return ActionPage{}, false, ErrNotFound
+		}
+		if parentAudience == AudienceRestricted {
+			page.Audience = AudienceRestricted
+		}
+	}
+	// Всегда пересчитываем канонический SHA-256 снимка после нормализации и наследования аудитории.
 	page.ContentSHA256 = page.ComputeContentSHA256()
 	if page.ID == "" {
 		page.ID = uuid.NewString()
@@ -47,6 +67,10 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 	if page.TaskID != "" {
 		taskID = page.TaskID
 	}
+	var parentMessageID any
+	if page.ParentMessageID != "" {
+		parentMessageID = page.ParentMessageID
+	}
 
 	if page.IdempotencyKey != "" {
 		existing, err := s.GetActionPageByIdempotency(ctx, page.CreatedBy, page.IdempotencyKey)
@@ -61,12 +85,26 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		}
 	}
 
+	if page.TaskID != "" && page.RecipientActorID != "" {
+		existing, err := s.findOpenActionPageByDedup(ctx, page.CreatedBy, page.TaskID, page.RecipientActorID, page.VersionRef, page.RequirementRef, page.Mode)
+		if err == nil {
+			return existing, false, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return ActionPage{}, false, err
+		}
+	}
+
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO action_pages (
-			id, idempotency_key, task_id, created_by, title, subtitle, body_markdown,
+			id, idempotency_key, task_id, created_by,
+			recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id,
+			title, subtitle, body_markdown,
 			mode, options_json, sources_json, allow_comment, content_sha256, status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		page.ID, page.IdempotencyKey, taskID, page.CreatedBy, page.Title, page.Subtitle, page.BodyMarkdown,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		page.ID, page.IdempotencyKey, taskID, page.CreatedBy,
+		page.RecipientActorID, page.Audience, page.RequirementRef, page.VersionRef, page.Capability, parentMessageID,
+		page.Title, page.Subtitle, page.BodyMarkdown,
 		page.Mode, optionsJSON, sourcesJSON, page.AllowComment, page.ContentSHA256, page.Status, page.CreatedAt,
 	)
 	if err != nil {
@@ -79,6 +117,12 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 						if existing.ContentSHA256 != page.ContentSHA256 {
 							return ActionPage{}, false, ErrConflict
 						}
+						return existing, false, nil
+					}
+				}
+				if page.TaskID != "" && page.RecipientActorID != "" {
+					existing, lookupErr := s.findOpenActionPageByDedup(ctx, page.CreatedBy, page.TaskID, page.RecipientActorID, page.VersionRef, page.RequirementRef, page.Mode)
+					if lookupErr == nil {
 						return existing, false, nil
 					}
 				}
@@ -95,6 +139,21 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		return ActionPage{}, false, err
 	}
 	return stored, true, nil
+}
+
+func (s *PGStore) findOpenActionPageByDedup(ctx context.Context, createdBy, taskID, recipient, versionRef, reqRef, mode string) (ActionPage, error) {
+	row := s.pool.QueryRow(ctx, actionPageSelectColumns+`
+		WHERE status = 'open'
+		  AND created_by = $1
+		  AND task_id = $2
+		  AND recipient_actor_id = $3
+		  AND version_ref = $4
+		  AND requirement_ref = $5
+		  AND mode = $6
+		LIMIT 1`,
+		createdBy, taskID, recipient, versionRef, reqRef, mode,
+	)
+	return scanActionPage(row)
 }
 
 func (s *PGStore) GetActionPageByIdempotency(ctx context.Context, createdBy, key string) (ActionPage, error) {
@@ -134,6 +193,10 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 		args = append(args, parsed.String())
 		conds = append(conds, fmt.Sprintf("task_id = $%d", len(args)))
 	}
+	if recipient := strings.TrimSpace(filter.RecipientActorID); recipient != "" {
+		args = append(args, recipient)
+		conds = append(conds, fmt.Sprintf("recipient_actor_id = $%d", len(args)))
+	}
 	if status := strings.TrimSpace(filter.Status); status != "" {
 		args = append(args, status)
 		conds = append(conds, fmt.Sprintf("status = $%d", len(args)))
@@ -163,34 +226,39 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 }
 
 func (s *PGStore) RecordActionPageResponse(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse) (ActionPage, error) {
+	updated, _, err := s.RecordActionPageResponseTx(ctx, id, expectedSHA, resp, nil)
+	return updated, err
+}
+
+func (s *PGStore) RecordActionPageResponseTx(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse, ev *contracts.Event) (ActionPage, *TaskMessage, error) {
 	parsed, err := uuid.Parse(strings.TrimSpace(id))
 	if err != nil {
-		return ActionPage{}, ErrNotFound
+		return ActionPage{}, nil, ErrNotFound
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return ActionPage{}, err
+		return ActionPage{}, nil, err
 	}
 	defer tx.Rollback(ctx)
 
 	row := tx.QueryRow(ctx, actionPageSelectColumns+` WHERE id = $1 FOR UPDATE`, parsed.String())
 	p, err := scanActionPage(row)
 	if err != nil {
-		return ActionPage{}, err
+		return ActionPage{}, nil, err
 	}
 	if p.Status != ActionPageStatusOpen || p.ContentSHA256 != strings.TrimSpace(expectedSHA) {
-		return ActionPage{}, ErrConflict
+		return ActionPage{}, nil, ErrConflict
 	}
 	if strings.TrimSpace(resp.ActorID) == "" {
-		return ActionPage{}, ErrActionPageInput
+		return ActionPage{}, nil, ErrActionPageInput
 	}
 	resp.Comment = strings.TrimSpace(resp.Comment)
 	if resp.Comment != "" && !p.AllowComment {
-		return ActionPage{}, ErrActionPageInput
+		return ActionPage{}, nil, ErrActionPageInput
 	}
 	clean, err := p.ValidateSelection(resp.SelectedIDs)
 	if err != nil {
-		return ActionPage{}, err
+		return ActionPage{}, nil, err
 	}
 	if resp.RespondedAt.IsZero() {
 		resp.RespondedAt = time.Now().UTC()
@@ -201,7 +269,7 @@ func (s *PGStore) RecordActionPageResponse(ctx context.Context, id string, expec
 
 	respJSON, err := json.Marshal(resp)
 	if err != nil {
-		return ActionPage{}, err
+		return ActionPage{}, nil, err
 	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE action_pages
@@ -210,19 +278,47 @@ func (s *PGStore) RecordActionPageResponse(ctx context.Context, id string, expec
 		parsed.String(), p.ContentSHA256, ActionPageStatusAnswered, respJSON, resp.RespondedAt,
 	)
 	if err != nil {
-		return ActionPage{}, err
+		return ActionPage{}, nil, err
 	}
 	if tag.RowsAffected() == 0 {
-		return ActionPage{}, ErrConflict
+		return ActionPage{}, nil, ErrConflict
+	}
+
+	var replyMsg *TaskMessage
+	if p.TaskID != "" {
+		reply := buildActionPageReplyMessage(p, resp)
+		if err := insertTaskMessageTx(ctx, tx, reply); err != nil {
+			return ActionPage{}, nil, err
+		}
+		replyCopy := reply
+		replyMsg = &replyCopy
+	}
+
+	if ev != nil {
+		evCopy := *ev
+		if evCopy.Payload == nil {
+			evCopy.Payload = map[string]any{}
+		}
+		if replyMsg != nil {
+			evCopy.Payload["message_id"] = replyMsg.ID
+		}
+		if _, err := s.appendEventTx(ctx, tx, evCopy, ""); err != nil {
+			return ActionPage{}, nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return ActionPage{}, err
+		return ActionPage{}, nil, err
 	}
-	return s.GetActionPage(ctx, parsed.String())
+	updated, err := s.GetActionPage(ctx, parsed.String())
+	if err != nil {
+		return ActionPage{}, replyMsg, err
+	}
+	return updated, replyMsg, nil
 }
 
 const actionPageSelectColumns = `
 	SELECT id::text, idempotency_key, COALESCE(task_id::text, ''), created_by,
+	       recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 	       title, subtitle, body_markdown, mode, options_json, sources_json,
 	       allow_comment, content_sha256, status, response_json, created_at, responded_at
 	FROM action_pages`
@@ -240,6 +336,7 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 	)
 	err := row.Scan(
 		&p.ID, &p.IdempotencyKey, &p.TaskID, &p.CreatedBy,
+		&p.RecipientActorID, &p.Audience, &p.RequirementRef, &p.VersionRef, &p.Capability, &p.ParentMessageID,
 		&p.Title, &p.Subtitle, &p.BodyMarkdown, &p.Mode, &optionsRaw, &sourcesRaw,
 		&p.AllowComment, &p.ContentSHA256, &p.Status, &responseRaw, &p.CreatedAt, &p.RespondedAt,
 	)
@@ -248,6 +345,9 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 			return ActionPage{}, ErrNotFound
 		}
 		return ActionPage{}, err
+	}
+	if p.Audience == "" {
+		p.Audience = AudienceTeam
 	}
 	if len(optionsRaw) > 0 {
 		if err := json.Unmarshal(optionsRaw, &p.Options); err != nil {
