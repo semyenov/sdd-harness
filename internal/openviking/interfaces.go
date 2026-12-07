@@ -1,0 +1,92 @@
+package openviking
+
+import "context"
+
+// Publisher определяет минимальный контракт OpenViking, требуемый control-plane.
+type Publisher interface {
+	Health(ctx context.Context) error
+	PutResource(ctx context.Context, vikingURI, title, markdown string, meta map[string]any) error
+}
+
+// SemanticHit представляет один ранжированный ресурс, возвращенный семантическим поиском OpenViking.
+type SemanticHit struct {
+	URI      string  `json:"uri"`
+	Score    float64 `json:"score"`
+	Abstract string  `json:"abstract,omitempty"`
+	Overview string  `json:"overview,omitempty"`
+	Level    int     `json:"level,omitempty"`
+}
+
+// Searcher -- опциональная возможность OpenViking для семантического векторного поиска.
+type Searcher interface {
+	Find(ctx context.Context, query string, limit int) ([]SemanticHit, error)
+}
+
+// TieredReader предоставляет чтение уровней L0 (Abstract), L1 (Overview) и L2 (Read).
+type TieredReader interface {
+	Abstract(ctx context.Context, vikingURI string) (string, error)
+	Overview(ctx context.Context, vikingURI string) (string, error)
+	Read(ctx context.Context, vikingURI string) (string, error)
+}
+
+// Deleter удаляет проекцию ресурса из viking://resources/.
+type Deleter interface {
+	Rm(ctx context.Context, vikingURI string, recursive bool) error
+}
+
+// Relation описывает направленную связь между двумя ресурсами в OpenViking.
+type Relation struct {
+	URI    string `json:"uri"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// RelationManager управляет связями между ресурсами под viking://resources/.
+type RelationManager interface {
+	Relations(ctx context.Context, vikingURI string) ([]Relation, error)
+	Link(ctx context.Context, fromURI, toURI, reason string) error
+	Unlink(ctx context.Context, fromURI, toURI string) error
+}
+
+// ResourceStat содержит метаданные ресурса или каталога OpenViking.
+type ResourceStat struct {
+	URI   string         `json:"uri"`
+	IsDir bool           `json:"is_dir,omitempty"`
+	Size  int64          `json:"size,omitempty"`
+	Raw   map[string]any `json:"raw,omitempty"`
+}
+
+// TreeEntry описывает элемент дерева или каталога OpenViking.
+type TreeEntry struct {
+	URI   string         `json:"uri"`
+	Name  string         `json:"name,omitempty"`
+	IsDir bool           `json:"is_dir,omitempty"`
+	Raw   map[string]any `json:"raw,omitempty"`
+}
+
+// GrepMatch представляет совпадение полнотекстового поиска по дереву OpenViking.
+type GrepMatch struct {
+	URI     string `json:"uri"`
+	Line    int    `json:"line,omitempty"`
+	Content string `json:"content,omitempty"`
+}
+
+// Browser предоставляет read-only навигацию и поиск по дереву viking://resources/.
+type Browser interface {
+	Stat(ctx context.Context, vikingURI string) (*ResourceStat, error)
+	Ls(ctx context.Context, vikingURI string) ([]TreeEntry, error)
+	Tree(ctx context.Context, vikingURI string) ([]TreeEntry, error)
+	Grep(ctx context.Context, vikingURI, pattern string) ([]GrepMatch, error)
+	Glob(ctx context.Context, vikingURI, pattern string) ([]string, error)
+}
+
+// WaitResult отражает итог дренажа фоновых очередей индексации OpenViking.
+type WaitResult struct {
+	ErrorCount int            `json:"error_count"`
+	Errors     []string       `json:"errors,omitempty"`
+	Raw        map[string]any `json:"raw,omitempty"`
+}
+
+// SyncWaiter дожидается завершения фоновой индексации и построения L0/L1.
+type SyncWaiter interface {
+	WaitProcessed(ctx context.Context) (*WaitResult, error)
+}
