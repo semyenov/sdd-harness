@@ -605,6 +605,7 @@ type specDetailPageView struct {
 	UpdatedAt        string
 	BodyHTML         template.HTML
 	CanOpenDecision  bool
+	CanonicalPath    string
 	OpenDecisionPath string
 	CSRFToken        string
 }

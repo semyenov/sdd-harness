@@ -198,6 +198,7 @@
             {{end}}
             {{if .ThreadPath}}<a class="tg-aside-link" href="{{.ThreadPath}}"><span>Тред задачи</span><span>&rarr;</span></a>{{end}}
             {{if .ReviewPath}}<a class="tg-aside-link" href="{{.ReviewPath}}"><span>Согласование /r</span><span>&rarr;</span></a>{{end}}
+            <button type="button" class="tg-aside-link" data-copy-url="/p/{{.ID}}" title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
           </div>
         </section>
 

@@ -60,8 +60,9 @@
 
   async function copyText(text, btn) {
     if (!text) return;
+    const labelEl = btn.querySelector("[data-copy-label]") || btn;
     if (!btn.dataset.origLabel) {
-      btn.dataset.origLabel = btn.textContent || "Копировать";
+      btn.dataset.origLabel = labelEl.textContent || "Копировать";
     }
     if (btn._copyTimer) {
       window.clearTimeout(btn._copyTimer);
@@ -78,10 +79,14 @@
     } catch (_) {
       ok = fallbackCopy(text);
     }
-    btn.textContent = ok ? "Скопировано" : "Не удалось";
+    labelEl.textContent = ok ? "Скопировано" : "Не удалось";
     btn.classList.toggle("is-copied", ok);
+    if (btn._copyTimer) {
+      window.clearTimeout(btn._copyTimer);
+      btn._copyTimer = null;
+    }
     btn._copyTimer = window.setTimeout(() => {
-      btn.textContent = btn.dataset.origLabel;
+      labelEl.textContent = btn.dataset.origLabel;
       btn.classList.remove("is-copied");
       btn._copyTimer = null;
     }, 1400);
@@ -93,6 +98,24 @@
       const block = codeBtn.closest(".tg-codeblock");
       const code = block ? block.querySelector("pre code") : null;
       if (code) copyText(code.textContent || "", codeBtn);
+      return;
+    }
+    const urlBtn = ev.target.closest("[data-copy-url]");
+    if (urlBtn) {
+      const raw = (urlBtn.getAttribute("data-copy-url") || "").trim();
+      const fallbackUrl = window.location.origin + window.location.pathname;
+      let resolved = fallbackUrl;
+      if (raw) {
+        try {
+          const parsed = new URL(raw, window.location.origin);
+          if (parsed.origin === window.location.origin) {
+            resolved = parsed.href;
+          }
+        } catch (_) {
+          resolved = window.location.href;
+        }
+      }
+      copyText(resolved, urlBtn);
       return;
     }
     const textBtn = ev.target.closest("[data-copy-text]");

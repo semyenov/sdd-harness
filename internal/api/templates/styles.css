@@ -576,6 +576,20 @@ main.tg-login-shell {
   background: var(--accent-hover);
 }
 
+button.tg-aside-link {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+.tg-aside-link.is-copied {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
 /* Table of Contents */
 .tg-toc {
   list-style: none;

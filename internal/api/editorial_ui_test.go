@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -760,6 +761,140 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		t.Fatalf("GET /p/%s should not contain standalone Копировать button next to SHA", page.ID)
 	}
 }
+
+func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "viewer-1", Name: "Reader", Role: contracts.RoleViewer, TokenHash: store.HashToken("viewer-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: mem, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	mat, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/copy-link-spec/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		Title:       "Capability: copy-link-spec",
+		BodyText:    "# Capability: copy-link-spec\n\n### Requirement: Demo\nBody.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	specRec, _, err := mem.UpsertSpec(ctx, "copy-link-spec", "Capability: copy-link-spec", mat.ID, mat.BlobSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, _, err := mem.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:    "admin-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Copy Link Action Page",
+		BodyMarkdown: "Body text",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	viewerCookies := editorialLoginCookie(t, ts, "viewer-tok")
+
+	// 1. /p/{id}: кнопка копирования канонической ссылки в .tg-aside-actions + сохранение .tg-copyable SHA + data-copy-url в JS.
+	codePage, _, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, adminCookies)
+	if codePage != http.StatusOK {
+		t.Fatalf("GET /p/%s status=%d", page.ID, codePage)
+	}
+	for _, want := range []string{
+		`class="tg-aside-link" data-copy-url="/p/` + page.ID + `"`,
+		`<span data-copy-label>Скопировать ссылку</span>`,
+		`class="tg-copyable" data-copy-text="` + page.ContentSHA256 + `"`,
+		`[data-copy-url]`,
+		`[data-copy-label]`,
+		`button.tg-aside-link`,
+		`.tg-aside-link.is-copied`,
+	} {
+		if !strings.Contains(htmlPage, want) {
+			t.Fatalf("GET /p/%s missing %q", page.ID, want)
+		}
+	}
+
+	// 2. /s/{slug}: кнопка копирования ссылки доступна и для admin (с формой утверждения), и для viewer (без права утверждения).
+	codeSpecAdmin, _, htmlSpecAdmin := editorialGetHTML(t, ts, "/s/copy-link-spec", adminCookies)
+	if codeSpecAdmin != http.StatusOK {
+		t.Fatalf("GET /s/copy-link-spec (admin) status=%d", codeSpecAdmin)
+	}
+	for _, want := range []string{
+		`class="tg-aside-actions"`,
+		`class="tg-aside-link" data-copy-url="/s/copy-link-spec"`,
+		`<span data-copy-label>Скопировать ссылку</span>`,
+		`class="tg-copyable" data-copy-text="copy-link-spec"`,
+		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
+		`Утвердить спецификацию (/p)`,
+	} {
+		if !strings.Contains(htmlSpecAdmin, want) {
+			t.Fatalf("GET /s/copy-link-spec (admin) missing %q", want)
+		}
+	}
+
+	codeSpecViewer, _, htmlSpecViewer := editorialGetHTML(t, ts, "/s/copy-link-spec", viewerCookies)
+	if codeSpecViewer != http.StatusOK {
+		t.Fatalf("GET /s/copy-link-spec (viewer) status=%d", codeSpecViewer)
+	}
+	for _, want := range []string{
+		`class="tg-aside-actions"`,
+		`class="tg-aside-link" data-copy-url="/s/copy-link-spec"`,
+		`<span data-copy-label>Скопировать ссылку</span>`,
+		`class="tg-copyable" data-copy-text="copy-link-spec"`,
+		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
+	} {
+		if !strings.Contains(htmlSpecViewer, want) {
+			t.Fatalf("GET /s/copy-link-spec (viewer) missing %q", want)
+		}
+	}
+	if strings.Contains(htmlSpecViewer, "Утвердить спецификацию (/p)") {
+		t.Fatalf("GET /s/copy-link-spec (viewer) should not show approval form")
+	}
+
+	// 3. Неавторизованный запрос на /s/{slug} не раскрывает страницу и кнопку копирования ссылки.
+	codeUnauth, _, htmlUnauth := editorialGetHTML(t, ts, "/s/copy-link-spec", nil)
+	if codeUnauth != http.StatusOK {
+		t.Fatalf("GET /s/copy-link-spec (unauth) status=%d", codeUnauth)
+	}
+	if strings.Contains(htmlUnauth, `data-copy-url="/s/copy-link-spec"`) {
+		t.Fatalf("GET /s/copy-link-spec (unauth) leaked copy-link button before login")
+	}
+
+	// 4. Slug со спецсимволами и UTF-8 экранируется через url.PathEscape в data-copy-url.
+	specialSlug := "spec#v2?тест"
+	matSpecial, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/special/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		Title:       "Capability: special",
+		BodyText:    "# Capability: special\n\n### Requirement: Special\nBody.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mem.UpsertSpec(ctx, specialSlug, "Capability: special", matSpecial.ID, matSpecial.BlobSHA256); err != nil {
+		t.Fatal(err)
+	}
+	escapedPath := "/s/" + url.PathEscape(specialSlug)
+	codeSpecial, _, htmlSpecial := editorialGetHTML(t, ts, escapedPath, viewerCookies)
+	if codeSpecial != http.StatusOK {
+		t.Fatalf("GET %s status=%d", escapedPath, codeSpecial)
+	}
+	if !strings.Contains(htmlSpecial, `data-copy-url="`+escapedPath+`"`) {
+		t.Fatalf("GET %s missing path-escaped data-copy-url=%q", escapedPath, escapedPath)
+	}
+}
+
 
 
 

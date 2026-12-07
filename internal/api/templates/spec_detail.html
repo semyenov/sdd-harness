@@ -42,14 +42,15 @@
             <div class="tg-kv-row"><dt>Обновлено</dt><dd>{{.UpdatedAt}}</dd></div>
             {{if .ShortSHA}}<div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>{{end}}
           </dl>
-          {{if .CanOpenDecision}}
           <div class="tg-aside-actions">
+            {{if .CanOpenDecision}}
             <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
               <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
               <button class="tg-btn" type="submit" style="width:100%;font-size:13px;padding:8px 12px">Утвердить спецификацию (/p)</button>
             </form>
+            {{end}}
+            <button type="button" class="tg-aside-link" data-copy-url="{{.CanonicalPath}}" title="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
           </div>
-          {{end}}
         </section>
 
         {{if .TOC}}

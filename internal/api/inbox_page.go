@@ -1430,6 +1430,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 			UpdatedAt:        spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 			BodyHTML:         bodyHTML,
 			CanOpenDecision:  canOpenDecision,
+			CanonicalPath:    "/s/" + url.PathEscape(spec.Slug),
 			OpenDecisionPath: "/s/" + url.PathEscape(spec.Slug) + "/open-decision",
 			CSRFToken:        csrf,
 		})
