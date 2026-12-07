@@ -467,7 +467,7 @@ func (c *AgentMergeSyncCmd) Run(cli *CLI) error {
 		if len(res.ResolvedSpecs) > 0 {
 			fmt.Fprintf(cli.stdout(), "Семантически объединены спецификации OpenSpec: %s\n", strings.Join(res.ResolvedSpecs, ", "))
 		}
-		fmt.Fprintf(cli.stdout(), "Слияние в %s завершено (commit %s).\n", res.Branch, shortHex(res.CommitSHA))
+		fmt.Fprintf(cli.stdout(), "Слияние в %s завершено (commit %s); снимок ревью сброшен.\n", res.Branch, shortHex(res.CommitSHA))
 	case "conflicts":
 		if len(res.ResolvedSpecs) > 0 {
 			fmt.Fprintf(cli.stdout(), "Семантически объединены спецификации OpenSpec: %s\n", strings.Join(res.ResolvedSpecs, ", "))
@@ -475,6 +475,9 @@ func (c *AgentMergeSyncCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "Обнаружены конфликты слияния в %s (%d):\n", res.Branch, len(res.ConflictFiles))
 		for _, f := range res.ConflictFiles {
 			fmt.Fprintf(cli.stdout(), "  - %s\n", f)
+		}
+		if res.SwitchedToImplement {
+			fmt.Fprintln(cli.stdout(), "Фаза worktree переведена из review в implement для разрешения конфликтов.")
 		}
 		if res.NextStep != "" {
 			fmt.Fprintln(cli.stdout(), res.NextStep)

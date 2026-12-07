@@ -44,15 +44,17 @@ type BriefLeaseSummary struct {
 
 // BriefWorktreeSummary описывает связанный worktree в сводке ctx brief.
 type BriefWorktreeSummary struct {
-	Path       string                 `json:"path"`
-	Branch     string                 `json:"branch"`
-	Phase      string                 `json:"phase"`
-	ChangeName string                 `json:"change_name,omitempty"`
-	DoneTasks  int                    `json:"done_tasks,omitempty"`
-	TotalTasks int                    `json:"total_tasks,omitempty"`
-	DirtyCount int                    `json:"dirty_count"`
-	BehindMain int                    `json:"behind_main,omitempty"`
-	Conflicts  []BriefConflictWarning `json:"conflicts,omitempty"`
+	Path         string                 `json:"path"`
+	Branch       string                 `json:"branch"`
+	Phase        string                 `json:"phase"`
+	ChangeName   string                 `json:"change_name,omitempty"`
+	TaskID       string                 `json:"task_id,omitempty"`
+	DoneTasks    int                    `json:"done_tasks,omitempty"`
+	TotalTasks   int                    `json:"total_tasks,omitempty"`
+	DirtyCount   int                    `json:"dirty_count"`
+	BehindMain   int                    `json:"behind_main,omitempty"`
+	TouchedFiles []string               `json:"touched_files,omitempty"`
+	Conflicts    []BriefConflictWarning `json:"conflicts,omitempty"`
 }
 
 // BriefControlPlaneSummary описывает доступность control-plane и его хранилищ в сводке ctx brief.
@@ -288,6 +290,7 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 	if err != nil {
 		return nil, nil
 	}
+	baseBranch := detectBaseBranch(ctx, currentRoot)
 	var out []BriefWorktreeSummary
 	for _, wt := range wts {
 		if wt.Bare || canonicalPath(wt.Path) == currentRoot {
@@ -295,11 +298,13 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 		}
 		phase := string(contracts.PhaseReview)
 		changeName := ""
+		taskID := ""
 		if wt.Session != nil {
 			if strings.TrimSpace(string(wt.Session.Phase)) != "" {
 				phase = string(wt.Session.Phase)
 			}
 			changeName = strings.TrimSpace(wt.Session.SpecSlug)
+			taskID = strings.TrimSpace(wt.Session.TaskID)
 		}
 		var doneTasks, totalTasks int
 		if changes, err := ListOpenSpecChanges(wt.Path); err == nil && len(changes) > 0 {
@@ -309,21 +314,26 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 				totalTasks = active.TotalTasks
 			}
 		}
+		var touched []string
+		if !wt.IsMain && wt.Branch != "main" && wt.Branch != "master" {
+			touched = collectBriefTouchedFiles(ctx, wt.Path, baseBranch, 6)
+		}
 		out = append(out, BriefWorktreeSummary{
-			Path:       canonicalPath(wt.Path),
-			Branch:     wt.Branch,
-			Phase:      phase,
-			ChangeName: changeName,
-			DoneTasks:  doneTasks,
-			TotalTasks: totalTasks,
-			DirtyCount: wt.DirtyCount,
-			BehindMain: countCommitsBehindMain(ctx, wt.Path),
+			Path:         canonicalPath(wt.Path),
+			Branch:       wt.Branch,
+			Phase:        phase,
+			ChangeName:   changeName,
+			TaskID:       taskID,
+			DoneTasks:    doneTasks,
+			TotalTasks:   totalTasks,
+			DirtyCount:   wt.DirtyCount,
+			BehindMain:   countCommitsBehindMain(ctx, wt.Path),
+			TouchedFiles: touched,
 		})
 	}
 
 	// Read-only радар конфликтов git merge-tree против базовой ветки и попарно между активными ветками
 	// (с ограничением по числу веток и общему таймауту, чтобы ctx status оставался быстрым).
-	baseBranch := detectBaseBranch(ctx, currentRoot)
 	mtCtx, mtCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer mtCancel()
 	var currentConflicts []BriefConflictWarning
@@ -410,6 +420,55 @@ func detectBaseBranch(ctx context.Context, dir string) string {
 		}
 	}
 	return ""
+}
+
+func collectBriefTouchedFiles(ctx context.Context, wtPath, baseBranch string, limit int) []string {
+	gitCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+
+	seen := make(map[string]struct{})
+	add := func(raw string) {
+		norm := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(strings.TrimSpace(raw))), "./")
+		if norm == "" || norm == "." || norm == ".." || strings.HasPrefix(norm, "../") || strings.HasPrefix(norm, "/") {
+			return
+		}
+		for _, pref := range []string{"openspec/changes", ".ctx", ".context", ".agents", ".codex", ".pi-go", ".git", ".worktrees"} {
+			if norm == pref || strings.HasPrefix(norm, pref+"/") {
+				return
+			}
+		}
+		seen[norm] = struct{}{}
+	}
+
+	if status, err := GitStatus(gitCtx, wtPath); err == nil {
+		for _, entry := range status {
+			add(entry.Path)
+			if entry.OrigPath != "" {
+				add(entry.OrigPath)
+			}
+		}
+	}
+	if baseBranch != "" {
+		if diffOut, _, err := runGit(gitCtx, wtPath, "diff", "--name-only", "-z", baseBranch+"...HEAD"); err == nil && diffOut != "" {
+			for _, p := range strings.Split(diffOut, "\x00") {
+				if p != "" {
+					add(p)
+				}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	files := make([]string, 0, len(seen))
+	for f := range seen {
+		files = append(files, f)
+	}
+	sort.Strings(files)
+	if limit > 0 && len(files) > limit {
+		files = files[:limit]
+	}
+	return files
 }
 
 func listBriefMaterialFiles(worktreeRoot string, limit int) []string {

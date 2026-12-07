@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
@@ -24,14 +26,15 @@ type MergeSyncOptions struct {
 
 // MergeSyncResult описывает исход операции `ctx agent merge-sync`.
 type MergeSyncResult struct {
-	WorktreeDir   string   `json:"worktree_dir"`
-	Branch        string   `json:"branch"`
-	BaseRef       string   `json:"base_ref,omitempty"`
-	Status        string   `json:"status"` // up_to_date | merged | conflicts | aborted
-	CommitSHA     string   `json:"commit_sha,omitempty"`
-	ConflictFiles []string `json:"conflict_files,omitempty"`
-	ResolvedSpecs []string `json:"resolved_specs,omitempty"`
-	NextStep      string   `json:"next_step,omitempty"`
+	WorktreeDir         string   `json:"worktree_dir"`
+	Branch              string   `json:"branch"`
+	BaseRef             string   `json:"base_ref,omitempty"`
+	Status              string   `json:"status"` // up_to_date | merged | conflicts | aborted
+	CommitSHA           string   `json:"commit_sha,omitempty"`
+	ConflictFiles       []string `json:"conflict_files,omitempty"`
+	ResolvedSpecs       []string `json:"resolved_specs,omitempty"`
+	SwitchedToImplement bool     `json:"switched_to_implement,omitempty"`
+	NextStep            string   `json:"next_step,omitempty"`
 }
 
 // MergeSyncWorktree безопасно сливает базовую ветку (main/master) в связанный worktree фичи,
@@ -128,6 +131,8 @@ func MergeSyncWorktree(ctx context.Context, opts MergeSyncOptions) (*MergeSyncRe
 		if stdout, stderr, cErr := runGit(ctx, absDir, "commit", "--no-edit"); cErr != nil {
 			return nil, fmt.Errorf("git commit --no-edit: %w\n%s", cErr, combineGitOutput(stdout, stderr))
 		}
+		ClearReviewSnapshot(absDir)
+		refreshMergeSyncBriefBestEffort(absDir)
 		headSHA, _ := GitHeadSHA(ctx, absDir)
 		res.Status = "merged"
 		res.CommitSHA = headSHA
@@ -201,6 +206,8 @@ func MergeSyncWorktree(ctx context.Context, opts MergeSyncOptions) (*MergeSyncRe
 		return nil, err
 	}
 	if len(remaining) > 0 {
+		ClearReviewSnapshot(absDir)
+		res.SwitchedToImplement = switchReviewToImplementForConflict(absDir)
 		res.Status = "conflicts"
 		res.ConflictFiles = remaining
 		res.NextStep = fmt.Sprintf("Исправьте конфликты только в перечисленных файлах и выполните `ctx agent merge-sync --dir %s --continue` (или `--abort` для отката).", absDir)
@@ -210,10 +217,72 @@ func MergeSyncWorktree(ctx context.Context, opts MergeSyncOptions) (*MergeSyncRe
 	if cOut, cErrOut, cErr := runGit(ctx, absDir, "commit", "--no-edit"); cErr != nil {
 		return nil, fmt.Errorf("git commit --no-edit: %w\n%s", cErr, combineGitOutput(cOut, cErrOut))
 	}
+	ClearReviewSnapshot(absDir)
+	refreshMergeSyncBriefBestEffort(absDir)
 	headSHA, _ := GitHeadSHA(ctx, absDir)
 	res.Status = "merged"
 	res.CommitSHA = headSHA
 	return res, nil
+}
+
+func switchReviewToImplementForConflict(absDir string) bool {
+	sess, err := LoadSessionBinding(absDir)
+	if err != nil || sess == nil {
+		return false
+	}
+	if sess.Phase != contracts.PhaseReview || strings.TrimSpace(sess.SpecSlug) == "" {
+		return false
+	}
+	if _, err := UpdateWorktreePhaseWithSpec(absDir, contracts.PhaseImplement, sess.SpecSlug); err == nil {
+		return true
+	}
+	sess.Phase = contracts.PhaseImplement
+	sess.WorktreeRoot = absDir
+	if saveErr := SaveSessionBinding(absDir, *sess); saveErr != nil {
+		return false
+	}
+	_, _ = harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot:      absDir,
+		SessionID:         sess.SessionID,
+		Phase:             sess.Phase,
+		SpecSlug:          sess.SpecSlug,
+		SpecTitle:         sess.SpecTitle,
+		SpecSHA256:        sess.SpecSHA256,
+		LatestSeq:         sess.LastSeenSeq,
+		TaskID:            sess.TaskID,
+		TaskKey:           sess.TaskKey,
+		TaskTitle:         sess.TaskTitle,
+		TaskRepoName:      sess.TaskRepoName,
+		TaskRepoRole:      sess.TaskRepoRole,
+		TaskDocPath:       sess.TaskDocPath,
+		TaskURI:           sess.TaskURI,
+		PreserveMaterials: true,
+	})
+	return true
+}
+
+func refreshMergeSyncBriefBestEffort(absDir string) {
+	sess, err := LoadSessionBinding(absDir)
+	if err != nil || sess == nil {
+		return
+	}
+	_, _ = harness.MaterializeContext(harness.BriefInput{
+		WorktreeRoot:      absDir,
+		SessionID:         sess.SessionID,
+		Phase:             sess.Phase,
+		SpecSlug:          sess.SpecSlug,
+		SpecTitle:         sess.SpecTitle,
+		SpecSHA256:        sess.SpecSHA256,
+		LatestSeq:         sess.LastSeenSeq,
+		TaskID:            sess.TaskID,
+		TaskKey:           sess.TaskKey,
+		TaskTitle:         sess.TaskTitle,
+		TaskRepoName:      sess.TaskRepoName,
+		TaskRepoRole:      sess.TaskRepoRole,
+		TaskDocPath:       sess.TaskDocPath,
+		TaskURI:           sess.TaskURI,
+		PreserveMaterials: true,
+	})
 }
 
 func resolveMergeSyncBaseRef(ctx context.Context, absDir, explicit string) (string, error) {

@@ -252,11 +252,17 @@ func (c *BriefCmd) Run(cli *CLI) error {
 					line += fmt.Sprintf(", tasks=%d/%d", wt.DoneTasks, wt.TotalTasks)
 				}
 			}
+			if wt.TaskID != "" {
+				line += ", task=" + wt.TaskID
+			}
 			if wt.DirtyCount > 0 {
 				line += fmt.Sprintf(", dirty=%d", wt.DirtyCount)
 			}
 			if wt.BehindMain > 0 {
 				line += fmt.Sprintf(", behind_main=%d", wt.BehindMain)
+			}
+			if len(wt.TouchedFiles) > 0 {
+				line += ", files=" + strings.Join(wt.TouchedFiles, ", ")
 			}
 			if len(wt.Conflicts) > 0 {
 				var targets []string

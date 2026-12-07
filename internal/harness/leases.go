@@ -392,10 +392,16 @@ func (d *Daemon) leaseLoop(ctx context.Context) {
 	}
 }
 
-// syncLeasesOnce асинхронно отправляет heartbeats активных сессий и обновляет in-memory кэш удаленных leases (fail-open).
+// syncLeasesOnce асинхронно отправляет heartbeats активных сессий, обновляет in-memory кэш
+// удаленных leases и карту затронутых файлов по активным worktree (fail-open).
 func (d *Daemon) syncLeasesOnce(ctx context.Context) {
+	if d.engine == nil {
+		return
+	}
+	d.engine.RefreshTouchedFiles(ctx)
+
 	baseURL := strings.TrimRight(strings.TrimSpace(d.cfg.ControlPlaneURL), "/")
-	if baseURL == "" || d.engine == nil {
+	if baseURL == "" {
 		return
 	}
 

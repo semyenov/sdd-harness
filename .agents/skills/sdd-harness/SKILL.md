@@ -75,7 +75,14 @@ description: Навык командной работы через ctx в Codex,
   - `ctx agent propose "<заголовок>" [--kind note|decision|spec_delta] [--body "..." | --body-file <файл>] [--dir <wt>]` -- опубликовать архитектурное решение, инвариант или заметку в `/proposals` с автоподхватом `task_id` и `SessionID` (также поддерживается `ctx agent proposal create --dir <wt> --body-file ...`).
   - `ctx agent page create|get|list|wait|close` -- опубликовать одноразовую страницу выбора в стиле `telegra.ph` (`/p/{id}`), запустить фоновый `ctx agent page wait --id <uuid>` (просыпается по SSE сразу после клика в браузере), получить JSON ответа или закрыть устаревшую страницу (`close`). **ОБЯЗАТЕЛЬНО:** на каждом `CHECKPOINT` и перед любым важным подтверждением человека агент **ВСЕГДА** (при доступном `control-plane`) публикует страницу подтверждения с полным структурированным Markdown-планом/отчетом через `ctx agent page create --input ...`, дает пользователю прямую ссылку `page_url` и запускает фоновый `wait`; если человек подтвердил переход в чате без клика на странице или открывается новый чекпоинт, агент немедленно закрывает предыдущую открытую страницу через `ctx agent page close --id <uuid> --reason "..."`.
   - `ctx agent finish <slug> --dir <wt> [--commit "<сообщение>"] [--path <путь>...] [--merge] [--cleanup]` -- финализация (проверка drift -> архивация -> валидация -> безопасный коммит -> merge в `main` -> sync -> cleanup).
+  - `ctx agent merge-sync --dir <wt> [--base <ref>] [--continue] [--abort]` -- безопасно подтянуть `main` в feature worktree (с 3-way автослиянием OpenSpec, сбросом `ReviewSnapshot` и авто-переводом `review -> implement` при конфликте).
   - `ctx agent sync [--dir <wt>]` -- синхронизация `control-plane`/OpenViking и локального `.ctx/`.
+
+### Параллельная работа и peer-to-peer координация между агентами
+
+- Перед созданием новой ветки или правкой общих файлов проверяйте `Linked worktrees/tasks:` и `ctx agent brief --dir .` (`task=...`, `files=...`).
+- Если соседний активный worktree уже затрагивает нужный файл или решает пересекающуюся задачу, либо `harnessd` вернул `file_overlap_conflict`, **сначала свяжитесь с соседним агентом напрямую** через `ctx agent mail send --task-id <peer_task_id> --kind consult --body "..."` (или `ctx agent handoff`), чтобы согласовать очередность или разделение файлов, не дублируя работу и не блокируясь на человеке.
+- После слияния соседа в `main` (уведомление `L0 MAIN ADVANCED`) выполните `ctx agent merge-sync --dir <wt>` (и при конфликтах `--continue`), прежде чем продолжать правки и финализацию.
 
 ### Команды строго для человека-оператора (заблокированы для агентов в `PolicyEngine`)
 

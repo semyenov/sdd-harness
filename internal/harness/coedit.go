@@ -123,6 +123,7 @@ func (e *Engine) recordAgentDirtySnapshot(ctx context.Context, sess *SessionBind
 	for p, h := range liveHashes {
 		if prev, seen := sess.ObservedFileHashes[p]; !seen || prev != h {
 			recordAgentWriteLocked(sess, p, h)
+			e.recordTouchedFileLocked(sess, p)
 		}
 	}
 }
