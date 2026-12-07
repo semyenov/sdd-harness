@@ -188,6 +188,36 @@ a:hover { text-decoration: underline; }
   border-bottom: 1px solid var(--border);
 }
 
+.tg-htmx-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 45%, var(--link) 65%, transparent 100%);
+  background-size: 200% 100%;
+  transition: opacity 0.16s ease;
+}
+
+.tg-htmx-bar.is-loading {
+  opacity: 1;
+  animation: tg-htmx-slide 1.1s linear infinite;
+}
+
+@keyframes tg-htmx-slide {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-htmx-bar.is-loading {
+    animation: none;
+    background: var(--accent);
+  }
+}
+
 .tg-topnav {
   max-width: 1080px;
   margin: 0 auto;
@@ -414,6 +444,20 @@ a:hover { text-decoration: underline; }
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.tg-popover-actions {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+}
+
+.tg-popover-logout {
+  width: 100%;
+  justify-content: center;
+  padding: 6px 10px;
+  font-size: 12.5px;
 }
 
 /* Page Containers */
@@ -2162,7 +2206,25 @@ dialog.tg-cmdk::backdrop {
 }
 
 @media (max-width: 640px) {
-  .tg-topnav { padding: 10px 14px; }
+  .tg-topnav { padding: 8px 12px; gap: 6px 10px; }
+  .tg-topnav-left { display: contents; }
+  .tg-topnav .tg-brand { order: 1; font-size: 14px; }
+  .tg-topnav-right { order: 2; gap: 6px; }
+  .tg-topnav-right .tg-kbd { display: none; }
+  .tg-nav-action { padding: 4px 8px; font-size: 12px; }
+  .tg-topnav-links {
+    order: 3;
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 4px;
+    padding-bottom: 2px;
+  }
+  .tg-topnav-links::-webkit-scrollbar { display: none; }
+  .tg-topnav-links a { white-space: nowrap; flex-shrink: 0; padding: 4px 9px; font-size: 13px; }
+  .tg-popover { top: 52px; right: 12px; left: 12px; width: auto; max-width: 280px; margin-left: auto; }
   main.tg-shell, main.tg-article { padding: 20px 14px 72px; }
   .tg-mail-item { padding: 14px 15px; }
   .tg-msg.depth-1 { margin-left: 12px; }

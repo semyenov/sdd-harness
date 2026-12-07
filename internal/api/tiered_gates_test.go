@@ -451,3 +451,112 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		t.Fatalf("expected recorded workflow annotation on /r/{id} receipt")
 	}
 }
+
+func TestWorkflowDecisionV2AnnotationsWithHTMLSpecialChars(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Admin 1", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{
+		Repo:    repo,
+		Scanner: scanner,
+		WorkflowReviewerKeys: map[string]string{
+			"admin-1": base64.StdEncoding.EncodeToString(pub),
+		},
+	})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Canonical hash check",
+		TicketKey:       "SDD-32",
+		CreatedBy:       "dev-1",
+		AssigneeActorID: "dev-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key: "d1", Expected: 0, Action: "draft",
+		Spec: &store.WorkflowVersion{Requirements: map[string]string{"R1": "Must hash unescaped JSON"}},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key: "req1", Expected: wf.Revision, Action: "request",
+		Decision: &store.WorkflowDecision{Reviewer: "admin-1", Action: "approve", Version: wf.Draft, Key: "req1"},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	preview, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := store.HashBytes([]byte(preview))
+
+	anns := []store.ReviewAnnotation{{
+		FilePath:       "internal/api/a&b.go",
+		LineRange:      "10-20",
+		RequirementRef: "R1&R2",
+		Comment:        "a -> b && x < 10",
+	}}
+	// Exact output of browser JSON.stringify(payload.annotations) without HTML escaping.
+	browserJSON := `[{"file_path":"internal/api/a&b.go","line_range":"10-20","requirement_ref":"R1&R2","comment":"a -> b && x < 10"}]`
+	browserSHA := store.HashBytes([]byte(browserJSON))
+	sigV2 := ed25519.Sign(priv, []byte("sdd-harness/chat-confirmation/v2\n"+task.ID+"\n"+snap+"\n"+browserSHA))
+
+	postConfirm := func(payload map[string]any) (int, []byte) {
+		raw, _ := json.Marshal(payload)
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/tasks/"+task.ID+"/workflow/decision/confirm", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer admin-tok")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+
+	payload := map[string]any{
+		"snapshot":    snap,
+		"signature":   base64.StdEncoding.EncodeToString(sigV2),
+		"annotations": anns,
+	}
+	if c, b := postConfirm(payload); c != http.StatusOK {
+		t.Fatalf("expected 200 for v2 signature over unescaped browser JSON, got %d: %s", c, string(b))
+	}
+	// Idempotent replay with identical annotations -> 200 OK.
+	if c, b := postConfirm(payload); c != http.StatusOK {
+		t.Fatalf("expected 200 for idempotent replay, got %d: %s", c, string(b))
+	}
+	// Replay with modified annotation -> 409 Conflict.
+	otherAnns := []store.ReviewAnnotation{{
+		FilePath:       "internal/api/a&b.go",
+		LineRange:      "10-20",
+		RequirementRef: "R1&R2",
+		Comment:        "a -> b && x < 11",
+	}}
+	otherJSON := `[{"file_path":"internal/api/a&b.go","line_range":"10-20","requirement_ref":"R1&R2","comment":"a -> b && x < 11"}]`
+	otherSig := ed25519.Sign(priv, []byte("sdd-harness/chat-confirmation/v2\n"+task.ID+"\n"+snap+"\n"+store.HashBytes([]byte(otherJSON))))
+	if c, b := postConfirm(map[string]any{
+		"snapshot":    snap,
+		"signature":   base64.StdEncoding.EncodeToString(otherSig),
+		"annotations": otherAnns,
+	}); c != http.StatusConflict {
+		t.Fatalf("expected 409 on replay with modified annotation, got %d: %s", c, string(b))
+	}
+}

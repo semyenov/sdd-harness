@@ -421,6 +421,7 @@ The system SHALL extend `task_messages` with kinds `consult` and `draft_answer` 
 - **WHEN** сообщение проходит fail-closed проверку секретов и сохраняется
 - **THEN** система создает `L2` ActionPage (`kind=signoff`, `recipient_actor_id=dev-2`), связывает `task_messages.action_page_id` с этой страницей, возвращает `action_page_id` и `action_page_url`, а попытка агента ответить на страницу отклоняется со статусом `403 Forbidden`
 
+<<<<<<< HEAD
 ### Requirement: Типизированный адаптер OpenViking поверх официального Go SDK с отказоустойчивостью
 When `control-plane` communicates with OpenViking, `internal/openviking` SHALL wrap `github.com/volcengine/OpenViking/sdk/go` behind narrow domain interfaces (`Publisher`, `Searcher`, `SkillPublisher`, `TieredReader`, `Deleter`, `RelationManager`, `Browser`, `SyncWaiter`) without leaking SDK types into other packages or adding dependencies to `cmd/harness-hook`, SHALL propagate request-scoped `RequestID` via `WithOptions`, SHALL enforce per-operation timeouts, `409 path_busy` exponential backoff with jitter, idempotent `404` handling on `Rm`, a fast-fail circuit breaker for read operations, and fail-closed `viking://resources/` URI validation on all mutating calls.
 
@@ -438,3 +439,12 @@ When `control-plane` communicates with OpenViking, `internal/openviking` SHALL w
 - **GIVEN** вызов `PutResource`, `Rm`, `Link` или `Unlink` с URI вне `viking://resources/` (либо с path traversal `..` или корнем `viking://resources/` для `Rm`), а также валидный вызов с `WithRequestID(ctx, "req-123")`
 - **WHEN** адаптер обрабатывает вызовы
 - **THEN** невалидный URI отклоняется до сетевого вызова с `ErrInvalidURI`, а валидный вызов передает `X-Request-ID: req-123` через `WithOptions` без мутации базового клиента.
+=======
+### Requirement: Автоматическое закрытие открытых ActionPage при завершении задачи
+When `PATCH /api/v1/tasks/{id}` transitions a task to status `done` or `archived`, `control-plane` SHALL automatically close all remaining `open` `ActionPage` records associated with that `task_id` (leaving already `answered` or `closed` pages and pages of other tasks untouched), recording `action_page.closed` audit events and `action_page.closed` SSE events honoring audience visibility.
+
+#### Scenario: Перевод задачи в `done` закрывает только ее открытые ActionPage
+- **GIVEN** у задачи `T1` есть одна открытая (`open`) и одна отвеченная (`answered`) `ActionPage`, а у задачи `T2` есть одна открытая `ActionPage`
+- **WHEN** авторизованный участник переводит `T1` в статус `done` через `PATCH /api/v1/tasks/{T1}`
+- **THEN** открытая страница `T1` переводится в статус `closed` с причиной завершения задачи, отвеченная страница `T1` остается `answered`, а открытая страница `T2` остается `open`
+>>>>>>> main

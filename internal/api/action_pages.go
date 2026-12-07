@@ -22,7 +22,7 @@ import (
 
 const (
 	maxActionPageBodyBytes = 256 * 1024
-	actionPageCSP          = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+	actionPageCSP          = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
 var actionPageRespondLocks sync.Map
@@ -995,10 +995,6 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		return actionPageView{}, err
 	}
 
-	var actor *store.Actor
-	if res != nil {
-		actor = res.Actor
-	}
 	gateLevel := page.GateLevel
 	if gateLevel == "" {
 		gateLevel = store.GateLevelL2
@@ -1011,7 +1007,7 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		inboxPath = returnTo
 	}
 	view := actionPageView{
-		Shell:            buildNavShell(ctx, deps.Repo, actor),
+		Shell:            buildNavShellForAuth(ctx, deps.Repo, res),
 		TOC:              toc,
 		ID:               page.ID,
 		Title:            page.Title,

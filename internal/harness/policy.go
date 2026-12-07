@@ -45,7 +45,7 @@ var (
 	reCredReadCmd         = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|credentials\.json)`)
 	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase|cherry-pick|revert)|\s>\s|\s>>\s)`)
 	reLeaseMutatingExtra  = regexp.MustCompile(`(?i)((?:^|[^0-9&])(?:[0-9]*)>>?\s*[^\s&]|(?:^|[;&|\s])(?:gofmt\s+-w|perl\s+-i|ruby\s+-i|python3?\s+-c|dd\s+of=))`)
-	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:approve|reject|unlock|spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
+	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:approve|reject|unlock|apply|spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
 	reInteractiveTTYCmd   = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:tui|helper|go|chat|web|start\s+[^;&|]*(?:--open|\s-o(?:\s|$)))\b`)
 	rePureCtxAgentCmd     = regexp.MustCompile(`^\s*(?:"[^"]+\/ctx"|'[^']+\/ctx'|(?:[^\s;&|` + "`" + `$<>()]*\/)?ctx)\s+agent(?:\s|$)`)
 )

@@ -48,6 +48,7 @@ type actorCtxKey struct{}
 func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
+<<<<<<< HEAD
 	r.Use(middleware.RequestID)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -61,6 +62,9 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			next.ServeHTTP(w, req)
 		})
 	})
+=======
+	registerStaticAssetRoutes(r)
+>>>>>>> main
 
 	cfg := huma.DefaultConfig("sdd-harness control-plane", firstNonEmpty(deps.Version, "0.1.0"))
 	cfg.Info.Description = "Shared Team Context Hub and Remote SDD Harness Control Plane"

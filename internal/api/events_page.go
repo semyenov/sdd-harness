@@ -297,7 +297,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return eventsPageTmpl.Execute(buf, eventsPageView{
-			Shell:          buildNavShell(ctx, deps.Repo, res.Actor),
+			Shell:          buildNavShellForAuth(ctx, deps.Repo, res),
 			ActorID:        res.Actor.ID,
 			ActorName:      actorName,
 			Category:       category,

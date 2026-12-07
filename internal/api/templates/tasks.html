@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Задачи — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "tasks" .Shell}}
@@ -73,6 +73,7 @@
     </section>
     {{end}}
 
+    <div id="tasks-list-wrap">
     {{if not .Items}}
     <div class="tg-banner neutral">Задачи еще не созданы.</div>
     {{else}}
@@ -117,6 +118,7 @@
       {{end}}
     </ul>
     {{end}}
+    </div>
   </main>
   {{uiFooter}}
 </body>
