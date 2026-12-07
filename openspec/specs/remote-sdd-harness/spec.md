@@ -536,3 +536,78 @@ The system SHALL parse optional YAML frontmatter (`wave`, `owned_paths`, `depend
 - **GIVEN** два вложенных worktree `.worktrees/feat-a` и `.worktrees/feat-b`
 - **WHEN** shell-команда упоминает оба пути `.worktrees/feat-a` и `.worktrees/feat-b`
 - **THEN** `extractNestedWorktreeFromShell` возвращает пустой путь и не переключает сессию на произвольный worktree
+
+### Requirement: Policy Blocking of `ctx apply` for AI Agents
+`harnessd` `PolicyEngine` SHALL deny shell tool calls invoking `ctx apply` so AI agents cannot autonomously rebuild host binaries, restart `harnessd`, or reload local Docker services.
+
+#### Scenario: Агент пытается выполнить `ctx apply`
+- **WHEN** агент вызывает shell-инструмент с `ctx apply` или `./bin/ctx apply --force`
+- **THEN** `PolicyEngine` отклоняет вызов (`DecisionDeny`) как ручную операторскую операцию хоста
+
+### Requirement: Изоляция read-only инструментов и read-only shell-команд от crash-блокирующих маркеров аудита
+`harnessd` `Engine` MUST NOT создавать crash-блокирующий `PendingActionMarker` на диске для строго read-only инструментов (`read_file`, `view_file`, `list_dir`, `find_by_name`, `grep_search`, `grep`, `glob`, `list_resources`, `read_resource` и read-only MCP-инструментов) и для консервативно классифицированных read-only shell-команд без перенаправлений вывода, подстановок команд и мутирующих флагов (включая `docker ps|images|logs|inspect`, `git status|diff|log|show|rev-parse|merge-tree|worktree list`, `ls`, `cat`, `head`, `tail`, `grep`, `rg`, `find` без `-delete`/`-exec`, `wc`, `stat`). Для таких read-only вызовов `Engine` SHALL продолжать выполнять полную оценку `PolicyEngine` и надежную запись `AuditEvent` в `AuditSpool` на `PreToolUse` и `PostToolUse`. Все мутирующие файловые/shell-вызовы и любые неклассифицированные shell-команды MUST сохранять создание и проверку `PendingActionMarker` в режиме fail-closed.
+
+#### Scenario: Отмена или сбой read-only вызова не создает блокирующий маркер аудита
+- **GIVEN** `Engine` подключен к `AuditSpool`
+- **WHEN** поступают разрешенные `PreToolUse` для `read_file` (внутри worktree или для разрешенного файла схемы MCP вне worktree) и `run_command` с `docker ps` и `git status`, после чего `PostToolUse` не приходит и `AuditSpool` перезапускается
+- **THEN** события аудита записаны в `AuditSpool`, каталог `markers/` остается пустым и сессия не блокируется ошибкой `unresolved pre-action audit marker`
+
+#### Scenario: Мутирующие и неклассифицированные shell-команды сохраняют fail-closed маркеры аудита
+- **GIVEN** `Engine` подключен к `AuditSpool`
+- **WHEN** поступает разрешенный `PreToolUse` для `edit_file`, `run_command` с `go test ./...`, `docker ps > out.txt` или `echo $(id)` без последующего `PostToolUse`, после чего `AuditSpool` перезапускается
+- **THEN** на диске присутствует неразрешенный `PendingActionMarker` и последующий контролируемый `PreToolUse` отклоняется с `DecisionDeny` (`status=audit_unavailable`)
+
+### Requirement: Автозахват освобожденного worktree lease на мутирующем PreToolUse
+When a worktree has no active local owner (for example, immediately after a claim-ready `ctx agent lease takeover` or `lease release`), `harnessd` `Engine` SHALL allow a mutating `PreToolUse` from a valid agent session (`req.Agent` and `req.SessionID`) and SHALL immediately bind local ownership (`LastAgentKind`, `LastHookSessionID`, `LeaseReleased=false`, `IsBusy=true`) to that calling session and signal `OnLeaseDirty` so subsequent heartbeats propagate the real session ID to `control-plane` and protect the worktree from concurrent sessions.
+
+#### Scenario: Вызывающая агентская сессия закрепляет lease на первом мутирующем вызове без самоблокировки
+- **GIVEN** локальный владелец worktree очищен после `ctx agent lease takeover` без `SDD_SESSION_ID`
+- **WHEN** сессия `agy`/`sess-real-1` выполняет `PreToolUse` для `edit_file`, а затем параллельная сессия `codex`/`sess-other-2` пытается выполнить `edit_file` в том же worktree
+- **THEN** вызов `agy`/`sess-real-1` получает `DecisionAllow` и становится владельцем worktree, а вызов `codex`/`sess-other-2` отклоняется с `DecisionDeny` (`status=lease_conflict`)
+
+### Requirement: Точечное разрешение правки конфликтующих файлов при активном MERGE_HEAD в не-main worktree
+When a worktree is on a non-`main`/`master` branch, its SDD phase is not `review`, and Git `MERGE_HEAD` is active in that worktree, `harnessd` `PolicyEngine` SHALL allow write tools (`isWriteTool`) strictly for paths currently listed as unmerged conflict files in Git (`MergeConflictPaths`), while continuing to enforce worktree path boundaries, sensitive-file blocks, and normal SDD phase rules for all non-conflicting files. In `main`/`master` worktrees or in `phase=review`, `MERGE_HEAD` MUST NOT relax any write restrictions.
+
+#### Scenario: Разрешение правки только unmerged-файла в feat-worktree после архивации в phase=spec
+- **GIVEN** worktree на ветке `feat/demo` находится в `phase=spec` (после архивации изменения) и имеет активный `MERGE_HEAD` с конфликтом в файле `internal/app.go`
+- **WHEN** агент вызывает `edit_file` для `internal/app.go`, а затем `edit_file` для неконфликтующего `internal/other.go`
+- **THEN** `edit_file` для `internal/app.go` получает `DecisionAllow`, а `edit_file` для `internal/other.go` отклоняется с `DecisionDeny` правилом `spec-only-spec-paths`
+
+#### Scenario: Ветка main и фаза review никогда не ослабляют запрет записи при MERGE_HEAD
+- **GIVEN** worktree находится на ветке `main` (либо в `phase=review` на ветке `feat/demo`) и содержит активный `MERGE_HEAD` с unmerged-файлом `internal/app.go`
+- **WHEN** агент вызывает `edit_file` для `internal/app.go`
+- **THEN** `PolicyEngine` отклоняет вызов с `DecisionDeny`
+
+### Requirement: Семантический 3-way merge базовых спецификаций OpenSpec по блокам требований
+`internal/openspec` SHALL provide deterministic 3-way semantic merging (`MergeBaselineSpec3Way`) for `openspec/specs/<capability>/spec.md` keyed by normalized `### Requirement:` headings. Independent `ADDED` requirements from both branches, non-overlapping `MODIFIED`/`REMOVED` requirements, and identical concurrent additions SHALL merge cleanly into canonical baseline format passing `ValidateSpecMarkdown`. Conflicting modifications to the same `### Requirement:`, modify-vs-remove conflicts on the same requirement, or divergent heading/preamble edits MUST fail closed by returning `Clean=false` with the exact conflicting requirement titles.
+
+#### Scenario: Независимые ADDED требования из двух параллельных веток объединяются без конфликта
+- **GIVEN** общая база `openspec/specs/tui-cli/spec.md` содержит `### Requirement: Base Req`, ветка `ours` добавила `### Requirement: Feature A`, а ветка `theirs` добавила `### Requirement: Feature B`
+- **WHEN** вызывается `MergeBaselineSpec3Way(base, ours, theirs, "tui-cli")`
+- **THEN** возвращается `Clean=true` и канонический документ, содержащий `Base Req`, `Feature A` и `Feature B`, проходящий `ValidateSpecMarkdown`
+
+#### Scenario: Конфликтующие правки одного и того же требования останавливаются fail-closed
+- **GIVEN** обе ветки `ours` и `theirs` по-разному изменили текст требования `### Requirement: Shared Req` относительно `base`
+- **WHEN** вызывается `MergeBaselineSpec3Way(base, ours, theirs, "tui-cli")`
+- **THEN** возвращается `Clean=false` и список конфликтов содержит `Shared Req`
+
+### Requirement: Актуальный список подкоманд `ctx agent` и чекпоинтов в inline-контракте `harnessd`
+When `harnessd` builds the `SessionStart` or full `BeforeTurn` guidance block (`buildGuidanceBlock`), it SHALL remain strictly within `<= 1800` bytes and SHALL list the current `ctx agent` command surface (`brief`, `start`, `phase`, `task (checklist)`, `team-task`, `log (note)`, `propose`, `checkpoint`, `page`, `mail`, `spec`, `pack`, `search`, `proposal`, `check`, `diff`, `wave`, `finish`, `sync`, `lease`, `handoff`, `maintainers`, `audit`) together with concise reminders to record L0 progress via `ctx agent log`, share discoveries via `ctx agent propose`, and publish full-document checkpoints via `ctx agent checkpoint create`.
+
+#### Scenario: `buildGuidanceBlock` включает новые подкоманды `ctx agent` и соблюдает лимит 1800 байт
+- **GIVEN** сессия `harnessd` в worktree с активным изменением OpenSpec
+- **WHEN** поступает первый `before_turn` (или `SessionStart`)
+- **THEN** `InjectContext` содержит `log (note)`, `propose`, `checkpoint`, `checklist`, `wave`, рекомендацию использовать `ctx agent checkpoint create` и имеет длину `<= 1800` байт, а повторный ход без смены состояния по-прежнему возвращает компактный однострочный якорь без `CLI (ctx agent):`.
+
+### Requirement: Кросс-worktree защита от параллельного редактирования одного файла (`file_overlap_conflict`) и peer-to-peer координация в `harnessd`
+`harnessd` `Engine` SHALL maintain an in-memory map of touched relative file paths and peer metadata (`task_id`, `agent_kind`, `session_id`) per active feature worktree (updated immediately on write `PostToolUse` and refreshed asynchronously from git state in the background lease loop without adding I/O to the hot `PreToolUse` path). When an agent invokes a write tool (`PreToolUse`) targeting a repository file `relPath` (excluding isolated per-change paths under `openspec/changes/`, `.ctx/`, `.context/`, `.agents/`, `.codex/`, `.pi-go/`) that is already touched by another active feature worktree of the same repository, `Engine` SHALL deny the call with `status="file_overlap_conflict"` and a sanitized reason naming the conflicting logical `worktree_key` without leaking host filesystem paths; when the peer worktree has a bound `task_id`, the denial reason SHALL include the peer `task_id` and a `ctx agent mail send --task-id <peer_task_id> --kind consult` coordination hint. Furthermore, `SessionStart`/`BeforeTurn` guidance (`Linked worktrees/tasks:`) SHALL compactly surface peer `task_id` and up to 3 in-memory touched files per linked feature worktree within the 1800-byte guidance budget.
+
+#### Scenario: Вторая сессия блокируется при попытке редактировать файл соседа и получает команду связи по `task_id`
+- **GIVEN** в одном репозитории активны два связанных worktree `.worktrees/feat-a` (привязанный к `task_id`) и `.worktrees/feat-b` в `phase=implement`, и в `.worktrees/feat-a` уже изменен `internal/api/inbox_page.go`
+- **WHEN** агент в `.worktrees/feat-b` вызывает `PreToolUse` `edit_file` для `internal/api/inbox_page.go`, а затем для непересекающегося `internal/api/team_page.go` и `openspec/changes/b/tasks.md`
+- **THEN** редактирование `internal/api/inbox_page.go` отклоняется с `DecisionDeny` (`status="file_overlap_conflict"`) с указанием логического ключа `feat/a`, `task_id` соседа и команды `ctx agent mail send --task-id <peer_task_id> --kind consult` без утечки абсолютного пути хоста, а редактирование `internal/api/team_page.go` и `openspec/changes/b/tasks.md` разрешается (`DecisionAllow`)
+
+#### Scenario: Очистка блокировки после удаления или очистки первого worktree и показ файлов соседа в `Linked worktrees/tasks`
+- **GIVEN** `.worktrees/feat-a` ранее изменил `internal/api/inbox_page.go`
+- **WHEN** выполняется фоновое обновление `RefreshTouchedFiles`, затем вызывается `SessionStart` в `.worktrees/feat-b`, после чего `.worktrees/feat-a` очищается или удаляется и снова вызывается `RefreshTouchedFiles`
+- **THEN** до очистки `SessionStart` в `.worktrees/feat-b` показывает `internal/api/inbox_page.go` в `Linked worktrees/tasks:`, а после очистки/удаления `.worktrees/feat-a` устаревшая запись очищается и редактирование `internal/api/inbox_page.go` в `.worktrees/feat-b` разрешается (`DecisionAllow`)

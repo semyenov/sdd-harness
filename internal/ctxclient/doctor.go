@@ -1,0 +1,512 @@
+package ctxclient
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/harness"
+)
+
+const (
+	DoctorStatusOK   = "ok"
+	DoctorStatusWarn = "warn"
+	DoctorStatusFail = "fail"
+)
+
+// DoctorOptions задает параметры read-only диагностики рабочей среды.
+type DoctorOptions struct {
+	Dir            string
+	BaseURL        string
+	ExplicitToken  string
+	ExecutorKind   string
+	SockPath       string
+	StateDir       string
+	ExecutablePath string
+}
+
+// DoctorCheck описывает результат одной независимой проверки среды.
+type DoctorCheck struct {
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Summary string `json:"summary"`
+	Hint    string `json:"hint,omitempty"`
+}
+
+// DoctorReport содержит итоговый структурированный отчет диагностики ctx doctor.
+// Сырые Bearer-токены никогда не включаются ни в одно поле отчета.
+type DoctorReport struct {
+	OK           bool          `json:"ok"`
+	BaseURL      string        `json:"base_url"`
+	TokenSource  string        `json:"token_source"`
+	ExecutorKind string        `json:"executor_kind"`
+	Actor        *ActorInfo    `json:"actor,omitempty"`
+	Checks       []DoctorCheck `json:"checks"`
+}
+
+// RunDoctor выполняет 6 независимых read-only проверок среды разработчика.
+func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	dir := strings.TrimSpace(opts.Dir)
+	if dir == "" {
+		dir = "."
+	}
+	baseURL := strings.TrimSpace(opts.BaseURL)
+	if baseURL == "" {
+		if profURL := ActiveProfileURL(); profURL != "" {
+			baseURL = profURL
+		} else {
+			baseURL = DefaultControlPlaneURL
+		}
+	}
+	sockPath := strings.TrimSpace(opts.SockPath)
+	if sockPath == "" {
+		sockPath = strings.TrimSpace(os.Getenv("SDD_HARNESS_SOCK"))
+	}
+	if sockPath == "" {
+		sockPath = "/tmp/sdd-harnessd.sock"
+	}
+	stateDir := strings.TrimSpace(opts.StateDir)
+	if stateDir == "" {
+		stateDir = strings.TrimSpace(os.Getenv("SDD_HARNESS_STATE_DIR"))
+	}
+	if stateDir == "" {
+		stateDir = "/tmp"
+	}
+	exePath := strings.TrimSpace(opts.ExecutablePath)
+	if exePath == "" {
+		if self, err := os.Executable(); err == nil {
+			exePath = self
+		}
+	}
+
+	execKind := strings.TrimSpace(opts.ExecutorKind)
+	if execKind == "" {
+		execKind = contracts.ExecutorHuman
+	}
+
+	report := &DoctorReport{
+		OK:           true,
+		BaseURL:      RedactURL(baseURL),
+		ExecutorKind: execKind,
+		Checks:       make([]DoctorCheck, 0, 6),
+	}
+
+	// 1. control_plane: GET /health (таймаут 3s).
+	report.Checks = append(report.Checks, checkControlPlaneHealth(ctx, baseURL))
+
+	// 2. auth: ResolveTokenWithSource + GET /api/v1/me (без вывода сырого токена).
+	authCheck, tokSource, actor := checkControlPlaneAuth(ctx, baseURL, opts.ExplicitToken, dir, execKind)
+	report.TokenSource = tokSource
+	report.Actor = actor
+	report.Checks = append(report.Checks, authCheck)
+
+	// 3. harnessd: доступность локального Unix-сокета.
+	report.Checks = append(report.Checks, checkHarnessDaemon(sockPath))
+
+	// 4. binaries: свежесть бинарника относительно последнего коммита HEAD.
+	report.Checks = append(report.Checks, checkBinaryFreshness(ctx, dir, exePath))
+
+	// 5. hooks: наличие локальных конфигураций хуков в worktree.
+	report.Checks = append(report.Checks, checkWorktreeHooks(ctx, dir))
+
+	// 6. audit_spool: незакрытые маркеры блокировки и очередь событий (строго read-only).
+	report.Checks = append(report.Checks, checkAuditSpool(stateDir))
+
+	for _, ch := range report.Checks {
+		if ch.Status == DoctorStatusFail {
+			report.OK = false
+			break
+		}
+	}
+	return report
+}
+
+func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
+	hCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	safeURL := RedactURL(baseURL)
+	cl := New(baseURL, "")
+	cl.HTTP = &http.Client{Timeout: 3 * time.Second}
+	health, err := cl.Health(hCtx)
+	if err != nil {
+		errText := SanitizeNetworkError(err)
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			errText = fmt.Sprintf("HTTP %d", apiErr.StatusCode)
+		}
+		return DoctorCheck{
+			Name:    "control_plane",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("control-plane недоступен (%s): %s", safeURL, errText),
+			Hint:    "проверьте CONTROL_PLANE_URL или запустите локальный стек (make up-cp)",
+		}
+	}
+	if !health.PostgresOK {
+		return DoctorCheck{
+			Name:    "control_plane",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("%s отвечает, но postgres=false (openviking=%v)", safeURL, health.OpenVikingOK),
+			Hint:    "проверьте состояние PostgreSQL в docker compose (make up-cp)",
+		}
+	}
+	if !health.OpenVikingOK {
+		return DoctorCheck{
+			Name:    "control_plane",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("%s доступен (postgres=true, openviking=false)", safeURL),
+			Hint:    "проверьте сервис OpenViking; семантический поиск временно недоступен",
+		}
+	}
+	return DoctorCheck{
+		Name:    "control_plane",
+		Status:  DoctorStatusOK,
+		Summary: fmt.Sprintf("%s доступен (postgres=true, openviking=true)", safeURL),
+	}
+}
+
+func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, execKind string) (DoctorCheck, string, *ActorInfo) {
+	_, credsErr := LoadCredentials()
+	tok, source := ResolveTokenWithSource(baseURL, explicitToken, dir)
+	if tok == "" {
+		if credsErr != nil {
+			return DoctorCheck{
+				Name:    "auth",
+				Status:  DoctorStatusFail,
+				Summary: fmt.Sprintf("токен авторизации не найден; ошибка чтения credentials.json: %v (source=none, executor_kind=%s)", credsErr, execKind),
+				Hint:    "исправьте или сбросьте credentials.json (ctx auth logout --all) и выполните ctx auth login",
+			}, source, nil
+		}
+		return DoctorCheck{
+			Name:    "auth",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("токен авторизации не найден (source=none, executor_kind=%s)", execKind),
+			Hint:    "выполните ctx auth login или задайте CONTROL_PLANE_TOKEN",
+		}, source, nil
+	}
+
+	meCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	cl := New(baseURL, tok)
+	cl.ExecutorKind = execKind
+	cl.HTTP = &http.Client{Timeout: 3 * time.Second}
+	actor, err := cl.Me(meCtx)
+	if err != nil {
+		credsSuffix := ""
+		if credsErr != nil {
+			credsSuffix = fmt.Sprintf("; ошибка credentials.json: %v", credsErr)
+		}
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			if apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden {
+				return DoctorCheck{
+					Name:    "auth",
+					Status:  DoctorStatusFail,
+					Summary: fmt.Sprintf("токен отклонен (HTTP %d, source=%s, executor_kind=%s)%s", apiErr.StatusCode, source, execKind, credsSuffix),
+					Hint:    fmt.Sprintf("проверьте источник %s (например CONTROL_PLANE_TOKEN) или выполните ctx auth login", source),
+				}, source, nil
+			}
+			return DoctorCheck{
+				Name:    "auth",
+				Status:  DoctorStatusFail,
+				Summary: fmt.Sprintf("не удалось проверить токен через /api/v1/me (HTTP %d, source=%s, executor_kind=%s)%s", apiErr.StatusCode, source, execKind, credsSuffix),
+				Hint:    "убедитесь, что control-plane запущен, и выполните ctx auth whoami",
+			}, source, nil
+		}
+		return DoctorCheck{
+			Name:    "auth",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("не удалось проверить токен через /api/v1/me (source=%s, executor_kind=%s): %s%s", source, execKind, SanitizeNetworkError(err), credsSuffix),
+			Hint:    "убедитесь, что control-plane запущен, и выполните ctx auth whoami",
+		}, source, nil
+	}
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return DoctorCheck{
+			Name:    "auth",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("некорректный ответ /api/v1/me: пустой actor.id (source=%s, executor_kind=%s)", source, execKind),
+			Hint:    "убедитесь, что URL указывает на sdd-harness control-plane, и выполните ctx auth whoami",
+		}, source, nil
+	}
+	if credsErr != nil {
+		return DoctorCheck{
+			Name:    "auth",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("actor=%s (%s), role=%s, executor_kind=%s, source=%s; предупреждение credentials.json: %v", actor.ID, actor.Name, actor.Role, execKind, source, credsErr),
+			Hint:    "исправьте или сбросьте поврежденный credentials.json (ctx auth logout --all)",
+		}, source, actor
+	}
+
+	return DoctorCheck{
+		Name:    "auth",
+		Status:  DoctorStatusOK,
+		Summary: fmt.Sprintf("actor=%s (%s), role=%s, executor_kind=%s, source=%s", actor.ID, actor.Name, actor.Role, execKind, source),
+	}, source, actor
+}
+
+func checkHarnessDaemon(sockPath string) DoctorCheck {
+	if IsHarnessDaemonReachable(sockPath) {
+		return DoctorCheck{
+			Name:    "harnessd",
+			Status:  DoctorStatusOK,
+			Summary: fmt.Sprintf("сокет %s доступен", sockPath),
+		}
+	}
+	return DoctorCheck{
+		Name:    "harnessd",
+		Status:  DoctorStatusWarn,
+		Summary: fmt.Sprintf("сокет %s недоступен", sockPath),
+		Hint:    "harnessd запускается автоматически при ctx go",
+	}
+}
+
+func checkBinaryFreshness(ctx context.Context, dir, exePath string) DoctorCheck {
+	gitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(gitCtx, "git", "-C", dir, "log", "-1", "--format=%ct")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return DoctorCheck{
+			Name:    "binaries",
+			Status:  DoctorStatusOK,
+			Summary: "пропущено (каталог не является git-репозиторием или не содержит коммитов)",
+		}
+	}
+	tsStr := strings.TrimSpace(stdout.String())
+	commitUnix, err := strconv.ParseInt(tsStr, 10, 64)
+	if err != nil {
+		return DoctorCheck{
+			Name:    "binaries",
+			Status:  DoctorStatusOK,
+			Summary: "пропущено (не удалось разобрать время последнего коммита git)",
+		}
+	}
+	commitTime := time.Unix(commitUnix, 0).UTC()
+
+	resolvedExe := exePath
+	if realExe, err := filepath.EvalSymlinks(exePath); err == nil && realExe != "" {
+		resolvedExe = realExe
+	}
+	exeInfo, err := os.Stat(resolvedExe)
+	if err != nil {
+		return DoctorCheck{
+			Name:    "binaries",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("не удалось проверить бинарник %q: %v", exePath, err),
+			Hint:    "выполните make reload-cp && make install-local",
+		}
+	}
+	var stale []string
+	if exeInfo.ModTime().UTC().Unix() < commitUnix {
+		stale = append(stale, fmt.Sprintf("%s (%s < HEAD %s)", filepath.Base(resolvedExe), exeInfo.ModTime().UTC().Format(time.RFC3339), commitTime.Format(time.RFC3339)))
+	}
+	if daemonPath := resolveHarnessdBinary(exePath, resolvedExe); daemonPath != "" {
+		if dInfo, err := os.Stat(daemonPath); err == nil && !dInfo.IsDir() {
+			if dInfo.ModTime().UTC().Unix() < commitUnix {
+				stale = append(stale, fmt.Sprintf("harnessd (%s < HEAD %s)", dInfo.ModTime().UTC().Format(time.RFC3339), commitTime.Format(time.RFC3339)))
+			}
+		}
+	}
+	if len(stale) > 0 {
+		return DoctorCheck{
+			Name:    "binaries",
+			Status:  DoctorStatusWarn,
+			Summary: "бинарники старше последнего коммита: " + strings.Join(stale, ", "),
+			Hint:    "выполните make reload-cp && make install-local",
+		}
+	}
+	return DoctorCheck{
+		Name:    "binaries",
+		Status:  DoctorStatusOK,
+		Summary: fmt.Sprintf("бинарник %s актуален относительно HEAD (%s)", filepath.Base(resolvedExe), commitTime.Format(time.RFC3339)),
+	}
+}
+
+func resolveHarnessdBinary(exePath, resolvedExe string) string {
+	var candidates []string
+	resolvedDir := filepath.Dir(resolvedExe)
+	candidates = append(candidates, filepath.Join(resolvedDir, "harnessd"))
+	origDir := filepath.Dir(exePath)
+	if origDir != "" && origDir != resolvedDir {
+		candidates = append(candidates, filepath.Join(origDir, "harnessd"))
+	}
+	if lp, err := exec.LookPath("harnessd"); err == nil && strings.TrimSpace(lp) != "" {
+		candidates = append(candidates, lp)
+	}
+	for _, cand := range candidates {
+		target := cand
+		if realTarget, err := filepath.EvalSymlinks(cand); err == nil && realTarget != "" {
+			target = realTarget
+		}
+		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			return target
+		}
+	}
+	return ""
+}
+
+func checkWorktreeHooks(ctx context.Context, dir string) DoctorCheck {
+	root := dir
+	gitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(gitCtx, "git", "-C", dir, "rev-parse", "--show-toplevel")
+	if out, err := cmd.Output(); err == nil {
+		if top := strings.TrimSpace(string(out)); top != "" {
+			root = top
+		}
+	}
+
+	type hookTarget struct {
+		label string
+		rel   string
+	}
+	targets := []hookTarget{
+		{label: "agy (.agents/hooks.json)", rel: filepath.Join(".agents", "hooks.json")},
+		{label: "codex (.codex/hooks.json)", rel: filepath.Join(".codex", "hooks.json")},
+		{label: "pigo (.pi-go/config.json)", rel: filepath.Join(".pi-go", "config.json")},
+	}
+	var found []string
+	for _, t := range targets {
+		p := filepath.Join(root, t.rel)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			found = append(found, t.label)
+		}
+	}
+	if len(found) == 0 {
+		return DoctorCheck{
+			Name:    "hooks",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("конфигурации хуков (agy/codex/pigo) не найдены в %s", root),
+			Hint:    "выполните ctx go, чтобы настроить локальные хуки агента",
+		}
+	}
+	return DoctorCheck{
+		Name:    "hooks",
+		Status:  DoctorStatusOK,
+		Summary: "найдены конфигурации хуков: " + strings.Join(found, ", "),
+	}
+}
+
+func checkAuditSpool(stateDir string) DoctorCheck {
+	spoolRoot := filepath.Join(stateDir, "audit_spool")
+	info, err := os.Stat(spoolRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return DoctorCheck{
+				Name:    "audit_spool",
+				Status:  DoctorStatusOK,
+				Summary: "буфер аудита не инициализирован (неразрешенных маркеров: 0)",
+			}
+		}
+		return DoctorCheck{
+			Name:    "audit_spool",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("ошибка доступа к audit_spool в %s: %v", stateDir, err),
+			Hint:    "проверьте права доступа к каталогу audit_spool или выполните ctx unlock",
+		}
+	}
+	if !info.IsDir() {
+		return DoctorCheck{
+			Name:    "audit_spool",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("путь audit_spool в %s не является каталогом", stateDir),
+			Hint:    "проверьте каталог audit_spool или выполните ctx unlock",
+		}
+	}
+
+	unresolved := 0
+	markersDir := filepath.Join(spoolRoot, "markers")
+	if markerEntries, err := os.ReadDir(markersDir); err != nil {
+		if !os.IsNotExist(err) {
+			return DoctorCheck{
+				Name:    "audit_spool",
+				Status:  DoctorStatusFail,
+				Summary: fmt.Sprintf("не удалось прочитать каталог маркеров audit_spool: %v", err),
+				Hint:    "выполните ctx unlock",
+			}
+		}
+	} else {
+		for _, ent := range markerEntries {
+			if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(markersDir, ent.Name()))
+			if err != nil {
+				return DoctorCheck{
+					Name:    "audit_spool",
+					Status:  DoctorStatusFail,
+					Summary: fmt.Sprintf("не удалось прочитать маркер audit_spool %s: %v", ent.Name(), err),
+					Hint:    "выполните ctx unlock",
+				}
+			}
+			var m harness.PendingActionMarker
+			if err := json.Unmarshal(raw, &m); err != nil || strings.TrimSpace(m.SessionID) == "" {
+				return DoctorCheck{
+					Name:    "audit_spool",
+					Status:  DoctorStatusFail,
+					Summary: fmt.Sprintf("поврежденный маркер audit_spool %s", ent.Name()),
+					Hint:    "выполните ctx unlock",
+				}
+			}
+			unresolved++
+		}
+	}
+
+	pending := 0
+	eventsDir := filepath.Join(spoolRoot, "events")
+	if eventEntries, err := os.ReadDir(eventsDir); err != nil {
+		if !os.IsNotExist(err) {
+			return DoctorCheck{
+				Name:    "audit_spool",
+				Status:  DoctorStatusFail,
+				Summary: fmt.Sprintf("не удалось прочитать каталог событий audit_spool: %v", err),
+				Hint:    "проверьте каталог audit_spool или выполните ctx unlock",
+			}
+		}
+	} else {
+		for _, ent := range eventEntries {
+			if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".json") {
+				pending++
+			}
+		}
+	}
+
+	if unresolved > 0 {
+		return DoctorCheck{
+			Name:    "audit_spool",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("обнаружены неразрешенные маркеры блокировки: %d (ожидающих событий: %d)", unresolved, pending),
+			Hint:    "выполните ctx unlock",
+		}
+	}
+	if pending > 0 {
+		return DoctorCheck{
+			Name:    "audit_spool",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("неразрешенных маркеров: 0, ожидающих событий в буфере: %d", pending),
+			Hint:    "убедитесь, что control-plane доступен для выгрузки буфера аудита",
+		}
+	}
+	return DoctorCheck{
+		Name:    "audit_spool",
+		Status:  DoctorStatusOK,
+		Summary: "неразрешенных маркеров: 0, ожидающих событий: 0",
+	}
+}

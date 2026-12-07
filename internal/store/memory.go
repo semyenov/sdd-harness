@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -179,6 +180,16 @@ func (m *MemoryStore) UpsertMaterial(_ context.Context, in UpsertMaterialInput) 
 	defer m.mu.Unlock()
 	sha := HashBytes([]byte(in.BodyText))
 	now := time.Now().UTC()
+	l0, l1 := strings.TrimSpace(in.AbstractL0), strings.TrimSpace(in.OverviewL1)
+	if l0 == "" || l1 == "" {
+		detL0, detL1 := ExtractDeterministicTiers(in.Title, in.BodyText, in.TOC)
+		if l0 == "" {
+			l0 = detL0
+		}
+		if l1 == "" {
+			l1 = detL1
+		}
+	}
 
 	for id, existing := range m.materials {
 		if existing.SourceID == in.SourceID && existing.ExternalKey == in.ExternalKey {
@@ -190,6 +201,8 @@ func (m *MemoryStore) UpsertMaterial(_ context.Context, in UpsertMaterialInput) 
 			existing.BlobSHA256 = sha
 			existing.Title = in.Title
 			existing.BodyText = in.BodyText
+			existing.AbstractL0 = l0
+			existing.OverviewL1 = l1
 			existing.VikingURI = in.VikingURI
 			existing.Zone = in.Zone
 			existing.Exposure = contracts.ExposureActive
@@ -216,6 +229,8 @@ func (m *MemoryStore) UpsertMaterial(_ context.Context, in UpsertMaterialInput) 
 		BlobSHA256:       sha,
 		Title:            in.Title,
 		BodyText:         in.BodyText,
+		AbstractL0:       l0,
+		OverviewL1:       l1,
 		Provenance:       in.Provenance,
 		SourceVersion:    in.SourceVersion,
 		TOC:              in.TOC,
@@ -265,10 +280,44 @@ func (m *MemoryStore) RevokeMaterial(_ context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	now := m.now()
 	rec.Exposure = contracts.ExposureRevoked
 	rec.Revision++
-	rec.UpdatedAt = time.Now().UTC()
+	rec.UpdatedAt = now
 	m.materials[id] = rec
+
+	for uri, own := range m.ownership {
+		if own.MaterialID != id {
+			continue
+		}
+		own.DesiredGeneration++
+		own.PublicationStatus = PublicationPendingDelete
+		own.LastError = ""
+		own.UpdatedAt = now
+		m.ownership[uri] = own
+
+		for intentID, it := range m.intents {
+			if it.VikingURI == uri && (it.Status == PublicationPending || it.Status == PublicationDegraded || it.Status == PublicationPendingDelete) {
+				it.Status = PublicationSuperseded
+				it.UpdatedAt = now
+				m.intents[intentID] = it
+			}
+		}
+		intentID := uuid.NewString()
+		tKey := fmt.Sprintf("revoke:%s:%d", id, own.DesiredGeneration)
+		m.intents[intentID] = PublicationIntent{
+			ID:                intentID,
+			TransitionKey:     tKey,
+			VikingURI:         uri,
+			MaterialID:        id,
+			MaterialVersionID: rec.CurrentVersionID,
+			BlobSHA256:        rec.BlobSHA256,
+			Generation:        own.DesiredGeneration,
+			Status:            PublicationPendingDelete,
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		}
+	}
 	return nil
 }
 
@@ -606,6 +655,26 @@ func (m *MemoryStore) ListEventsSince(_ context.Context, sinceSeq int64, limit i
 			if len(out) >= limit {
 				break
 			}
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) ListEventsBefore(_ context.Context, beforeSeq int64, limit int) ([]contracts.Event, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	out := make([]contracts.Event, 0)
+	for i := len(m.events) - 1; i >= 0; i-- {
+		ev := m.events[i]
+		if beforeSeq > 0 && ev.Seq >= beforeSeq {
+			continue
+		}
+		out = append(out, ev)
+		if len(out) >= limit {
+			break
 		}
 	}
 	return out, nil

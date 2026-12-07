@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Задачи — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "tasks" .Shell}}
@@ -20,7 +20,58 @@
       <p class="tg-subtitle">Полный обзор задач проекта, их документов, отчетов, переписки и согласований.</p>
     </header>
 
-    {{activeAgentsStrip .ActiveAgents .CSRFToken "/tasks"}}
+    {{if .ActiveAgents}}
+    <section class="tg-agents-strip" aria-label="Активные агенты">
+      <div class="tg-agents-bar">
+        <div class="tg-agents-summary">
+          <span class="tg-dot {{if .ActiveAgentsSummary.WaitingCount}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
+          <strong>Активные агенты:</strong>
+          <span>{{.ActiveAgentsSummary.ActiveLabel}}</span>
+          {{if .ActiveAgentsSummary.WaitingLabel}}
+          <span class="tg-sep">·</span>
+          <span class="tg-status-inline warn">{{.ActiveAgentsSummary.WaitingLabel}}</span>
+          {{end}}
+          {{range .ActiveAgentsSummary.WaitingLinks}}
+          <a class="tg-agent-quick-link" href="{{.PagePath}}">Ответить {{.ActorName}} &rarr;</a>
+          {{end}}
+          {{range .ActiveAgentsSummary.ConflictSummaries}}
+          <span class="tg-pill tg-pill-warn">Конфликт: {{.}}</span>
+          {{end}}
+        </div>
+      </div>
+      <details class="tg-agents-details">
+        <summary>Подробнее о worktree и сессиях ({{len .ActiveAgents}})</summary>
+        <ul class="tg-agents-list">
+          {{range .ActiveAgents}}
+          <li class="tg-agent-row">
+            <div class="tg-agent-info">
+              <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
+              <strong>{{.ActorName}}</strong>
+              <span class="tg-pill">{{.AgentBadge}}</span>
+              <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
+              <span>phase={{.Phase}}</span>
+              <code>{{.WorktreeKey}}</code>
+              <span class="tg-muted">heartbeat {{.HeartbeatAt}}</span>
+              {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
+            </div>
+            <div class="tg-agent-actions">
+              {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}"><strong>Ответить &rarr;</strong></a>{{end}}
+              {{if .TaskPath}}<a href="{{.TaskPath}}">Тред задачи</a>{{end}}
+              {{if .CanRelease}}
+              <form method="POST" action="/leases/release" class="tg-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="worktree_key" value="{{.WorktreeKey}}">
+                <input type="hidden" name="return_to" value="/tasks">
+                <button class="tg-btn secondary tg-btn-sm" type="submit">Освободить</button>
+              </form>
+              {{end}}
+            </div>
+          </li>
+          {{end}}
+        </ul>
+      </details>
+    </section>
+    {{end}}
 
     <div id="tasks-region">
       <div class="tg-filters-stack">
@@ -82,8 +133,8 @@
               </div>
               <div class="tg-card-footer-right">
                 <a href="{{.ArchivePath}}">Вся лента</a>
-                {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Согласование (/r)</strong></a>{{end}}
-                <a href="{{.ThreadPath}}">Тред (/t) &rarr;</a>
+                {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Согласование</strong></a>{{end}}
+                <a href="{{.ThreadPath}}">Тред задачи &rarr;</a>
               </div>
             </div>
           </li>

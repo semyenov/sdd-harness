@@ -31,14 +31,70 @@
   }
   window.__sddUIEnhanceBound = true;
 
-  document.addEventListener("htmx:afterSwap", () => {
+  function reinitEnhancedUI() {
     syncThemeButtons();
+    initTocScrollspy();
+    initThreadComposer();
+  }
+
+  document.addEventListener("htmx:afterSwap", reinitEnhancedUI);
+  document.addEventListener("htmx:historyRestore", reinitEnhancedUI);
+
+  // Global HTMX loading progress bar (#tg-htmx-bar)
+  let htmxInFlight = 0;
+
+  function syncHtmxBar() {
+    const bar = document.getElementById("tg-htmx-bar");
+    if (!bar) return;
+    const active = htmxInFlight > 0;
+    bar.classList.toggle("is-loading", active);
+    bar.setAttribute("aria-hidden", active ? "false" : "true");
+  }
+
+  document.addEventListener("htmx:beforeRequest", () => {
+    htmxInFlight += 1;
+    syncHtmxBar();
+  });
+
+  document.addEventListener("htmx:afterRequest", () => {
+    htmxInFlight = Math.max(0, htmxInFlight - 1);
+    syncHtmxBar();
+  });
+
+  document.addEventListener("htmx:afterSwap", () => {
+    syncHtmxBar();
   });
 
   document.addEventListener("click", (ev) => {
     const themeBtn = ev.target.closest("[data-set-theme]");
     if (themeBtn) {
       applyTheme(themeBtn.getAttribute("data-set-theme") || "system");
+      return;
+    }
+    const logoutBtn = ev.target.closest("[data-logout]");
+    if (logoutBtn) {
+      if (logoutBtn.disabled) return;
+      const csrf = logoutBtn.getAttribute("data-csrf-token") || "";
+      const origLabel = logoutBtn.textContent || "Выйти";
+      logoutBtn.disabled = true;
+      logoutBtn.textContent = "Выход...";
+      fetch("/api/v1/auth/session", {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "X-CSRF-Token": csrf }
+      }).then((res) => {
+        if (res.ok || res.status === 401) {
+          window.location.href = "/inbox";
+          return;
+        }
+        logoutBtn.disabled = false;
+        logoutBtn.textContent = "Ошибка выхода";
+        window.setTimeout(() => { logoutBtn.textContent = origLabel; }, 2000);
+      }).catch(() => {
+        logoutBtn.disabled = false;
+        logoutBtn.textContent = "Ошибка сети";
+        window.setTimeout(() => { logoutBtn.textContent = origLabel; }, 2000);
+      });
       return;
     }
   });
@@ -349,15 +405,111 @@
     }
   });
 
-  // Live SSE Update Banner:
+  // Live SSE Update Stream & Soft HTMX List Refresh:
   // - Single leader per browser via Web Locks API + BroadcastChannel (avoids HTTP/1.1 & pgxpool starvation)
-  // - Pauses immediately when tab is hidden or notified, resumes cleanly on visibilitychange / bfcache pageshow
+  // - Continuous stream (does not abort after the first event); pauses on hidden/pagehide and stops on 401/403/409
   const mainEl = document.querySelector("main[data-stream-epoch]");
   const toast = document.getElementById("tg-sse-toast");
-  const toastText = document.getElementById("tg-sse-text");
-  const openLink = document.getElementById("tg-sse-open");
-  const reloadBtn = document.getElementById("tg-sse-reload");
-  const dismissBtn = document.getElementById("tg-sse-dismiss");
+
+  const SOFT_REFRESH_TARGETS = {
+    "/inbox": "#inbox-list-wrap",
+    "/events": "#events-list-wrap",
+    "/tasks": "#tasks-list-wrap",
+    "/proposals": "#proposals-list-wrap"
+  };
+
+  function getSoftRefreshTarget() {
+    const sel = SOFT_REFRESH_TARGETS[window.location.pathname];
+    if (!sel) return null;
+    return document.querySelector(sel) ? sel : null;
+  }
+
+  function canAutoSoftRefresh() {
+    if (!window.htmx || typeof window.htmx.ajax !== "function") return false;
+    const active = document.activeElement;
+    if (isEditable(active)) return false;
+    if (document.querySelector("dialog[open]")) return false;
+    try {
+      if (document.querySelector("#tg-prefs-popover:popover-open")) return false;
+    } catch (_) {}
+    return true;
+  }
+
+  function syncNavCountersFromHTML(htmlText) {
+    if (!htmlText || typeof DOMParser === "undefined") return;
+    try {
+      const doc = new DOMParser().parseFromString(htmlText, "text/html");
+      ["tg-nav-inbox", "tg-nav-proposals"].forEach((id) => {
+        const nextEl = doc.getElementById(id);
+        const curEl = document.getElementById(id);
+        if (!nextEl || !curEl) return;
+        const nextCount = nextEl.getAttribute("data-count");
+        if (nextCount) {
+          curEl.setAttribute("data-count", nextCount);
+        } else {
+          curEl.removeAttribute("data-count");
+        }
+      });
+    } catch (_) {}
+  }
+
+  let softRefreshPending = false;
+  let softRefreshScrollY = 0;
+  let softRefreshTimer = null;
+  let pendingSoftToastInfo = null;
+
+  function softRefreshList(targetSelector) {
+    if (!targetSelector || !window.htmx || typeof window.htmx.ajax !== "function") return false;
+    if (!document.querySelector(targetSelector)) return false;
+    softRefreshScrollY = window.scrollY || 0;
+    softRefreshPending = true;
+    const url = window.location.pathname + window.location.search;
+    Promise.resolve(window.htmx.ajax("GET", url, {
+      target: targetSelector,
+      select: targetSelector,
+      swap: "outerHTML"
+    })).catch(() => {}).finally(() => {
+      softRefreshPending = false;
+    });
+    return true;
+  }
+
+  function scheduleSoftRefresh(targetSelector, info, onDeferred) {
+    pendingSoftToastInfo = info || pendingSoftToastInfo;
+    if (softRefreshTimer) {
+      window.clearTimeout(softRefreshTimer);
+      softRefreshTimer = null;
+    }
+    softRefreshTimer = window.setTimeout(() => {
+      softRefreshTimer = null;
+      const deferredInfo = pendingSoftToastInfo;
+      pendingSoftToastInfo = null;
+      if (canAutoSoftRefresh() && getSoftRefreshTarget() === targetSelector) {
+        softRefreshList(targetSelector);
+      } else if (deferredInfo && typeof onDeferred === "function") {
+        onDeferred(deferredInfo);
+      }
+    }, 450);
+  }
+
+  document.addEventListener("htmx:afterRequest", (ev) => {
+    if (!softRefreshPending) return;
+    const xhr = ev.detail && ev.detail.xhr;
+    if (xhr && typeof xhr.responseText === "string" && xhr.responseText) {
+      syncNavCountersFromHTML(xhr.responseText);
+    }
+  });
+
+  document.addEventListener("htmx:afterSwap", () => {
+    if (!softRefreshPending) return;
+    const savedY = softRefreshScrollY;
+    softRefreshPending = false;
+    window.requestAnimationFrame(() => {
+      if (Math.abs((window.scrollY || 0) - savedY) > 2) {
+        window.scrollTo(window.scrollX || 0, savedY);
+      }
+    });
+  });
 
   function describeSSEEvent(rawData) {
     let ev = null;
@@ -396,7 +548,8 @@
     if (Number.isNaN(cursor) || cursor < 0) cursor = 0;
 
     let backoffMs = 2000;
-    let notified = false;
+    let streamHalted = false;
+    let epochMismatch = false;
     let paused = document.visibilityState === "hidden";
     let activeCtrl = null;
     let retryTimer = null;
@@ -416,10 +569,7 @@
       streamRunning = false;
     }
 
-    function notifyUpdate(newCursor, info, fromBroadcast) {
-      if (typeof newCursor === "number" && newCursor > cursor) {
-        cursor = newCursor;
-      }
+    function showToast(info) {
       const label = (info && info.label) ? info.label : "Появились новые обновления";
       const href = (info && info.href) ? info.href : "";
       const liveToast = document.getElementById("tg-sse-toast");
@@ -434,24 +584,42 @@
           liveOpen.classList.remove("is-visible");
         }
       }
-      notified = true;
       if (liveToast) liveToast.classList.add("is-visible");
-      abortStream();
+    }
+
+    function notifyUpdate(newCursor, info, fromBroadcast, forceToast) {
+      if (typeof newCursor === "number" && newCursor > cursor) {
+        cursor = newCursor;
+      }
+      const label = (info && info.label) ? info.label : "Появились новые обновления";
+      const href = (info && info.href) ? info.href : "";
       if (!fromBroadcast && bc) {
         try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href }); } catch (_) {}
       }
+      const target = getSoftRefreshTarget();
+      if (!forceToast && !epochMismatch && target && canAutoSoftRefresh()) {
+        const liveToast = document.getElementById("tg-sse-toast");
+        if (liveToast) liveToast.classList.remove("is-visible");
+        scheduleSoftRefresh(target, { label: label, href: href }, showToast);
+        return;
+      }
+      showToast({ label: label, href: href });
     }
 
     document.addEventListener("click", (ev) => {
       if (ev.target && ev.target.id === "tg-sse-reload") {
+        const liveToast = document.getElementById("tg-sse-toast");
+        const target = getSoftRefreshTarget();
+        if (!epochMismatch && target && softRefreshList(target)) {
+          if (liveToast) liveToast.classList.remove("is-visible");
+          return;
+        }
         window.location.reload();
         return;
       }
       if (ev.target && ev.target.id === "tg-sse-dismiss") {
         const liveToast = document.getElementById("tg-sse-toast");
         if (liveToast) liveToast.classList.remove("is-visible");
-        notified = false;
-        scheduleStart(500);
       }
     });
 
@@ -461,15 +629,18 @@
         if (!msg || msg.type !== "update") return;
         const info = { label: msg.label, href: msg.href };
         if (msg.epoch && epoch && msg.epoch !== epoch) {
-          notifyUpdate(cursor, info, true);
+          epochMismatch = true;
+          streamHalted = true;
+          abortStream();
+          notifyUpdate(cursor, info, true, true);
         } else if (typeof msg.cursor === "number" && msg.cursor > cursor) {
-          notifyUpdate(msg.cursor, info, true);
+          notifyUpdate(msg.cursor, info, true, false);
         }
       });
     }
 
     async function runStreamOnce() {
-      if (paused || notified || !epoch || streamRunning) return;
+      if (paused || streamHalted || !epoch || streamRunning) return;
       streamRunning = true;
       activeCtrl = new AbortController();
       try {
@@ -485,11 +656,13 @@
           signal: activeCtrl.signal
         });
         if (res.status === 401 || res.status === 403) {
-          notified = true;
+          streamHalted = true;
           return;
         }
         if (res.status === 409) {
-          notifyUpdate(cursor, { label: "Лента обновилась — перезагрузите страницу", href: "" }, false);
+          epochMismatch = true;
+          streamHalted = true;
+          notifyUpdate(cursor, { label: "Лента обновилась — перезагрузите страницу", href: "" }, false, true);
           return;
         }
         if (!res.ok || !res.body) throw new Error("sse " + res.status);
@@ -511,8 +684,7 @@
                 if (isNew) {
                   const info = describeSSEEvent(dataLines.join("\n"));
                   if (info) {
-                    notifyUpdate(cursor, info, false);
-                    return true;
+                    notifyUpdate(cursor, info, false, false);
                   }
                 }
               }
@@ -527,10 +699,9 @@
               dataLines.push(line.slice(5).trimStart());
             }
           }
-          return false;
         }
 
-        while (!paused && !notified) {
+        while (!paused && !streamHalted) {
           const { value, done } = await reader.read();
           if (done) {
             buf += decoder.decode();
@@ -540,7 +711,7 @@
           buf += decoder.decode(value, { stream: true });
           const lines = buf.split(/\r?\n/);
           buf = lines.pop() || "";
-          if (processLines(lines)) break;
+          processLines(lines);
         }
       } catch (_) {
         // Silent retry with capped backoff
@@ -548,7 +719,7 @@
         activeCtrl = null;
         streamRunning = false;
       }
-      if (!paused && !notified) {
+      if (!paused && !streamHalted) {
         const wait = backoffMs;
         backoffMs = Math.min(backoffMs * 2, 30000);
         scheduleStart(wait);
@@ -556,12 +727,12 @@
     }
 
     function startAsLeader() {
-      if (paused || notified || !epoch || streamRunning) return;
+      if (paused || streamHalted || !epoch || streamRunning) return;
       if (navigator.locks && typeof navigator.locks.request === "function") {
         navigator.locks.request("sdd-sse-stream", { ifAvailable: true }, async (lock) => {
           if (!lock) {
             // Another visible tab already holds the single browser SSE stream.
-            if (!paused && !notified) scheduleStart(8000);
+            if (!paused && !streamHalted) scheduleStart(8000);
             return;
           }
           await runStreamOnce();
@@ -572,7 +743,7 @@
     }
 
     function scheduleStart(delayMs) {
-      if (paused || notified || !epoch) return;
+      if (paused || streamHalted || !epoch) return;
       if (retryTimer) window.clearTimeout(retryTimer);
       retryTimer = window.setTimeout(() => {
         retryTimer = null;
@@ -586,7 +757,7 @@
         abortStream();
       } else {
         paused = false;
-        if (!notified) scheduleStart(250);
+        if (!streamHalted) scheduleStart(250);
       }
     });
 
@@ -598,10 +769,348 @@
     window.addEventListener("pageshow", (ev) => {
       if (ev.persisted) {
         paused = document.visibilityState === "hidden";
-        if (!paused && !notified) scheduleStart(300);
+        if (!paused && !streamHalted) scheduleStart(300);
       }
     });
 
     if (!paused) scheduleStart(350);
   }
+
+  // TOC Scrollspy + mobile TOC auto-collapse (supports hx-boost via htmx:afterSwap)
+  let tocObserver = null;
+  let tocScrollHandler = null;
+  let tocScrollRaf = 0;
+
+  function cleanupTocScrollspy() {
+    if (tocObserver) {
+      tocObserver.disconnect();
+      tocObserver = null;
+    }
+    if (tocScrollHandler) {
+      window.removeEventListener("scroll", tocScrollHandler);
+      tocScrollHandler = null;
+    }
+    if (tocScrollRaf) {
+      window.cancelAnimationFrame(tocScrollRaf);
+      tocScrollRaf = 0;
+    }
+  }
+
+  function initTocScrollspy() {
+    cleanupTocScrollspy();
+    const links = Array.from(document.querySelectorAll('.tg-toc a[href^="#"], .tg-toc-mobile-list a[href^="#"]'));
+    if (!links.length) return;
+
+    const seenIDs = new Set();
+    const headings = [];
+    for (const a of links) {
+      const rawHref = a.getAttribute("href") || "";
+      const id = rawHref.slice(1);
+      if (!id || seenIDs.has(id)) continue;
+      const target = document.getElementById(id);
+      if (!target) continue;
+      seenIDs.add(id);
+      headings.push(target);
+    }
+    if (!headings.length) return;
+
+    let currentActiveID = "";
+    function setActiveToc(id) {
+      if (!id || id === currentActiveID) return;
+      currentActiveID = id;
+      const expectedHref = "#" + id;
+      for (const a of links) {
+        const isActive = a.getAttribute("href") === expectedHref;
+        a.classList.toggle("is-active", isActive);
+        if (isActive) {
+          a.setAttribute("aria-current", "location");
+        } else {
+          a.removeAttribute("aria-current");
+        }
+      }
+    }
+
+    function syncActiveByScroll() {
+      let chosen = headings[0].id;
+      for (const h of headings) {
+        if (h.getBoundingClientRect().top <= 110) {
+          chosen = h.id;
+        } else {
+          break;
+        }
+      }
+      setActiveToc(chosen);
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      tocObserver = new IntersectionObserver((entries) => {
+        let best = null;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          if (!best || entry.boundingClientRect.top < best.boundingClientRect.top) {
+            best = entry;
+          }
+        }
+        if (best && best.target && best.target.id) {
+          setActiveToc(best.target.id);
+        } else {
+          syncActiveByScroll();
+        }
+      }, { rootMargin: "-76px 0px -65% 0px", threshold: [0, 1] });
+      for (const h of headings) {
+        tocObserver.observe(h);
+      }
+    }
+
+    tocScrollHandler = () => {
+      if (tocScrollRaf) return;
+      tocScrollRaf = window.requestAnimationFrame(() => {
+        tocScrollRaf = 0;
+        syncActiveByScroll();
+      });
+    };
+    window.addEventListener("scroll", tocScrollHandler, { passive: true });
+    syncActiveByScroll();
+  }
+
+  document.addEventListener("click", (ev) => {
+    const mobileTocLink = ev.target.closest('.tg-toc-mobile a[href^="#"]');
+    if (mobileTocLink) {
+      const details = mobileTocLink.closest("details.tg-toc-mobile");
+      if (details) details.open = false;
+    }
+  });
+
+  // Thread Composer (/t/{id}) with sessionStorage drafts and hx-boost support
+  const THREAD_DRAFT_PREFIX = "sdd_thread_draft_v1:";
+
+  function getThreadDraftKey(form) {
+    const taskID = form ? (form.getAttribute("data-task-id") || "").trim() : "";
+    return taskID ? THREAD_DRAFT_PREFIX + taskID : "";
+  }
+
+  function updateThreadDeliveryHint(form) {
+    if (!form) return;
+    const recipientEl = form.querySelector("#reply-recipient");
+    const kindEl = form.querySelector("#reply-kind");
+    const hintEl = form.querySelector("#reply-delivery-hint");
+    if (!kindEl || !hintEl) return;
+    const targetLabel = recipientEl && recipientEl.value && recipientEl.selectedIndex >= 0
+      ? recipientEl.options[recipientEl.selectedIndex].text
+      : "участникам задачи";
+    if (kindEl.value === "question") {
+      hintEl.textContent = "Сохранится в треде задачи и отправит уведомление " + targetLabel + " (включая агентскую сессию через control-plane).";
+    } else {
+      hintEl.textContent = "Сохранится в истории треда задачи без push-уведомления.";
+    }
+  }
+
+  function clearThreadDraft(form) {
+    const key = getThreadDraftKey(form);
+    if (!key) return;
+    try {
+      sessionStorage.removeItem(key);
+    } catch (_) {}
+  }
+
+  function saveThreadDraft(form) {
+    const key = getThreadDraftKey(form);
+    if (!key) return;
+    const bodyEl = form.querySelector("#reply-body");
+    const recipientEl = form.querySelector("#reply-recipient");
+    const kindEl = form.querySelector("#reply-kind");
+    const parentEl = form.querySelector("#reply-parent-id");
+    const parentTextEl = form.querySelector("#reply-parent-text");
+    const draft = {
+      body: bodyEl ? bodyEl.value : "",
+      recipient: recipientEl ? recipientEl.value : "",
+      kind: kindEl ? kindEl.value : "question",
+      parent_id: parentEl ? parentEl.value : "",
+      parent_text: parentTextEl ? (parentTextEl.textContent || "") : ""
+    };
+    if (!draft.body && !draft.parent_id && !draft.recipient && (!draft.kind || draft.kind === "question")) {
+      clearThreadDraft(form);
+      return;
+    }
+    try {
+      sessionStorage.setItem(key, JSON.stringify(draft));
+    } catch (_) {}
+  }
+
+  function hasSelectOption(selectEl, value) {
+    if (!selectEl) return false;
+    for (let i = 0; i < selectEl.options.length; i++) {
+      if (selectEl.options[i].value === value) return true;
+    }
+    return false;
+  }
+
+  function initThreadComposer() {
+    const form = document.querySelector("form[data-thread-composer]");
+    if (!form) return;
+    const key = getThreadDraftKey(form);
+    const bodyEl = form.querySelector("#reply-body");
+    const recipientEl = form.querySelector("#reply-recipient");
+    const kindEl = form.querySelector("#reply-kind");
+    const parentEl = form.querySelector("#reply-parent-id");
+    const bannerEl = form.querySelector("#reply-parent-banner");
+    const bannerTextEl = form.querySelector("#reply-parent-text");
+
+    if (key && bodyEl && !bodyEl.value) {
+      try {
+        const raw = sessionStorage.getItem(key);
+        if (raw) {
+          const draft = JSON.parse(raw);
+          if (draft && typeof draft === "object") {
+            if (typeof draft.body === "string") bodyEl.value = draft.body;
+            if (typeof draft.recipient === "string" && hasSelectOption(recipientEl, draft.recipient)) {
+              recipientEl.value = draft.recipient;
+            }
+            if (typeof draft.kind === "string" && hasSelectOption(kindEl, draft.kind)) {
+              kindEl.value = draft.kind;
+            }
+            if (typeof draft.parent_id === "string" && draft.parent_id && parentEl) {
+              parentEl.value = draft.parent_id;
+              if (bannerTextEl) {
+                bannerTextEl.textContent = typeof draft.parent_text === "string" && draft.parent_text
+                  ? draft.parent_text
+                  : "Ответ на сообщение (#" + draft.parent_id.slice(0, 8) + ")";
+              }
+              if (bannerEl) bannerEl.style.display = "flex";
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    updateThreadDeliveryHint(form);
+  }
+
+  document.addEventListener("input", (ev) => {
+    const form = ev.target && ev.target.closest ? ev.target.closest("form[data-thread-composer]") : null;
+    if (form) {
+      saveThreadDraft(form);
+    }
+  });
+
+  document.addEventListener("change", (ev) => {
+    const form = ev.target && ev.target.closest ? ev.target.closest("form[data-thread-composer]") : null;
+    if (form) {
+      updateThreadDeliveryHint(form);
+      saveThreadDraft(form);
+    }
+  });
+
+  document.addEventListener("submit", (ev) => {
+    const form = ev.target;
+    if (form && form.matches && form.matches("form[data-thread-composer]")) {
+      clearThreadDraft(form);
+    }
+  });
+
+  document.addEventListener("click", (ev) => {
+    const clearBtn = ev.target.closest("#reply-parent-clear");
+    if (clearBtn) {
+      const form = clearBtn.closest("form[data-thread-composer]") || document.querySelector("form[data-thread-composer]");
+      const parentInput = document.getElementById("reply-parent-id");
+      const banner = document.getElementById("reply-parent-banner");
+      const bannerText = document.getElementById("reply-parent-text");
+      if (parentInput) parentInput.value = "";
+      if (bannerText) bannerText.textContent = "";
+      if (banner) banner.style.display = "none";
+      if (form) saveThreadDraft(form);
+      return;
+    }
+
+    const quoteBtn = ev.target.closest(".tg-quote-btn[data-parent]");
+    if (quoteBtn) {
+      const form = document.querySelector("form[data-thread-composer]");
+      if (!form) return;
+      const currentActor = form.getAttribute("data-current-actor") || "";
+      const recipientEl = form.querySelector("#reply-recipient");
+      const parentInput = form.querySelector("#reply-parent-id");
+      const banner = form.querySelector("#reply-parent-banner");
+      const bannerText = form.querySelector("#reply-parent-text");
+      const body = form.querySelector("#reply-body");
+      const authorID = quoteBtn.getAttribute("data-author") || "";
+      const authorName = quoteBtn.getAttribute("data-author-name") || authorID;
+      const parentID = quoteBtn.getAttribute("data-parent") || "";
+
+      if (parentInput) parentInput.value = parentID;
+      if (recipientEl) {
+        const useAuthor = Boolean(authorID && authorID !== currentActor && hasSelectOption(recipientEl, authorID));
+        recipientEl.value = useAuthor ? authorID : "";
+        updateThreadDeliveryHint(form);
+      }
+      if (bannerText) {
+        bannerText.textContent = "Ответ на сообщение от " + authorName + " (#" + parentID.slice(0, 8) + ")";
+      }
+      if (banner) banner.style.display = "flex";
+      const q = quoteBtn.getAttribute("data-quote") || "";
+      if (body) {
+        if (q && body.value.indexOf(q) === -1) {
+          body.value = q + body.value;
+        }
+        body.focus();
+      }
+      saveThreadDraft(form);
+      const replyBox = document.getElementById("reply-box");
+      if (replyBox) replyBox.scrollIntoView({ behavior: "smooth" });
+    }
+  });
+
+  // Repeatable structured annotations ([data-ann-add] / [data-ann-remove])
+  function syncAnnBox(box) {
+    if (!box) return;
+    const rowsEl = box.querySelector("[data-ann-rows]");
+    const addBtn = box.querySelector("[data-ann-add]");
+    if (!rowsEl || !addBtn) return;
+    const max = parseInt(rowsEl.getAttribute("data-ann-max") || "50", 10) || 50;
+    const count = rowsEl.querySelectorAll(".tg-ann-row").length;
+    addBtn.disabled = count >= max;
+  }
+
+  document.addEventListener("click", (ev) => {
+    const addBtn = ev.target.closest("[data-ann-add]");
+    if (addBtn) {
+      const box = addBtn.closest(".tg-ann-box") || addBtn.parentElement;
+      const rowsEl = box ? box.querySelector("[data-ann-rows]") : null;
+      if (!rowsEl) return;
+      const max = parseInt(rowsEl.getAttribute("data-ann-max") || "50", 10) || 50;
+      const rows = rowsEl.querySelectorAll(".tg-ann-row");
+      if (!rows.length || rows.length >= max) {
+        syncAnnBox(box);
+        return;
+      }
+      const clone = rows[0].cloneNode(true);
+      clone.querySelectorAll("input, textarea").forEach((el) => {
+        el.value = "";
+        if (el.id) el.removeAttribute("id");
+      });
+      rowsEl.appendChild(clone);
+      syncAnnBox(box);
+      const firstInput = clone.querySelector("input, textarea");
+      if (firstInput) firstInput.focus();
+      return;
+    }
+
+    const removeBtn = ev.target.closest("[data-ann-remove]");
+    if (removeBtn) {
+      const row = removeBtn.closest(".tg-ann-row");
+      const rowsEl = removeBtn.closest("[data-ann-rows]");
+      const box = removeBtn.closest(".tg-ann-box");
+      if (!row || !rowsEl) return;
+      const rows = rowsEl.querySelectorAll(".tg-ann-row");
+      if (rows.length > 1) {
+        row.remove();
+      } else {
+        row.querySelectorAll("input, textarea").forEach((el) => {
+          el.value = "";
+        });
+      }
+      syncAnnBox(box);
+    }
+  });
+
+  initTocScrollspy();
+  initThreadComposer();
 })();

@@ -21,6 +21,7 @@ import (
 func initCLITestRepo(t *testing.T) string {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
 	t.Setenv("SDD_CONFIG_PATH", filepath.Join(t.TempDir(), "config.json"))
 	t.Setenv("CONTROL_PLANE_URL", "")
 	t.Setenv("SDD_DEFAULT_AGENT", "")
@@ -86,17 +87,26 @@ func TestCLINoArgsNonTTYPrintsConciseUsageAndUnifiedDefaultPort(t *testing.T) {
 		"ctx status",
 		"ctx next",
 		"ctx done",
+		"ctx inbox",
+		"ctx open",
 		"ctx approve",
+		"ctx apply [--dry-run]",
 		"ctx sync",
 		"ctx search",
+		"ctx doctor",
+		"ctx auth login|whoami|switch|logout",
+		"ctx wave plan|status|up|merge",
 		"ctx agent --help",
+		"локальный .ctx/",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in non-TTY concise usage:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "ctx web") {
-		t.Fatalf("expected ctx web removed from concise usage:\n%s", out)
+	for _, forbidden := range []string{"ctx web", "ctx tui", ".context/", "ctx apply <page-id>"} {
+		if strings.Contains(out, forbidden) {
+			t.Fatalf("expected %q absent from concise usage:\n%s", forbidden, out)
+		}
 	}
 }
 

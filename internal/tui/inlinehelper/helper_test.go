@@ -16,6 +16,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 func initTestRepo(t *testing.T) string {
@@ -281,5 +282,186 @@ func TestInlineHelperNonTTYReturnsErrNoTTY(t *testing.T) {
 	_, err = Run(Config{WorkDir: t.TempDir()}, r, w)
 	if !errors.Is(err, ErrNoTTY) {
 		t.Fatalf("expected ErrNoTTY on non-TTY pipes, got %v", err)
+	}
+}
+
+func TestInlineHelperDoctorActionHintsAndWaveHeader(t *testing.T) {
+	repo := initTestRepo(t)
+	const secretToken = "inline-doctor-secret-token-xyz"
+	t.Setenv("CONTROL_PLANE_TOKEN", secretToken)
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+
+	// Добавляем два активных изменения с пересечением owned_paths, чтобы проверить индикатор волн в шапке.
+	for _, spec := range []struct {
+		slug string
+		path string
+	}{
+		{slug: "wave-alpha", path: "cmd/ctx/main.go"},
+		{slug: "wave-beta", path: "cmd/ctx/main.go"},
+	} {
+		chDir := filepath.Join(repo, "openspec", "changes", spec.slug)
+		if err := os.MkdirAll(chDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		prop := "---\nwave: 1\ndepends_on: []\nowned_paths:\n  - " + spec.path + "\n---\n\n# " + spec.slug + "\n"
+		if err := os.WriteFile(filepath.Join(chDir, "proposal.md"), []byte(prop), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/health":
+			_, _ = w.Write([]byte(`{"status":"ok","postgres_ok":true,"openviking_ok":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/me":
+			if r.Header.Get("Authorization") != "Bearer "+secretToken {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"dev-1","name":"Developer 1","role":"member"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/proposals":
+			_, _ = w.Write([]byte(`{"proposals":[]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/specs":
+			_, _ = w.Write([]byte(`{"specs":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	stateDir := t.TempDir()
+	m := New(Config{
+		WorkDir:         repo,
+		DefaultAgent:    "agy",
+		ControlPlaneURL: srv.URL,
+		SockPath:        filepath.Join(t.TempDir(), "missing.sock"),
+		StateDir:        stateDir,
+		Client:          ctxclient.New(srv.URL, secretToken),
+	})
+
+	_, _ = m.Update(m.loadSnapshotCmd()())
+	v := m.View()
+	for _, want := range []string{
+		"Диагностика среды",
+		"ctx doctor",
+		"ctx open [inbox|proposals]",
+		"ctx auth whoami",
+		"ctx wave status",
+		"волн: 2",
+		"конфликтов путей: 1",
+	} {
+		if !strings.Contains(v.Content, want) {
+			t.Fatalf("expected %q in inline menu view:\n%s", want, v.Content)
+		}
+	}
+	if strings.Contains(v.Content, secretToken) {
+		t.Fatalf("raw token leaked into inline menu view")
+	}
+	for _, a := range m.menuActions() {
+		if a.ID == "web" {
+			t.Fatalf("legacy web menu item must not exist")
+		}
+	}
+
+	// Запускаем действие doctor и проверяем read-only сводку без утечки токена и без создания audit_spool/.
+	_, docBatch := m.executeMenuAction("doctor")
+	if docBatch == nil {
+		t.Fatal("expected doctor batch cmd")
+	}
+	msg := m.doctorCmd()()
+	done, ok := msg.(actionDoneMsg)
+	if !ok {
+		t.Fatalf("expected actionDoneMsg from doctorCmd, got %T", msg)
+	}
+	joined := done.notice + "\n" + strings.Join(done.detail, "\n")
+	for _, want := range []string{"control_plane", "auth", "env:CONTROL_PLANE_TOKEN", "audit_spool"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected %q in doctor output:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, secretToken) {
+		t.Fatalf("raw token leaked into doctor output:\n%s", joined)
+	}
+	_, follow := m.Update(done)
+	if m.quitting || m.mode != modeMenu || follow == nil {
+		t.Fatalf("expected inline helper to remain in modeMenu after doctor, quitting=%v mode=%v follow=%v", m.quitting, m.mode, follow != nil)
+	}
+	// Повторная загрузка снимка после doctor не должна создавать каталог audit_spool/ на диске.
+	_, _ = m.Update(m.loadSnapshotCmd()())
+	if _, err := os.Stat(filepath.Join(stateDir, "audit_spool")); !os.IsNotExist(err) {
+		t.Fatalf("expected strictly read-only snapshot/doctor without creating audit_spool/, stat err=%v", err)
+	}
+
+	// Проверяем передачу ExplicitToken (--token) в doctorCmd() с источником flag без утечки токена.
+	const flagToken = "inline-explicit-flag-token-999"
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	flagSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/health":
+			_, _ = w.Write([]byte(`{"status":"ok","postgres_ok":true,"openviking_ok":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/me":
+			if r.Header.Get("Authorization") != "Bearer "+flagToken {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"admin-1","name":"Admin","role":"admin"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer flagSrv.Close()
+	mFlag := New(Config{
+		WorkDir:         repo,
+		DefaultAgent:    "agy",
+		ControlPlaneURL: flagSrv.URL,
+		ExplicitToken:   flagToken,
+		SockPath:        filepath.Join(t.TempDir(), "missing.sock"),
+		StateDir:        t.TempDir(),
+		Client:          ctxclient.New(flagSrv.URL, flagToken),
+	})
+	flagDone, ok := mFlag.doctorCmd()().(actionDoneMsg)
+	if !ok {
+		t.Fatalf("expected actionDoneMsg from explicit-token doctorCmd")
+	}
+	flagJoined := flagDone.notice + "\n" + strings.Join(flagDone.detail, "\n")
+	if !strings.Contains(flagJoined, "источник токена: flag") || !strings.Contains(flagJoined, "role=admin") {
+		t.Fatalf("expected flag token source and admin role in doctor output:\n%s", flagJoined)
+	}
+	if strings.Contains(flagJoined, flagToken) {
+		t.Fatalf("explicit flag token leaked into doctor output:\n%s", flagJoined)
+	}
+
+	// Проверяем отображение циклов WavePlan и отсутствие недостижимого префикса "10." при 10 пунктах меню.
+	m10 := New(Config{WorkDir: repo, DefaultAgent: "agy"})
+	m10.busy = false
+	m10.width = 64
+	m10.unresolvedMarkers = []harness.PendingActionMarker{{ActionID: "mk-1"}}
+	m10.reviewItems = []reviewItem{{ID: "p-1", ShortID: "p-1", Title: "Proposal"}}
+	m10.brief = &ctxclient.BriefSummary{
+		Branch:          "feat/demo",
+		Phase:           "implement",
+		ActiveChanges:   []ctxclient.BriefChangeSummary{{Name: "demo", TotalTasks: 2, DoneTasks: 1}},
+		LinkedWorktrees: []ctxclient.BriefWorktreeSummary{{Branch: "feat/other", Phase: "spec"}},
+		NextStep:        ctxclient.NextStep{ID: ctxclient.NextStepRunChecks, Title: "Проверить", CLICommand: "ctx check", ChangeName: "demo"},
+		ControlPlane:    ctxclient.BriefControlPlaneSummary{Reachable: true},
+		WavePlan: &openspec.WavePlanReport{
+			Waves:  []openspec.WaveNodeReport{{Change: "a"}, {Change: "b"}},
+			Cycles: [][]string{{"a", "b", "a"}},
+		},
+	}
+	if got := len(m10.menuActions()); got != 10 {
+		t.Fatalf("expected 10 menu actions when all conditional items are active, got %d", got)
+	}
+	v10 := m10.View()
+	if !strings.Contains(v10.Content, "циклов: 1") {
+		t.Fatalf("expected WavePlan cycles warning in header:\n%s", v10.Content)
+	}
+	if strings.Contains(v10.Content, "10. ") {
+		t.Fatalf("expected no unreachable '10.' shortcut prefix in menu:\n%s", v10.Content)
+	}
+	if !strings.Contains(v10.Content, "Синхронизировать контекст") {
+		t.Fatalf("expected 10th menu item label present:\n%s", v10.Content)
 	}
 }

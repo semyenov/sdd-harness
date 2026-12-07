@@ -246,6 +246,8 @@ func Sync(
 	}
 
 	summary := &SyncSummary{}
+	var syncedEntries []openviking.DirectoryEntry
+	var publishedAny bool
 	for _, p := range pages {
 		md, err := ConvertHTMLToMarkdown(p.HTML)
 		if err != nil {
@@ -319,6 +321,12 @@ func Sync(
 			return nil, err
 		}
 		summary.SyncedPages++
+		syncedEntries = append(syncedEntries, openviking.DirectoryEntry{
+			URI:           vikingURI,
+			Title:         p.Title,
+			Zone:          string(contracts.ZoneConfirmed),
+			SourceVersion: fmt.Sprintf("v%d", p.Version),
+		})
 		if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
 			if err := ov.PutResource(ctx, vikingURI, p.Title, sanitized, prov); err != nil {
 				_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
@@ -326,9 +334,18 @@ func Sync(
 				return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
 			}
 			_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+			publishedAny = true
 		}
 	}
 
+	if ov != nil && publishedAny && len(syncedEntries) > 0 {
+		_ = openviking.PublishDirectoryOverviews(ctx, ov, syncedEntries)
+		if waiter, ok := ov.(openviking.SyncWaiter); ok {
+			waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			_, _ = waiter.WaitProcessed(waitCtx)
+			cancel()
+		}
+	}
 	_ = repo.RecordSourceSyncResult(ctx, sourceID, "")
 	return summary, nil
 }

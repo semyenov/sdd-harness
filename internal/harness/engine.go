@@ -50,9 +50,11 @@ type SessionBinding struct {
 	TargetRepoPath         string             `json:"target_repo_path,omitempty"`
 	AgentConversationID    string             `json:"agent_conversation_id,omitempty"`
 	AgentConversationOwner string             `json:"agent_conversation_owner,omitempty"`
+	LeaseReleasedAt        string             `json:"lease_released_at,omitempty"`
 	Branch                 string             `json:"branch,omitempty"`
 	LastAgentKind          hookwire.AgentKind `json:"-"`
 	LastHookSessionID      string             `json:"-"`
+	LastDiskOwnerSig       string             `json:"-"`
 	IsBusy                 bool               `json:"-"`
 	LeaseReleased          bool               `json:"-"`
 	LastActiveAt           time.Time          `json:"-"`
@@ -123,10 +125,14 @@ type Engine struct {
 	mu             sync.Mutex
 	scanner        *Scanner
 	policy         *PolicyEngine
-	sessions       map[string]*SessionBinding // ключ -- очищенный реальный путь worktree
-	remoteLeases   map[string]RemoteLease     // ключ -- логический worktree_key
-	pendingByCall  map[string]string          // ключ sessionID:call:toolCallID -> actionID
-	pendingByTool  map[string][]string        // FIFO-очередь sessionID:tool:toolName -> []actionID
+	sessions        map[string]*SessionBinding     // ключ -- очищенный реальный путь worktree
+	remoteLeases    map[string]RemoteLease         // ключ -- логический worktree_key
+	touchedFiles    map[string]map[string]struct{} // ключ -- очищенный путь worktree -> множество измененных relPath
+	touchedPeers    map[string]touchedPeerMeta     // ключ -- очищенный путь worktree -> метаданные peer-сессии
+	touchedWriteSeq map[string]uint64              // seq последней локальной записи PostTool по worktree
+	touchedSeq      uint64
+	pendingByCall   map[string]string   // ключ sessionID:call:toolCallID -> actionID
+	pendingByTool   map[string][]string // FIFO-очередь sessionID:tool:toolName -> []actionID
 	defaultActorID string
 	cb             EngineCallbacks
 }
@@ -142,13 +148,16 @@ func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		scanner:       scanner,
-		policy:        policy,
-		sessions:      make(map[string]*SessionBinding),
-		remoteLeases:  make(map[string]RemoteLease),
-		pendingByCall: make(map[string]string),
-		pendingByTool: make(map[string][]string),
-		cb:            cb,
+		scanner:         scanner,
+		policy:          policy,
+		sessions:        make(map[string]*SessionBinding),
+		remoteLeases:    make(map[string]RemoteLease),
+		touchedFiles:    make(map[string]map[string]struct{}),
+		touchedPeers:    make(map[string]touchedPeerMeta),
+		touchedWriteSeq: make(map[string]uint64),
+		pendingByCall:   make(map[string]string),
+		pendingByTool:   make(map[string][]string),
+		cb:              cb,
 	}, nil
 }
 
@@ -443,6 +452,8 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	spool := e.cb.AuditSpool
 
 	exemptCtxAgent := isExemptCtxAgentCall(req)
+	exemptReadOnly := (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventPostTool) &&
+		isReadOnlyAuditExemptCall(req.ToolName, req.ToolArgs)
 	exemptOrchestration := req.Event == hookwire.EventPreTool && isOrchestrationTool(req.ToolName)
 
 	// Fail-closed блокировка при наличии неразрешенных pre-action маркеров или пробелов пост-аудита.
@@ -473,7 +484,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			sum := sha256.Sum256([]byte(cmd))
 			cmdSHA = hex.EncodeToString(sum[:])
 		}
-		if spool != nil && resp.Decision == hookwire.DecisionAllow && !isOrchestrationTool(req.ToolName) && !exemptCtxAgent {
+		if spool != nil && resp.Decision == hookwire.DecisionAllow && !isOrchestrationTool(req.ToolName) && !exemptCtxAgent && !exemptReadOnly {
 			actionID := strings.ToLower(uuid.NewString())
 			if err := spool.WritePendingMarker(PendingActionMarker{
 				ActionID:     actionID,
@@ -528,7 +539,28 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	if spool != nil {
 		switch req.Event {
 		case hookwire.EventPostTool:
-			if isOrchestrationTool(req.ToolName) || exemptCtxAgent {
+			if isOrchestrationTool(req.ToolName) || exemptCtxAgent || exemptReadOnly {
+				// Обратная совместимость: если маркер все же был создан с тем же toolCallID, разрешаем его.
+				if req.ToolCallID != "" {
+					actionID, matchedSessID := e.consumePendingAction(sess, req.ToolCallID, "")
+					if actionID == "" {
+						actionID, matchedSessID = e.matchPendingMarkerOnDisk(spool, sess, req.ToolCallID, "")
+					}
+					if actionID != "" {
+						if matchedSessID != "" {
+							auditEv.SessionID = matchedSessID
+						}
+						if _, err := spool.ResolvePendingMarker(actionID, auditEv); err != nil {
+							spool.MarkSessionBlocked(auditEv.SessionID, "post-action audit failed; action completed without durable audit; operator reconciliation required")
+							resp = hookwire.Response{
+								Decision: hookwire.DecisionAuditUnavailable,
+								Status:   "audit_unavailable",
+								Reason:   "post-action audit could not be persisted after action completed (action was not undone); subsequent gated actions and admissions are blocked until operator reconciliation",
+							}
+						}
+						break
+					}
+				}
 				_, _ = spool.EnqueueEvent(auditEv)
 				break
 			}
@@ -714,7 +746,7 @@ func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) h
 	sess.LastGuidedFingerprint = fp
 	e.mu.Unlock()
 
-	msg := buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary)
+	msg := e.buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary)
 	e.seedCoEditBaseline(ctx, sess)
 	if mainNotice := e.detectMainBranchAdvance(sess); mainNotice != "" {
 		msg += "\n" + mainNotice
@@ -855,7 +887,7 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 
 	var parts []string
 	if needFullGuidance {
-		parts = append(parts, buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary))
+		parts = append(parts, e.buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary))
 	} else {
 		specLabel := sess.SpecSlug
 		if specLabel == "" {
@@ -1012,7 +1044,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 		case 0:
 			return "ctx agent start <slug>"
 		case 1:
-			return fmt.Sprintf("ctx agent spec validate --dir . --change %s -> approval -> ctx agent phase implement --dir . --spec %s", activeChanges[0], activeChanges[0])
+			return fmt.Sprintf("ctx agent spec validate --dir . --change %s -> ctx agent checkpoint create --stage plan --change %s -> ctx agent phase implement --dir . --spec %s", activeChanges[0], activeChanges[0], activeChanges[0])
 		default:
 			return fmt.Sprintf("choose active change (%s) and run ctx agent phase implement --dir . --spec <change>", strings.Join(activeChanges, ", "))
 		}
@@ -1024,7 +1056,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 			return "implement open tasks in tasks.md and run verification checks"
 		}
 		if sess.SpecSlug != "" {
-			return fmt.Sprintf("run verification checks -> approval -> ctx agent finish %s --dir .", sess.SpecSlug)
+			return fmt.Sprintf("ctx agent check --dir . -> ctx agent checkpoint create --stage review --change %s -> ctx agent finish %s --dir .", sess.SpecSlug, sess.SpecSlug)
 		}
 		return "run verification checks before stopping"
 	case contracts.PhaseReview:
@@ -1034,7 +1066,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 	}
 }
 
-func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState, hubSummary string) string {
+func (e *Engine) buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState, hubSummary string) string {
 	var b strings.Builder
 	gitCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	snap, gitErr := InspectGit(gitCtx, sess.WorktreeRoot)
@@ -1068,6 +1100,16 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 					entry += fmt.Sprintf(", tasks=%d/%d", wt.DoneTasks, wt.TotalTasks)
 				}
 			}
+			if wt.TaskID != "" {
+				entry += ", task=" + wt.TaskID
+			}
+			if touched, total := e.TouchedFilesSnapshot(wt.Path, 3); len(touched) > 0 {
+				summary := strings.Join(touched, ",")
+				if total > len(touched) {
+					summary += fmt.Sprintf(",+%d", total-len(touched))
+				}
+				entry += ", files=" + summary
+			}
 			entry += "]"
 			items = append(items, entry)
 		}
@@ -1089,11 +1131,22 @@ func buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges
 			fmt.Fprintf(&b, "\nExisting OpenSpec capabilities (`openspec/specs/`): %s. Put delta specs under `openspec/changes/<change>/specs/<capability>/spec.md` using existing capability names when modifying them.", strings.Join(caps, ", "))
 		}
 	}
-	b.WriteString("\nCLI (ctx agent): brief | start | phase | task | team-task | page | mail | spec | pack | search | proposal | check | diff | finish | sync.")
-	b.WriteString("\nMANDATORY: Use `ctx agent ...` as the single SDD/context interface; follow sdd-harness skill (load only the current Skill step file); halt at checkpoints; never bypass SDD gates; if implementation diverges from spec, update change spec and re-pin via `ctx agent spec repin` with user confirmation; report actual check results when finishing.")
-	msg := b.String()
-	if len(msg) > 1800 {
-		msg = truncateUTF8(msg, 1780)
+	const maxGuidanceBytes = 1800
+	const truncatedSuffixBytes = len("\n\n... (truncated)\n")
+	footer := "\nCLI (ctx agent): brief | start | phase | task (checklist) | team-task | log (note) | propose | checkpoint | page | mail | spec | pack | search | proposal | check | diff | wave | finish | sync | lease | handoff | maintainers | audit." +
+		"\nMANDATORY: Use `ctx agent ...` for SDD/context; log L0 progress via `ctx agent log`, discoveries via `ctx agent propose`, full-doc gates via `ctx agent checkpoint create`; follow current Skill step; never bypass SDD gates; re-pin spec drift via `ctx agent spec repin` with confirmation; report actual checks."
+	prefix := b.String()
+	maxPrefix := maxGuidanceBytes - len(footer)
+	if len(prefix) > maxPrefix {
+		cut := maxPrefix - truncatedSuffixBytes
+		if cut < 0 {
+			cut = 0
+		}
+		prefix = strings.TrimRight(truncateUTF8(prefix, cut), "\n")
+	}
+	msg := prefix + footer
+	if len(msg) > maxGuidanceBytes {
+		msg = truncateUTF8(msg, maxGuidanceBytes-truncatedSuffixBytes)
 	}
 	return msg
 }
@@ -1188,21 +1241,45 @@ func readOpenTasksSummary(worktreeRoot string, maxItems int) []string {
 }
 
 func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookwire.Response {
+	var inMergeConflict bool
+	var mergeConflictPaths map[string]struct{}
+	if isWriteTool(strings.ToLower(strings.TrimSpace(req.ToolName))) && sess.Phase != contracts.PhaseReview {
+		branch := readGitBranchFast(sess.WorktreeRoot)
+		if branch != "" && branch != "main" && branch != "master" && hasGitMergeHeadFast(sess.WorktreeRoot) {
+			if paths := listGitUnmergedPaths(sess.WorktreeRoot); len(paths) > 0 {
+				inMergeConflict = true
+				mergeConflictPaths = paths
+			}
+		}
+	}
 	resp := e.policy.Evaluate(ToolCheckInput{
-		Phase:          sess.Phase,
-		WorktreeRoot:   sess.WorktreeRoot,
-		PinnedSpecPath: sess.PinnedSpecPath,
-		ToolName:       req.ToolName,
-		ToolArgs:       req.ToolArgs,
+		Phase:              sess.Phase,
+		WorktreeRoot:       sess.WorktreeRoot,
+		PinnedSpecPath:     sess.PinnedSpecPath,
+		ToolName:           req.ToolName,
+		ToolArgs:           req.ToolArgs,
+		InMergeConflict:    inMergeConflict,
+		MergeConflictPaths: mergeConflictPaths,
 	})
 	if resp.Decision != hookwire.DecisionAllow {
 		return resp
 	}
 	if isMutatingToolCall(req.ToolName, req.ToolArgs) {
-		if conflict, reason := e.CheckWorktreeLeaseConflict(sess, req); conflict {
+		conflict, reason, claimed := e.CheckAndClaimWorktreeLease(sess, req)
+		if conflict {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Status:   "lease_conflict",
+				Reason:   reason,
+			}
+		}
+		if claimed && e.cb.OnLeaseDirty != nil {
+			e.cb.OnLeaseDirty()
+		}
+		if overlap, reason := e.CheckFileOverlapConflict(sess, req); overlap {
+			return hookwire.Response{
+				Decision: hookwire.DecisionDeny,
+				Status:   "file_overlap_conflict",
 				Reason:   reason,
 			}
 		}
@@ -1220,6 +1297,7 @@ func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req h
 			if ev, err := CaptureFileEvidence(sess.WorktreeRoot, p); err == nil {
 				e.mu.Lock()
 				recordAgentWriteLocked(sess, ev.RelPath, ev.SHA256)
+				e.recordTouchedFileLocked(sess, ev.RelPath)
 				e.mu.Unlock()
 				return hookwire.Response{Decision: hookwire.DecisionAllow}, ev.RelPath, ev.SHA256
 			} else if errors.Is(err, os.ErrNotExist) {
@@ -1227,6 +1305,7 @@ func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req h
 					relSlash := filepath.ToSlash(rel)
 					e.mu.Lock()
 					recordAgentWriteLocked(sess, relSlash, "DELETED")
+					e.recordTouchedFileLocked(sess, relSlash)
 					e.mu.Unlock()
 					return hookwire.Response{Decision: hookwire.DecisionAllow}, relSlash, "DELETED"
 				}
@@ -1642,11 +1721,16 @@ func refreshSessionFromDisk(s *SessionBinding) {
 	}
 	diskConvID := strings.TrimSpace(loaded.AgentConversationID)
 	diskOwner := strings.TrimSpace(loaded.AgentConversationOwner)
-	prevConvID := strings.TrimSpace(s.AgentConversationID)
-	prevOwner := strings.TrimSpace(s.AgentConversationOwner)
-	if diskConvID != prevConvID || !strings.EqualFold(diskOwner, prevOwner) {
+	diskReleasedAt := strings.TrimSpace(loaded.LeaseReleasedAt)
+	diskSig := diskOwnerSignature(diskConvID, diskOwner, diskReleasedAt)
+	if s.LastDiskOwnerSig == "" {
+		s.LastDiskOwnerSig = diskOwnerSignature(s.AgentConversationID, s.AgentConversationOwner, s.LeaseReleasedAt)
+	}
+	if diskSig != s.LastDiskOwnerSig {
+		s.LastDiskOwnerSig = diskSig
 		s.AgentConversationID = diskConvID
 		s.AgentConversationOwner = diskOwner
+		s.LeaseReleasedAt = diskReleasedAt
 		if diskConvID == "" && diskOwner == "" {
 			// Локальный lease освобожден через CLI/файл сессии.
 			s.LastHookSessionID = ""
@@ -1672,6 +1756,9 @@ func (e *Engine) EvictSession(worktreeRoot string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.sessions, key)
+	delete(e.touchedFiles, key)
+	delete(e.touchedPeers, key)
+	delete(e.touchedWriteSeq, key)
 }
 
 // tryAttachNestedWorktree атомарно проверяет владельца вложенного worktree (в памяти и в .ctx/session.json)
@@ -1828,6 +1915,10 @@ func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID strin
 	return fallbackMatches
 }
 
+func diskOwnerSignature(convID, owner, releasedAt string) string {
+	return strings.TrimSpace(convID) + "|" + strings.ToLower(strings.TrimSpace(owner)) + "|" + strings.TrimSpace(releasedAt)
+}
+
 func loadSessionFile(dir string) (*SessionBinding, bool) {
 	raw, err := os.ReadFile(SessionFilePath(dir))
 	if err != nil {
@@ -1837,6 +1928,7 @@ func loadSessionFile(dir string) (*SessionBinding, bool) {
 	if err := json.Unmarshal(raw, &b); err != nil {
 		return nil, false
 	}
+	b.LastDiskOwnerSig = diskOwnerSignature(b.AgentConversationID, b.AgentConversationOwner, b.LeaseReleasedAt)
 	return &b, true
 }
 

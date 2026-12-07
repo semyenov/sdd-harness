@@ -346,3 +346,156 @@ The system SHALL include `wave_plan` (active wave readiness, `blocked_by`, and i
 - **GIVEN** репозиторий имеет общий `.git` каталог и два непересекающихся feature-worktree, одновременно вызывающих `FinishChange --merge`
 - **WHEN** оба процесса входят в секцию слияния одновременно
 - **THEN** блокировка `<git-common-dir>/sdd-merge.lock` сериализует выполнение `git merge --no-edit`, оба слияния завершаются последовательно без повреждения `main` и гонки индекса, а при недоступности блокировки в пределах таймаута возвращается понятная ошибка
+
+### Requirement: Управление профилями авторизации `ctx auth` и прозрачный источник токена
+The `ctx` CLI SHALL provide `ctx auth login`, `ctx auth whoami`, `ctx auth switch`, and `ctx auth logout` backed by an atomic `0600` credentials file (`credentials.json`) storing named origin-scoped profiles without leaking raw tokens to stdout, stderr, or `config.json`. `ctxclient.ResolveTokenWithSource` SHALL resolve tokens in strict precedence order (`--token` > `CONTROL_PLANE_TOKEN` > `AGENT_CONTROL_PLANE_TOKEN` > active profile matching normalized origin URL > loopback-only `deploy/docker/.env`) and return the exact source label alongside the token.
+
+#### Scenario: Вход, переключение профилей и прозрачная диагностика источника в `ctx auth whoami`
+- **GIVEN** запущен `control-plane`, различающий токены `admin` и `member` через `GET /api/v1/me`, и изолированный путь `SDD_CREDENTIALS_PATH`
+- **WHEN** разработчик выполняет `ctx auth login --profile admin --token <admin_tok>`, `ctx auth login --profile dev --token <member_tok>`, `ctx auth whoami --json` и `ctx auth switch admin`
+- **THEN** файл `credentials.json` создается с правами `0600`, `ctx auth whoami` показывает активный источник `profile:dev` (а после `switch` -- `profile:admin`), фактическую роль из `/api/v1/me` и не содержит сырой токен в выводе, а профиль для другого хоста не используется.
+
+### Requirement: Единая диагностика среды командой `ctx doctor`
+The `ctx` CLI SHALL provide a read-only `ctx doctor [--dir .] [--state-dir /tmp] [--sock ...] [--json]` command that verifies `control-plane` reachability (`/health`), active token source and role (`/api/v1/me`), `harnessd` Unix socket reachability, binary freshness relative to the latest repository commit (`git log -1`), local agent hook configuration (`agy`, `codex`, `pigo`), and unresolved `AuditSpool` markers without mutating repository state or printing secrets.
+
+#### Scenario: `ctx doctor` выявляет рабочую среду и неразрешенный маркер аудита без утечки секретов
+- **GIVEN** доступный тестовый `control-plane`, временный `AuditSpool` с неразрешенным маркером и тестовый worktree с `.agents/hooks.json`
+- **WHEN** разработчик запускает `ctx doctor --dir <wt> --state-dir <state> --json`
+- **THEN** команда возвращает структурированный JSON со статусами `control_plane=ok`, `auth=ok` (с ролью и источником токена без сырого токена), `hooks=ok`, `audit_spool=fail` с подсказкой `ctx unlock`.
+
+### Requirement: Web-first переход к разделам Go SSR командой `ctx open`
+The `ctx` CLI SHALL provide `ctx open [inbox|tasks|specs|proposals|events] [--print-only]` that resolves the target section strictly from an allowlist against the effective `control-plane` URL, prints the URL, and opens the system browser via `os/exec` without shell interpolation unless `--print-only` is set.
+
+#### Scenario: `ctx open` формирует корректные URL разрешенных разделов и отклоняет неизвестный раздел
+- **GIVEN** `CONTROL_PLANE_URL=http://127.0.0.1:8799`
+- **WHEN** разработчик запускает `ctx open proposals --print-only` и `ctx open unknown --print-only`
+- **THEN** первая команда печатает `http://127.0.0.1:8799/proposals` и завершается с кодом `0`, а вторая отклоняется с понятным списком допустимых разделов.
+
+### Requirement: Кросс-worktree планировщик волн и декларация `owned_paths` на старте
+`openspec.AnalyzeActiveWavesAcrossRoots` and `ctx agent brief` / `ctx status` SHALL aggregate active OpenSpec changes across the main worktree and all linked feature worktrees (while reading archived changes across roots) so `blocked_by` dependencies and `owned_paths` overlaps are visible across parallel agent sessions. `ctx start` and `ctx agent start` SHALL accept optional `--wave`, `--owned-path`, and `--depends-on` flags, write valid YAML frontmatter into `proposal.md`, and surface immediate overlap warnings when another active worktree already claims overlapping `owned_paths`.
+
+#### Scenario: Пересечение `owned_paths` между двумя отдельными worktree обнаруживается в `brief` и на `start`
+- **GIVEN** worktree `.worktrees/feat-a` имеет активное изменение `a` с `owned_paths: [internal/api/task_mail.go]`
+- **WHEN** запускается `ctx agent start b --owned-path internal/api/task_mail.go` и затем `ctx agent brief`
+- **THEN** `StartFeature` записывает валидный frontmatter в `proposal.md` ветки `feat/b` и возвращает предупреждение о пересечении с `a`, а `WavePlan.PathOverlaps` в `BriefSummary` фиксирует пересечение `a` и `b` по `internal/api/task_mail.go`
+
+### Requirement: Операторская команда `ctx apply` с защитой активных агентов и маркеров аудита
+CLI `ctx` SHALL provide a human-only `ctx apply [--dry-run] [--all] [--force]` command that inspects files changed since `<git-common-dir>/sdd-last-applied-sha` (or all targets with `--all`) to plan `make install-local` (CLI/harnessd/hook changes) and/or `make reload-cp` (control-plane/API/store changes), refuses without `--force` when unresolved `harnessd` audit markers exist or active `working` agent leases would be disrupted by `install-local`, supports `--dry-run` without executing builds or writing state, and persists `HEAD` SHA upon successful application.
+
+#### Scenario: `ctx apply --dry-run` точно определяет цели пересборки, а активный lease или маркер аудита блокирует запуск без `--force`
+- **GIVEN** репозиторий, где изменились файлы `internal/api/tasks.go` и `internal/harness/policy.go`
+- **WHEN** оператор запускает `ctx apply --dry-run`, а затем `ctx apply` при наличии активного `working` agent lease или неразрешенного маркера аудита
+- **THEN** `--dry-run` выводит план с обоими шагами (`install-local` и `reload-cp`) без мутаций, а `ctx apply` без `--force` завершается ошибкой с предупреждением об активном агенте или незакрытом маркере аудита
+
+### Requirement: Видимость неразрешенных маркеров аудита в `ctx status` и `ctx agent brief`
+`BuildBrief`, `ctx status`, and `ctx agent brief` SHALL include a read-only summary of unresolved `harnessd` audit markers from the local `AuditSpool` (when present) and display a clear warning directing the operator to `ctx unlock`.
+
+#### Scenario: Неразрешенный маркер аудита отображается в `ctx agent brief`
+- **GIVEN** в `SDD_HARNESS_STATE_DIR` присутствует 1 неразрешенный pre-action маркер аудита
+- **WHEN** вызывается `BuildBrief` / `ctx agent brief`
+- **THEN** `BriefSummary.UnresolvedAuditMarkers` содержит `Count=1`, а текстовый вывод предупреждает оператора о блокировке и команде `ctx unlock`
+
+### Requirement: Однострочный L0-журнал `ctx agent log` и автоматический fail-open пульс вех жизненного цикла
+The `ctx agent` CLI namespace SHALL provide `ctx agent log "<text>"` (with alias `ctx agent note`) that automatically resolves `task_id` and `SessionID` from `.ctx/session.json` in `--dir` (default `.`), supports `--body-file`, `--task-id`, `--ref`, `--version`, `--audience`, and `--json`, and posts a non-blocking `L0` `status_note` via `POST /api/v1/tasks/{task_id}/messages`. In addition, `ctx agent start`, `ctx agent phase`, `ctx agent check`, and `ctx agent finish` SHALL emit concise, metadata-only fail-open `L0` `status_note` milestones into the bound task thread unless `--no-log` is specified, without leaking raw test stdout/stderr or failing the command when `control-plane` is offline or `task_id` is absent.
+
+#### Scenario: Однострочный `ctx agent log` автоматически подхватывает task_id и SessionID из worktree
+- **GIVEN** worktree с `.ctx/session.json` (`task_id=T1`, `agent_conversation_id=sess-log-1`) и доступный `control-plane`
+- **WHEN** агент выполняет `ctx agent log --dir <wt> "Реализована фильтрация L0"` (или `ctx agent note --dir <wt> --body-file note.md`)
+- **THEN** клиент отправляет `POST /api/v1/tasks/T1/messages` с `kind=status_note`, заголовками `X-Executor-Kind: agent` и `X-Agent-Session: sess-log-1` и выводит компактное подтверждение (или JSON при `--json`).
+
+#### Scenario: Автоматические L0-вехи при phase/check/finish работают fail-open и отключаются через `--no-log`
+- **GIVEN** worktree с привязанным `task_id=T1` и `.harness/checks.json`
+- **WHEN** выполняются `ctx agent check --dir <wt>` (при доступном и при недоступном `control-plane`) и `ctx agent check --dir <wt> --no-log`
+- **THEN** при доступном сервере отправляется метаданно-чистый `status_note` со статусом и длительностью проверок, при недоступном сервере команда завершается успешно по результату локальных проверок, а при `--no-log` сетевая отправка L0-заметки не выполняется.
+
+### Requirement: Однострочная публикация предложений `ctx agent propose` и автопривязка `ProposalCreateCmd`
+The `ctx agent` CLI namespace SHALL provide `ctx agent propose "<title>" [--kind note|decision|spec_delta] [--body ... | --body-file ...] [--dir .] [--task-id ...] [--spec-id ...] [--json]`, and existing `ProposalCreateCmd` (`ctx proposal create` / `ctx agent proposal create`) SHALL support `--dir` and `--body-file`, resolve `task_id` and `SessionID` from `.ctx/session.json` when `--task-uuid` is omitted, and post to `POST /api/v1/proposals` with `ExecutorIdentity` headers.
+
+#### Scenario: Агент публикует находку в /proposals одной командой `ctx agent propose` с автоподхватом task_id
+- **GIVEN** worktree с `.ctx/session.json` (`task_id=T1`, `agent_conversation_id=sess-prop-1`) и доступный `control-plane`
+- **WHEN** агент выполняет `ctx agent propose --dir <wt> "Инвариант L0-якоря" --kind decision --body "Всегда выбирать status_note при gate=L0"`
+- **THEN** запрос `POST /api/v1/proposals` отправляется с `task_uuid=T1`, `kind=decision`, заголовками `ExecutorIdentity` и возвращает идентификатор, статус `pending` и ссылку `/proposals`.
+
+### Requirement: Автоматическая сборка полных документов OpenSpec в `ctx agent checkpoint create`
+The `ctx agent` CLI namespace SHALL provide `ctx agent checkpoint create --stage plan|review [--change <slug>] [--dir .] [--to <actor>] [--gate L2] [--checks-summary "..."] [--wait] [--timeout 2h] [--json]`, which SHALL automatically assemble the complete, untruncated contents of `proposal.md`, `design.md`, `tasks.md`, and all `specs/*/spec.md` files for the active OpenSpec change (plus `diff --stat`, `ReviewSnapshot` SHA, and verification summary when `--stage review`), publish an idempotent `ActionPage` via `POST /api/v1/pages` with auto-bound `task_id` and `ExecutorIdentity`, and optionally wait over SSE for the human response when `--wait` is passed.
+
+#### Scenario: `ctx agent checkpoint create` включает все документы OpenSpec без обрезки и поддерживает `--wait`
+- **GIVEN** worktree с валидным изменением OpenSpec (`proposal.md`, `design.md`, `tasks.md`, `specs/tui-cli/spec.md`) и доступный `control-plane`
+- **WHEN** агент выполняет `ctx agent checkpoint create --stage plan --change demo --dir <wt> --json` (и `ctx agent checkpoint create --stage review --change demo --dir <wt> --checks-summary "go-test PASS"`)
+- **THEN** опубликованная страница `ActionPage` содержит полные тексты всех четырех документов OpenSpec без обрезки, детерминированный `idempotency_key`, стандартные варианты выбора A/B/C, а в режиме `review` дополнительно содержит `ReviewSnapshot` SHA и сводку измененных файлов.
+
+### Requirement: Компактные режимы `ctx agent diff` (`--stat`, `--sha-only`, `--json`) и алиас `ctx agent checklist`
+`ctx agent diff` SHALL support `--stat`, `--sha-only`, and `--json` flags that record the exact same canonical `.ctx/review-snapshot.json` as full `ctx agent diff` while outputting only the file summary, snapshot SHA-256, or structured JSON report instead of the full patch text. `ctx agent` SHALL also expose `checklist` as an alias for `ctx agent task` (`tasks.md` checklist operations).
+
+#### Scenario: `ctx agent diff --sha-only` и `--stat` фиксируют снимок ревью без дампа патча, а `ctx agent checklist` работает с `tasks.md`
+- **GIVEN** worktree с измененным Go-файлом и активным `tasks.md`
+- **WHEN** агент запускает `ctx agent diff --dir <wt> --sha-only`, `ctx agent diff --dir <wt> --stat`, `ctx agent diff --dir <wt> --json` и `ctx agent checklist list --dir <wt>`
+- **THEN** `.ctx/review-snapshot.json` записывается на диск, `--sha-only` выводит только 64-символьный SHA-256, `--stat` выводит список файлов без текста патча, `--json` выводит валидный JSON со списком файлов и SHA, а `ctx agent checklist list` выводит пункты из `tasks.md`.
+
+### Requirement: Команды оркестрации параллельных волн `ctx wave plan|status|up|merge`
+The `ctx` CLI SHALL provide `ctx wave plan`, `ctx wave status`, `ctx wave up`, and `ctx wave merge` (and read-only `ctx agent wave plan|status`) built on `openspec.AnalyzeActiveWaves`, `GitMergeTreeCheckRefs`, and `ctxclient.FinishChange --merge` (`sdd-merge.lock`). `ctx wave up` SHALL enforce a maximum batch concurrency of 4 parallel waves and fail-closed on `owned_paths` overlaps between target waves, and `ctx wave merge` SHALL merge waves sequentially while stopping fail-closed on the first error without bypassing `ReviewSnapshot` or `sdd-merge.lock`.
+
+#### Scenario: `ctx wave plan`, `ctx wave status` и `ctx wave up` контролируют лимит параллелизма и пересечения `owned_paths`
+- **GIVEN** репозиторий с двумя независимыми активными волнами (`wave-a`, `wave-b`) без пересечения `owned_paths`
+- **WHEN** оператор запускает `ctx wave plan --json`, `ctx wave status --json`, `ctx wave up w1 w2 w3 w4 w5` (5 волн > лимита 4) и `ctx wave up wave-c`
+- **THEN** `plan` и `status` возвращают граф готовности и конфликты, попытка поднять 5 волн одновременно отклоняется с ошибкой лимита concurrency, а `ctx wave up wave-c` создает связанный worktree `feat/wave-c` в фазе `spec`.
+
+### Requirement: Перехват lease через `ctx agent lease takeover` без генерации самоблокирующих `cli-*` сессий
+`ctx agent lease takeover` MUST NOT generate synthetic `cli-<hex>` session identifiers. When an explicit `--session-id` or agent session environment variable (`SDD_SESSION_ID`, `AGY_CONVERSATION_ID`, `CODEX_SESSION_ID`, `PI_SESSION_ID`) is provided, the command SHALL transfer the lease to that real session ID in `control-plane` and `.ctx/session.json`. When no real session ID is available in CLI flags or environment, the command SHALL perform a claim-ready takeover by releasing the remote lease via `POST /api/v1/leases/release` (enforcing same-actor or admin RBAC and failing closed on `403 Forbidden`, while tolerating `404 Not Found`) and clearing `AgentConversationID` and `AgentConversationOwner` in `.ctx/session.json` so the calling agent session can immediately claim ownership without manual `lease release`.
+
+#### Scenario: Запуск `ctx agent lease takeover` без SDD_SESSION_ID не создает самоблокирующий cli-lease
+- **GIVEN** worktree имеет устаревший локальный владелец в `.ctx/session.json` и активный lease того же актора на `control-plane`, а переменные окружения сессии агента не заданы
+- **WHEN** агент выполняет `ctx agent lease takeover --dir <wt>`
+- **THEN** CLI вызывает `POST /api/v1/leases/release`, очищает `AgentConversationID` и `AgentConversationOwner` в `.ctx/session.json` и не записывает идентификатор вида `cli-*`
+
+#### Scenario: Отказ control-plane 403 при попытке перехвата чужого актора сохраняет fail-closed состояние
+- **GIVEN** удаленный lease принадлежит другому актору и `control-plane` возвращает `403 Forbidden` на `/api/v1/leases/release`
+- **WHEN** агент выполняет `ctx agent lease takeover --dir <wt>` без прав admin
+- **THEN** команда завершается ошибкой и не очищает `.ctx/session.json`
+
+### Requirement: Команда `ctx agent merge-sync` для безопасной синхронизации `main` и разрешения конфликтов в `feat/*`
+CLI `ctx` SHALL provide `ctx agent merge-sync --dir <wt> [--base <ref>] [--continue] [--abort] [--json]` strictly for non-`main`/`master` worktrees. The command MUST reject execution in `main`/`master` or detached HEAD. In default mode it SHALL run native `git merge --no-commit --no-ff <base>`, automatically resolve pure semantic `openspec/specs/*/spec.md` conflicts via `openspec.MergeBaselineSpec3Way`, commit via `git commit --no-edit` (without `--no-verify`) if clean, or leave `MERGE_HEAD` active with the exact remaining `conflict_files` list. In `--continue` mode it SHALL verify active `MERGE_HEAD`, reject unresolved conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) in unmerged files, stage the resolved files, and commit via `git commit --no-edit`. In `--abort` mode it SHALL abort the active merge cleanly via `git merge --abort`.
+
+#### Scenario: Безопасное разрешение конфликта кода через `ctx agent merge-sync` и `--continue`
+- **GIVEN** чистый worktree `feat/demo` отстает от `main` с конфликтом в `internal/app.go`
+- **WHEN** агент запускает `ctx agent merge-sync --dir <wt>`, исправляет `internal/app.go` и запускает `ctx agent merge-sync --dir <wt> --continue`
+- **THEN** первый вызов оставляет `MERGE_HEAD` и возвращает `internal/app.go` в списке конфликтов, попытка `--continue` до удаления маркеров `<<<<<<<` отклоняется, а после исправления `--continue` создает merge-коммит в `feat/demo`
+
+#### Scenario: Запрет запуска `ctx agent merge-sync` в ветке `main`
+- **GIVEN** рабочий каталог находится на ветке `main`
+- **WHEN** агент запускает `ctx agent merge-sync --dir <main-root>`
+- **THEN** команда завершается ошибкой fail-closed без изменения рабочего дерева или индекса `main`
+
+### Requirement: Семантическое автослияние `openspec/specs/*/spec.md` в `ctx agent finish --merge`
+When `ctx agent finish <change> --dir <wt> --merge` detects a `git merge-tree` conflict inside `AcquireRepoMergeLock` where every conflicting path matches `openspec/specs/<capability>/spec.md`, `FinishChange` SHALL run `openspec.MergeBaselineSpec3Way` against the common merge-base, `main`, and the feature branch. If all conflicting spec files resolve cleanly and pass OpenSpec validation, `FinishChange` SHALL complete the merge commit into `main` cleanly; if any file has a real semantic conflict or any non-spec file conflicts, `FinishChange` MUST fail closed leaving `main` completely clean and unmodified.
+
+#### Scenario: `ctx agent finish --merge` автоматически сливает независимые требования OpenSpec из параллельных веток
+- **GIVEN** две параллельные ветки `feat/a` и `feat/b` заархивировали разные `### Requirement:` в один файл `openspec/specs/tui-cli/spec.md`, и `feat/a` уже слита в `main`
+- **WHEN** выполняется `ctx agent finish b --dir <wt-b> --merge`
+- **THEN** слияние в `main` завершается успешно без текстового конфликта, а `openspec/specs/tui-cli/spec.md` в `main` содержит требования обеих веток и проходит `openspec.ValidateSpecMarkdown`
+
+#### Scenario: `ctx agent finish --merge` fail-closed отклоняет реальный конфликт в одном и том же требовании
+- **GIVEN** `main` и `feat/b` по-разному изменили один и тот же блок `### Requirement: Shared Req` в `openspec/specs/tui-cli/spec.md`
+- **WHEN** выполняется `ctx agent finish b --dir <wt-b> --merge`
+- **THEN** команда возвращает ошибку с указанием конфликтующего требования `Shared Req`, а основной worktree `main` остается чистым и без `MERGE_HEAD`
+
+### Requirement: Актуальные inline-подсказки в `conciseUsage` и `internal/tui/inlinehelper` с read-only действием `doctor`
+The non-TTY quick-start usage (`conciseUsage`) in `cmd/ctx` SHALL list the current human and agent commands (`ctx inbox`, `ctx open`, `ctx doctor`, `ctx auth`, `ctx wave`, `ctx apply`, `ctx agent --help`) using `.ctx/` wording and omitting removed commands (`ctx web`, `ctx tui`). The interactive inline terminal helper (`internal/tui/inlinehelper`) SHALL display a compact inline CLI hints line (`ctx open`, `ctx auth whoami`, `ctx wave status`, `ctx doctor`), surface active wave count/overlap warnings in the header when present, and provide a read-only `"Диагностика среды"` (`doctor`) menu action backed by `ctxclient.RunDoctor` that emits a token-free summary to scrollback without quitting or re-introducing a legacy `web` menu item.
+
+#### Scenario: Краткая справка и inline-помощник отражают новые команды `ctx` и запускают read-only `doctor`
+- **GIVEN** неинтерактивный запуск `ctx` без аргументов и модель `inlinehelper.New` с доступным тестовым `control-plane`
+- **WHEN** проверяется вывод `ctx` без TTY и выполняется действие меню `doctor` в `inlinehelper`
+- **THEN** `conciseUsage` содержит `ctx open`, `ctx doctor`, `ctx auth`, `ctx wave`, `ctx inbox` и `ctx apply` без `ctx web`/`ctx tui`, а `inlinehelper` отображает строку inline-подсказок, выполняет read-only `RunDoctor` без раскрытия токенов, остается в `modeMenu` и не содержит пункта `ID == "web"`.
+
+### Requirement: Peer-видимость затронутых файлов в `ctx agent brief` и сброс снимка ревью / авто-перевод фазы в `ctx agent merge-sync`
+`ctx agent brief` (`BuildBrief`) SHALL include `task_id` and up to 6 non-ignored touched file paths (`touched_files`, relative to `main`/`master` and working tree) for each linked feature worktree so agents can detect overlaps and coordinate via `ctx agent mail` before editing. Additionally, `ctx agent merge-sync` (`MergeSyncWorktree`) SHALL clear any stale `ReviewSnapshot` upon clean merge, `--continue` completion, or conflict pause, refresh `.ctx/brief.md` best-effort after a completed merge, and automatically transition `.ctx/session.json` from `phase=review` to `phase=implement` (`SwitchedToImplement=true`) when unresolved merge conflicts remain inside the feature worktree.
+
+#### Scenario: Чистый `merge-sync` сбрасывает устаревший `ReviewSnapshot`, а `ctx agent brief` показывает `task_id` и `touched_files` соседа
+- **GIVEN** связанный worktree `feat/demo` с привязанным `task_id` изменил `feature.go`, имеет сохраненный `ReviewSnapshot` и отстал от `main` на 1 непересекающийся коммит
+- **WHEN** вызывается `BuildBrief` из другого worktree и `MergeSyncWorktree` (`ctx agent merge-sync --dir <wt>`) для `feat/demo`
+- **THEN** `BuildBrief` включает `task_id` и `feature.go` в `linked_worktrees`, а `MergeSyncWorktree` возвращает `Status="merged"`, очищает устаревший `ReviewSnapshot` и оставляет `main` нетронутым
+
+#### Scenario: Конфликт при `merge-sync` из `phase=review` сбрасывает `ReviewSnapshot` и переводит worktree в `phase=implement`
+- **GIVEN** связанный worktree `feat/conflict` в `phase=review` с сохраненным `ReviewSnapshot` и коммитом в `shared.go`, конфликтующим с новым коммитом в `main`
+- **WHEN** вызывается `MergeSyncWorktree` (`ctx agent merge-sync --dir <wt>`)
+- **THEN** возвращается `Status="conflicts"`, `ConflictFiles=["shared.go"]` и `SwitchedToImplement=true`, устаревший `ReviewSnapshot` очищается, `.ctx/session.json` переводится в `phase=implement`, маркеры конфликта остаются внутри `feat/conflict`, а `main` остается чистым

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
@@ -27,7 +28,7 @@ import (
 
 type CLI struct {
 	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
-	Token string `env:"CONTROL_PLANE_TOKEN" help:"Bearer-токен аутентификации"`
+	Token string `help:"Bearer-токен аутентификации (по умолчанию CONTROL_PLANE_TOKEN, AGENT_CONTROL_PLANE_TOKEN, активный профиль или локальный .env)"`
 
 	// Повседневные команды человека.
 	Go     GoCmd     `cmd:"" group:"Повседневные команды:" help:"Запустить агента в текущем worktree (ctx go [agy|codex|pigo])"`
@@ -36,14 +37,19 @@ type CLI struct {
 	Next   NextCmd   `cmd:"" group:"Повседневные команды:" help:"Показать или выполнить (-r) рекомендуемый следующий шаг"`
 	Done   DoneCmd   `cmd:"" aliases:"finish" group:"Повседневные команды:" help:"Завершить фичу: архивация, валидация, при -m слияние в main и очистка"`
 	Inbox  InboxCmd  `cmd:"" group:"Повседневные команды:" help:"Показать единый ящик входящих вопросов (/p), согласований (/r) и тредов (/t)"`
+	Open   OpenCmd   `cmd:"" group:"Повседневные команды:" help:"Открыть раздел Go SSR Web UI в браузере (inbox, tasks, specs, proposals, events)"`
 	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (control-plane + локальный .context/)"`
+	Wave   WaveCmd   `cmd:"" group:"Повседневные команды:" help:"Планирование и оркестрация параллельных волн OpenSpec (plan, status, up, merge)"`
 
 	// Утверждение и поиск (человек).
 	Approve     ApproveCmd     `cmd:"" group:"Утверждение и поиск:" help:"Посмотреть и утвердить ожидающее предложение или спецификацию без копирования SHA"`
 	Reject      RejectCmd      `cmd:"" group:"Утверждение и поиск:" help:"Отклонить ожидающее предложение без копирования SHA"`
 	Unlock      UnlockCmd      `cmd:"" group:"Утверждение и поиск:" help:"Снять блокировку аудита harnessd (если остались незавершенные маркеры)"`
+	Apply       ApplyCmd       `cmd:"" group:"Утверждение и поиск:" help:"Безопасно пересобрать локальные бинарники (ctx/harnessd) и/или control-plane по измененным файлам"`
 	Search      SearchCmd      `cmd:"" group:"Утверждение и поиск:" help:"Поиск по командным материалам и спецификациям"`
 	Maintainers MaintainersCmd `cmd:"" group:"Утверждение и поиск:" help:"Управление мейнтейнерами возможностей OpenSpec (MAINTAINERS)"`
+	Auth        AuthCmd        `cmd:"" group:"Утверждение и поиск:" help:"Управление профилями авторизации (login, whoami, switch, logout)"`
+	Doctor      DoctorCmd      `cmd:"" group:"Утверждение и поиск:" help:"Диагностика среды: control-plane, токен, harnessd, бинарники, хуки и audit_spool"`
 
 	// Выделенный неинтерактивный интерфейс для ИИ-агентов.
 	Agent AgentCmd `cmd:"" group:"Для ИИ-агентов:" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`
@@ -88,17 +94,45 @@ func (cli *CLI) resolvedConfig(agentOverride, worktreeDirOverride string) (ctxcl
 	})
 }
 
+func isCustomControlPlaneURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	normDefault, err := ctxclient.NormalizeControlPlaneURL(ctxclient.DefaultControlPlaneURL)
+	if err != nil {
+		return trimmed != ctxclient.DefaultControlPlaneURL
+	}
+	normVal, err := ctxclient.NormalizeControlPlaneURL(trimmed)
+	if err != nil {
+		return true
+	}
+	return normVal != normDefault
+}
+
 func (cli *CLI) effectiveURL() string {
-	cfg, _ := cli.resolvedConfig("", "")
-	if cfg.ControlPlaneURL != "" {
+	if u := strings.TrimSpace(cli.URL); u != "" {
+		return u
+	}
+	if u := strings.TrimSpace(os.Getenv("CONTROL_PLANE_URL")); u != "" {
+		return u
+	}
+	cfg, _ := ctxclient.LoadUserConfig()
+	if isCustomControlPlaneURL(cfg.ControlPlaneURL) {
 		return cfg.ControlPlaneURL
+	}
+	if u := ctxclient.ActiveProfileURL(); u != "" {
+		return u
+	}
+	if u := strings.TrimSpace(cfg.ControlPlaneURL); u != "" {
+		return u
 	}
 	return ctxclient.DefaultControlPlaneURL
 }
 
 func (cli *CLI) clientForDir(dir string) *ctxclient.Client {
 	u := cli.effectiveURL()
-	tok := ctxclient.ResolveLocalToken(u, cli.Token, dir)
+	tok := ctxclient.ResolveLocalToken(u, strings.TrimSpace(cli.Token), dir)
 	c := ctxclient.New(u, tok)
 	envAgent := strings.TrimSpace(os.Getenv("SDD_AGENT_KIND"))
 	if cli.executorKind == contracts.ExecutorAgent || envAgent != "" {
@@ -188,6 +222,10 @@ func (c *BriefCmd) Run(cli *CLI) error {
 	if summary.LocalSpecDrifted {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  LOCAL SPEC CHANGED (выполните ctx spec validate и после подтверждения ctx spec repin %s)\n", summary.SpecSlug)
 	}
+	if summary.UnresolvedAuditMarkers != nil && summary.UnresolvedAuditMarkers.Count > 0 {
+		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  НЕРАЗРЕШЕННЫЕ МАРКЕРЫ АУДИТА harnessd (%d): %s -> выполните `ctx unlock`\n",
+			summary.UnresolvedAuditMarkers.Count, strings.Join(summary.UnresolvedAuditMarkers.Markers, ", "))
+	}
 	if len(summary.ActiveChanges) > 0 {
 		fmt.Fprintln(cli.stdout(), "Активные изменения OpenSpec:")
 		for _, ch := range summary.ActiveChanges {
@@ -214,11 +252,17 @@ func (c *BriefCmd) Run(cli *CLI) error {
 					line += fmt.Sprintf(", tasks=%d/%d", wt.DoneTasks, wt.TotalTasks)
 				}
 			}
+			if wt.TaskID != "" {
+				line += ", task=" + wt.TaskID
+			}
 			if wt.DirtyCount > 0 {
 				line += fmt.Sprintf(", dirty=%d", wt.DirtyCount)
 			}
 			if wt.BehindMain > 0 {
 				line += fmt.Sprintf(", behind_main=%d", wt.BehindMain)
+			}
+			if len(wt.TouchedFiles) > 0 {
+				line += ", files=" + strings.Join(wt.TouchedFiles, ", ")
 			}
 			if len(wt.Conflicts) > 0 {
 				var targets []string
@@ -298,8 +342,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 }
 
 type CheckCmd struct {
-	Dir  string `default:"." help:"Каталог worktree для запуска проверок .harness/checks.json"`
-	JSON bool   `name:"json" help:"Вывести результаты проверок в формате JSON"`
+	Dir   string `default:"." help:"Каталог worktree для запуска проверок .harness/checks.json"`
+	NoLog bool   `name:"no-log" help:"Не публиковать автоматическую L0-заметку с итогами проверок"`
+	JSON  bool   `name:"json" help:"Вывести результаты проверок в формате JSON"`
 }
 
 func (c *CheckCmd) Run(cli *CLI) error {
@@ -308,6 +353,9 @@ func (c *CheckCmd) Run(cli *CLI) error {
 		return err
 	}
 	results, passed := harness.RunChecks(context.Background(), c.Dir, plan)
+	if !c.NoLog {
+		emitChecksStatusNoteBestEffort(cli, c.Dir, results, passed)
+	}
 	if c.JSON {
 		raw, err := json.MarshalIndent(map[string]any{
 			"passed":  passed,
@@ -339,20 +387,24 @@ func (c *CheckCmd) Run(cli *CLI) error {
 }
 
 type StartCmd struct {
-	Slug     string `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
-	Why      string `help:"Краткое описание проблемы или задачи"`
-	Ticket   string `help:"Ключ командного тикета (например SDD-9) для привязки к существующей задаче"`
-	Project  string `help:"Имя проекта в control-plane (используется вместе с --ticket)"`
-	BaseRef  string `default:"HEAD" help:"Базовый коммит или ветка"`
-	Dir      string `help:"Родительский каталог для связанных worktree"`
-	Repo     string `default:"." help:"Путь к git-репозиторию"`
-	Agent    string `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
-	Open     bool   `short:"o" help:"Запустить агента по умолчанию внутри нового worktree"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
-	HarnessD string `help:"Путь к бинарному файлу harnessd"`
-	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
-	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
-	Actor    string `env:"SDD_ACTOR_ID" default:"dev"`
+	Slug       string   `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
+	Why        string   `help:"Краткое описание проблемы или задачи"`
+	Ticket     string   `help:"Ключ командного тикета (например SDD-9) для привязки к существующей задаче"`
+	Project    string   `help:"Имя проекта в control-plane (используется вместе с --ticket)"`
+	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
+	OwnedPaths []string `name:"owned-path" sep:"none" help:"Заявленный путь или каталог изменений (повторяемый флаг для обнаружения пересечений)"`
+	DependsOn  []string `name:"depends-on" sep:"none" help:"Slug изменения, от которого зависит эта ветка (повторяемый флаг)"`
+	BaseRef    string   `default:"HEAD" help:"Базовый коммит или ветка"`
+	Dir        string   `help:"Родительский каталог для связанных worktree"`
+	Repo       string   `default:"." help:"Путь к git-репозиторию"`
+	Agent      string   `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
+	Open       bool     `short:"o" help:"Запустить агента по умолчанию внутри нового worktree"`
+	Sock       string   `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	HarnessD   string   `help:"Путь к бинарному файлу harnessd"`
+	HookBin    string   `help:"Путь к бинарному файлу harness-hook"`
+	NoAutoD    bool     `help:"Не запускать harnessd автоматически"`
+	Actor      string   `env:"SDD_ACTOR_ID" default:"dev"`
+	NoLog      bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 }
 
 func (c *StartCmd) Run(cli *CLI) error {
@@ -361,20 +413,27 @@ func (c *StartCmd) Run(cli *CLI) error {
 		return err
 	}
 	res, err := ctxclient.StartFeature(context.Background(), cli.clientForDir(c.Repo), ctxclient.StartFeatureOptions{
-		Repo:      c.Repo,
-		Name:      c.Slug,
-		Why:       c.Why,
-		Ticket:    c.Ticket,
-		Project:   c.Project,
-		BaseRef:   c.BaseRef,
-		ParentDir: cfg.WorktreeParentDir,
-		Actor:     c.Actor,
+		Repo:       c.Repo,
+		Name:       c.Slug,
+		Why:        c.Why,
+		Ticket:     c.Ticket,
+		Project:    c.Project,
+		Wave:       c.Wave,
+		OwnedPaths: c.OwnedPaths,
+		DependsOn:  c.DependsOn,
+		BaseRef:    c.BaseRef,
+		ParentDir:  cfg.WorktreeParentDir,
+		Actor:      c.Actor,
+		NoLog:      c.NoLog,
 	})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(cli.stdout(), "Worktree: %s (%s, phase=spec)\n", res.WorktreeDir, res.Branch)
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
+	for _, w := range res.OverlapWarnings {
+		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ: %s\n", w)
+	}
 	fmt.Fprintf(cli.stdout(), "Далее:    cd %s && ctx go\n", res.WorktreeDir)
 
 	if c.Open {
@@ -565,14 +624,24 @@ func (c *SyncCmd) Run(cli *CLI) error {
 }
 
 type SearchCmd struct {
-	Query string `arg:"" help:"Поисковый запрос (точный ID или термины на русском/английском)"`
-	Zone  string `help:"Фильтр по зоне: confirmed или team"`
-	Limit int    `default:"10" help:"Максимальное число результатов"`
-	JSON  bool   `name:"json" help:"Вывести полный JSON"`
+	Query     string  `arg:"" help:"Поисковый запрос (точный ID или термины на русском/английском)"`
+	Zone      string  `help:"Фильтр по зоне: confirmed или team"`
+	Mode      string  `default:"hybrid" help:"Режим поиска: hybrid, fts или semantic"`
+	TargetURI string  `name:"target-uri" help:"Необязательный префикс поддерева viking://resources/"`
+	MinScore  float64 `name:"min-score" help:"Минимальный порог релевантности семантики (по умолчанию 0.35)"`
+	Limit     int     `default:"10" help:"Максимальное число результатов"`
+	JSON      bool    `name:"json" help:"Вывести полный JSON"`
 }
 
 func (c *SearchCmd) Run(cli *CLI) error {
-	hits, err := cli.client().Search(context.Background(), c.Query, c.Zone, "", c.Limit)
+	hits, err := cli.client().SearchWithOptions(context.Background(), ctxclient.SearchParams{
+		Query:          c.Query,
+		Zone:           c.Zone,
+		Mode:           c.Mode,
+		TargetURI:      c.TargetURI,
+		ScoreThreshold: c.MinScore,
+		Limit:          c.Limit,
+	})
 	if err != nil {
 		return err
 	}
@@ -589,20 +658,29 @@ func (c *SearchCmd) Run(cli *CLI) error {
 }
 
 type PackCmd struct {
-	Query    string `arg:"" help:"Поисковый запрос задачи для сборки гибридного пакета контекста"`
-	Spec     string `help:"Необязательный slug спецификации для приоритетного включения"`
-	Limit    int    `default:"8" help:"Максимальное число материалов"`
-	MaxBytes int    `name:"max-bytes" default:"65536" help:"Ограничение суммарного размера материалов в байтах"`
-	Full     bool   `help:"Выводить полный текст найденных материалов"`
-	JSON     bool   `name:"json" help:"Вывести сырой JSON-ответ control-plane"`
+	Query       string   `arg:"" help:"Поисковый запрос задачи для сборки гибридного пакета контекста"`
+	Spec        string   `help:"Необязательный slug спецификации для приоритетного включения"`
+	Tier        string   `default:"auto" help:"Уровень детализации: auto, l0, l1 или l2"`
+	TargetURI   []string `name:"target-uri" help:"Фильтр поддерева viking://resources/ (можно повторять)"`
+	MinScore    float64  `name:"min-score" help:"Минимальный порог семантической релевантности"`
+	NoRelations bool     `name:"no-relations" help:"Отключить 1-hop расширение связей Relations"`
+	Limit       int      `default:"8" help:"Максимальное число материалов"`
+	MaxBytes    int      `name:"max-bytes" default:"65536" help:"Ограничение суммарного размера материалов в байтах"`
+	Full        bool     `help:"Выводить полный текст найденных материалов"`
+	JSON        bool     `name:"json" help:"Вывести сырой JSON-ответ control-plane"`
 }
 
 func (c *PackCmd) Run(cli *CLI) error {
+	incRel := !c.NoRelations
 	pack, err := cli.client().BuildContextPack(context.Background(), contextpack.Request{
-		Query:    c.Query,
-		SpecSlug: c.Spec,
-		Limit:    c.Limit,
-		MaxBytes: c.MaxBytes,
+		Query:            c.Query,
+		SpecSlug:         c.Spec,
+		Tier:             c.Tier,
+		TargetURIs:       c.TargetURI,
+		ScoreThreshold:   c.MinScore,
+		IncludeRelations: &incRel,
+		Limit:            c.Limit,
+		MaxBytes:         c.MaxBytes,
 	})
 	if err != nil {
 		return err
@@ -615,10 +693,17 @@ func (c *PackCmd) Run(cli *CLI) error {
 		fmt.Fprintln(cli.stdout(), string(raw))
 		return nil
 	}
-	fmt.Fprintf(cli.stdout(), "Контекстный пакет: %d материалов (%d байт, openviking_semantic=%v)\n",
-		len(pack.Materials), pack.TotalBytes, pack.SemanticUsed)
+	fmt.Fprintf(cli.stdout(), "Контекстный пакет: %d материалов (%d байт, openviking_semantic=%v, relations=%v)\n",
+		len(pack.Materials), pack.TotalBytes, pack.SemanticUsed, pack.RelationsUsed)
 	for i, m := range pack.Materials {
-		fmt.Fprintf(cli.stdout(), "%d. [%s/%s] %s (%s)\n", i+1, m.Zone, m.Reason, m.Title, m.VikingURI)
+		tierTag := m.Tier
+		if tierTag == "" {
+			tierTag = "l2"
+		}
+		fmt.Fprintf(cli.stdout(), "%d. [%s/%s/%s] %s (%s)\n", i+1, m.Zone, m.Reason, tierTag, m.Title, m.VikingURI)
+		if !c.Full && strings.TrimSpace(m.Abstract) != "" {
+			fmt.Fprintf(cli.stdout(), "   L0: %s\n", truncateRunes(strings.TrimSpace(m.Abstract), 140))
+		}
 		if c.Full && strings.TrimSpace(m.BodyText) != "" {
 			fmt.Fprintln(cli.stdout(), "---")
 			fmt.Fprintln(cli.stdout(), strings.TrimSpace(m.BodyText))
@@ -788,21 +873,39 @@ func (c *ProposalListCmd) Run(cli *CLI) error {
 }
 
 type ProposalCreateCmd struct {
-	TaskUUID string `name:"task-uuid" help:"UUID связанной командной задачи"`
+	Dir      string `default:"." help:"Каталог worktree для автоподхвата task_id и SessionID"`
+	TaskUUID string `name:"task-uuid" help:"UUID связанной командной задачи (если пусто, берется из .ctx/session.json)"`
 	Kind     string `default:"note" enum:"note,decision,spec_delta" help:"Тип предложения: note, decision или spec_delta"`
 	Title    string `required:"" help:"Краткий заголовок предложения"`
-	Body     string `required:"" help:"Содержимое предложения (Markdown)"`
+	Body     string `help:"Содержимое предложения (Markdown)"`
+	BodyFile string `name:"body-file" help:"Путь к файлу с Markdown-содержимым предложения"`
 	SpecID   string `name:"spec-id" help:"Опциональный идентификатор связанной спецификации"`
 	JSON     bool   `name:"json" help:"Вывести созданное предложение в формате JSON"`
 }
 
 func (c *ProposalCreateCmd) Run(cli *CLI) error {
-	rec, err := cli.client().CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
-		TaskUUID: c.TaskUUID,
-		SpecID:   c.SpecID,
+	title := strings.TrimSpace(c.Title)
+	if title == "" {
+		return fmt.Errorf("заголовок предложения не должен быть пустым")
+	}
+	body, err := resolveProposalBody(c.Body, c.BodyFile)
+	if err != nil {
+		return err
+	}
+	taskUUID := ctxclient.ResolveWorktreeTaskID(c.Dir, c.TaskUUID)
+	if strings.TrimSpace(c.TaskUUID) != "" {
+		parsed, pErr := uuid.Parse(taskUUID)
+		if pErr != nil {
+			return fmt.Errorf("некорректный --task-uuid: %w", pErr)
+		}
+		taskUUID = parsed.String()
+	}
+	rec, err := cli.clientForDir(c.Dir).CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
+		TaskUUID: taskUUID,
+		SpecID:   strings.TrimSpace(c.SpecID),
 		Kind:     contracts.ProposalKind(c.Kind),
-		Title:    c.Title,
-		Body:     c.Body,
+		Title:    title,
+		Body:     body,
 	})
 	if err != nil {
 		return err
@@ -895,6 +998,7 @@ func (c *WorktreePrepareCmd) Run(cli *CLI) error {
 type WorktreePhaseCmd struct {
 	Dir   string `default:"." help:"Каталог worktree для обновления"`
 	Spec  string `help:"Опциональное имя активного изменения OpenSpec для закрепления в фазе implement"`
+	NoLog bool   `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 	Phase string `arg:"" enum:"spec,implement,review" help:"Целевая фаза SDD: spec, implement или review"`
 }
 
@@ -904,6 +1008,9 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 		return err
 	}
 	syncWorktreeTaskStageBestEffort(cli, c.Dir, b)
+	if !c.NoLog {
+		emitPhaseStatusNoteBestEffort(cli, c.Dir, b)
+	}
 	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", b.WorktreeRoot, b.Phase, b.SpecSlug, b.SpecApproved)
 	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
 		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; harnessd отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
@@ -1018,12 +1125,14 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	if err != nil && c.Agent != "" && !ctxclient.IsValidAgent(c.Agent) {
 		return err
 	}
+	cpURL := cli.effectiveURL()
+	tok := ctxclient.ResolveLocalToken(cpURL, strings.TrimSpace(cli.Token), c.Dir)
 	cmd, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
 		Agent:           cfg.DefaultAgent,
 		WorkDir:         c.Dir,
 		SockPath:        c.Sock,
-		ControlPlaneURL: cfg.ControlPlaneURL,
-		Token:           cli.Token,
+		ControlPlaneURL: cpURL,
+		Token:           tok,
 		HarnessDBin:     c.HarnessD,
 		HookBin:         c.HookBin,
 		NoAutoStart:     c.NoAutoD,
@@ -1031,7 +1140,7 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Запуск %s в %s (harnessd=%s, control-plane=%s)\n", cmd.Path, cmd.Dir, c.Sock, cfg.ControlPlaneURL)
+	fmt.Fprintf(cli.stdout(), "Запуск %s в %s (harnessd=%s, control-plane=%s)\n", cmd.Path, cmd.Dir, c.Sock, ctxclient.RedactURL(cpURL))
 	if cli.in != nil {
 		cmd.Stdin = cli.in
 	} else {
@@ -1046,6 +1155,7 @@ type HelperCmd struct {
 	Dir      string `default:"." help:"Каталог репозитория или worktree"`
 	Agent    string `help:"Агент по умолчанию (agy, codex, pigo)"`
 	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" default:"/tmp" help:"Каталог состояния harnessd, содержащий audit_spool/"`
 	HarnessD string `help:"Путь к бинарному файлу harnessd"`
 	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
 	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
@@ -1068,7 +1178,10 @@ func (c *HelperCmd) Run(cli *CLI) error {
 		WorkDir:           c.Dir,
 		DefaultAgent:      cfg.DefaultAgent,
 		WorktreeParentDir: cfg.WorktreeParentDir,
-		ControlPlaneURL:   cfg.ControlPlaneURL,
+		ControlPlaneURL:   cli.effectiveURL(),
+		ExplicitToken:     strings.TrimSpace(cli.Token),
+		SockPath:          c.Sock,
+		StateDir:          c.StateDir,
 		Client:            cli.clientForDir(c.Dir),
 	}, inFile, outFile)
 	if errors.Is(err, inlinehelper.ErrNoTTY) {
@@ -1095,19 +1208,27 @@ func (c *HelperCmd) Run(cli *CLI) error {
 const conciseUsage = `ctx - CLI разработчика sdd-harness
 
 Быстрый старт:
-  ctx                     Открыть inline-помощник в терминале (без захвата экрана)
-  ctx go [agy|codex|pigo] Запустить агента в текущем worktree
-  ctx start <slug> [-o]   Начать фичу: создать worktree и OpenSpec (-o сразу откроет агента)
-  ctx status              Показать сводку: задачи, worktree и следующий шаг
-  ctx next [-r]           Показать или выполнить (-r) следующий шаг
-  ctx done [-m]           Завершить фичу (-m: слить в main, синхронизировать и удалить worktree)
-  ctx approve [id/slug]   Посмотреть и утвердить предложения/спецификации без копирования SHA
-  ctx unlock [причина]    Снять блокировку аудита harnessd одной командой
-  ctx sync                Синхронизировать общий контекст и локальный .context/
-  ctx search <запрос>     Поиск по командным материалам
+  ctx                                  Открыть inline-помощник в терминале (без захвата экрана)
+  ctx go [agy|codex|pigo]              Запустить агента в текущем worktree
+  ctx start <slug> [-o]                Начать фичу: создать worktree и OpenSpec (-o сразу откроет агента)
+  ctx status                           Показать сводку: задачи, worktree, волны и следующий шаг
+  ctx next [-r]                        Показать или выполнить (-r) следующий шаг
+  ctx done [-m]                        Завершить фичу (-m: слить в main, синхронизировать и удалить worktree)
+  ctx inbox                            Показать единый ящик входящих (/p, /r, /t)
+  ctx open [раздел]                    Открыть Web UI (inbox, tasks, specs, proposals, events)
+  ctx approve [id/slug]                Посмотреть и утвердить предложения/спецификации без копирования SHA
+  ctx apply [--dry-run]                Пересобрать локальные бинарники (ctx/harnessd) и/или control-plane
+  ctx unlock [причина]                 Снять блокировку аудита harnessd одной командой
+  ctx sync                             Синхронизировать общий контекст и локальный .ctx/
+  ctx search <запрос>                  Поиск по командным материалам
+
+Среда, авторизация и волны:
+  ctx doctor                           Проверить control-plane, токен/роль, harnessd, хуки и audit_spool
+  ctx auth login|whoami|switch|logout  Управление профилями авторизации (без утечки токенов)
+  ctx wave plan|status|up|merge        Управление параллельными волнами OpenSpec
 
 Для ИИ-агентов:
-  ctx agent --help        Неинтерактивный интерфейс команд для ИИ-агентов
+  ctx agent --help                     Неинтерактивный интерфейс (log/note, propose, checkpoint, checklist, diff, wave)
 
 Выполните "ctx --help", чтобы увидеть описание команд и флагов.
 `

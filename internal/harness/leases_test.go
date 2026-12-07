@@ -342,3 +342,198 @@ func TestDaemonLeaseSyncReleaseAntiResurrectionAndFailOpen(t *testing.T) {
 		t.Fatalf("expected fail-open allow when control-plane returns 500, got %+v", allowFailOpen)
 	}
 }
+
+func TestAutoClaimLocalLeaseOnMutatingPreToolUse(t *testing.T) {
+	var dirtyCalls atomic.Int32
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		OnLeaseDirty: func() {
+			dirtyCalls.Add(1)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	wt := filepath.Join(repo, ".worktrees", "feat-claim")
+	if err := os.MkdirAll(filepath.Join(wt, ".ctx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: .."), 0o644)
+	// Локальный владелец очищен (как после claim-ready `ctx agent lease takeover` без SDD_SESSION_ID).
+	raw, _ := json.Marshal(harness.SessionBinding{
+		SessionID:    "sdd-claim",
+		ActorID:      "dev-1",
+		RepoName:     "demo",
+		WorktreeRoot: wt,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "claim",
+		SpecSHA256:   "abc123",
+		SpecApproved: true,
+	})
+	if err := os.WriteFile(filepath.Join(wt, ".ctx", "session.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Вызывающая сессия agy/sess-real-1 выполняет edit_file -> разрешено и сразу закрепляет владение.
+	allowFirst := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-real-1",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"path": filepath.Join(wt, "app.go")},
+	})
+	if allowFirst.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected agy/sess-real-1 allowed on free worktree, got %+v", allowFirst)
+	}
+	if dirtyCalls.Load() == 0 {
+		t.Fatalf("expected OnLeaseDirty called when claiming free worktree")
+	}
+
+	// 2. Повторный edit_file той же сессии agy/sess-real-1 -> разрешено без самоблокировки.
+	allowSame := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-real-1",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"path": filepath.Join(wt, "app.go")},
+	})
+	if allowSame.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected agy/sess-real-1 allowed without self-lock, got %+v", allowSame)
+	}
+
+	// 3. Параллельная сессия codex/sess-other-2 -> отклоняется с lease_conflict!
+	denyOther := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentCodex,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-other-2",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"path": filepath.Join(wt, "app.go")},
+	})
+	if denyOther.Decision != hookwire.DecisionDeny || denyOther.Status != "lease_conflict" {
+		t.Fatalf("expected codex/sess-other-2 denied with lease_conflict, got %+v", denyOther)
+	}
+
+	// 4. Read-only команда с >/dev/null в пайплайне не считается мутирующей и не ловит lease_conflict.
+	allowSafeRedirect := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentCodex,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-other-2",
+		CWD:       wt,
+		ToolName:  "run_command",
+		ToolArgs:  map[string]any{"CommandLine": "docker ps >/dev/null | head -n 5"},
+	})
+	if allowSafeRedirect.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected docker ps >/dev/null | head allowed without lease_conflict, got %+v", allowSafeRedirect)
+	}
+
+	// 5. Claim-ready release с LeaseReleasedAt при изначально пустых AgentConversationID/Owner сбрасывает stale LastHookSessionID.
+	releasedRaw, _ := json.Marshal(harness.SessionBinding{
+		SessionID:       "sdd-claim",
+		ActorID:         "dev-1",
+		RepoName:        "demo",
+		WorktreeRoot:    wt,
+		Phase:           contracts.PhaseImplement,
+		SpecSlug:        "claim",
+		SpecSHA256:      "abc123",
+		SpecApproved:    true,
+		LeaseReleasedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	})
+	if err := os.WriteFile(filepath.Join(wt, ".ctx", "session.json"), releasedRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	allowNewOwner := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentCodex,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-other-2",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"path": filepath.Join(wt, "app.go")},
+	})
+	if allowNewOwner.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected codex/sess-other-2 allowed after LeaseReleasedAt reset, got %+v", allowNewOwner)
+	}
+
+	// 6. HandleRemoteLeaseEvent(takeover) очищает старого локального владельца.
+	eng.HandleRemoteLeaseEvent("takeover", "demo/feat/claim", "dev-1", "agy", "sess-remote-3")
+	denyStaleLocal := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentCodex,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-other-2",
+		CWD:       wt,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"path": filepath.Join(wt, "app.go")},
+	})
+	if denyStaleLocal.Decision != hookwire.DecisionDeny || denyStaleLocal.Status != "lease_conflict" {
+		t.Fatalf("expected stale local owner denied after remote takeover, got %+v", denyStaleLocal)
+	}
+}
+
+func TestConcurrentMutatingPreToolAutoClaimNoRace(t *testing.T) {
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	wt := filepath.Join(repo, ".worktrees", "feat-race")
+	if err := os.MkdirAll(filepath.Join(wt, ".ctx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: .."), 0o644)
+	raw, _ := json.Marshal(harness.SessionBinding{
+		SessionID:    "sdd-race",
+		ActorID:      "dev-1",
+		RepoName:     "demo",
+		WorktreeRoot: wt,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "race",
+		SpecSHA256:   "abc123",
+		SpecApproved: true,
+	})
+	if err := os.WriteFile(filepath.Join(wt, ".ctx", "session.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	startCh := make(chan struct{})
+	resCh := make(chan hookwire.Response, 2)
+	go func() {
+		<-startCh
+		resCh <- eng.Handle(context.Background(), hookwire.Request{
+			Agent:     hookwire.AgentAgy,
+			Event:     hookwire.EventPreTool,
+			SessionID: "sess-race-a",
+			CWD:       wt,
+			ToolName:  "edit_file",
+			ToolArgs:  map[string]any{"path": filepath.Join(wt, "a.go")},
+		})
+	}()
+	go func() {
+		<-startCh
+		resCh <- eng.Handle(context.Background(), hookwire.Request{
+			Agent:     hookwire.AgentCodex,
+			Event:     hookwire.EventPreTool,
+			SessionID: "sess-race-b",
+			CWD:       wt,
+			ToolName:  "edit_file",
+			ToolArgs:  map[string]any{"path": filepath.Join(wt, "b.go")},
+		})
+	}()
+	close(startCh)
+
+	r1 := <-resCh
+	r2 := <-resCh
+	allows := 0
+	conflicts := 0
+	for _, r := range []hookwire.Response{r1, r2} {
+		if r.Decision == hookwire.DecisionAllow {
+			allows++
+		} else if r.Decision == hookwire.DecisionDeny && r.Status == "lease_conflict" {
+			conflicts++
+		}
+	}
+	if allows != 1 || conflicts != 1 {
+		t.Fatalf("expected strictly 1 allow and 1 lease_conflict in concurrent claim race, got r1=%+v r2=%+v", r1, r2)
+	}
+}

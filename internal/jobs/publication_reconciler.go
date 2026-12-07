@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
@@ -16,6 +18,7 @@ import (
 type ReconcileSummary struct {
 	Attempted int
 	Confirmed int
+	Deleted   int
 	Degraded  int
 	Blocked   int
 }
@@ -47,7 +50,33 @@ func ReconcilePendingPublications(
 			continue
 		}
 
-		if mat.Exposure == contracts.ExposureRevoked || mat.Zone == contracts.ZonePrivate {
+		if intent.Status == store.PublicationPendingDelete || mat.Exposure == contracts.ExposureRevoked {
+			if deleter, ok := ov.(openviking.Deleter); ok {
+				if err := deleter.Rm(ctx, intent.VikingURI, false); err != nil {
+					sanitizedErr := sanitizePublicationError(err)
+					_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, sanitizedErr)
+					summary.Degraded++
+					errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, sanitizedErr))
+					continue
+				}
+				if err := repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDeleted, ""); err != nil {
+					errs = append(errs, fmt.Errorf("intent %s: mark deleted failed", intent.ID))
+					continue
+				}
+				summary.Deleted++
+				continue
+			}
+			if intent.Status == store.PublicationPendingDelete && ov == nil {
+				_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, "openviking deleter unavailable")
+				summary.Degraded++
+				errs = append(errs, fmt.Errorf("intent %s: openviking deleter unavailable", intent.ID))
+				continue
+			}
+			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationSuperseded, "material revoked or private")
+			summary.Blocked++
+			continue
+		}
+		if mat.Zone == contracts.ZonePrivate {
 			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationSuperseded, "material revoked or private")
 			summary.Blocked++
 			continue
@@ -112,17 +141,20 @@ func ReconcileAuthoritativeProjections(
 	ov openviking.Publisher,
 	scanner *harness.Scanner,
 ) (*ReconcileSummary, error) {
-	if _, err := ReconcilePendingPublications(ctx, repo, ov, scanner, 200); err != nil {
-		// Продолжить попытки сходимости для оставшихся принадлежащих URI.
-	}
+	pendingSummary, pendingErr := ReconcilePendingPublications(ctx, repo, ov, scanner, 200)
+	_ = pendingErr
 
 	owners, err := repo.ListURIOwnership(ctx)
 	if err != nil {
 		return nil, errors.New("list uri ownership failed")
 	}
 	summary := &ReconcileSummary{}
+	if pendingSummary != nil {
+		summary.Deleted += pendingSummary.Deleted
+	}
 	var errs []error
 	entries := make([]openviking.DirectoryEntry, 0, len(owners))
+	mutated := pendingSummary != nil && (pendingSummary.Confirmed > 0 || pendingSummary.Deleted > 0)
 	for _, own := range owners {
 		summary.Attempted++
 		mat, err := repo.GetMaterial(ctx, own.MaterialID)
@@ -131,7 +163,23 @@ func ReconcileAuthoritativeProjections(
 			errs = append(errs, fmt.Errorf("uri %s: authoritative material unavailable", own.VikingURI))
 			continue
 		}
-		if mat.Exposure == contracts.ExposureRevoked || mat.Zone == contracts.ZonePrivate {
+		if mat.Exposure == contracts.ExposureRevoked {
+			if own.PublicationStatus != store.PublicationDeleted {
+				if deleter, ok := ov.(openviking.Deleter); ok {
+					if err := deleter.Rm(ctx, own.VikingURI, false); err != nil {
+						summary.Degraded++
+						errs = append(errs, fmt.Errorf("uri %s: %s", own.VikingURI, sanitizePublicationError(err)))
+						continue
+					}
+					summary.Deleted++
+					mutated = true
+					continue
+				}
+			}
+			summary.Blocked++
+			continue
+		}
+		if mat.Zone == contracts.ZonePrivate {
 			summary.Blocked++
 			continue
 		}
@@ -169,13 +217,34 @@ func ReconcileAuthoritativeProjections(
 			URI: own.VikingURI, Title: sanitizedTitle, Zone: string(mat.Zone), SourceVersion: mat.SourceVersion,
 		})
 		summary.Confirmed++
+		mutated = true
 	}
 	if ov != nil && len(errs) == 0 && len(entries) > 0 {
 		if err := openviking.PublishDirectoryOverviews(ctx, ov, entries); err != nil {
 			errs = append(errs, fmt.Errorf("publish directory overviews: %s", sanitizePublicationError(err)))
 		}
 	}
+	if ov != nil && mutated {
+		waitProcessedBestEffort(ctx, ov)
+	}
 	return summary, errors.Join(errs...)
+}
+
+func waitProcessedBestEffort(ctx context.Context, ov openviking.Publisher) {
+	waiter, ok := ov.(openviking.SyncWaiter)
+	if !ok {
+		return
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	res, err := waiter.WaitProcessed(waitCtx)
+	if err != nil {
+		slog.Warn("openviking background wait_processed failed", "err", sanitizePublicationError(err))
+		return
+	}
+	if res != nil && res.ErrorCount > 0 {
+		slog.Warn("openviking background wait_processed reported indexing errors", "error_count", res.ErrorCount)
+	}
 }
 
 func sanitizePublicationError(err error) string {

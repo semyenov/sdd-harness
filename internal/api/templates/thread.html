@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.TaskLabel}} · {{.TaskTitle}} — SDD Harness</title>
   {{themeBootScript}}
-  <style>{{baseCSS}}</style>
+  {{baseCSSLink}}
 </head>
 <body>
   {{topNavShell "tasks" .Shell}}
@@ -17,11 +17,12 @@
           <span class="tg-sep">·</span>
           {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
           {{if .TaskStatusLabel}}<span class="tg-status-inline"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.TaskStatusLabel}}</span>{{end}}
-          {{if .LatestVersion}}<span class="tg-sep">·</span><span>Версия: <code>{{.LatestVersion}}</code></span>{{end}}
           <span class="tg-sep">·</span>
-          <span>{{.AudienceLabel}}</span>
+          <a href="#task-messages">К переписке ({{len .Messages}})</a>
         </div>
         <h1 class="tg-title">{{.TaskTitle}}</h1>
+
+        {{tocMobile .TOC}}
 
         <section class="tg-cover">
           {{if .TaskDescriptionHTML}}
@@ -29,17 +30,28 @@
           {{else}}
           <div class="tg-cover-desc" style="color:var(--muted)">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
           {{end}}
-          <div class="tg-cover-meta">
-            {{if .TaskCreatedByName}}<span>Автор: <strong>{{.TaskCreatedByName}}</strong></span>{{end}}
-            {{if .TaskAssigneeName}}<span>Исполнитель: <strong>{{.TaskAssigneeName}}</strong></span>{{end}}
-            <span>Документов: {{len .TaskPages}}</span>
-            <span>Сообщений: {{len .Messages}}</span>
-            <a href="/inbox?scope=all&amp;task_id={{.TaskID}}">Вся лента задачи</a>
-          </div>
         </section>
 
+        {{if .TaskContextItems}}
+        <details class="tg-ann-box" style="margin-bottom:16px">
+          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Контекст задачи (L0/L1 · {{len .TaskContextItems}})</summary>
+          <ul class="tg-sources" style="margin-top:10px">
+            {{range .TaskContextItems}}
+            <li class="tg-source">
+              <div>
+                {{if .URLPath}}<a href="{{.URLPath}}"><strong>{{.Title}}</strong></a>{{else}}<strong>{{.Title}}</strong>{{end}}
+                {{if .AbstractL0}}<div style="font-size:13px;color:var(--text-muted);margin-top:3px">{{.AbstractL0}}</div>{{end}}
+                {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
+              </div>
+              <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
+            </li>
+            {{end}}
+          </ul>
+        </details>
+        {{end}}
+
         {{if .ReviewPath}}
-        <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования /r</strong></a>. Сообщения в треде не меняют статус согласования.</div>
+        <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования</strong></a>. Сообщения в треде не меняют статус согласования.</div>
         {{end}}
 
         {{if .Handoffs}}
@@ -183,7 +195,8 @@
                 <a href="#msg-{{.ID}}" style="color:var(--muted)" title="Постоянная ссылка">{{.CreatedAt}}</a>
                 {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
                 {{if and $.CanReply (ne .AuthorKind "system")}}
-                <button type="button" class="tg-quote-btn" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}">Цитировать</button>
+                <button type="button" class="tg-reply-btn" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
+                <button type="button" class="tg-quote-btn" data-reply-action="quote" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Цитировать</button>
                 {{end}}
               </div>
             </div>
@@ -196,7 +209,7 @@
         {{if .CanReply}}
         <section class="tg-section" id="reply-box">
           <h2 class="tg-section-title">Написать в тред задачи</h2>
-          <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply">
+          <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
             <div id="reply-parent-banner" class="tg-reply-ctx" style="display:none">
@@ -227,73 +240,6 @@
               <button class="tg-btn" type="submit">Отправить</button>
             </div>
           </form>
-          <script>
-          (function () {
-            var currentActor = {{.CurrentActorID}};
-            var recipientEl = document.getElementById('reply-recipient');
-            var kindEl = document.getElementById('reply-kind');
-            var hintEl = document.getElementById('reply-delivery-hint');
-            function updateHint() {
-              if (!kindEl || !hintEl) return;
-              var targetLabel = recipientEl && recipientEl.value
-                ? recipientEl.options[recipientEl.selectedIndex].text
-                : 'участникам задачи';
-              if (kindEl.value === 'question') {
-                hintEl.textContent = 'Сохранится в треде задачи и отправит уведомление ' + targetLabel + ' (включая агентскую сессию через control-plane).';
-              } else {
-                hintEl.textContent = 'Сохранится в истории треда задачи без push-уведомления.';
-              }
-            }
-            if (recipientEl) recipientEl.addEventListener('change', updateHint);
-            if (kindEl) kindEl.addEventListener('change', updateHint);
-            updateHint();
-
-            var clearParentBtn = document.getElementById('reply-parent-clear');
-            if (clearParentBtn) {
-              clearParentBtn.addEventListener('click', function () {
-                var parentInput = document.getElementById('reply-parent-id');
-                var banner = document.getElementById('reply-parent-banner');
-                if (parentInput) parentInput.value = '';
-                if (banner) banner.style.display = 'none';
-              });
-            }
-
-            document.querySelectorAll('.tg-quote-btn[data-parent]').forEach(function (btn) {
-              btn.addEventListener('click', function () {
-                var parentInput = document.getElementById('reply-parent-id');
-                var banner = document.getElementById('reply-parent-banner');
-                var bannerText = document.getElementById('reply-parent-text');
-                var body = document.getElementById('reply-body');
-                var authorID = btn.getAttribute('data-author') || '';
-                var authorName = btn.getAttribute('data-author-name') || authorID;
-                parentInput.value = btn.getAttribute('data-parent') || '';
-                if (recipientEl) {
-                  var hasOption = false;
-                  if (authorID && authorID !== currentActor) {
-                    for (var i = 0; i < recipientEl.options.length; i++) {
-                      if (recipientEl.options[i].value === authorID) {
-                        hasOption = true;
-                        break;
-                      }
-                    }
-                  }
-                  recipientEl.value = hasOption ? authorID : '';
-                  updateHint();
-                }
-                if (bannerText) {
-                  bannerText.textContent = 'Ответ на сообщение от ' + authorName + ' (#' + (parentInput.value || '').slice(0, 8) + ')';
-                }
-                if (banner) banner.style.display = 'flex';
-                var q = btn.getAttribute('data-quote') || '';
-                if (q && body.value.indexOf(q) === -1) {
-                  body.value = q + body.value;
-                }
-                body.focus();
-                document.getElementById('reply-box').scrollIntoView({ behavior: 'smooth' });
-              });
-            });
-          })();
-          </script>
         </section>
         {{end}}
       </div>
@@ -305,29 +251,22 @@
             {{if .TaskLabel}}<div class="tg-kv-row"><dt>Ключ</dt><dd><code>{{.TaskLabel}}</code></dd></div>{{end}}
             {{if .TaskStatusLabel}}<div class="tg-kv-row"><dt>Статус</dt><dd>{{.TaskStatusLabel}}</dd></div>{{end}}
             {{if .LatestVersion}}<div class="tg-kv-row"><dt>Версия</dt><dd><code>{{.LatestVersion}}</code></dd></div>{{end}}
+            {{if .AudienceLabel}}<div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>{{end}}
             {{if .TaskCreatedByName}}<div class="tg-kv-row"><dt>Автор</dt><dd>{{.TaskCreatedByName}}</dd></div>{{end}}
             {{if .TaskAssigneeName}}<div class="tg-kv-row"><dt>Исполнитель</dt><dd>{{.TaskAssigneeName}}</dd></div>{{end}}
             <div class="tg-kv-row"><dt>Документов</dt><dd>{{len .TaskPages}}</dd></div>
             <div class="tg-kv-row"><dt>Сообщений</dt><dd>{{len .Messages}}</dd></div>
           </dl>
           <div class="tg-aside-actions">
-            {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование /r</span><span>&rarr;</span></a>{{end}}
+            {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+            <a class="tg-aside-link" href="#task-messages"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
             {{if .CanReply}}<a class="tg-aside-link" href="#reply-box"><span>Написать в тред</span><span>&darr;</span></a>{{end}}
             {{if .TaskPages}}<a class="tg-aside-link" href="#task-docs"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
             <a class="tg-aside-link" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
           </div>
         </section>
 
-        {{if .TOC}}
-        <nav class="tg-aside-card" aria-label="Оглавление">
-          <h2 class="tg-aside-title">Оглавление</h2>
-          <ul class="tg-toc">
-            {{range .TOC}}
-            <li class="tg-toc-l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
-            {{end}}
-          </ul>
-        </nav>
-        {{end}}
+        {{tocDesktop .TOC}}
       </aside>
     </div>
   </main>

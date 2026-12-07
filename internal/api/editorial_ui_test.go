@@ -2,6 +2,12 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -351,7 +357,7 @@ func TestEditorialUIProgressiveEnhancementSSEAndNoJSForms(t *testing.T) {
 			`data-stream-cursor="`,
 			`<dialog id="tg-cmdk"`,
 			`id="tg-sse-toast"`,
-			`"Recovery-Version": "recovery.v1"`,
+			`<script src="` + uiAssets.uiEnhance.path + `"></script>`,
 		} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("GET %s missing %q", path, want)
@@ -360,6 +366,10 @@ func TestEditorialUIProgressiveEnhancementSSEAndNoJSForms(t *testing.T) {
 		if strings.Contains(html, "dev1-tok") {
 			t.Fatalf("GET %s leaked bearer token into HTML", path)
 		}
+	}
+	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
+	if jsCode != http.StatusOK || !strings.Contains(jsBody, `"Recovery-Version": "recovery.v1"`) {
+		t.Fatalf("GET %s missing Recovery-Version header logic (code=%d)", uiAssets.uiEnhance.path, jsCode)
 	}
 
 	// Проверяем no-JS стандартные формы на /inbox и открытой /p/{id}.
@@ -742,11 +752,15 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 	for _, want := range []string{
 		`class="tg-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
 		`data-copy-code`,
-		`border: 1px dashed`,
+		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 	} {
 		if !strings.Contains(htmlSpec, want) {
 			t.Fatalf("GET /s/copy-demo missing %q", want)
 		}
+	}
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, `border: 1px dashed`) {
+		t.Fatalf("GET %s missing dashed copyable CSS rule (code=%d)", uiAssets.styles.path, cssCode)
 	}
 	if strings.Contains(htmlSpec, "Копировать SHA") {
 		t.Fatalf("GET /s/copy-demo should not contain standalone Копировать SHA button")
@@ -817,14 +831,20 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 		`class="tg-aside-link" data-copy-url="/p/` + page.ID + `"`,
 		`<span data-copy-label>Скопировать ссылку</span>`,
 		`class="tg-copyable" data-copy-text="` + page.ContentSHA256 + `"`,
-		`[data-copy-url]`,
-		`[data-copy-label]`,
-		`button.tg-aside-link`,
-		`.tg-aside-link.is-copied`,
+		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
+		`<script src="` + uiAssets.uiEnhance.path + `"></script>`,
 	} {
 		if !strings.Contains(htmlPage, want) {
 			t.Fatalf("GET /p/%s missing %q", page.ID, want)
 		}
+	}
+	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
+	if jsCode != http.StatusOK || !strings.Contains(jsBody, `[data-copy-url]`) || !strings.Contains(jsBody, `[data-copy-label]`) {
+		t.Fatalf("GET %s missing copy-url JS handlers (code=%d)", uiAssets.uiEnhance.path, jsCode)
+	}
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, `button.tg-aside-link`) || !strings.Contains(cssBody, `.tg-aside-link.is-copied`) {
+		t.Fatalf("GET %s missing copy-link CSS rules (code=%d)", uiAssets.styles.path, cssCode)
 	}
 
 	// 2. /s/{slug}: кнопка копирования ссылки доступна и для admin (с формой утверждения), и для viewer (без права утверждения).
@@ -838,7 +858,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 		`<span data-copy-label>Скопировать ссылку</span>`,
 		`class="tg-copyable" data-copy-text="copy-link-spec"`,
 		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
-		`Утвердить спецификацию (/p)`,
+		`Открыть согласование`,
 	} {
 		if !strings.Contains(htmlSpecAdmin, want) {
 			t.Fatalf("GET /s/copy-link-spec (admin) missing %q", want)
@@ -860,7 +880,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 			t.Fatalf("GET /s/copy-link-spec (viewer) missing %q", want)
 		}
 	}
-	if strings.Contains(htmlSpecViewer, "Утвердить спецификацию (/p)") {
+	if strings.Contains(htmlSpecViewer, "Открыть согласование") {
 		t.Fatalf("GET /s/copy-link-spec (viewer) should not show approval form")
 	}
 
@@ -894,6 +914,1305 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 	}
 	if !strings.Contains(htmlSpecial, `data-copy-url="`+escapedPath+`"`) {
 		t.Fatalf("GET %s missing path-escaped data-copy-url=%q", escapedPath, escapedPath)
+	}
+}
+
+func extractHTMLChunk(t *testing.T, html, startMarker, endMarker string) string {
+	t.Helper()
+	start := strings.Index(html, startMarker)
+	if start < 0 {
+		t.Fatalf("marker %q not found in HTML", startMarker)
+	}
+	rest := html[start:]
+	end := strings.Index(rest, endMarker)
+	if end < 0 {
+		t.Fatalf("end marker %q not found after %q", endMarker, startMarker)
+	}
+	return rest[:end+len(endMarker)]
+}
+
+func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "dev-1",
+		Name:      "Dev Agent",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("dev1-tok"),
+		Active:    true,
+	})
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "admin-1",
+		Name:      "Lead Reviewer",
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken("admin-tok"),
+		Active:    true,
+	})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Kicker Dedup Task",
+		TicketKey:       "SDD-201",
+		CreatedBy:       "dev-1",
+		AssigneeActorID: "dev-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-1",
+		Expected: 0,
+		Action:   "draft",
+		Spec: &store.WorkflowVersion{
+			Requirements: map[string]string{"R1": "Первое требование"},
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "req-1",
+		Expected: wf.Revision,
+		Action:   "request",
+		Decision: &store.WorkflowDecision{
+			Key:      "req-1",
+			Reviewer: "admin-1",
+			Action:   "approve",
+			Version:  wf.Draft,
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	body, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.HashBytes([]byte(body))
+
+	page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-1",
+		CreatedByKind:    "agent",
+		CreatedByAgent:   "agy",
+		RecipientActorID: "admin-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		RequirementRef:   "R1",
+		VersionRef:       "v2",
+		Title:            "L2 Gate Question",
+		BodyMarkdown:     "Need review.",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	createEditorialSpec(t, ctx, repo, "kicker-spec", "Kicker Spec", "## Section\nBody.")
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+
+	// 1. /p/{id}: компактный .tg-kicker и полные метаданные в .tg-aside.
+	code, hdr, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /p/%s bad response code=%d csp=%q cc=%q", page.ID, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+	}
+	pageKicker := extractHTMLChunk(t, htmlPage, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Почта`, `Ожидает решения`, `L2`} {
+		if !strings.Contains(pageKicker, want) {
+			t.Fatalf("/p kicker missing %q: %s", want, pageKicker)
+		}
+	}
+	for _, forbid := range []string{"SDD-201", "R1", "Автор:", "Кому:", "Тред задачи", "Формальное согласование (/r)"} {
+		if strings.Contains(pageKicker, forbid) {
+			t.Fatalf("/p kicker must not duplicate %q: %s", forbid, pageKicker)
+		}
+	}
+	pageAside := extractHTMLChunk(t, htmlPage, `<aside class="tg-aside"`, `</aside>`)
+	for _, want := range []string{"SDD-201", "R1", "<dt>Автор</dt>", "Dev Agent", "Агент · agy", "<dt>Кому</dt>", "Lead Reviewer", "<dt>Создано</dt>", "<dt>Доступ</dt>", "Тред задачи", "Согласование"} {
+		if !strings.Contains(pageAside, want) {
+			t.Fatalf("/p aside missing %q", want)
+		}
+	}
+
+	// 2. /t/{id}: компактный .tg-kicker и Версия + Доступ в .tg-aside.
+	code, hdr, htmlThread := editorialGetHTML(t, ts, "/t/"+task.ID, adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /t/%s bad response code=%d", task.ID, code)
+	}
+	threadKicker := extractHTMLChunk(t, htmlThread, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Все задачи`, `SDD-201`} {
+		if !strings.Contains(threadKicker, want) {
+			t.Fatalf("/t kicker missing %q: %s", want, threadKicker)
+		}
+	}
+	for _, forbid := range []string{"Версия:", "Видно команде"} {
+		if strings.Contains(threadKicker, forbid) {
+			t.Fatalf("/t kicker must not duplicate %q: %s", forbid, threadKicker)
+		}
+	}
+	threadAside := extractHTMLChunk(t, htmlThread, `<aside class="tg-aside"`, `</aside>`)
+	for _, want := range []string{"<dt>Версия</dt>", "<dt>Доступ</dt>", "Видно команде"} {
+		if !strings.Contains(threadAside, want) {
+			t.Fatalf("/t aside missing %q", want)
+		}
+	}
+
+	// 3. /r/{id}: компактный .tg-kicker без Ревизия и Принимающий; оба поля в .tg-aside.
+	code, hdr, htmlReview := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /r/%s bad response code=%d", task.ID, code)
+	}
+	reviewKicker := extractHTMLChunk(t, htmlReview, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Почта`, `Согласование`} {
+		if !strings.Contains(reviewKicker, want) {
+			t.Fatalf("/r kicker missing %q: %s", want, reviewKicker)
+		}
+	}
+	for _, forbid := range []string{"Ревизия", "Принимающий:"} {
+		if strings.Contains(reviewKicker, forbid) {
+			t.Fatalf("/r kicker must not duplicate %q: %s", forbid, reviewKicker)
+		}
+	}
+	reviewAside := extractHTMLChunk(t, htmlReview, `<aside class="tg-aside"`, `</aside>`)
+	for _, want := range []string{"<dt>Ревизия</dt>", "<dt>Принимающий</dt>", "Lead Reviewer"} {
+		if !strings.Contains(reviewAside, want) {
+			t.Fatalf("/r aside missing %q", want)
+		}
+	}
+
+	// 4. /s/{slug}: компактный .tg-kicker без rev; Ревизия сохранена в .tg-aside.
+	code, hdr, htmlSpec := editorialGetHTML(t, ts, "/s/kicker-spec", adminCookies)
+	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("GET /s/kicker-spec bad response code=%d", code)
+	}
+	specKicker := extractHTMLChunk(t, htmlSpec, `<div class="tg-kicker">`, `</div>`)
+	for _, want := range []string{`&larr; Все спецификации`} {
+		if !strings.Contains(specKicker, want) {
+			t.Fatalf("/s kicker missing %q: %s", want, specKicker)
+		}
+	}
+	if strings.Contains(specKicker, "rev ") {
+		t.Fatalf("/s kicker must not duplicate rev: %s", specKicker)
+	}
+	specAside := extractHTMLChunk(t, htmlSpec, `<aside class="tg-aside"`, `</aside>`)
+	if !strings.Contains(specAside, "<dt>Ревизия</dt><dd>rev ") {
+		t.Fatalf("/s aside missing revision row")
+	}
+}
+
+func TestEditorialMobileTOCAndScrollspy(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	createEditorialSpec(t, ctx, repo, "mobile-toc-spec", "Mobile TOC Spec", "# Overview\n\n## Architecture\nBody.\n\n### Auth Flow\nDetails.")
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:       "Mobile TOC Task",
+		TicketKey:   "SDD-202",
+		Description: "## Scope\nDetails.\n\n### Risks\nNotes.",
+		CreatedBy:   "admin-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "admin-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Mobile TOC Action Page",
+		BodyMarkdown: "## Context\nText.\n\n### Decision\nPick one.",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Option A"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	for _, tc := range []struct {
+		path    string
+		wantH2  string
+		wantH3  string
+		noTitle string
+	}{
+		{path: "/s/mobile-toc-spec", wantH2: "Architecture", wantH3: "Auth Flow", noTitle: "Overview"},
+		{path: "/p/" + page.ID, wantH2: "Context", wantH3: "Decision"},
+		{path: "/t/" + task.ID, wantH2: "Scope", wantH3: "Risks"},
+	} {
+		code, _, html := editorialGetHTML(t, ts, tc.path, adminCookies)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", tc.path, code)
+		}
+		mobileTOC := extractHTMLChunk(t, html, `<details class="tg-toc-mobile">`, `</details>`)
+		if strings.Contains(mobileTOC, `<details class="tg-toc-mobile" open`) {
+			t.Fatalf("GET %s mobile TOC must be collapsed by default", tc.path)
+		}
+		for _, want := range []string{`Оглавление (2)`, `class="tg-toc-mobile-list"`, tc.wantH2, tc.wantH3} {
+			if !strings.Contains(mobileTOC, want) {
+				t.Fatalf("GET %s mobile TOC missing %q", tc.path, want)
+			}
+		}
+		desktopTOC := extractHTMLChunk(t, html, `<nav class="tg-aside-card tg-toc-desktop" aria-label="Оглавление">`, `</nav>`)
+		for _, want := range []string{`class="tg-toc"`, tc.wantH2, tc.wantH3} {
+			if !strings.Contains(desktopTOC, want) {
+				t.Fatalf("GET %s desktop TOC missing %q", tc.path, want)
+			}
+		}
+		if tc.noTitle != "" {
+			if strings.Contains(mobileTOC, tc.noTitle) || strings.Contains(desktopTOC, tc.noTitle) {
+				t.Fatalf("GET %s TOC must exclude h1 %q", tc.path, tc.noTitle)
+			}
+		}
+	}
+
+	for _, wantJS := range []string{"initTocScrollspy", "IntersectionObserver", "is-active", "aria-current", "location", "htmx:afterSwap", "htmx:historyRestore", "details.tg-toc-mobile"} {
+		if !strings.Contains(uiEnhanceJS, wantJS) {
+			t.Fatalf("ui_enhance.js missing scrollspy logic %q", wantJS)
+		}
+	}
+	for _, wantCSS := range []string{".tg-toc-mobile", ".tg-toc-desktop", "@media (max-width: 1039px)", ".tg-toc a.is-active"} {
+		if !strings.Contains(telegraphBaseCSS, wantCSS) {
+			t.Fatalf("styles.css missing TOC style %q", wantCSS)
+		}
+	}
+}
+
+func extractAttrValue(t *testing.T, html, attrPrefix string) string {
+	t.Helper()
+	idx := strings.Index(html, attrPrefix)
+	if idx < 0 {
+		t.Fatalf("attribute %q not found in HTML", attrPrefix)
+	}
+	rest := html[idx+len(attrPrefix):]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		t.Fatalf("unterminated attribute %q in HTML", attrPrefix)
+	}
+	return rest[:end]
+}
+
+func TestUIVersionedStaticAssetsCachingETag304And404(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// 1. Unauthenticated request renders login.html with versioned stylesheet, strict CSP, no-store, no inline CSS, and no data-logout.
+	codeLogin, hdrLogin, htmlLogin := editorialGetHTML(t, ts, "/inbox", nil)
+	if codeLogin != http.StatusOK {
+		t.Fatalf("unauth GET /inbox status=%d, want 200", codeLogin)
+	}
+	if hdrLogin.Get("Content-Security-Policy") != actionPageCSP || hdrLogin.Get("Cache-Control") != "no-store" {
+		t.Fatalf("login.html headers mismatch: csp=%q cc=%q", hdrLogin.Get("Content-Security-Policy"), hdrLogin.Get("Cache-Control"))
+	}
+	if !strings.Contains(htmlLogin, `id="login-form"`) {
+		t.Fatalf("unauth GET /inbox did not render login form")
+	}
+	wantCSSLink := `<link rel="stylesheet" href="` + uiAssets.styles.path + `">`
+	if !strings.Contains(htmlLogin, wantCSSLink) {
+		t.Fatalf("login.html missing versioned stylesheet link %q", wantCSSLink)
+	}
+	if strings.Contains(htmlLogin, ".tg-topbar-wrap {") || strings.Contains(htmlLogin, "data-logout") {
+		t.Fatalf("login.html must not inline styles.css or render data-logout")
+	}
+
+	// 2. Public GET/HEAD for all 3 versioned assets without sdd_session cookie + ETag / 304.
+	cases := []struct {
+		asset       staticAsset
+		wantCT      string
+		wantSnippet string
+	}{
+		{uiAssets.styles, "text/css; charset=utf-8", ".tg-topbar-wrap"},
+		{uiAssets.htmx, "application/javascript; charset=utf-8", "htmx"},
+		{uiAssets.uiEnhance, "application/javascript; charset=utf-8", `"Recovery-Version": "recovery.v1"`},
+	}
+	for _, tc := range cases {
+		code, hdr, body := editorialGetHTML(t, ts, tc.asset.path, nil)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d, want 200", tc.asset.path, code)
+		}
+		if hdr.Get("Content-Type") != tc.wantCT {
+			t.Fatalf("GET %s Content-Type=%q, want %q", tc.asset.path, hdr.Get("Content-Type"), tc.wantCT)
+		}
+		if hdr.Get("Cache-Control") != "public, max-age=31536000, immutable" {
+			t.Fatalf("GET %s Cache-Control=%q", tc.asset.path, hdr.Get("Cache-Control"))
+		}
+		if hdr.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("GET %s X-Content-Type-Options=%q", tc.asset.path, hdr.Get("X-Content-Type-Options"))
+		}
+		etag := hdr.Get("ETag")
+		if etag == "" || !strings.HasPrefix(etag, `"`) || !strings.HasSuffix(etag, `"`) {
+			t.Fatalf("GET %s expected strong quoted ETag, got %q", tc.asset.path, etag)
+		}
+		if !strings.Contains(body, tc.wantSnippet) {
+			t.Fatalf("GET %s body missing %q", tc.asset.path, tc.wantSnippet)
+		}
+
+		// HEAD returns 200 with empty body and matching headers.
+		headReq, err := http.NewRequest(http.MethodHead, ts.URL+tc.asset.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headResp, err := http.DefaultClient.Do(headReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headBody, _ := io.ReadAll(headResp.Body)
+		_ = headResp.Body.Close()
+		if headResp.StatusCode != http.StatusOK || len(headBody) != 0 || headResp.Header.Get("ETag") != etag {
+			t.Fatalf("HEAD %s status=%d bodyLen=%d etag=%q", tc.asset.path, headResp.StatusCode, len(headBody), headResp.Header.Get("ETag"))
+		}
+
+		// If-None-Match (strong and weak) -> 304 Not Modified.
+		for _, inm := range []string{etag, "W/" + etag} {
+			req304, err := http.NewRequest(http.MethodGet, ts.URL+tc.asset.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req304.Header.Set("If-None-Match", inm)
+			resp304, err := http.DefaultClient.Do(req304)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body304, _ := io.ReadAll(resp304.Body)
+			_ = resp304.Body.Close()
+			if resp304.StatusCode != http.StatusNotModified || len(body304) != 0 {
+				t.Fatalf("GET %s If-None-Match=%q status=%d bodyLen=%d, want 304 empty", tc.asset.path, inm, resp304.StatusCode, len(body304))
+			}
+			if resp304.Header.Get("ETag") != etag || resp304.Header.Get("Cache-Control") != "public, max-age=31536000, immutable" {
+				t.Fatalf("304 response missing ETag or Cache-Control headers")
+			}
+		}
+
+		// Multiple If-None-Match header lines (RFC 9110) where second header matches ETag -> 304 Not Modified.
+		reqMultiINM, err := http.NewRequest(http.MethodGet, ts.URL+tc.asset.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqMultiINM.Header.Add("If-None-Match", `"other-etag"`)
+		reqMultiINM.Header.Add("If-None-Match", etag)
+		respMultiINM, err := http.DefaultClient.Do(reqMultiINM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodyMultiINM, _ := io.ReadAll(respMultiINM.Body)
+		_ = respMultiINM.Body.Close()
+		if respMultiINM.StatusCode != http.StatusNotModified || len(bodyMultiINM) != 0 {
+			t.Fatalf("GET %s with multi If-None-Match headers status=%d bodyLen=%d, want 304 empty", tc.asset.path, respMultiINM.StatusCode, len(bodyMultiINM))
+		}
+	}
+
+	// 3. Unknown, mismatched hash, or traversal paths return 404.
+	for _, badPath := range []string{
+		"/assets/styles.invalid.css",
+		"/assets/unknown.js",
+		"/assets/styles.css",
+		"/assets/../styles.css",
+	} {
+		code, _, _ := editorialGetHTML(t, ts, badPath, nil)
+		if code != http.StatusNotFound {
+			t.Fatalf("GET %s status=%d, want 404", badPath, code)
+		}
+	}
+}
+
+func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev", Role: contracts.RoleMember, TokenHash: store.HashToken("dev-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Diff Review Task", TicketKey: "SDD-203", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// v1: R1 + R2, затем утверждаем v1.
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-v1",
+		Expected: 0,
+		Action:   "draft",
+		Spec: &store.WorkflowVersion{
+			Requirements: map[string]string{
+				"R1": "Старое требование R1",
+				"R2": "Удаляемое требование R2",
+			},
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "admin-1", store.WorkflowCommand{
+		Key:      "approve-v1",
+		Expected: wf.Revision,
+		Action:   "approve",
+		Version:  wf.Draft,
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// v2: R1 изменено, R2 удалено, R3 добавлено.
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-v2",
+		Expected: wf.Revision,
+		Action:   "draft",
+		Spec: &store.WorkflowVersion{
+			Requirements: map[string]string{
+				"R1": "Новое требование R1",
+				"R3": "Добавленное требование R3",
+			},
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "req-v2",
+		Expected: wf.Revision,
+		Action:   "request",
+		Decision: &store.WorkflowDecision{Key: "req-v2", Reviewer: "admin-1", Action: "approve", Version: wf.Draft},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	bodyV2, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapV2 := store.HashBytes([]byte(bodyV2))
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{
+		Repo:                 repo,
+		Scanner:              scanner,
+		WorkflowReviewerKeys: map[string]string{"admin-1": pubB64},
+	})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	code, _, html := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapV2, adminCookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /r/%s status=%d", task.ID, code)
+	}
+
+	// Проверяем копируемый ключ браузера без innerHTML в скрипте согласования.
+	reviewScript := extractHTMLChunk(t, html, `const expectedPub =`, `</script>`)
+	for _, want := range []string{
+		`id="browser-key-row"`,
+		`id="browser-key-copy" class="tg-copyable"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GET /r missing key copy markup %q", want)
+		}
+	}
+	for _, want := range []string{
+		`createElement("button")`,
+		`copyBtn.className = "tg-copyable"`,
+		`setAttribute("data-copy-text", pub)`,
+		`sdd-reviewer-keys`,
+	} {
+		if !strings.Contains(reviewScript, want) {
+			t.Fatalf("GET /r review script missing %q", want)
+		}
+	}
+	if strings.Contains(reviewScript, "innerHTML") {
+		t.Fatalf("GET /r review script must not use innerHTML")
+	}
+
+	// Проверяем структурированный diff требований вместо плоского "Ранее:".
+	for _, want := range []string{
+		`tg-req-changed`,
+		`tg-req-removed`,
+		`tg-req-added`,
+		`class="tg-req-diff"`,
+		`class="tg-req-diff-prev"`,
+		`>Было</span>`,
+		`Старое требование R1`,
+		`class="tg-req-diff-curr"`,
+		`>Стало</span>`,
+		`Новое требование R1`,
+		`Удаляемое требование R2`,
+		`Добавленное требование R3`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("GET /r missing diff markup %q", want)
+		}
+	}
+	if strings.Contains(html, "Ранее:") {
+		t.Fatalf("GET /r must not render legacy flat 'Ранее:' line")
+	}
+	for _, wantCSS := range []string{".tg-req-diff", ".tg-req-diff-prev", ".tg-req-diff-curr", ".tg-req-added", ".tg-req-removed", ".tg-req-changed"} {
+		if !strings.Contains(telegraphBaseCSS, wantCSS) {
+			t.Fatalf("styles.css missing requirement diff style %q", wantCSS)
+		}
+	}
+}
+
+func TestEditorialThreadComposerDraftAndNoInlineScript(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Composer Draft Task", TicketKey: "SDD-204", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	devCookie, devCSRF := loginCookieSession(t, ts.URL, "dev1-tok")
+	code, _, html := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{devCookie})
+	if code != http.StatusOK {
+		t.Fatalf("GET /t/%s status=%d", task.ID, code)
+	}
+
+	replyBox := extractHTMLChunk(t, html, `<section class="tg-section" id="reply-box">`, `</section>`)
+	if strings.Contains(strings.ToLower(replyBox), "<script") {
+		t.Fatalf("#reply-box must not contain inline <script>")
+	}
+	for _, want := range []string{
+		`data-thread-composer`,
+		`data-task-id="` + task.ID + `"`,
+		`data-current-actor="dev-1"`,
+	} {
+		if !strings.Contains(replyBox, want) {
+			t.Fatalf("#reply-box missing %q", want)
+		}
+	}
+
+	for _, wantJS := range []string{
+		"initThreadComposer",
+		"sdd_thread_draft_v1:",
+		"sessionStorage",
+		".tg-quote-btn[data-parent]",
+		"#reply-delivery-hint",
+		"htmx:afterSwap",
+		"htmx:historyRestore",
+	} {
+		if !strings.Contains(uiEnhanceJS, wantJS) {
+			t.Fatalf("ui_enhance.js missing composer logic %q", wantJS)
+		}
+	}
+	for _, forbidJS := range []string{"_csrf", "sdd_session"} {
+		if strings.Contains(uiEnhanceJS, forbidJS) {
+			t.Fatalf("ui_enhance.js must not reference %q", forbidJS)
+		}
+	}
+
+	// Проверяем no-JS отправку POST /t/{id}/reply -> 303 See Other.
+	form := url.Values{
+		"_csrf":         {devCSRF},
+		"body_markdown": {"Ответ без JavaScript"},
+		"kind":          {"reply"},
+	}
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(devCookie)
+	noRedirectClient := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := noRedirectClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /t/%s/reply status=%d want 303", task.ID, resp.StatusCode)
+	}
+	_, _, updatedHTML := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{devCookie})
+	if !strings.Contains(updatedHTML, "Ответ без JavaScript") {
+		t.Fatalf("reply posted without JS did not appear in thread")
+	}
+}
+
+func TestEditorialMultipleReviewAnnotations(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{
+		Repo:                 repo,
+		Scanner:              scanner,
+		WorkflowReviewerKeys: map[string]string{"admin-1": pubB64},
+	})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Multi Annotations Task", TicketKey: "SDD-205", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageSingle, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Multi-Annotation Single Page",
+		BodyMarkdown: "Review both files.",
+		Mode:         store.ActionPageModeSingle,
+		AllowComment: true,
+		Options:      []store.ActionPageOption{{ID: "changes", Label: "Нужны правки"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageConfirm, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Single-Row No-JS Confirm Page",
+		BodyMarkdown: "Confirm with one note.",
+		Mode:         store.ActionPageModeConfirm,
+		AllowComment: true,
+		Options:      []store.ActionPageOption{{ID: "ok", Label: "Ок"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
+	noRedirectClient := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	// 1. /p/{id}: разметка data-ann-rows / .tg-ann-row / data-ann-add / data-ann-remove.
+	code, _, htmlSingle := editorialGetHTML(t, ts, "/p/"+pageSingle.ID, []*http.Cookie{adminCookie})
+	if code != http.StatusOK {
+		t.Fatalf("GET /p/%s status=%d", pageSingle.ID, code)
+	}
+	for _, want := range []string{`data-ann-rows`, `data-ann-max="50"`, `class="tg-ann-row"`, `data-ann-add`, `data-ann-remove`, `name="annotation_file_path"`, `name="annotation_comment"`} {
+		if !strings.Contains(htmlSingle, want) {
+			t.Fatalf("GET /p/%s missing %q", pageSingle.ID, want)
+		}
+	}
+
+	// 2. Fail-closed: секрет в замечании блокируется.
+	secretForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageSingle.ContentSHA256},
+		"option_id":                  {"changes"},
+		"annotation_file_path":       {"internal/api/server.go"},
+		"annotation_line_range":      {"1-5"},
+		"annotation_requirement_ref": {"R1"},
+		"annotation_comment":         {"token ghp_1234567890abcdefghijklmnopqrstuvwx1234"},
+	}
+	reqSec, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageSingle.ID+"/respond", strings.NewReader(secretForm.Encode()))
+	reqSec.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSec.AddCookie(adminCookie)
+	respSec, err := noRedirectClient.Do(reqSec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respSec.Body.Close()
+	if respSec.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on secret in annotation, got %d", respSec.StatusCode)
+	}
+
+	// 3. Отправка двух структурированных замечаний на /p/{id}/respond.
+	multiForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageSingle.ContentSHA256},
+		"option_id":                  {"changes"},
+		"annotation_file_path":       {"internal/api/review_page.go", "internal/api/templates/thread.html"},
+		"annotation_line_range":      {"10-20", "45-60"},
+		"annotation_requirement_ref": {"R1", "R2"},
+		"annotation_comment":         {"Первое замечание к diff", "Второе замечание к композеру"},
+	}
+	reqMulti, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageSingle.ID+"/respond", strings.NewReader(multiForm.Encode()))
+	reqMulti.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqMulti.AddCookie(adminCookie)
+	respMulti, err := noRedirectClient.Do(reqMulti)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respMulti.Body.Close()
+	if respMulti.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /p/%s/respond status=%d want 303", pageSingle.ID, respMulti.StatusCode)
+	}
+	storedPage, err := repo.GetActionPage(ctx, pageSingle.ID)
+	if err != nil || storedPage.Response == nil || len(storedPage.Response.Annotations) != 2 {
+		t.Fatalf("expected 2 stored annotations on action page, got %+v err=%v", storedPage.Response, err)
+	}
+	_, _, receiptPageHTML := editorialGetHTML(t, ts, "/p/"+pageSingle.ID, []*http.Cookie{adminCookie})
+	_, _, threadHTML := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{adminCookie})
+	for _, want := range []string{"Первое замечание к diff", "Второе замечание к композеру"} {
+		if !strings.Contains(receiptPageHTML, want) {
+			t.Fatalf("/p receipt missing annotation %q", want)
+		}
+		if !strings.Contains(threadHTML, want) {
+			t.Fatalf("/t thread missing annotation %q", want)
+		}
+	}
+
+	// 4. Graceful degradation без JS: отправка одной базовой строки на confirm-странице.
+	singleRowForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageConfirm.ContentSHA256},
+		"option_id":                  {"ok"},
+		"annotation_file_path":       {"internal/api/page_templates.go"},
+		"annotation_line_range":      {"1-10"},
+		"annotation_requirement_ref": {"R3"},
+		"annotation_comment":         {"Базовое замечание без JS"},
+	}
+	reqOne, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageConfirm.ID+"/respond", strings.NewReader(singleRowForm.Encode()))
+	reqOne.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqOne.AddCookie(adminCookie)
+	respOne, err := noRedirectClient.Do(reqOne)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respOne.Body.Close()
+	if respOne.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /p/%s/respond status=%d want 303", pageConfirm.ID, respOne.StatusCode)
+	}
+
+	// 5. /r/{id}: разметка #ann-box + подпись v2 для массива из 2 замечаний.
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-ann",
+		Expected: 0,
+		Action:   "draft",
+		Spec:     &store.WorkflowVersion{Requirements: map[string]string{"R1": "Требование для замечаний"}},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "req-ann",
+		Expected: wf.Revision,
+		Action:   "request",
+		Decision: &store.WorkflowDecision{Key: "req-ann", Reviewer: "admin-1", Action: "approve", Version: wf.Draft},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	body, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.HashBytes([]byte(body))
+
+	codeR, _, htmlR := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
+	if codeR != http.StatusOK {
+		t.Fatalf("GET /r/%s status=%d", task.ID, codeR)
+	}
+	for _, want := range []string{
+		`id="ann-box"`,
+		`data-ann-rows`,
+		`class="tg-ann-row"`,
+		`data-ann-field="file_path"`,
+		`data-ann-field="line_range"`,
+		`data-ann-field="requirement_ref"`,
+		`data-ann-field="comment"`,
+		`data-ann-add`,
+		`data-ann-remove`,
+		`#ann-box .tg-ann-row`,
+		`sdd-harness/chat-confirmation/v2`,
+	} {
+		if !strings.Contains(htmlR, want) {
+			t.Fatalf("GET /r/%s missing %q", task.ID, want)
+		}
+	}
+
+	anns := []store.ReviewAnnotation{
+		{FilePath: "internal/api/review_page.go", LineRange: "20-30", RequirementRef: "R1", Comment: "Замечание 1 при подписи v2"},
+		{FilePath: "internal/api/templates/review_page.html", LineRange: "50-65", RequirementRef: "R1", Comment: "Замечание 2 при подписи v2"},
+	}
+	annJSON, err := json.Marshal(anns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	annSum := sha256.Sum256(annJSON)
+	annSHA := hex.EncodeToString(annSum[:])
+	signText := strings.Join([]string{"sdd-harness/chat-confirmation/v2", task.ID, snapshot, annSHA}, "\n")
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(signText)))
+
+	confirmPayload, err := json.Marshal(map[string]any{
+		"snapshot":    snapshot,
+		"signature":   sig,
+		"annotations": anns,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqConf, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/tasks/"+task.ID+"/workflow/decision/confirm", strings.NewReader(string(confirmPayload)))
+	reqConf.Header.Set("Content-Type", "application/json")
+	reqConf.Header.Set("X-CSRF-Token", adminCSRF)
+	reqConf.AddCookie(adminCookie)
+	respConf, err := http.DefaultClient.Do(reqConf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawConf, _ := io.ReadAll(respConf.Body)
+	respConf.Body.Close()
+	if respConf.StatusCode != http.StatusOK {
+		t.Fatalf("confirm with 2 annotations failed status=%d body=%s", respConf.StatusCode, string(rawConf))
+	}
+
+	_, _, closedReviewHTML := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
+	for _, want := range []string{"Замечание 1 при подписи v2", "Замечание 2 при подписи v2"} {
+		if !strings.Contains(closedReviewHTML, want) {
+			t.Fatalf("closed /r receipt missing %q", want)
+		}
+	}
+}
+
+func TestUISSEContinuousSoftRefreshHTMXBarAndMobileNav(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "SSE Soft Refresh Page",
+		BodyMarkdown: "Body content",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	devCookies := editorialLoginCookie(t, ts, "dev1-tok")
+
+	pages := []struct {
+		path      string
+		extraWant string
+	}{
+		{"/inbox", `id="inbox-list-wrap"`},
+		{"/events", `id="events-list-wrap"`},
+		{"/tasks", `id="tasks-list-wrap"`},
+		{"/proposals", `id="proposals-list-wrap"`},
+		{"/p/" + page.ID, `data-stream-epoch="`},
+	}
+
+	for _, p := range pages {
+		code, hdr, html := editorialGetHTML(t, ts, p.path, devCookies)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d, want 200", p.path, code)
+		}
+		if hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+			t.Fatalf("GET %s headers mismatch: csp=%q cc=%q", p.path, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+		}
+		for _, want := range []string{
+			`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
+			`<script src="` + uiAssets.htmx.path + `"></script>`,
+			`<script src="` + uiAssets.uiEnhance.path + `"></script>`,
+			`htmx.config.allowEval=false`,
+			`data-stream-epoch="`,
+			`data-stream-cursor="`,
+			`id="tg-htmx-bar"`,
+			`<dialog id="tg-cmdk"`,
+			`id="tg-sse-toast"`,
+			`id="tg-nav-inbox"`,
+			`id="tg-nav-proposals"`,
+			p.extraWant,
+		} {
+			if !strings.Contains(html, want) {
+				t.Fatalf("GET %s missing %q", p.path, want)
+			}
+		}
+		if strings.Contains(html, ".tg-topbar-wrap {") || strings.Contains(html, `"Recovery-Version": "recovery.v1"`) {
+			t.Fatalf("GET %s must not inline styles.css or ui_enhance.js", p.path)
+		}
+	}
+
+	// Verify ui_enhance.js contract: continuous SSE, soft refresh via htmx.ajax, active-input guard, HTMX bar, logout, no token storage.
+	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
+	if jsCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.uiEnhance.path, jsCode)
+	}
+	for _, want := range []string{
+		`"Recovery-Version": "recovery.v1"`,
+		`htmx.ajax`,
+		`#inbox-list-wrap`,
+		`#events-list-wrap`,
+		`#tasks-list-wrap`,
+		`#proposals-list-wrap`,
+		`tg-nav-inbox`,
+		`tg-nav-proposals`,
+		`tg-htmx-bar`,
+		`is-loading`,
+		`htmx:beforeRequest`,
+		`htmx:afterRequest`,
+		`pendingSoftToastInfo`,
+		`onDeferred(deferredInfo)`,
+		`).finally(() => {`,
+		`isEditable(active)`,
+		`dialog[open]`,
+		`:popover-open`,
+		`[data-logout]`,
+		`/api/v1/auth/session`,
+		`X-CSRF-Token`,
+	} {
+		if !strings.Contains(jsBody, want) {
+			t.Fatalf("ui_enhance.js missing %q", want)
+		}
+	}
+	if strings.Contains(jsBody, "htmx:responseError") {
+		t.Fatalf("ui_enhance.js must not double-decrement htmxInFlight on htmx:responseError")
+	}
+	if strings.Contains(jsBody, "notified = true") {
+		t.Fatalf("ui_enhance.js must not stop SSE stream after first event")
+	}
+	if strings.Contains(jsBody, "sdd_session") || strings.Contains(jsBody, "_csrf") {
+		t.Fatalf("ui_enhance.js must not store session or CSRF tokens")
+	}
+
+	// Verify styles.css contract: HTMX progress bar, reduced motion, mobile <640px horizontal scroll and hidden .tg-kbd, no external URLs.
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
+	}
+	for _, want := range []string{
+		`.tg-htmx-bar`,
+		`.tg-htmx-bar.is-loading`,
+		`prefers-reduced-motion: reduce`,
+		`.tg-popover-logout`,
+		`@media (max-width: 640px)`,
+		`overflow-x: auto;`,
+		`flex-wrap: nowrap;`,
+		`.tg-topnav-right .tg-kbd { display: none; }`,
+	} {
+		if !strings.Contains(cssBody, want) {
+			t.Fatalf("styles.css missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"http://", "https://", "data:image/"} {
+		if strings.Contains(cssBody, forbidden) {
+			t.Fatalf("styles.css must not contain external or image URL %q", forbidden)
+		}
+	}
+}
+
+func TestUIPopoverLogoutForMemberAndViewerAndNoFormOnAnsweredPage(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "viewer-1", Name: "Viewer 1", Role: contracts.RoleViewer, TokenHash: store.HashToken("viewer1-tok"), Active: true})
+
+	page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Answered Page Logout Invariant",
+		BodyMarkdown: "Decided",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.RecordActionPageResponseTx(ctx, page.ID, page.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "dev-1",
+		ActorName:   "Dev 1",
+		SelectedIDs: []string{"A"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	for _, tc := range []struct {
+		name  string
+		token string
+	}{
+		{"member", "dev1-tok"},
+		{"viewer", "viewer1-tok"},
+	} {
+		cookies := editorialLoginCookie(t, ts, tc.token)
+
+		// 1. /inbox has data-logout + data-csrf-token inside #tg-prefs-popover.
+		codeInbox, _, htmlInbox := editorialGetHTML(t, ts, "/inbox", cookies)
+		if codeInbox != http.StatusOK {
+			t.Fatalf("%s GET /inbox status=%d", tc.name, codeInbox)
+		}
+		if !strings.Contains(htmlInbox, `data-logout data-csrf-token="`) {
+			t.Fatalf("%s GET /inbox missing logout button in #tg-prefs-popover", tc.name)
+		}
+
+		// 2. Answered /p/{id} has data-logout but MUST NOT contain any <form> element.
+		codePage, _, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, cookies)
+		if codePage != http.StatusOK {
+			t.Fatalf("%s GET /p/%s status=%d", tc.name, page.ID, codePage)
+		}
+		if !strings.Contains(htmlPage, `data-logout data-csrf-token="`) {
+			t.Fatalf("%s answered /p/%s missing logout button", tc.name, page.ID)
+		}
+		if strings.Contains(htmlPage, "<form") {
+			t.Fatalf("%s answered /p/%s must not contain any <form> element", tc.name, page.ID)
+		}
+
+		csrf := extractAttrValue(t, htmlPage, `data-logout data-csrf-token="`)
+		if csrf == "" {
+			t.Fatalf("%s extracted empty csrf token", tc.name)
+		}
+
+		// 3. Invalid CSRF token on DELETE /api/v1/auth/session is rejected with 403.
+		badReq, err := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/auth/session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cookies {
+			badReq.AddCookie(c)
+		}
+		badReq.Header.Set("X-CSRF-Token", "wrong-csrf")
+		badResp, err := http.DefaultClient.Do(badReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = badResp.Body.Close()
+		if badResp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s DELETE /api/v1/auth/session with wrong CSRF status=%d, want 403", tc.name, badResp.StatusCode)
+		}
+
+		// 4. Valid CSRF token revokes the session for both member and viewer.
+		delReq, err := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/auth/session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cookies {
+			delReq.AddCookie(c)
+		}
+		delReq.Header.Set("X-CSRF-Token", csrf)
+		delResp, err := http.DefaultClient.Do(delReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = delResp.Body.Close()
+		if delResp.StatusCode != http.StatusOK {
+			t.Fatalf("%s DELETE /api/v1/auth/session status=%d, want 200", tc.name, delResp.StatusCode)
+		}
+
+		// 5. Subsequent GET /inbox with revoked cookie renders login.html without data-logout.
+		codeAfter, _, htmlAfter := editorialGetHTML(t, ts, "/inbox", cookies)
+		if codeAfter != http.StatusOK || !strings.Contains(htmlAfter, `id="login-form"`) || strings.Contains(htmlAfter, "data-logout") {
+			t.Fatalf("%s GET /inbox after logout did not render clean login.html (code=%d)", tc.name, codeAfter)
+		}
+	}
+}
+
+func TestEditorialSpecsMaintainersCompactMatrix(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Team Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Developer 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: mem, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	for _, slug := range []string{"action-pages", "tui-cli"} {
+		mat, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+			ExternalKey: "openspec/specs/" + slug + "/spec.md",
+			Zone:        contracts.ZoneConfirmed,
+			Title:       "Capability: " + slug,
+			BodyText:    "# Capability: " + slug + "\n\n### Requirement: R1\nBody.",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := mem.UpsertSpec(ctx, slug, "Capability: "+slug, mat.ID, mat.BlobSHA256); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := mem.UpsertCapabilityMaintainer(ctx, "action-pages", "dev-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+	memberCookies := editorialLoginCookie(t, ts, "dev-tok")
+
+	// 1. Администратор видит бейдж на карточке action-pages, матрицу обеих capabilities, предвыбранного dev-1 и datalist.
+	codeAdmin, _, htmlAdmin := editorialGetHTML(t, ts, "/specs", adminCookies)
+	if codeAdmin != http.StatusOK {
+		t.Fatalf("GET /specs (admin) status=%d", codeAdmin)
+	}
+	for _, want := range []string{
+		`Мейнтейнер: <strong>Developer 1</strong>`,
+		`class="tg-maint-table"`,
+		`<input type="hidden" name="capability" value="action-pages">`,
+		`<input type="hidden" name="capability" value="tui-cli">`,
+		`<option value="dev-1" selected>Developer 1 (dev-1)</option>`,
+		`action="/specs/maintainers/delete"`,
+		`list="maint-capabilities-list"`,
+		`<datalist id="maint-capabilities-list">`,
+	} {
+		if !strings.Contains(htmlAdmin, want) {
+			t.Fatalf("GET /specs (admin) missing %q", want)
+		}
+	}
+
+	// 2. Не-администратор видит текущих мейнтейнеров, но не видит форм изменения/удаления.
+	codeMember, _, htmlMember := editorialGetHTML(t, ts, "/specs", memberCookies)
+	if codeMember != http.StatusOK {
+		t.Fatalf("GET /specs (member) status=%d", codeMember)
+	}
+	if !strings.Contains(htmlMember, `Мейнтейнер: <strong>Developer 1</strong>`) || !strings.Contains(htmlMember, `class="tg-maint-table"`) {
+		t.Fatalf("GET /specs (member) missing read-only maintainer display")
+	}
+	for _, forbidden := range []string{`action="/specs/maintainers"`, `action="/specs/maintainers/delete"`} {
+		if strings.Contains(htmlMember, forbidden) {
+			t.Fatalf("GET /specs (member) leaked mutation form %q", forbidden)
+		}
+	}
+}
+
+func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Team Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: mem, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	mat, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/l0-demo/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/specs/l0-demo/spec.md",
+		Title:       "Capability: l0-demo",
+		BodyText:    "# Capability: l0-demo\n\n### Requirement: R1\nSystem SHALL render L0 and L1.",
+		AbstractL0:  "L0 summary for l0-demo spec",
+		OverviewL1:  "# l0-demo\n\n- Requirement: R1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, _, err := mem.UpsertSpec(ctx, "l0-demo", "Capability: l0-demo", mat.ID, mat.BlobSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := mem.CreateProposal(ctx, sp.ID, "admin-1", contracts.ProposalDecision, "ADR: L0 Caching", "Cache L0 in PostgreSQL.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = mem.ApproveProposal(ctx, pr.ID, pr.BlobSHA256, "admin-1", "")
+
+	task, err := mem.CreateTask(ctx, store.CreateTaskInput{
+		Title:      "Task with L0 Context",
+		CreatedBy:  "admin-1",
+		SpecID:     sp.ID,
+		PinnedURIs: []string{mat.VikingURI},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+
+	// 1. /s/l0-demo показывает сворачиваемый блок L0/L1 и секцию связанных решений.
+	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/s/l0-demo", adminCookies)
+	if codeSpec != http.StatusOK {
+		t.Fatalf("GET /s/l0-demo status=%d", codeSpec)
+	}
+	for _, want := range []string{
+		`Краткий обзор (L0/L1)`,
+		`L0 summary for l0-demo spec`,
+		`Связанные решения и источники`,
+		`ADR: L0 Caching`,
+	} {
+		if !strings.Contains(htmlSpec, want) {
+			t.Fatalf("GET /s/l0-demo missing %q", want)
+		}
+	}
+
+	// 2. /t/{task_id} показывает сворачиваемый блок Контекст задачи (L0/L1).
+	codeTask, _, htmlTask := editorialGetHTML(t, ts, "/t/"+task.ID, adminCookies)
+	if codeTask != http.StatusOK {
+		t.Fatalf("GET /t/%s status=%d", task.ID, codeTask)
+	}
+	for _, want := range []string{
+		`Контекст задачи (L0/L1`,
+		`Capability: l0-demo`,
+	} {
+		if !strings.Contains(htmlTask, want) {
+			t.Fatalf("GET /t/%s missing %q", task.ID, want)
+		}
 	}
 }
 
@@ -963,8 +2282,6 @@ func TestEditorialTasksFiltersSearchAndLocalization(t *testing.T) {
 		`hx-get="/tasks"`,
 		`hx-select-oob="#tasks-tabs,#tasks-clear-search"`,
 		`<form class="tg-search-bar" method="GET" action="/tasks"`,
-		`button.tg-btn, a.tg-btn`,
-		`.tg-btn.tg-btn-sm`,
 		"В работе",
 		"На ревью",
 		"Завершена",
@@ -976,6 +2293,15 @@ func TestEditorialTasksFiltersSearchAndLocalization(t *testing.T) {
 	} {
 		if !strings.Contains(htmlAll, want) {
 			t.Fatalf("GET /tasks missing %q", want)
+		}
+	}
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
+	}
+	for _, wantCSS := range []string{`button.tg-btn, a.tg-btn`, `.tg-btn.tg-btn-sm`} {
+		if !strings.Contains(cssBody, wantCSS) {
+			t.Fatalf("GET %s missing %q", uiAssets.styles.path, wantCSS)
 		}
 	}
 
@@ -1326,19 +2652,26 @@ func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
 		t.Fatalf("GET /inbox?scope=all status=%d", code)
 	}
 
-	// Проверяем CSS и JS в странице.
-	for _, want := range []string{
-		`.tg-status-inline.danger { color: var(--danger); }`,
+	// Проверяем CSS и JS в версионированных ассетах.
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, `.tg-status-inline.danger { color: var(--danger); }`) {
+		t.Fatalf("GET %s missing danger status inline style (code=%d)", uiAssets.styles.path, cssCode)
+	}
+	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
+	if jsCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.uiEnhance.path, jsCode)
+	}
+	for _, wantJS := range []string{
 		`ev.code === "KeyK"`,
 		`.tg-mail-item a[href^='/p/']`,
 	} {
-		if !strings.Contains(htmlAll, want) {
-			t.Fatalf("GET /inbox?scope=all missing %q", want)
+		if !strings.Contains(jsBody, wantJS) {
+			t.Fatalf("GET %s missing %q", uiAssets.uiEnhance.path, wantJS)
 		}
 	}
 
 	extractCard := func(pageID string) string {
-		marker := `href="/p/` + pageID + `"`
+		marker := `href="/p/` + pageID
 		idx := strings.Index(htmlAll, marker)
 		if idx < 0 {
 			t.Fatalf("card for page %s not found in /inbox?scope=all", pageID)
@@ -1464,7 +2797,7 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 		}
 		for _, want := range []string{
 			`class="tg-agents-strip"`,
-			`href="/p/` + waitPage.ID + `"`,
+			`href="/p/` + waitPage.ID,
 			`action="/leases/release"`,
 			`<input type="hidden" name="return_to" value="` + tc.returnTo + `">`,
 		} {
@@ -1489,7 +2822,3 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 		}
 	}
 }
-
-
-
-

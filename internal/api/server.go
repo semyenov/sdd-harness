@@ -48,6 +48,26 @@ type actorCtxKey struct{}
 func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
+	r.Use(middleware.RequestID)
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			// Никогда не доверяем клиентским заголовкам X-OpenViking-* (анти-спуфинг).
+			for k := range req.Header {
+				if strings.HasPrefix(strings.ToLower(k), "x-openviking-") {
+					req.Header.Del(k)
+				}
+			}
+			reqID := strings.TrimSpace(req.Header.Get("X-Request-ID"))
+			if reqID == "" {
+				reqID = middleware.GetReqID(req.Context())
+			}
+			if reqID != "" {
+				req = req.WithContext(openviking.WithRequestID(req.Context(), reqID))
+			}
+			next.ServeHTTP(w, req)
+		})
+	})
+	registerStaticAssetRoutes(r)
 
 	cfg := huma.DefaultConfig("sdd-harness control-plane", firstNonEmpty(deps.Version, "0.1.0"))
 	cfg.Info.Description = "Shared Team Context Hub and Remote SDD Harness Control Plane"
@@ -98,7 +118,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			ctx.Header("X-Workspace-Token"),
 			ctx.Header("Cookie"),
 		)
-		if err != nil || res == nil || res.Actor == nil {
+		if err != nil || res == nil || res.Actor == nil || !res.Actor.Active {
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -118,6 +138,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		}
 		hCtx := huma.WithValue(ctx, actorCtxKey{}, res.Actor)
 		hCtx = huma.WithValue(hCtx, authModeCtxKey{}, res.AuthMode)
+		hCtx = huma.WithContext(hCtx, openviking.WithActorIdentity(hCtx.Context(), "default", res.Actor.ID, "user"))
 		if res.Session != nil {
 			hCtx = huma.WithValue(hCtx, sessionCtxKey{}, res.Session)
 		}
@@ -321,10 +342,13 @@ func registerSpecRoutes(api huma.API, deps Dependencies) {
 }
 
 type SearchInput struct {
-	Q      string `query:"q" required:"true"`
-	Zone   string `query:"zone"`
-	Source string `query:"source"`
-	Limit  int    `query:"limit" default:"20"`
+	Q              string  `query:"q" required:"true"`
+	Zone           string  `query:"zone"`
+	Source         string  `query:"source"`
+	Mode           string  `query:"mode" default:"hybrid"`
+	TargetURI      string  `query:"target_uri"`
+	ScoreThreshold float64 `query:"score_threshold"`
+	Limit          int     `query:"limit" default:"20"`
 }
 
 type SearchOutput struct {
@@ -371,11 +395,14 @@ func registerSearchRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/search",
 		Summary:     "Search active confirmed and team materials",
 	}, func(ctx context.Context, in *SearchInput) (*SearchOutput, error) {
-		hits, err := deps.Repo.SearchMaterials(ctx, store.SearchQuery{
-			Query:      in.Q,
-			Zone:       contracts.ContextZone(in.Zone),
-			SourceKind: in.Source,
-			Limit:      in.Limit,
+		hits, _, err := contextpack.HybridSearch(ctx, deps.Repo, deps.OV, contextpack.SearchOptions{
+			Query:          in.Q,
+			Zone:           contracts.ContextZone(in.Zone),
+			SourceKind:     in.Source,
+			Mode:           in.Mode,
+			TargetURI:      in.TargetURI,
+			ScoreThreshold: in.ScoreThreshold,
+			Limit:          in.Limit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("search failed", err)
@@ -672,6 +699,9 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 			// чтобы OpenViking никогда не получал последовательные перезаписи одного и того же URI.
 			byURI := make(map[string]store.MaterialRecord, len(mats))
 			for _, m := range mats {
+				if m.Exposure != contracts.ExposureActive {
+					continue
+				}
 				prev, exists := byURI[m.VikingURI]
 				if !exists {
 					byURI[m.VikingURI] = m
@@ -714,6 +744,20 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 					URI: m.VikingURI, Title: sanitizedTitles[uri], Zone: string(m.Zone), SourceVersion: m.SourceVersion,
 				})
 				out.Body.Republished++
+			}
+			if deleter, ok := deps.OV.(openviking.Deleter); ok {
+				if owners, err := deps.Repo.ListURIOwnership(ctx); err == nil {
+					for _, own := range owners {
+						if _, active := byURI[own.VikingURI]; active {
+							continue
+						}
+						if own.PublicationStatus == store.PublicationPendingDelete || own.PublicationStatus == store.PublicationDegraded {
+							if mat, err := deps.Repo.GetMaterial(ctx, own.MaterialID); err == nil && mat.Exposure == contracts.ExposureRevoked {
+								_ = deleter.Rm(ctx, own.VikingURI, false)
+							}
+						}
+					}
+				}
 			}
 			_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
 			_ = openviking.PublishBuiltinSkills(ctx, deps.OV)

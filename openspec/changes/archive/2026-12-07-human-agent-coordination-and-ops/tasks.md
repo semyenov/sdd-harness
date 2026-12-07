@@ -1,0 +1,8 @@
+# Tasks: human-agent-coordination-and-ops
+
+- [x] 1.1 Добавить `AnalyzeActiveWavesAcrossRoots(roots []string)` в `internal/openspec/wave_dag.go` (с тестами в `internal/openspec/wave_dag_test.go`) и подключить его в `BuildBrief` (`internal/ctxclient/brief.go`) для всех связанных worktree + `main`.
+- [x] 1.2 Добавить опциональные `Wave`, `OwnedPaths`, `DependsOn` в `StartFeatureOptions`/`StartFeature` (`internal/ctxclient/workflow.go`) и флаги `--wave`, `--owned-path`, `--depends-on` в `ctx start` / `ctx agent start` (`cmd/ctx/main.go`, `cmd/ctx/agent_cmd.go`), с генерацией YAML frontmatter в `proposal.md` и выводом `OverlapWarnings`.
+- [x] 1.3 Добавить автозакрытие оставшихся открытых `ActionPage` задачи при `PATCH /api/v1/tasks/{id}` в статусы `done` и `archived` (`internal/api/tasks.go`) с записью `EventActionPageClosed` и `audit_events` + автотестом в `internal/api/`.
+- [x] 1.4 Добавить операторскую команду `ctx apply [--dry-run] [--all] [--force]` (`cmd/ctx/human_cmd.go`, `cmd/ctx/main.go`) с `PlanApplyActions`, проверкой активных `working` leases и неразрешенных маркеров `AuditSpool`, записью `<git-common-dir>/sdd-last-applied-sha` и запретом `ctx apply` для агентов в `internal/harness/policy.go`.
+- [x] 1.5 Добавить read-only сводку неразрешенных маркеров аудита `UnresolvedAuditMarkers` в `BriefSummary` (`internal/ctxclient/brief.go`) и ее вывод в `ctx status` и `ctx agent brief`.
+- [x] 1.6 Добавить автоматизированные тесты на все сценарии дельта-спецификаций (`wave_dag_test.go`, `agent_ops_test.go`, `internal/api/`, `cmd/ctx/apply_test.go`, `internal/harness/harness_test.go`) и выполнить `ctx agent check`, `go test -race ./...` и `ctx agent spec validate`.

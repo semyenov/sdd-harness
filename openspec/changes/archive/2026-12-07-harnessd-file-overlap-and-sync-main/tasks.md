@@ -1,0 +1,5 @@
+# Tasks: harnessd-file-overlap-and-sync-main
+
+- [x] 1.1 Доработать in-memory File-Overlap Guard и peer-координацию в `internal/harness/file_overlap.go`, `engine.go`, `coedit.go`, `leases.go` и `stop_gate.go`: кэшировать `touchedPeers` (`task_id`, `agent_kind`, `session_id`), возвращать команду `ctx agent mail send --task-id ...` в `file_overlap_conflict` без путей хоста и показывать `task=`/`files=` соседей в `Linked worktrees/tasks:`.
+- [x] 1.2 Добавить `TaskID` и `TouchedFiles` соседних worktree в `BriefWorktreeSummary` (`internal/ctxclient/brief.go`, `cmd/ctx/main.go`) и обновить `MergeSyncWorktree` (`internal/ctxclient/merge_sync.go`, `cmd/ctx/agent_cmd.go`) для сброса `ReviewSnapshot`, обновления `.ctx/brief.md` и авто-перевода `phase=review` -> `phase=implement` при конфликтах.
+- [x] 1.3 Зафиксировать правило peer-to-peer координации в `.agents/skills/sdd-harness/SKILL.md`, добавить автотесты в `internal/harness/file_overlap_test.go` и `internal/ctxclient/merge_sync_phase_test.go`, выполнить `go vet ./...`, `go test -race ./internal/harness/... ./internal/ctxclient/... ./cmd/ctx/...` и `ctx agent spec validate`.

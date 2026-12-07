@@ -659,7 +659,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildProposalsEmptyState(len(proposals), statusFilter, query, clearSearchURL)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return proposalsPageTmpl.Execute(buf, proposalsOverviewPageView{
-			Shell:            buildNavShell(ctx, deps.Repo, res.Actor, navShellOpts{ProposalsCount: &pendingCount}),
+			Shell:            buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{ProposalsCount: &pendingCount}),
 			ActorID:          res.Actor.ID,
 			ActorName:        actorName,
 			CanOpen:          res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,

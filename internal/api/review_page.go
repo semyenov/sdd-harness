@@ -60,7 +60,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		title = task.TicketKey + " · " + title
 	}
 	view := reviewPageView{
-		Shell:       buildNavShell(req.Context(), deps.Repo, res.Actor),
+		Shell:       buildNavShellForAuth(req.Context(), deps.Repo, res),
 		TaskID:      id,
 		Snapshot:    snapshot,
 		Title:       title,
@@ -288,16 +288,18 @@ func buildRequirementDiffViews(curr, prev map[string]string, editorial []string)
 		switch {
 		case inCurr && !inPrev:
 			status := "добавлено"
+			statusKind := "added"
 			if len(prev) == 0 {
 				status = "требование"
+				statusKind = "initial"
 			}
-			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: status, Editorial: isEd})
+			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: status, StatusKind: statusKind, Editorial: isEd})
 		case !inCurr && inPrev:
-			out = append(out, reviewReqDiffView{Key: k, Text: pText, Status: "удалено"})
+			out = append(out, reviewReqDiffView{Key: k, Text: pText, Status: "удалено", StatusKind: "removed"})
 		case cText != pText:
-			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: "изменено", Editorial: isEd, Prev: pText})
+			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: "изменено", StatusKind: "changed", Editorial: isEd, Prev: pText})
 		default:
-			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: "без изменений", Editorial: isEd})
+			out = append(out, reviewReqDiffView{Key: k, Text: cText, Status: "без изменений", StatusKind: "unchanged", Editorial: isEd})
 		}
 	}
 	return out

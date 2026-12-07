@@ -2,10 +2,12 @@ package inlinehelper
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +39,8 @@ type Config struct {
 	DefaultAgent      string
 	WorktreeParentDir string
 	ControlPlaneURL   string
+	ExplicitToken     string
+	SockPath          string
 	StateDir          string
 	Client            *ctxclient.Client
 }
@@ -429,28 +433,27 @@ func (m *Model) menuActions() []menuAction {
 			Hint:  "список веток",
 		})
 	}
-	actions = append(actions, menuAction{
-		ID:    "start",
-		Label: "Начать новую фичу",
-		Hint:  "worktree + OpenSpec",
-	})
+	actions = append(actions,
+		menuAction{ID: "start", Label: "Начать новую фичу", Hint: "ctx start (worktree + OpenSpec)"},
+	)
 	if len(m.reviewItems) > 0 {
 		actions = append(actions, menuAction{
 			ID:    "approve",
 			Label: fmt.Sprintf("Утвердить / отклонить (%d)", len(m.reviewItems)),
-			Hint:  "Markdown + без SHA",
+			Hint:  "ctx approve (Markdown, без SHA)",
 		})
 	}
 	if active := m.activeChangeName(); active != "" {
 		actions = append(actions, menuAction{
 			ID:    "done",
 			Label: fmt.Sprintf("Завершить фичу (%s)", active),
-			Hint:  "архив / merge",
+			Hint:  "ctx done (архив / merge)",
 		})
 	}
 	actions = append(actions,
-		menuAction{ID: "search", Label: "Поиск по материалам", Hint: "командная база"},
-		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "control-plane + .ctx/"},
+		menuAction{ID: "doctor", Label: "Диагностика среды", Hint: "ctx doctor"},
+		menuAction{ID: "search", Label: "Поиск по материалам", Hint: "ctx search"},
+		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "ctx sync (control-plane + .ctx/)"},
 	)
 	return actions
 }
@@ -523,6 +526,8 @@ func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
 		m.mode = modeDone
 		m.cursor = 0
 		return m, nil
+	case "doctor":
+		return m, m.startBusy("Диагностика среды...", m.doctorCmd())
 	case "search":
 		m.mode = modeSearch
 		m.searchHits = nil
@@ -983,14 +988,7 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 		if err != nil {
 			return snapshotMsg{err: err}
 		}
-		var markers []harness.PendingActionMarker
-		var note *harness.UnlockNote
-		if spool, sErr := harness.OpenAuditSpool(stateDir, ""); sErr == nil {
-			if mList, mErr := spool.UnresolvedMarkers(); mErr == nil {
-				markers = mList
-			}
-			note = spool.LoadUnlockNote()
-		}
+		markers, note := inspectAuditSpoolReadOnly(stateDir)
 		var items []reviewItem
 		if cl != nil && brief.ControlPlane.Reachable {
 			if props, pErr := cl.ListProposals(ctx, contracts.ProposalPending); pErr == nil {
@@ -1043,6 +1041,145 @@ func (m *Model) startFeatureCmd(slug, why string) tea.Cmd {
 			return actionDoneMsg{notice: err.Error(), isErr: true, goToMenu: true}
 		}
 		return actionDoneMsg{startRes: res}
+	}
+}
+
+func inspectAuditSpoolReadOnly(stateDir string) ([]harness.PendingActionMarker, *harness.UnlockNote) {
+	spoolRoot := filepath.Join(strings.TrimSpace(stateDir), "audit_spool")
+	info, err := os.Stat(spoolRoot)
+	if err != nil || !info.IsDir() {
+		return nil, nil
+	}
+	markersDir := filepath.Join(spoolRoot, "markers")
+	entries, err := os.ReadDir(markersDir)
+	if err != nil {
+		return nil, nil
+	}
+	var markers []harness.PendingActionMarker
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		raw, rErr := os.ReadFile(filepath.Join(markersDir, entry.Name()))
+		if rErr != nil {
+			continue
+		}
+		var mk harness.PendingActionMarker
+		if err := json.Unmarshal(raw, &mk); err != nil {
+			continue
+		}
+		if strings.TrimSpace(mk.ActionID) == "" {
+			mk.ActionID = strings.TrimSuffix(entry.Name(), ".json")
+		}
+		markers = append(markers, mk)
+	}
+	sort.Slice(markers, func(i, j int) bool {
+		if !markers[i].CreatedAt.Equal(markers[j].CreatedAt) {
+			return markers[i].CreatedAt.Before(markers[j].CreatedAt)
+		}
+		return markers[i].ActionID < markers[j].ActionID
+	})
+	if len(markers) == 0 {
+		return nil, nil
+	}
+	rawNote, err := os.ReadFile(filepath.Join(spoolRoot, "unlock_note.json"))
+	if err != nil {
+		return markers, nil
+	}
+	var note harness.UnlockNote
+	if err := json.Unmarshal(rawNote, &note); err != nil || strings.TrimSpace(note.Explanation) == "" {
+		return markers, nil
+	}
+	if len(note.MarkerIDs) > 0 {
+		active := make(map[string]bool, len(markers))
+		for _, m := range markers {
+			active[m.ActionID] = true
+		}
+		matched := false
+		for _, id := range note.MarkerIDs {
+			if active[id] {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return markers, nil
+		}
+	}
+	return markers, &note
+}
+
+func (m *Model) effectiveSockPath() string {
+	if s := strings.TrimSpace(m.cfg.SockPath); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(os.Getenv("SDD_HARNESS_SOCK")); s != "" {
+		return s
+	}
+	return "/tmp/sdd-harnessd.sock"
+}
+
+func (m *Model) doctorCmd() tea.Cmd {
+	workDir := m.workDir
+	baseURL := strings.TrimSpace(m.cfg.ControlPlaneURL)
+	if baseURL == "" && m.cfg.Client != nil {
+		baseURL = strings.TrimSpace(m.cfg.Client.BaseURL)
+	}
+	sockPath := m.effectiveSockPath()
+	stateDir := m.effectiveStateDir()
+	explicitToken := strings.TrimSpace(m.cfg.ExplicitToken)
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		rep := ctxclient.RunDoctor(ctx, ctxclient.DoctorOptions{
+			Dir:           workDir,
+			BaseURL:       baseURL,
+			ExplicitToken: explicitToken,
+			ExecutorKind:  contracts.ExecutorHuman,
+			SockPath:      sockPath,
+			StateDir:      stateDir,
+		})
+		var details []string
+		if rep.TokenSource != "" {
+			details = append(details, "источник токена: "+rep.TokenSource)
+		}
+		var failCount, warnCount int
+		for _, ch := range rep.Checks {
+			tag := "OK  "
+			switch ch.Status {
+			case ctxclient.DoctorStatusWarn:
+				tag = "WARN"
+				warnCount++
+			case ctxclient.DoctorStatusFail:
+				tag = "FAIL"
+				failCount++
+			}
+			line := fmt.Sprintf("[%s] %s: %s", tag, ch.Name, ch.Summary)
+			if strings.TrimSpace(ch.Hint) != "" {
+				line += " (" + ch.Hint + ")"
+			}
+			details = append(details, line)
+		}
+		if failCount > 0 {
+			return actionDoneMsg{
+				notice:  fmt.Sprintf("Диагностика среды: ошибок %d, предупреждений %d.", failCount, warnCount),
+				detail:  details,
+				isErr:   true,
+				refresh: true,
+			}
+		}
+		if warnCount > 0 {
+			return actionDoneMsg{
+				notice:  fmt.Sprintf("Диагностика среды: OK (предупреждений: %d).", warnCount),
+				detail:  details,
+				refresh: true,
+			}
+		}
+		return actionDoneMsg{
+			notice:  "Диагностика среды: все проверки пройдены.",
+			detail:  details,
+			refresh: true,
+		}
 	}
 }
 

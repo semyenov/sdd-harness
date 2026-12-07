@@ -187,3 +187,68 @@ func TestSyncPublisherOutage(t *testing.T) {
 		t.Fatalf("persisted materials: %+v, %v", materials, err)
 	}
 }
+
+func TestSyncAutoClosesStaleSpecApprovePages(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	fixtureGit(t, dir, "init")
+	fixtureGit(t, dir, "config", "user.name", "Test")
+	fixtureGit(t, dir, "config", "user.email", "test@example.com")
+	fixtureFile(t, dir, "openspec/specs/action-pages/spec.md", "# Capability: action-pages\n\n## Requirements\n\n### Requirement: First\nInitial.\n")
+	fixtureGit(t, dir, "add", ".")
+	fixtureGit(t, dir, "commit", "-m", "rev1")
+
+	repo := store.NewMemoryStore()
+	if err := repo.UpsertSource(ctx, store.Source{ID: "src", Name: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{RepoName: "fixture", LocalPath: dir}
+	if _, err := Sync(ctx, repo, nil, scanner, "src", cfg); err != nil {
+		t.Fatalf("sync rev1: %v", err)
+	}
+	sp1, err := repo.GetSpecBySlug(ctx, "action-pages")
+	if err != nil || sp1.Revision != 1 {
+		t.Fatalf("expected spec rev 1, got %+v err=%v", sp1, err)
+	}
+	stalePage, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		Kind:           store.ActionPageKindSpecApprove,
+		TargetID:       "action-pages",
+		TargetSHA256:   sp1.CurrentSHA256,
+		TargetRevision: sp1.Revision,
+		CreatedBy:      "admin-1",
+		Audience:       store.AudienceTeam,
+		Title:          "Утверждение action-pages (rev 1)",
+		BodyMarkdown:   "rev 1",
+		Mode:           store.ActionPageModeSingle,
+		Options:        []store.ActionPageOption{{ID: "approve", Label: "Утвердить"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateActionPage: %v", err)
+	}
+
+	// Update spec to rev 2 and sync again.
+	fixtureFile(t, dir, "openspec/specs/action-pages/spec.md", "# Capability: action-pages\n\n## Requirements\n\n### Requirement: First\nUpdated rev 2.\n")
+	fixtureGit(t, dir, "add", ".")
+	fixtureGit(t, dir, "commit", "-m", "rev2")
+	if _, err := Sync(ctx, repo, nil, scanner, "src", cfg); err != nil {
+		t.Fatalf("sync rev2: %v", err)
+	}
+	sp2, err := repo.GetSpecBySlug(ctx, "action-pages")
+	if err != nil || sp2.Revision != 2 {
+		t.Fatalf("expected spec rev 2, got %+v err=%v", sp2, err)
+	}
+	afterPage, err := repo.GetActionPage(ctx, stalePage.ID)
+	if err != nil {
+		t.Fatalf("GetActionPage: %v", err)
+	}
+	if afterPage.Status != store.ActionPageStatusClosed {
+		t.Fatalf("expected stale spec_approve page auto-closed on git sync, got status=%s", afterPage.Status)
+	}
+	if !strings.Contains(afterPage.CloseReason, "rev 2") {
+		t.Fatalf("expected close reason to mention rev 2, got %q", afterPage.CloseReason)
+	}
+}

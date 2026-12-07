@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -43,15 +44,17 @@ type BriefLeaseSummary struct {
 
 // BriefWorktreeSummary описывает связанный worktree в сводке ctx brief.
 type BriefWorktreeSummary struct {
-	Path       string                 `json:"path"`
-	Branch     string                 `json:"branch"`
-	Phase      string                 `json:"phase"`
-	ChangeName string                 `json:"change_name,omitempty"`
-	DoneTasks  int                    `json:"done_tasks,omitempty"`
-	TotalTasks int                    `json:"total_tasks,omitempty"`
-	DirtyCount int                    `json:"dirty_count"`
-	BehindMain int                    `json:"behind_main,omitempty"`
-	Conflicts  []BriefConflictWarning `json:"conflicts,omitempty"`
+	Path         string                 `json:"path"`
+	Branch       string                 `json:"branch"`
+	Phase        string                 `json:"phase"`
+	ChangeName   string                 `json:"change_name,omitempty"`
+	TaskID       string                 `json:"task_id,omitempty"`
+	DoneTasks    int                    `json:"done_tasks,omitempty"`
+	TotalTasks   int                    `json:"total_tasks,omitempty"`
+	DirtyCount   int                    `json:"dirty_count"`
+	BehindMain   int                    `json:"behind_main,omitempty"`
+	TouchedFiles []string               `json:"touched_files,omitempty"`
+	Conflicts    []BriefConflictWarning `json:"conflicts,omitempty"`
 }
 
 // BriefControlPlaneSummary описывает доступность control-plane и его хранилищ в сводке ctx brief.
@@ -66,27 +69,34 @@ type BriefControlPlaneSummary struct {
 	Error            string `json:"error,omitempty"`
 }
 
+// BriefAuditMarkersSummary описывает незакрытые pre-action маркеры аудита harnessd (read-only).
+type BriefAuditMarkersSummary struct {
+	Count   int      `json:"count"`
+	Markers []string `json:"markers,omitempty"`
+}
+
 // BriefSummary объединяет read-only состояние текущего worktree, связанных задач,
 // материализованных материалов и control-plane без секретов и сырого session.json.
 type BriefSummary struct {
-	WorktreeRoot     string                   `json:"worktree_root"`
-	Branch           string                   `json:"branch"`
-	DirtyCount       int                      `json:"dirty_count"`
-	Phase            string                   `json:"phase"`
-	SpecSlug         string                   `json:"spec_slug,omitempty"`
-	SpecApproved     bool                     `json:"spec_approved"`
-	SpecSHA256Short  string                   `json:"spec_sha256_short,omitempty"`
-	SpecDrifted      bool                     `json:"spec_drifted"`
-	LocalSpecDrifted bool                     `json:"local_spec_drifted"`
-	ActiveChanges    []BriefChangeSummary     `json:"active_changes,omitempty"`
-	LinkedWorktrees  []BriefWorktreeSummary   `json:"linked_worktrees,omitempty"`
-	Conflicts        []BriefConflictWarning   `json:"conflicts,omitempty"`
-	ActiveLeases     []BriefLeaseSummary      `json:"active_leases,omitempty"`
-	WavePlan         *openspec.WavePlanReport `json:"wave_plan,omitempty"`
-	Materials        []string                 `json:"materials,omitempty"`
-	SkillStep        string                   `json:"skill_step"`
-	NextStep         NextStep                 `json:"next_step"`
-	ControlPlane     BriefControlPlaneSummary `json:"control_plane"`
+	WorktreeRoot           string                    `json:"worktree_root"`
+	Branch                 string                    `json:"branch"`
+	DirtyCount             int                       `json:"dirty_count"`
+	Phase                  string                    `json:"phase"`
+	SpecSlug               string                    `json:"spec_slug,omitempty"`
+	SpecApproved           bool                      `json:"spec_approved"`
+	SpecSHA256Short        string                    `json:"spec_sha256_short,omitempty"`
+	SpecDrifted            bool                      `json:"spec_drifted"`
+	LocalSpecDrifted       bool                      `json:"local_spec_drifted"`
+	ActiveChanges          []BriefChangeSummary      `json:"active_changes,omitempty"`
+	LinkedWorktrees        []BriefWorktreeSummary    `json:"linked_worktrees,omitempty"`
+	Conflicts              []BriefConflictWarning    `json:"conflicts,omitempty"`
+	ActiveLeases           []BriefLeaseSummary       `json:"active_leases,omitempty"`
+	WavePlan               *openspec.WavePlanReport  `json:"wave_plan,omitempty"`
+	UnresolvedAuditMarkers *BriefAuditMarkersSummary `json:"unresolved_audit_markers,omitempty"`
+	Materials              []string                  `json:"materials,omitempty"`
+	SkillStep              string                    `json:"skill_step"`
+	NextStep               NextStep                  `json:"next_step"`
+	ControlPlane           BriefControlPlaneSummary  `json:"control_plane"`
 }
 
 // BuildBrief собирает полную read-only сводку для команды ctx brief.
@@ -193,31 +203,82 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		}
 	}
 
+	waveRoots := []string{absDir}
+	for _, wt := range linkedSummaries {
+		if strings.TrimSpace(wt.Path) != "" {
+			waveRoots = append(waveRoots, wt.Path)
+		}
+	}
 	var wavePlan *openspec.WavePlanReport
-	if wp, wpErr := openspec.AnalyzeActiveWaves(absDir); wpErr == nil && (len(wp.Waves) > 0 || len(wp.Cycles) > 0 || len(wp.PathOverlaps) > 0) {
+	if wp, wpErr := openspec.AnalyzeActiveWavesAcrossRoots(waveRoots); wpErr == nil && (len(wp.Waves) > 0 || len(wp.Cycles) > 0 || len(wp.PathOverlaps) > 0) {
 		wavePlan = &wp
 	}
+	auditMarkers := inspectUnresolvedAuditMarkersReadOnly()
 
 	return &BriefSummary{
-		WorktreeRoot:     absDir,
-		Branch:           branch,
-		DirtyCount:       len(gitFiles),
-		Phase:            phase,
-		SpecSlug:         specSlug,
-		SpecApproved:     specApproved,
-		SpecSHA256Short:  specSHAShort,
-		SpecDrifted:      specDrifted,
-		LocalSpecDrifted: localDrifted,
-		ActiveChanges:    activeSummaries,
-		LinkedWorktrees:  linkedSummaries,
-		Conflicts:        currentConflicts,
-		ActiveLeases:     activeLeases,
-		WavePlan:         wavePlan,
-		Materials:        materials,
-		SkillStep:        deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted),
-		NextStep:         step,
-		ControlPlane:     cpSummary,
+		WorktreeRoot:           absDir,
+		Branch:                 branch,
+		DirtyCount:             len(gitFiles),
+		Phase:                  phase,
+		SpecSlug:               specSlug,
+		SpecApproved:           specApproved,
+		SpecSHA256Short:        specSHAShort,
+		SpecDrifted:            specDrifted,
+		LocalSpecDrifted:       localDrifted,
+		ActiveChanges:          activeSummaries,
+		LinkedWorktrees:        linkedSummaries,
+		Conflicts:              currentConflicts,
+		ActiveLeases:           activeLeases,
+		WavePlan:               wavePlan,
+		UnresolvedAuditMarkers: auditMarkers,
+		Materials:              materials,
+		SkillStep:              deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted),
+		NextStep:               step,
+		ControlPlane:           cpSummary,
 	}, nil
+}
+
+// inspectUnresolvedAuditMarkersReadOnly читает незакрытые pre-action маркеры аудита harnessd
+// строго в режиме чтения без создания каталогов на диске.
+func inspectUnresolvedAuditMarkersReadOnly() *BriefAuditMarkersSummary {
+	stateDir := strings.TrimSpace(os.Getenv("SDD_HARNESS_STATE_DIR"))
+	if stateDir == "" {
+		stateDir = "/tmp"
+	}
+	markersDir := filepath.Join(stateDir, "audit_spool", "markers")
+	entries, err := os.ReadDir(markersDir)
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		raw, rErr := os.ReadFile(filepath.Join(markersDir, ent.Name()))
+		if rErr != nil {
+			ids = append(ids, strings.TrimSuffix(ent.Name(), ".json"))
+			continue
+		}
+		var m harness.PendingActionMarker
+		if json.Unmarshal(raw, &m) == nil && strings.TrimSpace(m.ActionID) != "" {
+			label := m.ActionID
+			if m.ToolName != "" {
+				label += " (" + m.ToolName + ")"
+			}
+			ids = append(ids, label)
+		} else {
+			ids = append(ids, strings.TrimSuffix(ent.Name(), ".json"))
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	sort.Strings(ids)
+	return &BriefAuditMarkersSummary{
+		Count:   len(ids),
+		Markers: ids,
+	}
 }
 
 func deriveBriefSkillStep(phase string, activeChangesCount, openTasksCount int, specSlug string, localDrifted bool) string {
@@ -229,6 +290,7 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 	if err != nil {
 		return nil, nil
 	}
+	baseBranch := detectBaseBranch(ctx, currentRoot)
 	var out []BriefWorktreeSummary
 	for _, wt := range wts {
 		if wt.Bare || canonicalPath(wt.Path) == currentRoot {
@@ -236,11 +298,13 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 		}
 		phase := string(contracts.PhaseReview)
 		changeName := ""
+		taskID := ""
 		if wt.Session != nil {
 			if strings.TrimSpace(string(wt.Session.Phase)) != "" {
 				phase = string(wt.Session.Phase)
 			}
 			changeName = strings.TrimSpace(wt.Session.SpecSlug)
+			taskID = strings.TrimSpace(wt.Session.TaskID)
 		}
 		var doneTasks, totalTasks int
 		if changes, err := ListOpenSpecChanges(wt.Path); err == nil && len(changes) > 0 {
@@ -250,21 +314,26 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 				totalTasks = active.TotalTasks
 			}
 		}
+		var touched []string
+		if !wt.IsMain && wt.Branch != "main" && wt.Branch != "master" {
+			touched = collectBriefTouchedFiles(ctx, wt.Path, baseBranch, 6)
+		}
 		out = append(out, BriefWorktreeSummary{
-			Path:       canonicalPath(wt.Path),
-			Branch:     wt.Branch,
-			Phase:      phase,
-			ChangeName: changeName,
-			DoneTasks:  doneTasks,
-			TotalTasks: totalTasks,
-			DirtyCount: wt.DirtyCount,
-			BehindMain: countCommitsBehindMain(ctx, wt.Path),
+			Path:         canonicalPath(wt.Path),
+			Branch:       wt.Branch,
+			Phase:        phase,
+			ChangeName:   changeName,
+			TaskID:       taskID,
+			DoneTasks:    doneTasks,
+			TotalTasks:   totalTasks,
+			DirtyCount:   wt.DirtyCount,
+			BehindMain:   countCommitsBehindMain(ctx, wt.Path),
+			TouchedFiles: touched,
 		})
 	}
 
 	// Read-only радар конфликтов git merge-tree против базовой ветки и попарно между активными ветками
 	// (с ограничением по числу веток и общему таймауту, чтобы ctx status оставался быстрым).
-	baseBranch := detectBaseBranch(ctx, currentRoot)
 	mtCtx, mtCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer mtCancel()
 	var currentConflicts []BriefConflictWarning
@@ -351,6 +420,55 @@ func detectBaseBranch(ctx context.Context, dir string) string {
 		}
 	}
 	return ""
+}
+
+func collectBriefTouchedFiles(ctx context.Context, wtPath, baseBranch string, limit int) []string {
+	gitCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+
+	seen := make(map[string]struct{})
+	add := func(raw string) {
+		norm := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(strings.TrimSpace(raw))), "./")
+		if norm == "" || norm == "." || norm == ".." || strings.HasPrefix(norm, "../") || strings.HasPrefix(norm, "/") {
+			return
+		}
+		for _, pref := range []string{"openspec/changes", ".ctx", ".context", ".agents", ".codex", ".pi-go", ".git", ".worktrees"} {
+			if norm == pref || strings.HasPrefix(norm, pref+"/") {
+				return
+			}
+		}
+		seen[norm] = struct{}{}
+	}
+
+	if status, err := GitStatus(gitCtx, wtPath); err == nil {
+		for _, entry := range status {
+			add(entry.Path)
+			if entry.OrigPath != "" {
+				add(entry.OrigPath)
+			}
+		}
+	}
+	if baseBranch != "" {
+		if diffOut, _, err := runGit(gitCtx, wtPath, "diff", "--name-only", "-z", baseBranch+"...HEAD"); err == nil && diffOut != "" {
+			for _, p := range strings.Split(diffOut, "\x00") {
+				if p != "" {
+					add(p)
+				}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	files := make([]string, 0, len(seen))
+	for f := range seen {
+		files = append(files, f)
+	}
+	sort.Strings(files)
+	if limit > 0 && len(files) > limit {
+		files = files[:limit]
+	}
+	return files
 }
 
 func listBriefMaterialFiles(worktreeRoot string, limit int) []string {

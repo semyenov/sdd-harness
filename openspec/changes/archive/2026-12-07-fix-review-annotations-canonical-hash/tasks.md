@@ -1,0 +1,6 @@
+# Tasks: fix-review-annotations-canonical-hash
+
+- [x] **1.1 Обновить `store.HashReviewAnnotations` в `internal/store/action_pages.go`** -- заменить `json.Marshal(norm)` на `json.NewEncoder(&buf)` с `enc.SetEscapeHTML(false)` и удалением завершающего `\n` (`bytes.TrimSuffix`), сохранив поведение для пустого/невалидного списка (`sha256("[]")`).
+- [x] **1.2 Добавить unit-тесты `HashReviewAnnotations` в `internal/store/action_pages_hash_test.go`** -- проверить совпадение SHA-256 с неэкранированным JSON для замечаний с `<`, `>`, `&` и кириллицей, а также сохранение прежнего хэша для пустого списка и обычных ASCII-строк.
+- [x] **1.3 Добавить API-тест Ed25519-подписи `v2` с `<`, `>`, `&` в `internal/api/tiered_gates_test.go`** -- проверить успешное подтверждение `POST /api/v1/tasks/{id}/workflow/decision/confirm` с подписью от сырого JSON без HTML-экранирования (как `JSON.stringify`), повторный идемпотентный вызов и отклонение при изменении замечания.
+- [x] **1.4 Провести полную верификацию** -- выполнить `go vet ./...`, `go test -race ./internal/store/... ./internal/api/...`, `ctx agent check --dir <wt>` и `ctx agent spec validate --dir <wt> --change fix-review-annotations-canonical-hash`.
