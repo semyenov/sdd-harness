@@ -347,7 +347,8 @@ func isShellTool(tool string) bool {
 
 func isOrchestrationTool(tool string) bool {
 	switch strings.ToLower(strings.TrimSpace(tool)) {
-	case "subagent", "invoke_subagent", "ask_question", "update_steps", "manage_task":
+	case "subagent", "invoke_subagent", "send_message", "manage_subagents", "define_subagent",
+		"ask_question", "update_steps", "manage_task", "schedule", "run_workflow":
 		return true
 	default:
 		return false

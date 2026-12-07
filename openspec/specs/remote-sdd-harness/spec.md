@@ -318,17 +318,12 @@ CLI `ctx` SHALL предоставлять команды `ctx audit status` и 
 - **THEN** `AuditSpool` надежно сохраняет пост-аудит, удаляет маркер `call-42` с диска и автоматически снимает стартовую блокировку сессии
 
 ### Requirement: Запрет интерактивных TTY-команд `ctx` для агентов и корректное обновление очищенной сессии
-`PolicyEngine` MUST отклонять shell-вызовы агента для интерактивных TTY-команд (`ctx tui`, `ctx go`, `ctx chat`, `ctx start ... --open`). `isOrchestrationTool` SHALL исключать интерактивные UI/оркестрационные инструменты (`ask_question`, `update_steps`, `manage_task`) из создания crash-маркеров, сохраняя их запись в аудит. `refreshSessionFromDisk` MUST очищать `SpecSlug`, `SpecID`, `SpecSHA256` и `PinnedSpecPath` в памяти `Engine`, когда они очищены в `.context/session.json` на диске.
+`PolicyEngine` MUST отклонять shell-вызовы агента для интерактивных TTY-команд (`ctx tui`, `ctx go`, `ctx chat`, `ctx start ... --open`). `isOrchestrationTool` SHALL исключать интерактивные UI и мультиагентные оркестрационные инструменты (`subagent`, `invoke_subagent`, `send_message`, `manage_subagents`, `define_subagent`, `ask_question`, `update_steps`, `manage_task`, `schedule`, `run_workflow`) из создания crash-маркеров и из fail-closed блокировки `CheckGateBlocked` на `PreToolUse`, сохраняя их обязательную запись в аудит и оставляя все файловые, shell-инструменты и `Stop` строго fail-closed. `refreshSessionFromDisk` MUST очищать `SpecSlug`, `SpecID`, `SpecSHA256` и `PinnedSpecPath` в памяти `Engine`, когда они очищены в `.context/session.json` на диске.
 
-#### Scenario: PolicyEngine блокирует запуск ctx tui, ctx go, ctx chat и ctx start --open из агента
-- **GIVEN** активная сессия агента в любой фазе SDD
-- **WHEN** агент вызывает shell-инструмент с `ctx tui`, `ctx go`, `ctx chat` или `ctx start demo --open`
-- **THEN** `PreToolUse` возвращает `DecisionDeny` с указанием использовать неинтерактивные команды `ctx agent`
-
-#### Scenario: refreshSessionFromDisk очищает архивный SpecSlug без перезапуска harnessd
-- **GIVEN** `Engine` держит в памяти сессию с `SpecSlug="demo"` в фазе `implement`
-- **WHEN** на диске `.context/session.json` обновляется с `phase="spec"` и пустым `spec_slug=""`
-- **THEN** следующий `BeforeTurn` отражает `phase=spec` и `spec=none` без упоминания `demo`
+#### Scenario: Оркестрационные инструменты субагентов не создают crash-маркеры и доступны при блокировке аудита
+- **GIVEN** в сессии имеется неразрешенный pre-action маркер аудита, блокирующий сессию fail-closed
+- **WHEN** агент вызывает `PreToolUse` для `send_message` или `manage_subagents`, а затем `PreToolUse` для `run_command` или `edit_file`
+- **THEN** `send_message` и `manage_subagents` получают `DecisionAllow` без создания новых crash-маркеров на диске и с записью события в `AuditSpool`, тогда как `run_command` и `edit_file` по-прежнему отклоняются с `DecisionDeny` (`audit_unavailable`)
 
 ### Requirement: Policy Blocking of Simplified Human Governance and UI Shortcuts
 `harnessd` `PolicyEngine` SHALL block agents from invoking the simplified human governance commands (`ctx approve`, `ctx reject`) and human interactive shortcuts (`ctx web`, `ctx start ... -o`).
@@ -528,3 +523,16 @@ The system SHALL parse optional YAML frontmatter (`wave`, `owned_paths`, `depend
 - **GIVEN** в `openspec/changes/` одновременно активны изменения `wave-a` (`owned_paths: ["internal/api/"]`) и `wave-b` (`owned_paths: ["internal/api/handoffs.go"]`) без взаимной зависимости, а также тестовый набор с циклом `wave-x -> wave-y -> wave-x`
 - **WHEN** выполняются `AnalyzeActiveWaves` и `ValidateAllActive`
 - **THEN** `AnalyzeActiveWaves` сообщает о пересечении путей между `wave-a` и `wave-b` и учитывает архивные зависимости как выполненные, а `ValidateAllActive` отклоняет циклические зависимости с явным путем цикла
+
+### Requirement: Изоляция сессии и маркеров аудита для shell-команд во вложенных worktree
+`harnessd` `Engine` SHALL привязывать shell-вызовы (`PreToolUse`/`PostToolUse`) к вложенной сессии `.worktrees/<name>`, если команда однозначно ссылается ровно на один каталог `.worktrees/<name>` (включая многострочные команды с переменными/переходом `cd` и флаги `--dir`) без сегментов `..`. Если команда содержит `..` или упоминает два разных вложенных worktree, `extractNestedWorktreeFromShell` MUST возвращать пустой результат без угадывания целевой сессии.
+
+#### Scenario: Многострочная shell-команда субагента привязывается к вложенному worktree
+- **GIVEN** корневой репозиторий в `phase=spec` и вложенный worktree `.worktrees/feat-demo` с собственной `.ctx/session.json` в `phase=implement`
+- **WHEN** агент вызывает shell-инструмент с многострочной командой, задающей переменную пути `.worktrees/feat-demo` и выполняющей `go test`, либо с флагом `--dir /repo/.worktrees/feat-demo`
+- **THEN** `Engine` разрешает вызов в сессию `.worktrees/feat-demo`, а не в корневую сессию репозитория
+
+#### Scenario: Неоднозначная shell-команда с двумя worktree не угадывает целевую сессию
+- **GIVEN** два вложенных worktree `.worktrees/feat-a` и `.worktrees/feat-b`
+- **WHEN** shell-команда упоминает оба пути `.worktrees/feat-a` и `.worktrees/feat-b`
+- **THEN** `extractNestedWorktreeFromShell` возвращает пустой путь и не переключает сессию на произвольный worktree

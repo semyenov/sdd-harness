@@ -112,8 +112,10 @@ type EngineCallbacks struct {
 }
 
 var (
-	ticketRefRe    = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
-	nestedShellRe  = regexp.MustCompile(`^(?:cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*&&|git\s+-C\s+("[^"]+"|'[^']+'|[^\s;&|]+)\b)`)
+	ticketRefRe          = regexp.MustCompile(`\b[A-Z]{2,12}-\d{1,8}\b`)
+	nestedShellRe        = regexp.MustCompile(`^(?:cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*&&|git\s+-C\s+("[^"]+"|'[^']+'|[^\s;&|]+)\b)`)
+	nestedWorktreePathRe = regexp.MustCompile(`(?:^|[\s"'=:/])(\.worktrees/[A-Za-z0-9._-]+)`)
+	parentDirSegmentRe   = regexp.MustCompile(`(?:^|[\s"'=/])\.\.(?:$|[\s"'=/;&|)])`)
 )
 
 // Engine детерминированно обрабатывает канонические сообщения hookwire.Request.
@@ -441,10 +443,12 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	spool := e.cb.AuditSpool
 
 	exemptCtxAgent := isExemptCtxAgentCall(req)
+	exemptOrchestration := req.Event == hookwire.EventPreTool && isOrchestrationTool(req.ToolName)
 
 	// Fail-closed блокировка при наличии неразрешенных pre-action маркеров или пробелов пост-аудита.
-	// Чистые команды `ctx agent ...` остаются доступными, чтобы агент всегда мог прочитать статус и оставить пояснение.
-	if spool != nil && (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventStop) && !exemptCtxAgent {
+	// Чистые команды `ctx agent ...` и оркестрационные инструменты субагентов на PreToolUse остаются
+	// доступными (с записью в аудит), чтобы агент всегда мог прочитать статус и сообщить координатору.
+	if spool != nil && (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventStop) && !exemptCtxAgent && !exemptOrchestration {
 		if blocked, reason := spool.CheckGateBlocked(sessID); blocked {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
@@ -1567,19 +1571,32 @@ func findNestedSessionRootForTool(cwd, toolName string, toolArgs map[string]any)
 
 func extractNestedWorktreeFromShell(cmd string) string {
 	trimmed := strings.TrimSpace(cmd)
-	if trimmed == "" || strings.Contains(trimmed, "..") {
+	if trimmed == "" || parentDirSegmentRe.MatchString(trimmed) {
 		return ""
 	}
-	m := nestedShellRe.FindStringSubmatch(trimmed)
-	if len(m) == 0 {
+	if m := nestedShellRe.FindStringSubmatch(trimmed); len(m) > 0 {
+		target := strings.Trim(firstNonEmpty(m[1], m[2]), `"'`)
+		if target != "" && !strings.Contains(target, "..") {
+			return target
+		}
+	}
+	matches := nestedWorktreePathRe.FindAllStringSubmatch(trimmed, -1)
+	if len(matches) == 0 {
 		return ""
 	}
-	target := firstNonEmpty(m[1], m[2])
-	target = strings.Trim(target, `"'`)
-	if target == "" || strings.Contains(target, "..") {
-		return ""
+	var unique string
+	for _, m := range matches {
+		candidate := strings.TrimSpace(m[1])
+		if candidate == "" || strings.Contains(candidate, "..") {
+			return ""
+		}
+		if unique == "" {
+			unique = candidate
+		} else if unique != candidate {
+			return ""
+		}
 	}
-	return target
+	return unique
 }
 
 // refreshSessionFromDisk перезагружает изменяемые метаданные сессии из .context/session.json,

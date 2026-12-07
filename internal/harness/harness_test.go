@@ -1349,3 +1349,191 @@ func TestPolicyAllowsCtxAgentFinishCommitInSpecAndReviewWhileBlockingRawGitCommi
 		}
 	}
 }
+
+func TestOrchestrationToolsSkipMarkersAndPassDuringAuditBlock(t *testing.T) {
+	root := initTempGitRepo(t)
+	spoolDir := t.TempDir()
+	spool, err := harness.OpenAuditSpool(spoolDir, "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	if err := spool.WritePendingMarker(harness.PendingActionMarker{
+		ActionID:     "act-blocked-orch",
+		SessionID:    "sess-blocked-orch",
+		WorktreeRoot: root,
+		ActorID:      "dev",
+		AgentKind:    "agy",
+		Phase:        contracts.PhaseImplement,
+		ToolName:     "edit_file",
+		HookEvent:    "pre_tool",
+	}); err != nil {
+		t.Fatalf("WritePendingMarker: %v", err)
+	}
+	spool.MarkSessionBlocked("sess-blocked-orch", "unresolved pre-action audit marker")
+
+	var auditEvents []contracts.AuditEvent
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		AuditSpool: spool,
+		OnAudit: func(_ context.Context, ev contracts.AuditEvent) {
+			auditEvents = append(auditEvents, ev)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-blocked-orch",
+		ActorID:      "dev",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseImplement,
+		SpecSlug:     "demo",
+	})
+
+	for _, toolName := range []string{"send_message", "manage_subagents", "define_subagent", "schedule", "run_workflow", "update_steps", "ask_question"} {
+		resp := eng.Handle(context.Background(), hookwire.Request{
+			Agent:     hookwire.AgentAgy,
+			Event:     hookwire.EventPreTool,
+			SessionID: "sess-blocked-orch",
+			CWD:       root,
+			ToolName:  toolName,
+			ToolArgs:  map[string]any{"recipient": "parent", "message": "status"},
+		})
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("expected orchestration tool %q allowed during audit block, got %+v", toolName, resp)
+		}
+	}
+	// Число маркеров на диске должно остаться строго 1 (новые crash-маркеры не создаются).
+	if markers, err := spool.UnresolvedMarkers(); err != nil || len(markers) != 1 {
+		t.Fatalf("expected exactly 1 unresolved marker after orchestration tools, got %d err=%v", len(markers), err)
+	}
+	if len(auditEvents) < 7 {
+		t.Fatalf("expected audit events recorded for orchestration tools, got %d", len(auditEvents))
+	}
+
+	// Контролируемые файловые/shell-инструменты и Stop по-прежнему блокируются fail-closed.
+	for _, tc := range []hookwire.Request{
+		{
+			Agent:     hookwire.AgentAgy,
+			Event:     hookwire.EventPreTool,
+			SessionID: "sess-blocked-orch",
+			CWD:       root,
+			ToolName:  "edit_file",
+			ToolArgs:  map[string]any{"Path": filepath.Join(root, "README.md")},
+		},
+		{
+			Agent:     hookwire.AgentAgy,
+			Event:     hookwire.EventPreTool,
+			SessionID: "sess-blocked-orch",
+			CWD:       root,
+			ToolName:  "run_command",
+			ToolArgs:  map[string]any{"CommandLine": "go test ./..."},
+		},
+		{
+			Agent:     hookwire.AgentAgy,
+			Event:     hookwire.EventStop,
+			SessionID: "sess-blocked-orch",
+			CWD:       root,
+		},
+	} {
+		resp := eng.Handle(context.Background(), tc)
+		if resp.Decision != hookwire.DecisionDeny || resp.Status != "audit_unavailable" {
+			t.Fatalf("expected %s/%s denied with audit_unavailable, got %+v", tc.Event, tc.ToolName, resp)
+		}
+	}
+}
+
+func TestNestedWorktreeShellCommandIsolation(t *testing.T) {
+	root := initTempGitRepo(t)
+	wtA := filepath.Join(root, ".worktrees", "feat-a")
+	wtB := filepath.Join(root, ".worktrees", "feat-b")
+	for _, dir := range []string{wtA, wtB} {
+		if err := os.MkdirAll(filepath.Join(dir, ".ctx"), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	writeSession := func(dir, sessID string, phase contracts.SDDPhase, spec string) {
+		raw, _ := json.Marshal(map[string]any{
+			"session_id": sessID,
+			"actor_id":   "dev",
+			"phase":      string(phase),
+			"spec_slug":  spec,
+			"approved":   phase == contracts.PhaseImplement,
+		})
+		if err := os.WriteFile(filepath.Join(dir, ".ctx", "session.json"), raw, 0o644); err != nil {
+			t.Fatalf("write session %s: %v", dir, err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".ctx"), 0o755); err != nil {
+		t.Fatalf("mkdir root .ctx: %v", err)
+	}
+	writeSession(root, "sess-root", contracts.PhaseSpec, "")
+	writeSession(wtA, "sess-wt-a", contracts.PhaseImplement, "feat-a")
+	writeSession(wtB, "sess-wt-b", contracts.PhaseImplement, "feat-b")
+
+	spool, err := harness.OpenAuditSpool(t.TempDir(), "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool: %v", err)
+	}
+	var gotSessions []string
+	eng, err := harness.NewEngine(harness.EngineCallbacks{
+		AuditSpool: spool,
+		OnAudit: func(_ context.Context, ev contracts.AuditEvent) {
+			gotSessions = append(gotSessions, ev.SessionID)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	// 1. Многострочная команда с переменной WT и Go-шаблоном ./... привязывается к sess-wt-a.
+	multilineCmd := "WT=" + wtA + "\ncd \"$WT\" && go test -race ./internal/api/..."
+	resp := eng.Handle(context.Background(), hookwire.Request{
+		Agent:      hookwire.AgentAgy,
+		Event:      hookwire.EventPreTool,
+		ToolCallID: "call-multiline-a",
+		CWD:        root,
+		ToolName:   "run_command",
+		ToolArgs:   map[string]any{"CommandLine": multilineCmd},
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected multiline command targeting wtA allowed, got %+v", resp)
+	}
+	if len(gotSessions) == 0 || gotSessions[len(gotSessions)-1] != "sess-wt-a" {
+		t.Fatalf("expected multiline command routed to sess-wt-a, got %v", gotSessions)
+	}
+
+	// 2. Команда с --dir .worktrees/feat-a (в связке с другой командой) тоже маршрутизируется в sess-wt-a.
+	dirFlagCmd := "echo ok && ./bin/ctx agent spec validate --dir " + wtA
+	resp = eng.Handle(context.Background(), hookwire.Request{
+		Agent:      hookwire.AgentAgy,
+		Event:      hookwire.EventPreTool,
+		ToolCallID: "call-dirflag-a",
+		CWD:        root,
+		ToolName:   "run_command",
+		ToolArgs:   map[string]any{"CommandLine": dirFlagCmd},
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected --dir command targeting wtA allowed, got %+v", resp)
+	}
+	if gotSessions[len(gotSessions)-1] != "sess-wt-a" {
+		t.Fatalf("expected --dir command routed to sess-wt-a, got %v", gotSessions)
+	}
+
+	// 3. Неоднозначная команда с двумя worktree и команда с сегментом .. остаются в корневой сессии sess-root.
+	for _, ambiguous := range []string{
+		"diff " + wtA + "/go.mod " + wtB + "/go.mod",
+		"cd " + wtA + "/../../ && ls",
+	} {
+		_ = eng.Handle(context.Background(), hookwire.Request{
+			Agent:      hookwire.AgentAgy,
+			Event:      hookwire.EventPreTool,
+			ToolCallID: "call-ambiguous",
+			CWD:        root,
+			ToolName:   "run_command",
+			ToolArgs:   map[string]any{"CommandLine": ambiguous},
+		})
+		if gotSessions[len(gotSessions)-1] != "sess-root" {
+			t.Fatalf("expected ambiguous/traversal command %q to stay in sess-root, got %q", ambiguous, gotSessions[len(gotSessions)-1])
+		}
+	}
+}
