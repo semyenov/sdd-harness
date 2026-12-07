@@ -3,6 +3,7 @@ package harness_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -550,7 +551,18 @@ func TestSessionStartOrientationAndBeforeTurnTicketLookup(t *testing.T) {
 	if startResp.Decision != hookwire.DecisionAllow {
 		t.Fatalf("expected SessionStart allow, got %+v", startResp)
 	}
-	for _, want := range []string{"Wire MCP servers", "CLI (ctx agent):", "brief", "pack"} {
+	for _, want := range []string{
+		"Wire MCP servers",
+		"CLI (ctx agent):",
+		"brief",
+		"pack",
+		"log (note)",
+		"propose",
+		"checkpoint",
+		"checklist",
+		"wave",
+		"ctx agent checkpoint create",
+	} {
 		if !strings.Contains(startResp.InjectContext, want) {
 			t.Fatalf("expected %q in SessionStart InjectContext, got:\n%s", want, startResp.InjectContext)
 		}
@@ -1553,6 +1565,71 @@ func TestPolicyDeniesCtxApplyForAgents(t *testing.T) {
 		})
 		if resp.Decision != hookwire.DecisionDeny {
 			t.Fatalf("expected %q denied for AI agent, got %+v", cmd, resp)
+		}
+	}
+}
+
+func TestGuidanceBlockPreservesCLIFooterUnderHeavyPrefix(t *testing.T) {
+	root := t.TempDir()
+	// Создаем 16 длинных capabilities и 6 длинных кириллических задач, чтобы префикс гарантированно превысил 1800 байт.
+	for i := 0; i < 16; i++ {
+		capDir := filepath.Join(root, "openspec", "specs", fmt.Sprintf("long-capability-domain-module-%02d", i))
+		if err := os.MkdirAll(capDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changeDir := filepath.Join(root, "openspec", "changes", "very-long-active-openspec-change-slug-name")
+	if err := os.MkdirAll(filepath.Join(changeDir, "specs", "tui-cli"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte("# Heavy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var tasksMD strings.Builder
+	tasksMD.WriteString("# Tasks\n\n")
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&tasksMD, "- [ ] %d. Реализовать подробную проверку и синхронизацию длинного кириллического сценария верификации #%d в модуле оркестрации\n", i, i)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte(tasksMD.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.RegisterSession(harness.SessionBinding{
+		SessionID:    "sess-heavy-guidance",
+		ActorID:      "dev-1",
+		WorktreeRoot: root,
+		Phase:        contracts.PhaseSpec,
+	})
+
+	resp := eng.Handle(context.Background(), hookwire.Request{
+		Agent: hookwire.AgentAgy,
+		Event: hookwire.EventSessionStart,
+		CWD:   root,
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected allow, got %+v", resp)
+	}
+	if len(resp.InjectContext) > 1800 {
+		t.Fatalf("expected InjectContext <= 1800 bytes, got %d:\n%s", len(resp.InjectContext), resp.InjectContext)
+	}
+	for _, want := range []string{
+		"SDD harness active",
+		"CLI (ctx agent):",
+		"log (note)",
+		"propose",
+		"checkpoint",
+		"checklist",
+		"wave",
+		"audit.",
+		"MANDATORY:",
+		"ctx agent checkpoint create",
+	} {
+		if !strings.Contains(resp.InjectContext, want) {
+			t.Fatalf("expected mandatory guidance token %q preserved under heavy prefix, got (%d bytes):\n%s", want, len(resp.InjectContext), resp.InjectContext)
 		}
 	}
 }
