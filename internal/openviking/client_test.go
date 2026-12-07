@@ -346,3 +346,33 @@ func TestClientURIValidationRequestIDAndTieredAPIs(t *testing.T) {
 		t.Fatalf("error leaked APIKey: %v", err)
 	}
 }
+
+func TestClientFindUsesNormalizedTargetURI(t *testing.T) {
+	var gotTargetURI string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/search/find" {
+			http.NotFound(w, r)
+			return
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode find body: %v", err)
+		}
+		if v, ok := payload["target_uri"].(string); ok {
+			gotTargetURI = v
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok","result":{"resources":[]}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "ov-secret")
+	defer c.CloseIdleConnections()
+
+	if _, err := c.Find(context.Background(), "policy check", 5); err != nil {
+		t.Fatalf("Find failed: %v", err)
+	}
+	if gotTargetURI != "viking://resources" {
+		t.Fatalf("Find target_uri=%q, want %q", gotTargetURI, "viking://resources")
+	}
+}

@@ -92,6 +92,15 @@ func TestDockerConfigsIsolateAgentHostFromOpenViking(t *testing.T) {
 		t.Fatalf("docker-compose.yml must not expose OPENVIKING_MCP_URL to agent-host")
 	}
 
+	fastComposeRaw, err := os.ReadFile(filepath.Join(root, "deploy", "docker", "docker-compose.fast.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fastCompose := string(fastComposeRaw)
+	if !strings.Contains(fastCompose, "ollama:") || !strings.Contains(fastCompose, "- cp-internal") {
+		t.Fatalf("docker-compose.fast.yml must attach ollama to cp-internal so isolated openviking can reach embeddings")
+	}
+
 	ovConfRaw, err := os.ReadFile(filepath.Join(root, "deploy", "docker", "openviking.conf.template"))
 	if err != nil {
 		t.Fatal(err)
