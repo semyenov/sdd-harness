@@ -148,8 +148,8 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	case contracts.EventTaskMessagePosted:
 		kind, _ := ev.Payload["kind"].(string)
 		kind = strings.TrimSpace(kind)
-		// Обычная реплика reply не пробуждает чужих агентов (анти-петля).
-		if kind != "question" && kind != "handoff" {
+		// Обычная реплика reply и статусы status_note не пробуждают чужих агентов (анти-петля).
+		if kind != "question" && kind != "handoff" && kind != "consult" && kind != "draft_answer" {
 			return nil
 		}
 		author, _ := ev.Payload["author_actor_id"].(string)
@@ -185,6 +185,31 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	case contracts.EventWorkflowDecisionRecorded:
 		d.engine.BroadcastNotice(ev.Seq, formatWorkflowDecisionNotice(ev))
 		d.dispatchWake(nil, "", "", ev)
+		return nil
+	case contracts.EventTaskHandoffUpdated:
+		status, _ := ev.Payload["status"].(string)
+		status = strings.TrimSpace(status)
+		fromActor, _ := ev.Payload["from_actor_id"].(string)
+		fromActor = strings.TrimSpace(fromActor)
+		toActor, _ := ev.Payload["to_actor_id"].(string)
+		toActor = strings.TrimSpace(toActor)
+		fromSession, _ := ev.Payload["from_session_id"].(string)
+		fromSession = strings.TrimSpace(fromSession)
+		taskID, _ := ev.Payload["task_id"].(string)
+		taskID = strings.TrimSpace(taskID)
+		notice := formatTaskHandoffNotice(ev)
+		switch status {
+		case "open":
+			if toActor != "" && toActor != fromActor {
+				d.engine.BroadcastNoticeForActors(ev.Seq, notice, toActor)
+				d.dispatchWake([]string{toActor}, fromActor, "", ev)
+			}
+		case "accepted", "completed", "declined":
+			if fromActor != "" {
+				d.engine.BroadcastNoticeForSession(ev.Seq, notice, taskID, fromSession, fromActor)
+				d.dispatchWake([]string{fromActor}, "", fromSession, ev)
+			}
+		}
 		return nil
 	case contracts.EventAgentLeaseUpdated:
 		action, _ := ev.Payload["action"].(string)
@@ -420,9 +445,22 @@ func formatTaskMessageNotice(ev contracts.Event) string {
 		verRef = sanitizeSafeIdentifier(v, 32)
 	}
 	if taskID == "" {
+		if kind == "consult" {
+			return fmt.Sprintf("CONSULT (hop %d/2) received (run `ctx agent mail inbox`)", extractEventInt(ev, "hop_count", 1))
+		}
+		if kind == "draft_answer" {
+			return "DRAFT ANSWER (L2 signoff) received (run `ctx agent mail inbox`)"
+		}
 		return "New task mail (" + kind + ") received (run `ctx agent mail inbox`)"
 	}
-	parts := []string{"Task mail (" + kind + ") for " + taskID}
+	header := "Task mail (" + kind + ") for " + taskID
+	switch kind {
+	case "consult":
+		header = fmt.Sprintf("CONSULT (hop %d/2) for %s", extractEventInt(ev, "hop_count", 1), taskID)
+	case "draft_answer":
+		header = "DRAFT ANSWER (L2 signoff) for " + taskID
+	}
+	parts := []string{header}
 	if author != "" {
 		parts = append(parts, "from "+author)
 	}
@@ -431,6 +469,61 @@ func formatTaskMessageNotice(ev contracts.Event) string {
 		parts = append(parts, "ref="+ref)
 	}
 	return strings.Join(parts, " ") + " (run `ctx agent mail thread --task-id " + taskID + "`)"
+}
+
+func extractEventInt(ev contracts.Event, key string, fallback int) int {
+	if ev.Payload == nil {
+		return fallback
+	}
+	switch v := ev.Payload[key].(type) {
+	case int:
+		if v > 0 {
+			return v
+		}
+	case int64:
+		if v > 0 {
+			return int(v)
+		}
+	case float64:
+		if int(v) > 0 {
+			return int(v)
+		}
+	}
+	return fallback
+}
+
+func formatTaskHandoffNotice(ev contracts.Event) string {
+	handoffID := sanitizeSafeIdentifier(ev.EntityID, 64)
+	if v, ok := ev.Payload["handoff_id"].(string); ok && strings.TrimSpace(v) != "" {
+		handoffID = sanitizeSafeIdentifier(v, 64)
+	}
+	taskID := ""
+	if v, ok := ev.Payload["task_id"].(string); ok {
+		taskID = sanitizeSafeIdentifier(v, 64)
+	}
+	status := "updated"
+	if v, ok := ev.Payload["status"].(string); ok && strings.TrimSpace(v) != "" {
+		status = sanitizeSafeIdentifier(v, 24)
+	}
+	fromActor := ""
+	if v, ok := ev.Payload["from_actor_id"].(string); ok {
+		fromActor = sanitizeSafeIdentifier(v, 64)
+	}
+	toActor := ""
+	if v, ok := ev.Payload["to_actor_id"].(string); ok {
+		toActor = sanitizeSafeIdentifier(v, 64)
+	}
+	parts := []string{"HANDOFF", status}
+	if handoffID != "" {
+		parts = append(parts, handoffID)
+	}
+	if fromActor != "" || toActor != "" {
+		parts = append(parts, fromActor+"->"+toActor)
+	}
+	if taskID != "" {
+		return strings.Join(parts, " ") + " (run `ctx agent handoff list --task " + taskID + "`)"
+	}
+	return strings.Join(parts, " ") + " (run `ctx agent handoff list`)"
 }
 
 func formatWorkflowDecisionNotice(ev contracts.Event) string {

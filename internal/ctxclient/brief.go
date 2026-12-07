@@ -82,6 +82,7 @@ type BriefSummary struct {
 	LinkedWorktrees  []BriefWorktreeSummary   `json:"linked_worktrees,omitempty"`
 	Conflicts        []BriefConflictWarning   `json:"conflicts,omitempty"`
 	ActiveLeases     []BriefLeaseSummary      `json:"active_leases,omitempty"`
+	WavePlan         *openspec.WavePlanReport `json:"wave_plan,omitempty"`
 	Materials        []string                 `json:"materials,omitempty"`
 	SkillStep        string                   `json:"skill_step"`
 	NextStep         NextStep                 `json:"next_step"`
@@ -192,6 +193,11 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		}
 	}
 
+	var wavePlan *openspec.WavePlanReport
+	if wp, wpErr := openspec.AnalyzeActiveWaves(absDir); wpErr == nil && (len(wp.Waves) > 0 || len(wp.Cycles) > 0 || len(wp.PathOverlaps) > 0) {
+		wavePlan = &wp
+	}
+
 	return &BriefSummary{
 		WorktreeRoot:     absDir,
 		Branch:           branch,
@@ -206,6 +212,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		LinkedWorktrees:  linkedSummaries,
 		Conflicts:        currentConflicts,
 		ActiveLeases:     activeLeases,
+		WavePlan:         wavePlan,
 		Materials:        materials,
 		SkillStep:        deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted),
 		NextStep:         step,

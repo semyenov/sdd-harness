@@ -64,7 +64,7 @@ type PostTaskMessageInput struct {
 		IdempotencyKey   string `json:"idempotency_key,omitempty" maxLength:"128"`
 		RecipientActorID string `json:"recipient_actor_id,omitempty"`
 		Audience         string `json:"audience,omitempty" enum:",team,restricted"`
-		Kind             string `json:"kind,omitempty" enum:",question,reply,handoff,status_note"`
+		Kind             string `json:"kind,omitempty" enum:",question,reply,handoff,status_note,consult,draft_answer"`
 		RequirementRef   string `json:"requirement_ref,omitempty" maxLength:"64"`
 		VersionRef       string `json:"version_ref,omitempty" maxLength:"64"`
 		Capability       string `json:"capability,omitempty" maxLength:"128"`
@@ -74,9 +74,11 @@ type PostTaskMessageInput struct {
 
 type PostTaskMessageOutput struct {
 	Body struct {
-		Message     TaskMessageDTO `json:"message"`
-		ThreadPath  string         `json:"thread_path"`
-		MessagePath string         `json:"message_path"`
+		Message       TaskMessageDTO `json:"message"`
+		ThreadPath    string         `json:"thread_path"`
+		MessagePath   string         `json:"message_path"`
+		ActionPageID  string         `json:"action_page_id,omitempty"`
+		ActionPageURL string         `json:"action_page_url,omitempty"`
 	}
 }
 
@@ -120,6 +122,31 @@ type UpsertMaintainerInput struct {
 
 type MaintainerOutput struct {
 	Body store.CapabilityMaintainer
+}
+
+type MaintainerEntry struct {
+	Capability      string    `json:"capability"`
+	ReviewerActorID string    `json:"reviewer_actor_id"`
+	ReviewerName    string    `json:"reviewer_name,omitempty"`
+	ReviewerRole    string    `json:"reviewer_role,omitempty"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type ListMaintainersOutput struct {
+	Body struct {
+		Maintainers []MaintainerEntry `json:"maintainers"`
+	}
+}
+
+type DeleteMaintainerInput struct {
+	Capability string `path:"capability" minLength:"1" maxLength:"128"`
+}
+
+type DeleteMaintainerOutput struct {
+	Body struct {
+		Capability string `json:"capability"`
+		Deleted    bool   `json:"deleted"`
+	}
 }
 
 type ResolveMaintainerInput struct {
@@ -432,9 +459,24 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		}
 
 		recipient := strings.TrimSpace(in.Body.RecipientActorID)
-		if recipient == "" && strings.TrimSpace(in.Body.Capability) != "" {
-			resolved, _ := resolveMaintainerActor(ctx, deps.Repo, in.Body.Capability, task.ID)
+		if recipient == "" && capability != "" {
+			resolved, _ := resolveMaintainerActor(ctx, deps.Repo, capability, task.ID)
 			recipient = resolved
+		}
+		kind := strings.TrimSpace(in.Body.Kind)
+		if kind == "" {
+			if strings.TrimSpace(in.Body.ParentID) != "" {
+				kind = store.TaskMessageKindReply
+			} else {
+				kind = store.TaskMessageKindQuestion
+			}
+		}
+		if kind == store.TaskMessageKindDraftAnswer && recipient == "" {
+			resolved, _ := resolveMaintainerActor(ctx, deps.Repo, capability, task.ID)
+			recipient = resolved
+			if recipient == "" {
+				return nil, huma.Error422UnprocessableEntity("draft_answer requires a resolvable maintainer or recipient_actor_id")
+			}
 		}
 		if recipient != "" {
 			recActor, err := deps.Repo.GetActorByID(ctx, recipient)
@@ -465,14 +507,6 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		default:
 			authorKind = store.TaskMessageAuthorAgent
 		}
-		kind := strings.TrimSpace(in.Body.Kind)
-		if kind == "" {
-			if strings.TrimSpace(in.Body.ParentID) != "" {
-				kind = store.TaskMessageKindReply
-			} else {
-				kind = store.TaskMessageKindQuestion
-			}
-		}
 
 		msg := store.TaskMessage{
 			TaskID:           task.ID,
@@ -493,7 +527,7 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 
 		// Обычная реплика reply НЕ эмитит пробуждающее SSE-событие, чтобы исключить петли агент <-> агент.
 		var ev *contracts.Event
-		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff {
+		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult || kind == store.TaskMessageKindDraftAnswer {
 			payload := map[string]any{
 				"task_id":            task.ID,
 				"parent_id":          msg.ParentID,
@@ -523,8 +557,16 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		created, isNew, err := deps.Repo.PostTaskMessage(ctx, msg, ev)
 		if err != nil {
 			switch {
+			case errors.Is(err, store.ErrConsultQuotaExceeded):
+				return nil, huma.Error429TooManyRequests("agent consult hourly quota exceeded for recipient")
 			case errors.Is(err, store.ErrRateLimited):
 				return nil, huma.Error429TooManyRequests("agent mail quota exceeded for recipient")
+			case errors.Is(err, store.ErrConsultHopLimit):
+				return nil, huma.Error422UnprocessableEntity("consult hop limit exceeded (max_hops=2)")
+			case errors.Is(err, store.ErrConsultCycle):
+				return nil, huma.Error422UnprocessableEntity("consult cycle detected in delegation chain")
+			case errors.Is(err, store.ErrConsultSelf):
+				return nil, huma.Error422UnprocessableEntity("consult requires a different target recipient")
 			case errors.Is(err, store.ErrConflict):
 				return nil, huma.Error409Conflict("idempotency key conflict with different content")
 			case errors.Is(err, store.ErrTaskMessageInput):
@@ -534,6 +576,61 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 			default:
 				return nil, huma.Error500InternalServerError("post task message failed")
 			}
+		}
+
+		actionPageID := created.ActionPageID
+		actionPageURL := ""
+		if created.Kind == store.TaskMessageKindDraftAnswer && actionPageID == "" {
+			pageExecKind := string(contracts.ExecutorHuman)
+			pageAgentKind := ""
+			pageSessionID := ""
+			if exec.Kind == contracts.ExecutorAgent {
+				pageExecKind = string(contracts.ExecutorAgent)
+				pageAgentKind = exec.AgentKind
+				pageSessionID = exec.SessionID
+			}
+			subtitle := fmt.Sprintf("Черновик ответа от %s -- требуется подпись мейнтейнера (%s)", actor.ID, recipient)
+			if capability != "" {
+				subtitle = fmt.Sprintf("capability=%s | черновик от %s -- требуется подпись %s", capability, actor.ID, recipient)
+			}
+			body := "## Черновик ответа (`draft_answer`)\n\n" + strings.TrimSpace(created.BodyMarkdown) + "\n\n---\n\nПодтвердите, скорректируйте или отклоните черновик. Только человек-мейнтейнер может подписать ответ."
+			signPage := store.ActionPage{
+				IdempotencyKey:        "draft-answer-" + created.ID,
+				Kind:                  store.ActionPageKindSignoff,
+				GateLevel:             store.GateLevelL2,
+				TaskID:                task.ID,
+				CreatedBy:        actor.ID,
+				CreatedByKind:    pageExecKind,
+				CreatedByAgent:   pageAgentKind,
+				CreatedBySession: pageSessionID,
+				RecipientActorID:      recipient,
+				Audience:              created.Audience,
+				ParentMessageID:       created.ID,
+				RequirementRef:        created.RequirementRef,
+				VersionRef:            created.VersionRef,
+				Title:                 fmt.Sprintf("Подписать черновик ответа (%s)", taskDisplayLabel(task)),
+				Subtitle:              subtitle,
+				BodyMarkdown:          body,
+				Mode:                  store.ActionPageModeSingle,
+				AllowComment:          true,
+				Options: []store.ActionPageOption{
+					{ID: "A", Label: "Утвердить и подписать ответ", Description: "Опубликовать черновик как подписанное решение мейнтейнера", Style: "primary"},
+					{ID: "E", Label: "Изменить / запросить доработку", Description: "Вернуть черновик на правку с вашими замечаниями", Style: "secondary"},
+					{ID: "R", Label: "Отклонить черновик", Description: "Не публиковать предложенный ответ", Style: "danger"},
+				},
+			}
+			page, _, pageErr := deps.Repo.CreateActionPage(ctx, signPage)
+			if pageErr != nil {
+				return nil, huma.Error500InternalServerError("create draft_answer signoff page failed")
+			}
+			if linkErr := deps.Repo.SetTaskMessageActionPage(ctx, created.ID, page.ID); linkErr != nil {
+				return nil, huma.Error500InternalServerError("link draft_answer signoff page failed")
+			}
+			created.ActionPageID = page.ID
+			actionPageID = page.ID
+		}
+		if actionPageID != "" {
+			actionPageURL = "/p/" + actionPageID
 		}
 
 		if isNew {
@@ -562,6 +659,8 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		out.Body.Message = dto
 		out.Body.ThreadPath = "/t/" + created.TaskID
 		out.Body.MessagePath = dto.MessagePath
+		out.Body.ActionPageID = actionPageID
+		out.Body.ActionPageURL = actionPageURL
 		return out, nil
 	})
 
@@ -637,6 +736,42 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "list-capability-maintainers",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/maintainers",
+		Summary:     "Получить список мейнтейнеров возможностей (MAINTAINERS)",
+	}, func(ctx context.Context, _ *struct{}) (*ListMaintainersOutput, error) {
+		if actorFromCtx(ctx) == nil {
+			return nil, huma.Error401Unauthorized("unauthorized")
+		}
+		recs, err := deps.Repo.ListCapabilityMaintainers(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list maintainers failed")
+		}
+		actors, _ := deps.Repo.ListActors(ctx)
+		actorMap := make(map[string]store.Actor, len(actors))
+		for _, a := range actors {
+			actorMap[a.ID] = a
+		}
+		entries := make([]MaintainerEntry, 0, len(recs))
+		for _, rec := range recs {
+			entry := MaintainerEntry{
+				Capability:      rec.Capability,
+				ReviewerActorID: rec.ReviewerActorID,
+				UpdatedAt:       rec.UpdatedAt,
+			}
+			if a, ok := actorMap[rec.ReviewerActorID]; ok {
+				entry.ReviewerName = strings.TrimSpace(a.Name)
+				entry.ReviewerRole = string(a.Role)
+			}
+			entries = append(entries, entry)
+		}
+		out := &ListMaintainersOutput{}
+		out.Body.Maintainers = entries
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "upsert-capability-maintainer",
 		Method:      http.MethodPut,
 		Path:        "/api/v1/maintainers/{capability}",
@@ -645,6 +780,9 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		actor := actorFromCtx(ctx)
 		if actor == nil || actor.Role != contracts.RoleAdmin {
 			return nil, huma.Error403Forbidden("admin role required to configure maintainers")
+		}
+		if err := requireHumanExecutor(ctx); err != nil {
+			return nil, err
 		}
 		reviewerID := strings.TrimSpace(in.Body.ReviewerActorID)
 		reviewer, err := deps.Repo.GetActorByID(ctx, reviewerID)
@@ -667,7 +805,60 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 			}
 			return nil, huma.Error500InternalServerError("save maintainer failed")
 		}
+		auditAgent, auditSession := auditAgentAndSession(ctx)
+		_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+			OccurredAt: time.Now().UTC(),
+			ActorID:    actor.ID,
+			AgentKind:  auditAgent,
+			SessionID:  auditSession,
+			Phase:      contracts.PhaseSpec,
+			HookEvent:  "maintainer_updated",
+			Decision:   "allow",
+			Reason:     fmt.Sprintf("capability=%s reviewer=%s", rec.Capability, rec.ReviewerActorID),
+			FilePath:   "/specs",
+		}})
 		return &MaintainerOutput{Body: rec}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-capability-maintainer",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/maintainers/{capability}",
+		Summary:     "Удалить назначение мейнтейнера для capability (MAINTAINERS)",
+	}, func(ctx context.Context, in *DeleteMaintainerInput) (*DeleteMaintainerOutput, error) {
+		actor := actorFromCtx(ctx)
+		if actor == nil || actor.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("admin role required to remove maintainers")
+		}
+		if err := requireHumanExecutor(ctx); err != nil {
+			return nil, err
+		}
+		deleted, err := deps.Repo.DeleteCapabilityMaintainer(ctx, in.Capability)
+		if err != nil {
+			if errors.Is(err, store.ErrTaskMessageInput) {
+				return nil, huma.Error422UnprocessableEntity("invalid capability name")
+			}
+			return nil, huma.Error500InternalServerError("delete maintainer failed")
+		}
+		if !deleted {
+			return nil, huma.Error404NotFound("maintainer mapping not found")
+		}
+		auditAgent, auditSession := auditAgentAndSession(ctx)
+		_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+			OccurredAt: time.Now().UTC(),
+			ActorID:    actor.ID,
+			AgentKind:  auditAgent,
+			SessionID:  auditSession,
+			Phase:      contracts.PhaseSpec,
+			HookEvent:  "maintainer_deleted",
+			Decision:   "allow",
+			Reason:     "capability=" + strings.TrimSpace(in.Capability),
+			FilePath:   "/specs",
+		}})
+		out := &DeleteMaintainerOutput{}
+		out.Body.Capability = strings.TrimSpace(in.Capability)
+		out.Body.Deleted = true
+		return out, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -1094,11 +1285,11 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 						continue
 					}
 					if m.RecipientActorID == actor.ID {
-						if (hasNonStatus && m.ID == nonStatusLatest.ID) || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) && !repliedParents[m.ID]) {
+						if (hasNonStatus && m.ID == nonStatusLatest.ID) || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) && !repliedParents[m.ID]) {
 							mineCandidates = append(mineCandidates, m)
 						}
 					} else if m.RecipientActorID == "" && m.AuthorActorID != actor.ID &&
-						(m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) &&
+						(m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
 						!repliedParents[m.ID] {
 						mineCandidates = append(mineCandidates, m)
 					}
@@ -1113,7 +1304,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		case "waiting":
 			var waitCandidates []store.TaskMessage
 			for _, m := range scopeMsgs {
-				if (m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff) &&
+				if (m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
 					m.AuthorActorID == actor.ID &&
 					(m.RecipientActorID == "" || m.RecipientActorID != actor.ID) &&
 					!repliedParents[m.ID] {
@@ -1170,6 +1361,57 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			Status:           "active",
 			UpdatedAt:        updatedAt,
 		})
+	}
+
+	// 5. Открытые формальные передачи задач (task_handoffs) как L2-элементы в /inbox.
+	if gateFilter == "" || gateFilter == store.GateLevelL2 {
+		hFilter := store.TaskHandoffFilter{
+			TaskID: filterTaskID,
+			Limit:  100,
+		}
+		if scope == "mine" {
+			hFilter.ToActorID = actor.ID
+			hFilter.Status = store.TaskHandoffStatusOpen
+		} else if scope == "waiting" {
+			hFilter.FromActorID = actor.ID
+			hFilter.Status = store.TaskHandoffStatusOpen
+		}
+		if handoffs, hErr := repo.ListTaskHandoffs(ctx, hFilter); hErr == nil {
+			for _, h := range handoffs {
+				task := getTask(h.TaskID)
+				if qLower != "" {
+					hay := strings.ToLower(h.Summary + " " + h.Capability + " " + h.WorktreeKey + " " + h.FromActorID + " " + h.ToActorID)
+					if task != nil {
+						hay += " " + strings.ToLower(task.TicketKey+" "+task.Title)
+					}
+					if !strings.Contains(hay, qLower) {
+						continue
+					}
+				}
+				title := "Передача задачи"
+				if lbl := taskDisplayLabel(task); lbl != "" {
+					title += " · " + lbl
+				}
+				items = append(items, InboxItem{
+					ItemType:         "handoff",
+					ID:               h.ID,
+					TaskID:           h.TaskID,
+					TaskLabel:        taskDisplayLabel(task),
+					Title:            title,
+					Subtitle:         truncateSnippet(h.Summary, 140),
+					URLPath:          fmt.Sprintf("/t/%s#handoff-%s", h.TaskID, h.ID),
+					AuthorActorID:    h.FromActorID,
+					AuthorKind:       h.FromExecutorKind,
+					AuthorAgent:      h.FromAgentKind,
+					RecipientActorID: h.ToActorID,
+					Audience:         store.AudienceTeam,
+					Kind:             "handoff",
+					GateLevel:        store.GateLevelL2,
+					Status:           h.Status,
+					UpdatedAt:        h.UpdatedAt,
+				})
+			}
+		}
 	}
 
 	sort.Slice(items, func(i, j int) bool {

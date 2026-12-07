@@ -1,0 +1,116 @@
+package openspec
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeMinimalChange(t *testing.T, repoRoot, slug, proposal string) {
+	t.Helper()
+	changeDir := filepath.Join(repoRoot, "openspec", "changes", slug)
+	specDir := filepath.Join(changeDir, "specs", "team-context-hub")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte(proposal), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("- [ ] 1. Task\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec := "# Capability: team-context-hub\n\n## ADDED Requirements\n\n### Requirement: Demo\nThe system SHALL work.\n\n#### Scenario: Works\n- **GIVEN** input\n- **WHEN** run\n- **THEN** ok\n"
+	if err := os.WriteFile(filepath.Join(specDir, "spec.md"), []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWaveDAGValidationOverlapsAndCycles(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "openspec", "changes", "archive", "2026-12-07-wave-zero"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// wave-a depends on archived wave-zero -> ready; owns internal/api/
+	writeMinimalChange(t, root, "wave-a", `---
+wave: 1
+owned_paths:
+  - internal/api/
+depends_on:
+  - wave-zero
+---
+# Proposal A
+`)
+	// wave-b independent of wave-a; owns internal/api/handoffs.go -> overlaps with wave-a!
+	writeMinimalChange(t, root, "wave-b", `---
+wave: 2
+owned_paths: ["internal/api/handoffs.go"]
+---
+# Proposal B
+`)
+	// wave-c depends on wave-a -> blocked by wave-a, NOT flagged as parallel overlap even though it touches internal/api/
+	writeMinimalChange(t, root, "wave-c", `---
+wave: 3
+owned_paths:
+  - internal/api/server.go
+depends_on:
+  - wave-a
+---
+# Proposal C
+`)
+	// legacy change without frontmatter -> remains fully compatible.
+	writeMinimalChange(t, root, "legacy-change", "# Legacy proposal without frontmatter\n")
+
+	if issues := ValidateAllActive(root); len(issues) > 0 {
+		t.Fatalf("expected valid DAG without cycles, got issues: %v", issues)
+	}
+	report, err := AnalyzeActiveWaves(root)
+	if err != nil {
+		t.Fatalf("AnalyzeActiveWaves: %v", err)
+	}
+	if len(report.Cycles) != 0 {
+		t.Fatalf("expected 0 cycles, got %v", report.Cycles)
+	}
+	if len(report.PathOverlaps) != 1 {
+		t.Fatalf("expected exactly 1 independent path overlap (wave-a <-> wave-b), got %+v", report.PathOverlaps)
+	}
+	ov := report.PathOverlaps[0]
+	if ov.ChangeA != "wave-a" || ov.ChangeB != "wave-b" {
+		t.Fatalf("unexpected overlap pair: %+v", ov)
+	}
+	byName := map[string]WaveNodeReport{}
+	for _, n := range report.Waves {
+		byName[n.Change] = n
+	}
+	if !byName["wave-a"].Ready {
+		t.Fatalf("wave-a should be Ready (wave-zero is archived): %+v", byName["wave-a"])
+	}
+	if byName["wave-c"].Ready || len(byName["wave-c"].BlockedBy) != 1 || byName["wave-c"].BlockedBy[0] != "wave-a" {
+		t.Fatalf("wave-c should be blocked by wave-a: %+v", byName["wave-c"])
+	}
+
+	// Add cyclic pair wave-x <-> wave-y and verify ValidateAllActive rejects it.
+	writeMinimalChange(t, root, "wave-x", "---\ndepends_on: [wave-y]\n---\n# X\n")
+	writeMinimalChange(t, root, "wave-y", "---\ndepends_on: [wave-x]\n---\n# Y\n")
+	issues := ValidateAllActive(root)
+	foundCycle := false
+	for _, iss := range issues {
+		if strings.Contains(iss.Message, "cyclic wave depends_on") {
+			foundCycle = true
+		}
+	}
+	if !foundCycle {
+		t.Fatalf("expected cyclic wave depends_on error in ValidateAllActive, got %v", issues)
+	}
+
+	// Self-dependency and unsafe owned_paths rejected by ValidateChange.
+	writeMinimalChange(t, root, "bad-wave", "---\nowned_paths: [\"../etc/passwd\"]\ndepends_on: [bad-wave]\n---\n# Bad\n")
+	badIssues := ValidateChange(root, "bad-wave")
+	if len(badIssues) < 2 {
+		t.Fatalf("expected at least 2 validation issues for bad-wave, got %v", badIssues)
+	}
+}

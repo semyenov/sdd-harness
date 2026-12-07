@@ -55,6 +55,8 @@ type MemoryStore struct {
 	taskMessageIdem       map[string]string
 	capabilityMaintainers map[string]CapabilityMaintainer
 	agentLeases           map[string]AgentLease
+	taskHandoffs          map[string]TaskHandoff
+	taskHandoffIdem       map[string]string
 }
 
 // NewMemoryStore создает пустой MemoryStore.
@@ -85,6 +87,8 @@ func NewMemoryStore() *MemoryStore {
 		taskMessageIdem:       make(map[string]string),
 		capabilityMaintainers: make(map[string]CapabilityMaintainer),
 		agentLeases:           make(map[string]AgentLease),
+		taskHandoffs:          make(map[string]TaskHandoff),
+		taskHandoffIdem:       make(map[string]string),
 	}
 }
 

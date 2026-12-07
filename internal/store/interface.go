@@ -285,12 +285,15 @@ type Repository interface {
 	CloseActionPage(ctx context.Context, id, actorID, reason string) (ActionPage, bool, error)
 
 	PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error)
+	SetTaskMessageActionPage(ctx context.Context, messageID, actionPageID string) error
 	GetTaskMessage(ctx context.Context, id string) (TaskMessage, error)
 	ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error)
 	UpsertCapabilityMaintainer(ctx context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error)
+	DeleteCapabilityMaintainer(ctx context.Context, capability string) (bool, error)
 	GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error)
 	ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMaintainer, error)
 
+	TaskHandoffRepository
 	AgentLeaseRepository
 }
 

@@ -34,10 +34,36 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 	if m.taskMessageIdem == nil {
 		m.taskMessageIdem = make(map[string]string)
 	}
+	if msg.Kind == TaskMessageKindConsult {
+		if msg.RecipientActorID == "" || msg.RecipientActorID == msg.AuthorActorID {
+			return TaskMessage{}, false, ErrConsultSelf
+		}
+		msg.HopCount = 1
+		msg.DelegationRootID = ""
+	}
 	if msg.ParentID != "" {
 		parent, ok := m.taskMessages[msg.ParentID]
 		if !ok || parent.TaskID != msg.TaskID {
 			return TaskMessage{}, false, ErrNotFound
+		}
+		if msg.Kind == TaskMessageKindConsult && parent.Kind == TaskMessageKindConsult {
+			msg.HopCount = parent.HopCount + 1
+			if msg.HopCount > MaxConsultHops {
+				return TaskMessage{}, false, ErrConsultHopLimit
+			}
+			rootID := parent.DelegationRootID
+			if rootID == "" {
+				rootID = parent.ID
+			}
+			msg.DelegationRootID = rootID
+			if parent.AuthorActorID == msg.RecipientActorID {
+				return TaskMessage{}, false, ErrConsultCycle
+			}
+			for _, existing := range m.taskMessages {
+				if (existing.ID == rootID || existing.DelegationRootID == rootID) && existing.AuthorActorID == msg.RecipientActorID {
+					return TaskMessage{}, false, ErrConsultCycle
+				}
+			}
 		}
 	}
 	if msg.ActionPageID != "" {
@@ -64,6 +90,22 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 		now = m.nowFn().UTC()
 	}
 	// Почасовая квота для агента на пару (author, recipient) включая неадресные сообщения (кроме L0 status_note).
+	if msg.AuthorKind == TaskMessageAuthorAgent && msg.Kind == TaskMessageKindConsult {
+		cutoff := now.Add(-1 * time.Hour)
+		var consultCount int
+		for _, existing := range m.taskMessages {
+			if existing.AuthorKind == TaskMessageAuthorAgent &&
+				existing.Kind == TaskMessageKindConsult &&
+				existing.AuthorActorID == msg.AuthorActorID &&
+				existing.RecipientActorID == msg.RecipientActorID &&
+				!existing.CreatedAt.Before(cutoff) {
+				consultCount++
+			}
+		}
+		if consultCount >= DefaultAgentConsultHourlyQuota {
+			return TaskMessage{}, false, ErrConsultQuotaExceeded
+		}
+	}
 	if msg.AuthorKind == TaskMessageAuthorAgent && msg.Kind != TaskMessageKindStatusNote {
 		cutoff := now.Add(-1 * time.Hour)
 		var count int
@@ -103,9 +145,38 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 			evCopy.Payload = map[string]any{}
 		}
 		evCopy.Payload["message_id"] = msg.ID
+		if msg.HopCount > 0 {
+			evCopy.Payload["hop_count"] = msg.HopCount
+		}
+		if msg.DelegationRootID != "" {
+			evCopy.Payload["delegation_root_id"] = msg.DelegationRootID
+		}
 		m.appendEventLocked(evCopy)
 	}
 	return msg, true, nil
+}
+
+func (m *MemoryStore) SetTaskMessageActionPage(_ context.Context, messageID, actionPageID string) error {
+	parsedMsg, err := uuid.Parse(strings.TrimSpace(messageID))
+	if err != nil {
+		return ErrTaskMessageInput
+	}
+	parsedPage, err := uuid.Parse(strings.TrimSpace(actionPageID))
+	if err != nil {
+		return ErrTaskMessageInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	msg, ok := m.taskMessages[parsedMsg.String()]
+	if !ok {
+		return ErrNotFound
+	}
+	if _, ok := m.actionPages[parsedPage.String()]; !ok {
+		return ErrNotFound
+	}
+	msg.ActionPageID = parsedPage.String()
+	m.taskMessages[parsedMsg.String()] = msg
+	return nil
 }
 
 func (m *MemoryStore) GetTaskMessage(_ context.Context, id string) (TaskMessage, error) {
@@ -245,6 +316,20 @@ func (m *MemoryStore) UpsertCapabilityMaintainer(_ context.Context, capability, 
 	}
 	m.capabilityMaintainers[capability] = rec
 	return rec, nil
+}
+
+func (m *MemoryStore) DeleteCapabilityMaintainer(_ context.Context, capability string) (bool, error) {
+	capability = strings.TrimSpace(capability)
+	if capability == "" {
+		return false, ErrTaskMessageInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.capabilityMaintainers[capability]; !ok {
+		return false, nil
+	}
+	delete(m.capabilityMaintainers, capability)
+	return true, nil
 }
 
 func (m *MemoryStore) GetCapabilityMaintainer(_ context.Context, capability string) (CapabilityMaintainer, error) {

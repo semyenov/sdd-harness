@@ -17,6 +17,7 @@ const taskMessageSelectColumns = `
 	SELECT id::text, task_id::text, COALESCE(parent_id::text, ''), idempotency_key,
 	       author_actor_id, author_kind, author_agent, author_session, recipient_actor_id, audience, kind,
 	       requirement_ref, version_ref, capability, COALESCE(action_page_id::text, ''),
+	       hop_count, COALESCE(delegation_root_id::text, ''),
 	       decision_id, body_markdown, content_sha256, created_at
 	FROM task_messages`
 
@@ -26,6 +27,7 @@ func scanTaskMessage(row actionPageScanner) (TaskMessage, error) {
 		&m.ID, &m.TaskID, &m.ParentID, &m.IdempotencyKey,
 		&m.AuthorActorID, &m.AuthorKind, &m.AuthorAgent, &m.AuthorSession, &m.RecipientActorID, &m.Audience, &m.Kind,
 		&m.RequirementRef, &m.VersionRef, &m.Capability, &m.ActionPageID,
+		&m.HopCount, &m.DelegationRootID,
 		&m.DecisionID, &m.BodyMarkdown, &m.ContentSHA256, &m.CreatedAt,
 	)
 	if err != nil {
@@ -49,16 +51,22 @@ func insertTaskMessageTx(ctx context.Context, tx pgx.Tx, msg TaskMessage) error 
 	if msg.ActionPageID != "" {
 		actionPageID = msg.ActionPageID
 	}
+	var delegationRootID any
+	if msg.DelegationRootID != "" {
+		delegationRootID = msg.DelegationRootID
+	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO task_messages (
 			id, task_id, parent_id, idempotency_key,
 			author_actor_id, author_kind, author_agent, author_session, recipient_actor_id, audience, kind,
 			requirement_ref, version_ref, capability, action_page_id,
+			hop_count, delegation_root_id,
 			decision_id, body_markdown, content_sha256, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 		msg.ID, msg.TaskID, parentID, msg.IdempotencyKey,
 		msg.AuthorActorID, msg.AuthorKind, msg.AuthorAgent, msg.AuthorSession, msg.RecipientActorID, msg.Audience, msg.Kind,
 		msg.RequirementRef, msg.VersionRef, msg.Capability, actionPageID,
+		msg.HopCount, delegationRootID,
 		msg.DecisionID, msg.BodyMarkdown, msg.ContentSHA256, msg.CreatedAt,
 	)
 	return err
@@ -99,9 +107,21 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 		}
 	}
 
+	if msg.Kind == TaskMessageKindConsult {
+		if msg.RecipientActorID == "" || msg.RecipientActorID == msg.AuthorActorID {
+			return TaskMessage{}, false, ErrConsultSelf
+		}
+		msg.HopCount = 1
+		msg.DelegationRootID = ""
+	}
+
 	if msg.ParentID != "" {
-		var parentTaskID string
-		if err := tx.QueryRow(ctx, `SELECT task_id::text FROM task_messages WHERE id = $1`, msg.ParentID).Scan(&parentTaskID); err != nil {
+		var parentTaskID, parentKind, parentRootID, parentAuthor string
+		var parentHop int
+		if err := tx.QueryRow(ctx, `
+			SELECT task_id::text, kind, hop_count, COALESCE(delegation_root_id::text, ''), author_actor_id
+			FROM task_messages WHERE id = $1`, msg.ParentID,
+		).Scan(&parentTaskID, &parentKind, &parentHop, &parentRootID, &parentAuthor); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return TaskMessage{}, false, ErrNotFound
 			}
@@ -109,6 +129,30 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 		}
 		if parentTaskID != msg.TaskID {
 			return TaskMessage{}, false, ErrNotFound
+		}
+		if msg.Kind == TaskMessageKindConsult && parentKind == TaskMessageKindConsult {
+			msg.HopCount = parentHop + 1
+			if msg.HopCount > MaxConsultHops {
+				return TaskMessage{}, false, ErrConsultHopLimit
+			}
+			rootID := parentRootID
+			if rootID == "" {
+				rootID = msg.ParentID
+			}
+			msg.DelegationRootID = rootID
+			var cycleFound bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1 FROM task_messages
+					WHERE (id = $1 OR delegation_root_id = $1)
+					  AND author_actor_id = $2
+				)`, rootID, msg.RecipientActorID,
+			).Scan(&cycleFound); err != nil {
+				return TaskMessage{}, false, err
+			}
+			if cycleFound || parentAuthor == msg.RecipientActorID {
+				return TaskMessage{}, false, ErrConsultCycle
+			}
 		}
 	}
 
@@ -130,6 +174,24 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 			}
 			if !errors.Is(lookupErr, ErrNotFound) {
 				return TaskMessage{}, false, lookupErr
+			}
+		}
+		if msg.Kind == TaskMessageKindConsult {
+			var consultCount int
+			cutoff := time.Now().UTC().Add(-1 * time.Hour)
+			if err := tx.QueryRow(ctx, `
+				SELECT COUNT(*) FROM task_messages
+				WHERE author_kind = 'agent'
+				  AND kind = 'consult'
+				  AND author_actor_id = $1
+				  AND recipient_actor_id = $2
+				  AND created_at >= $3`,
+				msg.AuthorActorID, msg.RecipientActorID, cutoff,
+			).Scan(&consultCount); err != nil {
+				return TaskMessage{}, false, err
+			}
+			if consultCount >= DefaultAgentConsultHourlyQuota {
+				return TaskMessage{}, false, ErrConsultQuotaExceeded
 			}
 		}
 		if msg.Kind != TaskMessageKindStatusNote {
@@ -185,6 +247,12 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 			evCopy.Payload = map[string]any{}
 		}
 		evCopy.Payload["message_id"] = msg.ID
+		if msg.HopCount > 0 {
+			evCopy.Payload["hop_count"] = msg.HopCount
+		}
+		if msg.DelegationRootID != "" {
+			evCopy.Payload["delegation_root_id"] = msg.DelegationRootID
+		}
 		if _, err := s.appendEventTx(ctx, tx, evCopy, ""); err != nil {
 			return TaskMessage{}, false, err
 		}
@@ -203,6 +271,29 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 func (s *PGStore) getTaskMessageByIdempotency(ctx context.Context, authorID, key string) (TaskMessage, error) {
 	row := s.pool.QueryRow(ctx, taskMessageSelectColumns+` WHERE author_actor_id = $1 AND idempotency_key = $2`, authorID, key)
 	return scanTaskMessage(row)
+}
+
+func (s *PGStore) SetTaskMessageActionPage(ctx context.Context, messageID, actionPageID string) error {
+	parsedMsg, err := uuid.Parse(strings.TrimSpace(messageID))
+	if err != nil {
+		return ErrTaskMessageInput
+	}
+	parsedPage, err := uuid.Parse(strings.TrimSpace(actionPageID))
+	if err != nil {
+		return ErrTaskMessageInput
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE task_messages SET action_page_id = $2 WHERE id = $1`, parsedMsg.String(), parsedPage.String())
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return ErrNotFound
+		}
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *PGStore) GetTaskMessage(ctx context.Context, id string) (TaskMessage, error) {
@@ -342,6 +433,18 @@ func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, re
 		return CapabilityMaintainer{}, err
 	}
 	return rec, nil
+}
+
+func (s *PGStore) DeleteCapabilityMaintainer(ctx context.Context, capability string) (bool, error) {
+	capability = strings.TrimSpace(capability)
+	if capability == "" {
+		return false, ErrTaskMessageInput
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM capability_maintainers WHERE capability = $1`, capability)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 func (s *PGStore) GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error) {

@@ -359,6 +359,29 @@ type threadMessageView struct {
 	CreatedAt        string
 }
 
+type threadHandoffView struct {
+	ID              string
+	Status          string
+	StatusLabel     string
+	FromActorID     string
+	FromName        string
+	FromBadge       string
+	ToActorID       string
+	ToName          string
+	Capability      string
+	WorktreeKey     string
+	TransferLease   bool
+	Summary         string
+	ContextRefs     []string
+	ResolutionNote  string
+	AcceptedByName  string
+	ResolvedByName  string
+	CanAccept       bool
+	CanComplete     bool
+	CanDecline      bool
+	CreatedAt       string
+}
+
 type threadPageView struct {
 	TaskID              string
 	TaskLabel           string
@@ -371,6 +394,7 @@ type threadPageView struct {
 	ReviewPath          string
 	AudienceLabel       string
 	TaskPages           []threadTaskPageView
+	Handoffs            []threadHandoffView
 	Messages            []threadMessageView
 	RecipientOptions    []threadRecipientOptionView
 	CurrentActorID      string
@@ -418,10 +442,21 @@ type specOverviewItemView struct {
 	UpdatedAt  string
 }
 
+type maintainerRowView struct {
+	Capability      string
+	ReviewerActorID string
+	ReviewerName    string
+	UpdatedAt       string
+}
+
 type specsOverviewPageView struct {
-	ActorID   string
-	ActorName string
-	Items     []specOverviewItemView
+	ActorID      string
+	ActorName    string
+	IsAdmin      bool
+	CSRFToken    string
+	Items        []specOverviewItemView
+	Maintainers  []maintainerRowView
+	ActorOptions []threadRecipientOptionView
 }
 
 type specDetailPageView struct {

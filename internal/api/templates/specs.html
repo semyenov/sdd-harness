@@ -37,6 +37,57 @@
       {{end}}
     </ul>
     {{end}}
+
+    <section class="tg-section" style="margin-top:24px">
+      <h2 class="tg-section-title">Мейнтейнеры возможностей (MAINTAINERS)</h2>
+      {{if not .Maintainers}}
+      <div class="tg-banner neutral">Мейнтейнеры еще не назначены. Вопросы и черновики ответов направляются исполнителю задачи или администратору.</div>
+      {{else}}
+      <ul class="tg-mail-list">
+        {{range .Maintainers}}
+        <li class="tg-mail-item">
+          <div class="tg-mail-meta" style="justify-content:space-between">
+            <div>
+              <span class="tg-pill tg-pill-accent">{{.Capability}}</span>
+              <span>&rarr; <strong>{{.ReviewerName}}</strong> (<code>{{.ReviewerActorID}}</code>)</span>
+              <span>{{.UpdatedAt}}</span>
+            </div>
+            {{if $.IsAdmin}}
+            <form method="POST" action="/specs/maintainers/delete" style="margin:0;display:inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <input type="hidden" name="capability" value="{{.Capability}}">
+              <button class="tg-btn secondary" type="submit" style="padding:3px 9px;font-size:12px">Удалить</button>
+            </form>
+            {{end}}
+          </div>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+
+      {{if .IsAdmin}}
+      <form method="POST" action="/specs/maintainers" class="tg-composer" style="margin-top:14px">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <div class="tg-composer-row">
+          <div>
+            <label class="tg-field-label" for="maint-capability">Возможность (capability)</label>
+            <input id="maint-capability" class="tg-input" type="text" name="capability" required placeholder="например action-pages">
+          </div>
+          <div>
+            <label class="tg-field-label" for="maint-reviewer">Мейнтейнер</label>
+            <select id="maint-reviewer" class="tg-select" name="reviewer_actor_id" required>
+              {{range .ActorOptions}}
+              <option value="{{.ID}}">{{.Label}}</option>
+              {{end}}
+            </select>
+          </div>
+        </div>
+        <div class="tg-composer-foot" style="margin-top:10px">
+          <button class="tg-btn" type="submit">Назначить мейнтейнера</button>
+        </div>
+      </form>
+      {{end}}
+    </section>
   </main>
 </body>
 </html>

@@ -34,6 +34,12 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/specs", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecsHTML(w, req, deps)
 	})
+	r.Post("/specs/maintainers", func(w http.ResponseWriter, req *http.Request) {
+		handleUpsertMaintainerHTML(w, req, deps)
+	})
+	r.Post("/specs/maintainers/delete", func(w http.ResponseWriter, req *http.Request) {
+		handleDeleteMaintainerHTML(w, req, deps)
+	})
 	r.Get("/s/{slug}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecHTML(w, req, deps)
 	})
@@ -106,10 +112,14 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		switch it.ItemType {
 		case "review":
 			typeLabel = "Согласование"
+		case "handoff":
+			typeLabel = "Передача задачи"
 		case "action_page":
 			switch {
 			case it.Kind == store.ActionPageKindProposalApprove || it.Kind == store.ActionPageKindSpecApprove:
 				typeLabel = "Согласование"
+			case it.Kind == store.ActionPageKindSignoff:
+				typeLabel = "Подпись черновика"
 			case it.RecipientActorID != "":
 				typeLabel = "Личное обращение"
 			default:
@@ -119,6 +129,10 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			switch {
 			case it.Kind == store.TaskMessageKindStatusNote:
 				typeLabel = "Статус"
+			case it.Kind == store.TaskMessageKindConsult:
+				typeLabel = "Консультация"
+			case it.Kind == store.TaskMessageKindDraftAnswer:
+				typeLabel = "Черновик ответа"
 			case it.RecipientActorID != "" && (it.Kind == store.TaskMessageKindQuestion || it.Kind == store.TaskMessageKindHandoff):
 				typeLabel = "Личное обращение"
 			case it.Kind == store.TaskMessageKindQuestion || it.Kind == store.TaskMessageKindHandoff:
@@ -547,6 +561,10 @@ func messageKindLabel(kind string) string {
 		return "Решение /r"
 	case store.TaskMessageKindStatusNote:
 		return "L0 · Инфо"
+	case store.TaskMessageKindConsult:
+		return "Консультация"
+	case store.TaskMessageKindDraftAnswer:
+		return "Черновик ответа · L2"
 	default:
 		return kind
 	}
@@ -793,6 +811,48 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		currentActorID = res.Actor.ID
 	}
 
+	var handoffViews []threadHandoffView
+	if handoffs, hErr := deps.Repo.ListTaskHandoffs(ctx, store.TaskHandoffFilter{TaskID: task.ID, Limit: 50}); hErr == nil {
+		for _, h := range handoffs {
+			stLabel := h.Status
+			switch h.Status {
+			case store.TaskHandoffStatusOpen:
+				stLabel = "Ожидает принятия"
+			case store.TaskHandoffStatusAccepted:
+				stLabel = "Принята"
+			case store.TaskHandoffStatusCompleted:
+				stLabel = "Завершена"
+			case store.TaskHandoffStatusDeclined:
+				stLabel = "Отклонена"
+			}
+			canAccept := canReply && h.Status == store.TaskHandoffStatusOpen && (viewerAdmin || currentActorID == h.ToActorID)
+			canComplete := canReply && h.Status == store.TaskHandoffStatusAccepted && (viewerAdmin || currentActorID == h.ToActorID || currentActorID == h.AcceptedBy || currentActorID == h.FromActorID)
+			canDecline := canReply && h.Status == store.TaskHandoffStatusOpen && (viewerAdmin || currentActorID == h.ToActorID || currentActorID == h.FromActorID)
+			handoffViews = append(handoffViews, threadHandoffView{
+				ID:             h.ID,
+				Status:         h.Status,
+				StatusLabel:    stLabel,
+				FromActorID:    h.FromActorID,
+				FromName:       displayActorName(actorNames, h.FromActorID),
+				FromBadge:      formatExecutorBadge(h.FromExecutorKind, h.FromAgentKind),
+				ToActorID:      h.ToActorID,
+				ToName:         displayActorName(actorNames, h.ToActorID),
+				Capability:     h.Capability,
+				WorktreeKey:    h.WorktreeKey,
+				TransferLease:  h.TransferLease,
+				Summary:        h.Summary,
+				ContextRefs:    h.ContextRefs,
+				ResolutionNote: h.ResolutionNote,
+				AcceptedByName: displayActorName(actorNames, h.AcceptedBy),
+				ResolvedByName: displayActorName(actorNames, h.ResolvedBy),
+				CanAccept:      canAccept,
+				CanComplete:    canComplete,
+				CanDecline:     canDecline,
+				CreatedAt:      h.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			})
+		}
+	}
+
 	visLabel := "Видно команде"
 	if hasRestricted {
 		visLabel = "Есть приватные записи"
@@ -809,6 +869,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		ReviewPath:          reviewPath,
 		AudienceLabel:       visLabel,
 		TaskPages:           taskPages,
+		Handoffs:            handoffViews,
 		Messages:            msgViews,
 		RecipientOptions:    recipientOptions,
 		CurrentActorID:      currentActorID,
@@ -1072,17 +1133,157 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			UpdatedAt:  s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
+	actorNames := loadActorNames(req.Context(), deps.Repo)
+	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
+	maintRows := make([]maintainerRowView, 0, len(maintRecs))
+	for _, rec := range maintRecs {
+		maintRows = append(maintRows, maintainerRowView{
+			Capability:      rec.Capability,
+			ReviewerActorID: rec.ReviewerActorID,
+			ReviewerName:    displayActorName(actorNames, rec.ReviewerActorID),
+			UpdatedAt:       rec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		})
+	}
+	var actorOptions []threadRecipientOptionView
+	if actors, aErr := deps.Repo.ListActors(req.Context()); aErr == nil {
+		for _, a := range actors {
+			if a.Active && a.Role != contracts.RoleViewer {
+				lbl := a.ID
+				if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
+					lbl = strings.TrimSpace(a.Name) + " (" + a.ID + ")"
+				}
+				actorOptions = append(actorOptions, threadRecipientOptionView{ID: a.ID, Label: lbl})
+			}
+		}
+		sort.Slice(actorOptions, func(i, j int) bool { return actorOptions[i].Label < actorOptions[j].Label })
+	}
+	isAdmin := res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role == contracts.RoleAdmin
+	csrfToken := ""
+	if res.Session != nil {
+		csrfToken = res.Session.CSRFToken
+	}
 	actorName := strings.TrimSpace(res.Actor.Name)
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specsPageTmpl.Execute(buf, specsOverviewPageView{
-			ActorID:   res.Actor.ID,
-			ActorName: actorName,
-			Items:     items,
+			ActorID:      res.Actor.ID,
+			ActorName:    actorName,
+			IsAdmin:      isAdmin,
+			CSRFToken:    csrfToken,
+			Items:        items,
+			Maintainers:  maintRows,
+			ActorOptions: actorOptions,
 		})
 	})
+}
+
+func handleUpsertMaintainerHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "human browser cookie session required", http.StatusForbidden)
+		return
+	}
+	if res.Actor == nil || res.Actor.Role != contracts.RoleAdmin {
+		http.Error(w, "admin role required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 16*1024)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form payload", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(strings.TrimSpace(req.PostFormValue("csrf_token")), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	capName := strings.TrimSpace(req.PostFormValue("capability"))
+	reviewerID := strings.TrimSpace(req.PostFormValue("reviewer_actor_id"))
+	if capName == "" || reviewerID == "" {
+		http.Error(w, "capability and reviewer_actor_id are required", http.StatusUnprocessableEntity)
+		return
+	}
+	reviewer, err := deps.Repo.GetActorByID(req.Context(), reviewerID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "reviewer actor not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "lookup reviewer failed", http.StatusInternalServerError)
+		return
+	}
+	if !reviewer.Active || reviewer.Role == contracts.RoleViewer {
+		http.Error(w, "reviewer actor must be active and non-viewer", http.StatusUnprocessableEntity)
+		return
+	}
+	rec, err := deps.Repo.UpsertCapabilityMaintainer(req.Context(), capName, reviewerID)
+	if err != nil {
+		http.Error(w, "save maintainer failed", http.StatusInternalServerError)
+		return
+	}
+	_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
+		OccurredAt: time.Now().UTC(),
+		ActorID:    res.Actor.ID,
+		AgentKind:  "web",
+		SessionID:  res.Session.ID,
+		Phase:      contracts.PhaseSpec,
+		HookEvent:  "maintainer_updated",
+		Decision:   "allow",
+		Reason:     fmt.Sprintf("capability=%s reviewer=%s", rec.Capability, rec.ReviewerActorID),
+		FilePath:   "/specs",
+	}})
+	http.Redirect(w, req, "/specs", http.StatusSeeOther)
+}
+
+func handleDeleteMaintainerHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "human browser cookie session required", http.StatusForbidden)
+		return
+	}
+	if res.Actor == nil || res.Actor.Role != contracts.RoleAdmin {
+		http.Error(w, "admin role required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 16*1024)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form payload", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(strings.TrimSpace(req.PostFormValue("csrf_token")), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	capName := strings.TrimSpace(req.PostFormValue("capability"))
+	if capName == "" {
+		http.Error(w, "capability is required", http.StatusUnprocessableEntity)
+		return
+	}
+	if _, err := deps.Repo.DeleteCapabilityMaintainer(req.Context(), capName); err != nil {
+		http.Error(w, "delete maintainer failed", http.StatusInternalServerError)
+		return
+	}
+	_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
+		OccurredAt: time.Now().UTC(),
+		ActorID:    res.Actor.ID,
+		AgentKind:  "web",
+		SessionID:  res.Session.ID,
+		Phase:      contracts.PhaseSpec,
+		HookEvent:  "maintainer_deleted",
+		Decision:   "allow",
+		Reason:     "capability=" + capName,
+		FilePath:   "/specs",
+	}})
+	http.Redirect(w, req, "/specs", http.StatusSeeOther)
 }
 
 func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {

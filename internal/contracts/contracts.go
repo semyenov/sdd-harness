@@ -186,6 +186,7 @@ const (
 	EventWorkflowDecisionRecorded EventKind = "workflow.decision_recorded"
 	EventTaskMessagePosted        EventKind = "task_message.posted"
 	EventAgentLeaseUpdated        EventKind = "agent_lease.updated"
+	EventTaskHandoffUpdated       EventKind = "task_handoff_updated"
 )
 
 // TaskStatus определяет жизненный цикл командной задачи в control-plane.

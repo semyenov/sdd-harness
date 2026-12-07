@@ -45,6 +45,15 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 		}
 		if len(strings.TrimSpace(string(raw))) == 0 {
 			issues = append(issues, Issue{Path: relOr(repoRoot, p), Message: "file is empty"})
+			continue
+		}
+		if required == "proposal.md" {
+			meta, hasMeta, metaErr := ParseProposalWaveMetadata(string(raw))
+			if metaErr != nil {
+				issues = append(issues, Issue{Path: relOr(repoRoot, p), Message: metaErr.Error()})
+			} else if hasMeta {
+				issues = append(issues, ValidateWaveMetadata(relOr(repoRoot, p), changeName, meta)...)
+			}
 		}
 	}
 
@@ -97,6 +106,14 @@ func ValidateAllActive(repoRoot string) []Issue {
 			continue
 		}
 		issues = append(issues, ValidateChange(repoRoot, e.Name())...)
+	}
+	if plan, err := AnalyzeActiveWaves(repoRoot); err == nil {
+		for _, cyc := range plan.Cycles {
+			issues = append(issues, Issue{
+				Path:    "openspec/changes",
+				Message: fmt.Sprintf("cyclic wave depends_on detected: %s", strings.Join(cyc, " -> ")),
+			})
+		}
 	}
 	return issues
 }

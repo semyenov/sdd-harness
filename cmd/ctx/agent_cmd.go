@@ -30,8 +30,10 @@ type AgentCmd struct {
 	Diff     AgentDiffCmd     `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
 	Finish   AgentFinishCmd   `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
 	Sync     AgentSyncCmd     `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
-	Lease    AgentLeaseCmd    `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`
-	Audit    AgentAuditCmd    `cmd:"" help:"Статус маркеров аудита harnessd и черновик пояснения (explain) для оператора"`
+	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`
+	Handoff     AgentHandoffCmd     `cmd:"" help:"Передача задач между участниками и агентами (create, list, accept, complete, decline)"`
+	Maintainers AgentMaintainersCmd `cmd:"" help:"Read-only просмотр и маршрутизация мейнтейнеров возможностей (list, resolve)"`
+	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита harnessd и черновик пояснения (explain) для оператора"`
 }
 
 type AgentAuditCmd struct {

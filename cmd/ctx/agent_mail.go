@@ -19,19 +19,20 @@ import (
 )
 
 type AgentMailCmd struct {
-	Send   AgentMailSendCmd   `cmd:"" aliases:"post" help:"Отправить вопрос, handoff или L0 status_note в асинхронный тред задачи"`
-	Reply  AgentMailReplyCmd  `cmd:"" help:"Ответить в тред задачи со ссылкой на родительскую реплику"`
-	Inbox  AgentMailInboxCmd  `cmd:"" help:"Показать единый список входящих (вопросы, ревью, треды)"`
-	Thread AgentMailThreadCmd `cmd:"" help:"Прочитать тред переписки задачи с метками версий и untrusted_content"`
-	Wait   AgentMailWaitCmd   `cmd:"" help:"Дождаться нового ответа в треде задачи (устойчиво к обрыву SSE)"`
+	Send        AgentMailSendCmd        `cmd:"" aliases:"post" help:"Отправить вопрос, handoff, consult, draft_answer или L0 status_note в тред задачи"`
+	DraftAnswer AgentMailDraftAnswerCmd `cmd:"" name:"draft-answer" help:"Подготовить черновик ответа (draft_answer) и создать L2 ActionPage для подписи мейнтейнером"`
+	Reply       AgentMailReplyCmd       `cmd:"" help:"Ответить в тред задачи со ссылкой на родительскую реплику"`
+	Inbox       AgentMailInboxCmd       `cmd:"" help:"Показать единый список входящих (вопросы, ревью, треды)"`
+	Thread      AgentMailThreadCmd      `cmd:"" help:"Прочитать тред переписки задачи с метками версий и untrusted_content"`
+	Wait        AgentMailWaitCmd        `cmd:"" help:"Дождаться нового ответа в треде задачи (устойчиво к обрыву SSE)"`
 }
 
 type AgentMailSendCmd struct {
-	TaskID     string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	TaskID     string `name:"task-id" aliases:"task" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
 	Dir        string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	To         string `help:"ID адресата (если пусто и задан --capability, резолвится через MAINTAINERS)"`
 	Capability string `help:"Имя capability OpenSpec для маршрутизации адресата"`
-	Kind       string `default:"question" enum:"question,handoff,reply,status_note" help:"Тип сообщения: question, handoff, reply или status_note (L0 FYI)"`
+	Kind       string `default:"question" enum:"question,handoff,reply,status_note,consult,draft_answer" help:"Тип сообщения: question, handoff, reply, status_note, consult или draft_answer"`
 	Ref        string `help:"Идентификатор требования (например R3)"`
 	Version    string `help:"Версия спецификации/задачи (например v1)"`
 	Parent     string `help:"UUID родительского сообщения"`
@@ -95,6 +96,42 @@ func (c *AgentMailReplyCmd) Run(cli *CLI) error {
 	return postTaskMailAndPrint(cli, c.Dir, taskID.String(), payload)
 }
 
+type AgentMailDraftAnswerCmd struct {
+	TaskID     string `name:"task" aliases:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir        string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
+	To         string `help:"ID подписанта-человека (если пусто, резолвится через MAINTAINERS по --capability)"`
+	Capability string `help:"Имя capability OpenSpec для подбора мейнтейнера-подписанта"`
+	Parent     string `help:"UUID исходного вопроса в треде"`
+	Ref        string `help:"Идентификатор требования (например R3)"`
+	Version    string `help:"Версия спецификации/задачи"`
+	Audience   string `default:"team" enum:"team,restricted" help:"Аудитория: team или restricted"`
+	Key        string `help:"Ключ идемпотентности"`
+	Body       string `required:"" help:"Markdown-текст черновика ответа для подписи мейнтейнером"`
+}
+
+func (c *AgentMailDraftAnswerCmd) Run(cli *CLI) error {
+	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	if rawTaskID == "" {
+		return fmt.Errorf("не указан --task и не найден task_id в .ctx/session.json")
+	}
+	taskID, err := uuid.Parse(rawTaskID)
+	if err != nil {
+		return fmt.Errorf("некорректный --task: %w", err)
+	}
+	payload := map[string]any{
+		"parent_id":          strings.TrimSpace(c.Parent),
+		"idempotency_key":    strings.TrimSpace(c.Key),
+		"recipient_actor_id": strings.TrimSpace(c.To),
+		"audience":           strings.TrimSpace(c.Audience),
+		"kind":               store.TaskMessageKindDraftAnswer,
+		"requirement_ref":    strings.TrimSpace(c.Ref),
+		"version_ref":        strings.TrimSpace(c.Version),
+		"capability":         strings.TrimSpace(c.Capability),
+		"body_markdown":      c.Body,
+	}
+	return postTaskMailAndPrint(cli, c.Dir, taskID.String(), payload)
+}
+
 func postTaskMailAndPrint(cli *CLI, dir, taskID string, payload map[string]any) error {
 	client := cli.clientForDir(dir)
 	raw, err := client.DoJSON(context.Background(), "POST", "/api/v1/tasks/"+url.PathEscape(taskID)+"/messages", payload)
@@ -102,9 +139,11 @@ func postTaskMailAndPrint(cli *CLI, dir, taskID string, payload map[string]any) 
 		return err
 	}
 	var resp struct {
-		Message     json.RawMessage `json:"message"`
-		ThreadPath  string          `json:"thread_path"`
-		MessagePath string          `json:"message_path"`
+		Message       json.RawMessage `json:"message"`
+		ThreadPath    string          `json:"thread_path"`
+		MessagePath   string          `json:"message_path"`
+		ActionPageID  string          `json:"action_page_id"`
+		ActionPageURL string          `json:"action_page_url"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return err
@@ -117,6 +156,14 @@ func postTaskMailAndPrint(cli *CLI, dir, taskID string, payload map[string]any) 
 		"thread_url":   threadURL,
 		"message_path": resp.MessagePath,
 		"message_url":  msgURL,
+	}
+	if resp.ActionPageID != "" {
+		out["action_page_id"] = resp.ActionPageID
+	}
+	if resp.ActionPageURL != "" {
+		fullPageURL, _ := buildPageURL(client.BaseURL, resp.ActionPageURL)
+		out["action_page_path"] = resp.ActionPageURL
+		out["action_page_url"] = fullPageURL
 	}
 	return json.NewEncoder(cli.stdout()).Encode(out)
 }

@@ -25,13 +25,21 @@ const (
 	TaskMessageKindHandoff      = "handoff"
 	TaskMessageKindDecisionNote = "decision_note"
 	TaskMessageKindStatusNote   = "status_note"
+	TaskMessageKindConsult      = "consult"
+	TaskMessageKindDraftAnswer  = "draft_answer"
 
-	DefaultAgentMailHourlyQuota = 20
+	DefaultAgentMailHourlyQuota    = 20
+	DefaultAgentConsultHourlyQuota = 10
+	MaxConsultHops                 = 2
 )
 
 var (
-	ErrTaskMessageInput = errors.New("invalid task message payload")
-	ErrRateLimited      = errors.New("rate limit exceeded")
+	ErrTaskMessageInput     = errors.New("invalid task message payload")
+	ErrRateLimited          = errors.New("rate limit exceeded")
+	ErrConsultHopLimit      = errors.New("consult max_hops exceeded")
+	ErrConsultCycle         = errors.New("consult cycle detected")
+	ErrConsultSelf          = errors.New("self-consult is not allowed")
+	ErrConsultQuotaExceeded = errors.New("consult hourly quota exceeded")
 )
 
 // TaskMessage представляет одну неизменяемую реплику в асинхронном треде командной задачи.
@@ -51,6 +59,8 @@ type TaskMessage struct {
 	VersionRef       string    `json:"version_ref,omitempty"`
 	Capability       string    `json:"capability,omitempty"`
 	ActionPageID     string    `json:"action_page_id,omitempty"`
+	HopCount         int       `json:"hop_count,omitempty"`
+	DelegationRootID string    `json:"delegation_root_id,omitempty"`
 	DecisionID       string    `json:"decision_id,omitempty"`
 	BodyMarkdown     string    `json:"body_markdown"`
 	ContentSHA256    string    `json:"content_sha256"`
@@ -129,6 +139,14 @@ func (m *TaskMessage) Normalize() error {
 		}
 		m.ActionPageID = parsedPage.String()
 	}
+	m.DelegationRootID = strings.TrimSpace(m.DelegationRootID)
+	if m.DelegationRootID != "" {
+		parsedRoot, err := uuid.Parse(m.DelegationRootID)
+		if err != nil {
+			return ErrTaskMessageInput
+		}
+		m.DelegationRootID = parsedRoot.String()
+	}
 	m.IdempotencyKey = strings.TrimSpace(m.IdempotencyKey)
 	m.AuthorActorID = strings.TrimSpace(m.AuthorActorID)
 	m.AuthorKind = strings.TrimSpace(m.AuthorKind)
@@ -169,9 +187,12 @@ func (m TaskMessage) Validate() error {
 		return ErrTaskMessageInput
 	}
 	switch m.Kind {
-	case TaskMessageKindQuestion, TaskMessageKindReply, TaskMessageKindHandoff, TaskMessageKindDecisionNote, TaskMessageKindStatusNote:
+	case TaskMessageKindQuestion, TaskMessageKindReply, TaskMessageKindHandoff, TaskMessageKindDecisionNote, TaskMessageKindStatusNote, TaskMessageKindConsult, TaskMessageKindDraftAnswer:
 	default:
 		return ErrTaskMessageInput
+	}
+	if m.HopCount < 0 || m.HopCount > MaxConsultHops {
+		return ErrConsultHopLimit
 	}
 	if utf8.RuneCountInString(m.IdempotencyKey) > 128 || utf8.RuneCountInString(m.RequirementRef) > 64 || utf8.RuneCountInString(m.VersionRef) > 64 || utf8.RuneCountInString(m.Capability) > 128 {
 		return ErrTaskMessageInput

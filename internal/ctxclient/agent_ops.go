@@ -358,40 +358,57 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		return res, fmt.Errorf("в worktree %s есть незакоммиченные файлы (%d); зафиксируйте их через `ctx agent finish %s --dir %s --commit \"<сообщение>\" --merge`", absDir, len(realDirty), change, absDir)
 	}
 
-	if isGitAncestor(ctx, mainRoot, branch, mainBranch) {
-		res.Merged = true
-		res.AlreadyMerged = true
-		res.MergedInto = mainBranch
-		res.CompletedStages = append(res.CompletedStages, "merge")
-	} else {
+	// Сериализуем критическую секцию слияния между всеми worktree репозитория через <git-common-dir>/sdd-merge.lock.
+	mergedNow := false
+	if err := func() error {
+		mergeLock, lockErr := AcquireRepoMergeLock(ctx, mainRoot, branch, DefaultMergeLockTimeout)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() { _ = mergeLock.Release() }()
+
+		if isGitAncestor(ctx, mainRoot, branch, mainBranch) {
+			res.Merged = true
+			res.AlreadyMerged = true
+			res.MergedInto = mainBranch
+			res.CompletedStages = append(res.CompletedStages, "merge")
+			return nil
+		}
+
 		// Повторная проверка ветки и чистоты основного worktree непосредственно перед merge.
 		if curMainBranch, err := GitCurrentBranch(ctx, mainRoot); err != nil || curMainBranch != mainBranch {
-			return res, fmt.Errorf("ветка основного worktree %s изменилась перед слиянием (ожидалась %q, текущая %q)", mainRoot, mainBranch, curMainBranch)
+			return fmt.Errorf("ветка основного worktree %s изменилась перед слиянием (ожидалась %q, текущая %q)", mainRoot, mainBranch, curMainBranch)
 		}
 		if dirtyMain, err := GitStatus(ctx, mainRoot); err != nil {
-			return res, err
+			return err
 		} else if realDirtyMain := filterUntrackedHarnessDirs(dirtyMain); len(realDirtyMain) > 0 {
-			return res, fmt.Errorf("основной worktree %s содержит незакоммиченные изменения (%d); очистите его перед слиянием", mainRoot, len(realDirtyMain))
+			return fmt.Errorf("основной worktree %s содержит незакоммиченные изменения (%d); очистите его перед слиянием", mainRoot, len(realDirtyMain))
 		}
 
 		// Read-only предпроверка конфликтов слияния до изменения основного worktree.
 		mtRes, mtErr := GitMergeTreeCheckRefs(ctx, mainRoot, mainBranch, branch)
 		if mtErr != nil {
-			return res, fmt.Errorf("предпроверка слияния %s в %s: %w", branch, mainBranch, mtErr)
+			return fmt.Errorf("предпроверка слияния %s в %s: %w", branch, mainBranch, mtErr)
 		}
 		if !mtRes.Clean {
-			return res, fmt.Errorf("конфликт слияния ветки %s в %s (основной worktree %s оставлен чистым, ветка и коммит сохранены):\n%s", branch, mainBranch, mainRoot, mtRes.Output)
+			return fmt.Errorf("конфликт слияния ветки %s в %s (основной worktree %s оставлен чистым, ветка и коммит сохранены):\n%s", branch, mainBranch, mainRoot, mtRes.Output)
 		}
 
 		if stdout, stderr, err := runGit(ctx, mainRoot, "merge", "--no-edit", branch); err != nil {
 			if _, _, mhErr := runGit(ctx, mainRoot, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"); mhErr == nil {
 				_, _, _ = runGit(ctx, mainRoot, "merge", "--abort")
 			}
-			return res, fmt.Errorf("git merge %s в %s: %w\n%s", branch, mainBranch, err, combineGitOutput(stdout, stderr))
+			return fmt.Errorf("git merge %s в %s: %w\n%s", branch, mainBranch, err, combineGitOutput(stdout, stderr))
 		}
 		res.Merged = true
 		res.MergedInto = mainBranch
 		res.CompletedStages = append(res.CompletedStages, "merge")
+		mergedNow = true
+		return nil
+	}(); err != nil {
+		return res, err
+	}
+	if mergedNow {
 		notifySiblingsMainAdvanced(ctx, client, mainRoot, absDir, mainBranch, branch)
 	}
 

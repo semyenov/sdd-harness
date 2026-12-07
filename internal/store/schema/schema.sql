@@ -266,11 +266,13 @@ CREATE TABLE task_messages (
     author_session TEXT NOT NULL DEFAULT '',
     recipient_actor_id TEXT NOT NULL DEFAULT '',
     audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
-    kind TEXT NOT NULL CHECK (kind IN ('question', 'reply', 'handoff', 'decision_note', 'status_note')),
+    kind TEXT NOT NULL CHECK (kind IN ('question', 'reply', 'handoff', 'decision_note', 'status_note', 'consult', 'draft_answer')),
     requirement_ref TEXT NOT NULL DEFAULT '',
     version_ref TEXT NOT NULL DEFAULT '',
     capability TEXT NOT NULL DEFAULT '',
     action_page_id UUID NULL REFERENCES action_pages(id) ON DELETE SET NULL,
+    hop_count INTEGER NOT NULL DEFAULT 0 CHECK (hop_count >= 0 AND hop_count <= 2),
+    delegation_root_id UUID NULL REFERENCES task_messages(id) ON DELETE SET NULL,
     decision_id TEXT NOT NULL DEFAULT '',
     body_markdown TEXT NOT NULL,
     content_sha256 TEXT NOT NULL,
@@ -288,6 +290,9 @@ CREATE INDEX idx_task_messages_recipient_created
 CREATE INDEX idx_task_messages_quota
     ON task_messages (author_actor_id, recipient_actor_id, created_at DESC)
     WHERE author_kind = 'agent';
+CREATE INDEX idx_task_messages_delegation_root
+    ON task_messages (delegation_root_id, created_at ASC)
+    WHERE delegation_root_id IS NOT NULL;
 
 ALTER TABLE action_pages
     ADD CONSTRAINT fk_action_pages_parent_message FOREIGN KEY (parent_message_id) REFERENCES task_messages(id) ON DELETE SET NULL;
@@ -424,3 +429,32 @@ CREATE TABLE agent_leases (
 CREATE INDEX idx_agent_leases_active ON agent_leases (state, expires_at DESC);
 CREATE INDEX idx_agent_leases_task ON agent_leases (task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX idx_agent_leases_actor ON agent_leases (actor_id, updated_at DESC);
+
+CREATE TABLE task_handoffs (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    task_id            UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    from_actor_id      TEXT NOT NULL REFERENCES actors(id),
+    from_executor_kind TEXT NOT NULL DEFAULT 'human' CHECK (from_executor_kind IN ('human', 'agent')),
+    from_agent_kind    TEXT NOT NULL DEFAULT '',
+    from_session_id    TEXT NOT NULL DEFAULT '',
+    to_actor_id        TEXT NOT NULL REFERENCES actors(id),
+    capability         TEXT NOT NULL DEFAULT '',
+    worktree_key       TEXT NOT NULL DEFAULT '',
+    transfer_lease     BOOLEAN NOT NULL DEFAULT FALSE,
+    status             TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'accepted', 'completed', 'declined')),
+    summary            TEXT NOT NULL,
+    context_refs       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    resolution_note    TEXT NOT NULL DEFAULT '',
+    accepted_by        TEXT NULL REFERENCES actors(id),
+    accepted_at        TIMESTAMPTZ NULL,
+    resolved_by        TEXT NULL REFERENCES actors(id),
+    resolved_at        TIMESTAMPTZ NULL,
+    message_id         UUID NULL REFERENCES task_messages(id) ON DELETE SET NULL,
+    idempotency_key    TEXT NOT NULL DEFAULT '',
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_task_handoffs_task_status ON task_handoffs (task_id, status, created_at DESC);
+CREATE INDEX idx_task_handoffs_to_status ON task_handoffs (to_actor_id, status, created_at DESC);
+CREATE UNIQUE INDEX idx_task_handoffs_idempotency ON task_handoffs (task_id, idempotency_key) WHERE idempotency_key <> '';

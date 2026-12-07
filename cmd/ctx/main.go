@@ -39,10 +39,11 @@ type CLI struct {
 	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (control-plane + локальный .context/)"`
 
 	// Утверждение и поиск (человек).
-	Approve ApproveCmd `cmd:"" group:"Утверждение и поиск:" help:"Посмотреть и утвердить ожидающее предложение или спецификацию без копирования SHA"`
-	Reject  RejectCmd  `cmd:"" group:"Утверждение и поиск:" help:"Отклонить ожидающее предложение без копирования SHA"`
-	Unlock  UnlockCmd  `cmd:"" group:"Утверждение и поиск:" help:"Снять блокировку аудита harnessd (если остались незавершенные маркеры)"`
-	Search  SearchCmd  `cmd:"" group:"Утверждение и поиск:" help:"Поиск по командным материалам и спецификациям"`
+	Approve     ApproveCmd     `cmd:"" group:"Утверждение и поиск:" help:"Посмотреть и утвердить ожидающее предложение или спецификацию без копирования SHA"`
+	Reject      RejectCmd      `cmd:"" group:"Утверждение и поиск:" help:"Отклонить ожидающее предложение без копирования SHA"`
+	Unlock      UnlockCmd      `cmd:"" group:"Утверждение и поиск:" help:"Снять блокировку аудита harnessd (если остались незавершенные маркеры)"`
+	Search      SearchCmd      `cmd:"" group:"Утверждение и поиск:" help:"Поиск по командным материалам и спецификациям"`
+	Maintainers MaintainersCmd `cmd:"" group:"Утверждение и поиск:" help:"Управление мейнтейнерами возможностей OpenSpec (MAINTAINERS)"`
 
 	// Выделенный неинтерактивный интерфейс для ИИ-агентов.
 	Agent AgentCmd `cmd:"" group:"Для ИИ-агентов:" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`
@@ -249,6 +250,30 @@ func (c *BriefCmd) Run(cli *CLI) error {
 				line += " | КОНФЛИКТ: " + l.ConflictSummary
 			}
 			fmt.Fprintln(cli.stdout(), line)
+		}
+	}
+	if summary.WavePlan != nil {
+		if len(summary.WavePlan.Waves) > 0 {
+			fmt.Fprintf(cli.stdout(), "План волн (%d):\n", len(summary.WavePlan.Waves))
+			for _, w := range summary.WavePlan.Waves {
+				state := "ready"
+				if len(w.BlockedBy) > 0 {
+					state = "blocked_by=" + strings.Join(w.BlockedBy, ",")
+				} else if len(w.MissingDependencies) > 0 {
+					state = "missing_deps=" + strings.Join(w.MissingDependencies, ",")
+				}
+				waveTag := ""
+				if w.Wave > 0 {
+					waveTag = fmt.Sprintf("wave=%d, ", w.Wave)
+				}
+				fmt.Fprintf(cli.stdout(), "  - %s [%s%s]\n", w.Change, waveTag, state)
+			}
+		}
+		for _, ov := range summary.WavePlan.PathOverlaps {
+			fmt.Fprintf(cli.stdout(), "  ! ПЕРЕСЕЧЕНИЕ owned_paths: %s (%s) <-> %s (%s)\n", ov.ChangeA, ov.PathA, ov.ChangeB, ov.PathB)
+		}
+		for _, cyc := range summary.WavePlan.Cycles {
+			fmt.Fprintf(cli.stdout(), "  ! ЦИКЛ depends_on: %s\n", strings.Join(cyc, " -> "))
 		}
 	}
 	if len(summary.Materials) > 0 {

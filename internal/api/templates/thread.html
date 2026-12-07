@@ -193,6 +193,62 @@
     <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования /r</strong></a>. Сообщения в треде не меняют статус согласования.</div>
     {{end}}
 
+    {{if .Handoffs}}
+    <section class="tg-section">
+      <h2 class="tg-section-title">Передачи задачи (Handoffs)</h2>
+      <div class="tg-doc-list">
+        {{range .Handoffs}}
+        <article id="handoff-{{.ID}}" class="tg-doc-card">
+          <div class="tg-doc-head">
+            <div class="tg-mail-meta">
+              <span class="tg-pill {{if eq .Status "accepted"}}tg-pill-ok{{else if eq .Status "open"}}tg-pill-warn{{end}}">{{.StatusLabel}}</span>
+              <span>От: <strong>{{.FromName}}</strong></span>
+              {{if .FromBadge}}<span class="tg-pill">{{.FromBadge}}</span>{{end}}
+              <span>&rarr; <strong>{{.ToName}}</strong></span>
+              {{if .Capability}}<span class="tg-pill tg-pill-accent">{{.Capability}}</span>{{end}}
+              {{if .WorktreeKey}}<code>{{.WorktreeKey}}</code>{{end}}
+              {{if .TransferLease}}<span class="tg-pill">перенос аренды</span>{{end}}
+            </div>
+            <span style="font-size:12.5px;color:var(--muted)">{{.CreatedAt}}</span>
+          </div>
+          <div style="margin:8px 0;font-size:14.5px;line-height:1.55">{{.Summary}}</div>
+          {{if .ContextRefs}}
+          <div class="tg-mail-meta" style="margin-bottom:8px">
+            <span>Ссылки:</span>
+            {{range .ContextRefs}}<code>{{.}}</code>{{end}}
+          </div>
+          {{end}}
+          {{if .ResolutionNote}}
+          <div style="font-size:13.5px;color:var(--muted);margin-bottom:8px">Комментарий: {{.ResolutionNote}}</div>
+          {{end}}
+          {{if or .CanAccept .CanComplete .CanDecline}}
+          <div class="tg-task-links" style="margin-top:8px">
+            {{if .CanAccept}}
+            <form method="POST" action="/handoffs/{{.ID}}/accept" style="margin:0;display:inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="tg-btn" type="submit" style="padding:4px 11px;font-size:12.5px">Принять передачу</button>
+            </form>
+            {{end}}
+            {{if .CanComplete}}
+            <form method="POST" action="/handoffs/{{.ID}}/complete" style="margin:0;display:inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="tg-btn" type="submit" style="padding:4px 11px;font-size:12.5px">Завершить</button>
+            </form>
+            {{end}}
+            {{if .CanDecline}}
+            <form method="POST" action="/handoffs/{{.ID}}/decline" style="margin:0;display:inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="tg-btn secondary" type="submit" style="padding:4px 11px;font-size:12.5px">Отклонить</button>
+            </form>
+            {{end}}
+          </div>
+          {{end}}
+        </article>
+        {{end}}
+      </div>
+    </section>
+    {{end}}
+
     {{if .TaskPages}}
     <section class="tg-section">
       <h2 class="tg-section-title">Документы, чекпоинты и отчеты</h2>
