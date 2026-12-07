@@ -633,13 +633,15 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 	for _, want := range []string{
 		`>Открыть согласование</button>`,
 		`class="tg-split"`,
+		`data-spec-layout="true"`,
 		`class="tg-aside"`,
-		`<details class="tg-spec-mobile-toc">`,
+		`class="tg-spec-head"`,
+		`class="tg-spec-body-wrap"`,
+		`<details class="tg-toc-mobile">`,
 		`Оглавление (2)`,
 		`<h1>Overview</h1>`,
 		`<h4 id="sec-scenario-token-refresh">Scenario: Token refresh</h4>`,
-		`.tg-spec-head`,
-		`.tg-spec-body-wrap`,
+		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("GET /s/mobile-h4-spec missing %q", want)
@@ -648,10 +650,47 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 	for _, forbidden := range []string{
 		"Утвердить спецификацию (/p)",
 		"<script>alert(1)</script>",
-		`<details class="tg-spec-mobile-toc" open>`,
+		`<details class="tg-toc-mobile" open>`,
 	} {
 		if strings.Contains(html, forbidden) {
 			t.Fatalf("GET /s/mobile-h4-spec must not contain %q", forbidden)
+		}
+	}
+
+	// Verify external stylesheet defines @media (max-width: 1039px) mobile reading order:
+	// head (order: 1) -> mobile TOC (order: 2) -> aside passport (order: 3) -> body wrap (order: 4).
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK {
+		t.Fatalf("GET %s failed: %d", uiAssets.styles.path, cssCode)
+	}
+	mediaIdx := strings.Index(cssBody, "@media (max-width: 1039px)")
+	if mediaIdx < 0 {
+		t.Fatalf("external stylesheet %s missing @media (max-width: 1039px)", uiAssets.styles.path)
+	}
+	mediaChunk := cssBody[mediaIdx:]
+	if nextMedia := strings.Index(mediaChunk[1:], "@media"); nextMedia >= 0 {
+		mediaChunk = mediaChunk[:nextMedia+1]
+	}
+	for _, rule := range []struct {
+		selector string
+		prop     string
+	}{
+		{selector: `.tg-split[data-spec-layout] > .tg-main-col`, prop: `display: contents;`},
+		{selector: `.tg-spec-head`, prop: `order: 1;`},
+		{selector: `.tg-toc-mobile`, prop: `order: 2;`},
+		{selector: `.tg-split[data-spec-layout] > .tg-aside`, prop: `order: 3;`},
+		{selector: `.tg-spec-body-wrap`, prop: `order: 4;`},
+	} {
+		selIdx := strings.Index(mediaChunk, rule.selector)
+		if selIdx < 0 {
+			t.Fatalf("external stylesheet %s mobile media block missing selector %q", uiAssets.styles.path, rule.selector)
+		}
+		ruleBlock := mediaChunk[selIdx:]
+		if closeIdx := strings.Index(ruleBlock, "}"); closeIdx >= 0 {
+			ruleBlock = ruleBlock[:closeIdx+1]
+		}
+		if !strings.Contains(ruleBlock, rule.prop) {
+			t.Fatalf("external stylesheet %s selector %q missing %q: %s", uiAssets.styles.path, rule.selector, rule.prop, ruleBlock)
 		}
 	}
 

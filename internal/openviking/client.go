@@ -315,7 +315,7 @@ func (c *Client) Find(ctx context.Context, query string, limit int) ([]SemanticH
 
 	res, err := c.sdkFor(opCtx).Find(opCtx, strings.TrimSpace(query), &ovsdk.FindOptions{
 		Limit:     limit,
-		TargetURI: resourceURIPrefix,
+		TargetURI: "viking://resources",
 	})
 	if err != nil {
 		if shouldRecordBreakerFailure(err) {

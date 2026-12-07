@@ -335,6 +335,50 @@ When an authenticated user views `GET /p/{id}` or `GET /s/{slug}`, `control-plan
 - **WHEN** пользователь открывает `GET /s/<slug>`
 - **THEN** HTML-страница всегда отображает блок `.tg-aside-actions` с кнопкой `button.tg-aside-link` (`data-copy-url="/s/<slug>"`, подпись «Скопировать ссылку»), сохраняет существующие `.tg-copyable` элементы для `slug` и `SHA-256` и не раскрывает страницу неавторизованному браузеру без `sdd_session`.
 
+### Requirement: Единый UX списков `/tasks`, `/proposals` и `/specs` с фильтрами, поиском и локализацией статусов
+When an authenticated user opens `GET /tasks`, `GET /proposals`, or `GET /specs`, `control-plane` SHALL render a unified pure-Go SSR filter toolbar (`.tg-filters-stack`, `.tg-toolbar`, `.tg-tabs`, `.tg-search-bar`) with HTMX partial updates (`hx-boost="true"`, `hx-get`) and full no-JS standard HTML `GET` form fallback, supporting status tab filtering (`?status=...`), case-insensitive literal substring search (`?q=...`) with query/filter preservation across tab switches and search resets, contextual empty states with a reset link, and localized Russian labels for all task, proposal, and spec statuses and proposal kinds, while enforcing authentication before database reads, preserving `Content-Security-Policy` and `Cache-Control: no-store`, keeping the `.tg-topnav` pending proposals counter unaffected by list filters, and preventing revoked material content from leaking into `/specs` search results.
+
+#### Scenario: Фильтрация по статусу, поиск и локализация на `/tasks`
+- **GIVEN** в `control-plane` созданы задачи со статусами `in_progress`, `in_review`, `done` и `archived` (с разными заголовками и ключами тикетов)
+- **WHEN** авторизованный по `sdd_session` пользователь открывает `GET /tasks`, затем фильтрует `GET /tasks?status=in_review`, ищет `GET /tasks?status=done&q=...` и отправляет поиск без совпадений
+- **THEN** страница `/tasks` отображает локализованные статусы (`"В работе"`, `"На ревью"`, `"Завершена"`, `"В архиве"`), содержит стандартную GET-форму поиска и HTMX-атрибуты `#tasks-region`/`#tasks-list-wrap`, фильтр `status` и поиск `q` корректно сужают выборку и сохраняются при переключении вкладок, а при пустом результате поиска отображается `"Ничего не найдено"` со ссылкой сброса.
+
+#### Scenario: Фильтрация, поиск, локализация и неизменный счетчик шапки на `/proposals`
+- **GIVEN** в `control-plane` есть предложения со статусами `pending` (тип `decision`), `approved` (тип `note`) и `rejected` (тип `spec_delta`)
+- **WHEN** авторизованный пользователь открывает `GET /proposals`, затем `GET /proposals?status=rejected` и `GET /proposals?status=approved&q=...`
+- **THEN** карточки отображают русские подписи статусов (`"Ожидает"`, `"Утверждено"`, `"Отклонено"`) и типов (`"Решение"`, `"Заметка"`, `"Дельта спецификации"`), статус `rejected` выделен `.tg-status-inline.danger` и `.tg-dot-danger`, фильтр и поиск работают через GET и HTMX, а счетчик `data-count="1"` на ссылке `/proposals` в `.tg-topnav` остается равным общему числу ожидающих предложений независимо от активного фильтра.
+
+#### Scenario: Фильтрация, поиск и локализация статусов на `/specs` с сохранением MAINTAINERS
+- **GIVEN** в `control-plane` зарегистрированы спецификации со статусами `approved` и `draft`, одна из которых привязана к отозванному (`revoked`) материалу с секретным словом в тексте, а также настроен мейнтейнер в `MAINTAINERS`
+- **WHEN** авторизованный пользователь открывает `GET /specs`, фильтрует `GET /specs?status=draft` и ищет по слову из отозванного материала `GET /specs?q=<revoked_word>`
+- **THEN** карточки отображают русские статусы (`"Утверждена"`, `"Черновик"`), вкладки и поиск фильтруют список спецификаций с сохранением секции `MAINTAINERS` и форм управления для администратора, а поиск по слову из отозванного материала не возвращает скрытую спецификацию и не раскрывает ее текст.
+
+### Requirement: Исправление горячей клавиши `Ctrl+K` на нелатинской раскладке и индикации `L3` в `/inbox`
+`control-plane` SHALL handle `Cmd/Ctrl+K` in embedded `ui_enhance.js` using both physical key code (`ev.code === "KeyK"`) and key value (`ev.key.toLowerCase() === "k"`) so the command palette `<dialog id="tg-cmdk">` toggles reliably on Russian and other non-Latin keyboard layouts, SHALL collect `/p/` action page links from `.tg-mail-item a[href^='/p/']` (including `/proposals` cards), SHALL define `.tg-status-inline.danger` in `styles.css`, and SHALL render open `L3` items in `inbox.html` with `gate-l3`, `.tg-status-inline.danger`, and `.tg-dot-danger` while rendering answered or closed `L3` items in `/inbox?scope=all` with `.tg-dot-ok` or a neutral dot instead of `.tg-dot-danger`.
+
+#### Scenario: `Ctrl+K` работает на нелатинской раскладке и индексирует ссылки `/p/` карточек
+- **GIVEN** авторизованный пользователь открыл любую Go SSR страницу (например `/inbox` или `/proposals`)
+- **WHEN** браузер загружает встроенный скрипт `ui_enhance.js`
+- **THEN** обработчик клавиатуры проверяет `ev.code === "KeyK"` для `Cmd/Ctrl+K` (обеспечивая срабатывание на русской раскладке), а функция `collectCmdkItems` индексирует ссылки `.tg-mail-item a[href^='/p/']` с заголовками карточек.
+
+#### Scenario: Корректная цветовая индикация открытых и закрытых `L3`-элементов в `/inbox`
+- **GIVEN** в `control-plane` существуют открытая `L3` ActionPage `P_open`, отвеченная `L3` ActionPage `P_ans` и закрытая `L3` ActionPage `P_closed`
+- **WHEN** авторизованный пользователь открывает `GET /inbox?scope=all`
+- **THEN** открытая `P_open` рендерится с классами `gate-l3`, `tg-status-inline danger` и `tg-dot-danger`, отвеченная `P_ans` рендерится с `tg-status-inline ok` и `tg-dot-ok` (без `tg-dot-danger` и без `gate-l3`), а закрытая `P_closed` рендерится с нейтральной точкой без `tg-dot-danger`, и в `styles.css` определено правило `.tg-status-inline.danger`.
+
+### Requirement: Единая тема и доступность формы входа, общий helper панели активных агентов и отказ от inline-стилей
+When `control-plane` renders the unauthenticated login page (`login.html`), it SHALL include `{{themeBootScript}}` in `<head>` (reading only the `sdd_theme` preference without storing auth tokens in `localStorage` or `sessionStorage`) and an accessible `<label for="token-input">` linked to `#token-input` while keeping the page strictly isolated from authenticated counters, SSE attributes, and protected content; `control-plane` SHALL render `.tg-agents-strip` in both `/inbox` and `/tasks` through a single shared template helper `activeAgentsStrip` preserving ACL and `return_to`; and `control-plane` SHALL replace inline `style="..."` attributes in `inbox.html`, `tasks.html`, `proposals.html`, `specs.html`, `login.html`, `agents_strip.html`, and `hubUIFooterHTML` with reusable utility CSS classes in `styles.css`.
+
+#### Scenario: Страница входа применяет тему без FOUC и содержит доступный `label` без утечки данных
+- **GIVEN** неавторизованный браузер без cookie `sdd_session`
+- **WHEN** пользователь запрашивает `GET /s/{slug}` или `GET /tasks`
+- **THEN** сервер отвечает `200 OK` с `Content-Security-Policy` и `Cache-Control: no-store`, HTML содержит `{{themeBootScript}}` (`sdd_theme`), `<label` с `for="token-input"` и форму `id="login-form"`, не содержит `localStorage.setItem`, `sessionStorage`, `data-stream-epoch`, `data-count=`, защищенных данных и inline-атрибутов `style="`.
+
+#### Scenario: Панель активных агентов рендерится общим helper в `/inbox` и `/tasks` без inline-стилей
+- **GIVEN** активный `agent_lease` в статусе `waiting_human` с открытой страницей `/p/{id}` и авторизованный владелец lease
+- **WHEN** пользователь открывает `GET /inbox` и `GET /tasks` (а также `GET /proposals` и `GET /specs`)
+- **THEN** `/inbox` и `/tasks` рендерят идентичную структуру `.tg-agents-strip` через `activeAgentsStrip` с корректным `return_to` (`/inbox` и `/tasks` соответственно), ACL-проверенной ссылкой на `/p/{id}` и CSRF-формой `/leases/release`, а в отрендеренном HTML страниц `/inbox`, `/tasks`, `/proposals`, `/specs` и `login.html` отсутствуют inline-атрибуты `style="`.
+
 ### Requirement: Разгрузка верхнего tg-kicker на детальных страницах без дублирования метаданных с tg-aside
 When an authenticated user opens a detail page (`GET /p/{id}`, `GET /t/{id}`, `GET /r/{id}`, or `GET /s/{slug}`), `control-plane` SHALL render a concise `.tg-kicker` header containing only primary navigation back-link and essential status context (plus gate level badge on `/p/{id}` and task key on `/t/{id}`), SHALL NOT duplicate secondary metadata or action links that already appear in `.tg-aside`, and SHALL display all secondary metadata (including author with executor badge, recipient, creation time, audience, task version, revision, and reviewer) inside the `.tg-aside` summary card while preserving strict `Content-Security-Policy` and `Cache-Control: no-store`.
 
@@ -451,12 +495,12 @@ When an authenticated user views `GET /t/{id}`, `control-plane` SHALL render an 
 - **THEN** рядом с заголовком треда присутствует якорная ссылка `"К переписке (2)"` на `#task-messages`, на каждой несистемной карточке рендерятся отдельная основная кнопка `"Ответить"` (с `data-reply-action="reply"`, `data-parent`, `data-author`, `data-excerpt`) и отдельная кнопка `"Цитировать"` (с `data-reply-action="quote"`, `data-quote`), а встроенный скрипт при `"Отменить"` очищает `parent_id` и восстанавливает автоматически переключенного адресата, не изменяя содержимое `#reply-body`.
 
 ### Requirement: Мобильный порядок чтения на `/s/{slug}` и чистка избыточных суффиксов маршрутов
-When `control-plane` renders `GET /s/{slug}`, it SHALL present the document title and revision first on narrow screens (`@media (max-width: 1039px)`), followed by a collapsed-by-default native `<details>` `"Оглавление"` and the spec passport before the body while preserving the 2-column `.tg-split` layout on desktop (`>= 1040px`), and across `/inbox`, `/tasks`, `/proposals`, `/p/{id}`, `/t/{id}`, and `/events` it SHALL omit redundant technical route suffixes `(/p)`, `(/t)`, `(/r)` from card/link labels where the destination is already clear while preserving all actual route `href` targets and required test hooks.
+When `control-plane` renders `GET /s/{slug}`, it SHALL present the document title and header (`class="tg-spec-head"`) first on narrow screens (`@media (max-width: 1039px)`), followed by a collapsed-by-default native `<details class="tg-toc-mobile">` `"Оглавление"` (`order: 2`), the spec passport in `.tg-aside` (`order: 3`), and the document body wrapper (`class="tg-spec-body-wrap"`, `order: 4`) inside `.tg-split[data-spec-layout]` while serving these CSS rules via the versioned external stylesheet `<link rel="stylesheet" href="/assets/styles.<hash>.css">` and preserving the 2-column `.tg-split` layout on desktop (`>= 1040px`), and across `/inbox`, `/tasks`, `/proposals`, `/p/{id}`, `/t/{id}`, and `/events` it SHALL omit redundant technical route suffixes `(/p)`, `(/t)`, `(/r)` from card/link labels where the destination is already clear while preserving all actual route `href` targets and required test hooks.
 
-#### Scenario: Мобильная разметка `/s/{slug}` выводит заголовок перед свернутым оглавлением и паспортом, а карточки не содержат лишних суффиксов
-- **GIVEN** спецификация `/s/{slug}` с заголовками `##` и `###`, открытая задача в `/tasks` с ожидающим согласованием и активная очередь `/inbox`
-- **WHEN** авторизованный пользователь открывает `GET /s/{slug}`, `GET /inbox` и `GET /tasks`
-- **THEN** `/s/{slug}` сохраняет `.tg-split` и `.tg-aside` для десктопа, включает свернутый `<details class="tg-spec-mobile-toc">` `"Оглавление"` без атрибута `open` и CSS-правила `@media (max-width: 1039px)` с порядком заголовок -> оглавление -> паспорт -> текст, а карточки `/inbox` и `/tasks` сохраняют рабочие ссылки на `/p/{id}`, `/t/{id}`, `/r/{id}` без избыточных суффиксов `(/p)` и `(/t)` в тексте ссылок.
+#### Scenario: Мобильная разметка `/s/{slug}` выводит заголовок перед свернутым оглавлением и паспортом через внешний CSS, а карточки не содержат лишних суффиксов
+- **GIVEN** спецификация `/s/{slug}` с заголовками `# Overview`, `## Architecture`, `### Auth Flow` и `#### Scenario: Token refresh`, открытая задача в `/tasks` с ожидающим согласованием и активная очередь `/inbox`
+- **WHEN** авторизованный пользователь открывает `GET /s/{slug}`, запрашивает подключенный внешний стиль `/assets/styles.<hash>.css`, а также открывает `GET /inbox` и `GET /tasks`
+- **THEN** HTML-ответ `/s/{slug}` сохраняет `.tg-split` (`data-spec-layout="true"`), `.tg-aside`, `class="tg-spec-head"`, `class="tg-spec-body-wrap"`, свернутый `<details class="tg-toc-mobile">` `"Оглавление"` без атрибута `open`, кнопку `"Открыть согласование"`, якорь `<h4 id="sec-scenario-token-refresh">` (без включения `h4` и `h1` в `.tg-toc`) и ссылку на версионированный внешний CSS; внешний CSS-ответ содержит `@media (max-width: 1039px)` с правилами мобильного порядка `.tg-spec-head` (`order: 1`) -> `.tg-toc-mobile` (`order: 2`) -> `.tg-split[data-spec-layout] > .tg-aside` (`order: 3`) -> `.tg-spec-body-wrap` (`order: 4`); а карточки `/inbox` и `/tasks` сохраняют рабочие ссылки на `/p/{id}`, `/t/{id}`, `/r/{id}` без избыточных суффиксов `(/p)` и `(/t)` в тексте ссылок.
 
 ### Requirement: Каноническая сериализация JSON без HTML-экранирования в `HashReviewAnnotations`
 When `store.HashReviewAnnotations` computes the canonical SHA-256 digest of normalized `ReviewAnnotation` entries for `sdd-harness/chat-confirmation/v2` Ed25519 signature verification, the system SHALL serialize JSON with HTML escaping disabled (`SetEscapeHTML(false)`) and without a trailing newline so that characters `<`, `>`, and `&` match browser `JSON.stringify` byte-for-byte.
@@ -517,3 +561,11 @@ When a Git sync updates a baseline OpenSpec specification to a newer revision or
 - **GIVEN** открытая страница `ActionPageKindSpecApprove` привязана к `rev 1`, но в хранилище уже сохранена `rev 2` той же спецификации
 - **WHEN** администратор открывает `GET /p/{id}` или отправляет HTML-форму `POST /p/{id}/respond` с выбором `approve`
 - **THEN** HTML-страница показывает понятное русскоязычное сообщение об устаревании ревизии (без сырого `spec revision or sha256 mismatch`) и прямую ссылку на `/s/{slug}`, а при JSON-запросе (`Accept: application/json`) возвращается `409 Conflict` с `"spec revision or sha256 mismatch"`
+
+### Requirement: Модульная организация SSR-обработчиков страниц в `internal/api` без изменения поведения
+`control-plane` SHALL organize pure-Go SSR page handlers in `internal/api` into dedicated per-page source modules (`inbox_page.go` for route registration and `/inbox`, `thread_page.go` for `/t/{task_id}` and `/t/{task_id}/reply`, `tasks_page.go` for `/tasks`, and `specs_page.go` for `/specs`, `/specs/maintainers*`, and `/s/{slug}`) while preserving identical route registration, authentication-before-store-lookup enforcement, audience ACL, CSRF protection, Markdown sanitization, and SSE behavior across all endpoints.
+
+#### Scenario: Разделение обработчиков по файлам сохраняет полную работоспособность `/inbox`, `/t/{id}`, `/tasks`, `/specs` и `/s/{slug}`
+- **GIVEN** `control-plane` собран с модульной структурой `internal/api/{inbox_page,thread_page,tasks_page,specs_page}.go` в едином пакете `api`
+- **WHEN** выполняются автоматизированные запросы к `GET /`, `GET /inbox`, `GET /t/{task_id}`, `POST /t/{task_id}/reply`, `GET /tasks`, `GET /specs`, `POST /specs/maintainers`, `POST /specs/maintainers/delete` и `GET /s/{slug}` (включая сценарии неавторизованного доступа, ACL `restricted`, CSRF-проверки и `stripDuplicateLeadingH1`)
+- **THEN** все маршруты регистрируются через `registerInboxAndThreadHTMLRoutes` и возвращают ожидаемые HTTP-статусы, HTML-разметку, проверки ACL/CSRF и редиректы без регрессий.

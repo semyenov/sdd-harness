@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	stdhtml "html"
@@ -19,6 +20,7 @@ var (
 	telegraphBaseCSS = mustReadTemplateFile("templates/styles.css")
 	htmxJS           = mustReadTemplateFile("templates/htmx.min.js")
 	uiEnhanceJS      = mustReadTemplateFile("templates/ui_enhance.js")
+	agentsStripTmpl  = template.Must(template.New("templates/agents_strip.html").Parse(mustReadTemplateFile("templates/agents_strip.html")))
 	baseTemplateFuncs = template.FuncMap{
 		"baseCSS": func() template.CSS {
 			return template.CSS(telegraphBaseCSS)
@@ -35,6 +37,7 @@ var (
 		"topNavShell": func(active string, shell navShellView) template.HTML {
 			return template.HTML(hubTopNavHTML(active, shell))
 		},
+		"activeAgentsStrip": renderActiveAgentsStrip,
 		"uiFooter": func() template.HTML {
 			return template.HTML(hubUIFooterHTML())
 		},
@@ -70,6 +73,27 @@ func mustReadTemplateFile(name string) string {
 func mustParseEmbeddedTemplate(name string) *template.Template {
 	raw := mustReadTemplateFile(name)
 	return template.Must(template.New(name).Funcs(baseTemplateFuncs).Parse(raw))
+}
+
+type activeAgentsStripData struct {
+	Agents    []activeAgentLeaseView
+	CSRFToken string
+	ReturnTo  string
+}
+
+func renderActiveAgentsStrip(agents []activeAgentLeaseView, csrfToken, returnTo string) template.HTML {
+	if len(agents) == 0 {
+		return ""
+	}
+	var buf bytes.Buffer
+	if err := agentsStripTmpl.Execute(&buf, activeAgentsStripData{
+		Agents:    agents,
+		CSRFToken: csrfToken,
+		ReturnTo:  returnTo,
+	}); err != nil {
+		return ""
+	}
+	return template.HTML(buf.String())
 }
 
 type navShellView struct {
@@ -220,9 +244,9 @@ func hubUIFooterHTML() string {
 		`<div id="tg-sse-toast" class="tg-sse-toast" role="status" aria-live="polite">` +
 		`<span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span>` +
 		`<span id="tg-sse-text">Появились новые обновления</span>` +
-		`<a id="tg-sse-open" class="tg-btn" href="/inbox" style="display:none;padding:4px 10px;font-size:12.5px;color:var(--accent-text);text-decoration:none">Открыть</a>` +
-		`<button id="tg-sse-reload" type="button" class="tg-btn secondary" style="padding:4px 10px;font-size:12.5px">Обновить</button>` +
-		`<button id="tg-sse-dismiss" type="button" class="tg-btn secondary" style="padding:4px 8px;font-size:12.5px" aria-label="Скрыть">x</button>` +
+		`<a id="tg-sse-open" class="tg-btn tg-btn-sm tg-sse-open" href="/inbox">Открыть</a>` +
+		`<button id="tg-sse-reload" type="button" class="tg-btn secondary tg-btn-sm">Обновить</button>` +
+		`<button id="tg-sse-dismiss" type="button" class="tg-btn secondary tg-btn-xs" aria-label="Скрыть">x</button>` +
 		`</div>` +
 		`<script src="` + uiAssets.htmx.path + `"></script>` +
 		`<script>if(window.htmx){htmx.config.allowEval=false;htmx.config.selfRequestsOnly=true;htmx.config.includeIndicatorStyles=false;}</script>` +
@@ -678,6 +702,18 @@ type tasksOverviewPageView struct {
 	CSRFToken           string
 	ActiveAgents        []activeAgentLeaseView
 	ActiveAgentsSummary activeAgentsSummaryView
+	Status              string
+	Query               string
+	HasQuery            bool
+	AllURL              string
+	ActiveURL           string
+	InReviewURL         string
+	DoneURL             string
+	ClearSearchURL      string
+	EmptyTitle          string
+	EmptyBody           string
+	EmptyActionLabel    string
+	EmptyActionURL      string
 	Items               []taskOverviewItemView
 }
 
@@ -688,6 +724,7 @@ type specOverviewItemView struct {
 	RequirementCount  int
 	ScenarioCount     int
 	Status            string
+	StatusLabel       string
 	Revision          int64
 	FullSHA           string
 	ShortSHA          string
@@ -707,15 +744,27 @@ type maintainerRowView struct {
 }
 
 type specsOverviewPageView struct {
-	Shell          navShellView
-	ActorID        string
-	ActorName      string
-	IsAdmin        bool
-	CSRFToken      string
-	Items          []specOverviewItemView
-	Maintainers    []maintainerRowView
-	CapabilityRows []maintainerRowView
-	ActorOptions   []threadRecipientOptionView
+	Shell            navShellView
+	ActorID          string
+	ActorName        string
+	IsAdmin          bool
+	CSRFToken        string
+	Status           string
+	Query            string
+	HasQuery         bool
+	AllURL           string
+	ApprovedURL      string
+	DraftURL         string
+	SupersededURL    string
+	ClearSearchURL   string
+	EmptyTitle       string
+	EmptyBody        string
+	EmptyActionLabel string
+	EmptyActionURL   string
+	Items            []specOverviewItemView
+	Maintainers      []maintainerRowView
+	CapabilityRows   []maintainerRowView
+	ActorOptions     []threadRecipientOptionView
 }
 
 type specDetailPageView struct {
@@ -744,8 +793,11 @@ type proposalOverviewItemView struct {
 	ID               string
 	Title            string
 	Kind             string
+	KindLabel        string
 	Status           string
+	StatusLabel      string
 	IsPending        bool
+	IsRejected       bool
 	AuthorActorID    string
 	AuthorName       string
 	AuthorBadge      string
@@ -761,10 +813,22 @@ type proposalOverviewItemView struct {
 }
 
 type proposalsOverviewPageView struct {
-	Shell     navShellView
-	ActorID   string
-	ActorName string
-	CanOpen   bool
-	CSRFToken string
-	Items     []proposalOverviewItemView
+	Shell            navShellView
+	ActorID          string
+	ActorName        string
+	CanOpen          bool
+	CSRFToken        string
+	Status           string
+	Query            string
+	HasQuery         bool
+	AllURL           string
+	PendingURL       string
+	ApprovedURL      string
+	RejectedURL      string
+	ClearSearchURL   string
+	EmptyTitle       string
+	EmptyBody        string
+	EmptyActionLabel string
+	EmptyActionURL   string
+	Items            []proposalOverviewItemView
 }
