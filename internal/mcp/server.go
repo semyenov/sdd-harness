@@ -46,9 +46,12 @@ type getSpecOut struct {
 }
 
 type searchIn struct {
-	Query string `json:"query" jsonschema:"Search query (exact ticket ID or Russian/English terms)"`
-	Zone  string `json:"zone,omitempty" jsonschema:"Optional context zone filter: confirmed or team"`
-	Limit int    `json:"limit,omitempty" jsonschema:"Max hits (default 10)"`
+	Query          string  `json:"query" jsonschema:"Search query (exact ticket ID or Russian/English terms)"`
+	Zone           string  `json:"zone,omitempty" jsonschema:"Optional context zone filter: confirmed or team"`
+	Mode           string  `json:"mode,omitempty" jsonschema:"Search mode: hybrid (default), fts, or semantic"`
+	TargetURI      string  `json:"target_uri,omitempty" jsonschema:"Optional viking://resources/ subtree prefix filter"`
+	ScoreThreshold float64 `json:"score_threshold,omitempty" jsonschema:"Minimum semantic score threshold (default 0.35)"`
+	Limit          int     `json:"limit,omitempty" jsonschema:"Max hits (default 10)"`
 }
 
 type searchOut struct {
@@ -113,10 +116,13 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *harness
 		if limit <= 0 {
 			limit = 10
 		}
-		hits, err := repo.SearchMaterials(ctx, store.SearchQuery{
-			Query: in.Query,
-			Zone:  contracts.ContextZone(in.Zone),
-			Limit: limit,
+		hits, _, err := contextpack.HybridSearch(ctx, repo, ov, contextpack.SearchOptions{
+			Query:          in.Query,
+			Zone:           contracts.ContextZone(in.Zone),
+			Mode:           in.Mode,
+			TargetURI:      in.TargetURI,
+			ScoreThreshold: in.ScoreThreshold,
+			Limit:          limit,
 		})
 		if err != nil {
 			return nil, searchOut{}, err

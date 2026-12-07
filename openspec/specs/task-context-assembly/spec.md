@@ -32,43 +32,17 @@
 - **THEN** `.context/materials/` наполняется очищенными Markdown-файлами, на которые есть ссылки в `.context/brief.md`, при сохранении чистого `git status`
 
 ### Requirement: Расширенная сводка SessionStart и оперативные подсказки по тикетам на BeforeTurn
-Движок `harnessd` SHALL внедрять ограниченную по размеру ориентировочную сводку на `SessionStart` (фаза, закрепленная спецификация, открытые пункты `tasks.md`, индекс `.context/materials/` и подсказки по MCP) и выполнять ограниченный по времени (<= 150 ms) поиск контекста по ID тикета на `BeforeTurn`, когда в промпте упоминается идентификатор тикета или ADR.
+Движок `harnessd` SHALL внедрять ограниченную по размеру (`<= 1800` байт) ориентировочную сводку на `SessionStart` и первом полном `BeforeTurn` (фаза, закрепленная спецификация, связанные worktree, открытые пункты `tasks.md`, индекс `.context/materials/`, активный `Skill step` и подсказки единого CLI `ctx`) и выполнять ограниченный по времени (`<= 150 ms`) поиск контекста по ID тикета на `BeforeTurn`, когда в промпте упоминается идентификатор тикета или ADR.
 
-#### Scenario: SessionStart отображает открытые пункты tasks.md и индекс материализованного контекста
+#### Scenario: SessionStart отображает открытые пункты tasks.md, материалы и единый интерфейс ctx
 - **GIVEN** worktree, содержащий активный OpenSpec-файл `tasks.md` с невыполненными пунктами и материализованные файлы в `.context/materials/`
 - **WHEN** срабатывает `SessionStart`
-- **THEN** `harnessd` возвращает `InjectContext`, содержащий активную фазу, строки невыполненных задач, имена материализованных файлов и инструкции по MCP в пределах бюджета размера
+- **THEN** `harnessd` возвращает `InjectContext` (`<= 1800` байт), содержащий активную фазу, строки невыполненных задач, имена материализованных файлов и подсказку команд единого CLI `ctx`
 
 #### Scenario: BeforeTurn внедряет краткие подсказки контекста для ID тикетов в промпте
 - **GIVEN** `harnessd` настроен с обратным вызовом поиска контекста, возвращающим совпадающие материалы для `RISKINT-168`
 - **WHEN** `BeforeTurn` получает промпт с упоминанием `RISKINT-168`
 - **THEN** `harnessd` внедряет краткие заголовки совпадений и URI `viking://` в `InjectContext` без блокировки хода
-
-# Возможность: task-context-assembly
-
-## ADDED Requirements
-
-### Requirement: Автоматическая синхронизация материалов контекста в harnessd без потери данных при сбое
-При обработке SSE-событий `spec.updated` и `context.updated`, а также на `SessionStart` при пустом или отсутствующем `.context/materials/`, `harnessd` SHALL выполнять ограниченную по времени (<= 2s) синхронизацию пакета материалов через `POST /api/v1/context-pack` и материализовать полученные материалы в `.context/materials/` и `.context/brief.md`. Если `control-plane` недоступен или вернул пустой набор материалов, `harnessd` MUST сохранять существующие `.context/materials/` (`PreserveMaterials=true`) вместо их удаления.
-
-#### Scenario: SSE context.updated обновляет материалы из control-plane
-- **GIVEN** `harnessd` имеет активную сессию worktree и подключенный `control-plane`, возвращающий обновленные материалы из `POST /api/v1/context-pack`
-- **WHEN** `ApplyEventEffectsDurably` обрабатывает событие `context.updated`
-- **THEN** `harnessd` материализует обновленные файлы в `.context/materials/` и отражает их в `.context/brief.md`
-
-#### Scenario: SSE context.updated при недоступном control-plane сохраняет существующие материалы
-- **GIVEN** в worktree уже материализован файл `.context/materials/01-runbook.md`, а `control-plane` временно недоступен для `POST /api/v1/context-pack`
-- **WHEN** `ApplyEventEffectsDurably` обрабатывает событие `context.updated`
-- **THEN** `.context/materials/01-runbook.md` остается на диске и сохраняется в индексе `.context/brief.md`
-
-#### Scenario: SessionStart автоматически материализует материалы при пустом .context/materials/
-- **GIVEN** worktree запускает сессию `SessionStart` с пустым каталогом `.context/materials/`, а callback `OnFetchContextPack` возвращает релевантные материалы
-- **WHEN** `harnessd` обрабатывает `SessionStart`
-- **THEN** `harnessd` материализует `.context/materials/` и `.context/brief.md` до возврата стартового `InjectContext`
-
-# Возможность: task-context-assembly
-
-## MODIFIED Requirements
 
 ### Requirement: Автоматическая синхронизация материалов контекста в harnessd без потери данных при сбое
 При обработке SSE-событий `spec.updated` и `context.updated`, а также на `SessionStart` и первом полном `BeforeTurn` при пустом или отсутствующем `.context/materials/`, `harnessd` SHALL выполнять ограниченную по времени (<= 5s) синхронизацию пакета материалов через канонический маршрут `POST /api/v1/context/pack` (используя имя репозитория как резервный запрос при отсутствии активного изменения) и материализовать полученные материалы в `.context/materials/` и `.context/brief.md` с корректными UTF-8 именами файлов. Если `control-plane` недоступен или вернул пустой набор материалов, `harnessd` MUST сохранять существующие `.context/materials/` (`PreserveMaterials=true`) вместо их удаления.
@@ -83,26 +57,6 @@
 - **WHEN** `ApplyEventEffectsDurably` обрабатывает событие `context.updated`
 - **THEN** `.context/materials/01-runbook.md` остается на диске и сохраняется в индексе `.context/brief.md`
 
-# Возможность: task-context-assembly
-
-## MODIFIED Requirements
-
-### Requirement: Расширенная сводка SessionStart и оперативные подсказки по тикетам на BeforeTurn
-Движок `harnessd` SHALL внедрять ограниченную по размеру (`<= 1800` байт) ориентировочную сводку на `SessionStart` и первом полном `BeforeTurn` (фаза, закрепленная спецификация, связанные worktree, открытые пункты `tasks.md`, индекс `.context/materials/`, активный `Skill step` и подсказки единого CLI `ctx`) и выполнять ограниченный по времени (`<= 150 ms`) поиск контекста по ID тикета на `BeforeTurn`, когда в промпте упоминается идентификатор тикета или ADR.
-
-#### Scenario: SessionStart отображает открытые пункты tasks.md, материалы и единый интерфейс ctx
-- **GIVEN** worktree, содержащий активный OpenSpec-файл `tasks.md` с невыполненными пунктами и материализованные файлы в `.context/materials/`
-- **WHEN** срабатывает `SessionStart`
-- **THEN** `harnessd` возвращает `InjectContext` (`<= 1800` байт), содержащий активную фазу, строки невыполненных задач, имена материализованных файлов и подсказку команд единого CLI `ctx`
-
-#### Scenario: BeforeTurn внедряет краткие подсказки контекста для ID тикетов в промпте
-- **GIVEN** `harnessd` настроен с обратным вызовом поиска контекста, возвращающим совпадающие материалы для `RISKINT-168`
-- **WHEN** `BeforeTurn` получает промпт с упоминанием `RISKINT-168`
-- **THEN** `harnessd` внедряет краткие заголовки совпадений и URI `viking://` в `InjectContext` без блокировки хода
-# Capability: task-context-assembly
-
-## ADDED Requirements
-
 ### Requirement: Сборка Task Context Pack по идентификатору командной задачи (`task_id`)
 `POST /api/v1/context/pack` и `contextpack.Assemble` SHALL поддерживать необязательный параметр `task_id` (UUID задачи из таблицы `tasks`). Когда `task_id` указан, сборщик MUST автоматически включать активные материалы, закрепленные за этой задачей в `task_material_pins`, а также её `pinned_uris`, подставлять привязанную спецификацию задачи (`spec_id` -> `spec_slug`) при отсутствии явного `spec_slug` и использовать `ticket_key`/`title` задачи как резервный поисковый запрос при пустом `query`, соблюдая заданный бюджет `max_bytes` и полную обратную совместимость для запросов без `task_id`.
 
@@ -115,10 +69,6 @@
 - **GIVEN** `control-plane` содержит активные материалы
 - **WHEN** актор вызывает `POST /api/v1/context/pack` с несуществующим UUID `task_id`, а затем вызывает `POST /api/v1/context/pack` без `task_id` с `query = "auth"`
 - **THEN** первый запрос возвращает HTTP `404 Not Found`, а второй возвращает HTTP `200 OK` с прежним поведением гибридной сборки
-
-# Capability: task-context-assembly
-
-## ADDED Requirements
 
 ### Requirement: Командный цикл через навык в чате агента
 В чате поддерживаемого агента с навыком sdd-harness участник SHALL вести задачу естественным языком от постановки до приемки. Навык SHALL выполнять разрешенные операции через ctx agent и восстанавливать командное состояние через harness без ручных команд. Для решения человека допускается переход по ссылке из чата на командный портал.
@@ -142,3 +92,16 @@
 - **GIVEN** материалы подобраны по сходству либо связь с общей записью недоступна
 - **WHEN** участник просит сообщить статус или записать поручение
 - **THEN** агент отделяет предполагаемую связь от подтвержденной и не заявляет об успешной записи без подтверждения реестра.
+
+### Requirement: Прогрессивная сборка L0/L1/L2, гибридный RRF и граф связей в contextpack
+When `POST /api/v1/context/pack`, `GET /api/v1/search`, or MCP `sdd_get_context_pack`/`sdd_search_context` assembles context, `control-plane` SHALL degrade non-pinned materials progressively (`L2 -> L1 -> L0`) using PostgreSQL-cached `abstract_l0`/`overview_l1` with bounded best-effort OpenViking `Abstract`/`Overview` fallback instead of truncating blindly, SHALL resolve directory hits deterministically via sorted `byDir`, SHALL merge parallel Postgres FTS and scoped OpenViking semantic search (`TargetURI`, `ScoreThreshold`) via Reciprocal Rank Fusion (RRF) plus 1-hop `Relations`, and SHALL post-filter every OpenViking URI/abstract against active `confirmed`/`team` materials in PostgreSQL while degrading to FTS within `<= 2s` if OpenViking is unavailable.
+
+#### Scenario: Прогрессивная деградация L2->L1->L0 и защита закрепленной ревизии
+- **GIVEN** пакет контекста с ограниченным `max_bytes`, закрепленный материал со старой ревизией (`pin.SHA != current.SHA`) и несколько крупных материалов с кэшированными `overview_l1` и `abstract_l0`
+- **WHEN** вызывается `POST /api/v1/context/pack` с `tier="auto"`
+- **THEN** закрепленный материал сохраняет точный текст своей ревизии без подмены live-L0/L1, остальные материалы при нехватке бюджета деградируют в `l1` или `l0` с заполненным `body_text` и `tier`, а `total_bytes <= max_bytes`.
+
+#### Scenario: Гибридный RRF, детерминированный byDir и post-filtering отозванных URI
+- **GIVEN** OpenViking возвращает `.abstract.md` директории, `revoked` URI и релевантный `confirmed` URI со score выше `score_threshold`
+- **WHEN** выполняется `contextpack.Assemble` и `GET /api/v1/search?mode=hybrid`
+- **THEN** `revoked` URI и его `abstract` отбрасываются post-filter'ом, директория разрешается детерминированно в одном и том же порядке, а FTS и semantic хиты объединяются по RRF; при таймауте OpenViking ответ возвращается через FTS за `<= 2s` с `semantic_used=false`.

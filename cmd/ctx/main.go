@@ -618,14 +618,24 @@ func (c *SyncCmd) Run(cli *CLI) error {
 }
 
 type SearchCmd struct {
-	Query string `arg:"" help:"Поисковый запрос (точный ID или термины на русском/английском)"`
-	Zone  string `help:"Фильтр по зоне: confirmed или team"`
-	Limit int    `default:"10" help:"Максимальное число результатов"`
-	JSON  bool   `name:"json" help:"Вывести полный JSON"`
+	Query     string  `arg:"" help:"Поисковый запрос (точный ID или термины на русском/английском)"`
+	Zone      string  `help:"Фильтр по зоне: confirmed или team"`
+	Mode      string  `default:"hybrid" help:"Режим поиска: hybrid, fts или semantic"`
+	TargetURI string  `name:"target-uri" help:"Необязательный префикс поддерева viking://resources/"`
+	MinScore  float64 `name:"min-score" help:"Минимальный порог релевантности семантики (по умолчанию 0.35)"`
+	Limit     int     `default:"10" help:"Максимальное число результатов"`
+	JSON      bool    `name:"json" help:"Вывести полный JSON"`
 }
 
 func (c *SearchCmd) Run(cli *CLI) error {
-	hits, err := cli.client().Search(context.Background(), c.Query, c.Zone, "", c.Limit)
+	hits, err := cli.client().SearchWithOptions(context.Background(), ctxclient.SearchParams{
+		Query:          c.Query,
+		Zone:           c.Zone,
+		Mode:           c.Mode,
+		TargetURI:      c.TargetURI,
+		ScoreThreshold: c.MinScore,
+		Limit:          c.Limit,
+	})
 	if err != nil {
 		return err
 	}
@@ -642,20 +652,29 @@ func (c *SearchCmd) Run(cli *CLI) error {
 }
 
 type PackCmd struct {
-	Query    string `arg:"" help:"Поисковый запрос задачи для сборки гибридного пакета контекста"`
-	Spec     string `help:"Необязательный slug спецификации для приоритетного включения"`
-	Limit    int    `default:"8" help:"Максимальное число материалов"`
-	MaxBytes int    `name:"max-bytes" default:"65536" help:"Ограничение суммарного размера материалов в байтах"`
-	Full     bool   `help:"Выводить полный текст найденных материалов"`
-	JSON     bool   `name:"json" help:"Вывести сырой JSON-ответ control-plane"`
+	Query       string   `arg:"" help:"Поисковый запрос задачи для сборки гибридного пакета контекста"`
+	Spec        string   `help:"Необязательный slug спецификации для приоритетного включения"`
+	Tier        string   `default:"auto" help:"Уровень детализации: auto, l0, l1 или l2"`
+	TargetURI   []string `name:"target-uri" help:"Фильтр поддерева viking://resources/ (можно повторять)"`
+	MinScore    float64  `name:"min-score" help:"Минимальный порог семантической релевантности"`
+	NoRelations bool     `name:"no-relations" help:"Отключить 1-hop расширение связей Relations"`
+	Limit       int      `default:"8" help:"Максимальное число материалов"`
+	MaxBytes    int      `name:"max-bytes" default:"65536" help:"Ограничение суммарного размера материалов в байтах"`
+	Full        bool     `help:"Выводить полный текст найденных материалов"`
+	JSON        bool     `name:"json" help:"Вывести сырой JSON-ответ control-plane"`
 }
 
 func (c *PackCmd) Run(cli *CLI) error {
+	incRel := !c.NoRelations
 	pack, err := cli.client().BuildContextPack(context.Background(), contextpack.Request{
-		Query:    c.Query,
-		SpecSlug: c.Spec,
-		Limit:    c.Limit,
-		MaxBytes: c.MaxBytes,
+		Query:            c.Query,
+		SpecSlug:         c.Spec,
+		Tier:             c.Tier,
+		TargetURIs:       c.TargetURI,
+		ScoreThreshold:   c.MinScore,
+		IncludeRelations: &incRel,
+		Limit:            c.Limit,
+		MaxBytes:         c.MaxBytes,
 	})
 	if err != nil {
 		return err
@@ -668,10 +687,17 @@ func (c *PackCmd) Run(cli *CLI) error {
 		fmt.Fprintln(cli.stdout(), string(raw))
 		return nil
 	}
-	fmt.Fprintf(cli.stdout(), "Контекстный пакет: %d материалов (%d байт, openviking_semantic=%v)\n",
-		len(pack.Materials), pack.TotalBytes, pack.SemanticUsed)
+	fmt.Fprintf(cli.stdout(), "Контекстный пакет: %d материалов (%d байт, openviking_semantic=%v, relations=%v)\n",
+		len(pack.Materials), pack.TotalBytes, pack.SemanticUsed, pack.RelationsUsed)
 	for i, m := range pack.Materials {
-		fmt.Fprintf(cli.stdout(), "%d. [%s/%s] %s (%s)\n", i+1, m.Zone, m.Reason, m.Title, m.VikingURI)
+		tierTag := m.Tier
+		if tierTag == "" {
+			tierTag = "l2"
+		}
+		fmt.Fprintf(cli.stdout(), "%d. [%s/%s/%s] %s (%s)\n", i+1, m.Zone, m.Reason, tierTag, m.Title, m.VikingURI)
+		if !c.Full && strings.TrimSpace(m.Abstract) != "" {
+			fmt.Fprintf(cli.stdout(), "   L0: %s\n", truncateRunes(strings.TrimSpace(m.Abstract), 140))
+		}
 		if c.Full && strings.TrimSpace(m.BodyText) != "" {
 			fmt.Fprintln(cli.stdout(), "---")
 			fmt.Fprintln(cli.stdout(), strings.TrimSpace(m.BodyText))

@@ -335,10 +335,13 @@ func registerSpecRoutes(api huma.API, deps Dependencies) {
 }
 
 type SearchInput struct {
-	Q      string `query:"q" required:"true"`
-	Zone   string `query:"zone"`
-	Source string `query:"source"`
-	Limit  int    `query:"limit" default:"20"`
+	Q              string  `query:"q" required:"true"`
+	Zone           string  `query:"zone"`
+	Source         string  `query:"source"`
+	Mode           string  `query:"mode" default:"hybrid"`
+	TargetURI      string  `query:"target_uri"`
+	ScoreThreshold float64 `query:"score_threshold"`
+	Limit          int     `query:"limit" default:"20"`
 }
 
 type SearchOutput struct {
@@ -385,11 +388,14 @@ func registerSearchRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/search",
 		Summary:     "Search active confirmed and team materials",
 	}, func(ctx context.Context, in *SearchInput) (*SearchOutput, error) {
-		hits, err := deps.Repo.SearchMaterials(ctx, store.SearchQuery{
-			Query:      in.Q,
-			Zone:       contracts.ContextZone(in.Zone),
-			SourceKind: in.Source,
-			Limit:      in.Limit,
+		hits, _, err := contextpack.HybridSearch(ctx, deps.Repo, deps.OV, contextpack.SearchOptions{
+			Query:          in.Q,
+			Zone:           contracts.ContextZone(in.Zone),
+			SourceKind:     in.Source,
+			Mode:           in.Mode,
+			TargetURI:      in.TargetURI,
+			ScoreThreshold: in.ScoreThreshold,
+			Limit:          in.Limit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("search failed", err)

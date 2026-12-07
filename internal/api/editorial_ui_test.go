@@ -1375,6 +1375,85 @@ func TestEditorialSpecsMaintainersCompactMatrix(t *testing.T) {
 	}
 }
 
+func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	_ = mem.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Team Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := harness.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: mem, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	mat, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "openspec/specs/l0-demo/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/specs/l0-demo/spec.md",
+		Title:       "Capability: l0-demo",
+		BodyText:    "# Capability: l0-demo\n\n### Requirement: R1\nSystem SHALL render L0 and L1.",
+		AbstractL0:  "L0 summary for l0-demo spec",
+		OverviewL1:  "# l0-demo\n\n- Requirement: R1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, _, err := mem.UpsertSpec(ctx, "l0-demo", "Capability: l0-demo", mat.ID, mat.BlobSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := mem.CreateProposal(ctx, sp.ID, "admin-1", contracts.ProposalDecision, "ADR: L0 Caching", "Cache L0 in PostgreSQL.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = mem.ApproveProposal(ctx, pr.ID, pr.BlobSHA256, "admin-1", "")
+
+	task, err := mem.CreateTask(ctx, store.CreateTaskInput{
+		Title:      "Task with L0 Context",
+		CreatedBy:  "admin-1",
+		SpecID:     sp.ID,
+		PinnedURIs: []string{mat.VikingURI},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
+
+	// 1. /s/l0-demo показывает сворачиваемый блок L0/L1 и секцию связанных решений.
+	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/s/l0-demo", adminCookies)
+	if codeSpec != http.StatusOK {
+		t.Fatalf("GET /s/l0-demo status=%d", codeSpec)
+	}
+	for _, want := range []string{
+		`Краткий обзор (L0/L1)`,
+		`L0 summary for l0-demo spec`,
+		`Связанные решения и источники`,
+		`ADR: L0 Caching`,
+	} {
+		if !strings.Contains(htmlSpec, want) {
+			t.Fatalf("GET /s/l0-demo missing %q", want)
+		}
+	}
+
+	// 2. /t/{task_id} показывает сворачиваемый блок Контекст задачи (L0/L1).
+	codeTask, _, htmlTask := editorialGetHTML(t, ts, "/t/"+task.ID, adminCookies)
+	if codeTask != http.StatusOK {
+		t.Fatalf("GET /t/%s status=%d", task.ID, codeTask)
+	}
+	for _, want := range []string{
+		`Контекст задачи (L0/L1`,
+		`Capability: l0-demo`,
+	} {
+		if !strings.Contains(htmlTask, want) {
+			t.Fatalf("GET /t/%s missing %q", task.ID, want)
+		}
+	}
+}
+
 
 
 

@@ -492,10 +492,18 @@ func printCompactSearchHits(w io.Writer, hits []store.SearchHit) {
 	}
 	fmt.Fprintf(w, "Результаты поиска (%d):\n", len(hits))
 	for i, h := range hits {
-		snippet := truncateRunes(strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " ")), 140)
-		fmt.Fprintf(w, "  %d. [%s] %s (%s)\n", i+1, h.Zone, h.Title, h.VikingURI)
-		if snippet != "" {
-			fmt.Fprintf(w, "     %s\n", snippet)
+		summary := strings.TrimSpace(h.AbstractL0)
+		if summary == "" {
+			summary = strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " "))
+		}
+		summary = truncateRunes(summary, 140)
+		tag := string(h.Zone)
+		if h.MatchSource != "" {
+			tag += "/" + h.MatchSource
+		}
+		fmt.Fprintf(w, "  %d. [%s] %s (%s)\n", i+1, tag, h.Title, h.VikingURI)
+		if summary != "" {
+			fmt.Fprintf(w, "     %s\n", summary)
 		}
 	}
 }
