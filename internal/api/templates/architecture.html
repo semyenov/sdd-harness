@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Архитектура C4 — SDD Harness</title>
+  {{themeBootScript}}
+  {{baseCSSLink}}
+</head>
+<body>
+  {{topNavShell "architecture" .Shell}}
+  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+    <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Архитектура C4</span>
+        <span class="tg-sep">·</span>
+        <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
+      </div>
+      <h1 class="tg-title">Карта репозиториев и контрактов</h1>
+      <p class="tg-subtitle">Реестр репозиториев (<code>openspec/architecture.yaml</code>), межсервисные зависимости и контроль <code>CONTRACT DRIFT</code>.</p>
+    </header>
+
+    <div class="tg-filters-stack">
+      <div class="tg-toolbar">
+        <nav class="tg-tabs" aria-label="Фильтр архитектуры">
+          <a class="tg-tab {{if and (eq .StackFilter "") (not .DriftedOnly)}}active{{end}}" href="/architecture">Все <span class="tg-tab-count">{{.TotalRepos}}</span></a>
+          <a class="tg-tab {{if .DriftedOnly}}active{{end}}" href="/architecture?drifted=1">CONTRACT DRIFT <span class="tg-tab-count">{{.DriftedEdges}}</span></a>
+          {{range .Stacks}}
+          <a class="tg-tab {{if eq $.StackFilter .}}active{{end}}" href="/architecture?stack={{.}}">{{.}}</a>
+          {{end}}
+        </nav>
+      </div>
+    </div>
+
+    {{if not .Repos}}
+    <div class="tg-banner neutral">
+      <div><strong>Репозитории не зарегистрированы</strong></div>
+      <div class="tg-mt-4">Выполните <code>ctx repo sync</code> в репозитории с файлом <code>openspec/architecture.yaml</code>.</div>
+    </div>
+    {{else}}
+    <ul class="tg-arch-cards">
+      {{range .Repos}}
+      <li class="tg-arch-card{{if gt .DriftedCount 0}} is-drift{{end}}">
+        <div class="tg-arch-card-head">
+          <div class="tg-arch-title-row">
+            <strong>{{.DisplayName}}</strong>
+            <code>{{.RepoID}}</code>
+            {{if .Kind}}<span class="tg-pill">{{.Kind}}</span>{{end}}
+            {{if .Stack}}<span class="tg-pill tg-pill-accent">{{.Stack}}</span>{{end}}
+            {{if .DefaultBranch}}<span class="tg-pill">{{.DefaultBranch}}</span>{{end}}
+          </div>
+          {{if gt .DriftedCount 0}}
+          <span class="tg-pill tg-pill-danger">CONTRACT DRIFT ({{.DriftedCount}})</span>
+          {{else}}
+          <span class="tg-pill">OK</span>
+          {{end}}
+        </div>
+        {{if .ArchSHAShort}}
+        <div class="tg-muted-meta">Manifest SHA-256: <code>{{.ArchSHAShort}}</code></div>
+        {{end}}
+        {{if .Dependencies}}
+        <ul class="tg-arch-deps">
+          {{range .Dependencies}}
+          <li class="tg-arch-dep">
+            <code>{{.ProviderRepoID}}</code> · <strong>{{.ContractSlug}}</strong>
+            {{if .PinnedShort}}<span class="tg-muted">(pinned <code>{{.PinnedShort}}</code>)</span>{{end}}
+            {{if .Drifted}}<span class="tg-pill tg-pill-danger">CONTRACT DRIFT</span>{{else}}<span class="tg-pill">synced</span>{{end}}
+          </li>
+          {{end}}
+        </ul>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+
+    <section class="tg-section tg-mt-24" aria-label="Mermaid C2 диаграмма">
+      <div class="tg-arch-card-head">
+        <h2 class="tg-section-title">Диаграмма зависимостей (Mermaid)</h2>
+        <button type="button" class="tg-btn secondary tg-btn-sm tg-copyable" data-copy-text="{{.Mermaid}}">Копировать Mermaid</button>
+      </div>
+      <pre class="tg-arch-mermaid"><code>{{.Mermaid}}</code></pre>
+    </section>
+    {{end}}
+  </main>
+  {{uiFooter}}
+</body>
+</html>

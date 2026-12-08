@@ -64,6 +64,7 @@ type teamPageFlash struct {
 }
 
 func registerTeamPageRoutes(r chi.Router, deps Dependencies, sseHub *sseActorHub) {
+	registerArchitecturePageRoutes(r, deps)
 	r.Get("/team", func(w http.ResponseWriter, req *http.Request) {
 		handleGetTeamHTML(w, req, deps)
 	})

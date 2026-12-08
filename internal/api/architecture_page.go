@@ -1,0 +1,190 @@
+package api
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+var architecturePageTmpl = mustParseEmbeddedTemplate("templates/architecture.html")
+
+type archRepoDepView struct {
+	ProviderRepoID string
+	ContractSlug   string
+	PinnedShort    string
+	Drifted        bool
+}
+
+type archRepoCardView struct {
+	RepoID        string
+	DisplayName   string
+	DefaultBranch string
+	Kind          string
+	Stack         string
+	ArchSHAShort  string
+	Dependencies  []archRepoDepView
+	DriftedCount  int
+}
+
+type architecturePageView struct {
+	Shell        navShellView
+	ActorID      string
+	ActorName    string
+	StackFilter  string
+	DriftedOnly  bool
+	TotalRepos   int
+	TotalEdges   int
+	DriftedEdges int
+	Stacks       []string
+	Repos        []archRepoCardView
+	Mermaid      string
+}
+
+func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
+	r.Get("/architecture", func(w http.ResponseWriter, req *http.Request) {
+		ctx := req.Context()
+		res, err := authenticateHTTPRequest(ctx, deps.Repo, req)
+		if err != nil || res == nil || res.Actor == nil {
+			renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+				return loginPageTmpl.Execute(buf, nil)
+			})
+			return
+		}
+		stackFilter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("stack")))
+		driftedOnly := req.URL.Query().Get("drifted") == "1" || strings.EqualFold(req.URL.Query().Get("drifted"), "true")
+
+		allRepos, err := deps.Repo.ListRepositories(ctx)
+		if err != nil {
+			http.Error(w, "failed to load repositories", http.StatusInternalServerError)
+			return
+		}
+
+		stackSet := make(map[string]bool)
+		var filteredNodes []store.RepositoryRecord
+		var filteredEdges []store.RepoDependency
+		var cards []archRepoCardView
+		totalEdges := 0
+		driftedEdges := 0
+
+		for _, repo := range allRepos {
+			if repo.Stack != "" {
+				stackSet[strings.ToLower(repo.Stack)] = true
+			}
+			depsList, _ := deps.Repo.ListRepoDependencies(ctx, repo.RepoID)
+			repoDrifted := 0
+			var depViews []archRepoDepView
+			for _, d := range depsList {
+				totalEdges++
+				if d.Drifted {
+					driftedEdges++
+					repoDrifted++
+				}
+				pinnedShort := d.PinnedSHA256
+				if len(pinnedShort) > 12 {
+					pinnedShort = pinnedShort[:12]
+				}
+				depViews = append(depViews, archRepoDepView{
+					ProviderRepoID: d.ProviderRepoID,
+					ContractSlug:   d.ContractSlug,
+					PinnedShort:    pinnedShort,
+					Drifted:        d.Drifted,
+				})
+			}
+			if stackFilter != "" && strings.ToLower(repo.Stack) != stackFilter {
+				continue
+			}
+			if driftedOnly && repoDrifted == 0 {
+				continue
+			}
+			filteredNodes = append(filteredNodes, repo)
+			filteredEdges = append(filteredEdges, depsList...)
+			shaShort := repo.ArchitectureSHA256
+			if len(shaShort) > 12 {
+				shaShort = shaShort[:12]
+			}
+			displayName := repo.DisplayName
+			if displayName == "" {
+				displayName = repo.RepoID
+			}
+			cards = append(cards, archRepoCardView{
+				RepoID:        repo.RepoID,
+				DisplayName:   displayName,
+				DefaultBranch: repo.DefaultBranch,
+				Kind:          repo.Kind,
+				Stack:         repo.Stack,
+				ArchSHAShort:  shaShort,
+				Dependencies:  depViews,
+				DriftedCount:  repoDrifted,
+			})
+		}
+
+		stacks := make([]string, 0, len(stackSet))
+		for s := range stackSet {
+			stacks = append(stacks, s)
+		}
+		sort.Strings(stacks)
+
+		actorName := strings.TrimSpace(res.Actor.Name)
+		if actorName == "" {
+			actorName = res.Actor.ID
+		}
+
+		w.Header().Set("Content-Security-Policy", actionPageCSP)
+		w.Header().Set("Cache-Control", "no-store")
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return architecturePageTmpl.Execute(buf, architecturePageView{
+				Shell:        buildNavShellForAuth(ctx, deps.Repo, res),
+				ActorID:      res.Actor.ID,
+				ActorName:    actorName,
+				StackFilter:  stackFilter,
+				DriftedOnly:  driftedOnly,
+				TotalRepos:   len(allRepos),
+				TotalEdges:   totalEdges,
+				DriftedEdges: driftedEdges,
+				Stacks:       stacks,
+				Repos:        cards,
+				Mermaid:      renderArchitecturePageMermaid(filteredNodes, filteredEdges),
+			})
+		})
+	})
+}
+
+func renderArchitecturePageMermaid(repos []store.RepositoryRecord, edges []store.RepoDependency) string {
+	var b strings.Builder
+	b.WriteString("flowchart LR\n")
+	nodeID := func(repoID string) string {
+		var sb strings.Builder
+		for _, r := range repoID {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+				sb.WriteRune(r)
+			} else {
+				sb.WriteRune('_')
+			}
+		}
+		if sb.Len() == 0 {
+			return "repo"
+		}
+		return "r_" + sb.String()
+	}
+	for _, r := range repos {
+		label := r.RepoID
+		if r.Stack != "" {
+			label = fmt.Sprintf("%s (%s)", r.RepoID, r.Stack)
+		}
+		fmt.Fprintf(&b, "  %s[\"%s\"]\n", nodeID(r.RepoID), strings.ReplaceAll(label, `"`, `'`))
+	}
+	for _, e := range edges {
+		slug := strings.ReplaceAll(e.ContractSlug, `"`, `'`)
+		if e.Drifted {
+			fmt.Fprintf(&b, "  %s -. \"DRIFT: %s\" .-> %s\n", nodeID(e.ConsumerRepoID), slug, nodeID(e.ProviderRepoID))
+		} else {
+			fmt.Fprintf(&b, "  %s -->|\"%s\"| %s\n", nodeID(e.ConsumerRepoID), slug, nodeID(e.ProviderRepoID))
+		}
+	}
+	return b.String()
+}
