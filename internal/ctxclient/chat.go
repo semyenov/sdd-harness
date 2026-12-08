@@ -181,7 +181,7 @@ func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
 	}
 	_ = logFile.Close()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if IsHarnessDaemonReachable(sockPath) {
 			return nil

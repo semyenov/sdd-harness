@@ -760,7 +760,13 @@ func TestHelperHarnessSocketListener(t *testing.T) {
 			_ = conn.Close()
 		}
 	}()
-	time.Sleep(2 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(sock); err != nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func TestBuildAgentCommandRestartsStaleHarnessSocket(t *testing.T) {
