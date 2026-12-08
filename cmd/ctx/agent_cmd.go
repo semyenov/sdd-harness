@@ -40,6 +40,7 @@ type AgentCmd struct {
 	Checkpoint  AgentCheckpointCmd  `cmd:"" help:"Автоматическая сборка полных документов OpenSpec и публикация чекпоинта (/p/{id})"`
 	Wave        AgentWaveCmd        `cmd:"" help:"Read-only план и статус параллельных волн OpenSpec (plan, status)"`
 	OV          AgentOVCmd          `cmd:"" name:"ov" help:"Read-only диагностика OpenViking (status, consistency)"`
+	Arch        AgentArchCmd        `cmd:"" help:"Манифест C4-архитектуры (openspec/architecture.yaml) и проверка C3-границ"`
 }
 
 type AgentAuditCmd struct {

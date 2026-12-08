@@ -1,0 +1,209 @@
+schema_version: v1
+repo_id: semyenov/sdd-harness
+display_name: sdd-harness
+kind: platform
+stack: go
+default_branch: main
+remote_urls:
+  - semyenov/sdd-harness
+
+c1:
+  system: sdd-harness
+  external_actors:
+    - developer
+    - team-admin
+    - ai-agent
+  external_systems:
+    - postgres-17
+    - openviking
+    - confluence-dc
+    - git-remotes
+
+containers:
+  - id: control-plane
+    kind: service
+    stack: go
+    description: HTTP/Huma OpenAPI 3.1 server, SSR UI, SSE stream, MCP server and River workers
+    exposes:
+      - slug: action-pages
+        kind: contract
+      - slug: sdd-control-plane-api
+        kind: api
+  - id: ctx
+    kind: cli
+    stack: go
+    description: Developer and agent CLI with TUI inline helper
+  - id: harnessd
+    kind: service
+    stack: go
+    description: Local Unix-socket hook daemon, CEL policy engine, leases and audit spool
+  - id: harness-hook
+    kind: cli
+    stack: go
+    description: Ultra-fast (<5ms) stdlib-only hook client for agy, codex and pi-go
+
+components:
+  - id: contracts
+    description: Shared domain types and API DTOs (leaf)
+    packages:
+      - internal/contracts
+  - id: hookwire
+    description: Stdlib-only wire protocol between harness-hook and harnessd (leaf)
+    packages:
+      - internal/hookwire
+    stdlib_only: true
+  - id: adapters
+    description: Stdlib-only hook adapters for agy, codex, and pi-go
+    packages:
+      - internal/adapters
+      - internal/adapters/...
+    allowed_imports:
+      - hookwire
+    stdlib_only: true
+  - id: openspec
+    description: OpenSpec parser, validator, 3-way merge and C4 fitness checks (leaf)
+    packages:
+      - internal/openspec
+  - id: openviking
+    description: OpenViking Go SDK resilient adapter (leaf)
+    packages:
+      - internal/openviking
+  - id: gitops
+    description: Native git exec, merge-lock and ref validation (leaf)
+    packages:
+      - internal/gitops
+  - id: security
+    description: Fail-closed gitleaks secret scanner, PII redaction and Markdown TOC
+    packages:
+      - internal/security
+    allowed_imports:
+      - contracts
+  - id: web
+    description: Server-side Markdown/Chroma renderer and static asset registry
+    packages:
+      - internal/web
+  - id: store
+    description: PostgreSQL 17 and in-memory persistence layer
+    packages:
+      - internal/store
+      - internal/store/...
+    allowed_imports:
+      - contracts
+  - id: contextpack
+    description: Hybrid context pack builder (Postgres + OpenViking)
+    packages:
+      - internal/contextpack
+    allowed_imports:
+      - contracts
+      - openviking
+      - store
+  - id: sources
+    description: Git and Confluence DC source indexers
+    packages:
+      - internal/sources/...
+    allowed_imports:
+      - contracts
+      - openviking
+      - security
+      - store
+  - id: jobs
+    description: River background sync and reconciliation workers
+    packages:
+      - internal/jobs
+    allowed_imports:
+      - contracts
+      - openviking
+      - security
+      - sources
+      - store
+  - id: mcp
+    description: Streamable HTTP MCP server
+    packages:
+      - internal/mcp
+    allowed_imports:
+      - contextpack
+      - contracts
+      - openviking
+      - security
+      - store
+  - id: api
+    description: Huma v2 REST API, auth middleware, SSE hub and SSR pages
+    packages:
+      - internal/api
+    allowed_imports:
+      - contextpack
+      - contracts
+      - jobs
+      - mcp
+      - openviking
+      - security
+      - store
+      - web
+  - id: harness
+    description: Local harnessd engine, CEL policies, stop gates, leases and audit spool
+    packages:
+      - internal/harness
+    allowed_imports:
+      - contracts
+      - hookwire
+      - openspec
+      - security
+  - id: ctxclient
+    description: Control-plane HTTP/SSE client and local SDD workflow orchestration
+    packages:
+      - internal/ctxclient
+    allowed_imports:
+      - contextpack
+      - contracts
+      - gitops
+      - harness
+      - openspec
+      - openviking
+      - store
+  - id: tui
+    description: Interactive Bubble Tea inline helper
+    packages:
+      - internal/tui/...
+    allowed_imports:
+      - contracts
+      - ctxclient
+      - harness
+      - openspec
+      - store
+  - id: cmd-harness-hook
+    description: Stdlib-only hook binary (<5ms)
+    packages:
+      - cmd/harness-hook
+    allowed_imports:
+      - adapters
+      - hookwire
+    stdlib_only: true
+  - id: cmd-harnessd
+    description: Local harnessd daemon entrypoint
+    packages:
+      - cmd/harnessd
+    allowed_imports:
+      - harness
+  - id: cmd-control-plane
+    description: Control-plane server entrypoint
+    packages:
+      - cmd/control-plane
+    allowed_imports:
+      - api
+      - contracts
+      - jobs
+      - openviking
+      - security
+      - store
+  - id: cmd-ctx
+    description: Developer and agent CLI entrypoint
+    packages:
+      - cmd/ctx
+    allowed_imports:
+      - contextpack
+      - contracts
+      - ctxclient
+      - harness
+      - openspec
+      - store
+      - tui
