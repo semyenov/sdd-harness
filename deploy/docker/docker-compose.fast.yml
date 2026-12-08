@@ -1,31 +1,21 @@
 # Fast local compose override:
 # - Uses host-cross-compiled Linux binary (.runtime/linux-bin/control-plane) for ~7s rebuilds
 # - Mounts local workspace Git repositories read-only into control-plane
-# - Runs local Ollama (bge-m3 1024-dim multilingual embeddings) for OpenViking Retrieval
+# - Uses native host Ollama (bge-m3 1024-dim embeddings with Metal GPU) via host.docker.internal:11434
 # - Wires OpenViking VLM/Bot to Codex OAuth (read-only ~/.codex/auth.json bootstrap)
 services:
-  ollama:
-    image: ollama/ollama:latest
-    container_name: sdd-ollama
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    networks:
-      - sdd-net
-      - cp-internal
-
   openviking:
-    depends_on:
-      ollama:
-        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       CODEX_HOME: /app/.codex
       OPENVIKING_CODEX_BOOTSTRAP_PATH: /app/.codex/auth.json
     volumes:
       - ./openviking.codex.conf:/app/.openviking/ov.conf:ro
       - ${HOME}/.codex/auth.json:/app/.codex/auth.json:ro
+    networks:
+      - cp-internal
+      - ov-egress
 
   control-plane:
     build:
@@ -36,5 +26,6 @@ services:
       - ../../../rint-docs:/var/lib/sdd/repos/rint-docs:ro
       - ../../../analytics:/var/lib/sdd/repos/analytics:ro
 
-volumes:
-  ollama_data:
+networks:
+  ov-egress:
+    driver: bridge

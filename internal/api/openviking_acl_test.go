@@ -97,8 +97,21 @@ func TestDockerConfigsIsolateAgentHostFromOpenViking(t *testing.T) {
 		t.Fatal(err)
 	}
 	fastCompose := string(fastComposeRaw)
-	if !strings.Contains(fastCompose, "ollama:") || !strings.Contains(fastCompose, "- cp-internal") {
-		t.Fatalf("docker-compose.fast.yml must attach ollama to cp-internal so isolated openviking can reach embeddings")
+	if !strings.Contains(fastCompose, "host.docker.internal:host-gateway") ||
+		!strings.Contains(fastCompose, "- cp-internal") ||
+		!strings.Contains(fastCompose, "- ov-egress") {
+		t.Fatalf("docker-compose.fast.yml must wire openviking to host.docker.internal via ov-egress and keep cp-internal")
+	}
+	if strings.Contains(fastCompose, "- sdd-net") {
+		t.Fatalf("docker-compose.fast.yml must not attach openviking to sdd-net")
+	}
+
+	codexConfRaw, err := os.ReadFile(filepath.Join(root, "deploy", "docker", "openviking.codex.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(codexConfRaw), "http://host.docker.internal:11434/v1") {
+		t.Fatalf("openviking.codex.conf must point embeddings to host.docker.internal:11434/v1")
 	}
 
 	ovConfRaw, err := os.ReadFile(filepath.Join(root, "deploy", "docker", "openviking.conf.template"))
