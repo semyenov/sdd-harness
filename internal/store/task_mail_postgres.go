@@ -466,9 +466,9 @@ func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, re
 	now := time.Now().UTC()
 	var rec CapabilityMaintainer
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO capability_maintainers (capability, reviewer_actor_id, updated_at)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (capability) DO UPDATE
+		INSERT INTO capability_maintainers (repo_name, capability, reviewer_actor_id, updated_at)
+		VALUES ('', $1, $2, $3)
+		ON CONFLICT (repo_name, capability) DO UPDATE
 		SET reviewer_actor_id = EXCLUDED.reviewer_actor_id, updated_at = EXCLUDED.updated_at
 		RETURNING capability, reviewer_actor_id, updated_at`,
 		capability, reviewerActorID, now,
@@ -488,7 +488,7 @@ func (s *PGStore) DeleteCapabilityMaintainer(ctx context.Context, capability str
 	if !IsValidCapabilityName(capability) {
 		return false, ErrTaskMessageInput
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM capability_maintainers WHERE capability = $1`, capability)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM capability_maintainers WHERE repo_name = '' AND capability = $1`, capability)
 	if err != nil {
 		return false, err
 	}
@@ -504,7 +504,7 @@ func (s *PGStore) GetCapabilityMaintainer(ctx context.Context, capability string
 	err := s.pool.QueryRow(ctx, `
 		SELECT capability, reviewer_actor_id, updated_at
 		FROM capability_maintainers
-		WHERE capability = $1`, capability,
+		WHERE repo_name = '' AND capability = $1`, capability,
 	).Scan(&rec.Capability, &rec.ReviewerActorID, &rec.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -519,6 +519,7 @@ func (s *PGStore) ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMa
 	rows, err := s.pool.Query(ctx, `
 		SELECT capability, reviewer_actor_id, updated_at
 		FROM capability_maintainers
+		WHERE repo_name = ''
 		ORDER BY capability ASC`)
 	if err != nil {
 		return nil, err

@@ -78,6 +78,8 @@ type UpsertMaterialInput struct {
 // SpecRecord отслеживает спецификацию OpenSpec и ее утвержденный хеш.
 type SpecRecord struct {
 	ID               string               `json:"id"`
+	RepoName         string               `json:"repo_name,omitempty"`
+	SpecKind         string               `json:"spec_kind,omitempty"`
 	Slug             string               `json:"slug"`
 	Title            string               `json:"title"`
 	SourceMaterialID string               `json:"source_material_id,omitempty"`
@@ -260,6 +262,10 @@ type SpecProposalStore interface {
 	GetSpecBySlug(ctx context.Context, slug string) (*SpecRecord, error)
 	ListSpecs(ctx context.Context) ([]SpecRecord, error)
 	ApproveSpec(ctx context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error)
+	UpsertSpecForRepo(ctx context.Context, repoName, slug, title, materialID, sha256Hex, specKind string) (*SpecRecord, bool, error)
+	GetSpecByRepoSlug(ctx context.Context, repoName, slug string) (*SpecRecord, error)
+	ListSpecsByRepo(ctx context.Context, repoName string) ([]SpecRecord, error)
+	ApproveSpecForRepo(ctx context.Context, repoName, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error)
 
 	CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error)
 	GetProposal(ctx context.Context, id string) (*ProposalRecord, error)
@@ -343,29 +349,32 @@ type Repository interface {
 	LeaseHandoffStore
 	ReliabilityStore
 	EventStreamStore
+	RepositoryRegistryStore
 }
 
 // Compile-time проверки соответствия реализаций всем ролевым интерфейсам и композитному Repository.
 var (
-	_ ActorStore          = (*PGStore)(nil)
-	_ SourceMaterialStore = (*PGStore)(nil)
-	_ SpecProposalStore   = (*PGStore)(nil)
-	_ TaskMailStore       = (*PGStore)(nil)
-	_ ActionPageStore     = (*PGStore)(nil)
-	_ LeaseHandoffStore   = (*PGStore)(nil)
-	_ ReliabilityStore    = (*PGStore)(nil)
-	_ EventStreamStore    = (*PGStore)(nil)
-	_ Repository          = (*PGStore)(nil)
+	_ ActorStore              = (*PGStore)(nil)
+	_ SourceMaterialStore     = (*PGStore)(nil)
+	_ SpecProposalStore       = (*PGStore)(nil)
+	_ TaskMailStore           = (*PGStore)(nil)
+	_ ActionPageStore         = (*PGStore)(nil)
+	_ LeaseHandoffStore       = (*PGStore)(nil)
+	_ ReliabilityStore        = (*PGStore)(nil)
+	_ EventStreamStore        = (*PGStore)(nil)
+	_ RepositoryRegistryStore = (*PGStore)(nil)
+	_ Repository              = (*PGStore)(nil)
 
-	_ ActorStore          = (*MemoryStore)(nil)
-	_ SourceMaterialStore = (*MemoryStore)(nil)
-	_ SpecProposalStore   = (*MemoryStore)(nil)
-	_ TaskMailStore       = (*MemoryStore)(nil)
-	_ ActionPageStore     = (*MemoryStore)(nil)
-	_ LeaseHandoffStore   = (*MemoryStore)(nil)
-	_ ReliabilityStore    = (*MemoryStore)(nil)
-	_ EventStreamStore    = (*MemoryStore)(nil)
-	_ Repository          = (*MemoryStore)(nil)
+	_ ActorStore              = (*MemoryStore)(nil)
+	_ SourceMaterialStore     = (*MemoryStore)(nil)
+	_ SpecProposalStore       = (*MemoryStore)(nil)
+	_ TaskMailStore           = (*MemoryStore)(nil)
+	_ ActionPageStore         = (*MemoryStore)(nil)
+	_ LeaseHandoffStore       = (*MemoryStore)(nil)
+	_ ReliabilityStore        = (*MemoryStore)(nil)
+	_ EventStreamStore        = (*MemoryStore)(nil)
+	_ RepositoryRegistryStore = (*MemoryStore)(nil)
+	_ Repository              = (*MemoryStore)(nil)
 )
 
 // HashToken детерминированно хеширует bearer-токен в SHA-256 hex.
