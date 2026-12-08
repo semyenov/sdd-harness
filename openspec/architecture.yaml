@@ -145,6 +145,7 @@ components:
       - internal/harness
     allowed_imports:
       - contracts
+      - gitops
       - hookwire
       - openspec
       - security
