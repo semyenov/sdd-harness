@@ -16,7 +16,7 @@
           <div class="tg-kicker">
             <a href="/specs" class="tg-back-link">&larr; Все спецификации</a>
             <span class="tg-sep">·</span>
-            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span>
+            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}</span>
           </div>
           <h1 class="tg-title">{{.Title}}</h1>
         </header>
@@ -25,7 +25,7 @@
 
         {{if or .AbstractL0 .OverviewHTML}}
         <details class="tg-ann-box" style="margin-bottom:16px">
-          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Краткий обзор (L0/L1)</summary>
+          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Краткая выжимка</summary>
           <div style="margin-top:8px">
             {{if .AbstractL0}}<p style="margin:0 0 8px 0;font-size:13.5px"><strong>L0:</strong> {{.AbstractL0}}</p>{{end}}
             {{if .OverviewHTML}}<div class="tg-body" style="font-size:13.5px">{{.OverviewHTML}}</div>{{end}}
@@ -57,8 +57,7 @@
           </section>
           {{end}}
           <footer class="tg-footer">
-            <span>SHA-256 спецификации:</span>
-            <button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать SHA-256">{{.CurrentSHA256}}</button>
+            <span>Ревизия {{.Revision}} · {{.UpdatedAt}}</span>
           </footer>
         </div>
       </article>
@@ -67,7 +66,7 @@
         <section class="tg-aside-card tg-spec-passport">
           <h2 class="tg-aside-title">Паспорт спецификации</h2>
           <dl class="tg-kv">
-            <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{.Status}}</span></dd></div>
+            <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}</span></dd></div>
             <div class="tg-kv-row"><dt>Slug</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Slug}}" title="Нажмите, чтобы скопировать slug">{{.Slug}}</button></dd></div>
             <div class="tg-kv-row"><dt>Ревизия</dt><dd>rev {{.Revision}}</dd></div>
             {{if .ApprovedBy}}<div class="tg-kv-row"><dt>Утвердил</dt><dd>{{.ApprovedBy}}</dd></div>{{end}}

@@ -14,13 +14,14 @@
         <span class="tg-brand-mark" aria-hidden="true"></span>
         <span>SDD Harness</span>
       </div>
-      <h1 class="tg-title tg-login-title">Подтвердите вход</h1>
-      <p class="tg-subtitle tg-login-subtitle">Введите ваш токен участника control-plane, чтобы открыть страницу и записать решение. Токен передается в HttpOnly-сессию и не сохраняется в хранилище браузера.</p>
+      <h1 class="tg-title tg-login-title">Вход в SDD Harness</h1>
+      <p class="tg-subtitle tg-login-subtitle">Введите ваш токен доступа. Сессия сохранится безопасно в cookies.</p>
       <form id="login-form">
-        <label class="tg-field-label" for="token-input">Токен участника</label>
-        <input id="token-input" class="tg-input" type="password" autocomplete="off" placeholder="Токен участника" required>
-        <button id="login-btn" class="tg-btn tg-btn-block" type="submit">Войти и открыть страницу</button>
+        <label class="tg-field-label" for="token-input">Токен доступа</label>
+        <input id="token-input" class="tg-input" type="password" autocomplete="off" placeholder="Токен доступа" required>
+        <button id="login-btn" class="tg-btn tg-btn-block" type="submit">Войти</button>
       </form>
+      <p class="tg-muted-meta tg-mt-10">Токен можно получить через <code>ctx setup</code> или у администратора команды.</p>
       <p id="login-error" class="tg-banner error tg-hidden" role="alert"></p>
     </div>
   </main>
