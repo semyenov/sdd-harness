@@ -221,20 +221,8 @@ type UpdateTaskInput struct {
 	PinnedURIs       *[]string
 }
 
-// Repository определяет все операции персистентности, необходимые control-plane.
-type Repository interface {
-	ReliabilityRepository
-
-	MyProjectAssignments(context.Context,string,string)([]ProjectAssignment,error)
-	ReadWorkflow(context.Context,string)(Workflow,error)
-	ListWorkflows(ctx context.Context, taskIDs []string) (map[string]Workflow, error)
-	WriteWorkflow(context.Context,string,string,WorkflowCommand,bool)(WorkflowReceipt,error)
-	ResolveProjectTask(context.Context, ProjectTaskKey, string, string, string) (string, error)
-	LookupProjectTask(context.Context, ProjectTaskKey) (string, error)
-	TaskPins(context.Context, string) ([]PinnedMaterial, error)
-	SetTaskPin(ctx context.Context, task, material, expected, next string) error
-	Ping(ctx context.Context) error
-
+// ActorStore управляет участниками команды, токенами и веб-сессиями.
+type ActorStore interface {
 	UpsertActor(ctx context.Context, actor Actor) error
 	GetActorByID(ctx context.Context, id string) (*Actor, error)
 	GetActorByTokenHash(ctx context.Context, tokenHash string) (*Actor, error)
@@ -245,6 +233,15 @@ type Repository interface {
 	SetActorActive(ctx context.Context, id string, active bool) (*Actor, int64, error)
 	RotateActorToken(ctx context.Context, id, newTokenHash string) (*Actor, int64, error)
 
+	CreateWebSession(ctx context.Context, session contracts.WebSession, sessionTokenHash string) error
+	GetWebSessionByTokenHash(ctx context.Context, sessionTokenHash string) (*contracts.WebSession, *Actor, error)
+	TouchWebSession(ctx context.Context, id string, seenAt time.Time) error
+	DeleteWebSession(ctx context.Context, id string) error
+	DeleteExpiredWebSessions(ctx context.Context, before time.Time) error
+}
+
+// SourceMaterialStore управляет источниками синхронизации (Git/Confluence) и материалами контекста.
+type SourceMaterialStore interface {
 	UpsertSource(ctx context.Context, src Source) error
 	GetSourceByName(ctx context.Context, name string) (*Source, error)
 	ListSources(ctx context.Context) ([]Source, error)
@@ -255,7 +252,10 @@ type Repository interface {
 	ListActiveMaterials(ctx context.Context, zones []contracts.ContextZone) ([]MaterialRecord, error)
 	RevokeMaterial(ctx context.Context, id string) error
 	SearchMaterials(ctx context.Context, q SearchQuery) ([]SearchHit, error)
+}
 
+// SpecProposalStore управляет спецификациями OpenSpec, предложениями, допусками (admissions) и мэйнтейнерами.
+type SpecProposalStore interface {
 	UpsertSpec(ctx context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error)
 	GetSpecBySlug(ctx context.Context, slug string) (*SpecRecord, error)
 	ListSpecs(ctx context.Context) ([]SpecRecord, error)
@@ -272,25 +272,36 @@ type Repository interface {
 	ListAdmissions(ctx context.Context, specID string, limit int) ([]contracts.Admission, error)
 	ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error)
 
-	AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error)
-	ListEventsSince(ctx context.Context, sinceSeq int64, limit int) ([]contracts.Event, error)
-	ListEventsBefore(ctx context.Context, beforeSeq int64, limit int) ([]contracts.Event, error)
-	SubscribeEvents(ctx context.Context) (<-chan int64, func(), error)
+	UpsertCapabilityMaintainer(ctx context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error)
+	DeleteCapabilityMaintainer(ctx context.Context, capability string) (bool, error)
+	GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error)
+	ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMaintainer, error)
+}
 
-	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error
-	ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error)
+// TaskMailStore управляет командными задачами, workflow-снимками, пинами материалов и тредами переписки.
+type TaskMailStore interface {
+	MyProjectAssignments(context.Context, string, string) ([]ProjectAssignment, error)
+	ReadWorkflow(context.Context, string) (Workflow, error)
+	ListWorkflows(ctx context.Context, taskIDs []string) (map[string]Workflow, error)
+	WriteWorkflow(context.Context, string, string, WorkflowCommand, bool) (WorkflowReceipt, error)
+	ResolveProjectTask(context.Context, ProjectTaskKey, string, string, string) (string, error)
+	LookupProjectTask(context.Context, ProjectTaskKey) (string, error)
+	TaskPins(context.Context, string) ([]PinnedMaterial, error)
+	SetTaskPin(ctx context.Context, task, material, expected, next string) error
 
 	CreateTask(ctx context.Context, in CreateTaskInput) (*contracts.Task, error)
 	GetTask(ctx context.Context, id string) (*contracts.Task, error)
 	ListTasks(ctx context.Context, filter TaskFilter) ([]contracts.Task, error)
 	UpdateTask(ctx context.Context, id string, in UpdateTaskInput) (*contracts.Task, error)
 
-	CreateWebSession(ctx context.Context, session contracts.WebSession, sessionTokenHash string) error
-	GetWebSessionByTokenHash(ctx context.Context, sessionTokenHash string) (*contracts.WebSession, *Actor, error)
-	TouchWebSession(ctx context.Context, id string, seenAt time.Time) error
-	DeleteWebSession(ctx context.Context, id string) error
-	DeleteExpiredWebSessions(ctx context.Context, before time.Time) error
+	PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error)
+	SetTaskMessageActionPage(ctx context.Context, messageID, actionPageID string) error
+	GetTaskMessage(ctx context.Context, id string) (TaskMessage, error)
+	ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error)
+}
 
+// ActionPageStore управляет страницами действий (чекпоинтами и вопросами).
+type ActionPageStore interface {
 	CreateActionPage(ctx context.Context, page ActionPage) (ActionPage, bool, error)
 	GetActionPage(ctx context.Context, id string) (ActionPage, error)
 	GetActionPageByIdempotency(ctx context.Context, createdBy, key string) (ActionPage, error)
@@ -298,19 +309,64 @@ type Repository interface {
 	RecordActionPageResponse(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse) (ActionPage, error)
 	RecordActionPageResponseTx(ctx context.Context, id string, expectedSHA string, resp ActionPageResponse, ev *contracts.Event) (ActionPage, *TaskMessage, error)
 	CloseActionPage(ctx context.Context, id, actorID, reason string) (ActionPage, bool, error)
+}
 
-	PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error)
-	SetTaskMessageActionPage(ctx context.Context, messageID, actionPageID string) error
-	GetTaskMessage(ctx context.Context, id string) (TaskMessage, error)
-	ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error)
-	UpsertCapabilityMaintainer(ctx context.Context, capability, reviewerActorID string) (CapabilityMaintainer, error)
-	DeleteCapabilityMaintainer(ctx context.Context, capability string) (bool, error)
-	GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error)
-	ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMaintainer, error)
-
+// LeaseHandoffStore объединяет worktree leases и handoff-пакеты передачи задач.
+type LeaseHandoffStore interface {
 	TaskHandoffRepository
 	AgentLeaseRepository
 }
+
+// ReliabilityStore объединяет аудит хуков и контракты надежности (recovery/ownership/producers).
+type ReliabilityStore interface {
+	ReliabilityRepository
+	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error
+	ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error)
+}
+
+// EventStreamStore управляет журналом и подписками событий control-plane.
+type EventStreamStore interface {
+	AppendEvent(ctx context.Context, ev contracts.Event) (contracts.Event, error)
+	ListEventsSince(ctx context.Context, sinceSeq int64, limit int) ([]contracts.Event, error)
+	ListEventsBefore(ctx context.Context, beforeSeq int64, limit int) ([]contracts.Event, error)
+	SubscribeEvents(ctx context.Context) (<-chan int64, func(), error)
+}
+
+// Repository определяет все операции персистентности, необходимые control-plane.
+type Repository interface {
+	Ping(ctx context.Context) error
+	ActorStore
+	SourceMaterialStore
+	SpecProposalStore
+	TaskMailStore
+	ActionPageStore
+	LeaseHandoffStore
+	ReliabilityStore
+	EventStreamStore
+}
+
+// Compile-time проверки соответствия реализаций всем ролевым интерфейсам и композитному Repository.
+var (
+	_ ActorStore          = (*PGStore)(nil)
+	_ SourceMaterialStore = (*PGStore)(nil)
+	_ SpecProposalStore   = (*PGStore)(nil)
+	_ TaskMailStore       = (*PGStore)(nil)
+	_ ActionPageStore     = (*PGStore)(nil)
+	_ LeaseHandoffStore   = (*PGStore)(nil)
+	_ ReliabilityStore    = (*PGStore)(nil)
+	_ EventStreamStore    = (*PGStore)(nil)
+	_ Repository          = (*PGStore)(nil)
+
+	_ ActorStore          = (*MemoryStore)(nil)
+	_ SourceMaterialStore = (*MemoryStore)(nil)
+	_ SpecProposalStore   = (*MemoryStore)(nil)
+	_ TaskMailStore       = (*MemoryStore)(nil)
+	_ ActionPageStore     = (*MemoryStore)(nil)
+	_ LeaseHandoffStore   = (*MemoryStore)(nil)
+	_ ReliabilityStore    = (*MemoryStore)(nil)
+	_ EventStreamStore    = (*MemoryStore)(nil)
+	_ Repository          = (*MemoryStore)(nil)
+)
 
 // HashToken детерминированно хеширует bearer-токен в SHA-256 hex.
 func HashToken(raw string) string {
