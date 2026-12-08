@@ -101,7 +101,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			next(ctx)
 			return
 		}
-		if strings.HasPrefix(path, "/api/v1/actors") {
+		if strings.HasPrefix(path, "/api/v1/actors") || path == "/api/v1/ui/search" {
 			ctx.SetHeader("Cache-Control", "no-store")
 		}
 		// Обмен bearer-токена на браузерную cookie-сессию -- публичный эндпоинт, но запрещен для executor != human.
@@ -177,6 +177,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerProposalHTMLRoutes(r, deps)
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
+	registerUISearchRoutes(humaAPI, deps)
 	registerPinRoutes(humaAPI, deps)
 	registerContextPackRoutes(humaAPI, deps)
 	registerOwnershipRoutes(humaAPI, deps)
