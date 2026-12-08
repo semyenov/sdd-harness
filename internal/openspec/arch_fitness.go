@@ -213,7 +213,7 @@ func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureMa
 			if dep.Standard {
 				continue
 			}
-			if strings.HasPrefix(dep.ImportPath, modPath+"/") {
+			if dep.ImportPath == modPath || strings.HasPrefix(dep.ImportPath, modPath+"/") {
 				if dstComp, ok := pkgToComp[dep.ImportPath]; ok && allowed[dstComp.ID] {
 					continue
 				}

@@ -3407,3 +3407,17 @@ func TestHxBoostAssetHashReloadContract(t *testing.T) {
 		}
 	}
 }
+
+func TestDocTabsSingleRowAndTopNavOverflowGuard(t *testing.T) {
+	css := string(uiAssets.styles.body)
+	for _, want := range []string{
+		"width: 100%;",
+		"overflow: hidden;",
+		".tg-doc-tabs {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: nowrap;\n  overflow-x: auto;",
+		"white-space: nowrap;\n  flex-shrink: 0;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("styles.css missing expected layout guard %q", want)
+		}
+	}
+}
