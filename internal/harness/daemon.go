@@ -54,6 +54,7 @@ type Daemon struct {
 	beforeCheckpointFail      func(contracts.Event) error
 	beforeSnapshotInstallFail func() error
 	afterSnapshotInstallHook  func() error
+	notifier                  *DesktopNotifier
 }
 
 // NewDaemon инициализирует Daemon, подключенный к control-plane, с защищенным надежным буфером аудита
@@ -84,7 +85,8 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 				return http.ErrUseLastResponse
 			},
 		},
-		logger: logger,
+		logger:   logger,
+		notifier: NewDesktopNotifier(),
 	}
 	if cp, err := d.LoadCursorCheckpoint(); err == nil {
 		d.cursor = cp

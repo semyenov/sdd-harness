@@ -612,6 +612,16 @@ func (d *Daemon) ProcessSSEStreamFrame(ctx context.Context, streamEpoch string, 
 	if err := d.ApplyEventEffectsDurably(ctx, ev); err != nil {
 		return err
 	}
+	if d.notifier != nil {
+		switch ev.Kind {
+		case contracts.EventKind("action_page.created"):
+			go d.notifier.NotifyActionPage(context.Background(), ev.EntityID, ev.Summary, d.cfg.ControlPlaneURL)
+		case contracts.EventTaskMessagePosted:
+			if pid, ok := ev.Payload["action_page_id"].(string); ok && strings.TrimSpace(pid) != "" {
+				go d.notifier.NotifyActionPage(context.Background(), pid, ev.Summary, d.cfg.ControlPlaneURL)
+			}
+		}
+	}
 
 	if d.beforeCheckpointFail != nil {
 		if err := d.beforeCheckpointFail(ev); err != nil {

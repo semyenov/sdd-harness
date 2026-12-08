@@ -34,6 +34,12 @@
         <code id="one-time-token-value" class="tg-team-token-code">{{.OneTimeToken}}</code>
         <button type="button" class="tg-btn secondary tg-btn-sm tg-copyable" data-copy-text="{{.OneTimeToken}}" title="Скопировать одноразовый токен">Копировать</button>
       </div>
+      {{if .OnboardingCommand}}
+      <div class="tg-team-token-row tg-mt-8">
+        <code id="one-time-onboarding-cmd" class="tg-team-token-code">{{.OnboardingCommand}}</code>
+        <button type="button" class="tg-btn secondary tg-btn-sm tg-copyable" data-copy-text="{{.OnboardingCommand}}" title="Скопировать команду онбординга">Скопировать команду онбординга</button>
+      </div>
+      {{end}}
     </section>
     {{end}}
 

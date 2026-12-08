@@ -44,6 +44,7 @@ type teamPageView struct {
 	OneTimeActorID     string
 	OneTimeActorName   string
 	OneTimeActionLabel string
+	OnboardingCommand  string
 	SelfRotated        bool
 	ErrorMessage       string
 	NoticeMessage      string
@@ -56,6 +57,7 @@ type teamPageFlash struct {
 	OneTimeActorID     string
 	OneTimeActorName   string
 	OneTimeActionLabel string
+	OnboardingCommand  string
 	SelfRotated        bool
 	ErrorMessage       string
 	NoticeMessage      string
@@ -301,6 +303,16 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 	}
 	isAdmin := res.Actor.Role == contracts.RoleAdmin && res.AuthMode == "cookie" && res.Session != nil
 
+	onboardingCmd := ""
+	if flash.OneTimeToken != "" {
+		scheme := "http"
+		if req.TLS != nil || strings.EqualFold(req.Header.Get("X-Forwarded-Proto"), "https") {
+			scheme = "https"
+		}
+		origin := scheme + "://" + req.Host
+		onboardingCmd = "curl -fsSL " + origin + "/install.sh | sh && printf '%s\\n' '" + flash.OneTimeToken + "' | ~/.local/bin/ctx setup --url " + origin + " --token-stdin"
+	}
+
 	renderHTML(w, status, func(buf *bytes.Buffer) error {
 		return teamPageTmpl.Execute(buf, teamPageView{
 			Shell:              buildNavShellForAuth(ctx, deps.Repo, res),
@@ -316,6 +328,7 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 			OneTimeActorID:     flash.OneTimeActorID,
 			OneTimeActorName:   flash.OneTimeActorName,
 			OneTimeActionLabel: flash.OneTimeActionLabel,
+			OnboardingCommand:  onboardingCmd,
 			SelfRotated:        flash.SelfRotated,
 			ErrorMessage:       flash.ErrorMessage,
 			NoticeMessage:      flash.NoticeMessage,

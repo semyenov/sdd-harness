@@ -49,8 +49,10 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.RequestID)
+	serverVersion := firstNonEmpty(deps.Version, "0.1.0")
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("X-SDD-Version", serverVersion)
 			// Никогда не доверяем клиентским заголовкам X-OpenViking-* (анти-спуфинг).
 			for k := range req.Header {
 				if strings.HasPrefix(strings.ToLower(k), "x-openviking-") {
