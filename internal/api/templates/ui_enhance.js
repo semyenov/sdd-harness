@@ -45,6 +45,30 @@
     }
   }
 
+  // Reload full document when hx-boost receives a response with newer static asset hashes
+  // (e.g. after control-plane rebuild/restart), because hx-boost swaps only <body> and keeps <head>.
+  document.addEventListener("htmx:beforeSwap", function(ev) {
+    const detail = ev && ev.detail;
+    if (!detail || !detail.boosted || !detail.xhr) return;
+    const html = typeof detail.xhr.responseText === "string" ? detail.xhr.responseText : "";
+    if (!html) return;
+    const curStyleEl = document.querySelector('link[rel="stylesheet"][href^="/assets/styles."]');
+    const curStyle = curStyleEl ? curStyleEl.getAttribute("href") : "";
+    const nextStyleMatch = html.match(/\/assets\/styles\.[a-f0-9]+\.css/);
+    const nextStyle = nextStyleMatch ? nextStyleMatch[0] : "";
+    const curScriptEl = document.querySelector('script[src^="/assets/ui_enhance."]');
+    const curScript = curScriptEl ? curScriptEl.getAttribute("src") : "";
+    const nextScriptMatch = html.match(/\/assets\/ui_enhance\.[a-f0-9]+\.js/);
+    const nextScript = nextScriptMatch ? nextScriptMatch[0] : "";
+    const styleChanged = Boolean(curStyle && nextStyle && curStyle !== nextStyle);
+    const scriptChanged = Boolean(curScript && nextScript && curScript !== nextScript);
+    if (styleChanged || scriptChanged) {
+      detail.shouldSwap = false;
+      const targetURL = (detail.xhr.responseURL || (detail.pathInfo && detail.pathInfo.requestPath) || window.location.href);
+      window.location.assign(targetURL);
+    }
+  });
+
   document.addEventListener("htmx:afterSwap", reinitEnhancedUI);
   document.addEventListener("htmx:historyRestore", reinitEnhancedUI);
 

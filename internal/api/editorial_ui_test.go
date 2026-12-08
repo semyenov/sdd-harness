@@ -3391,3 +3391,19 @@ func TestTopNavSingleRowDesktopAndResponsiveLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestHxBoostAssetHashReloadContract(t *testing.T) {
+	js := string(uiAssets.uiEnhance.body)
+	for _, want := range []string{
+		`htmx:beforeSwap`,
+		`detail.boosted`,
+		`\/assets\/styles\.[a-f0-9]+\.css`,
+		`\/assets\/ui_enhance\.[a-f0-9]+\.js`,
+		`detail.shouldSwap = false`,
+		`window.location.assign`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Fatalf("ui_enhance.js missing hx-boost asset reload guard %q", want)
+		}
+	}
+}
