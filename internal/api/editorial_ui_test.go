@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/security"
@@ -3180,6 +3181,213 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 	} {
 		if !strings.Contains(cssBody, wantCSS) {
 			t.Fatalf("styles.css missing inline annotation rule %q", wantCSS)
+		}
+	}
+}
+
+func TestTopNavSingleRowDesktopAndResponsiveLayout(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	longName := `Very Long Team Administrator <"Name">`
+	escapedLongName := `Very Long Team Administrator &lt;&#34;Name&#34;&gt;`
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "admin-long",
+		Name:      longName,
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken("admin-long-tok"),
+		Active:    true,
+	})
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Single Row Topnav Task",
+		TicketKey:       "SDD-101",
+		CreatedBy:       "admin-long",
+		AssigneeActorID: "admin-long",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "admin-long",
+		RecipientActorID: "admin-long",
+		Audience:         store.AudienceTeam,
+		Title:            "Topnav Counter Question",
+		BodyMarkdown:     "Check single row",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CreateProposal(ctx, "", "admin-long", contracts.ProposalDecision, "Topnav Proposal", "Keep single row."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.AcquireOrHeartbeatAgentLease(ctx, store.AgentLease{
+		WorktreeKey:     "sdd-harness/feat/topnav",
+		TaskID:          task.ID,
+		RepoName:        "sdd-harness",
+		Branch:          "feat/topnav",
+		ActorID:         "admin-long",
+		AgentKind:       "agy",
+		SessionID:       "sess-topnav-1",
+		Phase:           contracts.PhaseImplement,
+		State:           store.AgentLeaseStateWorking,
+		ActivitySummary: "edit_file styles.css",
+	}, 30*time.Minute, false, false); err != nil {
+		t.Fatal(err)
+	}
+
+	cookies := editorialLoginCookie(t, ts, "admin-long-tok")
+
+	// Scenario 1: Desktop single-row HTML markup with 7 links, live badges, compact triggers, and escaped long profile name without inline style.
+	for _, path := range []string{"/inbox", "/tasks"} {
+		code, _, html := editorialGetHTML(t, ts, path, cookies)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", path, code)
+		}
+		start := strings.Index(html, `<header class="tg-topbar-wrap">`)
+		end := strings.Index(html, `</header>`)
+		if start < 0 || end <= start {
+			t.Fatalf("GET %s missing <header class=\"tg-topbar-wrap\">", path)
+		}
+		headerHTML := html[start : end+len("</header>")]
+		if strings.Contains(strings.ToLower(headerHTML), "style=") {
+			t.Fatalf("GET %s topnav header must not emit inline style attribute: %s", path, headerHTML)
+		}
+		if strings.Contains(headerHTML, longName) {
+			t.Fatalf("GET %s topnav header must HTML-escape actor name", path)
+		}
+		for _, want := range []string{
+			`class="tg-topnav"`,
+			`id="tg-nav-inbox" href="/inbox"`,
+			`data-count="1">Входящие</a>`,
+			`href="/tasks"`,
+			`>Задачи</a>`,
+			`id="tg-nav-agents" href="/agents"`,
+			`data-count="1" data-agents-state="working">Агенты</a>`,
+			`id="tg-nav-proposals" href="/proposals"`,
+			`data-count="1">Предложения</a>`,
+			`href="/specs"`,
+			`>Спецификации</a>`,
+			`href="/events"`,
+			`>События</a>`,
+			`href="/team"`,
+			`>Команда</a>`,
+			`class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>`,
+			`class="tg-nav-action tg-prefs-btn" popovertarget="tg-prefs-popover" aria-label="Меню темы и профиля: ` + escapedLongName + `" title="` + escapedLongName + `"><span class="tg-prefs-label">` + escapedLongName + `</span></button>`,
+		} {
+			if !strings.Contains(headerHTML, want) {
+				t.Fatalf("GET %s topnav missing %q in %s", path, want, headerHTML)
+			}
+		}
+	}
+
+	// Scenario 1 & 2: CSS rules verified inside their exact target blocks.
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
+	}
+	extractCSSBlock := func(selector string) string {
+		t.Helper()
+		idx := strings.Index(cssBody, selector)
+		if idx < 0 {
+			t.Fatalf("styles.css missing block %q", selector)
+		}
+		openIdx := strings.Index(cssBody[idx:], "{")
+		if openIdx < 0 {
+			t.Fatalf("styles.css block %q missing opening brace", selector)
+		}
+		depth := 0
+		for i := idx + openIdx; i < len(cssBody); i++ {
+			switch cssBody[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					return cssBody[idx : i+1]
+				}
+			}
+		}
+		t.Fatalf("styles.css block %q has unbalanced braces", selector)
+		return ""
+	}
+
+	topnavBlock := extractCSSBlock(".tg-topnav {")
+	for _, want := range []string{"max-width: 1240px;", "flex-wrap: nowrap;"} {
+		if !strings.Contains(topnavBlock, want) {
+			t.Fatalf(".tg-topnav block missing %q:\n%s", want, topnavBlock)
+		}
+	}
+	topnavLinksBlock := extractCSSBlock(".tg-topnav-links {")
+	for _, want := range []string{"flex-wrap: nowrap;", "overflow-x: auto;", "padding-block: 4px;", "margin-block: -4px;"} {
+		if !strings.Contains(topnavLinksBlock, want) {
+			t.Fatalf(".tg-topnav-links block missing %q:\n%s", want, topnavLinksBlock)
+		}
+	}
+	topnavAnchorBlock := extractCSSBlock(".tg-topnav a {")
+	for _, want := range []string{"white-space: nowrap;", "flex-shrink: 0;"} {
+		if !strings.Contains(topnavAnchorBlock, want) {
+			t.Fatalf(".tg-topnav a block missing %q:\n%s", want, topnavAnchorBlock)
+		}
+	}
+	topnavRightBlock := extractCSSBlock(".tg-topnav-right {")
+	if !strings.Contains(topnavRightBlock, "flex-shrink: 0;") {
+		t.Fatalf(".tg-topnav-right block missing flex-shrink: 0:\n%s", topnavRightBlock)
+	}
+	prefsLabelBlock := extractCSSBlock(".tg-prefs-label {")
+	for _, want := range []string{"max-width: 132px;", "overflow: hidden;", "text-overflow: ellipsis;", "white-space: nowrap;"} {
+		if !strings.Contains(prefsLabelBlock, want) {
+			t.Fatalf(".tg-prefs-label block missing %q:\n%s", want, prefsLabelBlock)
+		}
+	}
+
+	mediumBlock := extractCSSBlock("@media (min-width: 960px) and (max-width: 1160px) {")
+	for _, want := range []string{
+		".tg-topnav a { padding: 5px 5px; font-size: 12.5px; }",
+		".tg-cmdk-trigger .tg-cmdk-label { display: none; }",
+		".tg-prefs-label { max-width: 88px; }",
+	} {
+		if !strings.Contains(mediumBlock, want) {
+			t.Fatalf("medium desktop media block missing %q:\n%s", want, mediumBlock)
+		}
+	}
+
+	narrowBlock := extractCSSBlock("@media (max-width: 959px) {")
+	for _, want := range []string{
+		".tg-topnav { flex-wrap: wrap; gap: 8px 12px; }",
+		".tg-topnav-left { display: contents; }",
+		"flex: 1 0 100%;",
+		"flex-wrap: nowrap;",
+		"overflow-x: auto;",
+	} {
+		if !strings.Contains(narrowBlock, want) {
+			t.Fatalf("narrow (<960px) media block missing %q:\n%s", want, narrowBlock)
+		}
+	}
+
+	mobileBlock := extractCSSBlock("@media (max-width: 640px) {")
+	for _, want := range []string{
+		".tg-topnav-right .tg-kbd { display: none; }",
+		".tg-prefs-label { max-width: 110px; }",
+	} {
+		if !strings.Contains(mobileBlock, want) {
+			t.Fatalf("mobile (<=640px) media block missing %q:\n%s", want, mobileBlock)
+		}
+	}
+
+	for _, forbidden := range []string{"http://", "https://", "data:image/", "@import"} {
+		if strings.Contains(strings.ToLower(cssBody), forbidden) {
+			t.Fatalf("styles.css must not contain %q", forbidden)
 		}
 	}
 }
