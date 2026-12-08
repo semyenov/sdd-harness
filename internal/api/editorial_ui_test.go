@@ -3298,7 +3298,12 @@ func TestTopNavSingleRowDesktopAndResponsiveLayout(t *testing.T) {
 	}
 	extractCSSBlock := func(selector string) string {
 		t.Helper()
-		idx := strings.Index(cssBody, selector)
+		idx := strings.Index(cssBody, "\n"+selector)
+		if idx >= 0 {
+			idx++
+		} else if strings.HasPrefix(cssBody, selector) {
+			idx = 0
+		}
 		if idx < 0 {
 			t.Fatalf("styles.css missing block %q", selector)
 		}
@@ -3418,6 +3423,312 @@ func TestDocTabsSingleRowAndTopNavOverflowGuard(t *testing.T) {
 	} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("styles.css missing expected layout guard %q", want)
+		}
+	}
+}
+
+func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "admin-1",
+		Name:      "Lead",
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken("admin-tok"),
+		Active:    true,
+	})
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Vertical Rhythm Task",
+		TicketKey:       "SDD-120",
+		Description:     "## Scope\nRhythm check.",
+		CreatedBy:       "admin-1",
+		AssigneeActorID: "admin-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "admin-1",
+		RecipientActorID: "admin-1",
+		Audience:         store.AudienceTeam,
+		Title:            "Rhythm Action Page",
+		BodyMarkdown:     "## Details\nBody text.",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createEditorialSpec(t, ctx, repo, "rhythm-spec", "Rhythm Spec", "## Intro\nSpec body.")
+	if _, err := repo.AppendEvent(ctx, contracts.Event{
+		Kind:     contracts.EventSpecUpdated,
+		EntityID: "spec-rhythm",
+		SpecID:   "rhythm-spec",
+		Revision: 1,
+		Summary:  "Обновлена спецификация rhythm-spec",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Scenario 1: CSS tokens, 1240px grid alignment, 36px/28px toolbar heights, calm hover, single .tg-agent-actions, reading calibration.
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
+	}
+	extractCSSBlock := func(selector string) string {
+		t.Helper()
+		idx := strings.Index(cssBody, "\n"+selector)
+		if idx >= 0 {
+			idx++
+		} else if strings.HasPrefix(cssBody, selector) {
+			idx = 0
+		}
+		if idx < 0 {
+			t.Fatalf("styles.css missing block %q", selector)
+		}
+		openIdx := strings.Index(cssBody[idx:], "{")
+		if openIdx < 0 {
+			t.Fatalf("styles.css block %q missing opening brace", selector)
+		}
+		depth := 0
+		for i := idx + openIdx; i < len(cssBody); i++ {
+			switch cssBody[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					return cssBody[idx : i+1]
+				}
+			}
+		}
+		t.Fatalf("styles.css block %q has unbalanced braces", selector)
+		return ""
+	}
+
+	cssAssertions := []struct {
+		selector string
+		wants    []string
+		forbids  []string
+	}{
+		{
+			selector: ":root {",
+			wants: []string{
+				"--space-1: 4px;",
+				"--space-2: 8px;",
+				"--space-3: 12px;",
+				"--space-4: 16px;",
+				"--space-5: 20px;",
+				"--space-6: 24px;",
+				"--space-8: 32px;",
+			},
+		},
+		{
+			selector: "html {",
+			wants:    []string{"scroll-padding-top: 72px;"},
+		},
+		{
+			selector: ".tg-topnav {",
+			wants:    []string{"max-width: 1240px;", "padding: 10px 20px;"},
+		},
+		{
+			selector: "main.tg-shell {",
+			wants:    []string{"max-width: 1240px;", "padding: var(--space-5) var(--space-5) 80px;"},
+		},
+		{
+			selector: "main.tg-shell:has(.tg-action-dock) {",
+			wants:    []string{"padding-bottom: 96px;"},
+		},
+		{
+			selector: ".tg-split {",
+			wants:    []string{"grid-template-columns: minmax(0, 1fr) minmax(268px, 300px);", "gap: var(--space-8);"},
+		},
+		{
+			selector: ".tg-aside {",
+			wants:    []string{"top: 68px;"},
+		},
+		{
+			selector: ".tg-kv {",
+			wants:    []string{"gap: var(--space-2);"},
+		},
+		{
+			selector: ".tg-page-head {",
+			wants:    []string{"margin-bottom: var(--space-4);"},
+		},
+		{
+			selector: ".tg-page-head h1.tg-title {",
+			wants:    []string{"font-size: clamp(22px, 2.2vw, 26px);", "line-height: 1.25;", "margin-bottom: var(--space-1);"},
+		},
+		{
+			selector: ".tg-subtitle {",
+			wants:    []string{"max-width: 72ch;"},
+		},
+		{
+			selector: ".tg-body {",
+			wants:    []string{"margin-bottom: var(--space-6);"},
+			forbids:  []string{"max-width: 72ch;"},
+		},
+		{
+			selector: ".tg-body > p,\n.tg-body > ul,\n.tg-body > ol,\n.tg-body > blockquote,\n.tg-body .tg-doc-panel > p,\n.tg-body .tg-doc-panel > ul,\n.tg-body .tg-doc-panel > ol,\n.tg-body .tg-doc-panel > blockquote {",
+			wants:    []string{"max-width: 72ch;"},
+		},
+		{
+			selector: ".tg-body h2 {",
+			wants:    []string{"margin: var(--space-8) 0 var(--space-3);", "padding-bottom: var(--space-2);"},
+		},
+		{
+			selector: ".tg-body h3 {",
+			wants:    []string{"margin: var(--space-6) 0 var(--space-2);", "padding-top: var(--space-4);"},
+		},
+		{
+			selector: ".tg-body p {",
+			wants:    []string{"margin: 0 0 var(--space-4);"},
+		},
+		{
+			selector: ".tg-codeblock {",
+			wants:    []string{"margin: var(--space-4) 0;"},
+		},
+		{
+			selector: ".tg-agents-cards {",
+			wants:    []string{"gap: var(--space-3);"},
+		},
+		{
+			selector: ".tg-inbox-zone + .tg-inbox-zone {",
+			wants:    []string{"margin-top: var(--space-6);"},
+		},
+		{
+			selector: ".tg-filters-stack {",
+			wants:    []string{"gap: var(--space-2);", "margin-bottom: var(--space-4);"},
+		},
+		{
+			selector: ".tg-chip {",
+			wants:    []string{"min-height: 28px;", "display: inline-flex;", "align-items: center;"},
+		},
+		{
+			selector: ".tg-tab {",
+			wants:    []string{"min-height: 28px;", "display: inline-flex;", "align-items: center;"},
+		},
+		{
+			selector: ".tg-tab-count {",
+			forbids:  []string{"margin-left:"},
+		},
+		{
+			selector: ".tg-mail-list {",
+			wants:    []string{"gap: var(--space-3);"},
+		},
+		{
+			selector: ".tg-mail-item:hover {",
+			wants:    []string{"border-color: var(--border-strong);", "box-shadow: var(--shadow-sm);"},
+			forbids:  []string{"var(--shadow-md)"},
+		},
+		{
+			selector: ".tg-tabs {",
+			wants:    []string{"min-height: 36px;", "align-items: center;"},
+		},
+		{
+			selector: ".tg-search-bar input.tg-input {",
+			wants:    []string{"height: 36px;"},
+		},
+		{
+			selector: ".tg-btn.tg-btn-search {",
+			wants:    []string{"height: 36px;", "align-items: center;"},
+		},
+	}
+
+	for _, tc := range cssAssertions {
+		block := extractCSSBlock(tc.selector)
+		for _, want := range tc.wants {
+			if !strings.Contains(block, want) {
+				t.Fatalf("CSS block %q missing %q:\n%s", tc.selector, want, block)
+			}
+		}
+		for _, forbid := range tc.forbids {
+			if strings.Contains(block, forbid) {
+				t.Fatalf("CSS block %q must not contain %q:\n%s", tc.selector, forbid, block)
+			}
+		}
+	}
+
+	if got := strings.Count(cssBody, ".tg-agent-actions {"); got != 1 {
+		t.Fatalf("expected exactly 1 .tg-agent-actions rule in styles.css, got %d", got)
+	}
+	for _, forbidden := range []string{"http://", "https://", "data:image/", "@import"} {
+		if strings.Contains(strings.ToLower(cssBody), forbidden) {
+			t.Fatalf("styles.css must not contain %q", forbidden)
+		}
+	}
+
+	// Scenario 2: Compact list page headers without duplicate ActorName (ActorID), no inline style="...", and preserved #inbox-selection-kicker.
+	cookies := editorialLoginCookie(t, ts, "admin-tok")
+	for _, path := range []string{"/inbox", "/tasks", "/agents", "/proposals", "/specs", "/events", "/team"} {
+		code, hdr, html := editorialGetHTML(t, ts, path, cookies)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", path, code)
+		}
+		if hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+			t.Fatalf("GET %s unexpected security headers csp=%q cc=%q", path, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+		}
+		if strings.Contains(strings.ToLower(html), `style="`) {
+			t.Fatalf("GET %s must not emit inline style attribute", path)
+		}
+		pageHead := extractHTMLChunk(t, html, `<header class="tg-page-head">`, `</header>`)
+		kicker := extractHTMLChunk(t, pageHead, `<div class="tg-kicker">`, `</div>`)
+		if strings.Contains(kicker, "<code>admin-1</code>") || strings.Contains(kicker, "Lead (") {
+			t.Fatalf("GET %s .tg-kicker must not duplicate ActorName (ActorID): %s", path, kicker)
+		}
+		if path == "/inbox" {
+			for _, want := range []string{
+				`id="inbox-selection-kicker"`,
+				`hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter"`,
+			} {
+				if !strings.Contains(html, want) {
+					t.Fatalf("GET /inbox missing %q", want)
+				}
+			}
+		}
+	}
+
+	// Scenario 3: Reading pages keep .tg-split, .tg-aside, .tg-footer, .tg-action-dock, CSP, and no-store.
+	for _, tc := range []struct {
+		path       string
+		wantStatus int
+		wantFooter bool
+		wantDock   bool
+	}{
+		{path: "/p/" + page.ID, wantStatus: http.StatusOK, wantFooter: true, wantDock: true},
+		{path: "/t/" + task.ID, wantStatus: http.StatusOK, wantFooter: false, wantDock: false},
+		{path: "/s/rhythm-spec", wantStatus: http.StatusOK, wantFooter: true, wantDock: false},
+		{path: "/r/" + task.ID + "?snapshot=deadbeef", wantStatus: http.StatusBadRequest, wantFooter: true, wantDock: true},
+		{path: "/review/" + task.ID + "?snapshot=deadbeef", wantStatus: http.StatusBadRequest, wantFooter: true, wantDock: true},
+	} {
+		code, hdr, html := editorialGetHTML(t, ts, tc.path, cookies)
+		if code != tc.wantStatus {
+			t.Fatalf("GET %s status=%d want=%d", tc.path, code, tc.wantStatus)
+		}
+		if hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
+			t.Fatalf("GET %s bad security headers", tc.path)
+		}
+		for _, want := range []string{`class="tg-split"`, `class="tg-aside"`, `class="tg-topnav"`} {
+			if !strings.Contains(html, want) {
+				t.Fatalf("GET %s missing %q", tc.path, want)
+			}
+		}
+		if tc.wantFooter && !strings.Contains(html, `class="tg-footer"`) {
+			t.Fatalf("GET %s missing .tg-footer", tc.path)
+		}
+		if tc.wantDock && !strings.Contains(html, `class="tg-action-dock"`) {
+			t.Fatalf("GET %s missing .tg-action-dock", tc.path)
 		}
 	}
 }

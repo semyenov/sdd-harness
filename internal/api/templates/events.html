@@ -13,8 +13,6 @@
     <header class="tg-page-head">
       <div class="tg-kicker">
         <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>События</span>
-        <span class="tg-sep">·</span>
-        <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
       </div>
       <h1 class="tg-title">Лента событий</h1>
       <p class="tg-subtitle">Журнал метаданных control-plane в реальном времени с учетом прав доступа (без сырых комментариев и секретов).</p>
@@ -34,7 +32,7 @@
           <form class="tg-search-bar" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
             {{if ne .Category "all"}}<input type="hidden" name="category" value="{{.Category}}">{{end}}
             <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
-            <button class="tg-btn secondary" type="submit" style="padding:8px 14px">Найти</button>
+            <button class="tg-btn secondary tg-btn-search" type="submit">Найти</button>
             <span id="events-clear-search">{{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
           </form>
         </div>
@@ -51,9 +49,9 @@
         {{if not .Items}}
         <div class="tg-banner neutral">
           <div><strong>{{.EmptyTitle}}</strong></div>
-          {{if .EmptyBody}}<div style="margin-top:4px">{{.EmptyBody}}</div>{{end}}
+          {{if .EmptyBody}}<div class="tg-mt-4">{{.EmptyBody}}</div>{{end}}
           {{if or .HasOlder .HasQuery}}
-          <div class="tg-pagination-bar" style="margin-top:10px">
+          <div class="tg-pagination-bar tg-mt-10">
             {{if .HasOlder}}<a class="tg-btn secondary" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
             {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}">Сбросить поиск</a>{{end}}
           </div>
@@ -80,7 +78,7 @@
             <div class="tg-card-title-row">
               {{if .TargetPath}}
               <a class="tg-mail-title" href="{{.TargetPath}}">{{.Summary}}</a>
-              <a href="{{.TargetPath}}" style="font-size:13px;font-weight:600;white-space:nowrap">{{.TargetLabel}} &rarr;</a>
+              <a class="tg-event-target-link" href="{{.TargetPath}}">{{.TargetLabel}} &rarr;</a>
               {{else}}
               <div class="tg-mail-title-plain">{{.Summary}}</div>
               {{end}}
