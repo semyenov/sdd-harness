@@ -1005,3 +1005,49 @@ func TestCLIAgentFinishSnapshotAndHonestSyncReporting(t *testing.T) {
 		t.Fatalf("expected worktree %s preserved after sync failure: %v", wtDir, statErr)
 	}
 }
+
+func TestCLIAgentSearchForwardsSemanticFlags(t *testing.T) {
+	var seenQueries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/search" {
+			http.NotFound(w, r)
+			return
+		}
+		seenQueries = append(seenQueries, r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"hits":[]}`))
+	}))
+	defer srv.Close()
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{
+		"--url", srv.URL, "agent", "search", "openviking",
+		"--mode", "semantic",
+		"--target-uri", "viking://resources/specs/",
+		"--min-score", "0.5",
+		"--limit", "5",
+	}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent search semantic flags failed: %v\nstderr=%s", err, stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"--url", srv.URL, "agent", "search", "openviking"}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("ctx agent search default failed: %v\nstderr=%s", err, stderr.String())
+	}
+
+	if len(seenQueries) != 2 {
+		t.Fatalf("expected 2 /api/v1/search requests, got %d", len(seenQueries))
+	}
+	for _, want := range []string{"q=openviking", "mode=semantic", "target_uri=viking%3A%2F%2Fresources%2Fspecs%2F", "score_threshold=0.500", "limit=5"} {
+		if !strings.Contains(seenQueries[0], want) {
+			t.Fatalf("semantic query missing %q: %s", want, seenQueries[0])
+		}
+	}
+	if !strings.Contains(seenQueries[1], "mode=hybrid") {
+		t.Fatalf("default query missing mode=hybrid: %s", seenQueries[1])
+	}
+	if strings.Contains(seenQueries[1], "target_uri=") || strings.Contains(seenQueries[1], "score_threshold=") {
+		t.Fatalf("default query must not send target_uri/score_threshold: %s", seenQueries[1])
+	}
+}

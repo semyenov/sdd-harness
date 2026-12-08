@@ -26,7 +26,7 @@ type AgentCmd struct {
 	Task        AgentTaskCmd        `cmd:"" aliases:"checklist" help:"Просмотр и отметка задач в openspec/changes/<slug>/tasks.md"`
 	Spec        AgentSpecCmd        `cmd:"" help:"Чтение, валидация, переприкрепление и архивация спецификаций OpenSpec"`
 	Pack        PackCmd             `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking)"`
-	Search      AgentSearchCmd      `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
+	Search      SearchCmd           `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
 	Proposal    AgentProposalCmd    `cmd:"" help:"Просмотр и создание командных предложений (note, decision, spec_delta)"`
 	Check       CheckCmd            `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
 	Diff        AgentDiffCmd        `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
@@ -212,30 +212,6 @@ func (c *AgentSpecListCmd) Run(cli *CLI) error {
 	for _, sp := range specs {
 		fmt.Fprintf(cli.stdout(), "  - %s [%s, rev=%d, sha=%s] %s\n", sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256), sp.Title)
 	}
-	return nil
-}
-
-type AgentSearchCmd struct {
-	Query string `arg:"" help:"Поисковый запрос (точный ID или термины)"`
-	Zone  string `help:"Фильтр по зоне: confirmed или team"`
-	Limit int    `default:"10" help:"Максимальное число результатов"`
-	JSON  bool   `name:"json" help:"Вывести полный JSON"`
-}
-
-func (c *AgentSearchCmd) Run(cli *CLI) error {
-	hits, err := cli.client().Search(context.Background(), c.Query, c.Zone, "", c.Limit)
-	if err != nil {
-		return err
-	}
-	if c.JSON {
-		raw, err := json.MarshalIndent(map[string]any{"hits": hits}, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(cli.stdout(), string(raw))
-		return nil
-	}
-	printCompactSearchHits(cli.stdout(), hits)
 	return nil
 }
 
