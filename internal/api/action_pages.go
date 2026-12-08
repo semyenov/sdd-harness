@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -998,9 +999,18 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 }
 
 func buildActionPageView(ctx context.Context, deps Dependencies, page store.ActionPage, res *authResult, errMsg string, draft *actionPageDraft) (actionPageView, error) {
-	bodyHTML, toc, err := renderEditorialMarkdown(page.BodyMarkdown)
+	docIntroHTML, docSections, toc, err := splitActionPageDocumentSections(page.BodyMarkdown)
 	if err != nil {
 		return actionPageView{}, err
+	}
+	var bodyHTML template.HTML
+	if len(docSections) < 2 {
+		bodyHTML, toc, err = renderEditorialMarkdown(page.BodyMarkdown)
+		if err != nil {
+			return actionPageView{}, err
+		}
+		docIntroHTML = ""
+		docSections = nil
 	}
 
 	gateLevel := page.GateLevel
@@ -1014,27 +1024,37 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		returnTo = safeInboxReturnPath(draft.ReturnTo)
 		inboxPath = returnTo
 	}
+	var actor *store.Actor
+	if res != nil {
+		actor = res.Actor
+	}
+	queue := resolveDecisionQueue(ctx, deps.Repo, actor, "action_page", page.ID, returnTo)
 	view := actionPageView{
-		Shell:            buildNavShellForAuth(ctx, deps.Repo, res),
-		TOC:              toc,
-		ID:               page.ID,
-		Title:            page.Title,
-		Subtitle:         page.Subtitle,
-		GateLevel:        gateLevel,
-		GateLabel:        gateLevelLabel(gateLevel),
-		IsL3:             gateLevel == store.GateLevelL3,
-		CreatedBy:        page.CreatedBy,
-		CreatedByName:    resolveActorName(actorNames, page.CreatedBy),
-		CreatedByBadge:   formatExecutorBadge(page.CreatedByKind, page.CreatedByAgent),
-		RecipientActorID: page.RecipientActorID,
-		RecipientName:    resolveActorName(actorNames, page.RecipientActorID),
-		AudienceLabel:    audienceLabel(page.Audience),
-		IsRestricted:     page.Audience == store.AudienceRestricted,
-		RefLabel:         formatRefVersionLabel(page.RequirementRef, page.VersionRef),
-		VersionRef:       page.VersionRef,
-		CreatedAt:        page.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-		BodyHTML:         bodyHTML,
-		Mode:             page.Mode,
+		Shell:              buildNavShellForAuth(ctx, deps.Repo, res),
+		TOC:                toc,
+		ID:                 page.ID,
+		Title:              page.Title,
+		Subtitle:           page.Subtitle,
+		GateLevel:          gateLevel,
+		GateLabel:          gateLevelLabel(gateLevel),
+		IsL3:               gateLevel == store.GateLevelL3,
+		CreatedBy:          page.CreatedBy,
+		CreatedByName:      resolveActorName(actorNames, page.CreatedBy),
+		CreatedByBadge:     formatExecutorBadge(page.CreatedByKind, page.CreatedByAgent),
+		RecipientActorID:   page.RecipientActorID,
+		RecipientName:      resolveActorName(actorNames, page.RecipientActorID),
+		AudienceLabel:      audienceLabel(page.Audience),
+		IsRestricted:       page.Audience == store.AudienceRestricted,
+		RefLabel:           formatRefVersionLabel(page.RequirementRef, page.VersionRef),
+		VersionRef:         page.VersionRef,
+		CreatedAt:          page.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		BodyHTML:           bodyHTML,
+		DocIntroHTML:       docIntroHTML,
+		DocSections:        docSections,
+		NextQueueURL:       queue.NextURL,
+		NextQueueTitle:     queue.NextTitle,
+		NextQueueRemaining: queue.Remaining,
+		Mode:               page.Mode,
 		AllowComment:     page.AllowComment,
 		ContentSHA256:    page.ContentSHA256,
 		ShortSHA:         shortSHA(page.ContentSHA256),
@@ -1174,6 +1194,14 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		}
 	} else {
 		view.ReadOnlyReason = "Для отправки решения откройте страницу в браузере через вход по сессии."
+	}
+
+	if page.Status == store.ActionPageStatusAnswered {
+		view.InitialAnnCount = len(view.ResponseAnnotations)
+	} else if page.Status == store.ActionPageStatusOpen && view.AllowComment && view.CanRespond {
+		if view.DraftAnnotationFilePath != "" || view.DraftAnnotationLineRange != "" || view.DraftAnnotationRequirementRef != "" || view.DraftAnnotationComment != "" {
+			view.InitialAnnCount = 1
+		}
 	}
 
 	return view, nil

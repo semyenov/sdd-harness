@@ -363,6 +363,12 @@ type actionPageView struct {
 	CreatedAt                     string
 	TaskLabel                     string
 	BodyHTML                      template.HTML
+	DocIntroHTML                  template.HTML
+	DocSections                   []actionPageDocSectionView
+	NextQueueURL                  string
+	NextQueueTitle                string
+	NextQueueRemaining            int
+	InitialAnnCount               int
 	Mode                          string
 	Options                       []actionPageOptionView
 	Sources                       []actionPageSourceView
@@ -423,6 +429,11 @@ type reviewPageView struct {
 	Title              string
 	Description        string
 	StatusBadge        string
+	ReturnTo           string
+	InboxPath          string
+	NextQueueURL       string
+	NextQueueTitle     string
+	NextQueueRemaining int
 	Revision           int64
 	ActionLabel        string
 	EffectText         string

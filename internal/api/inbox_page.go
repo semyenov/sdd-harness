@@ -194,8 +194,8 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			}
 		}
 		itemURLPath := it.URLPath
-		if it.ItemType == "action_page" {
-			itemURLPath = appendInboxReturnTo(itemURLPath, currentURL)
+		if it.ItemType == "action_page" || it.ItemType == "review" {
+			itemURLPath = appendDecisionReturnTo(itemURLPath, currentURL)
 		}
 		refLabel := formatRefVersionLabel(it.RequirementRef, it.VersionRef)
 		viewItems = append(viewItems, inboxItemView{

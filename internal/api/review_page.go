@@ -55,17 +55,28 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	}
 
 	snapshot := strings.TrimSpace(req.URL.Query().Get("snapshot"))
+	returnTo := safeInboxReturnPath(req.URL.Query().Get("return_to"))
+	inboxPath := "/inbox"
+	if returnTo != "" {
+		inboxPath = returnTo
+	}
+	queue := resolveDecisionQueue(req.Context(), deps.Repo, res.Actor, "review", id, returnTo)
 	title := strings.TrimSpace(task.Title)
 	if task.TicketKey != "" {
 		title = task.TicketKey + " · " + title
 	}
 	view := reviewPageView{
-		Shell:       buildNavShellForAuth(req.Context(), deps.Repo, res),
-		TaskID:      id,
-		Snapshot:    snapshot,
-		Title:       title,
-		Description: task.Description,
-		StatusBadge: "Согласование",
+		Shell:              buildNavShellForAuth(req.Context(), deps.Repo, res),
+		TaskID:             id,
+		Snapshot:           snapshot,
+		Title:              title,
+		Description:        task.Description,
+		StatusBadge:        "Согласование",
+		ReturnTo:           returnTo,
+		InboxPath:          inboxPath,
+		NextQueueURL:       queue.NextURL,
+		NextQueueTitle:     queue.NextTitle,
+		NextQueueRemaining: queue.Remaining,
 	}
 	if res.Actor != nil {
 		view.ReviewerID = res.Actor.ID
