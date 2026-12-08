@@ -37,6 +37,7 @@ type WakeConfig struct {
 
 // WakeSignal содержит строго метаданные события (без сырых комментариев, промптов, PII или секретов).
 type WakeSignal struct {
+	Kind        string              `json:"kind,omitempty"`
 	EventSeq    int64               `json:"event_seq"`
 	EventKind   contracts.EventKind `json:"event_kind"`
 	EntityID    string              `json:"entity_id"`
@@ -333,6 +334,7 @@ func (d *AgyHTTPWakeDriver) Supports(target WakeTarget) bool {
 
 func (d *AgyHTTPWakeDriver) Wake(ctx context.Context, target WakeTarget, sig WakeSignal) error {
 	payload := struct {
+		Kind           string              `json:"kind,omitempty"`
 		ConversationID string              `json:"conversation_id"`
 		WorktreeRoot   string              `json:"worktree_root"`
 		EventSeq       int64               `json:"event_seq"`
@@ -342,6 +344,7 @@ func (d *AgyHTTPWakeDriver) Wake(ctx context.Context, target WakeTarget, sig Wak
 		SelectedIDs    []string            `json:"selected_ids,omitempty"`
 		Hint           string              `json:"hint"`
 	}{
+		Kind:           sig.Kind,
 		ConversationID: strings.TrimSpace(target.ConversationID),
 		WorktreeRoot:   target.WorktreeRoot,
 		EventSeq:       sig.EventSeq,
@@ -448,6 +451,7 @@ func (d *CommandWakeDriver) Wake(ctx context.Context, target WakeTarget, sig Wak
 	}
 	cmd.Env = append(sanitizedChildEnv(os.Environ()),
 		fmt.Sprintf("SDD_WAKE_EVENT_SEQ=%d", sig.EventSeq),
+		"SDD_WAKE_KIND="+sig.Kind,
 		"SDD_WAKE_EVENT_KIND="+string(sig.EventKind),
 		"SDD_WAKE_ENTITY_ID="+sig.EntityID,
 		"SDD_WAKE_TASK_ID="+sig.TaskID,
@@ -472,7 +476,24 @@ func buildWakeSignal(ev contracts.Event) WakeSignal {
 		sig.SelectedIDs = extractEventStringSlice(ev, "selected_ids")
 		sig.Hint = fmt.Sprintf("Action page %s answered; run `ctx agent page get --id %s` to read response and continue.", sig.EntityID, sig.EntityID)
 	case contracts.EventTaskMessagePosted:
-		sig.Hint = fmt.Sprintf("New task mail on task %s; run `ctx agent mail thread --task-id %s` to read and respond.", sig.TaskID, sig.TaskID)
+		msgKind, _ := ev.Payload["kind"].(string)
+		recSess, _ := ev.Payload["recipient_session_id"].(string)
+		recWT, _ := ev.Payload["recipient_worktree_key"].(string)
+		if msgID, ok := ev.Payload["message_id"].(string); ok && strings.TrimSpace(msgID) != "" {
+			sig.EntityID = sanitizeNoticeToken(msgID, 64)
+		}
+		if strings.TrimSpace(msgKind) == "consult" || strings.TrimSpace(recSess) != "" || strings.TrimSpace(recWT) != "" {
+			sig.Kind = "peer_consult"
+			if strings.TrimSpace(sig.TaskID) == "" {
+				sig.Hint = fmt.Sprintf("Peer consult [msg=%s]; run `ctx agent mail inbox` to read and respond.", sig.EntityID)
+			} else {
+				sig.Hint = fmt.Sprintf("Peer consult [msg=%s, task=%s]; run `ctx agent mail list --task-id %s` to read and respond.", sig.EntityID, sig.TaskID, sig.TaskID)
+			}
+		} else if strings.TrimSpace(sig.TaskID) == "" {
+			sig.Hint = "New task mail received; run `ctx agent mail inbox` to read and respond."
+		} else {
+			sig.Hint = fmt.Sprintf("New task mail on task %s; run `ctx agent mail thread --task-id %s` to read and respond.", sig.TaskID, sig.TaskID)
+		}
 	case contracts.EventTaskHandoffUpdated:
 		sig.Hint = fmt.Sprintf("Task handoff %s updated on task %s; run `ctx agent handoff list --task %s` to inspect.", sig.EntityID, sig.TaskID, sig.TaskID)
 	case contracts.EventWorkflowDecisionRecorded:

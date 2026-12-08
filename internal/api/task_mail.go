@@ -60,15 +60,17 @@ type InboxItem struct {
 type PostTaskMessageInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Body struct {
-		ParentID         string `json:"parent_id,omitempty"`
-		IdempotencyKey   string `json:"idempotency_key,omitempty" maxLength:"128"`
-		RecipientActorID string `json:"recipient_actor_id,omitempty"`
-		Audience         string `json:"audience,omitempty" enum:",team,restricted"`
-		Kind             string `json:"kind,omitempty" enum:",question,reply,handoff,status_note,consult,draft_answer"`
-		RequirementRef   string `json:"requirement_ref,omitempty" maxLength:"64"`
-		VersionRef       string `json:"version_ref,omitempty" maxLength:"64"`
-		Capability       string `json:"capability,omitempty" maxLength:"128"`
-		BodyMarkdown     string `json:"body_markdown" minLength:"1"`
+		ParentID             string `json:"parent_id,omitempty"`
+		IdempotencyKey       string `json:"idempotency_key,omitempty" maxLength:"128"`
+		RecipientActorID     string `json:"recipient_actor_id,omitempty"`
+		RecipientSessionID   string `json:"recipient_session_id,omitempty" maxLength:"128"`
+		RecipientWorktreeKey string `json:"recipient_worktree_key,omitempty" maxLength:"180"`
+		Audience             string `json:"audience,omitempty" enum:",team,restricted"`
+		Kind                 string `json:"kind,omitempty" enum:",question,reply,handoff,status_note,consult,draft_answer"`
+		RequirementRef       string `json:"requirement_ref,omitempty" maxLength:"64"`
+		VersionRef           string `json:"version_ref,omitempty" maxLength:"64"`
+		Capability           string `json:"capability,omitempty" maxLength:"128"`
+		BodyMarkdown         string `json:"body_markdown" minLength:"1"`
 	}
 }
 
@@ -409,6 +411,8 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		}
 		if !scanTextClean(deps.Scanner,
 			in.Body.IdempotencyKey,
+			in.Body.RecipientSessionID,
+			in.Body.RecipientWorktreeKey,
 			in.Body.RequirementRef,
 			in.Body.VersionRef,
 			in.Body.Capability,
@@ -459,6 +463,44 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		}
 
 		recipient := strings.TrimSpace(in.Body.RecipientActorID)
+		rawRecipientSession := strings.TrimSpace(in.Body.RecipientSessionID)
+		recipientSession := contracts.SanitizeAgentSession(rawRecipientSession)
+		if rawRecipientSession != "" && recipientSession == "" {
+			return nil, huma.Error422UnprocessableEntity("invalid recipient_session_id")
+		}
+		rawRecipientWorktree := strings.TrimSpace(in.Body.RecipientWorktreeKey)
+		recipientWorktree := contracts.SanitizeWorktreeKey(rawRecipientWorktree)
+		if rawRecipientWorktree != "" && recipientWorktree == "" {
+			return nil, huma.Error422UnprocessableEntity("invalid recipient_worktree_key")
+		}
+		if (recipient == "" || recipientSession == "" || recipientWorktree == "") && (recipientSession != "" || recipientWorktree != "") {
+			if leases, lErr := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 200}); lErr == nil {
+				for _, l := range leases {
+					if recipient != "" && strings.TrimSpace(l.ActorID) != recipient {
+						continue
+					}
+					matched := false
+					if recipientSession != "" && strings.TrimSpace(l.SessionID) == recipientSession {
+						matched = true
+					} else if recipientSession == "" && recipientWorktree != "" && contracts.SanitizeWorktreeKey(l.WorktreeKey) == recipientWorktree {
+						matched = true
+					}
+					if !matched {
+						continue
+					}
+					if recipient == "" {
+						recipient = strings.TrimSpace(l.ActorID)
+					}
+					if recipientSession == "" {
+						recipientSession = contracts.SanitizeAgentSession(l.SessionID)
+					}
+					if recipientWorktree == "" {
+						recipientWorktree = contracts.SanitizeWorktreeKey(l.WorktreeKey)
+					}
+					break
+				}
+			}
+		}
 		if recipient == "" && capability != "" {
 			resolved, _ := resolveMaintainerActor(ctx, deps.Repo, capability, task.ID)
 			recipient = resolved
@@ -509,26 +551,31 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		}
 
 		msg := store.TaskMessage{
-			TaskID:           task.ID,
-			ParentID:         strings.TrimSpace(in.Body.ParentID),
-			IdempotencyKey:   strings.TrimSpace(in.Body.IdempotencyKey),
-			AuthorActorID:    actor.ID,
-			AuthorKind:       authorKind,
-			AuthorAgent:      authorAgent,
-			AuthorSession:    authorSession,
-			RecipientActorID: recipient,
-			Audience:         audience,
-			Kind:             kind,
-			RequirementRef:   reqRef,
-			VersionRef:       verRef,
-			Capability:       capability,
-			BodyMarkdown:     in.Body.BodyMarkdown,
+			TaskID:               task.ID,
+			ParentID:             strings.TrimSpace(in.Body.ParentID),
+			IdempotencyKey:       strings.TrimSpace(in.Body.IdempotencyKey),
+			AuthorActorID:        actor.ID,
+			AuthorKind:           authorKind,
+			AuthorAgent:          authorAgent,
+			AuthorSession:        authorSession,
+			RecipientActorID:     recipient,
+			RecipientSessionID:   recipientSession,
+			RecipientWorktreeKey: recipientWorktree,
+			Audience:             audience,
+			Kind:                 kind,
+			RequirementRef:       reqRef,
+			VersionRef:           verRef,
+			Capability:           capability,
+			BodyMarkdown:         in.Body.BodyMarkdown,
 		}
 
-		// Обычная реплика reply НЕ эмитит пробуждающее SSE-событие, чтобы исключить петли агент <-> агент.
+		// Обычная реплика reply без recipient_session_id НЕ эмитит пробуждающее SSE-событие (анти-петля).
+		// Адресный reply с recipient_session_id (отличным от author_session) эмитит metadata-only событие
+		// для доставки ответа обратно целевой сессии (под защитой лимита max_peer_turns=4).
 		// Для draft_answer событие эмитится ПОСЛЕ создания и привязки L2 ActionPage, чтобы payload содержал action_page_id.
 		var ev *contracts.Event
-		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult {
+		isAddressedPeerReply := kind == store.TaskMessageKindReply && recipientSession != "" && recipientSession != authorSession
+		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult || isAddressedPeerReply {
 			payload := map[string]any{
 				"task_id":            task.ID,
 				"parent_id":          msg.ParentID,
@@ -540,6 +587,15 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 				"version_ref":        msg.VersionRef,
 				"audience":           audience,
 				"thread_path":        "/t/" + task.ID,
+			}
+			if authorSession != "" {
+				payload["author_session"] = authorSession
+			}
+			if recipientSession != "" {
+				payload["recipient_session_id"] = recipientSession
+			}
+			if recipientWorktree != "" {
+				payload["recipient_worktree_key"] = recipientWorktree
 			}
 			if audience == store.AudienceRestricted {
 				payload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, actor.ID, recipient, task.ID)
@@ -558,6 +614,8 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		created, isNew, err := deps.Repo.PostTaskMessage(ctx, msg, ev)
 		if err != nil {
 			switch {
+			case errors.Is(err, store.ErrPeerConsultTurnLimit):
+				return nil, huma.Error409Conflict("peer_consult_turn_limit_reached: max 4 consecutive agent turns without human reply; escalate to a human via action_page or question")
 			case errors.Is(err, store.ErrConsultQuotaExceeded):
 				return nil, huma.Error429TooManyRequests("agent consult hourly quota exceeded for recipient")
 			case errors.Is(err, store.ErrRateLimited):

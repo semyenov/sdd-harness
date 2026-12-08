@@ -48,7 +48,7 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 	}
 
 	if msg.Kind == TaskMessageKindConsult {
-		if msg.RecipientActorID == "" || msg.RecipientActorID == msg.AuthorActorID {
+		if !isConsultTargetDistinct(msg) {
 			return TaskMessage{}, false, ErrConsultSelf
 		}
 		msg.HopCount = 1
@@ -58,6 +58,31 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 		parent, ok := m.taskMessages[msg.ParentID]
 		if !ok || parent.TaskID != msg.TaskID {
 			return TaskMessage{}, false, ErrNotFound
+		}
+		if msg.AuthorKind == TaskMessageAuthorAgent && isPeerTurnKind(msg.Kind) {
+			consecutiveAgentTurns := 0
+			visitedTurns := make(map[string]struct{}, 16)
+			curID := msg.ParentID
+			for steps := 0; curID != "" && steps < 64; steps++ {
+				if _, seen := visitedTurns[curID]; seen {
+					break
+				}
+				visitedTurns[curID] = struct{}{}
+				anc, exists := m.taskMessages[curID]
+				if !exists {
+					break
+				}
+				if anc.AuthorKind == TaskMessageAuthorHuman || anc.AuthorKind == TaskMessageAuthorSystem {
+					break
+				}
+				if anc.AuthorKind == TaskMessageAuthorAgent && isPeerTurnKind(anc.Kind) {
+					consecutiveAgentTurns++
+				}
+				curID = anc.ParentID
+			}
+			if consecutiveAgentTurns >= MaxPeerConsultTurns {
+				return TaskMessage{}, false, ErrPeerConsultTurnLimit
+			}
 		}
 		if msg.Kind == TaskMessageKindConsult {
 			// Обходим всю цепочку предков по parent_id (включая не-consult сообщения),
@@ -83,7 +108,15 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 					if anc.DelegationRootID != "" {
 						topConsultRoot = anc.DelegationRootID
 					}
-					if anc.AuthorActorID == msg.RecipientActorID || anc.RecipientActorID == msg.RecipientActorID {
+					if msg.RecipientSessionID != "" {
+						if anc.AuthorSession == msg.RecipientSessionID || anc.RecipientSessionID == msg.RecipientSessionID {
+							cycleDetected = true
+						} else if msg.RecipientActorID != "" && msg.RecipientActorID != msg.AuthorActorID &&
+							((anc.AuthorSession == "" && anc.AuthorActorID == msg.RecipientActorID) ||
+								(anc.RecipientSessionID == "" && anc.RecipientActorID == msg.RecipientActorID)) {
+							cycleDetected = true
+						}
+					} else if anc.AuthorActorID == msg.RecipientActorID || anc.RecipientActorID == msg.RecipientActorID {
 						cycleDetected = true
 					}
 				}
@@ -104,9 +137,19 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 				}
 				for _, existing := range m.taskMessages {
 					if existing.Kind == TaskMessageKindConsult &&
-						(existing.ID == rootID || existing.DelegationRootID == rootID) &&
-						(existing.AuthorActorID == msg.RecipientActorID || existing.RecipientActorID == msg.RecipientActorID) {
-						return TaskMessage{}, false, ErrConsultCycle
+						(existing.ID == rootID || existing.DelegationRootID == rootID) {
+						if msg.RecipientSessionID != "" {
+							if existing.AuthorSession == msg.RecipientSessionID || existing.RecipientSessionID == msg.RecipientSessionID {
+								return TaskMessage{}, false, ErrConsultCycle
+							}
+							if msg.RecipientActorID != "" && msg.RecipientActorID != msg.AuthorActorID &&
+								((existing.AuthorSession == "" && existing.AuthorActorID == msg.RecipientActorID) ||
+									(existing.RecipientSessionID == "" && existing.RecipientActorID == msg.RecipientActorID)) {
+								return TaskMessage{}, false, ErrConsultCycle
+							}
+						} else if existing.AuthorActorID == msg.RecipientActorID || existing.RecipientActorID == msg.RecipientActorID {
+							return TaskMessage{}, false, ErrConsultCycle
+						}
 					}
 				}
 			}
