@@ -399,83 +399,19 @@ func (s *PGStore) SearchMaterials(ctx context.Context, q SearchQuery) ([]SearchH
 }
 
 func (s *PGStore) UpsertSpec(ctx context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error) {
-	var matPtr *string
-	if materialID != "" {
-		matPtr = &materialID
-	}
-	existing, err := s.q.GetSpecIdentity(ctx, slug)
-	if errors.Is(err, pgx.ErrNoRows) {
-		if err := s.q.InsertSpec(ctx, dbgen.InsertSpecParams{
-			ID:               uuid.NewString(),
-			Slug:             slug,
-			Title:            title,
-			SourceMaterialID: matPtr,
-			CurrentSha256:    sha256Hex,
-		}); err != nil {
-			return nil, false, err
-		}
-		rec, err := s.GetSpecBySlug(ctx, slug)
-		return rec, true, err
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	changed := existing.CurrentSha256 != sha256Hex
-	if changed {
-		if err := s.q.UpdateSpec(ctx, dbgen.UpdateSpecParams{
-			Slug:             slug,
-			Title:            title,
-			SourceMaterialID: matPtr,
-			CurrentSha256:    sha256Hex,
-		}); err != nil {
-			return nil, false, err
-		}
-	}
-	rec, err := s.GetSpecBySlug(ctx, slug)
-	return rec, changed, err
+	return s.UpsertSpecForRepo(ctx, "", slug, title, materialID, sha256Hex, "internal")
 }
 
 func (s *PGStore) GetSpecBySlug(ctx context.Context, slug string) (*SpecRecord, error) {
-	row, err := s.q.GetSpecBySlug(ctx, slug)
-	if err != nil {
-		return nil, missing(err)
-	}
-	rec := specRecord(row.ID, row.Slug, row.Title, row.SourceMaterialID, row.CurrentSha256, row.Status, row.ApprovedSha256, row.ApprovedBy, row.ApprovedAt, row.Revision, row.UpdatedAt)
-	if row.BodyText != nil {
-		rec.BodyText = *row.BodyText
-	}
-	return rec, nil
+	return s.GetSpecByRepoSlug(ctx, "", slug)
 }
 
 func (s *PGStore) ListSpecs(ctx context.Context) ([]SpecRecord, error) {
-	rows, err := s.q.ListSpecs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SpecRecord, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, *specRecord(row.ID, row.Slug, row.Title, row.SourceMaterialID, row.CurrentSha256, row.Status, row.ApprovedSha256, row.ApprovedBy, row.ApprovedAt, row.Revision, row.UpdatedAt))
-	}
-	return out, nil
+	return s.ListSpecsByRepo(ctx, "")
 }
 
 func (s *PGStore) ApproveSpec(ctx context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error) {
-	n, err := s.q.ApproveSpec(ctx, dbgen.ApproveSpecParams{
-		Slug:          slug,
-		CurrentSha256: expectedSHA256,
-		Revision:      expectedRevision,
-		ApprovedBy:    &approverID,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if n == 0 {
-		if _, err := s.GetSpecBySlug(ctx, slug); errors.Is(err, ErrNotFound) {
-			return nil, ErrNotFound
-		}
-		return nil, ErrConflict
-	}
-	return s.GetSpecBySlug(ctx, slug)
+	return s.ApproveSpecForRepo(ctx, "", slug, expectedSHA256, expectedRevision, approverID)
 }
 
 func (s *PGStore) CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {

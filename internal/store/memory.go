@@ -58,6 +58,9 @@ type MemoryStore struct {
 	agentLeases           map[string]AgentLease
 	taskHandoffs          map[string]TaskHandoff
 	taskHandoffIdem       map[string]string
+	repositories          map[string]RepositoryRecord
+	repoDeps              map[string][]RepoDependency
+	taskRepos             map[string][]TaskRepositoryLink
 }
 
 // NewMemoryStore создает пустой MemoryStore.
@@ -90,6 +93,9 @@ func NewMemoryStore() *MemoryStore {
 		agentLeases:           make(map[string]AgentLease),
 		taskHandoffs:          make(map[string]TaskHandoff),
 		taskHandoffIdem:       make(map[string]string),
+		repositories:          make(map[string]RepositoryRecord),
+		repoDeps:              make(map[string][]RepoDependency),
+		taskRepos:             make(map[string][]TaskRepositoryLink),
 	}
 }
 
@@ -394,94 +400,20 @@ func (m *MemoryStore) SearchMaterials(_ context.Context, q SearchQuery) ([]Searc
 	return hits, nil
 }
 
-func (m *MemoryStore) UpsertSpec(_ context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := time.Now().UTC()
-	existing, ok := m.specs[slug]
-	if !ok {
-		rec := SpecRecord{
-			ID:               uuid.NewString(),
-			Slug:             slug,
-			Title:            title,
-			SourceMaterialID: materialID,
-			CurrentSHA256:    sha256Hex,
-			Status:           contracts.SpecDraft,
-			Revision:         1,
-			UpdatedAt:        now,
-		}
-		if mat, ok := m.materials[materialID]; ok {
-			rec.BodyText = mat.BodyText
-		}
-		m.specs[slug] = rec
-		return &rec, true, nil
-	}
-	changed := existing.CurrentSHA256 != sha256Hex
-	if changed {
-		existing.Title = title
-		if materialID != "" {
-			existing.SourceMaterialID = materialID
-		}
-		existing.CurrentSHA256 = sha256Hex
-		if existing.Status == contracts.SpecApproved && existing.ApprovedSHA256 != sha256Hex {
-			existing.Status = contracts.SpecDraft
-		}
-		existing.Revision++
-		existing.UpdatedAt = now
-		if mat, ok := m.materials[existing.SourceMaterialID]; ok {
-			existing.BodyText = mat.BodyText
-		}
-		m.specs[slug] = existing
-	}
-	cp := existing
-	return &cp, changed, nil
+func (m *MemoryStore) UpsertSpec(ctx context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error) {
+	return m.UpsertSpecForRepo(ctx, "", slug, title, materialID, sha256Hex, "internal")
 }
 
-func (m *MemoryStore) GetSpecBySlug(_ context.Context, slug string) (*SpecRecord, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	rec, ok := m.specs[slug]
-	if !ok {
-		return nil, ErrNotFound
-	}
-	if mat, ok := m.materials[rec.SourceMaterialID]; ok {
-		rec.BodyText = mat.BodyText
-	}
-	cp := rec
-	return &cp, nil
+func (m *MemoryStore) GetSpecBySlug(ctx context.Context, slug string) (*SpecRecord, error) {
+	return m.GetSpecByRepoSlug(ctx, "", slug)
 }
 
-func (m *MemoryStore) ListSpecs(_ context.Context) ([]SpecRecord, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	out := make([]SpecRecord, 0, len(m.specs))
-	for _, rec := range m.specs {
-		out = append(out, rec)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
-	return out, nil
+func (m *MemoryStore) ListSpecs(ctx context.Context) ([]SpecRecord, error) {
+	return m.ListSpecsByRepo(ctx, "")
 }
 
-func (m *MemoryStore) ApproveSpec(_ context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	rec, ok := m.specs[slug]
-	if !ok {
-		return nil, ErrNotFound
-	}
-	if rec.CurrentSHA256 != expectedSHA256 || rec.Revision != expectedRevision {
-		return nil, ErrConflict
-	}
-	now := time.Now().UTC()
-	rec.Status = contracts.SpecApproved
-	rec.ApprovedSHA256 = rec.CurrentSHA256
-	rec.ApprovedBy = approverID
-	rec.ApprovedAt = &now
-	rec.Revision++
-	rec.UpdatedAt = now
-	m.specs[slug] = rec
-	cp := rec
-	return &cp, nil
+func (m *MemoryStore) ApproveSpec(ctx context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error) {
+	return m.ApproveSpecForRepo(ctx, "", slug, expectedSHA256, expectedRevision, approverID)
 }
 
 func (m *MemoryStore) CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {

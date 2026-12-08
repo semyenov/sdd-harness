@@ -347,7 +347,7 @@ func (m *MemoryStore) UpsertCapabilityMaintainer(_ context.Context, capability, 
 		ReviewerActorID: reviewerActorID,
 		UpdatedAt:       time.Now().UTC(),
 	}
-	m.capabilityMaintainers[capability] = rec
+	m.capabilityMaintainers[maintainerKey("", capability)] = rec
 	return rec, nil
 }
 
@@ -358,10 +358,11 @@ func (m *MemoryStore) DeleteCapabilityMaintainer(_ context.Context, capability s
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.capabilityMaintainers[capability]; !ok {
+	key := maintainerKey("", capability)
+	if _, ok := m.capabilityMaintainers[key]; !ok {
 		return false, nil
 	}
-	delete(m.capabilityMaintainers, capability)
+	delete(m.capabilityMaintainers, key)
 	return true, nil
 }
 
@@ -372,7 +373,7 @@ func (m *MemoryStore) GetCapabilityMaintainer(_ context.Context, capability stri
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	rec, ok := m.capabilityMaintainers[capability]
+	rec, ok := m.capabilityMaintainers[maintainerKey("", capability)]
 	if !ok {
 		return CapabilityMaintainer{}, ErrNotFound
 	}
@@ -383,7 +384,10 @@ func (m *MemoryStore) ListCapabilityMaintainers(_ context.Context) ([]Capability
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]CapabilityMaintainer, 0, len(m.capabilityMaintainers))
-	for _, rec := range m.capabilityMaintainers {
+	for k, rec := range m.capabilityMaintainers {
+		if !strings.HasPrefix(k, "\x00") {
+			continue
+		}
 		out = append(out, rec)
 	}
 	sort.Slice(out, func(i, j int) bool {
