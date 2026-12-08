@@ -970,6 +970,7 @@ h1.tg-title {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 6px 12px;
   background: var(--code-head);
   border-bottom: 1px solid var(--border);
@@ -977,10 +978,35 @@ h1.tg-title {
   color: var(--muted);
 }
 
+.tg-codehead-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tg-codehead-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .tg-codelang {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-weight: 600;
   text-transform: lowercase;
+  flex-shrink: 0;
+}
+
+.tg-codefile {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tg-copy-btn {
@@ -1701,6 +1727,94 @@ details.tg-details pre {
 .tg-ann-add {
   padding: 6px 12px;
   font-size: 13px;
+}
+
+.tg-ann-count {
+  margin-left: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-ann-count[hidden],
+.tg-ann-target-badge[hidden] {
+  display: none;
+}
+
+.tg-ann-jump {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tg-inline-ann-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.tg-codehead-actions .tg-inline-ann-controls {
+  margin-left: 0;
+}
+
+.tg-inline-ann-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.tg-inline-ann-btn:hover,
+.tg-inline-ann-btn:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tg-ann-target-badge {
+  appearance: none;
+  cursor: pointer;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-ann-target-badge:hover,
+.tg-ann-target-badge:focus-visible {
+  background: var(--accent);
+  color: var(--card);
+}
+
+.is-ann-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  transition: background-color 0.25s ease, outline-color 0.25s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-inline-ann-btn,
+  .is-ann-highlight {
+    transition: none;
+  }
 }
 
 .tg-mail-item.is-kbd-focus {
@@ -3212,5 +3326,11 @@ h1.tg-title.tg-login-title { font-size: 26px; }
   }
   .tg-task-agent-row {
     align-items: flex-start;
+  }
+  .tg-codehead {
+    flex-wrap: wrap;
+  }
+  .tg-ann-row-actions {
+    flex-wrap: wrap;
   }
 }

@@ -11,7 +11,7 @@
   {{topNavShell "" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="tg-split">
-      <article class="tg-main-col">
+      <article class="tg-main-col"{{if and (eq .Status "open") .CanRespond .AllowComment}} data-annotatable="true"{{end}}>
         <div class="tg-kicker">
           <a href="{{.InboxPath}}" class="tg-back-link">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Почта{{end}}</a>
           <span class="tg-sep">·</span>
@@ -133,7 +133,7 @@
               <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
               {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
-                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
+                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
                 <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
                   <div class="tg-ann-row">
                     <div class="tg-ann-grid">
@@ -182,7 +182,7 @@
               <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально, Ctrl+Enter для отправки)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
               {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
-                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально)</summary>
+                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
                 <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
                   <div class="tg-ann-row">
                     <div class="tg-ann-grid">

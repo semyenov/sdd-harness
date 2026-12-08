@@ -28,6 +28,84 @@ func TestRenderEditorialMarkdownAndCodeBlock(t *testing.T) {
 	}
 }
 
+func TestRenderFencedCodeBlockFilePathExtractionAndSafety(t *testing.T) {
+	cases := []struct {
+		name         string
+		info         string
+		wantFilePath string
+	}{
+		{name: "title attr", info: "go title=internal/api/action_pages.go", wantFilePath: "internal/api/action_pages.go"},
+		{name: "file attr quoted", info: `go file="internal/web/markdown.go"`, wantFilePath: "internal/web/markdown.go"},
+		{name: "path attr single quoted", info: `yaml path='deploy/docker-compose.yml'`, wantFilePath: "deploy/docker-compose.yml"},
+		{name: "second token relative path", info: "go internal/api/server.go", wantFilePath: "internal/api/server.go"},
+		{name: "parent traversal blocked", info: "go title=../../etc/passwd", wantFilePath: ""},
+		{name: "absolute posix path blocked", info: "go file=/etc/passwd", wantFilePath: ""},
+		{name: "home path blocked", info: "go path=~/secret.txt", wantFilePath: ""},
+		{name: "windows drive and backslash blocked", info: `go title=C:\Windows\system.ini`, wantFilePath: ""},
+		{name: "colon uri blocked", info: "go file=file:internal/api/server.go", wantFilePath: ""},
+		{name: "spaces inside quoted value blocked", info: `go title="internal/api/my file.go"`, wantFilePath: ""},
+		{name: "too long path blocked", info: "go title=" + strings.Repeat("a", 241), wantFilePath: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			md := "```" + tc.info + "\npackage main\n```\n"
+			out, _, err := RenderEditorialMarkdown(md)
+			if err != nil {
+				t.Fatalf("RenderEditorialMarkdown: %v", err)
+			}
+			s := string(out)
+			if tc.wantFilePath == "" {
+				if strings.Contains(s, "data-file-path=") || strings.Contains(s, `class="tg-codefile"`) {
+					t.Fatalf("expected unsafe path %q to be ignored, got %s", tc.info, s)
+				}
+				return
+			}
+			wantAttr := `data-file-path="` + tc.wantFilePath + `"`
+			wantSpan := `<span class="tg-codefile">` + tc.wantFilePath + `</span>`
+			if !strings.Contains(s, wantAttr) {
+				t.Fatalf("missing %q in %s", wantAttr, s)
+			}
+			if !strings.Contains(s, wantSpan) {
+				t.Fatalf("missing %q in %s", wantSpan, s)
+			}
+		})
+	}
+
+	// HTML escaping check for characters like < > & inside otherwise valid relative path.
+	mdEsc := "```go title=internal/api/a&b<c>.go\npackage main\n```\n"
+	outEsc, _, err := RenderEditorialMarkdown(mdEsc)
+	if err != nil {
+		t.Fatalf("RenderEditorialMarkdown: %v", err)
+	}
+	sEsc := string(outEsc)
+	if !strings.Contains(sEsc, `data-file-path="internal/api/a&amp;b&lt;c&gt;.go"`) {
+		t.Fatalf("expected escaped data-file-path, got %s", sEsc)
+	}
+	if strings.Contains(sEsc, `<c>`) {
+		t.Fatalf("unescaped tag leaked into HTML: %s", sEsc)
+	}
+
+	// Info-string without language when tokens[0] is title=/file=/path=.
+	mdNoLang := "```title=internal/api/server.go\npackage api\n```\n"
+	outNoLang, _, err := RenderEditorialMarkdown(mdNoLang)
+	if err != nil {
+		t.Fatalf("RenderEditorialMarkdown(no-lang): %v", err)
+	}
+	sNoLang := string(outNoLang)
+	if !strings.Contains(sNoLang, `data-file-path="internal/api/server.go"`) {
+		t.Fatalf("missing data-file-path for no-lang block: %s", sNoLang)
+	}
+	if !strings.Contains(sNoLang, `<span class="tg-codefile">internal/api/server.go</span>`) {
+		t.Fatalf("missing tg-codefile for no-lang block: %s", sNoLang)
+	}
+	if !strings.Contains(sNoLang, `<span class="tg-codelang">text</span>`) {
+		t.Fatalf("expected fallback lang text for no-lang block: %s", sNoLang)
+	}
+	if strings.Contains(sNoLang, `data-lang="`) {
+		t.Fatalf("no-lang block must not set data-lang attribute: %s", sNoLang)
+	}
+}
+
 func TestAssetRegistryETagAnd304(t *testing.T) {
 	fsys := fstest.MapFS{
 		"templates/styles.css": &fstest.MapFile{Data: []byte("body { color: #111; }")},
