@@ -1,285 +1,58 @@
 package ctxclient
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"sort"
-	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/gitops"
 )
 
-const maxUntrackedPreviewBytes = 64 * 1024
-
 // GitFileStatus представляет одну запись из `git status --porcelain=v1`.
-type GitFileStatus struct {
-	Code      string
-	Path      string
-	OrigPath  string
-	Untracked bool
-	Staged    bool
-	Unstaged  bool
-}
+type GitFileStatus = gitops.FileStatus
 
 // MergeTreeResult сохраняет результат предпросмотра конфликтов read-only команды `git merge-tree --write-tree`.
-type MergeTreeResult struct {
-	BaseRef       string
-	HeadRef       string
-	Clean         bool
-	TreeSHA       string
-	ConflictFiles []string
-	Output        string
-}
+type MergeTreeResult = gitops.MergeTreeResult
 
 func runGit(ctx context.Context, dir string, args ...string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
+	return gitops.Run(ctx, dir, args...)
 }
 
 // GitCurrentBranch возвращает имя текущей ветки или HEAD в состоянии detached.
 func GitCurrentBranch(ctx context.Context, dir string) (string, error) {
-	out, stderr, err := runGit(ctx, dir, "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse --abbrev-ref HEAD: %w: %s", err, strings.TrimSpace(stderr))
-	}
-	return strings.TrimSpace(out), nil
+	return gitops.CurrentBranch(ctx, dir)
 }
 
 // GitHeadSHA возвращает SHA текущего коммита HEAD.
 func GitHeadSHA(ctx context.Context, dir string) (string, error) {
-	out, stderr, err := runGit(ctx, dir, "rev-parse", "HEAD")
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse HEAD: %w: %s", err, strings.TrimSpace(stderr))
-	}
-	return strings.TrimSpace(out), nil
+	return gitops.HeadSHA(ctx, dir)
 }
 
 // GitStatus разбирает вывод статуса Git с разделителем NUL, чтобы пути можно было передавать обратно в Git без искажений.
 func GitStatus(ctx context.Context, dir string) ([]GitFileStatus, error) {
-	out, stderr, err := runGit(ctx, dir, "status", "--porcelain=v1", "-z", "-uall")
-	if err != nil {
-		return nil, fmt.Errorf("git status: %w: %s", err, strings.TrimSpace(stderr))
-	}
-	var items []GitFileStatus
-	for out != "" {
-		record, rest, ok := strings.Cut(out, "\x00")
-		if !ok || len(record) < 4 || record[2] != ' ' {
-			return nil, errors.New("git status: unexpected porcelain record")
-		}
-		out = rest
-		code := record[:2]
-		entry := GitFileStatus{
-			Code:      code,
-			Path:      record[3:],
-			Untracked: code == "??",
-			Staged:    code[0] != ' ' && code[0] != '?',
-			Unstaged:  code[1] != ' ' && code[1] != '?',
-		}
-		if strings.ContainsAny(code, "RC") {
-			var found bool
-			entry.OrigPath, out, found = strings.Cut(out, "\x00")
-			if !found {
-				return nil, errors.New("git status: missing original path")
-			}
-		}
-		items = append(items, entry)
-	}
-	return items, nil
+	return gitops.Status(ctx, dir)
 }
 
 // GitDiff возвращает unified diff для отслеживаемого файла (с откатом на staged diff)
 // или предпросмотр для неотслеживаемого файла.
 func GitDiff(ctx context.Context, dir, filePath string) (string, error) {
-	if strings.TrimSpace(filePath) == "" {
-		out, stderr, err := runGit(ctx, dir, "diff")
-		if err != nil {
-			return "", fmt.Errorf("git diff: %w: %s", err, strings.TrimSpace(stderr))
-		}
-		if strings.TrimSpace(out) == "" {
-			out, stderr, err = runGit(ctx, dir, "diff", "--cached")
-			if err != nil {
-				return "", fmt.Errorf("git diff --cached: %w: %s", err, strings.TrimSpace(stderr))
-			}
-		}
-		return out, nil
-	}
-
-	out, stderr, err := runGit(ctx, dir, "--literal-pathspecs", "diff", "--", filePath)
-	if err != nil {
-		return "", fmt.Errorf("git diff %s: %w: %s", filePath, err, strings.TrimSpace(stderr))
-	}
-	if strings.TrimSpace(out) != "" {
-		return out, nil
-	}
-
-	staged, stagedErr, err := runGit(ctx, dir, "--literal-pathspecs", "diff", "--cached", "--", filePath)
-	if err != nil {
-		return "", fmt.Errorf("git diff --cached %s: %w: %s", filePath, err, strings.TrimSpace(stagedErr))
-	}
-	if strings.TrimSpace(staged) != "" {
-		return staged, nil
-	}
-
-	// Фоллбэк: предпросмотр неотслеживаемого файла.
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	path := filepath.FromSlash(filePath)
-	info, err := root.Lstat(path)
-	if err != nil {
-		return "", nil
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := root.Readlink(path)
-		return fmt.Sprintf("+++ untracked symlink: %s\n+%s\n", filePath, target), err
-	}
-	if !info.Mode().IsRegular() {
-		return "", nil
-	}
-	file, err := root.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	raw, readErr := io.ReadAll(io.LimitReader(file, maxUntrackedPreviewBytes+1))
-	if readErr != nil {
-		return "", nil
-	}
-	if len(raw) > maxUntrackedPreviewBytes {
-		raw = append(raw[:maxUntrackedPreviewBytes], []byte("\n... (truncated)\n")...)
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "+++ untracked: %s\n", filePath)
-	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
-		b.WriteString("+")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
-	return b.String(), nil
+	return gitops.Diff(ctx, dir, filePath)
 }
 
 // GitCommit индексирует файлы (все при stageAll=true или явно указанные пути) и создает коммит.
 func GitCommit(ctx context.Context, dir string, stageAll bool, paths []string, message string) (string, error) {
-	msg := strings.TrimSpace(message)
-	if msg == "" {
-		return "", errors.New("commit message is required")
-	}
-	if stageAll {
-		if _, stderr, err := runGit(ctx, dir, "add", "-A"); err != nil {
-			return "", fmt.Errorf("git add -A: %w: %s", err, strings.TrimSpace(stderr))
-		}
-	} else if len(paths) > 0 {
-		args := append([]string{"--literal-pathspecs", "add", "--"}, paths...)
-		if _, stderr, err := runGit(ctx, dir, args...); err != nil {
-			return "", fmt.Errorf("git add: %w: %s", err, strings.TrimSpace(stderr))
-		}
-	}
-
-	if _, stderr, err := runGit(ctx, dir, "commit", "-m", msg); err != nil {
-		return "", fmt.Errorf("git commit: %w: %s", err, strings.TrimSpace(stderr))
-	}
-	return GitHeadSHA(ctx, dir)
+	return gitops.Commit(ctx, dir, stageAll, paths, message)
 }
 
 // GitMergeTreeCheck выполняет read-only проверку `git merge-tree --write-tree <base> HEAD`.
 func GitMergeTreeCheck(ctx context.Context, dir, baseRef string) (*MergeTreeResult, error) {
-	return GitMergeTreeCheckRefs(ctx, dir, baseRef, "HEAD")
+	return gitops.MergeTreeCheck(ctx, dir, baseRef)
 }
 
 // GitMergeTreeCheckRefs выполняет read-only проверку `git merge-tree --write-tree <base> <head>`
 // без изменения рабочего дерева и индекса.
 func GitMergeTreeCheckRefs(ctx context.Context, dir, baseRef, headRef string) (*MergeTreeResult, error) {
-	base := strings.TrimSpace(baseRef)
-	if base == "" {
-		for _, candidate := range []string{"main", "master", "origin/main", "HEAD"} {
-			if _, _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", candidate); err == nil {
-				base = candidate
-				break
-			}
-		}
-		if base == "" {
-			base = "HEAD"
-		}
-	}
-	head := strings.TrimSpace(headRef)
-	if head == "" {
-		head = "HEAD"
-	}
-
-	out, stderr, err := runGit(ctx, dir, "merge-tree", "--write-tree", "--name-only", "-z", base, head)
-	displayOut := strings.TrimSpace(strings.ReplaceAll(out, "\x00", "\n"))
-	combined := displayOut
-	if s := strings.TrimSpace(stderr); s != "" {
-		if combined != "" {
-			combined += "\n" + s
-		} else {
-			combined = s
-		}
-	}
-
-	if err == nil {
-		treeSHA := ""
-		if first, _, ok := strings.Cut(out, "\x00"); ok {
-			treeSHA = strings.TrimSpace(first)
-		} else {
-			treeSHA = strings.TrimSpace(out)
-		}
-		return &MergeTreeResult{
-			BaseRef: base,
-			HeadRef: head,
-			Clean:   true,
-			TreeSHA: treeSHA,
-			Output:  combined,
-		}, nil
-	}
-
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
-		return &MergeTreeResult{
-			BaseRef:       base,
-			HeadRef:       head,
-			Clean:         false,
-			ConflictFiles: parseMergeTreeConflictFilesZ(out),
-			Output:        combined,
-		}, nil
-	}
-	return nil, fmt.Errorf("git merge-tree: %w: %s", err, combined)
-}
-
-func parseMergeTreeConflictFilesZ(stdout string) []string {
-	parts := strings.Split(stdout, "\x00")
-	if len(parts) <= 1 {
-		return nil
-	}
-	seen := make(map[string]struct{})
-	var files []string
-	// Элемент 0 -- tree OID; элементы 1..N до первого пустого токена -- конфликтующие пути (--name-only -z).
-	for _, path := range parts[1:] {
-		if path == "" {
-			break
-		}
-		if _, dup := seen[path]; dup {
-			continue
-		}
-		seen[path] = struct{}{}
-		files = append(files, path)
-	}
-	sort.Strings(files)
-	return files
+	return gitops.MergeTreeCheckRefs(ctx, dir, baseRef, headRef)
 }
 
 func isGitAncestor(ctx context.Context, dir, ancestorRef, descendantRef string) bool {
-	_, _, err := runGit(ctx, dir, "merge-base", "--is-ancestor", ancestorRef, descendantRef)
-	return err == nil
+	return gitops.IsAncestor(ctx, dir, ancestorRef, descendantRef)
 }
