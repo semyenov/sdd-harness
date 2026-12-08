@@ -2263,10 +2263,35 @@ dialog.tg-cmdk::backdrop {
   cursor: pointer;
 }
 
+button.tg-cmdk-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+
 .tg-cmdk-item:hover, .tg-cmdk-item.is-active {
   background: var(--surface);
   color: var(--text-strong);
   text-decoration: none;
+}
+
+.tg-cmdk-group {
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  user-select: none;
+}
+
+.tg-cmdk-status {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .tg-cmdk-meta {
