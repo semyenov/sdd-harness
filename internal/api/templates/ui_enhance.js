@@ -32,6 +32,7 @@
   window.__sddUIEnhanceBound = true;
 
   function reinitEnhancedUI() {
+    cancelCmdkPending();
     syncThemeButtons();
     initTocScrollspy();
     initThreadComposer();
@@ -180,9 +181,15 @@
     }
   });
 
-  // Command Palette (<dialog id="tg-cmdk">) — live lookup so hx-boost body swaps stay wired
+  // Command Palette (<dialog id="tg-cmdk">) - live lookup so hx-boost body swaps stay wired
   let cmdkItems = [];
   let cmdkActive = 0;
+  let cmdkDebounceTimer = null;
+  let cmdkAbortCtrl = null;
+  let cmdkNextInbox = null;
+  let cmdkNextInboxLoaded = false;
+  let cmdkRemoteGroups = [];
+  let cmdkStatusText = "";
 
   function getCmdkEls() {
     return {
@@ -192,16 +199,46 @@
     };
   }
 
+  function isSafeCmdkHref(href) {
+    if (typeof href !== "string") return false;
+    const h = href.trim();
+    if (!h || h.includes("\\") || /[\x00-\x1f]/.test(h)) return false;
+    if (h.startsWith("#")) return true;
+    if (!h.startsWith("/") || h.startsWith("//")) return false;
+    try {
+      const parsed = new URL(h, window.location.origin);
+      return parsed.origin === window.location.origin;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function cancelCmdkPending() {
+    if (cmdkDebounceTimer) {
+      window.clearTimeout(cmdkDebounceTimer);
+      cmdkDebounceTimer = null;
+    }
+    if (cmdkAbortCtrl) {
+      cmdkAbortCtrl.abort();
+      cmdkAbortCtrl = null;
+    }
+  }
+
   function collectCmdkItems() {
     const base = [
-      { title: "Входящие", meta: "g i · /inbox", href: "/inbox" },
-      { title: "Входящие: Вся почта", meta: "/inbox?scope=all", href: "/inbox?scope=all" },
-      { title: "Командные задачи", meta: "g t · /tasks", href: "/tasks" },
-      { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals" },
-      { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs" },
-      { title: "Лента событий", meta: "g e · /events", href: "/events" }
+      { title: "Входящие", meta: "g i · /inbox", href: "/inbox", group: "nav" },
+      { title: "Входящие: Вся почта", meta: "/inbox?scope=all", href: "/inbox?scope=all", group: "nav" },
+      { title: "Командные задачи", meta: "g t · /tasks", href: "/tasks", group: "nav" },
+      { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals", group: "nav" },
+      { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs", group: "nav" },
+      { title: "Лента событий", meta: "g e · /events", href: "/events", group: "nav" },
+      { title: "Команда", meta: "g m · /team", href: "/team", group: "nav" },
+      { title: "Следующий открытый запрос во входящих", meta: "/inbox", action: "next-inbox", group: "actions" },
+      { title: "Тема: Авто (системная)", meta: "Оформление", action: "theme:system", group: "actions" },
+      { title: "Тема: Светлая", meta: "Оформление", action: "theme:light", group: "actions" },
+      { title: "Тема: Темная", meta: "Оформление", action: "theme:dark", group: "actions" }
     ];
-    const seen = new Set(base.map((x) => x.href));
+    const seen = new Set(base.filter((x) => x.href).map((x) => x.href));
     document.querySelectorAll("a.tg-mail-title, .tg-mail-item a[href^='/p/'], .tg-toc a").forEach((a) => {
       const href = a.getAttribute("href");
       let title = (a.textContent || "").trim();
@@ -210,55 +247,248 @@
         const plain = card.querySelector(".tg-mail-title-plain");
         if (plain && plain.textContent) title = plain.textContent.trim();
       }
-      if (!href || !title || seen.has(href)) return;
+      if (!isSafeCmdkHref(href) || !title || seen.has(href)) return;
       seen.add(href);
-      base.push({ title: title, meta: href.startsWith("#") ? "Раздел" : href, href: href });
+      base.push({ title: title, meta: href.startsWith("#") ? "Раздел" : href, href: href, group: "page" });
     });
     return base;
+  }
+
+  function runCmdkAction(action) {
+    const { cmdk } = getCmdkEls();
+    if (action === "theme:system") {
+      applyTheme("system");
+      if (cmdk && cmdk.open) cmdk.close();
+      return;
+    }
+    if (action === "theme:light") {
+      applyTheme("light");
+      if (cmdk && cmdk.open) cmdk.close();
+      return;
+    }
+    if (action === "theme:dark") {
+      applyTheme("dark");
+      if (cmdk && cmdk.open) cmdk.close();
+      return;
+    }
+    if (action === "next-inbox") {
+      let target = "/inbox";
+      if (cmdkNextInbox && isSafeCmdkHref(cmdkNextInbox.href)) {
+        target = cmdkNextInbox.href.trim();
+      }
+      if (cmdk && cmdk.open) cmdk.close();
+      window.location.href = target;
+    }
+  }
+
+  function appendCmdkGroup(cmdkList, label, items, cmdk) {
+    if (!items || !items.length) return 0;
+    const valid = [];
+    for (const it of items) {
+      if (it.action) {
+        valid.push(it);
+      } else if (isSafeCmdkHref(it.href)) {
+        valid.push(it);
+      }
+    }
+    if (!valid.length) return 0;
+
+    const header = document.createElement("li");
+    header.className = "tg-cmdk-group";
+    header.setAttribute("role", "presentation");
+    header.textContent = label;
+    cmdkList.appendChild(header);
+
+    let added = 0;
+    for (const it of valid) {
+      const li = document.createElement("li");
+      let el;
+      if (it.action) {
+        el = document.createElement("button");
+        el.type = "button";
+        el.className = "tg-cmdk-item";
+        el.addEventListener("click", () => {
+          runCmdkAction(it.action);
+        });
+      } else {
+        const safeHref = it.href.trim();
+        el = document.createElement("a");
+        el.className = "tg-cmdk-item";
+        el.setAttribute("href", safeHref);
+        el.addEventListener("click", () => {
+          cancelCmdkPending();
+          if (safeHref.startsWith("#") && cmdk && cmdk.open) cmdk.close();
+        });
+      }
+      const t = document.createElement("span");
+      t.textContent = it.title || "";
+      const m = document.createElement("span");
+      m.className = "tg-cmdk-meta";
+      m.textContent = it.meta || "";
+      el.appendChild(t);
+      el.appendChild(m);
+      li.appendChild(el);
+      cmdkList.appendChild(li);
+      added += 1;
+    }
+    return added;
   }
 
   function renderCmdk(query) {
     const { cmdk, cmdkList } = getCmdkEls();
     if (!cmdkList) return;
     const q = (query || "").trim().toLowerCase();
-    const filtered = cmdkItems.filter((it) => !q || it.title.toLowerCase().includes(q) || it.meta.toLowerCase().includes(q));
+
+    const matchesLocal = (it) => {
+      if (!q) return true;
+      const t = (it.title || "").toLowerCase();
+      const m = (it.meta || "").toLowerCase();
+      return t.includes(q) || m.includes(q);
+    };
+
+    const navItems = cmdkItems.filter((it) => it.group === "nav" && matchesLocal(it));
+    const actionItems = cmdkItems
+      .filter((it) => it.group === "actions")
+      .map((it) => {
+        if (it.action === "next-inbox" && cmdkNextInbox) {
+          const nextMeta = cmdkNextInbox.meta
+            ? cmdkNextInbox.title + " (" + cmdkNextInbox.meta + ")"
+            : cmdkNextInbox.title;
+          return { title: it.title, meta: nextMeta || "/inbox", action: it.action, group: it.group };
+        }
+        return it;
+      })
+      .filter(matchesLocal);
+
+    const remoteHrefs = new Set();
+    if (q && Array.isArray(cmdkRemoteGroups)) {
+      for (const grp of cmdkRemoteGroups) {
+        if (grp && Array.isArray(grp.items)) {
+          for (const rit of grp.items) {
+            if (rit && isSafeCmdkHref(rit.href)) {
+              remoteHrefs.add(rit.href);
+            }
+          }
+        }
+      }
+    }
+
+    const pageItems = cmdkItems
+      .filter((it) => it.group === "page" && !remoteHrefs.has(it.href) && matchesLocal(it))
+      .slice(0, 12);
+
     cmdkList.textContent = "";
     cmdkActive = 0;
-    if (!filtered.length) {
-      const li = document.createElement("li");
-      li.className = "tg-cmdk-item";
-      li.textContent = "Ничего не найдено";
-      cmdkList.appendChild(li);
-      return;
+
+    let total = 0;
+    total += appendCmdkGroup(cmdkList, "Разделы", navItems, cmdk);
+    total += appendCmdkGroup(cmdkList, "Быстрые команды", actionItems, cmdk);
+
+    if (q && Array.isArray(cmdkRemoteGroups)) {
+      for (const grp of cmdkRemoteGroups) {
+        if (!grp || !Array.isArray(grp.items) || !grp.items.length) continue;
+        total += appendCmdkGroup(cmdkList, grp.label || grp.key || "Результаты", grp.items, cmdk);
+      }
     }
-    filtered.slice(0, 24).forEach((it, idx) => {
-      const li = document.createElement("li");
-      const a = document.createElement("a");
-      a.className = "tg-cmdk-item" + (idx === 0 ? " is-active" : "");
-      a.href = it.href;
-      const t = document.createElement("span");
-      t.textContent = it.title;
-      const m = document.createElement("span");
-      m.className = "tg-cmdk-meta";
-      m.textContent = it.meta;
-      a.appendChild(t);
-      a.appendChild(m);
-      a.addEventListener("click", () => {
-        if (it.href.startsWith("#") && cmdk && cmdk.open) cmdk.close();
-      });
-      li.appendChild(a);
-      cmdkList.appendChild(li);
+
+    total += appendCmdkGroup(cmdkList, "На этой странице", pageItems, cmdk);
+
+    if (cmdkStatusText) {
+      const st = document.createElement("li");
+      st.className = "tg-cmdk-status";
+      st.setAttribute("role", "status");
+      st.textContent = cmdkStatusText;
+      cmdkList.appendChild(st);
+    } else if (total === 0) {
+      const empty = document.createElement("li");
+      empty.className = "tg-cmdk-status";
+      empty.textContent = "Ничего не найдено";
+      cmdkList.appendChild(empty);
+    }
+
+    const interactive = cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item");
+    if (interactive.length > 0) {
+      interactive[0].classList.add("is-active");
+    }
+  }
+
+  function fetchCmdkSearch(query) {
+    if (cmdkAbortCtrl) {
+      cmdkAbortCtrl.abort();
+      cmdkAbortCtrl = null;
+    }
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    cmdkAbortCtrl = ctrl;
+    const url = query ? "/api/v1/ui/search?q=" + encodeURIComponent(query) : "/api/v1/ui/search";
+    fetch(url, {
+      credentials: "same-origin",
+      headers: { "Accept": "application/json" },
+      signal: ctrl ? ctrl.signal : undefined
+    }).then((res) => {
+      const { cmdk, cmdkInput } = getCmdkEls();
+      if (!cmdk || !cmdk.open) return null;
+      const current = cmdkInput ? cmdkInput.value.trim() : "";
+      if (current !== query) return null;
+      if (!res.ok) {
+        if (query) {
+          cmdkRemoteGroups = [];
+          cmdkStatusText = res.status === 401 || res.status === 403
+            ? "Требуется авторизация для глобального поиска"
+            : "Не удалось выполнить глобальный поиск";
+          renderCmdk(query);
+        }
+        return null;
+      }
+      return res.json();
+    }).then((data) => {
+      if (!data) return;
+      const { cmdk, cmdkInput } = getCmdkEls();
+      if (!cmdk || !cmdk.open) return;
+      const current = cmdkInput ? cmdkInput.value.trim() : "";
+      if (current !== query) return;
+      cmdkNextInboxLoaded = true;
+      if (data.next_inbox_item && isSafeCmdkHref(data.next_inbox_item.href)) {
+        cmdkNextInbox = data.next_inbox_item;
+      } else {
+        cmdkNextInbox = null;
+      }
+      if (query) {
+        cmdkRemoteGroups = Array.isArray(data.groups) ? data.groups : [];
+        cmdkStatusText = "";
+      }
+      renderCmdk(query);
+    }).catch((err) => {
+      if (err && err.name === "AbortError") return;
+      const { cmdk, cmdkInput } = getCmdkEls();
+      if (!cmdk || !cmdk.open) return;
+      const current = cmdkInput ? cmdkInput.value.trim() : "";
+      if (current !== query) return;
+      if (query) {
+        cmdkRemoteGroups = [];
+        cmdkStatusText = "Ошибка сети при глобальном поиске";
+        renderCmdk(query);
+      }
     });
   }
 
   function openCmdk() {
     const { cmdk, cmdkInput } = getCmdkEls();
     if (!cmdk || typeof cmdk.showModal !== "function") return false;
+    cancelCmdkPending();
+    if (!cmdk.__sddCloseBound) {
+      cmdk.__sddCloseBound = true;
+      cmdk.addEventListener("close", cancelCmdkPending);
+    }
     cmdkItems = collectCmdkItems();
+    cmdkRemoteGroups = [];
+    cmdkStatusText = "";
+    cmdkNextInbox = null;
+    cmdkNextInboxLoaded = false;
     if (cmdkInput) cmdkInput.value = "";
     renderCmdk("");
     if (!cmdk.open) cmdk.showModal();
     if (cmdkInput) cmdkInput.focus();
+    fetchCmdkSearch("");
     return true;
   }
 
@@ -269,13 +499,31 @@
     }
     const { cmdk } = getCmdkEls();
     if (cmdk && ev.target === cmdk) {
+      cancelCmdkPending();
       cmdk.close();
     }
   });
 
   document.addEventListener("input", (ev) => {
     if (ev.target && ev.target.id === "tg-cmdk-input") {
-      renderCmdk(ev.target.value);
+      const trimmed = (ev.target.value || "").trim();
+      cancelCmdkPending();
+      if (!trimmed) {
+        cmdkRemoteGroups = [];
+        cmdkStatusText = "";
+        renderCmdk("");
+        if (!cmdkNextInboxLoaded) {
+          fetchCmdkSearch("");
+        }
+        return;
+      }
+      cmdkRemoteGroups = [];
+      cmdkStatusText = "Поиск...";
+      renderCmdk(trimmed);
+      cmdkDebounceTimer = window.setTimeout(() => {
+        cmdkDebounceTimer = null;
+        fetchCmdkSearch(trimmed);
+      }, 180);
     }
   });
 
@@ -284,23 +532,23 @@
     if (ev.isComposing) return;
     const { cmdkList } = getCmdkEls();
     if (!cmdkList) return;
-    const links = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item"));
-    if (!links.length) return;
+    const items = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item"));
+    if (!items.length) return;
     if (ev.key === "ArrowDown") {
       ev.preventDefault();
-      cmdkActive = (cmdkActive + 1) % links.length;
+      cmdkActive = (cmdkActive + 1) % items.length;
     } else if (ev.key === "ArrowUp") {
       ev.preventDefault();
-      cmdkActive = (cmdkActive - 1 + links.length) % links.length;
+      cmdkActive = (cmdkActive - 1 + items.length) % items.length;
     } else if (ev.key === "Enter") {
       ev.preventDefault();
-      links[cmdkActive].click();
+      items[cmdkActive].click();
       return;
     } else {
       return;
     }
-    links.forEach((el, i) => el.classList.toggle("is-active", i === cmdkActive));
-    links[cmdkActive].scrollIntoView({ block: "nearest" });
+    items.forEach((el, i) => el.classList.toggle("is-active", i === cmdkActive));
+    items[cmdkActive].scrollIntoView({ block: "nearest" });
   });
 
   // Keyboard Navigation (j/k, Enter, /, g+i/t/p/s, Cmd/Ctrl+K, Cmd/Ctrl+Enter, ?)
@@ -365,7 +613,7 @@
     const now = Date.now();
     if (pendingG && now - pendingG < 900) {
       pendingG = 0;
-      const map = { i: "/inbox", t: "/tasks", p: "/proposals", s: "/specs", e: "/events" };
+      const map = { i: "/inbox", t: "/tasks", p: "/proposals", s: "/specs", e: "/events", m: "/team" };
       const dest = map[ev.key.toLowerCase()];
       if (dest) {
         ev.preventDefault();
