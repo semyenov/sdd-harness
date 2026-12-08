@@ -236,6 +236,7 @@
       { title: "Входящие", meta: "g i · /inbox", href: "/inbox", group: "nav" },
       { title: "Входящие: Вся почта", meta: "/inbox?scope=all", href: "/inbox?scope=all", group: "nav" },
       { title: "Командные задачи", meta: "g t · /tasks", href: "/tasks", group: "nav" },
+      { title: "Агенты", meta: "g a · /agents", href: "/agents", group: "nav" },
       { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals", group: "nav" },
       { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs", group: "nav" },
       { title: "Лента событий", meta: "g e · /events", href: "/events", group: "nav" },
@@ -620,7 +621,7 @@
     const now = Date.now();
     if (pendingG && now - pendingG < 900) {
       pendingG = 0;
-      const map = { i: "/inbox", t: "/tasks", p: "/proposals", s: "/specs", e: "/events", m: "/team" };
+      const map = { i: "/inbox", t: "/tasks", a: "/agents", p: "/proposals", s: "/specs", e: "/events", m: "/team" };
       const dest = map[ev.key.toLowerCase()];
       if (dest) {
         ev.preventDefault();
@@ -670,6 +671,7 @@
     "/inbox": "#inbox-list-wrap",
     "/events": "#events-list-wrap",
     "/tasks": "#tasks-list-wrap",
+    "/agents": "#agents-list-wrap",
     "/proposals": "#proposals-list-wrap"
   };
 
@@ -708,7 +710,7 @@
     if (!htmlText || typeof DOMParser === "undefined") return;
     try {
       const doc = new DOMParser().parseFromString(htmlText, "text/html");
-      ["tg-nav-inbox", "tg-nav-proposals"].forEach((id) => {
+      ["tg-nav-inbox", "tg-nav-proposals", "tg-nav-agents"].forEach((id) => {
         const nextEl = doc.getElementById(id);
         const curEl = document.getElementById(id);
         if (!nextEl || !curEl) return;
@@ -718,7 +720,24 @@
         } else {
           curEl.removeAttribute("data-count");
         }
+        if (id === "tg-nav-agents") {
+          const nextState = nextEl.getAttribute("data-agents-state");
+          if (nextState) {
+            curEl.setAttribute("data-agents-state", nextState);
+          } else {
+            curEl.removeAttribute("data-agents-state");
+          }
+        }
       });
+      const nextAgentTabs = doc.getElementById("agents-filter-tabs");
+      const curAgentTabs = document.getElementById("agents-filter-tabs");
+      if (nextAgentTabs && curAgentTabs) {
+        const imported = Array.from(nextAgentTabs.childNodes).map((node) => document.importNode(node, true));
+        curAgentTabs.replaceChildren(...imported);
+        if (window.htmx && typeof window.htmx.process === "function") {
+          window.htmx.process(curAgentTabs);
+        }
+      }
       const nextLive = doc.getElementById("task-live-region");
       const nextTaskID = nextLive ? (nextLive.getAttribute("data-task-id") || "").trim() : "";
       const curTaskID = getCurrentTaskWorkspaceID();
@@ -802,17 +821,20 @@
     const taskID = payloadTaskID || entityID;
 
     switch (kind) {
+      case "action_page.created":
+        return { label: "Новый запрос агента", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.created" };
       case "action_page.responded":
-        return { label: "Записан ответ по запросу", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID };
+        return { label: "Записан ответ по запросу", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.responded" };
       case "action_page.closed":
-        return { label: "", href: "", taskID: payloadTaskID, silent: true };
+        return { label: "", href: "", taskID: payloadTaskID, kind: "action_page.closed", silent: true };
       case "task_message.posted":
-        return { label: "Новое сообщение в треде", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/inbox", taskID: taskID };
+        return { label: "Новое сообщение в треде", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/inbox", taskID: taskID, kind: "task_message.posted" };
       case "workflow.decision_recorded":
-        return { label: "Записано решение по задаче", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/tasks", taskID: taskID };
+        return { label: "Записано решение по задаче", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/tasks", taskID: taskID, kind: "workflow.decision_recorded" };
       case "task_handoff_updated":
+        return { label: "", href: "", taskID: payloadTaskID, kind: "task_handoff_updated", silent: true };
       case "agent_lease.updated":
-        return { label: "", href: "", taskID: payloadTaskID, silent: true };
+        return { label: "", href: "/agents", taskID: payloadTaskID, kind: "agent_lease.updated", silent: true };
       case "proposal.created":
       case "proposal.rejected":
         return { label: "Обновились предложения", href: "/proposals" };
@@ -879,9 +901,10 @@
       const label = (info && info.label) ? info.label : "Появились новые обновления";
       const href = (info && info.href) ? info.href : "";
       const eventTaskID = info && info.taskID ? String(info.taskID).trim() : "";
+      const eventKind = info && info.kind ? String(info.kind).trim() : "";
       const isSilent = Boolean(info && info.silent);
       if (!fromBroadcast && bc) {
-        try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href, taskID: eventTaskID, silent: isSilent }); } catch (_) {}
+        try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href, taskID: eventTaskID, kind: eventKind, silent: isSilent }); } catch (_) {}
       }
       if (forceToast || epochMismatch) {
         showToast({ label: label, href: href });
@@ -896,8 +919,14 @@
         return;
       }
       if (isSilent) {
-        if (target === "#task-live-region" && canAutoSoftRefresh(target)) {
-          scheduleSoftRefresh(target, { label: "", href: "", taskID: eventTaskID, silent: true }, null);
+        if (target && canAutoSoftRefresh(target)) {
+          scheduleSoftRefresh(target, { label: "", href: href, taskID: eventTaskID, kind: eventKind, silent: true }, null);
+        }
+        return;
+      }
+      if (target === "#agents-list-wrap" && (eventKind === "action_page.created" || eventKind === "action_page.responded")) {
+        if (canAutoSoftRefresh(target)) {
+          scheduleSoftRefresh(target, { label: "", href: href, taskID: eventTaskID, kind: eventKind, silent: true }, null);
         }
         return;
       }
@@ -931,7 +960,7 @@
       bc.addEventListener("message", (ev) => {
         const msg = ev.data;
         if (!msg || msg.type !== "update") return;
-        const info = { label: msg.label, href: msg.href, taskID: msg.taskID, silent: Boolean(msg.silent) };
+        const info = { label: msg.label, href: msg.href, taskID: msg.taskID, kind: msg.kind, silent: Boolean(msg.silent) };
         if (msg.epoch && epoch && msg.epoch !== epoch) {
           epochMismatch = true;
           streamHalted = true;

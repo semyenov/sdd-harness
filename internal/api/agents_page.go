@@ -1,0 +1,286 @@
+package api
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+const staleHeartbeatThreshold = 5 * time.Minute
+
+var agentsPageTmpl = mustParseEmbeddedTemplate("templates/agents.html")
+
+type agentCardView struct {
+	activeAgentLeaseView
+	HasTaskProgressBar bool
+	TaskProgressDone   int
+	TaskProgressTotal  int
+	HasConflict        bool
+	IsStaleHeartbeat   bool
+	CopyWorktreeText   string
+}
+
+type agentsPageView struct {
+	Shell            navShellView
+	ActorID          string
+	ActorName        string
+	CSRFToken        string
+	Filter           string
+	ReturnTo         string
+	AllCount         int
+	WaitingCount     int
+	WorkingCount     int
+	ConflictCount    int
+	AllURL           string
+	WaitingURL       string
+	WorkingURL       string
+	ConflictsURL     string
+	EmptyTitle       string
+	EmptyBody        string
+	EmptyActionLabel string
+	EmptyActionURL   string
+	Agents           []agentCardView
+}
+
+func normalizeAgentsFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "waiting", "working", "conflicts":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "all"
+	}
+}
+
+func buildAgentsFilterURL(filter string) string {
+	f := normalizeAgentsFilter(filter)
+	if f == "all" {
+		return "/agents"
+	}
+	return "/agents?filter=" + f
+}
+
+func safeAgentsReturnPath(raw string) string {
+	ret := strings.TrimSpace(raw)
+	if ret == "/agents" {
+		return "/agents"
+	}
+	if !strings.HasPrefix(ret, "/agents?") {
+		return ""
+	}
+	parsed, err := url.Parse(ret)
+	if err != nil || parsed.Path != "/agents" || parsed.Host != "" || parsed.Scheme != "" {
+		return ""
+	}
+	f := normalizeAgentsFilter(parsed.Query().Get("filter"))
+	return buildAgentsFilterURL(f)
+}
+
+func parseTaskProgress(raw string) (done, total int, ok bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, 0, false
+	}
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	d, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	t, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || t <= 0 || d < 0 || d > t {
+		return 0, 0, false
+	}
+	return d, t, true
+}
+
+func formatWaitingDuration(ts, now time.Time) string {
+	if ts.IsZero() {
+		return ""
+	}
+	d := now.Sub(ts)
+	if d < time.Minute {
+		return "< 1 мин"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%d мин", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%d ч", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d дн", int(d.Hours()/24))
+}
+
+func summarizeAgentsNavStateFromLeases(leases []store.AgentLease) (int, string) {
+	n := len(leases)
+	if n == 0 {
+		return 0, ""
+	}
+	hasWarn := false
+	for _, l := range leases {
+		if strings.TrimSpace(l.ConflictSummary) != "" {
+			return n, "danger"
+		}
+		if l.State == store.AgentLeaseStateWaitingHuman {
+			hasWarn = true
+		}
+	}
+	if hasWarn {
+		return n, "warn"
+	}
+	return n, "working"
+}
+
+func buildAgentsEmptyState(totalCount int, filter string) (title, body, actionLabel, actionURL string) {
+	if totalCount == 0 {
+		return "Сейчас нет активных агентов",
+			"Когда агент запустит сессию в worktree, его статус, прогресс и действия появятся здесь.",
+			"",
+			""
+	}
+	switch filter {
+	case "waiting":
+		return "Нет агентов, ожидающих ответа",
+			"Все активные агенты сейчас продолжают работу без открытых гейтов.",
+			"Показать всех агентов",
+			"/agents"
+	case "working":
+		return "Нет агентов в активной работе",
+			"Активные агенты сейчас ожидают ответа оператора.",
+			"Показать всех агентов",
+			"/agents"
+	case "conflicts":
+		return "Конфликтов файлов не обнаружено",
+			"Все активные worktree работают без пересечений файлов.",
+			"Показать всех агентов",
+			"/agents"
+	default:
+		return "Сейчас нет активных агентов", "", "", ""
+	}
+}
+
+func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	// Аутентификация строго ДО чтения данных из БД.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+			return loginPageTmpl.Execute(buf, nil)
+		})
+		return
+	}
+
+	ctx := req.Context()
+	filter := normalizeAgentsFilter(req.URL.Query().Get("filter"))
+	returnTo := buildAgentsFilterURL(filter)
+
+	actorNames := loadActorNames(ctx, deps.Repo)
+	openVisiblePages, _ := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		Status:        store.ActionPageStatusOpen,
+		ViewerActorID: res.Actor.ID,
+		ViewerIsAdmin: res.Actor.Role == contracts.RoleAdmin,
+		EnforceACL:    true,
+		Limit:         200,
+	})
+	rawLeases, _ := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 50})
+	heartbeatByKey := make(map[string]time.Time, len(rawLeases))
+	for _, l := range rawLeases {
+		heartbeatByKey[l.WorktreeKey] = l.HeartbeatAt
+	}
+
+	baseViews, _ := buildActiveAgentLeaseViewsFromLeases(ctx, deps.Repo, res, actorNames, openVisiblePages, rawLeases, true)
+	now := time.Now().UTC()
+
+	allCards := make([]agentCardView, 0, len(baseViews))
+	waitingCount := 0
+	workingCount := 0
+	conflictCount := 0
+	for _, v := range baseViews {
+		done, total, hasBar := parseTaskProgress(v.TaskProgress)
+		hasConflict := strings.TrimSpace(v.ConflictSummary) != ""
+		hb := heartbeatByKey[v.WorktreeKey]
+		isStale := !hb.IsZero() && now.Sub(hb) > staleHeartbeatThreshold
+		copyText := strings.TrimSpace(v.Branch)
+		if copyText == "" {
+			copyText = strings.TrimSpace(v.WorktreeKey)
+		}
+		card := agentCardView{
+			activeAgentLeaseView: v,
+			HasTaskProgressBar:   hasBar,
+			TaskProgressDone:     done,
+			TaskProgressTotal:    total,
+			HasConflict:          hasConflict,
+			IsStaleHeartbeat:     isStale,
+			CopyWorktreeText:     copyText,
+		}
+		allCards = append(allCards, card)
+		if card.IsWaiting {
+			waitingCount++
+		} else {
+			workingCount++
+		}
+		if card.HasConflict {
+			conflictCount++
+		}
+	}
+
+	filtered := make([]agentCardView, 0, len(allCards))
+	for _, card := range allCards {
+		switch filter {
+		case "waiting":
+			if !card.IsWaiting {
+				continue
+			}
+		case "working":
+			if card.IsWaiting {
+				continue
+			}
+		case "conflicts":
+			if !card.HasConflict {
+				continue
+			}
+		}
+		filtered = append(filtered, card)
+	}
+
+	csrfToken := ""
+	if res.Session != nil {
+		csrfToken = res.Session.CSRFToken
+	}
+	actorName := strings.TrimSpace(res.Actor.Name)
+	if actorName == "" {
+		actorName = res.Actor.ID
+	}
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildAgentsEmptyState(len(allCards), filter)
+	agentsCount, agentsState := summarizeAgentsNavStateFromLeases(rawLeases)
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return agentsPageTmpl.Execute(buf, agentsPageView{
+			Shell: buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{
+				AgentsCount: &agentsCount,
+				AgentsState: &agentsState,
+			}),
+			ActorID:          res.Actor.ID,
+			ActorName:        actorName,
+			CSRFToken:        csrfToken,
+			Filter:           filter,
+			ReturnTo:         returnTo,
+			AllCount:         len(allCards),
+			WaitingCount:     waitingCount,
+			WorkingCount:     workingCount,
+			ConflictCount:    conflictCount,
+			AllURL:           buildAgentsFilterURL("all"),
+			WaitingURL:       buildAgentsFilterURL("waiting"),
+			WorkingURL:       buildAgentsFilterURL("working"),
+			ConflictsURL:     buildAgentsFilterURL("conflicts"),
+			EmptyTitle:       emptyTitle,
+			EmptyBody:        emptyBody,
+			EmptyActionLabel: emptyActionLabel,
+			EmptyActionURL:   emptyActionURL,
+			Agents:           filtered,
+		})
+	})
+}

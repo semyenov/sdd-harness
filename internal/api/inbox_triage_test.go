@@ -488,35 +488,53 @@ func TestInboxTriageCompactActiveAgentsStripAndRouteSuffixCleanup(t *testing.T) 
 			t.Fatalf("dev-1 GET %s failed: %d", path, code1)
 		}
 		for _, want := range []string{
-			`class="tg-agents-bar"`,
-			"Активные агенты",
-			"2 агента в работе",
-			"1 ждет ответа",
-			"Конфликт: overlap in inbox.html",
-			`<details class="tg-agents-details">`,
-			"Developer 1",
-			"Агент · agy",
-			"/p/" + restrPage.ID,
-			"Освободить",
+			`id="tg-nav-agents"`,
+			`href="/agents"`,
+			`data-count="2"`,
+			`data-agents-state="danger"`,
 		} {
 			if !strings.Contains(h1, want) {
 				t.Fatalf("dev-1 GET %s missing %q", path, want)
 			}
 		}
-		for _, noise := range []string{"(/p)", "(/t)", "(/r)", "return_to=%2Finbox&amp;return_to="} {
+		for _, noise := range []string{`class="tg-agents-strip"`, `class="tg-agents-bar"`, `<details class="tg-agents-details"`, "(/p)", "(/t)", "(/r)", "return_to=%2Finbox&amp;return_to="} {
 			if strings.Contains(h1, noise) {
-				t.Fatalf("GET %s still contains redundant suffix or duplicate return_to %q", path, noise)
+				t.Fatalf("GET %s still contains obsolete strip, suffix, or duplicate return_to %q", path, noise)
 			}
 		}
+	}
 
-		// dev-2 must NOT see restricted page link or release button.
-		code2, _, h2 := editorialGetHTML(t, ts, path, dev2Cookies)
-		if code2 != http.StatusOK {
-			t.Fatalf("dev-2 GET %s failed: %d", path, code2)
+	// /agents renders full cards for dev-1 and enforces strict ACL for dev-2.
+	codeAg1, _, hAg1 := editorialGetHTML(t, ts, "/agents", dev1Cookies)
+	if codeAg1 != http.StatusOK {
+		t.Fatalf("dev-1 GET /agents failed: %d", codeAg1)
+	}
+	for _, want := range []string{
+		`id="agents-filter-tabs"`,
+		`Все <span class="tg-tab-count">2</span>`,
+		`Ждут ответа <span class="tg-tab-count">1</span>`,
+		`Конфликты <span class="tg-tab-count">1</span>`,
+		"overlap in inbox.html",
+		"Developer 1",
+		"Агент · agy",
+		"/p/" + restrPage.ID,
+		"Освободить",
+	} {
+		if !strings.Contains(hAg1, want) {
+			t.Fatalf("dev-1 GET /agents missing %q", want)
 		}
-		if strings.Contains(h2, "/p/"+restrPage.ID) || strings.Contains(h2, "Освободить") {
-			t.Fatalf("dev-2 GET %s leaked restricted page link or release button", path)
+	}
+	for _, noise := range []string{"(/p)", "(/t)", "(/r)"} {
+		if strings.Contains(hAg1, noise) {
+			t.Fatalf("GET /agents contains redundant suffix %q", noise)
 		}
+	}
+	codeAg2, _, hAg2 := editorialGetHTML(t, ts, "/agents", dev2Cookies)
+	if codeAg2 != http.StatusOK {
+		t.Fatalf("dev-2 GET /agents failed: %d", codeAg2)
+	}
+	if strings.Contains(hAg2, "/p/"+restrPage.ID) || strings.Contains(hAg2, "Освободить") {
+		t.Fatalf("dev-2 GET /agents leaked restricted page link or release button")
 	}
 }
 
@@ -859,5 +877,217 @@ func TestInboxTriageEventsWindowTransparencyPaginationAndACL(t *testing.T) {
 	codeBad, _, _ := editorialGetHTML(t, ts, "/events?before_id=not-a-number", adminCookies)
 	if codeBad != http.StatusOK {
 		t.Fatalf("expected 200 on invalid before_id, got %d", codeBad)
+	}
+}
+
+func TestInboxTwoZoneTriageAndEmptyZones(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-2", Name: "Dev 2", Role: contracts.RoleMember, TokenHash: store.HashToken("dev2-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Two-zone inbox triage",
+		TicketKey:       "SDD-501",
+		CreatedBy:       "dev-1",
+		AssigneeActorID: "dev-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Open L2 ActionPage for dev-1.
+	openL2, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-2",
+		RecipientActorID: "dev-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		Title:            "L2 checkpoint awaiting dev-1",
+		BodyMarkdown:     "Approve L2 plan.",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "approve", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Answered L1 ActionPage for dev-1.
+	doneL1, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-2",
+		RecipientActorID: "dev-1",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL1,
+		RequirementRef:   "R-2",
+		Title:            "L1 already answered",
+		BodyMarkdown:     "Minor question.",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Yes"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.RecordActionPageResponseTx(ctx, doneL1.ID, doneL1.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "dev-1",
+		ActorName:   "Dev 1",
+		SelectedIDs: []string{"A"},
+	}, &contracts.Event{
+		Kind:     contracts.EventActionPageResponded,
+		EntityID: doneL1.ID,
+		Summary:  "L1 answered",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Team L0 status_note.
+	if _, _, err := repo.PostTaskMessage(ctx, store.TaskMessage{
+		TaskID:        task.ID,
+		AuthorActorID: "dev-2",
+		AuthorKind:    store.TaskMessageAuthorAgent,
+		Audience:      store.AudienceTeam,
+		Kind:          store.TaskMessageKindStatusNote,
+		BodyMarkdown:  "Team L0 background status note",
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unauthorized restricted L3 page on another task (admin-1 -> dev-2, hidden from dev-1).
+	otherTask, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Private Admin Task",
+		TicketKey:       "SDD-502",
+		CreatedBy:       "admin-1",
+		AssigneeActorID: "dev-2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           otherTask.ID,
+		CreatedBy:        "admin-1",
+		RecipientActorID: "dev-2",
+		Audience:         store.AudienceRestricted,
+		GateLevel:        store.GateLevelL3,
+		Title:            "Secret L3 Escalation",
+		BodyMarkdown:     "Restricted content.",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "ok", Label: "OK"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Outgoing question from dev-1 to dev-2 (for scope=waiting).
+	if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-1",
+		RecipientActorID: "dev-2",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL1,
+		Title:            "Outgoing question from dev-1",
+		BodyMarkdown:     "Waiting on dev-2.",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "ok", Label: "OK"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Active agent lease so we also verify no .tg-agents-strip in /inbox.
+	if _, err := repo.AcquireOrHeartbeatAgentLease(ctx, store.AgentLease{
+		WorktreeKey: "sdd-harness/feat/triage",
+		TaskID:      task.ID,
+		Branch:      "feat/triage",
+		ActorID:     "dev-1",
+		AgentKind:   "agy",
+		SessionID:   "sess-triage-1",
+		Phase:       contracts.PhaseImplement,
+		State:       store.AgentLeaseStateWorking,
+	}, 10*time.Minute, false, false); err != nil {
+		t.Fatal(err)
+	}
+
+	dev1Cookies := editorialLoginCookie(t, ts, "dev1-tok")
+
+	// Scenario 1: /inbox?scope=all splits into #inbox-action-zone and #inbox-background-zone, enforces ACL, omits .tg-agents-strip and inline styles.
+	codeAll, _, htmlAll := editorialGetHTML(t, ts, "/inbox?scope=all", dev1Cookies)
+	if codeAll != http.StatusOK {
+		t.Fatalf("GET /inbox?scope=all status=%d", codeAll)
+	}
+	if strings.Contains(htmlAll, "tg-agents-strip") || strings.Contains(htmlAll, `style="`) {
+		t.Fatalf("GET /inbox?scope=all must not contain .tg-agents-strip or inline style=")
+	}
+	if strings.Contains(htmlAll, "Secret L3 Escalation") {
+		t.Fatalf("ACL leak: dev-1 saw restricted L3 page on /inbox?scope=all")
+	}
+	idxAction := strings.Index(htmlAll, `id="inbox-action-zone"`)
+	idxBg := strings.Index(htmlAll, `id="inbox-background-zone"`)
+	if idxAction < 0 || idxBg < 0 || idxAction > idxBg {
+		t.Fatalf("expected #inbox-action-zone before #inbox-background-zone, got idxAction=%d idxBg=%d", idxAction, idxBg)
+	}
+	actionChunk := htmlAll[idxAction:idxBg]
+	bgChunk := htmlAll[idxBg:]
+
+	for _, want := range []string{
+		"Требуют действия сейчас",
+		`class="tg-mail-list tg-mail-list-action"`,
+		`class="tg-mail-item`,
+		openL2.Title,
+		`class="tg-card-time tg-waiting-time"`,
+		`title="`,
+		"Ответить &rarr;",
+	} {
+		if !strings.Contains(actionChunk, want) {
+			t.Fatalf("#inbox-action-zone missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		"Фон и архив",
+		`class="tg-mail-list tg-mail-list-background"`,
+		`class="tg-mail-item tg-compact tg-mail-item-muted"`,
+		doneL1.Title,
+		"Team L0 background status note",
+		"Отвечен",
+		"Видно команде",
+	} {
+		if !strings.Contains(bgChunk, want) {
+			t.Fatalf("#inbox-background-zone missing %q", want)
+		}
+	}
+
+	// Scenario 2: empty zones omitted, scope=waiting stays flat, search preserves hx-select-oob.
+	_, _, htmlL0 := editorialGetHTML(t, ts, "/inbox?scope=all&gate=L0", dev1Cookies)
+	if strings.Contains(htmlL0, `id="inbox-action-zone"`) || !strings.Contains(htmlL0, `id="inbox-background-zone"`) {
+		t.Fatalf("gate=L0 must render only #inbox-background-zone")
+	}
+
+	_, _, htmlMineL2 := editorialGetHTML(t, ts, "/inbox?scope=mine&gate=L2", dev1Cookies)
+	if !strings.Contains(htmlMineL2, `id="inbox-action-zone"`) || strings.Contains(htmlMineL2, `id="inbox-background-zone"`) {
+		t.Fatalf("scope=mine&gate=L2 must render only #inbox-action-zone")
+	}
+
+	_, _, htmlWaiting := editorialGetHTML(t, ts, "/inbox?scope=waiting", dev1Cookies)
+	if strings.Contains(htmlWaiting, `id="inbox-action-zone"`) || strings.Contains(htmlWaiting, `id="inbox-background-zone"`) {
+		t.Fatalf("scope=waiting must render flat list without two-zone headers")
+	}
+	if !strings.Contains(htmlWaiting, "Outgoing question from dev-1") {
+		t.Fatalf("scope=waiting missing outgoing question")
+	}
+
+	_, _, htmlEmpty := editorialGetHTML(t, ts, "/inbox?scope=all&q=nonexistent", dev1Cookies)
+	if !strings.Contains(htmlEmpty, "Ничего не найдено") {
+		t.Fatalf("expected standard empty banner for nonexistent query")
+	}
+	wantOOB := `hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter"`
+	if !strings.Contains(htmlEmpty, wantOOB) {
+		t.Fatalf("search form missing %q", wantOOB)
 	}
 }

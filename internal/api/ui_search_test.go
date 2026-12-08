@@ -472,7 +472,7 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 
 	// 3. Проверка разметки подвала палитры hubUIFooterHTML и SSR-страницы /inbox
 	footer := hubUIFooterHTML()
-	wantFoot := `<span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы`
+	wantFoot := `<span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">a</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы`
 	if !strings.Contains(footer, wantFoot) {
 		t.Fatalf("hubUIFooterHTML missing %q", wantFoot)
 	}

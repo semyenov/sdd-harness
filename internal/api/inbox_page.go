@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -94,25 +95,15 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	currentURL := buildInboxURL(scope, gate, filterTaskID, query)
 
 	actorNames := loadActorNames(req.Context(), deps.Repo)
-	openVisiblePages, _ := deps.Repo.ListActionPages(req.Context(), store.ActionPageFilter{
-		Status:        store.ActionPageStatusOpen,
-		ViewerActorID: res.Actor.ID,
-		ViewerIsAdmin: res.Actor.Role == contracts.RoleAdmin,
-		EnforceACL:    true,
-		Limit:         200,
-	})
-	activeAgents, _ := buildActiveAgentLeaseViews(req.Context(), deps.Repo, res, actorNames, openVisiblePages)
-	for i := range activeAgents {
-		if activeAgents[i].WaitingPagePath != "" {
-			activeAgents[i].WaitingPagePath = appendInboxReturnTo(activeAgents[i].WaitingPagePath, currentURL)
-		}
-	}
-	activeAgentsSummary := summarizeActiveAgents(activeAgents, currentURL)
 	csrfToken := ""
 	if res.Session != nil {
 		csrfToken = res.Session.CSRFToken
 	}
+	now := time.Now().UTC()
+	twoZoneMode := scope == "mine" || scope == "all"
 	viewItems := make([]inboxItemView, 0, len(items))
+	actionItems := make([]inboxItemView, 0, len(items))
+	backgroundItems := make([]inboxItemView, 0, len(items))
 	for _, it := range items {
 		typeLabel := "Комментарий"
 		switch it.ItemType {
@@ -198,7 +189,22 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			itemURLPath = appendDecisionReturnTo(itemURLPath, currentURL)
 		}
 		refLabel := formatRefVersionLabel(it.RequirementRef, it.VersionRef)
-		viewItems = append(viewItems, inboxItemView{
+		isActionGate := it.GateLevel == store.GateLevelL3 || it.GateLevel == store.GateLevelL2 || it.GateLevel == store.GateLevelL1
+		needsAction := !isAnswered && !isClosed && isInboxStatusOpen(it.Status) && isActionGate
+		waitingDuration := ""
+		if needsAction {
+			waitingDuration = formatWaitingDuration(it.UpdatedAt, now)
+		}
+		actionLabel := "Открыть"
+		switch it.ItemType {
+		case "action_page":
+			if needsAction {
+				actionLabel = "Ответить"
+			}
+		case "review":
+			actionLabel = "Согласовать"
+		}
+		itemView := inboxItemView{
 			ID:               it.ID,
 			TypeLabel:        typeLabel,
 			ItemType:         it.ItemType,
@@ -228,7 +234,18 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			StaleVersion:     it.StaleVersion,
 			MessageCount:     it.MessageCount,
 			UpdatedAt:        it.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-		})
+			NeedsAction:      needsAction,
+			WaitingDuration:  waitingDuration,
+			ActionLabel:      actionLabel,
+		}
+		viewItems = append(viewItems, itemView)
+		if twoZoneMode {
+			if needsAction {
+				actionItems = append(actionItems, itemView)
+			} else {
+				backgroundItems = append(backgroundItems, itemView)
+			}
+		}
 	}
 
 	actorName := strings.TrimSpace(res.Actor.Name)
@@ -250,8 +267,6 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		ActorID:              res.Actor.ID,
 		ActorName:            actorName,
 		CSRFToken:            csrfToken,
-		ActiveAgents:         activeAgents,
-		ActiveAgentsSummary:  activeAgentsSummary,
 		ActiveSelectionLabel: buildInboxSelectionLabel(scope, gate, filterTaskLabel, query),
 		Scope:                scope,
 		Gate:                 gate,
@@ -274,6 +289,9 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		EmptyBody:            emptyBody,
 		EmptyActionLabel:     emptyActionLabel,
 		EmptyActionURL:       emptyActionURL,
+		TwoZoneMode:          twoZoneMode,
+		ActionItems:          actionItems,
+		BackgroundItems:      backgroundItems,
 		Items:                viewItems,
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {

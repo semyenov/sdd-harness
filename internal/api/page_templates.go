@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"embed"
 	stdhtml "html"
@@ -20,7 +19,6 @@ var (
 	telegraphBaseCSS = mustReadTemplateFile("templates/styles.css")
 	htmxJS           = mustReadTemplateFile("templates/htmx.min.js")
 	uiEnhanceJS      = mustReadTemplateFile("templates/ui_enhance.js")
-	agentsStripTmpl  = template.Must(template.New("templates/agents_strip.html").Parse(mustReadTemplateFile("templates/agents_strip.html")))
 	baseTemplateFuncs = template.FuncMap{
 		"baseCSS": func() template.CSS {
 			return template.CSS(telegraphBaseCSS)
@@ -37,7 +35,6 @@ var (
 		"topNavShell": func(active string, shell navShellView) template.HTML {
 			return template.HTML(hubTopNavHTML(active, shell))
 		},
-		"activeAgentsStrip": renderActiveAgentsStrip,
 		"uiFooter": func() template.HTML {
 			return template.HTML(hubUIFooterHTML())
 		},
@@ -75,33 +72,14 @@ func mustParseEmbeddedTemplate(name string) *template.Template {
 	return template.Must(template.New(name).Funcs(baseTemplateFuncs).Parse(raw))
 }
 
-type activeAgentsStripData struct {
-	Agents    []activeAgentLeaseView
-	CSRFToken string
-	ReturnTo  string
-}
-
-func renderActiveAgentsStrip(agents []activeAgentLeaseView, csrfToken, returnTo string) template.HTML {
-	if len(agents) == 0 {
-		return ""
-	}
-	var buf bytes.Buffer
-	if err := agentsStripTmpl.Execute(&buf, activeAgentsStripData{
-		Agents:    agents,
-		CSRFToken: csrfToken,
-		ReturnTo:  returnTo,
-	}); err != nil {
-		return ""
-	}
-	return template.HTML(buf.String())
-}
-
 type navShellView struct {
 	ActorID        string
 	ActorName      string
 	CSRFToken      string
 	InboxCount     int
 	ProposalsCount int
+	AgentsCount    int
+	AgentsState    string
 	StreamEpoch    string
 	StreamCursor   int64
 }
@@ -109,6 +87,8 @@ type navShellView struct {
 type navShellOpts struct {
 	InboxCount     *int
 	ProposalsCount *int
+	AgentsCount    *int
+	AgentsState    *string
 	CSRFToken      string
 }
 
@@ -157,6 +137,12 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 			shell.ProposalsCount += len(publishing)
 		}
 	}
+	if opt.AgentsCount != nil && opt.AgentsState != nil {
+		shell.AgentsCount = *opt.AgentsCount
+		shell.AgentsState = strings.TrimSpace(*opt.AgentsState)
+	} else if leases, err := repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 50}); err == nil {
+		shell.AgentsCount, shell.AgentsState = summarizeAgentsNavStateFromLeases(leases)
+	}
 	if rel, ok := repo.(store.ReliabilityRepository); ok {
 		if st, err := rel.GetStreamState(ctx); err == nil {
 			shell.StreamEpoch = st.Epoch
@@ -190,8 +176,26 @@ func hubTopNavHTML(active string, shell navShellView) string {
 	b.WriteString(`<div class="tg-topnav-left">`)
 	b.WriteString(`<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>SDD Harness</a>`)
 	b.WriteString(`<span class="tg-topnav-links" hx-boost="true">`)
+	agentsAttr := func() string {
+		var ab strings.Builder
+		if active == "agents" {
+			ab.WriteString(` class="active"`)
+		}
+		if shell.AgentsCount > 0 {
+			ab.WriteString(` data-count="`)
+			ab.WriteString(strconv.Itoa(shell.AgentsCount))
+			ab.WriteString(`"`)
+			if st := strings.TrimSpace(shell.AgentsState); st != "" {
+				ab.WriteString(` data-agents-state="`)
+				ab.WriteString(stdhtml.EscapeString(st))
+				ab.WriteString(`"`)
+			}
+		}
+		return ab.String()
+	}
 	b.WriteString(`<a id="tg-nav-inbox" href="/inbox"` + linkAttr("inbox", shell.InboxCount) + `>Входящие</a>`)
 	b.WriteString(`<a href="/tasks"` + linkAttr("tasks", 0) + `>Задачи</a>`)
+	b.WriteString(`<a id="tg-nav-agents" href="/agents"` + agentsAttr() + `>Агенты</a>`)
 	b.WriteString(`<a id="tg-nav-proposals" href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
 	b.WriteString(`<a href="/specs"` + linkAttr("specs", 0) + `>Спецификации</a>`)
 	b.WriteString(`<a href="/events"` + linkAttr("events", 0) + `>События</a>`)
@@ -237,7 +241,7 @@ func hubUIFooterHTML() string {
 		`<div class="tg-cmdk-foot">` +
 		`<span><span class="tg-kbd">j</span>/<span class="tg-kbd">k</span> список</span>` +
 		`<span><span class="tg-kbd">/</span> поиск</span>` +
-		`<span><span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы</span>` +
+		`<span><span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">a</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы</span>` +
 		`<span><span class="tg-kbd">Ctrl+Enter</span> отправить</span>` +
 		`</div>` +
 		`</dialog>` +
@@ -495,6 +499,9 @@ type inboxItemView struct {
 	StaleVersion     bool
 	MessageCount     int
 	UpdatedAt        string
+	NeedsAction      bool
+	WaitingDuration  string
+	ActionLabel      string
 }
 
 type activeAgentLeaseView struct {
@@ -520,51 +527,37 @@ type activeAgentLeaseView struct {
 	CanRelease        bool
 }
 
-type activeAgentQuickLink struct {
-	ActorName string
-	PagePath  string
-}
-
-type activeAgentsSummaryView struct {
-	TotalCount        int
-	ActiveLabel       string
-	WaitingCount      int
-	WaitingLabel      string
-	WaitingLinks      []activeAgentQuickLink
-	ConflictCount     int
-	ConflictSummaries []string
-}
-
 type inboxPageView struct {
 	Shell                navShellView
 	ActorID              string
 	ActorName            string
 	CSRFToken            string
-	ActiveAgents         []activeAgentLeaseView
-	ActiveAgentsSummary  activeAgentsSummaryView
 	ActiveSelectionLabel string
 	Scope                string
-	Gate             string
-	Query            string
-	HasQuery         bool
-	FilterTaskID     string
-	FilterTaskLabel  string
-	CurrentURL       string
-	MineURL          string
-	WaitingURL       string
-	AllURL           string
-	GateAllURL       string
-	GateL3URL        string
-	GateL2URL        string
-	GateL1URL        string
-	GateL0URL        string
-	ClearSearchURL   string
-	ClearTaskURL     string
-	EmptyTitle       string
-	EmptyBody        string
-	EmptyActionLabel string
-	EmptyActionURL   string
-	Items            []inboxItemView
+	Gate                 string
+	Query                string
+	HasQuery             bool
+	FilterTaskID         string
+	FilterTaskLabel      string
+	CurrentURL           string
+	MineURL              string
+	WaitingURL           string
+	AllURL               string
+	GateAllURL           string
+	GateL3URL            string
+	GateL2URL            string
+	GateL1URL            string
+	GateL0URL            string
+	ClearSearchURL       string
+	ClearTaskURL         string
+	EmptyTitle           string
+	EmptyBody            string
+	EmptyActionLabel     string
+	EmptyActionURL       string
+	TwoZoneMode          bool
+	ActionItems          []inboxItemView
+	BackgroundItems      []inboxItemView
+	Items                []inboxItemView
 }
 
 type threadTaskPageView struct {
@@ -734,13 +727,11 @@ type taskOverviewItemView struct {
 }
 
 type tasksOverviewPageView struct {
-	Shell               navShellView
-	ActorID             string
-	ActorName           string
-	CSRFToken           string
-	ActiveAgents        []activeAgentLeaseView
-	ActiveAgentsSummary activeAgentsSummaryView
-	Status              string
+	Shell            navShellView
+	ActorID          string
+	ActorName        string
+	CSRFToken        string
+	Status           string
 	Query               string
 	HasQuery            bool
 	AllURL              string

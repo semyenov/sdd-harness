@@ -173,7 +173,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		EnforceACL:    true,
 		Limit:         200,
 	})
-	activeAgents, activeByTask := buildActiveAgentLeaseViews(ctx, deps.Repo, res, actorNames, openVisiblePages)
+	_, activeByTask := buildActiveAgentLeaseViews(ctx, deps.Repo, res, actorNames, openVisiblePages)
 	csrfToken := ""
 	if res.Session != nil {
 		csrfToken = res.Session.CSRFToken
@@ -243,13 +243,11 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildTasksEmptyState(len(tasks), statusFilter, query, clearSearchURL)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-			Shell:               buildNavShellForAuth(req.Context(), deps.Repo, res),
-			ActorID:             res.Actor.ID,
-			ActorName:           actorName,
-			CSRFToken:           csrfToken,
-			ActiveAgents:        activeAgents,
-			ActiveAgentsSummary: summarizeActiveAgents(activeAgents, ""),
-			Status:              statusFilter,
+			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
+			ActorID:          res.Actor.ID,
+			ActorName:        actorName,
+			CSRFToken:        csrfToken,
+			Status:           statusFilter,
 			Query:               query,
 			HasQuery:            query != "",
 			AllURL:              buildTasksURL("all", query),

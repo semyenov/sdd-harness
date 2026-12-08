@@ -2764,8 +2764,8 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 		t.Fatalf("heartbeat failed: %d", hbResp.StatusCode)
 	}
 
-	// 1. Unauthenticated GET /tasks and GET /s/no-inline-spec: theme boot, label, isolation, no inline styles.
-	for _, path := range []string{"/tasks", "/s/no-inline-spec"} {
+	// 1. Unauthenticated GET /tasks, GET /s/no-inline-spec, and GET /agents: theme boot, label, isolation, no inline styles.
+	for _, path := range []string{"/tasks", "/s/no-inline-spec", "/agents"} {
 		code, hdr, loginHTML := editorialGetHTML(t, ts, path, nil)
 		if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
 			t.Fatalf("unauth %s bad headers code=%d csp=%q cc=%q", path, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
@@ -2775,39 +2775,48 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 				t.Fatalf("unauth %s missing %q", path, want)
 			}
 		}
-		for _, forbidden := range []string{"localStorage.setItem", "sessionStorage", "data-stream-epoch", "data-count=", "Lease Strip Task", "No Inline Spec", `style="`} {
+		for _, forbidden := range []string{"localStorage.setItem", "sessionStorage", "data-stream-epoch", "data-count=", "data-agents-state=", "Lease Strip Task", "No Inline Spec", `style="`} {
 			if strings.Contains(loginHTML, forbidden) {
 				t.Fatalf("unauth %s must not contain %q", path, forbidden)
 			}
 		}
 	}
 
-	// 2. Authenticated /inbox and /tasks render shared activeAgentsStrip with proper return_to, /p/{id}, CSRF release form, and no inline styles.
+	// 2. Authenticated /inbox and /tasks omit .tg-agents-strip, show #tg-nav-agents, and emit zero inline styles.
 	devCookies := editorialLoginCookie(t, ts, "dev1-tok")
-	for _, tc := range []struct {
-		path     string
-		returnTo string
-	}{
-		{path: "/inbox", returnTo: "/inbox"},
-		{path: "/tasks", returnTo: "/tasks"},
-	} {
-		code, _, html := editorialGetHTML(t, ts, tc.path, devCookies)
+	for _, path := range []string{"/inbox", "/tasks"} {
+		code, _, html := editorialGetHTML(t, ts, path, devCookies)
 		if code != http.StatusOK {
-			t.Fatalf("GET %s status=%d", tc.path, code)
+			t.Fatalf("GET %s status=%d", path, code)
 		}
-		for _, want := range []string{
-			`class="tg-agents-strip"`,
-			`href="/p/` + waitPage.ID,
-			`action="/leases/release"`,
-			`<input type="hidden" name="return_to" value="` + tc.returnTo + `">`,
-		} {
-			if !strings.Contains(html, want) {
-				t.Fatalf("GET %s missing %q", tc.path, want)
-			}
+		if strings.Contains(html, `tg-agents-strip`) {
+			t.Fatalf("GET %s must not contain .tg-agents-strip", path)
+		}
+		if !strings.Contains(html, `id="tg-nav-agents"`) {
+			t.Fatalf("GET %s missing #tg-nav-agents", path)
 		}
 		if strings.Contains(html, `style="`) {
-			t.Fatalf("GET %s must not contain inline style= attributes", tc.path)
+			t.Fatalf("GET %s must not contain inline style= attributes", path)
 		}
+	}
+
+	// 2b. Authenticated /agents renders agent card with /p/{id}, CSRF release form (return_to=/agents), and zero inline styles.
+	codeAg, _, agentsHTML := editorialGetHTML(t, ts, "/agents", devCookies)
+	if codeAg != http.StatusOK {
+		t.Fatalf("GET /agents status=%d", codeAg)
+	}
+	for _, want := range []string{
+		`class="tg-agent-card`,
+		`href="/p/` + waitPage.ID,
+		`action="/leases/release"`,
+		`<input type="hidden" name="return_to" value="/agents">`,
+	} {
+		if !strings.Contains(agentsHTML, want) {
+			t.Fatalf("GET /agents missing %q", want)
+		}
+	}
+	if strings.Contains(agentsHTML, `style="`) {
+		t.Fatalf("GET /agents must not contain inline style= attributes")
 	}
 
 	// 3. Authenticated /proposals and /specs also contain zero inline style= attributes.

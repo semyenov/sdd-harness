@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -348,7 +347,12 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		return out, nil
 	})
 
-	// HTML форма освобождения lease из /inbox и /tasks (строго cookie + CSRF).
+	// Операторский пульт активных агентов GET /agents.
+	r.Get("/agents", func(w http.ResponseWriter, req *http.Request) {
+		handleGetAgentsHTML(w, req, deps)
+	})
+
+	// HTML форма освобождения lease из /agents, /inbox и /tasks (строго cookie + CSRF).
 	r.Post("/leases/release", func(w http.ResponseWriter, req *http.Request) {
 		res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 		if err != nil || res.AuthMode != "cookie" || res.Session == nil {
@@ -371,7 +375,10 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			return
 		}
 		redirectTo := "/inbox"
-		if ret := strings.TrimSpace(req.PostFormValue("return_to")); ret == "/tasks" || ret == "/inbox" {
+		ret := strings.TrimSpace(req.PostFormValue("return_to"))
+		if safeAgents := safeAgentsReturnPath(ret); safeAgents != "" {
+			redirectTo = safeAgents
+		} else if ret == "/tasks" || ret == "/inbox" {
 			redirectTo = ret
 		}
 		http.Redirect(w, req, redirectTo, http.StatusSeeOther)
@@ -655,68 +662,4 @@ func buildActiveAgentLeaseViewsFromLeases(
 		}
 	}
 	return views, byTask
-}
-
-func pluralRu(n int, one, few, many string) string {
-	mod100 := n % 100
-	mod10 := n % 10
-	if mod100 >= 11 && mod100 <= 14 {
-		return many
-	}
-	switch mod10 {
-	case 1:
-		return one
-	case 2, 3, 4:
-		return few
-	default:
-		return many
-	}
-}
-
-func appendInboxReturnTo(path, returnTo string) string {
-	safe := safeInboxReturnPath(returnTo)
-	if safe == "" || !strings.HasPrefix(path, "/p/") || strings.Contains(path, "return_to=") {
-		return path
-	}
-	sep := "?"
-	if strings.Contains(path, "?") {
-		sep = "&"
-	}
-	return path + sep + "return_to=" + url.QueryEscape(safe)
-}
-
-func summarizeActiveAgents(agents []activeAgentLeaseView, returnTo string) activeAgentsSummaryView {
-	n := len(agents)
-	summary := activeAgentsSummaryView{
-		TotalCount: n,
-	}
-	if n == 0 {
-		return summary
-	}
-	summary.ActiveLabel = fmt.Sprintf("%d %s в работе", n, pluralRu(n, "агент", "агента", "агентов"))
-	seenPages := make(map[string]bool)
-	seenConflicts := make(map[string]bool)
-	for _, ag := range agents {
-		if ag.IsWaiting {
-			summary.WaitingCount++
-			if ag.WaitingPagePath != "" && !seenPages[ag.WaitingPagePath] {
-				seenPages[ag.WaitingPagePath] = true
-				summary.WaitingLinks = append(summary.WaitingLinks, activeAgentQuickLink{
-					ActorName: ag.ActorName,
-					PagePath:  appendInboxReturnTo(ag.WaitingPagePath, returnTo),
-				})
-			}
-		}
-		if c := strings.TrimSpace(ag.ConflictSummary); c != "" {
-			summary.ConflictCount++
-			if !seenConflicts[c] {
-				seenConflicts[c] = true
-				summary.ConflictSummaries = append(summary.ConflictSummaries, c)
-			}
-		}
-	}
-	if summary.WaitingCount > 0 {
-		summary.WaitingLabel = fmt.Sprintf("%d %s ответа", summary.WaitingCount, pluralRu(summary.WaitingCount, "ждет", "ждут", "ждут"))
-	}
-	return summary
 }
