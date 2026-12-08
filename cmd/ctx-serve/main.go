@@ -47,6 +47,7 @@ type config struct {
 	BootstrapActors         string            `env:"BOOTSTRAP_ACTORS"`          // JSON-массив: [{"id","name","role","token"}]
 	BootstrapSources        string            `env:"BOOTSTRAP_SOURCES"`         // JSON-массив: [{"name","kind","config"}]
 	BootstrapAuditProducers string            `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON-массив: [{"producer_id","actor_id","active"}]
+	DownloadsDir            string            `env:"CTX_DOWNLOADS_DIR"`         // Каталог релизных бинарников для /downloads и /install.sh
 }
 
 type bootstrapAuditProducer struct {
@@ -149,10 +150,11 @@ func main() {
 			_, err := riverClient.Insert(c, jobs.SyncSourceArgs{SourceName: sourceName}, nil)
 			return err
 		},
-		Version:       "0.1.0",
+		Version:       Version,
 		WebSessionTTL: cfg.WebSessionTTL,
 		SecureCookies: cfg.SecureCookies,
 	})
+	registerDistributionRoutes(router, cfg.DownloadsDir)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

@@ -23,10 +23,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 COPY cmd ./cmd
 COPY internal ./internal
 
-# Build our pure-Go harness binaries (harness-hook is stdlib-only for <3 ms cold start).
+# Build unified pure-Go ctx binary (CLI, ctx daemon, fast-path ctx hook).
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/harnessd ./cmd/harness-hook ./cmd/ctx
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ctx ./cmd/ctx
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -44,9 +44,9 @@ RUN useradd -m -u 10001 -s /bin/bash dev && \
     mkdir -p /run/harness /workspace/worktrees /workspace/repos /go/pkg/mod /go/bin /etc/codex/rules /home/dev/.codex/rules /home/dev/.codex/skills /home/dev/.gemini/config/skills /home/dev/.pi-go/skills && \
     chown -R dev:dev /run/harness /workspace /go /home/dev
 
-COPY --from=builder /out/harnessd /usr/local/bin/harnessd
-COPY --from=builder /out/harness-hook /usr/local/bin/harness-hook
 COPY --from=builder /out/ctx /usr/local/bin/ctx
+RUN ln -s /usr/local/bin/ctx /usr/local/bin/harnessd && \
+    ln -s /usr/local/bin/ctx /usr/local/bin/harness-hook
 COPY --from=pigo-builder /out/pi-go /usr/local/bin/pi-go
 
 # Pre-wire system-level hooks and Streamable HTTP MCP configs for codex, agy, and pi-go.

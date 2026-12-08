@@ -11,14 +11,14 @@ COPY internal ./internal
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/control-plane ./cmd/control-plane
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ctx-serve ./cmd/ctx-serve
 
 FROM alpine:3.21
 RUN apk add --no-cache git ca-certificates wget && \
     git config --system --add safe.directory '*' && \
     adduser -D -u 10001 sdd
-COPY --from=builder /out/control-plane /usr/local/bin/control-plane
+COPY --from=builder /out/ctx-serve /usr/local/bin/ctx-serve
 
 USER sdd
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/control-plane"]
+ENTRYPOINT ["/usr/local/bin/ctx-serve"]
