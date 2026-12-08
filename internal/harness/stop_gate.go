@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/gitops"
 )
 
 const (
@@ -149,8 +150,7 @@ func WriteAdmission(worktreeRoot string, adm contracts.Admission) (string, error
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
+	cmd := gitops.NewReadOnlyCommand(ctx, dir, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -8,12 +8,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/gitops"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
 )
 
@@ -101,7 +101,7 @@ func hasGitMergeHeadFast(worktreeRoot string) bool {
 func listGitUnmergedPaths(worktreeRoot string) map[string]struct{} {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", worktreeRoot, "diff", "--name-only", "--diff-filter=U", "-z")
+	cmd := gitops.NewReadOnlyCommand(ctx, "", "-C", worktreeRoot, "diff", "--name-only", "--diff-filter=U", "-z")
 	out, err := cmd.Output()
 	if err != nil || len(out) == 0 {
 		return nil

@@ -50,7 +50,7 @@ func ValidateGitBaseRef(ctx context.Context, repoDir, rawRef string) (string, er
 		dir = "."
 	}
 	absDir := canonicalPath(dir)
-	if _, stderr, err := Run(ctx, absDir, "rev-parse", "--verify", "--end-of-options", rawRef+"^{commit}"); err != nil {
+	if _, stderr, err := RunReadOnly(ctx, absDir, "rev-parse", "--verify", "--end-of-options", rawRef+"^{commit}"); err != nil {
 		msg := strings.TrimSpace(stderr)
 		if msg != "" {
 			return "", fmt.Errorf("недопустимый git base ref %q: %s", rawRef, msg)

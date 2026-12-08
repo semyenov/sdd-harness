@@ -46,7 +46,7 @@ func (l *RepoMergeLock) Release() error {
 
 // ResolveGitCommonDir определяет общий каталог .git репозитория для главного и всех связанных worktree.
 func ResolveGitCommonDir(ctx context.Context, repoDir string) (string, error) {
-	stdout, stderr, err := Run(ctx, repoDir, "rev-parse", "--git-common-dir")
+	stdout, stderr, err := RunReadOnly(ctx, repoDir, "rev-parse", "--git-common-dir")
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse --git-common-dir: %w (%s)", err, strings.TrimSpace(stderr))
 	}

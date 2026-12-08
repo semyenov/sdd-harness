@@ -5,13 +5,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/gitops"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
 )
 
@@ -510,8 +510,7 @@ func scanWorktreeTouchedFiles(ctx context.Context, worktreeRoot string) (map[str
 }
 
 func runGitOverlap(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
+	cmd := gitops.NewReadOnlyCommand(ctx, dir, args...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
