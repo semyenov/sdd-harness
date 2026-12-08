@@ -227,35 +227,52 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 	}
 	expectedUTC := lease.HeartbeatAt.UTC().Format("15:04:05 UTC")
 
-	// Scenario 1: /inbox и /tasks показывают компактную полосу, свернутый <details>, русскую фазу (без phase=implement),
-	// тикет, прогресс, activity_summary, status_note, title с UTC и кнопку "Освободить".
+	// Scenario 1: /inbox и /tasks без .tg-agents-strip, с живым #tg-nav-agents; /agents рендерит полную карточку агента.
 	for _, path := range []string{"/inbox", "/tasks"} {
 		html := getHTML(path, dev1Cookie)
 		for _, want := range []string{
-			"Активные агенты",
-			`<details class="tg-agents-details">`,
-			"Developer 1",
-			"Агент · agy",
-			"Реализация",
-			"SDD-42",
-			"Улучшить статус агентов",
-			"2/6",
-			"edit_file internal/api/agent_leases.go",
-			"Завершаю миграцию agent_leases",
-			`title="` + expectedUTC + `"`,
-			"/t/" + task.ID,
-			"Освободить",
+			`id="tg-nav-agents"`,
+			`href="/agents"`,
+			`data-count="1"`,
+			`data-agents-state="working"`,
 		} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("GET %s missing %q", path, want)
 			}
 		}
-		if strings.Contains(html, "phase=implement") {
-			t.Fatalf("GET %s must not contain raw phase=implement", path)
+		for _, forbid := range []string{`class="tg-agents-strip"`, `<details class="tg-agents-details"`} {
+			if strings.Contains(html, forbid) {
+				t.Fatalf("GET %s must not contain %q", path, forbid)
+			}
 		}
-		if strings.Contains(html, `<details class="tg-agents-details" open`) {
-			t.Fatalf("GET %s details must be collapsed by default", path)
+	}
+	agentsHTML := getHTML("/agents", dev1Cookie)
+	for _, want := range []string{
+		`id="tg-nav-agents"`,
+		`data-count="1"`,
+		`data-agents-state="working"`,
+		"Developer 1",
+		"Агент · agy",
+		"Реализация",
+		"SDD-42",
+		"Улучшить статус агентов",
+		"2/6",
+		`<progress class="tg-agent-progress-bar" value="2" max="6"`,
+		"edit_file internal/api/agent_leases.go",
+		"Завершаю миграцию agent_leases",
+		`title="` + expectedUTC + `"`,
+		"/t/" + task.ID,
+		"Освободить",
+	} {
+		if !strings.Contains(agentsHTML, want) {
+			t.Fatalf("GET /agents missing %q", want)
 		}
+	}
+	if strings.Contains(agentsHTML, "phase=implement") {
+		t.Fatalf("GET /agents must not contain raw phase=implement")
+	}
+	if strings.Contains(agentsHTML, `<details`) {
+		t.Fatalf("GET /agents must not render collapsed details")
 	}
 
 	// Scenario 3: карточка задачи на /tasks содержит прогресс 3/5 и активность run_command go test.
@@ -326,18 +343,18 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, path := range []string{"/inbox", "/tasks"} {
-		dev1HTML := getHTML(path, dev1Cookie)
-		if !strings.Contains(dev1HTML, "/p/"+restrPage.ID) {
-			t.Fatalf("dev-1 must see /p/%s on %s", restrPage.ID, path)
-		}
-		if !strings.Contains(dev1HTML, "Приватный статус только для dev-1") {
-			t.Fatalf("dev-1 must see restricted status_note on %s", path)
-		}
-		if !strings.Contains(dev1HTML, "Освободить") {
-			t.Fatalf("dev-1 must see release button on %s", path)
-		}
+	dev1AgentsHTML := getHTML("/agents", dev1Cookie)
+	if !strings.Contains(dev1AgentsHTML, "/p/"+restrPage.ID) {
+		t.Fatalf("dev-1 must see /p/%s on /agents", restrPage.ID)
+	}
+	if !strings.Contains(dev1AgentsHTML, "Приватный статус только для dev-1") {
+		t.Fatalf("dev-1 must see restricted status_note on /agents")
+	}
+	if !strings.Contains(dev1AgentsHTML, "Освободить") {
+		t.Fatalf("dev-1 must see release button on /agents")
+	}
 
+	for _, path := range []string{"/agents", "/inbox", "/tasks"} {
 		dev2HTML := getHTML(path, dev2Cookie)
 		if strings.Contains(dev2HTML, "/p/"+restrPage.ID) {
 			t.Fatalf("dev-2 must NOT see restricted /p/%s on %s", restrPage.ID, path)

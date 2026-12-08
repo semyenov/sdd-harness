@@ -187,23 +187,32 @@ func TestAgentLeasesAPITakeoverRBACAndLivePresenceUIACL(t *testing.T) {
 		return string(b)
 	}
 	for _, path := range []string{"/inbox", "/tasks"} {
-		for _, c := range []*http.Cookie{dev1Cookie, adminCookie} {
+		for _, c := range []*http.Cookie{dev1Cookie, adminCookie, dev2Cookie, viewerCookie} {
 			h := fetchHTML(path, c)
-			if !strings.Contains(h, "Активные агенты") || !strings.Contains(h, "Агент · agy") || !strings.Contains(h, "/p/"+restrPage.ID) || !strings.Contains(h, "Освободить") {
-				t.Fatalf("authorized actor missing live agent panel/link/release on %s:\n%s", path, h)
+			if !strings.Contains(h, `id="tg-nav-agents"`) || !strings.Contains(h, `data-count="1"`) {
+				t.Fatalf("missing #tg-nav-agents indicator on %s", path)
+			}
+			if strings.Contains(h, `class="tg-agents-strip"`) {
+				t.Fatalf("unexpected .tg-agents-strip on %s", path)
 			}
 		}
-		for _, c := range []*http.Cookie{dev2Cookie, viewerCookie} {
-			h := fetchHTML(path, c)
-			if !strings.Contains(h, "Активные агенты") || !strings.Contains(h, "Developer 1") {
-				t.Fatalf("other actor should see active agent summary on %s:\n%s", path, h)
-			}
-			if strings.Contains(h, "/p/"+restrPage.ID) {
-				t.Fatalf("ACL leak: unauthorized actor saw restricted waiting page link /p/%s on %s", restrPage.ID, path)
-			}
-			if strings.Contains(h, "Освободить") {
-				t.Fatalf("unauthorized actor should not see release button for dev-1 lease on %s", path)
-			}
+	}
+	for _, c := range []*http.Cookie{dev1Cookie, adminCookie} {
+		h := fetchHTML("/agents", c)
+		if !strings.Contains(h, "Агент · agy") || !strings.Contains(h, "/p/"+restrPage.ID) || !strings.Contains(h, "Освободить") {
+			t.Fatalf("authorized actor missing live agent card/link/release on /agents:\n%s", h)
+		}
+	}
+	for _, c := range []*http.Cookie{dev2Cookie, viewerCookie} {
+		h := fetchHTML("/agents", c)
+		if !strings.Contains(h, "Developer 1") {
+			t.Fatalf("other actor should see active agent card on /agents:\n%s", h)
+		}
+		if strings.Contains(h, "/p/"+restrPage.ID) {
+			t.Fatalf("ACL leak: unauthorized actor saw restricted waiting page link /p/%s on /agents", restrPage.ID)
+		}
+		if strings.Contains(h, "Освободить") {
+			t.Fatalf("unauthorized actor should not see release button for dev-1 lease on /agents")
 		}
 	}
 

@@ -306,6 +306,41 @@ a:hover { text-decoration: underline; }
   color: var(--link);
 }
 
+#tg-nav-agents[data-agents-state]::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+#tg-nav-agents[data-agents-state="working"]::before {
+  background: var(--accent);
+}
+
+#tg-nav-agents[data-agents-state="working"]::after {
+  background: var(--accent-soft);
+  color: var(--link);
+}
+
+#tg-nav-agents[data-agents-state="warn"]::before {
+  background: var(--warn-dot);
+}
+
+#tg-nav-agents[data-agents-state="warn"]::after {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+#tg-nav-agents[data-agents-state="danger"]::before {
+  background: var(--danger);
+}
+
+#tg-nav-agents[data-agents-state="danger"]::after {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
 .tg-topnav-right {
   display: flex;
   align-items: center;
@@ -1528,6 +1563,201 @@ details.tg-details pre {
   font-size: 12.5px;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+/* Agents Operator Console (/agents) */
+.tg-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.tg-tab.active .tg-tab-count {
+  background: var(--accent-soft);
+  color: var(--link);
+}
+
+.tg-agents-cards {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.tg-agent-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tg-agent-card.is-waiting {
+  border-left: 4px solid var(--warn-dot);
+}
+
+.tg-agent-card.is-stale {
+  border-color: var(--warn-border);
+}
+
+.tg-agent-card.is-conflict {
+  border-color: var(--danger-border);
+  border-left: 4px solid var(--danger);
+}
+
+.tg-agent-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.tg-agent-heartbeat-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tg-agent-heartbeat {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tg-agent-heartbeat.is-stale {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.tg-agent-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tg-agent-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tg-agent-progress-bar {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 180px;
+  max-width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.tg-agent-progress-bar::-webkit-progress-bar {
+  background: var(--surface);
+  border-radius: 999px;
+}
+
+.tg-agent-progress-bar::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.tg-agent-progress-bar::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.tg-agent-worktree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.tg-agent-conflict {
+  margin: 2px 0 0;
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+.tg-agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+/* Two-zone Inbox Layout */
+.tg-inbox-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tg-inbox-zone + .tg-inbox-zone {
+  margin-top: 24px;
+}
+
+.tg-inbox-zone-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tg-inbox-zone-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tg-inbox-zone-action .tg-inbox-zone-title {
+  color: var(--text-strong);
+}
+
+.tg-waiting-time {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.tg-mail-item.tg-mail-item-muted {
+  background: var(--surface);
+  box-shadow: none;
+  border-color: var(--border);
+}
+
+.tg-mail-item.tg-mail-item-muted:hover {
+  background: var(--card);
+}
+
+.tg-muted-meta {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .tg-task-agent-activity {
