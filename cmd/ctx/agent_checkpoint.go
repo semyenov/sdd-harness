@@ -88,6 +88,13 @@ func (c *AgentCheckpointCreateCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
+	_ = ctxclient.SyncWorktreeLeaseState(context.Background(), client, c.Dir, ctxclient.LeaseSyncOptions{
+		Change:          res.Change,
+		TaskID:          taskID,
+		State:           "waiting_human",
+		WaitingPageID:   res.ID,
+		ActivitySummary: "waiting on checkpoint " + res.Stage,
+	})
 
 	if !c.Wait {
 		if c.JSON {

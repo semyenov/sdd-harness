@@ -59,6 +59,11 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 		return err
 	}
 	syncWorktreeTaskStageBestEffort(cli, c.Dir, b)
+	_ = ctxclient.SyncWorktreeLeaseState(context.Background(), cli.clientForDir(c.Dir), c.Dir, ctxclient.LeaseSyncOptions{
+		Change:          b.SpecSlug,
+		TaskID:          b.TaskID,
+		ActivitySummary: "ctx agent phase " + string(b.Phase),
+	})
 	if !c.NoLog {
 		emitPhaseStatusNoteBestEffort(cli, c.Dir, b)
 	}

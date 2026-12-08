@@ -175,6 +175,10 @@ func (c *AgentTaskDoneCmd) Run(cli *CLI) error {
 			done++
 		}
 	}
+	_ = ctxclient.SyncWorktreeLeaseState(context.Background(), cli.clientForDir(c.Dir), c.Dir, ctxclient.LeaseSyncOptions{
+		Change:          name,
+		ActivitySummary: fmt.Sprintf("ctx agent task done (%d/%d)", done, len(items)),
+	})
 	fmt.Fprintf(cli.stdout(), "Задача #%d отмечена выполненной в %s (%d/%d)\n", c.Number, name, done, len(items))
 	return nil
 }
