@@ -190,15 +190,15 @@ func (c *Client) Health(ctx context.Context) error {
 	ok, err := c.sdkFor(opCtx).Health(opCtx)
 	if err != nil {
 		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
+			c.breaker.recordHealth(false)
 		}
 		return wrapSanitizedError("health", c.baseURL, err)
 	}
 	if !ok {
-		c.breaker.recordFailure()
+		c.breaker.recordHealth(false)
 		return fmt.Errorf("openviking health: %w", ErrUnavailable)
 	}
-	c.breaker.recordSuccess()
+	c.breaker.recordHealth(true)
 	return nil
 }
 
@@ -441,7 +441,8 @@ func (c *Client) Relations(ctx context.Context, vikingURI string) ([]Relation, e
 	if c.baseURL == "" {
 		return nil, nil
 	}
-	if !c.breaker.allow() {
+	done, ok := c.breaker.allow()
+	if !ok {
 		return nil, fmt.Errorf("openviking relations %s: %w (circuit open)", vikingURI, ErrUnavailable)
 	}
 	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
@@ -450,37 +451,29 @@ func (c *Client) Relations(ctx context.Context, vikingURI string) ([]Relation, e
 	endpoint := c.baseURL + "/api/v1/relations?uri=" + url.QueryEscape(vikingURI)
 	req, err := http.NewRequestWithContext(opCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		c.breaker.releaseProbe()
+		done(true)
 		return nil, wrapSanitizedError("relations", vikingURI, err)
 	}
 	c.applyRawHeaders(opCtx, req)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
+		done(!shouldRecordBreakerFailure(err))
 		return nil, wrapSanitizedError("relations", vikingURI, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
 		apiErr := decodeRawAPIError(resp)
-		if shouldRecordBreakerFailure(apiErr) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
+		done(!shouldRecordBreakerFailure(apiErr))
 		return nil, wrapSanitizedError("relations", vikingURI, apiErr)
 	}
 	var decoded struct {
 		Result []Relation `json:"result"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&decoded); err != nil {
-		c.breaker.releaseProbe()
+		done(true)
 		return nil, fmt.Errorf("openviking relations %s: decode: %w", vikingURI, err)
 	}
-	c.breaker.recordSuccess()
+	done(true)
 	return decoded.Result, nil
 }
 

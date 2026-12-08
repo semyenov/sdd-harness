@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
+	"github.com/sony/gobreaker/v2"
 	ovsdk "github.com/volcengine/OpenViking/sdk/go"
 )
 
@@ -231,15 +231,9 @@ func doWithPathBusyRetry(ctx context.Context, baseDelay time.Duration, maxAttemp
 	return err
 }
 
-// circuitBreaker реализует легковесный fast-fail выключатель с single-probe half-open состоянием.
+// circuitBreaker оборачивает gobreaker.TwoStepCircuitBreaker с single-probe half-open состоянием.
 type circuitBreaker struct {
-	mu               sync.Mutex
-	failures         int
-	threshold        int
-	cooldown         time.Duration
-	openedUntil      time.Time
-	halfOpenInFlight bool
-	now              func() time.Time
+	cb *gobreaker.TwoStepCircuitBreaker[struct{}]
 }
 
 func newCircuitBreaker(threshold int, cooldown time.Duration) *circuitBreaker {
@@ -250,62 +244,38 @@ func newCircuitBreaker(threshold int, cooldown time.Duration) *circuitBreaker {
 		cooldown = 15 * time.Second
 	}
 	return &circuitBreaker{
-		threshold: threshold,
-		cooldown:  cooldown,
-		now:       time.Now,
+		cb: gobreaker.NewTwoStepCircuitBreaker[struct{}](gobreaker.Settings{
+			Name:        "openviking",
+			MaxRequests: 1,
+			Timeout:     cooldown,
+			ReadyToTrip: func(counts gobreaker.Counts) bool {
+				return int(counts.ConsecutiveFailures) >= threshold
+			},
+		}),
 	}
 }
 
-func (b *circuitBreaker) allow() bool {
-	if b == nil {
-		return true
+func (b *circuitBreaker) allow() (func(bool), bool) {
+	if b == nil || b.cb == nil {
+		return func(bool) {}, true
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.openedUntil.IsZero() {
-		return true
+	done, err := b.cb.Allow()
+	if err != nil {
+		return nil, false
 	}
-	if b.now().Before(b.openedUntil) {
-		return false
-	}
-	if b.halfOpenInFlight {
-		return false
-	}
-	b.halfOpenInFlight = true
-	return true
+	return func(success bool) {
+		if success {
+			done(nil)
+		} else {
+			done(ErrUnavailable)
+		}
+	}, true
 }
 
-func (b *circuitBreaker) recordSuccess() {
-	if b == nil {
-		return
+func (b *circuitBreaker) recordHealth(ok bool) {
+	if done, allowed := b.allow(); allowed {
+		done(ok)
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.failures = 0
-	b.openedUntil = time.Time{}
-	b.halfOpenInFlight = false
-}
-
-func (b *circuitBreaker) recordFailure() {
-	if b == nil {
-		return
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.halfOpenInFlight = false
-	b.failures++
-	if b.failures >= b.threshold {
-		b.openedUntil = b.now().Add(b.cooldown)
-	}
-}
-
-func (b *circuitBreaker) releaseProbe() {
-	if b == nil {
-		return
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.halfOpenInFlight = false
 }
 
 func (c *Client) sdkUnavailableErr(op, uri string) error {
@@ -328,7 +298,8 @@ func doSDKCall[T any](
 	if c.initErr != nil || c.sdk == nil {
 		return zero, c.sdkUnavailableErr(op, uri)
 	}
-	if !c.breaker.allow() {
+	done, ok := c.breaker.allow()
+	if !ok {
 		return zero, fmt.Errorf("openviking %s %s: %w (circuit open)", op, uri, ErrUnavailable)
 	}
 	opCtx, cancel := withOpTimeout(ctx, timeout)
@@ -336,14 +307,10 @@ func doSDKCall[T any](
 
 	res, err := fn(opCtx, c.sdkFor(opCtx))
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
+		done(!shouldRecordBreakerFailure(err))
 		return zero, wrapSanitizedError(op, uri, err)
 	}
-	c.breaker.recordSuccess()
+	done(true)
 	return res, nil
 }
 
@@ -360,7 +327,8 @@ func doSDKWriteRetry[T any](
 	if c.initErr != nil || c.sdk == nil {
 		return zero, c.sdkUnavailableErr(op, uri)
 	}
-	if !c.breaker.allow() {
+	done, ok := c.breaker.allow()
+	if !ok {
 		return zero, fmt.Errorf("openviking %s %s: %w (circuit open)", op, uri, ErrUnavailable)
 	}
 	opCtx, cancel := withOpTimeout(ctx, timeout)
@@ -374,13 +342,9 @@ func doSDKWriteRetry[T any](
 		return callErr
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
+		done(!shouldRecordBreakerFailure(err))
 		return zero, wrapSanitizedError(op, uri, err)
 	}
-	c.breaker.recordSuccess()
+	done(true)
 	return out, nil
 }
