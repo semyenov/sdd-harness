@@ -105,13 +105,23 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	}
 
 	// 1. control_plane: GET /health (таймаут 3s).
-	report.Checks = append(report.Checks, checkControlPlaneHealth(ctx, baseURL))
+	cpCheck := checkControlPlaneHealth(ctx, baseURL)
+	report.Checks = append(report.Checks, cpCheck)
 
 	// 2. auth: ResolveTokenWithSource + GET /api/v1/me (без вывода сырого токена).
 	authCheck, tokSource, actor := checkControlPlaneAuth(ctx, baseURL, opts.ExplicitToken, dir, execKind)
 	report.TokenSource = tokSource
 	report.Actor = actor
 	report.Checks = append(report.Checks, authCheck)
+
+	// 2b. openviking_observer: опциональная read-only проверка наблюдателя OpenViking
+	// (запускается и при cpCheck=WARN, когда /health вернул openviking_ok=false, чтобы показать причину деградации).
+	if cpCheck.Status != DoctorStatusFail && authCheck.Status != DoctorStatusFail && actor != nil {
+		tok, _ := ResolveTokenWithSource(baseURL, opts.ExplicitToken, dir)
+		if obsCheck, ok := checkOpenVikingObserver(ctx, baseURL, tok, execKind); ok {
+			report.Checks = append(report.Checks, obsCheck)
+		}
+	}
 
 	// 3. harnessd: доступность локального Unix-сокета.
 	report.Checks = append(report.Checks, checkHarnessDaemon(sockPath))
@@ -176,6 +186,62 @@ func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
 		Status:  DoctorStatusOK,
 		Summary: fmt.Sprintf("%s доступен (postgres=true, openviking=true)", safeURL),
 	}
+}
+
+func checkOpenVikingObserver(ctx context.Context, baseURL, token, execKind string) (DoctorCheck, bool) {
+	if strings.TrimSpace(token) == "" {
+		return DoctorCheck{}, false
+	}
+	oCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	cl := New(baseURL, token)
+	cl.ExecutorKind = execKind
+	cl.HTTP = &http.Client{Timeout: 3 * time.Second}
+	st, err := cl.OpenVikingStatus(oCtx, false, 0)
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			if apiErr.StatusCode == http.StatusNotFound {
+				// Обратная совместимость со старыми серверами control-plane без /api/v1/openviking/status.
+				return DoctorCheck{}, false
+			}
+			return DoctorCheck{
+				Name:    "openviking_observer",
+				Status:  DoctorStatusWarn,
+				Summary: fmt.Sprintf("не удалось получить статус наблюдателя OpenViking: HTTP %d", apiErr.StatusCode),
+				Hint:    "проверьте доступность OpenViking и выполните `ctx ov status`",
+			}, true
+		}
+		return DoctorCheck{
+			Name:    "openviking_observer",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("не удалось получить статус наблюдателя OpenViking: %s", SanitizeNetworkError(err)),
+			Hint:    "проверьте доступность OpenViking и выполните `ctx ov status`",
+		}, true
+	}
+	if !st.Configured || !st.ObserverSupported {
+		return DoctorCheck{}, false
+	}
+	modelsBad := st.ModelsOK != nil && !*st.ModelsOK
+	dbBad := st.VikingDBOK != nil && !*st.VikingDBOK
+	if !st.Healthy || modelsBad || dbBad || st.QueueErrors > 0 {
+		reason := st.DegradedReason
+		if reason == "" {
+			reason = fmt.Sprintf("healthy=%v queue_errors=%d", st.Healthy, st.QueueErrors)
+		}
+		return DoctorCheck{
+			Name:    "openviking_observer",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("деградация OpenViking (%s, queue_pending=%d, queue_errors=%d)", reason, st.QueuePending, st.QueueErrors),
+			Hint:    "проверьте локальную Ollama/модели, очередь индексации (`ctx ov status --tasks`) или запустите `ctx ov consistency`",
+		}, true
+	}
+	return DoctorCheck{
+		Name:    "openviking_observer",
+		Status:  DoctorStatusOK,
+		Summary: fmt.Sprintf("наблюдатель OpenViking в норме (queue_pending=%d, queue_errors=0)", st.QueuePending),
+	}, true
 }
 
 func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, execKind string) (DoctorCheck, string, *ActorInfo) {

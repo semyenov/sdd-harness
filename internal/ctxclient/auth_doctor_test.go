@@ -854,3 +854,126 @@ func TestRunDoctorReadOnlyAuditSpoolSubdirHooksLookPathBinariesAndSecretHygiene(
 		t.Fatalf("expected redacted BaseURL, got %q", repRedacted.BaseURL)
 	}
 }
+
+func TestRunDoctorOpenVikingObserverStatuses(t *testing.T) {
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	mode := "ok"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/health":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "postgres_ok": true, "openviking_ok": true})
+		case "/api/v1/me":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "dev-1", "name": "Dev", "role": "member"})
+		case "/api/v1/openviking/status":
+			switch mode {
+			case "ok":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"configured":         true,
+					"observer_supported": true,
+					"healthy":            true,
+					"models_ok":          true,
+					"vikingdb_ok":        true,
+					"queue_pending":      0,
+					"queue_errors":       0,
+				})
+			case "degraded":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"configured":         true,
+					"observer_supported": true,
+					"healthy":            false,
+					"models_ok":          false,
+					"vikingdb_ok":        true,
+					"queue_pending":      3,
+					"queue_errors":       1,
+					"degraded_reason":    "models_unhealthy",
+				})
+			case "404":
+				http.NotFound(w, r)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	findObserver := func(rep *ctxclient.DoctorReport) (ctxclient.DoctorCheck, bool) {
+		for _, ch := range rep.Checks {
+			if ch.Name == "openviking_observer" {
+				return ch, true
+			}
+		}
+		return ctxclient.DoctorCheck{}, false
+	}
+
+	// 1. Здоровый наблюдатель -> OK.
+	repOK := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:           t.TempDir(),
+		BaseURL:       srv.URL,
+		ExplicitToken: "tok-1",
+		StateDir:      t.TempDir(),
+	})
+	ch, found := findObserver(repOK)
+	if !found || ch.Status != ctxclient.DoctorStatusOK {
+		t.Fatalf("expected openviking_observer OK, got found=%v ch=%+v", found, ch)
+	}
+
+	// 2. Деградация моделей/очереди -> WARN с подсказкой.
+	mode = "degraded"
+	repDeg := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:           t.TempDir(),
+		BaseURL:       srv.URL,
+		ExplicitToken: "tok-1",
+		StateDir:      t.TempDir(),
+	})
+	ch, found = findObserver(repDeg)
+	if !found || ch.Status != ctxclient.DoctorStatusWarn || !strings.Contains(ch.Summary, "models_unhealthy") {
+		t.Fatalf("expected openviking_observer WARN with models_unhealthy, got found=%v ch=%+v", found, ch)
+	}
+
+	// 2b. Даже когда /health возвращает openviking_ok=false (cpCheck=WARN), openviking_observer все равно запускается.
+	srvDown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/health":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "degraded", "postgres_ok": true, "openviking_ok": false})
+		case "/api/v1/me":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "dev-1", "name": "Dev", "role": "member"})
+		case "/api/v1/openviking/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"configured":         true,
+				"observer_supported": true,
+				"healthy":            false,
+				"degraded_reason":    "openviking_unavailable",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srvDown.Close()
+	repDown := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:           t.TempDir(),
+		BaseURL:       srvDown.URL,
+		ExplicitToken: "tok-1",
+		StateDir:      t.TempDir(),
+	})
+	ch, found = findObserver(repDown)
+	if !found || ch.Status != ctxclient.DoctorStatusWarn || !strings.Contains(ch.Summary, "openviking_unavailable") {
+		t.Fatalf("expected openviking_observer WARN when /health has openviking_ok=false, got found=%v ch=%+v", found, ch)
+	}
+
+	// 3. Старый control-plane (404) -> мягкий пропуск без поломки doctor.
+	mode = "404"
+	rep404 := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:           t.TempDir(),
+		BaseURL:       srv.URL,
+		ExplicitToken: "tok-1",
+		StateDir:      t.TempDir(),
+	})
+	if ch, found := findObserver(rep404); found {
+		t.Fatalf("expected 404 fallback to omit openviking_observer, got %+v", ch)
+	}
+}

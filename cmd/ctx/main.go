@@ -50,6 +50,7 @@ type CLI struct {
 	Maintainers MaintainersCmd `cmd:"" group:"Утверждение и поиск:" help:"Управление мейнтейнерами возможностей OpenSpec (MAINTAINERS)"`
 	Auth        AuthCmd        `cmd:"" group:"Утверждение и поиск:" help:"Управление профилями авторизации (login, whoami, switch, logout)"`
 	Doctor      DoctorCmd      `cmd:"" group:"Утверждение и поиск:" help:"Диагностика среды: control-plane, токен, harnessd, бинарники, хуки и audit_spool"`
+	OV          OVCmd          `cmd:"" name:"ov" group:"Утверждение и поиск:" help:"Диагностика и переиндексация OpenViking (status, consistency, reindex)"`
 
 	// Выделенный неинтерактивный интерфейс для ИИ-агентов.
 	Agent AgentCmd `cmd:"" group:"Для ИИ-агентов:" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`

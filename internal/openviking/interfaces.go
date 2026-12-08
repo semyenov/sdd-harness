@@ -90,3 +90,69 @@ type WaitResult struct {
 type SyncWaiter interface {
 	WaitProcessed(ctx context.Context) (*WaitResult, error)
 }
+
+// ObserverStatus отражает нормализованное и санитизированное состояние наблюдателя OpenViking.
+type ObserverStatus struct {
+	Healthy        bool   `json:"healthy"`
+	ModelsOK       *bool  `json:"models_ok,omitempty"`
+	VikingDBOK     *bool  `json:"vikingdb_ok,omitempty"`
+	QueuePending   int    `json:"queue_pending"`
+	QueueErrors    int    `json:"queue_errors"`
+	DegradedReason string `json:"degraded_reason,omitempty"`
+}
+
+// TaskFilter задает параметры выборки фоновых задач OpenViking.
+type TaskFilter struct {
+	TaskType   string `json:"task_type,omitempty"`
+	Status     string `json:"status,omitempty"`
+	ResourceID string `json:"resource_id,omitempty"`
+	Limit      int    `json:"limit,omitempty"`
+}
+
+// TaskSummary содержит безопасную проекцию фоновой задачи OpenViking без чувствительных данных.
+type TaskSummary struct {
+	TaskID     string `json:"task_id"`
+	TaskType   string `json:"task_type,omitempty"`
+	Status     string `json:"status,omitempty"`
+	ResourceID string `json:"resource_id,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// Observer предоставляет read-only диагностику подсистем и фоновых задач OpenViking.
+type Observer interface {
+	Status(ctx context.Context) (*ObserverStatus, error)
+	QueueStatus(ctx context.Context) (map[string]any, error)
+	ModelsStatus(ctx context.Context) (map[string]any, error)
+	VikingDBStatus(ctx context.Context) (map[string]any, error)
+	ListTasks(ctx context.Context, filter TaskFilter) ([]TaskSummary, error)
+}
+
+// ConsistencyReport отражает результат проверки согласованности файловой системы и векторного индекса.
+type ConsistencyReport struct {
+	URI        string `json:"uri"`
+	Consistent bool   `json:"consistent"`
+	IssueCount int    `json:"issue_count"`
+	Summary    string `json:"summary,omitempty"`
+}
+
+// ReindexOptions задает параметры операторской переиндексации поддерева viking://resources.
+type ReindexOptions struct {
+	Mode      string `json:"mode,omitempty"`
+	Wait      bool   `json:"wait,omitempty"`
+	Force     bool   `json:"force,omitempty"`
+	Recursive *bool  `json:"recursive,omitempty"`
+}
+
+// ReindexResult отражает итог запуска переиндексации OpenViking.
+type ReindexResult struct {
+	URI    string `json:"uri"`
+	TaskID string `json:"task_id,omitempty"`
+	Status string `json:"status,omitempty"`
+	Queued bool   `json:"queued"`
+}
+
+// ConsistencyManager управляет проверкой консистентности и переиндексацией под viking://resources.
+type ConsistencyManager interface {
+	CheckConsistency(ctx context.Context, vikingURI string) (*ConsistencyReport, error)
+	Reindex(ctx context.Context, vikingURI string, opts ReindexOptions) (*ReindexResult, error)
+}

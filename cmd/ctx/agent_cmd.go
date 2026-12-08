@@ -39,6 +39,7 @@ type AgentCmd struct {
 	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита harnessd и черновик пояснения (explain) для оператора"`
 	Checkpoint  AgentCheckpointCmd  `cmd:"" help:"Автоматическая сборка полных документов OpenSpec и публикация чекпоинта (/p/{id})"`
 	Wave        AgentWaveCmd        `cmd:"" help:"Read-only план и статус параллельных волн OpenSpec (plan, status)"`
+	OV          AgentOVCmd          `cmd:"" name:"ov" help:"Read-only диагностика OpenViking (status, consistency)"`
 }
 
 type AgentAuditCmd struct {
