@@ -2,7 +2,7 @@
 CREATE TABLE actors (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    role TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
     token_hash TEXT NOT NULL UNIQUE,
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -10,7 +10,7 @@ CREATE TABLE actors (
 
 CREATE TABLE sources (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('git', 'confluence_dc')),
     name TEXT NOT NULL UNIQUE,
     config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     last_synced_at TIMESTAMPTZ,
@@ -23,7 +23,7 @@ CREATE TABLE sources (
 CREATE TABLE blobs (
     sha256 TEXT PRIMARY KEY,
     content_type TEXT NOT NULL DEFAULT 'text/markdown',
-    byte_size BIGINT NOT NULL,
+    byte_size BIGINT NOT NULL CHECK (byte_size >= 0),
     body_text TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -32,13 +32,13 @@ CREATE TABLE materials (
     id TEXT PRIMARY KEY,
     source_id TEXT REFERENCES sources(id) ON DELETE SET NULL,
     external_key TEXT NOT NULL,
-    zone TEXT NOT NULL,
-    exposure TEXT NOT NULL DEFAULT 'active',
+    zone TEXT NOT NULL CHECK (zone IN ('confirmed', 'team', 'private')),
+    exposure TEXT NOT NULL DEFAULT 'active' CHECK (exposure IN ('active', 'revoked')),
     viking_uri TEXT NOT NULL,
     current_version_id TEXT,
     revision BIGINT NOT NULL DEFAULT 1,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (source_id, external_key)
+    CONSTRAINT materials_source_id_external_key_key UNIQUE NULLS NOT DISTINCT (source_id, external_key)
 );
 
 CREATE TABLE material_versions (
@@ -47,37 +47,49 @@ CREATE TABLE material_versions (
     blob_sha256 TEXT NOT NULL REFERENCES blobs(sha256),
     title TEXT NOT NULL,
     search_body TEXT NOT NULL DEFAULT '',
+    abstract_l0 TEXT,
+    overview_l1 TEXT,
+    tier_synced_at TIMESTAMPTZ,
     provenance_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     source_version TEXT NOT NULL DEFAULT '',
     toc_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-    search_vec TSVECTOR,
+    search_vec TSVECTOR GENERATED ALWAYS AS (
+        setweight(to_tsvector('russian', COALESCE(title, '')), 'A') ||
+        setweight(to_tsvector('russian', COALESCE(search_body, '')), 'B')
+    ) STORED,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE specs (
     id TEXT PRIMARY KEY,
-    slug TEXT NOT NULL UNIQUE,
+    repo_name TEXT NOT NULL DEFAULT '',
+    spec_kind TEXT NOT NULL DEFAULT 'internal' CHECK (spec_kind IN ('internal', 'contract')),
+    slug TEXT NOT NULL,
     title TEXT NOT NULL,
     source_material_id TEXT REFERENCES materials(id) ON DELETE SET NULL,
     current_sha256 TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'draft',
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'superseded')),
     approved_sha256 TEXT,
     approved_by TEXT REFERENCES actors(id) ON DELETE SET NULL,
     approved_at TIMESTAMPTZ,
     revision BIGINT NOT NULL DEFAULT 1,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT specs_repo_slug_key UNIQUE (repo_name, slug)
 );
+
+CREATE INDEX idx_specs_repo_name ON specs (repo_name, updated_at DESC);
 
 CREATE TABLE proposals (
     id TEXT PRIMARY KEY,
+    repo_name TEXT NOT NULL DEFAULT '',
     spec_id TEXT REFERENCES specs(id) ON DELETE SET NULL,
     author_actor_id TEXT NOT NULL REFERENCES actors(id),
     author_kind TEXT NOT NULL DEFAULT 'human' CHECK (author_kind IN ('human', 'agent', 'system')),
     author_agent TEXT NOT NULL DEFAULT '',
-    kind TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('decision', 'note', 'spec_delta')),
     title TEXT NOT NULL,
     blob_sha256 TEXT NOT NULL REFERENCES blobs(sha256),
-    status TEXT NOT NULL DEFAULT 'pending',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'publishing', 'approved', 'rejected')),
     reviewed_by TEXT REFERENCES actors(id) ON DELETE SET NULL,
     reviewed_at TIMESTAMPTZ,
     published_material_id TEXT REFERENCES materials(id) ON DELETE SET NULL,
@@ -85,6 +97,8 @@ CREATE TABLE proposals (
     task_uuid UUID,
     rejection_reason TEXT NOT NULL DEFAULT ''
 );
+
+CREATE INDEX idx_proposals_repo_name ON proposals (repo_name, created_at DESC);
 
 CREATE TABLE admissions (
     id TEXT PRIMARY KEY,
@@ -200,6 +214,7 @@ CREATE TABLE task_workflows (
 
 CREATE TABLE action_pages (
     id UUID PRIMARY KEY,
+    repo_name TEXT NOT NULL DEFAULT '',
     idempotency_key TEXT NOT NULL DEFAULT '',
     task_id UUID NULL REFERENCES tasks(id) ON DELETE SET NULL,
     created_by TEXT NOT NULL REFERENCES actors(id),
@@ -254,6 +269,8 @@ CREATE INDEX idx_action_pages_recipient_status
     WHERE recipient_actor_id <> '';
 CREATE INDEX idx_action_pages_gate_status
     ON action_pages (gate_level, status, created_at DESC);
+CREATE INDEX idx_action_pages_repo_name
+    ON action_pages (repo_name, created_at DESC);
 
 CREATE TABLE task_messages (
     id UUID PRIMARY KEY,
@@ -303,9 +320,11 @@ ALTER TABLE action_pages
     ADD CONSTRAINT fk_action_pages_parent_message FOREIGN KEY (parent_message_id) REFERENCES task_messages(id) ON DELETE SET NULL;
 
 CREATE TABLE capability_maintainers (
-    capability TEXT PRIMARY KEY,
+    repo_name TEXT NOT NULL DEFAULT '',
+    capability TEXT NOT NULL,
     reviewer_actor_id TEXT NOT NULL REFERENCES actors(id),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (repo_name, capability)
 );
 
 CREATE TABLE project_task_keys (
@@ -324,7 +343,7 @@ CREATE TABLE uri_ownership (
     confirmed_generation BIGINT NOT NULL DEFAULT 0,
     confirmed_version_id TEXT NOT NULL DEFAULT '',
     confirmed_sha256 TEXT NOT NULL DEFAULT '',
-    publication_status TEXT NOT NULL DEFAULT 'pending' CHECK (publication_status IN ('pending', 'confirmed', 'superseded', 'degraded')),
+    publication_status TEXT NOT NULL DEFAULT 'pending' CHECK (publication_status IN ('pending', 'confirmed', 'superseded', 'degraded', 'pending_delete', 'deleted')),
     last_error TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -337,7 +356,7 @@ CREATE TABLE publication_intents (
     material_version_id TEXT NOT NULL,
     blob_sha256 TEXT NOT NULL,
     generation BIGINT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'superseded', 'degraded')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'superseded', 'degraded', 'pending_delete', 'deleted')),
     attempts INT NOT NULL DEFAULT 0,
     last_error TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -465,3 +484,38 @@ CREATE TABLE task_handoffs (
 CREATE INDEX idx_task_handoffs_task_status ON task_handoffs (task_id, status, created_at DESC);
 CREATE INDEX idx_task_handoffs_to_status ON task_handoffs (to_actor_id, status, created_at DESC);
 CREATE UNIQUE INDEX idx_task_handoffs_idempotency ON task_handoffs (task_id, from_actor_id, idempotency_key) WHERE idempotency_key <> '';
+
+CREATE TABLE repositories (
+    repo_id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL DEFAULT '',
+    default_branch TEXT NOT NULL DEFAULT 'main',
+    kind TEXT NOT NULL DEFAULT 'service',
+    stack TEXT NOT NULL DEFAULT 'go',
+    remote_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+    architecture_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    architecture_sha256 TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE repo_dependencies (
+    consumer_repo_id TEXT NOT NULL REFERENCES repositories(repo_id) ON DELETE CASCADE,
+    provider_repo_id TEXT NOT NULL REFERENCES repositories(repo_id) ON DELETE CASCADE,
+    contract_slug TEXT NOT NULL,
+    pinned_sha256 TEXT NOT NULL DEFAULT '',
+    drifted BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (consumer_repo_id, provider_repo_id, contract_slug)
+);
+
+CREATE INDEX idx_repo_dependencies_provider ON repo_dependencies (provider_repo_id, contract_slug);
+
+CREATE TABLE task_repositories (
+    task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    repo_id TEXT NOT NULL REFERENCES repositories(repo_id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'affected' CHECK (role IN ('primary', 'affected', 'provider', 'consumer')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (task_id, repo_id)
+);
+
+CREATE INDEX idx_task_repositories_repo ON task_repositories (repo_id);
+CREATE UNIQUE INDEX idx_task_repositories_primary ON task_repositories (task_id) WHERE role = 'primary';
