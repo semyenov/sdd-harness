@@ -24,10 +24,17 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+const (
+	defaultDBMaxConns int32 = 32
+	defaultDBMinConns int32 = 4
+)
+
 type config struct {
 	WorkflowReviewerKeys    map[string]string `env:"WORKFLOW_REVIEWER_KEYS"`
 	ListenAddr              string            `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
 	DatabaseURL             string            `env:"DATABASE_URL,required"`
+	DBMaxConns              int32             `env:"DB_MAX_CONNS" envDefault:"32"`
+	DBMinConns              int32             `env:"DB_MIN_CONNS" envDefault:"4"`
 	OpenVikingURL           string            `env:"OPENVIKING_URL"`
 	OpenVikingAPIKey        string            `env:"OPENVIKING_API_KEY"`
 	OpenVikingAccount       string            `env:"OPENVIKING_ACCOUNT" envDefault:"default"`
@@ -73,12 +80,18 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	poolCfg, err := buildPoolConfig(cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBMinConns)
+	if err != nil {
+		logger.Error("parse postgres config", "err", err)
+		os.Exit(1)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		logger.Error("connect postgres", "err", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
+	logger.Info("postgres pool configured", "max_conns", poolCfg.MaxConns, "min_conns", poolCfg.MinConns)
 
 	if err := store.RunMigrations(ctx, pool); err != nil {
 		logger.Error("run migrations", "err", err)
@@ -224,4 +237,25 @@ func seedBootstrap(ctx context.Context, logger *slog.Logger, repo store.Reposito
 			}
 		}
 	}
+}
+
+func buildPoolConfig(databaseURL string, maxConns, minConns int32) (*pgxpool.Config, error) {
+	poolCfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if maxConns <= 0 {
+		maxConns = defaultDBMaxConns
+	}
+	if minConns < 0 {
+		minConns = 0
+	}
+	if minConns > maxConns {
+		minConns = maxConns
+	}
+	poolCfg.MaxConns = maxConns
+	poolCfg.MinConns = minConns
+	poolCfg.MaxConnIdleTime = 5 * time.Minute
+	poolCfg.HealthCheckPeriod = 30 * time.Second
+	return poolCfg, nil
 }
