@@ -24,6 +24,7 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/riverqueue/river v0.51.2
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.2
+	github.com/sony/gobreaker/v2 v2.4.0
 	github.com/tmaxmax/go-sse v0.12.0
 	github.com/volcengine/OpenViking/sdk/go v0.0.7
 	github.com/yuin/goldmark v1.8.7

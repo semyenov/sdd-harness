@@ -214,14 +214,12 @@ func TestClientCircuitBreakerFastFailAndRecovery(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	now := time.Now()
 	c := NewClientWithConfig(ClientConfig{
 		BaseURL:          srv.URL,
 		APIKey:           "ov-key",
 		BreakerThreshold: 2,
-		BreakerCooldown:  10 * time.Second,
+		BreakerCooldown:  50 * time.Millisecond,
 	})
-	c.breaker.now = func() time.Time { return now }
 
 	for i := 0; i < 2; i++ {
 		if _, err := c.Find(context.Background(), "test", 5); !errors.Is(err, ErrUnavailable) {
@@ -237,7 +235,7 @@ func TestClientCircuitBreakerFastFailAndRecovery(t *testing.T) {
 	}
 
 	// После cooldown и восстановления сервиса цепь снова замыкается.
-	now = now.Add(11 * time.Second)
+	time.Sleep(70 * time.Millisecond)
 	healthy.Store(true)
 	res, err := c.Find(context.Background(), "test", 5)
 	if err != nil {
@@ -309,8 +307,10 @@ func TestClientURIValidationRequestIDAndTieredAPIs(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		_, _ = c.Abstract(canceledCtx, "viking://resources/specs/a/spec.md")
 	}
-	if !c.breaker.allow() {
+	if done, ok := c.breaker.allow(); !ok {
 		t.Fatal("context.Canceled must not trip circuit breaker")
+	} else {
+		done(true)
 	}
 
 	reqCtx := WithRequestID(context.Background(), "req-123")
