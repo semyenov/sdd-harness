@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSetupWorkstationDarwinAndLinux(t *testing.T) {
@@ -149,5 +150,93 @@ func TestUpgradeBinarySHA256Verification(t *testing.T) {
 	afterGood, _ := os.ReadFile(target)
 	if string(afterGood) != string(newBin) {
 		t.Fatalf("binary was not replaced")
+	}
+}
+
+func TestSetupConfiguresMCPPreservingExisting(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(home, ".config", "sdd-harness", "credentials.json"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+
+	agyMCP := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(agyMCP), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyMCP, []byte(`{"mcpServers":{"openviking":{"serverUrl":"http://127.0.0.1:2033/mcp"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := SetupWorkstation(context.Background(), SetupOptions{
+		HomeDir:       home,
+		GOOS:          "darwin",
+		CtxBin:        "/usr/local/bin/ctx",
+		URL:           "http://127.0.0.1:8799",
+		Token:         "tok-mcp-1",
+		SkipDaemonSvc: true,
+	})
+	if err != nil {
+		t.Fatalf("SetupWorkstation: %v", err)
+	}
+	agyRaw, err := os.ReadFile(res.AgyMCPPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(agyRaw), "openviking") || !strings.Contains(string(agyRaw), "sdd-control-plane") || !strings.Contains(string(agyRaw), "http://127.0.0.1:8799/mcp") {
+		t.Fatalf("mcp_config.json must preserve openviking and add sdd-control-plane:\n%s", string(agyRaw))
+	}
+	codexRaw, err := os.ReadFile(res.CodexMCPPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(codexRaw), "[mcp_servers.sdd-control-plane]") {
+		t.Fatalf("codex config.toml missing managed MCP block:\n%s", string(codexRaw))
+	}
+}
+
+func TestInitLocalExcludeAndCleanStaleGitLocks(t *testing.T) {
+	repo := t.TempDir()
+	gitDir := filepath.Join(repo, ".git")
+	if err := os.MkdirAll(filepath.Join(gitDir, "worktrees", "wt-1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// LocalOnly init -> writes .git/info/exclude idempotently.
+	res, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo, LocalOnly: true})
+	if err != nil {
+		t.Fatalf("InitRepoHooks local: %v", err)
+	}
+	if _, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo, LocalOnly: true}); err != nil {
+		t.Fatalf("InitRepoHooks local second pass: %v", err)
+	}
+	exRaw, err := os.ReadFile(res.ExcludePath)
+	if err != nil {
+		t.Fatalf("read exclude: %v", err)
+	}
+	if strings.Count(string(exRaw), ".agents/hooks.json") != 1 || strings.Count(string(exRaw), ".codex/hooks.json") != 1 {
+		t.Fatalf("expected idempotent exclude entries, got:\n%s", string(exRaw))
+	}
+
+	// Stale 0-byte lock vs fresh 0-byte lock.
+	staleLock := filepath.Join(gitDir, "worktrees", "wt-1", "index.lock")
+	freshLock := filepath.Join(gitDir, "index.lock")
+	if err := os.WriteFile(staleLock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(freshLock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-20 * time.Minute)
+	if err := os.Chtimes(staleLock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := CleanStaleGitLocks(repo, 10*time.Minute)
+	if err != nil {
+		t.Fatalf("CleanStaleGitLocks: %v", err)
+	}
+	if len(removed) != 1 || removed[0] != staleLock {
+		t.Fatalf("expected only stale lock removed, got %v", removed)
+	}
+	if _, err := os.Stat(freshLock); err != nil {
+		t.Fatalf("fresh lock must not be removed: %v", err)
 	}
 }

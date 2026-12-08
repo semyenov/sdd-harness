@@ -1,0 +1,134 @@
+package harness
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DesktopNotifier отправляет нативные системные уведомления ОС (macOS osascript / Linux notify-send)
+// с дедупликацией по entityID и без shell-интерполяции.
+type DesktopNotifier struct {
+	mu      sync.Mutex
+	enabled bool
+	window  time.Duration
+	nowFn   func() time.Time
+	sendFn  func(ctx context.Context, title, subtitle, body string) error
+	seen    map[string]time.Time
+}
+
+// NewDesktopNotifier создает DesktopNotifier, учитывая SDD_DESKTOP_NOTIFY (по умолчанию включен,
+// если переменная не равна "0"/"false"/"off" и нет признака headless-контейнера /.dockerenv).
+func NewDesktopNotifier() *DesktopNotifier {
+	enabled := desktopNotifyEnabledFromEnv()
+	return &DesktopNotifier{
+		enabled: enabled,
+		window:  5 * time.Minute,
+		nowFn:   time.Now,
+		sendFn:  sendNativeOSNotification,
+		seen:    make(map[string]time.Time),
+	}
+}
+
+func desktopNotifyEnabledFromEnv() bool {
+	if raw := strings.TrimSpace(strings.ToLower(os.Getenv("SDD_DESKTOP_NOTIFY"))); raw != "" {
+		switch raw {
+		case "0", "false", "no", "off":
+			return false
+		case "1", "true", "yes", "on":
+			return true
+		}
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return false
+	}
+	return runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+}
+
+// NotifyActionPage отправляет уведомление о новом чекпоинте или вопросе с дедупликацией по pageID.
+func (n *DesktopNotifier) NotifyActionPage(ctx context.Context, pageID, summary, baseURL string) bool {
+	if n == nil || !n.enabled {
+		return false
+	}
+	pageID = strings.TrimSpace(pageID)
+	if pageID == "" {
+		return false
+	}
+	now := n.nowFn()
+	n.mu.Lock()
+	if prev, ok := n.seen[pageID]; ok && now.Sub(prev) < n.window {
+		n.mu.Unlock()
+		return false
+	}
+	for k, ts := range n.seen {
+		if now.Sub(ts) >= n.window {
+			delete(n.seen, k)
+		}
+	}
+	n.seen[pageID] = now
+	send := n.sendFn
+	n.mu.Unlock()
+
+	if send == nil {
+		return false
+	}
+	title := "SDD Harness — требуется ответ"
+	subtitle := sanitizeNotifyText(summary, 100)
+	if subtitle == "" {
+		subtitle = "Новый чекпоинт / вопрос агента"
+	}
+	body := strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/p/" + pageID
+	if strings.TrimSpace(baseURL) == "" {
+		body = "/p/" + pageID
+	}
+	body = sanitizeNotifyText(body, 140)
+	_ = send(ctx, title, subtitle, body)
+	return true
+}
+
+func sanitizeNotifyText(s string, maxLen int) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(s) {
+		if r < 32 || r == 127 {
+			b.WriteRune(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	clean := strings.Join(strings.Fields(b.String()), " ")
+	if maxLen > 0 && len(clean) > maxLen {
+		clean = clean[:maxLen]
+	}
+	return clean
+}
+
+func sendNativeOSNotification(ctx context.Context, title, subtitle, body string) error {
+	notifyCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := exec.LookPath("osascript"); err != nil {
+			return nil
+		}
+		// Передаем пользовательские строки строго как argv, без интерполяции в текст AppleScript.
+		cmd := exec.CommandContext(notifyCtx, "osascript",
+			"-e", "on run argv",
+			"-e", "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)",
+			"-e", "end run",
+			"--", body, title, subtitle,
+		)
+		return cmd.Run()
+	case "linux":
+		if _, err := exec.LookPath("notify-send"); err != nil {
+			return nil
+		}
+		cmd := exec.CommandContext(notifyCtx, "notify-send", title, subtitle+"\n"+body)
+		return cmd.Run()
+	default:
+		return nil
+	}
+}

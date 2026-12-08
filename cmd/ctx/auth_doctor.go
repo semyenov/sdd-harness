@@ -495,10 +495,19 @@ type DoctorCmd struct {
 	Dir      string `default:"." help:"Каталог worktree или репозитория для диагностики"`
 	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" default:"/tmp" help:"Каталог состояния harnessd, содержащий audit_spool/"`
 	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	Fix      bool   `help:"Автоматически исправить безопасные локальные проблемы (skills, старые 0-байтные index.lock, перезапуск ctx daemon)"`
 	JSON     bool   `name:"json" help:"Вывести отчет диагностики в формате JSON"`
 }
 
 func (c *DoctorCmd) Run(cli *CLI) error {
+	if c.Fix {
+		if _, _, _, err := ctxclient.InstallEmbeddedSkills("", false); err == nil && !c.JSON {
+			fmt.Fprintln(cli.stdout(), "[FIX]  встроенный навык sdd-harness и правила Codex обновлены")
+		}
+		if removed, err := ctxclient.CleanStaleGitLocks(c.Dir, 10*time.Minute); err == nil && len(removed) > 0 && !c.JSON {
+			fmt.Fprintf(cli.stdout(), "[FIX]  удалены зависшие 0-байтные index.lock: %d\n", len(removed))
+		}
+	}
 	execKind := cli.executorKind
 	if execKind == "" {
 		execKind = contracts.ExecutorHuman
@@ -530,6 +539,9 @@ func (c *DoctorCmd) Run(cli *CLI) error {
 			if ch.Hint != "" {
 				fmt.Fprintf(cli.stdout(), "       подсказка: %s\n", ch.Hint)
 			}
+		}
+		if srvVer := ctxclient.CheckServerVersion(context.Background(), report.BaseURL); srvVer != "" && srvVer != "dev" && Version != "dev" && srvVer != Version {
+			fmt.Fprintf(cli.stdout(), "Доступна новая версия ctx %s (установлена %s) -> выполните `ctx upgrade`\n", srvVer, Version)
 		}
 	}
 	if !report.OK {
