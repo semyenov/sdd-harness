@@ -319,3 +319,80 @@ func (b *circuitBreaker) releaseProbe() {
 	defer b.mu.Unlock()
 	b.halfOpenInFlight = false
 }
+
+func (c *Client) sdkUnavailableErr(op, uri string) error {
+	if c.initErr != nil {
+		return wrapSanitizedError(op, uri, c.initErr)
+	}
+	return fmt.Errorf("openviking %s %s: %w", op, uri, ErrUnavailable)
+}
+
+// doSDKCall выполняет read/single-shot запрос к официальному OpenViking Go SDK
+// с единой защитой circuit breaker, таймаутом, X-Request-ID и санитизацией ошибок.
+func doSDKCall[T any](
+	c *Client,
+	ctx context.Context,
+	op, uri string,
+	timeout time.Duration,
+	fn func(context.Context, *ovsdk.Client) (T, error),
+) (T, error) {
+	var zero T
+	if c.initErr != nil || c.sdk == nil {
+		return zero, c.sdkUnavailableErr(op, uri)
+	}
+	if !c.breaker.allow() {
+		return zero, fmt.Errorf("openviking %s %s: %w (circuit open)", op, uri, ErrUnavailable)
+	}
+	opCtx, cancel := withOpTimeout(ctx, timeout)
+	defer cancel()
+
+	res, err := fn(opCtx, c.sdkFor(opCtx))
+	if err != nil {
+		if shouldRecordBreakerFailure(err) {
+			c.breaker.recordFailure()
+		} else {
+			c.breaker.releaseProbe()
+		}
+		return zero, wrapSanitizedError(op, uri, err)
+	}
+	c.breaker.recordSuccess()
+	return res, nil
+}
+
+// doSDKWriteRetry выполняет мутирующий запрос к официальному OpenViking Go SDK
+// с защитой circuit breaker, retry на 409 path_busy, таймаутом и санитизацией ошибок.
+func doSDKWriteRetry[T any](
+	c *Client,
+	ctx context.Context,
+	op, uri string,
+	timeout time.Duration,
+	fn func(context.Context, *ovsdk.Client) (T, error),
+) (T, error) {
+	var zero T
+	if c.initErr != nil || c.sdk == nil {
+		return zero, c.sdkUnavailableErr(op, uri)
+	}
+	if !c.breaker.allow() {
+		return zero, fmt.Errorf("openviking %s %s: %w (circuit open)", op, uri, ErrUnavailable)
+	}
+	opCtx, cancel := withOpTimeout(ctx, timeout)
+	defer cancel()
+
+	sdk := c.sdkFor(opCtx)
+	var out T
+	err := doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
+		var callErr error
+		out, callErr = fn(opCtx, sdk)
+		return callErr
+	})
+	if err != nil {
+		if shouldRecordBreakerFailure(err) {
+			c.breaker.recordFailure()
+		} else {
+			c.breaker.releaseProbe()
+		}
+		return zero, wrapSanitizedError(op, uri, err)
+	}
+	c.breaker.recordSuccess()
+	return out, nil
+}

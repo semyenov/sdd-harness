@@ -38,37 +38,17 @@ func ValidateReindexMode(mode string) (string, error) {
 	}
 }
 
-func (c *Client) sdkUnavailableErr(op, uri string) error {
-	if c.initErr != nil {
-		return wrapSanitizedError(op, uri, c.initErr)
-	}
-	return fmt.Errorf("openviking %s %s: %w", op, uri, ErrUnavailable)
-}
-
 // Status возвращает нормализованную сводку наблюдателя OpenViking через GetStatus.
 func (c *Client) Status(ctx context.Context) (*ObserverStatus, error) {
 	if c.baseURL == "" {
 		return &ObserverStatus{Healthy: true}, nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return nil, c.sdkUnavailableErr("status", c.baseURL)
-	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking status: %w (circuit open)", ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).GetStatus(opCtx)
+	raw, err := doSDKCall(c, ctx, "status", c.baseURL, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.GetStatus(opCtx)
+	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("status", c.baseURL, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	return parseObserverStatus(raw), nil
 }
 
@@ -97,25 +77,10 @@ func (c *Client) callObserverMap(ctx context.Context, op string, fn func(context
 	if c.baseURL == "" {
 		return map[string]any{}, nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return nil, c.sdkUnavailableErr(op, c.baseURL)
-	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking %s: %w (circuit open)", op, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := fn(opCtx, c.sdkFor(opCtx))
+	raw, err := doSDKCall(c, ctx, op, c.baseURL, c.readTimeout, fn)
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError(op, c.baseURL, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	if raw == nil {
 		return map[string]any{}, nil
 	}
@@ -127,12 +92,6 @@ func (c *Client) ListTasks(ctx context.Context, filter TaskFilter) ([]TaskSummar
 	if c.baseURL == "" {
 		return nil, nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return nil, c.sdkUnavailableErr("list_tasks", c.baseURL)
-	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking list_tasks: %w (circuit open)", ErrUnavailable)
-	}
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = 20
@@ -140,24 +99,17 @@ func (c *Client) ListTasks(ctx context.Context, filter TaskFilter) ([]TaskSummar
 	if limit > 50 {
 		limit = 50
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	items, err := c.sdkFor(opCtx).ListTasks(opCtx, &ovsdk.ListTasksOptions{
-		TaskType:   strings.TrimSpace(filter.TaskType),
-		Status:     strings.TrimSpace(filter.Status),
-		ResourceID: strings.TrimSpace(filter.ResourceID),
-		Limit:      limit,
+	items, err := doSDKCall(c, ctx, "list_tasks", c.baseURL, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) ([]any, error) {
+		return sdk.ListTasks(opCtx, &ovsdk.ListTasksOptions{
+			TaskType:   strings.TrimSpace(filter.TaskType),
+			Status:     strings.TrimSpace(filter.Status),
+			ResourceID: strings.TrimSpace(filter.ResourceID),
+			Limit:      limit,
+		})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("list_tasks", c.baseURL, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 
 	out := make([]TaskSummary, 0, len(items))
 	for _, item := range items {
@@ -190,25 +142,12 @@ func (c *Client) CheckConsistency(ctx context.Context, vikingURI string) (*Consi
 	if c.baseURL == "" {
 		return &ConsistencyReport{URI: cleanURI, Consistent: true}, nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return nil, c.sdkUnavailableErr("check_consistency", cleanURI)
-	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking check_consistency %s: %w (circuit open)", cleanURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).CheckConsistency(opCtx, cleanURI)
+	raw, err := doSDKCall(c, ctx, "check_consistency", cleanURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.CheckConsistency(opCtx, cleanURI)
+	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("check_consistency", cleanURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	return parseConsistencyReport(cleanURI, raw), nil
 }
 
@@ -225,42 +164,22 @@ func (c *Client) Reindex(ctx context.Context, vikingURI string, opts ReindexOpti
 	if c.baseURL == "" {
 		return &ReindexResult{URI: cleanURI, Status: "noop", Queued: false}, nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return nil, c.sdkUnavailableErr("reindex", cleanURI)
-	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking reindex %s: %w (circuit open)", cleanURI, ErrUnavailable)
-	}
 	timeout := c.writeTimeout
 	if opts.Wait && c.waitTimeout > timeout {
 		timeout = c.waitTimeout
 	}
-	opCtx, cancel := withOpTimeout(ctx, timeout)
-	defer cancel()
-
 	sdkOpts := &ovsdk.ReindexOptions{
 		Mode:      mode,
 		Wait:      opts.Wait,
 		Force:     opts.Force,
 		Recursive: opts.Recursive,
 	}
-
-	var raw map[string]any
-	sdk := c.sdkFor(opCtx)
-	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-		var callErr error
-		raw, callErr = sdk.Reindex(opCtx, cleanURI, sdkOpts)
-		return callErr
+	raw, err := doSDKWriteRetry(c, ctx, "reindex", cleanURI, timeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.Reindex(opCtx, cleanURI, sdkOpts)
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("reindex", cleanURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	return parseReindexResult(cleanURI, raw, !opts.Wait), nil
 }
 

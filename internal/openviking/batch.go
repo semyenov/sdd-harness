@@ -2,7 +2,6 @@ package openviking
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -33,22 +32,16 @@ func (c *Client) BatchPutResources(ctx context.Context, rootURI string, items []
 			return err
 		}
 		content := formatResourceContent(it.Title, it.Markdown)
-		tags := extractSafeTags(it.Meta)
-		contentCopy := content
 		ops = append(ops, ovsdk.BatchWriteOperation{
 			URI:     it.URI,
-			Content: &contentCopy,
+			Content: &content,
 			Mode:    "replace",
-			Tags:    tags,
+			Tags:    extractSafeTags(it.Meta),
 		})
-		opSizes = append(opSizes, len(it.URI)+len(contentCopy))
+		opSizes = append(opSizes, len(it.URI)+len(content))
 	}
-
 	if c.baseURL == "" {
 		return nil
-	}
-	if c.initErr != nil || c.sdk == nil {
-		return c.sdkUnavailableErr("batch_put", cleanRoot)
 	}
 
 	chunks := splitBatchOperations(ops, opSizes, maxBatchWriteItems, maxBatchWriteBytes)
@@ -56,28 +49,15 @@ func (c *Client) BatchPutResources(ctx context.Context, rootURI string, items []
 	waitFalse := false
 
 	for _, chunk := range chunks {
-		if !c.breaker.allow() {
-			return fmt.Errorf("openviking batch_put %s: %w (circuit open)", cleanRoot, ErrUnavailable)
-		}
-		opCtx, cancel := withOpTimeout(ctx, timeout)
-		sdk := c.sdkFor(opCtx)
-		err := doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-			_, callErr := sdk.BatchWrite(opCtx, cleanRoot, chunk, &ovsdk.BatchWriteOptions{
+		_, err := doSDKWriteRetry(c, ctx, "batch_put", cleanRoot, timeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+			return sdk.BatchWrite(opCtx, cleanRoot, chunk, &ovsdk.BatchWriteOptions{
 				Wait:            &waitFalse,
 				DeferProcessing: true,
 			})
-			return callErr
 		})
-		cancel()
 		if err != nil {
-			if shouldRecordBreakerFailure(err) {
-				c.breaker.recordFailure()
-			} else {
-				c.breaker.releaseProbe()
-			}
-			return wrapSanitizedError("batch_put", cleanRoot, err)
+			return err
 		}
-		c.breaker.recordSuccess()
 	}
 	return nil
 }
@@ -92,33 +72,13 @@ func (c *Client) EnsureDirectoryIndex(ctx context.Context, dirURI, fallbackAbstr
 	if c.baseURL == "" {
 		return nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return c.sdkUnavailableErr("ensure_directory_index", cleanDir)
-	}
-	if !c.breaker.allow() {
-		return fmt.Errorf("openviking ensure_directory_index %s: %w (circuit open)", cleanDir, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
 	waitFalse := false
-	sdk := c.sdkFor(opCtx)
-	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-		_, callErr := sdk.EnsureDirectoryIndex(opCtx, cleanDir, fallbackAbstract, &ovsdk.EnsureDirectoryIndexOptions{
+	_, err = doSDKWriteRetry(c, ctx, "ensure_directory_index", cleanDir, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.EnsureDirectoryIndex(opCtx, cleanDir, fallbackAbstract, &ovsdk.EnsureDirectoryIndexOptions{
 			Wait: &waitFalse,
 		})
-		return callErr
 	})
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return wrapSanitizedError("ensure_directory_index", cleanDir, err)
-	}
-	c.breaker.recordSuccess()
-	return nil
+	return err
 }
 
 func formatResourceContent(title, markdown string) string {
