@@ -31,11 +31,15 @@
   }
   window.__sddUIEnhanceBound = true;
 
-  function reinitEnhancedUI() {
+  function reinitEnhancedUI(ev) {
     cancelCmdkPending();
     syncThemeButtons();
     initTocScrollspy();
-    initThreadComposer();
+    const swapped = ev && ev.detail && ev.detail.target;
+    const isPartialSwap = Boolean(ev && ev.type === "htmx:afterSwap" && swapped);
+    if (!isPartialSwap || (swapped.matches && swapped.matches("form[data-thread-composer]")) || (swapped.querySelector && swapped.querySelector("form[data-thread-composer]"))) {
+      initThreadComposer();
+    }
   }
 
   document.addEventListener("htmx:afterSwap", reinitEnhancedUI);
@@ -668,14 +672,28 @@
 
   function getSoftRefreshTarget() {
     const sel = SOFT_REFRESH_TARGETS[window.location.pathname];
-    if (!sel) return null;
-    return document.querySelector(sel) ? sel : null;
+    if (sel) {
+      return document.querySelector(sel) ? sel : null;
+    }
+    if (window.location.pathname.startsWith("/t/") && document.querySelector("#task-live-region")) {
+      return "#task-live-region";
+    }
+    return null;
   }
 
-  function canAutoSoftRefresh() {
+  function getCurrentTaskWorkspaceID() {
+    const el = document.getElementById("task-live-region");
+    return el ? (el.getAttribute("data-task-id") || "").trim() : "";
+  }
+
+  function canAutoSoftRefresh(targetSelector) {
     if (!window.htmx || typeof window.htmx.ajax !== "function") return false;
     const active = document.activeElement;
-    if (isEditable(active)) return false;
+    if (isEditable(active)) {
+      if (targetSelector !== "#task-live-region") return false;
+      const targetEl = document.querySelector(targetSelector);
+      if (!targetEl || targetEl.contains(active)) return false;
+    }
     if (document.querySelector("dialog[open]")) return false;
     try {
       if (document.querySelector("#tg-prefs-popover:popover-open")) return false;
@@ -698,6 +716,14 @@
           curEl.removeAttribute("data-count");
         }
       });
+      const nextLive = doc.getElementById("task-live-region");
+      const nextTaskID = nextLive ? (nextLive.getAttribute("data-task-id") || "").trim() : "";
+      const curTaskID = getCurrentTaskWorkspaceID();
+      const nextTaskHeader = doc.getElementById("task-status-header");
+      const curTaskHeader = document.getElementById("task-status-header");
+      if (nextTaskHeader && curTaskHeader && curTaskHeader.parentNode && curTaskID && nextTaskID === curTaskID) {
+        curTaskHeader.replaceWith(document.importNode(nextTaskHeader, true));
+      }
     } catch (_) {}
   }
 
@@ -705,6 +731,7 @@
   let softRefreshScrollY = 0;
   let softRefreshTimer = null;
   let pendingSoftToastInfo = null;
+  let pendingSoftDeferred = null;
 
   function softRefreshList(targetSelector) {
     if (!targetSelector || !window.htmx || typeof window.htmx.ajax !== "function") return false;
@@ -723,7 +750,10 @@
   }
 
   function scheduleSoftRefresh(targetSelector, info, onDeferred) {
-    pendingSoftToastInfo = info || pendingSoftToastInfo;
+    if (info && (!info.silent || !pendingSoftToastInfo || pendingSoftToastInfo.silent)) {
+      pendingSoftToastInfo = info;
+      pendingSoftDeferred = typeof onDeferred === "function" ? onDeferred : null;
+    }
     if (softRefreshTimer) {
       window.clearTimeout(softRefreshTimer);
       softRefreshTimer = null;
@@ -731,25 +761,23 @@
     softRefreshTimer = window.setTimeout(() => {
       softRefreshTimer = null;
       const deferredInfo = pendingSoftToastInfo;
+      const onDeferred = pendingSoftDeferred;
       pendingSoftToastInfo = null;
-      if (canAutoSoftRefresh() && getSoftRefreshTarget() === targetSelector) {
+      pendingSoftDeferred = null;
+      if (canAutoSoftRefresh(targetSelector) && getSoftRefreshTarget() === targetSelector) {
         softRefreshList(targetSelector);
-      } else if (deferredInfo && typeof onDeferred === "function") {
+      } else if (deferredInfo && !deferredInfo.silent && typeof onDeferred === "function") {
         onDeferred(deferredInfo);
       }
     }, 450);
   }
 
-  document.addEventListener("htmx:afterRequest", (ev) => {
+  document.addEventListener("htmx:afterSwap", (ev) => {
     if (!softRefreshPending) return;
-    const xhr = ev.detail && ev.detail.xhr;
-    if (xhr && typeof xhr.responseText === "string" && xhr.responseText) {
+    const xhr = ev && ev.detail && ev.detail.xhr;
+    if (xhr && xhr.status >= 200 && xhr.status < 300 && typeof xhr.responseText === "string" && xhr.responseText) {
       syncNavCountersFromHTML(xhr.responseText);
     }
-  });
-
-  document.addEventListener("htmx:afterSwap", () => {
-    if (!softRefreshPending) return;
     const savedY = softRefreshScrollY;
     softRefreshPending = false;
     window.requestAnimationFrame(() => {
@@ -767,15 +795,21 @@
     const entityID = String(ev.entity_id || "").trim();
     const specID = String(ev.spec_id || "").trim();
     const payload = ev.payload && typeof ev.payload === "object" ? ev.payload : {};
-    const taskID = String(payload.task_id || entityID).trim();
+    const payloadTaskID = String(payload.task_id || "").trim();
+    const taskID = payloadTaskID || entityID;
 
     switch (kind) {
       case "action_page.responded":
-        return { label: "Записан ответ по запросу", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox" };
+        return { label: "Записан ответ по запросу", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID };
+      case "action_page.closed":
+        return { label: "", href: "", taskID: payloadTaskID, silent: true };
       case "task_message.posted":
-        return { label: "Новое сообщение в треде", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/inbox" };
+        return { label: "Новое сообщение в треде", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/inbox", taskID: taskID };
       case "workflow.decision_recorded":
-        return { label: "Записано решение по задаче", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/tasks" };
+        return { label: "Записано решение по задаче", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/tasks", taskID: taskID };
+      case "task_handoff_updated":
+      case "agent_lease.updated":
+        return { label: "", href: "", taskID: payloadTaskID, silent: true };
       case "proposal.created":
       case "proposal.rejected":
         return { label: "Обновились предложения", href: "/proposals" };
@@ -783,9 +817,9 @@
         return { label: "Обновилась спецификация", href: specID ? "/s/" + encodeURIComponent(specID) : "/specs" };
       case "task.created":
       case "task.updated":
-        return { label: "Обновилась задача", href: entityID ? "/t/" + encodeURIComponent(entityID) : "/tasks" };
+        return { label: "Обновилась задача", href: entityID ? "/t/" + encodeURIComponent(entityID) : "/tasks", taskID: taskID };
       default:
-        // Фоновые события (agent_lease.updated, admission.recorded, context.updated и т.п.) не спамят баннером.
+        // Фоновые события (admission.recorded, context.updated и т.п.) не спамят баннером.
         return null;
     }
   }
@@ -841,14 +875,33 @@
       }
       const label = (info && info.label) ? info.label : "Появились новые обновления";
       const href = (info && info.href) ? info.href : "";
+      const eventTaskID = info && info.taskID ? String(info.taskID).trim() : "";
+      const isSilent = Boolean(info && info.silent);
       if (!fromBroadcast && bc) {
-        try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href }); } catch (_) {}
+        try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href, taskID: eventTaskID, silent: isSilent }); } catch (_) {}
+      }
+      if (forceToast || epochMismatch) {
+        showToast({ label: label, href: href });
+        return;
       }
       const target = getSoftRefreshTarget();
-      if (!forceToast && !epochMismatch && target && canAutoSoftRefresh()) {
+      const currentTaskID = target === "#task-live-region" ? getCurrentTaskWorkspaceID() : "";
+      if (target === "#task-live-region" && (!currentTaskID || eventTaskID !== currentTaskID)) {
+        if (!isSilent) {
+          showToast({ label: label, href: href });
+        }
+        return;
+      }
+      if (isSilent) {
+        if (target === "#task-live-region" && canAutoSoftRefresh(target)) {
+          scheduleSoftRefresh(target, { label: "", href: "", taskID: eventTaskID, silent: true }, null);
+        }
+        return;
+      }
+      if (target && canAutoSoftRefresh(target)) {
         const liveToast = document.getElementById("tg-sse-toast");
         if (liveToast) liveToast.classList.remove("is-visible");
-        scheduleSoftRefresh(target, { label: label, href: href }, showToast);
+        scheduleSoftRefresh(target, { label: label, href: href, taskID: eventTaskID, silent: false }, showToast);
         return;
       }
       showToast({ label: label, href: href });
@@ -875,7 +928,7 @@
       bc.addEventListener("message", (ev) => {
         const msg = ev.data;
         if (!msg || msg.type !== "update") return;
-        const info = { label: msg.label, href: msg.href };
+        const info = { label: msg.label, href: msg.href, taskID: msg.taskID, silent: Boolean(msg.silent) };
         if (msg.epoch && epoch && msg.epoch !== epoch) {
           epochMismatch = true;
           streamHalted = true;

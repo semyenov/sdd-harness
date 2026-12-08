@@ -640,6 +640,14 @@ type threadHandoffView struct {
 	CreatedAt       string
 }
 
+type threadPipelineStepView struct {
+	Key       string
+	Label     string
+	State     string // "done", "current", "upcoming"
+	IsDone    bool
+	IsCurrent bool
+}
+
 type threadPageView struct {
 	Shell               navShellView
 	TOC                 []tocHeadingView
@@ -653,6 +661,15 @@ type threadPageView struct {
 	LatestVersion       string
 	ReviewPath          string
 	AudienceLabel       string
+	PipelineSteps       []threadPipelineStepView
+	ActiveAgents        []activeAgentLeaseView
+	View                string
+	ViewAllURL          string
+	ViewDocsURL         string
+	ViewMessagesURL     string
+	DocsCount           int
+	MessagesCount       int
+	DecisionNotes       []threadMessageView
 	TaskPages           []threadTaskPageView
 	Handoffs            []threadHandoffView
 	Messages            []threadMessageView

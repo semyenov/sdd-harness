@@ -3095,3 +3095,122 @@ h1.tg-title.tg-login-title { font-size: 26px; }
     grid-template-columns: 1fr;
   }
 }
+
+/* Task Workspace Status Header: Pipeline + Active Agent Strip */
+.tg-task-status-header {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+}
+
+.tg-pipeline {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tg-pipeline-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  line-height: 1.3;
+}
+
+.tg-pipeline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.tg-pipeline-step.is-done {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+}
+
+.tg-pipeline-step.is-done .tg-pipeline-dot {
+  background: var(--ok-dot);
+}
+
+.tg-pipeline-step.is-current {
+  color: var(--text-strong);
+  background: var(--card);
+  border-color: var(--accent-border, var(--accent));
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
+}
+
+.tg-pipeline-step.is-current .tg-pipeline-dot {
+  background: var(--accent);
+}
+
+.tg-pipeline-step.is-upcoming {
+  color: var(--muted);
+}
+
+.tg-task-agent-strip {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tg-task-agent-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 13px;
+}
+
+.tg-task-agent-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.tg-task-agent-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .tg-pipeline {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .tg-pipeline-step {
+    justify-content: flex-start;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .tg-task-agent-row {
+    align-items: flex-start;
+  }
+}
