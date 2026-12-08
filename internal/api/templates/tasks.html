@@ -44,15 +44,29 @@
         <ul class="tg-agents-list">
           {{range .ActiveAgents}}
           <li class="tg-agent-row">
-            <div class="tg-agent-info">
-              <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
-              <strong>{{.ActorName}}</strong>
-              <span class="tg-pill">{{.AgentBadge}}</span>
-              <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
-              <span>phase={{.Phase}}</span>
-              <code>{{.WorktreeKey}}</code>
-              <span class="tg-muted">heartbeat {{.HeartbeatAt}}</span>
-              {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
+            <div class="tg-agent-main">
+              <div class="tg-agent-info">
+                <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
+                <strong>{{.ActorName}}</strong>
+                <span class="tg-pill">{{.AgentBadge}}</span>
+                <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
+                {{if .PhaseLabel}}<span class="tg-pill">{{.PhaseLabel}}</span>{{end}}
+                {{if .TaskProgress}}<span class="tg-pill tg-pill-accent">{{.TaskProgress}}</span>{{end}}
+                <code>{{.WorktreeKey}}</code>
+                <span class="tg-muted" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
+                {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
+              </div>
+              {{if or .TicketKey .TaskTitle}}
+              <div class="tg-agent-task">
+                {{if .TaskPath}}<a href="{{.TaskPath}}">{{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span> {{end}}{{if .TaskTitle}}{{.TaskTitle}}{{else}}Задача{{end}}</a>{{else}}{{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span> {{end}}{{.TaskTitle}}{{end}}
+              </div>
+              {{end}}
+              {{if .ActivitySummary}}
+              <div class="tg-agent-activity"><code>{{.ActivitySummary}}</code></div>
+              {{end}}
+              {{if .StatusNote}}
+              <div class="tg-agent-note">{{.StatusNote}}</div>
+              {{end}}
             </div>
             <div class="tg-agent-actions">
               {{if .WaitingPagePath}}<a href="{{.WaitingPagePath}}"><strong>Ответить &rarr;</strong></a>{{end}}
@@ -111,7 +125,7 @@
                   {{.Status}}
                 </span>
                 {{if .LatestVersion}}<code>{{.LatestVersion}}</code>{{end}}
-                {{if .ActiveAgentBadge}}<span class="tg-pill tg-pill-accent">{{.ActiveAgentBadge}} · {{.ActiveAgentState}}</span>{{end}}
+                {{if .ActiveAgentBadge}}<span class="tg-pill tg-pill-accent">{{.ActiveAgentBadge}} · {{.ActiveAgentState}}{{if .ActiveAgentPhase}} · {{.ActiveAgentPhase}}{{end}}{{if .ActiveAgentProgress}} · {{.ActiveAgentProgress}}{{end}}</span>{{end}}
               </div>
               <div class="tg-card-eyebrow-right">
                 {{if .OpenPageCount}}<span class="tg-pill tg-pill-warn">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
@@ -122,6 +136,7 @@
             <div class="tg-card-body">
               <a class="tg-mail-title" href="{{.ThreadPath}}">{{.Title}}</a>
               {{if .Description}}<p class="tg-card-snippet">{{.Description}}</p>{{end}}
+              {{if .ActiveAgentActivity}}<div class="tg-task-agent-activity"><span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span><code>{{.ActiveAgentActivity}}</code></div>{{end}}
             </div>
 
             <div class="tg-card-footer">

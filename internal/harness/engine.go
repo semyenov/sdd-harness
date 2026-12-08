@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -54,6 +55,7 @@ type SessionBinding struct {
 	Branch                 string             `json:"branch,omitempty"`
 	LastAgentKind          hookwire.AgentKind `json:"-"`
 	LastHookSessionID      string             `json:"-"`
+	LastActivitySummary    string             `json:"-"`
 	LastDiskOwnerSig       string             `json:"-"`
 	IsBusy                 bool               `json:"-"`
 	LeaseReleased          bool               `json:"-"`
@@ -598,6 +600,15 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			}
 		default:
 			_, _ = spool.EnqueueEvent(auditEv)
+		}
+	}
+
+	if (req.Event == hookwire.EventPreTool && resp.Decision == hookwire.DecisionAllow) ||
+		(req.Event == hookwire.EventPostTool && strings.TrimSpace(req.ToolError) == "") {
+		if summary := formatSafeActivitySummary(sessWorktreeRoot, req.ToolName, req.ToolArgs); summary != "" {
+			e.mu.Lock()
+			sess.LastActivitySummary = summary
+			e.mu.Unlock()
 		}
 	}
 
@@ -1735,6 +1746,7 @@ func refreshSessionFromDisk(s *SessionBinding) {
 			// Локальный lease освобожден через CLI/файл сессии.
 			s.LastHookSessionID = ""
 			s.LastAgentKind = ""
+			s.LastActivitySummary = ""
 			s.IsBusy = false
 			s.LeaseReleased = true
 		} else {
@@ -1743,6 +1755,7 @@ func refreshSessionFromDisk(s *SessionBinding) {
 			if diskOwner != "" {
 				s.LastAgentKind = hookwire.AgentKind(diskOwner)
 			}
+			s.LastActivitySummary = ""
 			s.IsBusy = false
 			s.LeaseReleased = false
 			s.LastActiveAt = time.Now().UTC()
@@ -1971,4 +1984,97 @@ func listExistingCapabilities(worktreeRoot string, limit int) []string {
 		}
 	}
 	return out
+}
+
+var (
+	safeShellBinPathRe = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	safeShellBinNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	safeShellSubcmdRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
+
+	shellSubcommandBinaries = map[string]bool{
+		"go":      true,
+		"git":     true,
+		"docker":  true,
+		"make":    true,
+		"ctx":     true,
+		"kubectl": true,
+		"psql":    true,
+		"goose":   true,
+		"sqlc":    true,
+	}
+)
+
+// formatSafeActivitySummary формирует безопасную короткую сводку активности инструмента
+// без сырых аргументов, флагов, токенов, промптов и абсолютных путей ФС хоста.
+func formatSafeActivitySummary(worktreeRoot, toolName string, args map[string]any) string {
+	tool := sanitizeActivityText(toolName)
+	tool = strings.ReplaceAll(tool, " ", "")
+	if tool == "" {
+		return ""
+	}
+	var summary string
+	if p := extractPath(args); p != "" {
+		if rel, err := resolveInsideWorktree(worktreeRoot, p); err == nil {
+			rel = filepath.ToSlash(strings.TrimSpace(rel))
+			if rel != "" && rel != "." {
+				summary = tool + " " + rel
+			} else {
+				summary = tool
+			}
+		} else {
+			summary = tool
+		}
+	} else if isShellTool(strings.ToLower(tool)) {
+		if prefix := safeShellCommandPrefix(extractCommand(args)); prefix != "" {
+			summary = tool + " " + prefix
+		} else {
+			summary = tool
+		}
+	} else {
+		summary = tool
+	}
+	return sanitizeActivityText(summary)
+}
+
+func safeShellCommandPrefix(cmd string) string {
+	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return ""
+	}
+	rawBin := fields[0]
+	if strings.HasPrefix(rawBin, "-") || !safeShellBinPathRe.MatchString(rawBin) {
+		return ""
+	}
+	bin := filepath.Base(rawBin)
+	if bin == "." || bin == ".." || bin == "/" || !safeShellBinNameRe.MatchString(bin) {
+		return ""
+	}
+	if len(fields) > 1 && shellSubcommandBinaries[strings.ToLower(bin)] && safeShellSubcmdRe.MatchString(fields[1]) {
+		return bin + " " + fields[1]
+	}
+	return bin
+}
+
+func sanitizeActivityText(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			b.WriteByte(' ')
+		case r < 0x20 || r == 0x7f:
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	cleaned := strings.Join(strings.Fields(b.String()), " ")
+	if utf8.RuneCountInString(cleaned) > 160 {
+		runes := []rune(cleaned)
+		cleaned = string(runes[:160])
+	}
+	return cleaned
 }

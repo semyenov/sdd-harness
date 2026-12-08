@@ -487,19 +487,26 @@ type inboxItemView struct {
 }
 
 type activeAgentLeaseView struct {
-	WorktreeKey     string
-	Branch          string
-	ActorName       string
-	AgentBadge      string
-	Phase           string
-	State           string
-	StateLabel      string
-	IsWaiting       bool
-	WaitingPagePath string
-	TaskPath        string
-	ConflictSummary string
-	HeartbeatAt     string
-	CanRelease      bool
+	WorktreeKey       string
+	Branch            string
+	ActorName         string
+	AgentBadge        string
+	Phase             string
+	PhaseLabel        string
+	State             string
+	StateLabel        string
+	IsWaiting         bool
+	WaitingPagePath   string
+	TaskPath          string
+	TaskTitle         string
+	TicketKey         string
+	ActivitySummary   string
+	TaskProgress      string
+	StatusNote        string
+	ConflictSummary   string
+	HeartbeatAt       string
+	HeartbeatRelative string
+	CanRelease        bool
 }
 
 type activeAgentQuickLink struct {
@@ -690,9 +697,12 @@ type taskOverviewItemView struct {
 	OpenPageCount    int
 	TotalPageCount   int
 	MessageCount     int
-	ActiveAgentBadge string
-	ActiveAgentState string
-	UpdatedAt        string
+	ActiveAgentBadge    string
+	ActiveAgentState    string
+	ActiveAgentPhase    string
+	ActiveAgentProgress string
+	ActiveAgentActivity string
+	UpdatedAt           string
 }
 
 type tasksOverviewPageView struct {

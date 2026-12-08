@@ -30,6 +30,8 @@ type RemoteLease struct {
 	State           string             `json:"state"`
 	WaitingPageID   string             `json:"waiting_page_id,omitempty"`
 	ConflictSummary string             `json:"conflict_summary,omitempty"`
+	ActivitySummary string             `json:"activity_summary,omitempty"`
+	TaskProgress    string             `json:"task_progress,omitempty"`
 	HeartbeatAt     time.Time          `json:"heartbeat_at"`
 	ExpiresAt       time.Time          `json:"expires_at"`
 }
@@ -209,6 +211,7 @@ func (e *Engine) HandleRemoteLeaseEvent(action, worktreeKey, actorID, agentKind,
 			if sessionID == "" || localSess == "" || localSess == strings.TrimSpace(sessionID) {
 				s.LastHookSessionID = ""
 				s.LastAgentKind = ""
+				s.LastActivitySummary = ""
 				s.AgentConversationID = ""
 				s.AgentConversationOwner = ""
 				s.IsBusy = false
@@ -239,11 +242,16 @@ func (e *Engine) HandleRemoteLeaseEvent(action, worktreeKey, actorID, agentKind,
 			if wk != key && altKey != key {
 				continue
 			}
+			newActor := strings.TrimSpace(actorID)
 			newSess := contracts.SanitizeAgentSession(sessionID)
+			localActor := strings.TrimSpace(s.ActorID)
 			localSess := firstNonEmpty(strings.TrimSpace(s.LastHookSessionID), strings.TrimSpace(s.AgentConversationID))
-			if newSess != "" && localSess != "" && localSess != newSess {
+			actorChanged := newActor != "" && localActor != "" && !isPlaceholderActorID(localActor) && localActor != newActor
+			sessChanged := newSess != "" && localSess != "" && localSess != newSess
+			if actorChanged || sessChanged {
 				s.LastHookSessionID = ""
 				s.LastAgentKind = ""
+				s.LastActivitySummary = ""
 				s.AgentConversationID = ""
 				s.AgentConversationOwner = ""
 				s.IsBusy = false
@@ -427,6 +435,12 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 			state = "working"
 		}
 		branch := worktreeBranchForSession(&sess)
+		taskProgress := ""
+		if strings.TrimSpace(sess.SpecSlug) != "" {
+			if done, total := countChangeTasks(sess.WorktreeRoot, sess.SpecSlug); total > 0 {
+				taskProgress = fmt.Sprintf("%d/%d", done, total)
+			}
+		}
 		payload := map[string]any{
 			"worktree_key": wk,
 			"task_id":      strings.TrimSpace(sess.TaskID),
@@ -436,6 +450,12 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 			"session_id":   sessionID,
 			"phase":        string(sess.Phase),
 			"state":        state,
+		}
+		if summary := strings.TrimSpace(sess.LastActivitySummary); summary != "" {
+			payload["activity_summary"] = summary
+		}
+		if taskProgress != "" {
+			payload["task_progress"] = taskProgress
 		}
 		raw, err := json.Marshal(payload)
 		if err != nil {

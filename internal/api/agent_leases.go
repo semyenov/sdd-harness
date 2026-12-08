@@ -27,6 +27,8 @@ type LeaseHeartbeatInput struct {
 		State           string             `json:"state,omitempty" enum:",working,waiting_human,idle"`
 		WaitingPageID   string             `json:"waiting_page_id,omitempty"`
 		ConflictSummary string             `json:"conflict_summary,omitempty" maxLength:"300"`
+		ActivitySummary string             `json:"activity_summary,omitempty" maxLength:"160"`
+		TaskProgress    string             `json:"task_progress,omitempty" maxLength:"32"`
 		TTLSeconds      int                `json:"ttl_seconds,omitempty"`
 	}
 }
@@ -43,6 +45,8 @@ type LeaseTakeoverInput struct {
 		State           string             `json:"state,omitempty" enum:",working,waiting_human,idle"`
 		WaitingPageID   string             `json:"waiting_page_id,omitempty"`
 		ConflictSummary string             `json:"conflict_summary,omitempty" maxLength:"300"`
+		ActivitySummary string             `json:"activity_summary,omitempty" maxLength:"160"`
+		TaskProgress    string             `json:"task_progress,omitempty" maxLength:"32"`
 		Reason          string             `json:"reason,omitempty" maxLength:"240"`
 		TTLSeconds      int                `json:"ttl_seconds,omitempty"`
 	}
@@ -122,7 +126,8 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		if actor == nil || actor.Role == contracts.RoleViewer {
 			return nil, huma.Error403Forbidden("viewer role cannot hold worktree leases")
 		}
-		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.ConflictSummary); err != nil {
+		normActivity := store.NormalizeLeaseActivitySummary(in.Body.ActivitySummary)
+		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.ConflictSummary, in.Body.ActivitySummary, normActivity, in.Body.TaskProgress); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(in.Body.WaitingPageID) != "" {
@@ -159,6 +164,8 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			State:           in.Body.State,
 			WaitingPageID:   in.Body.WaitingPageID,
 			ConflictSummary: in.Body.ConflictSummary,
+			ActivitySummary: in.Body.ActivitySummary,
+			TaskProgress:    in.Body.TaskProgress,
 		}
 		stored, err := deps.Repo.AcquireOrHeartbeatAgentLease(ctx, lease, ttl, false, actor.Role == contracts.RoleAdmin)
 		if err != nil {
@@ -197,7 +204,8 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		if key == "" {
 			return nil, huma.Error422UnprocessableEntity("invalid worktree_key")
 		}
-		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.ConflictSummary, in.Body.Reason); err != nil {
+		normActivity := store.NormalizeLeaseActivitySummary(in.Body.ActivitySummary)
+		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.ConflictSummary, in.Body.ActivitySummary, normActivity, in.Body.TaskProgress, in.Body.Reason); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(in.Body.WaitingPageID) != "" {
@@ -234,6 +242,8 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			State:           in.Body.State,
 			WaitingPageID:   in.Body.WaitingPageID,
 			ConflictSummary: in.Body.ConflictSummary,
+			ActivitySummary: in.Body.ActivitySummary,
+			TaskProgress:    in.Body.TaskProgress,
 		}
 		stored, err := deps.Repo.AcquireOrHeartbeatAgentLease(ctx, lease, ttl, true, actor.Role == contracts.RoleAdmin)
 		if err != nil {
@@ -432,6 +442,48 @@ func leaseStateLabel(state string) string {
 	}
 }
 
+func leasePhaseLabel(phase contracts.SDDPhase) string {
+	switch phase {
+	case contracts.PhaseSpec:
+		return "Спецификация"
+	case contracts.PhaseImplement:
+		return "Реализация"
+	case contracts.PhaseReview:
+		return "Ревью"
+	default:
+		return string(phase)
+	}
+}
+
+func formatRelativeHeartbeat(hb, now time.Time) string {
+	if hb.IsZero() {
+		return ""
+	}
+	d := now.Sub(hb)
+	if d < 5*time.Second {
+		return "только что"
+	}
+	if d < time.Minute {
+		return fmt.Sprintf("%d сек назад", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%d мин назад", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%d ч назад", int(d.Hours()))
+}
+
+func truncateMaxRunes(s string, maxRunes int) string {
+	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 3 {
+		return string(runes[:maxRunes])
+	}
+	return string(runes[:maxRunes-3]) + "..."
+}
+
 // buildActiveAgentLeaseViews собирает список активных агентов для Go SSR панели /inbox и /tasks с ACL-проверкой ссылок на /p/{id}.
 func buildActiveAgentLeaseViews(
 	ctx context.Context,
@@ -465,7 +517,62 @@ func buildActiveAgentLeaseViews(
 
 	canCookieMutate := res != nil && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	isAdmin := res != nil && res.Actor != nil && res.Actor.Role == contracts.RoleAdmin
+	var viewerActor *store.Actor
+	viewerActorID := ""
+	if res != nil && res.Actor != nil {
+		viewerActor = res.Actor
+		viewerActorID = res.Actor.ID
+	}
 
+	// Предзагружаем метаданные задач и последние ACL-проверенные L0 status_note по уникальным task_id.
+	taskByID := make(map[string]*contracts.Task)
+	statusNoteByTask := make(map[string]string)
+	seenTasks := make(map[string]bool)
+	for _, l := range leases {
+		tid := strings.TrimSpace(l.TaskID)
+		if tid == "" || seenTasks[tid] {
+			continue
+		}
+		seenTasks[tid] = true
+		if t, tErr := repo.GetTask(ctx, tid); tErr == nil && t != nil {
+			taskByID[tid] = t
+		}
+		if viewerActor == nil {
+			continue
+		}
+		msgs, mErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+			TaskID:        tid,
+			Kind:          store.TaskMessageKindStatusNote,
+			ViewerActorID: viewerActorID,
+			ViewerIsAdmin: isAdmin,
+			EnforceACL:    true,
+			Limit:         20,
+		})
+		if mErr != nil || len(msgs) == 0 {
+			continue
+		}
+		var bestMsg *store.TaskMessage
+		for i := range msgs {
+			m := &msgs[i]
+			if m.Kind != store.TaskMessageKindStatusNote {
+				continue
+			}
+			if !canAccessTaskMail(ctx, repo, viewerActor, m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID) {
+				continue
+			}
+			if strings.TrimSpace(stripMarkdownSnippetNoise(m.BodyMarkdown)) == "" {
+				continue
+			}
+			if bestMsg == nil || m.CreatedAt.After(bestMsg.CreatedAt) {
+				bestMsg = m
+			}
+		}
+		if bestMsg != nil {
+			statusNoteByTask[tid] = truncateMaxRunes(stripMarkdownSnippetNoise(bestMsg.BodyMarkdown), 140)
+		}
+	}
+
+	now := time.Now().UTC()
 	views := make([]activeAgentLeaseView, 0, len(leases))
 	byTask := make(map[string]activeAgentLeaseView)
 	for _, l := range leases {
@@ -487,23 +594,38 @@ func buildActiveAgentLeaseViews(
 			branch = l.WorktreeKey
 		}
 		taskPath := ""
+		taskTitle := ""
+		ticketKey := ""
+		statusNote := ""
 		if l.TaskID != "" {
 			taskPath = "/t/" + l.TaskID
+			if t, ok := taskByID[l.TaskID]; ok {
+				taskTitle = t.Title
+				ticketKey = t.TicketKey
+			}
+			statusNote = statusNoteByTask[l.TaskID]
 		}
 		v := activeAgentLeaseView{
-			WorktreeKey:     l.WorktreeKey,
-			Branch:          branch,
-			ActorName:       resolveActorName(actorNames, l.ActorID),
-			AgentBadge:      formatExecutorBadge(contracts.ExecutorAgent, l.AgentKind),
-			Phase:           string(l.Phase),
-			State:           state,
-			StateLabel:      leaseStateLabel(state),
-			IsWaiting:       state == store.AgentLeaseStateWaitingHuman,
-			WaitingPagePath: waitingPath,
-			TaskPath:        taskPath,
-			ConflictSummary: l.ConflictSummary,
-			HeartbeatAt:     l.HeartbeatAt.UTC().Format("15:04:05 UTC"),
-			CanRelease:      canCookieMutate && (isAdmin || l.ActorID == res.Actor.ID),
+			WorktreeKey:       l.WorktreeKey,
+			Branch:            branch,
+			ActorName:         resolveActorName(actorNames, l.ActorID),
+			AgentBadge:        formatExecutorBadge(contracts.ExecutorAgent, l.AgentKind),
+			Phase:             string(l.Phase),
+			PhaseLabel:        leasePhaseLabel(l.Phase),
+			State:             state,
+			StateLabel:        leaseStateLabel(state),
+			IsWaiting:         state == store.AgentLeaseStateWaitingHuman,
+			WaitingPagePath:   waitingPath,
+			TaskPath:          taskPath,
+			TaskTitle:         taskTitle,
+			TicketKey:         ticketKey,
+			ActivitySummary:   l.ActivitySummary,
+			TaskProgress:      l.TaskProgress,
+			StatusNote:        statusNote,
+			ConflictSummary:   l.ConflictSummary,
+			HeartbeatAt:       l.HeartbeatAt.UTC().Format("15:04:05 UTC"),
+			HeartbeatRelative: formatRelativeHeartbeat(l.HeartbeatAt, now),
+			CanRelease:        canCookieMutate && (isAdmin || l.ActorID == res.Actor.ID),
 		}
 		views = append(views, v)
 		if l.TaskID != "" {

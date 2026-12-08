@@ -1470,12 +1470,49 @@ details.tg-details pre {
   font-size: 13px;
 }
 
+.tg-agent-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
 .tg-agent-info {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
   min-width: 0;
+}
+
+.tg-agent-task {
+  font-size: 12.5px;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.tg-agent-activity {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.tg-agent-note {
+  font-size: 12.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tg-task-agent-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .tg-agent-actions {
