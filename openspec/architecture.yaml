@@ -149,6 +149,11 @@ components:
       - hookwire
       - openspec
       - security
+  - id: embed
+    description: Embedded sdd-harness skill files (root module package)
+    packages:
+      - .
+    stdlib_only: true
   - id: ctxclient
     description: Control-plane HTTP/SSE client and local SDD workflow orchestration
     packages:
@@ -156,6 +161,7 @@ components:
     allowed_imports:
       - contextpack
       - contracts
+      - embed
       - gitops
       - harness
       - openspec
@@ -171,24 +177,10 @@ components:
       - harness
       - openspec
       - store
-  - id: cmd-harness-hook
-    description: Stdlib-only hook binary (<5ms)
+  - id: cmd-ctx-serve
+    description: Server binary (control-plane API, SSR Web UI, MCP, River workers, /install.sh)
     packages:
-      - cmd/harness-hook
-    allowed_imports:
-      - adapters
-      - hookwire
-    stdlib_only: true
-  - id: cmd-harnessd
-    description: Local harnessd daemon entrypoint
-    packages:
-      - cmd/harnessd
-    allowed_imports:
-      - harness
-  - id: cmd-control-plane
-    description: Control-plane server entrypoint
-    packages:
-      - cmd/control-plane
+      - cmd/ctx-serve
     allowed_imports:
       - api
       - contracts
@@ -197,14 +189,16 @@ components:
       - security
       - store
   - id: cmd-ctx
-    description: Developer and agent CLI entrypoint
+    description: Unified developer and agent binary (CLI, ctx daemon, fast-path ctx hook)
     packages:
       - cmd/ctx
     allowed_imports:
+      - adapters
       - contextpack
       - contracts
       - ctxclient
       - harness
+      - hookwire
       - openspec
       - store
       - tui

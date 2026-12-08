@@ -16,7 +16,7 @@
 - HTTP API использует `github.com/danielgtaylor/huma/v2` (`humachi` + `huma/v2/sse`) для OpenAPI 3.1 и контрактов с валидацией по схеме.
 - Основная база данных -- PostgreSQL 17 (`postgres:17`), доступ к ней осуществляется через `jackc/pgx/v5`, `sqlc`, `pressly/goose/v3` и `riverqueue/river`.
 - Общий иерархический контекст предоставляется через OpenViking (`viking://`); агенты никогда не должны писать напрямую в `viking://resources/` -- все записи в общий контекст проходят через governance-слой `control-plane` (маскирование PII, fail-closed сканирование секретов, утверждение по SHA-256).
-- `cmd/harness-hook` MUST зависеть только от стандартной библиотеки Go, чтобы вызовы хуков выполнялись быстрее 5 ms. Тяжелые зависимости (`cel-go`, `gitleaks/v8/detect`, SSE-клиент) находятся в `cmd/harnessd` и `cmd/control-plane`.
+- Проект собирается в два бинарника: клиентский `cmd/ctx` (CLI, локальный демон `ctx daemon`, обработчик хуков `ctx hook` с fast-path до Kong и бюджетом `<25 ms`, совместимость `argv[0]` для `harness-hook`/`harnessd`) и серверный `cmd/ctx-serve` (Huma v2 REST API, SSR Web UI, MCP, River-воркеры, раздача `/install.sh` и `/downloads`).
 - Операции с Git и worktree используют нативный бинарник `git` через `os/exec` с явными срезами аргументов (без shell-интерполяции и без `go-git` для worktree или `merge-tree`).
 
 ## Безопасность и верификация

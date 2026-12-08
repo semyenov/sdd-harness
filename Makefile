@@ -1,8 +1,10 @@
 GO ?= go
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X main.Version=$(VERSION)
 
 .DEFAULT_GOAL := build
-.PHONY: check test test-postgres build build-linux install-local reload-cp up-local down-local up-full up-full-fast spec-validate
+.PHONY: check test test-postgres build build-linux release install-local reload-cp up-local down-local up-full up-full-fast spec-validate
 
 .PHONY: agent-status agent
 agent-status:
@@ -57,18 +59,26 @@ spec-validate:
 
 build:
 	mkdir -p bin
-	$(GO) build -trimpath -ldflags="-s -w" -o bin/ ./cmd/...
+	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o bin/ ./cmd/ctx ./cmd/ctx-serve
+
+release:
+	mkdir -p dist/$(VERSION)
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-darwin-arm64 ./cmd/ctx
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-darwin-amd64 ./cmd/ctx
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-linux-amd64 ./cmd/ctx
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-linux-arm64 ./cmd/ctx
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-linux-amd64 ./cmd/ctx-serve
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-linux-arm64 ./cmd/ctx-serve
+	cd dist/$(VERSION) && (command -v sha256sum >/dev/null 2>&1 && sha256sum ctx-* > checksums.txt || shasum -a 256 ctx-* > checksums.txt)
 
 install-local: build
 	mkdir -p "$$HOME/.gemini/config/skills" "$$HOME/.codex/skills" "$$HOME/.codex/rules" "$$HOME/.pi-go/skills" "$$HOME/.local/bin"
-	chmod +x "$$(pwd)/scripts/launch-harnessd-local.sh"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.gemini/config/skills/sdd-harness"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.codex/skills/sdd-harness"
 	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.pi-go/skills/sdd-harness"
 	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/ctx"
-	ln -sfn "$$(pwd)/bin/harnessd" "$$HOME/.local/bin/harnessd"
-	ln -sfn "$$(pwd)/bin/harness-hook" "$$HOME/.local/bin/harness-hook"
-	ln -sfn "$$(pwd)/scripts/launch-harnessd-local.sh" "$$HOME/.local/bin/sdd-harnessd-launch"
+	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/harnessd"
+	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/harness-hook"
 	printf '%s\n' \
 		'# Managed by sdd-harness: allow all non-interactive ctx agent commands without confirmation' \
 		'prefix_rule(pattern=["ctx", "agent"], decision="allow")' \
@@ -85,7 +95,7 @@ install-local: build
 			'<plist version="1.0">' \
 			'<dict>' \
 			'  <key>Label</key><string>io.sdd-harness.harnessd</string>' \
-			'  <key>ProgramArguments</key><array><string>'"$$HOME"'/.local/bin/sdd-harnessd-launch</string></array>' \
+			'  <key>ProgramArguments</key><array><string>'"$$HOME"'/.local/bin/ctx</string><string>daemon</string><string>run</string></array>' \
 			'  <key>RunAtLoad</key><true/>' \
 			'  <key>KeepAlive</key><true/>' \
 			'  <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>' \
@@ -94,13 +104,14 @@ install-local: build
 			'</plist>' > "$$plist"; \
 		launchctl bootout "gui/$$(id -u)/io.sdd-harness.harnessd" >/dev/null 2>&1 || true; \
 		pkill -f '/bin/harnessd' >/dev/null 2>&1 || true; \
+		pkill -f 'ctx daemon run' >/dev/null 2>&1 || true; \
 		sleep 0.2; \
 		launchctl bootstrap "gui/$$(id -u)" "$$plist" >/dev/null 2>&1 || launchctl load -w "$$plist" >/dev/null 2>&1 || true; \
 	fi
 
 build-linux:
 	mkdir -p .runtime/linux-bin
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) $(GO) build -trimpath -ldflags="-s -w" -o .runtime/linux-bin/ ./cmd/...
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o .runtime/linux-bin/ ./cmd/ctx ./cmd/ctx-serve
 
 reload-cp: build-linux
 	cd deploy/docker && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build control-plane

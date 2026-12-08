@@ -19,6 +19,9 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/tui/inlinehelper"
 )
 
+// Version задается на этапе сборки через -ldflags "-X main.Version=...".
+var Version = "dev"
+
 type CLI struct {
 	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
 	Token string `help:"Bearer-токен аутентификации (по умолчанию CONTROL_PLANE_TOKEN, AGENT_CONTROL_PLANE_TOKEN, активный профиль или локальный .env)"`
@@ -59,6 +62,9 @@ type CLI struct {
 	Audit    AuditCmd    `cmd:"" hidden:"" help:"Диагностика и операторская сверка буфера аудита harnessd"`
 	Chat     ChatCmd     `cmd:"" hidden:"" help:"Запустить интерактивного агента (agy, codex, pigo), подключенного к harnessd, в worktree"`
 	Helper   HelperCmd   `cmd:"" hidden:"" help:"Запустить компактный inline-помощник в терминале (действие по умолчанию для ctx в TTY)"`
+	Daemon   DaemonCmd   `cmd:"" hidden:"" help:"Локальный демон политик SDD (run, status)"`
+	Hook     HookCmd     `cmd:"" hidden:"" help:"Обработчик хуков жизненного цикла agy, codex и pi-go"`
+	Version  VersionCmd  `cmd:"" hidden:"" help:"Показать версию бинарника ctx"`
 
 	in           *os.File
 	out          io.Writer
@@ -359,7 +365,30 @@ func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	return kctx.Run(&cli)
 }
 
+type VersionCmd struct{}
+
+func (c *VersionCmd) Run(cli *CLI) error {
+	fmt.Fprintln(cli.stdout(), Version)
+	return nil
+}
+
 func main() {
+	base := filepath.Base(os.Args[0])
+	switch base {
+	case "harness-hook":
+		os.Exit(runHookArgs(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	case "harnessd":
+		os.Exit(runDaemonDirect())
+	}
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "hook":
+			os.Exit(runHookArgs(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "--version", "-V":
+			fmt.Println(Version)
+			return
+		}
+	}
 	if err := runCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "ошибка: %v\n", err)
 		os.Exit(1)
