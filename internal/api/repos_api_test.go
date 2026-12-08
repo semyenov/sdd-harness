@@ -1,0 +1,116 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/security"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+func TestRepoRegisterListAndArchitectureGraphDrift(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "dev-1",
+		Name:      "Dev One",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("tok-dev"),
+		Active:    true,
+	})
+
+	// Seed approved contract spec for provider riskint/ri-schemas.
+	sp, _, err := repo.UpsertSpecForRepo(ctx, "riskint/ri-schemas", "bki-event", "BKI Event", "", "sha-v2", "contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ApproveSpecForRepo(ctx, "riskint/ri-schemas", "bki-event", "sha-v2", sp.Revision, "dev-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// Register consumer with stale pinned_sha256="sha-v1" (provider has approved_sha256="sha-v2").
+	payload := `{
+		"repo_id": "riskint/ri-adapter",
+		"display_name": "RI Adapter",
+		"default_branch": "develop",
+		"kind": "service",
+		"stack": "jvm",
+		"architecture_sha256": "` + strings.Repeat("a", 64) + `",
+		"dependencies": [
+			{"provider_repo_id": "riskint/ri-schemas", "contract_slug": "bki-event", "pinned_sha256": "sha-v1"}
+		]
+	}`
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/repos/register", bytes.NewBufferString(payload))
+	req.Header.Set("Authorization", "Bearer tok-dev")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/repos/register status=%d", resp.StatusCode)
+	}
+	var regRes struct {
+		DriftedCount int `json:"drifted_count"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&regRes); err != nil {
+		t.Fatal(err)
+	}
+	if regRes.DriftedCount != 1 {
+		t.Fatalf("expected drifted_count=1, got %d", regRes.DriftedCount)
+	}
+
+	// GET /api/v1/repos
+	listReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/repos", nil)
+	listReq.Header.Set("Authorization", "Bearer tok-dev")
+	listResp, err := http.DefaultClient.Do(listReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listResp.Body.Close()
+	if listResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/repos status=%d", listResp.StatusCode)
+	}
+
+	// GET /api/v1/architecture/graph
+	graphReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/architecture/graph", nil)
+	graphReq.Header.Set("Authorization", "Bearer tok-dev")
+	graphResp, err := http.DefaultClient.Do(graphReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer graphResp.Body.Close()
+	if graphResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/architecture/graph status=%d", graphResp.StatusCode)
+	}
+	var graph struct {
+		Nodes        []store.RepositoryRecord `json:"nodes"`
+		Edges        []store.RepoDependency   `json:"edges"`
+		DriftedCount int                      `json:"drifted_count"`
+		Mermaid      string                   `json:"mermaid"`
+	}
+	if err := json.NewDecoder(graphResp.Body).Decode(&graph); err != nil {
+		t.Fatal(err)
+	}
+	if len(graph.Nodes) < 2 || len(graph.Edges) != 1 || !graph.Edges[0].Drifted || graph.DriftedCount != 1 {
+		t.Fatalf("unexpected graph response: %+v", graph)
+	}
+	if !strings.Contains(graph.Mermaid, "flowchart LR") || !strings.Contains(graph.Mermaid, "DRIFT: bki-event") {
+		t.Fatalf("unexpected mermaid output:\n%s", graph.Mermaid)
+	}
+}
