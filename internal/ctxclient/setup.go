@@ -1,0 +1,362 @@
+package ctxclient
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	sddharness "github.com/sdd-harness/sdd-harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
+)
+
+// SetupOptions задает параметры автономной настройки рабочей станции разработчика (ctx setup).
+type SetupOptions struct {
+	HomeDir       string // По умолчанию os.UserHomeDir()
+	GOOS          string // По умолчанию runtime.GOOS
+	CtxBin        string // Путь к бинарнику ctx (по умолчанию ~/.local/bin/ctx или os.Executable())
+	URL           string // Базовый URL ctx-serve
+	Token         string // Персональный токен (сохраняется в credentials.json 0600, не в plist/unit)
+	ProfileName   string // Имя профиля авторизации (по умолчанию "default")
+	SkipDaemonSvc bool   // Не создавать LaunchAgent / systemd unit
+	Force         bool   // Перезаписывать симлинки skills управляемыми файлами
+}
+
+// SetupResult отражает итоги настройки рабочей станции.
+type SetupResult struct {
+	SkillSHA256    string   `json:"skill_sha256"`
+	SkillDirs      []string `json:"skill_dirs"`
+	CodexRulesPath string   `json:"codex_rules_path"`
+	ServicePath    string   `json:"service_path,omitempty"`
+	ProfileSaved   bool     `json:"profile_saved"`
+	ConfigSaved    bool     `json:"config_saved"`
+}
+
+// InstallEmbeddedSkills распаковывает встроенный навык sdd-harness (embed_skills.go)
+// в каталоги навыков agy (~/.gemini/config/skills), codex (~/.codex/skills) и pi-go (~/.pi-go/skills),
+// а также записывает правила авторазрешения ~/.codex/rules/sdd-harness.rules.
+func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string, error) {
+	if strings.TrimSpace(homeDir) == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return "", nil, "", fmt.Errorf("определение HOME: %w", err)
+		}
+		homeDir = h
+	}
+	sub, err := sddharness.EmbeddedSkillFS()
+	if err != nil {
+		return "", nil, "", fmt.Errorf("чтение встроенного навыка: %w", err)
+	}
+	skillSHA, err := sddharness.EmbeddedSkillSHA256()
+	if err != nil {
+		return "", nil, "", fmt.Errorf("вычисление SHA-256 навыка: %w", err)
+	}
+
+	targets := []string{
+		filepath.Join(homeDir, ".gemini", "config", "skills", "sdd-harness"),
+		filepath.Join(homeDir, ".codex", "skills", "sdd-harness"),
+		filepath.Join(homeDir, ".pi-go", "skills", "sdd-harness"),
+	}
+	entries, err := fs.ReadDir(sub, ".")
+	if err != nil {
+		return "", nil, "", err
+	}
+	for _, dst := range targets {
+		if info, lErr := os.Lstat(dst); lErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			if !force {
+				// Сохраняем существующий dev-симлинк, если не передан --force.
+				continue
+			}
+			if err := os.Remove(dst); err != nil {
+				return "", nil, "", fmt.Errorf("удаление симлинка %s: %w", dst, err)
+			}
+		}
+		if err := os.MkdirAll(dst, 0o755); err != nil {
+			return "", nil, "", fmt.Errorf("создание %s: %w", dst, err)
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			raw, err := fs.ReadFile(sub, e.Name())
+			if err != nil {
+				return "", nil, "", err
+			}
+			if err := os.WriteFile(filepath.Join(dst, e.Name()), raw, 0o644); err != nil {
+				return "", nil, "", fmt.Errorf("запись %s: %w", filepath.Join(dst, e.Name()), err)
+			}
+		}
+		_ = os.WriteFile(filepath.Join(dst, ".sdd-skill-sha256"), []byte(skillSHA+"\n"), 0o644)
+	}
+
+	rulesPath := filepath.Join(homeDir, ".codex", "rules", "sdd-harness.rules")
+	if err := os.MkdirAll(filepath.Dir(rulesPath), 0o755); err != nil {
+		return "", nil, "", err
+	}
+	rulesContent := strings.Join([]string{
+		"# Managed by ctx setup: allow non-interactive ctx agent commands without confirmation",
+		`prefix_rule(pattern=["ctx", "agent"], decision="allow")`,
+		`prefix_rule(pattern=["./bin/ctx", "agent"], decision="allow")`,
+		`prefix_rule(pattern=["/usr/local/bin/ctx", "agent"], decision="allow")`,
+		fmt.Sprintf(`prefix_rule(pattern=["%s/.local/bin/ctx", "agent"], decision="allow")`, homeDir),
+		"",
+	}, "\n")
+	if err := os.WriteFile(rulesPath, []byte(rulesContent), 0o644); err != nil {
+		return "", nil, "", fmt.Errorf("запись %s: %w", rulesPath, err)
+	}
+	return skillSHA, targets, rulesPath, nil
+}
+
+// SetupWorkstation настраивает рабочую станцию разработчика: профиль, embedded skills,
+// правила Codex и пользовательский сервис автозапуска `ctx daemon run` (macOS LaunchAgent / Linux systemd).
+func SetupWorkstation(_ context.Context, opts SetupOptions) (*SetupResult, error) {
+	homeDir := strings.TrimSpace(opts.HomeDir)
+	if homeDir == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("определение HOME: %w", err)
+		}
+		homeDir = h
+	}
+	goos := strings.TrimSpace(opts.GOOS)
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	ctxBin := strings.TrimSpace(opts.CtxBin)
+	if ctxBin == "" {
+		candidate := filepath.Join(homeDir, ".local", "bin", "ctx")
+		if _, err := os.Stat(candidate); err == nil {
+			ctxBin = candidate
+		} else if exe, err := os.Executable(); err == nil {
+			ctxBin = exe
+		} else {
+			ctxBin = candidate
+		}
+	}
+
+	res := &SetupResult{}
+	skillSHA, skillDirs, rulesPath, err := InstallEmbeddedSkills(homeDir, opts.Force)
+	if err != nil {
+		return nil, err
+	}
+	res.SkillSHA256 = skillSHA
+	res.SkillDirs = skillDirs
+	res.CodexRulesPath = rulesPath
+
+	if strings.TrimSpace(opts.URL) != "" {
+		cfg, _ := LoadUserConfig()
+		cfg.ControlPlaneURL = strings.TrimSpace(opts.URL)
+		if err := SaveUserConfig(cfg); err == nil {
+			res.ConfigSaved = true
+		}
+	}
+	if strings.TrimSpace(opts.URL) != "" && strings.TrimSpace(opts.Token) != "" {
+		profileName := strings.TrimSpace(opts.ProfileName)
+		if profileName == "" {
+			profileName = "default"
+		}
+		cs, err := LoadCredentials()
+		if err != nil {
+			cs = &CredentialsStore{Profiles: map[string]AuthProfile{}}
+		}
+		if err := cs.SetProfile(AuthProfile{
+			Name:      profileName,
+			URL:       strings.TrimSpace(opts.URL),
+			Token:     strings.TrimSpace(opts.Token),
+			UpdatedAt: time.Now().UTC(),
+		}, true); err != nil {
+			return nil, fmt.Errorf("сохранение профиля авторизации: %w", err)
+		}
+		if err := SaveCredentials(cs); err != nil {
+			return nil, fmt.Errorf("запись credentials.json: %w", err)
+		}
+		res.ProfileSaved = true
+	}
+
+	if !opts.SkipDaemonSvc {
+		svcPath, err := writeDaemonServiceFile(homeDir, goos, ctxBin)
+		if err != nil {
+			return nil, err
+		}
+		res.ServicePath = svcPath
+	}
+
+	return res, nil
+}
+
+func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
+	switch goos {
+	case "darwin":
+		plistPath := filepath.Join(homeDir, "Library", "LaunchAgents", "io.sdd-harness.ctx-daemon.plist")
+		if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
+			return "", err
+		}
+		plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.sdd-harness.ctx-daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>%s</string>
+    <string>daemon</string>
+    <string>run</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>
+  <key>StandardErrorPath</key><string>/tmp/sdd-harnessd.log</string>
+</dict>
+</plist>
+`, ctxBin)
+		if err := os.WriteFile(plistPath, []byte(plist), 0o644); err != nil {
+			return "", fmt.Errorf("запись LaunchAgent %s: %w", plistPath, err)
+		}
+		return plistPath, nil
+
+	case "linux":
+		unitPath := filepath.Join(homeDir, ".config", "systemd", "user", "ctx-daemon.service")
+		if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
+			return "", err
+		}
+		unit := fmt.Sprintf(`[Unit]
+Description=SDD Harness Local Policy Daemon (ctx daemon)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%s daemon run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+`, ctxBin)
+		if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
+			return "", fmt.Errorf("запись systemd unit %s: %w", unitPath, err)
+		}
+		return unitPath, nil
+	default:
+		return "", nil
+	}
+}
+
+// InitRepoOptions задает параметры инициализации переносимых хуков в репозитории (ctx init).
+type InitRepoOptions struct {
+	RepoDir  string
+	WithArch bool
+	Force    bool
+}
+
+// InitRepoResult описывает созданные/обновленные файлы в репозитории.
+type InitRepoResult struct {
+	AgyHooksPath   string `json:"agy_hooks_path"`
+	CodexHooksPath string `json:"codex_hooks_path"`
+	ArchPath       string `json:"arch_path,omitempty"`
+}
+
+// InitRepoHooks записывает переносимые .agents/hooks.json и .codex/hooks.json
+// с командой `ctx hook --agent=<dialect> --event=<event>` без личных путей домашнего каталога.
+func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, error) {
+	dir := strings.TrimSpace(opts.RepoDir)
+	if dir == "" {
+		dir = "."
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	agyPath := filepath.Join(absDir, ".agents", "hooks.json")
+	codexPath := filepath.Join(absDir, ".codex", "hooks.json")
+
+	agyHookEntry := func(event string, timeout int) map[string]any {
+		return map[string]any{
+			"matcher": "*",
+			"hooks": []map[string]any{{
+				"type":    "command",
+				"command": fmt.Sprintf("ctx hook --agent=agy --event=%s", event),
+				"timeout": timeout,
+			}},
+		}
+	}
+	agyDoc := map[string]any{
+		"sdd-harness": map[string]any{
+			"enabled":       true,
+			"SessionStart":  []any{agyHookEntry("session_start", 15)},
+			"PreInvocation": []any{agyHookEntry("before_turn", 15)},
+			"PreToolUse":    []any{agyHookEntry("pre_tool", 15)},
+			"PostToolUse":   []any{agyHookEntry("post_tool", 15)},
+			"Stop":          []any{agyHookEntry("stop", 120)},
+		},
+	}
+
+	codexHookEntry := func(event string, timeout int) map[string]any {
+		return map[string]any{
+			"matcher": "*",
+			"hooks": []map[string]any{{
+				"type":    "command",
+				"command": fmt.Sprintf("ctx hook --agent=codex --event=%s", event),
+				"timeout": timeout,
+			}},
+		}
+	}
+	codexDoc := map[string]any{
+		"hooks": map[string]any{
+			"SessionStart":     []any{codexHookEntry("session_start", 15)},
+			"UserPromptSubmit": []any{codexHookEntry("before_turn", 15)},
+			"PreToolUse":       []any{codexHookEntry("pre_tool", 15)},
+			"PostToolUse":      []any{codexHookEntry("post_tool", 15)},
+			"Stop":             []any{codexHookEntry("stop", 120)},
+		},
+	}
+
+	writeJSON := func(p string, doc any) error {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		raw, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return err
+		}
+		raw = append(raw, '\n')
+		return os.WriteFile(p, raw, 0o644)
+	}
+	if err := writeJSON(agyPath, agyDoc); err != nil {
+		return nil, fmt.Errorf("запись %s: %w", agyPath, err)
+	}
+	if err := writeJSON(codexPath, codexDoc); err != nil {
+		return nil, fmt.Errorf("запись %s: %w", codexPath, err)
+	}
+
+	res := &InitRepoResult{
+		AgyHooksPath:   agyPath,
+		CodexHooksPath: codexPath,
+	}
+	if opts.WithArch {
+		archFull := filepath.Join(absDir, openspec.ArchitectureManifestRelPath)
+		if _, statErr := os.Stat(archFull); opts.Force || os.IsNotExist(statErr) {
+			m, err := openspec.GenerateArchitectureManifest(ctx, absDir)
+			if err != nil {
+				return nil, err
+			}
+			raw, err := openspec.MarshalArchitectureYAML(m)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(filepath.Dir(archFull), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(archFull, raw, 0o644); err != nil {
+				return nil, err
+			}
+			res.ArchPath = archFull
+		}
+	}
+	return res, nil
+}

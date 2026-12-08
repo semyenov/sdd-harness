@@ -19,6 +19,9 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/tui/inlinehelper"
 )
 
+// Version задается на этапе сборки через -ldflags "-X main.Version=...".
+var Version = "dev"
+
 type CLI struct {
 	URL   string `env:"CONTROL_PLANE_URL" help:"Базовый URL control-plane (по умолчанию http://127.0.0.1:8799)"`
 	Token string `help:"Bearer-токен аутентификации (по умолчанию CONTROL_PLANE_TOKEN, AGENT_CONTROL_PLANE_TOKEN, активный профиль или локальный .env)"`
@@ -43,6 +46,9 @@ type CLI struct {
 	Maintainers MaintainersCmd `cmd:"" group:"Утверждение и поиск:" help:"Управление мейнтейнерами возможностей OpenSpec (MAINTAINERS)"`
 	Auth        AuthCmd        `cmd:"" group:"Утверждение и поиск:" help:"Управление профилями авторизации (login, whoami, switch, logout)"`
 	Doctor      DoctorCmd      `cmd:"" group:"Утверждение и поиск:" help:"Диагностика среды: control-plane, токен, harnessd, бинарники, хуки и audit_spool"`
+	Setup       SetupCmd       `cmd:"" group:"Утверждение и поиск:" help:"Настроить рабочую станцию: профиль, встроенные skills, правила Codex и сервис ctx daemon"`
+	Init        InitCmd        `cmd:"" group:"Утверждение и поиск:" help:"Создать переносимые .agents/hooks.json и .codex/hooks.json в текущем репозитории"`
+	Upgrade     UpgradeCmd     `cmd:"" group:"Утверждение и поиск:" help:"Обновить бинарник ctx с fail-closed проверкой SHA-256"`
 	OV          OVCmd          `cmd:"" name:"ov" group:"Утверждение и поиск:" help:"Диагностика и переиндексация OpenViking (status, consistency, reindex)"`
 	OVAdmin     OVAdminCmd     `cmd:"" name:"ov-admin" group:"Утверждение и поиск:" help:"Операторское управление ACL и бэкапами .ovpack OpenViking"`
 
