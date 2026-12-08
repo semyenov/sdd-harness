@@ -12,6 +12,9 @@ import (
 )
 
 func TestWave4MaintainersHandoffAndDraftAnswerCLI(t *testing.T) {
+	t.Setenv("SDD_AGENT_KIND", "")
+	t.Setenv("SDD_SESSION_ID", "")
+
 	taskID := uuid.NewString()
 	handoffID := uuid.NewString()
 	pageID := uuid.NewString()
