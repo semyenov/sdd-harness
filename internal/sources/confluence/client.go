@@ -247,6 +247,11 @@ func Sync(
 
 	summary := &SyncSummary{}
 	var syncedEntries []openviking.DirectoryEntry
+	type pendingPub struct {
+		intentID string
+		res      openviking.BatchResource
+	}
+	var pendingPubs []pendingPub
 	var publishedAny bool
 	for _, p := range pages {
 		md, err := ConvertHTMLToMarkdown(p.HTML)
@@ -328,13 +333,45 @@ func Sync(
 			SourceVersion: fmt.Sprintf("v%d", p.Version),
 		})
 		if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
-			if err := ov.PutResource(ctx, vikingURI, p.Title, sanitized, prov); err != nil {
-				_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+			pendingPubs = append(pendingPubs, pendingPub{
+				intentID: res.Intent.ID,
+				res: openviking.BatchResource{
+					URI:      vikingURI,
+					Title:    p.Title,
+					Markdown: sanitized,
+					Meta:     prov,
+				},
+			})
+		}
+	}
+
+	if ov != nil && len(pendingPubs) > 0 {
+		if batchPub, ok := ov.(openviking.BatchPublisher); ok {
+			items := make([]openviking.BatchResource, 0, len(pendingPubs))
+			for _, pp := range pendingPubs {
+				items = append(items, pp.res)
+			}
+			if err := batchPub.BatchPutResources(ctx, "viking://resources", items); err != nil {
+				for _, pp := range pendingPubs {
+					_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+				}
 				_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
 				return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
 			}
-			_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+			for _, pp := range pendingPubs {
+				_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationConfirmed, "")
+			}
 			publishedAny = true
+		} else {
+			for _, pp := range pendingPubs {
+				if err := ov.PutResource(ctx, pp.res.URI, pp.res.Title, pp.res.Markdown, pp.res.Meta); err != nil {
+					_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+					_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
+					return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
+				}
+				_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationConfirmed, "")
+				publishedAny = true
+			}
 		}
 	}
 

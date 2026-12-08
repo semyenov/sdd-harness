@@ -82,16 +82,16 @@ func TestSlugifyAndPublishDirectoryOverviewsAndSkills(t *testing.T) {
 		t.Fatalf("expected fallback slug 'item', got %q", got)
 	}
 
-	written := make(map[string]string)
+	indexed := make(map[string]string)
 	var skills []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		switch r.URL.Path {
-		case "/api/v1/content/write":
+		case "/api/v1/content/ensure_directory_index":
 			uri, _ := body["uri"].(string)
-			content, _ := body["content"].(string)
-			written[uri] = content
+			fb, _ := body["fallback_abstract"].(string)
+			indexed[uri] = fb
 		case "/api/v1/skills":
 			data, _ := body["data"].(string)
 			skills = append(skills, data)
@@ -112,14 +112,14 @@ func TestSlugifyAndPublishDirectoryOverviewsAndSkills(t *testing.T) {
 		t.Fatalf("PublishDirectoryOverviews: %v", err)
 	}
 	for _, want := range []string{
-		"viking://resources/.abstract.md",
-		"viking://resources/.overview.md",
-		"viking://resources/specs/.abstract.md",
-		"viking://resources/specs/team-context-hub/.overview.md",
-		"viking://resources/team/decisions/.abstract.md",
+		"viking://resources",
+		"viking://resources/specs",
+		"viking://resources/specs/team-context-hub",
+		"viking://resources/team",
+		"viking://resources/team/decisions",
 	} {
-		if _, ok := written[want]; !ok {
-			t.Fatalf("expected overview file %s to be written; got keys %v", want, written)
+		if fb, ok := indexed[want]; !ok || strings.TrimSpace(fb) == "" {
+			t.Fatalf("expected EnsureDirectoryIndex for %s with non-empty fallback_abstract; got %v", want, indexed)
 		}
 	}
 
