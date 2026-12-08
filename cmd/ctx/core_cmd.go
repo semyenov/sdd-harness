@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -178,6 +181,34 @@ func (c *CheckCmd) Run(cli *CLI) error {
 		return err
 	}
 	results, passed := harness.RunChecks(context.Background(), c.Dir, plan)
+	if _, statErr := os.Stat(filepath.Join(c.Dir, openspec.ArchitectureManifestRelPath)); statErr == nil {
+		archStart := time.Now()
+		rep, archErr := openspec.CheckArchitecture(context.Background(), c.Dir)
+		archRes := contracts.CheckResult{
+			Name:       "arch-c3",
+			DurationMS: time.Since(archStart).Milliseconds(),
+		}
+		if archErr != nil {
+			archRes.Passed = false
+			archRes.ExitCode = 1
+			archRes.Output = archErr.Error()
+			passed = false
+		} else if !rep.ManifestValid || rep.C3Status == openspec.C3StatusFailed {
+			archRes.Passed = false
+			archRes.ExitCode = 1
+			var lines []string
+			for _, v := range rep.Violations {
+				lines = append(lines, fmt.Sprintf("[%s] %s", v.Rule, v.Message))
+			}
+			archRes.Output = strings.Join(lines, "\n")
+			passed = false
+		} else {
+			archRes.Passed = true
+			archRes.ExitCode = 0
+			archRes.Output = fmt.Sprintf("status=%s checked_packages=%d sha=%s", rep.C3Status, rep.CheckedPackages, shortHex(rep.ArchitectureSHA256))
+		}
+		results = append(results, archRes)
+	}
 	if !c.NoLog {
 		emitChecksStatusNoteBestEffort(cli, c.Dir, results, passed)
 	}
