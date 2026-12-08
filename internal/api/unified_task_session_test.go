@@ -11,7 +11,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -19,7 +19,7 @@ func TestTasksChangeSlugCreateFilterAndPatch(t *testing.T) {
 	ctx := context.Background()
 	repo := store.NewMemoryStore()
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("tok-dev"), Active: true})
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

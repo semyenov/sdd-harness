@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -64,7 +64,7 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 		t.Fatalf("UpsertMaterial: %v", err)
 	}
 
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatalf("NewScanner: %v", err)
 	}
@@ -461,7 +461,7 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 	}
 	snapshot1 := store.HashBytes([]byte(body1))
 
-	scanner, _ := harness.NewScanner()
+	scanner, _ := security.NewScanner()
 	routerNoSPA, _ := NewRouter(Dependencies{
 		Repo:                 repo,
 		Scanner:              scanner,

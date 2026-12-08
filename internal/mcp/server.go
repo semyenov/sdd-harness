@@ -11,7 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -82,7 +82,7 @@ type proposeNoteOut struct {
 
 // NewHandler создает обработчик Streamable HTTP MCP поверх Repository и опционального OpenViking.
 // Агенты могут читать утвержденный контекст и подавать предложения, но НИКОГДА не публикуют напрямую в общие ресурсы.
-func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *harness.Scanner) http.Handler {
+func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *security.Scanner) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "sdd-harness-control-plane",
 		Version: "0.1.0",

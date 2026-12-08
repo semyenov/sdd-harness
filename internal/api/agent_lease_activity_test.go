@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -22,7 +22,7 @@ func TestAgentLeaseActivityAPIAndFailClosed(t *testing.T) {
 
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Developer 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
 
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-2", Name: "Developer 2", Role: contracts.RoleMember, TokenHash: store.HashToken("dev2-tok"), Active: true})
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
 
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
 	sddmcp "github.com/sdd-harness/sdd-harness/internal/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
@@ -32,7 +32,7 @@ type Dependencies struct {
 	WorkflowReviewerKeys map[string]string // Reviewer ID to base64 Ed25519 public key of the trusted chat client.
 	Repo                 store.Repository
 	OV                   openviking.Publisher
-	Scanner              *harness.Scanner
+	Scanner              *security.Scanner
 	Enqueue              SyncEnqueuer
 	Version              string
 	RecoveryPageSize     int

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	sddmcp "github.com/sdd-harness/sdd-harness/internal/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -56,7 +56,7 @@ func TestMCPProposeNoteFailClosedTitleAndNilScanner(t *testing.T) {
 	}
 
 	// 2. Секрет в Title -> fail-closed отказ, предложение не сохраняется.
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

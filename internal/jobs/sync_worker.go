@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/sources/confluence"
 	gitsource "github.com/sdd-harness/sdd-harness/internal/sources/git"
@@ -61,7 +61,7 @@ type ReconcilePublicationsWorker struct {
 	river.WorkerDefaults[ReconcilePublicationsArgs]
 	Repo    store.Repository
 	OV      openviking.Publisher
-	Scanner *harness.Scanner
+	Scanner *security.Scanner
 }
 
 func (w *ReconcilePublicationsWorker) Work(ctx context.Context, _ *river.Job[ReconcilePublicationsArgs]) error {
@@ -76,7 +76,7 @@ type SyncSourceWorker struct {
 	river.WorkerDefaults[SyncSourceArgs]
 	Repo    store.Repository
 	OV      openviking.Publisher
-	Scanner *harness.Scanner
+	Scanner *security.Scanner
 }
 
 func (w *SyncSourceWorker) Work(ctx context.Context, job *river.Job[SyncSourceArgs]) error {
@@ -122,7 +122,7 @@ func RunSourceSyncByName(
 	ctx context.Context,
 	repo store.Repository,
 	ov openviking.Publisher,
-	scanner *harness.Scanner,
+	scanner *security.Scanner,
 	sourceName string,
 ) error {
 	src, err := repo.GetSourceByName(ctx, sourceName)
@@ -157,7 +157,7 @@ func RunSourceSyncByName(
 }
 
 // NewRiverClient настраивает River поверх PostgreSQL 17 с периодической синхронизацией каждые 2 минуты.
-func NewRiverClient(pool *pgxpool.Pool, repo store.Repository, ov openviking.Publisher, scanner *harness.Scanner, syncInterval time.Duration) (*river.Client[pgx.Tx], error) {
+func NewRiverClient(pool *pgxpool.Pool, repo store.Repository, ov openviking.Publisher, scanner *security.Scanner, syncInterval time.Duration) (*river.Client[pgx.Tx], error) {
 	if syncInterval <= 0 {
 		syncInterval = 2 * time.Minute
 	}

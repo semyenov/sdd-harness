@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -45,7 +45,7 @@ func TestSyncPagesRedactsBlocksAndPreservesSnapshotOnOutage(t *testing.T) {
 	if err := repo.UpsertSource(ctx, store.Source{ID: "source-1", Name: "wiki"}); err != nil {
 		t.Fatal(err)
 	}
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

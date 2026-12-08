@@ -17,7 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -91,12 +91,12 @@ type ListActionPagesOutput struct {
 	}
 }
 
-func validateAndScanAnnotations(scanner *harness.Scanner, raw []store.ReviewAnnotation) ([]store.ReviewAnnotation, int, string) {
+func validateAndScanAnnotations(scanner *security.Scanner, raw []store.ReviewAnnotation) ([]store.ReviewAnnotation, int, string) {
 	norm, status, msg, _ := validateAndScanAnnotationsDetailed(scanner, raw)
 	return norm, status, msg
 }
 
-func validateAndScanAnnotationsDetailed(scanner *harness.Scanner, raw []store.ReviewAnnotation) ([]store.ReviewAnnotation, int, string, bool) {
+func validateAndScanAnnotationsDetailed(scanner *security.Scanner, raw []store.ReviewAnnotation) ([]store.ReviewAnnotation, int, string, bool) {
 	if len(raw) == 0 {
 		return nil, http.StatusOK, "", false
 	}
@@ -157,7 +157,7 @@ func staleActionPageMessage(page store.ActionPage) string {
 	}
 }
 
-func scanTextClean(scanner *harness.Scanner, fields ...string) bool {
+func scanTextClean(scanner *security.Scanner, fields ...string) bool {
 	for _, field := range fields {
 		if field == "" {
 			continue
@@ -565,7 +565,7 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	})
 }
 
-func sanitizeDraftForErrorRender(scanner *harness.Scanner, draft *actionPageDraft) {
+func sanitizeDraftForErrorRender(scanner *security.Scanner, draft *actionPageDraft) {
 	if draft == nil {
 		return
 	}

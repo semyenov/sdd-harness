@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -84,7 +84,7 @@ func TestSyncCommittedSnapshotAndOutage(t *testing.T) {
 	if err := repo.UpsertSource(ctx, store.Source{ID: "src", Name: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestSyncPublisherOutage(t *testing.T) {
 	if err := repo.UpsertSource(ctx, store.Source{ID: "src", Name: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestSyncAutoClosesStaleSpecApprovePages(t *testing.T) {
 	if err := repo.UpsertSource(ctx, store.Source{ID: "src", Name: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

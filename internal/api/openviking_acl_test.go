@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -37,7 +37,7 @@ func TestOpenVikingHeaderAntiSpoofingAndInactiveActorFailClosed(t *testing.T) {
 	ovClient := openviking.NewClient(ovSrv.URL, "ov-secret")
 	defer ovClient.CloseIdleConnections()
 
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}
