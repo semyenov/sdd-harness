@@ -1,13 +1,9 @@
 package api
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"net/http"
-	"strconv"
-	"strings"
-
 	"github.com/go-chi/chi/v5"
+
+	"github.com/sdd-harness/sdd-harness/internal/web"
 )
 
 type staticAsset struct {
@@ -19,6 +15,7 @@ type staticAsset struct {
 }
 
 type uiAssetRegistry struct {
+	registry  *web.AssetRegistry
 	styles    staticAsset
 	htmx      staticAsset
 	uiEnhance staticAsset
@@ -27,12 +24,28 @@ type uiAssetRegistry struct {
 
 var uiAssets = buildUIAssetRegistry()
 
-func buildUIAssetRegistry() uiAssetRegistry {
-	styles := newEmbeddedAsset("styles", "css", "text/css; charset=utf-8", "templates/styles.css")
-	htmx := newEmbeddedAsset("htmx", "js", "application/javascript; charset=utf-8", "templates/htmx.min.js")
-	uiEnhance := newEmbeddedAsset("ui_enhance", "js", "application/javascript; charset=utf-8", "templates/ui_enhance.js")
+func fromWebAsset(a web.Asset) staticAsset {
+	return staticAsset{
+		filename:    a.Filename,
+		path:        a.Path,
+		contentType: a.ContentType,
+		etag:        a.ETag,
+		body:        a.Body,
+	}
+}
 
+func buildUIAssetRegistry() uiAssetRegistry {
+	reg, byBase := web.NewAssetRegistry(
+		templateFS,
+		web.AssetSpec{BaseName: "styles", Ext: "css", ContentType: "text/css; charset=utf-8", EmbedPath: "templates/styles.css"},
+		web.AssetSpec{BaseName: "htmx", Ext: "js", ContentType: "application/javascript; charset=utf-8", EmbedPath: "templates/htmx.min.js"},
+		web.AssetSpec{BaseName: "ui_enhance", Ext: "js", ContentType: "application/javascript; charset=utf-8", EmbedPath: "templates/ui_enhance.js"},
+	)
+	styles := fromWebAsset(byBase["styles"])
+	htmx := fromWebAsset(byBase["htmx"])
+	uiEnhance := fromWebAsset(byBase["ui_enhance"])
 	return uiAssetRegistry{
+		registry:  reg,
 		styles:    styles,
 		htmx:      htmx,
 		uiEnhance: uiEnhance,
@@ -44,71 +57,6 @@ func buildUIAssetRegistry() uiAssetRegistry {
 	}
 }
 
-func newEmbeddedAsset(baseName, ext, contentType, embedPath string) staticAsset {
-	raw, err := templateFS.ReadFile(embedPath)
-	if err != nil {
-		panic("embed asset read " + embedPath + ": " + err.Error())
-	}
-	sum := sha256.Sum256(raw)
-	fullHex := hex.EncodeToString(sum[:])
-	filename := baseName + "." + fullHex[:12] + "." + ext
-	return staticAsset{
-		filename:    filename,
-		path:        "/assets/" + filename,
-		contentType: contentType,
-		etag:        `"` + fullHex + `"`,
-		body:        raw,
-	}
-}
-
 func registerStaticAssetRoutes(r chi.Router) {
-	r.Get("/assets/{file}", handleStaticAsset)
-	r.Head("/assets/{file}", handleStaticAsset)
-}
-
-func handleStaticAsset(w http.ResponseWriter, req *http.Request) {
-	file := chi.URLParam(req, "file")
-	asset, ok := uiAssets.byFile[file]
-	if !ok {
-		http.NotFound(w, req)
-		return
-	}
-
-	w.Header().Set("Content-Type", asset.contentType)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("ETag", asset.etag)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-
-	if ifNoneMatchMatches(strings.Join(req.Header.Values("If-None-Match"), ","), asset.etag) {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-
-	w.Header().Set("Content-Length", strconv.Itoa(len(asset.body)))
-	w.WriteHeader(http.StatusOK)
-	if req.Method == http.MethodHead {
-		return
-	}
-	_, _ = w.Write(asset.body)
-}
-
-func ifNoneMatchMatches(headerVal, etag string) bool {
-	headerVal = strings.TrimSpace(headerVal)
-	if headerVal == "" {
-		return false
-	}
-	if headerVal == "*" {
-		return true
-	}
-	target := strings.TrimPrefix(etag, "W/")
-	for _, part := range strings.Split(headerVal, ",") {
-		cand := strings.TrimSpace(part)
-		if cand == "" {
-			continue
-		}
-		if cand == "*" || cand == etag || strings.TrimPrefix(cand, "W/") == target {
-			return true
-		}
-	}
-	return false
+	uiAssets.registry.RegisterRoutes(r)
 }
