@@ -28,6 +28,7 @@ type archRepoCardView struct {
 	Stack         string
 	ArchSHAShort  string
 	Dependencies  []archRepoDepView
+	UsedBy        []archRepoDepView
 	DriftedCount  int
 }
 
@@ -68,14 +69,28 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		var filteredNodes []store.RepositoryRecord
 		var filteredEdges []store.RepoDependency
 		var cards []archRepoCardView
+		usedByMap := make(map[string][]archRepoDepView)
 		totalEdges := 0
 		driftedEdges := 0
+
+		allDepsByRepo := make(map[string][]store.RepoDependency, len(allRepos))
+		for _, repo := range allRepos {
+			depsList, _ := deps.Repo.ListRepoDependencies(ctx, repo.RepoID)
+			allDepsByRepo[repo.RepoID] = depsList
+			for _, d := range depsList {
+				usedByMap[d.ProviderRepoID] = append(usedByMap[d.ProviderRepoID], archRepoDepView{
+					ProviderRepoID: repo.RepoID,
+					ContractSlug:   d.ContractSlug,
+					Drifted:        d.Drifted,
+				})
+			}
+		}
 
 		for _, repo := range allRepos {
 			if repo.Stack != "" {
 				stackSet[strings.ToLower(repo.Stack)] = true
 			}
-			depsList, _ := deps.Repo.ListRepoDependencies(ctx, repo.RepoID)
+			depsList := allDepsByRepo[repo.RepoID]
 			repoDrifted := 0
 			var depViews []archRepoDepView
 			for _, d := range depsList {
@@ -119,6 +134,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 				Stack:         repo.Stack,
 				ArchSHAShort:  shaShort,
 				Dependencies:  depViews,
+				UsedBy:        usedByMap[repo.RepoID],
 				DriftedCount:  repoDrifted,
 			})
 		}

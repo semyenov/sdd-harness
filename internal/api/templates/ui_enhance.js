@@ -31,7 +31,15 @@
   }
   window.__sddUIEnhanceBound = true;
 
+  function closeNavMore() {
+    const pop = document.getElementById("tg-more-popover");
+    if (pop && typeof pop.hidePopover === "function") {
+      try { pop.hidePopover(); } catch (_) {}
+    }
+  }
+
   function reinitEnhancedUI(ev) {
+    closeNavMore();
     cancelCmdkPending();
     syncThemeButtons();
     initDocTabs();
@@ -263,6 +271,7 @@
       { title: "Агенты", meta: "g a · /agents", href: "/agents", group: "nav" },
       { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals", group: "nav" },
       { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs", group: "nav" },
+      { title: "Архитектура", meta: "g r · /architecture", href: "/architecture", group: "nav" },
       { title: "Лента событий", meta: "g e · /events", href: "/events", group: "nav" },
       { title: "Команда", meta: "g m · /team", href: "/team", group: "nav" },
       { title: "Следующий открытый запрос во входящих", meta: "/inbox", action: "next-inbox", group: "actions" },
@@ -525,6 +534,9 @@
   }
 
   document.addEventListener("click", (ev) => {
+    if (ev.target.closest("#tg-more-popover a")) {
+      closeNavMore();
+    }
     if (ev.target.closest("[data-open-cmdk]")) {
       openCmdk();
       return;
@@ -645,7 +657,7 @@
     const now = Date.now();
     if (pendingG && now - pendingG < 900) {
       pendingG = 0;
-      const map = { i: "/inbox", t: "/tasks", a: "/agents", p: "/proposals", s: "/specs", e: "/events", m: "/team" };
+      const map = { i: "/inbox", t: "/tasks", a: "/agents", p: "/proposals", s: "/specs", r: "/architecture", e: "/events", m: "/team" };
       const dest = map[ev.key.toLowerCase()];
       if (dest) {
         ev.preventDefault();
@@ -655,6 +667,7 @@
     }
 
     if (ev.key === "Escape") {
+      closeNavMore();
       clearListFocus();
     } else if (ev.key === "g") {
       pendingG = now;
@@ -734,7 +747,7 @@
     if (!htmlText || typeof DOMParser === "undefined") return;
     try {
       const doc = new DOMParser().parseFromString(htmlText, "text/html");
-      ["tg-nav-inbox", "tg-nav-proposals", "tg-nav-agents"].forEach((id) => {
+      ["tg-nav-inbox", "tg-nav-proposals", "tg-nav-agents", "tg-nav-more-btn"].forEach((id) => {
         const nextEl = doc.getElementById(id);
         const curEl = document.getElementById(id);
         if (!nextEl || !curEl) return;

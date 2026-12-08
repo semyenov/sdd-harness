@@ -76,19 +76,17 @@
               <div class="tg-card-eyebrow">
                 <div class="tg-card-eyebrow-left">
                   {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
-                  <span class="tg-pill tg-pill-accent">{{.TypeLabel}}</span>
-                  {{if .TaskLabel}}<span><strong>{{.TaskLabel}}</strong></span>{{end}}
-                  {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
+                  <span class="tg-muted-meta">{{.TypeLabel}}</span>
+                  {{if .TaskLabel}}<span class="tg-sep">·</span><span><strong>{{.TaskLabel}}</strong></span>{{end}}
+                  {{if .RefLabel}}<span class="tg-muted-meta">{{.RefLabel}}</span>{{end}}
                   {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                 </div>
                 <div class="tg-card-eyebrow-right">
-                  {{if .StatusLabel}}
+                  {{if and .StatusLabel (or .IsL3 (ne .StatusLabel "Открыт"))}}
                   <span class="tg-status-inline {{if .IsL3}}danger{{else}}warn{{end}}">
                     <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
                     {{.StatusLabel}}
                   </span>
-                  {{else}}
-                  <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else if .StaleVersion}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
                   {{end}}
                   {{if .WaitingDuration}}
                   <span class="tg-card-time tg-waiting-time" title="{{.UpdatedAt}}">Ждет {{.WaitingDuration}}</span>
@@ -120,7 +118,7 @@
                   {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
                 </div>
                 <div class="tg-card-footer-right">
-                  <span>{{.AudienceLabel}}</span>
+                  {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
                   {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
                   <a class="tg-btn tg-btn-sm" href="{{.URLPath}}">{{if .ActionLabel}}{{.ActionLabel}}{{else}}Открыть{{end}} &rarr;</a>
                 </div>

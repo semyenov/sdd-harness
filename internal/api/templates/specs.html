@@ -11,11 +11,8 @@
   {{topNavShell "specs" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="tg-page-head">
-      <div class="tg-kicker">
-        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Спецификации</span>
-      </div>
-      <h1 class="tg-title">Спецификации OpenSpec</h1>
-      <p class="tg-subtitle">Актуальные спецификации возможностей, зарегистрированные в control-plane.</p>
+      <h1 class="tg-title">Спецификации</h1>
+      <p class="tg-subtitle">Актуальные спецификации проекта.</p>
     </header>
 
     <div id="specs-region">
@@ -55,8 +52,7 @@
                   <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else if eq .Status "draft"}}tg-dot-warn{{end}}" aria-hidden="true"></span>
                   {{.StatusLabel}}
                 </span>
-                <span>rev {{.Revision}}</span>
-                {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
+                <span class="tg-muted-meta">rev {{.Revision}}</span>
               </div>
               <div class="tg-card-eyebrow-right">
                 <span class="tg-card-time">{{.UpdatedAt}}</span>
@@ -86,10 +82,11 @@
       </div>
     </div>
 
-    <section class="tg-section tg-mt-24">
-      <h2 class="tg-section-title">Мейнтейнеры возможностей (MAINTAINERS)</h2>
+    <details class="tg-ann-box tg-maint-details">
+      <summary>Ответственные за разделы ({{len .CapabilityRows}})</summary>
+      <div class="tg-mt-10">
       {{if not .CapabilityRows}}
-      <div class="tg-banner neutral">Мейнтейнеры еще не назначены. Вопросы и черновики ответов направляются исполнителю задачи или администратору.</div>
+      <div class="tg-banner neutral">Ответственные еще не назначены. Вопросы и черновики ответов направляются исполнителю задачи или администратору.</div>
       {{else}}
       <div class="tg-maint-table">
         {{range $row := .CapabilityRows}}
@@ -154,7 +151,8 @@
         </div>
       </form>
       {{end}}
-    </section>
+      </div>
+    </details>
   </main>
   {{uiFooter}}
 </body>

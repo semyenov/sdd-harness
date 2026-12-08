@@ -193,14 +193,27 @@ func hubTopNavHTML(active string, shell navShellView) string {
 		}
 		return ab.String()
 	}
+	moreActive := active == "proposals" || active == "architecture" || active == "events" || active == "team"
+	moreBtnAttr := ` id="tg-nav-more-btn" class="tg-nav-more-btn`
+	if moreActive {
+		moreBtnAttr += ` active`
+	}
+	moreBtnAttr += `" popovertarget="tg-more-popover" aria-label="Дополнительные разделы"`
+	if shell.ProposalsCount > 0 {
+		moreBtnAttr += ` data-count="` + strconv.Itoa(shell.ProposalsCount) + `"`
+	}
 	b.WriteString(`<a id="tg-nav-inbox" href="/inbox"` + linkAttr("inbox", shell.InboxCount) + `>Входящие</a>`)
 	b.WriteString(`<a href="/tasks"` + linkAttr("tasks", 0) + `>Задачи</a>`)
-	b.WriteString(`<a id="tg-nav-agents" href="/agents"` + agentsAttr() + `>Агенты</a>`)
-	b.WriteString(`<a id="tg-nav-proposals" href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
 	b.WriteString(`<a href="/specs"` + linkAttr("specs", 0) + `>Спецификации</a>`)
+	b.WriteString(`<a id="tg-nav-agents" href="/agents"` + agentsAttr() + `>Агенты</a>`)
+	b.WriteString(`</span>`)
+	b.WriteString(`<button type="button"` + moreBtnAttr + `>Еще</button>`)
+	b.WriteString(`<div id="tg-more-popover" popover class="tg-popover tg-nav-more-menu" hx-boost="true">`)
+	b.WriteString(`<a id="tg-nav-proposals" href="/proposals"` + linkAttr("proposals", shell.ProposalsCount) + `>Предложения</a>`)
+	b.WriteString(`<a href="/architecture"` + linkAttr("architecture", 0) + `>Архитектура</a>`)
 	b.WriteString(`<a href="/events"` + linkAttr("events", 0) + `>События</a>`)
 	b.WriteString(`<a href="/team"` + linkAttr("team", 0) + `>Команда</a>`)
-	b.WriteString(`</span></div>`)
+	b.WriteString(`</div></div>`)
 	b.WriteString(`<div class="tg-topnav-right">`)
 	b.WriteString(`<button type="button" class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>`)
 	escapedActorLabel := stdhtml.EscapeString(actorLabel)
@@ -807,6 +820,7 @@ type specDetailPageView struct {
 	Slug             string
 	Title            string
 	Status           string
+	StatusLabel      string
 	Revision         int64
 	CurrentSHA256    string
 	ShortSHA         string
