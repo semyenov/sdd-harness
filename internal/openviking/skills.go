@@ -10,30 +10,6 @@ import (
 
 const skillsRootURI = "viking://agent/skills"
 
-// SkillSummary представляет компактную метаинформацию о скилле в OpenViking.
-type SkillSummary struct {
-	Name        string  `json:"name"`
-	URI         string  `json:"uri,omitempty"`
-	Description string  `json:"description,omitempty"`
-	Score       float64 `json:"score,omitempty"`
-}
-
-// SkillValidation отражает результат валидации документа SKILL.md на сервере OpenViking.
-type SkillValidation struct {
-	Valid  bool     `json:"valid"`
-	Errors []string `json:"errors,omitempty"`
-}
-
-// SkillManager предоставляет полный жизненный цикл скиллов под viking://agent/skills.
-type SkillManager interface {
-	ListSkills(ctx context.Context) ([]SkillSummary, error)
-	FindSkills(ctx context.Context, query string, limit int) ([]SkillSummary, error)
-	GetSkill(ctx context.Context, name string) (map[string]any, error)
-	ValidateSkill(ctx context.Context, markdown string) (*SkillValidation, error)
-	UpdateSkill(ctx context.Context, name, markdown string) error
-	DeleteSkill(ctx context.Context, name string) error
-}
-
 // ValidateSkillName проверяет безопасное имя скилла (1..64 символов, [a-zA-Z0-9._-], без "..").
 func ValidateSkillName(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
@@ -54,24 +30,12 @@ func (c *Client) ListSkills(ctx context.Context) ([]SkillSummary, error) {
 	if c.baseURL == "" || c.sdk == nil {
 		return nil, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking list_skills: %w (circuit open)", ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).ListSkills(opCtx, &ovsdk.ListSkillsOptions{
-		TargetURI: skillsRootURI,
+	raw, err := doSDKCall(c, ctx, "list_skills", skillsRootURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.ListSkills(opCtx, &ovsdk.ListSkillsOptions{TargetURI: skillsRootURI})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("list_skills", skillsRootURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	return parseSkillSummaries(raw), nil
 }
 
@@ -80,28 +44,15 @@ func (c *Client) FindSkills(ctx context.Context, query string, limit int) ([]Ski
 	if c.baseURL == "" || c.sdk == nil || strings.TrimSpace(query) == "" {
 		return nil, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking find_skills: %w (circuit open)", ErrUnavailable)
-	}
 	if limit <= 0 || limit > 25 {
 		limit = 10
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).FindSkills(opCtx, strings.TrimSpace(query), &ovsdk.FindSkillsOptions{
-		Limit:     limit,
-		TargetURI: skillsRootURI,
+	raw, err := doSDKCall(c, ctx, "find_skills", skillsRootURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.FindSkills(opCtx, strings.TrimSpace(query), &ovsdk.FindSkillsOptions{Limit: limit, TargetURI: skillsRootURI})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("find_skills", skillsRootURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	return parseSkillSummaries(raw), nil
 }
 
@@ -114,24 +65,12 @@ func (c *Client) GetSkill(ctx context.Context, name string) (map[string]any, err
 	if c.baseURL == "" || c.sdk == nil {
 		return map[string]any{"name": clean}, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking get_skill %s: %w (circuit open)", clean, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).GetSkill(opCtx, clean, &ovsdk.GetSkillOptions{
-		TargetURI: skillsRootURI,
+	raw, err := doSDKCall(c, ctx, "get_skill", skillsRootURI+"/"+clean, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.GetSkill(opCtx, clean, &ovsdk.GetSkillOptions{TargetURI: skillsRootURI})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("get_skill", skillsRootURI+"/"+clean, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	if raw == nil {
 		return map[string]any{}, nil
 	}
@@ -143,24 +82,12 @@ func (c *Client) ValidateSkill(ctx context.Context, markdown string) (*SkillVali
 	if c.baseURL == "" || c.sdk == nil {
 		return &SkillValidation{Valid: strings.TrimSpace(markdown) != ""}, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking validate_skill: %w (circuit open)", ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).ValidateSkill(opCtx, markdown, &ovsdk.ValidateSkillOptions{
-		TargetURI: skillsRootURI,
+	raw, err := doSDKCall(c, ctx, "validate_skill", skillsRootURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.ValidateSkill(opCtx, markdown, &ovsdk.ValidateSkillOptions{TargetURI: skillsRootURI})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("validate_skill", skillsRootURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	res := &SkillValidation{Valid: true}
 	if v, ok := extractHealthBool(raw, "valid", "ok", "is_valid"); ok {
 		res.Valid = v
@@ -187,30 +114,10 @@ func (c *Client) UpdateSkill(ctx context.Context, name, markdown string) error {
 	if c.baseURL == "" || c.sdk == nil {
 		return nil
 	}
-	if !c.breaker.allow() {
-		return fmt.Errorf("openviking update_skill %s: %w (circuit open)", clean, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	sdk := c.sdkFor(opCtx)
-	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-		_, callErr := sdk.UpdateSkill(opCtx, clean, markdown, &ovsdk.UpdateSkillOptions{
-			Wait:      false,
-			TargetURI: skillsRootURI,
-		})
-		return callErr
+	_, err = doSDKWriteRetry(c, ctx, "update_skill", skillsRootURI+"/"+clean, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.UpdateSkill(opCtx, clean, markdown, &ovsdk.UpdateSkillOptions{Wait: false, TargetURI: skillsRootURI})
 	})
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return wrapSanitizedError("update_skill", skillsRootURI+"/"+clean, err)
-	}
-	c.breaker.recordSuccess()
-	return nil
+	return err
 }
 
 // DeleteSkill удаляет скилл из viking://agent/skills (404 трактуется идемпотентно как nil).
@@ -222,32 +129,14 @@ func (c *Client) DeleteSkill(ctx context.Context, name string) error {
 	if c.baseURL == "" || c.sdk == nil {
 		return nil
 	}
-	if !c.breaker.allow() {
-		return fmt.Errorf("openviking delete_skill %s: %w (circuit open)", clean, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	sdk := c.sdkFor(opCtx)
-	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-		_, callErr := sdk.DeleteSkill(opCtx, clean, &ovsdk.DeleteSkillOptions{
-			TargetURI: skillsRootURI,
-		})
+	_, err = doSDKWriteRetry(c, ctx, "delete_skill", skillsRootURI+"/"+clean, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		res, callErr := sdk.DeleteSkill(opCtx, clean, &ovsdk.DeleteSkillOptions{TargetURI: skillsRootURI})
 		if isNotFoundErr(callErr) {
-			return nil
+			return nil, nil
 		}
-		return callErr
+		return res, callErr
 	})
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return wrapSanitizedError("delete_skill", skillsRootURI+"/"+clean, err)
-	}
-	c.breaker.recordSuccess()
-	return nil
+	return err
 }
 
 func parseSkillSummaries(raw map[string]any) []SkillSummary {

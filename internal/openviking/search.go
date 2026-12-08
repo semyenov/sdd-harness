@@ -8,67 +8,6 @@ import (
 	ovsdk "github.com/volcengine/OpenViking/sdk/go"
 )
 
-// FindOptions задает параметры прицельного семантического поиска OpenViking.
-type FindOptions struct {
-	TargetURIs     []string `json:"target_uris,omitempty"`
-	Limit          int      `json:"limit,omitempty"`
-	ScoreThreshold float64  `json:"score_threshold,omitempty"`
-	Tags           []string `json:"tags,omitempty"`
-	Level          []int    `json:"level,omitempty"`
-}
-
-// ScopedSearcher расширяет Searcher поддержкой серверных фильтров TargetURIs, ScoreThreshold, Tags и Level.
-type ScopedSearcher interface {
-	FindScoped(ctx context.Context, query string, opts FindOptions) ([]SemanticHit, error)
-}
-
-// ListOptions задает параметры пагинированного листинга каталога OpenViking.
-type ListOptions struct {
-	Offset    int      `json:"offset,omitempty"`
-	Limit     int      `json:"limit,omitempty"`
-	NodeLimit int      `json:"node_limit,omitempty"`
-	Recursive bool     `json:"recursive,omitempty"`
-	Tags      []string `json:"tags,omitempty"`
-}
-
-// TreeOptions задает параметры пагинированного обхода дерева OpenViking.
-type TreeOptions struct {
-	Offset          int      `json:"offset,omitempty"`
-	Limit           int      `json:"limit,omitempty"`
-	NodeLimit       int      `json:"node_limit,omitempty"`
-	LevelLimit      *int     `json:"level_limit,omitempty"`
-	DirectoriesOnly bool     `json:"directories_only,omitempty"`
-	Tags            []string `json:"tags,omitempty"`
-}
-
-// TreePage представляет страницу результатов LsPage или TreePage с признаком наличия продолжения.
-type TreePage struct {
-	Entries []TreeEntry `json:"entries"`
-	HasMore bool        `json:"has_more"`
-}
-
-// GrepOptions задает параметры мульти-корневого поиска GrepMulti.
-type GrepOptions struct {
-	CaseInsensitive bool     `json:"case_insensitive,omitempty"`
-	NodeLimit       *int     `json:"node_limit,omitempty"`
-	LevelLimit      *int     `json:"level_limit,omitempty"`
-	Tags            []string `json:"tags,omitempty"`
-}
-
-// GlobOptions задает параметры мульти-корневого поиска GlobMulti.
-type GlobOptions struct {
-	NodeLimit *int     `json:"node_limit,omitempty"`
-	Tags      []string `json:"tags,omitempty"`
-}
-
-// PagedBrowser предоставляет пагинированный просмотр и мульти-корневой поиск под viking://resources.
-type PagedBrowser interface {
-	LsPage(ctx context.Context, vikingURI string, opts ListOptions) (*TreePage, error)
-	TreePage(ctx context.Context, vikingURI string, opts TreeOptions) (*TreePage, error)
-	GrepMulti(ctx context.Context, uris []string, pattern string, opts GrepOptions) ([]GrepMatch, error)
-	GlobMulti(ctx context.Context, uris []string, pattern string, opts GlobOptions) ([]string, error)
-}
-
 // FindScoped выполняет семантический векторный поиск под viking://resources с серверными фильтрами.
 func (c *Client) FindScoped(ctx context.Context, query string, opts FindOptions) ([]SemanticHit, error) {
 	if strings.TrimSpace(query) == "" {
@@ -93,15 +32,10 @@ func (c *Client) FindScoped(ctx context.Context, query string, opts FindOptions)
 	if c.baseURL == "" || c.sdk == nil {
 		return nil, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking find: %w (circuit open)", ErrUnavailable)
-	}
 	limit := opts.Limit
 	if limit <= 0 || limit > 25 {
 		limit = 10
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
 
 	includeProvenance := false
 	readContent := false
@@ -118,8 +52,7 @@ func (c *Client) FindScoped(ctx context.Context, query string, opts FindOptions)
 	if len(opts.Tags) > 0 {
 		var cleanTags []string
 		for _, t := range opts.Tags {
-			t = strings.TrimSpace(t)
-			if isSafeFilterTag(t) {
+			if t = strings.TrimSpace(t); isSafeFilterTag(t) {
 				cleanTags = append(cleanTags, t)
 			}
 		}
@@ -139,18 +72,11 @@ func (c *Client) FindScoped(ctx context.Context, query string, opts FindOptions)
 		}
 	}
 
-	res, err := c.sdkFor(opCtx).Find(opCtx, strings.TrimSpace(query), sdkOpts)
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("find", resourceURIPrefix, err)
-	}
-	c.breaker.recordSuccess()
-	if res == nil {
-		return nil, nil
+	res, err := doSDKCall(c, ctx, "find", resourceURIPrefix, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (*ovsdk.FindResult, error) {
+		return sdk.Find(opCtx, strings.TrimSpace(query), sdkOpts)
+	})
+	if err != nil || res == nil {
+		return nil, err
 	}
 	hits := make([]SemanticHit, 0, len(res.Resources))
 	for _, r := range res.Resources {
@@ -174,35 +100,22 @@ func (c *Client) LsPage(ctx context.Context, vikingURI string, opts ListOptions)
 	if c.baseURL == "" || c.sdk == nil {
 		return &TreePage{}, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking ls_page %s: %w (circuit open)", cleanURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	page, err := c.sdkFor(opCtx).ListPage(opCtx, cleanURI, &ovsdk.ListOptions{
-		Offset:    opts.Offset,
-		Limit:     opts.Limit,
-		NodeLimit: opts.NodeLimit,
-		Recursive: opts.Recursive,
-		Tags:      opts.Tags,
+	page, err := doSDKCall(c, ctx, "ls_page", cleanURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (*ovsdk.ListPage, error) {
+		return sdk.ListPage(opCtx, cleanURI, &ovsdk.ListOptions{
+			Offset:    opts.Offset,
+			Limit:     opts.Limit,
+			NodeLimit: opts.NodeLimit,
+			Recursive: opts.Recursive,
+			Tags:      opts.Tags,
+		})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("ls_page", cleanURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	if page == nil {
 		return &TreePage{}, nil
 	}
-	return &TreePage{
-		Entries: decodeTreeEntries(page.Result),
-		HasMore: page.HasMore,
-	}, nil
+	return &TreePage{Entries: decodeTreeEntries(page.Result), HasMore: page.HasMore}, nil
 }
 
 // TreePage возвращает пагинированное дерево записей под viking://resources.
@@ -214,29 +127,19 @@ func (c *Client) TreePage(ctx context.Context, vikingURI string, opts TreeOption
 	if c.baseURL == "" || c.sdk == nil {
 		return &TreePage{}, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking tree_page %s: %w (circuit open)", cleanURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	page, err := c.sdkFor(opCtx).TreePage(opCtx, cleanURI, &ovsdk.TreeOptions{
-		Offset:          opts.Offset,
-		Limit:           opts.Limit,
-		NodeLimit:       opts.NodeLimit,
-		LevelLimit:      opts.LevelLimit,
-		DirectoriesOnly: opts.DirectoriesOnly,
-		Tags:            opts.Tags,
+	page, err := doSDKCall(c, ctx, "tree_page", cleanURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (*ovsdk.TreePage, error) {
+		return sdk.TreePage(opCtx, cleanURI, &ovsdk.TreeOptions{
+			Offset:          opts.Offset,
+			Limit:           opts.Limit,
+			NodeLimit:       opts.NodeLimit,
+			LevelLimit:      opts.LevelLimit,
+			DirectoriesOnly: opts.DirectoriesOnly,
+			Tags:            opts.Tags,
+		})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("tree_page", cleanURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	if page == nil {
 		return &TreePage{}, nil
 	}
@@ -244,10 +147,7 @@ func (c *Client) TreePage(ctx context.Context, vikingURI string, opts TreeOption
 	for _, m := range page.Result {
 		entries = append(entries, mapToTreeEntry(m))
 	}
-	return &TreePage{
-		Entries: entries,
-		HasMore: page.HasMore,
-	}, nil
+	return &TreePage{Entries: entries, HasMore: page.HasMore}, nil
 }
 
 // GrepMulti выполняет полнотекстовый поиск по нескольким поддеревьям viking://resources.
@@ -259,27 +159,17 @@ func (c *Client) GrepMulti(ctx context.Context, uris []string, pattern string, o
 	if c.baseURL == "" || c.sdk == nil {
 		return nil, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking grep_multi: %w (circuit open)", ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).GrepMulti(opCtx, cleanURIs, pattern, &ovsdk.GrepOptions{
-		CaseInsensitive: opts.CaseInsensitive,
-		NodeLimit:       opts.NodeLimit,
-		LevelLimit:      opts.LevelLimit,
-		Tags:            opts.Tags,
+	raw, err := doSDKCall(c, ctx, "grep_multi", cleanURIs[0], c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.GrepMulti(opCtx, cleanURIs, pattern, &ovsdk.GrepOptions{
+			CaseInsensitive: opts.CaseInsensitive,
+			NodeLimit:       opts.NodeLimit,
+			LevelLimit:      opts.LevelLimit,
+			Tags:            opts.Tags,
+		})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("grep_multi", cleanURIs[0], err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	return decodeGrepMatches(raw), nil
 }
 
@@ -292,25 +182,15 @@ func (c *Client) GlobMulti(ctx context.Context, uris []string, pattern string, o
 	if c.baseURL == "" || c.sdk == nil {
 		return nil, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking glob_multi: %w (circuit open)", ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).GlobMulti(opCtx, pattern, cleanURIs, &ovsdk.GlobOptions{
-		NodeLimit: opts.NodeLimit,
-		Tags:      opts.Tags,
+	raw, err := doSDKCall(c, ctx, "glob_multi", cleanURIs[0], c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.GlobMulti(opCtx, pattern, cleanURIs, &ovsdk.GlobOptions{
+			NodeLimit: opts.NodeLimit,
+			Tags:      opts.Tags,
+		})
 	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("glob_multi", cleanURIs[0], err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	return decodeGlobMatches(raw), nil
 }
 

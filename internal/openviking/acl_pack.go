@@ -10,20 +10,6 @@ import (
 	ovsdk "github.com/volcengine/OpenViking/sdk/go"
 )
 
-// ACLAdmin управляет пользователями и правами ACL на поддеревья viking://resources в OpenViking.
-type ACLAdmin interface {
-	SyncActor(ctx context.Context, account, actorID, ovRole string, active bool) error
-	GetACL(ctx context.Context, vikingURI string) (map[string]any, error)
-	GrantACL(ctx context.Context, vikingURI, principal, level string) error
-	RevokeACL(ctx context.Context, vikingURI, principal string) error
-}
-
-// PackManager управляет созданием и восстановлением снапшотов .ovpack в OpenViking.
-type PackManager interface {
-	BackupOVPack(ctx context.Context, destPath string, includeVectors bool) (string, error)
-	RestoreOVPack(ctx context.Context, srcPath, onConflict, vectorMode string) (string, error)
-}
-
 // ValidateOVPackFilename проверяет безопасное базовое имя файла *.ovpack без path traversal и слешей.
 func ValidateOVPackFilename(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
@@ -70,35 +56,21 @@ func (c *Client) SyncActor(ctx context.Context, account, actorID, ovRole string,
 	if c.baseURL == "" || c.sdk == nil {
 		return nil
 	}
-	if !c.breaker.allow() {
-		return fmt.Errorf("openviking sync_actor %s: %w (circuit open)", cleanActor, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	sdk := c.sdkFor(opCtx)
-	var err error
-	if active {
-		_, err = sdk.AdminRegisterUser(opCtx, cleanAccount, cleanActor, role)
-		if isAlreadyExistsErr(err) {
-			_, err = sdk.AdminSetRole(opCtx, cleanAccount, cleanActor, role)
+	_, err := doSDKCall(c, ctx, "sync_actor", cleanActor, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		if active {
+			res, err := sdk.AdminRegisterUser(opCtx, cleanAccount, cleanActor, role)
+			if isAlreadyExistsErr(err) {
+				return sdk.AdminSetRole(opCtx, cleanAccount, cleanActor, role)
+			}
+			return res, err
 		}
-	} else {
-		_, err = sdk.AdminRemoveUser(opCtx, cleanAccount, cleanActor)
+		res, err := sdk.AdminRemoveUser(opCtx, cleanAccount, cleanActor)
 		if isNotFoundErr(err) {
-			err = nil
+			return nil, nil
 		}
-	}
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return wrapSanitizedError("sync_actor", cleanActor, err)
-	}
-	c.breaker.recordSuccess()
-	return nil
+		return res, err
+	})
+	return err
 }
 
 // GetACL возвращает права доступа для URI строго под viking://resources.
@@ -110,22 +82,12 @@ func (c *Client) GetACL(ctx context.Context, vikingURI string) (map[string]any, 
 	if c.baseURL == "" || c.sdk == nil {
 		return map[string]any{"uri": cleanURI}, nil
 	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking get_acl %s: %w (circuit open)", cleanURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).ACL(opCtx, cleanURI)
+	raw, err := doSDKCall(c, ctx, "get_acl", cleanURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.ACL(opCtx, cleanURI)
+	})
 	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("get_acl", cleanURI, err)
+		return nil, err
 	}
-	c.breaker.recordSuccess()
 	if raw == nil {
 		return map[string]any{}, nil
 	}
@@ -149,23 +111,10 @@ func (c *Client) GrantACL(ctx context.Context, vikingURI, principal, level strin
 	if c.baseURL == "" || c.sdk == nil {
 		return nil
 	}
-	if !c.breaker.allow() {
-		return fmt.Errorf("openviking grant_acl %s: %w (circuit open)", cleanURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	_, err = c.sdkFor(opCtx).GrantACL(opCtx, cleanURI, cleanPrincipal, cleanLevel)
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return wrapSanitizedError("grant_acl", cleanURI, err)
-	}
-	c.breaker.recordSuccess()
-	return nil
+	_, err = doSDKCall(c, ctx, "grant_acl", cleanURI, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.GrantACL(opCtx, cleanURI, cleanPrincipal, cleanLevel)
+	})
+	return err
 }
 
 // RevokeACL отзывает права доступа principal с URI строго под viking://resources.
@@ -181,27 +130,14 @@ func (c *Client) RevokeACL(ctx context.Context, vikingURI, principal string) err
 	if c.baseURL == "" || c.sdk == nil {
 		return nil
 	}
-	if !c.breaker.allow() {
-		return fmt.Errorf("openviking revoke_acl %s: %w (circuit open)", cleanURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	_, err = c.sdkFor(opCtx).RevokeACL(opCtx, cleanURI, cleanPrincipal)
-	if isNotFoundErr(err) {
-		c.breaker.recordSuccess()
-		return nil
-	}
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
+	_, err = doSDKCall(c, ctx, "revoke_acl", cleanURI, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		res, callErr := sdk.RevokeACL(opCtx, cleanURI, cleanPrincipal)
+		if isNotFoundErr(callErr) {
+			return nil, nil
 		}
-		return wrapSanitizedError("revoke_acl", cleanURI, err)
-	}
-	c.breaker.recordSuccess()
-	return nil
+		return res, callErr
+	})
+	return err
 }
 
 // BackupOVPack создает снапшот OpenViking в указанный путь .ovpack.
@@ -212,25 +148,9 @@ func (c *Client) BackupOVPack(ctx context.Context, destPath string, includeVecto
 	if c.baseURL == "" || c.sdk == nil {
 		return destPath, nil
 	}
-	if !c.breaker.allow() {
-		return "", fmt.Errorf("openviking backup_ovpack: %w (circuit open)", ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, max(c.writeTimeout, c.waitTimeout))
-	defer cancel()
-
-	outPath, err := c.sdkFor(opCtx).BackupOVPack(opCtx, destPath, &ovsdk.PackOptions{
-		IncludeVectors: includeVectors,
+	return doSDKCall(c, ctx, "backup_ovpack", destPath, max(c.writeTimeout, c.waitTimeout), func(opCtx context.Context, sdk *ovsdk.Client) (string, error) {
+		return sdk.BackupOVPack(opCtx, destPath, &ovsdk.PackOptions{IncludeVectors: includeVectors})
 	})
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return "", wrapSanitizedError("backup_ovpack", destPath, err)
-	}
-	c.breaker.recordSuccess()
-	return outPath, nil
 }
 
 // RestoreOVPack восстанавливает снапшот OpenViking из указанного файла .ovpack.
@@ -241,26 +161,12 @@ func (c *Client) RestoreOVPack(ctx context.Context, srcPath, onConflict, vectorM
 	if c.baseURL == "" || c.sdk == nil {
 		return srcPath, nil
 	}
-	if !c.breaker.allow() {
-		return "", fmt.Errorf("openviking restore_ovpack: %w (circuit open)", ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, max(c.writeTimeout, c.waitTimeout))
-	defer cancel()
-
-	res, err := c.sdkFor(opCtx).RestoreOVPack(opCtx, srcPath, &ovsdk.ImportPackOptions{
-		OnConflict: strings.TrimSpace(onConflict),
-		VectorMode: strings.TrimSpace(vectorMode),
+	return doSDKCall(c, ctx, "restore_ovpack", srcPath, max(c.writeTimeout, c.waitTimeout), func(opCtx context.Context, sdk *ovsdk.Client) (string, error) {
+		return sdk.RestoreOVPack(opCtx, srcPath, &ovsdk.ImportPackOptions{
+			OnConflict: strings.TrimSpace(onConflict),
+			VectorMode: strings.TrimSpace(vectorMode),
+		})
 	})
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return "", wrapSanitizedError("restore_ovpack", srcPath, err)
-	}
-	c.breaker.recordSuccess()
-	return res, nil
 }
 
 func isAlreadyExistsErr(err error) bool {

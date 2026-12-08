@@ -6,12 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -213,37 +211,17 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 	if c.baseURL == "" {
 		return nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return wrapSanitizedError("put", vikingURI, c.initErr)
-	}
-	content := markdown
-	if title != "" && !strings.HasPrefix(strings.TrimSpace(markdown), "#") {
-		content = "# " + title + "\n\n" + markdown
-	}
-	var tags []string
-	for k, v := range meta {
-		if s, ok := v.(string); ok && isSafeTagToken(k) && isSafeTagToken(s) {
-			tags = append(tags, k+"="+s)
-		}
-	}
-	sort.Strings(tags)
-
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	sdk := c.sdkFor(opCtx)
-	err := doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-		_, err := sdk.Write(opCtx, vikingURI, content, &ovsdk.WriteOptions{
+	content := formatResourceContent(title, markdown)
+	tags := extractSafeTags(meta)
+	_, err := doSDKWriteRetry(c, ctx, "put", vikingURI, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (struct{}, error) {
+		_, callErr := sdk.Write(opCtx, vikingURI, content, &ovsdk.WriteOptions{
 			Mode: "replace",
 			Wait: false,
 			Tags: tags,
 		})
-		return err
+		return struct{}{}, callErr
 	})
-	if err != nil {
-		return wrapSanitizedError("put", vikingURI, err)
-	}
-	return nil
+	return err
 }
 
 // PutSkill устанавливает встроенный документ SKILL.md в viking://agent/skills.
@@ -251,21 +229,14 @@ func (c *Client) PutSkill(ctx context.Context, skillMarkdown string) error {
 	if c.baseURL == "" || c.sdk == nil {
 		return nil
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	sdk := c.sdkFor(opCtx)
-	err := doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-		_, err := sdk.AddSkill(opCtx, skillMarkdown, &ovsdk.AddSkillOptions{
+	_, err := doSDKWriteRetry(c, ctx, "put_skill", "viking://agent/skills", c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (struct{}, error) {
+		_, callErr := sdk.AddSkill(opCtx, skillMarkdown, &ovsdk.AddSkillOptions{
 			TargetURI: "viking://agent/skills",
 			Wait:      false,
 		})
-		return err
+		return struct{}{}, callErr
 	})
-	if err != nil {
-		return wrapSanitizedError("put_skill", "viking://agent/skills", err)
-	}
-	return nil
+	return err
 }
 
 // Rm удаляет ресурс из viking://resources/ (404 Not Found трактуется идемпотентно как nil).
@@ -276,27 +247,17 @@ func (c *Client) Rm(ctx context.Context, vikingURI string, recursive bool) error
 	if c.baseURL == "" {
 		return nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return wrapSanitizedError("rm", vikingURI, c.initErr)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.writeTimeout)
-	defer cancel()
-
-	sdk := c.sdkFor(opCtx)
-	err := doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
-		err := sdk.Remove(opCtx, vikingURI, &ovsdk.RemoveOptions{
+	_, err := doSDKWriteRetry(c, ctx, "rm", vikingURI, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (struct{}, error) {
+		callErr := sdk.Remove(opCtx, vikingURI, &ovsdk.RemoveOptions{
 			Recursive: recursive,
 			Wait:      false,
 		})
-		if isNotFoundErr(err) {
-			return nil
+		if isNotFoundErr(callErr) {
+			return struct{}{}, nil
 		}
-		return err
+		return struct{}{}, callErr
 	})
-	if err != nil {
-		return wrapSanitizedError("rm", vikingURI, err)
-	}
-	return nil
+	return err
 }
 
 // Find выполняет семантический векторный поиск под viking://resources/ с защитой circuit breaker.
@@ -312,26 +273,9 @@ func (c *Client) Abstract(ctx context.Context, vikingURI string) (string, error)
 	if c.baseURL == "" {
 		return "", nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return "", wrapSanitizedError("abstract", vikingURI, c.initErr)
-	}
-	if !c.breaker.allow() {
-		return "", fmt.Errorf("openviking abstract %s: %w (circuit open)", vikingURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	text, err := c.sdkFor(opCtx).Abstract(opCtx, vikingURI)
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return "", wrapSanitizedError("abstract", vikingURI, err)
-	}
-	c.breaker.recordSuccess()
-	return text, nil
+	return doSDKCall(c, ctx, "abstract", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (string, error) {
+		return sdk.Abstract(opCtx, vikingURI)
+	})
 }
 
 // Overview возвращает уровень L1 для ресурса под viking://resources/.
@@ -342,26 +286,9 @@ func (c *Client) Overview(ctx context.Context, vikingURI string) (string, error)
 	if c.baseURL == "" {
 		return "", nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return "", wrapSanitizedError("overview", vikingURI, c.initErr)
-	}
-	if !c.breaker.allow() {
-		return "", fmt.Errorf("openviking overview %s: %w (circuit open)", vikingURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	text, err := c.sdkFor(opCtx).Overview(opCtx, vikingURI)
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return "", wrapSanitizedError("overview", vikingURI, err)
-	}
-	c.breaker.recordSuccess()
-	return text, nil
+	return doSDKCall(c, ctx, "overview", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (string, error) {
+		return sdk.Overview(opCtx, vikingURI)
+	})
 }
 
 // Read возвращает полный контент уровня L2 для ресурса под viking://resources/.
@@ -372,26 +299,9 @@ func (c *Client) Read(ctx context.Context, vikingURI string) (string, error) {
 	if c.baseURL == "" {
 		return "", nil
 	}
-	if c.initErr != nil || c.sdk == nil {
-		return "", wrapSanitizedError("read", vikingURI, c.initErr)
-	}
-	if !c.breaker.allow() {
-		return "", fmt.Errorf("openviking read %s: %w (circuit open)", vikingURI, ErrUnavailable)
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	text, err := c.sdkFor(opCtx).Read(opCtx, vikingURI, 0, -1)
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return "", wrapSanitizedError("read", vikingURI, err)
-	}
-	c.breaker.recordSuccess()
-	return text, nil
+	return doSDKCall(c, ctx, "read", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (string, error) {
+		return sdk.Read(opCtx, vikingURI, 0, -1)
+	})
 }
 
 // Stat возвращает метаданные ресурса под viking://resources/.
@@ -402,12 +312,11 @@ func (c *Client) Stat(ctx context.Context, vikingURI string) (*ResourceStat, err
 	if err := validateResourceURI(vikingURI, true); err != nil {
 		return nil, err
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).Stat(opCtx, vikingURI)
+	raw, err := doSDKCall(c, ctx, "stat", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.Stat(opCtx, vikingURI)
+	})
 	if err != nil {
-		return nil, wrapSanitizedError("stat", vikingURI, err)
+		return nil, err
 	}
 	st := &ResourceStat{URI: vikingURI, Raw: raw}
 	if isDir, ok := raw["isDir"].(bool); ok {
@@ -429,12 +338,11 @@ func (c *Client) Ls(ctx context.Context, vikingURI string) ([]TreeEntry, error) 
 	if err := validateResourceURI(vikingURI, true); err != nil {
 		return nil, err
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	items, err := c.sdkFor(opCtx).List(opCtx, vikingURI, nil)
+	items, err := doSDKCall(c, ctx, "ls", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) ([]any, error) {
+		return sdk.List(opCtx, vikingURI, nil)
+	})
 	if err != nil {
-		return nil, wrapSanitizedError("ls", vikingURI, err)
+		return nil, err
 	}
 	return decodeTreeEntries(items), nil
 }
@@ -447,12 +355,11 @@ func (c *Client) Tree(ctx context.Context, vikingURI string) ([]TreeEntry, error
 	if err := validateResourceURI(vikingURI, true); err != nil {
 		return nil, err
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	items, err := c.sdkFor(opCtx).Tree(opCtx, vikingURI, nil)
+	items, err := doSDKCall(c, ctx, "tree", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) ([]map[string]any, error) {
+		return sdk.Tree(opCtx, vikingURI, nil)
+	})
 	if err != nil {
-		return nil, wrapSanitizedError("tree", vikingURI, err)
+		return nil, err
 	}
 	out := make([]TreeEntry, 0, len(items))
 	for _, m := range items {
@@ -469,31 +376,13 @@ func (c *Client) Grep(ctx context.Context, vikingURI, pattern string) ([]GrepMat
 	if err := validateResourceURI(vikingURI, true); err != nil {
 		return nil, err
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).Grep(opCtx, vikingURI, pattern, nil)
+	raw, err := doSDKCall(c, ctx, "grep", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.Grep(opCtx, vikingURI, pattern, nil)
+	})
 	if err != nil {
-		return nil, wrapSanitizedError("grep", vikingURI, err)
+		return nil, err
 	}
-	var out []GrepMatch
-	if matches, ok := raw["matches"].([]any); ok {
-		for _, item := range matches {
-			m, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			gm := GrepMatch{
-				URI:     stringField(m, "uri"),
-				Content: stringField(m, "content"),
-			}
-			if ln, ok := m["line"].(float64); ok {
-				gm.Line = int(ln)
-			}
-			out = append(out, gm)
-		}
-	}
-	return out, nil
+	return decodeGrepMatches(raw), nil
 }
 
 // Glob ищет пути по маске под viking://resources/...
@@ -504,22 +393,13 @@ func (c *Client) Glob(ctx context.Context, vikingURI, pattern string) ([]string,
 	if err := validateResourceURI(vikingURI, true); err != nil {
 		return nil, err
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	raw, err := c.sdkFor(opCtx).Glob(opCtx, pattern, vikingURI, nil)
+	raw, err := doSDKCall(c, ctx, "glob", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.Glob(opCtx, pattern, vikingURI, nil)
+	})
 	if err != nil {
-		return nil, wrapSanitizedError("glob", vikingURI, err)
+		return nil, err
 	}
-	var out []string
-	if matches, ok := raw["matches"].([]any); ok {
-		for _, item := range matches {
-			if s, ok := item.(string); ok {
-				out = append(out, s)
-			}
-		}
-	}
-	return out, nil
+	return decodeGlobMatches(raw), nil
 }
 
 // WaitProcessed дожидается завершения фоновых очередей индексации OpenViking.
@@ -527,15 +407,14 @@ func (c *Client) WaitProcessed(ctx context.Context) (*WaitResult, error) {
 	if c.baseURL == "" || c.sdk == nil {
 		return &WaitResult{}, nil
 	}
-	opCtx, cancel := withOpTimeout(ctx, c.waitTimeout)
-	defer cancel()
-
 	sec := c.waitTimeout.Seconds()
-	raw, err := c.sdkFor(opCtx).WaitProcessed(opCtx, &ovsdk.WaitProcessedOptions{
-		Timeout: &sec,
+	raw, err := doSDKCall(c, ctx, "wait_processed", c.baseURL, c.waitTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+		return sdk.WaitProcessed(opCtx, &ovsdk.WaitProcessedOptions{
+			Timeout: &sec,
+		})
 	})
 	if err != nil {
-		return nil, wrapSanitizedError("wait_processed", c.baseURL, err)
+		return nil, err
 	}
 	res := &WaitResult{Raw: raw}
 	if n, ok := raw["error_count"].(float64); ok {
@@ -813,6 +692,3 @@ var (
 	_ Browser         = (*Client)(nil)
 	_ SyncWaiter      = (*Client)(nil)
 )
-
-// Ensure unused errors import is kept if needed.
-var _ = errors.Is

@@ -175,3 +175,102 @@ type BatchPublisher interface {
 type DirectoryIndexer interface {
 	EnsureDirectoryIndex(ctx context.Context, dirURI, fallbackAbstract string) error
 }
+
+// FindOptions задает параметры прицельного семантического поиска OpenViking.
+type FindOptions struct {
+	TargetURIs     []string `json:"target_uris,omitempty"`
+	Limit          int      `json:"limit,omitempty"`
+	ScoreThreshold float64  `json:"score_threshold,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
+	Level          []int    `json:"level,omitempty"`
+}
+
+// ScopedSearcher расширяет Searcher поддержкой серверных фильтров TargetURIs, ScoreThreshold, Tags и Level.
+type ScopedSearcher interface {
+	FindScoped(ctx context.Context, query string, opts FindOptions) ([]SemanticHit, error)
+}
+
+// ListOptions задает параметры пагинированного листинга каталога OpenViking.
+type ListOptions struct {
+	Offset    int      `json:"offset,omitempty"`
+	Limit     int      `json:"limit,omitempty"`
+	NodeLimit int      `json:"node_limit,omitempty"`
+	Recursive bool     `json:"recursive,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+}
+
+// TreeOptions задает параметры пагинированного обхода дерева OpenViking.
+type TreeOptions struct {
+	Offset          int      `json:"offset,omitempty"`
+	Limit           int      `json:"limit,omitempty"`
+	NodeLimit       int      `json:"node_limit,omitempty"`
+	LevelLimit      *int     `json:"level_limit,omitempty"`
+	DirectoriesOnly bool     `json:"directories_only,omitempty"`
+	Tags            []string `json:"tags,omitempty"`
+}
+
+// TreePage представляет страницу результатов LsPage или TreePage с признаком наличия продолжения.
+type TreePage struct {
+	Entries []TreeEntry `json:"entries"`
+	HasMore bool        `json:"has_more"`
+}
+
+// GrepOptions задает параметры мульти-корневого поиска GrepMulti.
+type GrepOptions struct {
+	CaseInsensitive bool     `json:"case_insensitive,omitempty"`
+	NodeLimit       *int     `json:"node_limit,omitempty"`
+	LevelLimit      *int     `json:"level_limit,omitempty"`
+	Tags            []string `json:"tags,omitempty"`
+}
+
+// GlobOptions задает параметры мульти-корневого поиска GlobMulti.
+type GlobOptions struct {
+	NodeLimit *int     `json:"node_limit,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+}
+
+// PagedBrowser предоставляет пагинированный просмотр и мульти-корневой поиск под viking://resources.
+type PagedBrowser interface {
+	LsPage(ctx context.Context, vikingURI string, opts ListOptions) (*TreePage, error)
+	TreePage(ctx context.Context, vikingURI string, opts TreeOptions) (*TreePage, error)
+	GrepMulti(ctx context.Context, uris []string, pattern string, opts GrepOptions) ([]GrepMatch, error)
+	GlobMulti(ctx context.Context, uris []string, pattern string, opts GlobOptions) ([]string, error)
+}
+
+// ACLAdmin управляет пользователями и правами ACL на поддеревья viking://resources в OpenViking.
+type ACLAdmin interface {
+	SyncActor(ctx context.Context, account, actorID, ovRole string, active bool) error
+	GetACL(ctx context.Context, vikingURI string) (map[string]any, error)
+	GrantACL(ctx context.Context, vikingURI, principal, level string) error
+	RevokeACL(ctx context.Context, vikingURI, principal string) error
+}
+
+// PackManager управляет созданием и восстановлением снапшотов .ovpack в OpenViking.
+type PackManager interface {
+	BackupOVPack(ctx context.Context, destPath string, includeVectors bool) (string, error)
+	RestoreOVPack(ctx context.Context, srcPath, onConflict, vectorMode string) (string, error)
+}
+
+// SkillSummary представляет компактную метаинформацию о скилле в OpenViking.
+type SkillSummary struct {
+	Name        string  `json:"name"`
+	URI         string  `json:"uri,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Score       float64 `json:"score,omitempty"`
+}
+
+// SkillValidation отражает результат валидации документа SKILL.md на сервере OpenViking.
+type SkillValidation struct {
+	Valid  bool     `json:"valid"`
+	Errors []string `json:"errors,omitempty"`
+}
+
+// SkillManager предоставляет полный жизненный цикл скиллов под viking://agent/skills.
+type SkillManager interface {
+	ListSkills(ctx context.Context) ([]SkillSummary, error)
+	FindSkills(ctx context.Context, query string, limit int) ([]SkillSummary, error)
+	GetSkill(ctx context.Context, name string) (map[string]any, error)
+	ValidateSkill(ctx context.Context, markdown string) (*SkillValidation, error)
+	UpdateSkill(ctx context.Context, name, markdown string) error
+	DeleteSkill(ctx context.Context, name string) error
+}
