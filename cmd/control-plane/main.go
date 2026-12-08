@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/cenkalti/backoff/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -117,10 +118,10 @@ func main() {
 	defer ovClient.CloseIdleConnections()
 	if cfg.OpenVikingURL != "" {
 		go func() {
-			skillCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			defer cancel()
-			if err := openviking.PublishBuiltinSkills(skillCtx, ovClient); err != nil {
-				logger.Warn("publish builtin openviking skills failed", "err", err)
+			if err := publishBuiltinSkillsWithRetry(ctx, logger, func(attemptCtx context.Context) error {
+				return openviking.PublishBuiltinSkills(attemptCtx, ovClient)
+			}, 2*time.Second, 5); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("publish builtin openviking skills failed after retries", "err", err)
 			}
 		}()
 	}
@@ -258,4 +259,45 @@ func buildPoolConfig(databaseURL string, maxConns, minConns int32) (*pgxpool.Con
 	poolCfg.MaxConnIdleTime = 5 * time.Minute
 	poolCfg.HealthCheckPeriod = 30 * time.Second
 	return poolCfg, nil
+}
+
+func publishBuiltinSkillsWithRetry(
+	ctx context.Context,
+	logger *slog.Logger,
+	publishFn func(context.Context) error,
+	initialInterval time.Duration,
+	maxTries uint,
+) error {
+	if initialInterval <= 0 {
+		initialInterval = 2 * time.Second
+	}
+	if maxTries == 0 {
+		maxTries = 5
+	}
+	eb := backoff.NewExponentialBackOff()
+	eb.InitialInterval = initialInterval
+	eb.MaxInterval = 15 * time.Second
+	eb.Multiplier = 2
+	eb.Reset()
+
+	attempt := 0
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
+		attempt++
+		attemptCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if callErr := publishFn(attemptCtx); callErr != nil {
+			if ctx.Err() != nil {
+				return struct{}{}, backoff.Permanent(ctx.Err())
+			}
+			if logger != nil {
+				logger.Warn("publish builtin openviking skills attempt failed", "attempt", attempt, "err", callErr)
+			}
+			return struct{}{}, callErr
+		}
+		if logger != nil {
+			logger.Info("builtin openviking skills published", "attempt", attempt)
+		}
+		return struct{}{}, nil
+	}, backoff.WithBackOff(eb), backoff.WithMaxTries(maxTries))
+	return err
 }
