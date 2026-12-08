@@ -992,9 +992,15 @@
     }
   });
 
+  let recipientAutoSwitched = false;
+  let prevRecipient = "";
+
   document.addEventListener("change", (ev) => {
     const form = ev.target && ev.target.closest ? ev.target.closest("form[data-thread-composer]") : null;
     if (form) {
+      if (ev.target && ev.target.id === "reply-recipient") {
+        recipientAutoSwitched = false;
+      }
       updateThreadDeliveryHint(form);
       saveThreadDraft(form);
     }
@@ -1003,6 +1009,7 @@
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
     if (form && form.matches && form.matches("form[data-thread-composer]")) {
+      recipientAutoSwitched = false;
       clearThreadDraft(form);
     }
   });
@@ -1014,15 +1021,24 @@
       const parentInput = document.getElementById("reply-parent-id");
       const banner = document.getElementById("reply-parent-banner");
       const bannerText = document.getElementById("reply-parent-text");
+      const recipientEl = form ? form.querySelector("#reply-recipient") : document.getElementById("reply-recipient");
       if (parentInput) parentInput.value = "";
       if (bannerText) bannerText.textContent = "";
       if (banner) banner.style.display = "none";
+      if (recipientAutoSwitched) {
+        if (recipientEl) {
+          recipientEl.value = prevRecipient;
+        }
+        recipientAutoSwitched = false;
+        if (form) updateThreadDeliveryHint(form);
+      }
       if (form) saveThreadDraft(form);
       return;
     }
 
-    const quoteBtn = ev.target.closest(".tg-quote-btn[data-parent]");
-    if (quoteBtn) {
+    const actionBtn = ev.target.closest("[data-reply-action][data-parent], .tg-quote-btn[data-parent]");
+    if (actionBtn) {
+      const action = actionBtn.getAttribute("data-reply-action") || (actionBtn.classList.contains("tg-quote-btn") ? "quote" : "reply");
       const form = document.querySelector("form[data-thread-composer]");
       if (!form) return;
       const currentActor = form.getAttribute("data-current-actor") || "";
@@ -1031,24 +1047,36 @@
       const banner = form.querySelector("#reply-parent-banner");
       const bannerText = form.querySelector("#reply-parent-text");
       const body = form.querySelector("#reply-body");
-      const authorID = quoteBtn.getAttribute("data-author") || "";
-      const authorName = quoteBtn.getAttribute("data-author-name") || authorID;
-      const parentID = quoteBtn.getAttribute("data-parent") || "";
+      const authorID = actionBtn.getAttribute("data-author") || "";
+      const authorName = actionBtn.getAttribute("data-author-name") || authorID;
+      const parentID = actionBtn.getAttribute("data-parent") || "";
+      const excerpt = actionBtn.getAttribute("data-excerpt") || "";
 
       if (parentInput) parentInput.value = parentID;
-      if (recipientEl) {
-        const useAuthor = Boolean(authorID && authorID !== currentActor && hasSelectOption(recipientEl, authorID));
-        recipientEl.value = useAuthor ? authorID : "";
-        updateThreadDeliveryHint(form);
+      if (recipientEl && authorID && authorID !== currentActor && hasSelectOption(recipientEl, authorID)) {
+        if (!recipientAutoSwitched) {
+          prevRecipient = recipientEl.value;
+        }
+        if (recipientEl.value !== authorID) {
+          recipientEl.value = authorID;
+          recipientAutoSwitched = true;
+          updateThreadDeliveryHint(form);
+        }
       }
       if (bannerText) {
-        bannerText.textContent = "Ответ на сообщение от " + authorName + " (#" + parentID.slice(0, 8) + ")";
+        let label = "Ответ на сообщение от " + authorName + " (#" + parentID.slice(0, 8) + ")";
+        if (excerpt) {
+          label += ": " + excerpt;
+        }
+        bannerText.textContent = label;
       }
       if (banner) banner.style.display = "flex";
-      const q = quoteBtn.getAttribute("data-quote") || "";
       if (body) {
-        if (q && body.value.indexOf(q) === -1) {
-          body.value = q + body.value;
+        if (action === "quote") {
+          const q = actionBtn.getAttribute("data-quote") || "";
+          if (q && body.value.indexOf(q) === -1) {
+            body.value = q + body.value;
+          }
         }
         body.focus();
       }

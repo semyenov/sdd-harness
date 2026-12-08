@@ -298,10 +298,18 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 	})
 	_, _, _ = repo.UpsertSpec(ctx, "same-h1", "Capability: action-pages", matSame.ID, matSame.BlobSHA256)
 	htmlSame := getHTML("/s/same-h1")
-	if strings.Count(htmlSame, "Capability: action-pages") > 2 { // 1 в <title>, 1 в <h1 class="tg-title">, 0 в .tg-body
-		t.Fatalf("expected duplicate leading H1 stripped in /s/same-h1 body:\n%s", htmlSame)
+	bodyStart := strings.Index(htmlSame, `<div class="tg-spec-body-wrap">`)
+	if bodyStart < 0 {
+		t.Fatalf("expected .tg-spec-body-wrap in /s/same-h1:\n%s", htmlSame)
 	}
-	if !strings.Contains(htmlSame, "Requirements") || !strings.Contains(htmlSame, "Content here.") {
+	bodySection := htmlSame[bodyStart:]
+	if footerIdx := strings.Index(bodySection, `<footer class="tg-footer">`); footerIdx >= 0 {
+		bodySection = bodySection[:footerIdx]
+	}
+	if strings.Contains(bodySection, "Capability: action-pages") {
+		t.Fatalf("expected duplicate leading H1 stripped in /s/same-h1 body:\n%s", bodySection)
+	}
+	if !strings.Contains(bodySection, "Requirements") || !strings.Contains(bodySection, "Content here.") {
 		t.Fatalf("expected body content preserved in /s/same-h1")
 	}
 	storedSame, _ := repo.GetSpecBySlug(ctx, "same-h1")

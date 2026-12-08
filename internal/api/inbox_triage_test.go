@@ -582,11 +582,24 @@ func TestInboxTriageThreadReplyQuoteCancelAndJumpAnchor(t *testing.T) {
 		`>Цитировать</button>`,
 		`id="reply-parent-clear"`,
 		`>Отменить</button>`,
-		`recipientAutoSwitched`,
-		`prevRecipient`,
+		`<script src="` + uiAssets.uiEnhance.path + `">`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("GET /t/%s missing %q", task.ID, want)
+		}
+	}
+
+	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
+	if jsCode != http.StatusOK {
+		t.Fatalf("GET %s failed: %d", uiAssets.uiEnhance.path, jsCode)
+	}
+	for _, wantJS := range []string{
+		`recipientAutoSwitched`,
+		`prevRecipient`,
+		`[data-reply-action][data-parent]`,
+	} {
+		if !strings.Contains(jsBody, wantJS) {
+			t.Fatalf("GET %s missing %q", uiAssets.uiEnhance.path, wantJS)
 		}
 	}
 }
