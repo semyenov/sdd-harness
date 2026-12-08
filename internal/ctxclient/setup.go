@@ -32,6 +32,8 @@ type SetupResult struct {
 	SkillSHA256    string   `json:"skill_sha256"`
 	SkillDirs      []string `json:"skill_dirs"`
 	CodexRulesPath string   `json:"codex_rules_path"`
+	AgyMCPPath     string   `json:"agy_mcp_path,omitempty"`
+	CodexMCPPath   string   `json:"codex_mcp_path,omitempty"`
 	ServicePath    string   `json:"service_path,omitempty"`
 	ProfileSaved   bool     `json:"profile_saved"`
 	ConfigSaved    bool     `json:"config_saved"`
@@ -154,6 +156,12 @@ func SetupWorkstation(_ context.Context, opts SetupOptions) (*SetupResult, error
 		if err := SaveUserConfig(cfg); err == nil {
 			res.ConfigSaved = true
 		}
+		agyMCP, codexMCP, mcpErr := configureMCPClients(homeDir, strings.TrimSpace(opts.URL), strings.TrimSpace(opts.Token))
+		if mcpErr != nil {
+			return nil, fmt.Errorf("настройка MCP-конфигов: %w", mcpErr)
+		}
+		res.AgyMCPPath = agyMCP
+		res.CodexMCPPath = codexMCP
 	}
 	if strings.TrimSpace(opts.URL) != "" && strings.TrimSpace(opts.Token) != "" {
 		profileName := strings.TrimSpace(opts.ProfileName)
@@ -248,15 +256,17 @@ WantedBy=default.target
 
 // InitRepoOptions задает параметры инициализации переносимых хуков в репозитории (ctx init).
 type InitRepoOptions struct {
-	RepoDir  string
-	WithArch bool
-	Force    bool
+	RepoDir   string
+	WithArch  bool
+	LocalOnly bool
+	Force     bool
 }
 
 // InitRepoResult описывает созданные/обновленные файлы в репозитории.
 type InitRepoResult struct {
 	AgyHooksPath   string `json:"agy_hooks_path"`
 	CodexHooksPath string `json:"codex_hooks_path"`
+	ExcludePath    string `json:"exclude_path,omitempty"`
 	ArchPath       string `json:"arch_path,omitempty"`
 }
 
@@ -337,6 +347,11 @@ func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, 
 	res := &InitRepoResult{
 		AgyHooksPath:   agyPath,
 		CodexHooksPath: codexPath,
+	}
+	if opts.LocalOnly {
+		if exPath, err := ensureGitInfoExclude(absDir, []string{".agents/hooks.json", ".codex/hooks.json"}); err == nil {
+			res.ExcludePath = exPath
+		}
 	}
 	if opts.WithArch {
 		archFull := filepath.Join(absDir, openspec.ArchitectureManifestRelPath)

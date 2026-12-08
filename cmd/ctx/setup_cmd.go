@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 )
 
 type SetupCmd struct {
 	Profile       string `default:"default" help:"Имя профиля авторизации"`
+	TokenStdin    bool   `name:"token-stdin" help:"Прочитать bearer-токен из stdin (не попадает в историю шелла)"`
 	CtxBin        string `name:"ctx-bin" help:"Явный путь к бинарнику ctx для автозапуска демона"`
 	SkipDaemonSvc bool   `name:"skip-daemon" help:"Не создавать и не запускать сервис автозапуска ctx daemon"`
 	Force         bool   `help:"Перезаписать существующие симлинки skills встроенными файлами"`
@@ -20,10 +23,18 @@ type SetupCmd struct {
 }
 
 func (c *SetupCmd) Run(cli *CLI) error {
+	token := strings.TrimSpace(cli.Token)
+	if c.TokenStdin {
+		raw, err := io.ReadAll(io.LimitReader(cli.in, 4096))
+		if err != nil {
+			return fmt.Errorf("чтение токена из stdin: %w", err)
+		}
+		token = strings.TrimSpace(string(raw))
+	}
 	res, err := ctxclient.SetupWorkstation(context.Background(), ctxclient.SetupOptions{
 		CtxBin:        c.CtxBin,
 		URL:           cli.URL,
-		Token:         cli.Token,
+		Token:         token,
 		ProfileName:   c.Profile,
 		SkipDaemonSvc: c.SkipDaemonSvc,
 		Force:         c.Force,
@@ -45,6 +56,12 @@ func (c *SetupCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Навык sdd-harness установлен (sha=%s) в %d каталогов.\n", shortHex(res.SkillSHA256), len(res.SkillDirs))
 	fmt.Fprintf(cli.stdout(), "Правила Codex: %s\n", res.CodexRulesPath)
+	if res.AgyMCPPath != "" {
+		fmt.Fprintf(cli.stdout(), "MCP (agy):     %s\n", res.AgyMCPPath)
+	}
+	if res.CodexMCPPath != "" {
+		fmt.Fprintf(cli.stdout(), "MCP (codex):   %s\n", res.CodexMCPPath)
+	}
 	if res.ProfileSaved {
 		fmt.Fprintf(cli.stdout(), "Профиль %q сохранен в credentials.json (0600).\n", c.Profile)
 	}
