@@ -456,6 +456,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 			Slug:             spec.Slug,
 			Title:            title,
 			Status:           string(spec.Status),
+			StatusLabel:      specStatusLabel(spec.Status),
 			Revision:         spec.Revision,
 			CurrentSHA256:    spec.CurrentSHA256,
 			ShortSHA:         shortSHA(spec.CurrentSHA256),

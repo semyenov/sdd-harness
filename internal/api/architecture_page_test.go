@@ -73,7 +73,7 @@ func TestArchitecturePageSSRFiltersAndDrift(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Security-Policy") != actionPageCSP {
 		t.Fatalf("unexpected /architecture status=%d csp=%q", resp.StatusCode, resp.Header.Get("Content-Security-Policy"))
 	}
-	for _, want := range []string{"RI Adapter", "SDD Harness", "CONTRACT DRIFT", "flowchart LR", "DRIFT: bki-event"} {
+	for _, want := range []string{"RI Adapter", "SDD Harness", "Контракт устарел", "flowchart LR", "DRIFT: bki-event"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("/architecture missing %q", want)
 		}

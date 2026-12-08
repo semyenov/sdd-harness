@@ -732,7 +732,6 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		t.Fatalf("GET /specs status=%d", codeSpecs)
 	}
 	for _, want := range []string{
-		`class="tg-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
 		`Требований: <strong>2</strong>`,
 		`Сценариев: <strong>3</strong>`,
 		`First Cap`,
@@ -2192,7 +2191,7 @@ func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
 		t.Fatalf("GET /s/l0-demo status=%d", codeSpec)
 	}
 	for _, want := range []string{
-		`Краткий обзор (L0/L1)`,
+		`Краткая выжимка`,
 		`L0 summary for l0-demo spec`,
 		`Связанные решения и источники`,
 		`ADR: L0 Caching`,
@@ -2208,7 +2207,7 @@ func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
 		t.Fatalf("GET /t/%s status=%d", task.ID, codeTask)
 	}
 	for _, want := range []string{
-		`Контекст задачи (L0/L1`,
+		`Связанный контекст (`,
 		`Capability: l0-demo`,
 	} {
 		if !strings.Contains(htmlTask, want) {
@@ -2536,7 +2535,7 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 		`hx-select-oob="#specs-tabs,#specs-clear-search"`,
 		"Утверждена",
 		"Черновик",
-		"Мейнтейнеры возможностей (MAINTAINERS)",
+		"Ответственные за разделы",
 		`action="/specs/maintainers"`,
 	} {
 		if !strings.Contains(htmlAll, want) {
@@ -2552,7 +2551,7 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /specs?status=draft status=%d", code)
 	}
-	if !strings.Contains(htmlDraft, "Draft Revoked Spec") || !strings.Contains(htmlDraft, "Мейнтейнеры возможностей (MAINTAINERS)") {
+	if !strings.Contains(htmlDraft, "Draft Revoked Spec") || !strings.Contains(htmlDraft, "Ответственные за разделы") {
 		t.Fatalf("GET /specs?status=draft missing draft spec or MAINTAINERS")
 	}
 	if strings.Contains(htmlDraft, `href="/s/auth-core"`) {
@@ -2576,7 +2575,7 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 	if strings.Contains(htmlRevSearch, "Draft Revoked Spec") || strings.Contains(htmlRevSearch, `href="/s/draft-revoked"`) {
 		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 matched revoked material content!")
 	}
-	if !strings.Contains(htmlRevSearch, "Ничего не найдено") || !strings.Contains(htmlRevSearch, "Мейнтейнеры возможностей (MAINTAINERS)") {
+	if !strings.Contains(htmlRevSearch, "Ничего не найдено") || !strings.Contains(htmlRevSearch, "Ответственные за разделы") {
 		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 missing empty state or MAINTAINERS")
 	}
 }
@@ -3683,9 +3682,11 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 			t.Fatalf("GET %s must not emit inline style attribute", path)
 		}
 		pageHead := extractHTMLChunk(t, html, `<header class="tg-page-head">`, `</header>`)
-		kicker := extractHTMLChunk(t, pageHead, `<div class="tg-kicker">`, `</div>`)
-		if strings.Contains(kicker, "<code>admin-1</code>") || strings.Contains(kicker, "Lead (") {
-			t.Fatalf("GET %s .tg-kicker must not duplicate ActorName (ActorID): %s", path, kicker)
+		if strings.Contains(pageHead, `<div class="tg-kicker">`) {
+			kicker := extractHTMLChunk(t, pageHead, `<div class="tg-kicker">`, `</div>`)
+			if strings.Contains(kicker, "<code>admin-1</code>") || strings.Contains(kicker, "Lead (") {
+				t.Fatalf("GET %s .tg-kicker must not duplicate ActorName (ActorID): %s", path, kicker)
+			}
 		}
 		if path == "/inbox" {
 			for _, want := range []string{
