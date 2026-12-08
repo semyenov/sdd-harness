@@ -199,30 +199,39 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		}
 		agentBadge := ""
 		agentState := ""
+		agentPhase := ""
+		agentProgress := ""
+		agentActivity := ""
 		if ag, ok := activeByTask[t.ID]; ok {
 			agentBadge = ag.AgentBadge
 			agentState = ag.StateLabel
+			agentPhase = ag.PhaseLabel
+			agentProgress = ag.TaskProgress
+			agentActivity = ag.ActivitySummary
 		}
 		items = append(items, taskOverviewItemView{
-			ID:               t.ID,
-			TicketKey:        t.TicketKey,
-			Title:            t.Title,
-			Description:      truncateSnippet(stripMarkdownSnippetNoise(t.Description), 190),
-			Status:           taskStatusLabel(t.Status),
-			AssigneeActorID:  t.AssigneeActorID,
-			AssigneeName:     assigneeName,
-			CreatedBy:        t.CreatedBy,
-			CreatedByName:    createdByName,
-			LatestVersion:    latestVer,
-			ThreadPath:       "/t/" + t.ID,
-			ArchivePath:      "/inbox?scope=all&task_id=" + t.ID,
-			ReviewPath:       reviewPath,
-			OpenPageCount:    openPagesByTask[t.ID],
-			TotalPageCount:   totalPagesByTask[t.ID],
-			MessageCount:     msgsByTask[t.ID],
-			ActiveAgentBadge: agentBadge,
-			ActiveAgentState: agentState,
-			UpdatedAt:        t.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			ID:                  t.ID,
+			TicketKey:           t.TicketKey,
+			Title:               t.Title,
+			Description:         truncateSnippet(stripMarkdownSnippetNoise(t.Description), 190),
+			Status:              taskStatusLabel(t.Status),
+			AssigneeActorID:     t.AssigneeActorID,
+			AssigneeName:        assigneeName,
+			CreatedBy:           t.CreatedBy,
+			CreatedByName:       createdByName,
+			LatestVersion:       latestVer,
+			ThreadPath:          "/t/" + t.ID,
+			ArchivePath:         "/inbox?scope=all&task_id=" + t.ID,
+			ReviewPath:          reviewPath,
+			OpenPageCount:       openPagesByTask[t.ID],
+			TotalPageCount:      totalPagesByTask[t.ID],
+			MessageCount:        msgsByTask[t.ID],
+			ActiveAgentBadge:    agentBadge,
+			ActiveAgentState:    agentState,
+			ActiveAgentPhase:    agentPhase,
+			ActiveAgentProgress: agentProgress,
+			ActiveAgentActivity: agentActivity,
+			UpdatedAt:           t.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
 

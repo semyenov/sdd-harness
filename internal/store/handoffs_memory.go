@@ -241,6 +241,8 @@ func (m *MemoryStore) AcceptTaskHandoff(_ context.Context, input AcceptTaskHando
 				lease.State = AgentLeaseStateWorking
 				lease.WaitingPageID = ""
 				lease.ConflictSummary = ""
+				lease.ActivitySummary = ""
+				lease.TaskProgress = ""
 				lease.HeartbeatAt = now
 				lease.ExpiresAt = now.Add(ttl)
 				lease.UpdatedAt = now
@@ -249,6 +251,8 @@ func (m *MemoryStore) AcceptTaskHandoff(_ context.Context, input AcceptTaskHando
 			case isActive && (lease.ActorID == h.FromActorID || (input.CallerIsAdmin && lease.ActorID != h.ToActorID)):
 				lease.State = AgentLeaseStateReleased
 				lease.WaitingPageID = ""
+				lease.ActivitySummary = ""
+				lease.TaskProgress = ""
 				lease.ExpiresAt = now
 				lease.UpdatedAt = now
 				m.agentLeases[h.WorktreeKey] = lease

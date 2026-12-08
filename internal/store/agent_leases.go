@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,6 +42,8 @@ type AgentLease struct {
 	State           string             `json:"state"`
 	WaitingPageID   string             `json:"waiting_page_id,omitempty"`
 	ConflictSummary string             `json:"conflict_summary,omitempty"`
+	ActivitySummary string             `json:"activity_summary,omitempty"`
+	TaskProgress    string             `json:"task_progress,omitempty"`
 	HeartbeatAt     time.Time          `json:"heartbeat_at"`
 	ExpiresAt       time.Time          `json:"expires_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
@@ -141,5 +144,60 @@ func (l *AgentLease) Normalize() error {
 		runes := []rune(l.ConflictSummary)
 		l.ConflictSummary = string(runes[:300])
 	}
+	l.ActivitySummary = NormalizeLeaseActivitySummary(l.ActivitySummary)
+	l.TaskProgress = strings.TrimSpace(l.TaskProgress)
+	if l.TaskProgress != "" {
+		if utf8.RuneCountInString(l.TaskProgress) > 32 || !isValidLeaseTaskProgress(l.TaskProgress) {
+			return ErrLeaseInput
+		}
+	}
 	return nil
+}
+
+// NormalizeLeaseActivitySummary удаляет управляющие символы, схлопывает пробелы и усекает строку до 160 рун.
+func NormalizeLeaseActivitySummary(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			b.WriteByte(' ')
+		case r < 0x20 || r == 0x7f:
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	cleaned := strings.Join(strings.Fields(b.String()), " ")
+	if utf8.RuneCountInString(cleaned) > 160 {
+		runes := []rune(cleaned)
+		cleaned = string(runes[:160])
+	}
+	return cleaned
+}
+
+func isValidLeaseTaskProgress(s string) bool {
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return false
+	}
+	for _, p := range parts {
+		for i := 0; i < len(p); i++ {
+			if p[i] < '0' || p[i] > '9' {
+				return false
+			}
+		}
+	}
+	done, err := strconv.Atoi(parts[0])
+	if err != nil || done < 0 {
+		return false
+	}
+	total, err := strconv.Atoi(parts[1])
+	if err != nil || total <= 0 || done > total {
+		return false
+	}
+	return true
 }

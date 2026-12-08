@@ -311,6 +311,8 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 					    state = 'working',
 					    waiting_page_id = NULL,
 					    conflict_summary = '',
+					    activity_summary = '',
+					    task_progress = '',
 					    heartbeat_at = $6,
 					    expires_at = $7,
 					    updated_at = $6
@@ -325,6 +327,8 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 					UPDATE agent_leases
 					SET state = 'released',
 					    waiting_page_id = NULL,
+					    activity_summary = '',
+					    task_progress = '',
 					    expires_at = $2,
 					    updated_at = $2
 					WHERE worktree_key = $1`,

@@ -69,6 +69,12 @@ func (m *MemoryStore) AcquireOrHeartbeatAgentLease(_ context.Context, lease Agen
 				if lease.ConflictSummary == "" {
 					lease.ConflictSummary = existing.ConflictSummary
 				}
+				if lease.ActivitySummary == "" {
+					lease.ActivitySummary = existing.ActivitySummary
+				}
+				if lease.TaskProgress == "" {
+					lease.TaskProgress = existing.TaskProgress
+				}
 			}
 		}
 	}
@@ -107,6 +113,8 @@ func (m *MemoryStore) ReleaseAgentLease(_ context.Context, worktreeKey string, c
 	}
 	existing.State = AgentLeaseStateReleased
 	existing.WaitingPageID = ""
+	existing.ActivitySummary = ""
+	existing.TaskProgress = ""
 	if existing.ExpiresAt.After(now) {
 		existing.ExpiresAt = now
 	}

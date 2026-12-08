@@ -421,6 +421,8 @@ CREATE TABLE agent_leases (
     state TEXT NOT NULL DEFAULT 'working' CHECK (state IN ('working', 'waiting_human', 'idle', 'released')),
     waiting_page_id UUID NULL REFERENCES action_pages(id) ON DELETE SET NULL,
     conflict_summary TEXT NOT NULL DEFAULT '',
+    activity_summary TEXT NOT NULL DEFAULT '',
+    task_progress TEXT NOT NULL DEFAULT '',
     heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
