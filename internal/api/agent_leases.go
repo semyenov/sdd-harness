@@ -496,6 +496,23 @@ func buildActiveAgentLeaseViews(
 	if err != nil || len(leases) == 0 {
 		return nil, nil
 	}
+	return buildActiveAgentLeaseViewsFromLeases(ctx, repo, res, actorNames, visibleOpenPages, leases, true)
+}
+
+// buildActiveAgentLeaseViewsFromLeases преобразует заранее загруженные agent_leases в view-модели
+// с ACL-проверкой ссылок на /p/{id} (строго по visibleOpenPages) и опциональной предзагрузкой метаданных задач/L0 status_note.
+func buildActiveAgentLeaseViewsFromLeases(
+	ctx context.Context,
+	repo store.Repository,
+	res *authResult,
+	actorNames map[string]string,
+	visibleOpenPages []store.ActionPage,
+	leases []store.AgentLease,
+	loadTaskMeta bool,
+) ([]activeAgentLeaseView, map[string]activeAgentLeaseView) {
+	if len(leases) == 0 {
+		return nil, nil
+	}
 	type actorSessionKey struct {
 		actorID   string
 		sessionID string
@@ -524,51 +541,54 @@ func buildActiveAgentLeaseViews(
 		viewerActorID = res.Actor.ID
 	}
 
-	// Предзагружаем метаданные задач и последние ACL-проверенные L0 status_note по уникальным task_id.
+	// Предзагружаем метаданные задач и последние ACL-проверенные L0 status_note по уникальным task_id,
+	// только когда это требуется (например, для списков /inbox и /tasks).
 	taskByID := make(map[string]*contracts.Task)
 	statusNoteByTask := make(map[string]string)
-	seenTasks := make(map[string]bool)
-	for _, l := range leases {
-		tid := strings.TrimSpace(l.TaskID)
-		if tid == "" || seenTasks[tid] {
-			continue
-		}
-		seenTasks[tid] = true
-		if t, tErr := repo.GetTask(ctx, tid); tErr == nil && t != nil {
-			taskByID[tid] = t
-		}
-		if viewerActor == nil {
-			continue
-		}
-		msgs, mErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
-			TaskID:        tid,
-			Kind:          store.TaskMessageKindStatusNote,
-			ViewerActorID: viewerActorID,
-			ViewerIsAdmin: isAdmin,
-			EnforceACL:    true,
-			Limit:         20,
-		})
-		if mErr != nil || len(msgs) == 0 {
-			continue
-		}
-		var bestMsg *store.TaskMessage
-		for i := range msgs {
-			m := &msgs[i]
-			if m.Kind != store.TaskMessageKindStatusNote {
+	if loadTaskMeta && repo != nil {
+		seenTasks := make(map[string]bool)
+		for _, l := range leases {
+			tid := strings.TrimSpace(l.TaskID)
+			if tid == "" || seenTasks[tid] {
 				continue
 			}
-			if !canAccessTaskMail(ctx, repo, viewerActor, m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID) {
+			seenTasks[tid] = true
+			if t, tErr := repo.GetTask(ctx, tid); tErr == nil && t != nil {
+				taskByID[tid] = t
+			}
+			if viewerActor == nil {
 				continue
 			}
-			if strings.TrimSpace(stripMarkdownSnippetNoise(m.BodyMarkdown)) == "" {
+			msgs, mErr := repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+				TaskID:        tid,
+				Kind:          store.TaskMessageKindStatusNote,
+				ViewerActorID: viewerActorID,
+				ViewerIsAdmin: isAdmin,
+				EnforceACL:    true,
+				Limit:         20,
+			})
+			if mErr != nil || len(msgs) == 0 {
 				continue
 			}
-			if bestMsg == nil || m.CreatedAt.After(bestMsg.CreatedAt) {
-				bestMsg = m
+			var bestMsg *store.TaskMessage
+			for i := range msgs {
+				m := &msgs[i]
+				if m.Kind != store.TaskMessageKindStatusNote {
+					continue
+				}
+				if !canAccessTaskMail(ctx, repo, viewerActor, m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID) {
+					continue
+				}
+				if strings.TrimSpace(stripMarkdownSnippetNoise(m.BodyMarkdown)) == "" {
+					continue
+				}
+				if bestMsg == nil || m.CreatedAt.After(bestMsg.CreatedAt) {
+					bestMsg = m
+				}
 			}
-		}
-		if bestMsg != nil {
-			statusNoteByTask[tid] = truncateMaxRunes(stripMarkdownSnippetNoise(bestMsg.BodyMarkdown), 140)
+			if bestMsg != nil {
+				statusNoteByTask[tid] = truncateMaxRunes(stripMarkdownSnippetNoise(bestMsg.BodyMarkdown), 140)
+			}
 		}
 	}
 
