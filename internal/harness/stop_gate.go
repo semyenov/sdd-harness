@@ -111,6 +111,9 @@ func RunChecks(ctx context.Context, worktreeRoot string, plan *contracts.ChecksP
 			}
 		}
 		outStr := strings.TrimSpace(out.String())
+		if err != nil && outStr == "" {
+			outStr = err.Error()
+		}
 		if len(outStr) > maxCheckOutputTruncByte {
 			outStr = outStr[len(outStr)-maxCheckOutputTruncByte:]
 		}

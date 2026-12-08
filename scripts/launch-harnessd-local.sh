@@ -20,6 +20,13 @@ if [ -z "${CONTROL_PLANE_TOKEN:-}" ] && [ -f "$ENV_FILE" ]; then
   fi
 fi
 
+for dir in /opt/homebrew/bin /usr/local/go/bin /usr/local/bin "$HOME/go/bin" "$HOME/.local/bin"; do
+  if [ -d "$dir" ] && [[ ":${PATH:-}:" != *":$dir:"* ]]; then
+    PATH="$dir${PATH:+:$PATH}"
+  fi
+done
+export PATH
+
 export SDD_HARNESS_SOCK="${SDD_HARNESS_SOCK:-/tmp/sdd-harnessd.sock}"
 export SDD_HARNESS_STATE_DIR="${SDD_HARNESS_STATE_DIR:-$(dirname "$SDD_HARNESS_SOCK")}"
 export CONTROL_PLANE_URL="${CONTROL_PLANE_URL:-http://127.0.0.1:8799}"
