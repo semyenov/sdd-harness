@@ -970,6 +970,7 @@ h1.tg-title {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 6px 12px;
   background: var(--code-head);
   border-bottom: 1px solid var(--border);
@@ -977,10 +978,35 @@ h1.tg-title {
   color: var(--muted);
 }
 
+.tg-codehead-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tg-codehead-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .tg-codelang {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-weight: 600;
   text-transform: lowercase;
+  flex-shrink: 0;
+}
+
+.tg-codefile {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tg-copy-btn {
@@ -1701,6 +1727,94 @@ details.tg-details pre {
 .tg-ann-add {
   padding: 6px 12px;
   font-size: 13px;
+}
+
+.tg-ann-count {
+  margin-left: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-ann-count[hidden],
+.tg-ann-target-badge[hidden] {
+  display: none;
+}
+
+.tg-ann-jump {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tg-inline-ann-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.tg-codehead-actions .tg-inline-ann-controls {
+  margin-left: 0;
+}
+
+.tg-inline-ann-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.tg-inline-ann-btn:hover,
+.tg-inline-ann-btn:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tg-ann-target-badge {
+  appearance: none;
+  cursor: pointer;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-ann-target-badge:hover,
+.tg-ann-target-badge:focus-visible {
+  background: var(--accent);
+  color: var(--card);
+}
+
+.is-ann-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  transition: background-color 0.25s ease, outline-color 0.25s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-inline-ann-btn,
+  .is-ann-highlight {
+    transition: none;
+  }
 }
 
 .tg-mail-item.is-kbd-focus {
@@ -3095,3 +3209,255 @@ h1.tg-title.tg-login-title { font-size: 26px; }
     grid-template-columns: 1fr;
   }
 }
+
+/* Task Workspace Status Header: Pipeline + Active Agent Strip */
+.tg-task-status-header {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+}
+
+.tg-pipeline {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tg-pipeline-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  line-height: 1.3;
+}
+
+.tg-pipeline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.tg-pipeline-step.is-done {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+}
+
+.tg-pipeline-step.is-done .tg-pipeline-dot {
+  background: var(--ok-dot);
+}
+
+.tg-pipeline-step.is-current {
+  color: var(--text-strong);
+  background: var(--card);
+  border-color: var(--accent-border, var(--accent));
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
+}
+
+.tg-pipeline-step.is-current .tg-pipeline-dot {
+  background: var(--accent);
+}
+
+.tg-pipeline-step.is-upcoming {
+  color: var(--muted);
+}
+
+.tg-task-agent-strip {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tg-task-agent-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 13px;
+}
+
+.tg-task-agent-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.tg-task-agent-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .tg-pipeline {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .tg-pipeline-step {
+    justify-content: flex-start;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .tg-task-agent-row {
+    align-items: flex-start;
+  }
+  .tg-codehead {
+    flex-wrap: wrap;
+  }
+  .tg-ann-row-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Decision flow: Sticky Action Dock, queue receipts, and OpenSpec document tabs */
+.tg-receipt-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.tg-action-dock {
+  position: sticky;
+  bottom: 12px;
+  z-index: 25;
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--header-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.tg-action-dock-meta,
+.tg-action-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tg-dock-ann-pill {
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-dock-ann-pill[hidden] {
+  display: none;
+}
+
+.tg-action-dock [data-dock-jump].is-target-visible {
+  opacity: 0.58;
+}
+
+.tg-doc-intro {
+  margin-bottom: 16px;
+}
+
+.tg-doc-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 16px 0 18px 0;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.tg-doc-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.tg-doc-tab:hover {
+  color: var(--text-strong);
+  background: var(--surface-hover);
+}
+
+.tg-doc-tab[aria-selected="true"] {
+  background: var(--card);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.tg-doc-tab-all {
+  margin-left: auto;
+}
+
+.tg-doc-panel {
+  margin-top: 4px;
+}
+
+.tg-doc-panel + .tg-doc-panel:not([hidden]) {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 720px) {
+  .tg-action-dock {
+    bottom: 8px;
+    padding: 9px 12px;
+    gap: 8px;
+  }
+  .tg-doc-tab-all {
+    margin-left: 0;
+  }
+}
+
+@media print {
+  .tg-action-dock,
+  .tg-doc-tabs {
+    display: none !important;
+  }
+  .tg-doc-panel[hidden] {
+    display: block !important;
+  }
+}
+

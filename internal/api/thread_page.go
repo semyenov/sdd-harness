@@ -34,7 +34,8 @@ func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
-	view, status, err := buildTaskThreadView(req.Context(), deps, taskID, res, "")
+	viewFilter := normalizeThreadViewFilter(req.URL.Query().Get("view"))
+	view, status, err := buildTaskThreadView(req.Context(), deps, taskID, res, viewFilter, "")
 	if err != nil {
 		if status == http.StatusNotFound {
 			http.NotFound(w, req)
@@ -82,7 +83,7 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 	}
 
 	renderErr := func(status int, msg string) {
-		view, _, bErr := buildTaskThreadView(req.Context(), deps, taskID, res, msg)
+		view, _, bErr := buildTaskThreadView(req.Context(), deps, taskID, res, normalizeThreadViewFilter(req.URL.Query().Get("view")), msg)
 		if bErr != nil {
 			http.Error(w, msg, status)
 			return
@@ -284,7 +285,69 @@ func displayActorName(actorNames map[string]string, actorID string) string {
 	return actorID
 }
 
-func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, res *authResult, errMsg string) (threadPageView, int, error) {
+func normalizeThreadViewFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "docs":
+		return "docs"
+	case "messages":
+		return "messages"
+	default:
+		return "all"
+	}
+}
+
+func buildThreadPipelineSteps(status contracts.TaskStatus, hasPendingReview bool, activeAgents []activeAgentLeaseView) []threadPipelineStepView {
+	steps := []threadPipelineStepView{
+		{Key: "spec", Label: "Спецификация", State: "upcoming"},
+		{Key: "implement", Label: "Реализация", State: "upcoming"},
+		{Key: "review", Label: "Ревью", State: "upcoming"},
+		{Key: "done", Label: "Завершена", State: "upcoming"},
+	}
+	if status == contracts.TaskStatusDone || status == contracts.TaskStatusArchived {
+		for i := range steps {
+			steps[i].State = "done"
+			steps[i].IsDone = true
+		}
+		return steps
+	}
+
+	curIdx := 0
+	if status == contracts.TaskStatusInReview || hasPendingReview {
+		curIdx = 2
+	} else if len(activeAgents) > 0 {
+		switch contracts.SDDPhase(strings.ToLower(strings.TrimSpace(activeAgents[0].Phase))) {
+		case contracts.PhaseReview:
+			curIdx = 2
+		case contracts.PhaseImplement:
+			curIdx = 1
+		case contracts.PhaseSpec:
+			curIdx = 0
+		default:
+			if status == contracts.TaskStatusInProgress {
+				curIdx = 1
+			}
+		}
+	} else if status == contracts.TaskStatusInProgress {
+		curIdx = 1
+	}
+
+	for i := range steps {
+		switch {
+		case i < curIdx:
+			steps[i].State = "done"
+			steps[i].IsDone = true
+		case i == curIdx:
+			steps[i].State = "current"
+			steps[i].IsCurrent = true
+		default:
+			steps[i].State = "upcoming"
+		}
+	}
+	return steps
+}
+
+func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, res *authResult, viewFilter, errMsg string) (threadPageView, int, error) {
+	viewFilter = normalizeThreadViewFilter(viewFilter)
 	task, err := deps.Repo.GetTask(ctx, taskID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -625,6 +688,25 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			}
 		}
 	}
+	var activeAgents []activeAgentLeaseView
+	if leases, lErr := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{
+		TaskID:     task.ID,
+		ActiveOnly: true,
+		Limit:      10,
+	}); lErr == nil && len(leases) > 0 {
+		activeAgents, _ = buildActiveAgentLeaseViewsFromLeases(ctx, deps.Repo, res, actorNames, allPages, leases, false)
+	}
+	pipelineSteps := buildThreadPipelineSteps(task.Status, wf.Pending != nil, activeAgents)
+
+	var decisionNotes []threadMessageView
+	for _, m := range msgViews {
+		if m.Kind == store.TaskMessageKindDecisionNote {
+			decisionNotes = append(decisionNotes, m)
+		}
+	}
+	docsCount := len(taskPages) + len(handoffViews) + len(decisionNotes)
+	messagesCount := len(msgViews)
+
 	return threadPageView{
 		Shell:               buildNavShellForAuth(ctx, deps.Repo, res),
 		TOC:                 threadTOC,
@@ -638,6 +720,15 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		LatestVersion:       latestVer,
 		ReviewPath:          reviewPath,
 		AudienceLabel:       visLabel,
+		PipelineSteps:       pipelineSteps,
+		ActiveAgents:        activeAgents,
+		View:                viewFilter,
+		ViewAllURL:          "/t/" + task.ID,
+		ViewDocsURL:         "/t/" + task.ID + "?view=docs",
+		ViewMessagesURL:     "/t/" + task.ID + "?view=messages",
+		DocsCount:           docsCount,
+		MessagesCount:       messagesCount,
+		DecisionNotes:       decisionNotes,
 		TaskPages:           taskPages,
 		Handoffs:            handoffViews,
 		Messages:            msgViews,

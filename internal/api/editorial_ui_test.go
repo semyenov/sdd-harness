@@ -2822,3 +2822,355 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Lead", Role: contracts.RoleAdmin, TokenHash: store.HashToken("admin-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "viewer-1", Name: "Viewer", Role: contracts.RoleViewer, TokenHash: store.HashToken("viewer-tok"), Active: true})
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{
+		Repo:                 repo,
+		Scanner:              scanner,
+		WorkflowReviewerKeys: map[string]string{"admin-1": pubB64},
+	})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Inline Annotations Task", TicketKey: "SDD-310", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mdBody := "## Архитектура решения\n\n" +
+		"```go title=internal/api/action_pages.go\npackage api\n```\n\n" +
+		"```go title=../../etc/passwd\nsecret\n```\n\n" +
+		"```go file=/etc/passwd\nsecret2\n```\n"
+
+	pageOpen, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Annotatable Action Page",
+		BodyMarkdown: mdBody,
+		Mode:         store.ActionPageModeSingle,
+		AllowComment: true,
+		Options:      []store.ActionPageOption{{ID: "ok", Label: "Утвердить"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageDirect, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:           task.ID,
+		CreatedBy:        "dev-1",
+		Audience:         store.AudienceTeam,
+		RecipientActorID: "admin-1",
+		Title:            "Direct Action Page",
+		BodyMarkdown:     "## Прямой запрос\n\nТекст.",
+		Mode:             store.ActionPageModeConfirm,
+		AllowComment:     true,
+		Options:          []store.ActionPageOption{{ID: "ok", Label: "Ок"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageNoComment, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "No Comment Page",
+		BodyMarkdown: "## Без комментариев\n\nТекст.",
+		Mode:         store.ActionPageModeSingle,
+		AllowComment: false,
+		Options:      []store.ActionPageOption{{ID: "ok", Label: "Ок"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageClosed, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Audience:     store.AudienceTeam,
+		Title:        "Closed Action Page",
+		BodyMarkdown: "## Закрытый запрос\n\nТекст.",
+		Mode:         store.ActionPageModeSingle,
+		AllowComment: true,
+		Options:      []store.ActionPageOption{{ID: "ok", Label: "Ок"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.CloseActionPage(ctx, pageClosed.ID, "admin-1", "устарело"); err != nil {
+		t.Fatal(err)
+	}
+
+	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
+	devCookie, _ := loginCookieSession(t, ts.URL, "dev1-tok")
+	viewerCookie, _ := loginCookieSession(t, ts.URL, "viewer-tok")
+
+	// 1. Open /p/{id} with CanRespond=true and AllowComment=true -> annotatable + safe data-file-path + [data-ann-count], no static JS buttons.
+	code, _, htmlOpen := editorialGetHTML(t, ts, "/p/"+pageOpen.ID, []*http.Cookie{adminCookie})
+	if code != http.StatusOK {
+		t.Fatalf("GET /p/%s status=%d", pageOpen.ID, code)
+	}
+	for _, want := range []string{
+		`data-annotatable="true"`,
+		`data-ann-count`,
+		`id="sec-архитектура-решения"`,
+		`data-file-path="internal/api/action_pages.go"`,
+		`<span class="tg-codefile">internal/api/action_pages.go</span>`,
+	} {
+		if !strings.Contains(htmlOpen, want) {
+			t.Fatalf("open /p/%s missing %q", pageOpen.ID, want)
+		}
+	}
+	for _, forbidden := range []string{
+		`data-ann-trigger`,
+		`../../etc/passwd`,
+		`data-file-path="/etc/passwd"`,
+	} {
+		if strings.Contains(htmlOpen, forbidden) {
+			t.Fatalf("open /p/%s must not contain %q", pageOpen.ID, forbidden)
+		}
+	}
+
+	// 2. Viewer on open /p/{id} -> no data-annotatable.
+	_, _, htmlViewer := editorialGetHTML(t, ts, "/p/"+pageOpen.ID, []*http.Cookie{viewerCookie})
+	if strings.Contains(htmlViewer, `data-annotatable="true"`) {
+		t.Fatalf("viewer must not receive data-annotatable on /p/%s", pageOpen.ID)
+	}
+
+	// 3. Direct /p/{id}: recipient gets data-annotatable (confirm mode with [data-ann-count]), non-recipient does not.
+	_, _, htmlDirectAdmin := editorialGetHTML(t, ts, "/p/"+pageDirect.ID, []*http.Cookie{adminCookie})
+	if !strings.Contains(htmlDirectAdmin, `data-annotatable="true"`) || !strings.Contains(htmlDirectAdmin, `data-ann-count`) {
+		t.Fatalf("direct recipient missing data-annotatable or data-ann-count on confirm /p/%s", pageDirect.ID)
+	}
+	_, _, htmlDirectDev := editorialGetHTML(t, ts, "/p/"+pageDirect.ID, []*http.Cookie{devCookie})
+	if strings.Contains(htmlDirectDev, `data-annotatable="true"`) {
+		t.Fatalf("non-recipient must not receive data-annotatable on direct /p/%s", pageDirect.ID)
+	}
+
+	// 4. AllowComment=false and closed /p/{id} -> no data-annotatable.
+	_, _, htmlNoComment := editorialGetHTML(t, ts, "/p/"+pageNoComment.ID, []*http.Cookie{adminCookie})
+	if strings.Contains(htmlNoComment, `data-annotatable="true"`) {
+		t.Fatalf("AllowComment=false page must not receive data-annotatable")
+	}
+	_, _, htmlClosed := editorialGetHTML(t, ts, "/p/"+pageClosed.ID, []*http.Cookie{adminCookie})
+	if strings.Contains(htmlClosed, `data-annotatable="true"`) {
+		t.Fatalf("closed page must not receive data-annotatable")
+	}
+
+	// 5. Fail-closed secret check on POST /p/{id}/respond: 422 and no secret reflection in HTML.
+	noRedirectClient := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	leakedSecret := "ghp_1234567890abcdefghijklmnopqrstuvwx1234"
+	secForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageOpen.ContentSHA256},
+		"option_id":                  {"ok"},
+		"annotation_file_path":       {"internal/api/action_pages.go"},
+		"annotation_requirement_ref": {"R1"},
+		"annotation_comment":         {"secret " + leakedSecret},
+	}
+	reqSec, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageOpen.ID+"/respond", strings.NewReader(secForm.Encode()))
+	reqSec.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSec.AddCookie(adminCookie)
+	respSec, err := noRedirectClient.Do(reqSec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secBody, _ := io.ReadAll(respSec.Body)
+	respSec.Body.Close()
+	if respSec.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on secret annotation, got %d", respSec.StatusCode)
+	}
+	if strings.Contains(string(secBody), leakedSecret) {
+		t.Fatalf("422 response reflected secret in HTML")
+	}
+
+	// 6. No-JS submission of /p/{id}/respond succeeds with 303, then answered page has no data-annotatable.
+	okForm := url.Values{
+		"_csrf":                      {adminCSRF},
+		"page_sha256":                {pageOpen.ContentSHA256},
+		"option_id":                  {"ok"},
+		"annotation_file_path":       {"internal/api/action_pages.go"},
+		"annotation_requirement_ref": {"R1"},
+		"annotation_comment":         {"Проверено без JS"},
+	}
+	reqOK, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageOpen.ID+"/respond", strings.NewReader(okForm.Encode()))
+	reqOK.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqOK.AddCookie(adminCookie)
+	respOK, err := noRedirectClient.Do(reqOK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respOK.Body.Close()
+	if respOK.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /p/%s/respond status=%d want 303", pageOpen.ID, respOK.StatusCode)
+	}
+	_, _, htmlAnswered := editorialGetHTML(t, ts, "/p/"+pageOpen.ID, []*http.Cookie{adminCookie})
+	if strings.Contains(htmlAnswered, `data-annotatable="true"`) {
+		t.Fatalf("answered page must not receive data-annotatable")
+	}
+	if !strings.Contains(htmlAnswered, "Проверено без JS") {
+		t.Fatalf("answered receipt missing saved annotation")
+	}
+
+	// 7. /review/{id} and /r/{id}: CanSign=true vs CanSign=false, data-ann-req, section IDs, [data-ann-count], canonical SHA-256 v2.
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "draft-inline-ann",
+		Expected: 0,
+		Action:   "draft",
+		Spec:     &store.WorkflowVersion{Requirements: map[string]string{"R1": "Первое требование", "R2": "Второе требование"}},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := repo.ReadWorkflow(ctx, task.ID)
+	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
+		Key:      "req-inline-ann",
+		Expected: wf.Revision,
+		Action:   "request",
+		Decision: &store.WorkflowDecision{Key: "req-inline-ann", Reviewer: "admin-1", Action: "approve", Version: wf.Draft},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ = repo.ReadWorkflow(ctx, task.ID)
+	body, err := decisionBody(task.ID, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.HashBytes([]byte(body))
+
+	for _, reviewPath := range []string{"/review/" + task.ID + "?snapshot=" + snapshot, "/r/" + task.ID + "?snapshot=" + snapshot} {
+		codeR, _, htmlAdmin := editorialGetHTML(t, ts, reviewPath, []*http.Cookie{adminCookie})
+		if codeR != http.StatusOK {
+			t.Fatalf("GET %s status=%d", reviewPath, codeR)
+		}
+		for _, want := range []string{
+			`data-annotatable="true"`,
+			`data-ann-req="R1"`,
+			`data-ann-req="R2"`,
+			`id="sec-review-subject"`,
+			`id="sec-review-questions"`,
+			`id="sec-review-sources"`,
+			`data-ann-count`,
+		} {
+			if !strings.Contains(htmlAdmin, want) {
+				t.Fatalf("GET %s (CanSign=true) missing %q", reviewPath, want)
+			}
+		}
+		if strings.Contains(htmlAdmin, `data-ann-trigger`) {
+			t.Fatalf("GET %s must not render static data-ann-trigger buttons", reviewPath)
+		}
+
+		_, _, htmlDev := editorialGetHTML(t, ts, reviewPath, []*http.Cookie{devCookie})
+		if strings.Contains(htmlDev, `data-annotatable="true"`) {
+			t.Fatalf("GET %s (CanSign=false) must not contain data-annotatable", reviewPath)
+		}
+	}
+
+	// Sign with canonical sdd-harness/chat-confirmation/v2 SHA-256 of annotations[].
+	anns := []store.ReviewAnnotation{
+		{FilePath: "internal/api/action_pages.go", LineRange: "10-20", RequirementRef: "R1", Comment: "Уточнить проверку прав"},
+		{RequirementRef: "R2", Comment: "Проверить бейдж счетчика"},
+	}
+	annJSON, err := json.Marshal(anns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	annSum := sha256.Sum256(annJSON)
+	annSHA := hex.EncodeToString(annSum[:])
+	signText := strings.Join([]string{"sdd-harness/chat-confirmation/v2", task.ID, snapshot, annSHA}, "\n")
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(signText)))
+
+	confirmPayload, err := json.Marshal(map[string]any{
+		"snapshot":    snapshot,
+		"signature":   sig,
+		"annotations": anns,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqConf, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/tasks/"+task.ID+"/workflow/decision/confirm", strings.NewReader(string(confirmPayload)))
+	reqConf.Header.Set("Content-Type", "application/json")
+	reqConf.Header.Set("X-CSRF-Token", adminCSRF)
+	reqConf.AddCookie(adminCookie)
+	respConf, err := http.DefaultClient.Do(reqConf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawConf, _ := io.ReadAll(respConf.Body)
+	respConf.Body.Close()
+	if respConf.StatusCode != http.StatusOK {
+		t.Fatalf("confirm v2 failed status=%d body=%s", respConf.StatusCode, string(rawConf))
+	}
+
+	_, _, htmlSigned := editorialGetHTML(t, ts, "/review/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
+	if strings.Contains(htmlSigned, `data-annotatable="true"`) {
+		t.Fatalf("signed /review page must not contain data-annotatable")
+	}
+
+	// 8. Verify ui_enhance.js and styles.css Click-to-Annotate assets and no innerHTML.
+	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
+	if jsCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.uiEnhance.path, jsCode)
+	}
+	for _, wantJS := range []string{
+		"function initInlineAnnotations()",
+		"initInlineAnnotations();",
+		`[data-annotatable="true"]`,
+		"data-ann-trigger",
+		"data-ann-count",
+		"data-ann-target-count",
+		"data-ann-jump",
+		"data-ann-source-id",
+		"isSafeAnnotationFilePath",
+		"ANN_REQ_MAX_RUNES = 64",
+		"ANN_PATH_MAX_RUNES = 240",
+		"htmx:afterSwap",
+		"htmx:historyRestore",
+	} {
+		if !strings.Contains(jsBody, wantJS) {
+			t.Fatalf("ui_enhance.js missing inline annotation logic %q", wantJS)
+		}
+	}
+	if strings.Contains(jsBody, "innerHTML") {
+		t.Fatalf("ui_enhance.js must not use innerHTML")
+	}
+
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
+	}
+	for _, wantCSS := range []string{
+		".tg-inline-ann-btn",
+		".tg-codehead-actions",
+		".tg-codefile",
+		".tg-ann-count",
+		".tg-ann-count[hidden]",
+		".tg-ann-target-badge[hidden]",
+		"display: none;",
+		".tg-ann-target-badge",
+		".tg-ann-jump",
+		".is-ann-highlight",
+	} {
+		if !strings.Contains(cssBody, wantCSS) {
+			t.Fatalf("styles.css missing inline annotation rule %q", wantCSS)
+		}
+	}
+}

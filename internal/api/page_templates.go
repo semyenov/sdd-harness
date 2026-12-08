@@ -363,6 +363,12 @@ type actionPageView struct {
 	CreatedAt                     string
 	TaskLabel                     string
 	BodyHTML                      template.HTML
+	DocIntroHTML                  template.HTML
+	DocSections                   []actionPageDocSectionView
+	NextQueueURL                  string
+	NextQueueTitle                string
+	NextQueueRemaining            int
+	InitialAnnCount               int
 	Mode                          string
 	Options                       []actionPageOptionView
 	Sources                       []actionPageSourceView
@@ -423,6 +429,11 @@ type reviewPageView struct {
 	Title              string
 	Description        string
 	StatusBadge        string
+	ReturnTo           string
+	InboxPath          string
+	NextQueueURL       string
+	NextQueueTitle     string
+	NextQueueRemaining int
 	Revision           int64
 	ActionLabel        string
 	EffectText         string
@@ -640,6 +651,14 @@ type threadHandoffView struct {
 	CreatedAt       string
 }
 
+type threadPipelineStepView struct {
+	Key       string
+	Label     string
+	State     string // "done", "current", "upcoming"
+	IsDone    bool
+	IsCurrent bool
+}
+
 type threadPageView struct {
 	Shell               navShellView
 	TOC                 []tocHeadingView
@@ -653,6 +672,15 @@ type threadPageView struct {
 	LatestVersion       string
 	ReviewPath          string
 	AudienceLabel       string
+	PipelineSteps       []threadPipelineStepView
+	ActiveAgents        []activeAgentLeaseView
+	View                string
+	ViewAllURL          string
+	ViewDocsURL         string
+	ViewMessagesURL     string
+	DocsCount           int
+	MessagesCount       int
+	DecisionNotes       []threadMessageView
 	TaskPages           []threadTaskPageView
 	Handoffs            []threadHandoffView
 	Messages            []threadMessageView

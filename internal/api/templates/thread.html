@@ -18,9 +18,52 @@
           {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
           {{if .TaskStatusLabel}}<span class="tg-status-inline"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.TaskStatusLabel}}</span>{{end}}
           <span class="tg-sep">·</span>
-          <a href="#task-messages">К переписке ({{len .Messages}})</a>
+          <a href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}">К переписке ({{len .Messages}})</a>
         </div>
         <h1 class="tg-title">{{.TaskTitle}}</h1>
+
+        <div id="task-status-header" class="tg-task-status-header">
+          {{if .PipelineSteps}}
+          <ol class="tg-pipeline" aria-label="Этапы жизненного цикла задачи">
+            {{range .PipelineSteps}}
+            <li class="tg-pipeline-step is-{{.State}}"{{if .IsCurrent}} aria-current="step"{{end}}>
+              <span class="tg-pipeline-dot" aria-hidden="true"></span>
+              <span class="tg-pipeline-label">{{.Label}}</span>
+            </li>
+            {{end}}
+          </ol>
+          {{end}}
+          {{if .ActiveAgents}}
+          <section id="task-active-agent" class="tg-task-agent-strip" aria-label="Активный агент">
+            {{range .ActiveAgents}}
+            <div class="tg-task-agent-row">
+              <div class="tg-task-agent-main">
+                <div class="tg-agent-info">
+                  <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
+                  <strong>{{.ActorName}}</strong>
+                  {{if .AgentBadge}}<span class="tg-pill">{{.AgentBadge}}</span>{{end}}
+                  <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
+                  {{if .PhaseLabel}}<span class="tg-pill">{{.PhaseLabel}}</span>{{end}}
+                  {{if .TaskProgress}}<span class="tg-pill tg-pill-accent">{{.TaskProgress}}</span>{{end}}
+                  <code>{{.WorktreeKey}}</code>
+                  {{if and .Branch (ne .Branch .WorktreeKey)}}<code>{{.Branch}}</code>{{end}}
+                  <span class="tg-muted" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
+                  {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
+                </div>
+                {{if .ActivitySummary}}
+                <div class="tg-agent-activity"><code>{{.ActivitySummary}}</code></div>
+                {{end}}
+              </div>
+              {{if .WaitingPagePath}}
+              <div class="tg-task-agent-actions">
+                <a class="tg-agent-quick-link" href="{{.WaitingPagePath}}">Ответить (/p) &rarr;</a>
+              </div>
+              {{end}}
+            </div>
+            {{end}}
+          </section>
+          {{end}}
+        </div>
 
         {{tocMobile .TOC}}
 
@@ -50,6 +93,14 @@
         </details>
         {{end}}
 
+        <div id="task-live-region" data-task-id="{{.TaskID}}" data-view="{{.View}}">
+          <nav id="task-view-tabs" class="tg-tabs" aria-label="Фильтр ленты задачи" hx-boost="true" hx-target="#task-live-region" hx-select="#task-live-region" hx-swap="outerHTML" hx-push-url="true">
+            <a class="tg-tab{{if eq .View "all"}} active{{end}}" href="{{.ViewAllURL}}"{{if eq .View "all"}} aria-current="page"{{end}}>Все</a>
+            <a class="tg-tab{{if eq .View "docs"}} active{{end}}" href="{{.ViewDocsURL}}"{{if eq .View "docs"}} aria-current="page"{{end}}>Документы и решения ({{.DocsCount}})</a>
+            <a class="tg-tab{{if eq .View "messages"}} active{{end}}" href="{{.ViewMessagesURL}}"{{if eq .View "messages"}} aria-current="page"{{end}}>Переписка ({{.MessagesCount}})</a>
+          </nav>
+
+        {{if ne .View "messages"}}
         {{if .ReviewPath}}
         <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования</strong></a>. Сообщения в треде не меняют статус согласования.</div>
         {{end}}
@@ -170,12 +221,41 @@
           </div>
         </section>
         {{end}}
+        {{end}}
 
+        {{if eq .View "docs"}}
+          {{if .DecisionNotes}}
+          <section class="tg-section" id="task-decisions">
+            <h2 class="tg-section-title">Зафиксированные решения</h2>
+            {{range .DecisionNotes}}
+            <article id="decision-{{.ID}}" class="tg-msg depth-0">
+              <div class="tg-msg-head">
+                <div class="tg-msg-who">
+                  <strong>{{.AuthorName}}</strong>
+                  <span class="tg-pill">{{.AuthorKindLabel}}</span>
+                  <span class="tg-pill tg-pill-ok">{{.KindLabel}}</span>
+                  {{if .RecipientName}}<span>&rarr; <strong>{{.RecipientName}}</strong></span>{{end}}
+                  {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
+                  {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
+                </div>
+                <div class="tg-msg-actions">
+                  <a href="{{$.ViewAllURL}}#msg-{{.ID}}" style="color:var(--muted)" title="Постоянная ссылка">{{.CreatedAt}}</a>
+                  {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
+                </div>
+              </div>
+              <div class="tg-msg-body tg-body" style="margin-bottom:0">{{.BodyHTML}}</div>
+            </article>
+            {{end}}
+          </section>
+          {{end}}
+          {{if and (not .ReviewPath) (not .Handoffs) (not .TaskPages) (not .DecisionNotes)}}
+          <div class="tg-banner neutral">Документов, передач и зафиксированных решений по задаче пока нет. <a href="{{.ViewAllURL}}">Показать всю ленту</a></div>
+          {{end}}
+        {{end}}
+
+        {{if ne .View "docs"}}
         <section class="tg-section" id="task-messages">
           <h2 class="tg-section-title">Переписка по задаче</h2>
-          {{if .ErrorMessage}}
-          <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
-          {{end}}
           {{if not .Messages}}
           <div class="tg-banner neutral">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
           {{else}}
@@ -205,10 +285,15 @@
           {{end}}
           {{end}}
         </section>
+        {{end}}
+        </div>
 
         {{if .CanReply}}
         <section class="tg-section" id="reply-box">
           <h2 class="tg-section-title">Написать в тред задачи</h2>
+          {{if .ErrorMessage}}
+          <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
+          {{end}}
           <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
@@ -259,9 +344,9 @@
           </dl>
           <div class="tg-aside-actions">
             {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
-            <a class="tg-aside-link" href="#task-messages"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
+            <a class="tg-aside-link" href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
             {{if .CanReply}}<a class="tg-aside-link" href="#reply-box"><span>Написать в тред</span><span>&darr;</span></a>{{end}}
-            {{if .TaskPages}}<a class="tg-aside-link" href="#task-docs"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
+            {{if .TaskPages}}<a class="tg-aside-link" href="{{if eq .View "messages"}}{{.ViewDocsURL}}#task-docs{{else}}#task-docs{{end}}"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
             <a class="tg-aside-link" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
           </div>
         </section>

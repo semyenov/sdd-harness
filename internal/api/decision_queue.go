@@ -1,0 +1,78 @@
+package api
+
+import (
+	"context"
+	"net/url"
+	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+type decisionQueueInfo struct {
+	NextURL   string
+	NextTitle string
+	Remaining int
+}
+
+func appendDecisionReturnTo(path, returnTo string) string {
+	safe := safeInboxReturnPath(returnTo)
+	if safe == "" || (!strings.HasPrefix(path, "/p/") && !strings.HasPrefix(path, "/r/") && !strings.HasPrefix(path, "/review/")) || strings.Contains(path, "return_to=") {
+		return path
+	}
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return path + sep + "return_to=" + url.QueryEscape(safe)
+}
+
+// resolveDecisionQueue вычисляет следующий открытый элемент решений в очереди mine
+// для текущего пользователя с соблюдением audience ACL (team/restricted) и пробросом return_to.
+func resolveDecisionQueue(ctx context.Context, repo store.Repository, actor *store.Actor, currentItemType, currentID, returnTo string) decisionQueueInfo {
+	if actor == nil || !actor.Active || actor.Role == contracts.RoleViewer {
+		return decisionQueueInfo{}
+	}
+	items, err := buildUnifiedInbox(ctx, repo, actor, "mine", "", "", "", 100)
+	if err != nil || len(items) == 0 {
+		return decisionQueueInfo{}
+	}
+	safeReturn := safeInboxReturnPath(returnTo)
+	var actionable []InboxItem
+	for _, it := range items {
+		if it.ItemType == currentItemType && it.ID == currentID {
+			continue
+		}
+		switch it.ItemType {
+		case "action_page":
+			if it.Status != store.ActionPageStatusOpen {
+				continue
+			}
+			isGov := it.PageKind == store.ActionPageKindProposalApprove || it.PageKind == store.ActionPageKindSpecApprove
+			if isGov && actor.Role != contracts.RoleAdmin {
+				continue
+			}
+			if it.RecipientActorID != "" && it.RecipientActorID != actor.ID && actor.Role != contracts.RoleAdmin {
+				continue
+			}
+			actionable = append(actionable, it)
+		case "review":
+			if it.Status != "pending" || actor.Role != contracts.RoleAdmin || strings.TrimSpace(it.RecipientActorID) != actor.ID {
+				continue
+			}
+			actionable = append(actionable, it)
+		}
+	}
+	if len(actionable) == 0 {
+		return decisionQueueInfo{}
+	}
+	nextURL := actionable[0].URLPath
+	if safeReturn != "" {
+		nextURL = appendDecisionReturnTo(nextURL, safeReturn)
+	}
+	return decisionQueueInfo{
+		NextURL:   nextURL,
+		NextTitle: actionable[0].Title,
+		Remaining: len(actionable),
+	}
+}
