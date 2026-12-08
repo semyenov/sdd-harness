@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -41,7 +41,7 @@ func Sync(
 	ctx context.Context,
 	repo store.Repository,
 	ov openviking.Publisher,
-	scanner *harness.Scanner,
+	scanner *security.Scanner,
 	sourceID string,
 	cfg Config,
 ) (*SyncSummary, error) {
@@ -123,7 +123,7 @@ func Sync(
 		}
 
 		title := extractFirstHeading(sanitized, path.Base(rel))
-		toc := harness.ExtractMarkdownTOC(sanitized)
+		toc := security.ExtractMarkdownTOC(sanitized)
 		specSlug := detectActiveSpecSlug(rel, baselineSlugs)
 
 		vikingURI := fmt.Sprintf("viking://resources/git/%s/%s", cfg.RepoName, rel)

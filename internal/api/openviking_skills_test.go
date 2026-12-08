@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -59,7 +59,7 @@ func TestOpenVikingSkillsFailClosedScannerAndRBAC(t *testing.T) {
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "member-1", Name: "Member", Role: contracts.RoleMember, TokenHash: store.HashToken("tok-member"), Active: true})
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "viewer-1", Name: "Viewer", Role: contracts.RoleViewer, TokenHash: store.HashToken("tok-viewer"), Active: true})
 
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatalf("NewScanner: %v", err)
 	}

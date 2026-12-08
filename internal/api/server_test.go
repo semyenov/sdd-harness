@@ -17,7 +17,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/sources/confluence"
 	gitsource "github.com/sdd-harness/sdd-harness/internal/sources/git"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -48,11 +48,11 @@ func (f *fakeOpenViking) get(uri string) (string, bool) {
 	return v, ok
 }
 
-func setupTestServer(t *testing.T) (*httptest.Server, *store.MemoryStore, *fakeOpenViking, *harness.Scanner) {
+func setupTestServer(t *testing.T) (*httptest.Server, *store.MemoryStore, *fakeOpenViking, *security.Scanner) {
 	t.Helper()
 	repo := store.NewMemoryStore()
 	ov := newFakeOV()
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -39,7 +39,7 @@ func setupWebAPITestServer(t *testing.T, depsOverride func(*Dependencies)) (*htt
 		TokenHash: store.HashToken("tok-viewer"),
 		Active:    true,
 	})
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatalf("NewScanner: %v", err)
 	}

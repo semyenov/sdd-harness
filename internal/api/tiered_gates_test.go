@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -32,7 +32,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestWorkflowDecisionV2AnnotationsWithHTMLSpecialChars(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

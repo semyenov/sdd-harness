@@ -14,7 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -140,7 +140,7 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 		BodyText:      sanitizedBody,
 		Provenance:    prov,
 		SourceVersion: pr.BlobSHA256[:min(12, len(pr.BlobSHA256))],
-		TOC:           harness.ExtractMarkdownTOC(sanitizedBody),
+		TOC:           security.ExtractMarkdownTOC(sanitizedBody),
 	}
 	res, cErr := deps.Repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "team:proposal:" + pr.ID + ":" + pr.BlobSHA256,

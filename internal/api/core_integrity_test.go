@@ -13,7 +13,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -99,7 +99,7 @@ func TestRepublishOpenVikingFailClosedScanner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestApprovedProposalRegistersURIOwnershipAndReconcilesWithOverviews(t *test
 	repo := store.NewMemoryStore()
 	_ = repo.UpsertActor(ctx, store.Actor{ID: "admin-1", Name: "Admin", Role: contracts.RoleAdmin, TokenHash: store.HashToken("tok-admin"), Active: true})
 
-	scanner, err := harness.NewScanner()
+	scanner, err := security.NewScanner()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -30,7 +30,7 @@ func ReconcilePendingPublications(
 	ctx context.Context,
 	repo store.Repository,
 	ov openviking.Publisher,
-	scanner *harness.Scanner,
+	scanner *security.Scanner,
 	limit int,
 ) (*ReconcileSummary, error) {
 	intents, err := repo.ListPendingPublicationIntents(ctx, limit)
@@ -139,7 +139,7 @@ func ReconcileAuthoritativeProjections(
 	ctx context.Context,
 	repo store.Repository,
 	ov openviking.Publisher,
-	scanner *harness.Scanner,
+	scanner *security.Scanner,
 ) (*ReconcileSummary, error) {
 	pendingSummary, pendingErr := ReconcilePendingPublications(ctx, repo, ov, scanner, 200)
 	_ = pendingErr

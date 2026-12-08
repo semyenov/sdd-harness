@@ -18,7 +18,7 @@ import (
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -217,7 +217,7 @@ func Sync(
 	ctx context.Context,
 	repo store.Repository,
 	ov openviking.Publisher,
-	scanner *harness.Scanner,
+	scanner *security.Scanner,
 	sourceID string,
 	cfg Config,
 ) (*SyncSummary, error) {
@@ -302,7 +302,7 @@ func Sync(
 			BodyText:      sanitized,
 			Provenance:    prov,
 			SourceVersion: strconv.Itoa(p.Version),
-			TOC:           harness.ExtractMarkdownTOC(sanitized),
+			TOC:           security.ExtractMarkdownTOC(sanitized),
 		}
 		sha := store.HashBytes([]byte(sanitized))
 		tKey := fmt.Sprintf("confluence:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
