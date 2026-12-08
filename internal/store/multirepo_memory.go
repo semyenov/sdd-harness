@@ -305,24 +305,34 @@ func (m *MemoryStore) SetTaskRepositories(_ context.Context, taskID string, link
 	now := time.Now().UTC()
 	next := make([]TaskRepositoryLink, 0, len(links))
 	seen := make(map[string]struct{}, len(links))
+	primaryCount := 0
 	for _, l := range links {
 		repoID := strings.ToLower(strings.TrimSpace(l.RepoID))
 		if repoID == "" {
 			continue
 		}
-		if _, ok := m.repositories[repoID]; !ok {
-			return ErrNotFound
-		}
 		if _, dup := seen[repoID]; dup {
 			continue
 		}
 		seen[repoID] = struct{}{}
+		role := normalizeTaskRepoRole(l.Role)
+		if role == "primary" {
+			primaryCount++
+			if primaryCount > 1 {
+				return ErrConflict
+			}
+		}
 		next = append(next, TaskRepositoryLink{
 			TaskID:    taskID,
 			RepoID:    repoID,
-			Role:      normalizeTaskRepoRole(l.Role),
+			Role:      role,
 			CreatedAt: now,
 		})
+	}
+	for _, l := range next {
+		if _, ok := m.repositories[l.RepoID]; !ok {
+			return ErrNotFound
+		}
 	}
 	sort.Slice(next, func(i, j int) bool { return next[i].RepoID < next[j].RepoID })
 	m.taskRepos[taskID] = next
