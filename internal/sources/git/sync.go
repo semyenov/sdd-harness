@@ -81,6 +81,11 @@ func Sync(
 
 	summary := &SyncSummary{CommitSHA: commitSHA}
 	var syncedEntries []openviking.DirectoryEntry
+	type pendingPub struct {
+		intentID string
+		res      openviking.BatchResource
+	}
+	var pendingPubs []pendingPub
 	for _, rel := range rawRels {
 		rel = strings.TrimSpace(rel)
 		if rel == "" || !strings.HasSuffix(strings.ToLower(rel), ".md") {
@@ -202,12 +207,43 @@ func Sync(
 			SourceVersion: commitSHA,
 		})
 		if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
-			if err := ov.PutResource(ctx, vikingURI, title, sanitized, prov); err != nil {
-				_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+			pendingPubs = append(pendingPubs, pendingPub{
+				intentID: res.Intent.ID,
+				res: openviking.BatchResource{
+					URI:      vikingURI,
+					Title:    title,
+					Markdown: sanitized,
+					Meta:     prov,
+				},
+			})
+		}
+	}
+
+	if ov != nil && len(pendingPubs) > 0 {
+		if batchPub, ok := ov.(openviking.BatchPublisher); ok {
+			items := make([]openviking.BatchResource, 0, len(pendingPubs))
+			for _, p := range pendingPubs {
+				items = append(items, p.res)
+			}
+			if err := batchPub.BatchPutResources(ctx, "viking://resources", items); err != nil {
+				for _, p := range pendingPubs {
+					_ = repo.MarkPublicationIntentResult(ctx, p.intentID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+				}
 				_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
 				return nil, fmt.Errorf("publish to openviking: %w", err)
 			}
-			_ = repo.MarkPublicationIntentResult(ctx, res.Intent.ID, store.PublicationConfirmed, "")
+			for _, p := range pendingPubs {
+				_ = repo.MarkPublicationIntentResult(ctx, p.intentID, store.PublicationConfirmed, "")
+			}
+		} else {
+			for _, p := range pendingPubs {
+				if err := ov.PutResource(ctx, p.res.URI, p.res.Title, p.res.Markdown, p.res.Meta); err != nil {
+					_ = repo.MarkPublicationIntentResult(ctx, p.intentID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
+					_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
+					return nil, fmt.Errorf("publish to openviking: %w", err)
+				}
+				_ = repo.MarkPublicationIntentResult(ctx, p.intentID, store.PublicationConfirmed, "")
+			}
 		}
 	}
 

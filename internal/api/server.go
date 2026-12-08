@@ -742,15 +742,31 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 				sanitizedBodies[uri] = cleanBody
 			}
 			entries := make([]openviking.DirectoryEntry, 0, len(uris))
+			batchItems := make([]openviking.BatchResource, 0, len(uris))
 			for _, uri := range uris {
 				m := byURI[uri]
-				if err := deps.OV.PutResource(ctx, m.VikingURI, sanitizedTitles[uri], sanitizedBodies[uri], m.Provenance); err != nil {
-					return nil, huma.Error502BadGateway("republish to openviking failed")
-				}
+				batchItems = append(batchItems, openviking.BatchResource{
+					URI:      m.VikingURI,
+					Title:    sanitizedTitles[uri],
+					Markdown: sanitizedBodies[uri],
+					Meta:     m.Provenance,
+				})
 				entries = append(entries, openviking.DirectoryEntry{
 					URI: m.VikingURI, Title: sanitizedTitles[uri], Zone: string(m.Zone), SourceVersion: m.SourceVersion,
 				})
-				out.Body.Republished++
+			}
+			if batchPub, ok := deps.OV.(openviking.BatchPublisher); ok {
+				if err := batchPub.BatchPutResources(ctx, "viking://resources", batchItems); err != nil {
+					return nil, huma.Error502BadGateway("republish to openviking failed")
+				}
+				out.Body.Republished = len(batchItems)
+			} else {
+				for _, item := range batchItems {
+					if err := deps.OV.PutResource(ctx, item.URI, item.Title, item.Markdown, item.Meta); err != nil {
+						return nil, huma.Error502BadGateway("republish to openviking failed")
+					}
+					out.Body.Republished++
+				}
 			}
 			if deleter, ok := deps.OV.(openviking.Deleter); ok {
 				if owners, err := deps.Repo.ListURIOwnership(ctx); err == nil {

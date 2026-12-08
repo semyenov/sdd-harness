@@ -156,3 +156,21 @@ type ConsistencyManager interface {
 	CheckConsistency(ctx context.Context, vikingURI string) (*ConsistencyReport, error)
 	Reindex(ctx context.Context, vikingURI string, opts ReindexOptions) (*ReindexResult, error)
 }
+
+// BatchResource описывает один очищенный Markdown-документ для пакетной публикации в OpenViking.
+type BatchResource struct {
+	URI      string
+	Title    string
+	Markdown string
+	Meta     map[string]any
+}
+
+// BatchPublisher публикует набор ресурсов под viking://resources через BatchWrite.
+type BatchPublisher interface {
+	BatchPutResources(ctx context.Context, rootURI string, items []BatchResource) error
+}
+
+// DirectoryIndexer поддерживает L0/L1 индекс каталогов без перезаписи существующих VLM-саммари.
+type DirectoryIndexer interface {
+	EnsureDirectoryIndex(ctx context.Context, dirURI, fallbackAbstract string) error
+}

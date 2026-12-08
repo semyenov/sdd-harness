@@ -117,6 +117,12 @@ func PublishDirectoryOverviews(ctx context.Context, pub Publisher, entries []Dir
 		}
 
 		abstract := BuildDirectoryAbstract(dir, len(files), subs)
+		if indexer, ok := pub.(DirectoryIndexer); ok {
+			if err := indexer.EnsureDirectoryIndex(ctx, dirURI, abstract); err != nil {
+				return err
+			}
+			continue
+		}
 		overview := BuildDirectoryOverview(dirURI, dir, files, subs)
 
 		if err := pub.PutResource(ctx, dirURI+"/.abstract.md", "", abstract, nil); err != nil {
