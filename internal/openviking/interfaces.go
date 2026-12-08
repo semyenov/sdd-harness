@@ -129,10 +129,11 @@ type Observer interface {
 
 // ConsistencyReport отражает результат проверки согласованности файловой системы и векторного индекса.
 type ConsistencyReport struct {
-	URI        string `json:"uri"`
-	Consistent bool   `json:"consistent"`
-	IssueCount int    `json:"issue_count"`
-	Summary    string `json:"summary,omitempty"`
+	URI        string         `json:"uri"`
+	Consistent bool           `json:"consistent"`
+	IssueCount int            `json:"issue_count"`
+	Summary    string         `json:"summary,omitempty"`
+	Breakdown  map[string]int `json:"breakdown,omitempty"`
 }
 
 // ReindexOptions задает параметры операторской переиндексации поддерева viking://resources.

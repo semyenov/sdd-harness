@@ -255,4 +255,31 @@ func TestObserverEdgeCasesSanitizationAndParsing(t *testing.T) {
 	if _, err := validateConsistencyURI("viking://resources/%252e%252e/secret"); !errors.Is(err, ErrInvalidURI) {
 		t.Fatalf("expected ErrInvalidURI for double-encoded traversal, got %v", err)
 	}
+
+	// Extended consistency categories: fs_only + vector_only -> IssueCount=3, Breakdown & Summary populated.
+	repExt := parseConsistencyReport("viking://resources", map[string]any{
+		"consistent":  false,
+		"fs_only":     []any{"a.md", "b.md"},
+		"vector_only": []any{"c.md"},
+	})
+	if repExt.Consistent || repExt.IssueCount != 3 || repExt.Breakdown["fs_only"] != 2 || repExt.Breakdown["vector_only"] != 1 || repExt.Summary != "fs_only=2,vector_only=1" {
+		t.Fatalf("unexpected extended consistency report: %+v", repExt)
+	}
+
+	// Nested details map + inconsistent_no_details fallback.
+	repDetails := parseConsistencyReport("viking://resources", map[string]any{
+		"consistent": false,
+		"details": map[string]any{
+			"missing_in_vector": []any{"x.md"},
+			"drifted_count":     float64(2),
+		},
+	})
+	if repDetails.Consistent || repDetails.IssueCount != 3 || repDetails.Breakdown["drifted"] != 2 || repDetails.Breakdown["missing_in_vector"] != 1 {
+		t.Fatalf("unexpected details consistency report: %+v", repDetails)
+	}
+
+	repNoDetails := parseConsistencyReport("viking://resources", map[string]any{"consistent": false})
+	if repNoDetails.Consistent || repNoDetails.IssueCount != 0 || repNoDetails.Summary != "inconsistent_no_details" {
+		t.Fatalf("expected inconsistent_no_details summary, got %+v", repNoDetails)
+	}
 }

@@ -3,6 +3,7 @@ package openviking
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	ovsdk "github.com/volcengine/OpenViking/sdk/go"
@@ -372,31 +373,80 @@ func parseConsistencyReport(uri string, raw map[string]any) *ConsistencyReport {
 	if v, ok := extractHealthBool(raw, "consistent", "is_consistent", "ok"); ok {
 		rep.Consistent = v
 	}
-	if n, ok := extractFirstPresentInt(raw, "issue_count", "inconsistent_count"); ok {
-		rep.IssueCount = n
-	} else {
-		miss, hasMiss := extractFirstPresentInt(raw, "missing_count")
-		orph, hasOrph := extractFirstPresentInt(raw, "orphan_count")
-		if hasMiss || hasOrph {
-			rep.IssueCount = miss + orph
-		} else if arr, ok := raw["issues"].([]any); ok {
-			rep.IssueCount = len(arr)
-		} else if arr, ok := raw["inconsistencies"].([]any); ok {
-			rep.IssueCount = len(arr)
-		} else {
-			if arr, ok := raw["missing"].([]any); ok {
-				rep.IssueCount += len(arr)
-			}
-			if arr, ok := raw["orphans"].([]any); ok {
-				rep.IssueCount += len(arr)
+
+	breakdown := make(map[string]int)
+	collectBreakdown := func(m map[string]any) {
+		if len(m) == 0 {
+			return
+		}
+		listKeys := []string{
+			"fs_only", "vector_only", "missing_in_vector", "missing_in_fs",
+			"drifted", "mismatched", "stale", "unindexed", "missing", "orphans",
+		}
+		for _, k := range listKeys {
+			if arr, ok := m[k].([]any); ok && len(arr) > 0 {
+				breakdown[k] = len(arr)
 			}
 		}
+		countKeys := map[string]string{
+			"missing_count":   "missing",
+			"orphan_count":    "orphans",
+			"drifted_count":   "drifted",
+			"stale_count":     "stale",
+			"unindexed_count": "unindexed",
+		}
+		for srcKey, dstKey := range countKeys {
+			if n, ok := extractFirstPresentInt(m, srcKey); ok && n > 0 {
+				if _, exists := breakdown[dstKey]; !exists {
+					breakdown[dstKey] = n
+				}
+			}
+		}
+	}
+	collectBreakdown(raw)
+	if details, ok := raw["details"].(map[string]any); ok {
+		collectBreakdown(details)
+	}
+	if counts, ok := raw["counts"].(map[string]any); ok {
+		collectBreakdown(counts)
+	}
+
+	breakdownSum := 0
+	for _, n := range breakdown {
+		breakdownSum += n
+	}
+
+	if n, ok := extractFirstPresentInt(raw, "issue_count", "inconsistent_count", "total_issues"); ok {
+		rep.IssueCount = n
+	} else if breakdownSum > 0 {
+		rep.IssueCount = breakdownSum
+	} else if arr, ok := raw["issues"].([]any); ok {
+		rep.IssueCount = len(arr)
+	} else if arr, ok := raw["inconsistencies"].([]any); ok {
+		rep.IssueCount = len(arr)
+	}
+
+	if len(breakdown) > 0 {
+		rep.Breakdown = breakdown
 	}
 	if rep.IssueCount > 0 {
 		rep.Consistent = false
 	}
 	if rawSummary := firstNonEmptyString(raw, "summary", "status", "message"); rawSummary != "" {
 		rep.Summary = sanitizeSafeCode(rawSummary, "consistency_report")
+	} else if len(breakdown) > 0 {
+		keys := make([]string, 0, len(breakdown))
+		for k := range breakdown {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, fmt.Sprintf("%s=%d", k, breakdown[k]))
+		}
+		rep.Summary = strings.Join(parts, ",")
+	} else if !rep.Consistent {
+		rep.Summary = "inconsistent_no_details"
 	}
 	return rep
 }
