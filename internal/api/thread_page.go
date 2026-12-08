@@ -448,7 +448,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 
 	taskPages := make([]threadTaskPageView, 0, len(visiblePages))
 	for _, p := range visiblePages {
-		pageBodyHTML, rErr := renderSafeMarkdown(p.BodyMarkdown)
+		pageBodyHTML, rErr := renderSafeMarkdown(stripAllProposalFrontmatterMarkdown(p.BodyMarkdown))
 		if rErr != nil {
 			return threadPageView{}, http.StatusInternalServerError, rErr
 		}

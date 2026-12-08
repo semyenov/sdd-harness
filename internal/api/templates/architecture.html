@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Архитектура C4 — SDD Harness</title>
+  <title>Архитектура — SDD Harness</title>
   {{themeBootScript}}
   {{baseCSSLink}}
 </head>
@@ -11,20 +11,15 @@
   {{topNavShell "architecture" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="tg-page-head">
-      <div class="tg-kicker">
-        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Архитектура C4</span>
-        <span class="tg-sep">·</span>
-        <span>{{.ActorName}} (<code>{{.ActorID}}</code>)</span>
-      </div>
-      <h1 class="tg-title">Карта репозиториев и контрактов</h1>
-      <p class="tg-subtitle">Реестр репозиториев (<code>openspec/architecture.yaml</code>), межсервисные зависимости и контроль <code>CONTRACT DRIFT</code>.</p>
+      <h1 class="tg-title">Архитектура и сервисы</h1>
+      <p class="tg-subtitle">Репозитории, межсервисные зависимости и актуальность контрактов.</p>
     </header>
 
     <div class="tg-filters-stack">
       <div class="tg-toolbar">
-        <nav class="tg-tabs" aria-label="Фильтр архитектуры">
+        <nav class="tg-tabs" aria-label="Фильтр архитектуры" hx-boost="true">
           <a class="tg-tab {{if and (eq .StackFilter "") (not .DriftedOnly)}}active{{end}}" href="/architecture">Все <span class="tg-tab-count">{{.TotalRepos}}</span></a>
-          <a class="tg-tab {{if .DriftedOnly}}active{{end}}" href="/architecture?drifted=1">CONTRACT DRIFT <span class="tg-tab-count">{{.DriftedEdges}}</span></a>
+          <a class="tg-tab {{if .DriftedOnly}}active{{end}}" href="/architecture?drifted=1">Устаревшие контракты <span class="tg-tab-count">{{.DriftedEdges}}</span></a>
           {{range .Stacks}}
           <a class="tg-tab {{if eq $.StackFilter .}}active{{end}}" href="/architecture?stack={{.}}">{{.}}</a>
           {{end}}
@@ -44,42 +39,44 @@
         <div class="tg-arch-card-head">
           <div class="tg-arch-title-row">
             <strong>{{.DisplayName}}</strong>
-            <code>{{.RepoID}}</code>
-            {{if .Kind}}<span class="tg-pill">{{.Kind}}</span>{{end}}
-            {{if .Stack}}<span class="tg-pill tg-pill-accent">{{.Stack}}</span>{{end}}
-            {{if .DefaultBranch}}<span class="tg-pill">{{.DefaultBranch}}</span>{{end}}
+            {{if ne .DisplayName .RepoID}}<code>{{.RepoID}}</code>{{end}}
+            <span class="tg-muted-meta">{{if .Kind}}{{.Kind}}{{end}}{{if and .Kind .Stack}} · {{end}}{{if .Stack}}{{.Stack}}{{end}}{{if and (or .Kind .Stack) .DefaultBranch}} · {{end}}{{if .DefaultBranch}}{{.DefaultBranch}}{{end}}</span>
           </div>
           {{if gt .DriftedCount 0}}
-          <span class="tg-pill tg-pill-danger">CONTRACT DRIFT ({{.DriftedCount}})</span>
+          <span class="tg-pill tg-pill-danger">Контракт устарел ({{.DriftedCount}})</span>
           {{else}}
-          <span class="tg-pill">OK</span>
+          <span class="tg-status-inline ok"><span class="tg-dot tg-dot-ok" aria-hidden="true"></span>Актуален</span>
           {{end}}
         </div>
-        {{if .ArchSHAShort}}
-        <div class="tg-muted-meta">Manifest SHA-256: <code>{{.ArchSHAShort}}</code></div>
-        {{end}}
         {{if .Dependencies}}
         <ul class="tg-arch-deps">
           {{range .Dependencies}}
           <li class="tg-arch-dep">
-            <code>{{.ProviderRepoID}}</code> · <strong>{{.ContractSlug}}</strong>
-            {{if .PinnedShort}}<span class="tg-muted">(pinned <code>{{.PinnedShort}}</code>)</span>{{end}}
-            {{if .Drifted}}<span class="tg-pill tg-pill-danger">CONTRACT DRIFT</span>{{else}}<span class="tg-pill">synced</span>{{end}}
+            <span class="tg-muted">Зависит от</span> <code>{{.ProviderRepoID}}</code> · <a href="/s/{{.ContractSlug}}"><strong>{{.ContractSlug}}</strong></a>
+            {{if .Drifted}}<span class="tg-pill tg-pill-danger">Контракт устарел</span>{{end}}
           </li>
           {{end}}
         </ul>
+        {{end}}
+        {{if .UsedBy}}
+        <div class="tg-muted-meta tg-mt-4">
+          Используется в: {{range $i, $u := .UsedBy}}{{if $i}}, {{end}}<code>{{$u.ProviderRepoID}}</code>{{end}}
+        </div>
         {{end}}
       </li>
       {{end}}
     </ul>
 
-    <section class="tg-section tg-mt-24" aria-label="Mermaid C2 диаграмма">
-      <div class="tg-arch-card-head">
-        <h2 class="tg-section-title">Диаграмма зависимостей (Mermaid)</h2>
-        <button type="button" class="tg-btn secondary tg-btn-sm tg-copyable" data-copy-text="{{.Mermaid}}">Копировать Mermaid</button>
+    <details class="tg-ann-box tg-mt-24">
+      <summary class="tg-details-summary">Экспорт диаграммы (Mermaid)</summary>
+      <div class="tg-mt-10">
+        <div class="tg-arch-card-head">
+          <span class="tg-muted-meta">Исходник графа зависимостей</span>
+          <button type="button" class="tg-btn secondary tg-btn-sm tg-copyable" data-copy-text="{{.Mermaid}}">Копировать Mermaid</button>
+        </div>
+        <pre class="tg-arch-mermaid tg-mt-4"><code>{{.Mermaid}}</code></pre>
       </div>
-      <pre class="tg-arch-mermaid"><code>{{.Mermaid}}</code></pre>
-    </section>
+    </details>
     {{end}}
   </main>
   {{uiFooter}}

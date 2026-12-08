@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	stdhtml "html"
 	"html/template"
 	"strings"
 )
@@ -107,9 +108,13 @@ func splitActionPageDocumentSections(bodyMarkdown string) (template.HTML, []acti
 			}
 		}
 		secRaw := strings.TrimSpace(strings.Join(lines[b.lineIdx:end], "\n"))
-		rendered, secTOC, err := renderEditorialMarkdownWithSeen(secRaw, seenIDs)
+		metaHTML, cleanRaw := stripProposalFrontmatterForDisplay(secRaw)
+		rendered, secTOC, err := renderEditorialMarkdownWithSeen(cleanRaw, seenIDs)
 		if err != nil {
 			return "", nil, nil, err
+		}
+		if metaHTML != "" {
+			rendered = injectMetaStripAfterHeading(rendered, metaHTML)
 		}
 		toc = append(toc, secTOC...)
 		sections = append(sections, actionPageDocSectionView{
@@ -245,4 +250,207 @@ func formatDocSectionLabel(heading string) string {
 	default:
 		return strings.Trim(clean, "` ")
 	}
+}
+
+type proposalFrontmatterSummary struct {
+	Wave       string
+	DependsOn  []string
+	OwnedPaths []string
+}
+
+// stripProposalFrontmatterForDisplay вырезает ведущий YAML frontmatter (fenced ```yaml или сырой ---)
+// с полями wave/depends_on/owned_paths из Markdown на этапе рендера, не изменяя исходный BodyMarkdown/SHA-256.
+func stripProposalFrontmatterForDisplay(markdown string) (template.HTML, string) {
+	normalized := strings.ReplaceAll(markdown, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+
+	idx := 0
+	for idx < len(lines) && strings.TrimSpace(lines[idx]) == "" {
+		idx++
+	}
+	// Пропускаем заголовок секции "## Документ: ..." если он идет первой строкой.
+	if idx < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[idx]), "## ") {
+		idx++
+		for idx < len(lines) && strings.TrimSpace(lines[idx]) == "" {
+			idx++
+		}
+	}
+	if idx >= len(lines) {
+		return "", markdown
+	}
+
+	startIdx := idx
+	endIdx := -1
+	var yamlLines []string
+
+	firstTrimmed := strings.TrimSpace(lines[idx])
+	firstLower := strings.ToLower(firstTrimmed)
+	if firstLower == "```yaml" || firstLower == "```yml" {
+		// Fenced YAML block: ```yaml\n---\n...\n---\n```
+		j := idx + 1
+		for j < len(lines) && strings.TrimSpace(lines[j]) != "```" {
+			j++
+		}
+		if j < len(lines) {
+			inner := lines[idx+1 : j]
+			if len(inner) >= 2 && strings.TrimSpace(inner[0]) == "---" && strings.TrimSpace(inner[len(inner)-1]) == "---" {
+				yamlLines = inner[1 : len(inner)-1]
+				endIdx = j + 1
+			}
+		}
+	} else if firstTrimmed == "---" {
+		// Raw YAML frontmatter: ---\n...\n---
+		j := idx + 1
+		for j < len(lines) && strings.TrimSpace(lines[j]) != "---" {
+			j++
+		}
+		if j < len(lines) && j > idx+1 {
+			yamlLines = lines[idx+1 : j]
+			endIdx = j + 1
+		}
+	}
+
+	if endIdx < 0 || len(yamlLines) == 0 {
+		return "", markdown
+	}
+
+	meta, ok := parseProposalFrontmatterLines(yamlLines)
+	if !ok {
+		return "", markdown
+	}
+
+	var kept []string
+	kept = append(kept, lines[:startIdx]...)
+	for endIdx < len(lines) && strings.TrimSpace(lines[endIdx]) == "" {
+		endIdx++
+	}
+	kept = append(kept, lines[endIdx:]...)
+	return renderProposalMetaStripHTML(meta), strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+// stripAllProposalFrontmatterMarkdown удаляет fenced/raw YAML frontmatter в многодокументном Markdown (например, в треде задачи).
+func stripAllProposalFrontmatterMarkdown(markdown string) string {
+	normalized := strings.ReplaceAll(markdown, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	out := make([]string, 0, len(lines))
+	for i := 0; i < len(lines); {
+		trimmed := strings.TrimSpace(lines[i])
+		lower := strings.ToLower(trimmed)
+		if lower == "```yaml" || lower == "```yml" {
+			j := i + 1
+			for j < len(lines) && strings.TrimSpace(lines[j]) != "```" {
+				j++
+			}
+			if j < len(lines) {
+				inner := lines[i+1 : j]
+				if len(inner) >= 2 && strings.TrimSpace(inner[0]) == "---" && strings.TrimSpace(inner[len(inner)-1]) == "---" {
+					if _, ok := parseProposalFrontmatterLines(inner[1 : len(inner)-1]); ok {
+						i = j + 1
+						continue
+					}
+				}
+			}
+		}
+		out = append(out, lines[i])
+		i++
+	}
+	return strings.Join(out, "\n")
+}
+
+func parseProposalFrontmatterLines(lines []string) (proposalFrontmatterSummary, bool) {
+	var meta proposalFrontmatterSummary
+	var currentList string
+	matched := false
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "- ") && currentList != "" {
+			val := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")), `"'`)
+			if val != "" {
+				if currentList == "depends_on" {
+					meta.DependsOn = append(meta.DependsOn, val)
+				} else if currentList == "owned_paths" {
+					meta.OwnedPaths = append(meta.OwnedPaths, val)
+				}
+			}
+			continue
+		}
+		currentList = ""
+		colon := strings.Index(trimmed, ":")
+		if colon <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(trimmed[:colon])
+		val := strings.TrimSpace(trimmed[colon+1:])
+		switch key {
+		case "wave":
+			matched = true
+			meta.Wave = strings.Trim(val, `"'`)
+		case "depends_on":
+			matched = true
+			if val == "" {
+				currentList = "depends_on"
+			} else if val != "[]" {
+				for _, item := range strings.Split(strings.Trim(val, "[]"), ",") {
+					item = strings.Trim(strings.TrimSpace(item), `"'`)
+					if item != "" {
+						meta.DependsOn = append(meta.DependsOn, item)
+					}
+				}
+			}
+		case "owned_paths":
+			matched = true
+			if val == "" {
+				currentList = "owned_paths"
+			} else if val != "[]" {
+				for _, item := range strings.Split(strings.Trim(val, "[]"), ",") {
+					item = strings.Trim(strings.TrimSpace(item), `"'`)
+					if item != "" {
+						meta.OwnedPaths = append(meta.OwnedPaths, item)
+					}
+				}
+			}
+		}
+	}
+	return meta, matched
+}
+
+func renderProposalMetaStripHTML(meta proposalFrontmatterSummary) template.HTML {
+	var parts []string
+	if meta.Wave != "" {
+		parts = append(parts, `<span><strong>Волна `+stdhtml.EscapeString(meta.Wave)+`</strong></span>`)
+	}
+	if len(meta.DependsOn) > 0 {
+		escaped := make([]string, 0, len(meta.DependsOn))
+		for _, d := range meta.DependsOn {
+			escaped = append(escaped, `<code>`+stdhtml.EscapeString(d)+`</code>`)
+		}
+		parts = append(parts, `<span>Зависит от: `+strings.Join(escaped, ", ")+`</span>`)
+	}
+	if len(meta.OwnedPaths) > 0 {
+		var list strings.Builder
+		list.WriteString(`<details class="tg-doc-meta-paths"><summary>`)
+		list.WriteString(fmt.Sprintf("Затрагивает путей: %d", len(meta.OwnedPaths)))
+		list.WriteString(`</summary><ul>`)
+		for _, p := range meta.OwnedPaths {
+			list.WriteString(`<li><code>` + stdhtml.EscapeString(p) + `</code></li>`)
+		}
+		list.WriteString(`</ul></details>`)
+		parts = append(parts, list.String())
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return template.HTML(`<div class="tg-doc-meta-strip">` + strings.Join(parts, `<span class="tg-sep">·</span>`) + `</div>`)
+}
+
+func injectMetaStripAfterHeading(rendered, metaHTML template.HTML) template.HTML {
+	s := string(rendered)
+	if idx := strings.Index(s, "</h2>"); idx >= 0 {
+		pos := idx + len("</h2>")
+		return template.HTML(s[:pos] + "\n" + string(metaHTML) + s[pos:])
+	}
+	return template.HTML(string(metaHTML) + "\n" + s)
 }

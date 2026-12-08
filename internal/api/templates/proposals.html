@@ -11,11 +11,8 @@
   {{topNavShell "proposals" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="tg-page-head">
-      <div class="tg-kicker">
-        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Предложения</span>
-      </div>
-      <h1 class="tg-title">Командные предложения и решения</h1>
-      <p class="tg-subtitle">Очередь предложений для публикации в общую базу команды через единую страницу согласования.</p>
+      <h1 class="tg-title">Предложения и решения</h1>
+      <p class="tg-subtitle">Очередь предложений для публикации в общую базу знаний команды.</p>
     </header>
 
     <div id="proposals-region">
@@ -83,11 +80,11 @@
               {{if .IsPending}}
               <div class="tg-card-footer-right">
                 {{if .DecisionPagePath}}
-                <a href="{{.DecisionPagePath}}"><strong>Открыть согласование (/p) &rarr;</strong></a>
+                <a href="{{.DecisionPagePath}}"><strong>Открыть согласование &rarr;</strong></a>
                 {{else if $.CanOpen}}
                 <form method="POST" action="{{.OpenDecisionPath}}" class="tg-m-0">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn secondary tg-btn-sm" type="submit">Открыть согласование (/p)</button>
+                  <button class="tg-btn secondary tg-btn-sm" type="submit">Открыть согласование</button>
                 </form>
                 {{end}}
               </div>
