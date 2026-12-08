@@ -12,6 +12,7 @@ import (
 type AgentOVCmd struct {
 	Status      OVStatusCmd      `cmd:"" default:"withargs" help:"Показать read-only статус наблюдателя OpenViking (модели, VikingDB, очередь, задачи)"`
 	Consistency OVConsistencyCmd `cmd:"" help:"Проверить консистентность файловой системы и векторного индекса под viking://resources"`
+	Skills      AgentOVSkillsCmd `cmd:"" help:"Read-only список и поиск скиллов OpenViking"`
 }
 
 // OVCmd предоставляет оператору диагностику и администрирование индекса OpenViking.
@@ -19,6 +20,7 @@ type OVCmd struct {
 	Status      OVStatusCmd      `cmd:"" default:"withargs" help:"Показать статус наблюдателя OpenViking (модели, VikingDB, очередь, задачи)"`
 	Consistency OVConsistencyCmd `cmd:"" help:"Проверить консистентность файловой системы и векторного индекса под viking://resources"`
 	Reindex     OVReindexCmd     `cmd:"" help:"Запустить переиндексацию поддерева viking://resources (только admin)"`
+	Skills      OVSkillsCmd      `cmd:"" help:"Управление скиллами OpenViking (list, get, update, delete)"`
 }
 
 type OVStatusCmd struct {

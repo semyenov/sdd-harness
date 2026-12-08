@@ -249,6 +249,8 @@ func registerOpenVikingOpsRoutes(api huma.API, deps Dependencies) {
 		}})
 		return &OpenVikingReindexOutput{Body: *res}, nil
 	})
+
+	registerOpenVikingSkillRoutes(api, deps)
 }
 
 func sanitizeOVReason(err error) string {
