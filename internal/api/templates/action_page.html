@@ -80,7 +80,7 @@
         {{end}}
 
         <section class="tg-section" id="decision-section">
-          <h2 class="tg-section-title">{{if eq .Status "answered"}}Квитанция решения{{else if eq .Status "closed"}}Статус запроса{{else}}Ваш выбор{{end}}</h2>
+          <h2 class="tg-section-title">{{if eq .Status "answered"}}Итог решения{{else if eq .Status "closed"}}Статус запроса{{else}}Ваш выбор{{end}}</h2>
           {{if .IsStaleSHA}}
           <div id="err-stale_sha" class="tg-banner warn" role="alert">
             <div><strong>Снимок страницы устарел.</strong> {{.ErrorMessage}}</div>

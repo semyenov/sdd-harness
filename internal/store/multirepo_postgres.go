@@ -453,10 +453,9 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 	if !exists {
 		return ErrNotFound
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM task_repositories WHERE task_id = $1::uuid`, taskID); err != nil {
-		return err
-	}
 	seen := make(map[string]struct{}, len(links))
+	primaryCount := 0
+	deduped := make([]TaskRepositoryLink, 0, len(links))
 	for _, l := range links {
 		repoID := strings.ToLower(strings.TrimSpace(l.RepoID))
 		if repoID == "" {
@@ -466,11 +465,31 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 			continue
 		}
 		seen[repoID] = struct{}{}
+		role := normalizeTaskRepoRole(l.Role)
+		if role == "primary" {
+			primaryCount++
+			if primaryCount > 1 {
+				return ErrConflict
+			}
+		}
+		deduped = append(deduped, TaskRepositoryLink{
+			TaskID: taskID,
+			RepoID: repoID,
+			Role:   role,
+		})
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM task_repositories WHERE task_id = $1::uuid`, taskID); err != nil {
+		return err
+	}
+	for _, l := range deduped {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO task_repositories (task_id, repo_id, role, created_at)
 			VALUES ($1::uuid, $2, $3, NOW())
-		`, taskID, repoID, normalizeTaskRepoRole(l.Role))
+		`, taskID, l.RepoID, l.Role)
 		if err != nil {
+			if isUniqueViolation(err) {
+				return ErrConflict
+			}
 			if isForeignKeyViolation(err) {
 				return ErrNotFound
 			}

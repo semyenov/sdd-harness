@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 const (
@@ -32,6 +33,7 @@ const (
 	DefaultAgentMailHourlyQuota    = 20
 	DefaultAgentConsultHourlyQuota = 10
 	MaxConsultHops                 = 2
+	MaxPeerConsultTurns            = 4
 )
 
 var (
@@ -41,6 +43,7 @@ var (
 	ErrConsultCycle         = errors.New("consult cycle detected")
 	ErrConsultSelf          = errors.New("self-consult is not allowed")
 	ErrConsultQuotaExceeded = errors.New("consult hourly quota exceeded")
+	ErrPeerConsultTurnLimit = errors.New("peer consult turn limit reached")
 )
 
 // TaskMessage представляет одну неизменяемую реплику в асинхронном треде командной задачи.
@@ -51,10 +54,12 @@ type TaskMessage struct {
 	IdempotencyKey   string    `json:"idempotency_key,omitempty"`
 	AuthorActorID    string    `json:"author_actor_id"`
 	AuthorKind       string    `json:"author_kind"`
-	AuthorAgent      string    `json:"author_agent,omitempty"`
-	AuthorSession    string    `json:"author_session,omitempty"`
-	RecipientActorID string    `json:"recipient_actor_id,omitempty"`
-	Audience         string    `json:"audience"`
+	AuthorAgent          string    `json:"author_agent,omitempty"`
+	AuthorSession        string    `json:"author_session,omitempty"`
+	RecipientActorID     string    `json:"recipient_actor_id,omitempty"`
+	RecipientSessionID   string    `json:"recipient_session_id,omitempty"`
+	RecipientWorktreeKey string    `json:"recipient_worktree_key,omitempty"`
+	Audience             string    `json:"audience"`
 	Kind             string    `json:"kind"`
 	RequirementRef   string    `json:"requirement_ref,omitempty"`
 	VersionRef       string    `json:"version_ref,omitempty"`
@@ -109,9 +114,11 @@ type canonicalTaskMessageSnapshot struct {
 	TaskID           string `json:"task_id"`
 	ParentID         string `json:"parent_id,omitempty"`
 	AuthorActorID    string `json:"author_actor_id"`
-	AuthorKind       string `json:"author_kind"`
-	RecipientActorID string `json:"recipient_actor_id,omitempty"`
-	Audience         string `json:"audience"`
+	AuthorKind           string `json:"author_kind"`
+	RecipientActorID     string `json:"recipient_actor_id,omitempty"`
+	RecipientSessionID   string `json:"recipient_session_id,omitempty"`
+	RecipientWorktreeKey string `json:"recipient_worktree_key,omitempty"`
+	Audience             string `json:"audience"`
 	Kind             string `json:"kind"`
 	RequirementRef   string `json:"requirement_ref,omitempty"`
 	VersionRef       string `json:"version_ref,omitempty"`
@@ -174,6 +181,8 @@ func (m *TaskMessage) Normalize() error {
 	m.AuthorAgent = strings.TrimSpace(m.AuthorAgent)
 	m.AuthorSession = strings.TrimSpace(m.AuthorSession)
 	m.RecipientActorID = strings.TrimSpace(m.RecipientActorID)
+	m.RecipientSessionID = contracts.SanitizeAgentSession(m.RecipientSessionID)
+	m.RecipientWorktreeKey = contracts.SanitizeWorktreeKey(m.RecipientWorktreeKey)
 	m.Audience = strings.TrimSpace(m.Audience)
 	if m.Audience == "" {
 		m.Audience = AudienceTeam
@@ -212,10 +221,29 @@ func (m TaskMessage) Validate() error {
 	if m.HopCount < 0 || m.HopCount > MaxConsultHops {
 		return ErrConsultHopLimit
 	}
-	if utf8.RuneCountInString(m.IdempotencyKey) > 128 || utf8.RuneCountInString(m.RequirementRef) > 64 || utf8.RuneCountInString(m.VersionRef) > 64 || utf8.RuneCountInString(m.Capability) > 128 {
+	if utf8.RuneCountInString(m.IdempotencyKey) > 128 || utf8.RuneCountInString(m.RequirementRef) > 64 || utf8.RuneCountInString(m.VersionRef) > 64 || utf8.RuneCountInString(m.Capability) > 128 || utf8.RuneCountInString(m.RecipientSessionID) > 128 || utf8.RuneCountInString(m.RecipientWorktreeKey) > 180 {
 		return ErrTaskMessageInput
 	}
 	return nil
+}
+
+// isConsultTargetDistinct проверяет, что consult адресован либо другому актору,
+// либо другой непустой агентской сессии (защита от self-consult той же сессии).
+func isConsultTargetDistinct(m TaskMessage) bool {
+	if m.RecipientSessionID != "" {
+		if m.AuthorSession != "" && m.RecipientSessionID == m.AuthorSession {
+			return false
+		}
+		if m.RecipientActorID != "" && m.RecipientActorID != m.AuthorActorID {
+			return true
+		}
+		return m.AuthorSession != "" && m.RecipientSessionID != m.AuthorSession
+	}
+	return m.RecipientActorID != "" && m.RecipientActorID != m.AuthorActorID
+}
+
+func isPeerTurnKind(kind string) bool {
+	return kind == TaskMessageKindConsult || kind == TaskMessageKindReply
 }
 
 // ComputeContentSHA256 вычисляет канонический SHA-256 снимка сообщения.
@@ -224,9 +252,11 @@ func (m TaskMessage) ComputeContentSHA256() string {
 		TaskID:           m.TaskID,
 		ParentID:         m.ParentID,
 		AuthorActorID:    m.AuthorActorID,
-		AuthorKind:       m.AuthorKind,
-		RecipientActorID: m.RecipientActorID,
-		Audience:         m.Audience,
+		AuthorKind:           m.AuthorKind,
+		RecipientActorID:     m.RecipientActorID,
+		RecipientSessionID:   m.RecipientSessionID,
+		RecipientWorktreeKey: m.RecipientWorktreeKey,
+		Audience:             m.Audience,
 		Kind:             m.Kind,
 		RequirementRef:   m.RequirementRef,
 		VersionRef:       m.VersionRef,

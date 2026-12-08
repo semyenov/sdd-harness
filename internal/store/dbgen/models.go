@@ -132,6 +132,8 @@ type Source struct {
 
 type Spec struct {
 	ID               string     `json:"id"`
+	RepoName         string     `json:"repo_name"`
+	SpecKind         string     `json:"spec_kind"`
 	Slug             string     `json:"slug"`
 	Title            string     `json:"title"`
 	SourceMaterialID *string    `json:"source_material_id"`

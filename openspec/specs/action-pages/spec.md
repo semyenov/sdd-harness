@@ -731,3 +731,53 @@ When an authenticated user opens any Go SSR list page (`/inbox`, `/tasks`, `/age
 - **GIVEN** опубликованные страницы чтения `/p/{id}`, `/t/{id}`, `/s/{slug}` и `/r/{id}` (и `/review/{id}`) и таблица стилей `styles.css`
 - **WHEN** авторизованный пользователь открывает страницы чтения и загружает `/assets/styles.<hash>.css`
 - **THEN** в `styles.css` заданы `scroll-padding-top: 72px;` в `html`, `top: 68px;` в `.tg-aside` и `padding-bottom: 96px;` в `main.tg-shell:has(.tg-action-dock)`, а на `/p/{id}` и `/r/{id}` сохраняются `.tg-split`, `.tg-aside`, `.tg-footer` и `.tg-action-dock` без нарушения CSP и контракта однострочной `.tg-topnav`.
+
+### Requirement: Иерархия поверхностей, токены фокуса и теплая темная палитра в чистом CSS Go SSR
+`control-plane` SHALL define semantic surface, focus, and highlight CSS custom properties (`--surface-elevated`, `--ring`, `--inset-highlight`) consistently across `:root` (light theme), `@media (prefers-color-scheme: dark)` (`:root:not([data-theme="light"])`), and `:root[data-theme="dark"]` inside `internal/api/templates/styles.css`, providing a layered warm dark palette (`--bg`, `--card`, `--surface`, `--surface-hover`, `--border`, `--border-strong`) with WCAG AA text contrast and zero external asset URLs, `data:image/`, `@import`, or undefined `var(--warn)` references.
+
+#### Scenario: Семантические токены поверхностей и фокуса согласованы в светлой, темной и системной темах
+- **GIVEN** встроенный ассет `styles.css`, раздаваемый сервером по версионированному маршруту `/assets/styles.<hash>.css`
+- **WHEN** клиент запрашивает `GET /assets/styles.<hash>.css`
+- **THEN** блоки `:root`, `@media (prefers-color-scheme: dark)` (`:root:not([data-theme="light"])`) и `:root[data-theme="dark"]` определяют `--surface-elevated`, `--ring` (`0 0 0 3px var(--accent-soft)`) и `--inset-highlight`, темная палитра задает выраженную иерархию `--bg` / `--card` / `--surface` / `--surface-elevated`, сохранены токены `--space-1`..`--space-8` и `[hidden] { display: none; }`, а в CSS отсутствуют `http://`, `https://`, `data:image/`, `@import` и `var(--warn)`.
+
+### Requirement: Утонченные кнопки, поля ввода, селекты и сегментные табы с мягким фокус-кольцом
+`styles.css` SHALL style `.tg-btn` (primary, `.secondary`, `.danger`), form inputs (`.tg-input`, `.tg-select`, `.tg-comment`), and segmented tabs (`.tg-tabs`, `.tg-tab`, `.tg-tab.active`) with subtle tactile depth (`--inset-highlight`), calm resting borders, soft focus rings (`--ring`) on `:focus-visible` / `:focus`, restrained `:active` press feedback (`transform: translateY(0.5px)`), and recessed tab tracks with elevated active tabs while preserving existing toolbar heights (`36px` / `28px`) and layout contracts.
+
+#### Scenario: Кнопки, поля ввода и сегментные табы сохраняют тактильный отклик и контрактную калибровку тулбара
+- **GIVEN** Go SSR страницы с кнопками `.tg-btn`, полями `.tg-input`/`.tg-select`/`.tg-comment` и вкладками `.tg-tabs`/`.tg-tab`
+- **WHEN** браузер загружает `styles.css`
+- **THEN** `.tg-btn` использует верхний блик, `transform: translateY(0.5px)` на `:active` и `--ring` на `:focus-visible`, поля `.tg-input`/`.tg-select`/`.tg-comment` используют `--card`, `--accent-border` и `--ring` при фокусе, `.tg-tabs` рендерится как утопленный трек с `--surface` и приподнятой `.tg-tab.active` на `--card`/`--surface-elevated` с `--shadow-sm`, при этом сохраняются высоты `36px` (`.tg-tabs`, `.tg-search-bar input.tg-input`, `.tg-btn.tg-btn-search`) и `28px` (`.tg-tab`, `.tg-chip`).
+
+### Requirement: Единая тактильная глубина карточек, баннеров, Markdown и поддержка `prefers-reduced-motion`
+`styles.css` SHALL apply unified tactile card styling across `.tg-mail-item`, `.tg-agent-card`, `.tg-doc-card`, and `.tg-aside-card` with restrained left priority stripes (`gate-l3`, `is-waiting`, `is-conflict`) and calm hover states (without `--shadow-md` on `.tg-mail-item:hover`), SHALL render left accent borders on `.tg-banner` variants (`ok`/default, `neutral`, `warn`, `error`/`danger`), SHALL enhance Markdown readability in `.tg-body` (tables with `--surface` header, subtle row-hover, and horizontal rules only; `blockquote` with soft accent left border and `--surface` fill; `.tg-codeblock` with refined `--code-head` and `.tg-copy-btn`), and SHALL disable `transform` transitions and active press motion under `@media (prefers-reduced-motion: reduce)`.
+
+#### Scenario: Карточки, баннеры и Markdown оформлены в единой системе без нарушения существующих CSS-контрактов
+- **GIVEN** Go SSR страницы списков (`/inbox`, `/tasks`, `/agents`, `/proposals`, `/specs`) и чтения (`/p/{id}`, `/t/{id}`, `/s/{slug}`, `/r/{id}`)
+- **WHEN** браузер применяет `styles.css` в обычном режиме и при `@media (prefers-reduced-motion: reduce)`
+- **THEN** `.tg-mail-item`, `.tg-agent-card`, `.tg-doc-card` и `.tg-aside-card` используют единую глубину поверхности с `--inset-highlight` (при этом `.tg-mail-item:hover` сохраняет `var(--shadow-sm)` без `var(--shadow-md)` и `.tg-agent-actions` объявлен ровно один раз), `.tg-banner` имеет левую акцентную полосу для всех статусов, таблицы `.tg-body table` имеют шапку `--surface` и мягкий row-hover без вертикальных границ, `blockquote` и `.tg-codeblock` сохраняют четкую иерархию, а блок `@media (prefers-reduced-motion: reduce)` отключает `transform`-переходы и `:active` смещение кнопок.
+
+### Requirement: Межсессионная адресация `consult` и адресного `reply` по `recipient_session_id` и `recipient_worktree_key`
+When an authenticated non-viewer agent posts a message via `POST /api/v1/tasks/{id}/messages`, `control-plane` SHALL accept optional `recipient_session_id` and `recipient_worktree_key` fields, scan all text and addressing fields fail-closed through `Scanner.SanitizeForIngestion`, and persist both fields in `task_messages` (PostgreSQL 17 via goose migration and `MemoryStore`). For `kind=consult`, `control-plane` SHALL allow the message when `recipient_actor_id != author_actor_id` OR when both `author_session` and `recipient_session_id` are non-empty and `recipient_session_id != author_session`, while rejecting self-consult targeting the same session (`recipient_session_id == author_session`) or missing a distinct target with `422 Unprocessable Entity`. In `ctx agent mail send` and `ctx agent mail reply`, the CLI SHALL support `--to-worktree <branch-or-key>` and `--to-session <session-id>` flags that resolve an active lease via `GET /api/v1/leases?active_only=true` (populating `recipient_actor_id`, `recipient_session_id`, `recipient_worktree_key`, and fallback `task_id` when unset), and `ctx agent mail list` SHALL act as an alias for `ctx agent mail thread`.
+
+#### Scenario: Параллельные сессии одного актора отправляют `consult` через `--to-worktree` и `--to-session`, а self-consult отклоняется
+- **GIVEN** у актора `dev-1` активны две агентские сессии в разных worktree: `sess-a` (`feat/a`) и `sess-b` (`feat/b`), зарегистрированные в `GET /api/v1/leases?active_only=true`
+- **WHEN** `sess-a` отправляет `ctx agent mail send --kind consult --to-worktree feat/b --body "Проверь схему API"` и отдельно пытается отправить `consult` с `recipient_session_id=sess-a`
+- **THEN** первый запрос резолвит lease `feat/b`, сохраняет сообщение в `task_messages` с `recipient_actor_id=dev-1`, `recipient_session_id=sess-b` и `recipient_worktree_key`, а попытка self-consult в `sess-a` отклоняется с `422 Unprocessable Entity`
+
+#### Scenario: Fail-closed блокировка секретов и PII в полях межсессионного `consult`
+- **GIVEN** аутентифицированная агентская сессия `sess-a` отправляет `POST /api/v1/tasks/{id}/messages` с `kind=consult` и `recipient_session_id=sess-b`
+- **WHEN** `body_markdown` или адресное поле содержит секрет или несанитизированные PII
+- **THEN** `control-plane` отклоняет запрос с `422 Unprocessable Entity`, не сохраняет сообщение и не публикует SSE-событие
+
+### Requirement: Anti-ping-pong лимит агентских ходов (`max_peer_turns = 4`) и metadata-only SSE для межсессионных консультаций
+When an agent (`author_kind == "agent"`) posts a `consult` or `reply` message referencing `parent_id`, `control-plane` SHALL count consecutive agent `consult`/`reply` messages walking up the `parent_id` chain until the first message from a `human` or `system` author (or root of the thread); if the count has already reached `max_peer_turns = 4` without human participation, `control-plane` SHALL reject the 5th consecutive agent message fail-closed with `409 Conflict` (`peer_consult_turn_limit_reached`) recommending human escalation, while a human reply in the branch SHALL reset the consecutive counter. For accepted `consult` messages and for `reply` messages with a non-empty `recipient_session_id` differing from `author_session`, `control-plane` SHALL publish a strictly metadata-only `task_message.posted` SSE event containing `message_id`, `task_id`, `kind`, `recipient_session_id`, `recipient_worktree_key`, and `author_session` without raw `body_markdown`, secrets, or PII, while plain `reply` messages without `recipient_session_id` SHALL continue not to emit waking SSE events.
+
+#### Scenario: Пятая последовательная агентская реплика отклоняется с `409 Conflict`, а ответ человека сбрасывает счетчик
+- **GIVEN** в треде задачи агенты `sess-a` и `sess-b` обменялись 4 последовательными репликами `consult`/`reply` в одной цепочке `parent_id` без участия человека
+- **WHEN** `sess-a` пытается отправить 5-ю агентскую реплику `reply` в эту же цепочку, затем человек (`author_kind=human`) публикует ответ в ветку, после чего `sess-a` отправляет новую агентскую реплику
+- **THEN** 5-я агентская реплика отклоняется с `409 Conflict` и кодом `peer_consult_turn_limit_reached` без сохранения и без SSE-события, а после ответа человека новая агентская реплика принимается и сохраняется
+
+#### Scenario: Metadata-only SSE `task_message.posted` содержит поля адресации сессии без сырого текста
+- **GIVEN** агент `sess-a` отправляет `consult` для `sess-b`, а `sess-b` отвечает адресным `reply` с `recipient_session_id=sess-a` и непустым `body_markdown`
+- **WHEN** подписчик `recovery.v1` получает оба SSE-события `task_message.posted`
+- **THEN** оба события содержат `message_id`, `task_id`, `kind`, `recipient_session_id`, `recipient_worktree_key` и `author_session`, при этом ни `summary`, ни `payload` не содержат сырого текста `body_markdown`

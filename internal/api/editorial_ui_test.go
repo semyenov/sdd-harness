@@ -732,7 +732,6 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		t.Fatalf("GET /specs status=%d", codeSpecs)
 	}
 	for _, want := range []string{
-		`class="tg-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
 		`Требований: <strong>2</strong>`,
 		`Сценариев: <strong>3</strong>`,
 		`First Cap`,
@@ -2192,7 +2191,7 @@ func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
 		t.Fatalf("GET /s/l0-demo status=%d", codeSpec)
 	}
 	for _, want := range []string{
-		`Краткий обзор (L0/L1)`,
+		`Краткая выжимка`,
 		`L0 summary for l0-demo spec`,
 		`Связанные решения и источники`,
 		`ADR: L0 Caching`,
@@ -2208,7 +2207,7 @@ func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
 		t.Fatalf("GET /t/%s status=%d", task.ID, codeTask)
 	}
 	for _, want := range []string{
-		`Контекст задачи (L0/L1`,
+		`Связанный контекст (`,
 		`Capability: l0-demo`,
 	} {
 		if !strings.Contains(htmlTask, want) {
@@ -2536,7 +2535,7 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 		`hx-select-oob="#specs-tabs,#specs-clear-search"`,
 		"Утверждена",
 		"Черновик",
-		"Мейнтейнеры возможностей (MAINTAINERS)",
+		"Ответственные за разделы",
 		`action="/specs/maintainers"`,
 	} {
 		if !strings.Contains(htmlAll, want) {
@@ -2552,7 +2551,7 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /specs?status=draft status=%d", code)
 	}
-	if !strings.Contains(htmlDraft, "Draft Revoked Spec") || !strings.Contains(htmlDraft, "Мейнтейнеры возможностей (MAINTAINERS)") {
+	if !strings.Contains(htmlDraft, "Draft Revoked Spec") || !strings.Contains(htmlDraft, "Ответственные за разделы") {
 		t.Fatalf("GET /specs?status=draft missing draft spec or MAINTAINERS")
 	}
 	if strings.Contains(htmlDraft, `href="/s/auth-core"`) {
@@ -2576,7 +2575,7 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 	if strings.Contains(htmlRevSearch, "Draft Revoked Spec") || strings.Contains(htmlRevSearch, `href="/s/draft-revoked"`) {
 		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 matched revoked material content!")
 	}
-	if !strings.Contains(htmlRevSearch, "Ничего не найдено") || !strings.Contains(htmlRevSearch, "Мейнтейнеры возможностей (MAINTAINERS)") {
+	if !strings.Contains(htmlRevSearch, "Ничего не найдено") || !strings.Contains(htmlRevSearch, "Ответственные за разделы") {
 		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 missing empty state or MAINTAINERS")
 	}
 }
@@ -3683,9 +3682,11 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 			t.Fatalf("GET %s must not emit inline style attribute", path)
 		}
 		pageHead := extractHTMLChunk(t, html, `<header class="tg-page-head">`, `</header>`)
-		kicker := extractHTMLChunk(t, pageHead, `<div class="tg-kicker">`, `</div>`)
-		if strings.Contains(kicker, "<code>admin-1</code>") || strings.Contains(kicker, "Lead (") {
-			t.Fatalf("GET %s .tg-kicker must not duplicate ActorName (ActorID): %s", path, kicker)
+		if strings.Contains(pageHead, `<div class="tg-kicker">`) {
+			kicker := extractHTMLChunk(t, pageHead, `<div class="tg-kicker">`, `</div>`)
+			if strings.Contains(kicker, "<code>admin-1</code>") || strings.Contains(kicker, "Lead (") {
+				t.Fatalf("GET %s .tg-kicker must not duplicate ActorName (ActorID): %s", path, kicker)
+			}
 		}
 		if path == "/inbox" {
 			for _, want := range []string{
@@ -3730,5 +3731,264 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		if tc.wantDock && !strings.Contains(html, `class="tg-action-dock"`) {
 			t.Fatalf("GET %s missing .tg-action-dock", tc.path)
 		}
+	}
+}
+
+func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
+	repo := store.NewMemoryStore()
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	if cssCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
+	}
+
+	extractCSSBlock := func(selector string) string {
+		t.Helper()
+		idx := strings.Index(cssBody, "\n"+selector)
+		if idx >= 0 {
+			idx++
+		} else if strings.HasPrefix(cssBody, selector) {
+			idx = 0
+		}
+		if idx < 0 {
+			t.Fatalf("styles.css missing block %q", selector)
+		}
+		openIdx := strings.Index(cssBody[idx:], "{")
+		if openIdx < 0 {
+			t.Fatalf("styles.css block %q missing opening brace", selector)
+		}
+		depth := 0
+		for i := idx + openIdx; i < len(cssBody); i++ {
+			switch cssBody[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					return cssBody[idx : i+1]
+				}
+			}
+		}
+		t.Fatalf("styles.css block %q has unbalanced braces", selector)
+		return ""
+	}
+
+	// Scenario 1: Semantic surface/focus/highlight tokens across light, system dark, and explicit dark themes + invariants.
+	themeBlocks := []struct {
+		selector string
+		wants    []string
+	}{
+		{
+			selector: ":root {",
+			wants: []string{
+				"--surface-elevated:",
+				"--ring: 0 0 0 3px var(--accent-soft);",
+				"--inset-highlight:",
+				"--space-1: 4px;",
+				"--space-8: 32px;",
+			},
+		},
+		{
+			selector: "@media (prefers-color-scheme: dark) {",
+			wants: []string{
+				`:root:not([data-theme="light"])`,
+				"--bg: #161615;",
+				"--card: #1e1e1c;",
+				"--surface: #262623;",
+				"--surface-elevated: #282825;",
+				"--ring: 0 0 0 3px var(--accent-soft);",
+				"--inset-highlight:",
+			},
+		},
+		{
+			selector: `:root[data-theme="dark"] {`,
+			wants: []string{
+				"--bg: #161615;",
+				"--card: #1e1e1c;",
+				"--surface: #262623;",
+				"--surface-elevated: #282825;",
+				"--ring: 0 0 0 3px var(--accent-soft);",
+				"--inset-highlight:",
+			},
+		},
+	}
+	for _, tc := range themeBlocks {
+		block := extractCSSBlock(tc.selector)
+		for _, want := range tc.wants {
+			if !strings.Contains(block, want) {
+				t.Fatalf("theme block %q missing %q:\n%s", tc.selector, want, block)
+			}
+		}
+	}
+
+	if !strings.Contains(cssBody, "[hidden] { display: none !important; }") {
+		t.Fatalf("styles.css missing global [hidden] { display: none !important; } rule")
+	}
+	lowerCSS := strings.ToLower(cssBody)
+	for _, forbidden := range []string{"http://", "https://", "data:image/", "@import", "var(--warn)", "var(--text-muted)"} {
+		if strings.Contains(lowerCSS, forbidden) {
+			t.Fatalf("styles.css must not contain %q", forbidden)
+		}
+	}
+
+	// Scenario 2 & 3: Refined buttons, inputs, tabs, cards, banners, Markdown, and reduced-motion.
+	cssChecks := []struct {
+		selector string
+		wants    []string
+		forbids  []string
+	}{
+		{
+			selector: "button.tg-btn:focus-visible,",
+			wants: []string{
+				"button.tg-btn.secondary:focus-visible",
+				"button.tg-btn.danger:focus-visible",
+				".tg-tab.active:focus-visible",
+				".tg-chip.active:focus-visible",
+				"outline: 2px solid transparent;",
+				"outline-offset: 2px;",
+				"box-shadow: var(--ring);",
+			},
+			forbids: []string{"outline: none;"},
+		},
+		{
+			selector: "button.tg-btn, a.tg-btn {",
+			wants:    []string{"inset 0 1px 0", "box-shadow:"},
+		},
+		{
+			selector: "button.tg-btn:active, a.tg-btn:active {",
+			wants:    []string{"transform: translateY(0.5px);"},
+		},
+		{
+			selector: "button.tg-btn.secondary, a.tg-btn.secondary {",
+			wants:    []string{"var(--inset-highlight)"},
+		},
+		{
+			selector: "textarea.tg-comment, input.tg-input, select.tg-select {",
+			wants:    []string{"background: var(--card);", "border: 1px solid var(--border);"},
+		},
+		{
+			selector: "textarea.tg-comment:focus, input.tg-input:focus, select.tg-select:focus,",
+			wants:    []string{"outline: 2px solid transparent;", "outline-offset: 2px;", "border-color: var(--accent-border);", "box-shadow: var(--ring);"},
+			forbids:  []string{"outline: none;"},
+		},
+		{
+			selector: ".tg-tabs {",
+			wants:    []string{"background: var(--surface);", "min-height: 36px;", "align-items: center;", "inset 0 1px 2px"},
+		},
+		{
+			selector: ".tg-tab:hover:not(.active) {",
+			wants:    []string{"background: var(--surface-hover);"},
+		},
+		{
+			selector: ".tg-tab.active {",
+			wants:    []string{"background: var(--surface-elevated);", "var(--shadow-sm)", "var(--inset-highlight)"},
+		},
+		{
+			selector: ".tg-mail-item {",
+			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+		},
+		{
+			selector: ".tg-mail-item:hover {",
+			wants:    []string{"border-color: var(--border-strong);", "box-shadow: var(--shadow-sm);"},
+			forbids:  []string{"var(--shadow-md)"},
+		},
+		{
+			selector: ".tg-agent-card {",
+			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+		},
+		{
+			selector: ".tg-doc-card {",
+			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+		},
+		{
+			selector: ".tg-aside-card {",
+			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+		},
+		{
+			selector: ".tg-banner {",
+			wants:    []string{"border-left-width: 3px;", "border-left-color: var(--ok-dot);"},
+		},
+		{
+			selector: ".tg-banner.ok {",
+			wants:    []string{"border-left-color: var(--ok-dot);", "background: var(--ok-bg);"},
+		},
+		{
+			selector: ".tg-banner.neutral {",
+			wants:    []string{"border-left-color: var(--border-strong);", "background: var(--card);"},
+		},
+		{
+			selector: ".tg-banner.warn {",
+			wants:    []string{"border-left-color: var(--warn-dot);"},
+		},
+		{
+			selector: ".tg-banner.error,",
+			wants:    []string{".tg-banner.danger", "border-left-color: var(--danger);"},
+		},
+		{
+			selector: ".tg-body blockquote {",
+			wants:    []string{"border-left: 3px solid var(--accent-border);", "background: var(--surface);"},
+		},
+		{
+			selector: ".tg-body tbody tr:hover td {",
+			wants:    []string{"background: var(--surface);"},
+		},
+		{
+			selector: ".tg-codeblock {",
+			wants:    []string{"margin: var(--space-4) 0;", "box-shadow: var(--shadow-sm);"},
+		},
+		{
+			selector: ".tg-copy-btn {",
+			wants:    []string{"var(--inset-highlight)"},
+		},
+		{
+			selector: ".tg-popover.tg-nav-more-menu {",
+			wants:    []string{"background: var(--surface-elevated);", "var(--inset-highlight)"},
+		},
+	}
+
+	for _, tc := range cssChecks {
+		block := extractCSSBlock(tc.selector)
+		for _, want := range tc.wants {
+			if !strings.Contains(block, want) {
+				t.Fatalf("CSS block %q missing %q:\n%s", tc.selector, want, block)
+			}
+		}
+		for _, forbid := range tc.forbids {
+			if strings.Contains(block, forbid) {
+				t.Fatalf("CSS block %q must not contain %q:\n%s", tc.selector, forbid, block)
+			}
+		}
+	}
+
+	// Verify cascade order: unified :focus-visible comes after component rules so box-shadow: var(--ring) is not overwritten.
+	focusIdx := strings.Index(cssBody, "\nbutton.tg-btn:focus-visible,")
+	for _, comp := range []string{"\nbutton.tg-btn.secondary, a.tg-btn.secondary {", "\nbutton.tg-btn.danger, a.tg-btn.danger {", "\n.tg-chip.active {", "\n.tg-tab.active {"} {
+		compIdx := strings.Index(cssBody, comp)
+		if compIdx < 0 || focusIdx <= compIdx {
+			t.Fatalf("unified :focus-visible block (idx=%d) must appear after %q (idx=%d)", focusIdx, comp, compIdx)
+		}
+	}
+
+	// Verify prefers-reduced-motion appears after dialog.tg-cmdk and disables transitions/transforms.
+	cmdkIdx := strings.Index(cssBody, "\ndialog.tg-cmdk {")
+	reducedIdx := strings.LastIndex(cssBody, "\n@media (prefers-reduced-motion: reduce) {")
+	if cmdkIdx < 0 || reducedIdx <= cmdkIdx {
+		t.Fatalf("final @media (prefers-reduced-motion: reduce) (idx=%d) must appear after dialog.tg-cmdk (idx=%d)", reducedIdx, cmdkIdx)
+	}
+	reducedTail := cssBody[reducedIdx:]
+	for _, want := range []string{"dialog.tg-cmdk", "button.tg-btn:active,", "a.tg-btn:active", "transform: none;"} {
+		if !strings.Contains(reducedTail, want) {
+			t.Fatalf("final prefers-reduced-motion block missing %q", want)
+		}
+	}
+	if got := strings.Count(cssBody, ".tg-agent-actions {"); got != 1 {
+		t.Fatalf("expected exactly 1 .tg-agent-actions rule in styles.css, got %d", got)
 	}
 }

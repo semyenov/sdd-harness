@@ -471,6 +471,101 @@ func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID strin
 	return fallbackMatches
 }
 
+// DeliverPeerConsultNotice доставляет L0-уведомление целевой локальной сессии по recipient_session_id
+// (с fallback по recipient_worktree_key), исключая сессию-отправителя (excludeSessionID) и чужих акторов
+// (если задан recipientActorID) и освобожденные leases (LeaseReleased).
+// Для занятых сессий (IsBusy=true) уведомление только ставится в PendingNotices (для BeforeTurn),
+// а для свободных (IsBusy=false) дополнительно возвращаются WakeTarget для пробуждения через WakeRouter.
+func (e *Engine) DeliverPeerConsultNotice(notice, recipientActorID, recipientSessionID, recipientWorktreeKey, excludeSessionID string) ([]WakeTarget, bool) {
+	notice = strings.TrimSpace(notice)
+	if notice == "" {
+		return nil, false
+	}
+	wantActor := strings.TrimSpace(recipientActorID)
+	wantSess := strings.TrimSpace(recipientSessionID)
+	wantWT := contracts.SanitizeWorktreeKey(recipientWorktreeKey)
+	exclSess := strings.TrimSpace(excludeSessionID)
+	if wantSess == "" && wantWT == "" {
+		return nil, false
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	var exactSession []*SessionBinding
+	var exactWorktree []*SessionBinding
+	for key, s := range e.sessions {
+		if s == nil {
+			continue
+		}
+		if !isActiveWorktreeDir(s.WorktreeRoot) {
+			delete(e.sessions, key)
+			continue
+		}
+		if s.LeaseReleased {
+			continue
+		}
+		if wantActor != "" && !strings.EqualFold(strings.TrimSpace(s.ActorID), wantActor) {
+			continue
+		}
+		if exclSess != "" && sessionMatchesTarget(s, exclSess) {
+			continue
+		}
+		if wantSess != "" && sessionMatchesTarget(s, wantSess) {
+			exactSession = append(exactSession, s)
+			continue
+		}
+		if wantSess == "" && wantWT != "" {
+			wk := worktreeKeyForSession(s)
+			altWK := WorktreeLogicalKey(s.RepoName, s.WorktreeRoot, "")
+			if strings.EqualFold(wk, wantWT) || strings.EqualFold(altWK, wantWT) {
+				exactWorktree = append(exactWorktree, s)
+			}
+		}
+	}
+
+	matched := exactSession
+	if len(matched) == 0 {
+		matched = exactWorktree
+	}
+	if len(matched) == 0 {
+		return nil, false
+	}
+
+	var idleTargets []WakeTarget
+	for _, s := range matched {
+		appendPendingNotice(s, notice)
+		if s.IsBusy {
+			continue
+		}
+		agentKind := s.LastAgentKind
+		convID := strings.TrimSpace(s.AgentConversationID)
+		if agentKind == "" && strings.EqualFold(strings.TrimSpace(s.AgentConversationOwner), string(hookwire.AgentAgy)) && convID != "" {
+			agentKind = hookwire.AgentAgy
+		}
+		if convID == "" && agentKind == hookwire.AgentAgy {
+			convID = strings.TrimSpace(s.LastHookSessionID)
+		}
+		sessionID := strings.TrimSpace(s.LastHookSessionID)
+		if sessionID == "" {
+			sessionID = strings.TrimSpace(s.SessionID)
+		}
+		if agentKind == "" && convID == "" && sessionID == "" {
+			continue
+		}
+		idleTargets = append(idleTargets, WakeTarget{
+			WorktreeRoot:   s.WorktreeRoot,
+			ActorID:        strings.TrimSpace(s.ActorID),
+			TaskID:         strings.TrimSpace(s.TaskID),
+			AgentKind:      agentKind,
+			ConversationID: convID,
+			SessionID:      sessionID,
+			IsBusy:         false,
+		})
+	}
+	return idleTargets, true
+}
+
 func diskOwnerSignature(convID, owner, releasedAt string) string {
 	return strings.TrimSpace(convID) + "|" + strings.ToLower(strings.TrimSpace(owner)) + "|" + strings.TrimSpace(releasedAt)
 }

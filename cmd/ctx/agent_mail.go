@@ -23,7 +23,7 @@ type AgentMailCmd struct {
 	DraftAnswer AgentMailDraftAnswerCmd `cmd:"" name:"draft-answer" help:"Подготовить черновик ответа (draft_answer) и создать L2 ActionPage для подписи мейнтейнером"`
 	Reply       AgentMailReplyCmd       `cmd:"" help:"Ответить в тред задачи со ссылкой на родительскую реплику"`
 	Inbox       AgentMailInboxCmd       `cmd:"" help:"Показать единый список входящих (вопросы, ревью, треды)"`
-	Thread      AgentMailThreadCmd      `cmd:"" help:"Прочитать тред переписки задачи с метками версий и untrusted_content"`
+	Thread      AgentMailThreadCmd      `cmd:"" aliases:"list" help:"Прочитать тред переписки задачи с метками версий и untrusted_content"`
 	Wait        AgentMailWaitCmd        `cmd:"" help:"Дождаться нового ответа в треде задачи (устойчиво к обрыву SSE)"`
 }
 
@@ -31,6 +31,8 @@ type AgentMailSendCmd struct {
 	TaskID     string `name:"task-id" aliases:"task" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
 	Dir        string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	To         string `help:"ID адресата (если пусто и задан --capability, резолвится через MAINTAINERS)"`
+	ToWorktree string `name:"to-worktree" help:"Ветка или логический ключ worktree целевого агента (резолвится через активные leases)"`
+	ToSession  string `name:"to-session" help:"ID целевой агентской сессии (резолвится через активные leases)"`
 	Capability string `help:"Имя capability OpenSpec для маршрутизации адресата"`
 	Kind       string `default:"question" enum:"question,handoff,reply,status_note,consult,draft_answer" help:"Тип сообщения: question, handoff, reply, status_note, consult или draft_answer"`
 	Ref        string `help:"Идентификатор требования (например R3)"`
@@ -43,6 +45,11 @@ type AgentMailSendCmd struct {
 
 func (c *AgentMailSendCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	recipientActor, recipientSession, recipientWorktree, resolvedTaskID, err := resolvePeerLeaseTarget(cli, c.Dir, c.To, c.ToWorktree, c.ToSession, rawTaskID)
+	if err != nil {
+		return err
+	}
+	rawTaskID = resolvedTaskID
 	if rawTaskID == "" {
 		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
@@ -51,32 +58,41 @@ func (c *AgentMailSendCmd) Run(cli *CLI) error {
 		return fmt.Errorf("некорректный --task-id: %w", err)
 	}
 	payload := map[string]any{
-		"parent_id":          strings.TrimSpace(c.Parent),
-		"idempotency_key":    strings.TrimSpace(c.Key),
-		"recipient_actor_id": strings.TrimSpace(c.To),
-		"audience":           strings.TrimSpace(c.Audience),
-		"kind":               strings.TrimSpace(c.Kind),
-		"requirement_ref":    strings.TrimSpace(c.Ref),
-		"version_ref":        strings.TrimSpace(c.Version),
-		"capability":         strings.TrimSpace(c.Capability),
-		"body_markdown":      c.Body,
+		"parent_id":              strings.TrimSpace(c.Parent),
+		"idempotency_key":        strings.TrimSpace(c.Key),
+		"recipient_actor_id":     recipientActor,
+		"recipient_session_id":   recipientSession,
+		"recipient_worktree_key": recipientWorktree,
+		"audience":               strings.TrimSpace(c.Audience),
+		"kind":                   strings.TrimSpace(c.Kind),
+		"requirement_ref":        strings.TrimSpace(c.Ref),
+		"version_ref":            strings.TrimSpace(c.Version),
+		"capability":             strings.TrimSpace(c.Capability),
+		"body_markdown":          c.Body,
 	}
 	return postTaskMailAndPrint(cli, c.Dir, taskID.String(), payload)
 }
 
 type AgentMailReplyCmd struct {
-	TaskID  string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
-	Dir     string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
-	Parent  string `help:"UUID родительского сообщения"`
-	To      string `help:"Необязательный ID адресата"`
-	Ref     string `help:"Идентификатор требования"`
-	Version string `help:"Версия спецификации/задачи"`
-	Key     string `help:"Ключ идемпотентности"`
-	Body    string `required:"" help:"Markdown-текст ответа"`
+	TaskID     string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir        string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
+	Parent     string `help:"UUID родительского сообщения"`
+	To         string `help:"Необязательный ID адресата"`
+	ToWorktree string `name:"to-worktree" help:"Ветка или логический ключ worktree целевого агента (резолвится через активные leases)"`
+	ToSession  string `name:"to-session" help:"ID целевой агентской сессии (резолвится через активные leases)"`
+	Ref        string `help:"Идентификатор требования"`
+	Version    string `help:"Версия спецификации/задачи"`
+	Key        string `help:"Ключ идемпотентности"`
+	Body       string `required:"" help:"Markdown-текст ответа"`
 }
 
 func (c *AgentMailReplyCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	recipientActor, recipientSession, recipientWorktree, resolvedTaskID, err := resolvePeerLeaseTarget(cli, c.Dir, c.To, c.ToWorktree, c.ToSession, rawTaskID)
+	if err != nil {
+		return err
+	}
+	rawTaskID = resolvedTaskID
 	if rawTaskID == "" {
 		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
@@ -85,15 +101,96 @@ func (c *AgentMailReplyCmd) Run(cli *CLI) error {
 		return fmt.Errorf("некорректный --task-id: %w", err)
 	}
 	payload := map[string]any{
-		"parent_id":          strings.TrimSpace(c.Parent),
-		"idempotency_key":    strings.TrimSpace(c.Key),
-		"recipient_actor_id": strings.TrimSpace(c.To),
-		"kind":               store.TaskMessageKindReply,
-		"requirement_ref":    strings.TrimSpace(c.Ref),
-		"version_ref":        strings.TrimSpace(c.Version),
-		"body_markdown":      c.Body,
+		"parent_id":              strings.TrimSpace(c.Parent),
+		"idempotency_key":        strings.TrimSpace(c.Key),
+		"recipient_actor_id":     recipientActor,
+		"recipient_session_id":   recipientSession,
+		"recipient_worktree_key": recipientWorktree,
+		"kind":                   store.TaskMessageKindReply,
+		"requirement_ref":        strings.TrimSpace(c.Ref),
+		"version_ref":            strings.TrimSpace(c.Version),
+		"body_markdown":          c.Body,
 	}
 	return postTaskMailAndPrint(cli, c.Dir, taskID.String(), payload)
+}
+
+func resolvePeerLeaseTarget(cli *CLI, dir, toActor, toWorktree, toSession, rawTaskID string) (string, string, string, string, error) {
+	actorID := strings.TrimSpace(toActor)
+	wantWT := strings.TrimSpace(toWorktree)
+	wantSess := strings.TrimSpace(toSession)
+	taskID := strings.TrimSpace(rawTaskID)
+	if wantWT == "" && wantSess == "" {
+		return actorID, "", "", taskID, nil
+	}
+	client := cli.clientForDir(dir)
+	raw, err := client.DoJSON(context.Background(), "GET", "/api/v1/leases?active_only=true", nil)
+	if err != nil {
+		return "", "", "", "", fmt.Errorf("не удалось получить активные leases: %w", err)
+	}
+	var resp struct {
+		Leases []store.AgentLease `json:"leases"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", "", "", "", fmt.Errorf("некорректный ответ /api/v1/leases: %w", err)
+	}
+
+	normWantWT := contracts.NormalizeWorktreeKey(wantWT)
+	matchesWorktree := func(l store.AgentLease) bool {
+		if wantWT == "" {
+			return true
+		}
+		wk := contracts.SanitizeWorktreeKey(l.WorktreeKey)
+		br := strings.TrimSpace(l.Branch)
+		if strings.EqualFold(wk, wantWT) || (normWantWT != "" && strings.EqualFold(wk, normWantWT)) {
+			return true
+		}
+		if br != "" && strings.EqualFold(br, wantWT) {
+			return true
+		}
+		if normWantWT != "" && strings.HasSuffix(strings.ToLower(wk), "/"+strings.ToLower(normWantWT)) {
+			return true
+		}
+		return false
+	}
+
+	var matched []store.AgentLease
+	for _, l := range resp.Leases {
+		if actorID != "" && strings.TrimSpace(l.ActorID) != actorID {
+			continue
+		}
+		if wantSess != "" {
+			if strings.TrimSpace(l.SessionID) != wantSess {
+				continue
+			}
+			if !matchesWorktree(l) {
+				continue
+			}
+			matched = append(matched, l)
+			continue
+		}
+		if matchesWorktree(l) {
+			matched = append(matched, l)
+		}
+	}
+	if len(matched) == 0 {
+		return "", "", "", "", fmt.Errorf("не найден активный lease для целевого агента (to=%q, to-worktree=%q, to-session=%q)", actorID, wantWT, wantSess)
+	}
+	if len(matched) > 1 {
+		if wantSess != "" && wantWT == "" {
+			return "", "", "", "", fmt.Errorf("найдено несколько активных leases (%d) для --to-session=%q; уточните --to-worktree", len(matched), wantSess)
+		}
+		return "", "", "", "", fmt.Errorf("найдено несколько активных leases (%d) для --to-worktree=%q; уточните --to-session", len(matched), wantWT)
+	}
+	target := matched[0]
+	if actorID == "" {
+		actorID = strings.TrimSpace(target.ActorID)
+	}
+	resolvedSess := contracts.SanitizeAgentSession(target.SessionID)
+	resolvedWT := contracts.SanitizeWorktreeKey(target.WorktreeKey)
+	if taskID == "" {
+		taskID = strings.TrimSpace(target.TaskID)
+	}
+	return actorID, resolvedSess, resolvedWT, taskID, nil
 }
 
 type AgentMailDraftAnswerCmd struct {
