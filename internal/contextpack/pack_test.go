@@ -377,3 +377,90 @@ func TestAssembleProgressiveTiersRRFRelationsAndPostFilter(t *testing.T) {
 		}
 	}
 }
+
+type spyScopedOV struct {
+	fakeSemanticOV
+	lastOpts openviking.FindOptions
+	calls    int
+}
+
+func (s *spyScopedOV) FindScoped(_ context.Context, _ string, opts openviking.FindOptions) ([]openviking.SemanticHit, error) {
+	s.calls++
+	s.lastOpts = opts
+	return s.hits, nil
+}
+
+func TestScopedSearcherForwardingInAssembleAndHybridSearch(t *testing.T) {
+	repo := store.NewMemoryStore()
+	ctx := context.Background()
+
+	activeMat, _, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:repo:openspec/specs/auth/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/specs/auth/spec.md",
+		Title:       "Auth Spec",
+		BodyText:    "Auth requirements and token validation.",
+	})
+	if err != nil {
+		t.Fatalf("UpsertMaterial active: %v", err)
+	}
+	revokedMat, _, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:repo:openspec/specs/auth/revoked.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/specs/auth/revoked.md",
+		Title:       "Revoked Auth",
+		BodyText:    "REVOKED secret doc.",
+	})
+	if err != nil {
+		t.Fatalf("UpsertMaterial revoked: %v", err)
+	}
+	_ = repo.RevokeMaterial(ctx, revokedMat.ID)
+
+	ov := &spyScopedOV{
+		fakeSemanticOV: fakeSemanticOV{
+			hits: []openviking.SemanticHit{
+				{URI: activeMat.VikingURI, Score: 0.82},
+				{URI: revokedMat.VikingURI, Score: 0.99},
+			},
+		},
+	}
+
+	// 1. Assemble forwards TargetURIs and ScoreThreshold via ScopedSearcher and filters revoked.
+	pack, err := contextpack.Assemble(ctx, repo, ov, contextpack.Request{
+		Query:          "auth",
+		TargetURIs:     []string{"viking://resources/specs"},
+		ScoreThreshold: 0.45,
+		Limit:          5,
+	})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	if ov.calls != 1 || len(ov.lastOpts.TargetURIs) != 1 || ov.lastOpts.TargetURIs[0] != "viking://resources/specs" || ov.lastOpts.ScoreThreshold != 0.45 {
+		t.Fatalf("unexpected FindScoped opts in Assemble: calls=%d opts=%+v", ov.calls, ov.lastOpts)
+	}
+	for _, m := range pack.Materials {
+		if m.VikingURI == revokedMat.VikingURI {
+			t.Fatalf("revoked material leaked into Assemble result")
+		}
+	}
+
+	// 2. HybridSearch forwards TargetURI and ScoreThreshold via ScopedSearcher and filters revoked.
+	hits, semUsed, err := contextpack.HybridSearch(ctx, repo, ov, contextpack.SearchOptions{
+		Query:          "auth",
+		Mode:           "semantic",
+		TargetURI:      "viking://resources/specs",
+		ScoreThreshold: 0.5,
+		Limit:          5,
+	})
+	if err != nil || !semUsed {
+		t.Fatalf("HybridSearch: semUsed=%v err=%v", semUsed, err)
+	}
+	if ov.calls != 2 || len(ov.lastOpts.TargetURIs) != 1 || ov.lastOpts.TargetURIs[0] != "viking://resources/specs" || ov.lastOpts.ScoreThreshold != 0.5 {
+		t.Fatalf("unexpected FindScoped opts in HybridSearch: calls=%d opts=%+v", ov.calls, ov.lastOpts)
+	}
+	for _, h := range hits {
+		if h.VikingURI == revokedMat.VikingURI {
+			t.Fatalf("revoked material leaked into HybridSearch result")
+		}
+	}
+}
