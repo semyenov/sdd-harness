@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cenkalti/backoff/v5"
 	ovsdk "github.com/volcengine/OpenViking/sdk/go"
 )
 
@@ -213,34 +213,22 @@ func doWithPathBusyRetry(ctx context.Context, baseDelay time.Duration, maxAttemp
 	if baseDelay <= 0 {
 		baseDelay = 150 * time.Millisecond
 	}
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if attempt > 0 {
-			delay := baseDelay << (attempt - 1)
-			// Добавляем jitter в диапазоне [0.75*delay, 1.25*delay] (+-25%).
-			span := delay / 2
-			wait := (delay * 3 / 4) + time.Duration(rand.Int64N(int64(span+1)))
-			timer := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
+	eb := backoff.NewExponentialBackOff()
+	eb.InitialInterval = baseDelay
+	eb.RandomizationFactor = 0.25
+	eb.Multiplier = 2
+	eb.Reset()
+
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
+		if callErr := fn(); callErr != nil {
+			if !isPathBusyErr(callErr) {
+				return struct{}{}, backoff.Permanent(callErr)
 			}
+			return struct{}{}, callErr
 		}
-		err := fn()
-		if err == nil {
-			return nil
-		}
-		lastErr = err
-		if !isPathBusyErr(err) {
-			return err
-		}
-	}
-	return lastErr
+		return struct{}{}, nil
+	}, backoff.WithBackOff(eb), backoff.WithMaxTries(uint(maxAttempts)))
+	return err
 }
 
 // circuitBreaker реализует легковесный fast-fail выключатель с single-probe half-open состоянием.

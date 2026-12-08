@@ -8,19 +8,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/gofrs/flock"
 )
 
 const (
 	// DefaultMergeLockTimeout ограничивает ожидание блокировки слияния репозитория при параллельном finish --merge.
 	DefaultMergeLockTimeout = 30 * time.Second
 	mergeLockFileName       = "sdd-merge.lock"
+	mergeLockRetryDelay     = 25 * time.Millisecond
 )
 
-// RepoMergeLock представляет эксклюзивную кросс-worktree блокировку слияния репозитория (POSIX flock).
+// RepoMergeLock представляет эксклюзивную кросс-worktree блокировку слияния репозитория (gofrs/flock).
 type RepoMergeLock struct {
-	file *os.File
+	lock *flock.Flock
 	path string
 }
 
@@ -32,19 +34,14 @@ func (l *RepoMergeLock) Path() string {
 	return l.path
 }
 
-// Release освобождает flock и закрывает дескриптор без удаления файла (исключает unlink-гонку POSIX).
+// Release освобождает файловую блокировку без удаления файла (исключает unlink-гонку POSIX).
 func (l *RepoMergeLock) Release() error {
-	if l == nil || l.file == nil {
+	if l == nil || l.lock == nil {
 		return nil
 	}
-	f := l.file
-	l.file = nil
-	unlockErr := syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	closeErr := f.Close()
-	if unlockErr != nil {
-		return unlockErr
-	}
-	return closeErr
+	fl := l.lock
+	l.lock = nil
+	return fl.Unlock()
 }
 
 // ResolveGitCommonDir определяет общий каталог .git репозитория для главного и всех связанных worktree.
@@ -73,45 +70,34 @@ func AcquireRepoMergeLock(ctx context.Context, repoDir, branch string, timeout t
 		return nil, err
 	}
 	lockPath := filepath.Join(commonDir, mergeLockFileName)
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	fl := flock.New(lockPath)
+
+	lockCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	locked, err := fl.TryLockContext(lockCtx, mergeLockRetryDelay)
 	if err != nil {
-		return nil, fmt.Errorf("не удалось открыть файл блокировки слияния %s: %w", lockPath, err)
-	}
-
-	deadline := time.Now().Add(timeout)
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		lockErr := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if lockErr == nil {
-			meta, _ := json.Marshal(struct {
-				PID        int    `json:"pid"`
-				Branch     string `json:"branch,omitempty"`
-				AcquiredAt string `json:"acquired_at"`
-			}{
-				PID:        os.Getpid(),
-				Branch:     strings.TrimSpace(branch),
-				AcquiredAt: time.Now().UTC().Format(time.RFC3339Nano),
-			})
-			_ = f.Truncate(0)
-			_, _ = f.Seek(0, 0)
-			_, _ = f.Write(append(meta, '\n'))
-			return &RepoMergeLock{file: f, path: lockPath}, nil
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("ожидание блокировки слияния репозитория %s отменено: %w", lockPath, ctx.Err())
 		}
-		if !errors.Is(lockErr, syscall.EWOULDBLOCK) && !errors.Is(lockErr, syscall.EAGAIN) && !errors.Is(lockErr, syscall.EINTR) {
-			_ = f.Close()
-			return nil, fmt.Errorf("не удалось получить блокировку слияния репозитория %s: %w", lockPath, lockErr)
-		}
-		if time.Now().After(deadline) {
-			_ = f.Close()
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, fmt.Errorf("не удалось получить блокировку слияния репозитория %s за %s (другой worktree выполняет слияние)", lockPath, timeout)
 		}
-		select {
-		case <-ctx.Done():
-			_ = f.Close()
-			return nil, fmt.Errorf("ожидание блокировки слияния репозитория %s отменено: %w", lockPath, ctx.Err())
-		case <-ticker.C:
-		}
+		return nil, fmt.Errorf("не удалось получить блокировку слияния репозитория %s: %w", lockPath, err)
 	}
+	if !locked {
+		return nil, fmt.Errorf("не удалось получить блокировку слияния репозитория %s за %s (другой worktree выполняет слияние)", lockPath, timeout)
+	}
+
+	meta, _ := json.Marshal(struct {
+		PID        int    `json:"pid"`
+		Branch     string `json:"branch,omitempty"`
+		AcquiredAt string `json:"acquired_at"`
+	}{
+		PID:        os.Getpid(),
+		Branch:     strings.TrimSpace(branch),
+		AcquiredAt: time.Now().UTC().Format(time.RFC3339Nano),
+	})
+	_ = os.WriteFile(lockPath, append(meta, '\n'), 0o600)
+	return &RepoMergeLock{lock: fl, path: lockPath}, nil
 }
