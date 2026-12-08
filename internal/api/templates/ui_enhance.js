@@ -34,8 +34,10 @@
   function reinitEnhancedUI(ev) {
     cancelCmdkPending();
     syncThemeButtons();
+    initDocTabs();
     initTocScrollspy();
     initInlineAnnotations();
+    initActionDock();
     const swapped = ev && ev.detail && ev.detail.target;
     const isPartialSwap = Boolean(ev && ev.type === "htmx:afterSwap" && swapped);
     if (!isPartialSwap || (swapped.matches && swapped.matches("form[data-thread-composer]")) || (swapped.querySelector && swapped.querySelector("form[data-thread-composer]"))) {
@@ -1110,7 +1112,7 @@
       const id = rawHref.slice(1);
       if (!id || seenIDs.has(id)) continue;
       const target = document.getElementById(id);
-      if (!target) continue;
+      if (!target || target.closest("[hidden]")) continue;
       seenIDs.add(id);
       headings.push(target);
     }
@@ -1546,6 +1548,8 @@
       badge.hidden = cnt === 0;
       badge.setAttribute("aria-label", "Замечаний к фрагменту: " + cnt);
     });
+
+    syncActionDockCount();
   }
 
   function openAnnotationForTarget(target) {
@@ -1746,6 +1750,7 @@
       if (!sourceID) return;
       const target = document.getElementById(sourceID);
       if (!target) return;
+      activateDocTabForElement(target);
       target.scrollIntoView({ behavior: "smooth", block: "center" });
       target.classList.add("is-ann-highlight");
       if (target._annHighlightTimer) {
@@ -1808,7 +1813,183 @@
     }
   });
 
+  // Decision flow: Sticky Action Dock ([data-action-dock]) & OpenSpec Document Tabs ([data-doc-tabs])
+  let dockObserver = null;
+
+  function cleanupActionDock() {
+    if (dockObserver) {
+      dockObserver.disconnect();
+      dockObserver = null;
+    }
+  }
+
+  function syncActionDockCount() {
+    const dock = document.querySelector("[data-action-dock]");
+    if (!dock || dock.getAttribute("data-dock-live-ann") !== "true") return;
+    const countEl = dock.querySelector("[data-dock-ann-count]");
+    if (!countEl) return;
+    const rows = Array.from(document.querySelectorAll(".tg-ann-box .tg-ann-row"));
+    let nonEmpty = 0;
+    for (const row of rows) {
+      if (!isAnnotationRowEmpty(row)) {
+        nonEmpty += 1;
+      }
+    }
+    countEl.textContent = String(nonEmpty);
+  }
+
+  function initActionDock() {
+    cleanupActionDock();
+    const dock = document.querySelector("[data-action-dock]");
+    if (!dock) return;
+    syncActionDockCount();
+
+    const jumpBtn = dock.querySelector("[data-dock-jump]");
+    const targetSel = (dock.getAttribute("data-dock-target") || "").trim();
+    if (!jumpBtn || !targetSel) return;
+    const targetEl = document.querySelector(targetSel);
+    if (!targetEl || typeof IntersectionObserver !== "function") return;
+
+    dockObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === targetEl) {
+          jumpBtn.classList.toggle("is-target-visible", entry.isIntersecting);
+        }
+      }
+    }, { threshold: 0.15 });
+    dockObserver.observe(targetEl);
+  }
+
+  const DOC_TAB_PREFIX = "sdd_doc_tab_v1:";
+
+  function getDocTabStorageKey(tabsEl) {
+    const pageID = tabsEl ? (tabsEl.getAttribute("data-page-id") || "").trim() : "";
+    return pageID ? DOC_TAB_PREFIX + pageID : "";
+  }
+
+  function applyDocTab(tabsEl, tabID, persist) {
+    if (!tabsEl) return;
+    const container = tabsEl.closest(".tg-body-tabbed") || document;
+    const panels = Array.from(container.querySelectorAll("[data-doc-panel]"));
+    const buttons = Array.from(tabsEl.querySelectorAll("[data-doc-tab]"));
+    if (!panels.length || !buttons.length) return;
+
+    let resolved = tabID;
+    if (resolved !== "all") {
+      const hasPanel = panels.some((p) => p.getAttribute("data-doc-panel") === resolved);
+      if (!hasPanel) {
+        resolved = panels[0].getAttribute("data-doc-panel") || "all";
+      }
+    }
+
+    for (const panel of panels) {
+      panel.hidden = resolved !== "all" && panel.getAttribute("data-doc-panel") !== resolved;
+    }
+    for (const btn of buttons) {
+      const active = btn.getAttribute("data-doc-tab") === resolved;
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    }
+
+    if (persist) {
+      const key = getDocTabStorageKey(tabsEl);
+      if (key) {
+        try {
+          sessionStorage.setItem(key, resolved);
+        } catch (_) {}
+      }
+    }
+    initTocScrollspy();
+  }
+
+  function activateDocTabForElement(el) {
+    if (!el || !el.closest) return;
+    const panel = el.closest("[data-doc-panel]");
+    if (!panel || !panel.hidden) return;
+    const panelID = (panel.getAttribute("data-doc-panel") || "").trim();
+    const container = panel.closest(".tg-body-tabbed") || document;
+    const tabsEl = container.querySelector("[data-doc-tabs]");
+    if (tabsEl && panelID) {
+      applyDocTab(tabsEl, panelID, true);
+    }
+  }
+
+  function decodeHashTargetID(rawHash) {
+    const raw = String(rawHash || "").replace(/^#/, "");
+    if (!raw) return "";
+    try {
+      return decodeURIComponent(raw);
+    } catch (_) {
+      return raw;
+    }
+  }
+
+  function initDocTabs() {
+    const tabsEl = document.querySelector("[data-doc-tabs]");
+    if (!tabsEl) return;
+    const container = tabsEl.closest(".tg-body-tabbed") || document;
+    const panels = Array.from(container.querySelectorAll("[data-doc-panel]"));
+    if (!panels.length) return;
+
+    let chosen = "";
+    const hash = decodeHashTargetID(window.location.hash);
+    if (hash) {
+      const hashTarget = document.getElementById(hash);
+      const hashPanel = hashTarget && hashTarget.closest ? hashTarget.closest("[data-doc-panel]") : null;
+      if (hashPanel) {
+        chosen = (hashPanel.getAttribute("data-doc-panel") || "").trim();
+      }
+    }
+    if (!chosen) {
+      const key = getDocTabStorageKey(tabsEl);
+      if (key) {
+        try {
+          const saved = (sessionStorage.getItem(key) || "").trim();
+          if (saved === "all" || panels.some((p) => p.getAttribute("data-doc-panel") === saved)) {
+            chosen = saved;
+          }
+        } catch (_) {}
+      }
+    }
+    if (!chosen) {
+      chosen = (panels[0].getAttribute("data-doc-panel") || "").trim();
+    }
+    applyDocTab(tabsEl, chosen, false);
+  }
+
+  window.addEventListener("hashchange", () => {
+    const targetID = decodeHashTargetID(window.location.hash);
+    if (!targetID) return;
+    const targetEl = document.getElementById(targetID);
+    if (targetEl) {
+      activateDocTabForElement(targetEl);
+    }
+  });
+
+  document.addEventListener("click", (ev) => {
+    const tabBtn = ev.target.closest("[data-doc-tab]");
+    if (tabBtn) {
+      const tabsEl = tabBtn.closest("[data-doc-tabs]");
+      const tabID = (tabBtn.getAttribute("data-doc-tab") || "").trim();
+      if (tabsEl && tabID) {
+        applyDocTab(tabsEl, tabID, true);
+      }
+      return;
+    }
+    const tocLink = ev.target.closest('.tg-toc a[href^="#"], .tg-toc-mobile a[href^="#"], .tg-cmdk-item[href^="#"]');
+    if (tocLink) {
+      const targetID = decodeHashTargetID(tocLink.getAttribute("href"));
+      if (targetID) {
+        const targetEl = document.getElementById(targetID);
+        if (targetEl) {
+          activateDocTabForElement(targetEl);
+        }
+      }
+    }
+  });
+
+  initDocTabs();
   initTocScrollspy();
   initThreadComposer();
   initInlineAnnotations();
+  initActionDock();
 })();
