@@ -18,21 +18,27 @@ import (
 )
 
 func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookwire.Response {
+	e.mu.Lock()
+	sessPhase := sess.Phase
+	sessWorktreeRoot := sess.WorktreeRoot
+	sessPinnedSpecPath := sess.PinnedSpecPath
+	e.mu.Unlock()
+
 	var inMergeConflict bool
 	var mergeConflictPaths map[string]struct{}
-	if isWriteTool(strings.ToLower(strings.TrimSpace(req.ToolName))) && sess.Phase != contracts.PhaseReview {
-		branch := readGitBranchFast(sess.WorktreeRoot)
-		if branch != "" && branch != "main" && branch != "master" && hasGitMergeHeadFast(sess.WorktreeRoot) {
-			if paths := listGitUnmergedPaths(sess.WorktreeRoot); len(paths) > 0 {
+	if isWriteTool(strings.ToLower(strings.TrimSpace(req.ToolName))) && sessPhase != contracts.PhaseReview {
+		branch := readGitBranchFast(sessWorktreeRoot)
+		if branch != "" && branch != "main" && branch != "master" && hasGitMergeHeadFast(sessWorktreeRoot) {
+			if paths := listGitUnmergedPaths(sessWorktreeRoot); len(paths) > 0 {
 				inMergeConflict = true
 				mergeConflictPaths = paths
 			}
 		}
 	}
 	resp := e.policy.Evaluate(ToolCheckInput{
-		Phase:              sess.Phase,
-		WorktreeRoot:       sess.WorktreeRoot,
-		PinnedSpecPath:     sess.PinnedSpecPath,
+		Phase:              sessPhase,
+		WorktreeRoot:       sessWorktreeRoot,
+		PinnedSpecPath:     sessPinnedSpecPath,
 		ToolName:           req.ToolName,
 		ToolArgs:           req.ToolArgs,
 		InMergeConflict:    inMergeConflict,

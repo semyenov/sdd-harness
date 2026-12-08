@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/alecthomas/chroma/v2"
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
@@ -68,11 +69,19 @@ func (r *editorialNodeRenderer) renderFencedCodeBlock(w util.BufWriter, source [
 		return ast.WalkContinue, nil
 	}
 	n := node.(*ast.FencedCodeBlock)
+	rawInfo := ""
+	if n.Info != nil {
+		rawInfo = strings.TrimSpace(string(n.Info.Value(source)))
+	}
 	lang := strings.TrimSpace(string(n.Language(source)))
 	// Берем только первое слово info-string (например "go title=..." -> "go").
 	if idx := strings.IndexAny(lang, " \t"); idx >= 0 {
 		lang = lang[:idx]
 	}
+	if _, isPathTok := parseFilePathInfoToken(lang); isPathTok {
+		lang = ""
+	}
+	filePath := extractFencedCodeFilePath(rawInfo)
 
 	var rawBuf bytes.Buffer
 	lines := n.Lines()
@@ -99,6 +108,7 @@ func (r *editorialNodeRenderer) renderFencedCodeBlock(w util.BufWriter, source [
 	}
 
 	escapedLang := stdhtml.EscapeString(lang)
+	escapedFilePath := stdhtml.EscapeString(filePath)
 	displayLang := escapedLang
 	if displayLang == "" {
 		displayLang = "text"
@@ -110,12 +120,133 @@ func (r *editorialNodeRenderer) renderFencedCodeBlock(w util.BufWriter, source [
 		_, _ = w.WriteString(escapedLang)
 		_, _ = w.WriteString(`"`)
 	}
-	_, _ = w.WriteString(`><div class="tg-codehead"><span class="tg-codelang">`)
+	if escapedFilePath != "" {
+		_, _ = w.WriteString(` data-file-path="`)
+		_, _ = w.WriteString(escapedFilePath)
+		_, _ = w.WriteString(`"`)
+	}
+	_, _ = w.WriteString(`><div class="tg-codehead"><div class="tg-codehead-meta"><span class="tg-codelang">`)
 	_, _ = w.WriteString(displayLang)
-	_, _ = w.WriteString(`</span><button type="button" class="tg-copy-btn" data-copy-code>Копировать</button></div><pre class="chroma"><code>`)
+	_, _ = w.WriteString(`</span>`)
+	if escapedFilePath != "" {
+		_, _ = w.WriteString(`<span class="tg-codefile">`)
+		_, _ = w.WriteString(escapedFilePath)
+		_, _ = w.WriteString(`</span>`)
+	}
+	_, _ = w.WriteString(`</div><div class="tg-codehead-actions"><button type="button" class="tg-copy-btn" data-copy-code>Копировать</button></div></div><pre class="chroma"><code>`)
 	_, _ = w.WriteString(highlighted)
 	_, _ = w.WriteString("</code></pre></div>\n")
 	return ast.WalkSkipChildren, nil
+}
+
+func tokenizeInfoString(info string) []string {
+	var tokens []string
+	var cur strings.Builder
+	var quote byte
+	inToken := false
+	for i := 0; i < len(info); i++ {
+		ch := info[i]
+		if quote != 0 {
+			cur.WriteByte(ch)
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == ' ' || ch == '\t' {
+			if inToken {
+				tokens = append(tokens, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' {
+			quote = ch
+		}
+		cur.WriteByte(ch)
+		inToken = true
+	}
+	if inToken {
+		tokens = append(tokens, cur.String())
+	}
+	return tokens
+}
+
+func unquoteInfoValue(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 {
+		if (v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'') {
+			return strings.TrimSpace(v[1 : len(v)-1])
+		}
+	}
+	return v
+}
+
+func parseFilePathInfoToken(tok string) (string, bool) {
+	eq := strings.IndexByte(tok, '=')
+	if eq <= 0 {
+		return "", false
+	}
+	key := strings.ToLower(strings.TrimSpace(tok[:eq]))
+	if key != "title" && key != "file" && key != "path" {
+		return "", false
+	}
+	return unquoteInfoValue(tok[eq+1:]), true
+}
+
+func extractFencedCodeFilePath(info string) string {
+	tokens := tokenizeInfoString(strings.TrimSpace(info))
+	if len(tokens) == 0 {
+		return ""
+	}
+	if val, ok := parseFilePathInfoToken(tokens[0]); ok {
+		if isSafeAnnotationFilePath(val) {
+			return val
+		}
+		return ""
+	}
+	if len(tokens) < 2 {
+		return ""
+	}
+	rest := tokens[1:]
+	for _, tok := range rest {
+		val, ok := parseFilePathInfoToken(tok)
+		if !ok {
+			continue
+		}
+		if isSafeAnnotationFilePath(val) {
+			return val
+		}
+		return ""
+	}
+	second := rest[0]
+	if !strings.Contains(second, "=") {
+		val := unquoteInfoValue(second)
+		if (strings.Contains(val, "/") || strings.Contains(val, ".")) && isSafeAnnotationFilePath(val) {
+			return val
+		}
+	}
+	return ""
+}
+
+func isSafeAnnotationFilePath(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" || utf8.RuneCountInString(p) > 240 {
+		return false
+	}
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~") {
+		return false
+	}
+	if strings.Contains(p, "..") || strings.Contains(p, "\\") || strings.Contains(p, ":") {
+		return false
+	}
+	for _, r := range p {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *editorialNodeRenderer) renderTable(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {

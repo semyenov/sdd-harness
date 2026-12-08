@@ -230,14 +230,14 @@ func hubTopNavHTML(active string, shell navShellView) string {
 func hubUIFooterHTML() string {
 	return `<dialog id="tg-cmdk" class="tg-cmdk" aria-label="Быстрый переход">` +
 		`<div class="tg-cmdk-head">` +
-		`<input id="tg-cmdk-input" class="tg-cmdk-input" type="search" placeholder="Перейти к разделу, задаче или заголовку..." autocomplete="off">` +
+		`<input id="tg-cmdk-input" class="tg-cmdk-input" type="search" maxlength="120" placeholder="Поиск задач, страниц, спецификаций, команд..." autocomplete="off">` +
 		`<span class="tg-kbd">Esc</span>` +
 		`</div>` +
 		`<ul id="tg-cmdk-list" class="tg-cmdk-list"></ul>` +
 		`<div class="tg-cmdk-foot">` +
 		`<span><span class="tg-kbd">j</span>/<span class="tg-kbd">k</span> список</span>` +
 		`<span><span class="tg-kbd">/</span> поиск</span>` +
-		`<span><span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span> разделы</span>` +
+		`<span><span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы</span>` +
 		`<span><span class="tg-kbd">Ctrl+Enter</span> отправить</span>` +
 		`</div>` +
 		`</dialog>` +
@@ -640,6 +640,14 @@ type threadHandoffView struct {
 	CreatedAt       string
 }
 
+type threadPipelineStepView struct {
+	Key       string
+	Label     string
+	State     string // "done", "current", "upcoming"
+	IsDone    bool
+	IsCurrent bool
+}
+
 type threadPageView struct {
 	Shell               navShellView
 	TOC                 []tocHeadingView
@@ -653,6 +661,15 @@ type threadPageView struct {
 	LatestVersion       string
 	ReviewPath          string
 	AudienceLabel       string
+	PipelineSteps       []threadPipelineStepView
+	ActiveAgents        []activeAgentLeaseView
+	View                string
+	ViewAllURL          string
+	ViewDocsURL         string
+	ViewMessagesURL     string
+	DocsCount           int
+	MessagesCount       int
+	DecisionNotes       []threadMessageView
 	TaskPages           []threadTaskPageView
 	Handoffs            []threadHandoffView
 	Messages            []threadMessageView
