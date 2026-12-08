@@ -265,6 +265,8 @@ CREATE TABLE task_messages (
     author_agent TEXT NOT NULL DEFAULT '',
     author_session TEXT NOT NULL DEFAULT '',
     recipient_actor_id TEXT NOT NULL DEFAULT '',
+    recipient_session_id TEXT NOT NULL DEFAULT '',
+    recipient_worktree_key TEXT NOT NULL DEFAULT '',
     audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
     kind TEXT NOT NULL CHECK (kind IN ('question', 'reply', 'handoff', 'decision_note', 'status_note', 'consult', 'draft_answer')),
     requirement_ref TEXT NOT NULL DEFAULT '',
@@ -293,6 +295,9 @@ CREATE INDEX idx_task_messages_quota
 CREATE INDEX idx_task_messages_delegation_root
     ON task_messages (delegation_root_id, created_at ASC)
     WHERE delegation_root_id IS NOT NULL;
+CREATE INDEX idx_task_messages_recipient_session
+    ON task_messages (recipient_session_id, created_at DESC)
+    WHERE recipient_session_id <> '';
 
 ALTER TABLE action_pages
     ADD CONSTRAINT fk_action_pages_parent_message FOREIGN KEY (parent_message_id) REFERENCES task_messages(id) ON DELETE SET NULL;

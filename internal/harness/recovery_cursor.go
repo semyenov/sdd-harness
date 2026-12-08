@@ -148,8 +148,34 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	case contracts.EventTaskMessagePosted:
 		kind, _ := ev.Payload["kind"].(string)
 		kind = strings.TrimSpace(kind)
-		// Обычная реплика reply и статусы status_note не пробуждают чужих агентов (анти-петля).
-		if kind != "question" && kind != "handoff" && kind != "consult" && kind != "draft_answer" {
+		recipientSession, _ := ev.Payload["recipient_session_id"].(string)
+		recipientSession = strings.TrimSpace(recipientSession)
+		recipientWorktree, _ := ev.Payload["recipient_worktree_key"].(string)
+		recipientWorktree = strings.TrimSpace(recipientWorktree)
+		authorSession, _ := ev.Payload["author_session"].(string)
+		authorSession = strings.TrimSpace(authorSession)
+		isPeerAddressed := recipientSession != "" || recipientWorktree != ""
+
+		// Обычная реплика reply (без recipient_session_id/worktree_key) и status_note не пробуждают чужих агентов.
+		if kind != "question" && kind != "handoff" && kind != "consult" && kind != "draft_answer" && !(kind == "reply" && isPeerAddressed) {
+			return nil
+		}
+		if isPeerAddressed {
+			if recipientSession != "" && authorSession != "" && recipientSession == authorSession {
+				return nil
+			}
+			recipientActor, _ := ev.Payload["recipient_actor_id"].(string)
+			recipientActor = strings.TrimSpace(recipientActor)
+			notice := formatPeerConsultNotice(ev)
+			idleTargets, _ := d.engine.DeliverPeerConsultNotice(notice, recipientActor, recipientSession, recipientWorktree, authorSession)
+			if len(idleTargets) > 0 {
+				d.mu.Lock()
+				wr := d.wakeRouter
+				d.mu.Unlock()
+				if wr != nil {
+					wr.Dispatch(idleTargets, buildWakeSignal(ev))
+				}
+			}
 			return nil
 		}
 		author, _ := ev.Payload["author_actor_id"].(string)
@@ -475,6 +501,33 @@ func formatTaskMessageNotice(ev contracts.Event) string {
 		parts = append(parts, "ref="+ref)
 	}
 	return strings.Join(parts, " ") + " (run `ctx agent mail thread --task-id " + taskID + "`)"
+}
+
+func formatPeerConsultNotice(ev contracts.Event) string {
+	msgID := sanitizeSafeIdentifier(ev.EntityID, 64)
+	if v, ok := ev.Payload["message_id"].(string); ok && strings.TrimSpace(v) != "" {
+		msgID = sanitizeSafeIdentifier(v, 64)
+	}
+	taskID := ""
+	if v, ok := ev.Payload["task_id"].(string); ok {
+		taskID = sanitizeSafeIdentifier(v, 64)
+	}
+	source := ""
+	if v, ok := ev.Payload["author_worktree_key"].(string); ok && strings.TrimSpace(v) != "" {
+		source = sanitizeSafeIdentifier(v, 64)
+	}
+	if source == "" {
+		if v, ok := ev.Payload["author_actor_id"].(string); ok && strings.TrimSpace(v) != "" {
+			source = sanitizeSafeIdentifier(v, 64)
+		}
+	}
+	if source == "" {
+		source = "peer"
+	}
+	if taskID == "" {
+		return fmt.Sprintf("Peer consult [msg=%s] from %s -- read via ctx agent mail inbox", msgID, source)
+	}
+	return fmt.Sprintf("Peer consult [msg=%s, task=%s] from %s -- read via ctx agent mail list --task-id %s", msgID, taskID, source, taskID)
 }
 
 func extractEventInt(ev contracts.Event, key string, fallback int) int {
