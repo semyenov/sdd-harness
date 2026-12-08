@@ -183,6 +183,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerProposalRoutes(humaAPI, deps)
 	registerSourceRoutes(humaAPI, deps)
 	registerOpenVikingOpsRoutes(humaAPI, deps)
+	registerOpenVikingACLBackupRoutes(humaAPI, deps)
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
 	registerAuditV1Route(r, deps)
 	registerRecoveryAndSSERoutes(r, deps, sseHub)
