@@ -409,3 +409,72 @@ The system SHALL keep base behavior.
 		t.Fatalf("expected fail-closed conflict when theirs deleted file and ours added, got %+v", resDelTheirs)
 	}
 }
+
+func TestArchiveChangeSkipsUntouchedScaffoldPlaceholderWhenRealDeltaExists(t *testing.T) {
+	root := t.TempDir()
+	changeDir := filepath.Join(root, "openspec", "changes", "my-fix")
+	for _, p := range []string{
+		filepath.Join(changeDir, "specs", "my-fix"),
+		filepath.Join(changeDir, "specs", "real-cap"),
+	} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte("# Proposal\n\n## Why\nFix.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "design.md"), []byte("# Design\n\nSimple.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("# Tasks\n\n- [x] 1. Done\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	placeholder := `# Capability: my-fix
+
+## ADDED Requirements
+
+### Requirement: my-fix
+The system SHALL implement my-fix as specified in this change.
+
+#### Scenario: Primary workflow succeeds
+- **GIVEN** the required inputs are configured
+- **WHEN** the my-fix workflow is executed
+- **THEN** the system produces the expected verified result
+`
+	realDelta := `# Capability: real-cap
+
+## ADDED Requirements
+
+### Requirement: Real behavior
+The system SHALL perform real behavior.
+
+#### Scenario: Real behavior works
+- **GIVEN** valid input
+- **WHEN** invoked
+- **THEN** returns real result
+`
+	if err := os.WriteFile(filepath.Join(changeDir, "specs", "my-fix", "spec.md"), []byte(placeholder), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "specs", "real-cap", "spec.md"), []byte(realDelta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if !openspec.IsScaffoldSpecPlaceholder(placeholder) {
+		t.Fatalf("expected IsScaffoldSpecPlaceholder(placeholder)=true")
+	}
+	if openspec.IsScaffoldSpecPlaceholder(placeholder + "\n" + realDelta) {
+		t.Fatalf("expected IsScaffoldSpecPlaceholder(mixed)=false")
+	}
+
+	if _, err := openspec.ArchiveChange(root, "my-fix"); err != nil {
+		t.Fatalf("ArchiveChange failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "openspec", "specs", "real-cap", "spec.md")); err != nil {
+		t.Fatalf("expected real-cap spec archived, got err: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "openspec", "specs", "my-fix", "spec.md")); !os.IsNotExist(err) {
+		t.Fatalf("untouched scaffold placeholder must not be archived into openspec/specs/my-fix/spec.md")
+	}
+}

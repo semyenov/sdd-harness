@@ -232,6 +232,25 @@ func ValidateSpecMarkdown(relPath, content string, isDelta bool) []Issue {
 	return issues
 }
 
+// IsScaffoldSpecPlaceholder возвращает true для нетронутой шаблонной дельта-спецификации,
+// сгенерированной ScaffoldOpenSpecChange (ровно один шаблонный Requirement).
+func IsScaffoldSpecPlaceholder(content string) bool {
+	reqCount := 0
+	for _, line := range strings.Split(content, "\n") {
+		if reReqHeading.MatchString(strings.TrimSpace(line)) {
+			reqCount++
+		}
+	}
+	if reqCount != 1 {
+		return false
+	}
+	return strings.Contains(content, "The system SHALL implement ") &&
+		strings.Contains(content, " as specified in this change.") &&
+		strings.Contains(content, "#### Scenario: Primary workflow succeeds") &&
+		strings.Contains(content, "- **GIVEN** the required inputs are configured") &&
+		strings.Contains(content, "- **THEN** the system produces the expected verified result")
+}
+
 // ArchiveChange строго валидирует изменение, сливает его delta-спецификации в openspec/specs/
 // и переносит каталог изменения в openspec/changes/archive/YYYY-MM-DD-<changeName>/.
 func ArchiveChange(repoRoot, changeName string) (string, error) {
@@ -258,19 +277,42 @@ func ArchiveChange(repoRoot, changeName string) (string, error) {
 	}
 	sort.Strings(caps)
 
+	type deltaEntry struct {
+		capName       string
+		raw           []byte
+		isPlaceholder bool
+	}
+	deltas := make([]deltaEntry, 0, len(caps))
+	hasRealDelta := false
 	for _, capName := range caps {
 		srcPath := filepath.Join(deltaRoot, capName, "spec.md")
 		raw, err := os.ReadFile(srcPath)
 		if err != nil {
 			return "", err
 		}
-		dstDir := filepath.Join(repoRoot, "openspec", "specs", capName)
+		isPH := IsScaffoldSpecPlaceholder(string(raw))
+		if !isPH {
+			hasRealDelta = true
+		}
+		deltas = append(deltas, deltaEntry{
+			capName:       capName,
+			raw:           raw,
+			isPlaceholder: isPH,
+		})
+	}
+
+	for _, d := range deltas {
+		if hasRealDelta && d.isPlaceholder {
+			_ = os.RemoveAll(filepath.Join(deltaRoot, d.capName))
+			continue
+		}
+		dstDir := filepath.Join(repoRoot, "openspec", "specs", d.capName)
 		if err := os.MkdirAll(dstDir, 0o755); err != nil {
 			return "", err
 		}
 		dstPath := filepath.Join(dstDir, "spec.md")
 		existing, _ := os.ReadFile(dstPath)
-		merged := mergeDeltaIntoBaseline(string(existing), string(raw), capName)
+		merged := mergeDeltaIntoBaseline(string(existing), string(d.raw), d.capName)
 		if err := os.WriteFile(dstPath, []byte(merged), 0o644); err != nil {
 			return "", err
 		}
