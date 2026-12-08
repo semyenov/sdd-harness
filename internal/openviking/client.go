@@ -301,49 +301,7 @@ func (c *Client) Rm(ctx context.Context, vikingURI string, recursive bool) error
 
 // Find выполняет семантический векторный поиск под viking://resources/ с защитой circuit breaker.
 func (c *Client) Find(ctx context.Context, query string, limit int) ([]SemanticHit, error) {
-	if c.baseURL == "" || c.sdk == nil || strings.TrimSpace(query) == "" {
-		return nil, nil
-	}
-	if !c.breaker.allow() {
-		return nil, fmt.Errorf("openviking find: %w (circuit open)", ErrUnavailable)
-	}
-	if limit <= 0 || limit > 25 {
-		limit = 10
-	}
-	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
-	defer cancel()
-
-	includeProvenance := false
-	readContent := false
-	res, err := c.sdkFor(opCtx).Find(opCtx, strings.TrimSpace(query), &ovsdk.FindOptions{
-		Limit:             limit,
-		TargetURI:         "viking://resources",
-		IncludeProvenance: &includeProvenance,
-		ReadContent:       &readContent,
-	})
-	if err != nil {
-		if shouldRecordBreakerFailure(err) {
-			c.breaker.recordFailure()
-		} else {
-			c.breaker.releaseProbe()
-		}
-		return nil, wrapSanitizedError("find", resourceURIPrefix, err)
-	}
-	c.breaker.recordSuccess()
-	if res == nil {
-		return nil, nil
-	}
-	hits := make([]SemanticHit, 0, len(res.Resources))
-	for _, r := range res.Resources {
-		hits = append(hits, SemanticHit{
-			URI:      r.URI,
-			Score:    r.Score,
-			Abstract: r.Abstract,
-			Overview: r.Overview,
-			Level:    r.Level,
-		})
-	}
-	return hits, nil
+	return c.FindScoped(ctx, query, FindOptions{Limit: limit})
 }
 
 // Abstract возвращает уровень L0 для ресурса под viking://resources/.

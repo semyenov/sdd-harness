@@ -331,7 +331,23 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}()
 
 		if ov != nil {
-			if searcher, ok := ov.(openviking.Searcher); ok {
+			if scoped, ok := ov.(openviking.ScopedSearcher); ok {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
+					defer cancel()
+					hits, err := scoped.FindScoped(semCtx, query, openviking.FindOptions{
+						TargetURIs:     req.TargetURIs,
+						Limit:          limit * 2,
+						ScoreThreshold: scoreThreshold,
+					})
+					if err == nil {
+						semHits = hits
+						semOK = true
+					}
+				}()
+			} else if searcher, ok := ov.(openviking.Searcher); ok {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()

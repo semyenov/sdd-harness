@@ -93,7 +93,26 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 		}()
 	}
 	if (mode == "hybrid" || mode == "semantic") && ov != nil {
-		if searcher, ok := ov.(openviking.Searcher); ok {
+		if scoped, ok := ov.(openviking.ScopedSearcher); ok {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
+				defer cancel()
+				var targets []string
+				if t := strings.TrimSpace(opts.TargetURI); t != "" {
+					targets = []string{t}
+				}
+				if hits, err := scoped.FindScoped(semCtx, query, openviking.FindOptions{
+					TargetURIs:     targets,
+					Limit:          limit * 2,
+					ScoreThreshold: threshold,
+				}); err == nil {
+					semHits = hits
+					semUsed = true
+				}
+			}()
+		} else if searcher, ok := ov.(openviking.Searcher); ok {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
