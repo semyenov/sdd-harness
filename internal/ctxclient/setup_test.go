@@ -57,6 +57,52 @@ func TestSetupWorkstationDarwinAndLinux(t *testing.T) {
 			if strings.Contains(svcText, "secret-test-token-123") {
 				t.Fatalf("service file must NEVER contain raw tokens")
 			}
+			if !strings.Contains(svcText, filepath.Join(home, ".local", "bin")) {
+				t.Fatalf("service file must configure PATH with ~/.local/bin:\n%s", svcText)
+			}
+		})
+	}
+}
+
+func TestSetupWorkstationServiceEnvAndCodexWake(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home := t.TempDir()
+			localBin := filepath.Join(home, ".local", "bin")
+			if err := os.MkdirAll(localBin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			fakeCodex := filepath.Join(localBin, "codex")
+			if err := os.WriteFile(fakeCodex, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(home, ".config", "sdd-harness", "credentials.json"))
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+
+			res, err := SetupWorkstation(context.Background(), SetupOptions{
+				HomeDir: home,
+				GOOS:    goos,
+				CtxBin:  filepath.Join(localBin, "ctx"),
+				URL:     "http://127.0.0.1:8799",
+				Token:   "secret-test-token-123",
+			})
+			if err != nil {
+				t.Fatalf("SetupWorkstation(%s): %v", goos, err)
+			}
+			raw, err := os.ReadFile(res.ServicePath)
+			if err != nil {
+				t.Fatalf("read service file: %v", err)
+			}
+			text := string(raw)
+			if strings.Contains(text, "secret-test-token-123") {
+				t.Fatalf("service file leaked raw token:\n%s", text)
+			}
+			if !strings.Contains(text, "SDD_WAKE_CODEX_RESUME") || !strings.Contains(text, fakeCodex) {
+				t.Fatalf("expected SDD_WAKE_CODEX_RESUME and SDD_WAKE_CODEX_BIN=%s in service file:\n%s", fakeCodex, text)
+			}
+			if goos == "darwin" && !strings.Contains(text, "/opt/homebrew/bin") {
+				t.Fatalf("expected /opt/homebrew/bin in darwin LaunchAgent PATH:\n%s", text)
+			}
 		})
 	}
 }

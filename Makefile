@@ -98,19 +98,36 @@ install-local: build
 	@if [ "$$(uname -s)" = "Darwin" ]; then \
 		mkdir -p "$$HOME/Library/LaunchAgents"; \
 		plist="$$HOME/Library/LaunchAgents/io.sdd-harness.harnessd.plist"; \
-		printf '%s\n' \
-			'<?xml version="1.0" encoding="UTF-8"?>' \
-			'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-			'<plist version="1.0">' \
-			'<dict>' \
-			'  <key>Label</key><string>io.sdd-harness.harnessd</string>' \
-			'  <key>ProgramArguments</key><array><string>'"$$HOME"'/.local/bin/ctx</string><string>daemon</string><string>run</string></array>' \
-			'  <key>RunAtLoad</key><true/>' \
-			'  <key>KeepAlive</key><true/>' \
-			'  <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>' \
-			'  <key>StandardErrorPath</key><string>/tmp/sdd-harnessd.log</string>' \
-			'</dict>' \
-			'</plist>' > "$$plist"; \
+		daemon_path="$$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"; \
+		codex_bin="$$(command -v codex 2>/dev/null || true)"; \
+		if [ -z "$$codex_bin" ] && [ -x /opt/homebrew/bin/codex ]; then codex_bin="/opt/homebrew/bin/codex"; fi; \
+		if [ -z "$$codex_bin" ] && [ -x /usr/local/bin/codex ]; then codex_bin="/usr/local/bin/codex"; fi; \
+		{ \
+			printf '%s\n' \
+				'<?xml version="1.0" encoding="UTF-8"?>' \
+				'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+				'<plist version="1.0">' \
+				'<dict>' \
+				'  <key>Label</key><string>io.sdd-harness.harnessd</string>' \
+				'  <key>ProgramArguments</key><array><string>'"$$HOME"'/.local/bin/ctx</string><string>daemon</string><string>run</string></array>' \
+				'  <key>EnvironmentVariables</key>' \
+				'  <dict>' \
+				'    <key>PATH</key><string>'"$$daemon_path"'</string>'; \
+			if [ -n "$$codex_bin" ]; then \
+				printf '%s\n' \
+					'    <key>SDD_WAKE_CODEX_RESUME</key><string>1</string>' \
+					'    <key>SDD_WAKE_CODEX_BIN</key><string>'"$$codex_bin"'</string>'; \
+			fi; \
+			printf '%s\n' \
+				'  </dict>' \
+				'  <key>RunAtLoad</key><true/>' \
+				'  <key>KeepAlive</key><true/>' \
+				'  <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>' \
+				'  <key>StandardErrorPath</key><string>/tmp/sdd-harnessd.log</string>' \
+				'</dict>' \
+				'</plist>'; \
+		} > "$$plist"; \
+		launchctl bootout "gui/$$(id -u)/io.sdd-harness.ctx-daemon" >/dev/null 2>&1 || true; \
 		launchctl bootout "gui/$$(id -u)/io.sdd-harness.harnessd" >/dev/null 2>&1 || true; \
 		pkill -f '/bin/harnessd' >/dev/null 2>&1 || true; \
 		pkill -f 'ctx daemon run' >/dev/null 2>&1 || true; \

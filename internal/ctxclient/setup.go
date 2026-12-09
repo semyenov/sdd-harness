@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -197,13 +198,95 @@ func SetupWorkstation(_ context.Context, opts SetupOptions) (*SetupResult, error
 	return res, nil
 }
 
+func buildDaemonServicePath(homeDir, goos string) string {
+	candidates := []string{
+		filepath.Join(homeDir, ".local", "bin"),
+	}
+	if goos == "darwin" {
+		candidates = append(candidates, "/opt/homebrew/bin", "/opt/homebrew/sbin")
+	}
+	candidates = append(candidates, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
+	if goBin, err := exec.LookPath("go"); err == nil && strings.TrimSpace(goBin) != "" {
+		candidates = append(candidates, filepath.Dir(goBin))
+	}
+	seen := make(map[string]bool, len(candidates))
+	out := make([]string, 0, len(candidates))
+	for _, dir := range candidates {
+		d := strings.TrimSpace(dir)
+		if d == "" || seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	return strings.Join(out, ":")
+}
+
+func isExecutableFile(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	return info.Mode().Perm()&0o111 != 0
+}
+
+func resolveCodexBinary(homeDir, goos string) string {
+	localCodex := filepath.Join(homeDir, ".local", "bin", "codex")
+	if isExecutableFile(localCodex) {
+		return localCodex
+	}
+	if found, err := exec.LookPath("codex"); err == nil && isExecutableFile(found) {
+		return found
+	}
+	fallbacks := []string{"/usr/local/bin/codex"}
+	if goos == "darwin" {
+		fallbacks = append([]string{"/opt/homebrew/bin/codex"}, fallbacks...)
+	}
+	for _, candidate := range fallbacks {
+		if isExecutableFile(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func xmlEscape(s string) string {
+	r := strings.NewReplacer(
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&quot;",
+		"'", "&apos;",
+	)
+	return r.Replace(s)
+}
+
+func systemdEscapeEnv(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", "", "\r", "")
+	return r.Replace(s)
+}
+
 func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
+	pathEnv := buildDaemonServicePath(homeDir, goos)
+	codexBin := resolveCodexBinary(homeDir, goos)
+
 	switch goos {
 	case "darwin":
 		plistPath := filepath.Join(homeDir, "Library", "LaunchAgents", "io.sdd-harness.ctx-daemon.plist")
 		if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
 			return "", err
 		}
+		var envBlock strings.Builder
+		envBlock.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
+		fmt.Fprintf(&envBlock, "    <key>PATH</key><string>%s</string>\n", xmlEscape(pathEnv))
+		if codexBin != "" {
+			envBlock.WriteString("    <key>SDD_WAKE_CODEX_RESUME</key><string>1</string>\n")
+			fmt.Fprintf(&envBlock, "    <key>SDD_WAKE_CODEX_BIN</key><string>%s</string>\n", xmlEscape(codexBin))
+		}
+		envBlock.WriteString("  </dict>\n")
 		plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -215,13 +298,13 @@ func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
     <string>daemon</string>
     <string>run</string>
   </array>
-  <key>RunAtLoad</key><true/>
+%s  <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>
   <key>StandardErrorPath</key><string>/tmp/sdd-harnessd.log</string>
 </dict>
 </plist>
-`, ctxBin)
+`, xmlEscape(ctxBin), envBlock.String())
 		if err := os.WriteFile(plistPath, []byte(plist), 0o644); err != nil {
 			return "", fmt.Errorf("запись LaunchAgent %s: %w", plistPath, err)
 		}
@@ -232,19 +315,25 @@ func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
 		if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
 			return "", err
 		}
+		var envLines strings.Builder
+		fmt.Fprintf(&envLines, "Environment=\"PATH=%s\"\n", systemdEscapeEnv(pathEnv))
+		if codexBin != "" {
+			envLines.WriteString("Environment=\"SDD_WAKE_CODEX_RESUME=1\"\n")
+			fmt.Fprintf(&envLines, "Environment=\"SDD_WAKE_CODEX_BIN=%s\"\n", systemdEscapeEnv(codexBin))
+		}
 		unit := fmt.Sprintf(`[Unit]
 Description=CTX Local Policy Daemon (ctx daemon)
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=%s daemon run
+%sExecStart=%s daemon run
 Restart=on-failure
 RestartSec=2
 
 [Install]
 WantedBy=default.target
-`, ctxBin)
+`, envLines.String(), ctxBin)
 		if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
 			return "", fmt.Errorf("запись systemd unit %s: %w", unitPath, err)
 		}
