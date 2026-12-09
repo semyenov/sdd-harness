@@ -922,6 +922,8 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		out.Body.Events = items
 		return out, nil
 	})
+
+	registerAuditExportRoute(api, deps)
 }
 
 func firstNonEmpty(vals ...string) string {
