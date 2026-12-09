@@ -216,6 +216,18 @@ func (e *Engine) HandleRemoteLeaseEvent(action, worktreeKey, actorID, agentKind,
 				s.LeaseReleased = true
 			}
 		}
+		cleanSess := strings.TrimSpace(sessionID)
+		for sid, p := range e.peerPresence {
+			pwk := presenceWorktreeKey(p)
+			baseWK := WorktreeLogicalKey(p.RepoName, p.WorktreeRoot, p.Branch)
+			if pwk != key && baseWK != key {
+				continue
+			}
+			if cleanSess == "" || p.SessionID == cleanSess {
+				delete(e.peerPresence, sid)
+				delete(e.peerPendingNotices, sid)
+			}
+		}
 		return
 	}
 	if act == "takeover" {
@@ -337,6 +349,11 @@ func (e *Engine) CheckAndClaimWorktreeLease(sess *SessionBinding, req hookwire.R
 }
 
 func (e *Engine) checkWorktreeLeaseConflictLocked(sess *SessionBinding, req hookwire.Request, now time.Time) (bool, string) {
+	// В корневом worktree в phase=spec без активной спецификации запись кода запрещена политикой,
+	// поэтому несколько агентов могут одновременно читать main без конфликта владения.
+	if sess.Phase == contracts.PhaseSpec && strings.TrimSpace(sess.SpecSlug) == "" {
+		return false, ""
+	}
 	incomingAgent := strings.TrimSpace(string(req.Agent))
 	incomingSess := strings.TrimSpace(req.SessionID)
 
@@ -359,7 +376,7 @@ func (e *Engine) checkWorktreeLeaseConflictLocked(sess *SessionBinding, req hook
 	if len(e.remoteLeases) > 0 {
 		altKey := WorktreeLogicalKey(sess.RepoName, sess.WorktreeRoot, "")
 		for _, candidate := range []string{wk, altKey} {
-			if candidate == "" {
+			if candidate == "" || strings.Contains(candidate, "@") {
 				continue
 			}
 			rl, ok := e.remoteLeases[candidate]
@@ -432,6 +449,7 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 		return
 	}
 
+	publishedSessions := make(map[string]bool)
 	for _, sess := range d.engine.SessionsSnapshot() {
 		if sess.IsFallback || sess.LeaseReleased || !isActiveWorktreeDir(sess.WorktreeRoot) {
 			continue
@@ -448,6 +466,7 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 		if wk == "" {
 			continue
 		}
+		publishedSessions[sessionID] = true
 		agentKind := contracts.SanitizeAgentKind(firstNonEmpty(string(sess.LastAgentKind), sess.AgentConversationOwner, "agent"))
 		hbState := hubclient.LeaseHeartbeatInputBodyState("idle")
 		if sess.IsBusy {
@@ -481,6 +500,43 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 			hbCtx,
 			body,
 			hubclient.WithAgentHeaders(contracts.ExecutorAgent, agentKind, sessionID),
+		)
+		hbCancel()
+	}
+
+	// Публикуем неэксклюзивные presence-leases (<repo>/<branch>@<agent>) для живых IDE-сессий,
+	// которые сейчас работают на main (phase=spec, без активного feature worktree), чтобы их
+	// можно было найти в `ctx agent lease list` и адресовать через `peer-consult`.
+	for _, p := range d.engine.PeerPresenceSnapshot() {
+		if publishedSessions[p.SessionID] {
+			continue
+		}
+		wk := presenceWorktreeKey(p)
+		if wk == "" {
+			continue
+		}
+		agentKind := contracts.SanitizeAgentKind(string(p.AgentKind))
+		if agentKind == "" {
+			agentKind = "agent"
+		}
+		hbState := hubclient.LeaseHeartbeatInputBodyState("idle")
+		if p.IsBusy {
+			hbState = hubclient.LeaseHeartbeatInputBodyState("working")
+		}
+		body := hubclient.LeaseHeartbeatInputBody{
+			WorktreeKey: wk,
+			RepoName:    hubclient.Ptr(strings.TrimSpace(p.RepoName)),
+			Branch:      hubclient.Ptr(strings.TrimSpace(p.Branch)),
+			AgentKind:   hubclient.Ptr(agentKind),
+			SessionId:   hubclient.Ptr(p.SessionID),
+			Phase:       hubclient.Ptr(string(contracts.PhaseSpec)),
+			State:       &hbState,
+		}
+		hbCtx, hbCancel := context.WithTimeout(ctx, 2*time.Second)
+		_, _ = hc.HeartbeatAgentLeaseWithResponse(
+			hbCtx,
+			body,
+			hubclient.WithAgentHeaders(contracts.ExecutorAgent, agentKind, p.SessionID),
 		)
 		hbCancel()
 	}

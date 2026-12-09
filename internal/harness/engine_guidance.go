@@ -162,6 +162,12 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	sess.PendingDelta = ""
 	notices := append([]string(nil), sess.PendingNotices...)
 	sess.PendingNotices = nil
+	if reqPeerSID := contracts.SanitizeAgentSession(req.SessionID); reqPeerSID != "" {
+		if peerNotices := e.peerPendingNotices[reqPeerSID]; len(peerNotices) > 0 {
+			notices = append(notices, peerNotices...)
+			delete(e.peerPendingNotices, reqPeerSID)
+		}
+	}
 	drifted := sess.SpecDrifted
 	needFullGuidance := sess.LastGuidedFingerprint != fp
 	if needFullGuidance {

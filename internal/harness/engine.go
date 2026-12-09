@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -117,21 +118,38 @@ var (
 	parentDirSegmentRe   = regexp.MustCompile(`(?:^|[\s"'=/])\.\.(?:$|[\s"'=/;&|)])`)
 )
 
+// PeerPresence хранит in-memory присутствие конкретной IDE-сессии агента (codex/agy/pi-go)
+// по реальному hook session_id, позволяя нескольким агентам одновременно присутствовать на main.
+type PeerPresence struct {
+	SessionID    string
+	AgentKind    hookwire.AgentKind
+	WorktreeRoot string
+	RepoName     string
+	Branch       string
+	ActorID      string
+	LastActiveAt time.Time
+	IsBusy       bool
+}
+
+const peerPresenceTTL = 10 * time.Minute
+
 // Engine детерминированно обрабатывает канонические сообщения hookwire.Request.
 type Engine struct {
-	mu              sync.Mutex
-	scanner         *Scanner
-	policy          *PolicyEngine
-	sessions        map[string]*SessionBinding     // ключ -- очищенный реальный путь worktree
-	remoteLeases    map[string]RemoteLease         // ключ -- логический worktree_key
-	touchedFiles    map[string]map[string]struct{} // ключ -- очищенный путь worktree -> множество измененных relPath
-	touchedPeers    map[string]touchedPeerMeta     // ключ -- очищенный путь worktree -> метаданные peer-сессии
-	touchedWriteSeq map[string]uint64              // seq последней локальной записи PostTool по worktree
-	touchedSeq      uint64
-	pendingByCall   map[string]string   // ключ sessionID:call:toolCallID -> actionID
-	pendingByTool   map[string][]string // FIFO-очередь sessionID:tool:toolName -> []actionID
-	defaultActorID  string
-	cb              EngineCallbacks
+	mu                 sync.Mutex
+	scanner            *Scanner
+	policy             *PolicyEngine
+	sessions           map[string]*SessionBinding     // ключ -- очищенный реальный путь worktree
+	peerPresence       map[string]PeerPresence        // ключ -- реальный hook session_id
+	peerPendingNotices map[string][]string            // ключ -- реальный hook session_id -> L0-подсказки
+	remoteLeases       map[string]RemoteLease         // ключ -- логический worktree_key
+	touchedFiles       map[string]map[string]struct{} // ключ -- очищенный путь worktree -> множество измененных relPath
+	touchedPeers       map[string]touchedPeerMeta     // ключ -- очищенный путь worktree -> метаданные peer-сессии
+	touchedWriteSeq    map[string]uint64              // seq последней локальной записи PostTool по worktree
+	touchedSeq         uint64
+	pendingByCall      map[string]string   // ключ sessionID:call:toolCallID -> actionID
+	pendingByTool      map[string][]string // FIFO-очередь sessionID:tool:toolName -> []actionID
+	defaultActorID     string
+	cb                 EngineCallbacks
 }
 
 // NewEngine создает готовый к работе Engine со сканером секретов и движком CEL-политик.
@@ -145,16 +163,18 @@ func NewEngine(cb EngineCallbacks, extraRules ...PolicyRule) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		scanner:         scanner,
-		policy:          policy,
-		sessions:        make(map[string]*SessionBinding),
-		remoteLeases:    make(map[string]RemoteLease),
-		touchedFiles:    make(map[string]map[string]struct{}),
-		touchedPeers:    make(map[string]touchedPeerMeta),
-		touchedWriteSeq: make(map[string]uint64),
-		pendingByCall:   make(map[string]string),
-		pendingByTool:   make(map[string][]string),
-		cb:              cb,
+		scanner:            scanner,
+		policy:             policy,
+		sessions:           make(map[string]*SessionBinding),
+		peerPresence:       make(map[string]PeerPresence),
+		peerPendingNotices: make(map[string][]string),
+		remoteLeases:       make(map[string]RemoteLease),
+		touchedFiles:       make(map[string]map[string]struct{}),
+		touchedPeers:       make(map[string]touchedPeerMeta),
+		touchedWriteSeq:    make(map[string]uint64),
+		pendingByCall:      make(map[string]string),
+		pendingByTool:      make(map[string][]string),
+		cb:                 cb,
 	}, nil
 }
 
@@ -180,6 +200,66 @@ func (e *Engine) SetDefaultActorID(actorID string) {
 			s.ActorID = id
 		}
 	}
+	for sid, p := range e.peerPresence {
+		if isPlaceholderActorID(p.ActorID) {
+			p.ActorID = id
+			e.peerPresence[sid] = p
+		}
+	}
+}
+
+// PeerPresenceSnapshot возвращает свежие записи присутствия IDE-агентов (TTL 10 минут)
+// и очищает истекшие записи.
+func (e *Engine) PeerPresenceSnapshot() []PeerPresence {
+	now := time.Now().UTC()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]PeerPresence, 0, len(e.peerPresence))
+	for sid, p := range e.peerPresence {
+		if now.Sub(p.LastActiveAt) > peerPresenceTTL || !isActiveWorktreeDir(p.WorktreeRoot) {
+			delete(e.peerPresence, sid)
+			delete(e.peerPendingNotices, sid)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func appendPeerNoticeLocked(m map[string][]string, sid, notice string) {
+	if m == nil || sid == "" || notice == "" {
+		return
+	}
+	for _, existing := range m[sid] {
+		if existing == notice {
+			return
+		}
+	}
+	list := append(m[sid], notice)
+	if len(list) > 10 {
+		list = list[len(list)-10:]
+	}
+	m[sid] = list
+}
+
+func presenceWorktreeKey(p PeerPresence) string {
+	repo := strings.TrimSpace(p.RepoName)
+	branch := strings.TrimSpace(p.Branch)
+	agent := contracts.SanitizeAgentKind(string(p.AgentKind))
+	if repo == "" || branch == "" {
+		base := WorktreeLogicalKey(repo, p.WorktreeRoot, branch)
+		if base == "" {
+			return ""
+		}
+		if agent == "" {
+			return base
+		}
+		return contracts.SanitizeWorktreeKey(base + "@" + agent)
+	}
+	if agent == "" {
+		return contracts.SanitizeWorktreeKey(repo + "/" + branch)
+	}
+	return contracts.SanitizeWorktreeKey(fmt.Sprintf("%s/%s@%s", repo, branch, agent))
 }
 
 func isPlaceholderActorID(id string) bool {
@@ -436,6 +516,62 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		if matchesOwner {
 			sess.IsBusy = false
 			leaseChanged = true
+		}
+	}
+	if cleanPeerSID := contracts.SanitizeAgentSession(incomingHookSession); cleanPeerSID != "" {
+		isMainPresenceSession := !sess.IsFallback && sess.Phase == contracts.PhaseSpec && strings.TrimSpace(sess.SpecSlug) == ""
+		if !isMainPresenceSession {
+			if _, had := e.peerPresence[cleanPeerSID]; had {
+				delete(e.peerPresence, cleanPeerSID)
+				leaseChanged = true
+			}
+		} else if req.Agent != "" && isActiveWorktreeDir(sess.WorktreeRoot) {
+			branch := worktreeBranchForSession(sess)
+			repo := strings.TrimSpace(sess.RepoName)
+			if repo == "" {
+				repo = filepath.Base(sess.WorktreeRoot)
+			}
+			if branch != "" {
+				actor := strings.TrimSpace(sess.ActorID)
+				if isPlaceholderActorID(actor) && e.defaultActorID != "" {
+					actor = e.defaultActorID
+				}
+				prev, hadPrev := e.peerPresence[cleanPeerSID]
+				isBusy := prev.IsBusy
+				switch req.Event {
+				case hookwire.EventBeforeTurn, hookwire.EventPreTool:
+					isBusy = true
+				case hookwire.EventStop, hookwire.EventSessionStart:
+					isBusy = false
+				}
+				if !hadPrev && len(e.peerPresence) >= 128 {
+					var oldestSID string
+					var oldestAt time.Time
+					for sid, item := range e.peerPresence {
+						if oldestSID == "" || item.LastActiveAt.Before(oldestAt) {
+							oldestSID = sid
+							oldestAt = item.LastActiveAt
+						}
+					}
+					if oldestSID != "" {
+						delete(e.peerPresence, oldestSID)
+						delete(e.peerPendingNotices, oldestSID)
+					}
+				}
+				e.peerPresence[cleanPeerSID] = PeerPresence{
+					SessionID:    cleanPeerSID,
+					AgentKind:    req.Agent,
+					WorktreeRoot: sess.WorktreeRoot,
+					RepoName:     repo,
+					Branch:       branch,
+					ActorID:      actor,
+					LastActiveAt: now,
+					IsBusy:       isBusy,
+				}
+				if !hadPrev || prev.IsBusy != isBusy || prev.WorktreeRoot != sess.WorktreeRoot || prev.Branch != branch {
+					leaseChanged = true
+				}
+			}
 		}
 	}
 	sessID := sess.SessionID

@@ -494,6 +494,7 @@ func (e *Engine) DeliverPeerConsultNotice(notice, recipientActorID, recipientSes
 
 	var exactSession []*SessionBinding
 	var exactWorktree []*SessionBinding
+	releasedSessions := make(map[string]bool)
 	for key, s := range e.sessions {
 		if s == nil {
 			continue
@@ -503,6 +504,17 @@ func (e *Engine) DeliverPeerConsultNotice(notice, recipientActorID, recipientSes
 			continue
 		}
 		if s.LeaseReleased {
+			if sid := strings.TrimSpace(s.LastHookSessionID); sid != "" {
+				releasedSessions[sid] = true
+			}
+			if sid := strings.TrimSpace(s.SessionID); sid != "" {
+				releasedSessions[sid] = true
+			}
+			continue
+		}
+		// Shared main/spec sessions without SpecSlug route exclusively through per-session peerPresence
+		// so notices for one agent on main cannot leak into another agent's BeforeTurn.
+		if s.Phase == contracts.PhaseSpec && strings.TrimSpace(s.SpecSlug) == "" {
 			continue
 		}
 		if wantActor != "" && !strings.EqualFold(strings.TrimSpace(s.ActorID), wantActor) {
@@ -528,13 +540,19 @@ func (e *Engine) DeliverPeerConsultNotice(notice, recipientActorID, recipientSes
 	if len(matched) == 0 {
 		matched = exactWorktree
 	}
-	if len(matched) == 0 {
-		return nil, false
-	}
 
 	var idleTargets []WakeTarget
+	matchedSessions := make(map[string]bool)
+	delivered := false
 	for _, s := range matched {
+		delivered = true
 		appendPendingNotice(s, notice)
+		if sid := strings.TrimSpace(s.LastHookSessionID); sid != "" {
+			matchedSessions[sid] = true
+		}
+		if sid := strings.TrimSpace(s.SessionID); sid != "" {
+			matchedSessions[sid] = true
+		}
 		if s.IsBusy {
 			continue
 		}
@@ -563,7 +581,55 @@ func (e *Engine) DeliverPeerConsultNotice(notice, recipientActorID, recipientSes
 			IsBusy:         false,
 		})
 	}
-	return idleTargets, true
+
+	// Также проверяем живые presence-сессии на main (peerPresence), если целевая сессия не была
+	// покрыта активным feature worktree.
+	now := time.Now().UTC()
+	for sid, p := range e.peerPresence {
+		if now.Sub(p.LastActiveAt) > peerPresenceTTL || !isActiveWorktreeDir(p.WorktreeRoot) {
+			delete(e.peerPresence, sid)
+			delete(e.peerPendingNotices, sid)
+			continue
+		}
+		if matchedSessions[p.SessionID] || releasedSessions[p.SessionID] {
+			continue
+		}
+		if wantActor != "" && !strings.EqualFold(strings.TrimSpace(p.ActorID), wantActor) {
+			continue
+		}
+		if exclSess != "" && strings.EqualFold(p.SessionID, exclSess) {
+			continue
+		}
+		hit := false
+		if wantSess != "" {
+			hit = strings.EqualFold(p.SessionID, wantSess)
+		} else if wantWT != "" {
+			pwk := presenceWorktreeKey(p)
+			baseWK := WorktreeLogicalKey(p.RepoName, p.WorktreeRoot, p.Branch)
+			hit = strings.EqualFold(pwk, wantWT) || strings.EqualFold(baseWK, wantWT)
+		}
+		if !hit {
+			continue
+		}
+		delivered = true
+		appendPeerNoticeLocked(e.peerPendingNotices, p.SessionID, notice)
+		if p.IsBusy {
+			continue
+		}
+		convID := ""
+		if p.AgentKind == hookwire.AgentAgy || p.AgentKind == hookwire.AgentCodex {
+			convID = p.SessionID
+		}
+		idleTargets = append(idleTargets, WakeTarget{
+			WorktreeRoot:   p.WorktreeRoot,
+			ActorID:        strings.TrimSpace(p.ActorID),
+			AgentKind:      p.AgentKind,
+			ConversationID: convID,
+			SessionID:      p.SessionID,
+			IsBusy:         false,
+		})
+	}
+	return idleTargets, delivered
 }
 
 func diskOwnerSignature(convID, owner, releasedAt string) string {
