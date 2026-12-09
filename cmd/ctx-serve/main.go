@@ -133,9 +133,9 @@ func main() {
 	defer ovClient.CloseIdleConnections()
 	if cfg.OpenVikingURL != "" {
 		go func() {
-			if err := publishBuiltinSkillsWithRetry(ctx, logger, func(attemptCtx context.Context) error {
+			if err := publishBuiltinSkillsWithHealthGate(ctx, logger, ovClient.Health, func(attemptCtx context.Context) error {
 				return openviking.PublishBuiltinSkills(attemptCtx, ovClient)
-			}, 2*time.Second, 5); err != nil && !errors.Is(err, context.Canceled) {
+			}, 2*time.Second, 8); err != nil && !errors.Is(err, context.Canceled) {
 				logger.Warn("publish builtin openviking skills failed after retries", "err", err)
 			}
 		}()
@@ -284,6 +284,17 @@ func publishBuiltinSkillsWithRetry(
 	initialInterval time.Duration,
 	maxTries uint,
 ) error {
+	return publishBuiltinSkillsWithHealthGate(ctx, logger, nil, publishFn, initialInterval, maxTries)
+}
+
+func publishBuiltinSkillsWithHealthGate(
+	ctx context.Context,
+	logger *slog.Logger,
+	healthFn func(context.Context) error,
+	publishFn func(context.Context) error,
+	initialInterval time.Duration,
+	maxTries uint,
+) error {
 	if initialInterval <= 0 {
 		initialInterval = 2 * time.Second
 	}
@@ -299,6 +310,20 @@ func publishBuiltinSkillsWithRetry(
 	attempt := 0
 	_, err := backoff.Retry(ctx, func() (struct{}, error) {
 		attempt++
+		if healthFn != nil {
+			healthCtx, cancelHealth := context.WithTimeout(ctx, 5*time.Second)
+			healthErr := healthFn(healthCtx)
+			cancelHealth()
+			if healthErr != nil {
+				if ctx.Err() != nil {
+					return struct{}{}, backoff.Permanent(ctx.Err())
+				}
+				if logger != nil {
+					logger.Warn("waiting for openviking health before publishing builtin skills", "attempt", attempt, "err", healthErr)
+				}
+				return struct{}{}, healthErr
+			}
+		}
 		attemptCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		if callErr := publishFn(attemptCtx); callErr != nil {

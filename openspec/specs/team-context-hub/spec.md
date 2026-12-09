@@ -707,3 +707,12 @@ Workflow `.github/workflows/pages.yml` SHALL публиковать на GitHub 
 - GIVEN `internal/harness` разделяет платформо-зависимые вызовы `openEvidenceFile` и `atomicWriteFile` по build-тегам `unix` и `windows`
 - WHEN выполняется `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/ctx` и `GOARCH=arm64`
 - THEN обе сборки завершаются с кодом `0` без ошибок компиляции
+
+### Requirement: Health-gated стартовая публикация встроенных навыков OpenViking
+При запуске `ctx-serve` фоновая публикация встроенных навыков в OpenViking MUST проверять готовность OpenViking через `Health(ctx)` до вызова `PutSkill`, чтобы стартовая недоступность OpenViking не вызывала серию таймаутов и не открывала глобальный circuit breaker для последующих запросов утверждения предложений.
+
+#### Scenario: Публикация навыков ждет готовности Health без вызова PutSkill
+- GIVEN OpenViking возвращает ошибку на первые 2 вызова `Health(ctx)` и `nil` на 3-й вызов
+- WHEN запускается `publishBuiltinOpenVikingSkillsWithRetry`
+- THEN `publishFn` (`PutSkill`) не вызывается во время первых двух неудачных проверок `Health`
+- AND после успешного `Health` `publishFn` вызывается ровно 1 раз и завершается без ошибки
