@@ -232,7 +232,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		reviewPath := ""
 		if wf.Pending != nil {
 			if preview, pErr := decisionBody(t.ID, wf); pErr == nil {
-				reviewPath = "/r/" + t.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+				reviewPath = "/reviews/" + t.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 			}
 		}
 		agentBadge := ""
@@ -260,7 +260,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			CreatedBy:           t.CreatedBy,
 			CreatedByName:       createdByName,
 			LatestVersion:       latestVer,
-			ThreadPath:          "/t/" + t.ID,
+			ThreadPath:          "/tasks/" + t.ID,
 			ArchivePath:         "/inbox?scope=all&task_id=" + t.ID,
 			ReviewPath:          reviewPath,
 			OpenPageCount:       openPagesByTask[t.ID],

@@ -30,18 +30,18 @@ func TestTieredGatesAndAnnotationsCLI(t *testing.T) {
 			if g == "" {
 				g = "L2"
 			}
-			_, _ = w.Write([]byte(`{"page":{"id":"` + pageID + `","gate_level":"` + g + `","content_sha256":"abc","status":"open"},"page_path":"/p/` + pageID + `"}`))
+			_, _ = w.Write([]byte(`{"page":{"id":"` + pageID + `","gate_level":"` + g + `","content_sha256":"abc","status":"open"},"page_path":"/pages/` + pageID + `"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/pages":
 			lastPageListQuery = r.URL.RawQuery
 			_, _ = w.Write([]byte(`{"pages":[{"id":"` + pageID + `","gate_level":"L3","status":"open"}]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/pages/"+pageID:
-			_, _ = w.Write([]byte(`{"page":{"id":"` + pageID + `","gate_level":"L3","status":"answered","response":{"actor_id":"admin-1","selected_ids":["A"],"annotations":[{"file_path":"internal/api/server.go","line_range":"10-15","requirement_ref":"R3","comment":"Поправить тест"}]}},"page_path":"/p/` + pageID + `"}`))
+			_, _ = w.Write([]byte(`{"page":{"id":"` + pageID + `","gate_level":"L3","status":"answered","response":{"actor_id":"admin-1","selected_ids":["A"],"annotations":[{"file_path":"internal/api/server.go","line_range":"10-15","requirement_ref":"R3","comment":"Поправить тест"}]}},"page_path":"/pages/` + pageID + `"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/tasks/"+taskID+"/messages":
 			_ = json.NewDecoder(r.Body).Decode(&lastMailPost)
-			_, _ = w.Write([]byte(`{"message":{"id":"m1","kind":"status_note"},"thread_path":"/t/` + taskID + `","message_path":"/t/` + taskID + `#msg-m1"}`))
+			_, _ = w.Write([]byte(`{"message":{"id":"m1","kind":"status_note"},"thread_path":"/tasks/` + taskID + `","message_path":"/tasks/` + taskID + `#msg-m1"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/inbox":
 			lastInboxQuery = r.URL.RawQuery
-			_, _ = w.Write([]byte(`{"actor_id":"dev-1","scope":"mine","items":[{"item_type":"action_page","id":"` + pageID + `","title":"L3 Escalation","url_path":"/p/` + pageID + `","audience":"team","gate_level":"L3","status":"open"}]}`))
+			_, _ = w.Write([]byte(`{"actor_id":"dev-1","scope":"mine","items":[{"item_type":"action_page","id":"` + pageID + `","title":"L3 Escalation","url_path":"/pages/` + pageID + `","audience":"team","gate_level":"L3","status":"open"}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

@@ -72,7 +72,7 @@ func TestAgentPageCLICreateRespondGetList(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &created); err != nil {
 		t.Fatalf("decode create output: %v\nout=%s", err, stdout.String())
 	}
-	if created.ID == "" || created.Status != "open" || created.PageURL != srv.URL+"/p/"+created.ID {
+	if created.ID == "" || created.Status != "open" || created.PageURL != srv.URL+"/pages/"+created.ID {
 		t.Fatalf("unexpected create output: %+v", created)
 	}
 
@@ -185,8 +185,8 @@ func TestAgentPageCLICreateRespondGetList(t *testing.T) {
 	}
 
 	// 6. buildPageURL сохраняет path-префикс reverse proxy.
-	prefixed, err := buildPageURL("https://sdd.internal/portal/", "/p/"+created.ID)
-	if err != nil || prefixed != "https://sdd.internal/portal/p/"+created.ID {
+	prefixed, err := buildPageURL("https://sdd.internal/portal/", "/pages/"+created.ID)
+	if err != nil || prefixed != "https://sdd.internal/portal/pages/"+created.ID {
 		t.Fatalf("expected preserved base path, got %q err=%v", prefixed, err)
 	}
 }

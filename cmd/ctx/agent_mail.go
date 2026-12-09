@@ -400,7 +400,7 @@ func fetchTaskThreadEnvelope(ctx context.Context, client *ctxclient.Client, task
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return taskThreadEnvelope{}, err
 	}
-	env.ThreadURL, _ = buildPageURL(client.BaseURL, "/t/"+taskID)
+	env.ThreadURL, _ = buildPageURL(client.BaseURL, "/tasks/"+taskID)
 	if env.ReviewPath != "" {
 		env.ReviewURL, _ = buildPageURL(client.BaseURL, env.ReviewPath)
 	}

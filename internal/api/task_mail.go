@@ -174,7 +174,7 @@ func registerTaskMailRoutes(api huma.API, deps Dependencies) {
 		OperationID: "get-inbox",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/inbox",
-		Summary:     "Единый список входящих вопросов /p/{id}, согласований /r/{id} и тредов задач",
+		Summary:     "Единый список входящих вопросов /pages/{id}, согласований /reviews/{id} и тредов задач",
 	}, makeGetInboxHandler(deps))
 
 	registerMaintainerRoutes(api, deps)

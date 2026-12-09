@@ -116,7 +116,7 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 		`developer`,
 		`control-plane`,
 		`postgres-17`,
-		`href="/s/action-pages"`,
+		`href="/specs/action-pages"`,
 		`x-data="sidebarNav"`,
 		`Экспорт диаграммы (Mermaid)`,
 	} {
@@ -175,7 +175,7 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 	for _, want := range []string{
 		`<svg class="tg-arch-svg"`,
 		`tg-svg-edge is-drift`,
-		`href="/s/payments-api"`,
+		`href="/specs/payments-api"`,
 		`DRIFT: payments-api`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`,
 	} {

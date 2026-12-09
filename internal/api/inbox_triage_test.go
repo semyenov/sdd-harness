@@ -184,35 +184,35 @@ func TestInboxTriageReturnToThroughActionPageAndOpenRedirectProtection(t *testin
 
 	cookies, csrf := inboxTriageLogin(t, ts, "dev1-tok")
 
-	// 1. /inbox links to /p/{id}?return_to=... preserving scope, gate, q.
+	// 1. /inbox links to /pages/{id}?return_to=... preserving scope, gate, q.
 	inboxPath := "/inbox?gate=L2&q=deploy&scope=all"
 	code, _, inboxHTML := editorialGetHTML(t, ts, inboxPath, cookies)
 	if code != http.StatusOK {
 		t.Fatalf("GET %s failed: %d", inboxPath, code)
 	}
-	wantHref := "/p/" + pL2.ID + "?return_to=" + url.QueryEscape(inboxPath)
+	wantHref := "/pages/" + pL2.ID + "?return_to=" + url.QueryEscape(inboxPath)
 	if !strings.Contains(inboxHTML, `href="`+wantHref+`"`) {
 		t.Fatalf("expected /inbox card link %q in HTML", wantHref)
 	}
 
-	// 2. Open /p/{id}?return_to=... -> hidden inbox_return_to present, unsafe return_to rejected.
+	// 2. Open /pages/{id}?return_to=... -> hidden inbox_return_to present, unsafe return_to rejected.
 	codeP, _, pageHTML := editorialGetHTML(t, ts, wantHref, cookies)
 	if codeP != http.StatusOK {
 		t.Fatalf("GET %s failed: %d", wantHref, codeP)
 	}
 	if !strings.Contains(pageHTML, `name="inbox_return_to" value="/inbox?gate=L2&amp;q=deploy&amp;scope=all"`) {
-		t.Fatalf("expected hidden inbox_return_to in /p/{id} form")
+		t.Fatalf("expected hidden inbox_return_to in /pages/{id} form")
 	}
 
 	for _, evil := range []string{"//evil.com/phish", "https://evil.com/phish", "/tasks", "/inbox\\evil"} {
-		_, _, evilHTML := editorialGetHTML(t, ts, "/p/"+pL2.ID+"?return_to="+url.QueryEscape(evil), cookies)
+		_, _, evilHTML := editorialGetHTML(t, ts, "/pages/"+pL2.ID+"?return_to="+url.QueryEscape(evil), cookies)
 		if strings.Contains(evilHTML, "evil.com") || strings.Contains(evilHTML, `name="inbox_return_to"`) {
 			t.Fatalf("unsafe return_to %q was not rejected", evil)
 		}
 	}
 
-	// 3. Submit /p/{id}/respond with inbox_return_to -> 303 to /p/{id}?return_to=... and receipt shows "Вернуться к выборке" without <form>.
-	respCode, respHdr, _ := inboxTriagePostForm(t, ts, "/p/"+pL2.ID+"/respond", cookies, url.Values{
+	// 3. Submit /pages/{id}/respond with inbox_return_to -> 303 to /pages/{id}?return_to=... and receipt shows "Вернуться к выборке" without <form>.
+	respCode, respHdr, _ := inboxTriagePostForm(t, ts, "/pages/"+pL2.ID+"/respond", cookies, url.Values{
 		"_csrf":           {csrf},
 		"page_sha256":     {pL2.ContentSHA256},
 		"option_id":       {"A"},
@@ -223,14 +223,14 @@ func TestInboxTriageReturnToThroughActionPageAndOpenRedirectProtection(t *testin
 	}
 	_, _, receiptHTML := editorialGetHTML(t, ts, wantHref, cookies)
 	if strings.Contains(receiptHTML, "<form") {
-		t.Fatalf("answered /p/{id} receipt must not contain any <form>")
+		t.Fatalf("answered /pages/{id} receipt must not contain any <form>")
 	}
 	if !strings.Contains(receiptHTML, `href="/inbox?gate=L2&amp;q=deploy&amp;scope=all"`) || !strings.Contains(receiptHTML, "Вернуться к выборке") {
 		t.Fatalf("expected receipt return link 'Вернуться к выборке' to filtered inbox")
 	}
 
 	// 4. L1 quick-respond with return_to still redirects immediately to /inbox.
-	l1Code, l1Hdr, _ := inboxTriagePostForm(t, ts, "/p/"+pL1.ID+"/respond", cookies, url.Values{
+	l1Code, l1Hdr, _ := inboxTriagePostForm(t, ts, "/pages/"+pL1.ID+"/respond", cookies, url.Values{
 		"_csrf":       {csrf},
 		"page_sha256": {pL1.ContentSHA256},
 		"option_id":   {"Y"},
@@ -289,7 +289,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 	cookies, csrf := inboxTriageLogin(t, ts, "dev1-tok")
 
 	// A. Empty multi selection -> 422, comment + annotation draft + inbox_return_to preserved, error near options with aria-invalid & autofocus.
-	codeA, _, htmlA := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+	codeA, _, htmlA := inboxTriagePostForm(t, ts, "/pages/"+multiPage.ID+"/respond", cookies, url.Values{
 		"_csrf":                      {csrf},
 		"page_sha256":                {multiPage.ContentSHA256},
 		"comment":                    {"Сохраненный черновик комментария"},
@@ -319,7 +319,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 	}
 
 	// B. Invalid annotation path format -> 422, selected option + comment + bad path preserved so user can fix.
-	codeB, _, htmlB := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+	codeB, _, htmlB := inboxTriagePostForm(t, ts, "/pages/"+multiPage.ID+"/respond", cookies, url.Values{
 		"_csrf":                {csrf},
 		"page_sha256":          {multiPage.ContentSHA256},
 		"option_id":            {"B"},
@@ -343,7 +343,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 	}
 
 	// C. Fail-closed PII/secret in comment + separate PII in annotation -> 422, selected option preserved, NEITHER raw PII reflected in HTML!
-	codeC, _, htmlC := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+	codeC, _, htmlC := inboxTriagePostForm(t, ts, "/pages/"+multiPage.ID+"/respond", cookies, url.Values{
 		"_csrf":                {csrf},
 		"page_sha256":          {multiPage.ContentSHA256},
 		"option_id":            {"A"},
@@ -362,7 +362,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 	}
 
 	// D. Missing confirm_l3 on L3 page -> 422, preserves option & comment, marks confirm_l3 invalid.
-	codeD, _, htmlD := inboxTriagePostForm(t, ts, "/p/"+l3Page.ID+"/respond", cookies, url.Values{
+	codeD, _, htmlD := inboxTriagePostForm(t, ts, "/pages/"+l3Page.ID+"/respond", cookies, url.Values{
 		"_csrf":       {csrf},
 		"page_sha256": {l3Page.ContentSHA256},
 		"option_id":   {"A"},
@@ -383,7 +383,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 	}
 
 	// E. Stale SHA on open page -> 409 with explicit stale banner and current status "Открыт".
-	codeE, _, htmlE := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+	codeE, _, htmlE := inboxTriagePostForm(t, ts, "/pages/"+multiPage.ID+"/respond", cookies, url.Values{
 		"_csrf":       {csrf},
 		"page_sha256": {"0000000000000000"},
 		"option_id":   {"A"},
@@ -396,7 +396,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 	}
 
 	// F. Answer validly, then submit again -> 409 with explicit status "Ответ записан" and ZERO <form>.
-	okCode, _, _ := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+	okCode, _, _ := inboxTriagePostForm(t, ts, "/pages/"+multiPage.ID+"/respond", cookies, url.Values{
 		"_csrf":       {csrf},
 		"page_sha256": {multiPage.ContentSHA256},
 		"option_id":   {"A"},
@@ -404,7 +404,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 	if okCode != http.StatusSeeOther {
 		t.Fatalf("expected 303 on valid respond, got %d", okCode)
 	}
-	codeF, _, htmlF := inboxTriagePostForm(t, ts, "/p/"+multiPage.ID+"/respond", cookies, url.Values{
+	codeF, _, htmlF := inboxTriagePostForm(t, ts, "/pages/"+multiPage.ID+"/respond", cookies, url.Values{
 		"_csrf":       {csrf},
 		"page_sha256": {multiPage.ContentSHA256},
 		"option_id":   {"B"},
@@ -519,7 +519,7 @@ func TestInboxTriageCompactActiveAgentsStripAndRouteSuffixCleanup(t *testing.T) 
 		"overlap in inbox.html",
 		"Developer 1",
 		"Агент · agy",
-		"/p/" + restrPage.ID,
+		"/pages/" + restrPage.ID,
 		"Освободить",
 	} {
 		if !strings.Contains(hAg1, want) {
@@ -535,7 +535,7 @@ func TestInboxTriageCompactActiveAgentsStripAndRouteSuffixCleanup(t *testing.T) 
 	if codeAg2 != http.StatusOK {
 		t.Fatalf("dev-2 GET /agents failed: %d", codeAg2)
 	}
-	if strings.Contains(hAg2, "/p/"+restrPage.ID) || strings.Contains(hAg2, "Освободить") {
+	if strings.Contains(hAg2, "/pages/"+restrPage.ID) || strings.Contains(hAg2, "Освободить") {
 		t.Fatalf("dev-2 GET /agents leaked restricted page link or release button")
 	}
 }
@@ -584,9 +584,9 @@ func TestInboxTriageThreadReplyQuoteCancelAndJumpAnchor(t *testing.T) {
 	}
 
 	dev1Cookies := editorialLoginCookie(t, ts, "dev1-tok")
-	code, _, html := editorialGetHTML(t, ts, "/t/"+task.ID, dev1Cookies)
+	code, _, html := editorialGetHTML(t, ts, "/tasks/"+task.ID, dev1Cookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/%s failed: %d", task.ID, code)
+		t.Fatalf("GET /tasks/%s failed: %d", task.ID, code)
 	}
 
 	jumpIdx := strings.Index(html, `href="#task-messages"`)
@@ -605,7 +605,7 @@ func TestInboxTriageThreadReplyQuoteCancelAndJumpAnchor(t *testing.T) {
 		`<script defer src="` + uiAssets.uiEnhance.path + `">`,
 	} {
 		if !strings.Contains(html, want) {
-			t.Fatalf("GET /t/%s missing %q", task.ID, want)
+			t.Fatalf("GET /tasks/%s missing %q", task.ID, want)
 		}
 	}
 
@@ -658,9 +658,9 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 	createEditorialSpec(t, ctx, repo, "mobile-h4-spec", "API Guide", md)
 
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
-	code, _, html := editorialGetHTML(t, ts, "/s/mobile-h4-spec", adminCookies)
+	code, _, html := editorialGetHTML(t, ts, "/specs/mobile-h4-spec", adminCookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /s/mobile-h4-spec failed: %d", code)
+		t.Fatalf("GET /specs/mobile-h4-spec failed: %d", code)
 	}
 
 	for _, want := range []string{
@@ -673,7 +673,7 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 	} {
 		if !strings.Contains(html, want) {
-			t.Fatalf("GET /s/mobile-h4-spec missing %q", want)
+			t.Fatalf("GET /specs/mobile-h4-spec missing %q", want)
 		}
 	}
 	for _, forbidden := range []string{
@@ -682,7 +682,7 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 		`<details class="tg-toc-mobile" open>`,
 	} {
 		if strings.Contains(html, forbidden) {
-			t.Fatalf("GET /s/mobile-h4-spec must not contain %q", forbidden)
+			t.Fatalf("GET /specs/mobile-h4-spec must not contain %q", forbidden)
 		}
 	}
 

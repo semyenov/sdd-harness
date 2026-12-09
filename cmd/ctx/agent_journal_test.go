@@ -81,7 +81,7 @@ func TestAgentLogNoteProposeAndProposalCreateCLI(t *testing.T) {
 			mu.Lock()
 			lastMsgBody = body
 			mu.Unlock()
-			_, _ = w.Write([]byte(`{"message":{"id":"` + msgID + `","task_id":"` + taskID + `","kind":"status_note","audience":"team","body_markdown":"ok"},"thread_path":"/t/` + taskID + `","message_path":"/t/` + taskID + `#msg-` + msgID + `"}`))
+			_, _ = w.Write([]byte(`{"message":{"id":"` + msgID + `","task_id":"` + taskID + `","kind":"status_note","audience":"team","body_markdown":"ok"},"thread_path":"/tasks/` + taskID + `","message_path":"/tasks/` + taskID + `#msg-` + msgID + `"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/proposals":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)

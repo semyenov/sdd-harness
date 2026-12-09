@@ -14,34 +14,34 @@ import (
 )
 
 func TestResolveNextActionPriorityAndDefaults(t *testing.T) {
-	if got := resolveNextAction(nextActionInput{TaskPath: "/t/task-1"}); got != nil {
+	if got := resolveNextAction(nextActionInput{TaskPath: "/tasks/task-1"}); got != nil {
 		t.Fatalf("expected nil when no action triggers, got %+v", got)
 	}
 
 	// Open review/checkpoint has highest priority over handoff and conflict.
 	got := resolveNextAction(nextActionInput{
-		TaskPath:        "/t/task-1",
-		WaitingPagePath: "/p/page-1",
+		TaskPath:        "/tasks/task-1",
+		WaitingPagePath: "/pages/page-1",
 		HasOpenHandoff:  true,
 		HasConflict:     true,
 	})
-	if got == nil || got.Kind != "review" || got.Label != "Ждет ревью -> открыть чекпоинт" || got.Href != "/p/page-1" {
+	if got == nil || got.Kind != "review" || got.Label != "Ждет ревью -> открыть чекпоинт" || got.Href != "/pages/page-1" {
 		t.Fatalf("unexpected review next action: %+v", got)
 	}
 
 	// Open handoff takes priority over conflict.
 	got = resolveNextAction(nextActionInput{
-		TaskPath:       "/t/task-1",
+		TaskPath:       "/tasks/task-1",
 		HasOpenHandoff: true,
 		HasConflict:    true,
 	})
-	if got == nil || got.Kind != "handoff" || got.Label != "Ждет принятия -> открыть передачу" || got.Href != "/t/task-1#task-handoffs" {
+	if got == nil || got.Kind != "handoff" || got.Label != "Ждет принятия -> открыть передачу" || got.Href != "/tasks/task-1#task-handoffs" {
 		t.Fatalf("unexpected handoff next action: %+v", got)
 	}
 
 	// Custom handoff anchor is respected.
 	got = resolveNextAction(nextActionInput{
-		TaskPath:       "/t/task-1",
+		TaskPath:       "/tasks/task-1",
 		HasOpenHandoff: true,
 		HandoffPath:    "#task-handoffs",
 	})
@@ -51,10 +51,10 @@ func TestResolveNextActionPriorityAndDefaults(t *testing.T) {
 
 	// File conflict links to task thread when TaskPath is present.
 	got = resolveNextAction(nextActionInput{
-		TaskPath:    "/t/task-1",
+		TaskPath:    "/tasks/task-1",
 		HasConflict: true,
 	})
-	if got == nil || got.Kind != "conflict" || got.Tone != "danger" || got.Label != "Конфликт файлов -> открыть задачу" || got.Href != "/t/task-1" {
+	if got == nil || got.Kind != "conflict" || got.Tone != "danger" || got.Label != "Конфликт файлов -> открыть задачу" || got.Href != "/tasks/task-1" {
 		t.Fatalf("unexpected conflict next action: %+v", got)
 	}
 }
@@ -87,7 +87,7 @@ func TestUINextActionThreadAndAgentsScenarios(t *testing.T) {
 	adminCookies := []*http.Cookie{adminCookie}
 	dev2Cookies := []*http.Cookie{dev2Cookie}
 
-	// Scenario 1: Open checkpoint shows review next action on both /t/{id} and /agents, respecting ACL.
+	// Scenario 1: Open checkpoint shows review next action on both /tasks/{id} and /agents, respecting ACL.
 	reviewTask, err := mem.CreateTask(ctx, store.CreateTaskInput{
 		Title:     "Review Next Action Task",
 		TicketKey: "SDD-201",
@@ -127,7 +127,7 @@ func TestUINextActionThreadAndAgentsScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Scenario 2: Open handoff shows acceptance next action on both /t/{id} and /agents.
+	// Scenario 2: Open handoff shows acceptance next action on both /tasks/{id} and /agents.
 	handoffTask, err := mem.CreateTask(ctx, store.CreateTaskInput{
 		Title:     "Handoff Next Action Task",
 		TicketKey: "SDD-202",
@@ -161,7 +161,7 @@ func TestUINextActionThreadAndAgentsScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Scenario 3: File conflict shows conflict next action on both /t/{id} and /agents.
+	// Scenario 3: File conflict shows conflict next action on both /tasks/{id} and /agents.
 	conflictTask, err := mem.CreateTask(ctx, store.CreateTaskInput{
 		Title:     "Conflict Next Action Task",
 		TicketKey: "SDD-203",
@@ -185,34 +185,34 @@ func TestUINextActionThreadAndAgentsScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Check /t/{reviewTask} for admin (allowed) and dev-2 (restricted).
-	code, _, reviewThreadAdmin := editorialGetHTML(t, ts, "/t/"+reviewTask.ID, adminCookies)
+	// Check /tasks/{reviewTask} for admin (allowed) and dev-2 (restricted).
+	code, _, reviewThreadAdmin := editorialGetHTML(t, ts, "/tasks/"+reviewTask.ID, adminCookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/reviewTask status=%d", code)
+		t.Fatalf("GET /tasks/reviewTask status=%d", code)
 	}
 	for _, want := range []string{
 		`id="task-next-action"`,
 		`data-next-action-kind="review"`,
-		`href="/p/` + openPage.ID + `"`,
+		`href="/pages/` + openPage.ID + `"`,
 		`Ждет ревью -&gt; открыть чекпоинт`,
 	} {
 		if !strings.Contains(reviewThreadAdmin, want) {
-			t.Fatalf("admin GET /t/reviewTask missing %q", want)
+			t.Fatalf("admin GET /tasks/reviewTask missing %q", want)
 		}
 	}
 
-	code, _, reviewThreadDev2 := editorialGetHTML(t, ts, "/t/"+reviewTask.ID, dev2Cookies)
+	code, _, reviewThreadDev2 := editorialGetHTML(t, ts, "/tasks/"+reviewTask.ID, dev2Cookies)
 	if code != http.StatusOK {
-		t.Fatalf("dev2 GET /t/reviewTask status=%d", code)
+		t.Fatalf("dev2 GET /tasks/reviewTask status=%d", code)
 	}
-	if strings.Contains(reviewThreadDev2, "/p/"+openPage.ID) {
-		t.Fatalf("dev2 must not receive restricted /p/%s next-action link on /t/{id}", openPage.ID)
+	if strings.Contains(reviewThreadDev2, "/pages/"+openPage.ID) {
+		t.Fatalf("dev2 must not receive restricted /pages/%s next-action link on /tasks/{id}", openPage.ID)
 	}
 
-	// Check /t/{handoffTask} in default and messages view.
-	code, _, handoffThread := editorialGetHTML(t, ts, "/t/"+handoffTask.ID, adminCookies)
+	// Check /tasks/{handoffTask} in default and messages view.
+	code, _, handoffThread := editorialGetHTML(t, ts, "/tasks/"+handoffTask.ID, adminCookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/handoffTask status=%d", code)
+		t.Fatalf("GET /tasks/handoffTask status=%d", code)
 	}
 	for _, want := range []string{
 		`data-next-action-kind="handoff"`,
@@ -220,29 +220,29 @@ func TestUINextActionThreadAndAgentsScenarios(t *testing.T) {
 		`Ждет принятия -&gt; открыть передачу`,
 	} {
 		if !strings.Contains(handoffThread, want) {
-			t.Fatalf("GET /t/handoffTask missing %q", want)
+			t.Fatalf("GET /tasks/handoffTask missing %q", want)
 		}
 	}
-	code, _, handoffMessagesThread := editorialGetHTML(t, ts, "/t/"+handoffTask.ID+"?view=messages", adminCookies)
+	code, _, handoffMessagesThread := editorialGetHTML(t, ts, "/tasks/"+handoffTask.ID+"?view=messages", adminCookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/handoffTask?view=messages status=%d", code)
+		t.Fatalf("GET /tasks/handoffTask?view=messages status=%d", code)
 	}
-	if !strings.Contains(handoffMessagesThread, `href="/t/`+handoffTask.ID+`?view=docs#task-handoffs"`) {
-		t.Fatalf("GET /t/handoffTask?view=messages must link handoff next action to docs view anchor")
+	if !strings.Contains(handoffMessagesThread, `href="/tasks/`+handoffTask.ID+`?view=docs#task-handoffs"`) {
+		t.Fatalf("GET /tasks/handoffTask?view=messages must link handoff next action to docs view anchor")
 	}
 
-	// Check /t/{conflictTask}.
-	code, _, conflictThread := editorialGetHTML(t, ts, "/t/"+conflictTask.ID, adminCookies)
+	// Check /tasks/{conflictTask}.
+	code, _, conflictThread := editorialGetHTML(t, ts, "/tasks/"+conflictTask.ID, adminCookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/conflictTask status=%d", code)
+		t.Fatalf("GET /tasks/conflictTask status=%d", code)
 	}
 	for _, want := range []string{
 		`data-next-action-kind="conflict"`,
-		`href="/t/` + conflictTask.ID + `"`,
+		`href="/tasks/` + conflictTask.ID + `"`,
 		`Конфликт файлов -&gt; открыть задачу`,
 	} {
 		if !strings.Contains(conflictThread, want) {
-			t.Fatalf("GET /t/conflictTask missing %q", want)
+			t.Fatalf("GET /tasks/conflictTask missing %q", want)
 		}
 	}
 
@@ -253,13 +253,13 @@ func TestUINextActionThreadAndAgentsScenarios(t *testing.T) {
 	}
 	for _, want := range []string{
 		`data-next-action-kind="review"`,
-		`href="/p/` + openPage.ID + `"`,
+		`href="/pages/` + openPage.ID + `"`,
 		`Ждет ревью -&gt; открыть чекпоинт`,
 		`data-next-action-kind="handoff"`,
-		`href="/t/` + handoffTask.ID + `#task-handoffs"`,
+		`href="/tasks/` + handoffTask.ID + `#task-handoffs"`,
 		`Ждет принятия -&gt; открыть передачу`,
 		`data-next-action-kind="conflict"`,
-		`href="/t/` + conflictTask.ID + `"`,
+		`href="/tasks/` + conflictTask.ID + `"`,
 		`Конфликт файлов -&gt; открыть задачу`,
 	} {
 		if !strings.Contains(agentsAdmin, want) {
@@ -270,13 +270,13 @@ func TestUINextActionThreadAndAgentsScenarios(t *testing.T) {
 		t.Fatalf("GET /agents must not emit inline style attributes")
 	}
 
-	// Check /agents for dev-2: restricted /p/{id} next-action link must not leak.
+	// Check /agents for dev-2: restricted /pages/{id} next-action link must not leak.
 	code, _, agentsDev2 := editorialGetHTML(t, ts, "/agents", dev2Cookies)
 	if code != http.StatusOK {
 		t.Fatalf("dev2 GET /agents status=%d", code)
 	}
-	if strings.Contains(agentsDev2, "/p/"+openPage.ID) {
-		t.Fatalf("dev2 must not receive restricted /p/%s next-action link on /agents", openPage.ID)
+	if strings.Contains(agentsDev2, "/pages/"+openPage.ID) {
+		t.Fatalf("dev2 must not receive restricted /pages/%s next-action link on /agents", openPage.ID)
 	}
 }
 

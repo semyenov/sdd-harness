@@ -201,7 +201,7 @@ func TestAgentCheckpointCreatePlanReviewAndWaitSSE(t *testing.T) {
 		t.Fatalf("update app.go: %v", err)
 	}
 
-	// Логиним админа для ответа по /p/{id}/respond.
+	// Логиним админа для ответа по /pages/{id}/respond.
 	loginBody, _ := json.Marshal(map[string]string{"token": "admin-tok"})
 	loginResp, err := http.Post(srv.URL+"/api/v1/auth/session", "application/json", bytes.NewReader(loginBody))
 	if err != nil {
@@ -239,7 +239,7 @@ func TestAgentCheckpointCreatePlanReviewAndWaitSSE(t *testing.T) {
 							"comment":     {"Все отлично, можно сливать"},
 						}
 						noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-						req, _ := http.NewRequest(http.MethodPost, srv.URL+"/p/"+p.ID+"/respond", strings.NewReader(form.Encode()))
+						req, _ := http.NewRequest(http.MethodPost, srv.URL+"/pages/"+p.ID+"/respond", strings.NewReader(form.Encode()))
 						req.AddCookie(sessCookie)
 						req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 						resp, rErr := noRedirect.Do(req)

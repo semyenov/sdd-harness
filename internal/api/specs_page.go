@@ -184,7 +184,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ApprovedBy:        approvedBy,
 			MaintainerActorID: maint.ReviewerActorID,
 			MaintainerName:    maint.ReviewerName,
-			URLPath:           "/s/" + url.PathEscape(s.Slug),
+			URLPath:           "/specs/" + url.PathEscape(s.Slug),
 			UpdatedAt:         s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
@@ -487,14 +487,14 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 			OverviewHTML:     overviewHTML,
 			RelatedDecisions: relatedDecisions,
 			CanOpenDecision:  canOpenDecision,
-			CanonicalPath:    "/s/" + url.PathEscape(spec.Slug),
-			OpenDecisionPath: "/s/" + url.PathEscape(spec.Slug) + "/open-decision",
+			CanonicalPath:    "/specs/" + url.PathEscape(spec.Slug),
+			OpenDecisionPath: "/specs/" + url.PathEscape(spec.Slug) + "/open-decision",
 			CSRFToken:        csrf,
 		})
 	})
 }
 
-// stripDuplicateLeadingH1 убирает первый содержательный Markdown-блок H1 при рендеринге /s/{slug},
+// stripDuplicateLeadingH1 убирает первый содержательный Markdown-блок H1 при рендеринге /specs/{slug},
 // если его видимый текст совпадает с заголовком страницы (не изменяя исходный документ в хранилище).
 func stripDuplicateLeadingH1(body, title string) string {
 	want := strings.Join(strings.Fields(strings.TrimSpace(title)), " ")

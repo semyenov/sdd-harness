@@ -12,7 +12,7 @@
 
 ## Инварианты архитектуры и стека
 
-- Собственные сервисы, хуки, CLI и браузерные страницы (`/inbox`, `/t/{id}`, `/p/{id}`, `/r/{id}`, `/tasks`, `/proposals`, `/specs`, `/s/{slug}`) пишутся исключительно на чистом Go (`go 1.26+`, единый `go.mod`). Не добавляйте среды выполнения Node.js, Bun, TypeScript или Python для собственных сервисов, UI или хуков.
+- Собственные сервисы, хуки, CLI и браузерные страницы (`/inbox`, `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/tasks`, `/proposals`, `/specs`, `/specs/{slug}`) пишутся исключительно на чистом Go (`go 1.26+`, единый `go.mod`). Не добавляйте среды выполнения Node.js, Bun, TypeScript или Python для собственных сервисов, UI или хуков.
 - HTTP API использует `github.com/danielgtaylor/huma/v2` (`humachi` + `huma/v2/sse`) для OpenAPI 3.1 и контрактов с валидацией по схеме.
 - Основная база данных -- PostgreSQL 17 (`postgres:17`), доступ к ней осуществляется через `jackc/pgx/v5`, `sqlc`, `pressly/goose/v3` и `riverqueue/river`.
 - Общий иерархический контекст предоставляется через OpenViking (`viking://`); агенты никогда не должны писать напрямую в `viking://resources/` -- все записи в общий контекст проходят через governance-слой `control-plane` (маскирование PII, fail-closed сканирование секретов, утверждение по SHA-256).

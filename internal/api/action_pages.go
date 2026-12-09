@@ -248,7 +248,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				}
 				out := &ActionPageOutput{}
 				out.Body.Page = existing
-				out.Body.PagePath = "/p/" + existing.ID
+				out.Body.PagePath = "/pages/" + existing.ID
 				return out, nil
 			} else if !errors.Is(err, store.ErrNotFound) {
 				return nil, huma.Error500InternalServerError("lookup idempotency key failed")
@@ -310,7 +310,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				Decision:   "allow",
 				Audience:   created.Audience,
 				Reason:     "mode=" + created.Mode,
-				FilePath:   "/p/" + created.ID,
+				FilePath:   "/pages/" + created.ID,
 				FileSHA256: created.ContentSHA256,
 			}})
 			evPayload := map[string]any{
@@ -319,7 +319,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				"recipient_actor_id": created.RecipientActorID,
 				"task_id":            created.TaskID,
 				"gate_level":         created.GateLevel,
-				"page_path":          "/p/" + created.ID,
+				"page_path":          "/pages/" + created.ID,
 			}
 			if created.Audience == store.AudienceRestricted {
 				evPayload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, created.CreatedBy, created.RecipientActorID, created.TaskID)
@@ -334,7 +334,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 
 		out := &ActionPageOutput{}
 		out.Body.Page = created
-		out.Body.PagePath = "/p/" + created.ID
+		out.Body.PagePath = "/pages/" + created.ID
 		return out, nil
 	})
 
@@ -357,7 +357,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 		out := &ActionPageOutput{}
 		out.Body.Page = p
-		out.Body.PagePath = "/p/" + p.ID
+		out.Body.PagePath = "/pages/" + p.ID
 		return out, nil
 	})
 
@@ -447,22 +447,22 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				Decision:   "allow",
 				Audience:   closed.Audience,
 				Reason:     "closed",
-				FilePath:   "/p/" + closed.ID,
+				FilePath:   "/pages/" + closed.ID,
 				FileSHA256: closed.ContentSHA256,
 			}})
 		}
 
 		out := &ActionPageOutput{}
 		out.Body.Page = closed
-		out.Body.PagePath = "/p/" + closed.ID
+		out.Body.PagePath = "/pages/" + closed.ID
 		return out, nil
 	})
 
 	// Чистые Go HTML-маршруты (без Web SPA).
-	r.Get("/p/{id}", func(w http.ResponseWriter, req *http.Request) {
+	r.Get("/pages/{id}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetActionPageHTML(w, req, deps)
 	})
-	r.Post("/p/{id}/respond", func(w http.ResponseWriter, req *http.Request) {
+	r.Post("/pages/{id}/respond", func(w http.ResponseWriter, req *http.Request) {
 		handleRespondActionPage(w, req, deps)
 	})
 }

@@ -37,13 +37,13 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/events", func(w http.ResponseWriter, req *http.Request) {
 		handleGetEventsHTML(w, req, deps)
 	})
-	r.Get("/s/{slug}", func(w http.ResponseWriter, req *http.Request) {
+	r.Get("/specs/{slug}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecHTML(w, req, deps)
 	})
-	r.Get("/t/{task_id}", func(w http.ResponseWriter, req *http.Request) {
+	r.Get("/tasks/{task_id}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetTaskThreadHTML(w, req, deps)
 	})
-	r.Post("/t/{task_id}/reply", func(w http.ResponseWriter, req *http.Request) {
+	r.Post("/tasks/{task_id}/reply", func(w http.ResponseWriter, req *http.Request) {
 		handlePostTaskThreadReplyHTML(w, req, deps)
 	})
 }

@@ -37,7 +37,7 @@ type AgentCmd struct {
 	Handoff     AgentHandoffCmd     `cmd:"" help:"Передача задач между участниками и агентами (create, list, accept, complete, decline)"`
 	Maintainers AgentMaintainersCmd `cmd:"" help:"Read-only просмотр и маршрутизация мейнтейнеров возможностей (list, resolve)"`
 	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита CTX Daemon и черновик пояснения (explain) для оператора"`
-	Checkpoint  AgentCheckpointCmd  `cmd:"" help:"Автоматическая сборка полных документов OpenSpec и публикация чекпоинта (/p/{id})"`
+	Checkpoint  AgentCheckpointCmd  `cmd:"" help:"Автоматическая сборка полных документов OpenSpec и публикация чекпоинта (/pages/{id})"`
 	Wave        AgentWaveCmd        `cmd:"" help:"Read-only план и статус параллельных волн OpenSpec (plan, status)"`
 	OV          AgentOVCmd          `cmd:"" name:"ov" help:"Read-only диагностика OpenViking (status, consistency)"`
 	Arch        AgentArchCmd        `cmd:"" help:"Манифест C4-архитектуры (openspec/architecture.yaml) и проверка C3-границ"`

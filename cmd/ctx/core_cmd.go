@@ -116,7 +116,7 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			}
 			line := fmt.Sprintf("  - %s [%s/%s, phase=%s, state=%s]", l.WorktreeKey, l.ActorID, agent, l.Phase, l.State)
 			if l.WaitingPageID != "" {
-				line += " -> /p/" + l.WaitingPageID
+				line += " -> /pages/" + l.WaitingPageID
 			}
 			if l.ConflictSummary != "" {
 				line += " | КОНФЛИКТ: " + l.ConflictSummary

@@ -17,7 +17,7 @@ type decisionQueueInfo struct {
 
 func appendDecisionReturnTo(path, returnTo string) string {
 	safe := safeInboxReturnPath(returnTo)
-	if safe == "" || (!strings.HasPrefix(path, "/p/") && !strings.HasPrefix(path, "/r/") && !strings.HasPrefix(path, "/review/")) || strings.Contains(path, "return_to=") {
+	if safe == "" || (!strings.HasPrefix(path, "/pages/") && !strings.HasPrefix(path, "/reviews/") && !strings.HasPrefix(path, "/review/")) || strings.Contains(path, "return_to=") {
 		return path
 	}
 	sep := "?"
@@ -124,7 +124,7 @@ func resolveLatestOpenActionPage(ctx context.Context, repo store.Repository, act
 	if best == nil {
 		return "", ""
 	}
-	path := "/p/" + best.ID
+	path := "/pages/" + best.ID
 	if safeReturn := safeInboxReturnPath(returnTo); safeReturn != "" {
 		path = appendDecisionReturnTo(path, safeReturn)
 	}

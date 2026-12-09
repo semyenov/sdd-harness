@@ -124,7 +124,7 @@ func TestEditorialUINavCountersACLAndCSP(t *testing.T) {
 	if _, err := repo.CreateProposal(ctx, "", "dev-1", contracts.ProposalDecision, "Editorial Design Decision", "Pure CSS design system."); err != nil {
 		t.Fatal(err)
 	}
-	// Спецификация для чтения /s/{slug}.
+	// Спецификация для чтения /specs/{slug}.
 	createEditorialSpec(t, ctx, repo, "editorial-spec", "Editorial Spec", "## Intro\nText")
 
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
@@ -138,7 +138,7 @@ func TestEditorialUINavCountersACLAndCSP(t *testing.T) {
 		{name: "admin sees restricted inbox count", cookies: adminCookies, wantInboxCnt: `data-count="1"`},
 		{name: "dev2 does not count hidden restricted page", cookies: dev2Cookies, wantInboxCnt: `>Входящие</span>`},
 	} {
-		for _, path := range []string{"/inbox", "/s/editorial-spec"} {
+		for _, path := range []string{"/inbox", "/specs/editorial-spec"} {
 			code, hdr, html := editorialGetHTML(t, ts, path, tc.cookies)
 			if code != http.StatusOK {
 				t.Fatalf("%s %s: status=%d", tc.name, path, code)
@@ -213,14 +213,14 @@ func TestEditorialUIReadingSplitLayoutAndLoginIsolation(t *testing.T) {
 	}
 	createEditorialSpec(t, ctx, repo, "split-spec", "Split Spec", "## One\nText\n\n## Two\nMore")
 
-	// Неавторизованный запрос на /s/split-spec: только login-form с themeBootScript и label, без счетчиков, SSE и записи токенов в storage.
-	code, hdr, loginHTML := editorialGetHTML(t, ts, "/s/split-spec", nil)
+	// Неавторизованный запрос на /specs/split-spec: только login-form с themeBootScript и label, без счетчиков, SSE и записи токенов в storage.
+	code, hdr, loginHTML := editorialGetHTML(t, ts, "/specs/split-spec", nil)
 	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP {
 		t.Fatalf("unexpected unauth response code=%d csp=%q", code, hdr.Get("Content-Security-Policy"))
 	}
 	for _, want := range []string{`id="login-form"`, `sdd_theme`, `for="token-input"`} {
 		if !strings.Contains(loginHTML, want) {
-			t.Fatalf("expected %q on unauth /s/split-spec", want)
+			t.Fatalf("expected %q on unauth /specs/split-spec", want)
 		}
 	}
 	for _, forbidden := range []string{"data-stream-epoch", "data-count=", "localStorage.setItem", "sessionStorage", `class="tg-split"`, "Split Spec", `style="`} {
@@ -231,7 +231,7 @@ func TestEditorialUIReadingSplitLayoutAndLoginIsolation(t *testing.T) {
 
 	// Авторизованные страницы чтения рендерят 2-колоночный .tg-split + .tg-aside + переключатель темы.
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
-	for _, path := range []string{"/s/split-spec", "/p/" + page.ID, "/t/" + task.ID} {
+	for _, path := range []string{"/specs/split-spec", "/pages/" + page.ID, "/tasks/" + task.ID} {
 		code, _, html := editorialGetHTML(t, ts, path, adminCookies)
 		if code != http.StatusOK {
 			t.Fatalf("GET %s failed: %d", path, code)
@@ -288,9 +288,9 @@ func TestEditorialMarkdownHighlightingXSSAndTOC(t *testing.T) {
 	createEditorialSpec(t, ctx, repo, "api-guide", "API Guide", md)
 
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
-	code, _, html := editorialGetHTML(t, ts, "/s/api-guide", adminCookies)
+	code, _, html := editorialGetHTML(t, ts, "/specs/api-guide", adminCookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /s/api-guide failed: %d", code)
+		t.Fatalf("GET /specs/api-guide failed: %d", code)
 	}
 
 	for _, want := range []string{
@@ -351,7 +351,7 @@ func TestEditorialUIProgressiveEnhancementSSEAndNoJSForms(t *testing.T) {
 	}
 
 	devCookies := editorialLoginCookie(t, ts, "dev1-tok")
-	for _, path := range []string{"/inbox", "/p/" + page.ID} {
+	for _, path := range []string{"/inbox", "/pages/" + page.ID} {
 		code, _, html := editorialGetHTML(t, ts, path, devCookies)
 		if code != http.StatusOK {
 			t.Fatalf("GET %s failed: %d", path, code)
@@ -376,17 +376,17 @@ func TestEditorialUIProgressiveEnhancementSSEAndNoJSForms(t *testing.T) {
 		t.Fatalf("GET %s missing Recovery-Version header logic (code=%d)", uiAssets.uiEnhance.path, jsCode)
 	}
 
-	// Проверяем no-JS стандартные формы на /inbox и открытой /p/{id}.
+	// Проверяем no-JS стандартные формы на /inbox и открытой /pages/{id}.
 	_, _, inboxHTML := editorialGetHTML(t, ts, "/inbox", devCookies)
 	if !strings.Contains(inboxHTML, `method="GET" action="/inbox"`) {
 		t.Fatalf("expected standard no-JS GET search form on /inbox")
 	}
-	_, _, pageHTML := editorialGetHTML(t, ts, "/p/"+page.ID, devCookies)
-	if !strings.Contains(pageHTML, `<form method="POST" action="/p/`+page.ID+`/respond"`) {
-		t.Fatalf("expected standard no-JS POST respond form on /p/{id}")
+	_, _, pageHTML := editorialGetHTML(t, ts, "/pages/"+page.ID, devCookies)
+	if !strings.Contains(pageHTML, `<form method="POST" action="/pages/`+page.ID+`/respond"`) {
+		t.Fatalf("expected standard no-JS POST respond form on /pages/{id}")
 	}
 
-	// После ответа на /p/{id} в HTML не должно остаться ни одного <form> (даже в шапке и палитре команд).
+	// После ответа на /pages/{id} в HTML не должно остаться ни одного <form> (даже в шапке и палитре команд).
 	if _, _, err := repo.RecordActionPageResponseTx(ctx, page.ID, page.ContentSHA256, store.ActionPageResponse{
 		ActorID:     "dev-1",
 		ActorName:   "Dev 1",
@@ -394,9 +394,9 @@ func TestEditorialUIProgressiveEnhancementSSEAndNoJSForms(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	_, _, answeredHTML := editorialGetHTML(t, ts, "/p/"+page.ID, devCookies)
+	_, _, answeredHTML := editorialGetHTML(t, ts, "/pages/"+page.ID, devCookies)
 	if strings.Contains(answeredHTML, "<form") {
-		t.Fatalf("answered /p/{id} must not contain any <form> element")
+		t.Fatalf("answered /pages/{id} must not contain any <form> element")
 	}
 }
 
@@ -455,7 +455,7 @@ func TestEditorialEdgeCasesTOCHighlightingProposalsReviewAndViewerACL(t *testing
 		t.Fatalf("expected >64KB code block to skip Chroma highlighting")
 	}
 
-	// 2. Задача с Markdown-описанием (TOC в /t/{id}) + /r/{id} и /review/{id} с .tg-split/.tg-aside.
+	// 2. Задача с Markdown-описанием (TOC в /tasks/{id}) + /reviews/{id} и /review/{id} с .tg-split/.tg-aside.
 	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
 		Title:       "Thread TOC Task",
 		TicketKey:   "SDD-99",
@@ -484,14 +484,14 @@ func TestEditorialEdgeCasesTOCHighlightingProposalsReviewAndViewerACL(t *testing
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
 	viewerCookies := editorialLoginCookie(t, ts, "viewer-tok")
 
-	// /t/{id} рендерит оглавление из описания задачи.
-	code, _, threadHTML := editorialGetHTML(t, ts, "/t/"+task.ID, adminCookies)
+	// /tasks/{id} рендерит оглавление из описания задачи.
+	code, _, threadHTML := editorialGetHTML(t, ts, "/tasks/"+task.ID, adminCookies)
 	if code != http.StatusOK || !strings.Contains(threadHTML, `aria-label="Оглавление"`) || !strings.Contains(threadHTML, `href="#sec-scope"`) {
-		t.Fatalf("expected TOC on /t/{id}, status=%d", code)
+		t.Fatalf("expected TOC on /tasks/{id}, status=%d", code)
 	}
 
-	// /r/{id} и /review/{id} рендерят 400 и <aside> при неверном snapshot.
-	for _, rPath := range []string{"/r/" + task.ID, "/review/" + task.ID} {
+	// /reviews/{id} и /review/{id} рендерят 400 и <aside> при неверном snapshot.
+	for _, rPath := range []string{"/reviews/" + task.ID, "/review/" + task.ID} {
 		rCode, _, rHTML := editorialGetHTML(t, ts, rPath, adminCookies)
 		if rCode != http.StatusBadRequest || !strings.Contains(rHTML, `<aside `) {
 			t.Fatalf("unexpected %s response code=%d", rPath, rCode)
@@ -588,9 +588,9 @@ func TestEditorialEventsPageAuthACLCategoryAndSearch(t *testing.T) {
 		`href="/events"`,
 		`>События</span>`,
 		"Обновлена спецификация action-pages",
-		"/s/action-pages",
+		"/specs/action-pages",
 		"Приватный ответ admin-1",
-		"/p/" + restrPage.ID,
+		"/pages/" + restrPage.ID,
 	} {
 		if !strings.Contains(htmlAdmin, want) {
 			t.Fatalf("admin /events missing %q", want)
@@ -747,10 +747,10 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		t.Fatalf("GET /specs leaked revoked material body into preview")
 	}
 
-	// 2. /s/copy-demo и /p/{id}: без отдельных кнопок Копировать SHA, но с .tg-copyable и сохраненным data-copy-code.
-	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/s/copy-demo", adminCookies)
+	// 2. /specs/copy-demo и /pages/{id}: без отдельных кнопок Копировать SHA, но с .tg-copyable и сохраненным data-copy-code.
+	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/specs/copy-demo", adminCookies)
 	if codeSpec != http.StatusOK {
-		t.Fatalf("GET /s/copy-demo status=%d", codeSpec)
+		t.Fatalf("GET /specs/copy-demo status=%d", codeSpec)
 	}
 	for _, want := range []string{
 		`class="tg-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
@@ -758,7 +758,7 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 	} {
 		if !strings.Contains(htmlSpec, want) {
-			t.Fatalf("GET /s/copy-demo missing %q", want)
+			t.Fatalf("GET /specs/copy-demo missing %q", want)
 		}
 	}
 	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
@@ -766,18 +766,18 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		t.Fatalf("GET %s missing copyable CSS rule (code=%d)", uiAssets.styles.path, cssCode)
 	}
 	if strings.Contains(htmlSpec, "Копировать SHA") {
-		t.Fatalf("GET /s/copy-demo should not contain standalone Копировать SHA button")
+		t.Fatalf("GET /specs/copy-demo should not contain standalone Копировать SHA button")
 	}
 
-	codePage, _, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, adminCookies)
+	codePage, _, htmlPage := editorialGetHTML(t, ts, "/pages/"+page.ID, adminCookies)
 	if codePage != http.StatusOK {
-		t.Fatalf("GET /p/%s status=%d", page.ID, codePage)
+		t.Fatalf("GET /pages/%s status=%d", page.ID, codePage)
 	}
 	if !strings.Contains(htmlPage, `class="tg-copyable" data-copy-text="`+page.ContentSHA256+`"`) {
-		t.Fatalf("GET /p/%s missing clickable .tg-copyable full SHA", page.ID)
+		t.Fatalf("GET /pages/%s missing clickable .tg-copyable full SHA", page.ID)
 	}
 	if strings.Contains(htmlPage, "Копировать SHA") || strings.Contains(htmlPage, ">Копировать</button>") {
-		t.Fatalf("GET /p/%s should not contain standalone Копировать button next to SHA", page.ID)
+		t.Fatalf("GET /pages/%s should not contain standalone Копировать button next to SHA", page.ID)
 	}
 }
 
@@ -825,20 +825,20 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
 	viewerCookies := editorialLoginCookie(t, ts, "viewer-tok")
 
-	// 1. /p/{id}: кнопка копирования канонической ссылки в .tg-aside-actions + сохранение .tg-copyable SHA + data-copy-url в JS.
-	codePage, _, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, adminCookies)
+	// 1. /pages/{id}: кнопка копирования канонической ссылки в .tg-aside-actions + сохранение .tg-copyable SHA + data-copy-url в JS.
+	codePage, _, htmlPage := editorialGetHTML(t, ts, "/pages/"+page.ID, adminCookies)
 	if codePage != http.StatusOK {
-		t.Fatalf("GET /p/%s status=%d", page.ID, codePage)
+		t.Fatalf("GET /pages/%s status=%d", page.ID, codePage)
 	}
 	for _, want := range []string{
-		`data-copy-url="/p/` + page.ID + `"`,
+		`data-copy-url="/pages/` + page.ID + `"`,
 		`<span data-copy-label>Скопировать ссылку</span>`,
 		`class="tg-copyable" data-copy-text="` + page.ContentSHA256 + `"`,
 		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 		`<script defer src="` + uiAssets.uiEnhance.path + `"></script>`,
 	} {
 		if !strings.Contains(htmlPage, want) {
-			t.Fatalf("GET /p/%s missing %q", page.ID, want)
+			t.Fatalf("GET /pages/%s missing %q", page.ID, want)
 		}
 	}
 	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
@@ -850,50 +850,50 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 		t.Fatalf("GET %s missing copy-link CSS rules (code=%d)", uiAssets.styles.path, cssCode)
 	}
 
-	// 2. /s/{slug}: кнопка копирования ссылки доступна и для admin (с формой утверждения), и для viewer (без права утверждения).
-	codeSpecAdmin, _, htmlSpecAdmin := editorialGetHTML(t, ts, "/s/copy-link-spec", adminCookies)
+	// 2. /specs/{slug}: кнопка копирования ссылки доступна и для admin (с формой утверждения), и для viewer (без права утверждения).
+	codeSpecAdmin, _, htmlSpecAdmin := editorialGetHTML(t, ts, "/specs/copy-link-spec", adminCookies)
 	if codeSpecAdmin != http.StatusOK {
-		t.Fatalf("GET /s/copy-link-spec (admin) status=%d", codeSpecAdmin)
+		t.Fatalf("GET /specs/copy-link-spec (admin) status=%d", codeSpecAdmin)
 	}
 	for _, want := range []string{
-		`data-copy-url="/s/copy-link-spec"`,
-		`data-copy-url="/s/copy-link-spec"`,
+		`data-copy-url="/specs/copy-link-spec"`,
+		`data-copy-url="/specs/copy-link-spec"`,
 		`<span data-copy-label>Скопировать ссылку</span>`,
 		`class="tg-copyable" data-copy-text="copy-link-spec"`,
 		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
 		`Открыть согласование`,
 	} {
 		if !strings.Contains(htmlSpecAdmin, want) {
-			t.Fatalf("GET /s/copy-link-spec (admin) missing %q", want)
+			t.Fatalf("GET /specs/copy-link-spec (admin) missing %q", want)
 		}
 	}
 
-	codeSpecViewer, _, htmlSpecViewer := editorialGetHTML(t, ts, "/s/copy-link-spec", viewerCookies)
+	codeSpecViewer, _, htmlSpecViewer := editorialGetHTML(t, ts, "/specs/copy-link-spec", viewerCookies)
 	if codeSpecViewer != http.StatusOK {
-		t.Fatalf("GET /s/copy-link-spec (viewer) status=%d", codeSpecViewer)
+		t.Fatalf("GET /specs/copy-link-spec (viewer) status=%d", codeSpecViewer)
 	}
 	for _, want := range []string{
-		`data-copy-url="/s/copy-link-spec"`,
-		`data-copy-url="/s/copy-link-spec"`,
+		`data-copy-url="/specs/copy-link-spec"`,
+		`data-copy-url="/specs/copy-link-spec"`,
 		`<span data-copy-label>Скопировать ссылку</span>`,
 		`class="tg-copyable" data-copy-text="copy-link-spec"`,
 		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
 	} {
 		if !strings.Contains(htmlSpecViewer, want) {
-			t.Fatalf("GET /s/copy-link-spec (viewer) missing %q", want)
+			t.Fatalf("GET /specs/copy-link-spec (viewer) missing %q", want)
 		}
 	}
 	if strings.Contains(htmlSpecViewer, "Открыть согласование") {
-		t.Fatalf("GET /s/copy-link-spec (viewer) should not show approval form")
+		t.Fatalf("GET /specs/copy-link-spec (viewer) should not show approval form")
 	}
 
-	// 3. Неавторизованный запрос на /s/{slug} не раскрывает страницу и кнопку копирования ссылки.
-	codeUnauth, _, htmlUnauth := editorialGetHTML(t, ts, "/s/copy-link-spec", nil)
+	// 3. Неавторизованный запрос на /specs/{slug} не раскрывает страницу и кнопку копирования ссылки.
+	codeUnauth, _, htmlUnauth := editorialGetHTML(t, ts, "/specs/copy-link-spec", nil)
 	if codeUnauth != http.StatusOK {
-		t.Fatalf("GET /s/copy-link-spec (unauth) status=%d", codeUnauth)
+		t.Fatalf("GET /specs/copy-link-spec (unauth) status=%d", codeUnauth)
 	}
-	if strings.Contains(htmlUnauth, `data-copy-url="/s/copy-link-spec"`) {
-		t.Fatalf("GET /s/copy-link-spec (unauth) leaked copy-link button before login")
+	if strings.Contains(htmlUnauth, `data-copy-url="/specs/copy-link-spec"`) {
+		t.Fatalf("GET /specs/copy-link-spec (unauth) leaked copy-link button before login")
 	}
 
 	// 4. Slug со спецсимволами и UTF-8 экранируется через url.PathEscape в data-copy-url.
@@ -910,7 +910,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 	if _, _, err := mem.UpsertSpec(ctx, specialSlug, "Capability: special", matSpecial.ID, matSpecial.BlobSHA256); err != nil {
 		t.Fatal(err)
 	}
-	escapedPath := "/s/" + url.PathEscape(specialSlug)
+	escapedPath := "/specs/" + url.PathEscape(specialSlug)
 	codeSpecial, _, htmlSpecial := editorialGetHTML(t, ts, escapedPath, viewerCookies)
 	if codeSpecial != http.StatusOK {
 		t.Fatalf("GET %s status=%d", escapedPath, codeSpecial)
@@ -1024,10 +1024,10 @@ func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
 
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
 
-	// 1. /p/{id}: компактный header и полные метаданные в aside.
-	code, hdr, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, adminCookies)
+	// 1. /pages/{id}: компактный header и полные метаданные в aside.
+	code, hdr, htmlPage := editorialGetHTML(t, ts, "/pages/"+page.ID, adminCookies)
 	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
-		t.Fatalf("GET /p/%s bad response code=%d csp=%q cc=%q", page.ID, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
+		t.Fatalf("GET /pages/%s bad response code=%d csp=%q cc=%q", page.ID, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
 	}
 	pageMain := extractHTMLChunk(t, htmlPage, `<main`, `</main>`)
 	pageHeader := extractHTMLChunk(t, pageMain, `<header`, `</header>`)
@@ -1048,10 +1048,10 @@ func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
 		}
 	}
 
-	// 2. /t/{id}: компактный header и Версия + Доступ в aside.
-	code, hdr, htmlThread := editorialGetHTML(t, ts, "/t/"+task.ID, adminCookies)
+	// 2. /tasks/{id}: компактный header и Версия + Доступ в aside.
+	code, hdr, htmlThread := editorialGetHTML(t, ts, "/tasks/"+task.ID, adminCookies)
 	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
-		t.Fatalf("GET /t/%s bad response code=%d", task.ID, code)
+		t.Fatalf("GET /tasks/%s bad response code=%d", task.ID, code)
 	}
 	threadMain := extractHTMLChunk(t, htmlThread, `<main`, `</main>`)
 	threadHeader := extractHTMLChunk(t, threadMain, `<header`, `</header>`)
@@ -1072,10 +1072,10 @@ func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
 		}
 	}
 
-	// 3. /r/{id}: компактный header без Ревизия и Принимающий; оба поля в aside.
-	code, hdr, htmlReview := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, adminCookies)
+	// 3. /reviews/{id}: компактный header без Ревизия и Принимающий; оба поля в aside.
+	code, hdr, htmlReview := editorialGetHTML(t, ts, "/reviews/"+task.ID+"?snapshot="+snapshot, adminCookies)
 	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
-		t.Fatalf("GET /r/%s bad response code=%d", task.ID, code)
+		t.Fatalf("GET /reviews/%s bad response code=%d", task.ID, code)
 	}
 	reviewMain := extractHTMLChunk(t, htmlReview, `<main`, `</main>`)
 	reviewHeader := extractHTMLChunk(t, reviewMain, `<header`, `</header>`)
@@ -1096,10 +1096,10 @@ func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
 		}
 	}
 
-	// 4. /s/{slug}: компактный header без rev; Ревизия сохранена в aside.
-	code, hdr, htmlSpec := editorialGetHTML(t, ts, "/s/kicker-spec", adminCookies)
+	// 4. /specs/{slug}: компактный header без rev; Ревизия сохранена в aside.
+	code, hdr, htmlSpec := editorialGetHTML(t, ts, "/specs/kicker-spec", adminCookies)
 	if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
-		t.Fatalf("GET /s/kicker-spec bad response code=%d", code)
+		t.Fatalf("GET /specs/kicker-spec bad response code=%d", code)
 	}
 	specMain := extractHTMLChunk(t, htmlSpec, `<main`, `</main>`)
 	specHeader := extractHTMLChunk(t, specMain, `<header`, `</header>`)
@@ -1160,9 +1160,9 @@ func TestEditorialMobileTOCAndScrollspy(t *testing.T) {
 		wantH3  string
 		noTitle string
 	}{
-		{path: "/s/mobile-toc-spec", wantH2: "Architecture", wantH3: "Auth Flow", noTitle: "Overview"},
-		{path: "/p/" + page.ID, wantH2: "Context", wantH3: "Decision"},
-		{path: "/t/" + task.ID, wantH2: "Scope", wantH3: "Risks"},
+		{path: "/specs/mobile-toc-spec", wantH2: "Architecture", wantH3: "Auth Flow", noTitle: "Overview"},
+		{path: "/pages/" + page.ID, wantH2: "Context", wantH3: "Decision"},
+		{path: "/tasks/" + task.ID, wantH2: "Scope", wantH3: "Risks"},
 	} {
 		code, _, html := editorialGetHTML(t, ts, tc.path, adminCookies)
 		if code != http.StatusOK {
@@ -1433,9 +1433,9 @@ func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
 	defer ts.Close()
 
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
-	code, _, html := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapV2, adminCookies)
+	code, _, html := editorialGetHTML(t, ts, "/reviews/"+task.ID+"?snapshot="+snapV2, adminCookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /r/%s status=%d", task.ID, code)
+		t.Fatalf("GET /reviews/%s status=%d", task.ID, code)
 	}
 
 	// Проверяем копируемый ключ браузера без innerHTML в скрипте согласования.
@@ -1505,9 +1505,9 @@ func TestEditorialThreadComposerDraftAndNoInlineScript(t *testing.T) {
 	}
 
 	devCookie, devCSRF := loginCookieSession(t, ts.URL, "dev1-tok")
-	code, _, html := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{devCookie})
+	code, _, html := editorialGetHTML(t, ts, "/tasks/"+task.ID, []*http.Cookie{devCookie})
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/%s status=%d", task.ID, code)
+		t.Fatalf("GET /tasks/%s status=%d", task.ID, code)
 	}
 
 	replyBox := extractHTMLChunk(t, html, `id="reply-box"`, `</section>`)
@@ -1543,13 +1543,13 @@ func TestEditorialThreadComposerDraftAndNoInlineScript(t *testing.T) {
 		}
 	}
 
-	// Проверяем no-JS отправку POST /t/{id}/reply -> 303 See Other.
+	// Проверяем no-JS отправку POST /tasks/{id}/reply -> 303 See Other.
 	form := url.Values{
 		"_csrf":         {devCSRF},
 		"body_markdown": {"Ответ без JavaScript"},
 		"kind":          {"reply"},
 	}
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1566,9 +1566,9 @@ func TestEditorialThreadComposerDraftAndNoInlineScript(t *testing.T) {
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("POST /t/%s/reply status=%d want 303", task.ID, resp.StatusCode)
+		t.Fatalf("POST /tasks/%s/reply status=%d want 303", task.ID, resp.StatusCode)
 	}
-	_, _, updatedHTML := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{devCookie})
+	_, _, updatedHTML := editorialGetHTML(t, ts, "/tasks/"+task.ID, []*http.Cookie{devCookie})
 	if !strings.Contains(updatedHTML, "Ответ без JavaScript") {
 		t.Fatalf("reply posted without JS did not appear in thread")
 	}
@@ -1637,14 +1637,14 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		},
 	}
 
-	// 1. /p/{id}: разметка data-ann-rows / .tg-ann-row / data-ann-add / data-ann-remove.
-	code, _, htmlSingle := editorialGetHTML(t, ts, "/p/"+pageSingle.ID, []*http.Cookie{adminCookie})
+	// 1. /pages/{id}: разметка data-ann-rows / .tg-ann-row / data-ann-add / data-ann-remove.
+	code, _, htmlSingle := editorialGetHTML(t, ts, "/pages/"+pageSingle.ID, []*http.Cookie{adminCookie})
 	if code != http.StatusOK {
-		t.Fatalf("GET /p/%s status=%d", pageSingle.ID, code)
+		t.Fatalf("GET /pages/%s status=%d", pageSingle.ID, code)
 	}
 	for _, want := range []string{`data-ann-rows`, `data-ann-max="50"`, `data-ann-add`, `data-ann-remove`, `name="annotation_file_path"`, `name="annotation_comment"`} {
 		if !strings.Contains(htmlSingle, want) {
-			t.Fatalf("GET /p/%s missing %q", pageSingle.ID, want)
+			t.Fatalf("GET /pages/%s missing %q", pageSingle.ID, want)
 		}
 	}
 
@@ -1658,7 +1658,7 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		"annotation_requirement_ref": {"R1"},
 		"annotation_comment":         {"token ghp_1234567890abcdefghijklmnopqrstuvwx1234"},
 	}
-	reqSec, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageSingle.ID+"/respond", strings.NewReader(secretForm.Encode()))
+	reqSec, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageSingle.ID+"/respond", strings.NewReader(secretForm.Encode()))
 	reqSec.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqSec.AddCookie(adminCookie)
 	respSec, err := noRedirectClient.Do(reqSec)
@@ -1670,7 +1670,7 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		t.Fatalf("expected 422 on secret in annotation, got %d", respSec.StatusCode)
 	}
 
-	// 3. Отправка двух структурированных замечаний на /p/{id}/respond.
+	// 3. Отправка двух структурированных замечаний на /pages/{id}/respond.
 	multiForm := url.Values{
 		"_csrf":                      {adminCSRF},
 		"page_sha256":                {pageSingle.ContentSHA256},
@@ -1680,7 +1680,7 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		"annotation_requirement_ref": {"R1", "R2"},
 		"annotation_comment":         {"Первое замечание к diff", "Второе замечание к композеру"},
 	}
-	reqMulti, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageSingle.ID+"/respond", strings.NewReader(multiForm.Encode()))
+	reqMulti, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageSingle.ID+"/respond", strings.NewReader(multiForm.Encode()))
 	reqMulti.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqMulti.AddCookie(adminCookie)
 	respMulti, err := noRedirectClient.Do(reqMulti)
@@ -1689,14 +1689,14 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 	}
 	respMulti.Body.Close()
 	if respMulti.StatusCode != http.StatusSeeOther {
-		t.Fatalf("POST /p/%s/respond status=%d want 303", pageSingle.ID, respMulti.StatusCode)
+		t.Fatalf("POST /pages/%s/respond status=%d want 303", pageSingle.ID, respMulti.StatusCode)
 	}
 	storedPage, err := repo.GetActionPage(ctx, pageSingle.ID)
 	if err != nil || storedPage.Response == nil || len(storedPage.Response.Annotations) != 2 {
 		t.Fatalf("expected 2 stored annotations on action page, got %+v err=%v", storedPage.Response, err)
 	}
-	_, _, receiptPageHTML := editorialGetHTML(t, ts, "/p/"+pageSingle.ID, []*http.Cookie{adminCookie})
-	_, _, threadHTML := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{adminCookie})
+	_, _, receiptPageHTML := editorialGetHTML(t, ts, "/pages/"+pageSingle.ID, []*http.Cookie{adminCookie})
+	_, _, threadHTML := editorialGetHTML(t, ts, "/tasks/"+task.ID, []*http.Cookie{adminCookie})
 	for _, want := range []string{"Первое замечание к diff", "Второе замечание к композеру"} {
 		if !strings.Contains(receiptPageHTML, want) {
 			t.Fatalf("/p receipt missing annotation %q", want)
@@ -1716,7 +1716,7 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		"annotation_requirement_ref": {"R3"},
 		"annotation_comment":         {"Базовое замечание без JS"},
 	}
-	reqOne, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageConfirm.ID+"/respond", strings.NewReader(singleRowForm.Encode()))
+	reqOne, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageConfirm.ID+"/respond", strings.NewReader(singleRowForm.Encode()))
 	reqOne.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqOne.AddCookie(adminCookie)
 	respOne, err := noRedirectClient.Do(reqOne)
@@ -1725,10 +1725,10 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 	}
 	respOne.Body.Close()
 	if respOne.StatusCode != http.StatusSeeOther {
-		t.Fatalf("POST /p/%s/respond status=%d want 303", pageConfirm.ID, respOne.StatusCode)
+		t.Fatalf("POST /pages/%s/respond status=%d want 303", pageConfirm.ID, respOne.StatusCode)
 	}
 
-	// 5. /r/{id}: разметка #ann-box + подпись v2 для массива из 2 замечаний.
+	// 5. /reviews/{id}: разметка #ann-box + подпись v2 для массива из 2 замечаний.
 	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
 		Key:      "draft-ann",
 		Expected: 0,
@@ -1753,9 +1753,9 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 	}
 	snapshot := store.HashBytes([]byte(body))
 
-	codeR, _, htmlR := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
+	codeR, _, htmlR := editorialGetHTML(t, ts, "/reviews/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
 	if codeR != http.StatusOK {
-		t.Fatalf("GET /r/%s status=%d", task.ID, codeR)
+		t.Fatalf("GET /reviews/%s status=%d", task.ID, codeR)
 	}
 	for _, want := range []string{
 		`id="ann-box"`,
@@ -1769,7 +1769,7 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		`sdd-harness/chat-confirmation/v2`,
 	} {
 		if !strings.Contains(htmlR, want) {
-			t.Fatalf("GET /r/%s missing %q", task.ID, want)
+			t.Fatalf("GET /reviews/%s missing %q", task.ID, want)
 		}
 	}
 
@@ -1808,7 +1808,7 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		t.Fatalf("confirm with 2 annotations failed status=%d body=%s", respConf.StatusCode, string(rawConf))
 	}
 
-	_, _, closedReviewHTML := editorialGetHTML(t, ts, "/r/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
+	_, _, closedReviewHTML := editorialGetHTML(t, ts, "/reviews/"+task.ID+"?snapshot="+snapshot, []*http.Cookie{adminCookie})
 	for _, want := range []string{"Замечание 1 при подписи v2", "Замечание 2 при подписи v2"} {
 		if !strings.Contains(closedReviewHTML, want) {
 			t.Fatalf("closed /r receipt missing %q", want)
@@ -1851,7 +1851,7 @@ func TestUISSEContinuousSoftRefreshHTMXBarAndMobileNav(t *testing.T) {
 		{"/events", `id="events-list-wrap"`},
 		{"/tasks", `id="tasks-list-wrap"`},
 		{"/proposals", `id="proposals-list-wrap"`},
-		{"/p/" + page.ID, `data-stream-epoch="`},
+		{"/pages/" + page.ID, `data-stream-epoch="`},
 	}
 
 	for _, p := range pages {
@@ -2000,16 +2000,16 @@ func TestUIPopoverLogoutForMemberAndViewerAndNoFormOnAnsweredPage(t *testing.T) 
 			t.Fatalf("%s GET /inbox missing logout button in #tg-prefs-popover", tc.name)
 		}
 
-		// 2. Answered /p/{id} has data-logout but MUST NOT contain any <form> element.
-		codePage, _, htmlPage := editorialGetHTML(t, ts, "/p/"+page.ID, cookies)
+		// 2. Answered /pages/{id} has data-logout but MUST NOT contain any <form> element.
+		codePage, _, htmlPage := editorialGetHTML(t, ts, "/pages/"+page.ID, cookies)
 		if codePage != http.StatusOK {
-			t.Fatalf("%s GET /p/%s status=%d", tc.name, page.ID, codePage)
+			t.Fatalf("%s GET /pages/%s status=%d", tc.name, page.ID, codePage)
 		}
 		if !strings.Contains(htmlPage, `data-logout data-csrf-token="`) {
-			t.Fatalf("%s answered /p/%s missing logout button", tc.name, page.ID)
+			t.Fatalf("%s answered /pages/%s missing logout button", tc.name, page.ID)
 		}
 		if strings.Contains(htmlPage, "<form") {
-			t.Fatalf("%s answered /p/%s must not contain any <form> element", tc.name, page.ID)
+			t.Fatalf("%s answered /pages/%s must not contain any <form> element", tc.name, page.ID)
 		}
 
 		csrf := extractAttrValue(t, htmlPage, `data-logout data-csrf-token="`)
@@ -2180,10 +2180,10 @@ func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
 
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
 
-	// 1. /s/l0-demo показывает сворачиваемый блок L0/L1 и секцию связанных решений.
-	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/s/l0-demo", adminCookies)
+	// 1. /specs/l0-demo показывает сворачиваемый блок L0/L1 и секцию связанных решений.
+	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/specs/l0-demo", adminCookies)
 	if codeSpec != http.StatusOK {
-		t.Fatalf("GET /s/l0-demo status=%d", codeSpec)
+		t.Fatalf("GET /specs/l0-demo status=%d", codeSpec)
 	}
 	for _, want := range []string{
 		`Краткая выжимка`,
@@ -2192,21 +2192,21 @@ func TestEditorialSpecAndTaskL0L1Blocks(t *testing.T) {
 		`ADR: L0 Caching`,
 	} {
 		if !strings.Contains(htmlSpec, want) {
-			t.Fatalf("GET /s/l0-demo missing %q", want)
+			t.Fatalf("GET /specs/l0-demo missing %q", want)
 		}
 	}
 
-	// 2. /t/{task_id} показывает сворачиваемый блок Контекст задачи (L0/L1).
-	codeTask, _, htmlTask := editorialGetHTML(t, ts, "/t/"+task.ID, adminCookies)
+	// 2. /tasks/{task_id} показывает сворачиваемый блок Контекст задачи (L0/L1).
+	codeTask, _, htmlTask := editorialGetHTML(t, ts, "/tasks/"+task.ID, adminCookies)
 	if codeTask != http.StatusOK {
-		t.Fatalf("GET /t/%s status=%d", task.ID, codeTask)
+		t.Fatalf("GET /tasks/%s status=%d", task.ID, codeTask)
 	}
 	for _, want := range []string{
 		`Связанный контекст (`,
 		`Capability: l0-demo`,
 	} {
 		if !strings.Contains(htmlTask, want) {
-			t.Fatalf("GET /t/%s missing %q", task.ID, want)
+			t.Fatalf("GET /tasks/%s missing %q", task.ID, want)
 		}
 	}
 }
@@ -2547,16 +2547,16 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 	if !strings.Contains(htmlDraft, "Draft Revoked Spec") || !strings.Contains(htmlDraft, "Ответственные за разделы") {
 		t.Fatalf("GET /specs?status=draft missing draft spec or MAINTAINERS")
 	}
-	if strings.Contains(htmlDraft, `href="/s/auth-core"`) {
+	if strings.Contains(htmlDraft, `href="/specs/auth-core"`) {
 		t.Fatalf("GET /specs?status=draft leaked approved spec")
 	}
 
 	// 3. Поиск по термину за пределами первых 190 символов тела активной спецификации находит ее.
 	code, _, htmlDeepSearch := editorialGetHTML(t, ts, "/specs?q=deep_spec_body_term_404", cookies)
-	if code != http.StatusOK || !strings.Contains(htmlDeepSearch, `href="/s/auth-core"`) {
+	if code != http.StatusOK || !strings.Contains(htmlDeepSearch, `href="/specs/auth-core"`) {
 		t.Fatalf("GET /specs?q=deep_spec_body_term_404 failed to match deep body text (status=%d)", code)
 	}
-	if strings.Contains(htmlDeepSearch, `href="/s/draft-revoked"`) {
+	if strings.Contains(htmlDeepSearch, `href="/specs/draft-revoked"`) {
 		t.Fatalf("GET /specs?q=deep_spec_body_term_404 leaked non-matching spec")
 	}
 
@@ -2565,7 +2565,7 @@ func TestEditorialSpecsFiltersSearchLocalizationAndRevokedSafety(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 status=%d", code)
 	}
-	if strings.Contains(htmlRevSearch, "Draft Revoked Spec") || strings.Contains(htmlRevSearch, `href="/s/draft-revoked"`) {
+	if strings.Contains(htmlRevSearch, "Draft Revoked Spec") || strings.Contains(htmlRevSearch, `href="/specs/draft-revoked"`) {
 		t.Fatalf("GET /specs?q=REVOKED_SECRET_NEEDLE_999 matched revoked material content!")
 	}
 	if !strings.Contains(htmlRevSearch, "Ничего не найдено") || !strings.Contains(htmlRevSearch, "Ответственные за разделы") {
@@ -2656,7 +2656,7 @@ func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
 	}
 	for _, wantJS := range []string{
 		`ev.code === "KeyK"`,
-		`.tg-mail-item a[href^='/p/']`,
+		`.tg-mail-item a[href^='/pages/']`,
 	} {
 		if !strings.Contains(jsBody, wantJS) {
 			t.Fatalf("GET %s missing %q", uiAssets.uiEnhance.path, wantJS)
@@ -2664,7 +2664,7 @@ func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
 	}
 
 	extractCard := func(pageID string) string {
-		marker := `href="/p/` + pageID
+		marker := `href="/pages/` + pageID
 		idx := strings.Index(htmlAll, marker)
 		if idx < 0 {
 			t.Fatalf("card for page %s not found in /inbox?scope=all", pageID)
@@ -2757,8 +2757,8 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 		t.Fatalf("heartbeat failed: %d", hbResp.StatusCode)
 	}
 
-	// 1. Unauthenticated GET /tasks, GET /s/no-inline-spec, and GET /agents: theme boot, label, isolation, no inline styles.
-	for _, path := range []string{"/tasks", "/s/no-inline-spec", "/agents"} {
+	// 1. Unauthenticated GET /tasks, GET /specs/no-inline-spec, and GET /agents: theme boot, label, isolation, no inline styles.
+	for _, path := range []string{"/tasks", "/specs/no-inline-spec", "/agents"} {
 		code, hdr, loginHTML := editorialGetHTML(t, ts, path, nil)
 		if code != http.StatusOK || hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
 			t.Fatalf("unauth %s bad headers code=%d csp=%q cc=%q", path, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
@@ -2793,14 +2793,14 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 		}
 	}
 
-	// 2b. Authenticated /agents renders agent card with /p/{id}, CSRF release form (return_to=/agents), and zero inline styles.
+	// 2b. Authenticated /agents renders agent card with /pages/{id}, CSRF release form (return_to=/agents), and zero inline styles.
 	codeAg, _, agentsHTML := editorialGetHTML(t, ts, "/agents", devCookies)
 	if codeAg != http.StatusOK {
 		t.Fatalf("GET /agents status=%d", codeAg)
 	}
 	for _, want := range []string{
 		`id="agents-list-wrap"`,
-		`href="/p/` + waitPage.ID,
+		`href="/pages/` + waitPage.ID,
 		`action="/leases/release"`,
 		`<input type="hidden" name="return_to" value="/agents">`,
 	} {
@@ -2922,10 +2922,10 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 	devCookie, _ := loginCookieSession(t, ts.URL, "dev1-tok")
 	viewerCookie, _ := loginCookieSession(t, ts.URL, "viewer-tok")
 
-	// 1. Open /p/{id} with CanRespond=true and AllowComment=true -> annotatable + safe data-file-path + [data-ann-count], no static JS buttons.
-	code, _, htmlOpen := editorialGetHTML(t, ts, "/p/"+pageOpen.ID, []*http.Cookie{adminCookie})
+	// 1. Open /pages/{id} with CanRespond=true and AllowComment=true -> annotatable + safe data-file-path + [data-ann-count], no static JS buttons.
+	code, _, htmlOpen := editorialGetHTML(t, ts, "/pages/"+pageOpen.ID, []*http.Cookie{adminCookie})
 	if code != http.StatusOK {
-		t.Fatalf("GET /p/%s status=%d", pageOpen.ID, code)
+		t.Fatalf("GET /pages/%s status=%d", pageOpen.ID, code)
 	}
 	for _, want := range []string{
 		`data-annotatable="true"`,
@@ -2935,7 +2935,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		`<span class="tg-codefile">internal/api/action_pages.go</span>`,
 	} {
 		if !strings.Contains(htmlOpen, want) {
-			t.Fatalf("open /p/%s missing %q", pageOpen.ID, want)
+			t.Fatalf("open /pages/%s missing %q", pageOpen.ID, want)
 		}
 	}
 	for _, forbidden := range []string{
@@ -2944,37 +2944,37 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		`data-file-path="/etc/passwd"`,
 	} {
 		if strings.Contains(htmlOpen, forbidden) {
-			t.Fatalf("open /p/%s must not contain %q", pageOpen.ID, forbidden)
+			t.Fatalf("open /pages/%s must not contain %q", pageOpen.ID, forbidden)
 		}
 	}
 
-	// 2. Viewer on open /p/{id} -> no data-annotatable.
-	_, _, htmlViewer := editorialGetHTML(t, ts, "/p/"+pageOpen.ID, []*http.Cookie{viewerCookie})
+	// 2. Viewer on open /pages/{id} -> no data-annotatable.
+	_, _, htmlViewer := editorialGetHTML(t, ts, "/pages/"+pageOpen.ID, []*http.Cookie{viewerCookie})
 	if strings.Contains(htmlViewer, `data-annotatable="true"`) {
-		t.Fatalf("viewer must not receive data-annotatable on /p/%s", pageOpen.ID)
+		t.Fatalf("viewer must not receive data-annotatable on /pages/%s", pageOpen.ID)
 	}
 
-	// 3. Direct /p/{id}: recipient gets data-annotatable (confirm mode with [data-ann-count]), non-recipient does not.
-	_, _, htmlDirectAdmin := editorialGetHTML(t, ts, "/p/"+pageDirect.ID, []*http.Cookie{adminCookie})
+	// 3. Direct /pages/{id}: recipient gets data-annotatable (confirm mode with [data-ann-count]), non-recipient does not.
+	_, _, htmlDirectAdmin := editorialGetHTML(t, ts, "/pages/"+pageDirect.ID, []*http.Cookie{adminCookie})
 	if !strings.Contains(htmlDirectAdmin, `data-annotatable="true"`) || !strings.Contains(htmlDirectAdmin, `data-ann-count`) {
-		t.Fatalf("direct recipient missing data-annotatable or data-ann-count on confirm /p/%s", pageDirect.ID)
+		t.Fatalf("direct recipient missing data-annotatable or data-ann-count on confirm /pages/%s", pageDirect.ID)
 	}
-	_, _, htmlDirectDev := editorialGetHTML(t, ts, "/p/"+pageDirect.ID, []*http.Cookie{devCookie})
+	_, _, htmlDirectDev := editorialGetHTML(t, ts, "/pages/"+pageDirect.ID, []*http.Cookie{devCookie})
 	if strings.Contains(htmlDirectDev, `data-annotatable="true"`) {
-		t.Fatalf("non-recipient must not receive data-annotatable on direct /p/%s", pageDirect.ID)
+		t.Fatalf("non-recipient must not receive data-annotatable on direct /pages/%s", pageDirect.ID)
 	}
 
-	// 4. AllowComment=false and closed /p/{id} -> no data-annotatable.
-	_, _, htmlNoComment := editorialGetHTML(t, ts, "/p/"+pageNoComment.ID, []*http.Cookie{adminCookie})
+	// 4. AllowComment=false and closed /pages/{id} -> no data-annotatable.
+	_, _, htmlNoComment := editorialGetHTML(t, ts, "/pages/"+pageNoComment.ID, []*http.Cookie{adminCookie})
 	if strings.Contains(htmlNoComment, `data-annotatable="true"`) {
 		t.Fatalf("AllowComment=false page must not receive data-annotatable")
 	}
-	_, _, htmlClosed := editorialGetHTML(t, ts, "/p/"+pageClosed.ID, []*http.Cookie{adminCookie})
+	_, _, htmlClosed := editorialGetHTML(t, ts, "/pages/"+pageClosed.ID, []*http.Cookie{adminCookie})
 	if strings.Contains(htmlClosed, `data-annotatable="true"`) {
 		t.Fatalf("closed page must not receive data-annotatable")
 	}
 
-	// 5. Fail-closed secret check on POST /p/{id}/respond: 422 and no secret reflection in HTML.
+	// 5. Fail-closed secret check on POST /pages/{id}/respond: 422 and no secret reflection in HTML.
 	noRedirectClient := &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -2989,7 +2989,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		"annotation_requirement_ref": {"R1"},
 		"annotation_comment":         {"secret " + leakedSecret},
 	}
-	reqSec, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageOpen.ID+"/respond", strings.NewReader(secForm.Encode()))
+	reqSec, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageOpen.ID+"/respond", strings.NewReader(secForm.Encode()))
 	reqSec.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqSec.AddCookie(adminCookie)
 	respSec, err := noRedirectClient.Do(reqSec)
@@ -3005,7 +3005,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		t.Fatalf("422 response reflected secret in HTML")
 	}
 
-	// 6. No-JS submission of /p/{id}/respond succeeds with 303, then answered page has no data-annotatable.
+	// 6. No-JS submission of /pages/{id}/respond succeeds with 303, then answered page has no data-annotatable.
 	okForm := url.Values{
 		"_csrf":                      {adminCSRF},
 		"page_sha256":                {pageOpen.ContentSHA256},
@@ -3014,7 +3014,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		"annotation_requirement_ref": {"R1"},
 		"annotation_comment":         {"Проверено без JS"},
 	}
-	reqOK, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageOpen.ID+"/respond", strings.NewReader(okForm.Encode()))
+	reqOK, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageOpen.ID+"/respond", strings.NewReader(okForm.Encode()))
 	reqOK.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqOK.AddCookie(adminCookie)
 	respOK, err := noRedirectClient.Do(reqOK)
@@ -3023,9 +3023,9 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 	}
 	respOK.Body.Close()
 	if respOK.StatusCode != http.StatusSeeOther {
-		t.Fatalf("POST /p/%s/respond status=%d want 303", pageOpen.ID, respOK.StatusCode)
+		t.Fatalf("POST /pages/%s/respond status=%d want 303", pageOpen.ID, respOK.StatusCode)
 	}
-	_, _, htmlAnswered := editorialGetHTML(t, ts, "/p/"+pageOpen.ID, []*http.Cookie{adminCookie})
+	_, _, htmlAnswered := editorialGetHTML(t, ts, "/pages/"+pageOpen.ID, []*http.Cookie{adminCookie})
 	if strings.Contains(htmlAnswered, `data-annotatable="true"`) {
 		t.Fatalf("answered page must not receive data-annotatable")
 	}
@@ -3033,7 +3033,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		t.Fatalf("answered receipt missing saved annotation")
 	}
 
-	// 7. /review/{id} and /r/{id}: CanSign=true vs CanSign=false, data-ann-req, section IDs, [data-ann-count], canonical SHA-256 v2.
+	// 7. /review/{id} and /reviews/{id}: CanSign=true vs CanSign=false, data-ann-req, section IDs, [data-ann-count], canonical SHA-256 v2.
 	if _, err := repo.WriteWorkflow(ctx, task.ID, "dev-1", store.WorkflowCommand{
 		Key:      "draft-inline-ann",
 		Expected: 0,
@@ -3058,7 +3058,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 	}
 	snapshot := store.HashBytes([]byte(body))
 
-	for _, reviewPath := range []string{"/review/" + task.ID + "?snapshot=" + snapshot, "/r/" + task.ID + "?snapshot=" + snapshot} {
+	for _, reviewPath := range []string{"/review/" + task.ID + "?snapshot=" + snapshot, "/reviews/" + task.ID + "?snapshot=" + snapshot} {
 		codeR, _, htmlAdmin := editorialGetHTML(t, ts, reviewPath, []*http.Cookie{adminCookie})
 		if codeR != http.StatusOK {
 			t.Fatalf("GET %s status=%d", reviewPath, codeR)
@@ -3434,10 +3434,10 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		wantFooter bool
 		wantDock   bool
 	}{
-		{path: "/p/" + page.ID, wantStatus: http.StatusOK, wantFooter: true, wantDock: true},
-		{path: "/t/" + task.ID, wantStatus: http.StatusOK, wantFooter: false, wantDock: false},
-		{path: "/s/rhythm-spec", wantStatus: http.StatusOK, wantFooter: true, wantDock: false},
-		{path: "/r/" + task.ID + "?snapshot=deadbeef", wantStatus: http.StatusBadRequest, wantFooter: true, wantDock: true},
+		{path: "/pages/" + page.ID, wantStatus: http.StatusOK, wantFooter: true, wantDock: true},
+		{path: "/tasks/" + task.ID, wantStatus: http.StatusOK, wantFooter: false, wantDock: false},
+		{path: "/specs/rhythm-spec", wantStatus: http.StatusOK, wantFooter: true, wantDock: false},
+		{path: "/reviews/" + task.ID + "?snapshot=deadbeef", wantStatus: http.StatusBadRequest, wantFooter: true, wantDock: true},
 		{path: "/review/" + task.ID + "?snapshot=deadbeef", wantStatus: http.StatusBadRequest, wantFooter: true, wantDock: true},
 	} {
 		code, hdr, html := editorialGetHTML(t, ts, tc.path, cookies)

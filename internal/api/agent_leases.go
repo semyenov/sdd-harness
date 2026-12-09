@@ -491,7 +491,7 @@ func truncateMaxRunes(s string, maxRunes int) string {
 	return string(runes[:maxRunes-3]) + "..."
 }
 
-// buildActiveAgentLeaseViews собирает список активных агентов для Go SSR панели /inbox и /tasks с ACL-проверкой ссылок на /p/{id}.
+// buildActiveAgentLeaseViews собирает список активных агентов для Go SSR панели /inbox и /tasks с ACL-проверкой ссылок на /pages/{id}.
 func buildActiveAgentLeaseViews(
 	ctx context.Context,
 	repo store.Repository,
@@ -507,7 +507,7 @@ func buildActiveAgentLeaseViews(
 }
 
 // buildActiveAgentLeaseViewsFromLeases преобразует заранее загруженные agent_leases в view-модели
-// с ACL-проверкой ссылок на /p/{id} (строго по visibleOpenPages) и опциональной предзагрузкой метаданных задач/L0 status_note.
+// с ACL-проверкой ссылок на /pages/{id} (строго по visibleOpenPages) и опциональной предзагрузкой метаданных задач/L0 status_note.
 func buildActiveAgentLeaseViewsFromLeases(
 	ctx context.Context,
 	repo store.Repository,
@@ -605,12 +605,12 @@ func buildActiveAgentLeaseViewsFromLeases(
 	for _, l := range leases {
 		waitingPath := ""
 		if l.WaitingPageID != "" {
-			// Ссылку на /p/{id} показываем строго если страница прошла SQL/store ACL в visibleOpenPages.
+			// Ссылку на /pages/{id} показываем строго если страница прошла SQL/store ACL в visibleOpenPages.
 			if _, ok := openByID[l.WaitingPageID]; ok {
-				waitingPath = "/p/" + l.WaitingPageID
+				waitingPath = "/pages/" + l.WaitingPageID
 			}
 		} else if p, ok := openByActorSession[actorSessionKey{actorID: l.ActorID, sessionID: l.SessionID}]; ok {
-			waitingPath = "/p/" + p.ID
+			waitingPath = "/pages/" + p.ID
 		}
 		state := l.State
 		if waitingPath != "" && (state == store.AgentLeaseStateWorking || state == store.AgentLeaseStateIdle) {
@@ -625,7 +625,7 @@ func buildActiveAgentLeaseViewsFromLeases(
 		ticketKey := ""
 		statusNote := ""
 		if l.TaskID != "" {
-			taskPath = "/t/" + l.TaskID
+			taskPath = "/tasks/" + l.TaskID
 			if t, ok := taskByID[l.TaskID]; ok {
 				taskTitle = t.Title
 				ticketKey = t.TicketKey

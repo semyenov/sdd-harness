@@ -64,7 +64,7 @@ func TestAuditEventsPostgresMigration00013AndSQLACL(t *testing.T) {
 			Decision:   "allow",
 			Audience:   AudienceRestricted,
 			Reason:     "mode=single",
-			FilePath:   "/p/pg-own-restricted-" + suffix,
+			FilePath:   "/pages/pg-own-restricted-" + suffix,
 		},
 		{
 			OccurredAt: oldAt.Add(time.Second),
@@ -76,7 +76,7 @@ func TestAuditEventsPostgresMigration00013AndSQLACL(t *testing.T) {
 			Decision:   "allow",
 			Audience:   AudienceTeam,
 			Reason:     "literal text audience=restricted inside team reason",
-			FilePath:   "/p/pg-team-visible-" + suffix,
+			FilePath:   "/pages/pg-team-visible-" + suffix,
 		},
 	}); err != nil {
 		t.Fatalf("InsertAuditEvents own: %v", err)
@@ -103,7 +103,7 @@ func TestAuditEventsPostgresMigration00013AndSQLACL(t *testing.T) {
 			Decision:   "allow",
 			Audience:   AudienceRestricted,
 			Reason:     "kind=question",
-			FilePath:   fmt.Sprintf("/t/pg-hidden-%s-%d", suffix, i),
+			FilePath:   fmt.Sprintf("/tasks/pg-hidden-%s-%d", suffix, i),
 		})
 	}
 	if err := pg.InsertAuditEvents(ctx, fillers); err != nil {
@@ -133,7 +133,7 @@ func TestAuditEventsPostgresMigration00013AndSQLACL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListAuditEvents empty viewer: %v", err)
 	}
-	if len(emptyRows) != 1 || emptyRows[0].FilePath != "/p/pg-team-visible-"+suffix {
+	if len(emptyRows) != 1 || emptyRows[0].FilePath != "/pages/pg-team-visible-"+suffix {
 		t.Fatalf("PG EnforceACL fail-closed failed: expected only team row, got %+v", emptyRows)
 	}
 

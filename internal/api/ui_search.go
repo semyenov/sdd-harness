@@ -251,7 +251,7 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 			openProposalPages := make(map[string]string, len(proposalDecisionPages))
 			for _, p := range proposalDecisionPages {
 				if p.TargetID != "" {
-					openProposalPages[p.TargetID] = "/p/" + p.ID
+					openProposalPages[p.TargetID] = "/pages/" + p.ID
 				}
 			}
 			sort.Slice(pages, func(i, j int) bool {
@@ -288,7 +288,7 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 					ID:        p.ID,
 					Title:     title,
 					Meta:      strings.Join(metaParts, " / "),
-					Href:      "/p/" + p.ID,
+					Href:      "/pages/" + p.ID,
 					MatchType: "exact",
 				})
 			}
@@ -333,7 +333,7 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 					ID:        t.ID,
 					Title:     title,
 					Meta:      strings.Join(metaParts, " / "),
-					Href:      "/t/" + t.ID,
+					Href:      "/tasks/" + t.ID,
 					MatchType: "exact",
 				})
 			}
@@ -398,7 +398,7 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 					ID:        s.Slug,
 					Title:     title,
 					Meta:      s.Slug + " / " + specStatusLabel(s.Status),
-					Href:      "/s/" + url.PathEscape(s.Slug),
+					Href:      "/specs/" + url.PathEscape(s.Slug),
 					MatchType: "exact",
 				})
 			}
@@ -589,7 +589,7 @@ func resolveSemanticTarget(
 	parts := strings.Split(rel, "/")
 	if len(parts) >= 2 && parts[0] == "specs" && strings.TrimSpace(parts[1]) != "" {
 		slug := strings.TrimSpace(parts[1])
-		href = "/s/" + url.PathEscape(slug)
+		href = "/specs/" + url.PathEscape(slug)
 		id = slug
 		if sp, ok := specBySlug[slug]; ok && strings.TrimSpace(sp.Title) != "" {
 			title = strings.TrimSpace(sp.Title)

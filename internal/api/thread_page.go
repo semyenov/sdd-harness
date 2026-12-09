@@ -179,7 +179,7 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 			"requirement_ref":    reqRef,
 			"version_ref":        verRef,
 			"audience":           audience,
-			"thread_path":        "/t/" + task.ID,
+			"thread_path":        "/tasks/" + task.ID,
 		}
 		if audience == store.AudienceRestricted {
 			payload["visible_actors"] = collectRestrictedAudienceActors(req.Context(), deps.Repo, res.Actor.ID, recipient, task.ID, extraRestrictedActors...)
@@ -223,12 +223,12 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 			Decision:   "allow",
 			Audience:   created.Audience,
 			Reason:     "kind=" + created.Kind,
-			FilePath:   "/t/" + created.TaskID + "#msg-" + created.ID,
+			FilePath:   "/tasks/" + created.TaskID + "#msg-" + created.ID,
 			FileSHA256: created.ContentSHA256,
 		}})
 	}
 
-	http.Redirect(w, req, "/t/"+taskID+"#msg-"+created.ID, http.StatusSeeOther)
+	http.Redirect(w, req, "/tasks/"+taskID+"#msg-"+created.ID, http.StatusSeeOther)
 }
 
 func taskStatusLabel(status contracts.TaskStatus) string {
@@ -408,9 +408,9 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	reviewPath := ""
 	if wf.Pending != nil {
 		if preview, pErr := decisionBody(task.ID, wf); pErr == nil {
-			reviewPath = "/r/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+			reviewPath = "/reviews/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 		} else {
-			reviewPath = "/r/" + task.ID
+			reviewPath = "/reviews/" + task.ID
 		}
 	}
 
@@ -490,7 +490,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			GateLevel:           pGate,
 			GateLabel:           gateLevelLabel(pGate),
 			IsL3:                pGate == store.GateLevelL3,
-			Path:                "/p/" + p.ID,
+			Path:                "/pages/" + p.ID,
 			CreatedByName:       displayActorName(actorNames, p.CreatedBy),
 			CreatedByBadge:      formatExecutorBadge(p.CreatedByKind, p.CreatedByAgent),
 			RecipientName:       displayActorName(actorNames, p.RecipientActorID),
@@ -579,7 +579,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			VersionRef:       m.VersionRef,
 			LatestVersion:    latestVer,
 			StaleVersion:     isStaleVersionRef(m.VersionRef, latestVer),
-			ActionPagePath:   nonEmptyPrefix("/p/", m.ActionPageID),
+			ActionPagePath:   nonEmptyPrefix("/pages/", m.ActionPageID),
 			DecisionID:       m.DecisionID,
 			BodyHTML:         bodyHTML,
 			QuoteText:        quote,
@@ -659,7 +659,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 				ShortSHA:   shortSHA(sp.CurrentSHA256),
 				FullSHA:    sp.CurrentSHA256,
 				AbstractL0: l0,
-				URLPath:    "/s/" + url.PathEscape(sp.Slug),
+				URLPath:    "/specs/" + url.PathEscape(sp.Slug),
 			})
 		}
 	}
@@ -754,9 +754,9 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		PipelineSteps:       pipelineSteps,
 		ActiveAgents:        activeAgents,
 		View:                viewFilter,
-		ViewAllURL:          "/t/" + task.ID,
-		ViewDocsURL:         "/t/" + task.ID + "?view=docs",
-		ViewMessagesURL:     "/t/" + task.ID + "?view=messages",
+		ViewAllURL:          "/tasks/" + task.ID,
+		ViewDocsURL:         "/tasks/" + task.ID + "?view=docs",
+		ViewMessagesURL:     "/tasks/" + task.ID + "?view=messages",
 		DocsCount:           docsCount,
 		MessagesCount:       messagesCount,
 		DecisionNotes:       decisionNotes,
@@ -810,7 +810,7 @@ func buildTaskThreadRenderView(view threadPageView) threadPageRenderView {
 	}
 	taskPath := ""
 	if strings.TrimSpace(view.TaskID) != "" {
-		taskPath = "/t/" + strings.TrimSpace(view.TaskID)
+		taskPath = "/tasks/" + strings.TrimSpace(view.TaskID)
 	}
 	return threadPageRenderView{
 		threadPageView: view,

@@ -453,7 +453,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		"annotations_count":  len(normAnnotations),
 		"selected_ids":       cleanSelected,
 		"page_sha256":        page.ContentSHA256,
-		"page_path":          "/p/" + page.ID,
+		"page_path":          "/pages/" + page.ID,
 	}
 	if page.Audience == store.AudienceRestricted {
 		evPayload["visible_actors"] = collectRestrictedAudienceActors(req.Context(), deps.Repo, page.CreatedBy, page.RecipientActorID, page.TaskID)
@@ -507,7 +507,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		Decision:   "allow",
 		Audience:   updated.Audience,
 		Reason:     auditReason,
-		FilePath:   "/p/" + updated.ID,
+		FilePath:   "/pages/" + updated.ID,
 		FileSHA256: updated.ContentSHA256,
 	}})
 
@@ -517,7 +517,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"page":      updated,
-			"page_path": "/p/" + updated.ID,
+			"page_path": "/pages/" + updated.ID,
 		})
 		return
 	}
@@ -526,8 +526,8 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 	if inboxReturnTo != "" {
-		http.Redirect(w, req, "/p/"+updated.ID+"?return_to="+url.QueryEscape(inboxReturnTo), http.StatusSeeOther)
+		http.Redirect(w, req, "/pages/"+updated.ID+"?return_to="+url.QueryEscape(inboxReturnTo), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, req, "/p/"+updated.ID, http.StatusSeeOther)
+	http.Redirect(w, req, "/pages/"+updated.ID, http.StatusSeeOther)
 }

@@ -120,7 +120,7 @@ func TestUIReviewFlowInboxAttentionReasons(t *testing.T) {
 		"Нужен ответ команды",
 		`data-inbox-id="action_page:` + l1Page.ID + `"`,
 		`data-inbox-id="action_page:` + propPage.ID + `"`,
-		`action="/p/` + l1Page.ID + `/respond"`,
+		`action="/pages/` + l1Page.ID + `/respond"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("GET /inbox missing %q", want)
@@ -134,7 +134,7 @@ func TestUIReviewFlowInboxAttentionReasons(t *testing.T) {
 		"option_id":   {"json"},
 		"return_to":   {"/inbox?scope=mine"},
 	}
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+l1Page.ID+"/respond", strings.NewReader(form.Encode()))
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+l1Page.ID+"/respond", strings.NewReader(form.Encode()))
 	req.AddCookie(cookie)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -208,7 +208,7 @@ func TestUIReviewFlowDecisionReceiptAndDockFocus(t *testing.T) {
 		"option_id":       {"ok"},
 		"inbox_return_to": {returnTo},
 	}
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+p1.ID+"/respond", strings.NewReader(form.Encode()))
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+p1.ID+"/respond", strings.NewReader(form.Encode()))
 	req.AddCookie(cookie)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -218,7 +218,7 @@ func TestUIReviewFlowDecisionReceiptAndDockFocus(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	wantLoc := "/p/" + p1.ID + "?return_to=" + url.QueryEscape(returnTo)
+	wantLoc := "/pages/" + p1.ID + "?return_to=" + url.QueryEscape(returnTo)
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != wantLoc {
 		t.Fatalf("POST respond got status=%d loc=%q, want 303 %q", resp.StatusCode, resp.Header.Get("Location"), wantLoc)
 	}
@@ -227,7 +227,7 @@ func TestUIReviewFlowDecisionReceiptAndDockFocus(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET answered page status=%d", code)
 	}
-	wantNextHref := "/p/" + p2.ID + "?return_to=" + url.QueryEscape(returnTo)
+	wantNextHref := "/pages/" + p2.ID + "?return_to=" + url.QueryEscape(returnTo)
 	for _, want := range []string{
 		`id="decision-receipt"`,
 		`tabindex="-1"`,
@@ -236,7 +236,7 @@ func TestUIReviewFlowDecisionReceiptAndDockFocus(t *testing.T) {
 		`href="` + wantNextHref + `"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("answered /p/{id} missing %q", want)
+			t.Fatalf("answered /pages/{id} missing %q", want)
 		}
 	}
 
@@ -312,15 +312,15 @@ func TestUIReviewFlowStalePageLinksToLatest(t *testing.T) {
 	}
 
 	returnTo := "/inbox?scope=mine"
-	wantLatestHref := "/p/" + pNew.ID + "?return_to=" + url.QueryEscape(returnTo)
+	wantLatestHref := "/pages/" + pNew.ID + "?return_to=" + url.QueryEscape(returnTo)
 
 	// 1. GET closed/stale page renders direct link to newer open page preserving return_to.
-	code, _, closedBody := editorialGetHTML(t, ts, "/p/"+pOld.ID+"?return_to="+url.QueryEscape(returnTo), cookies)
+	code, _, closedBody := editorialGetHTML(t, ts, "/pages/"+pOld.ID+"?return_to="+url.QueryEscape(returnTo), cookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET closed /p/{id} status=%d", code)
+		t.Fatalf("GET closed /pages/{id} status=%d", code)
 	}
 	if !strings.Contains(closedBody, `data-latest-action-page`) || !strings.Contains(closedBody, `href="`+wantLatestHref+`"`) {
-		t.Fatalf("closed /p/{id} missing direct link to latest page %q", wantLatestHref)
+		t.Fatalf("closed /pages/{id} missing direct link to latest page %q", wantLatestHref)
 	}
 
 	// 2. POST with stale SHA still returns 409 Conflict and shows direct link to latest open page.
@@ -330,7 +330,7 @@ func TestUIReviewFlowStalePageLinksToLatest(t *testing.T) {
 		"option_id":       {"ok"},
 		"inbox_return_to": {returnTo},
 	}
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pOld.ID+"/respond", strings.NewReader(staleForm.Encode()))
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pOld.ID+"/respond", strings.NewReader(staleForm.Encode()))
 	req.AddCookie(cookie)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := http.DefaultClient.Do(req)
@@ -368,7 +368,7 @@ func TestUIReviewFlowStalePageLinksToLatest(t *testing.T) {
 		"page_sha256": {pL3.ContentSHA256},
 		"option_id":   {"go"},
 	}
-	reqL3, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pL3.ID+"/respond", strings.NewReader(l3Form.Encode()))
+	reqL3, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pL3.ID+"/respond", strings.NewReader(l3Form.Encode()))
 	reqL3.AddCookie(cookie)
 	reqL3.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respL3, err := http.DefaultClient.Do(reqL3)
@@ -403,9 +403,9 @@ func TestUIReviewFlowDocTabsARIAAndKeyboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _, htmlBody := editorialGetHTML(t, ts, "/p/"+page.ID, cookies)
+	code, _, htmlBody := editorialGetHTML(t, ts, "/pages/"+page.ID, cookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /p/{id} status=%d", code)
+		t.Fatalf("GET /pages/{id} status=%d", code)
 	}
 	for _, want := range []string{
 		`role="tablist"`,
@@ -418,7 +418,7 @@ func TestUIReviewFlowDocTabsARIAAndKeyboard(t *testing.T) {
 		`id="tab-all"`,
 	} {
 		if !strings.Contains(htmlBody, want) {
-			t.Fatalf("tabbed /p/{id} missing %q", want)
+			t.Fatalf("tabbed /pages/{id} missing %q", want)
 		}
 	}
 

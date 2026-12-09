@@ -64,12 +64,12 @@ func TestThreadCompactL0TimelineAndCollapseDuplicates(t *testing.T) {
 	t.Cleanup(ts.Close)
 	cookies := editorialLoginCookie(t, ts, "dev1-tok")
 
-	code, _, html := editorialGetHTML(t, ts, "/t/"+task.ID, cookies)
+	code, _, html := editorialGetHTML(t, ts, "/tasks/"+task.ID, cookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/%s status=%d", task.ID, code)
+		t.Fatalf("GET /tasks/%s status=%d", task.ID, code)
 	}
 	if !strings.Contains(html, `&times;3`) {
-		t.Fatalf("expected collapsed repeat badge &times;3 in /t/%s", task.ID)
+		t.Fatalf("expected collapsed repeat badge &times;3 in /tasks/%s", task.ID)
 	}
 	if got := strings.Count(html, "Переход worktree feat/demo в фазу review (spec=demo)."); got != 1 {
 		t.Fatalf("expected 3 duplicate L0 messages collapsed to 1, got %d", got)

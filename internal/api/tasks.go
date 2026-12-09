@@ -371,7 +371,7 @@ func autoCloseOpenTaskActionPages(ctx context.Context, deps Dependencies, actor 
 			Decision:   "allow",
 			Audience:   closed.Audience,
 			Reason:     "auto_close_on_task_" + string(task.Status),
-			FilePath:   "/p/" + closed.ID,
+			FilePath:   "/pages/" + closed.ID,
 			FileSHA256: closed.ContentSHA256,
 		}})
 		evPayload := map[string]any{

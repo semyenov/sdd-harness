@@ -166,7 +166,7 @@ func TestAgentLeasesAPITakeoverRBACAndLivePresenceUIACL(t *testing.T) {
 		t.Fatalf("expected 403 for viewer release, got %d", c)
 	}
 
-	// 4. Панель "Активные агенты" в /inbox и /tasks: dev-1 и admin-1 видят /p/<restrPage> и кнопку "Освободить",
+	// 4. Панель "Активные агенты" в /inbox и /tasks: dev-1 и admin-1 видят /pages/<restrPage> и кнопку "Освободить",
 	// а dev-2 и viewer-1 видят панель агента без скрытой ссылки и без кнопки "Освободить".
 	dev1Cookie, dev1CSRF := loginCookieSession(t, ts.URL, "dev1-tok")
 	dev2Cookie, dev2CSRF := loginCookieSession(t, ts.URL, "dev2-tok")
@@ -199,7 +199,7 @@ func TestAgentLeasesAPITakeoverRBACAndLivePresenceUIACL(t *testing.T) {
 	}
 	for _, c := range []*http.Cookie{dev1Cookie, adminCookie} {
 		h := fetchHTML("/agents", c)
-		if !strings.Contains(h, "Агент · agy") || !strings.Contains(h, "/p/"+restrPage.ID) || !strings.Contains(h, "Освободить") {
+		if !strings.Contains(h, "Агент · agy") || !strings.Contains(h, "/pages/"+restrPage.ID) || !strings.Contains(h, "Освободить") {
 			t.Fatalf("authorized actor missing live agent card/link/release on /agents:\n%s", h)
 		}
 	}
@@ -208,8 +208,8 @@ func TestAgentLeasesAPITakeoverRBACAndLivePresenceUIACL(t *testing.T) {
 		if !strings.Contains(h, "Developer 1") {
 			t.Fatalf("other actor should see active agent card on /agents:\n%s", h)
 		}
-		if strings.Contains(h, "/p/"+restrPage.ID) {
-			t.Fatalf("ACL leak: unauthorized actor saw restricted waiting page link /p/%s on /agents", restrPage.ID)
+		if strings.Contains(h, "/pages/"+restrPage.ID) {
+			t.Fatalf("ACL leak: unauthorized actor saw restricted waiting page link /pages/%s on /agents", restrPage.ID)
 		}
 		if strings.Contains(h, "Освободить") {
 			t.Fatalf("unauthorized actor should not see release button for dev-1 lease on /agents")

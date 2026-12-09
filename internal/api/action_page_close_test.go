@@ -181,10 +181,10 @@ func TestActionPageCloseLifecycleACLScannerAndSSR(t *testing.T) {
 		t.Fatalf("expected closed page to free open dedup slot, got id=%s isNew=%v err=%v", p1New.ID, isNew, err)
 	}
 
-	// 6. POST /p/{P1}/respond на закрытой странице -> 409 Conflict.
+	// 6. POST /pages/{P1}/respond на закрытой странице -> 409 Conflict.
 	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
 	respForm := url.Values{"_csrf": {adminCSRF}, "page_sha256": {p1.ContentSHA256}, "option_id": {"A"}}
-	reqResp, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+p1.ID+"/respond", strings.NewReader(respForm.Encode()))
+	reqResp, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+p1.ID+"/respond", strings.NewReader(respForm.Encode()))
 	reqResp.AddCookie(adminCookie)
 	reqResp.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqResp.Header.Set("Accept", "application/json")
@@ -197,7 +197,7 @@ func TestActionPageCloseLifecycleACLScannerAndSSR(t *testing.T) {
 		t.Fatalf("expected 409 on responding to closed page, got %d", respResp.StatusCode)
 	}
 
-	// 7. Проверяем Go SSR: /p/{P1} без формы с баннером закрытия, /inbox?scope=mine без P1, /inbox?scope=all и /t/{task_id} с бейджем Закрыт.
+	// 7. Проверяем Go SSR: /pages/{P1} без формы с баннером закрытия, /inbox?scope=mine без P1, /inbox?scope=all и /tasks/{task_id} с бейджем Закрыт.
 	getHTML := func(path string) (int, string) {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
 		req.AddCookie(adminCookie)
@@ -209,9 +209,9 @@ func TestActionPageCloseLifecycleACLScannerAndSSR(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode, string(raw)
 	}
-	codePage, htmlPage := getHTML("/p/" + p1.ID)
+	codePage, htmlPage := getHTML("/pages/" + p1.ID)
 	if codePage != http.StatusOK || !strings.Contains(htmlPage, "Запрос закрыт и больше не требует ответа") || !strings.Contains(htmlPage, "Подтверждено в чате") || strings.Contains(htmlPage, "/respond") {
-		t.Fatalf("unexpected closed /p/{id} HTML (code=%d):\n%s", codePage, htmlPage)
+		t.Fatalf("unexpected closed /pages/{id} HTML (code=%d):\n%s", codePage, htmlPage)
 	}
 	_, htmlMine := getHTML("/inbox?scope=mine")
 	if strings.Contains(htmlMine, p1.ID) {
@@ -233,9 +233,9 @@ func TestActionPageCloseLifecycleACLScannerAndSSR(t *testing.T) {
 	if !strings.Contains(htmlAll, p1.ID) || !strings.Contains(htmlAll, "Закрыт") || !strings.Contains(htmlAll, "Подтверждено в чате") {
 		t.Fatalf("closed page %s must appear with Закрыт badge in /inbox?scope=all", p1.ID)
 	}
-	_, htmlThread := getHTML("/t/" + task.ID)
+	_, htmlThread := getHTML("/tasks/" + task.ID)
 	if !strings.Contains(htmlThread, p1.Title) || !strings.Contains(htmlThread, "Закрыт") || !strings.Contains(htmlThread, "Подтверждено в чате") {
-		t.Fatalf("closed page must appear with Закрыт status in /t/{task_id}")
+		t.Fatalf("closed page must appear with Закрыт status in /tasks/{task_id}")
 	}
 
 	// F2: задача с одной-единственной закрытой страницей показывает ее СВЕРНУТОЙ по умолчанию (без open на <details>).
@@ -258,16 +258,16 @@ func TestActionPageCloseLifecycleACLScannerAndSSR(t *testing.T) {
 	if _, _, err := repo.CloseActionPage(ctx, pSolo.ID, "dev-1", "Неактуально"); err != nil {
 		t.Fatal(err)
 	}
-	_, htmlSolo := getHTML("/t/" + soloTask.ID)
+	_, htmlSolo := getHTML("/tasks/" + soloTask.ID)
 	if !strings.Contains(htmlSolo, pSolo.Title) || strings.Contains(htmlSolo, `<details class="tg-page-details" open>`) {
-		t.Fatalf("single closed page on /t/{task_id} must be collapsed by default:\n%s", htmlSolo)
+		t.Fatalf("single closed page on /tasks/{task_id} must be collapsed by default:\n%s", htmlSolo)
 	}
 
 	// 8. Аудит содержит ровно 1 событие action_page.closed для P1 (без дубля на повторном закрытии) и без сырого текста причины.
 	audits, _ := repo.ListAuditEvents(ctx, store.AuditFilter{Limit: 50})
 	closedAuditCount := 0
 	for _, ev := range audits {
-		if ev.HookEvent == "action_page.closed" && ev.FilePath == "/p/"+p1.ID {
+		if ev.HookEvent == "action_page.closed" && ev.FilePath == "/pages/"+p1.ID {
 			closedAuditCount++
 			if strings.Contains(ev.Reason, "Подтверждено в чате") {
 				t.Fatalf("close reason leaked into audit_events: %+v", ev)

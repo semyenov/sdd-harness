@@ -260,7 +260,7 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 		"edit_file internal/api/agent_leases.go",
 		"Завершаю миграцию agent_leases",
 		`title="` + expectedUTC + `"`,
-		"/t/" + task.ID,
+		"/tasks/" + task.ID,
 		"Освободить",
 	} {
 		if !strings.Contains(agentsHTML, want) {
@@ -343,8 +343,8 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 	}
 
 	dev1AgentsHTML := getHTML("/agents", dev1Cookie)
-	if !strings.Contains(dev1AgentsHTML, "/p/"+restrPage.ID) {
-		t.Fatalf("dev-1 must see /p/%s on /agents", restrPage.ID)
+	if !strings.Contains(dev1AgentsHTML, "/pages/"+restrPage.ID) {
+		t.Fatalf("dev-1 must see /pages/%s on /agents", restrPage.ID)
 	}
 	if !strings.Contains(dev1AgentsHTML, "Приватный статус только для dev-1") {
 		t.Fatalf("dev-1 must see restricted status_note on /agents")
@@ -355,8 +355,8 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 
 	for _, path := range []string{"/agents", "/inbox", "/tasks"} {
 		dev2HTML := getHTML(path, dev2Cookie)
-		if strings.Contains(dev2HTML, "/p/"+restrPage.ID) {
-			t.Fatalf("dev-2 must NOT see restricted /p/%s on %s", restrPage.ID, path)
+		if strings.Contains(dev2HTML, "/pages/"+restrPage.ID) {
+			t.Fatalf("dev-2 must NOT see restricted /pages/%s on %s", restrPage.ID, path)
 		}
 		if strings.Contains(dev2HTML, "Приватный статус только для dev-1") {
 			t.Fatalf("dev-2 must NOT see restricted status_note on %s", path)

@@ -16,9 +16,9 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// AgentCheckpointCmd объединяет команды автоматической сборки и публикации страниц чекпоинтов (/p/{id}).
+// AgentCheckpointCmd объединяет команды автоматической сборки и публикации страниц чекпоинтов (/pages/{id}).
 type AgentCheckpointCmd struct {
-	Create AgentCheckpointCreateCmd `cmd:"" help:"Собрать все документы OpenSpec без обрезки и опубликовать страницу чекпоинта (/p/{id})"`
+	Create AgentCheckpointCreateCmd `cmd:"" help:"Собрать все документы OpenSpec без обрезки и опубликовать страницу чекпоинта (/pages/{id})"`
 }
 
 // AgentCheckpointCreateCmd публикует CHECKPOINT 1 (plan) или CHECKPOINT 2 (review) и опционально ждет ответа по SSE.

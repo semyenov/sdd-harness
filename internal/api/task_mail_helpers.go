@@ -198,7 +198,7 @@ func recordWorkflowDecisionNote(ctx context.Context, repo store.Repository, task
 	if strings.TrimSpace(version) != "" {
 		fmt.Fprintf(&b, ", версия %s", strings.TrimSpace(version))
 	}
-	reviewLink := "/r/" + taskID
+	reviewLink := "/reviews/" + taskID
 	if sha := strings.TrimSpace(snapshotSHA); sha != "" {
 		reviewLink += "?snapshot=" + sha
 	}
@@ -225,7 +225,7 @@ func toTaskMessageDTO(m store.TaskMessage, latestVersion string) TaskMessageDTO 
 		LatestVersion:    latestVersion,
 		StaleVersion:     isStaleVersionRef(m.VersionRef, latestVersion),
 		UntrustedContent: m.AuthorKind != store.TaskMessageAuthorSystem,
-		MessagePath:      fmt.Sprintf("/t/%s#msg-%s", m.TaskID, m.ID),
+		MessagePath:      fmt.Sprintf("/tasks/%s#msg-%s", m.TaskID, m.ID),
 	}
 }
 

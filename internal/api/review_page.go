@@ -23,7 +23,7 @@ func registerReviewPageRoute(r chi.Router, deps Dependencies) {
 	handler := func(w http.ResponseWriter, req *http.Request) {
 		handleGetReviewPageHTML(w, req, deps)
 	}
-	r.Get("/r/{id}", handler)
+	r.Get("/reviews/{id}", handler)
 	r.Get("/review/{id}", handler)
 }
 

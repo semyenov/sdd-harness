@@ -83,7 +83,7 @@ func TestWave4LegacyContextExplorerRemovedAndAuditAudienceSQLACL(t *testing.T) {
 			Decision:   "allow",
 			Audience:   store.AudienceRestricted,
 			Reason:     "mode=single",
-			FilePath:   "/p/own-restricted",
+			FilePath:   "/pages/own-restricted",
 		},
 		{
 			OccurredAt: oldAt.Add(time.Second),
@@ -95,7 +95,7 @@ func TestWave4LegacyContextExplorerRemovedAndAuditAudienceSQLACL(t *testing.T) {
 			Decision:   "allow",
 			Audience:   store.AudienceTeam,
 			Reason:     "note mentioning audience=restricted literally",
-			FilePath:   "/p/team-visible",
+			FilePath:   "/pages/team-visible",
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestWave4LegacyContextExplorerRemovedAndAuditAudienceSQLACL(t *testing.T) {
 			Decision:   "allow",
 			Audience:   store.AudienceRestricted,
 			Reason:     "kind=question",
-			FilePath:   fmt.Sprintf("/t/hidden-%d", i),
+			FilePath:   fmt.Sprintf("/tasks/hidden-%d", i),
 		})
 	}
 	if err := repo.InsertAuditEvents(ctx, fillers); err != nil {
@@ -165,7 +165,7 @@ func TestWave4LegacyContextExplorerRemovedAndAuditAudienceSQLACL(t *testing.T) {
 			t.Fatalf("EnforceACL with empty viewer leaked restricted event: %+v", ev)
 		}
 	}
-	if len(failClosed) != 1 || failClosed[0].FilePath != "/p/team-visible" {
+	if len(failClosed) != 1 || failClosed[0].FilePath != "/pages/team-visible" {
 		t.Fatalf("expected only team event in fail-closed empty-viewer query, got %+v", failClosed)
 	}
 }

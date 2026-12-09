@@ -206,7 +206,7 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = created
-		out.Body.ThreadPath = fmt.Sprintf("/t/%s#handoff-%s", created.TaskID, created.ID)
+		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", created.TaskID, created.ID)
 		return out, nil
 	})
 
@@ -260,7 +260,7 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = h
-		out.Body.ThreadPath = fmt.Sprintf("/t/%s#handoff-%s", h.TaskID, h.ID)
+		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID)
 		return out, nil
 	})
 
@@ -361,7 +361,7 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		emitHandoffEventAndAudit(ctx, deps.Repo, actor.ID, updated, "task_handoff.completed")
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = updated
-		out.Body.ThreadPath = fmt.Sprintf("/t/%s#handoff-%s", updated.TaskID, updated.ID)
+		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", updated.TaskID, updated.ID)
 		return out, nil
 	})
 
@@ -405,11 +405,11 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		emitHandoffEventAndAudit(ctx, deps.Repo, actor.ID, updated, "task_handoff.declined")
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = updated
-		out.Body.ThreadPath = fmt.Sprintf("/t/%s#handoff-%s", updated.TaskID, updated.ID)
+		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", updated.TaskID, updated.ID)
 		return out, nil
 	})
 
-	// HTML cookie+CSRF маршруты для управления handoff с /t/{task_id} и /inbox.
+	// HTML cookie+CSRF маршруты для управления handoff с /tasks/{task_id} и /inbox.
 	r.Post("/handoffs/{id}/accept", func(w http.ResponseWriter, req *http.Request) {
 		handleHandoffActionHTML(w, req, deps, "accept")
 	})
@@ -533,7 +533,7 @@ func handleHandoffActionHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
-	target := fmt.Sprintf("/t/%s#handoff-%s", existing.TaskID, existing.ID)
+	target := fmt.Sprintf("/tasks/%s#handoff-%s", existing.TaskID, existing.ID)
 	if ret := safeInboxReturnPath(req.PostFormValue("return_to")); ret != "" {
 		target = ret
 	}
@@ -579,7 +579,7 @@ func emitHandoffEventAndAudit(ctx context.Context, repo store.Repository, acting
 		"capability":      h.Capability,
 		"worktree_key":    h.WorktreeKey,
 		"transfer_lease":  h.TransferLease,
-		"thread_path":     fmt.Sprintf("/t/%s#handoff-%s", h.TaskID, h.ID),
+		"thread_path":     fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID),
 	}
 	if h.FromSessionID != "" {
 		payload["from_session_id"] = h.FromSessionID
@@ -600,7 +600,7 @@ func emitHandoffEventAndAudit(ctx context.Context, repo store.Repository, acting
 		HookEvent:  hookEvent,
 		Decision:   "allow",
 		Reason:     fmt.Sprintf("handoff=%s status=%s to=%s", h.ID, h.Status, h.ToActorID),
-		FilePath:   fmt.Sprintf("/t/%s#handoff-%s", h.TaskID, h.ID),
+		FilePath:   fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID),
 	}})
 }
 

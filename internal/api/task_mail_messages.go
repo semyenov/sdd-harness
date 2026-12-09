@@ -206,7 +206,7 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 				"requirement_ref":    msg.RequirementRef,
 				"version_ref":        msg.VersionRef,
 				"audience":           audience,
-				"thread_path":        "/t/" + task.ID,
+				"thread_path":        "/tasks/" + task.ID,
 			}
 			if authorSession != "" {
 				payload["author_session"] = authorSession
@@ -267,7 +267,7 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 			actionPageID = linkedPageID
 		}
 		if actionPageID != "" {
-			actionPageURL = "/p/" + actionPageID
+			actionPageURL = "/pages/" + actionPageID
 		}
 
 		if isNew {
@@ -285,7 +285,7 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 				Decision:   "allow",
 				Audience:   created.Audience,
 				Reason:     "kind=" + created.Kind,
-				FilePath:   fmt.Sprintf("/t/%s#msg-%s", created.TaskID, created.ID),
+				FilePath:   fmt.Sprintf("/tasks/%s#msg-%s", created.TaskID, created.ID),
 				FileSHA256: created.ContentSHA256,
 			}})
 		}
@@ -294,7 +294,7 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 		dto := toTaskMessageDTO(created, latestWorkflowVersion(wf))
 		out := &PostTaskMessageOutput{}
 		out.Body.Message = dto
-		out.Body.ThreadPath = "/t/" + created.TaskID
+		out.Body.ThreadPath = "/tasks/" + created.TaskID
 		out.Body.MessagePath = dto.MessagePath
 		out.Body.ActionPageID = actionPageID
 		out.Body.ActionPageURL = actionPageURL
@@ -373,7 +373,7 @@ func createDraftAnswerSignoffPage(
 			Decision:   "allow",
 			Audience:   page.Audience,
 			Reason:     "kind=signoff gate=L2",
-			FilePath:   "/p/" + page.ID,
+			FilePath:   "/pages/" + page.ID,
 			FileSHA256: page.ContentSHA256,
 		}})
 		draftPayload := map[string]any{
@@ -388,7 +388,7 @@ func createDraftAnswerSignoffPage(
 			"requirement_ref":    created.RequirementRef,
 			"version_ref":        created.VersionRef,
 			"audience":           created.Audience,
-			"thread_path":        "/t/" + task.ID,
+			"thread_path":        "/tasks/" + task.ID,
 		}
 		if created.Audience == store.AudienceRestricted {
 			draftPayload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, actor.ID, recipient, task.ID)
@@ -428,9 +428,9 @@ func makeListTaskMessagesHandler(deps Dependencies) func(context.Context, *ListT
 		reviewPath := ""
 		if wf.Pending != nil {
 			if preview, err := decisionBody(task.ID, wf); err == nil {
-				reviewPath = "/r/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+				reviewPath = "/reviews/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 			} else {
-				reviewPath = "/r/" + task.ID
+				reviewPath = "/reviews/" + task.ID
 			}
 		}
 

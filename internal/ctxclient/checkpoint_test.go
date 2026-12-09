@@ -297,7 +297,7 @@ func TestPublishCheckpointPostsToAPIAndPreservesProxyPrefix(t *testing.T) {
 				Status:        store.ActionPageStatusOpen,
 				ContentSHA256: "deadbeef",
 			},
-			"page_path": "/p/" + pageID,
+			"page_path": "/pages/" + pageID,
 		})
 	}))
 	defer srv.Close()
@@ -320,7 +320,7 @@ func TestPublishCheckpointPostsToAPIAndPreservesProxyPrefix(t *testing.T) {
 	if gotReq.Kind != store.ActionPageKindCheckpoint || gotReq.Mode != store.ActionPageModeSingle {
 		t.Fatalf("unexpected page request: %+v", gotReq)
 	}
-	if !strings.HasPrefix(res.PageURL, srv.URL+"/portal/p/") {
+	if !strings.HasPrefix(res.PageURL, srv.URL+"/portal/pages/") {
 		t.Fatalf("expected preserved proxy prefix in PageURL, got %q", res.PageURL)
 	}
 }

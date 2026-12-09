@@ -354,7 +354,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 				if exX+pw > cx+contW-12 {
 					break
 				}
-				href := "/s/" + url.PathEscape(slug)
+				href := "/specs/" + url.PathEscape(slug)
 				fmt.Fprintf(&b, `<a href="%s" class="tg-svg-link">`, html.EscapeString(href))
 				fmt.Fprintf(&b, `<title>Контракт: %s</title>`, html.EscapeString(slug))
 				fmt.Fprintf(&b, `<rect class="tg-svg-contract-pill" x="%d" y="%d" width="%d" height="22" rx="6"/>`, exX, exY, pw)
@@ -662,7 +662,7 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 		if e.Drifted {
 			pillClass = "tg-svg-edge-pill is-drift tg-svg-edge-drift"
 		}
-		href := "/s/" + url.PathEscape(strings.TrimSpace(e.ContractSlug))
+		href := "/specs/" + url.PathEscape(strings.TrimSpace(e.ContractSlug))
 		fmt.Fprintf(&b, `<a href="%s" class="tg-svg-edge-link">`, html.EscapeString(href))
 		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(edgeTitle))
 		fmt.Fprintf(&b, `<rect class="%s" x="%d" y="%d" width="%d" height="22" rx="6"/>`, pillClass, midX-pw/2, midY-11, pw)
