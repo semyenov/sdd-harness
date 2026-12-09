@@ -1,5 +1,7 @@
 # CTX
 
+> **Установка и документация:** https://semyenov.github.io/sdd-harness/ · **Релизы:** https://github.com/semyenov/sdd-harness/releases
+
 Платформа общего командного контекста (**CTX Hub**) и локальный/удаленный контур (**CTX Daemon** / **CTX Hook**) для Spec-Driven Development (SDD) с исполняемой C4-архитектурой, написанная на чистом Go (`go 1.26+`).
 
 Проект поставляется в виде **двух бинарников**:
