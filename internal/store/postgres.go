@@ -353,7 +353,7 @@ func (s *PGStore) RevokeMaterial(ctx context.Context, id string) error {
 		tKey := fmt.Sprintf("revoke:%s:%d", id, o.gen)
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO publication_intents (id, transition_key, viking_uri, material_id, material_version_id, blob_sha256, generation, status, attempts, last_error, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending_delete', 0, '', NOW(), NOW())
+			VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, 'pending_delete', 0, '', NOW(), NOW())
 			ON CONFLICT (transition_key) DO NOTHING
 		`, intentID, tKey, o.uri, id, currentVerID, blobSHA, o.gen); err != nil {
 			return err

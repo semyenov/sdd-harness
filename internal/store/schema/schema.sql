@@ -60,6 +60,11 @@ CREATE TABLE material_versions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE materials
+    ADD CONSTRAINT fk_materials_current_version
+        FOREIGN KEY (current_version_id) REFERENCES material_versions(id)
+        ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED;
+
 CREATE TABLE specs (
     id TEXT PRIMARY KEY,
     repo_name TEXT NOT NULL DEFAULT '',
@@ -221,7 +226,7 @@ CREATE TABLE action_pages (
     created_by_kind TEXT NOT NULL DEFAULT 'human' CHECK (created_by_kind IN ('human', 'agent', 'system')),
     created_by_agent TEXT NOT NULL DEFAULT '',
     created_by_session TEXT NOT NULL DEFAULT '',
-    recipient_actor_id TEXT NOT NULL DEFAULT '',
+    recipient_actor_id TEXT NULL REFERENCES actors(id) ON DELETE SET NULL,
     audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
     requirement_ref TEXT NOT NULL DEFAULT '',
     version_ref TEXT NOT NULL DEFAULT '',
@@ -245,7 +250,7 @@ CREATE TABLE action_pages (
     annotations_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     responded_at TIMESTAMPTZ NULL,
-    closed_by TEXT NOT NULL DEFAULT '',
+    closed_by TEXT NULL REFERENCES actors(id) ON DELETE SET NULL,
     close_reason TEXT NOT NULL DEFAULT '',
     closed_at TIMESTAMPTZ NULL
 );
@@ -255,7 +260,7 @@ CREATE UNIQUE INDEX idx_action_pages_idempotency
     WHERE idempotency_key <> '';
 CREATE UNIQUE INDEX idx_action_pages_open_dedup
     ON action_pages (created_by, task_id, recipient_actor_id, version_ref, requirement_ref, mode)
-    WHERE status = 'open' AND kind <> 'signoff' AND task_id IS NOT NULL AND recipient_actor_id <> '';
+    WHERE status = 'open' AND kind <> 'signoff' AND task_id IS NOT NULL AND recipient_actor_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_action_pages_open_target_dedup
     ON action_pages (kind, target_id)
     WHERE status = 'open' AND target_id <> '';
@@ -266,7 +271,7 @@ CREATE INDEX idx_action_pages_status_created
     ON action_pages (status, created_at DESC);
 CREATE INDEX idx_action_pages_recipient_status
     ON action_pages (recipient_actor_id, status, created_at DESC)
-    WHERE recipient_actor_id <> '';
+    WHERE recipient_actor_id IS NOT NULL;
 CREATE INDEX idx_action_pages_gate_status
     ON action_pages (gate_level, status, created_at DESC);
 CREATE INDEX idx_action_pages_repo_name
@@ -281,7 +286,7 @@ CREATE TABLE task_messages (
     author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent', 'system')),
     author_agent TEXT NOT NULL DEFAULT '',
     author_session TEXT NOT NULL DEFAULT '',
-    recipient_actor_id TEXT NOT NULL DEFAULT '',
+    recipient_actor_id TEXT NULL REFERENCES actors(id) ON DELETE SET NULL,
     recipient_session_id TEXT NOT NULL DEFAULT '',
     recipient_worktree_key TEXT NOT NULL DEFAULT '',
     audience TEXT NOT NULL DEFAULT 'team' CHECK (audience IN ('team', 'restricted')),
@@ -305,7 +310,7 @@ CREATE INDEX idx_task_messages_task_created
     ON task_messages (task_id, created_at ASC, id ASC);
 CREATE INDEX idx_task_messages_recipient_created
     ON task_messages (recipient_actor_id, created_at DESC)
-    WHERE recipient_actor_id <> '';
+    WHERE recipient_actor_id IS NOT NULL;
 CREATE INDEX idx_task_messages_quota
     ON task_messages (author_actor_id, recipient_actor_id, created_at DESC)
     WHERE author_kind = 'agent';
@@ -353,8 +358,8 @@ CREATE TABLE publication_intents (
     transition_key TEXT NOT NULL UNIQUE,
     viking_uri TEXT NOT NULL REFERENCES uri_ownership(viking_uri) ON DELETE CASCADE,
     material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
-    material_version_id TEXT NOT NULL,
-    blob_sha256 TEXT NOT NULL,
+    material_version_id TEXT NULL REFERENCES material_versions(id) ON DELETE SET NULL,
+    blob_sha256 TEXT NULL REFERENCES blobs(sha256),
     generation BIGINT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'superseded', 'degraded', 'pending_delete', 'deleted')),
     attempts INT NOT NULL DEFAULT 0,
@@ -433,6 +438,21 @@ CREATE TABLE recovery_leases (
 
 CREATE INDEX idx_recovery_leases_active ON recovery_leases (released, expires_at);
 
+CREATE TABLE agent_sessions (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
+    agent_kind TEXT NOT NULL DEFAULT '',
+    repo_name TEXT NOT NULL DEFAULT '',
+    worktree_key TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'idle', 'ended')),
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX idx_agent_sessions_actor ON agent_sessions (actor_id, last_seen_at DESC);
+CREATE INDEX idx_agent_sessions_status ON agent_sessions (status, last_seen_at DESC);
+
 CREATE TABLE agent_leases (
     worktree_key TEXT PRIMARY KEY,
     task_id UUID NULL REFERENCES tasks(id) ON DELETE SET NULL,
@@ -440,7 +460,7 @@ CREATE TABLE agent_leases (
     branch TEXT NOT NULL DEFAULT '',
     actor_id TEXT NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
     agent_kind TEXT NOT NULL DEFAULT '',
-    session_id TEXT NOT NULL,
+    session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
     phase TEXT NOT NULL DEFAULT 'spec' CHECK (phase IN ('spec', 'implement', 'review')),
     state TEXT NOT NULL DEFAULT 'working' CHECK (state IN ('working', 'waiting_human', 'idle', 'released')),
     waiting_page_id UUID NULL REFERENCES action_pages(id) ON DELETE SET NULL,

@@ -55,6 +55,7 @@ type MemoryStore struct {
 	taskMessages          map[string]TaskMessage
 	taskMessageIdem       map[string]string
 	capabilityMaintainers map[string]CapabilityMaintainer
+	agentSessions         map[string]AgentSession
 	agentLeases           map[string]AgentLease
 	taskHandoffs          map[string]TaskHandoff
 	taskHandoffIdem       map[string]string

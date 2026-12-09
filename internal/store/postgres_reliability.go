@@ -95,7 +95,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 	if in.TransitionKey != "" {
 		var intent PublicationIntent
 		err := tx.QueryRow(ctx, `
-			SELECT id, transition_key, viking_uri, material_id, material_version_id, blob_sha256, generation, status, attempts, last_error, created_at, updated_at
+			SELECT id, transition_key, viking_uri, material_id, COALESCE(material_version_id, ''), COALESCE(blob_sha256, ''), generation, status, attempts, last_error, created_at, updated_at
 			FROM publication_intents
 			WHERE transition_key = $1
 		`, in.TransitionKey).Scan(
@@ -594,7 +594,7 @@ func (s *PGStore) ListPendingPublicationIntents(ctx context.Context, limit int) 
 		limit = 100
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, transition_key, viking_uri, material_id, material_version_id, blob_sha256, generation, status, attempts, last_error, created_at, updated_at
+		SELECT id, transition_key, viking_uri, material_id, COALESCE(material_version_id, ''), COALESCE(blob_sha256, ''), generation, status, attempts, last_error, created_at, updated_at
 		FROM publication_intents
 		WHERE status IN ('pending', 'degraded', 'pending_delete')
 		ORDER BY updated_at ASC
@@ -632,7 +632,7 @@ func (s *PGStore) MarkPublicationIntentResult(ctx context.Context, intentID stri
 		UPDATE publication_intents
 		SET status = $1, attempts = attempts + 1, last_error = $2, updated_at = NOW()
 		WHERE id = $3
-		RETURNING viking_uri, material_version_id, blob_sha256, generation
+		RETURNING viking_uri, COALESCE(material_version_id, ''), COALESCE(blob_sha256, ''), generation
 	`, string(status), sanitizedErr, intentID).Scan(&uri, &verID, &sha, &gen); err != nil {
 		return missing(err)
 	}

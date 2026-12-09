@@ -16,7 +16,7 @@ import (
 const taskMessageSelectColumns = `
 	SELECT id::text, task_id::text, COALESCE(parent_id::text, ''), idempotency_key,
 	       author_actor_id, author_kind, author_agent, author_session,
-	       recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind,
+	       COALESCE(recipient_actor_id, ''), recipient_session_id, recipient_worktree_key, audience, kind,
 	       requirement_ref, version_ref, capability, COALESCE(action_page_id::text, ''),
 	       hop_count, COALESCE(delegation_root_id::text, ''),
 	       decision_id, body_markdown, content_sha256, created_at
@@ -65,7 +65,7 @@ func insertTaskMessageTx(ctx context.Context, tx pgx.Tx, msg TaskMessage) error 
 			requirement_ref, version_ref, capability, action_page_id,
 			hop_count, delegation_root_id,
 			decision_id, body_markdown, content_sha256, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''),$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
 		msg.ID, msg.TaskID, parentID, msg.IdempotencyKey,
 		msg.AuthorActorID, msg.AuthorKind, msg.AuthorAgent, msg.AuthorSession,
 		msg.RecipientActorID, msg.RecipientSessionID, msg.RecipientWorktreeKey, msg.Audience, msg.Kind,
@@ -180,12 +180,12 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 			rows, qErr := tx.Query(ctx, `
 				WITH RECURSIVE anc AS (
 					SELECT id, parent_id, kind, hop_count, COALESCE(delegation_root_id::text, '') AS root_id,
-					       author_actor_id, recipient_actor_id, author_session, recipient_session_id, 1 AS depth
+					       author_actor_id, COALESCE(recipient_actor_id, '') AS recipient_actor_id, author_session, recipient_session_id, 1 AS depth
 					FROM task_messages
 					WHERE id = $1
 					UNION ALL
 					SELECT m.id, m.parent_id, m.kind, m.hop_count, COALESCE(m.delegation_root_id::text, '') AS root_id,
-					       m.author_actor_id, m.recipient_actor_id, m.author_session, m.recipient_session_id, anc.depth + 1
+					       m.author_actor_id, COALESCE(m.recipient_actor_id, '') AS recipient_actor_id, m.author_session, m.recipient_session_id, anc.depth + 1
 					FROM task_messages m
 					JOIN anc ON m.id = anc.parent_id
 					WHERE anc.depth < 64
@@ -307,7 +307,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 				WHERE author_kind = 'agent'
 				  AND kind = 'consult'
 				  AND author_actor_id = $1
-				  AND recipient_actor_id = $2
+				  AND recipient_actor_id IS NOT DISTINCT FROM NULLIF($2, '')
 				  AND created_at >= $3`,
 				msg.AuthorActorID, msg.RecipientActorID, cutoff,
 			).Scan(&consultCount); err != nil {
@@ -325,7 +325,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 				WHERE author_kind = 'agent'
 				  AND kind <> 'status_note'
 				  AND author_actor_id = $1
-				  AND recipient_actor_id = $2
+				  AND recipient_actor_id IS NOT DISTINCT FROM NULLIF($2, '')
 				  AND created_at >= $3`,
 				msg.AuthorActorID, msg.RecipientActorID, cutoff,
 			).Scan(&recentCount); err != nil {

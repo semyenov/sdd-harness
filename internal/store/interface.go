@@ -347,6 +347,7 @@ type Repository interface {
 	TaskMailStore
 	ActionPageStore
 	LeaseHandoffStore
+	AgentSessionRepository
 	ReliabilityStore
 	EventStreamStore
 	RepositoryRegistryStore
@@ -360,6 +361,7 @@ var (
 	_ TaskMailStore           = (*PGStore)(nil)
 	_ ActionPageStore         = (*PGStore)(nil)
 	_ LeaseHandoffStore       = (*PGStore)(nil)
+	_ AgentSessionRepository  = (*PGStore)(nil)
 	_ ReliabilityStore        = (*PGStore)(nil)
 	_ EventStreamStore        = (*PGStore)(nil)
 	_ RepositoryRegistryStore = (*PGStore)(nil)
@@ -371,6 +373,7 @@ var (
 	_ TaskMailStore           = (*MemoryStore)(nil)
 	_ ActionPageStore         = (*MemoryStore)(nil)
 	_ LeaseHandoffStore       = (*MemoryStore)(nil)
+	_ AgentSessionRepository  = (*MemoryStore)(nil)
 	_ ReliabilityStore        = (*MemoryStore)(nil)
 	_ EventStreamStore        = (*MemoryStore)(nil)
 	_ RepositoryRegistryStore = (*MemoryStore)(nil)

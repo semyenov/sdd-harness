@@ -1,0 +1,7 @@
+# Tasks: first-class-agent-sessions-and-fks
+
+- [x] **1.1 Добавить миграцию `internal/store/migrations/20261209040000_agent_sessions_and_fks.sql`** -- создать `agent_sessions`, бэкфиллить существующие `agent_leases`, добавить FK `agent_leases.session_id`, перевести `action_pages.{recipient_actor_id,closed_by}` и `task_messages.recipient_actor_id` на nullable FK `actors(id)` с обновлением частичных индексов, добавить FK `materials.current_version_id` (`DEFERRABLE`), `publication_intents.{material_version_id,blob_sha256}` и обратимый `-- +goose Down`.
+- [x] **1.2 Синхронизировать `internal/store/schema/schema.sql`** -- отразить `agent_sessions`, все новые FK и обновленные предикаты частичных индексов (`IS NOT NULL`).
+- [x] **1.3 Реализовать `AgentSessionRepository` в `internal/store/`** -- создать `agent_sessions.go`, `agent_sessions_memory.go`, `agent_sessions_postgres.go`, подключить интерфейс к `store.Store` в `internal/store/interface.go`.
+- [x] **1.4 Связать `agent_leases` с `agent_sessions` и обновить nullable actor FK в `action_pages_postgres.go` и `task_mail_postgres.go`** -- автоматический upsert/touch `agent_sessions` в `agent_leases_memory.go` / `agent_leases_postgres.go`, `NULLIF(..., '')` и `COALESCE(..., '')` для `recipient_actor_id` и `closed_by`.
+- [x] **1.5 Добавить автоматизированные unit- и PG-тесты в `internal/store/agent_sessions_test.go` и `internal/store/schema_sync_test.go`** -- покрыть все сценарии спецификации и выполнить `go vet ./...` и `go test -race ./internal/store/... ./internal/api/... ./internal/harness/...`.

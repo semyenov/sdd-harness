@@ -113,7 +113,7 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 			recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id,
 			title, subtitle, body_markdown,
 			mode, options_json, sources_json, allow_comment, content_sha256, status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13,''),$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
 		page.ID, page.IdempotencyKey, page.Kind, page.GateLevel, page.TargetID, page.TargetSHA256, page.TargetRevision, taskID, page.CreatedBy,
 		page.CreatedByKind, page.CreatedByAgent, page.CreatedBySession,
 		page.RecipientActorID, page.Audience, page.RequirementRef, page.VersionRef, page.Capability, parentMessageID,
@@ -425,20 +425,23 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 	now := time.Now().UTC()
 	row := s.pool.QueryRow(ctx, `
 		UPDATE action_pages
-		SET status = $2, closed_by = $3, close_reason = $4, closed_at = $5
+		SET status = $2, closed_by = NULLIF(NULLIF($3,''), 'system'), close_reason = $4, closed_at = $5
 		WHERE id = $1 AND status = 'open'
 		RETURNING id::text, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
 		          created_by_kind, created_by_agent, created_by_session,
-		          recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
+		          COALESCE(recipient_actor_id, ''), audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 		          title, subtitle, body_markdown, mode, options_json, sources_json,
-		          allow_comment, content_sha256, status, response_json, annotations_json, closed_by, close_reason, created_at, responded_at, closed_at`,
+		          allow_comment, content_sha256, status, response_json, annotations_json, COALESCE(closed_by, ''), close_reason, created_at, responded_at, closed_at`,
 		parsed.String(), ActionPageStatusClosed, actorID, reason, now,
 	)
 	updated, err := scanActionPage(row)
 	if err == nil {
 		return updated, true, nil
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if isForeignKeyViolation(err) {
+		return ActionPage{}, false, ErrNotFound
+	}
+	if !errors.Is(err, ErrNotFound) && !errors.Is(err, pgx.ErrNoRows) {
 		return ActionPage{}, false, err
 	}
 	page, err := s.GetActionPage(ctx, parsed.String())
@@ -454,9 +457,9 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 const actionPageSelectColumns = `
 	SELECT id::text, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
 	       created_by_kind, created_by_agent, created_by_session,
-	       recipient_actor_id, audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
+	       COALESCE(recipient_actor_id, ''), audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 	       title, subtitle, body_markdown, mode, options_json, sources_json,
-	       allow_comment, content_sha256, status, response_json, annotations_json, closed_by, close_reason, created_at, responded_at, closed_at
+	       allow_comment, content_sha256, status, response_json, annotations_json, COALESCE(closed_by, ''), close_reason, created_at, responded_at, closed_at
 	FROM action_pages`
 
 type actionPageScanner interface {

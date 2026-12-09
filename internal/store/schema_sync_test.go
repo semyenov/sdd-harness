@@ -98,6 +98,10 @@ func TestSchemaSQLMatchesMigrationsCatalog(t *testing.T) {
 		"'pending_delete'",
 		"CONSTRAINT specs_repo_slug_key UNIQUE (repo_name, slug)",
 		"GENERATED ALWAYS AS",
+		"CREATE TABLE agent_sessions",
+		"fk_materials_current_version",
+		"REFERENCES agent_sessions(id)",
+		"recipient_actor_id IS NOT NULL",
 	}
 	for _, snip := range requiredSnippets {
 		if !strings.Contains(schemaText, snip) {

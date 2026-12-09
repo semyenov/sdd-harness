@@ -82,6 +82,20 @@ func (m *MemoryStore) AcquireOrHeartbeatAgentLease(_ context.Context, lease Agen
 	lease.HeartbeatAt = now
 	lease.ExpiresAt = now.Add(ttl)
 	lease.UpdatedAt = now
+	sessStatus := AgentSessionStatusActive
+	if lease.State == AgentLeaseStateIdle || lease.State == AgentLeaseStateReleased {
+		sessStatus = AgentSessionStatusIdle
+	}
+	if _, err := m.upsertAgentSessionLocked(AgentSession{
+		ID:          lease.SessionID,
+		ActorID:     lease.ActorID,
+		AgentKind:   lease.AgentKind,
+		RepoName:    lease.RepoName,
+		WorktreeKey: lease.WorktreeKey,
+		Status:      sessStatus,
+	}, now); err != nil {
+		return AgentLease{}, err
+	}
 	m.agentLeases[lease.WorktreeKey] = lease
 	return lease, nil
 }
@@ -120,6 +134,22 @@ func (m *MemoryStore) ReleaseAgentLease(_ context.Context, worktreeKey string, c
 	}
 	existing.UpdatedAt = now
 	m.agentLeases[key] = existing
+	if m.agentSessions != nil {
+		hasOtherActive := false
+		for otherKey, other := range m.agentLeases {
+			if otherKey != key && other.SessionID == existing.SessionID && other.IsActive(now) {
+				hasOtherActive = true
+				break
+			}
+		}
+		if !hasOtherActive {
+			if sess, ok := m.agentSessions[existing.SessionID]; ok && sess.Status != AgentSessionStatusEnded {
+				sess.Status = AgentSessionStatusIdle
+				sess.LastSeenAt = now
+				m.agentSessions[existing.SessionID] = sess
+			}
+		}
+	}
 	return existing, nil
 }
 
