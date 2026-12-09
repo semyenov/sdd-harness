@@ -61,9 +61,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		ctx := req.Context()
 		res, err := authenticateHTTPRequest(ctx, deps.Repo, req)
 		if err != nil || res == nil || res.Actor == nil {
-			renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-				return loginPageTmpl.Execute(buf, nil)
-			})
+			renderLoginPage(w, ctx)
 			return
 		}
 		stackFilter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("stack")))

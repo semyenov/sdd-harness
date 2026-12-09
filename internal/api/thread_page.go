@@ -28,9 +28,7 @@ func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Depe
 
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return loginPageTmpl.Execute(buf, nil)
-		})
+		renderLoginPage(w, req.Context())
 		return
 	}
 
