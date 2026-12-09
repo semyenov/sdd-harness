@@ -21,9 +21,10 @@ import (
 
 // Config задает параметры подключения к локальному Chromium DevTools Protocol А-Чата.
 type Config struct {
-	Port     int
-	BaseURL  string
-	MarkRead bool
+	Port      int
+	BaseURL   string
+	URLFilter string // Подстрока URL вкладки в браузере (по умолчанию achat24.ru).
+	MarkRead  bool
 }
 
 func ConfigFromEnv() Config {
@@ -33,7 +34,11 @@ func ConfigFromEnv() Config {
 			port = n
 		}
 	}
-	return Config{Port: port}
+	filter := strings.TrimSpace(os.Getenv("ACHAT_URL_FILTER"))
+	if filter == "" {
+		filter = "achat24.ru"
+	}
+	return Config{Port: port, URLFilter: filter}
 }
 
 type Client struct {
@@ -43,6 +48,9 @@ type Client struct {
 func NewClient(cfg Config) *Client {
 	if cfg.Port <= 0 {
 		cfg.Port = 9333
+	}
+	if strings.TrimSpace(cfg.URLFilter) == "" {
+		cfg.URLFilter = "achat24.ru"
 	}
 	return &Client{cfg: cfg}
 }
@@ -212,15 +220,27 @@ func (c *Client) discoverPageWS(ctx context.Context) (string, error) {
 	}
 	var targets []struct {
 		Type                 string `json:"type"`
+		URL                  string `json:"url"`
 		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&targets); err != nil {
 		return "", fmt.Errorf("decode CDP targets: %w", err)
 	}
+	filter := strings.ToLower(strings.TrimSpace(c.cfg.URLFilter))
+	fallback := ""
 	for _, t := range targets {
-		if t.Type == "page" && strings.TrimSpace(t.WebSocketDebuggerURL) != "" {
+		if t.Type != "page" || strings.TrimSpace(t.WebSocketDebuggerURL) == "" {
+			continue
+		}
+		if filter != "" && strings.Contains(strings.ToLower(t.URL), filter) {
 			return t.WebSocketDebuggerURL, nil
 		}
+		if fallback == "" {
+			fallback = t.WebSocketDebuggerURL
+		}
+	}
+	if fallback != "" {
+		return fallback, nil
 	}
 	return "", errors.New("страница А-Чата не найдена в CDP /json/list")
 }

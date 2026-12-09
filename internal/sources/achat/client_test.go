@@ -164,3 +164,22 @@ func writeServerWSFrame(w io.Writer, payload []byte) error {
 	_, err := w.Write(payload)
 	return err
 }
+
+func TestAChatDiscoverPrefersAchat24Tab(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]string{
+			{"type": "page", "url": "https://example.com/", "webSocketDebuggerUrl": "ws://127.0.0.1:9333/devtools/page/other"},
+			{"type": "page", "url": "https://achat24.ru/#/chats/1", "webSocketDebuggerUrl": "ws://127.0.0.1:9333/devtools/page/achat"},
+		})
+	}))
+	defer ts.Close()
+
+	client := NewClient(Config{BaseURL: ts.URL})
+	ws, err := client.discoverPageWS(context.Background())
+	if err != nil {
+		t.Fatalf("discoverPageWS: %v", err)
+	}
+	if ws != "ws://127.0.0.1:9333/devtools/page/achat" {
+		t.Fatalf("expected achat24.ru tab ws, got %q", ws)
+	}
+}
