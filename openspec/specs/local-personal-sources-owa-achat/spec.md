@@ -41,3 +41,11 @@
 #### Scenario: Выбор вкладки achat24.ru среди нескольких вкладок браузера
 - WHEN CDP `/json/list` возвращает несколько вкладок `type == "page"`, где первой идет посторонняя страница, а второй — `https://achat24.ru/#/`
 - THEN клиент выбирает `webSocketDebuggerUrl` вкладки `https://achat24.ru/#/`
+
+### Requirement: Корректный формат FieldURI и заголовка X-Requested-With для OWA JSON API
+Клиент `internal/sources/owa` MUST передавать `FieldURI` в формате коротких имен Exchange OWA JSON (`Subject`, `DateTimeReceived`, `From`, `Body`, `Attachments` без префиксов `item:`/`message:`) и заголовок `X-Requested-With: XMLHttpRequest`.
+
+#### Scenario: Запрос FindItem передает корректный FieldURI и X-Requested-With
+- WHEN вызывается `owa.Client.Recent`
+- THEN JSON-тело запроса содержит `"FieldURI":"Subject"` и не содержит `"item:Subject"`
+- AND запрос включает заголовок `X-Requested-With: XMLHttpRequest`

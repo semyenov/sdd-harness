@@ -233,6 +233,10 @@ func (c *Client) ensureSession(ctx context.Context) (string, error) {
 }
 
 func (c *Client) callService(ctx context.Context, action string, body map[string]any) (json.RawMessage, error) {
+	return c.callServiceRetry(ctx, action, body, true)
+}
+
+func (c *Client) callServiceRetry(ctx context.Context, action string, body map[string]any, retry bool) (json.RawMessage, error) {
 	canary, err := c.ensureSession(ctx)
 	if err != nil {
 		return nil, err
@@ -259,13 +263,20 @@ func (c *Client) callService(ctx context.Context, action string, body map[string
 	headers := []string{
 		"Action: " + action,
 		"X-OWA-CANARY: " + canary,
-		"Content-Type: application/json; charset=utf-8",
+		"Content-Type: application/json; charset=UTF-8",
+		"X-Requested-With: XMLHttpRequest",
 	}
 	code, text, err := c.curlRequest(ctx, "/owa/service.svc?action="+action, string(payload), headers, true)
 	if err != nil {
 		return nil, err
 	}
 	if code != 200 {
+		if retry && (code == 302 || code == 401 || code == 440 || code == 449) {
+			if c.cfg.CookiesPath != "" {
+				_ = os.Remove(c.cfg.CookiesPath)
+			}
+			return c.callServiceRetry(ctx, action, body, false)
+		}
 		return nil, fmt.Errorf("owa service %s HTTP %d", action, code)
 	}
 	var resp struct {
@@ -285,14 +296,9 @@ func (c *Client) callService(ctx context.Context, action string, body map[string
 }
 
 func propURI(name string) map[string]any {
-	prefix := "item:"
-	switch name {
-	case "From", "ToRecipients", "CcRecipients", "IsRead":
-		prefix = "message:"
-	}
 	return map[string]any{
 		"__type":   "PropertyUri:#Exchange",
-		"FieldURI": prefix + name,
+		"FieldURI": name,
 	}
 }
 
