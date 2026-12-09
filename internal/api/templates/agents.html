@@ -55,32 +55,31 @@
             </div>
 
             <div class="tg-agent-card-body">
-              {{if or .TaskPath .TicketKey .TaskTitle}}
-              <div class="tg-agent-task">
-                {{if .TaskPath}}<a href="{{.TaskPath}}">{{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span> {{end}}{{if .TaskTitle}}{{.TaskTitle}}{{else}}Задача{{end}}</a>{{else}}{{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span> {{end}}{{.TaskTitle}}{{end}}
-              </div>
-              {{end}}
-
-              {{if .TaskProgress}}
-              <div class="tg-agent-progress">
-                <span class="tg-pill tg-pill-accent">{{.TaskProgress}}</span>
-                {{if .HasTaskProgressBar}}
-                <progress class="tg-agent-progress-bar" value="{{.TaskProgressDone}}" max="{{.TaskProgressTotal}}" aria-label="Прогресс задач: {{.TaskProgress}}"></progress>
+              <div class="tg-agent-row-main">
+                {{if or .TaskPath .TicketKey .TaskTitle}}
+                <div class="tg-agent-task">
+                  {{if .TaskPath}}<a href="{{.TaskPath}}">{{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span> {{end}}{{if .TaskTitle}}{{.TaskTitle}}{{else}}Задача{{end}}</a>{{else}}{{if .TicketKey}}<span class="tg-pill tg-pill-accent">{{.TicketKey}}</span> {{end}}{{.TaskTitle}}{{end}}
+                </div>
                 {{end}}
-              </div>
-              {{end}}
-
-              <div class="tg-agent-worktree">
-                <code>{{.Branch}}</code>
-                {{if ne .WorktreeKey .Branch}}<span class="tg-muted">(<code>{{.WorktreeKey}}</code>)</span>{{end}}
-                {{if .CopyWorktreeText}}
-                <button type="button" class="tg-btn secondary tg-btn-xs" data-copy-text="{{.CopyWorktreeText}}">Копировать</button>
+                {{if .TaskProgress}}
+                <div class="tg-agent-progress">
+                  <span class="tg-pill tg-pill-accent">{{.TaskProgress}}</span>
+                  {{if .HasTaskProgressBar}}
+                  <progress class="tg-agent-progress-bar" value="{{.TaskProgressDone}}" max="{{.TaskProgressTotal}}" aria-label="Прогресс задач: {{.TaskProgress}}"></progress>
+                  {{end}}
+                </div>
                 {{end}}
               </div>
 
-              {{if .ActivitySummary}}
-              <div class="tg-agent-activity"><code>{{.ActivitySummary}}</code></div>
-              {{end}}
+              <div class="tg-agent-row-meta">
+                <div class="tg-agent-worktree">
+                  <code title="{{.WorktreeKey}}">{{if .WorktreeKey}}{{.WorktreeKey}}{{else}}{{.Branch}}{{end}}</code>
+                  {{if .CopyWorktreeText}}
+                  <button type="button" class="tg-btn secondary tg-btn-xs" data-copy-text="{{.CopyWorktreeText}}" title="Копировать worktree_key">Копировать</button>
+                  {{end}}
+                  {{if .ActivitySummary}}<span class="tg-sep">·</span><code class="tg-agent-activity-inline">{{.ActivitySummary}}</code>{{end}}
+                </div>
+              </div>
 
               {{if .StatusNote}}
               <div class="tg-agent-note">{{.StatusNote}}</div>

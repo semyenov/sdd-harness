@@ -4315,3 +4315,42 @@ a.tg-btn.danger:focus-visible,
   fill: var(--ok-dot);
 }
 
+/* Visual audit polish: unified page header rhythm, compact /agents cards, muted secondary links, wider subtitle */
+.tg-page-head .tg-kicker {
+  display: none;
+}
+
+.tg-subtitle {
+  max-width: 78ch;
+}
+
+.tg-muted-link {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.tg-muted-link:hover {
+  color: var(--text-strong);
+}
+
+.tg-agent-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tg-agent-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tg-agent-activity-inline {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+

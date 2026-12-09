@@ -61,6 +61,14 @@
         <div class="tg-banner neutral">
           <div><strong>{{.EmptyTitle}}</strong></div>
           {{if .EmptyBody}}<div class="tg-mt-4">{{.EmptyBody}}</div>{{end}}
+          {{if or .Shell.ProposalsCount .Shell.AgentsCount}}
+          <div class="tg-mt-8 tg-muted-meta">
+            Сейчас в системе:
+            {{if .Shell.ProposalsCount}}<a href="/proposals?status=pending">Ожидающих предложений: {{.Shell.ProposalsCount}}</a>{{end}}
+            {{if and .Shell.ProposalsCount .Shell.AgentsCount}} · {{end}}
+            {{if .Shell.AgentsCount}}<a href="/agents">Активных агентов: {{.Shell.AgentsCount}}</a>{{end}}
+          </div>
+          {{end}}
           {{if .EmptyActionLabel}}<div class="tg-mt-10"><a href="{{.EmptyActionURL}}">{{.EmptyActionLabel}}</a></div>{{end}}
         </div>
         {{else if .TwoZoneMode}}
