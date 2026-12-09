@@ -18,11 +18,11 @@
     <div id="events-region">
       <div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
         <nav id="events-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
-          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.AllURL}}">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.AllCount}}</span></a>
-          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "mail"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.MailURL}}">Почта и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.MailCount}}</span></a>
-          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "tasks"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.TasksURL}}">Задачи <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.TasksCount}}</span></a>
-          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "specs"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.SpecsURL}}">Спецификации и предложения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.SpecsCount}}</span></a>
-          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "system"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.SystemURL}}">Система <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.SystemCount}}</span></a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.AllURL}}" data-tooltip="Все события журнала">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.AllCount}}</span></a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "mail"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.MailURL}}" data-tooltip="Запросы, ответы и согласования">Почта и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.MailCount}}</span></a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "tasks"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.TasksURL}}" data-tooltip="Изменения задач и тредов">Задачи <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.TasksCount}}</span></a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "specs"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.SpecsURL}}" data-tooltip="Публикация спецификаций и предложений">Спецификации и предложения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.SpecsCount}}</span></a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Category "system"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.SystemURL}}" data-tooltip="Системные события и аудит">Система <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.SystemCount}}</span></a>
         </nav>
 
         <form class="tg-search-bar flex items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
@@ -44,51 +44,40 @@
         </div>
 
         {{if not .Items}}
-        <div class="rounded-xl border border-dashed border-border-strong bg-card/70 px-6 py-10 text-center flex flex-col items-center justify-center gap-2">
-          <div class="w-10 h-10 rounded-full bg-surface border border-border flex items-center justify-center text-muted mb-1" aria-hidden="true">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg>
+        <div class="py-16 px-6 text-center max-w-md mx-auto flex flex-col items-center justify-center gap-2">
+          <div class="w-10 h-10 rounded-xl bg-surface border border-border flex items-center justify-center text-muted mb-1" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg>
           </div>
-          <h3 class="text-[15px] font-semibold text-text-strong m-0">{{.EmptyTitle}}</h3>
-          {{if .EmptyBody}}<p class="text-[13px] text-muted m-0 max-w-md">{{.EmptyBody}}</p>{{end}}
+          <h3 class="text-[14.5px] font-semibold text-text-strong m-0">{{.EmptyTitle}}</h3>
+          {{if .EmptyBody}}<p class="text-[12.5px] text-muted m-0">{{.EmptyBody}}</p>{{end}}
           {{if or .HasOlder .HasQuery}}
           <div class="flex items-center justify-center gap-2 mt-2">
-            {{if .HasOlder}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
-            {{if .HasQuery}}<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}
+            {{if .HasOlder}}<a class="inline-flex items-center justify-center h-8 px-3 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
+            {{if .HasQuery}}<a class="inline-flex items-center justify-center h-8 px-3 rounded-md border border-border bg-surface text-[12.5px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}
           </div>
           {{end}}
         </div>
         {{else}}
-        <ul class="list-none m-0 p-0 flex flex-col gap-3">
+        <ul class="list-none m-0 p-0 rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
           {{range .Items}}
-          <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col">
-            <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
-              <div class="flex flex-wrap items-center gap-2 min-w-0">
-                <span class="w-2 h-2 rounded-full shrink-0 {{if eq .DotClass "tg-dot-ok"}}bg-ok-dot{{else if eq .DotClass "tg-dot-warn"}}bg-warn-dot{{else if eq .DotClass "tg-dot-danger"}}bg-danger{{else if eq .DotClass "tg-dot-muted"}}bg-muted{{else}}bg-accent{{end}}" aria-hidden="true"></span>
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border">{{.KindLabel}}</span>
-                <code>{{.Kind}}</code>
-              </div>
-              <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-                <span class="font-mono text-[11.5px]">#{{.Seq}}</span>
-                <time data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
-              </div>
-            </div>
-            <div class="px-4 py-3 flex flex-col gap-1.5">
+          <li class="group px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-surface/45 transition-colors">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <span class="w-2 h-2 rounded-full shrink-0 {{if eq .DotClass "tg-dot-ok"}}bg-ok-dot{{else if eq .DotClass "tg-dot-warn"}}bg-warn-dot{{else if eq .DotClass "tg-dot-danger"}}bg-danger{{else if eq .DotClass "tg-dot-muted"}}bg-muted{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface text-text-strong border border-border shrink-0 whitespace-nowrap" data-tooltip="{{.Kind}}">{{.KindLabel}}</span>
+              <span class="sr-only">{{.Kind}}</span>
               {{if .TargetPath}}
-              <a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors line-clamp-2 max-w-3xl leading-relaxed" href="{{.TargetPath}}">{{.Summary}}</a>
+              <a class="text-[13px] font-medium text-text-strong group-hover:text-accent no-underline truncate transition-colors" href="{{.TargetPath}}" data-tooltip="{{.Summary}}">{{.Summary}}</a>
               {{else}}
-              <div class="text-[14.5px] font-semibold text-text-strong line-clamp-2 max-w-3xl leading-relaxed">{{.Summary}}</div>
+              <span class="text-[13px] font-medium text-text-strong truncate" data-tooltip="{{.Summary}}">{{.Summary}}</span>
               {{end}}
             </div>
-            <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
-              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                {{if .SpecID}}<span>spec: <a class="text-link hover:underline font-medium no-underline" href="/s/{{.SpecID}}">{{.SpecID}}</a></span>{{end}}
-                {{if .Revision}}<span>rev {{.Revision}}</span>{{end}}
-                {{if .EntityID}}<button type="button" class="tg-copyable" data-copy-text="{{.EntityID}}" data-tooltip="Скопировать ID">{{.EntityID}}</button>{{end}}
-              </div>
+            <div class="flex items-center gap-2.5 shrink-0 text-[12px] text-muted whitespace-nowrap">
+              {{if .SpecID}}<a class="hidden md:inline text-link hover:underline font-mono text-[11.5px] no-underline" href="/s/{{.SpecID}}" data-tooltip="Открыть спецификацию">{{.SpecID}}{{if .Revision}} r{{.Revision}}{{end}}</a>{{end}}
+              {{if .EntityID}}<button type="button" class="tg-copyable max-w-[110px] truncate text-[11.5px]" data-copy-text="{{.EntityID}}" data-tooltip="Скопировать ID">{{.EntityID}}</button>{{end}}
+              <span class="font-mono text-[11.5px] text-muted/80" data-tooltip="Порядковый номер события">#{{.Seq}}</span>
+              <time class="text-[11.5px] tabular-nums" data-utc="{{.CreatedAt}}" data-tooltip="{{.CreatedAt}}">{{.CreatedAt}}</time>
               {{if .TargetPath}}
-              <div class="shrink-0">
-                <a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.TargetPath}}"><span>{{.TargetLabel}}</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
-              </div>
+              <a class="inline-flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-accent hover:bg-surface no-underline transition-colors" href="{{.TargetPath}}" data-tooltip="{{.TargetLabel}}" aria-label="{{.TargetLabel}}">&rarr;</a>
               {{end}}
             </div>
           </li>

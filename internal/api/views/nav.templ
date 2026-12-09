@@ -66,6 +66,52 @@ func navSectionHref(active string) string {
 	}
 }
 
+func sidebarTooltip(key string) string {
+	switch key {
+	case "inbox":
+		return "Входящие запросы и согласования"
+	case "tasks":
+		return "Командные задачи и треды"
+	case "proposals":
+		return "Предложения и решения"
+	case "specs":
+		return "Спецификации OpenSpec"
+	case "agents":
+		return "Активные агенты и worktree"
+	case "architecture":
+		return "Карта архитектуры и дрейф"
+	case "events":
+		return "Лента событий и аудита"
+	case "team":
+		return "Участники и роли команды"
+	default:
+		return ""
+	}
+}
+
+func sidebarShortcut(key string) string {
+	switch key {
+	case "inbox":
+		return "g i"
+	case "tasks":
+		return "g t"
+	case "proposals":
+		return "g p"
+	case "specs":
+		return "g s"
+	case "agents":
+		return "g a"
+	case "architecture":
+		return "g r"
+	case "events":
+		return "g e"
+	case "team":
+		return "g m"
+	default:
+		return ""
+	}
+}
+
 func actorInitials(name string) string {
 	label := actorDisplayLabel(name)
 	parts := strings.Fields(label)
@@ -118,18 +164,18 @@ templ ContentHeader(active string, shell NavShell) {
 			</div>
 			<div class="flex items-center gap-2 shrink-0">
 				if shell.InboxCount > 0 && active != "inbox" {
-					<a href="/inbox" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent-soft border border-accent-border/60 text-accent text-[11.5px] font-medium no-underline hover:opacity-90 transition-opacity" data-tooltip="Открыть входящие" data-tooltip-pos="bottom">
+					<a href="/inbox" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent-soft border border-accent-border/60 text-accent text-[11.5px] font-medium no-underline hover:opacity-90 transition-opacity" data-tooltip="Открыть входящие" data-tooltip-kbd="g i" data-tooltip-pos="bottom">
 						@StatusDot("accent", false)
 						<span>Входящие: { strconv.Itoa(shell.InboxCount) }</span>
 					</a>
 				}
 				if shell.AgentsCount > 0 && active != "agents" {
-					<a href="/agents" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ok-bg border border-ok-border/60 text-ok-text text-[11.5px] font-medium no-underline hover:opacity-90 transition-opacity" data-tooltip="Активные агенты" data-tooltip-pos="bottom">
+					<a href="/agents" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ok-bg border border-ok-border/60 text-ok-text text-[11.5px] font-medium no-underline hover:opacity-90 transition-opacity" data-tooltip="Активные агенты" data-tooltip-kbd="g a" data-tooltip-pos="bottom">
 						@StatusDot("ok", true)
 						<span>Агенты: { strconv.Itoa(shell.AgentsCount) }</span>
 					</a>
 				}
-				<button type="button" data-open-cmdk class="tg-cmdk-trigger inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-card text-muted text-[12.5px] hover:border-border-strong hover:text-text-strong transition-all cursor-pointer" aria-label="Быстрый переход">
+				<button type="button" data-open-cmdk class="tg-cmdk-trigger inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-card text-muted text-[12.5px] hover:border-border-strong hover:text-text-strong transition-all cursor-pointer" aria-label="Быстрый переход" data-tooltip="Поиск и переход" data-tooltip-kbd="Ctrl+K" data-tooltip-pos="bottom">
 					@IconSearch("w-3.5 h-3.5 shrink-0")
 					<span class="hidden sm:inline">Поиск и переход</span>
 					<span class="tg-kbd font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-surface border border-border/80 text-muted">Ctrl+K</span>
@@ -137,7 +183,7 @@ templ ContentHeader(active string, shell NavShell) {
 				<button type="button" data-theme-cycle="true" class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong cursor-pointer transition-colors" aria-label="Сменить тему" data-tooltip="Сменить тему" data-tooltip-pos="bottom">
 					<svg class="w-3.5 h-3.5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>
 				</button>
-				<a href="" class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong no-underline transition-colors" aria-label="Обновить страницу" data-tooltip="Обновить" data-tooltip-pos="bottom">
+				<a href="" class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong no-underline transition-colors" aria-label="Обновить страницу" data-tooltip="Обновить страницу" data-tooltip-pos="bottom">
 					<svg class="w-3.5 h-3.5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
 				</a>
 			</div>
@@ -188,7 +234,7 @@ templ SidebarFooter(shell NavShell) {
 				</div>
 			</div>
 			if strings.TrimSpace(shell.CSRFToken) != "" {
-				<button type="button" class="p-1.5 rounded-md text-muted hover:text-danger hover:bg-danger-bg transition-colors cursor-pointer shrink-0" data-tooltip="Выйти" aria-label="Выйти" data-logout data-csrf-token={ strings.TrimSpace(shell.CSRFToken) }>
+				<button type="button" class="p-1.5 rounded-md text-muted hover:text-danger hover:bg-danger-bg transition-colors cursor-pointer shrink-0" data-tooltip="Выйти из аккаунта" aria-label="Выйти из аккаунта" data-logout data-csrf-token={ strings.TrimSpace(shell.CSRFToken) }>
 					@IconLogout("w-3.5 h-3.5")
 				</button>
 			}

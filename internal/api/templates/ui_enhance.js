@@ -1619,7 +1619,8 @@
     const targetLabel = recipientEl && recipientEl.value && recipientEl.selectedIndex >= 0
       ? recipientEl.options[recipientEl.selectedIndex].text
       : "участникам задачи";
-    if (kindEl.value === "question") {
+    const kindVal = kindEl.type === "checkbox" ? (kindEl.checked ? "question" : "reply") : kindEl.value;
+    if (kindVal === "question") {
       hintEl.textContent = "Сохранится в треде задачи и отправит уведомление " + targetLabel + " (включая агентскую сессию через CTX Hub).";
     } else {
       hintEl.textContent = "Сохранится в истории треда задачи без push-уведомления.";
@@ -1645,7 +1646,7 @@
     const draft = {
       body: bodyEl ? bodyEl.value : "",
       recipient: recipientEl ? recipientEl.value : "",
-      kind: kindEl ? kindEl.value : "question",
+      kind: kindEl ? (kindEl.type === "checkbox" ? (kindEl.checked ? "question" : "reply") : kindEl.value) : "question",
       parent_id: parentEl ? parentEl.value : "",
       parent_text: parentTextEl ? (parentTextEl.textContent || "") : ""
     };
@@ -1687,8 +1688,12 @@
             if (typeof draft.recipient === "string" && hasSelectOption(recipientEl, draft.recipient)) {
               recipientEl.value = draft.recipient;
             }
-            if (typeof draft.kind === "string" && hasSelectOption(kindEl, draft.kind)) {
-              kindEl.value = draft.kind;
+            if (typeof draft.kind === "string" && kindEl) {
+              if (kindEl.type === "checkbox") {
+                kindEl.checked = draft.kind !== "reply";
+              } else if (hasSelectOption(kindEl, draft.kind)) {
+                kindEl.value = draft.kind;
+              }
             }
             if (typeof draft.parent_id === "string" && draft.parent_id && parentEl) {
               parentEl.value = draft.parent_id;
@@ -2522,46 +2527,151 @@
   });
 
   function initTooltips() {
-    let tip = document.getElementById("tg-tooltip");
-    if (!tip) {
-      tip = document.createElement("div");
-      tip.id = "tg-tooltip";
-      tip.setAttribute("role", "tooltip");
-      document.body.appendChild(tip);
-    }
+    const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
     let activeTarget = null;
+    let showTimer = null;
+    let lastVisibleAt = 0;
+
+    function ensureTip() {
+      let tip = document.getElementById("tg-tooltip");
+      if (!tip) {
+        tip = document.createElement("div");
+        tip.id = "tg-tooltip";
+        tip.setAttribute("role", "tooltip");
+        const body = document.createElement("span");
+        body.id = "tg-tooltip-body";
+        const arrow = document.createElement("span");
+        arrow.id = "tg-tooltip-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        tip.appendChild(body);
+        tip.appendChild(arrow);
+        document.body.appendChild(tip);
+      }
+      return {
+        tip: tip,
+        body: tip.querySelector("#tg-tooltip-body"),
+        arrow: tip.querySelector("#tg-tooltip-arrow")
+      };
+    }
+
+    function cancelTimer() {
+      if (showTimer) {
+        window.clearTimeout(showTimer);
+        showTimer = null;
+      }
+    }
+
+    function findTarget(node) {
+      if (!node || !node.closest) return null;
+      const el = node.closest("[data-tooltip], [title]");
+      if (!el) return null;
+      if (el.hasAttribute("title")) {
+        const raw = (el.getAttribute("title") || "").trim();
+        if (!el.hasAttribute("data-tooltip") && raw) {
+          el.setAttribute("data-tooltip", raw);
+        }
+        el.removeAttribute("title");
+      }
+      return el.getAttribute("data-tooltip") ? el : null;
+    }
+
     function show(el) {
-      const text = el.getAttribute("data-tooltip");
+      cancelTimer();
+      const text = (el.getAttribute("data-tooltip") || "").trim();
       if (!text) return;
+      const { tip, body, arrow } = ensureTip();
       activeTarget = el;
-      tip.textContent = text;
-      tip.classList.add("is-visible");
-      const r = el.getBoundingClientRect();
+      body.textContent = "";
+
+      const textSpan = document.createElement("span");
+      textSpan.textContent = text;
+      body.appendChild(textSpan);
+
+      const kbdRaw = (el.getAttribute("data-tooltip-kbd") || "").trim();
+      if (kbdRaw) {
+        const kbds = document.createElement("span");
+        kbds.className = "tg-tooltip-kbds";
+        kbdRaw.split(/\s+/).forEach((part) => {
+          if (!part) return;
+          const kbd = document.createElement("kbd");
+          kbd.textContent = (isMac && part === "Ctrl+K") ? "\u2318K" : part;
+          kbds.appendChild(kbd);
+        });
+        if (kbds.childNodes.length > 0) {
+          body.appendChild(kbds);
+        }
+      }
+
       const pos = el.getAttribute("data-tooltip-pos");
-      const preferBottom = pos === "bottom" || r.top < 44;
-      const top = preferBottom ? r.bottom + 6 : r.top - tip.offsetHeight - 6;
-      const left = Math.max(12 + tip.offsetWidth / 2, Math.min(window.innerWidth - 12 - tip.offsetWidth / 2, r.left + r.width / 2));
+      const r = el.getBoundingClientRect();
+      tip.style.top = "-9999px";
+      tip.style.left = "-9999px";
+      tip.classList.add("is-visible");
+
+      const tipW = tip.offsetWidth;
+      const tipH = tip.offsetHeight;
+      const preferBottom = pos === "bottom" || (pos !== "top" && r.top < tipH + 14);
+      const placement = preferBottom ? "bottom" : "top";
+      tip.setAttribute("data-placement", placement);
+
+      const top = preferBottom ? r.bottom + 8 : r.top - tipH - 8;
+      const triggerCenterX = r.left + r.width / 2;
+      const clampedLeft = Math.max(12 + tipW / 2, Math.min(window.innerWidth - 12 - tipW / 2, triggerCenterX));
       tip.style.top = Math.round(top) + "px";
-      tip.style.left = Math.round(left) + "px";
+      tip.style.left = Math.round(clampedLeft) + "px";
+
+      if (arrow) {
+        const arrowOffset = Math.max(10, Math.min(tipW - 10, triggerCenterX - (clampedLeft - tipW / 2)));
+        arrow.style.left = Math.round(arrowOffset) + "px";
+      }
+      lastVisibleAt = Date.now();
     }
+
     function hide() {
+      cancelTimer();
+      if (activeTarget) {
+        lastVisibleAt = Date.now();
+      }
       activeTarget = null;
-      tip.classList.remove("is-visible");
+      const tip = document.getElementById("tg-tooltip");
+      if (tip) {
+        tip.classList.remove("is-visible");
+      }
     }
+
     document.addEventListener("mouseover", (ev) => {
-      const el = ev.target && ev.target.closest ? ev.target.closest("[data-tooltip]") : null;
-      if (el && el !== activeTarget) show(el);
+      const el = findTarget(ev.target);
+      if (!el) return;
+      if (el === activeTarget) return;
+      cancelTimer();
+      const instant = (Date.now() - lastVisibleAt) <= 250;
+      if (instant) {
+        show(el);
+      } else {
+        showTimer = window.setTimeout(() => {
+          showTimer = null;
+          show(el);
+        }, 120);
+      }
     });
     document.addEventListener("mouseout", (ev) => {
-      if (!activeTarget) return;
       const rel = ev.relatedTarget;
-      if (!rel || !activeTarget.contains(rel)) hide();
+      if (activeTarget) {
+        if (!rel || !activeTarget.contains(rel)) hide();
+      } else if (showTimer) {
+        const el = findTarget(ev.target);
+        if (!el || !rel || !el.contains(rel)) cancelTimer();
+      }
     });
     document.addEventListener("focusin", (ev) => {
-      const el = ev.target && ev.target.closest ? ev.target.closest("[data-tooltip]") : null;
+      const el = findTarget(ev.target);
       if (el) show(el);
     });
     document.addEventListener("focusout", hide);
+    document.addEventListener("pointerdown", hide);
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") hide();
+    });
     window.addEventListener("scroll", hide, true);
   }
 

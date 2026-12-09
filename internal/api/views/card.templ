@@ -51,6 +51,25 @@ templ StatePill(tone, extraClass, label string) {
 	<span class={ statePillClass(tone) + " " + extraClass }>{ label }</span>
 }
 
+func GateTooltip(gate string) string {
+	switch gate {
+	case "L0":
+		return "L0 — Автоматически, без подтверждения"
+	case "L1":
+		return "L1 — Уведомление команды, без блокировки"
+	case "L2":
+		return "L2 — Требуется утверждение ревьюера"
+	case "L3":
+		return "L3 — Критическое изменение, строгий гейт"
+	default:
+		return "Уровень гейта: " + gate
+	}
+}
+
+templ GateBadge(gate string) {
+	<span class="inline-flex items-center px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold bg-surface border border-border text-text-strong" data-tooltip={ GateTooltip(gate) }>{ gate }</span>
+}
+
 func statePillClass(tone string) string {
 	base := "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border leading-none "
 	switch tone {

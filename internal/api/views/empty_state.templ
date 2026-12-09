@@ -1,13 +1,13 @@
 package views
 
 templ EmptyState(iconKey, title, desc, cliCmd string) {
-	<div class="rounded-xl border border-dashed border-border-strong bg-card/70 px-6 py-10 text-center flex flex-col items-center justify-center gap-2">
-		<div class="w-10 h-10 rounded-full bg-surface border border-border flex items-center justify-center text-muted mb-1" aria-hidden="true">
+	<div class="py-16 px-6 text-center max-w-md mx-auto flex flex-col items-center justify-center gap-2">
+		<div class="w-10 h-10 rounded-xl bg-surface border border-border flex items-center justify-center text-muted mb-1" aria-hidden="true">
 			@IconNav(iconKey, "w-5 h-5")
 		</div>
 		<h3 class="text-[15px] font-semibold text-text-strong m-0">{ title }</h3>
 		if desc != "" {
-			<p class="text-[13px] text-muted m-0 max-w-md">{ desc }</p>
+			<p class="text-[13px] text-muted m-0">{ desc }</p>
 		}
 		if cliCmd != "" {
 			<div class="mt-1 px-3 py-1.5 rounded-lg bg-surface border border-border font-mono text-[12px] text-text-strong">

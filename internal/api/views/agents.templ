@@ -151,7 +151,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 							<li class={ agentRowClass(ag) }>
 								<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
 									<div class="flex flex-wrap items-center gap-2 min-w-0">
-										<span class={ agentCardDotClass(ag) } title={ ag.StateLabel } aria-hidden="true"></span>
+										<span class={ agentCardDotClass(ag) } data-tooltip={ ag.StateLabel } aria-hidden="true"></span>
 										if ag.TicketKey != "" {
 											<button type="button" class="tg-copyable" data-copy-text={ ag.TicketKey } data-tooltip="Скопировать ключ задачи">{ ag.TicketKey }</button>
 										}
@@ -164,7 +164,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 									</div>
 									<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
 										@StatePill(agentStateTone(ag), "", ag.StateLabel)
-										<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
+										<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt } data-tooltip={ "Последний сигнал: " + ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
 									</div>
 								</div>
 								<div class="px-4 py-3 flex flex-col gap-1.5">
@@ -226,7 +226,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 											<span class="inline-flex items-center gap-1.5">
 												<span class="font-mono">{ ag.TaskProgress }</span>
 												if ag.HasTaskProgressBar {
-													<div class="w-16 h-1.5 rounded-full bg-surface overflow-hidden border border-border/50" role="progressbar" aria-valuenow={ strconv.Itoa(ag.TaskProgressDone) } aria-valuemin="0" aria-valuemax={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }>
+													<div class="w-16 h-1.5 rounded-full bg-surface overflow-hidden border border-border/50" role="progressbar" aria-valuenow={ strconv.Itoa(ag.TaskProgressDone) } aria-valuemin="0" aria-valuemax={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress } data-tooltip={ "Выполнено " + strconv.Itoa(ag.TaskProgressDone) + " из " + strconv.Itoa(ag.TaskProgressTotal) + " задач" }>
 														<div class={ agentProgressBarClass(ag) }></div>
 													</div>
 												}
@@ -239,7 +239,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 												<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
 												<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
 												<input type="hidden" name="return_to" value={ data.ReturnTo }/>
-												<button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[12px] font-medium cursor-pointer transition-colors" type="submit">Освободить</button>
+												<button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[12px] font-medium cursor-pointer transition-colors" type="submit" data-tooltip="Освободить блокировку worktree">Освободить</button>
 											</form>
 										}
 										if ag.TaskPath != "" {

@@ -152,7 +152,7 @@
             <article class="rounded-xl border {{if and (not .IsAnswered) (not .IsClosed)}}border-warn-border bg-warn-bg/15{{else}}border-border bg-card{{end}} px-4 py-3.5 flex flex-col gap-2.5">
               <header class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}">{{.GateLabel}}</span>{{end}}
+                  {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}" data-tooltip="{{if .IsL3}}L3 — Критическое изменение, строгий гейт{{else if eq .GateLevel "L2"}}L2 — Требуется утверждение ревьюера{{else if eq .GateLevel "L1"}}L1 — Уведомление команды, без блокировки{{else}}L0 — Автоматически, без подтверждения{{end}}">{{.GateLabel}}</span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                   {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-warn-bg text-warn-text border-warn-border">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                   {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
@@ -347,17 +347,11 @@
                     {{end}}
                   </div>
                 </div>
-                <div class="relative inline-block" x-data="shadcnSelect" data-initial-value="question" data-initial-label="Вопрос / поручение (уведомить)" x-on:click.outside="close" x-on:keydown.escape.window="close">
-                  <input id="reply-kind" type="hidden" name="kind" value="question" x-bind:value="selected" data-shadcn-select-input="true">
-                  <button type="button" class="h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Режим отправки" x-bind:aria-expanded="open">
-                    <span class="truncate" x-text="selectedLabel">Вопрос / поручение (уведомить)</span>
-                    <svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-                  </button>
-                  <div x-show="open" x-cloak class="absolute left-0 bottom-full mb-1 min-w-[240px] rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Режим отправки">
-                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="question" data-option-label="Вопрос / поручение (уведомить)" x-on:click="choose"><span>Вопрос / поручение (уведомить)</span></button>
-                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="reply" data-option-label="Заметка в тред (без уведомления)" x-on:click="choose"><span>Заметка в тред (без уведомления)</span></button>
-                  </div>
-                </div>
+                <label class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong hover:border-border-strong cursor-pointer select-none transition-colors" data-tooltip="Отправить как вопрос/поручение с уведомлением адресату">
+                  <input id="reply-kind" type="checkbox" name="kind" value="question" checked class="w-3.5 h-3.5 rounded border-border cursor-pointer">
+                  <input type="hidden" name="kind" value="reply">
+                  <span>Уведомить</span>
+                </label>
               </div>
               <button class="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-[12.5px] font-semibold bg-accent hover:bg-accent-hover text-accent-text cursor-pointer transition-colors" type="submit">Отправить</button>
             </div>

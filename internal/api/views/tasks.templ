@@ -135,7 +135,7 @@ templ TasksListSection(data TasksPageData) {
 					<li class={ taskRowClass(item) }>
 						<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
 							<div class="flex flex-wrap items-center gap-2 min-w-0">
-								<span class={ taskStatusDotClass(item) } title={ item.Status } aria-hidden="true"></span>
+								<span class={ taskStatusDotClass(item) } data-tooltip={ "Статус: " + item.Status } aria-hidden="true"></span>
 								if item.TicketKey != "" {
 									<button type="button" class="tg-copyable" data-copy-text={ item.TicketKey } data-tooltip="Скопировать ключ задачи">{ item.TicketKey }</button>
 								}
@@ -143,10 +143,10 @@ templ TasksListSection(data TasksPageData) {
 									<code class="text-[11.5px]">{ item.LatestVersion }</code>
 								}
 								if item.OpenPageCount > 0 {
-									<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border hover:border-warn-dot no-underline transition-colors" href={ templ.URL("/inbox?scope=all&task_id=" + item.ID) }>{ "Открытых страниц: " + strconv.Itoa(item.OpenPageCount) }</a>
+									<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border hover:border-warn-dot no-underline transition-colors" href={ templ.URL("/inbox?scope=all&task_id=" + item.ID) } data-tooltip="Открыть ожидающие согласования по задаче">{ "Открытых страниц: " + strconv.Itoa(item.OpenPageCount) }</a>
 								}
 								if item.ActiveAgentBadge != "" {
-									<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href="/agents">{ taskAgentBadgeText(item) }</a>
+									<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href="/agents" data-tooltip="Перейти к активному агенту">{ taskAgentBadgeText(item) }</a>
 								}
 							</div>
 							<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">

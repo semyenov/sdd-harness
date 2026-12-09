@@ -20,7 +20,7 @@
               <span class="w-2 h-2 rounded-full shrink-0 {{if eq .Status "answered"}}bg-ok-dot{{else if eq .Status "closed"}}bg-muted/60{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>
               {{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}
             </span>
-            {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}">{{.GateLabel}}</span>{{end}}
+            {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}" data-tooltip="{{if .IsL3}}L3 — Критическое изменение, строгий гейт{{else if eq .GateLevel "L2"}}L2 — Требуется утверждение ревьюера{{else if eq .GateLevel "L1"}}L1 — Уведомление команды, без блокировки{{else}}L0 — Автоматически, без подтверждения{{end}}">{{.GateLabel}}</span>{{end}}
           </div>
           <h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{{.Title}}</h1>
         </header>
@@ -100,8 +100,8 @@
           {{end}}
 
           {{if eq .Status "answered"}}
-          <div id="decision-receipt" class="rounded-lg border border-ok-border bg-ok-bg text-ok-text px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="status" tabindex="-1" data-decision-receipt>
-            <div><strong class="font-semibold">Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</div>
+          <div id="decision-receipt" class="rounded-lg border border-border bg-card text-text-strong px-4 py-3 text-[13.5px] leading-relaxed mb-4 focus:outline-none" role="status" tabindex="-1" data-decision-receipt>
+            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full shrink-0 bg-ok-dot" aria-hidden="true"></span><span><strong class="font-semibold">Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</span></div>
             {{if .ResponseComment}}<div class="mt-1.5"><strong class="font-semibold">Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
             {{if .ResponseAnnotations}}
             <div class="mt-2.5"><strong class="font-semibold">Структурированные замечания ({{len .ResponseAnnotations}}):</strong></div>
@@ -117,7 +117,7 @@
               {{end}}
             </ul>
             {{end}}
-            <div class="mt-2.5 text-[12.5px] opacity-85">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
+            <div class="mt-2.5 text-[12.5px] text-muted">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
             <div class="flex flex-wrap items-center gap-2 mt-3">
               {{if gt .NextQueueRemaining 0}}
               <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
