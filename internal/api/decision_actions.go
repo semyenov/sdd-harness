@@ -321,7 +321,10 @@ func openProposalDecisionPage(ctx context.Context, deps Dependencies, actor *sto
 	}
 	title := fmt.Sprintf("Утверждение предложения (%s): %s", pr.Kind, pr.Title)
 	subtitle := fmt.Sprintf("Proposal %s · автор %s · sha256 %s", shortSHA(pr.ID), pr.AuthorActorID, shortSHA(pr.BlobSHA256))
-	body := fmt.Sprintf("## Предложение команды (%s)\n\n- **Автор:** `%s`\n- **SHA-256:** `%s`\n\n---\n\n%s", pr.Kind, pr.AuthorActorID, pr.BlobSHA256, pr.BodyText)
+	body := strings.TrimSpace(pr.BodyText)
+	if body == "" {
+		body = fmt.Sprintf("Предложение `%s` (%s) без дополнительного текста.", shortSHA(pr.ID), pr.Kind)
+	}
 	if !scanTextClean(deps.Scanner, title, subtitle, body) {
 		return store.ActionPage{}, http.StatusUnprocessableEntity, "proposal contains blocked secrets or PII"
 	}

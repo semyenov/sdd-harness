@@ -12,17 +12,14 @@
   <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
       <article class="min-w-0"{{if and (eq .Status "open") .CanRespond .AllowComment}} data-annotatable="true"{{end}}>
-        <header class="sr-only">
-          <div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted mb-2">
-            <a href="{{.InboxPath}}" class="text-muted hover:text-text-strong no-underline font-medium">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Входящие{{end}}</a>
-            <span class="text-muted/60 select-none">·</span>
-            <span class="inline-flex items-center gap-1.5 text-[12.5px] font-medium {{if eq .Status "answered"}}text-ok-text{{else if eq .Status "closed"}}text-muted{{else}}text-warn-text{{end}}">
-              <span class="w-2 h-2 rounded-full shrink-0 {{if eq .Status "answered"}}bg-ok-dot{{else if eq .Status "closed"}}bg-muted/60{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>
-              {{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}
-            </span>
-            {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}" data-tooltip="{{if .IsL3}}L3 — Критическое изменение, строгий гейт{{else if eq .GateLevel "L2"}}L2 — Требуется утверждение ревьюера{{else if eq .GateLevel "L1"}}L1 — Уведомление команды, без блокировки{{else}}L0 — Автоматически, без подтверждения{{end}}">{{.GateLabel}}</span>{{end}}
+        <header class="mb-4">
+          <div class="sr-only">
+            <a href="{{.InboxPath}}">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Входящие{{end}}</a>
+            <span>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}</span>
+            {{if .GateLabel}}<span>{{.GateLabel}}</span>{{end}}
           </div>
           <h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{{.Title}}</h1>
+          {{if .Subtitle}}<p class="text-[13px] text-muted mt-1 mb-0 leading-relaxed">{{.Subtitle}}</p>{{end}}
         </header>
 
         {{if .StaleVersion}}
@@ -42,8 +39,6 @@
           <a href="{{.ParentPath}}" class="text-muted hover:text-text-strong no-underline">В ответ на: {{.ParentSummary}}</a>
         </div>
         {{end}}
-
-        {{if .Subtitle}}<p class="text-[14px] text-muted mt-0 mb-4 leading-relaxed">{{.Subtitle}}</p>{{end}}
 
         {{tocMobile .TOC}}
 
