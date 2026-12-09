@@ -199,11 +199,13 @@
           {{with .Message}}
           {{if .IsCompactL0}}
           <article id="msg-{{.ID}}" class="flex items-start gap-3" data-timeline-kind="message">
-            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 bg-surface text-muted border border-border" aria-hidden="true">L0</div>
+            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border border-accent-border{{else}}bg-surface text-muted border border-border{{end}}" aria-hidden="true">{{if eq .AuthorKind "agent"}}AI{{else}}L0{{end}}</div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2 mb-1 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                   <strong class="text-text font-semibold">{{.AuthorName}}</strong>
+                  {{if .FromAddress}}<code class="text-[11px] font-mono text-muted">{{.FromAddress}}</code>{{end}}
+                  {{if .AuthorKindLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.AuthorKindLabel}}</span>{{end}}
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">L0 · Инфо</span>
                   {{if gt .RepeatCount 1}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">&times;{{.RepeatCount}}</span>{{end}}
                 </div>
