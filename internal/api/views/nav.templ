@@ -32,6 +32,8 @@ func navSectionTitle(active string) string {
 		return "Спецификации"
 	case "agents":
 		return "Агенты"
+	case "timeline":
+		return "Таймлайн"
 	case "architecture":
 		return "Архитектура"
 	case "events":
@@ -55,6 +57,8 @@ func navSectionHref(active string) string {
 		return "/specs"
 	case "agents":
 		return "/agents"
+	case "timeline":
+		return "/timeline"
 	case "architecture":
 		return "/architecture"
 	case "events":
@@ -78,6 +82,8 @@ func sidebarTooltip(key string) string {
 		return "Спецификации OpenSpec"
 	case "agents":
 		return "Активные агенты и worktree"
+	case "timeline":
+		return "Смысловой таймлайн событий и вех"
 	case "architecture":
 		return "Карта архитектуры и дрейф"
 	case "events":
@@ -101,6 +107,8 @@ func sidebarShortcut(key string) string {
 		return "g s"
 	case "agents":
 		return "g a"
+	case "timeline":
+		return "g l"
 	case "architecture":
 		return "g r"
 	case "events":
@@ -358,6 +366,7 @@ templ TopNav(active string, shell NavShell) {
 				} else {
 					@SidebarLink("tg-nav-agents", "/agents", active, "agents", "Агенты", "g a", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState)))
 				}
+				@SidebarLink("tg-nav-timeline", "/timeline", active, "timeline", "Таймлайн", "g l", nil)
 
 				@SidebarSectionLabel("Система")
 				@SidebarLink("", "/architecture", active, "architecture", "Архитектура", "g r", nil)

@@ -474,6 +474,7 @@
       { title: "Входящие: Вся почта", meta: "/inbox?scope=all", href: "/inbox?scope=all", group: "nav" },
       { title: "Командные задачи", meta: "g t · /tasks", href: "/tasks", group: "nav" },
       { title: "Агенты", meta: "g a · /agents", href: "/agents", group: "nav" },
+      { title: "Таймлайн", meta: "g l · /timeline", href: "/timeline", group: "nav" },
       { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals", group: "nav" },
       { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs", group: "nav" },
       { title: "Архитектура", meta: "g r · /architecture", href: "/architecture", group: "nav" },
@@ -926,10 +927,10 @@
     if (pendingG && now - pendingG < 900) {
       pendingG = 0;
       const codeMap = {
-        KeyI: "/inbox", KeyT: "/tasks", KeyA: "/agents", KeyP: "/proposals",
+        KeyI: "/inbox", KeyT: "/tasks", KeyA: "/agents", KeyL: "/timeline", KeyP: "/proposals",
         KeyS: "/specs", KeyR: "/architecture", KeyE: "/events", KeyM: "/team"
       };
-      const keyMap = { i: "/inbox", t: "/tasks", a: "/agents", p: "/proposals", s: "/specs", r: "/architecture", e: "/events", m: "/team" };
+      const keyMap = { i: "/inbox", t: "/tasks", a: "/agents", l: "/timeline", p: "/proposals", s: "/specs", r: "/architecture", e: "/events", m: "/team" };
       const dest = codeMap[code] || keyMap[keyLower];
       if (dest) {
         ev.preventDefault();
@@ -978,6 +979,7 @@
 
   const SOFT_REFRESH_TARGETS = {
     "/inbox": "#inbox-list-wrap",
+    "/timeline": "#timeline-list-wrap",
     "/events": "#events-list-wrap",
     "/tasks": "#tasks-list-wrap",
     "/agents": "#agents-list-wrap",
