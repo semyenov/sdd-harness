@@ -105,9 +105,17 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 	uris := make([]string, len(in.PinnedURIs))
 	copy(uris, in.PinnedURIs)
 
+	ticketKey := strings.TrimSpace(in.TicketKey)
+	if ticketKey == "" {
+		ticketKey = extractTicketKeyFromSlug(in.ChangeSlug)
+	}
+	if ticketKey == "" {
+		ticketKey = m.nextAutoTicketKeyLocked()
+	}
+
 	task := contracts.Task{
 		ID:              id,
-		TicketKey:       strings.TrimSpace(in.TicketKey),
+		TicketKey:       ticketKey,
 		ChangeSlug:      strings.TrimSpace(in.ChangeSlug),
 		Title:           strings.TrimSpace(in.Title),
 		Description:     in.Description,
@@ -125,6 +133,23 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 	m.tasks[id] = task
 	enriched := m.enrichTaskLocked(task)
 	return &enriched, nil
+}
+
+func (m *MemoryStore) nextAutoTicketKeyLocked() string {
+	for {
+		m.nextTicketNum++
+		cand := formatDefaultTicketKey(m.nextTicketNum)
+		taken := false
+		for _, existing := range m.tasks {
+			if strings.EqualFold(existing.TicketKey, cand) {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			return cand
+		}
+	}
 }
 
 func (m *MemoryStore) GetTask(_ context.Context, id string) (*contracts.Task, error) {

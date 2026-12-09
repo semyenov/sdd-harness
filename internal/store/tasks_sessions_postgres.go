@@ -133,6 +133,16 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		return nil, err
 	}
 	now := s.nowUTC()
+	ticketKey := strings.TrimSpace(in.TicketKey)
+	if ticketKey == "" {
+		ticketKey = extractTicketKeyFromSlug(in.ChangeSlug)
+	}
+	if ticketKey == "" {
+		ticketKey, err = s.nextAutoTicketKey(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO tasks (
@@ -143,7 +153,7 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $12)
 	`,
 		taskUUID,
-		strings.TrimSpace(in.TicketKey),
+		ticketKey,
 		strings.TrimSpace(in.ChangeSlug),
 		strings.TrimSpace(in.Title),
 		in.Description,
@@ -165,6 +175,24 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		return nil, err
 	}
 	return s.GetTask(ctx, taskUUID.String())
+}
+
+func (s *PGStore) nextAutoTicketKey(ctx context.Context) (string, error) {
+	for i := 0; i < 64; i++ {
+		var n int64
+		if err := s.pool.QueryRow(ctx, `SELECT nextval('task_ticket_seq')`).Scan(&n); err != nil {
+			return "", err
+		}
+		cand := formatDefaultTicketKey(n)
+		var taken bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE LOWER(ticket_key) = LOWER($1))`, cand).Scan(&taken); err != nil {
+			return "", err
+		}
+		if !taken {
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("failed to allocate free ticket_key: %w", ErrConflict)
 }
 
 const taskSelectBase = `

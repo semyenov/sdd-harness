@@ -252,3 +252,57 @@ func TestTasksAndWebSessionsPostgres(t *testing.T) {
 		now = now.Add(d)
 	})
 }
+
+func TestCreateTaskAutoTicketKey(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemoryStore()
+	if err := st.UpsertActor(ctx, Actor{
+		ID:        "alice",
+		Name:      "Alice",
+		Role:      contracts.RoleMember,
+		TokenHash: HashToken("alice-ticket-tok"),
+		Active:    true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Предсуществующий SDD-1 должен быть пропущен при автогенерации.
+	if _, err := st.CreateTask(ctx, CreateTaskInput{
+		Title:     "Existing SDD-1",
+		TicketKey: "SDD-1",
+		CreatedBy: "alice",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// (a) Явный ticket_key сохраняется.
+	tExplicit, err := st.CreateTask(ctx, CreateTaskInput{
+		Title:      "Explicit key",
+		TicketKey:  "CUSTOM-7",
+		ChangeSlug: "riskint-999-ignored",
+		CreatedBy:  "alice",
+	})
+	if err != nil || tExplicit.TicketKey != "CUSTOM-7" {
+		t.Fatalf("explicit ticket_key: got %+v err=%v", tExplicit, err)
+	}
+
+	// (b) Префикс тикета извлекается из change_slug в верхнем регистре.
+	tFromSlug, err := st.CreateTask(ctx, CreateTaskInput{
+		Title:      "From slug",
+		ChangeSlug: "riskint-169-oauth",
+		CreatedBy:  "alice",
+	})
+	if err != nil || tFromSlug.TicketKey != "RISKINT-169" {
+		t.Fatalf("slug prefix ticket_key: got %+v err=%v", tFromSlug, err)
+	}
+
+	// (c) Обычный slug без префикса тикета получает следующий свободный SDD-2.
+	tAuto, err := st.CreateTask(ctx, CreateTaskInput{
+		Title:      "Auto key",
+		ChangeSlug: "fix-ui-bug",
+		CreatedBy:  "alice",
+	})
+	if err != nil || tAuto.TicketKey != "SDD-2" {
+		t.Fatalf("auto SDD-2 ticket_key: got %+v err=%v", tAuto, err)
+	}
+}
