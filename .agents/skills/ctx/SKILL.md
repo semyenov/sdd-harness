@@ -44,6 +44,7 @@ description: Единый навык командной работы через 
 
 ### Карта шагов
 
+- `./step-00-brownfield-discover.md` -- первичный Brownfield Context Discovery (`ctx agent discover`), подготовка `openspec/architecture.yaml`, micro-block `AGENTS.md` и baseline-спеков `openspec/specs/` с `CHECKPOINT` до синхронизации.
 - `./step-01-brief-and-route.md` -- брифинг (`ctx agent brief`), multi-goal, маршрут (**One-Shot** vs **Full SDD**), выбор задачи или `ctx agent start <slug>`.
 - `./step-oneshot.md` -- быстрый маршрут только для правок с нулевым blast radius.
 - `./step-02-spec.md` -- исследование, OpenSpec, `ctx agent spec validate`, **CHECKPOINT 1 (`[A]` | `[E]`)**, `ctx agent phase implement`.
@@ -59,6 +60,7 @@ description: Единый навык командной работы через 
 
 - **Контекст (read-only):**
   - `ctx agent brief [--dir .] [--json]` -- worktree, ветка, `behind_main`, фаза, спек/дрейф, задачи, шаг навыка, здоровье `CTX Hub`/OpenViking.
+  - `ctx agent discover [--dir .] [--json]` -- детерминированное read-only сканирование brownfield-репозитория (стек, точки входа, модули, миграции, тесты, CI, интеграции, статус базовых артефактов).
   - `ctx agent pack "<запрос>" [--spec <slug>] [--limit 8] [--full]` -- гибридный пакет контекста (PostgreSQL + решения + OpenViking).
   - `ctx agent search "<запрос>" [--zone confirmed|team] [--limit 10]` -- поиск по базе знаний.
   - `ctx agent spec list` / `ctx agent spec get <slug>` -- спецификации `CTX Hub`.
