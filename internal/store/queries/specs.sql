@@ -34,6 +34,13 @@ SELECT id, repo_name, spec_kind, slug, title, source_material_id, current_sha256
 FROM specs
 ORDER BY updated_at DESC;
 
+-- name: ListSpecsByRepo :many
+SELECT id, repo_name, spec_kind, slug, title, source_material_id, current_sha256, status,
+       approved_sha256, approved_by, approved_at, revision, updated_at
+FROM specs
+WHERE repo_name = $1
+ORDER BY updated_at DESC;
+
 -- name: ApproveSpec :execrows
 UPDATE specs
 SET status = 'approved',
