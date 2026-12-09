@@ -310,7 +310,7 @@
           <div>
             <dl class="m-0 space-y-2 text-[12.5px]">
               {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ключ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать">{{.TaskLabel}}</button></dd></div>{{end}}
-              {{if .TaskStatusLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskStatusLabel}}</dd></div>{{end}}
+              {{if .TaskStatusLabel}}<div class="flex items-center justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-right min-w-0 break-words"><span class="inline-flex items-center gap-1.5 font-medium {{if eq .TaskStatusLabel "Завершена"}}text-ok-text{{else if eq .TaskStatusLabel "На ревью"}}text-warn-text{{else}}text-text-strong{{end}}"><span class="w-1.5 h-1.5 rounded-full shrink-0 {{if eq .TaskStatusLabel "Завершена"}}bg-ok-dot{{else if eq .TaskStatusLabel "На ревью"}}bg-warn-dot{{else}}bg-muted{{end}}" aria-hidden="true"></span>{{.TaskStatusLabel}}</span></dd></div>{{end}}
               {{if .LatestVersion}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Версия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.LatestVersion}}" data-tooltip="Скопировать">{{.LatestVersion}}</button></dd></div>{{end}}
               {{if .AudienceLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Доступ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.AudienceLabel}}</dd></div>{{end}}
               {{if .TaskCreatedByName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskCreatedByName}}</dd></div>{{end}}
@@ -319,10 +319,10 @@
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Сообщений</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{len .Messages}}</dd></div>
             </dl>
             <div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
-              {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
-              {{if .SourceProposalID}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/proposals/{{.SourceProposalID}}"><span>Исходное предложение</span><span>&rarr;</span></a>{{end}}
-              <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
-              <button type="button" class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="/tasks/{{.TaskID}}" data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+              {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+              {{if .SourceProposalID}}<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/proposals/{{.SourceProposalID}}"><span>Исходное предложение</span><span>&rarr;</span></a>{{end}}
+              <a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
+              <button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="/tasks/{{.TaskID}}" data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
             </div>
           </div>
         </section>
@@ -349,7 +349,7 @@
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Активность</dt><dd class="m-0 text-muted text-right min-w-0" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</dd></div>
             </dl>
             {{if .ActivitySummary}}
-            <div class="pt-2 border-t border-border/60 text-[11.5px] font-mono text-muted truncate" title="{{.ActivitySummary}}">$ {{.ActivitySummary}}</div>
+            <div class="rounded-md bg-surface/60 border border-border/60 px-2.5 py-1.5 text-[11.5px] font-mono text-muted truncate" title="{{.ActivitySummary}}">$ {{.ActivitySummary}}</div>
             {{end}}
             {{if .ConflictSummary}}<div class="text-[11.5px] text-danger">Конфликт: {{.ConflictSummary}}</div>{{end}}
             {{if .WaitingPagePath}}
@@ -366,11 +366,11 @@
             <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted border border-border">{{len .Subscriptions}}</span>
           </div>
           {{if .Subscriptions}}
-          <ul class="m-0 p-0 list-none space-y-1.5 text-[12px]">
+          <ul class="m-0 p-0 list-none space-y-2 text-[12px]">
             {{range .Subscriptions}}
-            <li class="flex items-center justify-between gap-2">
-              <span class="font-mono text-text-strong truncate" title="{{.SubscriberAddress}}">{{.SubscriberAddress}}</span>
-              <span class="text-[11px] text-muted shrink-0">{{.SubscriberKind}}</span>
+            <li class="flex items-center justify-between gap-2 min-w-0">
+              <span class="font-mono text-[11.5px] text-text truncate" title="{{.SubscriberAddress}}">{{.SubscriberAddress}}</span>
+              <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium border shrink-0 {{if eq .SubscriberKind "agent"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{if eq .SubscriberKind "agent"}}Агент{{else}}Участник{{end}}</span>
             </li>
             {{end}}
           </ul>
@@ -378,14 +378,14 @@
           <p class="m-0 text-[12px] text-muted">Пока нет подписчиков.</p>
           {{end}}
           {{if .CanToggleSubscription}}
-          <form method="post" action="/tasks/{{.TaskID}}/subscription" class="pt-2 border-t border-border">
+          <form method="post" action="/tasks/{{.TaskID}}/subscription" class="mt-3 pt-3 border-t border-border m-0">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             {{if .IsSubscribed}}
             <input type="hidden" name="action" value="unsubscribe">
-            <button type="submit" class="w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors">Отписаться</button>
+            <button type="submit" class="inline-flex items-center justify-center w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors">Отписаться</button>
             {{else}}
             <input type="hidden" name="action" value="subscribe">
-            <button type="submit" class="w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors">Подписаться</button>
+            <button type="submit" class="inline-flex items-center justify-center w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors">Подписаться</button>
             {{end}}
           </form>
           {{end}}
