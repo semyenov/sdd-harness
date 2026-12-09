@@ -14,11 +14,11 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
 )
@@ -102,6 +102,18 @@ func sanitizedChildEnv(env []string) []string {
 	return out
 }
 
+const (
+	wakeRouterCacheSize      = 2048
+	wakeRouterMinLastWakeTTL = 10 * time.Second
+)
+
+func wakeLastCacheTTL(rateLimit time.Duration) time.Duration {
+	if rateLimit < wakeRouterMinLastWakeTTL {
+		return wakeRouterMinLastWakeTTL
+	}
+	return rateLimit
+}
+
 // WakeRouter дедуплицирует события по (target, event.Seq), ограничивает частоту и асинхронно будит клиентов,
 // никогда не блокируя продвижение курсора recovery.v1.
 type WakeRouter struct {
@@ -113,8 +125,8 @@ type WakeRouter struct {
 
 	mu       sync.Mutex
 	baseCtx  context.Context
-	seenSeq  map[string]int64
-	lastWake map[string]time.Time
+	seenSeq  *expirable.LRU[string, int64]
+	lastWake *expirable.LRU[string, time.Time]
 	sem      chan struct{}
 	wg       sync.WaitGroup
 }
@@ -134,8 +146,8 @@ func NewWakeRouter(drivers []WakeDriver, rateLimit, timeout time.Duration, logge
 		logger:    logger,
 		nowFn:     func() time.Time { return time.Now().UTC() },
 		baseCtx:   context.Background(),
-		seenSeq:   make(map[string]int64),
-		lastWake:  make(map[string]time.Time),
+		seenSeq:   expirable.NewLRU[string, int64](wakeRouterCacheSize, nil, 0),
+		lastWake:  expirable.NewLRU[string, time.Time](wakeRouterCacheSize, nil, wakeLastCacheTTL(rateLimit)),
 		sem:       make(chan struct{}, 4),
 	}
 }
@@ -256,36 +268,24 @@ func (r *WakeRouter) matchDriver(target WakeTarget) WakeDriver {
 func (r *WakeRouter) allowDispatch(key string, seq int64, now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.seenSeq == nil {
+		r.seenSeq = expirable.NewLRU[string, int64](wakeRouterCacheSize, nil, 0)
+	}
+	if r.lastWake == nil {
+		r.lastWake = expirable.NewLRU[string, time.Time](wakeRouterCacheSize, nil, wakeLastCacheTTL(r.rateLimit))
+	}
 	if seq > 0 {
-		if prev, ok := r.seenSeq[key]; ok && seq <= prev {
+		if prev, ok := r.seenSeq.Get(key); ok && seq <= prev {
 			return false
 		}
 	}
-	if last, ok := r.lastWake[key]; ok && now.Sub(last) < r.rateLimit {
+	if last, ok := r.lastWake.Get(key); ok && now.Sub(last) < r.rateLimit {
 		return false
 	}
-	if len(r.seenSeq) > 2048 || len(r.lastWake) > 2048 {
-		type entry struct {
-			k string
-			t time.Time
-		}
-		entries := make([]entry, 0, len(r.lastWake))
-		for k, ts := range r.lastWake {
-			entries = append(entries, entry{k: k, t: ts})
-		}
-		sort.Slice(entries, func(i, j int) bool {
-			return entries[i].t.Before(entries[j].t)
-		})
-		evictCount := len(entries) / 2
-		for i := 0; i < evictCount; i++ {
-			delete(r.lastWake, entries[i].k)
-			delete(r.seenSeq, entries[i].k)
-		}
-	}
 	if seq > 0 {
-		r.seenSeq[key] = seq
+		r.seenSeq.Add(key, seq)
 	}
-	r.lastWake[key] = now
+	r.lastWake.Add(key, now)
 	return true
 }
 

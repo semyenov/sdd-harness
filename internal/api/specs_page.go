@@ -82,9 +82,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return loginPageTmpl.Execute(buf, nil)
-		})
+		renderLoginPage(w, req.Context())
 		return
 	}
 	statusFilter := normalizeSpecStatusFilter(req.URL.Query().Get("status"))
@@ -154,6 +152,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		if excerpt == "" && cachedL0 != "" {
 			excerpt = cachedL0
 		}
+		excerpt = stripMarkdownSnippetNoise(excerpt)
 		approvedBy := resolveActorName(actorNames, s.ApprovedBy)
 		if approvedBy == "" {
 			approvedBy = s.ApprovedBy
@@ -357,9 +356,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return loginPageTmpl.Execute(buf, nil)
-		})
+		renderLoginPage(w, req.Context())
 		return
 	}
 	rawSlug := chi.URLParam(req, "slug")

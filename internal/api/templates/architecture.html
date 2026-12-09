@@ -21,7 +21,7 @@
           <a class="tg-tab {{if and (eq .StackFilter "") (not .DriftedOnly)}}active{{end}}" href="/architecture">Все <span class="tg-tab-count">{{.TotalRepos}}</span></a>
           <a class="tg-tab {{if .DriftedOnly}}active{{end}}" href="/architecture?drifted=1">Устаревшие контракты <span class="tg-tab-count">{{.DriftedEdges}}</span></a>
           {{range .Stacks}}
-          <a class="tg-tab {{if eq $.StackFilter .}}active{{end}}" href="/architecture?stack={{.}}">{{.}}</a>
+          <a class="tg-tab {{if eq $.StackFilter .Name}}active{{end}}" href="/architecture?stack={{.Name}}">{{.Name}} <span class="tg-tab-count">{{.Count}}</span></a>
           {{end}}
         </nav>
       </div>

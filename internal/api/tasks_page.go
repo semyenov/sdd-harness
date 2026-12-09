@@ -93,9 +93,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return loginPageTmpl.Execute(buf, nil)
-		})
+		renderLoginPage(w, req.Context())
 		return
 	}
 	ctx := req.Context()
@@ -202,12 +200,14 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		agentPhase := ""
 		agentProgress := ""
 		agentActivity := ""
-		if ag, ok := activeByTask[t.ID]; ok {
-			agentBadge = ag.AgentBadge
-			agentState = ag.StateLabel
-			agentPhase = ag.PhaseLabel
-			agentProgress = ag.TaskProgress
-			agentActivity = ag.ActivitySummary
+		if t.Status != contracts.TaskStatusDone && t.Status != contracts.TaskStatusArchived {
+			if ag, ok := activeByTask[t.ID]; ok {
+				agentBadge = ag.AgentBadge
+				agentState = ag.StateLabel
+				agentPhase = ag.PhaseLabel
+				agentProgress = ag.TaskProgress
+				agentActivity = ag.ActivitySummary
+			}
 		}
 		items = append(items, taskOverviewItemView{
 			ID:                  t.ID,

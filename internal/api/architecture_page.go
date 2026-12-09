@@ -34,6 +34,11 @@ type archRepoCardView struct {
 	DriftedCount  int
 }
 
+type archStackTabView struct {
+	Name  string
+	Count int
+}
+
 type architecturePageView struct {
 	Shell            navShellView
 	ActorID          string
@@ -43,7 +48,7 @@ type architecturePageView struct {
 	TotalRepos       int
 	TotalEdges       int
 	DriftedEdges     int
-	Stacks           []string
+	Stacks           []archStackTabView
 	Repos            []archRepoCardView
 	Mermaid          string
 	DiagramView      string
@@ -61,9 +66,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		ctx := req.Context()
 		res, err := authenticateHTTPRequest(ctx, deps.Repo, req)
 		if err != nil || res == nil || res.Actor == nil {
-			renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-				return loginPageTmpl.Execute(buf, nil)
-			})
+			renderLoginPage(w, ctx)
 			return
 		}
 		stackFilter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("stack")))
@@ -77,7 +80,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			return
 		}
 
-		stackSet := make(map[string]bool)
+		stackCounts := make(map[string]int)
 		var filteredNodes []store.RepositoryRecord
 		var filteredEdges []store.RepoDependency
 		var cards []archRepoCardView
@@ -100,7 +103,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 
 		for _, repo := range allRepos {
 			if repo.Stack != "" {
-				stackSet[strings.ToLower(repo.Stack)] = true
+				stackCounts[strings.ToLower(repo.Stack)]++
 			}
 			depsList := allDepsByRepo[repo.RepoID]
 			repoDrifted := 0
@@ -151,11 +154,13 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			})
 		}
 
-		stacks := make([]string, 0, len(stackSet))
-		for s := range stackSet {
-			stacks = append(stacks, s)
+		stacks := make([]archStackTabView, 0, len(stackCounts))
+		for s, cnt := range stackCounts {
+			stacks = append(stacks, archStackTabView{Name: s, Count: cnt})
 		}
-		sort.Strings(stacks)
+		sort.Slice(stacks, func(i, j int) bool {
+			return stacks[i].Name < stacks[j].Name
+		})
 
 		actorName := strings.TrimSpace(res.Actor.Name)
 		if actorName == "" {

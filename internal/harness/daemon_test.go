@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -241,5 +242,56 @@ func TestDaemonSSEContextSyncUpdatesAndPreservesMaterials(t *testing.T) {
 	}
 	if !strings.Contains(string(briefRaw), "01-synced-architecture.md") || strings.Contains(string(briefRaw), "(none)") {
 		t.Fatalf("expected brief.md to preserve material index during offline SSE sync, got:\n%s", string(briefRaw))
+	}
+}
+
+func TestDaemonSSEReconnectBackOffAndCleanCancel(t *testing.T) {
+	var attempts atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/events" {
+			attempts.Add(1)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer ts.Close()
+
+	sockDir, err := os.MkdirTemp("/tmp", "sdd-bo-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+
+	d, err := harness.NewDaemon(harness.DaemonConfig{
+		SocketPath:      filepath.Join(sockDir, "h.sock"),
+		ControlPlaneURL: ts.URL,
+		ActorID:         "dev-1",
+		StateDir:        sockDir,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewDaemon: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() { errCh <- d.Start(ctx) }()
+
+	// Дождаться минимум 2 попыток переподключения (первая сразу + вторая после ~500ms backoff).
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && attempts.Load() < 2 {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got := attempts.Load(); got < 2 {
+		cancel()
+		t.Fatalf("expected at least 2 SSE reconnect attempts, got %d", got)
+	}
+
+	cancel()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("expected clean shutdown on cancel, got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("daemon.Start did not exit promptly after context cancel")
 	}
 }

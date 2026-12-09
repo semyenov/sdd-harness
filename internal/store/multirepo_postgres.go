@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store/dbgen"
 )
 
 func (s *PGStore) UpsertSpecForRepo(ctx context.Context, repoName, slug, title, materialID, sha256Hex, specKind string) (*SpecRecord, bool, error) {
@@ -21,17 +21,20 @@ func (s *PGStore) UpsertSpecForRepo(ctx context.Context, repoName, slug, title, 
 		matPtr = &materialID
 	}
 
-	var existingSHA, existingKind string
-	err := s.pool.QueryRow(ctx, `
-		SELECT current_sha256, spec_kind
-		FROM specs
-		WHERE repo_name = $1 AND slug = $2
-	`, repoName, slug).Scan(&existingSHA, &existingKind)
+	ident, err := s.q.GetSpecIdentity(ctx, dbgen.GetSpecIdentityParams{
+		RepoName: repoName,
+		Slug:     slug,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		_, err = s.pool.Exec(ctx, `
-			INSERT INTO specs (id, repo_name, spec_kind, slug, title, source_material_id, current_sha256, status, revision, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', 1, NOW())
-		`, uuid.NewString(), repoName, specKind, slug, title, matPtr, sha256Hex)
+		err = s.q.InsertSpec(ctx, dbgen.InsertSpecParams{
+			ID:               uuid.NewString(),
+			RepoName:         repoName,
+			SpecKind:         specKind,
+			Slug:             slug,
+			Title:            title,
+			SourceMaterialID: matPtr,
+			CurrentSha256:    sha256Hex,
+		})
 		if err != nil {
 			return nil, false, err
 		}
@@ -42,19 +45,16 @@ func (s *PGStore) UpsertSpecForRepo(ctx context.Context, repoName, slug, title, 
 		return nil, false, err
 	}
 
-	changed := existingSHA != sha256Hex || existingKind != specKind
+	changed := ident.CurrentSha256 != sha256Hex || ident.SpecKind != specKind
 	if changed {
-		_, err = s.pool.Exec(ctx, `
-			UPDATE specs
-			SET title = $3,
-			    source_material_id = COALESCE($4, source_material_id),
-			    current_sha256 = $5,
-			    spec_kind = $6,
-			    status = CASE WHEN status = 'approved' AND COALESCE(approved_sha256, '') <> $5 THEN 'draft' ELSE status END,
-			    revision = revision + 1,
-			    updated_at = NOW()
-			WHERE repo_name = $1 AND slug = $2
-		`, repoName, slug, title, matPtr, sha256Hex, specKind)
+		err = s.q.UpdateSpec(ctx, dbgen.UpdateSpecParams{
+			RepoName:         repoName,
+			Slug:             slug,
+			Title:            title,
+			SourceMaterialID: matPtr,
+			CurrentSha256:    sha256Hex,
+			SpecKind:         specKind,
+		})
 		if err != nil {
 			return nil, false, err
 		}
@@ -66,113 +66,47 @@ func (s *PGStore) UpsertSpecForRepo(ctx context.Context, repoName, slug, title, 
 func (s *PGStore) GetSpecByRepoSlug(ctx context.Context, repoName, slug string) (*SpecRecord, error) {
 	repoName = strings.TrimSpace(repoName)
 	slug = strings.TrimSpace(slug)
-	var (
-		rec         SpecRecord
-		status      string
-		sourceMatID *string
-		approvedSHA *string
-		approvedBy  *string
-		approvedAt  *time.Time
-		bodyText    *string
-	)
-	err := s.pool.QueryRow(ctx, `
-		SELECT sp.id, sp.repo_name, sp.spec_kind, sp.slug, sp.title, sp.source_material_id,
-		       sp.current_sha256, sp.status, sp.approved_sha256, sp.approved_by, sp.approved_at,
-		       sp.revision, sp.updated_at, b.body_text
-		FROM specs sp
-		LEFT JOIN materials m ON m.id = sp.source_material_id
-		LEFT JOIN material_versions mv ON mv.id = m.current_version_id
-		LEFT JOIN blobs b ON b.sha256 = mv.blob_sha256
-		WHERE sp.repo_name = $1 AND sp.slug = $2
-	`, repoName, slug).Scan(
-		&rec.ID, &rec.RepoName, &rec.SpecKind, &rec.Slug, &rec.Title, &sourceMatID,
-		&rec.CurrentSHA256, &status, &approvedSHA, &approvedBy, &approvedAt,
-		&rec.Revision, &rec.UpdatedAt, &bodyText,
-	)
+	row, err := s.q.GetSpecBySlug(ctx, dbgen.GetSpecBySlugParams{
+		RepoName: repoName,
+		Slug:     slug,
+	})
 	if err != nil {
 		return nil, missing(err)
 	}
-	rec.Status = contracts.SpecStatus(status)
-	if sourceMatID != nil {
-		rec.SourceMaterialID = *sourceMatID
-	}
-	if approvedSHA != nil {
-		rec.ApprovedSHA256 = *approvedSHA
-	}
-	if approvedBy != nil {
-		rec.ApprovedBy = *approvedBy
-	}
-	rec.ApprovedAt = approvedAt
-	if bodyText != nil {
-		rec.BodyText = *bodyText
-	}
+	rec := specRecordFromBySlugRow(row)
 	return &rec, nil
 }
 
 func (s *PGStore) ListSpecsByRepo(ctx context.Context, repoName string) ([]SpecRecord, error) {
-	repoName = strings.TrimSpace(repoName)
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, repo_name, spec_kind, slug, title, source_material_id,
-		       current_sha256, status, approved_sha256, approved_by, approved_at,
-		       revision, updated_at
-		FROM specs
-		WHERE repo_name = $1
-		ORDER BY updated_at DESC
-	`, repoName)
+	rows, err := s.q.ListSpecsByRepo(ctx, strings.TrimSpace(repoName))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]SpecRecord, 0)
-	for rows.Next() {
-		var (
-			rec         SpecRecord
-			status      string
-			sourceMatID *string
-			approvedSHA *string
-			approvedBy  *string
-			approvedAt  *time.Time
-		)
-		if err := rows.Scan(
-			&rec.ID, &rec.RepoName, &rec.SpecKind, &rec.Slug, &rec.Title, &sourceMatID,
-			&rec.CurrentSHA256, &status, &approvedSHA, &approvedBy, &approvedAt,
-			&rec.Revision, &rec.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		rec.Status = contracts.SpecStatus(status)
-		if sourceMatID != nil {
-			rec.SourceMaterialID = *sourceMatID
-		}
-		if approvedSHA != nil {
-			rec.ApprovedSHA256 = *approvedSHA
-		}
-		if approvedBy != nil {
-			rec.ApprovedBy = *approvedBy
-		}
-		rec.ApprovedAt = approvedAt
-		out = append(out, rec)
+	out := make([]SpecRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, specRecordFromDB(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) ApproveSpecForRepo(ctx context.Context, repoName, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error) {
 	repoName = strings.TrimSpace(repoName)
 	slug = strings.TrimSpace(slug)
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE specs
-		SET status = 'approved',
-		    approved_sha256 = current_sha256,
-		    approved_by = $5,
-		    approved_at = NOW(),
-		    revision = revision + 1,
-		    updated_at = NOW()
-		WHERE repo_name = $1 AND slug = $2 AND current_sha256 = $3 AND revision = $4
-	`, repoName, slug, expectedSHA256, expectedRevision, approverID)
+	var approvedBy *string
+	if approverID != "" {
+		approvedBy = &approverID
+	}
+	affected, err := s.q.ApproveSpec(ctx, dbgen.ApproveSpecParams{
+		RepoName:      repoName,
+		Slug:          slug,
+		CurrentSha256: expectedSHA256,
+		Revision:      expectedRevision,
+		ApprovedBy:    approvedBy,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
+	if affected == 0 {
 		if _, err := s.GetSpecByRepoSlug(ctx, repoName, slug); errors.Is(err, ErrNotFound) {
 			return nil, ErrNotFound
 		}
@@ -204,56 +138,29 @@ func (s *PGStore) UpsertRepository(ctx context.Context, rec RepositoryRecord) (*
 	if len(archJSON) == 0 {
 		archJSON = json.RawMessage(`{}`)
 	}
-	var (
-		out         RepositoryRecord
-		rawRemotes  []byte
-		rawArchJSON []byte
-	)
-	err = s.pool.QueryRow(ctx, `
-		INSERT INTO repositories (repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, NOW())
-		ON CONFLICT (repo_id) DO UPDATE
-		SET display_name = EXCLUDED.display_name,
-		    default_branch = EXCLUDED.default_branch,
-		    kind = EXCLUDED.kind,
-		    stack = EXCLUDED.stack,
-		    remote_urls = EXCLUDED.remote_urls,
-		    architecture_json = EXCLUDED.architecture_json,
-		    architecture_sha256 = EXCLUDED.architecture_sha256,
-		    updated_at = NOW()
-		RETURNING repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
-	`, rec.RepoID, rec.DisplayName, rec.DefaultBranch, rec.Kind, rec.Stack, string(remotesJSON), string(archJSON), rec.ArchitectureSHA256).Scan(
-		&out.RepoID, &out.DisplayName, &out.DefaultBranch, &out.Kind, &out.Stack,
-		&rawRemotes, &rawArchJSON, &out.ArchitectureSHA256, &out.UpdatedAt,
-	)
+	row, err := s.q.UpsertRepository(ctx, dbgen.UpsertRepositoryParams{
+		RepoID:             rec.RepoID,
+		DisplayName:        rec.DisplayName,
+		DefaultBranch:      rec.DefaultBranch,
+		Kind:               rec.Kind,
+		Stack:              rec.Stack,
+		RemoteUrls:         json.RawMessage(remotesJSON),
+		ArchitectureJson:   archJSON,
+		ArchitectureSha256: rec.ArchitectureSHA256,
+	})
 	if err != nil {
 		return nil, err
 	}
-	_ = json.Unmarshal(rawRemotes, &out.RemoteURLs)
-	out.ArchitectureJSON = json.RawMessage(rawArchJSON)
+	out := repositoryFromDB(row)
 	return &out, nil
 }
 
 func (s *PGStore) GetRepository(ctx context.Context, repoID string) (*RepositoryRecord, error) {
-	repoID = strings.ToLower(strings.TrimSpace(repoID))
-	var (
-		out         RepositoryRecord
-		rawRemotes  []byte
-		rawArchJSON []byte
-	)
-	err := s.pool.QueryRow(ctx, `
-		SELECT repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
-		FROM repositories
-		WHERE repo_id = $1
-	`, repoID).Scan(
-		&out.RepoID, &out.DisplayName, &out.DefaultBranch, &out.Kind, &out.Stack,
-		&rawRemotes, &rawArchJSON, &out.ArchitectureSHA256, &out.UpdatedAt,
-	)
+	row, err := s.q.GetRepository(ctx, strings.ToLower(strings.TrimSpace(repoID)))
 	if err != nil {
 		return nil, missing(err)
 	}
-	_ = json.Unmarshal(rawRemotes, &out.RemoteURLs)
-	out.ArchitectureJSON = json.RawMessage(rawArchJSON)
+	out := repositoryFromDB(row)
 	return &out, nil
 }
 
@@ -271,57 +178,24 @@ func (s *PGStore) ResolveRepositoryByRemote(ctx context.Context, remoteURL strin
 	if err != nil {
 		return nil, err
 	}
-	var (
-		out         RepositoryRecord
-		rawRemotes  []byte
-		rawArchJSON []byte
-	)
-	err = s.pool.QueryRow(ctx, `
-		SELECT repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
-		FROM repositories
-		WHERE remote_urls @> $1::jsonb
-		ORDER BY repo_id ASC
-		LIMIT 1
-	`, string(needle)).Scan(
-		&out.RepoID, &out.DisplayName, &out.DefaultBranch, &out.Kind, &out.Stack,
-		&rawRemotes, &rawArchJSON, &out.ArchitectureSHA256, &out.UpdatedAt,
-	)
+	row, err := s.q.ResolveRepositoryByRemote(ctx, json.RawMessage(needle))
 	if err != nil {
 		return nil, missing(err)
 	}
-	_ = json.Unmarshal(rawRemotes, &out.RemoteURLs)
-	out.ArchitectureJSON = json.RawMessage(rawArchJSON)
+	out := repositoryFromDB(row)
 	return &out, nil
 }
 
 func (s *PGStore) ListRepositories(ctx context.Context) ([]RepositoryRecord, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
-		FROM repositories
-		ORDER BY repo_id ASC
-	`)
+	rows, err := s.q.ListRepositories(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]RepositoryRecord, 0)
-	for rows.Next() {
-		var (
-			rec         RepositoryRecord
-			rawRemotes  []byte
-			rawArchJSON []byte
-		)
-		if err := rows.Scan(
-			&rec.RepoID, &rec.DisplayName, &rec.DefaultBranch, &rec.Kind, &rec.Stack,
-			&rawRemotes, &rawArchJSON, &rec.ArchitectureSHA256, &rec.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		_ = json.Unmarshal(rawRemotes, &rec.RemoteURLs)
-		rec.ArchitectureJSON = json.RawMessage(rawArchJSON)
-		out = append(out, rec)
+	out := make([]RepositoryRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, repositoryFromDB(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) ReplaceRepoDependencies(ctx context.Context, consumerRepoID string, deps []RepoDependency) error {
@@ -331,15 +205,16 @@ func (s *PGStore) ReplaceRepoDependencies(ctx context.Context, consumerRepoID st
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
 
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM repositories WHERE repo_id = $1)`, consumerRepoID).Scan(&exists); err != nil {
+	exists, err := qtx.RepositoryExists(ctx, consumerRepoID)
+	if err != nil {
 		return err
 	}
 	if !exists {
 		return ErrNotFound
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM repo_dependencies WHERE consumer_repo_id = $1`, consumerRepoID); err != nil {
+	if err := qtx.DeleteRepoDependenciesByConsumer(ctx, consumerRepoID); err != nil {
 		return err
 	}
 	seen := make(map[string]struct{}, len(deps))
@@ -354,10 +229,13 @@ func (s *PGStore) ReplaceRepoDependencies(ctx context.Context, consumerRepoID st
 			continue
 		}
 		seen[k] = struct{}{}
-		_, err := tx.Exec(ctx, `
-			INSERT INTO repo_dependencies (consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at)
-			VALUES ($1, $2, $3, $4, $5, NOW())
-		`, consumerRepoID, prov, slug, strings.TrimSpace(d.PinnedSHA256), d.Drifted)
+		err := qtx.InsertRepoDependency(ctx, dbgen.InsertRepoDependencyParams{
+			ConsumerRepoID: consumerRepoID,
+			ProviderRepoID: prov,
+			ContractSlug:   slug,
+			PinnedSha256:   strings.TrimSpace(d.PinnedSHA256),
+			Drifted:        d.Drifted,
+		})
 		if err != nil {
 			if isForeignKeyViolation(err) {
 				return ErrNotFound
@@ -369,85 +247,60 @@ func (s *PGStore) ReplaceRepoDependencies(ctx context.Context, consumerRepoID st
 }
 
 func (s *PGStore) ListRepoDependencies(ctx context.Context, consumerRepoID string) ([]RepoDependency, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at
-		FROM repo_dependencies
-		WHERE consumer_repo_id = $1
-		ORDER BY provider_repo_id ASC, contract_slug ASC
-	`, strings.ToLower(strings.TrimSpace(consumerRepoID)))
+	rows, err := s.q.ListRepoDependencies(ctx, strings.ToLower(strings.TrimSpace(consumerRepoID)))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]RepoDependency, 0)
-	for rows.Next() {
-		var d RepoDependency
-		if err := rows.Scan(&d.ConsumerRepoID, &d.ProviderRepoID, &d.ContractSlug, &d.PinnedSHA256, &d.Drifted, &d.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
+	out := make([]RepoDependency, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, repoDependencyFromDB(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) ListRepoDependents(ctx context.Context, providerRepoID string) ([]RepoDependency, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at
-		FROM repo_dependencies
-		WHERE provider_repo_id = $1
-		ORDER BY consumer_repo_id ASC, contract_slug ASC
-	`, strings.ToLower(strings.TrimSpace(providerRepoID)))
+	rows, err := s.q.ListRepoDependents(ctx, strings.ToLower(strings.TrimSpace(providerRepoID)))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]RepoDependency, 0)
-	for rows.Next() {
-		var d RepoDependency
-		if err := rows.Scan(&d.ConsumerRepoID, &d.ProviderRepoID, &d.ContractSlug, &d.PinnedSHA256, &d.Drifted, &d.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
+	out := make([]RepoDependency, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, repoDependencyFromDB(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) MarkContractDrift(ctx context.Context, providerRepoID, contractSlug, approvedSHA256 string) ([]RepoDependency, error) {
-	prov := strings.ToLower(strings.TrimSpace(providerRepoID))
-	slug := strings.TrimSpace(contractSlug)
-	approvedSHA256 = strings.TrimSpace(approvedSHA256)
-	rows, err := s.pool.Query(ctx, `
-		UPDATE repo_dependencies
-		SET drifted = (pinned_sha256 <> '' AND $3 <> '' AND pinned_sha256 <> $3),
-		    updated_at = NOW()
-		WHERE provider_repo_id = $1 AND contract_slug = $2
-		RETURNING consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at
-	`, prov, slug, approvedSHA256)
+	rows, err := s.q.MarkContractDrift(ctx, dbgen.MarkContractDriftParams{
+		ProviderRepoID: strings.ToLower(strings.TrimSpace(providerRepoID)),
+		ContractSlug:   strings.TrimSpace(contractSlug),
+		Column3:        strings.TrimSpace(approvedSHA256),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]RepoDependency, 0)
-	for rows.Next() {
-		var d RepoDependency
-		if err := rows.Scan(&d.ConsumerRepoID, &d.ProviderRepoID, &d.ContractSlug, &d.PinnedSHA256, &d.Drifted, &d.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
+	out := make([]RepoDependency, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, repoDependencyFromDB(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links []TaskRepositoryLink) error {
 	taskID = strings.TrimSpace(taskID)
+	parsedTaskID, err := uuid.Parse(taskID)
+	if err != nil {
+		return ErrNotFound
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
 
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id = $1::uuid)`, taskID).Scan(&exists); err != nil {
+	exists, err := qtx.TaskExists(ctx, parsedTaskID)
+	if err != nil {
 		return err
 	}
 	if !exists {
@@ -478,14 +331,15 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 			Role:   role,
 		})
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM task_repositories WHERE task_id = $1::uuid`, taskID); err != nil {
+	if err := qtx.DeleteTaskRepositories(ctx, parsedTaskID); err != nil {
 		return err
 	}
 	for _, l := range deduped {
-		_, err := tx.Exec(ctx, `
-			INSERT INTO task_repositories (task_id, repo_id, role, created_at)
-			VALUES ($1::uuid, $2, $3, NOW())
-		`, taskID, l.RepoID, l.Role)
+		err := qtx.InsertTaskRepository(ctx, dbgen.InsertTaskRepositoryParams{
+			TaskID: parsedTaskID,
+			RepoID: l.RepoID,
+			Role:   l.Role,
+		})
 		if err != nil {
 			if isUniqueViolation(err) {
 				return ErrConflict
@@ -500,23 +354,101 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 }
 
 func (s *PGStore) ListTaskRepositories(ctx context.Context, taskID string) ([]TaskRepositoryLink, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT task_id::text, repo_id, role, created_at
-		FROM task_repositories
-		WHERE task_id = $1::uuid
-		ORDER BY repo_id ASC
-	`, strings.TrimSpace(taskID))
+	parsedTaskID, err := uuid.Parse(strings.TrimSpace(taskID))
+	if err != nil {
+		return []TaskRepositoryLink{}, nil
+	}
+	rows, err := s.q.ListTaskRepositories(ctx, parsedTaskID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]TaskRepositoryLink, 0)
-	for rows.Next() {
-		var l TaskRepositoryLink
-		if err := rows.Scan(&l.TaskID, &l.RepoID, &l.Role, &l.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
+	out := make([]TaskRepositoryLink, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, TaskRepositoryLink{
+			TaskID:    row.TaskID.String(),
+			RepoID:    row.RepoID,
+			Role:      row.Role,
+			CreatedAt: row.CreatedAt,
+		})
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func specRecordFromBySlugRow(row dbgen.GetSpecBySlugRow) SpecRecord {
+	rec := SpecRecord{
+		ID:            row.ID,
+		RepoName:      row.RepoName,
+		SpecKind:      row.SpecKind,
+		Slug:          row.Slug,
+		Title:         row.Title,
+		CurrentSHA256: row.CurrentSha256,
+		Status:        contracts.SpecStatus(row.Status),
+		ApprovedAt:    row.ApprovedAt,
+		Revision:      row.Revision,
+		UpdatedAt:     row.UpdatedAt,
+	}
+	if row.SourceMaterialID != nil {
+		rec.SourceMaterialID = *row.SourceMaterialID
+	}
+	if row.ApprovedSha256 != nil {
+		rec.ApprovedSHA256 = *row.ApprovedSha256
+	}
+	if row.ApprovedBy != nil {
+		rec.ApprovedBy = *row.ApprovedBy
+	}
+	if row.BodyText != nil {
+		rec.BodyText = *row.BodyText
+	}
+	return rec
+}
+
+func specRecordFromDB(row dbgen.Spec) SpecRecord {
+	rec := SpecRecord{
+		ID:            row.ID,
+		RepoName:      row.RepoName,
+		SpecKind:      row.SpecKind,
+		Slug:          row.Slug,
+		Title:         row.Title,
+		CurrentSHA256: row.CurrentSha256,
+		Status:        contracts.SpecStatus(row.Status),
+		ApprovedAt:    row.ApprovedAt,
+		Revision:      row.Revision,
+		UpdatedAt:     row.UpdatedAt,
+	}
+	if row.SourceMaterialID != nil {
+		rec.SourceMaterialID = *row.SourceMaterialID
+	}
+	if row.ApprovedSha256 != nil {
+		rec.ApprovedSHA256 = *row.ApprovedSha256
+	}
+	if row.ApprovedBy != nil {
+		rec.ApprovedBy = *row.ApprovedBy
+	}
+	return rec
+}
+
+func repositoryFromDB(row dbgen.Repository) RepositoryRecord {
+	out := RepositoryRecord{
+		RepoID:             row.RepoID,
+		DisplayName:        row.DisplayName,
+		DefaultBranch:      row.DefaultBranch,
+		Kind:               row.Kind,
+		Stack:              row.Stack,
+		ArchitectureJSON:   row.ArchitectureJson,
+		ArchitectureSHA256: row.ArchitectureSha256,
+		UpdatedAt:          row.UpdatedAt,
+	}
+	_ = json.Unmarshal(row.RemoteUrls, &out.RemoteURLs)
+	return out
+}
+
+func repoDependencyFromDB(row dbgen.RepoDependency) RepoDependency {
+	return RepoDependency{
+		ConsumerRepoID: row.ConsumerRepoID,
+		ProviderRepoID: row.ProviderRepoID,
+		ContractSlug:   row.ContractSlug,
+		PinnedSHA256:   row.PinnedSha256,
+		Drifted:        row.Drifted,
+		UpdatedAt:      row.UpdatedAt,
+	}
 }

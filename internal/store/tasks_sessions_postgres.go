@@ -460,6 +460,53 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 		}
 		return nil, err
 	}
+	if curStatus == string(contracts.TaskStatusDone) || curStatus == string(contracts.TaskStatusArchived) {
+		rows, rErr := tx.Query(ctx, `
+			UPDATE agent_leases
+			SET state = $2,
+			    waiting_page_id = NULL,
+			    activity_summary = '',
+			    task_progress = '',
+			    expires_at = LEAST(expires_at, $3),
+			    updated_at = $3
+			WHERE task_id = $1 AND state <> $2
+			RETURNING session_id
+		`, taskUUID, AgentLeaseStateReleased, now)
+		if rErr != nil {
+			return nil, rErr
+		}
+		var releasedSessions []string
+		for rows.Next() {
+			var sid string
+			if sErr := rows.Scan(&sid); sErr != nil {
+				rows.Close()
+				return nil, sErr
+			}
+			if sid != "" {
+				releasedSessions = append(releasedSessions, sid)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		for _, sid := range releasedSessions {
+			if _, sErr := tx.Exec(ctx, `
+				UPDATE agent_sessions
+				SET status = 'idle', last_seen_at = $2
+				WHERE id = $1
+				  AND status <> 'ended'
+				  AND NOT EXISTS (
+					  SELECT 1 FROM agent_leases al
+					  WHERE al.session_id = $1
+					    AND al.state <> 'released'
+					    AND al.expires_at > $2
+				  )
+			`, sid, now); sErr != nil {
+				return nil, sErr
+			}
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}

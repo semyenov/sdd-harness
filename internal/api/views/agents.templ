@@ -1,0 +1,142 @@
+package views
+
+import "strconv"
+
+templ AgentsPage(data AgentsPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Агенты — CTX",
+		ActiveNav: "agents",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<header class="tg-page-head">
+			<div class="tg-kicker">
+				<span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Агенты</span>
+			</div>
+			<h1 class="tg-title">Операторский пульт агентов</h1>
+			<p class="tg-subtitle">Активные worktree-сессии, прогресс по задачам, конфликты файлов и прямые действия оператора.</p>
+		</header>
+		<div id="agents-region">
+			<div class="tg-filters-stack">
+				<div class="tg-toolbar">
+					<nav id="agents-filter-tabs" class="tg-tabs" aria-label="Фильтр агентов">
+						<a class={ agentTabClass(data.Filter == "all") } href={ templ.URL(data.AllURL) } hx-get={ data.AllURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Все <span class="tg-tab-count">{ strconv.Itoa(data.AllCount) }</span></a>
+						<a class={ agentTabClass(data.Filter == "waiting") } href={ templ.URL(data.WaitingURL) } hx-get={ data.WaitingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Ждут ответа <span class="tg-tab-count">{ strconv.Itoa(data.WaitingCount) }</span></a>
+						<a class={ agentTabClass(data.Filter == "working") } href={ templ.URL(data.WorkingURL) } hx-get={ data.WorkingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">В работе <span class="tg-tab-count">{ strconv.Itoa(data.WorkingCount) }</span></a>
+						<a class={ agentTabClass(data.Filter == "conflicts") } href={ templ.URL(data.ConflictsURL) } hx-get={ data.ConflictsURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Конфликты <span class="tg-tab-count">{ strconv.Itoa(data.ConflictCount) }</span></a>
+					</nav>
+				</div>
+			</div>
+			<div id="agents-list-wrap">
+				if len(data.Agents) == 0 {
+					<div class="tg-banner neutral">
+						<div><strong>{ data.EmptyTitle }</strong></div>
+						if data.EmptyBody != "" {
+							<div class="tg-mt-4">{ data.EmptyBody }</div>
+						}
+						if data.EmptyActionLabel != "" {
+							<div class="tg-mt-10"><a href={ templ.URL(data.EmptyActionURL) } hx-get={ data.EmptyActionURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">{ data.EmptyActionLabel }</a></div>
+						}
+					</div>
+				} else {
+					<ul class="tg-agents-cards">
+						for _, ag := range data.Agents {
+							<li class={ agentCardClass(ag) }>
+								<div class="tg-agent-card-head">
+									<div class="tg-agent-info">
+										<span class={ agentDotClass(ag) } aria-hidden="true"></span>
+										<strong>{ ag.ActorName }</strong>
+										<span class="tg-pill">{ ag.AgentBadge }</span>
+										<span class={ agentStatusClass(ag) }>{ ag.StateLabel }</span>
+										if ag.PhaseLabel != "" {
+											<span class="tg-pill">{ ag.PhaseLabel }</span>
+										}
+									</div>
+									<div class="tg-agent-heartbeat-wrap">
+										<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
+									</div>
+								</div>
+								<div class="tg-agent-card-body">
+									<div class="tg-agent-row-main">
+										if ag.TaskPath != "" || ag.TicketKey != "" || ag.TaskTitle != "" {
+											<div class="tg-agent-task">
+												if ag.TaskPath != "" {
+													<a href={ templ.URL(ag.TaskPath) }>
+														if ag.TicketKey != "" {
+															<span class="tg-pill tg-pill-accent">{ ag.TicketKey }</span>
+															{ " " }
+														}
+														if ag.TaskTitle != "" {
+															{ ag.TaskTitle }
+														} else {
+															Задача
+														}
+													</a>
+												} else {
+													if ag.TicketKey != "" {
+														<span class="tg-pill tg-pill-accent">{ ag.TicketKey }</span>
+														{ " " }
+													}
+													{ ag.TaskTitle }
+												}
+											</div>
+										}
+										if ag.TaskProgress != "" {
+											<div class="tg-agent-progress">
+												<span class="tg-pill tg-pill-accent">{ ag.TaskProgress }</span>
+												if ag.HasTaskProgressBar {
+													<progress class="tg-agent-progress-bar" value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
+												}
+											</div>
+										}
+									</div>
+									<div class="tg-agent-row-meta">
+										<div class="tg-agent-worktree">
+											<code title={ ag.WorktreeKey }>
+												if ag.WorktreeKey != "" {
+													{ ag.WorktreeKey }
+												} else {
+													{ ag.Branch }
+												}
+											</code>
+											if ag.CopyWorktreeText != "" {
+												<button type="button" class="tg-btn secondary tg-btn-xs" data-copy-text={ ag.CopyWorktreeText } title="Копировать worktree_key">Копировать</button>
+											}
+											if ag.ActivitySummary != "" {
+												<span class="tg-sep">·</span><code class="tg-agent-activity-inline">{ ag.ActivitySummary }</code>
+											}
+										</div>
+									</div>
+									if ag.StatusNote != "" {
+										<div class="tg-agent-note">{ ag.StatusNote }</div>
+									}
+									if ag.HasConflict {
+										<div class="tg-banner error tg-agent-conflict">
+											<strong>Конфликт файлов:</strong> { ag.ConflictSummary }
+										</div>
+									}
+								</div>
+								<div class="tg-agent-actions">
+									if ag.WaitingPagePath != "" {
+										<a class="tg-btn tg-btn-sm" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
+									}
+									if ag.TaskPath != "" {
+										<a class="tg-btn secondary tg-btn-sm" href={ templ.URL(ag.TaskPath) }>Тред задачи</a>
+									}
+									if ag.CanRelease {
+										<form method="POST" action="/leases/release" class="tg-inline-form">
+											<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+											<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
+											<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+											<button class="tg-btn secondary tg-btn-sm" type="submit">Освободить</button>
+										</form>
+									}
+								</div>
+							</li>
+						}
+					</ul>
+				}
+			</div>
+		</div>
+	}
+}

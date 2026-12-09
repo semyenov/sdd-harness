@@ -2,7 +2,6 @@ package harness
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,8 +17,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cenkalti/backoff/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+	"github.com/sdd-harness/sdd-harness/internal/hubclient"
 	"github.com/tmaxmax/go-sse"
 )
 
@@ -152,40 +152,27 @@ func (d *Daemon) ConsumeSSEOnce(ctx context.Context, streamURL string) error {
 // Engine возвращает базовый детерминированный движок хуков.
 func (d *Daemon) Engine() *Engine { return d.engine }
 
+func (d *Daemon) hubClient() (*hubclient.HubClient, error) {
+	return hubclient.New(d.cfg.ControlPlaneURL, d.cfg.Token, d.http)
+}
+
 // ResolveActorFromControlPlane запрашивает реальный actor_id по токену (GET /api/v1/me)
 // и пробрасывает его в Engine, чтобы целевые SSE-уведомления совпадали с актором control-plane.
 func (d *Daemon) ResolveActorFromControlPlane(ctx context.Context) string {
-	base := strings.TrimRight(strings.TrimSpace(d.cfg.ControlPlaneURL), "/")
-	token := strings.TrimSpace(d.cfg.Token)
-	if base == "" || token == "" {
+	if strings.TrimSpace(d.cfg.Token) == "" {
 		return ""
 	}
-	parsed, err := url.Parse(base)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	hc, err := d.hubClient()
+	if err != nil {
 		return ""
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/v1/me", nil)
-	if err != nil {
+	resp, err := hc.GetMeWithResponse(reqCtx)
+	if err != nil || resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return ""
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := d.http.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return ""
-	}
-	var payload struct {
-		ID string `json:"id"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&payload); err != nil {
-		return ""
-	}
-	id := strings.TrimSpace(payload.ID)
+	id := strings.TrimSpace(resp.JSON200.Id)
 	if id == "" {
 		return ""
 	}
@@ -276,9 +263,38 @@ func (d *Daemon) handleConn(ctx context.Context, conn net.Conn) {
 	_, _ = conn.Write(append(encoded, '\n'))
 }
 
+const (
+	sseBackOffInitial   = 500 * time.Millisecond
+	sseBackOffMax       = 15 * time.Second
+	auditPollInterval   = 2 * time.Second
+	auditBackOffMax     = 30 * time.Second
+	daemonBackOffFactor = 2
+	daemonBackOffJitter = 0.2
+)
+
+func newSSEBackOff() *backoff.ExponentialBackOff {
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = sseBackOffInitial
+	bo.MaxInterval = sseBackOffMax
+	bo.Multiplier = daemonBackOffFactor
+	bo.RandomizationFactor = daemonBackOffJitter
+	bo.Reset()
+	return bo
+}
+
+func newAuditBackOff() *backoff.ExponentialBackOff {
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = auditPollInterval
+	bo.MaxInterval = auditBackOffMax
+	bo.Multiplier = daemonBackOffFactor
+	bo.RandomizationFactor = daemonBackOffJitter
+	bo.Reset()
+	return bo
+}
+
 func (d *Daemon) sseLoop(ctx context.Context) {
 	base := strings.TrimRight(d.cfg.ControlPlaneURL, "/")
-	backoff := 500 * time.Millisecond
+	bo := newSSEBackOff()
 	for {
 		if ctx.Err() != nil {
 			return
@@ -292,14 +308,20 @@ func (d *Daemon) sseLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		d.logger.Warn("control-plane SSE disconnected; reconnecting", "err", err, "backoff", backoff)
+		if err == nil {
+			bo.Reset()
+		}
+		wait := bo.NextBackOff()
+		if wait == backoff.Stop || wait <= 0 {
+			wait = bo.MaxInterval
+		}
+		d.logger.Warn("control-plane SSE disconnected; reconnecting", "err", err, "backoff", wait)
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-time.After(backoff):
-		}
-		if backoff < 15*time.Second {
-			backoff *= 2
+		case <-timer.C:
 		}
 	}
 }
@@ -371,11 +393,11 @@ func (d *Daemon) consumeSSEOnce(ctx context.Context, streamURL string) error {
 }
 
 func (d *Daemon) auditLoop(ctx context.Context) {
-	backoff := 2 * time.Second
-	const maxBackoff = 30 * time.Second
+	bo := newAuditBackOff()
+	wait := auditPollInterval
 
 	for {
-		timer := time.NewTimer(backoff)
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -385,22 +407,22 @@ func (d *Daemon) auditLoop(ctx context.Context) {
 			return
 		case <-timer.C:
 			if d.spool.PendingCount() == 0 {
-				backoff = 2 * time.Second
+				bo.Reset()
+				wait = auditPollInterval
 				continue
 			}
 			flushCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			_, err := d.spool.FlushOnce(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, 20)
 			cancel()
 			if err != nil {
-				d.logger.Warn("audit.v1 spool flush failed; retaining batch", "err", err, "pending", d.spool.PendingCount())
-				if backoff < maxBackoff {
-					backoff *= 2
-					if backoff > maxBackoff {
-						backoff = maxBackoff
-					}
+				wait = bo.NextBackOff()
+				if wait == backoff.Stop || wait <= 0 {
+					wait = bo.MaxInterval
 				}
+				d.logger.Warn("audit.v1 spool flush failed; retaining batch", "err", err, "pending", d.spool.PendingCount(), "backoff", wait)
 			} else {
-				backoff = 2 * time.Second
+				bo.Reset()
+				wait = auditPollInterval
 			}
 		}
 	}
@@ -410,25 +432,46 @@ func (d *Daemon) postAdmission(ctx context.Context, adm contracts.Admission) err
 	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
 		return nil
 	}
-	payload, err := json.Marshal(adm)
+	hc, err := d.hubClient()
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(d.cfg.ControlPlaneURL, "/")+"/api/v1/admissions", bytes.NewReader(payload))
+	var checks *[]hubclient.CheckResult
+	if len(adm.Checks) > 0 {
+		items := make([]hubclient.CheckResult, 0, len(adm.Checks))
+		for _, ch := range adm.Checks {
+			item := hubclient.CheckResult{
+				DurationMs: ch.DurationMS,
+				ExitCode:   int64(ch.ExitCode),
+				Name:       ch.Name,
+				Passed:     ch.Passed,
+			}
+			if ch.Output != "" {
+				item.Output = hubclient.Ptr(ch.Output)
+			}
+			items = append(items, item)
+		}
+		checks = &items
+	}
+	body := hubclient.RecordAdmissionJSONRequestBody{
+		ActorId:      adm.ActorID,
+		BranchName:   adm.BranchName,
+		Checks:       checks,
+		ChecksPassed: adm.ChecksPassed,
+		CommitSha:    adm.CommitSHA,
+		CreatedAt:    adm.CreatedAt,
+		Id:           adm.ID,
+		RepoName:     adm.RepoName,
+		SessionId:    adm.SessionID,
+		SpecId:       adm.SpecID,
+		SpecSha256:   adm.SpecSHA256,
+	}
+	resp, err := hc.RecordAdmissionWithResponse(ctx, body)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if d.cfg.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
-	}
-	resp, err := d.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("post admission HTTP %d", resp.StatusCode)
+	if resp.StatusCode() >= 400 {
+		return fmt.Errorf("post admission HTTP %d", resp.StatusCode())
 	}
 	return nil
 }
@@ -437,96 +480,75 @@ func (d *Daemon) lookupContextHints(ctx context.Context, query string) ([]Contex
 	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" || strings.TrimSpace(query) == "" {
 		return nil, nil
 	}
-	u := strings.TrimRight(d.cfg.ControlPlaneURL, "/") + "/api/v1/search?limit=3&q=" + url.QueryEscape(query)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	hc, err := d.hubClient()
 	if err != nil {
 		return nil, err
 	}
-	if d.cfg.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
-	}
-	resp, err := d.http.Do(req)
+	resp, err := hc.SearchContextWithResponse(ctx, &hubclient.SearchContextParams{
+		Q:     query,
+		Limit: hubclient.Ptr[int64](3),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("lookup context HTTP %d", resp.StatusCode)
+	if resp.StatusCode() >= 400 {
+		return nil, fmt.Errorf("lookup context HTTP %d", resp.StatusCode())
 	}
-	var out struct {
-		Hits []ContextHint `json:"hits"`
+	if resp.JSON200 == nil || resp.JSON200.Hits == nil {
+		return nil, nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, err
+	hits := make([]ContextHint, 0, len(*resp.JSON200.Hits))
+	for _, h := range *resp.JSON200.Hits {
+		hits = append(hits, ContextHint{
+			Title:     h.Title,
+			VikingURI: h.VikingUri,
+			Zone:      h.Zone,
+		})
 	}
-	return out.Hits, nil
+	return hits, nil
 }
 
 // checkHubUpdates выполняет легкий опрос метаданных control-plane (без эмбеддингов Ollama)
 // для обнаружения новых утвержденных решений и обновленных спецификаций на BeforeTurn.
 func (d *Daemon) checkHubUpdates(ctx context.Context, _ SessionBinding) (*HubSnapshot, error) {
-	base := strings.TrimRight(strings.TrimSpace(d.cfg.ControlPlaneURL), "/")
-	if base == "" {
+	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
 		return nil, nil
+	}
+	hc, err := d.hubClient()
+	if err != nil {
+		return nil, err
 	}
 	snap := &HubSnapshot{}
 
-	doGet := func(path string, target any) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
-		if err != nil {
-			return err
-		}
-		if d.cfg.Token != "" {
-			req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
-		}
-		resp, err := d.http.Do(req)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode >= 400 {
-			return fmt.Errorf("GET %s HTTP %d", path, resp.StatusCode)
-		}
-		return json.NewDecoder(resp.Body).Decode(target)
-	}
-
-	var specsResp struct {
-		Specs []struct {
-			Slug           string `json:"slug"`
-			Status         string `json:"status"`
-			Revision       int64  `json:"revision"`
-			ApprovedSHA256 string `json:"approved_sha256"`
-			CurrentSHA256  string `json:"current_sha256"`
-		} `json:"specs"`
-	}
-	if err := doGet("/api/v1/specs", &specsResp); err != nil {
+	specsResp, err := hc.ListSpecsWithResponse(ctx)
+	if err != nil {
 		return nil, err
 	}
-	for _, sp := range specsResp.Specs {
-		snap.Specs = append(snap.Specs, HubSpecDigest{
-			Slug:           sp.Slug,
-			Status:         sp.Status,
-			Revision:       sp.Revision,
-			ApprovedSHA256: sp.ApprovedSHA256,
-			CurrentSHA256:  sp.CurrentSHA256,
-		})
+	if specsResp.StatusCode() >= 400 {
+		return nil, fmt.Errorf("GET /api/v1/specs HTTP %d", specsResp.StatusCode())
+	}
+	if specsResp.JSON200 != nil && specsResp.JSON200.Specs != nil {
+		for _, sp := range *specsResp.JSON200.Specs {
+			snap.Specs = append(snap.Specs, HubSpecDigest{
+				Slug:           sp.Slug,
+				Status:         sp.Status,
+				Revision:       sp.Revision,
+				ApprovedSHA256: hubclient.DerefString(sp.ApprovedSha256),
+				CurrentSHA256:  sp.CurrentSha256,
+			})
+		}
 	}
 
-	var propsResp struct {
-		Proposals []struct {
-			ID         string `json:"id"`
-			Kind       string `json:"kind"`
-			Title      string `json:"title"`
-			BlobSHA256 string `json:"blob_sha256"`
-		} `json:"proposals"`
-	}
-	if err := doGet("/api/v1/proposals?status=approved", &propsResp); err == nil {
-		for _, p := range propsResp.Proposals {
+	propsResp, err := hc.ListProposalsWithResponse(ctx, &hubclient.ListProposalsParams{
+		Status: hubclient.Ptr("approved"),
+	})
+	if err == nil && propsResp.StatusCode() < 400 && propsResp.JSON200 != nil && propsResp.JSON200.Proposals != nil {
+		for _, p := range *propsResp.JSON200.Proposals {
 			snap.ApprovedProposals = append(snap.ApprovedProposals, HubProposalDigest{
-				ID:         p.ID,
+				ID:         p.Id,
 				Kind:       p.Kind,
 				Title:      p.Title,
-				BlobSHA256: p.BlobSHA256,
+				BlobSHA256: p.BlobSha256,
 			})
 		}
 	}
@@ -541,60 +563,36 @@ func (d *Daemon) fetchContextPack(ctx context.Context, sess SessionBinding) ([]C
 	if query == "" && strings.TrimSpace(sess.SpecSlug) == "" {
 		return nil, nil
 	}
+	hc, err := d.hubClient()
+	if err != nil {
+		return nil, err
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	body, err := json.Marshal(map[string]any{
-		"query":     query,
-		"spec_slug": strings.TrimSpace(sess.SpecSlug),
-		"limit":     8,
-		"max_bytes": 65536,
+	resp, err := hc.AssembleContextPackWithResponse(reqCtx, hubclient.AssembleContextPackJSONRequestBody{
+		Query:    hubclient.Ptr(query),
+		SpecSlug: hubclient.Ptr(strings.TrimSpace(sess.SpecSlug)),
+		Limit:    hubclient.Ptr[int64](8),
+		MaxBytes: hubclient.Ptr[int64](65536),
 	})
 	if err != nil {
 		return nil, err
 	}
-	endpoint := strings.TrimRight(d.cfg.ControlPlaneURL, "/") + "/api/v1/context/pack"
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
+	if resp.StatusCode() >= 400 {
+		return nil, fmt.Errorf("fetch context pack HTTP %d", resp.StatusCode())
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if d.cfg.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
-	}
-	resp, err := d.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("fetch context pack HTTP %d", resp.StatusCode)
-	}
-	var out struct {
-		Materials []struct {
-			MaterialID string `json:"material_id"`
-			Title      string `json:"title"`
-			Zone       string `json:"zone"`
-			Reason     string `json:"reason"`
-			VikingURI  string `json:"viking_uri"`
-			BlobSHA256 string `json:"blob_sha256"`
-			BodyText   string `json:"body_text"`
-		} `json:"materials"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, err
-	}
-	if len(out.Materials) == 0 {
+	if resp.JSON200 == nil || resp.JSON200.Materials == nil || len(*resp.JSON200.Materials) == 0 {
 		return nil, nil
 	}
-	mats := make([]ContextMaterial, 0, len(out.Materials))
-	for _, m := range out.Materials {
+	mats := make([]ContextMaterial, 0, len(*resp.JSON200.Materials))
+	for _, m := range *resp.JSON200.Materials {
 		mats = append(mats, ContextMaterial{
-			Ref:       m.MaterialID,
+			Ref:       m.MaterialId,
 			Title:     m.Title,
 			Source:    fmt.Sprintf("%s (%s)", m.Zone, m.Reason),
-			VikingURI: m.VikingURI,
-			SHA256:    m.BlobSHA256,
+			VikingURI: m.VikingUri,
+			SHA256:    m.BlobSha256,
 			Body:      m.BodyText,
 		})
 	}

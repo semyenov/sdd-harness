@@ -191,6 +191,48 @@ func (q *Queries) ListSpecs(ctx context.Context) ([]Spec, error) {
 	return items, nil
 }
 
+const listSpecsByRepo = `-- name: ListSpecsByRepo :many
+SELECT id, repo_name, spec_kind, slug, title, source_material_id, current_sha256, status,
+       approved_sha256, approved_by, approved_at, revision, updated_at
+FROM specs
+WHERE repo_name = $1
+ORDER BY updated_at DESC
+`
+
+func (q *Queries) ListSpecsByRepo(ctx context.Context, repoName string) ([]Spec, error) {
+	rows, err := q.db.Query(ctx, listSpecsByRepo, repoName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Spec{}
+	for rows.Next() {
+		var i Spec
+		if err := rows.Scan(
+			&i.ID,
+			&i.RepoName,
+			&i.SpecKind,
+			&i.Slug,
+			&i.Title,
+			&i.SourceMaterialID,
+			&i.CurrentSha256,
+			&i.Status,
+			&i.ApprovedSha256,
+			&i.ApprovedBy,
+			&i.ApprovedAt,
+			&i.Revision,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateSpec = `-- name: UpdateSpec :exec
 UPDATE specs
 SET title = $3,

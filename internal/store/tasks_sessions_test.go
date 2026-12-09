@@ -306,3 +306,61 @@ func TestCreateTaskAutoTicketKey(t *testing.T) {
 		t.Fatalf("auto SDD-2 ticket_key: got %+v err=%v", tAuto, err)
 	}
 }
+
+func TestUpdateTaskDoneReleasesActiveAgentLeases(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemoryStore()
+	if err := st.UpsertActor(ctx, Actor{
+		ID:        "alice",
+		Name:      "Alice",
+		Role:      contracts.RoleMember,
+		TokenHash: HashToken("alice-done-lease-tok"),
+		Active:    true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, CreateTaskInput{
+		Title:     "Done lease cleanup",
+		Status:    contracts.TaskStatusInProgress,
+		Phase:     contracts.PhaseReview,
+		CreatedBy: "alice",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AcquireOrHeartbeatAgentLease(ctx, AgentLease{
+		WorktreeKey:     "sdd-harness/feat/done-cleanup",
+		TaskID:          task.ID,
+		RepoName:        "sdd-harness",
+		Branch:          "feat/done-cleanup",
+		ActorID:         "alice",
+		AgentKind:       "agy",
+		SessionID:       "sess-done-1",
+		Phase:           contracts.PhaseReview,
+		State:           AgentLeaseStateWaitingHuman,
+		ActivitySummary: "waiting on checkpoint review",
+		TaskProgress:    "2/2",
+	}, 2*time.Minute, false, false); err != nil {
+		t.Fatalf("AcquireOrHeartbeatAgentLease: %v", err)
+	}
+
+	doneStatus := contracts.TaskStatusDone
+	if _, err := st.UpdateTask(ctx, task.ID, UpdateTaskInput{
+		ExpectedRevision: task.Revision,
+		Status:           &doneStatus,
+	}); err != nil {
+		t.Fatalf("UpdateTask done: %v", err)
+	}
+
+	lease, err := st.GetAgentLease(ctx, "sdd-harness/feat/done-cleanup")
+	if err != nil {
+		t.Fatalf("GetAgentLease: %v", err)
+	}
+	if lease.State != AgentLeaseStateReleased || lease.WaitingPageID != "" || lease.ActivitySummary != "" {
+		t.Fatalf("expected released lease after task done, got %+v", lease)
+	}
+	sess, err := st.GetAgentSession(ctx, "sess-done-1")
+	if err != nil || sess.Status != AgentSessionStatusIdle {
+		t.Fatalf("expected idle agent_session after task done, got %+v err=%v", sess, err)
+	}
+}

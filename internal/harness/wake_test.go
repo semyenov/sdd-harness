@@ -3,6 +3,7 @@ package harness_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -582,4 +583,63 @@ func (r *recordingWakeDriver) Wake(_ context.Context, tgt harness.WakeTarget, si
 		r.onWake(tgt, sig)
 	}
 	return nil
+}
+
+func TestWakeRouterBoundedCacheAndRateLimit(t *testing.T) {
+	var calls atomic.Int32
+	drv := &recordingWakeDriver{
+		onWake: func(_ harness.WakeTarget, _ harness.WakeSignal) {
+			calls.Add(1)
+		},
+	}
+	router := harness.NewWakeRouter([]harness.WakeDriver{drv}, 40*time.Millisecond, time.Second, nil)
+
+	target := harness.WakeTarget{
+		WorktreeRoot:   t.TempDir(),
+		ActorID:        "dev-1",
+		AgentKind:      hookwire.AgentAgy,
+		ConversationID: "conv-bounded-1",
+	}
+	sig := harness.WakeSignal{
+		EventSeq:  100,
+		EventKind: contracts.EventTaskMessagePosted,
+		EntityID:  "msg-100",
+		Hint:      "check mail",
+	}
+
+	// 1. Первое событие проходит.
+	router.Dispatch([]harness.WakeTarget{target}, sig)
+	// 2. Повтор того же seq отклоняется.
+	router.Dispatch([]harness.WakeTarget{target}, sig)
+	// 3. Новое событие в пределах rateLimit (40ms) отклоняется.
+	sigNext := sig
+	sigNext.EventSeq = 101
+	router.Dispatch([]harness.WakeTarget{target}, sigNext)
+	router.Wait()
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("expected 1 wake call before rateLimit expiry, got %d", got)
+	}
+
+	// 4. После истечения rateLimit новое событие seq=102 доставляется.
+	time.Sleep(55 * time.Millisecond)
+	sigAfter := sig
+	sigAfter.EventSeq = 102
+	router.Dispatch([]harness.WakeTarget{target}, sigAfter)
+	router.Wait()
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("expected 2 wake calls after rateLimit expiry, got %d", got)
+	}
+
+	// 5. Массовый поток уникальных целей не вызывает паник/гонок в bounded LRU.
+	batch := make([]harness.WakeTarget, 0, 16)
+	for i := 0; i < 16; i++ {
+		batch = append(batch, harness.WakeTarget{
+			WorktreeRoot:   fmt.Sprintf("/tmp/wt-burst-%d", i),
+			ActorID:        "dev-1",
+			AgentKind:      hookwire.AgentAgy,
+			ConversationID: fmt.Sprintf("conv-burst-%d", i),
+		})
+	}
+	router.Dispatch(batch, sigAfter)
+	router.Wait()
 }

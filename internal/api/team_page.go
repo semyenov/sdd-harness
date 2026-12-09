@@ -89,9 +89,7 @@ func handleGetTeamHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	// Аутентификация строго ДО чтения таблицы actors.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil || res == nil || res.Actor == nil {
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return loginPageTmpl.Execute(buf, nil)
-		})
+		renderLoginPage(w, req.Context())
 		return
 	}
 	renderTeamPage(w, req, deps, res, http.StatusOK, teamPageFlash{})
