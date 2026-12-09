@@ -288,10 +288,11 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 		// Для draft_answer событие эмитится ПОСЛЕ создания и привязки L2 ActionPage, чтобы payload содержал action_page_id.
 		var ev *contracts.Event
 		isAddressedPeerReply := kind == store.TaskMessageKindReply && recipientSession != "" && recipientSession != authorSession
-		isAddressedHumanToAgentReply := authorKind == store.TaskMessageAuthorHuman && kind == store.TaskMessageKindReply && recipientKind == contracts.MailRecipientAgent
-		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult || isAddressedPeerReply || isAddressedHumanToAgentReply {
+		isHumanWakingMessage := authorKind == store.TaskMessageAuthorHuman && kind != store.TaskMessageKindStatusNote && kind != store.TaskMessageKindDraftAnswer
+		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult || isAddressedPeerReply || isHumanWakingMessage {
 			payload := map[string]any{
 				"task_id":            task.ID,
+				"ticket_key":         task.TicketKey,
 				"parent_id":          msg.ParentID,
 				"author_actor_id":    actor.ID,
 				"author_kind":        authorKind,
@@ -313,6 +314,17 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 			}
 			if recipientWorktree != "" {
 				payload["recipient_worktree_key"] = recipientWorktree
+			}
+			if subAddrs, subSessions, subWTs := collectTaskSubscriberTargets(ctx, deps.Repo, task.ID); len(subAddrs) > 0 || len(subSessions) > 0 || len(subWTs) > 0 {
+				if len(subAddrs) > 0 {
+					payload["subscriber_addresses"] = subAddrs
+				}
+				if len(subSessions) > 0 {
+					payload["subscriber_sessions"] = subSessions
+				}
+				if len(subWTs) > 0 {
+					payload["subscriber_worktrees"] = subWTs
+				}
 			}
 			if audience == store.AudienceRestricted {
 				payload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, actor.ID, recipient, task.ID)
@@ -368,6 +380,7 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 		}
 
 		if isNew {
+			autoSubscribeTaskMessageParticipants(ctx, deps.Repo, created)
 			auditAgent, auditSession := auditAgentAndSession(ctx)
 			if authorKind == store.TaskMessageAuthorAgent && auditAgent == "cli" {
 				auditAgent = "agent"

@@ -471,6 +471,109 @@ func (e *Engine) FindWakeTargets(actorIDs []string, excludeActorID, taskID strin
 	return fallbackMatches
 }
 
+// DeliverTaskContextNotice доставляет metadata-only L0-уведомление всем активным и подписанным
+// локальным агентским сессиям контекста задачи (по task_id, session_id, worktree_key или actor_id).
+// Занятым сессиям добавляет в PendingNotices (для BeforeTurn), idle-сессиям возвращает WakeTarget.
+func (e *Engine) DeliverTaskContextNotice(notice, taskID string, targetSessions, targetWorktrees, targetActors []string) ([]WakeTarget, bool) {
+	notice = strings.TrimSpace(notice)
+	if notice == "" {
+		return nil, false
+	}
+	wantTaskID := strings.TrimSpace(taskID)
+	sessSet := make(map[string]bool, len(targetSessions))
+	for _, s := range targetSessions {
+		if v := strings.TrimSpace(s); v != "" {
+			sessSet[v] = true
+		}
+	}
+	wtSet := make(map[string]bool, len(targetWorktrees))
+	for _, w := range targetWorktrees {
+		if v := contracts.SanitizeWorktreeKey(w); v != "" {
+			wtSet[strings.ToLower(v)] = true
+		}
+	}
+	actorSet := make(map[string]bool, len(targetActors))
+	for _, a := range targetActors {
+		if v := strings.TrimSpace(a); v != "" {
+			actorSet[strings.ToLower(v)] = true
+		}
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	var idleTargets []WakeTarget
+	delivered := false
+	for key, s := range e.sessions {
+		if s == nil {
+			continue
+		}
+		if !isActiveWorktreeDir(s.WorktreeRoot) {
+			delete(e.sessions, key)
+			continue
+		}
+		if s.LeaseReleased {
+			continue
+		}
+		matched := false
+		if wantTaskID != "" && strings.TrimSpace(s.TaskID) == wantTaskID {
+			matched = true
+		}
+		if !matched && len(sessSet) > 0 {
+			for sid := range sessSet {
+				if sessionMatchesTarget(s, sid) {
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched && len(wtSet) > 0 {
+			wk := strings.ToLower(worktreeKeyForSession(s))
+			altWK := strings.ToLower(WorktreeLogicalKey(s.RepoName, s.WorktreeRoot, ""))
+			if (wk != "" && wtSet[wk]) || (altWK != "" && wtSet[altWK]) {
+				matched = true
+			}
+		}
+		if !matched && len(actorSet) > 0 {
+			if actorSet[strings.ToLower(strings.TrimSpace(s.ActorID))] {
+				matched = true
+			}
+		}
+		if !matched {
+			continue
+		}
+		delivered = true
+		appendPendingNotice(s, notice)
+		if s.IsBusy {
+			continue
+		}
+		agentKind := s.LastAgentKind
+		convID := strings.TrimSpace(s.AgentConversationID)
+		if agentKind == "" && strings.EqualFold(strings.TrimSpace(s.AgentConversationOwner), string(hookwire.AgentAgy)) && convID != "" {
+			agentKind = hookwire.AgentAgy
+		}
+		if convID == "" && agentKind == hookwire.AgentAgy {
+			convID = strings.TrimSpace(s.LastHookSessionID)
+		}
+		sessionID := strings.TrimSpace(s.LastHookSessionID)
+		if sessionID == "" {
+			sessionID = strings.TrimSpace(s.SessionID)
+		}
+		if agentKind == "" && convID == "" && sessionID == "" {
+			continue
+		}
+		idleTargets = append(idleTargets, WakeTarget{
+			WorktreeRoot:   s.WorktreeRoot,
+			ActorID:        strings.TrimSpace(s.ActorID),
+			TaskID:         strings.TrimSpace(s.TaskID),
+			AgentKind:      agentKind,
+			ConversationID: convID,
+			SessionID:      sessionID,
+		})
+	}
+	return idleTargets, delivered
+}
+
 // DeliverPeerConsultNotice доставляет L0-уведомление целевой локальной сессии по recipient_session_id
 // (с fallback по recipient_worktree_key), исключая сессию-отправителя (excludeSessionID) и чужих акторов
 // (если задан recipientActorID) и освобожденные leases (LeaseReleased).

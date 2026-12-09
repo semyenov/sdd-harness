@@ -177,6 +177,7 @@ const (
 	EventSpecUpdated              EventKind = "spec.updated"
 	EventContextUpdated           EventKind = "context.updated"
 	EventProposalCreated          EventKind = "proposal.created"
+	EventProposalApproved         EventKind = "proposal.approved"
 	EventProposalRejected         EventKind = "proposal.rejected"
 	EventAdmissionRecorded        EventKind = "admission.recorded"
 	EventTaskCreated              EventKind = "task.created"
@@ -240,9 +241,10 @@ type Task struct {
 	Status          TaskStatus `json:"status"`
 	Phase           SDDPhase   `json:"phase"`
 	AssigneeActorID string     `json:"assignee_actor_id,omitempty"`
-	CreatedBy       string     `json:"created_by"`
-	SpecID          string     `json:"spec_id,omitempty"`
-	SpecSlug        string     `json:"spec_slug,omitempty"`
+	CreatedBy        string     `json:"created_by"`
+	SpecID           string     `json:"spec_id,omitempty"`
+	SpecSlug         string     `json:"spec_slug,omitempty"`
+	SourceProposalID string     `json:"source_proposal_id,omitempty"`
 	PinnedURIs      []string   `json:"pinned_uris"`
 	PinsCount       int        `json:"pins_count"`
 	ProposalsCount  int        `json:"proposals_count"`

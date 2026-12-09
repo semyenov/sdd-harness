@@ -601,11 +601,15 @@ type threadPageView struct {
 	Messages            []threadMessageView
 	Timeline            []threadTimelineItemView
 	RecipientOptions    []threadRecipientOptionView
-	CurrentActorID      string
-	CanReply            bool
-	CSRFToken           string
-	ErrorMessage        string
-	TaskContextItems    []taskContextItemView
+	CurrentActorID        string
+	CanReply              bool
+	CSRFToken             string
+	ErrorMessage          string
+	TaskContextItems      []taskContextItemView
+	SourceProposalID      string
+	Subscriptions         []store.TaskSubscription
+	IsSubscribed          bool
+	CanToggleSubscription bool
 }
 
 type taskContextItemView struct {

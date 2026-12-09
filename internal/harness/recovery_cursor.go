@@ -145,13 +145,57 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 			d.dispatchWake([]string{recipient}, "", "", ev)
 		}
 		return nil
+	case contracts.EventProposalApproved:
+		proposalID, _ := ev.Payload["proposal_id"].(string)
+		proposalID = strings.TrimSpace(proposalID)
+		if proposalID == "" {
+			proposalID = strings.TrimSpace(ev.EntityID)
+		}
+		taskID, _ := ev.Payload["task_id"].(string)
+		taskID = strings.TrimSpace(taskID)
+		ticketKey, _ := ev.Payload["ticket_key"].(string)
+		ticketKey = strings.TrimSpace(ticketKey)
+		authorActor, _ := ev.Payload["author_actor_id"].(string)
+		authorActor = strings.TrimSpace(authorActor)
+		subAddrs := extractEventStringSlice(ev, "subscriber_addresses")
+		var targetWorktrees []string
+		var targetActors []string
+		if authorActor != "" {
+			targetActors = append(targetActors, authorActor)
+		}
+		for _, rawAddr := range subAddrs {
+			if parsed, err := contracts.ParseMailAddress(rawAddr); err == nil {
+				switch parsed.Kind {
+				case contracts.MailRecipientAgent:
+					targetWorktrees = append(targetWorktrees, parsed.Target)
+				case contracts.MailRecipientHuman:
+					targetActors = append(targetActors, parsed.Local)
+				}
+			}
+		}
+		notice := fmt.Sprintf("[proposal.approved] Предложение %s утверждено", proposalID)
+		if taskID != "" {
+			label := ticketKey
+			if label == "" {
+				label = taskID
+			}
+			notice = fmt.Sprintf("[proposal.approved] Предложение %s утверждено -> задача %s (/tasks/%s)", proposalID, label, taskID)
+		}
+		idleTargets, _ := d.engine.DeliverTaskContextNotice(notice, taskID, nil, targetWorktrees, targetActors)
+		if len(idleTargets) > 0 {
+			d.mu.Lock()
+			wr := d.wakeRouter
+			d.mu.Unlock()
+			if wr != nil {
+				wr.Dispatch(idleTargets, buildWakeSignal(ev))
+			}
+		}
+		return nil
 	case contracts.EventTaskMessagePosted:
 		kind, _ := ev.Payload["kind"].(string)
 		kind = strings.TrimSpace(kind)
 		authorKind, _ := ev.Payload["author_kind"].(string)
 		isHumanAuthor := strings.EqualFold(strings.TrimSpace(authorKind), contracts.ExecutorHuman)
-		recipientKind, _ := ev.Payload["recipient_kind"].(string)
-		recipientKind = strings.TrimSpace(recipientKind)
 		recipientSession, _ := ev.Payload["recipient_session_id"].(string)
 		recipientSession = strings.TrimSpace(recipientSession)
 		recipientWorktree, _ := ev.Payload["recipient_worktree_key"].(string)
@@ -159,10 +203,43 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		authorSession, _ := ev.Payload["author_session"].(string)
 		authorSession = strings.TrimSpace(authorSession)
 		isPeerAddressed := recipientSession != "" || recipientWorktree != ""
-		isHumanToAgentReply := isHumanAuthor && kind == "reply" && (isPeerAddressed || strings.EqualFold(recipientKind, contracts.MailRecipientAgent))
 
-		// Обычная реплика reply (без recipient_session_id/worktree_key и не от человека к агенту) и status_note не пробуждают агентов.
-		if kind != "question" && kind != "handoff" && kind != "consult" && kind != "draft_answer" && !(kind == "reply" && (isPeerAddressed || isHumanToAgentReply)) {
+		if isHumanAuthor {
+			// status_note не пробуждает агентов.
+			if kind == "status_note" {
+				return nil
+			}
+			notice := formatTaskMessageNotice(ev)
+			var idleTargets []WakeTarget
+			if isPeerAddressed {
+				recipientActor, _ := ev.Payload["recipient_actor_id"].(string)
+				recipientActor = strings.TrimSpace(recipientActor)
+				idleTargets, _ = d.engine.DeliverPeerConsultNotice(notice, recipientActor, recipientSession, recipientWorktree, "")
+			} else {
+				taskID, _ := ev.Payload["task_id"].(string)
+				taskID = strings.TrimSpace(taskID)
+				targetSessions := extractEventStringSlice(ev, "subscriber_sessions")
+				targetWorktrees := extractEventStringSlice(ev, "subscriber_worktrees")
+				for _, rawAddr := range extractEventStringSlice(ev, "subscriber_addresses") {
+					if parsed, err := contracts.ParseMailAddress(rawAddr); err == nil && parsed.Kind == contracts.MailRecipientAgent {
+						targetWorktrees = append(targetWorktrees, parsed.Target)
+					}
+				}
+				idleTargets, _ = d.engine.DeliverTaskContextNotice(notice, taskID, targetSessions, targetWorktrees, nil)
+			}
+			if len(idleTargets) > 0 {
+				d.mu.Lock()
+				wr := d.wakeRouter
+				d.mu.Unlock()
+				if wr != nil {
+					wr.Dispatch(idleTargets, buildWakeSignal(ev))
+				}
+			}
+			return nil
+		}
+
+		// Обычная реплика reply агента (без recipient_session_id/worktree_key) и status_note не пробуждают агентов.
+		if kind != "question" && kind != "handoff" && kind != "consult" && kind != "draft_answer" && !(kind == "reply" && isPeerAddressed) {
 			return nil
 		}
 		if isPeerAddressed {

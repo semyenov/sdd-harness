@@ -191,8 +191,8 @@ func TestPeerSessionConsultAPIAndSSE(t *testing.T) {
 			afterCount++
 		}
 	}
-	if afterCount != 4 {
-		t.Fatalf("plain reply without recipient_session_id must not emit SSE, got %d events", afterCount)
+	if afterCount != 5 {
+		t.Fatalf("human reply must emit metadata-only waking SSE for subscribed/active task agents, got %d events", afterCount)
 	}
 
 	rrAfterHuman := postMsg("sess-a", "agent", map[string]any{

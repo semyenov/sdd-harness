@@ -176,6 +176,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerTaskHandoffRoutes(r, humaAPI, deps)
 	registerReviewPageRoute(r, deps)
 	registerTaskMailRoutes(humaAPI, deps)
+	registerTaskSubscriptionRoutes(humaAPI, deps)
 	registerInboxAndThreadHTMLRoutes(r, deps)
 	registerDecisionActionRoutes(humaAPI, deps)
 	registerProposalHTMLRoutes(r, deps)

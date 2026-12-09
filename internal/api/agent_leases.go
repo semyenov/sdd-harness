@@ -184,6 +184,7 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				return nil, huma.Error500InternalServerError("heartbeat lease failed", err)
 			}
 		}
+		autoSubscribeLeaseAgent(ctx, deps.Repo, &stored)
 		out := &LeaseOutput{}
 		out.Body.Lease = stored
 		return out, nil
@@ -257,6 +258,7 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				return nil, huma.Error500InternalServerError("takeover lease failed", err)
 			}
 		}
+		autoSubscribeLeaseAgent(ctx, deps.Repo, &stored)
 		auditAgent, auditSession := auditAgentAndSession(ctx)
 		_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
 			OccurredAt: time.Now().UTC(),

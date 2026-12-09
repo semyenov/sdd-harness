@@ -63,6 +63,7 @@ type MemoryStore struct {
 	repositories          map[string]RepositoryRecord
 	repoDeps              map[string][]RepoDependency
 	taskRepos             map[string][]TaskRepositoryLink
+	taskSubscriptions     map[string]map[string]TaskSubscription
 }
 
 // NewMemoryStore создает пустой MemoryStore.
@@ -86,6 +87,7 @@ func NewMemoryStore() *MemoryStore {
 		activePins:            make(map[string]int64),
 		pinRefCount:           make(map[string]int),
 		tasks:                 make(map[string]contracts.Task),
+		taskSubscriptions:     make(map[string]map[string]TaskSubscription),
 		webSessions:           make(map[string]memWebSession),
 		actionPages:           make(map[string]ActionPage),
 		actionPageIdem:        make(map[string]string),

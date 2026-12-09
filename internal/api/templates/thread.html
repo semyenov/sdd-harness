@@ -321,6 +321,7 @@
             </dl>
             <div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
               {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+              {{if .SourceProposalID}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/proposals/{{.SourceProposalID}}"><span>Исходное предложение</span><span>&rarr;</span></a>{{end}}
               <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
               <button type="button" class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="/tasks/{{.TaskID}}" data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
             </div>
@@ -359,6 +360,37 @@
           {{end}}
         </section>
         {{end}}
+
+        <section id="task-subscriptions" class="rounded-xl border border-border bg-card p-4 space-y-3" aria-label="Подписчики">
+          <div class="pb-2.5 border-b border-border flex items-center justify-between gap-2">
+            <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Подписчики</h2>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted border border-border">{{len .Subscriptions}}</span>
+          </div>
+          {{if .Subscriptions}}
+          <ul class="m-0 p-0 list-none space-y-1.5 text-[12px]">
+            {{range .Subscriptions}}
+            <li class="flex items-center justify-between gap-2">
+              <span class="font-mono text-text-strong truncate" title="{{.SubscriberAddress}}">{{.SubscriberAddress}}</span>
+              <span class="text-[11px] text-muted shrink-0">{{.SubscriberKind}}</span>
+            </li>
+            {{end}}
+          </ul>
+          {{else}}
+          <p class="m-0 text-[12px] text-muted">Пока нет подписчиков.</p>
+          {{end}}
+          {{if .CanToggleSubscription}}
+          <form method="post" action="/tasks/{{.TaskID}}/subscription" class="pt-2 border-t border-border">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            {{if .IsSubscribed}}
+            <input type="hidden" name="action" value="unsubscribe">
+            <button type="submit" class="w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors">Отписаться</button>
+            {{else}}
+            <input type="hidden" name="action" value="subscribe">
+            <button type="submit" class="w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors">Подписаться</button>
+            {{end}}
+          </form>
+          {{end}}
+        </section>
 
         {{tocDesktop .TOC}}
       </aside>

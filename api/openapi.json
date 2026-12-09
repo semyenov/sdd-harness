@@ -1955,6 +1955,29 @@
         ],
         "type": "object"
       },
+      "ListTaskSubscriptionsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/ListTaskSubscriptionsOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "subscriptions": {
+            "items": {
+              "$ref": "#/components/schemas/TaskSubscription"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "subscriptions"
+        ],
+        "type": "object"
+      },
       "ListTasksOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3723,6 +3746,44 @@
         ],
         "type": "object"
       },
+      "SubscribeTaskInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/SubscribeTaskInputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "subscriber_address": {
+            "type": "string"
+          },
+          "worktree_key": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SubscribeTaskOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/SubscribeTaskOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/TaskSubscription"
+          }
+        },
+        "required": [
+          "subscription"
+        ],
+        "type": "object"
+      },
       "SyncSourceInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3815,6 +3876,9 @@
           "revision": {
             "format": "int64",
             "type": "integer"
+          },
+          "source_proposal_id": {
+            "type": "string"
           },
           "spec_id": {
             "type": "string"
@@ -4160,6 +4224,45 @@
         ],
         "type": "object"
       },
+      "TaskSubscription": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "subscriber_address": {
+            "type": "string"
+          },
+          "subscriber_kind": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "worktree_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "subscriber_address",
+          "subscriber_kind",
+          "actor_id",
+          "source",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "TaskSummary": {
         "additionalProperties": false,
         "properties": {
@@ -4475,6 +4578,33 @@
           "claimant_external_key",
           "reason",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "UnsubscribeTaskOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/UnsubscribeTaskOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "subscriber_address": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "task_id",
+          "subscriber_address"
         ],
         "type": "object"
       },
@@ -8470,6 +8600,143 @@
           }
         },
         "summary": "Создать формальную передачу задачи (handoff) другому участнику или мейнтейнеру"
+      }
+    },
+    "/api/v1/tasks/{task_id}/subscriptions": {
+      "delete": {
+        "operationId": "unsubscribe-task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "address",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsubscribeTaskOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отписаться от треда задачи",
+        "tags": [
+          "Tasks"
+        ]
+      },
+      "get": {
+        "operationId": "list-task-subscriptions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListTaskSubscriptionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Список подписчиков задачи",
+        "tags": [
+          "Tasks"
+        ]
+      },
+      "post": {
+        "operationId": "subscribe-task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscribeTaskInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscribeTaskOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Подписаться на тред задачи",
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/tasks/{task}/pins": {

@@ -242,13 +242,13 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		}
 	}
 
-	// Письмо от человека (cookie-сессия) в режиме question/handoff или адресный reply агенту
-	// публикует metadata-only SSE-уведомление адресату.
+	// Любое не-status_note сообщение от человека публикует metadata-only SSE-уведомление
+	// всем активным и подписанным агентским сессиям контекста задачи.
 	var ev *contracts.Event
-	isAddressedToAgent := kind == store.TaskMessageKindReply && recipientKind == contracts.MailRecipientAgent
-	if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || isAddressedToAgent {
+	if kind != store.TaskMessageKindStatusNote {
 		payload := map[string]any{
 			"task_id":            task.ID,
+			"ticket_key":         task.TicketKey,
 			"parent_id":          parentID,
 			"author_actor_id":    res.Actor.ID,
 			"author_kind":        store.TaskMessageAuthorHuman,
@@ -267,6 +267,17 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		}
 		if recipientWorktree != "" {
 			payload["recipient_worktree_key"] = recipientWorktree
+		}
+		if subAddrs, subSessions, subWTs := collectTaskSubscriberTargets(req.Context(), deps.Repo, task.ID); len(subAddrs) > 0 || len(subSessions) > 0 || len(subWTs) > 0 {
+			if len(subAddrs) > 0 {
+				payload["subscriber_addresses"] = subAddrs
+			}
+			if len(subSessions) > 0 {
+				payload["subscriber_sessions"] = subSessions
+			}
+			if len(subWTs) > 0 {
+				payload["subscriber_worktrees"] = subWTs
+			}
 		}
 		if audience == store.AudienceRestricted {
 			payload["visible_actors"] = collectRestrictedAudienceActors(req.Context(), deps.Repo, res.Actor.ID, recipient, task.ID, extraRestrictedActors...)
@@ -305,6 +316,7 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		return
 	}
 	if isNew {
+		autoSubscribeTaskMessageParticipants(req.Context(), deps.Repo, created)
 		_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
 			OccurredAt: time.Now().UTC(),
 			ActorID:    res.Actor.ID,
@@ -852,38 +864,53 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		shell.BreadcrumbTone = "warn"
 	}
 
+	subs, _ := deps.Repo.ListTaskSubscriptions(ctx, task.ID)
+	currentHumanAddr := contracts.FormatHumanMailAddress(currentActorID)
+	isSubscribed := false
+	for _, s := range subs {
+		if contracts.EqualMailAddress(s.SubscriberAddress, currentHumanAddr) {
+			isSubscribed = true
+			break
+		}
+	}
+	canToggleSub := res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil
+
 	return threadPageView{
-		Shell:               shell,
-		TOC:                 threadTOC,
-		TaskID:              task.ID,
-		TaskLabel:           taskDisplayLabel(task),
-		TaskTitle:           task.Title,
-		TaskDescriptionHTML: descHTML,
-		TaskStatusLabel:     taskStatusLabel(task.Status),
-		TaskCreatedByName:   displayActorName(actorNames, task.CreatedBy),
-		TaskAssigneeName:    displayActorName(actorNames, task.AssigneeActorID),
-		LatestVersion:       latestVer,
-		ReviewPath:          reviewPath,
-		AudienceLabel:       visLabel,
-		PipelineSteps:       pipelineSteps,
-		ActiveAgents:        activeAgents,
-		View:                viewFilter,
-		ViewAllURL:          "/tasks/" + task.ID,
-		ViewDocsURL:         "/tasks/" + task.ID + "?view=docs",
-		ViewMessagesURL:     "/tasks/" + task.ID + "?view=messages",
-		DocsCount:           docsCount,
-		MessagesCount:       messagesCount,
-		DecisionNotes:       decisionNotes,
-		TaskPages:           taskPages,
-		Handoffs:            handoffViews,
-		Messages:            msgViews,
-		Timeline:            timeline,
-		RecipientOptions:    recipientOptions,
-		CurrentActorID:      currentActorID,
-		CanReply:            canReply,
-		CSRFToken:           csrfToken,
-		ErrorMessage:        errMsg,
-		TaskContextItems:    taskContextItems,
+		Shell:                 shell,
+		TOC:                   threadTOC,
+		TaskID:                task.ID,
+		TaskLabel:             taskDisplayLabel(task),
+		TaskTitle:             task.Title,
+		TaskDescriptionHTML:   descHTML,
+		TaskStatusLabel:       taskStatusLabel(task.Status),
+		TaskCreatedByName:     displayActorName(actorNames, task.CreatedBy),
+		TaskAssigneeName:      displayActorName(actorNames, task.AssigneeActorID),
+		LatestVersion:         latestVer,
+		ReviewPath:            reviewPath,
+		AudienceLabel:         visLabel,
+		PipelineSteps:         pipelineSteps,
+		ActiveAgents:          activeAgents,
+		View:                  viewFilter,
+		ViewAllURL:            "/tasks/" + task.ID,
+		ViewDocsURL:           "/tasks/" + task.ID + "?view=docs",
+		ViewMessagesURL:       "/tasks/" + task.ID + "?view=messages",
+		DocsCount:             docsCount,
+		MessagesCount:         messagesCount,
+		DecisionNotes:         decisionNotes,
+		TaskPages:             taskPages,
+		Handoffs:              handoffViews,
+		Messages:              msgViews,
+		Timeline:              timeline,
+		RecipientOptions:      recipientOptions,
+		CurrentActorID:        currentActorID,
+		CanReply:              canReply,
+		CSRFToken:             csrfToken,
+		ErrorMessage:          errMsg,
+		TaskContextItems:      taskContextItems,
+		SourceProposalID:      task.SourceProposalID,
+		Subscriptions:         subs,
+		IsSubscribed:          isSubscribed,
+		CanToggleSubscription: canToggleSub,
 	}, http.StatusOK, nil
 }
 
