@@ -3540,11 +3540,11 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-topnav {",
-			wants:    []string{"max-width: 1240px;", "padding: 10px 20px;"},
+			wants:    []string{"max-width: 1240px;", "padding: 6px 20px;"},
 		},
 		{
 			selector: "main.tg-shell {",
-			wants:    []string{"max-width: 1240px;", "padding: var(--space-5) var(--space-5) 80px;"},
+			wants:    []string{"max-width: 1240px;", "padding: var(--space-4) var(--space-5) 80px;"},
 		},
 		{
 			selector: "main.tg-shell:has(.tg-action-dock) {",
@@ -3556,7 +3556,7 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-aside {",
-			wants:    []string{"top: 68px;"},
+			wants:    []string{"top: 56px;"},
 		},
 		{
 			selector: ".tg-kv {",
@@ -3564,11 +3564,11 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-page-head {",
-			wants:    []string{"margin-bottom: var(--space-4);"},
+			wants:    []string{"margin-bottom: var(--space-3);"},
 		},
 		{
 			selector: ".tg-page-head h1.tg-title {",
-			wants:    []string{"font-size: clamp(24px, 2.2vw, 32px);", "line-height: 1.25;", "margin-bottom: var(--space-1);"},
+			wants:    []string{"font-size: clamp(21px, 1.8vw, 24px);", "line-height: 1.25;", "margin-bottom: 2px;"},
 		},
 		{
 			selector: ".tg-subtitle {",
@@ -3609,7 +3609,7 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-filters-stack {",
-			wants:    []string{"gap: var(--space-2);", "margin-bottom: var(--space-4);"},
+			wants:    []string{"gap: 6px;", "margin-bottom: var(--space-3);"},
 		},
 		{
 			selector: ".tg-chip {",
@@ -3617,7 +3617,7 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-tab {",
-			wants:    []string{"min-height: 28px;", "display: inline-flex;", "align-items: center;"},
+			wants:    []string{"min-height: 26px;", "display: inline-flex;", "align-items: center;"},
 		},
 		{
 			selector: ".tg-tab-count {",
@@ -3634,15 +3634,15 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-tabs {",
-			wants:    []string{"min-height: 36px;", "align-items: center;"},
+			wants:    []string{"min-height: 32px;", "align-items: center;"},
 		},
 		{
 			selector: ".tg-search-bar input.tg-input {",
-			wants:    []string{"height: 36px;"},
+			wants:    []string{"height: 32px;"},
 		},
 		{
 			selector: ".tg-btn.tg-btn-search {",
-			wants:    []string{"height: 36px;", "align-items: center;"},
+			wants:    []string{"height: 32px;", "align-items: center;"},
 		},
 	}
 
@@ -3881,7 +3881,7 @@ func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
 		},
 		{
 			selector: ".tg-tabs {",
-			wants:    []string{"background: var(--surface);", "min-height: 36px;", "align-items: center;", "box-shadow: none;"},
+			wants:    []string{"background: var(--surface);", "min-height: 32px;", "align-items: center;", "box-shadow: none;"},
 		},
 		{
 			selector: ".tg-tab:hover:not(.active) {",

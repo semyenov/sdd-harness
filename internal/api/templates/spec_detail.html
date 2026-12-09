@@ -64,23 +64,27 @@
 
       <aside class="tg-aside" aria-label="Сведения и оглавление">
         <section class="tg-aside-card tg-spec-passport">
-          <h2 class="tg-aside-title">Паспорт спецификации</h2>
-          <dl class="tg-kv">
-            <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}</span></dd></div>
-            <div class="tg-kv-row"><dt>Slug</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Slug}}" title="Нажмите, чтобы скопировать slug">{{.Slug}}</button></dd></div>
-            <div class="tg-kv-row"><dt>Ревизия</dt><dd>rev {{.Revision}}</dd></div>
-            {{if .ApprovedBy}}<div class="tg-kv-row"><dt>Утвердил</dt><dd>{{.ApprovedBy}}</dd></div>{{end}}
-            <div class="tg-kv-row"><dt>Обновлено</dt><dd>{{.UpdatedAt}}</dd></div>
-            {{if .ShortSHA}}<div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>{{end}}
-          </dl>
-          <div class="tg-aside-actions">
-            {{if .CanOpenDecision}}
-            <form method="POST" action="{{.OpenDecisionPath}}" class="tg-m-0">
-              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-              <button class="tg-btn tg-btn-sm tg-btn-full" type="submit">Открыть согласование</button>
-            </form>
-            {{end}}
-            <button type="button" class="tg-aside-link" data-copy-url="{{.CanonicalPath}}" title="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+          <div class="tg-aside-head">
+            <h2 class="tg-aside-title">Паспорт спецификации</h2>
+          </div>
+          <div class="tg-aside-body">
+            <dl class="tg-kv">
+              <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}</span></dd></div>
+              <div class="tg-kv-row"><dt>Slug</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Slug}}" title="Нажмите, чтобы скопировать slug">{{.Slug}}</button></dd></div>
+              <div class="tg-kv-row"><dt>Ревизия</dt><dd>rev {{.Revision}}</dd></div>
+              {{if .ApprovedBy}}<div class="tg-kv-row"><dt>Утвердил</dt><dd>{{.ApprovedBy}}</dd></div>{{end}}
+              <div class="tg-kv-row"><dt>Обновлено</dt><dd>{{.UpdatedAt}}</dd></div>
+              {{if .ShortSHA}}<div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>{{end}}
+            </dl>
+            <div class="tg-aside-actions">
+              {{if .CanOpenDecision}}
+              <form method="POST" action="{{.OpenDecisionPath}}" class="tg-m-0">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <button class="tg-btn tg-btn-sm tg-btn-full" type="submit">Открыть согласование</button>
+              </form>
+              {{end}}
+              <button type="button" class="tg-aside-link" data-copy-url="{{.CanonicalPath}}" title="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+            </div>
           </div>
         </section>
 
