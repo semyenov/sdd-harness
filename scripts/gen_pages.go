@@ -21,18 +21,19 @@ type docSpec struct {
 	Slug  string
 	Title string
 	Desc  string
+	Icon  template.HTML
 }
 
 var docsList = []docSpec{
-	{Src: "docs/why-ctx-and-concepts.md", Slug: "why-ctx", Title: "Зачем CTX и концепты", Desc: "Что мы построили, почему это работает и на какие статьи индустрии опирается"},
-	{Src: "docs/TEAM_ROLLOUT.md", Slug: "team-rollout", Title: "Внедрение в команде", Desc: "Топология, TLS/SSE, GitHub Releases, роли и 4-недельный rollout"},
-	{Src: "docs/quickstart-and-demo.md", Slug: "quickstart", Title: "Quickstart и демо", Desc: "Локальный запуск стека ctx-* и первый цикл за 5 минут"},
-	{Src: "docs/architecture.md", Slug: "architecture", Title: "Архитектура", Desc: "C4, Web UI v2 (templ + Tailwind v4), PG 17, OpenViking"},
-	{Src: "docs/workflow-and-collaboration.md", Slug: "workflow", Title: "SDD-цикл и почта", Desc: "OpenSpec, чекпоинты, From/To адресация и подписки"},
-	{Src: "docs/context-and-knowledge.md", Slug: "context", Title: "Контекст и знания", Desc: "Brownfield Discovery (BMAD), JIT pack, векторный поиск Cmd+K"},
-	{Src: "docs/security-and-resilience.md", Slug: "security", Title: "Безопасность", Desc: "Fail-closed секреты, строгий CSP, --token-stdin, checksums"},
-	{Src: "docs/walkthrough.md", Slug: "walkthrough", Title: "Сквозной Walkthrough", Desc: "Полный пример задачи от ctx agent start до финализации"},
-	{Src: "docs/ctx-team-presentation.md", Slug: "presentation", Title: "Презентация для команды", Desc: "Слайды для знакомства команды с CTX v0.2.0"},
+	{Src: "docs/why-ctx-and-concepts.md", Slug: "why-ctx", Title: "Зачем CTX и концепты", Desc: "Что мы построили, почему это работает и на какие статьи индустрии опирается", Icon: `<path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/><path d="M9 21h6"/>`},
+	{Src: "docs/TEAM_ROLLOUT.md", Slug: "team-rollout", Title: "Внедрение в команде", Desc: "Топология, TLS/SSE, GitHub Releases, роли и 4-недельный rollout", Icon: `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`},
+	{Src: "docs/quickstart-and-demo.md", Slug: "quickstart", Title: "Quickstart и демо", Desc: "Локальный запуск стека ctx-* и первый цикл за 5 минут", Icon: `<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>`},
+	{Src: "docs/architecture.md", Slug: "architecture", Title: "Архитектура", Desc: "C4, Web UI v2 (templ + Tailwind v4), PG 17, OpenViking", Icon: `<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>`},
+	{Src: "docs/workflow-and-collaboration.md", Slug: "workflow", Title: "SDD-цикл и почта", Desc: "OpenSpec, чекпоинты, From/To адресация и подписки", Icon: `<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>`},
+	{Src: "docs/context-and-knowledge.md", Slug: "context", Title: "Контекст и знания", Desc: "Brownfield Discovery (BMAD), JIT pack, векторный поиск Cmd+K", Icon: `<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>`},
+	{Src: "docs/security-and-resilience.md", Slug: "security", Title: "Безопасность", Desc: "Fail-closed секреты, строгий CSP, --token-stdin, checksums", Icon: `<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>`},
+	{Src: "docs/walkthrough.md", Slug: "walkthrough", Title: "Сквозной Walkthrough", Desc: "Полный пример задачи от ctx agent start до финализации", Icon: `<path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>`},
+	{Src: "docs/ctx-team-presentation.md", Slug: "presentation", Title: "Презентация для команды", Desc: "Слайды для знакомства команды с CTX v0.2.0", Icon: `<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>`},
 }
 
 type pageData struct {
@@ -207,13 +208,19 @@ const sharedCSS = `
     }
     .brand span { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
     nav a {
-      display: block;
+      display: flex;
+      align-items: center;
+      gap: 9px;
       padding: 7px 10px;
       margin-bottom: 2px;
       border-radius: 8px;
       font-size: 13px;
       color: var(--muted);
     }
+    .nav-ico { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
+    nav a.active .nav-ico { opacity: 1; }
+    .doc-link-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .doc-link-head svg { width: 15px; height: 15px; color: var(--accent); flex-shrink: 0; }
     nav a:hover { background: var(--surface); color: var(--text); text-decoration: none; }
     nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
     .nav-sep { height: 1px; background: var(--border); margin: 12px 10px; }
@@ -301,14 +308,14 @@ const sidebarHTML = `
     <aside>
       <a class="brand" href="{{.RootPrefix}}index.html">CTX <span>v0.2.0</span></a>
       <nav>
-        <a href="{{.RootPrefix}}index.html"{{if eq .ActiveSlug "home"}} class="active"{{end}}>Установка и обзор</a>
+        <a href="{{.RootPrefix}}index.html"{{if eq .ActiveSlug "home"}} class="active"{{end}}><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg><span>Установка и обзор</span></a>
         <div class="nav-sep"></div>
         {{range .Docs}}
-        <a href="{{$.RootPrefix}}docs/{{.Slug}}.html"{{if eq $.ActiveSlug .Slug}} class="active"{{end}}>{{.Title}}</a>
+        <a href="{{$.RootPrefix}}docs/{{.Slug}}.html"{{if eq $.ActiveSlug .Slug}} class="active"{{end}}><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{{.Icon}}</svg><span>{{.Title}}</span></a>
         {{end}}
         <div class="nav-sep"></div>
-        <a href="https://github.com/semyenov/sdd-harness">GitHub Repo &rarr;</a>
-        <a href="https://github.com/semyenov/sdd-harness/releases">Releases &rarr;</a>
+        <a href="https://github.com/semyenov/sdd-harness"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span>GitHub Repo</span></a>
+        <a href="https://github.com/semyenov/sdd-harness/releases"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg><span>Releases</span></a>
       </nav>
     </aside>
 `
@@ -546,7 +553,7 @@ ctx agent discover --dir .</code></pre>
         <div class="docs-grid">
           {{range .Docs}}
           <a class="doc-link" href="./docs/{{.Slug}}.html">
-            <strong>{{.Title}}</strong>
+            <div class="doc-link-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{{.Icon}}</svg><strong>{{.Title}}</strong></div>
             <span>{{.Desc}}</span>
           </a>
           {{end}}
