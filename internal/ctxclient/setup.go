@@ -372,10 +372,11 @@ type InitRepoOptions struct {
 
 // InitRepoResult описывает созданные/обновленные файлы в репозитории.
 type InitRepoResult struct {
-	AgyHooksPath   string `json:"agy_hooks_path"`
-	CodexHooksPath string `json:"codex_hooks_path"`
-	ExcludePath    string `json:"exclude_path,omitempty"`
-	ArchPath       string `json:"arch_path,omitempty"`
+	AgyHooksPath   string                   `json:"agy_hooks_path"`
+	CodexHooksPath string                   `json:"codex_hooks_path"`
+	ExcludePath    string                   `json:"exclude_path,omitempty"`
+	ArchPath       string                   `json:"arch_path,omitempty"`
+	DiscoveryState *openspec.DiscoveryState `json:"discovery_state,omitempty"`
 }
 
 // InitRepoHooks записывает переносимые .agents/hooks.json и .codex/hooks.json
@@ -480,6 +481,9 @@ func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, 
 			}
 			res.ArchPath = archFull
 		}
+	}
+	if st, stErr := openspec.InspectDiscoveryState(absDir); stErr == nil {
+		res.DiscoveryState = st
 	}
 	return res, nil
 }

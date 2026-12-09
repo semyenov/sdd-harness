@@ -41,6 +41,7 @@ type AgentCmd struct {
 	Wave        AgentWaveCmd        `cmd:"" help:"Read-only план и статус параллельных волн OpenSpec (plan, status)"`
 	OV          AgentOVCmd          `cmd:"" name:"ov" help:"Read-only диагностика OpenViking (status, consistency)"`
 	Arch        AgentArchCmd        `cmd:"" help:"Манифест C4-архитектуры (openspec/architecture.yaml) и проверка C3-границ"`
+	Discover    AgentDiscoverCmd    `cmd:"" help:"Детерминированное read-only сканирование brownfield-репозитория"`
 }
 
 type AgentAuditCmd struct {

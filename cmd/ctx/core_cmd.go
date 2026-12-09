@@ -54,6 +54,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  НЕРАЗРЕШЕННЫЕ МАРКЕРЫ АУДИТА CTX Daemon (%d): %s -> выполните `ctx unlock`\n",
 			summary.UnresolvedAuditMarkers.Count, strings.Join(summary.UnresolvedAuditMarkers.Markers, ", "))
 	}
+	if summary.DiscoveryState != nil && (summary.DiscoveryState.Status == openspec.DiscoveryStatusNeedsDiscovery || summary.DiscoveryState.Status == openspec.DiscoveryStatusPartial) {
+		fmt.Fprintf(cli.stdout(), "Discovery: %s (отсутствуют: %s)\n", summary.DiscoveryState.Status, strings.Join(summary.DiscoveryState.MissingArtifacts, ", "))
+	}
 	if len(summary.ActiveChanges) > 0 {
 		fmt.Fprintln(cli.stdout(), "Активные изменения OpenSpec:")
 		for _, ch := range summary.ActiveChanges {

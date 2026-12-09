@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 type InitCmd struct {
@@ -40,6 +42,13 @@ func (c *InitCmd) Run(cli *CLI) error {
 	}
 	if res.ArchPath != "" {
 		fmt.Fprintf(cli.stdout(), "Создан манифест архитектуры: %s\n", res.ArchPath)
+	}
+	if res.DiscoveryState != nil && (res.DiscoveryState.Status == openspec.DiscoveryStatusNeedsDiscovery || res.DiscoveryState.Status == openspec.DiscoveryStatusPartial) {
+		fmt.Fprintf(cli.stdout(), "\nBrownfield Context Discovery (%s):\n", res.DiscoveryState.Status)
+		if len(res.DiscoveryState.MissingArtifacts) > 0 {
+			fmt.Fprintf(cli.stdout(), "  Отсутствуют артефакты: %s\n", strings.Join(res.DiscoveryState.MissingArtifacts, ", "))
+		}
+		fmt.Fprintln(cli.stdout(), "  Рекомендуется выполнить `ctx agent discover --dir .` и пройти шаг `step-00-brownfield-discover.md` для подготовки базового контекста.")
 	}
 	return nil
 }

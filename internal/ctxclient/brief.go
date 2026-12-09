@@ -94,6 +94,7 @@ type BriefSummary struct {
 	ActiveLeases           []BriefLeaseSummary       `json:"active_leases,omitempty"`
 	WavePlan               *openspec.WavePlanReport  `json:"wave_plan,omitempty"`
 	ArchL0Summary          string                    `json:"arch_l0_summary,omitempty"`
+	DiscoveryState         *openspec.DiscoveryState  `json:"discovery_state,omitempty"`
 	UnresolvedAuditMarkers *BriefAuditMarkersSummary `json:"unresolved_audit_markers,omitempty"`
 	Materials              []string                  `json:"materials,omitempty"`
 	SkillStep              string                    `json:"skill_step"`
@@ -219,7 +220,20 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 	if archManifest, archErr := openspec.LoadArchitecture(absDir); archErr == nil && archManifest != nil {
 		archL0Summary = openspec.RenderC4L0Summary(archManifest)
 	}
+	discoveryState, _ := openspec.InspectDiscoveryState(absDir)
 	auditMarkers := inspectUnresolvedAuditMarkersReadOnly()
+
+	skillStep := deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted)
+	if discoveryState != nil && discoveryState.Status == openspec.DiscoveryStatusNeedsDiscovery && len(changes) == 0 {
+		skillStep = "step-00-brownfield-discover.md"
+		step = NextStep{
+			ID:         "brownfield_discover",
+			Phase:      phase,
+			Title:      "Запустить Brownfield Context Discovery",
+			Reason:     "Репозиторий содержит код, но отсутствуют базовые артефакты контекста (openspec/architecture.yaml, AGENTS.md, openspec/specs/).",
+			CLICommand: "ctx agent discover --dir .",
+		}
+	}
 
 	return &BriefSummary{
 		WorktreeRoot:           absDir,
@@ -237,9 +251,10 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		ActiveLeases:           activeLeases,
 		WavePlan:               wavePlan,
 		ArchL0Summary:          archL0Summary,
+		DiscoveryState:         discoveryState,
 		UnresolvedAuditMarkers: auditMarkers,
 		Materials:              materials,
-		SkillStep:              deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted),
+		SkillStep:              skillStep,
 		NextStep:               step,
 		ControlPlane:           cpSummary,
 	}, nil
