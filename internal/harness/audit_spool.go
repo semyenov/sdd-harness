@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/hubclient"
 )
 
 // SpooledAuditRecord представляет одну надежно сохраненную отредактированную запись, ожидающую точного подтверждения audit.v1.
@@ -790,27 +790,16 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 		return 0, err
 	}
 
-	endpoint := strings.TrimRight(controlPlaneURL, "/") + "/api/v1/audit/batch"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	resp, err := httpClient.Do(req)
+	hc, err := hubclient.New(controlPlaneURL, token, httpClient)
 	if err != nil {
 		return 0, fmt.Errorf("audit.v1 upload failed: %w", err)
 	}
-	defer resp.Body.Close()
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	statusCode, respBytes, err := hc.PostAuditV1BatchRaw(ctx, reqBody)
 	if err != nil {
-		return 0, fmt.Errorf("read audit.v1 acknowledgement: %w", err)
+		return 0, fmt.Errorf("audit.v1 upload failed: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("audit.v1 batch rejected with HTTP %d", resp.StatusCode)
+	if statusCode != http.StatusOK {
+		return 0, fmt.Errorf("audit.v1 batch rejected with HTTP %d", statusCode)
 	}
 	if err := contracts.ValidateAuditV1Ack(respBytes, producerID, batchID, expectedAck); err != nil {
 		return 0, fmt.Errorf("invalid audit.v1 acknowledgement (retaining batch): %w", err)

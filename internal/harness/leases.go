@@ -1,11 +1,8 @@
 package harness
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +12,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/gitops"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+	"github.com/sdd-harness/sdd-harness/internal/hubclient"
 )
 
 // RemoteLease -- компактный in-memory снимок удаленного lease из control-plane.
@@ -429,8 +427,8 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 	}
 	d.engine.RefreshTouchedFiles(ctx)
 
-	baseURL := strings.TrimRight(strings.TrimSpace(d.cfg.ControlPlaneURL), "/")
-	if baseURL == "" {
+	hc, err := d.hubClient()
+	if err != nil {
 		return
 	}
 
@@ -451,9 +449,9 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 			continue
 		}
 		agentKind := contracts.SanitizeAgentKind(firstNonEmpty(string(sess.LastAgentKind), sess.AgentConversationOwner, "agent"))
-		state := "idle"
+		hbState := hubclient.LeaseHeartbeatInputBodyState("idle")
 		if sess.IsBusy {
-			state = "working"
+			hbState = hubclient.LeaseHeartbeatInputBodyState("working")
 		}
 		branch := worktreeBranchForSession(&sess)
 		taskProgress := ""
@@ -462,69 +460,58 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 				taskProgress = fmt.Sprintf("%d/%d", done, total)
 			}
 		}
-		payload := map[string]any{
-			"worktree_key": wk,
-			"task_id":      strings.TrimSpace(sess.TaskID),
-			"repo_name":    strings.TrimSpace(sess.RepoName),
-			"branch":       branch,
-			"agent_kind":   agentKind,
-			"session_id":   sessionID,
-			"phase":        string(sess.Phase),
-			"state":        state,
+		body := hubclient.LeaseHeartbeatInputBody{
+			WorktreeKey: wk,
+			TaskId:      hubclient.Ptr(strings.TrimSpace(sess.TaskID)),
+			RepoName:    hubclient.Ptr(strings.TrimSpace(sess.RepoName)),
+			Branch:      hubclient.Ptr(branch),
+			AgentKind:   hubclient.Ptr(agentKind),
+			SessionId:   hubclient.Ptr(sessionID),
+			Phase:       hubclient.Ptr(string(sess.Phase)),
+			State:       &hbState,
 		}
 		if summary := strings.TrimSpace(sess.LastActivitySummary); summary != "" {
-			payload["activity_summary"] = summary
+			body.ActivitySummary = hubclient.Ptr(summary)
 		}
 		if taskProgress != "" {
-			payload["task_progress"] = taskProgress
-		}
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			continue
+			body.TaskProgress = hubclient.Ptr(taskProgress)
 		}
 		hbCtx, hbCancel := context.WithTimeout(ctx, 2*time.Second)
-		req, err := http.NewRequestWithContext(hbCtx, http.MethodPost, baseURL+"/api/v1/leases/heartbeat", bytes.NewReader(raw))
-		if err != nil {
-			hbCancel()
-			continue
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Executor-Kind", contracts.ExecutorAgent)
-		req.Header.Set("X-Agent-Kind", agentKind)
-		req.Header.Set("X-Agent-Session", sessionID)
-		if d.cfg.Token != "" {
-			req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
-		}
-		resp, err := d.http.Do(req)
-		if err == nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-			_ = resp.Body.Close()
-		}
+		_, _ = hc.HeartbeatAgentLeaseWithResponse(
+			hbCtx,
+			body,
+			hubclient.WithAgentHeaders(contracts.ExecutorAgent, agentKind, sessionID),
+		)
 		hbCancel()
 	}
 
 	getCtx, getCancel := context.WithTimeout(ctx, 3*time.Second)
 	defer getCancel()
-	req, err := http.NewRequestWithContext(getCtx, http.MethodGet, baseURL+"/api/v1/leases?active_only=true", nil)
-	if err != nil {
+	resp, err := hc.ListAgentLeasesWithResponse(getCtx, &hubclient.ListAgentLeasesParams{
+		ActiveOnly: hubclient.Ptr("true"),
+	})
+	if err != nil || resp.StatusCode() != http.StatusOK || resp.JSON200 == nil || resp.JSON200.Leases == nil {
 		return
 	}
-	if d.cfg.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
+	leases := make([]RemoteLease, 0, len(*resp.JSON200.Leases))
+	for _, l := range *resp.JSON200.Leases {
+		leases = append(leases, RemoteLease{
+			WorktreeKey:     l.WorktreeKey,
+			TaskID:          hubclient.DerefString(l.TaskId),
+			RepoName:        hubclient.DerefString(l.RepoName),
+			Branch:          hubclient.DerefString(l.Branch),
+			ActorID:         l.ActorId,
+			AgentKind:       hubclient.DerefString(l.AgentKind),
+			SessionID:       l.SessionId,
+			Phase:           contracts.SDDPhase(l.Phase),
+			State:           l.State,
+			WaitingPageID:   hubclient.DerefString(l.WaitingPageId),
+			ConflictSummary: hubclient.DerefString(l.ConflictSummary),
+			ActivitySummary: hubclient.DerefString(l.ActivitySummary),
+			TaskProgress:    hubclient.DerefString(l.TaskProgress),
+			HeartbeatAt:     l.HeartbeatAt,
+			ExpiresAt:       l.ExpiresAt,
+		})
 	}
-	resp, err := d.http.Do(req)
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return
-	}
-	var out struct {
-		Leases []RemoteLease `json:"leases"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return
-	}
-	d.engine.SyncRemoteLeases(out.Leases)
+	d.engine.SyncRemoteLeases(leases)
 }
