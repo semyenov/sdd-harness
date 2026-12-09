@@ -4,7 +4,7 @@
 
 ---
 
-CTX (`sdd-harness`) спроектирован как система управления Spec-Driven Development на чистом Go (`1.26.10`, единый `go.mod`) без зависимостей от Node.js, Bun, TypeScript или Python. Вся логика разделена между двумя статическими бинарниками: локальным контуром исполнения (`ctx`) на рабочей станции разработчика и серверным контуром управления (`ctx-serve`) команды.
+CTX (`sdd-harness`) спроектирован как система управления Spec-Driven Development на чистом Go (`1.26.10`, единый `go.mod`) без зависимостей от Node.js, Bun, TypeScript или Python. Вся логика разделена между двумя статическими бинарниками: локальным контуром исполнения (`ctx`) на рабочей станции разработчика и серверным контуром управления (`ctx-serve`) команды. Инженерные принципы 2025-2026, на которых построена эта архитектура, разобраны в [Почему CTX и концепции](./why-ctx-and-concepts.md).
 
 ---
 
@@ -178,7 +178,7 @@ erDiagram
 |---|---|---|
 | **Git** (нативный бинарник через `os/exec`) | Исходный код, канонические спецификации `openspec/specs/`, активные изменения `openspec/changes/`, C4-манифест `openspec/architecture.yaml` | Единственный источник правды для кода и OpenSpec; все изменения проходят через ветку, проверки и ревью |
 | **PostgreSQL 17** (`pgx/v5`, `sqlc`, `goose/v3`, `river`) | Задачи, почта (`task_messages` с адресацией `From`/`To`), подписки (`task_subscriptions`), страницы решений, `blobs`, `materials`, `material_versions` (с `TSVECTOR` FTS), ACL, квоты, `agent_leases`, `uri_ownership`, `publication_intents`, `audit_events`, multi-repo граф | ACID-транзакции, SQL CAS по `content_sha256`, строгие SQL-фильтры `audience` и уникальные ключи идемпотентности |
-| **OpenViking** (`OpenViking/sdk/go v0.0.7`, `viking://resources/`) | Иерархический и векторный поиск по утвержденному командному контексту (уровни L0 / L1 / L2 и граф связей Relations) | Агенты **никогда** не пишут в `viking://resources/` напрямую; публикация идет только через governance-слой `CTX Hub` и River-воркеры |
+| **OpenViking** (`OpenViking/sdk/go v0.0.7`, `viking://resources/`) | Иерархическая память L0 / L1 / L2 и векторный поиск по утвержденному командному контексту (L0 ~100 токенов -> L1 ~2000 токенов -> L2 полный файл по запросу, плюс граф связей Relations) для защиты от Context Rot | Агенты **никогда** не пишут в `viking://resources/` напрямую; публикация идет только через governance-слой `CTX Hub` и River-воркеры |
 
 Подробнее о гибридной сборке `ContextPack` (PostgreSQL FTS + OpenViking RRF + прогрессивная деградация L2 -> L1 -> L0) см. в [Контекст и навигация](./context-and-knowledge.md).
 
@@ -186,7 +186,7 @@ erDiagram
 
 ## 5. Исполняемая C4-архитектура (`openspec/architecture.yaml`)
 
-В CTX архитектура не живет в устаревающих слайдах -- она описана в машинном манифесте [`openspec/architecture.yaml`](../openspec/architecture.yaml) и проверяется на уровне графа импортов Go:
+В CTX архитектура не живет в устаревающих слайдах и не держится на текстовых запретах в промптах -- она описана в машинном манифесте [`openspec/architecture.yaml`](../openspec/architecture.yaml) и проверяется механически на уровне графа импортов Go (принцип OpenAI Harness Engineering: *enforce mechanically, don't just instruct*):
 
 - **C1 (Контекст):** `3` внешних актора (`developer`, `team-admin`, `ai-agent`) и `6` внешних систем (`postgres-17`, `openviking`, `confluence-dc`, `git-remotes`, `exchange-owa`, `achat-express`).
 - **C2 (Контейнеры):** `4` контейнера (`ctx-hub`, `ctx`, `ctx-daemon`, `ctx-hook`) и публикуемые контракты (`/specs/{slug}`).
@@ -247,9 +247,9 @@ C3-границы:  status=passed, checked_packages=30, violations=0
 | **Go SSR v2 (`templ` + `templUI` + Tailwind CSS v4 + HTMX + `idiomorph` + SSE)** | Отдельный SPA-фронт (React / Next.js) | Один бинарник, нулевой Node-toolchain, строгий CSP без внешних CDN, 5-цветная семантическая палитра, мгновенный TTFB и единая типизация представлений с сервером. Цена -- отсутствие сложного офлайн-редактора в браузере, что не требуется для триажа и утверждения решений |
 | **Два статических Go-бинарника (`ctx`, `ctx-serve`)** | Микросервисы + хуки на Node.js / Python | Холодный старт `ctx hook` `<5 ms` (`stdlib_only`), простое развертывание и обновление через `checksums.txt`, транзакционная связка API + River в одной БД. Цена -- вертикальное масштабирование `ctx-serve` до выделения отдельных воркеров при росте нагрузки |
 | **Гибридный поиск (PostgreSQL FTS + OpenViking vectors)** | Vector-only RAG | Точные совпадения тикетов, имен символов и кодов ошибок берет PostgreSQL `TSVECTOR`, семантику и уровни L0/L1/L2 дает OpenViking. При падении OpenViking поиск деградирует в FTS без простоя команды |
-| **Нативный `git` через `os/exec` argv slices** | Библиотека `go-git` | Полная совместимость с `git worktree`, `git merge-tree`, `--no-optional-locks` и системными настройками Git без багов альтернативных реализаций; передача аргументов срезом исключает shell-инъекции |
+| **Нативный `git` через `os/exec` argv slices** | Библиотека `go-git` | Физическая изоляция параллельных агентов в отдельных `git worktree` (`.worktrees/feat-<slug>`), полная совместимость с `git merge-tree`, `--no-optional-locks` и системными настройками Git без багов альтернативных реализаций; передача аргументов срезом исключает shell-инъекции |
 | **Локальный Unix-socket демон (`ctx daemon`)** | Прямые HTTP-хуки от агента в CTX Hub | `PreToolUse` работает за `<5 ms` без сети даже при сбое сервера; локальный `AuditSpool` и CEL-политики гарантируют непрерывный контроль и буферизацию событий до восстановления связи |
 
 ---
 
-Далее: [Безопасность и отказоустойчивость](./security-and-resilience.md) | [Пример задачи](./walkthrough.md) | [Старт и демо](./quickstart-and-demo.md)
+Далее: [Почему CTX и концепции](./why-ctx-and-concepts.md) | [Безопасность и отказоустойчивость](./security-and-resilience.md) | [Пример задачи](./walkthrough.md) | [Старт и демо](./quickstart-and-demo.md)

@@ -2,9 +2,9 @@
 
 # Контекст, OpenViking, локальное состояние и Web UI
 
-Этот документ объясняет, как CTX управляет знаниями команды без переполнения контекстного окна модели: три зоны доверия, иерархия `viking://` с трехуровневым зумом L0/L1/L2, гибридный алгоритм `ctx agent pack`, локальное хранилище `.ctx/`, 12 экранов Web UI оператора и каноническая шпаргалка команд.
+Этот документ объясняет, как CTX управляет знаниями команды, борется с `Context Rot` и собирает "smallest set of high-signal tokens" (принцип Anthropic Context Engineering): три зоны доверия, иерархия `viking://` с трехуровневым зумом L0/L1/L2 (`OpenViking`), гибридный алгоритм `ctx agent pack`, BMAD Brownfield Discovery (`ctx agent discover`), локальное хранилище `.ctx/` и стандарт `AGENTS.md`, 12 экранов Web UI оператора и каноническая шпаргалка команд.
 
-Детали конвейера маскирования PII и fail-closed сканирования секретов описаны в [документе по безопасности](./security-and-resilience.md), а жизненный цикл SDD и почта задач -- в [процессе и почте](./workflow-and-collaboration.md).
+Инженерные концепции и источники индустрии, на которых построен CTX, собраны в [Зачем CTX и базовые концепции](./why-ctx-and-concepts.md). Детали конвейера маскирования PII и fail-closed сканирования секретов описаны в [документе по безопасности](./security-and-resilience.md), а жизненный цикл SDD и почта задач -- в [процессе и почте](./workflow-and-collaboration.md).
 
 ## 1. Три зоны доверия контекста (`confirmed`, `team`, `private`)
 
@@ -44,7 +44,7 @@ ctx source attach <record-id> --task <task-id> --audience restricted
 
 ## 2. OpenViking (`viking://`) и трехуровневый зум L0 / L1 / L2
 
-Общий семантический и структурный контекст индексируется в OpenViking в виде единого дерева URI. Официальный проект: [OpenViking на GitHub](https://github.com/volcengine/OpenViking).
+Чем больше сырых файлов и логов попадает в окно модели, тем сильнее проявляется `Context Rot` (деградация внимания и качества рассуждений). Чтобы подавать агенту "smallest set of high-signal tokens" (Anthropic Context Engineering) вместо плоского RAG или дампа репозитория, общий семантический и структурный контекст индексируется в OpenViking в виде единого иерархического дерева URI с тремя уровнями детализации L0/L1/L2. Официальный проект: [OpenViking на GitHub](https://github.com/volcengine/OpenViking).
 
 ### Каноническое дерево `viking://`
 
@@ -121,11 +121,11 @@ ctx agent pack "<query>" \
 
 ### Brownfield discovery (`ctx agent discover` и `step-00-brownfield-discover.md`)
 
-Для существующих (brownfield) репозиториев без готовых спецификаций используется BMAD-подход: перед созданием первого OpenSpec-изменения агент выполняет шаг `step-00-brownfield-discover.md` с командой `ctx agent discover`. Команда сканирует структуру проекта, точки входа, стек и границы модулей, формируя базовый контекст и карту архитектуры до начала проектирования.
+Для существующих (brownfield) репозиториев без готовых спецификаций используется подход **BMAD Brownfield Discovery**: после `ctx init` перед созданием первого OpenSpec-изменения агент выполняет шаг `step-00-brownfield-discover.md` с командой `ctx agent discover`. Детерминированный Go-сканер без LLM анализирует структуру проекта, стек, точки входа, модули, БД/миграции, тесты и CI. На основе отчета агент формирует карту архитектуры `openspec/architecture.yaml`, компактный файл проектных инструкций `AGENTS.md` (`<= 150` строк по открытому межвендорному стандарту Linux Foundation / AAIF) и базовые спецификации, после чего выносит их на `CHECKPOINT` до начала генерации фич.
 
-## 3. Локальное хранилище (`.ctx/` и `openspec/`) и окно модели
+## 3. Локальное хранилище (`.ctx/`, `openspec/`, `AGENTS.md`) и окно модели
 
-Локальный worktree строго разделяет версионируемый контракт проекта и временную материализацию контекста текущей сессии:
+Локальный worktree строго разделяет версионируемый контракт проекта (`openspec/` и компактные проектные инструкции `AGENTS.md` по стандарту Linux Foundation / AAIF) и временную материализацию контекста текущей сессии (`.ctx/`):
 
 | Характеристика | `openspec/` (Git) | `.ctx/` (локальный кэш worktree) |
 | --- | --- | --- |
@@ -249,4 +249,4 @@ ctx agent pack "<query>" \
 
 ---
 
-См. также: [Процесс и почта](./workflow-and-collaboration.md) | [Пример задачи](./walkthrough.md) | [Старт и демо](./quickstart-and-demo.md) | [Безопасность и надежность](./security-and-resilience.md)
+См. также: [Зачем CTX и базовые концепции](./why-ctx-and-concepts.md) | [Процесс и почта](./workflow-and-collaboration.md) | [Пример задачи](./walkthrough.md) | [Старт и демо](./quickstart-and-demo.md) | [Безопасность и надежность](./security-and-resilience.md)
