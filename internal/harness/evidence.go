@@ -36,9 +36,9 @@ func CaptureFileEvidence(worktreeRoot, targetPath string) (*FileEvidence, error)
 		return nil, fmt.Errorf("not a regular file: %s", rel)
 	}
 
-	f, err := openEvidenceFile(absPath)
+	f, err := os.OpenFile(absPath, openEvidenceFlags(), 0)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open with O_NOFOLLOW: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 

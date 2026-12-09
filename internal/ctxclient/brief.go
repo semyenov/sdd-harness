@@ -93,6 +93,7 @@ type BriefSummary struct {
 	Conflicts              []BriefConflictWarning    `json:"conflicts,omitempty"`
 	ActiveLeases           []BriefLeaseSummary       `json:"active_leases,omitempty"`
 	WavePlan               *openspec.WavePlanReport  `json:"wave_plan,omitempty"`
+	ArchL0Summary          string                    `json:"arch_l0_summary,omitempty"`
 	UnresolvedAuditMarkers *BriefAuditMarkersSummary `json:"unresolved_audit_markers,omitempty"`
 	Materials              []string                  `json:"materials,omitempty"`
 	SkillStep              string                    `json:"skill_step"`
@@ -214,6 +215,10 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 	if wp, wpErr := openspec.AnalyzeActiveWavesAcrossRoots(waveRoots); wpErr == nil && (len(wp.Waves) > 0 || len(wp.Cycles) > 0 || len(wp.PathOverlaps) > 0) {
 		wavePlan = &wp
 	}
+	var archL0Summary string
+	if archManifest, archErr := openspec.LoadArchitecture(absDir); archErr == nil && archManifest != nil {
+		archL0Summary = openspec.RenderC4L0Summary(archManifest)
+	}
 	auditMarkers := inspectUnresolvedAuditMarkersReadOnly()
 
 	return &BriefSummary{
@@ -231,12 +236,29 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		Conflicts:              currentConflicts,
 		ActiveLeases:           activeLeases,
 		WavePlan:               wavePlan,
+		ArchL0Summary:          archL0Summary,
 		UnresolvedAuditMarkers: auditMarkers,
 		Materials:              materials,
 		SkillStep:              deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted),
 		NextStep:               step,
 		ControlPlane:           cpSummary,
 	}, nil
+}
+
+// FormatArchL0Text formats the C4 L0 architecture section for plain-text brief output.
+// Returns an empty string when no architecture summary is present.
+func (b *BriefSummary) FormatArchL0Text() string {
+	if b == nil || strings.TrimSpace(b.ArchL0Summary) == "" {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Architecture (C4 L0):\n")
+	for _, line := range strings.Split(strings.TrimSpace(b.ArchL0Summary), "\n") {
+		sb.WriteString("  ")
+		sb.WriteString(line)
+		sb.WriteByte('\n')
+	}
+	return sb.String()
 }
 
 // inspectUnresolvedAuditMarkersReadOnly читает незакрытые pre-action маркеры аудита harnessd

@@ -5,6 +5,8 @@ package contextpack
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -61,12 +63,13 @@ type MaterialItem struct {
 
 // Response возвращается эндпоинтом POST /api/v1/context/pack и MCP-инструментом sdd_get_context_pack.
 type Response struct {
-	Spec          *store.SpecRecord `json:"spec,omitempty"`
-	Materials     []MaterialItem    `json:"materials"`
-	TotalBytes    int               `json:"total_bytes"`
-	SemanticUsed  bool              `json:"semantic_used"`
-	RelationsUsed bool              `json:"relations_used,omitempty"`
-	TierCounts    map[string]int    `json:"tier_counts,omitempty"`
+	Spec                 *store.SpecRecord `json:"spec,omitempty"`
+	ArchitectureOverview string            `json:"architecture_overview,omitempty"`
+	Materials            []MaterialItem    `json:"materials"`
+	TotalBytes           int               `json:"total_bytes"`
+	SemanticUsed         bool              `json:"semantic_used"`
+	RelationsUsed        bool              `json:"relations_used,omitempty"`
+	TierCounts           map[string]int    `json:"tier_counts,omitempty"`
 }
 
 // Assemble объединяет закрепленные URI, активные командные решения, 1-hop связи Relations,
@@ -434,6 +437,18 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
+	// 5. Компактный C4 L1 обзор архитектуры из реестра репозиториев store с учетом бюджета MaxBytes.
+	if archOverview := buildC4L1ArchitectureOverview(ctx, repo); archOverview != "" {
+		remaining := maxBytes - out.TotalBytes
+		if remaining >= 64 {
+			if len(archOverview) > remaining {
+				archOverview = truncateUTF8(archOverview, remaining)
+			}
+			out.ArchitectureOverview = archOverview
+			out.TotalBytes += len(archOverview)
+		}
+	}
+
 	if len(out.TierCounts) == 0 {
 		out.TierCounts = nil
 	}
@@ -618,4 +633,290 @@ func truncateUTF8(s string, maxBytes int) string {
 		return s[:limit] + suffix
 	}
 	return s[:limit]
+}
+
+type archManifestL1DTO struct {
+	RepoID      string               `json:"repo_id"`
+	DisplayName string               `json:"display_name"`
+	Kind        string               `json:"kind"`
+	Stack       string               `json:"stack"`
+	Containers  []archContainerL1DTO `json:"containers"`
+	Components  []archComponentL1DTO `json:"components"`
+	Exposes     []archExposeL1DTO    `json:"exposes"`
+	DependsOn   []archPinL1DTO       `json:"depends_on"`
+}
+
+type archContainerL1DTO struct {
+	ID        string            `json:"id"`
+	Kind      string            `json:"kind"`
+	Stack     string            `json:"stack"`
+	Exposes   []archExposeL1DTO `json:"exposes"`
+	DependsOn []archPinL1DTO    `json:"depends_on"`
+}
+
+type archExposeL1DTO struct {
+	Slug string `json:"slug"`
+	Kind string `json:"kind"`
+}
+
+type archPinL1DTO struct {
+	ProviderRepoID string `json:"provider_repo_id"`
+	ContractSlug   string `json:"contract_slug"`
+}
+
+type archComponentL1DTO struct {
+	ID             string   `json:"id"`
+	Packages       []string `json:"packages"`
+	AllowedImports []string `json:"allowed_imports"`
+	StdlibOnly     bool     `json:"stdlib_only"`
+}
+
+func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository) string {
+	if repo == nil {
+		return ""
+	}
+	repos, err := repo.ListRepositories(ctx)
+	if err != nil || len(repos) == 0 {
+		return ""
+	}
+	sortedRepos := append([]store.RepositoryRecord(nil), repos...)
+	sort.Slice(sortedRepos, func(i, j int) bool {
+		return strings.ToLower(strings.TrimSpace(sortedRepos[i].RepoID)) < strings.ToLower(strings.TrimSpace(sortedRepos[j].RepoID))
+	})
+
+	var b strings.Builder
+	b.WriteString("C4 L1 Architecture:")
+	for _, rec := range sortedRepos {
+		repoID := strings.TrimSpace(rec.RepoID)
+		if repoID == "" {
+			continue
+		}
+		meta := formatArchKindStack(rec.Kind, rec.Stack)
+		if meta != "" {
+			fmt.Fprintf(&b, "\nRepo: %s (%s)", repoID, meta)
+		} else {
+			fmt.Fprintf(&b, "\nRepo: %s", repoID)
+		}
+
+		var manifest archManifestL1DTO
+		hasManifest := len(rec.ArchitectureJSON) > 0 && json.Unmarshal(rec.ArchitectureJSON, &manifest) == nil
+
+		storeDeps, _ := repo.ListRepoDependencies(ctx, repoID)
+		driftMap := make(map[string]bool, len(storeDeps))
+		for _, d := range storeDeps {
+			key := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)) + "\x00" + strings.TrimSpace(d.ContractSlug)
+			if d.Drifted {
+				driftMap[key] = true
+			}
+		}
+
+		if hasManifest {
+			if repoExposes := formatArchExposes(manifest.Exposes); len(repoExposes) > 0 {
+				fmt.Fprintf(&b, "\nExposes: [%s]", strings.Join(repoExposes, ", "))
+			}
+			if len(manifest.Containers) > 0 {
+				containers := append([]archContainerL1DTO(nil), manifest.Containers...)
+				sort.Slice(containers, func(i, j int) bool {
+					return strings.TrimSpace(containers[i].ID) < strings.TrimSpace(containers[j].ID)
+				})
+				b.WriteString("\nC2 Containers:")
+				for _, c2 := range containers {
+					id := strings.TrimSpace(c2.ID)
+					if id == "" {
+						continue
+					}
+					cMeta := formatArchKindStack(c2.Kind, c2.Stack)
+					if cMeta != "" {
+						fmt.Fprintf(&b, "\n- %s (%s)", id, cMeta)
+					} else {
+						fmt.Fprintf(&b, "\n- %s", id)
+					}
+					if exposes := formatArchExposes(c2.Exposes); len(exposes) > 0 {
+						fmt.Fprintf(&b, " exposes=[%s]", strings.Join(exposes, ", "))
+					}
+					if pins := formatArchPins(c2.DependsOn, driftMap); len(pins) > 0 {
+						fmt.Fprintf(&b, " depends_on=[%s]", strings.Join(pins, ", "))
+					}
+				}
+			}
+		}
+
+		if depLabels := formatStoreRepoDeps(storeDeps, manifest.DependsOn, driftMap); len(depLabels) > 0 {
+			fmt.Fprintf(&b, "\nDependsOn: [%s]", strings.Join(depLabels, ", "))
+		}
+
+		if hasManifest && len(manifest.Components) > 0 {
+			components := append([]archComponentL1DTO(nil), manifest.Components...)
+			sort.Slice(components, func(i, j int) bool {
+				return strings.TrimSpace(components[i].ID) < strings.TrimSpace(components[j].ID)
+			})
+			b.WriteString("\nC3 Components:")
+			for _, c3 := range components {
+				id := strings.TrimSpace(c3.ID)
+				if id == "" {
+					continue
+				}
+				pkgs := sortedUniqueArchStrings(c3.Packages)
+				allowed := sortedUniqueArchStrings(c3.AllowedImports)
+				fmt.Fprintf(&b, "\n- %s: pkgs=[%s] allowed=[%s]", id, strings.Join(pkgs, ", "), strings.Join(allowed, ", "))
+				if c3.StdlibOnly {
+					b.WriteString(" stdlib_only")
+				}
+			}
+		}
+	}
+	return b.String()
+}
+
+func formatArchKindStack(kind, stack string) string {
+	k := strings.TrimSpace(kind)
+	s := strings.TrimSpace(stack)
+	switch {
+	case k != "" && s != "":
+		return k + "/" + s
+	case k != "":
+		return k
+	case s != "":
+		return s
+	default:
+		return ""
+	}
+}
+
+func sortedUniqueArchStrings(items []string) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(items))
+	out := make([]string, 0, len(items))
+	for _, raw := range items {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func formatArchExposes(exposes []archExposeL1DTO) []string {
+	if len(exposes) == 0 {
+		return nil
+	}
+	cp := append([]archExposeL1DTO(nil), exposes...)
+	sort.Slice(cp, func(i, j int) bool {
+		si, sj := strings.TrimSpace(cp[i].Slug), strings.TrimSpace(cp[j].Slug)
+		if si != sj {
+			return si < sj
+		}
+		return strings.TrimSpace(cp[i].Kind) < strings.TrimSpace(cp[j].Kind)
+	})
+	seen := make(map[string]struct{}, len(cp))
+	out := make([]string, 0, len(cp))
+	for _, ex := range cp {
+		slug := strings.TrimSpace(ex.Slug)
+		if slug == "" {
+			continue
+		}
+		kind := strings.TrimSpace(ex.Kind)
+		label := slug
+		if kind != "" {
+			label = fmt.Sprintf("%s (%s)", slug, kind)
+		}
+		if _, ok := seen[label]; ok {
+			continue
+		}
+		seen[label] = struct{}{}
+		out = append(out, label)
+	}
+	return out
+}
+
+func formatArchPins(pins []archPinL1DTO, driftMap map[string]bool) []string {
+	if len(pins) == 0 {
+		return nil
+	}
+	cp := append([]archPinL1DTO(nil), pins...)
+	sort.Slice(cp, func(i, j int) bool {
+		pi := strings.ToLower(strings.TrimSpace(cp[i].ProviderRepoID))
+		pj := strings.ToLower(strings.TrimSpace(cp[j].ProviderRepoID))
+		if pi != pj {
+			return pi < pj
+		}
+		return strings.TrimSpace(cp[i].ContractSlug) < strings.TrimSpace(cp[j].ContractSlug)
+	})
+	seen := make(map[string]struct{}, len(cp))
+	out := make([]string, 0, len(cp))
+	for _, p := range cp {
+		prov := strings.ToLower(strings.TrimSpace(p.ProviderRepoID))
+		slug := strings.TrimSpace(p.ContractSlug)
+		if prov == "" || slug == "" {
+			continue
+		}
+		key := prov + "\x00" + slug
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		label := prov + ":" + slug
+		if driftMap[key] {
+			label += " [DRIFT]"
+		}
+		out = append(out, label)
+	}
+	return out
+}
+
+func formatStoreRepoDeps(storeDeps []store.RepoDependency, manifestDeps []archPinL1DTO, driftMap map[string]bool) []string {
+	type depItem struct {
+		prov    string
+		slug    string
+		drifted bool
+	}
+	byKey := make(map[string]depItem, len(storeDeps)+len(manifestDeps))
+	for _, d := range manifestDeps {
+		prov := strings.ToLower(strings.TrimSpace(d.ProviderRepoID))
+		slug := strings.TrimSpace(d.ContractSlug)
+		if prov == "" || slug == "" {
+			continue
+		}
+		key := prov + "\x00" + slug
+		byKey[key] = depItem{prov: prov, slug: slug, drifted: driftMap[key]}
+	}
+	for _, d := range storeDeps {
+		prov := strings.ToLower(strings.TrimSpace(d.ProviderRepoID))
+		slug := strings.TrimSpace(d.ContractSlug)
+		if prov == "" || slug == "" {
+			continue
+		}
+		key := prov + "\x00" + slug
+		byKey[key] = depItem{prov: prov, slug: slug, drifted: d.Drifted || driftMap[key]}
+	}
+	if len(byKey) == 0 {
+		return nil
+	}
+	items := make([]depItem, 0, len(byKey))
+	for _, it := range byKey {
+		items = append(items, it)
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].prov != items[j].prov {
+			return items[i].prov < items[j].prov
+		}
+		return items[i].slug < items[j].slug
+	})
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		label := it.prov + ":" + it.slug
+		if it.drifted {
+			label += " [DRIFT]"
+		}
+		out = append(out, label)
+	}
+	return out
 }
