@@ -310,7 +310,17 @@ const docPageTmpl = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — CTX</title>
-  <style>` + sharedCSS + `</style>
+  <style>` + sharedCSS + `
+    .mermaid {
+      margin: 16px 0;
+      padding: 16px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      text-align: center;
+    }
+  </style>
 </head>
 <body>
   <div class="layout">` + sidebarHTML + `
@@ -318,6 +328,21 @@ const docPageTmpl = `<!doctype html>
       {{.Body}}
     </main>
   </div>
+  <script type="module">
+    const blocks = document.querySelectorAll('pre > code.language-mermaid');
+    if (blocks.length > 0) {
+      const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+      const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'neutral' });
+      blocks.forEach((code) => {
+        const div = document.createElement('div');
+        div.className = 'mermaid';
+        div.textContent = code.textContent;
+        code.parentElement.replaceWith(div);
+      });
+      await mermaid.run({ querySelector: '.mermaid' });
+    }
+  </script>
 </body>
 </html>`
 
