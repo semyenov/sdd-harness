@@ -69,7 +69,33 @@
     });
   }
 
+  function formatRelativeTimestamps() {
+    const nodes = document.querySelectorAll("time[data-utc]");
+    if (!nodes.length) return;
+    const now = Date.now();
+    nodes.forEach((el) => {
+      const raw = (el.getAttribute("data-utc") || "").trim();
+      if (!raw) return;
+      const iso = raw.replace(" UTC", "Z").replace(" ", "T");
+      const ts = Date.parse(iso);
+      if (Number.isNaN(ts)) return;
+      if (!el.getAttribute("title")) el.setAttribute("title", raw);
+      const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
+      if (diffSec < 60) {
+        el.textContent = "только что";
+      } else if (diffSec < 3600) {
+        el.textContent = Math.floor(diffSec / 60) + " мин назад";
+      } else if (diffSec < 86400) {
+        el.textContent = Math.floor(diffSec / 3600) + " ч назад";
+      } else {
+        const d = new Date(ts);
+        el.textContent = d.toLocaleDateString("ru-RU", { day: "2-digit", month: "short" }) + ", " + d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+      }
+    });
+  }
+
   bindNavMorePositioning();
+  formatRelativeTimestamps();
   window.addEventListener("resize", () => {
     const pop = document.getElementById("tg-more-popover");
     if (pop && pop.matches && pop.matches(":popover-open")) {
@@ -80,6 +106,7 @@
   function reinitEnhancedUI(ev) {
     closeNavMore();
     bindNavMorePositioning();
+    formatRelativeTimestamps();
     cancelCmdkPending();
     syncThemeButtons();
     initDocTabs();

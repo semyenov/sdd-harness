@@ -248,7 +248,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 			fmt.Fprintf(&b, `<text class="tg-svg-pill-text" x="%d" y="%d" text-anchor="middle">%s</text>`, pillX+pillW/2, cy+24, html.EscapeString(tag))
 		}
 
-		if desc := truncateSVGText(c.Description, 56); desc != "" {
+		if desc := truncateSVGText(c.Description, 82); desc != "" {
 			fmt.Fprintf(&b, `<text class="tg-svg-desc" x="%d" y="%d">%s</text>`, cx+14, cy+46, html.EscapeString(desc))
 		}
 

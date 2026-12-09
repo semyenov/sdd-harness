@@ -152,6 +152,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		if excerpt == "" && cachedL0 != "" {
 			excerpt = cachedL0
 		}
+		excerpt = stripMarkdownSnippetNoise(excerpt)
 		approvedBy := resolveActorName(actorNames, s.ApprovedBy)
 		if approvedBy == "" {
 			approvedBy = s.ApprovedBy
