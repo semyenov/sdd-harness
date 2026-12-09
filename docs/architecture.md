@@ -15,7 +15,7 @@ CTX (`sdd-harness`) спроектирован как система управ�
 | Бинарник | Контур и среда | Внутренние роли и ключевые зависимости |
 |---|---|---|
 | **`ctx`** (`cmd/ctx`) | Рабочая станция разработчика (macOS / Linux) | CLI для человека и агента (`kong v1.17.0`), интерактивный inline-помощник (`bubbletea/v2 v2.2.0`), фоновый **CTX Daemon** (`ctx daemon`), перехватчик хуков **CTX Hook** (`ctx hook`, pre-Kong fast-path), встроенные навыки (`go:embed`), обратная совместимость по `argv[0]` (`harness-hook`, `harnessd`) |
-| **`ctx-serve`** (`cmd/ctx-serve`) | Сервер команды / контейнер (**CTX Hub**) | REST API с OpenAPI 3.1 (`huma/v2 v2.41.0` + `chi/v5 v5.5.0`), Go SSR Web UI (`a-h/templ v0.3.1118` + `html/template` + `goldmark v1.8.7` + HTMX), SSE-поток `recovery.v1`, Streamable HTTP MCP (`go-sdk v1.9.0`), транзакционные воркеры (`river v0.51.2`), миграции БД (`goose/v3 v3.30.2`, `25` миграций), раздача `/install.sh` и `/downloads/{file}` |
+| **`ctx-serve`** (`cmd/ctx-serve`) | Сервер команды / контейнер (**CTX Hub**) | REST API с OpenAPI 3.1 (`huma/v2 v2.41.0` + `chi/v5 v5.5.0`), Go SSR Web UI v2 (`a-h/templ` + `templUI` + Tailwind CSS v4 + `goldmark v1.8.7` + HTMX + `idiomorph` + `svg-pan-zoom`, чистый Go без Node.js), SSE-поток `recovery.v1`, Streamable HTTP MCP (`go-sdk v1.9.0`), транзакционные воркеры (`river v0.51.2`), миграции БД (`goose/v3 v3.30.2`), раздача `/install.sh` и `/downloads/{file}` |
 
 Такая упаковка устраняет дрейф версий между CLI, локальным демоном и перехватчиком хуков: разработчик обновляет один файл `ctx`, а `ctx-serve` раздает эталонные артефакты с проверкой контрольных сумм (подробнее в [Безопасность](./security-and-resilience.md)).
 
@@ -69,9 +69,10 @@ flowchart LR
      -> oapi-codegen/v2 v2.9.0
      -> internal/hubclient (typed Go client for ctx & ctx daemon)
    ```
-2. **Серверный Web UI (Go SSR + HTMX + SSE):**
-   - `12` SSR-страниц (`/inbox`, `/t/{id}`, `/p/{id}`, `/r/{id}`, `/tasks`, `/proposals`, `/specs`, `/s/{slug}`, `/agents`, `/architecture`, `/events`, `/team` и др.) и `14` POST-действий.
-   - Шаблоны компилируются в Go-код через `a-h/templ v0.3.1118`, Markdown рендерится на сервере через `goldmark v1.8.7`, интерактивность обеспечена HTMX и мягким обновлением по SSE без сброса несохраненных черновиков в формах.
+2. **Серверный Web UI v2 (Go SSR + `templ` + `templUI` + Tailwind CSS v4 + HTMX + `idiomorph` + SSE):**
+   - Канонические SSR-маршруты (`/inbox`, `/tasks`, `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/proposals`, `/proposals/{id}`, `/specs`, `/specs/{slug}`, `/timeline`, `/agents`, `/architecture`, `/events`, `/team` и др.), `14` POST-действий и кастомные HTML-страницы ошибок (`404`, `403`, `500`).
+   - Весь стек остается на чистом Go без Node.js: шаблоны и компоненты `templUI` компилируются в Go-код через `a-h/templ`, стили собираются на Tailwind CSS v4 с 5-цветной семантической палитрой, Markdown рендерится на сервере через `goldmark v1.8.7`.
+   - Интерактивность обеспечена HTMX, `idiomorph` (мягкий DOM-морфинг по SSE без сброса несохраненных черновиков в формах) и локальным `svg-pan-zoom` для навигации по C4-схемам.
    - Применяется жесткий набор HTTP-заголовков безопасности и CSP (точные директивы приведены в [Безопасность](./security-and-resilience.md)).
 3. **Транзакционные фоновые воркеры (`River`):**
    - Очередь `river v0.51.2` работает прямо в PostgreSQL 17. Постановка задач индексации Git/Confluence и публикации утвержденных документов в OpenViking выполняется в той же ACID-транзакции, что и обновление доменных таблиц (`proposals`, `materials`, `publication_intents`).
@@ -93,11 +94,12 @@ flowchart LR
 
 ## 4. Доменная модель данных и разделение трех хранилищ
 
-Транзакционное ядро PostgreSQL 17 связывает задачи, неизменяемую почту, страницы решений, спецификации, предложения, аренды worktree и аудит-события строгими внешними ключами и индексами идемпотентности.
+Транзакционное ядро PostgreSQL 17 связывает задачи, неизменяемую почту с адресацией `From`/`To`, подписки `task_subscriptions`, страницы решений, спецификации, предложения, аренды worktree и аудит-события строгими внешними ключами и индексами идемпотентности.
 
 ```mermaid
 erDiagram
   TASKS ||--o{ TASK_MESSAGES : "contains"
+  TASKS ||--o{ TASK_SUBSCRIPTIONS : "notifies"
   TASKS ||--o{ ACTION_PAGES : "gates"
   TASKS ||--o{ PROPOSALS : "produces"
   TASKS ||--o{ AGENT_LEASES : "locks_worktree"
@@ -117,10 +119,18 @@ erDiagram
   TASK_MESSAGES {
     uuid id PK
     uuid task_id FK
+    text from_actor
+    text to_actor
     text kind
     text audience
     int hop_count
     text content_sha256
+  }
+  TASK_SUBSCRIPTIONS {
+    uuid task_id FK
+    text subscriber_id
+    text reason
+    timestamptz created_at
   }
   ACTION_PAGES {
     uuid id PK
@@ -167,7 +177,7 @@ erDiagram
 | Хранилище | Назначение и содержимое | Инвариант согласованности |
 |---|---|---|
 | **Git** (нативный бинарник через `os/exec`) | Исходный код, канонические спецификации `openspec/specs/`, активные изменения `openspec/changes/`, C4-манифест `openspec/architecture.yaml` | Единственный источник правды для кода и OpenSpec; все изменения проходят через ветку, проверки и ревью |
-| **PostgreSQL 17** (`pgx/v5`, `sqlc`, `goose/v3`, `river`) | Задачи, почта, страницы решений, `blobs`, `materials`, `material_versions` (с `TSVECTOR` FTS), ACL, квоты, `agent_leases`, `uri_ownership`, `publication_intents`, `audit_events`, multi-repo граф | ACID-транзакции, SQL CAS по `content_sha256`, строгие SQL-фильтры `audience` и уникальные ключи идемпотентности |
+| **PostgreSQL 17** (`pgx/v5`, `sqlc`, `goose/v3`, `river`) | Задачи, почта (`task_messages` с адресацией `From`/`To`), подписки (`task_subscriptions`), страницы решений, `blobs`, `materials`, `material_versions` (с `TSVECTOR` FTS), ACL, квоты, `agent_leases`, `uri_ownership`, `publication_intents`, `audit_events`, multi-repo граф | ACID-транзакции, SQL CAS по `content_sha256`, строгие SQL-фильтры `audience` и уникальные ключи идемпотентности |
 | **OpenViking** (`OpenViking/sdk/go v0.0.7`, `viking://resources/`) | Иерархический и векторный поиск по утвержденному командному контексту (уровни L0 / L1 / L2 и граф связей Relations) | Агенты **никогда** не пишут в `viking://resources/` напрямую; публикация идет только через governance-слой `CTX Hub` и River-воркеры |
 
 Подробнее о гибридной сборке `ContextPack` (PostgreSQL FTS + OpenViking RRF + прогрессивная деградация L2 -> L1 -> L0) см. в [Контекст и навигация](./context-and-knowledge.md).
@@ -179,7 +189,7 @@ erDiagram
 В CTX архитектура не живет в устаревающих слайдах -- она описана в машинном манифесте [`openspec/architecture.yaml`](../openspec/architecture.yaml) и проверяется на уровне графа импортов Go:
 
 - **C1 (Контекст):** `3` внешних актора (`developer`, `team-admin`, `ai-agent`) и `6` внешних систем (`postgres-17`, `openviking`, `confluence-dc`, `git-remotes`, `exchange-owa`, `achat-express`).
-- **C2 (Контейнеры):** `4` контейнера (`ctx-hub`, `ctx`, `ctx-daemon`, `ctx-hook`) и публикуемые контракты (`/s/{slug}`).
+- **C2 (Контейнеры):** `4` контейнера (`ctx-hub`, `ctx`, `ctx-daemon`, `ctx-hook`) и публикуемые контракты (`/specs/{slug}`).
 - **C3 (Компоненты):** `21` компонент, покрывающий все `30` Go-пакетов репозитория (`0` нарушений), включая `3` строго изолированных `stdlib_only: true` компонента (`hookwire`, `adapters`, `embed` -- всего `6` пакетов).
 
 Фрагмент реального манифеста `openspec/architecture.yaml`:
@@ -226,7 +236,7 @@ components:
 C3-границы:  status=passed, checked_packages=30, violations=0
 ```
 
-После `ctx repo sync` серверная страница `/architecture` рендерит чистый серверный SVG (без клиентских JS-библиотек и внешних CDN) в трех режимах: **`c2`** (контекст и контейнеры), **`c3`** (слоистый DAG компонентов с границами `allowed_imports`) и **`landscape`** (multi-repo карта зависимостей с автоматической подсветкой **`DRIFT`**, если провайдер обновил контракт, а потребитель еще ссылается на старый `pinned_sha256`).
+После `ctx repo sync` серверная страница `/architecture` рендерит серверный SVG (без внешних CDN и без Node.js, с локальным `svg-pan-zoom` для масштабирования и панорамирования) в трех режимах: **`c2`** (контекст и контейнеры), **`c3`** (слоистый DAG компонентов с границами `allowed_imports`) и **`landscape`** (multi-repo карта зависимостей с автоматической подсветкой **`DRIFT`**, если провайдер обновил контракт, а потребитель еще ссылается на старый `pinned_sha256`).
 
 ---
 
@@ -234,7 +244,7 @@ C3-границы:  status=passed, checked_packages=30, violations=0
 
 | Решение в CTX | Отвергнутая альтернатива | Инженерное обоснование компромисса |
 |---|---|---|
-| **Go SSR (`templ` + HTMX + SSE)** | Отдельный SPA-фронт (React / Next.js) | Один бинарник, нулевой Node-toolchain, строгий CSP без внешних CDN, мгновенный TTFB и единая типизация представлений с сервером. Цена -- отсутствие сложного офлайн-редактора в браузере, что не требуется для триажа и утверждения решений |
+| **Go SSR v2 (`templ` + `templUI` + Tailwind CSS v4 + HTMX + `idiomorph` + SSE)** | Отдельный SPA-фронт (React / Next.js) | Один бинарник, нулевой Node-toolchain, строгий CSP без внешних CDN, 5-цветная семантическая палитра, мгновенный TTFB и единая типизация представлений с сервером. Цена -- отсутствие сложного офлайн-редактора в браузере, что не требуется для триажа и утверждения решений |
 | **Два статических Go-бинарника (`ctx`, `ctx-serve`)** | Микросервисы + хуки на Node.js / Python | Холодный старт `ctx hook` `<5 ms` (`stdlib_only`), простое развертывание и обновление через `checksums.txt`, транзакционная связка API + River в одной БД. Цена -- вертикальное масштабирование `ctx-serve` до выделения отдельных воркеров при росте нагрузки |
 | **Гибридный поиск (PostgreSQL FTS + OpenViking vectors)** | Vector-only RAG | Точные совпадения тикетов, имен символов и кодов ошибок берет PostgreSQL `TSVECTOR`, семантику и уровни L0/L1/L2 дает OpenViking. При падении OpenViking поиск деградирует в FTS без простоя команды |
 | **Нативный `git` через `os/exec` argv slices** | Библиотека `go-git` | Полная совместимость с `git worktree`, `git merge-tree`, `--no-optional-locks` и системными настройками Git без багов альтернативных реализаций; передача аргументов срезом исключает shell-инъекции |

@@ -45,15 +45,15 @@ flowchart LR
 | # | Угроза | Механизм защиты | Слой и код ответа (HTTP / Hook) |
 |---|---|---|---|
 | 1 | **Prompt injection** (агент пытается вызвать `ctx approve`, `curl` или редактировать код в `PhaseSpec`) | Разделение CLI (`ctx agent ...`), CEL allowlist в `PolicyEngine`, запрет интерактивного TTY и сетевых утилит, серверная проверка роли и фазы | `CTX Daemon` (`DecisionDeny`) / `CTX Hub` (`403 Forbidden`) |
-| 2 | **Самоутверждение агента** (попытка закрыть `/p/{id}`, `/r/{id}` или `proposal/spec approve` своим токеном) | Человеческая cookie-сессия `sdd_session` + `csrf_token`, проверка `RoleAdmin`, чекбокс `confirm_l3` для L3, браузерный WebCrypto **Ed25519** в `IndexedDB` вне доступа агента | `CTX Hub` (`401 Unauthorized` / `403 Forbidden`) |
+| 2 | **Самоутверждение агента** (попытка закрыть `/pages/{id}`, `/reviews/{id}` или `proposal/spec approve` своим токеном) | Человеческая cookie-сессия `sdd_session` + `csrf_token`, проверка `RoleAdmin`, чекбокс `confirm_l3` для L3, браузерный WebCrypto **Ed25519** в `IndexedDB` вне доступа агента | `CTX Hub` (`401 Unauthorized` / `403 Forbidden`) |
 | 3 | **Утечка секретов и PII** (ключи, PAT, ПДн в задачах, почте, предложениях или окружении дочерних процессов) | Fail-closed сканер `gitleaks/v8 v8.30.1` + PII-редакция до записи и публикации; `sanitizedChildEnv` вырезает `*_TOKEN`, `*_SECRET`, `*_API_KEY`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_PAT`, `AUTHORIZATION` | `CTX Hub` (`422 Unprocessable Entity`) / `CTX Daemon` (`DecisionDeny`) |
 | 4 | **Path, symlink и URI traversal** (выход за пределы worktree, подмена `credentials.json` симлинком) | Проверка границ worktree в CEL, `os.OpenRoot(dir)` при расчете diff неотслеживаемых файлов, `os.Lstat` отклоняет симлинки для `credentials.json`, строгая валидация `viking://` URI | `CTX Daemon` (`DecisionDeny`) / `CTX Hub` (`400` / `422`) |
 | 5 | **Shell и Git injection** (подстановка флагов `--upload-pack`, метасимволы, `git add -A`, `git push`) | Нативный `git` через `os/exec` с явными срезами аргументов (без shell), `--literal-pathspecs` и разделитель `--`; CEL запрещает массовое добавление и самовольный push | `CTX Daemon` (`DecisionDeny`) / `internal/gitops` (error) |
 | 6 | **TOCTOU-гонки** (изменение контента между просмотром и кликом; одновременный merge или правка файла) | SQL CAS по `content_sha256` (`SELECT ... FOR UPDATE`), `gofrs/flock v0.13.2` на `<git-common-dir>/sdd-merge.lock`, `CheckAndClaimWorktreeLease` (`<1 ms`) и `CheckFileOverlapConflict` (`<0.1 ms`) | `CTX Hub` (`409 Conflict`) / `CTX Daemon` (`DecisionDeny`) |
 | 7 | **Спам агентов, пинг-понг и wake-штормы** | Серверные квоты `20` mail/h и `10` consult/h, `MaxConsultHops = 2`, запрет циклов и self-consult, `MaxPeerConsultTurns = 4`; локальный `WakeRouter` с `expirable.LRU(2048)`, rate limit `3s`, max `4` параллельных wake | `CTX Hub` (`429`, `422`, `409`) / `WakeRouter` (coalesce / drop) |
 | 8 | **Дрейф спецификаций и архитектуры** (код уходит от OpenSpec, нарушает C3-границы или чужой контракт) | `Stop Gates` (проверка OpenSpec в `spec` и `.harness/checks.json` в `implement`), `ctx agent arch check` (`30` пакетов, `stdlib_only`), контроль `DRIFT` на `/architecture` | `CTX Daemon` (`DecisionDeny` на `Stop`) / `/architecture` (`DRIFT`) |
-| 9 | **Нарушение `restricted` ACL и existence oracle** (перебор UUID задач и страниц решений) | Аутентификация выполняется до чтения из БД на `/p/{id}` и `/r/{id}`; строгие SQL-фильтры `audience` (`team` / `restricted`) на сообщениях, страницах и аудите | `CTX Hub` (`401` / login redirect / `404 Not Found`) |
-| 10 | **Подмена бинарника в канале поставки** (`ctx upgrade` / `/install.sh`) | Fail-closed проверка SHA-256 по `checksums.txt` (лимит манифеста `1 MiB`, бинарника `200 MiB`) с атомарной заменой `temp -> rename` | `ctx upgrade` / `/install.sh` (abort, non-zero exit) |
+| 9 | **Нарушение `restricted` ACL и existence oracle** (перебор UUID задач и страниц решений) | Аутентификация выполняется до чтения из БД на `/pages/{id}` и `/reviews/{id}`; строгие SQL-фильтры `audience` (`team` / `restricted`) на сообщениях, страницах и аудите | `CTX Hub` (`401` / login redirect / `404 Not Found`) |
+| 10 | **Подмена бинарника в канале поставки** (`ctx upgrade` / `/install.sh` / GitHub Releases) | Fail-closed проверка SHA-256 по `checksums.txt` в `/downloads` и GitHub Releases (лимит манифеста `1 MiB`, бинарника `200 MiB`) с атомарной заменой `temp -> rename` | `ctx upgrade` / `/install.sh` (abort, non-zero exit) |
 | 11 | **Спуфинг заголовков OpenViking** (подмена `X-OpenViking-*` от клиента для записи от имени системы) | Глобальный chi-middleware удаляет любые входящие `X-OpenViking-*`; `identityRoundTripper` принудительно задает роль `user`, системная запись разрешена только через `WithSystemPublisher` | `CTX Hub` (header strip / `403 Forbidden`) |
 | 12 | **Подделка и коллизии аудит-лога** (повтор `event_id` с измененным телом, подмена `producer_id`) | Таблица `audit_producers` привязывает `producer_id` к `actor_id`; уникальный индекс `(producer_id, event_id)`; RFC 8785 canonical JSON + SHA-256 `payload_hash`; строгий `ValidateAuditV1Ack` | `CTX Hub` (`409 Conflict` / `403` / `422`) |
 
@@ -65,19 +65,20 @@ flowchart LR
 
 - **Токены акторов:** 256-битный CSPRNG в формате `"sdd_" + 64 hex`; в PostgreSQL (`actors.token_hash`) сохраняется только SHA-256 хэш токена.
 - **Веб-сессия:** cookie `sdd_session` (`HttpOnly`, `SameSite=Lax`, `Secure` при HTTPS, TTL `12h`) + `csrf_token`, проверяемый сравнением за константное время.
+- **Безопасный онбординг (`--token-stdin`):** команды `ctx auth login` и `ctx setup` поддерживают передачу Bearer-токена через `--token-stdin` (лимит `64 KiB`), чтобы токен не попадал в историю shell и список процессов (`ps`).
 - **Локальный файл `credentials.json`:** `~/.config/sdd-harness/credentials.json` (`0700` каталог / `0600` файл), атомарная запись через временный файл + `fsync`, отказ при обнаружении симлинка (`os.Lstat`), отправка токена строго по совпадению origin. Fallback на `.env` разрешен строго для loopback-адресов (`127.0.0.1` / `localhost`).
 - **Очистка окружения дочерних процессов:** при пробуждении сессии агента `WakeRouter` строит окружение через `sanitizedChildEnv`, удаляя все переменные по шаблонам `*_TOKEN`, `*_SECRET`, `*_API_KEY`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_PAT` и `AUTHORIZATION`.
 
-### Сравнение механизмов подписи: `/p/{id}` против `/r/{id}`
+### Сравнение механизмов подписи: `/pages/{id}` против `/reviews/{id}`
 
-| Свойство | Страница решения `/p/{id}` | Страница криптографического ревью `/r/{id}` |
+| Свойство | Страница решения `/pages/{id}` | Страница криптографического ревью `/reviews/{id}` |
 |---|---|---|
 | **Назначение** | Вопросы, `checkpoint`, `proposal_approve`, `spec_approve`, `signoff` | Формальная приемка/возврат ревизии задачи и снимка изменений |
 | **Проверка личности** | Браузерная cookie `sdd_session` + `csrf_token` (`RoleAdmin` для `proposal_approve` / `spec_approve`, обязательный чекбокс `confirm_l3` для L3) | Браузерная ключевая пара WebCrypto **Ed25519** в `IndexedDB`, сверяемая сервером по `WORKFLOW_REVIEWER_KEYS` (`RoleAdmin`) |
 | **Привязка к содержимому** | SQL CAS по `content_sha256` внутри транзакции `SELECT ... FOR UPDATE` | Доменно-разделенные payload-форматы `v1`/`v2` со снимком `snapshot` SHA-256, ревизией и `HashReviewAnnotations` |
 | **Защита от TOCTOU и подмены** | Любое изменение текста страницы возвращает `409 Conflict` | Несовпадение подписи, публичного ключа или хэша аннотаций отклоняется сервером |
 
-Конкретный пример ответа сервера при попытке подписать устаревшую ревизию страницы `/p/{id}` (срабатывает SQL CAS по `content_sha256`):
+Конкретный пример ответа сервера при попытке подписать устаревшую ревизию страницы `/pages/{id}` (срабатывает SQL CAS по `content_sha256`):
 
 ```http
 HTTP/1.1 409 Conflict
@@ -115,7 +116,7 @@ Referrer-Policy: no-referrer
 Cache-Control: no-store
 ```
 
-Директивы `'unsafe-inline'` для `style-src` и `script-src` строго ограничены встроенными SSR-фрагментами и клиентским WebCrypto Ed25519-модулем; загрузка любых сторонних скриптов, шрифтов, картинок и сетевых запросов на внешние домены заблокирована (`default-src 'none'`, `connect-src 'self'`, `img-src 'none'`).
+Директивы строгого CSP Web UI не допускают inline-атрибуты `style=` в шаблонах и небезопасные внешние `http://` источники; загрузка любых сторонних скриптов, шрифтов, картинок и сетевых запросов на внешние домены заблокирована (`default-src 'none'`, `connect-src 'self'`, `img-src 'none'`). Для браузерных маршрутов ошибки (`404`, `403`, `500`) рендерятся как единые HTML-страницы ошибок с теми же заголовками безопасности, при этом эндпоинты `/api/...` всегда сохраняют машиночитаемые JSON-ответы.
 
 ### Права файловой системы и двухфазный `AuditSpool`
 
@@ -143,12 +144,12 @@ sequenceDiagram
 - Локальный файл удаляется (`unlink`) **исключительно** после прохождения точной проверки `ValidateAuditV1Ack` для каждого события в батче.
 - При обнаружении поврежденных или невалидных файлов в каталоге `markers/` демон выставляет `globalBlocked` (fail-closed), блокируя новые мутирующие действия до разбора инцидента.
 
-### Конвейер подписи `/r/{id}` (WebCrypto Ed25519)
+### Конвейер подписи `/reviews/{id}` (WebCrypto Ed25519)
 
 Для формальной приемки задач браузер ревьюера генерирует неэкспортируемую ключевую пару **Ed25519** через WebCrypto API и хранит приватный ключ в `IndexedDB` (вне файловой системы и вне доступа локального агента). Сервер знает только публичные ключи ревьюеров из конфигурации `WORKFLOW_REVIEWER_KEYS` (`RoleAdmin`):
 
 ```text
-Браузер ревьюера (/r/{id}?snapshot=<sha256>)
+Браузер ревьюера (/reviews/{id}?snapshot=<sha256>)
   1. Проверка cookie sdd_session + csrf_token до чтения задачи (без existence oracle)
   2. Сборка доменно-разделенного payload (v1 / v2):
      - task_id, revision, operation (approve / accept / return)
@@ -169,10 +170,10 @@ sequenceDiagram
      -> обычный путь чтения: identityRoundTripper принудительно выставляет роль user
      -> доверенная публикация: только внутренний контекст WithSystemPublisher (River / approve)
    ```
-2. **Fail-closed проверка бинарников (`ctx upgrade` и `/install.sh`):**
+2. **Fail-closed проверка бинарников (`ctx upgrade`, `/install.sh` и GitHub Releases):**
    ```text
-   GET /downloads/checksums.txt (строгий лимит <= 1 MiB)
-     -> GET /downloads/<binary> (строгий лимит <= 200 MiB)
+   GET /downloads/checksums.txt или checksums.txt из GitHub Releases (строгий лимит <= 1 MiB)
+     -> GET /downloads/<binary> или релизный артефакт (строгий лимит <= 200 MiB)
      -> локальный расчет SHA-256 и сверка с checksums.txt
      -> несовпадение: немедленный abort (non-zero exit), текущий бинарник не тронут
      -> совпадение: chmod + атомарная замена temp -> rename
@@ -223,8 +224,8 @@ sequenceDiagram
 | Код ответа | Условие срабатывания | Операционное действие |
 |---|---|---|
 | `429 Too Many Requests` | Превышен лимит `20` писем/час или `10` консультаций/час от агента | Дождаться сброса скользящего окна; при ложном шторме проверить промпт или цикл в задаче |
-| `422 Unprocessable Entity` | Превышен `MaxConsultHops = 2`, обнаружен цикл делегирования, self-consult или сработал `gitleaks/v8` | Эскалировать вопрос человеку на `/p/{id}` вместо цепочки агентов; при `secret_detected` очистить текст |
-| `409 Conflict` | Устаревший `content_sha256` на `/p/{id}`, коллизия `(producer_id, event_id)` с другим `payload_hash` или достигнут лимит `MaxPeerConsultTurns = 4` | Перечитать актуальную ревизию страницы или перевести peer-обсуждение на решение человека |
+| `422 Unprocessable Entity` | Превышен `MaxConsultHops = 2`, обнаружен цикл делегирования, self-consult или сработал `gitleaks/v8` | Эскалировать вопрос человеку на `/pages/{id}` вместо цепочки агентов; при `secret_detected` очистить текст |
+| `409 Conflict` | Устаревший `content_sha256` на `/pages/{id}`, коллизия `(producer_id, event_id)` с другим `payload_hash` или достигнут лимит `MaxPeerConsultTurns = 4` | Перечитать актуальную ревизию страницы или перевести peer-обсуждение на решение человека |
 | `403 Forbidden` | Попытка вызова governance-действия агентом, нехватка `RoleAdmin` или неверный `csrf_token` | Подтвердить действие из браузера администратора с активной cookie-сессией `sdd_session` |
 | `503 Service Unavailable` | Потеряна связь с PostgreSQL 17 (режим fail-closed) | Проверить состояние `postgres:17` и пул `pgx/v5`; локальный `ctx daemon` продолжит буферизовать аудит |
 

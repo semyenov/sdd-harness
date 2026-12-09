@@ -12,23 +12,25 @@
 
 ```mermaid
 flowchart LR
-    S1["Step 1: Brief & Route"] --> S2["Step 2: Spec (phase=spec)"]
-    S2 --> CP1["CHECKPOINT 1 (/p/{id}, SHA-256)"]
+    P0["Триаж (/proposals -> /tasks/{id})"] --> S1["Step 1: Brief & Route"]
+    S1 --> S2["Step 2: Spec (phase=spec)"]
+    S2 --> CP1["CHECKPOINT 1 (/pages/{id}, SHA-256)"]
     CP1 -->|"[B] Правки спека"| S2
-    CP1 -->|"[A] Утвердить"| S3["Step 3: Implement (phase=implement)"]
+    CP1 -->|"[A] Утвердить (ctx agent page wait)"| S3["Step 3: Implement (phase=implement)"]
     S3 --> S4["Step 4: Adversarial Review"]
-    S4 --> CP2["CHECKPOINT 2 (/p/{id} + ReviewSnapshot)"]
+    S4 --> CP2["CHECKPOINT 2 (/pages/{id} + ReviewSnapshot)"]
     CP2 -->|"[B] Замечания"| S3
     CP2 -->|"[A] Принять и слить"| S5["Step 5: Finish & Sync"]
 ```
 
 Ключевые команды переходов на каждом шаге:
 
+0. **Триаж предложений (`proposal -> task`):** входящие предложения от людей и агентов попадают в `/proposals`, где мейнтейнер проводит быстрый триаж (принять, уточнить или отклонить). Принятый proposal конвертируется в задачу `/tasks/{id}` с сохранением истории и контекста.
 1. **Step 1 (Brief & Route):** агент вызывает `ctx agent brief`, оценивает масштаб изменений и выбирает маршрут (`Full SDD` или `One-Shot`).
 2. **Step 2 (Spec):** `ctx agent start <slug>` создает изолированный worktree `feat/<slug>` в фазе `phase=spec` и каркас в `openspec/changes/<slug>/`. После заполнения контракта агент проверяет его через `ctx agent spec validate --dir . --change <slug>`.
-3. **CHECKPOINT 1:** агент публикует чекпоинт плана командой `ctx agent checkpoint create --stage plan --dir . --change <slug>`. Человек открывает `/p/{id}` и фиксирует выбор `[A] Утвердить` (по точному `content_sha256`) или `[B] Правки спека`.
+3. **CHECKPOINT 1 и авто-возобновление:** агент публикует чекпоинт плана командой `ctx agent checkpoint create --stage plan --dir . --change <slug>` и переходит в ожидание через `ctx agent page wait --id <page-id>`. Человек открывает `/pages/{id}` (или компактную карточку чекпоинта прямо в ленте `/tasks/{id}`) и фиксирует выбор `[A] Утвердить` (по точному `content_sha256`) или `[B] Правки спека`. После утверждения `ctx agent page wait` завершается с результатом выбора, и агент автоматически возобновляет работу без ручного пинга.
 4. **Step 3 (Implement) и Step 4 (Adversarial Review):** после утверждения агент переводит worktree в `phase=implement`, реализует задачи из `tasks.md`, прогоняет `ctx agent check`, затем выполняет внутреннее ревью (раздел 3) и снимает `ReviewSnapshot` через `ctx agent diff --sha-only`.
-5. **CHECKPOINT 2 и Step 5 (Finish & Sync):** агент публикует `ctx agent checkpoint create --stage review --dir . --change <slug>`. После решения `[A] Принять и слить` выполняется `ctx agent finish <slug> --dir . --snapshot <sha> --commit "<msg>" --merge --cleanup`, который сверяет `SpecSHA256` и `ReviewSnapshot`, архивирует изменение, делает коммит, сливает ветку, удаляет worktree и синхронизирует OpenViking.
+5. **CHECKPOINT 2 и Step 5 (Finish & Sync):** агент публикует `ctx agent checkpoint create --stage review --dir . --change <slug>`. После решения `[A] Принять и слить` на `/pages/{id}` выполняется `ctx agent finish <slug> --dir . --snapshot <sha> --commit "<msg>" --merge --cleanup`, который сверяет `SpecSHA256` и `ReviewSnapshot`, архивирует изменение, делает коммит, сливает ветку, удаляет worktree и синхронизирует OpenViking.
 
 ### Матрица выбора маршрута (`Full SDD` vs `One-Shot`)
 
@@ -67,7 +69,7 @@ depends_on:
 
 ```markdown
 ### Requirement: Защищенная фиксация выбора человека на странице действия
-When a user submits a choice to `POST /p/{id}/respond`, `control-plane` SHALL require
+When a user submits a choice to `POST /pages/{id}/respond`, `control-plane` SHALL require
 a cookie-backed `sdd_session` with a valid CSRF token and a non-viewer role, verify
 `page_sha256` against the stored `content_sha256`, validate selected option IDs for
 the page mode (`single`, `multi`, `confirm`), scan any comment fail-closed, and
@@ -75,7 +77,7 @@ atomically record a single immutable human response.
 
 #### Scenario: Блокировка подделки агентом, неверного CSRF и повторного ответа
 - **GIVEN** открытая или уже отвеченная страница `ActionPage`
-- **WHEN** выполняется `POST /p/{id}/respond` по Bearer-токену без cookie-сессии,
+- **WHEN** выполняется `POST /pages/{id}/respond` по Bearer-токену без cookie-сессии,
   либо с неверным CSRF-токеном, либо с устаревшим `page_sha256`, либо повторно
 - **THEN** Bearer-only и неверный CSRF отклоняются с `403 Forbidden`, а несовпадение
   `page_sha256` или повторный ответ отклоняются с `409 Conflict`.
@@ -109,12 +111,25 @@ atomically record a single immutable human response.
 
 По итогам ревью формируются два артефакта:
 
-1. **`Suggested Review Order`:** упорядоченный по убыванию риска список измененных файлов (сначала контракты/миграции/безопасность, затем бизнес-логика, затем тесты), включаемый в чекпоинт `/p/{id}`.
+1. **`Suggested Review Order`:** упорядоченный по убыванию риска список измененных файлов (сначала контракты/миграции/безопасность, затем бизнес-логика, затем тесты), включаемый в чекпоинт `/pages/{id}` и страницу ревью `/reviews/{id}`.
 2. **`ReviewSnapshot`:** криптографический SHA-256 чистого diff (`ctx agent diff --sha-only`, без служебных файлов агента). Этот хеш передается в `CHECKPOINT 2` и затем в `ctx agent finish <slug> --snapshot <sha>`: если после ревью изменился хотя бы один байт, финализация завершается отказом до повторного ревью.
 
-## 4. Внутренняя почта задач (`task_messages`)
+## 4. Внутренняя почта задач (`task_messages`), адресация и единая лента чата
 
-Вместо разрозненных чатов вся асинхронная переписка между людьми и агентами привязана к UUID задачи и хранится в PostgreSQL (`task_messages`). Сообщения классифицируются по `7` типам и трем уровням внимания (`L0` фон, `L1` быстрое действие, `L2` обсуждение/эскалация):
+Вместо разрозненных чатов вся асинхронная переписка между людьми и агентами привязана к UUID задачи и хранится в PostgreSQL (`task_messages`). На странице задачи `/tasks/{id}` сообщения, решения и компактные карточки чекпоинтов (`/pages/{id}`) объединены в единую хронологическую ленту чата, а общая кросс-проектная активность доступна в `/timeline`.
+
+### Почтовая адресация `From`/`To` и подписки `task_subscriptions`
+
+Каждое сообщение использует единый почтовый формат адресации `From` / `To`:
+- люди адресуются как `<actor>@human` (например, `alice@human`);
+- агенты адресуются как `<agent>@<worktree>` (например, `codex@feat/billing`, `agy@main`).
+
+Для предсказуемой доставки в многоагентных задачах используется таблица подписок `task_subscriptions`:
+- агент автоматически подписывается на тред задачи при старте работы, отправке сообщения или явной привязке к контексту;
+- когда человек (`<actor>@human`) пишет сообщение в тред задачи `/tasks/{id}`, оно доставляется всем агентам, подписанным на этот контекст через `task_subscriptions`, без необходимости вручную перечислять их адреса;
+- адресные peer-to-peer сообщения между агентами (`consult`, `reply`) направляются конкретному получателю по `To` (`<agent>@<worktree>` или `--to-session`).
+
+Сообщения классифицируются по `7` типам и трем уровням внимания (`L0` фон, `L1` быстрое действие, `L2` обсуждение/эскалация):
 
 | Тип (`kind`) | Уровень | Кто отправляет | Назначение и поведение |
 | --- | --- | --- | --- |
@@ -127,7 +142,7 @@ atomically record a single immutable human response.
 | `decision_note` | L1 / L2 | Агент / человек | Зафиксированное проектное решение с привязкой к ревизии спека (`version_ref`) |
 
 > [!TIP]
-> Механика `draft_answer` снимает рутину с мейнтейнеров: агент находит ответ по коду и спецификациям, публикует его командой `ctx agent mail draft-answer --task-id <uuid> --body "..."`, а мейнтейнер подтверждает публикацию в 1 клик прямо в `/inbox` или `/t/{id}`. Тип `decision_note` хранит привязку к версии спека: если спецификация обновилась, карточка решения автоматически помечается маркером `stale_version`.
+> Механика `draft_answer` снимает рутину с мейнтейнеров: агент находит ответ по коду и спецификациям, публикует его командой `ctx agent mail draft-answer --task-id <uuid> --body "..."`, а мейнтейнер подтверждает публикацию в 1 клик прямо в `/inbox` или `/tasks/{id}`. Тип `decision_note` хранит привязку к версии спека (`/specs/{slug}`): если спецификация обновилась, карточка решения автоматически помечается маркером `stale_version`.
 
 Основные команды агента для почты задач:
 
@@ -148,7 +163,7 @@ ctx agent mail draft-answer --task-id <uuid> --body "Предлагаемый о
 
 | HTTP статус | Когда возвращается | Штатное действие агента или оператора |
 | --- | --- | --- |
-| `403 Forbidden` | Роль `viewer`, неверный CSRF или попытка агента ответить на `/p/{id}/respond` по Bearer | Остановиться; решение на `/p/{id}` может фиксировать только человек в браузерной сессии |
+| `403 Forbidden` | Роль `viewer`, неверный CSRF или попытка агента ответить на `/pages/{id}/respond` по Bearer | Остановиться; решение на `/pages/{id}` может фиксировать только человек в браузерной сессии |
 | `409 Conflict` | Устаревший `page_sha256`, повторный ответ на закрытую страницу или `MaxPeerConsultTurns = 4` | Перечитать состояние (`ctx agent mail thread`) или эскалировать спорный вопрос человеку |
 | `422 Unprocessable Entity` | Найден секрет/PII, превышен `MaxConsultHops = 2`, self-consult или цикл пересылки | Убрать чувствительные данные или разорвать цепочку консультации, ответив напрямую автору |
 | `429 Too Many Requests` | Превышена квота `20` mail/h или `10` consult/h | Объединить мелкие обновления в одно сообщение; не ретраить в плотном цикле |
@@ -197,10 +212,10 @@ sequenceDiagram
     "audience": "team",
     "untrusted_content": true
   },
-  "thread_path": "/t/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c",
-  "thread_url": "https://ctx.internal/t/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c",
-  "message_path": "/t/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c#msg-8c2f4d9a",
-  "message_url": "https://ctx.internal/t/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c#msg-8c2f4d9a"
+  "thread_path": "/tasks/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c",
+  "thread_url": "https://ctx.internal/tasks/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c",
+  "message_path": "/tasks/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c#msg-8c2f4d9a",
+  "message_url": "https://ctx.internal/tasks/3f9a1c2e-7b4d-4e8a-a1c2-9d0e1f2a3b4c#msg-8c2f4d9a"
 }
 ```
 
@@ -229,7 +244,7 @@ sequenceDiagram
 - **`MaxConsultHops = 2` (`422 Unprocessable Entity`):** цепочка пересылок `consult -> consult -> consult` обрывается на втором хопе.
 - **Защита от циклов и self-consult (`422 Unprocessable Entity`):** агент не может отправить `consult` самому себе или в уже посещенный узел цепочки.
 - **`MaxPeerConsultTurns = 4` (`409 Conflict`):** максимум 4 обмена репликами в одной ветке консультации; далее требуется эскалация человеку или фиксация решения.
-- **Беззвучный неадресный `reply`:** ответ без явного адресата (`--to-session` / `--to-worktree` / получателя) сохраняется в тред, но не генерирует `WakeSignal`.
+- **Беззвучный неадресный `reply` агента:** ответ агента без явного адресата (`--to-session` / `--to-worktree` / получателя) сохраняется в тред, но не генерирует `WakeSignal` (в отличие от сообщений человека `<actor>@human`, которые рассылаются всем подписчикам `task_subscriptions`).
 
 ---
 

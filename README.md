@@ -4,18 +4,21 @@
 
 Проект поставляется в виде **двух бинарников**:
 
-- **`ctx`** — единый клиентский бинарник для ноутбука разработчика (CLI для человека и ИИ-агентов, локальный демон политик **CTX Daemon** `ctx daemon`, быстрый обработчик хуков **CTX Hook** `ctx hook` `<25 ms`, встроенный навык `sdd-harness` через `go:embed`, `ctx setup`, `ctx init`, `ctx upgrade`, `ctx doctor --fix`, обратная совместимость по `argv[0]` для `harness-hook` и `harnessd`).
-- **`ctx-serve`** — единый серверный бинарник команды (**CTX Hub**: Huma v2 OpenAPI 3.1 REST API, SSE, Go SSR Web UI, Streamable HTTP MCP `/mcp`, River-воркеры Git/Confluence DC, Goose миграции PostgreSQL 17, OpenViking sync и раздача `/install.sh`, `/downloads/{file}`, `/api/v1/version`).
+- **`ctx`** -- единый клиентский бинарник для ноутбука разработчика (CLI для человека и ИИ-агентов, локальный демон политик **CTX Daemon** `ctx daemon`, быстрый обработчик хуков **CTX Hook** `ctx hook` `<25 ms`, встроенный навык `ctx` через `go:embed`, `ctx setup`, `ctx init`, `ctx upgrade`, `ctx doctor --fix`, обратная совместимость по `argv[0]` для `harness-hook` и `harnessd`).
+- **`ctx-serve`** -- единый серверный бинарник команды (**CTX Hub**: Huma v2 OpenAPI 3.1 REST API, SSE, Go SSR Web UI v2 на `templ` + `templUI` + Tailwind v4, Streamable HTTP MCP `/mcp`, River-воркеры Git/Confluence DC, Goose миграции PostgreSQL 17, OpenViking sync и раздача `/install.sh`, `/downloads/{file}`, `/api/v1/version`).
 
 ---
 
 ## Быстрый старт для нового участника команды (30 секунд, без Go и без клонирования)
 
-Администратор создает участника на странице `/team` в веб-портале **CTX Hub** (`ctx-serve`) и нажимает **«Скопировать команду онбординга»** (одноразовый токен передается через `--token-stdin` и не попадает в историю шелла):
+Администратор создает участника на странице `/team` в веб-портале **CTX Hub** (`ctx-serve`) и нажимает **"Скопировать команду онбординга"** (одноразовый токен передается через `--token-stdin` и не попадает в историю шелла). Подробная инструкция по развертыванию и онбордингу команды находится в [docs/TEAM_ROLLOUT.md](docs/TEAM_ROLLOUT.md).
 
 ```sh
-# 1. Установить один бинарник ctx (с проверкой SHA-256 по checksums.txt)
+# 1. Установить один бинарник ctx с сервера команды (с проверкой SHA-256 по checksums.txt)
 curl -fsSL https://ctx.team.internal/install.sh | sh
+
+# Или скачать готовый бинарник нужной платформы с GitHub Releases (v0.2.0+)
+# https://github.com/<org>/<repo>/releases
 
 # 2. Один раз настроить рабочую станцию
 printf '%s\n' '<one-time-token>' | ~/.local/bin/ctx setup --url https://ctx.team.internal --token-stdin
@@ -38,6 +41,9 @@ ctx init --local
 
 # Сразу сгенерировать стартовый C4-манифест openspec/architecture.yaml
 ctx init --arch
+
+# Brownfield Discovery после ctx init: исследовать существующий репозиторий и подготовить контекст
+ctx agent discover
 ```
 
 ### Обновление и самолечение среды
@@ -50,7 +56,7 @@ ctx upgrade
 ctx doctor --fix
 ```
 
-Когда агент публикует чекпоинт или вопрос (`/p/{id}`), локальный **CTX Daemon** (`ctx daemon`) показывает нативное уведомление macOS/Linux (управляется `SDD_DESKTOP_NOTIFY=0|1`).
+Когда агент публикует чекпоинт или вопрос (`/pages/{id}`), локальный **CTX Daemon** (`ctx daemon`) показывает нативное уведомление macOS/Linux (управляется `SDD_DESKTOP_NOTIFY=0|1`).
 
 ---
 
@@ -60,11 +66,11 @@ ctx doctor --fix
 
 | Кто | Что написать |
 | --- | --- |
-| Автор в Codex | «В проекте demo заведи CA-14 про сверку возврата. Подготовь черновик с требованием округлять сумму до двух знаков». |
-| Коллега в agy | «В проекте demo покажи CA-14. Какие требования записаны? Какая версия утверждена?» |
-| Любой участник | «Что мне поручено в проекте demo?» Агент ищет поручения под учетной записью участника. |
+| Автор в Codex | "В проекте demo заведи CA-14 про сверку возврата. Подготовь черновик с требованием округлять сумму до двух знаков". |
+| Коллега в agy | "В проекте demo покажи CA-14. Какие требования записаны? Какая версия утверждена?" |
+| Любой участник | "Что мне поручено в проекте demo?" Агент ищет поручения под учетной записью участника. |
 
-**Согласование.** В Codex или agy попросите показать решение по тикету. Откройте ссылку из ответа в своем браузере, сверьте версию и нажмите «Подтвердить показанное решение». Замена версии требует нового решения.
+**Согласование.** В Codex или agy попросите показать решение по тикету. Откройте ссылку из ответа в своем браузере, сверьте версию и нажмите "Подтвердить показанное решение". Замена версии требует нового решения.
 
 Для решения используйте личный профиль браузера вне доступа агента. При первом входе на страницу решения браузер создает ключ Ed25519 и показывает его открытую часть; администратор привязывает открытый ключ через `WORKFLOW_REVIEWER_KEYS` (`actor:base64`) в конфигурации `ctx-serve`.
 
@@ -113,7 +119,7 @@ make build
 # Локальная установка bin/ctx (+ симлинки совместимости harnessd/harness-hook) и LaunchAgent
 make install-local
 
-# Поднять локальный стек (PostgreSQL 17 + ctx-serve на 127.0.0.1:8799)
+# Поднять локальный стек (контейнеры ctx-postgres, ctx-serve, опционально ctx-openviking и ctx-llm-proxy; порт 127.0.0.1:8799)
 make up-local
 
 # Быстрая пересборка контейнера ctx-serve (~7 сек)
@@ -143,15 +149,16 @@ docker stop sdd-test-postgres
 
 ---
 
-## Веб-портал CTX Hub (Go SSR) и CLI `ctx`
+## Веб-портал CTX Hub (Web UI v2) и CLI `ctx`
 
-- **Go SSR веб-портал CTX Hub (`ctx-serve`, по умолчанию `http://127.0.0.1:8799`):**
-  - Единая однострочная sticky-шапка с версионированными ассетами (`/assets/*`), автоперезагрузкой при смене хэша CSS/JS на `hx-boost`-переходах, заголовком `X-SDD-Version`, SSE-обновлением списков через HTMX, палитрой `Cmd/Ctrl+K` и светлой/темной темой.
-  - `/inbox` -- двухзонные входящие (`Требуют решения` + лента) с фильтрами по уровням гейтов `L0`-`L3`, быстрым ответом `L1` и живым поиском `?q=`.
+- **Web UI v2 (`templ` + `templUI` + Tailwind v4, `ctx-serve`, по умолчанию `http://127.0.0.1:8799`):**
+  - Единая однострочная sticky-шапка с версионированными ассетами (`/assets/*`), автоперезагрузкой при смене хэша CSS/JS на `hx-boost`-переходах, заголовком `X-SDD-Version`, SSE-обновлением списков через HTMX, командной палитрой `Cmd/Ctrl+K` с векторным поиском по общему контексту и светлой/темной темой.
+  - `/inbox` -- двухзонные входящие (`Требуют решения` + лента) с фильтрами по уровням гейтов `L0`-`L3`, почтовой адресацией `From`/`To`, подписками на треды, быстрым ответом `L1` и живым поиском `?q=`.
+  - `/timeline` -- единая хронологическая лента событий, чекпоинтов, решений и обсуждений по проектам.
   - `/agents` -- операторский пульт активных worktree-сессий, прогресса задач, конфликтов файлов и живого бейджа в топбаре.
   - `/architecture` -- карта зарегистрированных репозиториев, фильтры по стеку/дрифту, бейджи `CONTRACT DRIFT` и копируемая Mermaid-диаграмма.
   - `/tasks`, `/proposals`, `/specs`, `/events`, `/team` -- единые фильтры, матрица мейнтейнеров, журнал событий и управление участниками с одноразовой командой онбординга.
-  - `/s/{slug}`, `/t/{id}`, `/p/{id}`, `/r/{id}` -- детальные страницы с однострочными вкладками OpenSpec, липкой панелью действий, структурированными замечаниями `annotations[]` и diff требований.
+  - `/specs/{slug}`, `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/proposals/{id}` -- детальные страницы с однострочными вкладками OpenSpec, липкой панелью действий, структурированными замечаниями `annotations[]` и diff требований.
 - **CLI `ctx`:**
   - Для человека: `ctx` (inlinehelper в TTY), `ctx setup`, `ctx init [--local|--arch]`, `ctx upgrade`, `ctx doctor [--fix]`, `ctx go [agy|codex|pigo]`, `ctx start <slug>`, `ctx status`, `ctx next [-r]`, `ctx done [-m]`, `ctx inbox`, `ctx approve`, `ctx reject`, `ctx search`, `ctx sync`, `ctx unlock`, `ctx daemon run|status`.
-  - Для ИИ-агентов (`ctx agent ...`): `brief`, `start`, `phase`, `task`, `team-task`, `log`, `propose`, `checkpoint`, `page`, `mail`, `spec`, `pack`, `search`, `proposal`, `check`, `diff`, `wave`, `finish`, `merge-sync`, `sync`, `lease`, `handoff`, `maintainers`, `audit`, `arch`, `repo`, `ov`.
+  - Для ИИ-агентов (`ctx agent ...`): `brief`, `discover`, `start`, `phase`, `task`, `team-task`, `log`, `propose`, `checkpoint`, `page`, `mail`, `spec`, `pack`, `search`, `proposal`, `check`, `diff`, `wave`, `finish`, `merge-sync`, `sync`, `lease`, `handoff`, `maintainers`, `audit`, `arch`, `repo`, `ov`.

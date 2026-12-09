@@ -2,7 +2,7 @@
 
 # Пример задачи: `SDD-142` (`export-audit-csv`) от идеи до атомарного мержа
 
-Этот документ -- готовый сценарий сквозного показа CTX на одной реалистичной инженерной задаче. Каждый шаг содержит точные команды `ctx agent ...`, реальные форматы ответов `CTX Daemon` и `CTX Hub`, перехват нарушения политики за `<25 ms`, экран браузерного утверждения `/p/{id}` и прямую межсессионную консультацию между `agy` и `codex`.
+Этот документ -- готовый сценарий сквозного показа CTX (`v0.2.0`) на одной реалистичной инженерной задаче. Каждый шаг содержит точные команды `ctx agent ...`, реальные форматы ответов `CTX Daemon` и `CTX Hub`, перехват нарушения политики за `<25 ms`, экран браузерного утверждения `/pages/{id}` и прямую межсессионную консультацию между `agy` и `codex`.
 
 ---
 
@@ -14,7 +14,7 @@
 | :--- | :--- | :--- | :--- |
 | Разработчик A | `agy` (`ctx go agy`) | `.worktrees/feat-export-audit-csv` (`feat/export-audit-csv`) | Проводит `SDD-142` через спецификацию, реализацию, ревью и мерж |
 | Разработчик B (параллельно) | `codex` (`ctx go codex`) | `.worktrees/feat-audit-retention` (`feat/audit-retention`) | Одновременно меняет `internal/store/audit.go` (индексы и retention) |
-| Тимлид / ревьюер | Браузер (`/p/{id}`, `/r/{id}`, `/specs`) | `CTX Hub` | Оставляет замечание на `R2`, утверждает план и финальный дифф |
+| Тимлид / ревьюер | Браузер (`/pages/{id}`, `/reviews/{id}`, `/specs`) | `CTX Hub` | Оставляет замечание на `R2`, утверждает план и финальный дифф |
 
 ### Все сообщения для чата (копируй и вставляй по порядку)
 
@@ -40,7 +40,7 @@
 Отлично, блокировку показали. Теперь оформи полную спецификацию OpenSpec (proposal.md, design.md, tasks.md, specs/audit-export/spec.md), провалидируй ее и опубликуй CHECKPOINT 1.
 ```
 
-**Шаг 4a -- Браузер `/p/{id}` (текст замечания в `+ Замечание` у `R2`, затем кнопка `[A]`):**
+**Шаг 4a -- Браузер `/pages/{id}` (текст замечания в `+ Замечание` у `R2`, затем кнопка `[A]`):**
 ```text
 Проверьте совместимость курсора с параллельной сессией codex по audit_events до завершения реализации.
 ```
@@ -79,7 +79,7 @@ A. Принимаю ревью -- финализируй задачу через
 
 ## Этап 0. Подготовка параллельной сессии (`codex`)
 
-Перед стартом основной задачи откройте второе окно терминала (`ctx go codex`) и вставьте сообщение, чтобы в реестре появился живой соседний lease (`feat/audit-retention` или `sdd-harness/main@codex`):
+Перед стартом основной задачи убедитесь, что локальный CLI обновлен до актуальной версии (`ctx upgrade`), откройте второе окно терминала (`ctx go codex`) и вставьте сообщение, чтобы в реестре появился живой соседний lease (`feat/audit-retention` или `sdd-harness/main@codex`):
 
 ```text
 Открой сессию в этом репозитории и проверь схему и индексы audit_events (internal/store/). Ничего не мержи -- будь на связи для консультации от соседней сессии agy по SDD-142.
@@ -103,13 +103,14 @@ SDD harness active (phase=spec, worktree=/repo, branch=main, git=clean).
 Team hub: 87 specs, 14 approved decisions (pull on demand via `ctx agent pack` / `search` / `spec get` / `proposal list`)
 
 # Компактный якорь (последующие ходы без смены фазы):
-SDD[phase=spec, spec=none, step=step-01-brief-and-route.md, next=ctx agent start <slug>] (follow sdd-harness skill step; report observed status & check results)
+SDD[phase=spec, spec=none, step=step-01-brief-and-route.md, next=ctx agent start <slug> --why "..."] (follow sdd-harness skill step; report observed status & check results)
 ```
 
-Агент выполняет read-only брифинг и забирает гибридный пакет знаний команды (PostgreSQL 17 + утвержденные решения + семантика OpenViking `viking://`):
+Агент выполняет read-only брифинг (а для нового или brownfield-репозитория при необходимости запускает `ctx agent discover --dir .`) и забирает гибридный пакет знаний команды (PostgreSQL 17 + утвержденные решения + семантика OpenViking `viking://`):
 
 ```bash
 ctx agent brief --dir .
+ctx agent discover --dir .   # при первом знакомстве с brownfield-кодовой базой
 ctx agent pack "audit events export redaction rbac" --limit 8
 ```
 
@@ -222,7 +223,7 @@ openspec validation OK (change=export-audit-csv, capabilities=1, scenarios=2, ta
 
 ---
 
-## Этап 3. CHECKPOINT 1 в браузере (`/p/{id}`) и разблокировка реализации
+## Этап 3. CHECKPOINT 1 в браузере (`/pages/{id}`) и разблокировка реализации
 
 Агент собирает весь пакет OpenSpec без обрезки, публикует интерактивную страницу утверждения и переходит в фоновое ожидание ответа по SSE (`recovery.v1`):
 
@@ -235,12 +236,12 @@ ctx agent page wait --id 9f3c2e10-8a4b-4d11-b7c2-51e09a7d3301 --timeout 2h
 
 ```text
 Чекпоинт опубликован (plan / export-audit-csv): 9f3c2e10-8a4b-4d11-b7c2-51e09a7d3301
-URL:        https://ctx.team.internal/p/9f3c2e10-8a4b-4d11-b7c2-51e09a7d3301
+URL:        https://ctx.team.internal/pages/9f3c2e10-8a4b-4d11-b7c2-51e09a7d3301
 Gate/Key:   L2 | plan:export-audit-csv:a91f3c2b
 Документы (4): proposal.md, design.md, tasks.md, specs/audit-export/spec.md
 ```
 
-Тимлид открывает ссылку в браузере. Страница `/p/{id}` рендерится чистым Go SSR (`templ` + HTMX), защищена человеческой cookie-сессией, CSRF-токеном и криптографической привязкой `content_sha256` (если агент успел изменить файл после публикации, сервер вернет `409 Conflict`):
+Тимлид открывает ссылку в браузере. Страница `/pages/{id}` рендерится чистым Go SSR (`templ` + HTMX), защищена человеческой cookie-сессией, CSRF-токеном и криптографической привязкой `content_sha256` (если агент успел изменить файл после публикации, сервер вернет `409 Conflict`):
 
 ```text
 +----------------------------------------------------------------------------------+
@@ -291,7 +292,7 @@ ctx agent phase implement --dir .worktrees/feat-export-audit-csv --spec export-a
 Перед написанием SQL-запроса проверь активные leases (ctx agent lease list) и отправь прямой consult в параллельную сессию codex по совместимости колонок и индекса audit_events.
 ```
 
-Агент `agy` обращается напрямую к параллельной сессии `codex` в ветке `feat/audit-retention`, чтобы согласовать сигнатуру курсорного запроса в `internal/store/audit.go`:
+Агент `agy` обращается напрямую к параллельной сессии `codex` в ветке `feat/audit-retention`, чтобы согласовать сигнатуру курсорного запроса в `internal/store/audit.go`, и при необходимости подписывается на входящие ответы по задаче через `ctx agent mail subscribe`:
 
 ```bash
 ctx agent mail send \
@@ -300,6 +301,8 @@ ctx agent mail send \
   --kind consult \
   --to-worktree feat/audit-retention \
   --body "В SDD-142 добавляю потоковый экспорт audit_events по (created_at, seq). Меняешь ли ты составной индекс в feat/audit-retention?"
+
+ctx agent mail subscribe --task-id 7b4e1a90-2d3f-4c18-9e21-8f0a4b6c1122
 ```
 
 `CTX Hub` проверяет лимиты безопасности (`MaxConsultHops = 2`, `MaxPeerConsultTurns = 4`, часовая квота `10` consult -> `429`) и доставляет в `CTX Daemon` Разработчика B компактный L0-сигнал **без текста сообщения и без PII**. Если `codex` занят, уведомление попадает в `PendingNotices` ближайшего `BeforeTurn`; если свободен (`idle`), `WakeRouter` будит его через `WakeSignal`:
@@ -381,7 +384,7 @@ ctx agent checkpoint create --stage review \
   --change export-audit-csv
 ```
 
-> Если для категории изменений включен усиленный гейт L3, ревьюер подписывает решение на экране `/r/{id}` браузерным ключом WebCrypto **Ed25519**, который сервер сверяет с `WORKFLOW_REVIEWER_KEYS` (подробности -- в [Безопасности и устойчивости](./security-and-resilience.md)).
+> Если для категории изменений включен усиленный гейт L3, ревьюер подписывает решение на экране `/reviews/{id}` браузерным ключом WebCrypto **Ed25519**, который сервер сверяет с `WORKFLOW_REVIEWER_KEYS` (подробности -- в [Безопасности и устойчивости](./security-and-resilience.md)).
 
 После нажатия `[A] Принять, зафиксировать и слить в main` на `CHECKPOINT 2` (или, если подтверждаете в чате, вставьте в **Окно 1 (`agy`)**):
 
@@ -407,7 +410,7 @@ ctx agent finish export-audit-csv \
 | Контур | Что обновилось автоматически |
 | :--- | :--- |
 | Git и worktree | Изменение архивировано в `openspec/changes/archive/`, спецификация слита в `openspec/specs/audit-export/spec.md`, выполнен 3-way merge в `main`, временный worktree удален |
-| `CTX Hub` Web UI | Новая карточка появилась в `/specs` и `/s/audit-export`, решение зафиксировано в `/proposals`, актуальная C4-карта видна на `/architecture` |
+| `CTX Hub` Web UI | Новая карточка появилась в `/specs` и `/specs/audit-export`, карточка задачи и журнал событий доступны в `/tasks/{id}` и `/timeline`, решение зафиксировано в `/proposals`, актуальная C4-карта видна на `/architecture` |
 | Остальные агенты команды | На ближайшем `BeforeTurn` параллельные сессии (включая `codex`) получают тихую дельту: `Team hub updated: specs=[audit-export (rev=1)]; approved decisions=[CSV exports must stream with 64KB flush chunks] -- pull details via ctx agent spec get / ctx agent proposal list.` |
 
 ### Финальная проверка памяти команды (живой "вау-момент" в другом чате)
