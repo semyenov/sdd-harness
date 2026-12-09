@@ -54,25 +54,26 @@
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <input type="hidden" name="blob_sha256" value="{{.FullSHA}}">
                 <input type="hidden" name="return_to" value="{{.CanonicalPath}}">
-                <button class="flex items-center justify-center gap-2 px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text border border-transparent cursor-pointer transition-colors w-full" type="submit">Утвердить</button>
+                <button class="flex items-center justify-center gap-2 h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text border border-transparent cursor-pointer transition-colors w-full" type="submit">Утвердить</button>
               </form>
-              <form method="POST" action="{{.RejectPath}}" class="m-0 flex flex-col gap-1.5">
+              <form method="POST" action="{{.RejectPath}}" class="m-0 flex flex-col gap-2">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <input type="hidden" name="blob_sha256" value="{{.FullSHA}}">
                 <input type="hidden" name="return_to" value="{{.CanonicalPath}}">
-                <input type="text" name="reason" placeholder="Причина отклонения (опционально)" aria-label="Причина отклонения" class="w-full px-2.5 py-1.5 rounded-md border border-border bg-bg text-[12px] text-text-strong">
-                <button class="flex items-center justify-center gap-2 px-3 py-1.5 rounded-md border border-danger/30 bg-bg hover:bg-danger-bg/30 text-[12.5px] font-medium text-danger cursor-pointer transition-colors w-full" type="submit">Отклонить</button>
+                <input type="text" name="reason" placeholder="Причина отклонения (опционально)" aria-label="Причина отклонения" class="w-full h-8 px-2.5 rounded-md border border-border bg-bg text-[12px] text-text-strong">
+                <button class="flex items-center justify-center gap-2 h-8 px-3 rounded-md border border-danger/30 bg-bg hover:bg-danger-bg/30 text-[12.5px] font-medium text-danger cursor-pointer transition-colors w-full" type="submit">Отклонить</button>
               </form>
+              <div class="border-t border-border my-0.5"></div>
               {{end}}
               {{if .DecisionPagePath}}
-              <a href="{{.DecisionPagePath}}" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md {{if and .IsPending (not .CanApprove)}}bg-accent hover:bg-accent-hover text-accent-text font-semibold{{else}}border border-border bg-bg hover:bg-surface text-text-strong font-medium{{end}} text-[12.5px] no-underline transition-colors w-full"><span>{{if .IsPending}}Открыть согласование{{else}}Согласование{{end}}</span><span aria-hidden="true">&rarr;</span></a>
+              <a href="{{.DecisionPagePath}}" class="flex items-center justify-between gap-2 h-8 px-3 rounded-md {{if and .IsPending (not .CanApprove)}}bg-accent hover:bg-accent-hover text-accent-text font-semibold{{else}}border border-border bg-bg hover:bg-surface text-text-strong font-medium{{end}} text-[12.5px] no-underline transition-colors w-full"><span>{{if .IsPending}}Открыть согласование{{else}}Согласование{{end}}</span><span aria-hidden="true">&rarr;</span></a>
               {{else if and .IsPending .CanOpen (not .CanApprove)}}
               <form method="POST" action="{{.OpenDecisionPath}}" class="m-0">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-                <button class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors w-full" type="submit"><span>Открыть согласование</span><span aria-hidden="true">&rarr;</span></button>
+                <button class="flex items-center justify-between gap-2 h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors w-full" type="submit"><span>Открыть согласование</span><span aria-hidden="true">&rarr;</span></button>
               </form>
               {{end}}
-              <button type="button" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors w-full" data-copy-url="{{.CanonicalPath}}" data-tooltip="Скопировать ссылку на предложение"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+              <button type="button" class="flex items-center justify-center gap-2 h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors w-full" data-copy-url="{{.CanonicalPath}}" data-tooltip="Скопировать ссылку на предложение"><span data-copy-label>Скопировать ссылку</span></button>
             </div>
           </div>
         </section>
