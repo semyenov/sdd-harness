@@ -3,11 +3,15 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/security"
@@ -181,5 +185,86 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 	}
 	if strings.Contains(landBody, `<script>alert(1)</script>`) {
 		t.Fatalf("XSS payload was not escaped in /architecture SVG")
+	}
+}
+
+func TestRenderC2SVGWrapsLongContainerDescription(t *testing.T) {
+	repo := store.RepositoryRecord{
+		RepoID:        "semyenov/sdd-harness",
+		DisplayName:   "sdd-harness",
+		DefaultBranch: "main",
+		Kind:          "platform",
+		Stack:         "go",
+	}
+	manifest := &archManifestDTO{
+		RepoID:      repo.RepoID,
+		DisplayName: repo.DisplayName,
+		C1: &archC1DTO{
+			System:          "sdd-harness",
+			ExternalActors:  []string{"developer"},
+			ExternalSystems: []string{"postgres-17"},
+		},
+		Containers: []archContainerDTO{
+			{
+				ID:          "control-plane",
+				Kind:        "service",
+				Stack:       "go",
+				Description: "HTTP/Huma REST API server, SSR web UI, MCP server, River background workers, OpenViking governance sync, and installer hosting",
+				Exposes:     []archExposeDTO{{Slug: "action-pages", Kind: "contract"}},
+			},
+			{
+				ID:          "unbroken-token",
+				Kind:        "worker",
+				Stack:       "go",
+				Description: strings.Repeat("a", 120),
+			},
+		},
+	}
+
+	svg := renderC2SVG(repo, manifest)
+
+	descRe := regexp.MustCompile(`<text class="tg-svg-desc" x="\d+" y="(\d+)">(.*?)</text>`)
+	tspanRe := regexp.MustCompile(`<tspan x="\d+" dy="(\d+)">(.*?)</tspan>`)
+	pillRe := regexp.MustCompile(`<rect class="tg-svg-contract-pill" x="\d+" y="(\d+)"`)
+
+	descMatches := descRe.FindAllStringSubmatch(svg, -1)
+	if len(descMatches) != 2 {
+		t.Fatalf("expected 2 tg-svg-desc elements, got %d", len(descMatches))
+	}
+
+	for idx, dm := range descMatches {
+		tspans := tspanRe.FindAllStringSubmatch(dm[2], -1)
+		if len(tspans) != 2 {
+			t.Fatalf("container %d: expected 2 <tspan> lines for long description, got %d (%q)", idx, len(tspans), dm[2])
+		}
+		if tspans[0][1] != "0" || tspans[1][1] != "15" {
+			t.Fatalf("container %d: unexpected tspan dy values: line0=%q line1=%q", idx, tspans[0][1], tspans[1][1])
+		}
+		for li, ts := range tspans {
+			line := html.UnescapeString(ts[2])
+			if n := utf8.RuneCountInString(line); n == 0 || n > 60 {
+				t.Fatalf("container %d line %d: length %d out of bounds (1..60): %q", idx, li, n, line)
+			}
+		}
+		if !strings.HasSuffix(html.UnescapeString(tspans[1][2]), "...") {
+			t.Fatalf("container %d: expected truncated second line to end with ellipsis, got %q", idx, tspans[1][2])
+		}
+	}
+
+	// Verify exposed contract pill for control-plane is positioned below line 2 of wrapped description.
+	descY, err := strconv.Atoi(descMatches[0][1])
+	if err != nil {
+		t.Fatalf("parse descY: %v", err)
+	}
+	pillMatch := pillRe.FindStringSubmatch(svg)
+	if len(pillMatch) < 2 {
+		t.Fatalf("expected tg-svg-contract-pill in C2 SVG")
+	}
+	pillY, err := strconv.Atoi(pillMatch[1])
+	if err != nil {
+		t.Fatalf("parse pillY: %v", err)
+	}
+	if pillY <= descY+15 {
+		t.Fatalf("expected contract pill y (%d) to be below wrapped second line (%d)", pillY, descY+15)
 	}
 }

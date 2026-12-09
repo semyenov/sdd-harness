@@ -86,6 +86,70 @@ func truncateSVGText(s string, maxRunes int) string {
 	return s
 }
 
+func wrapSVGText(s string, maxLineRunes, maxLines int) []string {
+	if maxLineRunes <= 0 || maxLines <= 0 {
+		return nil
+	}
+	words := strings.Fields(s)
+	if len(words) == 0 {
+		return nil
+	}
+	trimEllipsis := func(line string) string {
+		r := []rune(line)
+		if len(r) <= maxLineRunes {
+			return line
+		}
+		if maxLineRunes <= 3 {
+			return string(r[:maxLineRunes])
+		}
+		return strings.TrimRight(string(r[:maxLineRunes-3]), " ") + "..."
+	}
+
+	lines := make([]string, 0, maxLines)
+	cur := ""
+	curLen := 0
+	for i := 0; i < len(words); i++ {
+		w := words[i]
+		wRunes := []rune(w)
+		if cur == "" {
+			if len(wRunes) <= maxLineRunes {
+				cur = w
+				curLen = len(wRunes)
+				continue
+			}
+			if len(lines) == maxLines-1 {
+				lines = append(lines, trimEllipsis(w))
+				return lines
+			}
+			lines = append(lines, string(wRunes[:maxLineRunes]))
+			words[i] = string(wRunes[maxLineRunes:])
+			i--
+			continue
+		}
+		if curLen+1+len(wRunes) <= maxLineRunes {
+			cur += " " + w
+			curLen += 1 + len(wRunes)
+			continue
+		}
+		if len(lines) == maxLines-1 {
+			if curLen+3 <= maxLineRunes {
+				lines = append(lines, cur+"...")
+			} else {
+				lines = append(lines, trimEllipsis(cur))
+			}
+			return lines
+		}
+		lines = append(lines, cur)
+		cur = ""
+		curLen = 0
+		i--
+	}
+	if cur != "" {
+		lines = append(lines, cur)
+	}
+	return lines
+}
+
 func svgDefs() string {
 	return `<defs>` +
 		`<marker id="tg-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
@@ -126,19 +190,22 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	}
 
 	const (
-		padX       = 24
-		padY       = 24
-		actorW     = 176
-		actorH     = 54
-		actorGap   = 14
-		gapCol     = 64
-		boundaryW  = 436
-		boundaryPX = 18
-		contH      = 78
-		contGap    = 12
-		extW       = 192
-		extH       = 54
-		extGap     = 14
+		padX             = 24
+		padY             = 24
+		actorW           = 176
+		actorH           = 54
+		actorGap         = 14
+		gapCol           = 64
+		boundaryW        = 436
+		boundaryPX       = 18
+		contH            = 78
+		contGap          = 12
+		descMaxLineRunes = 58
+		descMaxLines     = 2
+		descLineStep     = 15
+		extW             = 192
+		extH             = 54
+		extGap           = 14
 	)
 
 	hasActors := len(actors) > 0
@@ -159,7 +226,8 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	// Calculate heights of each column
 	contInnerH := 56 // header inside boundary
 	for _, c := range m.Containers {
-		h := contH
+		descLines := wrapSVGText(c.Description, descMaxLineRunes, descMaxLines)
+		h := contH + max(0, len(descLines)-1)*descLineStep
 		if len(c.Exposes) > 0 {
 			h += 22
 		}
@@ -230,7 +298,9 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	cy := boundaryY + 58
 	contW := boundaryW - boundaryPX*2
 	for _, c := range m.Containers {
-		h := contH
+		descLines := wrapSVGText(c.Description, descMaxLineRunes, descMaxLines)
+		extraDescH := max(0, len(descLines)-1) * descLineStep
+		h := contH + extraDescH
 		if len(c.Exposes) > 0 {
 			h += 22
 		}
@@ -248,13 +318,21 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 			fmt.Fprintf(&b, `<text class="tg-svg-pill-text" x="%d" y="%d" text-anchor="middle">%s</text>`, pillX+pillW/2, cy+24, html.EscapeString(tag))
 		}
 
-		if desc := truncateSVGText(c.Description, 82); desc != "" {
-			fmt.Fprintf(&b, `<text class="tg-svg-desc" x="%d" y="%d">%s</text>`, cx+14, cy+46, html.EscapeString(desc))
+		if len(descLines) > 0 {
+			fmt.Fprintf(&b, `<text class="tg-svg-desc" x="%d" y="%d">`, cx+14, cy+46)
+			for li, line := range descLines {
+				dy := 0
+				if li > 0 {
+					dy = descLineStep
+				}
+				fmt.Fprintf(&b, `<tspan x="%d" dy="%d">%s</tspan>`, cx+14, dy, html.EscapeString(line))
+			}
+			b.WriteString(`</text>`)
 		}
 
 		if len(c.Exposes) > 0 {
 			exX := cx + 14
-			exY := cy + 62
+			exY := cy + 62 + extraDescH
 			for idx, ex := range c.Exposes {
 				if idx >= 3 {
 					break

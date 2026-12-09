@@ -105,7 +105,9 @@ func TestWebUIVisualAuditPolish(t *testing.T) {
 	if !strings.Contains(archBody, `href="/architecture?stack=go">go <span class="tg-tab-count">1</span>`) {
 		t.Fatalf("GET /architecture missing stack tab count for go")
 	}
-	if !strings.Contains(archBody, longDesc) {
-		t.Fatalf("GET /architecture truncated container description under 80 chars")
+	if !strings.Contains(archBody, `<tspan`) ||
+		!strings.Contains(archBody, "CTX Hub — HTTP/Huma OpenAPI 3.1 server, SSR UI, SSE stream") ||
+		!strings.Contains(archBody, "and River workers") {
+		t.Fatalf("GET /architecture did not wrap full container description into <tspan> lines")
 	}
 }
