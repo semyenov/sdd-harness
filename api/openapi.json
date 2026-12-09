@@ -3342,6 +3342,9 @@
             "readOnly": true,
             "type": "string"
           },
+          "architecture_overview": {
+            "type": "string"
+          },
           "materials": {
             "items": {
               "$ref": "#/components/schemas/MaterialItem"

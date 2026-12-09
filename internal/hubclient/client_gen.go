@@ -1557,13 +1557,14 @@ type Response struct {
 	// Schema A URL to the JSON Schema for this object.
 	//
 	// Example: https://example.com/schemas/Response.json
-	Schema        *string           `json:"$schema,omitempty"`
-	Materials     *[]MaterialItem   `json:"materials"`
-	RelationsUsed *bool             `json:"relations_used,omitempty"`
-	SemanticUsed  bool              `json:"semantic_used"`
-	Spec          *SpecRecord       `json:"spec,omitempty"`
-	TierCounts    *map[string]int64 `json:"tier_counts,omitempty"`
-	TotalBytes    int64             `json:"total_bytes"`
+	Schema               *string           `json:"$schema,omitempty"`
+	ArchitectureOverview *string           `json:"architecture_overview,omitempty"`
+	Materials            *[]MaterialItem   `json:"materials"`
+	RelationsUsed        *bool             `json:"relations_used,omitempty"`
+	SemanticUsed         bool              `json:"semantic_used"`
+	Spec                 *SpecRecord       `json:"spec,omitempty"`
+	TierCounts           *map[string]int64 `json:"tier_counts,omitempty"`
+	TotalBytes           int64             `json:"total_bytes"`
 }
 
 // ReviewAnnotation defines model for ReviewAnnotation.
