@@ -58,9 +58,9 @@ type TasksPageData struct {
 
 func taskTabClass(active bool) string {
 	if active {
-		return "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
+		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
 	}
-	return "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border no-underline transition-colors"
+	return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border no-underline transition-colors"
 }
 
 func taskStatusTone(item TaskOverviewItem) string {
@@ -104,17 +104,17 @@ func taskAgentBadgeText(item TaskOverviewItem) string {
 
 templ TasksTabs(data TasksPageData) {
 	<nav id="tasks-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр по статусу задач" hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">
-		<a class={ taskTabClass(data.Status == "all") } href={ templ.URL(data.AllURL) }>Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
-		<a class={ taskTabClass(data.Status == "active") } href={ templ.URL(data.ActiveURL) }>В работе <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.ActiveCount) }</span></a>
-		<a class={ taskTabClass(data.Status == "in_review") } href={ templ.URL(data.InReviewURL) }>На ревью <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.InReviewCount) }</span></a>
-		<a class={ taskTabClass(data.Status == "done") } href={ templ.URL(data.DoneURL) }>Завершенные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.DoneCount) }</span></a>
+		<a class={ taskTabClass(data.Status == "all") } href={ templ.URL(data.AllURL) } data-tooltip="Все задачи команды">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
+		<a class={ taskTabClass(data.Status == "active") } href={ templ.URL(data.ActiveURL) } data-tooltip="Задачи в работе">В работе <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.ActiveCount) }</span></a>
+		<a class={ taskTabClass(data.Status == "in_review") } href={ templ.URL(data.InReviewURL) } data-tooltip="Задачи на ревью">На ревью <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.InReviewCount) }</span></a>
+		<a class={ taskTabClass(data.Status == "done") } href={ templ.URL(data.DoneURL) } data-tooltip="Завершенные задачи">Завершенные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.DoneCount) }</span></a>
 	</nav>
 }
 
 templ TasksClearSearch(data TasksPageData) {
 	<span id="tasks-clear-search">
 		if data.HasQuery {
-			<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(data.ClearSearchURL) } hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">Сбросить</a>
+			<a class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(data.ClearSearchURL) } hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">Сбросить</a>
 		}
 	</span>
 }
