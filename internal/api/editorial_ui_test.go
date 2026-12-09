@@ -3951,6 +3951,22 @@ func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
 			selector: ".tg-popover.tg-nav-more-menu {",
 			wants:    []string{"background: var(--surface-elevated);", "var(--inset-highlight)"},
 		},
+		{
+			selector: "pre code, .tg-body pre code {",
+			wants:    []string{"background: transparent;", "padding: 0;", "border: 0;", "color: inherit;", "display: block;"},
+		},
+		{
+			selector: ".tg-arch-card {",
+			wants:    []string{"var(--shadow-sm), var(--inset-highlight)"},
+		},
+		{
+			selector: ".tg-arch-card code {",
+			wants:    []string{"background: var(--surface);", "color: var(--muted);", "border: 1px solid var(--border);"},
+		},
+		{
+			selector: ".tg-arch-mermaid {",
+			wants:    []string{"background: var(--code-bg);", "color: var(--text);", "line-height: 1.58;"},
+		},
 	}
 
 	for _, tc := range cssChecks {
