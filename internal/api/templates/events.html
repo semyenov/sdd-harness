@@ -60,22 +60,26 @@
         {{else}}
         <ul class="list-none m-0 p-0 rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
           {{range .Items}}
-          <li class="group px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-surface/45 transition-colors">
-            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <li class="group px-4 py-2.5 flex flex-wrap sm:grid sm:grid-cols-[52px_188px_minmax(0,1fr)_96px_84px_24px] items-center gap-2 sm:gap-3 hover:bg-surface/45 transition-colors">
+            <span class="font-mono text-[11.5px] tabular-nums text-muted/80 whitespace-nowrap" data-tooltip="Порядковый номер события">#{{.Seq}}</span>
+            <div class="flex items-center gap-2 min-w-0">
               <span class="w-2 h-2 rounded-full shrink-0 {{if eq .DotClass "tg-dot-ok"}}bg-ok-dot{{else if eq .DotClass "tg-dot-warn"}}bg-warn-dot{{else if eq .DotClass "tg-dot-danger"}}bg-danger{{else if eq .DotClass "tg-dot-muted"}}bg-muted{{else}}bg-accent{{end}}" aria-hidden="true"></span>
-              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface text-text-strong border border-border shrink-0 whitespace-nowrap" data-tooltip="{{.Kind}}">{{.KindLabel}}</span>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface text-text-strong border border-border truncate" data-tooltip="{{.Kind}}">{{.KindLabel}}</span>
               <span class="sr-only">{{.Kind}}</span>
+            </div>
+            <div class="flex items-center gap-2 min-w-0 w-full sm:w-auto">
               {{if .TargetPath}}
               <a class="text-[13px] font-medium text-text-strong group-hover:text-accent no-underline truncate transition-colors" href="{{.TargetPath}}" data-tooltip="{{.Summary}}">{{.Summary}}</a>
               {{else}}
               <span class="text-[13px] font-medium text-text-strong truncate" data-tooltip="{{.Summary}}">{{.Summary}}</span>
               {{end}}
+              {{if .SpecID}}<a class="hidden lg:inline-flex shrink-0 text-link hover:underline font-mono text-[11px] no-underline" href="/specs/{{.SpecID}}" data-tooltip="Открыть спецификацию {{.SpecID}}">{{if .Revision}}r{{.Revision}}{{else}}spec{{end}}</a>{{end}}
             </div>
-            <div class="flex items-center gap-2.5 shrink-0 text-[12px] text-muted whitespace-nowrap">
-              {{if .SpecID}}<a class="hidden md:inline text-link hover:underline font-mono text-[11.5px] no-underline" href="/specs/{{.SpecID}}" data-tooltip="Открыть спецификацию">{{.SpecID}}{{if .Revision}} r{{.Revision}}{{end}}</a>{{end}}
-              {{if .EntityID}}<button type="button" class="tg-copyable max-w-[110px] truncate text-[11.5px]" data-copy-text="{{.EntityID}}" data-tooltip="Скопировать ID">{{.EntityID}}</button>{{end}}
-              <span class="font-mono text-[11.5px] text-muted/80" data-tooltip="Порядковый номер события">#{{.Seq}}</span>
-              <time class="text-[11.5px] tabular-nums" data-utc="{{.CreatedAt}}" data-tooltip="{{.CreatedAt}}">{{.CreatedAt}}</time>
+            <div class="flex items-center sm:justify-end min-w-0">
+              {{if .EntityID}}<button type="button" class="tg-copyable block w-[92px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]" data-copy-text="{{.EntityID}}" data-tooltip="Скопировать ID">{{.EntityID}}</button>{{end}}
+            </div>
+            <time class="text-[11.5px] text-muted tabular-nums whitespace-nowrap sm:text-right" data-utc="{{.CreatedAt}}" data-tooltip="{{.CreatedAt}}">{{.CreatedAt}}</time>
+            <div class="flex items-center justify-end">
               {{if .TargetPath}}
               <a class="inline-flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-accent hover:bg-surface no-underline transition-colors" href="{{.TargetPath}}" data-tooltip="{{.TargetLabel}}" aria-label="{{.TargetLabel}}">&rarr;</a>
               {{end}}
