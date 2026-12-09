@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/google/renameio/v2"
 	kjson "github.com/knadh/koanf/parsers/json"
 	kyaml "github.com/knadh/koanf/parsers/yaml"
 	kenv "github.com/knadh/koanf/providers/env/v2"
@@ -364,5 +363,5 @@ func SaveUserConfig(cfg UserConfig) error {
 			return err
 		}
 	}
-	return renameio.WriteFile(path, raw, 0o600)
+	return atomicWriteFile(path, raw, 0o600)
 }
