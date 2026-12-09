@@ -628,7 +628,7 @@
   }
 
   function openCmdk() {
-    const { cmdk, cmdkInput } = getCmdkEls();
+    const { cmdk, cmdkInput, cmdkList } = getCmdkEls();
     if (!cmdk || typeof cmdk.showModal !== "function") return false;
     cancelCmdkPending();
     if (!cmdk.__sddCloseBound) {
