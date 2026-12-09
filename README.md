@@ -1,17 +1,17 @@
-# sdd-harness
+# CTX
 
-Платформа общего командного контекста и локальный/удаленный harness для Spec-Driven Development (SDD) с исполняемой C4-архитектурой, написанная на чистом Go (`go 1.26+`).
+Платформа общего командного контекста (**CTX Hub**) и локальный/удаленный контур (**CTX Daemon** / **CTX Hook**) для Spec-Driven Development (SDD) с исполняемой C4-архитектурой, написанная на чистом Go (`go 1.26+`).
 
 Проект поставляется в виде **двух бинарников**:
 
-- **`ctx`** — единый клиентский бинарник для ноутбука разработчика (CLI для человека и ИИ-агентов, локальный демон политик `ctx daemon`, быстрый обработчик хуков `ctx hook` `<25 ms`, встроенный навык `sdd-harness` через `go:embed`, `ctx setup`, `ctx init`, `ctx upgrade`, `ctx doctor --fix`, обратная совместимость по `argv[0]` для `harness-hook` и `harnessd`).
-- **`ctx-serve`** — единый серверный бинарник команды (Huma v2 OpenAPI 3.1 REST API, SSE, Go SSR Web UI, Streamable HTTP MCP `/mcp`, River-воркеры Git/Confluence DC, Goose миграции PostgreSQL 17, OpenViking sync и раздача `/install.sh`, `/downloads/{file}`, `/api/v1/version`).
+- **`ctx`** — единый клиентский бинарник для ноутбука разработчика (CLI для человека и ИИ-агентов, локальный демон политик **CTX Daemon** `ctx daemon`, быстрый обработчик хуков **CTX Hook** `ctx hook` `<25 ms`, встроенный навык `sdd-harness` через `go:embed`, `ctx setup`, `ctx init`, `ctx upgrade`, `ctx doctor --fix`, обратная совместимость по `argv[0]` для `harness-hook` и `harnessd`).
+- **`ctx-serve`** — единый серверный бинарник команды (**CTX Hub**: Huma v2 OpenAPI 3.1 REST API, SSE, Go SSR Web UI, Streamable HTTP MCP `/mcp`, River-воркеры Git/Confluence DC, Goose миграции PostgreSQL 17, OpenViking sync и раздача `/install.sh`, `/downloads/{file}`, `/api/v1/version`).
 
 ---
 
 ## Быстрый старт для нового участника команды (30 секунд, без Go и без клонирования)
 
-Администратор создает участника на странице `/team` в веб-портале `ctx-serve` и нажимает **«Скопировать команду онбординга»** (одноразовый токен передается через `--token-stdin` и не попадает в историю шелла):
+Администратор создает участника на странице `/team` в веб-портале **CTX Hub** (`ctx-serve`) и нажимает **«Скопировать команду онбординга»** (одноразовый токен передается через `--token-stdin` и не попадает в историю шелла):
 
 ```sh
 # 1. Установить один бинарник ctx (с проверкой SHA-256 по checksums.txt)
@@ -25,7 +25,7 @@ printf '%s\n' '<one-time-token>' | ~/.local/bin/ctx setup --url https://ctx.team
 - сохраняет профиль подключения в `~/.config/sdd-harness/credentials.json` (`0600`);
 - распаковывает встроенный навык `sdd-harness` в `~/.gemini/config/skills/sdd-harness`, `~/.codex/skills/sdd-harness`, `~/.pi-go/skills/sdd-harness` и записывает `~/.codex/rules/sdd-harness.rules`;
 - идемпотентно настраивает MCP-сервер `sdd-control-plane` (`<url>/mcp`) в `~/.gemini/config/mcp_config.json` (сохраняя остальные серверы) и `~/.codex/config.toml`;
-- создает и запускает пользовательский сервис локального демона `ctx daemon run` (macOS LaunchAgent или Linux `systemd --user`) без хранения токенов в файлах сервиса.
+- создает и запускает пользовательский сервис локального демона **CTX Daemon** (`ctx daemon run`, macOS LaunchAgent или Linux `systemd --user`) без хранения токенов в файлах сервиса.
 
 ### Подключение любого рабочего репозитория
 
@@ -50,7 +50,7 @@ ctx upgrade
 ctx doctor --fix
 ```
 
-Когда агент публикует чекпоинт или вопрос (`/p/{id}`), локальный `ctx daemon` показывает нативное уведомление macOS/Linux (управляется `SDD_DESKTOP_NOTIFY=0|1`).
+Когда агент публикует чекпоинт или вопрос (`/p/{id}`), локальный **CTX Daemon** (`ctx daemon`) показывает нативное уведомление macOS/Linux (управляется `SDD_DESKTOP_NOTIFY=0|1`).
 
 ---
 
@@ -143,9 +143,9 @@ docker stop sdd-test-postgres
 
 ---
 
-## Go SSR веб-портал и CLI `ctx`
+## Веб-портал CTX Hub (Go SSR) и CLI `ctx`
 
-- **Go SSR веб-портал (`ctx-serve`, по умолчанию `http://127.0.0.1:8799`):**
+- **Go SSR веб-портал CTX Hub (`ctx-serve`, по умолчанию `http://127.0.0.1:8799`):**
   - Единая однострочная sticky-шапка с версионированными ассетами (`/assets/*`), автоперезагрузкой при смене хэша CSS/JS на `hx-boost`-переходах, заголовком `X-SDD-Version`, SSE-обновлением списков через HTMX, палитрой `Cmd/Ctrl+K` и светлой/темной темой.
   - `/inbox` -- двухзонные входящие (`Требуют решения` + лента) с фильтрами по уровням гейтов `L0`-`L3`, быстрым ответом `L1` и живым поиском `?q=`.
   - `/agents` -- операторский пульт активных worktree-сессий, прогресса задач, конфликтов файлов и живого бейджа в топбаре.

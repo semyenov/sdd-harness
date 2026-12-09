@@ -82,7 +82,7 @@ func (n *DesktopNotifier) NotifyActionPage(ctx context.Context, pageID, summary,
 	if send == nil {
 		return false
 	}
-	title := "SDD Harness — требуется ответ"
+	title := "CTX — требуется ответ"
 	subtitle := sanitizeNotifyText(summary, 100)
 	if subtitle == "" {
 		subtitle = "Новый чекпоинт / вопрос агента"
@@ -127,7 +127,7 @@ func SendTestNotification(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	title := "SDD Harness -- тестовое уведомление"
+	title := "CTX -- тестовое уведомление"
 	subtitle := "Системные уведомления работают"
 	body := "Проверка доставки уведомлений ctx notify test"
 	if nativeNotifySender != nil {

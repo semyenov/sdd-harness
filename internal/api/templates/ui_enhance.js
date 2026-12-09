@@ -1309,7 +1309,7 @@
       ? recipientEl.options[recipientEl.selectedIndex].text
       : "участникам задачи";
     if (kindEl.value === "question") {
-      hintEl.textContent = "Сохранится в треде задачи и отправит уведомление " + targetLabel + " (включая агентскую сессию через control-plane).";
+      hintEl.textContent = "Сохранится в треде задачи и отправит уведомление " + targetLabel + " (включая агентскую сессию через CTX Hub).";
     } else {
       hintEl.textContent = "Сохранится в истории треда задачи без push-уведомления.";
     }

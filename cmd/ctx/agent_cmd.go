@@ -20,7 +20,7 @@ type AgentCmd struct {
 	Mail        AgentMailCmd        `cmd:"" help:"Асинхронная почта задач: отправка вопросов, ответы, чтение входящих и тредов"`
 	Log         AgentLogCmd         `cmd:"" aliases:"note" help:"Записать неблокирующую L0-заметку (status_note) в тред текущей задачи"`
 	Propose     AgentProposeCmd     `cmd:"" help:"Опубликовать командное предложение (note, decision, spec_delta) в /proposals"`
-	Brief       BriefCmd            `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, control-plane и Skill step"`
+	Brief       BriefCmd            `cmd:"" help:"Единый read-only брифинг: worktree, задачи, .context/, CTX Hub и Skill step"`
 	Start       AgentStartCmd       `cmd:"" help:"Создать связанный worktree feat/<slug> (phase=spec) и каркас OpenSpec (без --open)"`
 	Phase       WorktreePhaseCmd    `cmd:"" help:"Переключить SDD-фазу worktree (spec, implement или review) с привязкой --spec"`
 	Task        AgentTaskCmd        `cmd:"" aliases:"checklist" help:"Просмотр и отметка задач в openspec/changes/<slug>/tasks.md"`
@@ -32,11 +32,11 @@ type AgentCmd struct {
 	Diff        AgentDiffCmd        `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
 	Finish      AgentFinishCmd      `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
 	MergeSync   AgentMergeSyncCmd   `cmd:"" name:"merge-sync" help:"Безопасно слить main в feat/* worktree с автослиянием OpenSpec и режимами --continue/--abort"`
-	Sync        AgentSyncCmd        `cmd:"" help:"Синхронизировать общий контекст (control-plane + OpenViking) и локальный .ctx/"`
+	Sync        AgentSyncCmd        `cmd:"" help:"Синхронизировать общий контекст (CTX Hub + OpenViking) и локальный .ctx/"`
 	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`
 	Handoff     AgentHandoffCmd     `cmd:"" help:"Передача задач между участниками и агентами (create, list, accept, complete, decline)"`
 	Maintainers AgentMaintainersCmd `cmd:"" help:"Read-only просмотр и маршрутизация мейнтейнеров возможностей (list, resolve)"`
-	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита harnessd и черновик пояснения (explain) для оператора"`
+	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита CTX Daemon и черновик пояснения (explain) для оператора"`
 	Checkpoint  AgentCheckpointCmd  `cmd:"" help:"Автоматическая сборка полных документов OpenSpec и публикация чекпоинта (/p/{id})"`
 	Wave        AgentWaveCmd        `cmd:"" help:"Read-only план и статус параллельных волн OpenSpec (plan, status)"`
 	OV          AgentOVCmd          `cmd:"" name:"ov" help:"Read-only диагностика OpenViking (status, consistency)"`
@@ -44,14 +44,14 @@ type AgentCmd struct {
 }
 
 type AgentAuditCmd struct {
-	Status  AuditStatusCmd       `cmd:"" default:"withargs" help:"Показать read-only статус маркеров аудита harnessd"`
+	Status  AuditStatusCmd       `cmd:"" default:"withargs" help:"Показать read-only статус маркеров аудита CTX Daemon"`
 	Explain AgentAuditExplainCmd `cmd:"" help:"Сохранить черновик пояснения для человека перед ctx unlock (не снимает блокировку)"`
 }
 
 type AgentAuditExplainCmd struct {
 	Explanation string `arg:"" help:"Краткое понятное пояснение на русском: что произошло и безопасно ли разблокировать"`
 	Author      string `default:"agent" help:"Идентификатор агента-автора пояснения"`
-	StateDir    string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+	StateDir    string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
 }
 
 func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
@@ -184,8 +184,8 @@ func (c *AgentTaskDoneCmd) Run(cli *CLI) error {
 }
 
 type AgentSpecCmd struct {
-	List     AgentSpecListCmd `cmd:"" help:"Компактный список спецификаций в control-plane"`
-	Get      SpecGetCmd       `cmd:"" help:"Прочитать спецификацию из control-plane по slug"`
+	List     AgentSpecListCmd `cmd:"" help:"Компактный список спецификаций в CTX Hub"`
+	Get      SpecGetCmd       `cmd:"" help:"Прочитать спецификацию из CTX Hub по slug"`
 	Validate SpecValidateCmd  `cmd:"" help:"Строго проверить локальные файлы openspec/"`
 	Repin    SpecRepinCmd     `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить SHA-256"`
 	Archive  SpecArchiveCmd   `cmd:"" help:"Проверить и архивировать изменение OpenSpec"`
@@ -209,7 +209,7 @@ func (c *AgentSpecListCmd) Run(cli *CLI) error {
 		return nil
 	}
 	if len(specs) == 0 {
-		fmt.Fprintln(cli.stdout(), "Спецификаций в control-plane нет.")
+		fmt.Fprintln(cli.stdout(), "Спецификаций в CTX Hub нет.")
 		return nil
 	}
 	fmt.Fprintf(cli.stdout(), "Спецификации (%d):\n", len(specs))
@@ -273,7 +273,7 @@ type AgentFinishCmd struct {
 	Snapshot string   `help:"Ожидаемый SHA-256 (или префикс >= 8 hex) снимка ревью из ctx agent diff"`
 	Merge    bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
 	Cleanup  bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
-	NoSync   bool     `name:"no-sync" help:"Не запускать синхронизацию источников control-plane"`
+	NoSync   bool     `name:"no-sync" help:"Не запускать синхронизацию источников CTX Hub"`
 	NoLog    bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 	JSON     bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
 }
@@ -324,9 +324,9 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 				}
 			}
 			if res.SyncTriggered {
-				fmt.Fprintln(cli.stderr(), "Выполнено до ошибки: запущена синхронизация control-plane.")
+				fmt.Fprintln(cli.stderr(), "Выполнено до ошибки: запущена синхронизация CTX Hub.")
 			} else if res.SyncError != "" {
-				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация control-plane не удалась: %s\n", res.SyncError)
+				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация CTX Hub не удалась: %s\n", res.SyncError)
 			}
 			if res.LocalContextSynced {
 				fmt.Fprintln(cli.stderr(), "Выполнено до ошибки: локальный .ctx/ обновлен.")
@@ -370,15 +370,15 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 	}
 	if res.SyncTriggered {
 		if res.LocalContextSynced {
-			fmt.Fprintln(cli.stdout(), "Запущена синхронизация control-plane (POST /api/v1/sources/sync) и обновлен .ctx/.")
+			fmt.Fprintln(cli.stdout(), "Запущена синхронизация CTX Hub (POST /api/v1/sources/sync) и обновлен .ctx/.")
 		} else {
-			fmt.Fprintln(cli.stdout(), "Запущена синхронизация control-plane (POST /api/v1/sources/sync).")
+			fmt.Fprintln(cli.stdout(), "Запущена синхронизация CTX Hub (POST /api/v1/sources/sync).")
 			if res.LocalSyncWarning != "" {
 				fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .ctx/ не обновлен: %s\n", res.LocalSyncWarning)
 			}
 		}
 	} else if res.SyncError != "" {
-		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация control-plane не удалась: %s\n", res.SyncError)
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация CTX Hub не удалась: %s\n", res.SyncError)
 	}
 	if res.CleanedUp {
 		if res.BranchDeleted {
@@ -407,7 +407,7 @@ func (c *AgentSyncCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Синхронизация control-plane поставлена в очередь (queued=%v).\n", res.Queued)
+	fmt.Fprintf(cli.stdout(), "Синхронизация CTX Hub поставлена в очередь (queued=%v).\n", res.Queued)
 	b, err := ctxclient.SyncWorktreeContext(ctx, cl, c.Dir, "")
 	if err != nil {
 		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: локальный .context/ не обновлен: %s\n", err)

@@ -1,6 +1,6 @@
 schema_version: v1
 repo_id: semyenov/sdd-harness
-display_name: sdd-harness
+display_name: CTX
 kind: platform
 stack: go
 default_branch: main
@@ -8,7 +8,7 @@ remote_urls:
   - semyenov/sdd-harness
 
 c1:
-  system: sdd-harness
+  system: CTX
   external_actors:
     - developer
     - team-admin
@@ -20,10 +20,10 @@ c1:
     - git-remotes
 
 containers:
-  - id: control-plane
+  - id: ctx-hub
     kind: service
     stack: go
-    description: HTTP/Huma OpenAPI 3.1 server, SSR UI, SSE stream, MCP server and River workers
+    description: CTX Hub — HTTP/Huma OpenAPI 3.1 server, SSR UI, SSE stream, MCP server and River workers
     exposes:
       - slug: action-pages
         kind: contract
@@ -33,14 +33,14 @@ containers:
     kind: cli
     stack: go
     description: Developer and agent CLI with TUI inline helper
-  - id: harnessd
+  - id: ctx-daemon
     kind: service
     stack: go
-    description: Local Unix-socket hook daemon, CEL policy engine, leases and audit spool
-  - id: harness-hook
+    description: CTX Daemon — local Unix-socket hook daemon, CEL policy engine, leases and audit spool
+  - id: ctx-hook
     kind: cli
     stack: go
-    description: Ultra-fast (<5ms) stdlib-only hook client for agy, codex and pi-go
+    description: CTX Hook — ultra-fast (<5ms) stdlib-only hook client for agy, codex and pi-go
 
 components:
   - id: contracts

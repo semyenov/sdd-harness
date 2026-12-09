@@ -174,7 +174,7 @@ func hubTopNavHTML(active string, shell navShellView) string {
 	var b strings.Builder
 	b.WriteString(`<header class="tg-topbar-wrap"><nav class="tg-topnav" aria-label="Разделы">`)
 	b.WriteString(`<div class="tg-topnav-left">`)
-	b.WriteString(`<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>SDD Harness</a>`)
+	b.WriteString(`<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>CTX</a>`)
 	b.WriteString(`<span class="tg-topnav-links" hx-boost="true">`)
 	agentsAttr := func() string {
 		var ab strings.Builder

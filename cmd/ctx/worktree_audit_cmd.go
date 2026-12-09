@@ -14,7 +14,7 @@ import (
 type WorktreeCmd struct {
 	Prepare WorktreePrepareCmd `cmd:"" help:"Создать отдельный git worktree с привязкой к SDD-сессии"`
 	Phase   WorktreePhaseCmd   `cmd:"" help:"Обновить SDD-фазу существующего worktree и пересобрать .context/brief.md"`
-	Sync    WorktreeSyncCmd    `cmd:"" help:"Обновить .context/{brief.md,spec.md,materials/} worktree из control-plane"`
+	Sync    WorktreeSyncCmd    `cmd:"" help:"Обновить .context/{brief.md,spec.md,materials/} worktree из CTX Hub"`
 }
 
 type WorktreePrepareCmd struct {
@@ -23,7 +23,7 @@ type WorktreePrepareCmd struct {
 	BaseRef    string `default:"HEAD" help:"Базовый коммит или ветка"`
 	Dir        string `default:"/workspace/worktrees" help:"Родительский каталог для worktree"`
 	Phase      string `default:"implement" enum:"spec,implement,review" help:"Фаза SDD"`
-	Spec       string `help:"Slug спецификации для закрепления из control-plane"`
+	Spec       string `help:"Slug спецификации для закрепления из CTX Hub"`
 	PinnedPath string `help:"Относительный путь к замороженному файлу спецификации в репозитории"`
 	Actor      string `env:"SDD_ACTOR_ID" default:"dev"`
 }
@@ -69,7 +69,7 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", b.WorktreeRoot, b.Phase, b.SpecSlug, b.SpecApproved)
 	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
-		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; harnessd отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
+		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; CTX Daemon отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
 	}
 	return nil
 }
@@ -99,13 +99,13 @@ func syncWorktreeTaskStageBestEffort(cli *CLI, dir string, b *harness.SessionBin
 		}
 	}
 	if err := cl.SyncTaskStage(syncCtx, tid, b.Phase, st, b.SpecID, b.SpecSlug); err != nil {
-		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: не удалось синхронизировать этап задачи %s в control-plane: %v\n", tid, err)
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: не удалось синхронизировать этап задачи %s в CTX Hub: %v\n", tid, err)
 	}
 }
 
 type WorktreeSyncCmd struct {
 	Dir  string `default:"." help:"Каталог worktree для обновления контекста"`
-	Spec string `help:"Опциональный slug спецификации в control-plane"`
+	Spec string `help:"Опциональный slug спецификации в CTX Hub"`
 }
 
 func (c *WorktreeSyncCmd) Run(cli *CLI) error {
@@ -123,7 +123,7 @@ type AuditCmd struct {
 }
 
 type AuditStatusCmd struct {
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
 }
 
 func (c *AuditStatusCmd) Run(cli *CLI) error {
@@ -148,7 +148,7 @@ type AuditReconcileCmd struct {
 	Session  string `help:"Идентификатор сессии для сверки (пусто = все сессии)"`
 	Reason   string `required:"" help:"Причина операторской сверки пробела аудита"`
 	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
 }
 
 func (c *AuditReconcileCmd) Run(cli *CLI) error {

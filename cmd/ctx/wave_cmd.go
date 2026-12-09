@@ -233,7 +233,7 @@ type WaveMergeCmd struct {
 	CommitPrefix string   `name:"commit-prefix" help:"Префикс сообщения коммита при автокоммите проверенных изменений (например feat)"`
 	Snapshot     string   `help:"Ожидаемый SHA-256 снимка ревью (только при слиянии одной волны)"`
 	Cleanup      bool     `help:"Удалить чистый связанный worktree и ветку после слияния"`
-	NoSync       bool     `name:"no-sync" help:"Не запускать синхронизацию control-plane после слияния"`
+	NoSync       bool     `name:"no-sync" help:"Не запускать синхронизацию CTX Hub после слияния"`
 	JSON         bool     `name:"json" help:"Вывести результат в формате JSON"`
 }
 

@@ -23,10 +23,10 @@ type GoCmd struct {
 	AgentArg string `arg:"" optional:"" help:"Агент для запуска: agy, codex или pigo (по умолчанию из настроек)"`
 	Agent    string `help:"Переопределить агента через флаг (agy, codex, pigo)"`
 	Dir      string `default:"." help:"Каталог worktree для запуска агента"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
-	HarnessD string `help:"Путь к бинарному файлу harnessd (определяется автоматически рядом с ctx)"`
-	HookBin  string `help:"Путь к бинарному файлу harness-hook (определяется автоматически рядом с ctx)"`
-	NoAutoD  bool   `help:"Не запускать harnessd автоматически, если сокет отсутствует"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	HarnessD string `help:"Путь к бинарному файлу CTX Daemon (определяется автоматически рядом с ctx)"`
+	HookBin  string `help:"Путь к бинарному файлу CTX Hook (определяется автоматически рядом с ctx)"`
+	NoAutoD  bool   `help:"Не запускать CTX Daemon автоматически, если сокет отсутствует"`
 }
 
 func (c *GoCmd) Run(cli *CLI) error {
@@ -53,7 +53,7 @@ type DoneCmd struct {
 	Snapshot  string   `help:"Ожидаемый SHA-256 (или префикс >= 8 hex) снимка ревью из ctx agent diff"`
 	Merge     bool     `short:"m" help:"Слить ветку в main, синхронизировать контекст и удалить worktree"`
 	NoCleanup bool     `name:"no-cleanup" help:"Не удалять связанный worktree и ветку после --merge"`
-	NoSync    bool     `name:"no-sync" help:"Не запускать синхронизацию control-plane"`
+	NoSync    bool     `name:"no-sync" help:"Не запускать синхронизацию CTX Hub"`
 	JSON      bool     `name:"json" help:"Вывести результат в формате JSON"`
 }
 
@@ -276,7 +276,7 @@ type UnlockCmd struct {
 	Reason   string `arg:"" optional:"" help:"Необязательная причина снятия блокировки аудита"`
 	Session  string `help:"Опциональный ID сессии (по умолчанию все заблокированные сессии)"`
 	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd, содержащий audit_spool/"`
+	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
 	Yes      bool   `short:"y" help:"Снять блокировку без интерактивного подтверждения"`
 }
 

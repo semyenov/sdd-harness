@@ -1,4 +1,4 @@
-// Команда control-plane запускает REST API Huma v2 OpenAPI 3.1, постоянный SSE-поток,
+// Команда ctx-serve (CTX Hub) запускает REST API Huma v2 OpenAPI 3.1, постоянный SSE-поток,
 // Streamable HTTP MCP-сервер (/mcp) и воркеры синхронизации River для Git и Confluence DC.
 package main
 
@@ -170,7 +170,7 @@ func main() {
 		_ = srv.Shutdown(shutCtx)
 	}()
 
-	logger.Info("control-plane listening", "addr", cfg.ListenAddr, "openviking", cfg.OpenVikingURL)
+	logger.Info("ctx-hub listening", "addr", cfg.ListenAddr, "openviking", cfg.OpenVikingURL)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Error("http server error", "err", err)
 		os.Exit(1)

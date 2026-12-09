@@ -15,8 +15,8 @@ import (
 )
 
 type SpecCmd struct {
-	List     SpecListCmd     `cmd:"" help:"Показать список спецификаций из control-plane"`
-	Get      SpecGetCmd      `cmd:"" help:"Прочитать одну спецификацию из control-plane по slug"`
+	List     SpecListCmd     `cmd:"" help:"Показать список спецификаций из CTX Hub"`
+	Get      SpecGetCmd      `cmd:"" help:"Прочитать одну спецификацию из CTX Hub по slug"`
 	Approve  SpecApproveCmd  `cmd:"" help:"Подтвердить спецификацию по точному SHA-256 и ревизии"`
 	Validate SpecValidateCmd `cmd:"" help:"Строго проверить локальные файлы openspec/ (чистый Go)"`
 	Repin    SpecRepinCmd    `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить закрепленный SHA-256"`
@@ -63,7 +63,7 @@ func (c *SpecRepinCmd) Run(cli *CLI) error {
 type SpecArchiveCmd struct {
 	Change string `arg:"" help:"Имя изменения в openspec/changes/"`
 	Dir    string `default:"." help:"Корень репозитория с каталогом openspec/"`
-	NoSync bool   `name:"no-sync" help:"Не запускать синхронизацию источников control-plane после архивации"`
+	NoSync bool   `name:"no-sync" help:"Не запускать синхронизацию источников CTX Hub после архивации"`
 }
 
 func (c *SpecArchiveCmd) Run(cli *CLI) error {
@@ -85,9 +85,9 @@ func printArchiveResult(cli *CLI, change string, res *ctxclient.ArchiveChangeRes
 		fmt.Fprintf(cli.stdout(), "Очищена архивная привязка спецификации %q в .ctx/session.json (phase=spec)\n", change)
 	}
 	if res.SyncTriggered {
-		fmt.Fprintln(cli.stdout(), "Запущена синхронизация источников control-plane (POST /api/v1/sources/sync)")
+		fmt.Fprintln(cli.stdout(), "Запущена синхронизация источников CTX Hub (POST /api/v1/sources/sync)")
 	} else if res.SyncError != "" {
-		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: архивация выполнена локально, но синхронизация control-plane не удалась: %s\n", res.SyncError)
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: архивация выполнена локально, но синхронизация CTX Hub не удалась: %s\n", res.SyncError)
 	}
 }
 
@@ -113,7 +113,7 @@ func (c *SpecListCmd) Run(cli *CLI) error {
 }
 
 type SpecGetCmd struct {
-	Slug string `arg:"" help:"Slug спецификации в control-plane"`
+	Slug string `arg:"" help:"Slug спецификации в CTX Hub"`
 	JSON bool   `name:"json" help:"Вывести ответ в формате JSON"`
 }
 

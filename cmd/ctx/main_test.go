@@ -133,7 +133,7 @@ func TestCLIHelpShowsRussianDescriptionsWithEnglishSubcommands(t *testing.T) {
 		"  sync ",
 		"  search ",
 		"  agent ",
-		"Базовый URL control-plane",
+		"Базовый URL CTX Hub",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in ctx --help output:\n%s", want, out)

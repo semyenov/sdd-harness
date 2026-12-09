@@ -111,7 +111,7 @@ func matchesApplyTarget(p string, prefixes []string, exact map[string]bool) bool
 // бинарников и Docker control-plane без ручного угадывания целей Make и без обрыва активных агентов.
 type ApplyCmd struct {
 	Dir      string `default:"." help:"Каталог репозитория"`
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния harnessd (audit_spool)"`
+	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon (audit_spool)"`
 	DryRun   bool   `name:"dry-run" help:"Только показать план пересборки без выполнения команд"`
 	All      bool   `help:"Принудительно запланировать обе цели (install-local и reload-cp)"`
 	Force    bool   `help:"Игнорировать предупреждения об активных агентах и незакрытых маркерах аудита"`
@@ -183,12 +183,12 @@ func (c *ApplyCmd) Run(cli *CLI) error {
 	// Защитная проверка перед перезапуском harnessd/стенда: не мешаем активным агентам и незакрытым маркерам.
 	if !c.Force {
 		if markers := readUnresolvedAuditMarkersForApply(c.StateDir); len(markers) > 0 {
-			return fmt.Errorf("обнаружены незакрытые маркеры аудита harnessd (%d: %s); сначала выполните `ctx unlock` или передайте --force",
+			return fmt.Errorf("обнаружены незакрытые маркеры аудита CTX Daemon (%d: %s); сначала выполните `ctx unlock` или передайте --force",
 				len(markers), strings.Join(markers, ", "))
 		}
 		if plan.NeedInstallLocal {
 			if working := fetchWorkingAgentLeasesForApply(ctx, cli.clientForDir(repoDir)); len(working) > 0 {
-				return fmt.Errorf("обнаружены активные работающие агенты (%s); дождитесь завершения ходов перед перезапуском harnessd или передайте --force",
+				return fmt.Errorf("обнаружены активные работающие агенты (%s); дождитесь завершения ходов перед перезапуском CTX Daemon или передайте --force",
 					strings.Join(working, ", "))
 			}
 		}

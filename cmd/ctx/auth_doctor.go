@@ -493,8 +493,8 @@ func (c *AuthLogoutCmd) Run(cli *CLI) error {
 
 type DoctorCmd struct {
 	Dir      string `default:"." help:"Каталог worktree или репозитория для диагностики"`
-	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" default:"/tmp" help:"Каталог состояния harnessd, содержащий audit_spool/"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
+	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" default:"/tmp" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
 	Fix      bool   `help:"Автоматически исправить безопасные локальные проблемы (skills, старые 0-байтные index.lock, перезапуск ctx daemon)"`
 	JSON     bool   `name:"json" help:"Вывести отчет диагностики в формате JSON"`
 }
@@ -527,7 +527,7 @@ func (c *DoctorCmd) Run(cli *CLI) error {
 		}
 		fmt.Fprintln(cli.stdout(), string(raw))
 	} else {
-		fmt.Fprintf(cli.stdout(), "Control Plane: %s\n", report.BaseURL)
+		fmt.Fprintf(cli.stdout(), "CTX Hub: %s\n", report.BaseURL)
 		fmt.Fprintf(cli.stdout(), "Токен:         %s\n", report.TokenSource)
 		fmt.Fprintf(cli.stdout(), "Исполнитель:   %s\n", report.ExecutorKind)
 		if report.Actor != nil {

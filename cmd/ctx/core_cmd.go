@@ -45,13 +45,13 @@ func (c *BriefCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Фаза SDD:  %s | Спецификация: %s\n", summary.Phase, specLabel)
 	if summary.SpecDrifted {
-		fmt.Fprintln(cli.stdout(), "ВНИМАНИЕ:  SPEC DRIFT (спецификация обновлена в control-plane; выполните ctx worktree sync)")
+		fmt.Fprintln(cli.stdout(), "ВНИМАНИЕ:  SPEC DRIFT (спецификация обновлена в CTX Hub; выполните ctx worktree sync)")
 	}
 	if summary.LocalSpecDrifted {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  LOCAL SPEC CHANGED (выполните ctx spec validate и после подтверждения ctx spec repin %s)\n", summary.SpecSlug)
 	}
 	if summary.UnresolvedAuditMarkers != nil && summary.UnresolvedAuditMarkers.Count > 0 {
-		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  НЕРАЗРЕШЕННЫЕ МАРКЕРЫ АУДИТА harnessd (%d): %s -> выполните `ctx unlock`\n",
+		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  НЕРАЗРЕШЕННЫЕ МАРКЕРЫ АУДИТА CTX Daemon (%d): %s -> выполните `ctx unlock`\n",
 			summary.UnresolvedAuditMarkers.Count, strings.Join(summary.UnresolvedAuditMarkers.Markers, ", "))
 	}
 	if len(summary.ActiveChanges) > 0 {
@@ -154,7 +154,7 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "Локальные материалы .ctx/materials/ (%d): %s\n", len(summary.Materials), strings.Join(summary.Materials, ", "))
 	}
 	if summary.ControlPlane.Reachable {
-		fmt.Fprintf(cli.stdout(), "Control Plane: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
+		fmt.Fprintf(cli.stdout(), "CTX Hub: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
 		if summary.ControlPlane.PendingProposals > 0 {
 			fmt.Fprintf(cli.stdout(), "На утверждении: %d предл. (выполните ctx approve)\n", summary.ControlPlane.PendingProposals)
 		}
@@ -162,7 +162,7 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			fmt.Fprintf(cli.stdout(), "Входящие:       %d открытых (выполните ctx inbox или откройте %s/inbox)\n", summary.ControlPlane.OpenInboxCount, strings.TrimRight(summary.ControlPlane.URL, "/"))
 		}
 	} else {
-		fmt.Fprintf(cli.stdout(), "Control Plane: недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)
+		fmt.Fprintf(cli.stdout(), "CTX Hub: недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)
 	}
 	fmt.Fprintf(cli.stdout(), "Шаг навыка: %s\n", summary.SkillStep)
 	fmt.Fprintf(cli.stdout(), "Следующий:  %s (%s) -> %s\n", summary.NextStep.Title, summary.NextStep.ID, summary.NextStep.CLICommand)
@@ -246,7 +246,7 @@ type StartCmd struct {
 	Slug       string   `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
 	Why        string   `help:"Краткое описание проблемы или задачи"`
 	Ticket     string   `help:"Ключ командного тикета (например SDD-9) для привязки к существующей задаче"`
-	Project    string   `help:"Имя проекта в control-plane (используется вместе с --ticket)"`
+	Project    string   `help:"Имя проекта в CTX Hub (используется вместе с --ticket)"`
 	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
 	OwnedPaths []string `name:"owned-path" sep:"none" help:"Заявленный путь или каталог изменений (повторяемый флаг для обнаружения пересечений)"`
 	DependsOn  []string `name:"depends-on" sep:"none" help:"Slug изменения, от которого зависит эта ветка (повторяемый флаг)"`
@@ -255,10 +255,10 @@ type StartCmd struct {
 	Repo       string   `default:"." help:"Путь к git-репозиторию"`
 	Agent      string   `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
 	Open       bool     `short:"o" help:"Запустить агента по умолчанию внутри нового worktree"`
-	Sock       string   `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
-	HarnessD   string   `help:"Путь к бинарному файлу harnessd"`
-	HookBin    string   `help:"Путь к бинарному файлу harness-hook"`
-	NoAutoD    bool     `help:"Не запускать harnessd автоматически"`
+	Sock       string   `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	HarnessD   string   `help:"Путь к бинарному файлу CTX Daemon"`
+	HookBin    string   `help:"Путь к бинарному файлу CTX Hook"`
+	NoAutoD    bool     `help:"Не запускать CTX Daemon автоматически"`
 	Actor      string   `env:"SDD_ACTOR_ID" default:"dev"`
 	NoLog      bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
 }
@@ -311,10 +311,10 @@ type NextCmd struct {
 	RunStep  bool   `name:"run" short:"r" help:"Выполнить рекомендуемый следующий шаг, если он автоматизируется"`
 	JSON     bool   `name:"json" help:"Вывести машиночитаемый NextStep в формате JSON"`
 	Agent    string `help:"Переопределение интерактивного агента CLI при запуске агента через --run"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету harnessd"`
-	HarnessD string `help:"Путь к бинарному файлу harnessd"`
-	HookBin  string `help:"Путь к бинарному файлу harness-hook"`
-	NoAutoD  bool   `help:"Не запускать harnessd автоматически"`
+	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	HarnessD string `help:"Путь к бинарному файлу CTX Daemon"`
+	HookBin  string `help:"Путь к бинарному файлу CTX Hook"`
+	NoAutoD  bool   `help:"Не запускать CTX Daemon автоматически"`
 }
 
 func (c *NextCmd) Run(cli *CLI) error {
@@ -467,7 +467,7 @@ func (c *SyncCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "Пересборка OpenViking запущена (republished=%v).\n", res.Republished)
 		return nil
 	}
-	fmt.Fprintf(cli.stdout(), "Синхронизация control-plane поставлена в очередь (queued=%v).\n", res.Queued)
+	fmt.Fprintf(cli.stdout(), "Синхронизация CTX Hub поставлена в очередь (queued=%v).\n", res.Queued)
 	if !c.NoLocal {
 		b, err := ctxclient.SyncWorktreeContext(ctx, cl, c.Dir, "")
 		if err != nil {
@@ -523,7 +523,7 @@ type PackCmd struct {
 	Limit       int      `default:"8" help:"Максимальное число материалов"`
 	MaxBytes    int      `name:"max-bytes" default:"65536" help:"Ограничение суммарного размера материалов в байтах"`
 	Full        bool     `help:"Выводить полный текст найденных материалов"`
-	JSON        bool     `name:"json" help:"Вывести сырой JSON-ответ control-plane"`
+	JSON        bool     `name:"json" help:"Вывести сырой JSON-ответ CTX Hub"`
 }
 
 func (c *PackCmd) Run(cli *CLI) error {
