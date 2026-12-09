@@ -49,8 +49,9 @@ var (
 	inboxPageTmpl      = mustParseEmbeddedTemplate("templates/inbox.html")
 	threadPageTmpl     = mustParseEmbeddedTemplate("templates/thread.html")
 	specsPageTmpl      = mustParseEmbeddedTemplate("templates/specs.html")
-	specDetailPageTmpl = mustParseEmbeddedTemplate("templates/spec_detail.html")
-	proposalsPageTmpl  = mustParseEmbeddedTemplate("templates/proposals.html")
+	specDetailPageTmpl     = mustParseEmbeddedTemplate("templates/spec_detail.html")
+	proposalsPageTmpl      = mustParseEmbeddedTemplate("templates/proposals.html")
+	proposalDetailPageTmpl = mustParseEmbeddedTemplate("templates/proposal_detail.html")
 	eventsPageTmpl     = mustParseEmbeddedTemplate("templates/events.html")
 	teamPageTmpl       = mustParseEmbeddedTemplate("templates/team.html")
 )
@@ -736,4 +737,36 @@ type proposalsOverviewPageView struct {
 	EmptyActionLabel string
 	EmptyActionURL   string
 	Items            []proposalOverviewItemView
+}
+
+type proposalDetailPageView struct {
+	Shell            navShellView
+	TOC              []tocHeadingView
+	ID               string
+	ShortID          string
+	Title            string
+	Kind             string
+	KindLabel        string
+	Status           string
+	StatusLabel      string
+	IsPending        bool
+	IsRejected       bool
+	AuthorActorID    string
+	AuthorName       string
+	AuthorBadge      string
+	ReviewedBy       string
+	ReviewedByName   string
+	Reason           string
+	FullSHA          string
+	ShortSHA         string
+	TaskUUID         string
+	TaskLabel        string
+	TaskPath         string
+	CreatedAt        string
+	BodyHTML         template.HTML
+	DecisionPagePath string
+	OpenDecisionPath string
+	CanonicalPath    string
+	CanOpen          bool
+	CSRFToken        string
 }

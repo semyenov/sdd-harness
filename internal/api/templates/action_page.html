@@ -100,33 +100,51 @@
           {{end}}
 
           {{if eq .Status "answered"}}
-          <div id="decision-receipt" class="rounded-lg border border-border bg-card text-text-strong px-4 py-3 text-[13.5px] leading-relaxed mb-4 focus:outline-none" role="status" tabindex="-1" data-decision-receipt>
-            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full shrink-0 bg-ok-dot" aria-hidden="true"></span><span><strong class="font-semibold">Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</span></div>
-            {{if .ResponseComment}}<div class="mt-1.5"><strong class="font-semibold">Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
-            {{if .ResponseAnnotations}}
-            <div class="mt-2.5"><strong class="font-semibold">Структурированные замечания ({{len .ResponseAnnotations}}):</strong></div>
-            <ul class="list-none m-0 mt-2 p-0 space-y-1.5">
-              {{range .ResponseAnnotations}}
-              <li class="rounded-md border border-border bg-card/80 px-3 py-2 text-[13px] text-text-strong space-y-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
-                  {{if .RequirementRef}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.RequirementRef}}</span>{{end}}
+          <div id="decision-receipt" class="mb-4 focus:outline-none" role="status" tabindex="-1" data-decision-receipt>
+            <div class="flex items-start gap-3">
+              <div class="w-7 h-7 rounded-full bg-surface border border-border text-[11px] font-semibold text-text-strong flex items-center justify-center shrink-0 select-none mt-0.5" aria-hidden="true">{{if .ResponseActor}}{{slice .ResponseActor 0 1}}{{else}}?{{end}}</div>
+              <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[12.5px]">
+                  <div class="flex flex-wrap items-center gap-2 min-w-0">
+                    <strong class="font-semibold text-text-strong">{{.ResponseActor}}</strong>
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-ok-bg text-ok-text border-ok-border">
+                      <span class="w-1.5 h-1.5 rounded-full shrink-0 bg-ok-dot" aria-hidden="true"></span>
+                      <span>Решение записано</span>
+                    </span>
+                  </div>
+                  {{if .ResponseTime}}<span class="text-[11.5px] text-muted shrink-0 whitespace-nowrap">{{.ResponseTime}}</span>{{end}}
                 </div>
-                <div>{{.Comment}}</div>
-              </li>
-              {{end}}
-            </ul>
-            {{end}}
-            <div class="mt-2.5 text-[12.5px] text-muted">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
-            <div class="flex flex-wrap items-center gap-2 mt-3">
-              {{if gt .NextQueueRemaining 0}}
-              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
-              {{end}}
-              {{if .ReturnTo}}
-              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a>
-              {{else if eq .NextQueueRemaining 0}}
-              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.InboxPath}}">&larr; Во входящие</a>
-              {{end}}
+                <div class="rounded-xl border border-border bg-card px-4 py-3 text-[13.5px] text-text-strong leading-relaxed">
+                  <div><strong class="font-semibold">Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</div>
+                  {{if .ResponseComment}}<div class="mt-2 pt-2 border-t border-border/60 text-text">{{.ResponseComment}}</div>{{end}}
+                  {{if .ResponseAnnotations}}
+                  <div class="mt-2.5 pt-2.5 border-t border-border/60">
+                    <div class="text-[12.5px] font-semibold text-muted">Структурированные замечания ({{len .ResponseAnnotations}})</div>
+                    <ul class="list-none m-0 mt-2 p-0 space-y-1.5">
+                      {{range .ResponseAnnotations}}
+                      <li class="rounded-md border border-border bg-surface/40 px-3 py-2 text-[13px] text-text-strong space-y-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
+                          {{if .RequirementRef}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.RequirementRef}}</span>{{end}}
+                        </div>
+                        <div>{{.Comment}}</div>
+                      </li>
+                      {{end}}
+                    </ul>
+                  </div>
+                  {{end}}
+                </div>
+                <div class="flex flex-wrap items-center gap-2 mt-3">
+                  {{if gt .NextQueueRemaining 0}}
+                  <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
+                  {{end}}
+                  {{if .ReturnTo}}
+                  <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a>
+                  {{else if eq .NextQueueRemaining 0}}
+                  <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.InboxPath}}">&larr; Во входящие</a>
+                  {{end}}
+                </div>
+              </div>
             </div>
           </div>
           {{else if eq .Status "closed"}}

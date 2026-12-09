@@ -225,12 +225,18 @@
   @apply text-[11px] font-mono font-semibold uppercase tracking-[0.07em] text-muted border-0 pb-0 mb-2 mt-0;
 }
 .tg-body h1, .tg-body h2, .tg-body h3, .tg-body h4 {
-  @apply text-text-strong font-semibold tracking-tight mt-6 mb-2.5 leading-snug;
+  @apply text-text-strong font-semibold tracking-tight mt-5 mb-2 leading-snug;
 }
-.tg-body h1 { @apply text-[20px] pb-1.5 border-b border-border/60; }
-.tg-body h2 { @apply text-[17px] pb-1 border-b border-border/60; }
-.tg-body h3 { @apply text-[15px]; }
-.tg-body h4 { @apply text-[14px]; }
+.tg-body h1 { @apply text-[1.3rem] pb-1.5 border-b border-border/60; }
+.tg-body h2 { @apply text-[1.1rem]; }
+.tg-body h3 { @apply text-[0.975rem]; }
+.tg-body h4 { @apply text-[0.9rem]; }
+.tg-body :not(pre) > code {
+  background: var(--surface);
+  color: var(--text-strong);
+  border: 1px solid var(--border);
+}
+.tg-thread-doc-body > h1:first-child { display: none; }
 .tg-body p { @apply my-2.5; }
 .tg-body strong { @apply font-semibold text-text-strong; }
 .tg-body a { @apply text-link underline decoration-border-strong underline-offset-2 hover:decoration-accent; }

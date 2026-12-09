@@ -1,0 +1,6 @@
+# Design: ui-detail-polish
+
+- **Route `GET /proposals/{id}`:** Authenticated SSR handler in `internal/api/decision_actions.go` (reusing existing proposal store lookup and ACL checks), rendering `internal/api/templates/proposal_detail.html` with `NavShell` breadcrumbs (`Предложения / <short-id> / <title>`), rendered Markdown body + `TOCMobile`/`TOCDesktop`, and right sidebar Passport card (`Статус`, `Тип`, `Автор`, `Создано`, `SHA-256`, `Задача` link, and Approve/Reject actions when pending for admins).
+- **Chat-style `#decision-receipt`:** Avatar circle + responder name + green status pill (`Решение записано`) + timestamp on top row, followed by a rounded chat bubble (`rounded-xl border border-border bg-card px-4 py-3`) showing the selected option and optional comment, plus bottom return/next link.
+- **Markdown `.tg-body` & `thread.html`:** Calm neutral inline `<code>` (`background: var(--surface); color: var(--text-strong); border: 1px solid var(--border);`), clean heading scale (`h1` 1.35rem, `h2` 1.125rem, `h3` 1rem), and `.tg-thread-doc-body > h1:first-child { display: none; }` so expanded thread documents never repeat the card title.
+- **Active Agents Sidebar Card (`thread.html`):** Key-value rows (`Фаза`, `Прогресс`, `Ветка`, `Активность`) matching `Сводка задачи`, with a subtle mono command line at the bottom.

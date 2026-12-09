@@ -520,6 +520,9 @@ func registerProposalHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/proposals", func(w http.ResponseWriter, req *http.Request) {
 		handleGetProposalsHTML(w, req, deps)
 	})
+	r.Get("/proposals/{id}", func(w http.ResponseWriter, req *http.Request) {
+		handleGetProposalDetailHTML(w, req, deps)
+	})
 	r.Post("/proposals/{id}/open-decision", func(w http.ResponseWriter, req *http.Request) {
 		handleOpenProposalDecisionHTML(w, req, deps)
 	})
@@ -735,6 +738,135 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			EmptyActionLabel: emptyActionLabel,
 			EmptyActionURL:   emptyActionURL,
 			Items:            items,
+		})
+	})
+}
+
+func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderLoginPage(w, req.Context())
+		return
+	}
+	ctx := req.Context()
+	proposalID := strings.TrimSpace(chi.URLParam(req, "id"))
+	if proposalID == "" {
+		http.NotFound(w, req)
+		return
+	}
+	pr, err := deps.Repo.GetProposal(ctx, proposalID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, req)
+			return
+		}
+		http.Error(w, "failed to load proposal", http.StatusInternalServerError)
+		return
+	}
+	if pr == nil {
+		http.NotFound(w, req)
+		return
+	}
+
+	actorNames := loadActorNames(ctx, deps.Repo)
+	authorName := resolveActorName(actorNames, pr.AuthorActorID)
+	reviewedByName := resolveActorName(actorNames, pr.ReviewedBy)
+
+	decisionPagePath := ""
+	if pages, pErr := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+		Kind:          store.ActionPageKindProposalApprove,
+		ViewerActorID: res.Actor.ID,
+		ViewerIsAdmin: res.Actor.Role == contracts.RoleAdmin,
+		EnforceACL:    true,
+		Limit:         200,
+	}); pErr == nil {
+		for _, p := range pages {
+			if p.TargetID != pr.ID {
+				continue
+			}
+			if p.Status == store.ActionPageStatusOpen {
+				decisionPagePath = "/p/" + p.ID
+				break
+			}
+			if decisionPagePath == "" {
+				decisionPagePath = "/p/" + p.ID
+			}
+		}
+	}
+
+	taskLabel := ""
+	taskPath := ""
+	if strings.TrimSpace(pr.TaskUUID) != "" {
+		taskPath = "/t/" + url.PathEscape(pr.TaskUUID)
+		taskLabel = shortSHA(pr.TaskUUID)
+		if t, tErr := deps.Repo.GetTask(ctx, pr.TaskUUID); tErr == nil && t != nil {
+			if k := strings.TrimSpace(t.TicketKey); k != "" {
+				taskLabel = k
+			} else if title := strings.TrimSpace(t.Title); title != "" {
+				taskLabel = title
+			}
+		}
+	}
+
+	renderBody := stripDuplicateLeadingH1(pr.BodyText, pr.Title)
+	bodyHTML, toc, err := renderEditorialMarkdown(renderBody)
+	if err != nil {
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+
+	shortID := pr.ID[:min(8, len(pr.ID))]
+	statusLabel := proposalStatusLabelAt(pr.Status, pr.CreatedAt, time.Now().UTC())
+	shell := buildNavShellForAuth(ctx, deps.Repo, res)
+	shell.BreadcrumbTitle = shortID
+	shell.BreadcrumbSubtitle = pr.Title
+	shell.BreadcrumbStatus = statusLabel
+	switch pr.Status {
+	case contracts.ProposalApproved:
+		shell.BreadcrumbTone = "ok"
+	case contracts.ProposalPending, contracts.ProposalPublishing:
+		shell.BreadcrumbTone = "warn"
+	case contracts.ProposalRejected:
+		shell.BreadcrumbTone = "danger"
+	}
+
+	csrf := ""
+	if res.Session != nil {
+		csrf = res.Session.CSRFToken
+	}
+	canOpen := res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer
+
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return proposalDetailPageTmpl.Execute(buf, proposalDetailPageView{
+			Shell:            shell,
+			TOC:              toc,
+			ID:               pr.ID,
+			ShortID:          shortID,
+			Title:            pr.Title,
+			Kind:             string(pr.Kind),
+			KindLabel:        proposalKindLabel(pr.Kind),
+			Status:           string(pr.Status),
+			StatusLabel:      statusLabel,
+			IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
+			IsRejected:       pr.Status == contracts.ProposalRejected,
+			AuthorActorID:    pr.AuthorActorID,
+			AuthorName:       authorName,
+			AuthorBadge:      formatExecutorBadge(pr.AuthorKind, pr.AuthorAgent),
+			ReviewedBy:       pr.ReviewedBy,
+			ReviewedByName:   reviewedByName,
+			Reason:           strings.TrimSpace(pr.Reason),
+			FullSHA:          pr.BlobSHA256,
+			ShortSHA:         shortSHA(pr.BlobSHA256),
+			TaskUUID:         pr.TaskUUID,
+			TaskLabel:        taskLabel,
+			TaskPath:         taskPath,
+			CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			BodyHTML:         bodyHTML,
+			DecisionPagePath: decisionPagePath,
+			OpenDecisionPath: "/proposals/" + url.PathEscape(pr.ID) + "/open-decision",
+			CanonicalPath:    "/proposals/" + url.PathEscape(pr.ID),
+			CanOpen:          canOpen,
+			CSRFToken:        csrf,
 		})
 	})
 }

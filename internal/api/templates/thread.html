@@ -175,7 +175,7 @@
                     <span x-show="closed">Показать содержание документа</span>
                     <span x-show="open" x-cloak>Свернуть содержание документа</span>
                   </button>
-                  <div x-show="open" x-cloak class="tg-body mt-2 mb-0">{{.BodyHTML}}</div>
+                  <div x-show="open" x-cloak class="tg-body tg-thread-doc-body mt-2 mb-0">{{.BodyHTML}}</div>
                 </div>
 
                 {{if .IsAnswered}}
@@ -391,7 +391,7 @@
             <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-ok-bg text-ok-text border border-ok-border">{{len .ActiveAgents}}</span>
           </div>
           {{range .ActiveAgents}}
-          <div class="space-y-2 text-[12.5px]{{if .IsWaiting}} p-2.5 rounded-lg bg-warn-bg/30 border border-warn-border{{end}}">
+          <div class="space-y-2.5 text-[12.5px]{{if .IsWaiting}} p-2.5 rounded-lg bg-warn-bg/30 border border-warn-border{{end}}">
             <div class="flex items-center justify-between gap-2">
               <strong class="text-text-strong truncate">{{.ActorName}}</strong>
               <span class="inline-flex items-center gap-1 text-[11.5px] font-medium shrink-0 {{if .IsWaiting}}text-warn-text{{else}}text-ok-text{{end}}">
@@ -399,17 +399,14 @@
                 <span>{{.StateLabel}}</span>
               </span>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              {{if .PhaseLabel}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border bg-surface text-muted border-border">{{.PhaseLabel}}</span>{{end}}
-              {{if .TaskProgress}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border bg-accent-soft text-accent border-accent-border">{{.TaskProgress}}</span>{{end}}
-              <span class="text-[11px] text-muted ml-auto" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" data-tooltip="Скопировать">{{.WorktreeKey}}</button>
-              {{if and .Branch (ne .Branch .WorktreeKey)}}<button type="button" class="tg-copyable" data-copy-text="{{.Branch}}" data-tooltip="Скопировать">{{.Branch}}</button>{{end}}
-            </div>
+            <dl class="m-0 space-y-1.5 text-[12px]">
+              {{if .PhaseLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Фаза</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.PhaseLabel}}</dd></div>{{end}}
+              {{if .TaskProgress}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Прогресс</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words font-mono">{{.TaskProgress}}</dd></div>{{end}}
+              {{if or .Branch .WorktreeKey}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ветка</dt><dd class="m-0 text-text-strong text-right min-w-0"><button type="button" class="tg-copyable" data-copy-text="{{if .Branch}}{{.Branch}}{{else}}{{.WorktreeKey}}{{end}}" data-tooltip="Скопировать">{{if .Branch}}{{.Branch}}{{else}}{{.WorktreeKey}}{{end}}</button></dd></div>{{end}}
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Активность</dt><dd class="m-0 text-muted text-right min-w-0" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</dd></div>
+            </dl>
             {{if .ActivitySummary}}
-            <div class="px-2 py-1 rounded bg-surface border border-border text-[11.5px] font-mono text-text-strong truncate" title="{{.ActivitySummary}}">$ {{.ActivitySummary}}</div>
+            <div class="pt-2 border-t border-border/60 text-[11.5px] font-mono text-muted truncate" title="{{.ActivitySummary}}">$ {{.ActivitySummary}}</div>
             {{end}}
             {{if .ConflictSummary}}<div class="text-[11.5px] text-warn-text">Конфликт: {{.ConflictSummary}}</div>{{end}}
             {{if .WaitingPagePath}}

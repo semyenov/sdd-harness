@@ -60,7 +60,7 @@
               </div>
             </div>
             <div class="px-4 py-3 flex flex-col gap-1.5">
-              <span class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent transition-colors">{{.Title}}</span>
+              <a href="/proposals/{{.ID}}" class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors">{{.Title}}</a>
               {{if .Snippet}}<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{{.Snippet}}</p>{{end}}
               {{if .BodyHTML}}
               <div class="mt-1 rounded-lg border border-border bg-surface/30 overflow-hidden" x-data="sidebarNav">
@@ -80,8 +80,9 @@
                 {{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}
                 {{if .ReviewedByName}}<span>·</span><span>Ревьюер: <strong class="font-medium text-text">{{.ReviewedByName}}</strong></span>{{else if .ReviewedBy}}<span>·</span><span>Ревьюер: <button type="button" class="tg-copyable" data-copy-text="{{.ReviewedBy}}" data-tooltip="Скопировать ID">{{.ReviewedBy}}</button></span>{{end}}
               </div>
-              {{if .IsPending}}
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex items-center gap-3 shrink-0">
+                <a class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-text-strong no-underline whitespace-nowrap transition-colors" href="/proposals/{{.ID}}"><span>Открыть</span><span aria-hidden="true">&rarr;</span></a>
+                {{if .IsPending}}
                 {{if .DecisionPagePath}}
                 <a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline whitespace-nowrap" href="{{.DecisionPagePath}}"><span>Открыть согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
                 {{else if $.CanOpen}}
@@ -90,12 +91,10 @@
                   <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent cursor-pointer transition-colors" type="submit">Открыть согласование</button>
                 </form>
                 {{end}}
-              </div>
-              {{else if .DecisionPagePath}}
-              <div class="flex items-center gap-2 shrink-0">
+                {{else if .DecisionPagePath}}
                 <a class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-accent no-underline whitespace-nowrap" href="{{.DecisionPagePath}}"><span>Согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
+                {{end}}
               </div>
-              {{end}}
             </div>
           </li>
           {{end}}
