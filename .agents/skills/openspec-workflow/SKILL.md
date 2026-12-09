@@ -1,11 +1,11 @@
 ---
 name: openspec-workflow
-description: Используйте при создании, обновлении, сверке, реализации или архивации изменения OpenSpec в sdd-harness в каталогах openspec/changes/ или openspec/specs/.
+description: Используйте при создании, обновлении, сверке, реализации или архивации изменения OpenSpec в CTX в каталогах openspec/changes/ или openspec/specs/.
 ---
 
-# Жизненный цикл OpenSpec в sdd-harness
+# Жизненный цикл OpenSpec в CTX
 
-Следуйте этому рабочему процессу для каждого изменения возможностей в `sdd-harness`.
+Следуйте этому рабочему процессу для каждого изменения возможностей в CTX (репозиторий и общий контекст `CTX Hub`).
 
 ## 1. Создание или проверка изменения
 
@@ -14,7 +14,7 @@ description: Используйте при создании, обновлени�
   - `design.md` (архитектура, границы, режимы отказов, план раскатки и отката)
   - `tasks.md` (упорядоченный чеклист реализации и верификации)
   - `specs/<capability>/spec.md` (дельта-требования с разделами `## ADDED Requirements`, `## MODIFIED Requirements` или `## REMOVED Requirements`, каждый с `### Requirement:` и `#### Scenario:`)
-- Запускайте `go run ./cmd/ctx spec validate --dir .` после создания или редактирования любого документа OpenSpec.
+- Запускайте `ctx agent spec validate --dir <wt>` (или `--dir .`) после создания или редактирования любого документа OpenSpec.
 
 ## 2. Проверка утверждения и разрешение конфликтов до написания кода
 
@@ -35,12 +35,13 @@ description: Используйте при создании, обновлени�
 1. Убедитесь, что каждый `Scenario:` в `openspec/changes/<change-name>/specs/*/spec.md` покрыт автоматизированными тестами.
 2. Убедитесь, что каждый затронутый адаптер хуков (`pi-go`, `codex`, `agy`) имеет автоматизированные тесты.
 3. Убедитесь, что все задачи в `openspec/changes/<change-name>/tasks.md` отмечены как `[x]` (не архивируйте изменения с открытыми этапами поставки или миграции).
-4. Выполните `make check` (`go vet ./...`, `go test -race ./...`, `make spec-validate`).
-5. Заархивируйте в согласованном порядке зависимостей командами:
+4. Выполните `make check` (`go vet ./...`, `go test -race ./...`, `ctx agent spec validate --dir <wt>`) и `ctx agent arch check --dir <wt>`.
+5. Зафиксируйте снимок ревью и заархивируйте изменение в согласованном порядке зависимостей:
    ```sh
-   go run ./cmd/ctx spec archive <change-name> --dir .
-   go run ./cmd/ctx spec validate --dir .
+   ctx agent diff --dir <wt>
+   ctx agent finish <change-name> --dir <wt> --commit "<Conventional Commit>" --merge --cleanup
    ```
+   (Команда проверяет отсутствие `LOCAL SPEC CHANGED`, архивирует изменение в `openspec/changes/archive/`, применяет дельты в `openspec/specs/`, запускает `ctx agent spec validate --dir <wt>`, коммитит проверенные файлы, сливает ветку в `main`, синхронизирует `CTX Hub` и удаляет чистый worktree.)
 
 ## Стиль и гигиена
 
