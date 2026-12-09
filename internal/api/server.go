@@ -103,7 +103,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			next(ctx)
 			return
 		}
-		if strings.HasPrefix(path, "/api/v1/actors") || path == "/api/v1/ui/search" {
+		if strings.HasPrefix(path, "/api/v1/actors") || path == "/api/v1/ui/search" || strings.HasPrefix(path, "/api/v1/ui/notifications") {
 			ctx.SetHeader("Cache-Control", "no-store")
 		}
 		// Обмен bearer-токена на браузерную cookie-сессию -- публичный эндпоинт, но запрещен для executor != human.
@@ -137,6 +137,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			method != http.MethodGet &&
 			method != http.MethodHead &&
 			path != "/api/v1/context/pack" &&
+			!strings.HasPrefix(path, "/api/v1/ui/notifications") &&
 			!(path == "/api/v1/auth/session" && method == http.MethodDelete) {
 			_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "viewer role is read-only")
 			return
@@ -181,6 +182,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerSpecRoutes(humaAPI, deps)
 	registerSearchRoutes(humaAPI, deps)
 	registerUISearchRoutes(humaAPI, deps)
+	registerUINotificationRoutes(humaAPI, deps, newUINotificationReadStore())
 	registerPinRoutes(humaAPI, deps)
 	registerContextPackRoutes(humaAPI, deps)
 	registerOwnershipRoutes(humaAPI, deps)

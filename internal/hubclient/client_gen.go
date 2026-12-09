@@ -1822,6 +1822,40 @@ type TaskSummary struct {
 	TaskType   *string `json:"task_type,omitempty"`
 }
 
+// UINotificationActionBody defines model for UINotificationActionBody.
+type UINotificationActionBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/UINotificationActionBody.json
+	Schema      *string `json:"$schema,omitempty"`
+	Ok          bool    `json:"ok"`
+	UnreadCount int64   `json:"unread_count"`
+}
+
+// UINotificationItem defines model for UINotificationItem.
+type UINotificationItem struct {
+	Href      string    `json:"href"`
+	Id        string    `json:"id"`
+	ItemType  string    `json:"item_type"`
+	Read      bool      `json:"read"`
+	Subtitle  *string   `json:"subtitle,omitempty"`
+	TaskLabel *string   `json:"task_label,omitempty"`
+	Tier      string    `json:"tier"`
+	TierLabel string    `json:"tier_label"`
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// UINotificationsBody defines model for UINotificationsBody.
+type UINotificationsBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/UINotificationsBody.json
+	Schema      *string               `json:"$schema,omitempty"`
+	Items       *[]UINotificationItem `json:"items"`
+	UnreadCount int64                 `json:"unread_count"`
+}
+
 // UISearchBody defines model for UISearchBody.
 type UISearchBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -2171,6 +2205,15 @@ type ListTasksParams struct {
 
 // ListTaskMessagesParams defines parameters for ListTaskMessages.
 type ListTaskMessagesParams struct {
+	Limit *int64 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UiListNotificationsParams defines parameters for UiListNotifications.
+type UiListNotificationsParams struct {
+	// Unread Показывать только непрочитанные уведомления (по умолчанию true)
+	Unread *bool `form:"unread,omitempty" json:"unread,omitempty"`
+
+	// Limit Максимум элементов в ответе (1..50, по умолчанию 20)
 	Limit *int64 `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
@@ -3073,6 +3116,21 @@ type ClientInterface interface {
 	// SetTaskPin performs a PUT /api/v1/tasks/{task}/pins/{id} (the `SetTaskPin` operationId) request.
 	// Takes a body of the `application/json` content type.
 	SetTaskPin(ctx context.Context, task openapi_types.UUID, id string, body SetTaskPinJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UiListNotifications List unread L1/L2/L3 notifications for the header Notification Center
+	//
+	// Corresponds with GET /api/v1/ui/notifications (the `UiListNotifications` operationId).
+	UiListNotifications(ctx context.Context, params *UiListNotificationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UiMarkAllNotificationsRead Mark all currently open L1/L2/L3 notifications as read for the current actor
+	//
+	// Corresponds with POST /api/v1/ui/notifications/read-all (the `UiMarkAllNotificationsRead` operationId).
+	UiMarkAllNotificationsRead(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UiMarkNotificationRead Mark a single notification as read for the current actor
+	//
+	// Corresponds with POST /api/v1/ui/notifications/{id}/read (the `UiMarkNotificationRead` operationId).
+	UiMarkNotificationRead(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UiGlobalSearch Global ACL-aware search for the SSR Cmd+K command palette
 	//
@@ -4968,6 +5026,51 @@ func (c *Client) SetTaskPinWithBody(ctx context.Context, task openapi_types.UUID
 // Takes a body of the `application/json` content type.
 func (c *Client) SetTaskPin(ctx context.Context, task openapi_types.UUID, id string, body SetTaskPinJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetTaskPinRequest(c.Server, task, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UiListNotifications List unread L1/L2/L3 notifications for the header Notification Center
+//
+// Corresponds with GET /api/v1/ui/notifications (the `UiListNotifications` operationId).
+func (c *Client) UiListNotifications(ctx context.Context, params *UiListNotificationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUiListNotificationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UiMarkAllNotificationsRead Mark all currently open L1/L2/L3 notifications as read for the current actor
+//
+// Corresponds with POST /api/v1/ui/notifications/read-all (the `UiMarkAllNotificationsRead` operationId).
+func (c *Client) UiMarkAllNotificationsRead(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUiMarkAllNotificationsReadRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UiMarkNotificationRead Mark a single notification as read for the current actor
+//
+// Corresponds with POST /api/v1/ui/notifications/{id}/read (the `UiMarkNotificationRead` operationId).
+func (c *Client) UiMarkNotificationRead(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUiMarkNotificationReadRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -8950,6 +9053,133 @@ func NewSetTaskPinRequestWithBody(server string, task openapi_types.UUID, id str
 	return req, nil
 }
 
+// NewUiListNotificationsRequest constructs an http.Request for the UiListNotifications method
+func NewUiListNotificationsRequest(server string, params *UiListNotificationsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/ui/notifications"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Unread != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "unread", *params.Unread, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUiMarkAllNotificationsReadRequest constructs an http.Request for the UiMarkAllNotificationsRead method
+func NewUiMarkAllNotificationsReadRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/ui/notifications/read-all"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUiMarkNotificationReadRequest constructs an http.Request for the UiMarkNotificationRead method
+func NewUiMarkNotificationReadRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/ui/notifications/" + pathParam0 + "/read"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewUiGlobalSearchRequest constructs an http.Request for the UiGlobalSearch method
 func NewUiGlobalSearchRequest(server string, params *UiGlobalSearchParams) (*http.Request, error) {
 	var err error
@@ -9901,6 +10131,27 @@ type ClientWithResponsesInterface interface {
 	// SetTaskPinWithResponse performs a PUT /api/v1/tasks/{task}/pins/{id} (the `SetTaskPin` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	SetTaskPinWithResponse(ctx context.Context, task openapi_types.UUID, id string, body SetTaskPinJSONRequestBody, reqEditors ...RequestEditorFn) (*SetTaskPinResponse, error)
+
+	// UiListNotificationsWithResponse List unread L1/L2/L3 notifications for the header Notification Center
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/ui/notifications (the `UiListNotifications` operationId).
+	UiListNotificationsWithResponse(ctx context.Context, params *UiListNotificationsParams, reqEditors ...RequestEditorFn) (*UiListNotificationsResponse, error)
+
+	// UiMarkAllNotificationsReadWithResponse Mark all currently open L1/L2/L3 notifications as read for the current actor
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/ui/notifications/read-all (the `UiMarkAllNotificationsRead` operationId).
+	UiMarkAllNotificationsReadWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*UiMarkAllNotificationsReadResponse, error)
+
+	// UiMarkNotificationReadWithResponse Mark a single notification as read for the current actor
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/ui/notifications/{id}/read (the `UiMarkNotificationRead` operationId).
+	UiMarkNotificationReadWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*UiMarkNotificationReadResponse, error)
 
 	// UiGlobalSearchWithResponse Global ACL-aware search for the SSR Cmd+K command palette
 	//
@@ -13895,6 +14146,171 @@ func (r SetTaskPinResponse) ContentType() string {
 	return ""
 }
 
+// UiListNotificationsResponse200Headers the declared response headers of an HTTP 200 response for UiListNotifications
+type UiListNotificationsResponse200Headers struct {
+	CacheControl *string
+}
+
+type UiListNotificationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UINotificationsBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *UiListNotificationsResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UiListNotificationsResponse) GetJSON200() *UINotificationsBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r UiListNotificationsResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UiListNotificationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UiListNotificationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UiListNotificationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UiListNotificationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// UiMarkAllNotificationsReadResponse200Headers the declared response headers of an HTTP 200 response for UiMarkAllNotificationsRead
+type UiMarkAllNotificationsReadResponse200Headers struct {
+	CacheControl *string
+}
+
+type UiMarkAllNotificationsReadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UINotificationActionBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *UiMarkAllNotificationsReadResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UiMarkAllNotificationsReadResponse) GetJSON200() *UINotificationActionBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r UiMarkAllNotificationsReadResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UiMarkAllNotificationsReadResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UiMarkAllNotificationsReadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UiMarkAllNotificationsReadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UiMarkAllNotificationsReadResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// UiMarkNotificationReadResponse200Headers the declared response headers of an HTTP 200 response for UiMarkNotificationRead
+type UiMarkNotificationReadResponse200Headers struct {
+	CacheControl *string
+}
+
+type UiMarkNotificationReadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UINotificationActionBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *UiMarkNotificationReadResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UiMarkNotificationReadResponse) GetJSON200() *UINotificationActionBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r UiMarkNotificationReadResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UiMarkNotificationReadResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UiMarkNotificationReadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UiMarkNotificationReadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UiMarkNotificationReadResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // UiGlobalSearchResponse200Headers the declared response headers of an HTTP 200 response for UiGlobalSearch
 type UiGlobalSearchResponse200Headers struct {
 	CacheControl *string
@@ -15513,6 +15929,45 @@ func (c *ClientWithResponses) SetTaskPinWithResponse(ctx context.Context, task o
 		return nil, err
 	}
 	return ParseSetTaskPinResponse(rsp)
+}
+
+// UiListNotificationsWithResponse List unread L1/L2/L3 notifications for the header Notification Center
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/ui/notifications (the `UiListNotifications` operationId).
+func (c *ClientWithResponses) UiListNotificationsWithResponse(ctx context.Context, params *UiListNotificationsParams, reqEditors ...RequestEditorFn) (*UiListNotificationsResponse, error) {
+	rsp, err := c.UiListNotifications(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUiListNotificationsResponse(rsp)
+}
+
+// UiMarkAllNotificationsReadWithResponse Mark all currently open L1/L2/L3 notifications as read for the current actor
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/ui/notifications/read-all (the `UiMarkAllNotificationsRead` operationId).
+func (c *ClientWithResponses) UiMarkAllNotificationsReadWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*UiMarkAllNotificationsReadResponse, error) {
+	rsp, err := c.UiMarkAllNotificationsRead(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUiMarkAllNotificationsReadResponse(rsp)
+}
+
+// UiMarkNotificationReadWithResponse Mark a single notification as read for the current actor
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/ui/notifications/{id}/read (the `UiMarkNotificationRead` operationId).
+func (c *ClientWithResponses) UiMarkNotificationReadWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*UiMarkNotificationReadResponse, error) {
+	rsp, err := c.UiMarkNotificationRead(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUiMarkNotificationReadResponse(rsp)
 }
 
 // UiGlobalSearchWithResponse Global ACL-aware search for the SSR Cmd+K command palette
@@ -18338,6 +18793,144 @@ func ParseSetTaskPinResponse(rsp *http.Response) (*SetTaskPinResponse, error) {
 		}
 		response.ApplicationproblemJSONDefault = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseUiListNotificationsResponse parses an HTTP response from a UiListNotificationsWithResponse call
+func ParseUiListNotificationsResponse(rsp *http.Response) (*UiListNotificationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UiListNotificationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UINotificationsBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers UiListNotificationsResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseUiMarkAllNotificationsReadResponse parses an HTTP response from a UiMarkAllNotificationsReadWithResponse call
+func ParseUiMarkAllNotificationsReadResponse(rsp *http.Response) (*UiMarkAllNotificationsReadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UiMarkAllNotificationsReadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UINotificationActionBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers UiMarkAllNotificationsReadResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseUiMarkNotificationReadResponse parses an HTTP response from a UiMarkNotificationReadWithResponse call
+func ParseUiMarkNotificationReadResponse(rsp *http.Response) (*UiMarkNotificationReadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UiMarkNotificationReadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UINotificationActionBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers UiMarkNotificationReadResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil
