@@ -686,6 +686,58 @@ func (m *MemoryStore) ListAuditEvents(_ context.Context, filter AuditFilter) ([]
 	return out, nil
 }
 
+func (m *MemoryStore) ListAuditEventsPage(ctx context.Context, filter AuditExportFilter) ([]AuditEventPageItem, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	limit := filter.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	items := make([]AuditEventPageItem, 0, len(m.auditEvents))
+	for i, ev := range m.auditEvents {
+		ev.Audience = normalizeAuditAudience(ev.Audience)
+		id := int64(i + 1)
+		if filter.SessionID != "" && ev.SessionID != filter.SessionID {
+			continue
+		}
+		if filter.Decision != "" && !strings.EqualFold(ev.Decision, filter.Decision) {
+			continue
+		}
+		if filter.From != nil && ev.OccurredAt.Before(filter.From.UTC()) {
+			continue
+		}
+		if filter.To != nil && ev.OccurredAt.After(filter.To.UTC()) {
+			continue
+		}
+		if filter.CursorOccurredAt != nil {
+			curTS := filter.CursorOccurredAt.UTC()
+			evTS := ev.OccurredAt.UTC()
+			if evTS.After(curTS) || (evTS.Equal(curTS) && id >= filter.CursorID) {
+				continue
+			}
+		}
+		items = append(items, AuditEventPageItem{
+			ID:    id,
+			Event: ev,
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		ti := items[i].Event.OccurredAt.UTC()
+		tj := items[j].Event.OccurredAt.UTC()
+		if !ti.Equal(tj) {
+			return ti.After(tj)
+		}
+		return items[i].ID > items[j].ID
+	})
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	return items, nil
+}
+
 // AuditEvents возвращает снимок записанных событий аудита (для тестов).
 func (m *MemoryStore) AuditEvents() []contracts.AuditEvent {
 	m.mu.RLock()

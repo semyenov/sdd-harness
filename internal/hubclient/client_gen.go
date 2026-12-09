@@ -2030,6 +2030,21 @@ type ListAuditEventsParams struct {
 	Limit     *int64  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ExportAuditEventsCsvParams defines parameters for ExportAuditEventsCsv.
+type ExportAuditEventsCsvParams struct {
+	// SessionId Filter by session_id
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+
+	// Decision Filter by decision (case-insensitive)
+	Decision *string `form:"decision,omitempty" json:"decision,omitempty"`
+
+	// From Lower bound for occurred_at (RFC3339)
+	From *string `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Upper bound for occurred_at (RFC3339)
+	To *string `form:"to,omitempty" json:"to,omitempty"`
+}
+
 // DeleteWebSessionParams defines parameters for DeleteWebSession.
 type DeleteWebSessionParams struct {
 	XForwardedProto *string `json:"X-Forwarded-Proto,omitempty"`
@@ -2422,6 +2437,11 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/audit (the `ListAuditEvents` operationId).
 	ListAuditEvents(ctx context.Context, params *ListAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExportAuditEventsCsv Stream redacted hook audit telemetry as CSV (admin only)
+	//
+	// Corresponds with GET /api/v1/audit/export.csv (the `ExportAuditEventsCsv` operationId).
+	ExportAuditEventsCsv(ctx context.Context, params *ExportAuditEventsCsvParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteWebSession Revoke the current browser session and clear the HttpOnly cookie
 	//
@@ -3252,6 +3272,21 @@ func (c *Client) GetArchitectureGraph(ctx context.Context, reqEditors ...Request
 // Corresponds with GET /api/v1/audit (the `ListAuditEvents` operationId).
 func (c *Client) ListAuditEvents(ctx context.Context, params *ListAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListAuditEventsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ExportAuditEventsCsv Stream redacted hook audit telemetry as CSV (admin only)
+//
+// Corresponds with GET /api/v1/audit/export.csv (the `ExportAuditEventsCsv` operationId).
+func (c *Client) ExportAuditEventsCsv(ctx context.Context, params *ExportAuditEventsCsvParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExportAuditEventsCsvRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -5394,6 +5429,96 @@ func NewListAuditEventsRequest(server string, params *ListAuditEventsParams) (*h
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewExportAuditEventsCsvRequest constructs an http.Request for the ExportAuditEventsCsv method
+func NewExportAuditEventsCsvRequest(server string, params *ExportAuditEventsCsvParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/audit/export.csv"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Decision != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "decision", *params.Decision, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.From != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "from", *params.From, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.To != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "to", *params.To, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -9043,6 +9168,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/audit (the `ListAuditEvents` operationId).
 	ListAuditEventsWithResponse(ctx context.Context, params *ListAuditEventsParams, reqEditors ...RequestEditorFn) (*ListAuditEventsResponse, error)
 
+	// ExportAuditEventsCsvWithResponse Stream redacted hook audit telemetry as CSV (admin only)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/audit/export.csv (the `ExportAuditEventsCsv` operationId).
+	ExportAuditEventsCsvWithResponse(ctx context.Context, params *ExportAuditEventsCsvParams, reqEditors ...RequestEditorFn) (*ExportAuditEventsCsvResponse, error)
+
 	// DeleteWebSessionWithResponse Revoke the current browser session and clear the HttpOnly cookie
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10279,6 +10411,47 @@ func (r ListAuditEventsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListAuditEventsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ExportAuditEventsCsvResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ExportAuditEventsCsvResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ExportAuditEventsCsvResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ExportAuditEventsCsvResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExportAuditEventsCsvResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ExportAuditEventsCsvResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13972,6 +14145,19 @@ func (c *ClientWithResponses) ListAuditEventsWithResponse(ctx context.Context, p
 	return ParseListAuditEventsResponse(rsp)
 }
 
+// ExportAuditEventsCsvWithResponse Stream redacted hook audit telemetry as CSV (admin only)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/audit/export.csv (the `ExportAuditEventsCsv` operationId).
+func (c *ClientWithResponses) ExportAuditEventsCsvWithResponse(ctx context.Context, params *ExportAuditEventsCsvParams, reqEditors ...RequestEditorFn) (*ExportAuditEventsCsvResponse, error) {
+	rsp, err := c.ExportAuditEventsCsv(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExportAuditEventsCsvResponse(rsp)
+}
+
 // DeleteWebSessionWithResponse Revoke the current browser session and clear the HttpOnly cookie
 //
 // Returns a wrapper object for the known response body format(s).
@@ -15728,6 +15914,35 @@ func ParseListAuditEventsResponse(rsp *http.Response) (*ListAuditEventsResponse,
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseExportAuditEventsCsvResponse parses an HTTP response from a ExportAuditEventsCsvWithResponse call
+func ParseExportAuditEventsCsvResponse(rsp *http.Response) (*ExportAuditEventsCsvResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExportAuditEventsCsvResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest ErrorModel

@@ -325,11 +325,32 @@ type LeaseHandoffStore interface {
 	AgentLeaseRepository
 }
 
+// AuditExportFilter задает параметры курсорной выборки для потокового экспорта аудита.
+type AuditExportFilter struct {
+	SessionID        string
+	Decision         string
+	From             *time.Time
+	To               *time.Time
+	CursorOccurredAt *time.Time
+	CursorID         int64
+	Limit            int
+}
+
+// AuditEventPageItem представляет запись журнала аудита с ее внутренним ID для курсорной пагинации.
+type AuditEventPageItem struct {
+	ID          int64
+	Event       contracts.AuditEvent
+	ProducerID  string
+	EventID     string
+	PayloadHash string
+}
+
 // ReliabilityStore объединяет аудит хуков и контракты надежности (recovery/ownership/producers).
 type ReliabilityStore interface {
 	ReliabilityRepository
 	InsertAuditEvents(ctx context.Context, events []contracts.AuditEvent) error
 	ListAuditEvents(ctx context.Context, filter AuditFilter) ([]contracts.AuditEvent, error)
+	ListAuditEventsPage(ctx context.Context, filter AuditExportFilter) ([]AuditEventPageItem, error)
 }
 
 // EventStreamStore управляет журналом и подписками событий control-plane.

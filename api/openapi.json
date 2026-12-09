@@ -5221,6 +5221,69 @@
         "summary": "List redacted hook audit telemetry ordered newest-first"
       }
     },
+    "/api/v1/audit/export.csv": {
+      "get": {
+        "operationId": "export-audit-events-csv",
+        "parameters": [
+          {
+            "description": "Filter by session_id",
+            "explode": false,
+            "in": "query",
+            "name": "session_id",
+            "schema": {
+              "description": "Filter by session_id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by decision (case-insensitive)",
+            "explode": false,
+            "in": "query",
+            "name": "decision",
+            "schema": {
+              "description": "Filter by decision (case-insensitive)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lower bound for occurred_at (RFC3339)",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Lower bound for occurred_at (RFC3339)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Upper bound for occurred_at (RFC3339)",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Upper bound for occurred_at (RFC3339)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stream redacted hook audit telemetry as CSV (admin only)"
+      }
+    },
     "/api/v1/auth/session": {
       "delete": {
         "operationId": "delete-web-session",

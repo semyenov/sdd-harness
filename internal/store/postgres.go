@@ -790,6 +790,61 @@ func (s *PGStore) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]co
 	return out, nil
 }
 
+func (s *PGStore) ListAuditEventsPage(ctx context.Context, filter AuditExportFilter) ([]AuditEventPageItem, error) {
+	limit := filter.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	params := dbgen.ListAuditEventsPageParams{
+		SessionID: filter.SessionID,
+		Decision:  filter.Decision,
+		LimitRows: int32(limit),
+	}
+	if filter.From != nil {
+		params.HasFrom = true
+		params.FromTs = filter.From.UTC()
+	}
+	if filter.To != nil {
+		params.HasTo = true
+		params.ToTs = filter.To.UTC()
+	}
+	if filter.CursorOccurredAt != nil {
+		params.HasCursor = true
+		params.CursorOccurredAt = filter.CursorOccurredAt.UTC()
+		params.CursorID = filter.CursorID
+	}
+	rows, err := s.q.ListAuditEventsPage(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AuditEventPageItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, AuditEventPageItem{
+			ID: row.ID,
+			Event: contracts.AuditEvent{
+				OccurredAt:    row.OccurredAt,
+				ActorID:       row.ActorID,
+				AgentKind:     row.AgentKind,
+				SessionID:     row.SessionID,
+				Phase:         contracts.SDDPhase(row.Phase),
+				HookEvent:     row.HookEvent,
+				ToolName:      row.ToolName,
+				Decision:      row.Decision,
+				Audience:      normalizeAuditAudience(row.Audience),
+				Reason:        row.Reason,
+				FilePath:      row.FilePath,
+				FileSHA256:    row.FileSha256,
+				CommandSHA256: row.CommandSha256,
+				DurationMS:    row.DurationMs,
+			},
+			ProducerID:  row.ProducerID,
+			EventID:     row.EventID,
+			PayloadHash: row.PayloadHash,
+		})
+	}
+	return out, nil
+}
+
 func (s *PGStore) BeginPublication(ctx context.Context, id, sha, reviewer string) (*ProposalRecord, error) {
 	n, err := s.q.BeginPublication(ctx, dbgen.BeginPublicationParams{
 		ID:         id,
