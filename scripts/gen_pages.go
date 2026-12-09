@@ -417,7 +417,9 @@ const docPageTmpl = `<!doctype html>
         startOnLoad: false,
         theme: 'base',
         themeVariables: isDark ? {
+          darkMode: true,
           background: '#1f1c19',
+          mainBkg: '#2c2723',
           primaryColor: '#2c2723',
           primaryTextColor: '#f5f2ed',
           primaryBorderColor: '#574f46',
@@ -427,9 +429,13 @@ const docPageTmpl = `<!doctype html>
           textColor: '#e5dfd6',
           clusterBkg: '#1b1815',
           clusterBorder: '#3e3832',
-          edgeLabelBackground: '#1f1c19'
+          edgeLabelBackground: '#1f1c19',
+          attributeBackgroundColorOdd: '#25211d',
+          attributeBackgroundColorEven: '#1e1b18'
         } : {
+          darkMode: false,
           background: '#ffffff',
+          mainBkg: '#ffffff',
           primaryColor: '#ffffff',
           primaryTextColor: '#1c1917',
           primaryBorderColor: '#cfc6ba',
@@ -439,7 +445,9 @@ const docPageTmpl = `<!doctype html>
           textColor: '#3b3630',
           clusterBkg: '#f5f1eb',
           clusterBorder: '#e2d9ce',
-          edgeLabelBackground: '#ffffff'
+          edgeLabelBackground: '#ffffff',
+          attributeBackgroundColorOdd: '#ffffff',
+          attributeBackgroundColorEven: '#f5f1eb'
         }
       });
       blocks.forEach((code) => {
