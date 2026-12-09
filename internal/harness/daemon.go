@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cenkalti/backoff/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
 	"github.com/tmaxmax/go-sse"
@@ -276,9 +277,38 @@ func (d *Daemon) handleConn(ctx context.Context, conn net.Conn) {
 	_, _ = conn.Write(append(encoded, '\n'))
 }
 
+const (
+	sseBackOffInitial   = 500 * time.Millisecond
+	sseBackOffMax       = 15 * time.Second
+	auditPollInterval   = 2 * time.Second
+	auditBackOffMax     = 30 * time.Second
+	daemonBackOffFactor = 2
+	daemonBackOffJitter = 0.2
+)
+
+func newSSEBackOff() *backoff.ExponentialBackOff {
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = sseBackOffInitial
+	bo.MaxInterval = sseBackOffMax
+	bo.Multiplier = daemonBackOffFactor
+	bo.RandomizationFactor = daemonBackOffJitter
+	bo.Reset()
+	return bo
+}
+
+func newAuditBackOff() *backoff.ExponentialBackOff {
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = auditPollInterval
+	bo.MaxInterval = auditBackOffMax
+	bo.Multiplier = daemonBackOffFactor
+	bo.RandomizationFactor = daemonBackOffJitter
+	bo.Reset()
+	return bo
+}
+
 func (d *Daemon) sseLoop(ctx context.Context) {
 	base := strings.TrimRight(d.cfg.ControlPlaneURL, "/")
-	backoff := 500 * time.Millisecond
+	bo := newSSEBackOff()
 	for {
 		if ctx.Err() != nil {
 			return
@@ -292,14 +322,20 @@ func (d *Daemon) sseLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		d.logger.Warn("control-plane SSE disconnected; reconnecting", "err", err, "backoff", backoff)
+		if err == nil {
+			bo.Reset()
+		}
+		wait := bo.NextBackOff()
+		if wait == backoff.Stop || wait <= 0 {
+			wait = bo.MaxInterval
+		}
+		d.logger.Warn("control-plane SSE disconnected; reconnecting", "err", err, "backoff", wait)
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-time.After(backoff):
-		}
-		if backoff < 15*time.Second {
-			backoff *= 2
+		case <-timer.C:
 		}
 	}
 }
@@ -371,11 +407,11 @@ func (d *Daemon) consumeSSEOnce(ctx context.Context, streamURL string) error {
 }
 
 func (d *Daemon) auditLoop(ctx context.Context) {
-	backoff := 2 * time.Second
-	const maxBackoff = 30 * time.Second
+	bo := newAuditBackOff()
+	wait := auditPollInterval
 
 	for {
-		timer := time.NewTimer(backoff)
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -385,22 +421,22 @@ func (d *Daemon) auditLoop(ctx context.Context) {
 			return
 		case <-timer.C:
 			if d.spool.PendingCount() == 0 {
-				backoff = 2 * time.Second
+				bo.Reset()
+				wait = auditPollInterval
 				continue
 			}
 			flushCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			_, err := d.spool.FlushOnce(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, 20)
 			cancel()
 			if err != nil {
-				d.logger.Warn("audit.v1 spool flush failed; retaining batch", "err", err, "pending", d.spool.PendingCount())
-				if backoff < maxBackoff {
-					backoff *= 2
-					if backoff > maxBackoff {
-						backoff = maxBackoff
-					}
+				wait = bo.NextBackOff()
+				if wait == backoff.Stop || wait <= 0 {
+					wait = bo.MaxInterval
 				}
+				d.logger.Warn("audit.v1 spool flush failed; retaining batch", "err", err, "pending", d.spool.PendingCount(), "backoff", wait)
 			} else {
-				backoff = 2 * time.Second
+				bo.Reset()
+				wait = auditPollInterval
 			}
 		}
 	}

@@ -9,6 +9,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/hashicorp/golang-lru/v2/expirable"
+)
+
+const (
+	desktopNotifyCacheSize = 1024
+	desktopNotifyWindow    = 5 * time.Minute
 )
 
 // DesktopNotifier отправляет нативные системные уведомления ОС (macOS osascript / Linux notify-send)
@@ -17,9 +24,8 @@ type DesktopNotifier struct {
 	mu      sync.Mutex
 	enabled bool
 	window  time.Duration
-	nowFn   func() time.Time
 	sendFn  func(ctx context.Context, title, subtitle, body string) error
-	seen    map[string]time.Time
+	seen    *expirable.LRU[string, struct{}]
 }
 
 // NewDesktopNotifier создает DesktopNotifier, учитывая SDD_DESKTOP_NOTIFY (по умолчанию включен,
@@ -28,10 +34,9 @@ func NewDesktopNotifier() *DesktopNotifier {
 	enabled := desktopNotifyEnabledFromEnv()
 	return &DesktopNotifier{
 		enabled: enabled,
-		window:  5 * time.Minute,
-		nowFn:   time.Now,
+		window:  desktopNotifyWindow,
 		sendFn:  sendNativeOSNotification,
-		seen:    make(map[string]time.Time),
+		seen:    expirable.NewLRU[string, struct{}](desktopNotifyCacheSize, nil, desktopNotifyWindow),
 	}
 }
 
@@ -64,18 +69,19 @@ func (n *DesktopNotifier) NotifyActionPage(ctx context.Context, pageID, summary,
 	if pageID == "" {
 		return false
 	}
-	now := n.nowFn()
 	n.mu.Lock()
-	if prev, ok := n.seen[pageID]; ok && now.Sub(prev) < n.window {
+	if n.seen == nil {
+		ttl := n.window
+		if ttl <= 0 {
+			ttl = desktopNotifyWindow
+		}
+		n.seen = expirable.NewLRU[string, struct{}](desktopNotifyCacheSize, nil, ttl)
+	}
+	if _, ok := n.seen.Get(pageID); ok {
 		n.mu.Unlock()
 		return false
 	}
-	for k, ts := range n.seen {
-		if now.Sub(ts) >= n.window {
-			delete(n.seen, k)
-		}
-	}
-	n.seen[pageID] = now
+	n.seen.Add(pageID, struct{}{})
 	send := n.sendFn
 	n.mu.Unlock()
 
