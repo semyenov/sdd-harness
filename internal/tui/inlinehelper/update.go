@@ -202,6 +202,28 @@ func (m *Model) menuActions() []menuAction {
 			Hint:  "ctx unlock",
 		})
 	}
+	if m.brief != nil {
+		switch m.rolloutState().Stage {
+		case rolloutNeedHub:
+			actions = append(actions, menuAction{
+				ID:    "rollout_hub",
+				Label: "Подключить Hub (ctx setup / ctx doctor)",
+				Hint:  "ctx setup --url ... --token-stdin",
+			})
+		case rolloutNeedInit:
+			actions = append(actions, menuAction{
+				ID:    "rollout_init",
+				Label: "Инициализировать репозиторий (ctx init)",
+				Hint:  "создать хуки .agents/.codex",
+			})
+		case rolloutNeedDiscovery:
+			actions = append(actions, menuAction{
+				ID:    "rollout_discover",
+				Label: "Запустить Brownfield Discovery (ctx agent discover)",
+				Hint:  "структурный отчет репозитория",
+			})
+		}
+	}
 	if m.brief != nil && strings.TrimSpace(m.brief.NextStep.Title) != "" {
 		actions = append(actions, menuAction{
 			ID:    "next",
@@ -291,6 +313,12 @@ func (m *Model) updateMenu(key string) (tea.Model, tea.Cmd) {
 
 func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
 	switch id {
+	case "rollout_hub":
+		return m, m.startBusy("Диагностика подключения к Hub...", m.doctorCmd())
+	case "rollout_init":
+		return m, m.startBusy("Инициализация репозитория (ctx init)...", m.initRepoCmd())
+	case "rollout_discover":
+		return m, m.startBusy("Сканирование репозитория (Brownfield Discovery)...", m.discoverRepoCmd())
 	case "next":
 		return m.runNextStep()
 	case "launch":

@@ -144,6 +144,36 @@ func (m *Model) renderHeader(b *strings.Builder) {
 		sub = append(sub, m.theme.Err.Render(fmt.Sprintf("блокировка аудита: %d", len(m.unresolvedMarkers))))
 	}
 	b.WriteString("  " + strings.Join(sub, "  |  ") + "\n")
+	if line := m.renderRolloutProgress(); line != "" {
+		b.WriteString("  " + line + "\n")
+	}
+}
+
+func (m *Model) renderRolloutProgress() string {
+	if m.brief == nil {
+		return ""
+	}
+	st := m.rolloutState()
+	if st.Stage == rolloutReady {
+		return ""
+	}
+	renderStep := func(done, active bool, label string) string {
+		switch {
+		case done:
+			return m.theme.OK.Render("[✓] " + label)
+		case active:
+			return m.theme.Cursor.Render("[→] " + label)
+		default:
+			return m.theme.Muted.Render("[ ] " + label)
+		}
+	}
+	sep := m.theme.Muted.Render(" · ")
+	parts := []string{
+		renderStep(st.Stage > rolloutNeedHub, st.Stage == rolloutNeedHub, "Hub"),
+		renderStep(st.Stage > rolloutNeedInit, st.Stage == rolloutNeedInit, "Init"),
+		renderStep(st.Stage > rolloutNeedDiscovery, st.Stage == rolloutNeedDiscovery, "Discovery"),
+	}
+	return m.theme.Section.Render("Внедрение:") + " " + strings.Join(parts, sep)
 }
 
 func (m *Model) renderMenu(b *strings.Builder) {

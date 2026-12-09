@@ -16,6 +16,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -64,6 +65,22 @@ type menuAction struct {
 	ID    string
 	Label string
 	Hint  string
+}
+
+type rolloutStage int
+
+const (
+	rolloutNeedHub rolloutStage = iota
+	rolloutNeedInit
+	rolloutNeedDiscovery
+	rolloutReady
+)
+
+type rolloutState struct {
+	HubReady        bool
+	RepoInitialized bool
+	DiscoveryReady  bool
+	Stage           rolloutStage
 }
 
 type reviewItem struct {
@@ -288,6 +305,51 @@ func (m *Model) activeChangeName() string {
 		return m.brief.ActiveChanges[0].Name
 	}
 	return ""
+}
+
+func (m *Model) rolloutState() rolloutState {
+	hubReady := m.brief != nil && m.brief.ControlPlane.Reachable
+	repoInit := isRepoInitialized(m.workDir)
+	discoveryReady := true
+	if m.brief != nil && m.brief.DiscoveryState != nil {
+		switch m.brief.DiscoveryState.Status {
+		case openspec.DiscoveryStatusNeedsDiscovery, openspec.DiscoveryStatusPartial:
+			discoveryReady = false
+		}
+	}
+	stage := rolloutReady
+	switch {
+	case !hubReady:
+		stage = rolloutNeedHub
+	case !repoInit:
+		stage = rolloutNeedInit
+	case !discoveryReady:
+		stage = rolloutNeedDiscovery
+	}
+	return rolloutState{
+		HubReady:        hubReady,
+		RepoInitialized: repoInit,
+		DiscoveryReady:  discoveryReady,
+		Stage:           stage,
+	}
+}
+
+func isRepoInitialized(workDir string) bool {
+	if strings.TrimSpace(workDir) == "" {
+		return false
+	}
+	candidates := []string{
+		filepath.Join(workDir, ".agents", "hooks.json"),
+		filepath.Join(workDir, ".codex", "hooks.json"),
+		filepath.Join(workDir, ".openspec"),
+		filepath.Join(workDir, "openspec"),
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Model) cycleAgent() {
