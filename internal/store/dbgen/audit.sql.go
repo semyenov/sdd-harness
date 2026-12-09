@@ -56,7 +56,14 @@ type ListAuditEventsRow struct {
 }
 
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
-	rows, err := q.db.Query(ctx, listAuditEvents, arg.SessionID, arg.Decision, arg.EnforceAcl, arg.ViewerIsAdmin, arg.ViewerActorID, arg.LimitRows)
+	rows, err := q.db.Query(ctx, listAuditEvents,
+		arg.SessionID,
+		arg.Decision,
+		arg.EnforceAcl,
+		arg.ViewerIsAdmin,
+		arg.ViewerActorID,
+		arg.LimitRows,
+	)
 	if err != nil {
 		return nil, err
 	}
