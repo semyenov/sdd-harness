@@ -38,8 +38,48 @@
     }
   }
 
+  function positionNavMore() {
+    const btn = document.getElementById("tg-nav-more-btn");
+    const pop = document.getElementById("tg-more-popover");
+    if (!btn || !pop) return;
+    const rect = btn.getBoundingClientRect();
+    const popWidth = Math.max(pop.offsetWidth || 216, 196);
+    const maxLeft = Math.max(12, window.innerWidth - popWidth - 12);
+    const left = Math.max(12, Math.min(Math.round(rect.left), maxLeft));
+    const top = Math.max(12, Math.round(rect.bottom + 6));
+    pop.style.left = left + "px";
+    pop.style.right = "auto";
+    pop.style.top = top + "px";
+    pop.style.marginLeft = "0";
+  }
+
+  function bindNavMorePositioning() {
+    const pop = document.getElementById("tg-more-popover");
+    if (!pop || pop.dataset.posBound === "1") return;
+    pop.dataset.posBound = "1";
+    pop.addEventListener("beforetoggle", (ev) => {
+      if (ev && ev.newState === "open") {
+        positionNavMore();
+      }
+    });
+    pop.addEventListener("toggle", (ev) => {
+      if (ev && ev.newState === "open") {
+        positionNavMore();
+      }
+    });
+  }
+
+  bindNavMorePositioning();
+  window.addEventListener("resize", () => {
+    const pop = document.getElementById("tg-more-popover");
+    if (pop && pop.matches && pop.matches(":popover-open")) {
+      positionNavMore();
+    }
+  });
+
   function reinitEnhancedUI(ev) {
     closeNavMore();
+    bindNavMorePositioning();
     cancelCmdkPending();
     syncThemeButtons();
     initDocTabs();

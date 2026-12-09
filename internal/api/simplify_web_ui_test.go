@@ -94,14 +94,20 @@ func TestSimplifyWebUI_TopNavMoreMenuAndCmdK(t *testing.T) {
 	if strings.Contains(topnavBlock, "overflow: hidden") {
 		t.Fatalf(".tg-topnav must not contain overflow: hidden:\n%s", topnavBlock)
 	}
+	if !strings.Contains(cssBody, "anchor-name: --tg-nav-more") || !strings.Contains(cssBody, "position-anchor: --tg-nav-more") {
+		t.Fatalf("styles.css must anchor .tg-popover.tg-nav-more-menu to .tg-nav-more-btn")
+	}
 
-	// JS: Command Palette includes /architecture
+	// JS: Command Palette includes /architecture and #tg-more-popover positions under #tg-nav-more-btn
 	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
 	if jsCode != http.StatusOK {
 		t.Fatalf("GET ui_enhance.js status=%d", jsCode)
 	}
 	if !strings.Contains(jsBody, `href: "/architecture"`) {
 		t.Fatalf("ui_enhance.js Command Palette missing /architecture")
+	}
+	if !strings.Contains(jsBody, "positionNavMore") || !strings.Contains(jsBody, "getBoundingClientRect") {
+		t.Fatalf("ui_enhance.js must compute #tg-more-popover position via positionNavMore and getBoundingClientRect")
 	}
 }
 

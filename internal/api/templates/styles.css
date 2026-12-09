@@ -314,6 +314,7 @@ a:hover { text-decoration: underline; }
   white-space: nowrap;
   flex-shrink: 0;
   user-select: none;
+  anchor-name: --tg-nav-more;
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -343,11 +344,22 @@ a:hover { text-decoration: underline; }
 
 .tg-popover.tg-nav-more-menu {
   min-width: 196px;
+  width: 216px;
   padding: 8px;
+  margin-left: 0;
   flex-direction: column;
   gap: 2px;
   background: var(--surface-elevated);
   box-shadow: var(--shadow-md), var(--inset-highlight);
+}
+
+@supports (anchor-name: --tg-nav-more) {
+  .tg-popover.tg-nav-more-menu {
+    position-anchor: --tg-nav-more;
+    top: calc(anchor(bottom) + 6px);
+    left: anchor(left);
+    right: auto;
+  }
 }
 
 .tg-nav-more-menu:popover-open {
