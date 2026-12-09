@@ -1,0 +1,83 @@
+# Capability: team-hub-and-auth
+
+Центральный командный хаб CTX (`cmd/ctx-serve`) объединяет Huma v2 REST API, серверный Web UI на чистом Go, Streamable HTTP MCP, фоновые воркеры River и раздачу клиентских бинарников поверх единого хранилища PostgreSQL 17. Спецификация фиксирует инварианты аутентификации, ролевой модели RBAC, жизненного цикла акторов, fail-closed ACL и контейнерной изоляции OpenViking.
+
+## Requirements
+
+### Requirement: Единый серверный бинарник `cmd/ctx-serve`, Huma v2 OpenAPI и типизированный `hubclient`
+Серверный бинарник `cmd/ctx-serve` SHALL объединять в одном процессе Huma v2 REST API (`humachi` + `huma/v2/sse` с OpenAPI 3.1), чистые Go SSR-страницы, Streamable HTTP MCP (`/mcp`), фоновые воркеры River и маршруты дистрибуции клиентского бинарника (`/api/v1/version`, `/install.sh`, `/downloads/{file}`). Загрузка из `/downloads/{file}` MUST ограничиваться строгим allowlist имен артефактов (`checksums.txt`, `ctx-<os>-<arch>`, `ctx-serve-<os>-<arch>`) без path traversal, а скрипт `/install.sh` MUST выполнять fail-closed проверку `SHA-256` перед установкой. Флаг `cmd/ctx-serve --dump-openapi` SHALL детерминированно экспортировать OpenAPI 3.0.3 без подключения к БД или OpenViking для генерации leaf-клиента `internal/hubclient` (`oapi-codegen/v2`) с Bearer-аутентификацией, политикой `http.ErrUseLastResponse`, отсутствием секретов в ошибках и сырой отправкой `audit.v1`.
+
+#### Scenario: Детерминированный экспорт OpenAPI и вызов через `hubclient`
+- **GIVEN** в окружении не заданы `DATABASE_URL` и `OPENVIKING_URL`, а `internal/hubclient` сгенерирован из `api/openapi.json`
+- **WHEN** выполняется `cmd/ctx-serve --dump-openapi`, а клиент `hubclient.New` вызывает `GetMeWithResponse` и `PostAuditV1BatchRaw` с Bearer-токеном против тестового сервера
+- **THEN** `--dump-openapi` завершается с кодом `0` и валидным JSON `"openapi": "3.0.3"`, а `hubclient` передает `Authorization: Bearer <token>`, не следует редиректам и не включает сырой токен в текст ошибок
+
+#### Scenario: Безопасная раздача установщика `/install.sh` и бинарников `/downloads/{file}`
+- **GIVEN** `cmd/ctx-serve` запущен с `CTX_DOWNLOADS_DIR`, содержащим `checksums.txt` и `ctx-linux-amd64`
+- **WHEN** клиент запрашивает `GET /install.sh`, `GET /downloads/ctx-linux-amd64` и `GET /downloads/../secret.txt`
+- **THEN** `/install.sh` возвращает shell-скрипт с проверкой `sha256sum`/`shasum`, `/downloads/ctx-linux-amd64` отдает бинарник со статусом `200 OK`, а запрос с недопустимым именем файла отклоняется со статусом `400 Bad Request`
+
+### Requirement: Хранилище PostgreSQL 17, пул `pgxpool`, миграции Goose, `sqlc`, `LISTEN/NOTIFY` и гибридный поиск
+`cmd/ctx-serve` SHALL подключаться к PostgreSQL 17 через `pgxpool.NewWithConfig` с конфигурируемыми лимитами `DB_MAX_CONNS` (по умолчанию `32`), `DB_MIN_CONNS` (по умолчанию `4`, ограничивается `<= MaxConns`), `MaxConnIdleTime=5m` и `HealthCheckPeriod=30s`, никогда не логируя сырой `DATABASE_URL`. При старте `store.RunMigrations` MUST применять SQL-миграции Goose с `goose.WithAllowMissing()` (поддерживая параллельные timestamp-миграции поверх `00001`--`00013`) и миграции River, а доступ к таблицам SHALL использовать типизированные запросы `sqlc` (`internal/store/dbgen`). Постоянный SSE-поток `recovery.v1` (`/api/v1/events`) SHALL использовать `LISTEN/NOTIFY` по каналу `sdd_events` с воспроизведением пропущенных событий по `Last-Event-ID`, а поиск по активным материалам зон `confirmed` и `team` SHALL сочетать PostgreSQL Russian FTS (`plainto_tsquery('russian', ...)`) и `pg_trgm` для точных идентификаторов, исключая материалы со статусами `revoked` и `private`.
+
+#### Scenario: Конфигурация пула, несмежные миграции и гибридный поиск с Russian FTS и `pg_trgm`
+- **GIVEN** база PostgreSQL 17 с примененными миграциями `00001`--`00013` и новой timestamp-миграцией, содержащая активные материалы с `RISKINT-168` и русскоязычным текстом, а также отозванный материал `revoked` с тем же ID
+- **WHEN** вызываются `buildPoolConfig` (`minConns > maxConns`), `store.RunMigrations` и `GET /api/v1/search?q=RISKINT-168`
+- **THEN** `buildPoolConfig` клампит `MinConns <= MaxConns`, `RunMigrations` успешно применяет timestamp-миграцию без ошибки `missing migration`, а поиск возвращает активные материалы с приоритетом точного совпадения ID и исключает `revoked`
+
+#### Scenario: Воспроизведение событий SSE по `Last-Event-ID` и `LISTEN/NOTIFY`
+- **GIVEN** в таблице `events` сохранены события `seq 1..12` текущей эпохи потока
+- **WHEN** аутентифицированный клиент подключается к `GET /api/v1/events` с заголовками `Recovery-Version: recovery.v1`, `Last-Event-ID: 10` и актуальным `Stream-Epoch`
+- **THEN** сервер воспроизводит события `11` и `12` по порядку до перехода в режим живой подписки `LISTEN sdd_events`, а при устаревшем курсоре или чужой эпохе возвращает HTTP `409 Conflict` с `replay_gap`
+
+### Requirement: Ролевая модель RBAC, разделение Principal/Executor и fail-closed ACL до чтения БД
+`control-plane` SHALL поддерживать роли акторов `admin`, `member` и `viewer`, запрещая роли `viewer` любые изменяющие запросы (`POST`, `PUT`, `PATCH`, `DELETE`) под `/api/v1/` с HTTP `403 Forbidden`, за исключением `POST /api/v1/context/pack` и `DELETE /api/v1/auth/session`. На каждом запросе к `/api/` и `/mcp` middleware MUST вычислять `ExecutorIdentity` (`human`, `agent`, `system`) отдельно от `Principal`: маршруты `/mcp` и любые Bearer-запросы с непустым `X-Agent-Kind`/`X-Agent-Session` или `X-Executor-Kind != human` MUST трактоваться fail-closed как `agent` (даже при конфликтном `X-Executor-Kind: human`), а cookie-сессии MUST всегда трактоваться как `human`. Все SSR-маршруты MUST проверять аутентификацию строго до чтения данных из БД, все списочные выборки с `EnforceACL=true` MUST применять фильтрацию аудитории (`team`/`restricted`) на уровне SQL до `LIMIT` (отклоняя `restricted` при пустом `ViewerActorID`), а любые клиентские заголовки `X-OpenViking-*` MUST удаляться на входе и заменяться серверной идентичностью проверенного актора.
+
+#### Scenario: Блокировка `viewer` и агентского исполнителя на административных мутациях
+- **GIVEN** активные акторы с ролью `viewer` и ролью `admin`, а также запрос с токеном `admin` и конфликтными заголовками `X-Executor-Kind: human` и `X-Agent-Kind: codex`
+- **WHEN** `viewer` отправляет `POST /api/v1/tasks`, а агент с токеном `admin` вызывает `POST /api/v1/actors` или `POST /api/v1/specs/{slug}/approve`
+- **THEN** оба запроса отклоняются с HTTP `403 Forbidden` без изменения состояния БД
+
+#### Scenario: Fail-closed ACL до чтения БД и защита от спуфинга `X-OpenViking-*`
+- **GIVEN** неавторизованный клиент, активный `member` `dev-1` с поддельным заголовком `X-OpenViking-Role: admin` и более 200 новых `restricted`-событий другого актора в `audit_events`
+- **WHEN** неавторизованный клиент открывает `/team` или `/p/{id}`, `dev-1` вызывает `GET /api/v1/audit?limit=10` и поиск в OpenViking, а также выполняется `ListAuditEvents` с `EnforceACL=true` и пустым `ViewerActorID`
+- **THEN** SSR-маршруты возвращают форму входа без чтения таблиц, `GET /api/v1/audit` фильтрует чужие `restricted`-записи до `LIMIT`, пустой `ViewerActorID` скрывает все `restricted`-записи, а в OpenViking передаются только серверные `X-OpenViking-User: dev-1` и `X-OpenViking-Role: user`
+
+### Requirement: Браузерные HttpOnly cookie-сессии с защитой от CSRF и Bearer API-аутентификация
+`control-plane` SHALL поддерживать два режима аутентификации: заголовки `Authorization: Bearer <token>` / `X-Workspace-Token` для CLI, демона и MCP (с проверкой по `SHA-256` хешу токена активного актора) и серверные браузерные сессии `web_sessions` для Web UI. Эндпоинт `POST /api/v1/auth/session` SHALL принимать токен активного актора только от человеческого исполнителя (`403 Forbidden` для агентов), сохранять в `web_sessions` исключительно `SHA-256` хеш сессионного токена и устанавливать cookie `sdd_session` с флагами `HttpOnly`, `SameSite=Lax`, `Path=/` (и `Secure` при HTTPS или `WEB_SECURE_COOKIES=true`), возвращая `{actor, csrf_token, expires_at}`. Любой изменяющий запрос, аутентифицированный через cookie `sdd_session` (кроме `POST /api/v1/auth/session`), MUST проверять `X-CSRF-Token` (или поле формы `csrf_token`/`_csrf`) константным по времени сравнением и возвращать `403 Forbidden` при ошибке, а `DELETE /api/v1/auth/session` MUST удалять сессию из БД и сбрасывать cookie (`Max-Age=-1`).
+
+#### Scenario: Обмен токена на cookie-сессию, проверка CSRF и отзыв при выходе
+- **GIVEN** активный актор `dev-1` с валидным Bearer-токеном
+- **WHEN** браузер выполняет `POST /api/v1/auth/session`, затем отправляет `POST /api/v1/tasks` по cookie без `X-CSRF-Token`, затем вызывает `DELETE /api/v1/auth/session` с валидным `X-CSRF-Token` и повторяет `GET /api/v1/me` со старой cookie
+- **THEN** вход возвращает `200 OK` с `Set-Cookie: sdd_session=...; HttpOnly; SameSite=Lax`, мутация без CSRF отклоняется с `403 Forbidden`, а после выхода сессия удаляется и повторный `GET /api/v1/me` возвращает `401 Unauthorized`
+
+#### Scenario: Агент не может создать человеческую браузерную сессию
+- **GIVEN** валидный Bearer-токен активного актора и заголовок `X-Agent-Kind: agy`
+- **WHEN** выполняется `POST /api/v1/auth/session`
+- **THEN** сервер отклоняет запрос со статусом `403 Forbidden` и не создает запись в `web_sessions`
+
+### Requirement: Жизненный цикл акторов, одноразовые онбординг-токены и защита последнего администратора
+Стартовая инициализация `BOOTSTRAP_ACTORS` (`UpsertActor`) MUST вставлять только отсутствующих акторов (`ON CONFLICT (id) DO NOTHING`) и MUST NOT перезаписывать рантаймовые `name`, `role`, `active` или `token_hash`. Административные маршруты управления акторами (`POST /api/v1/actors`, `PATCH /api/v1/actors/{id}/role`, `POST /api/v1/actors/{id}/deactivate`, `/{id}/activate`, `/{id}/rotate-token` и HTML-формы `/team/actors/*`) MUST быть доступны только человеку с ролью `admin`, отдаваться с `Cache-Control: no-store` и генерировать токены через `crypto/rand` (256 бит энтропии) с хранением только `SHA-256` хеша. Plaintext-токен (и однострочная команда онбординга на `/team` с `hx-history="false"`) MUST показываться ровно один раз в немедленном ответе создания или ротации и MUST NOT попадать в `GET /api/v1/actors`, последующий `GET /team`, логи или `audit_events`. Понижение роли или деактивация последнего активного администратора MUST отклоняться с `409 Conflict` (`ErrLastActiveAdmin`) с сериализацией конкурентных транзакций (`pg_advisory_xact_lock` + `FOR UPDATE`), а деактивация или ротация токена MUST атомарно удалять все `web_sessions` актора и немедленно разрывать его активные SSE-потоки (`DisconnectActor`).
+
+#### Scenario: Одноразовый показ онбординг-токена на `/team` и отсутствие утечки хешей
+- **GIVEN** человек-администратор в браузерной cookie-сессии с валидным `csrf_token`
+- **WHEN** администратор создает участника через `POST /team/actors`, а затем перезагружает `GET /team` и запрашивает `GET /api/v1/actors?include_inactive=true`
+- **THEN** немедленный POST-ответ содержит `Cache-Control: no-store`, `Content-Security-Policy`, `hx-history="false"` и одноразовый баннер с plaintext-токеном и командой установки, а повторный `GET /team` и `GET /api/v1/actors` не содержат ни сырого токена, ни `token_hash`
+
+#### Scenario: Защита последнего администратора и немедленный отзыв сессий и SSE
+- **GIVEN** в системе два активных администратора (`admin-1`, `admin-2`) и участник `dev-1` с активной `web_sessions` и открытым SSE-соединением `/api/v1/events`
+- **WHEN** одновременно запускаются два запроса на деактивацию `admin-1` и `admin-2`, а затем администратор деактивирует или ротирует токен `dev-1`
+- **THEN** ровно одна деактивация администратора проходит успешно, а вторая получает `409 Conflict` (`ErrLastActiveAdmin`), а при деактивации или ротации токена `dev-1` все его `web_sessions` удаляются в той же транзакции и открытый SSE-поток `dev-1` немедленно закрывается
+
+### Requirement: Топология Docker Compose, сетевая изоляция OpenViking и health-gated публикация встроенных навыков
+Контейнерная топология (`deploy/docker/docker-compose.yml`) SHALL разворачивать стек из пяти сервисов (`postgres:17`, `llm-proxy`/Bifrost, `openviking`, `control-plane`, `agent-host`) с именованными постоянными томами (`postgres_data`, `openviking_data`, `worktrees_data`). Сервис `openviking` MUST быть изолирован во внутренней сети `cp-internal` без прямого сетевого доступа и без `OPENVIKING_API_KEY` из `agent-host` (работающего в `sdd-net`), а ключи вышестоящих LLM-провайдеров MUST храниться только в `llm-proxy`, выдавая `agent-host` и `openviking` исключительно виртуальные ключи. При старте `cmd/ctx-serve` с настроенным `OPENVIKING_URL` фоновая публикация встроенных навыков MUST проверять готовность OpenViking через `ovClient.Health(ctx)` с экспоненциальным backoff (`cenkalti/backoff/v5`, до 8 попыток) строго до вызова `PublishBuiltinSkills` (`PutSkill`) и немедленно прерываться при отмене контекста shutdown, чтобы стартовая неготовность OpenViking не открывала глобальный circuit breaker.
+
+#### Scenario: Стартовая публикация навыков ждет готовности OpenViking через `Health`
+- **GIVEN** `cmd/ctx-serve` запускается с `OPENVIKING_URL`, а OpenViking возвращает ошибку на первые две проверки `Health(ctx)` и `nil` на третьей
+- **WHEN** выполняется фоновая функция `publishBuiltinSkillsWithHealthGate`
+- **THEN** `PublishBuiltinSkills` (`PutSkill`) не вызывается во время первых двух неудачных проверок `Health`, а после успешного `Health` вызывается ровно один раз и завершается без ошибки
+
+#### Scenario: Сетевая и секретная изоляция `agent-host` от `openviking` и провайдерских ключей
+- **GIVEN** конфигурация `deploy/docker/docker-compose.yml` для сервисов `agent-host`, `control-plane`, `openviking` и `llm-proxy`
+- **WHEN** проверяются сети и переменные окружения `agent-host` и `openviking`
+- **THEN** `openviking` подключен только к `cp-internal` без `sdd-net`, `agent-host` не имеет `OPENVIKING_API_KEY` и мастер-ключей LLM-провайдеров и работает с контекстом исключительно через `control-plane:8080`

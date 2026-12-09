@@ -1,26 +1,32 @@
 schema: spec-driven
 
 context: |
-  Проект: sdd-harness (Shared Team Context + Remote SDD Harness с хуками)
-  Язык: Go 1.26+ для сервисов, хуков, CLI и Go SSR веб-портала внутри control-plane. Бинарник harness-hook использует только стандартную библиотеку Go.
-  API: Huma v2 (humachi + huma/v2/sse) с OpenAPI 3.1 и Streamable HTTP MCP (modelcontextprotocol/go-sdk)
-  База данных: PostgreSQL 17 (postgres:17) с pgx/v5, sqlc, goose/v3, riverqueue/river, pg_trgm, Russian FTS, LISTEN/NOTIFY
-  Движок контекста: volcengine/OpenViking (Docker, порт 1933, viking:// L0/L1/L2, Go SDK)
-  LLM Proxy: maximhq/bifrost (Go, Docker, на базе Postgres 17)
-  Источники (v1): Git-репозитории и Confluence Data Center (внутренний URL + PAT/Basic + кастомный CA)
-  Поддерживаемые агенты: pi-go (dimetron/pi-go, основной pure-Go агент), codex CLI, agy (Antigravity CLI)
-  Среда исполнения: Docker Compose (переносится на удаленную Linux VM)
+  Проект: CTX (sdd-harness -- Shared Team Context + Spec-Driven Development Harness с локальными хуками)
+  Стек: чистый Go 1.26+ (единый go.mod) для всех собственных сервисов, CLI, TUI, хуков и SSR Web UI. Без Node.js, Bun, TypeScript или Python для собственных сервисов, UI или хуков.
+  Бинарники (2):
+    - cmd/ctx: единый клиентский бинарник (разработческий и агентский CLI, Bubble Tea TUI, локальный Unix-socket демон `ctx daemon`, fast-path обработчик хуков `ctx hook` до Kong с бюджетом <25 ms и совместимостью argv[0] для `harness-hook`/`harnessd`)
+    - cmd/ctx-serve: серверный бинарник CTX Hub (Huma v2 REST API, SSR Web UI, SSE, MCP, River-воркеры, раздача `/install.sh` и `/downloads`)
+  Локальное состояние: канонический каталог `~/.ctx/` (`config.yaml`, `credentials.yaml`, `state/`, `sources/`, `owa-cookies.txt`, `daemon.sock`)
+  API и клиенты: Huma v2 (`humachi` + `huma/v2/sse`) с OpenAPI 3.1, типизированный клиент `internal/hubclient` на базе `oapi-codegen`, и Streamable HTTP MCP (`/mcp`, `modelcontextprotocol/go-sdk`)
+  База данных: PostgreSQL 17 (`postgres:17`) с `pgx/v5`, `sqlc`, `pressly/goose/v3`, `riverqueue/river`, `pg_trgm`, Russian FTS, `LISTEN/NOTIFY`
+  Web UI: pure-Go SSR на базе `templ` + HTMX + дизайн-система универсальных карточек `.tg-ucard` (`/inbox`, `/t/{id}`, `/p/{id}`, `/r/{id}`, `/tasks`, `/proposals`, `/specs`, `/s/{slug}`)
+  Движок контекста: OpenViking (`volcengine/OpenViking`, `viking://` L0/L1/L2, Go SDK + `gobreaker` circuit breaker). Строгая граница AGPL-3.0: немодифицированный контейнер, доступ только по HTTP/MCP; агенты никогда не пишут напрямую в `viking://resources/`
+  Источники: командные индексаторы (Git-репозитории и Confluence Data Center с PAT/Basic и кастомным CA) и изолированные локальные личные коннекторы (`~/.ctx/sources`, Exchange OWA через `curl --ntlm`, А-Чат Express через pure-Go CDP)
+  Архитектура: C4-манифест в `openspec/architecture.yaml` с автоматизированной проверкой C3-границ (`ctx agent arch check`)
+  Поддерживаемые агенты: `agy` (Antigravity CLI), `codex` (Codex CLI), `pi-go` (pure-Go агент)
 
 rules:
   proposal:
-    - Сохранять область изменений строго в рамках двух опор v1 (shared team context и remote SDD harness).
-    - Явно указывать non-goals, чтобы UI-монолиты, личные почтовые/чат-ленты и сторонние трекеры оставались вне v1.
+    - "Четко описывать мотивацию (Why), объем изменений (What Changes), границы (Boundaries & Constraints) и явные Non-Goals."
+    - "Поддерживать инварианты стека (pure Go 1.26+, два бинарника cmd/ctx и cmd/ctx-serve, PostgreSQL 17, изоляция личных источников)."
   specs:
-    - Использовать секции требований ADDED, MODIFIED, REMOVED и глаголы RFC 2119 (SHALL, MUST, MAY).
-    - Каждое требование должно включать как минимум один проверяемый сценарий GIVEN / WHEN / THEN.
+    - "Использовать секции требований ADDED, MODIFIED, REMOVED (## ADDED|MODIFIED|REMOVED Requirements) и глаголы RFC 2119 (SHALL, MUST, SHOULD, MAY)."
+    - "Каждое требование должно включать как минимум один проверяемый сценарий (#### Scenario:) с условиями GIVEN / WHEN / THEN."
+    - "Все новые функции, исправления багов и рефакторинги ОБЯЗАНЫ применять дельты к 11 каноническим доменным возможностям в openspec/specs/: ctx-cli-and-home, harness-daemon-and-hooks, team-hub-and-auth, tasks-and-agent-mail, action-pages, web-ui-and-design-system, openviking-and-context-pack, sources-and-personal-connectors, c4-architecture-and-multirepo, security-and-audit, openspec-governance."
+    - "ЗАПРЕЩЕНО создавать одноразовые папки fix-*, refactor-* или папки под отдельные тикеты в openspec/specs/; новая корневая возможность допустима только для принципиально нового архитектурного домена."
   design:
-    - Документировать точное владение данными, wire-контракты, границы безопасности и поведение при ошибках или неизвестном исходе.
-    - Сохранять границу OpenViking AGPL-3.0 явной (немодифицированный контейнер, доступ только по HTTP/MCP).
+    - "Документировать владение данными, wire/HTTP/MCP-контракты, границы безопасности, поведение при ошибках или неизвестном исходе и соответствие C3-границам openspec/architecture.yaml."
+    - "Сохранять границу OpenViking AGPL-3.0 явной (немодифицированный контейнер, доступ только по HTTP/MCP, запись в viking://resources/ только через governance-слой ctx-serve)."
   tasks:
-    - Упорядочивать задачи по проверяемым вертикальным срезам; начинать со спайков для внешних runtime-контрактов (pi-go hooks, Bifrost /v1/responses).
-    - Каждая задача должна указывать команду проверки или тестовый артефакт.
+    - "Упорядочивать задачи по проверяемым вертикальным срезам и указывать конкретные команды верификации (go test -race ./..., make check, ctx agent spec validate, ctx agent arch check)."
+    - "Требовать герметичности тестов (CTX_HOME/HOME/t.TempDir()) без обращения к хостовому ~/.ctx или рабочим .worktrees/."

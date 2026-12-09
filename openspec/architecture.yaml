@@ -25,24 +25,24 @@ containers:
   - id: ctx-hub
     kind: service
     stack: go
-    description: CTX Hub — HTTP/Huma OpenAPI 3.1 server, SSR UI, SSE stream, MCP server and River workers
+    description: CTX Hub -- HTTP/Huma OpenAPI 3.1 server, SSR UI, SSE stream, MCP server and River workers
     exposes:
       - slug: action-pages
         kind: contract
-      - slug: sdd-control-plane-api
+      - slug: team-hub-and-auth
         kind: api
   - id: ctx
     kind: cli
     stack: go
-    description: Developer and agent CLI with TUI inline helper
+    description: Unified developer and agent CLI binary with TUI inline helper (`cmd/ctx`)
   - id: ctx-daemon
     kind: service
     stack: go
-    description: CTX Daemon — local Unix-socket hook daemon, CEL policy engine, leases and audit spool
+    description: CTX Daemon -- local Unix-socket hook daemon, CEL policy engine, leases and audit spool (`ctx daemon` mode of `cmd/ctx`, with `harnessd` argv[0] compat)
   - id: ctx-hook
     kind: cli
     stack: go
-    description: CTX Hook — ultra-fast (<5ms) stdlib-only hook client for agy, codex and pi-go
+    description: CTX Hook -- ultra-fast (<25ms) pre-Kong fast-path hook client for agy, codex and pi-go (`ctx hook` mode of `cmd/ctx`, with `harness-hook` argv[0] compat)
 
 components:
   - id: contracts
@@ -54,7 +54,7 @@ components:
     packages:
       - internal/hubclient
   - id: hookwire
-    description: Stdlib-only wire protocol between harness-hook and harnessd (leaf)
+    description: Stdlib-only wire protocol between ctx hook and ctx daemon (with harness-hook/harnessd argv[0] compat) (leaf)
     packages:
       - internal/hookwire
     stdlib_only: true

@@ -1,0 +1,76 @@
+# Capability: sources-and-personal-connectors
+
+Индексаторы командных источников знаний (Git-репозитории и Confluence Data Center), фоновое планирование синхронизации в River, защищенный локальный архив личных источников (`~/.ctx/sources`), read-only коннекторы Exchange OWA и А-Чат (Express), а также строгая граница изоляции между личными данными и общим командным контекстом.
+
+## Requirements
+
+### Requirement: Индексатор Git-репозиториев и обнаружение OpenSpec
+Пакет `internal/sources/git` SHALL синхронизировать Markdown-файлы, соответствующие настроенному `allowlist` (по умолчанию `AGENTS.md`, `README.md`, `docs/`, `openspec/`, `specs/`), на точном `commit_sha` целевой ветки с использованием нативного бинарника `git` через `os/exec` с явными срезами аргументов (без shell-интерполяции). Индексатор MUST определять канонические базовые спецификации `openspec/specs/<capability>/spec.md` (`detectBaselineSpecSlug`), а активные (неархивные) дельты `openspec/changes/<change>/specs/<capability>/spec.md` учитывать только при отсутствии базовой спецификации для `<capability>`, полностью игнорируя `openspec/changes/archive/`. Перед сохранением каждый документ MUST проходить fail-closed сканирование секретов и маскирование PII; чистые материалы атомарно фиксируются в PostgreSQL (`CommitSourceVersion`), публикуются в `viking://resources/specs/<slug>/<file>` или `viking://resources/git/<repo>/<rel>` пакетами с обзорами каталогов, а устаревшие открытые Action Pages `spec_approve` закрываются при выходе новой ревизии спецификации.
+
+#### Scenario: Приоритет базовой спецификации openspec/specs/ и игнорирование архива
+- **GIVEN** Git-источник содержит `openspec/specs/action-pages/spec.md`, активное изменение `openspec/changes/feat-x/specs/action-pages/spec.md` и архив `openspec/changes/archive/2026-04-01-old/specs/legacy/spec.md`
+- **WHEN** выполняется `gitsource.Sync` на целевом коммите
+- **THEN** каноническая запись `openspec/specs/action-pages/spec.md` регистрируется как спецификация `action-pages` по URI `viking://resources/specs/action-pages/spec.md`
+- **AND** архивные файлы не регистрируются как активные спецификации
+
+#### Scenario: Fail-closed блокировка секрета при синхронизации Git-источника
+- **GIVEN** в разрешенном каталоге `docs/` Git-репозитория присутствует Markdown-файл с секретным ключом и соседний чистый файл
+- **WHEN** выполняется `gitsource.Sync`
+- **THEN** файл с секретом отклоняется без сохранения в PostgreSQL и без публикации в OpenViking, а в `audit_events` пишется событие `source.ingest` с `decision="deny"` и `RuleID`
+- **AND** чистый файл синхронизируется штатно
+
+### Requirement: Индексатор Confluence Data Center с PAT/Basic и кастомным CA
+Пакет `internal/sources/confluence` SHALL загружать настроенные страницы (`page_ids`) и пространства (`space_keys`) через REST API v1 Confluence Data Center (`/rest/api/content`), поддерживая аутентификацию `pat` (`Authorization: Bearer`, по умолчанию) и `basic`, а также корпоративные корневые сертификаты CA (`ca_pem_path`, TLS 1.2+). Клиент MUST преобразовывать HTML (`body.view` с fallback на `body.storage`) в GFM Markdown (`html-to-markdown/v2`), извлекать оглавление TOC, выполнять fail-closed сканирование секретов и маскирование PII, сохранять версии в PostgreSQL и публиковать их в `viking://resources/confluence/<space>/<page_id>.md`. При временных сбоях сети или HTTP `4xx`/`5xx` от Confluence индексатор MUST фиксировать ошибку синхронизации и сохранять ранее индексированные снимки материалов без удаления.
+
+#### Scenario: Синхронизация страницы Confluence DC с PAT и пользовательским CA
+- **GIVEN** источник `confluence_dc` настроен с внутренним HTTPS URL, `auth_mode="pat"` и валидным `ca_pem_path`
+- **WHEN** выполняется `confluence.Sync` для заданной страницы с HTML в `body.view`
+- **THEN** страница загружается с заголовком `Authorization: Bearer <PAT>`, конвертируется в чистый Markdown, проходит маскирование PII и проверку секретов
+- **AND** сохраняется в PostgreSQL и публикуется в `viking://resources/confluence/<space>/<page_id>.md`
+
+#### Scenario: Сохранение предыдущих снимков при временной недоступности Confluence
+- **GIVEN** страница Confluence уже была успешно синхронизирована ранее и присутствует в PostgreSQL
+- **WHEN** очередной запуск `confluence.Sync` получает HTTP `503` от Confluence DC
+- **THEN** ошибка фиксируется через `RecordSourceSyncResult`, а ранее сохраненная версия материала остается доступной для поиска и Context Pack
+
+### Requirement: Планировщик River и дедупликация фоновой синхронизации
+Пакет `internal/jobs` SHALL запускать фоновые воркеры на базе `riverqueue/river` и PostgreSQL 17 (`SyncSourceWorker`, `SyncAllWorker`, `ReconcilePublicationsWorker`) с периодическим интервалом (`SYNC_INTERVAL`, по умолчанию 2 минуты). Постановка задач синхронизации одного источника (`SyncSourceArgs`) MUST использовать уникальность River по аргументам (`ByArgs: true`, окно 30 секунд, до 5 попыток), чтобы параллельные триггеры схлопывались в один проход. После успешной синхронизации Git-источника `RunSourceSyncByName` SHALL вызывать `DetectContractDrift` для обновления флага `drifted` в `repo_dependencies` и генерации дедуплицированных событий `contract_drift_detected`. Конфликты владения URI (`store.ErrOwnershipConflict`) MUST учитываться в сводке без перезаписи чужого ресурса.
+
+#### Scenario: Дедупликация задач синхронизации и проверка дрейфа контрактов
+- **GIVEN** настроенный River-клиент и включенный Git-источник в PostgreSQL
+- **WHEN** `SyncSourceArgs` для одного и того же `source_name` ставится в очередь повторно в пределах 30 секунд, а затем выполняется воркер
+- **THEN** River схлопывает дублирующиеся задачи по аргументам
+- **AND** после завершения `gitsource.Sync` вызывается `DetectContractDrift` для выявления расхождений `pinned_sha256`
+
+### Requirement: Защищенный локальный архив личных источников (~/.ctx/sources)
+Пакет `internal/sources/localstore` SHALL хранить нормализованные записи личных источников (`owa`, `achat`) локально в помесячных JSONL-файлах (`<root>/<source>/YYYY-MM.jsonl`) в каталоге `$SDD_SOURCES_STATE_DIR` или каноническом `~/.ctx/sources` (с read-fallback на legacy `~/.local/state/sdd-harness/sources`, если канонический каталог еще не создан). Хранилище MUST обеспечивать права доступа `0700` на каталоги и `0600` на файлы архива, детерминированную генерацию `StableID`, дедупликацию по `ID` (с выставлением `edited: true` при изменении заголовка, текста или группы) и обязательное маскирование PII и секретов (`[REDACTED_SECRET]`) через `internal/security` до записи на диск.
+
+#### Scenario: Маскирование секретов, права 0600 и отслеживание правок в localstore
+- **GIVEN** открытое локальное хранилище `localstore.Store` во временном или пользовательском каталоге `~/.ctx/sources`
+- **WHEN** вызывается `Upsert` для записи с сырым токеном и PII, а затем повторный `Upsert` того же `ID` с обновленным текстом
+- **THEN** файл `YYYY-MM.jsonl` создается с правами `0600` и содержит `[REDACTED_SECRET]` вместо исходного секрета
+- **AND** повторная запись фиксируется с `Edited == true`, а `Search` и `GetByID` возвращают последнюю редакцию
+
+### Requirement: Read-only коннекторы Exchange OWA и А-Чат (Express)
+Пакет `internal/sources/owa` SHALL подключаться к Exchange OWA (`/owa/service.svc`, операции `FindItem` и `GetItem`) в режиме только чтения через нативный `curl --ntlm --noproxy * -K -` с явным срезом аргументов `os/exec`, получая пароль из macOS Keychain (`security find-generic-password`) или `OWA_PASSWORD`, передавая учетные данные строго через `stdin` (никогда в `argv` или логах) и сохраняя cookie-сессию (`X-OWA-CANARY`) в `~/.ctx/owa-cookies.txt` с правами `0600`. Запросы OWA MUST сериализоваться со строгим первым полем `"__type"` в каждом JSON-объекте, короткими именами `FieldURI` (`Subject`, `DateTimeReceived`, `From`, `Body`, `Attachments`) и заголовком `X-Requested-With: XMLHttpRequest`, с автоматическим однократным повтором при HTTP `401`/`440`/`449`. Пакет `internal/sources/achat` SHALL подключаться в режиме только чтения к локальному Chromium DevTools Protocol (порт по умолчанию `9333`) на чистом Go без Node.js, приоритетно выбирая вкладку `type == "page"` по фильтру `ACHAT_URL_FILTER` (по умолчанию `achat24.ru`, с fallback на первую страницу), читая расшифрованные сообщения из Redux store и пропуская чаты с `unread > 0` при `MarkRead == false`.
+
+#### Scenario: Запрос Exchange OWA без утечки учетных данных в argv и с ретраем 401
+- **GIVEN** настроенный `owa.Client` с `Login`, паролем и файлом cookie `~/.ctx/owa-cookies.txt`
+- **WHEN** вызывается `owa.Client.Recent` и первый ответ OWA возвращает HTTP `401`
+- **THEN** клиент повторяет запрос один раз, передавая `user = "..."` исключительно через `stdin` в `curl -K -` (без пароля в `argv`)
+- **AND** JSON-тело запроса начинается с `"__type"`, использует короткие `FieldURI` и заголовок `X-Requested-With: XMLHttpRequest`
+
+#### Scenario: Чтение А-Чата через чистый Go CDP с защитой непрочитанных чатов
+- **GIVEN** локальный CDP-сервер возвращает вкладку стороннего сайта и вкладку `https://achat24.ru/#/`, а в Redux store есть один прочитанный чат и один чат с `unread == 3`
+- **WHEN** вызывается `achat.Client.Since` с `MarkRead == false`
+- **THEN** клиент выбирает WebSocket-URL вкладки `achat24.ru`, возвращает сообщения из прочитанного чата
+- **AND** чат с `unread == 3` не открывается и попадает в список `Skipped`
+
+### Requirement: Строгая изоляция личных источников от общего командного контекста
+Личные источники (`owa`, `achat`) и локальный архив `~/.ctx/sources` MUST быть строго изолированы от общего командного контекста: синхронизация `ctx source sync` и поиск `ctx source search`/`show` MUST выполняться только локально и MUST NOT записывать данные в `viking://resources/` или автоматически отправлять их в `ctx-serve`. Явная передача отдельной записи в командную задачу через `ctx source attach <id> --task <task-id>` MUST выполнять повторное fail-closed сканирование секретов и маскирование PII (`SanitizeForIngestion`) и публиковать заметку `status_note` в `/api/v1/tasks/{id}/messages` с аудиторией `restricted` по умолчанию (расширение до `team` допускается только явным флагом `--audience team` и никогда не обходит governance-слой для `viking://resources/`).
+
+#### Scenario: Блокировка секрета и аудитория restricted по умолчанию в ctx source attach
+- **GIVEN** локальный архив `~/.ctx/sources` содержит очищенную запись и запись с невычищенным секретом
+- **WHEN** пользователь выполняет `ctx source attach <id> --task <task-id>` без флага `--audience`
+- **THEN** для записи с секретом команда завершается ошибкой fail-closed без отправки HTTP-запроса в `ctx-serve`
+- **AND** для чистой записи отправляется `POST /api/v1/tasks/{id}/messages` с `kind="status_note"` и `audience="restricted"`, без прямой записи в `viking://resources/`

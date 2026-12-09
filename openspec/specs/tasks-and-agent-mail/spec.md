@@ -1,0 +1,86 @@
+# Capability: tasks-and-agent-mail
+
+Реестр командных задач, сессий агентов, владений worktree и асинхронной почты координирует совместную работу людей и нескольких автономных агентов в CTX Hub. Спецификация описывает автогенерацию ключей тикетов, синхронизацию описаний, эксклюзивные и presence-leases, обнаружение файловых конфликтов, меж-агентную почту с квотами в PostgreSQL и отказоустойчивое ожидание ответов.
+
+## Requirements
+
+### Requirement: Командный реестр задач, автогенерация `ticket_key` (`SDD-N`) и оптимистичная конкурентность
+`control-plane` SHALL предоставлять REST API (`GET/POST /api/v1/tasks`, `GET/PATCH /api/v1/tasks/{id}`) и SSR-страницы `/tasks` и `/t/{id}` поверх таблицы `tasks` с поддержкой статусов (`todo`, `in_progress`, `in_review`, `done`, `archived`), SDD-фаз (`spec`, `implement`, `review`), `change_slug`, `spec_id`, `pinned_uris` (строго в префиксе `viking://resources/`) и оптимистичной конкурентности по `expected_revision` (`409 Conflict` при несовпадении). При вызове `CreateTask` система MUST определять `ticket_key` по строгому приоритету: (1) явно переданный `ticket_key`, (2) префикс тикета `^[A-Za-z]{2,10}-[0-9]+(?:-|$)` из `change_slug` в верхнем регистре, (3) следующий свободный последовательный ключ `SDD-<N>` (`task_ticket_seq` в PostgreSQL или монотонный счетчик в `MemoryStore` с пропуском уже занятых ключей). Создание и обновление задачи SHALL публиковать события `task.created` и `task.updated` в шину `events`.
+
+#### Scenario: Авторазрешение приоритета `ticket_key` и пропуск занятых `SDD-N`
+- **GIVEN** в хранилище уже существует задача с `ticket_key = "SDD-1"`
+- **WHEN** создаются три задачи: с явным `ticket_key = "CUSTOM-7"`, с пустым `ticket_key` и `change_slug = "riskint-169-oauth"`, и с пустым `ticket_key` и `change_slug = "fix-ui-bug"`
+- **THEN** задачи получают ключи `"CUSTOM-7"`, `"RISKINT-169"` и `"SDD-2"` соответственно
+
+#### Scenario: Отклонение устаревшего `expected_revision` и запрещенного `pinned_uri`
+- **GIVEN** задача с `revision = 2` и аутентифицированный участник `member`
+- **WHEN** участник отправляет `PATCH /api/v1/tasks/{id}` с `expected_revision = 1` либо `POST /api/v1/tasks` с `pinned_uris = ["viking://user/admin/private.md"]`
+- **THEN** устаревшая ревизия отклоняется с `409 Conflict` (с указанием текущей ревизии `2`), а URI вне `viking://resources/` отклоняется с `422 Unprocessable Entity`
+
+### Requirement: Автосинхронизация описания задачи из `proposal.md` и очистка при завершении задачи
+При публикации чекпоинта (`PublishCheckpoint`) для изменения с привязанным `TaskID` клиент `internal/ctxclient` MUST best-effort извлекать человекочитаемый заголовок и описание (`## Why` и `## What Changes` без YAML frontmatter) из `openspec/changes/<change>/proposal.md` и обновлять задачу через `PATCH /api/v1/tasks/{id}`, если `description` пусто или `title` совпадает со slug изменения; уже заполненное вручную описание задачи MUST NOT перезаписываться. При переводе задачи в статус `done` или `archived` через `UpdateTask` система MUST автоматически переводить все связанные активные `agent_leases` в состояние `released` (с очисткой `waiting_page_id`), автоматически закрывать открытые `action_pages` этой задачи с записью аудита и события `action_page.closed`, а страница `/tasks` MUST NOT показывать live-бейдж агента для завершенных и архивных задач.
+
+#### Scenario: Пустое описание заполняется из `proposal.md`, а ручное описание сохраняется
+- **GIVEN** две привязанные к задачам ветки с `proposal.md` (содержащим YAML frontmatter, `## Why` и `## What Changes`): у задачи `T1` пустое описание и `title == slug`, а у задачи `T2` заданы ручные `title` и `description`
+- **WHEN** вызывается `PublishCheckpoint` для обеих задач
+- **THEN** `T1` обновляется очищенным заголовком и описанием без YAML frontmatter через `PATCH /api/v1/tasks/{id}`, а для `T2` запрос `PATCH` не выполняется
+
+#### Scenario: Завершение задачи освобождает активные leases и закрывает открытые ActionPage
+- **GIVEN** задача `T` имеет активный `agent_lease` (`state=waiting_human`, `waiting_page_id=P1`) и открытую страницу действия `P1`
+- **WHEN** выполняется `PATCH /api/v1/tasks/{T}` со `status = done`
+- **THEN** связанный `agent_lease` переходит в `state = released` с пустым `waiting_page_id`, страница `P1` переходит в `status = closed`, а карточка `T` на `GET /tasks` больше не отображает live-бейдж агента
+
+### Requirement: Первоклассный реестр `agent_sessions` и ссылочная целостность `FOREIGN KEY`
+Хранилище (`PGStore` и `MemoryStore` с полным паритетом) SHALL поддерживать таблицу `agent_sessions` (`id`, `actor_id`, `agent_kind`, `repo_name`, `worktree_key`, `status` в `active|idle|ended`, `started_at`, `last_seen_at`, `ended_at`) с операциями `UpsertAgentSession`, `GetAgentSession`, `ListAgentSessions` и `EndAgentSession`. Захват или heartbeat lease (`AcquireOrHeartbeatAgentLease`) SHALL автоматически переводить соответствующую запись `agent_sessions` в `active`, а освобождение lease (`ReleaseAgentLease`) -- в `idle`. В PostgreSQL опциональные ссылки на акторов (`recipient_actor_id`, `closed_by` в `action_pages` и `task_messages`) MUST храниться как `NULL` при отсутствии значения и проверяться реальными `FOREIGN KEY REFERENCES actors(id) ON DELETE SET NULL`, а `materials.current_version_id` и `publication_intents` MUST обеспечивать целостность `FOREIGN KEY` на `material_versions(id)` и `blobs(sha256)`.
+
+#### Scenario: Синхронизация `agent_sessions` по жизненному циклу lease и проверка `FOREIGN KEY`
+- **GIVEN** в PostgreSQL зарегистрирован актор `alice` и применены все миграции
+- **WHEN** для `alice` выполняются `AcquireOrHeartbeatAgentLease` (`session_id="sess-1"`), `ReleaseAgentLease`, `EndAgentSession("sess-1")`, а также создается `action_page` с пустым `recipient_actor_id` и предпринимается попытка записи с несуществующим `recipient_actor_id="ghost"`
+- **THEN** `agent_sessions` последовательно принимает статусы `active`, `idle` и `ended` (с `ended_at`), пустой `recipient_actor_id` сохраняется как `NULL` и читается в Go как `""`, а ссылка на `"ghost"` отклоняется PostgreSQL с ошибкой внешнего ключа (`23503`)
+
+### Requirement: Эксклюзивные worktree leases, presence-leases на общих ветках и защищенный takeover/release
+`control-plane` SHALL хранить владения в `agent_leases` по логическому ключу `worktree_key` (никогда не сохраняя сырые файловые пути хоста) с TTL в диапазоне `[15s..600s]` (по умолчанию `120s`), предоставляя `POST /api/v1/leases/heartbeat`, `POST /api/v1/leases/takeover`, `POST /api/v1/leases/release` и `GET /api/v1/leases` с fail-closed сканированием текстовых полей (`activity_summary`, `conflict_summary`, `task_progress`) и ACL-редактированием `waiting_page_id`. Для параллельных IDE-сессий на общих ветках (`main`/`master`) локальный демон SHALL публиковать неэксклюзивные presence-leases с ключом `<repo>/<branch>@<agent_kind>`, позволяя нескольким агентам одновременно присутствовать на `main` и быть адресуемыми через `ctx agent lease list` и `peer-consult`. Попытка другой активной сессии захватить занятый эксклюзивный `worktree_key` через `heartbeat` MUST возвращать `409 Conflict` с текущим держателем, а `POST /api/v1/leases/takeover` (`ctx agent lease takeover`) и `POST /api/v1/leases/release` MUST разрешаться только владельцу (`actor_id`) или `RoleAdmin` (`403 Forbidden` для остальных), фиксируя событие `agent_lease.updated` в SSE и `audit_events`.
+
+#### Scenario: Конфликт эксклюзивного lease, запрет чужого takeover и успешный перехват владельцем
+- **GIVEN** активный неистекший lease `dev-1` (`agent_kind=agy`, `session_id=sess-1`) на `worktree_key=sdd-harness/feat-w2`
+- **WHEN** `dev-1` (`sess-2`) вызывает `POST /api/v1/leases/heartbeat`, затем посторонний `dev-2` (`member`) вызывает `POST /api/v1/leases/takeover`, а затем `dev-1` (`sess-2`) вызывает `POST /api/v1/leases/takeover`
+- **THEN** `heartbeat` от `sess-2` возвращает `409 Conflict` с данными `sess-1`, `takeover` от `dev-2` отклоняется с `403 Forbidden`, а `takeover` от `dev-1` (`sess-2`) атомарно переводит lease на `sess-2`, пишет `audit_events` и публикует metadata-only SSE `agent_lease.updated`
+
+#### Scenario: Параллельные presence-leases разных агентов на `main` не конфликтуют
+- **GIVEN** две живые IDE-сессии `agy` и `codex` работают на общей ветке `main` репозитория `sdd-harness`
+- **WHEN** локальный демон синхронизирует presence-leases через `POST /api/v1/leases/heartbeat`
+- **THEN** в `agent_leases` одновременно активны независимые записи `sdd-harness/main@agy` и `sdd-harness/main@codex`, обе видны в `GET /api/v1/leases?active_only=true` и доступны для адресации `peer-consult`
+
+### Requirement: Обнаружение конфликтов владения файлами между параллельными worktree
+Система SHALL предотвращать конфликты одновременного редактирования одних и тех же файлов в разных worktree одного репозитория на двух уровнях: при старте параллельных волн по пересечению `owned_paths` из YAML frontmatter `proposal.md` (fail-closed отказ до создания или активации конфликтующей волны) и в рантайме через in-memory проверку `CheckFileOverlapConflict` (`<0.1ms`, без обращения к диску и сети, с исключением служебных путей `openspec/changes/`, `.ctx/`, `.git/`). При обнаружении пересечения в рантайме хук MUST блокировать параллельную правку с подсказкой координации через peer-mail без утечки абсолютных путей хоста и передавать санитизированный `conflict_summary` в `agent_leases` для отображения в `/agents`, `/t/{id}` и `ctx agent lease list`.
+
+#### Scenario: Блокировка параллельной правки пересекающегося файла и отказ при пересечении `owned_paths`
+- **GIVEN** активный worktree `wt-1` уже изменил `internal/api/tasks.go` (либо объявил его в `owned_paths` своего `proposal.md`)
+- **WHEN** параллельный worktree `wt-2` того же репозитория пытается отредактировать `internal/api/tasks.go` либо стартовать волну с пересекающимся `owned_paths`
+- **THEN** рантаймовая проверка блокирует правку с подсказкой peer-mail без абсолютного пути хоста, а старт волны отклоняется fail-closed с указанием конфликтующих путей и веток
+
+### Requirement: Асинхронная почта задачи (`task_messages`), передача владения (`task_handoffs`) и меж-агентный `consult` / `draft_answer`
+`control-plane` SHALL хранить неизменяемые сообщения `task_messages` видов `question`, `reply`, `handoff`, `decision_note`, `status_note`, `consult` и `draft_answer` с fail-closed сканированием секретов/PII, идемпотентностью по `(author_actor_id, idempotency_key)`, привязкой `requirement_ref`/`version_ref` и единым ACL (`team` vs `restricted`). Заметки L0 (`status_note`) и обычные `reply` без адресного `recipient_session_id` MUST NOT публиковать пробуждающее SSE-событие. Меж-агентный `consult` (адресуемый по `recipient_actor_id`, `recipient_session_id` или `recipient_worktree_key`) MUST обеспечивать `max_hops=2`, отклонять циклы и self-consult (`422 Unprocessable Entity`), ограничивать цепочку `max_peer_turns=4` последовательными ходами агентов без ответа человека (`409 Conflict`) и не изменять владельца задачи; `draft_answer` MUST автоматически создавать связанную `L2` `signoff` ActionPage для найденного через `MAINTAINERS` или явно указанного подписанта-человека. Записи `task_handoffs` SHALL обеспечивать переходы `open -> accepted -> completed` и `open -> declined`, атомарно обновляя `tasks.assignee_actor_id` (с инкрементом `revision`) и передавая или освобождая lease прежнего владельца при `transfer_lease=true`.
+
+#### Scenario: Ограничения меж-агентного `consult`, создание `L2 signoff` для `draft_answer` и тихая L0-заметка `status_note`
+- **GIVEN** назначен мейнтейнер `dev-2` для capability `action-pages` и активна цепочка из двух `consult` (`hop_count=2`)
+- **WHEN** агент пытается отправить третий `consult` (или вернуть `consult` обратно автору), затем отправляет `kind=draft_answer` с `capability=action-pages` и `kind=status_note`
+- **THEN** третий или циклический `consult` отклоняется с `422 Unprocessable Entity`, `draft_answer` создает `L2` ActionPage (`kind=signoff`, `recipient_actor_id=dev-2`) со ссылкой в `task_messages.action_page_id`, а `status_note` сохраняется без публикации пробуждающего SSE-события
+
+#### Scenario: Принятие `handoff` атомарно переводит исполнителя и lease, а отклонение сохраняет прежнего владельца
+- **GIVEN** задача назначена на `dev-1` с активным lease на `wt-1` и двумя открытыми `task_handoffs` (`H1`, `H2`) на `dev-2` с `transfer_lease=true`
+- **WHEN** `dev-2` отклоняет `H1` (`POST /api/v1/handoffs/{H1}/decline`), затем принимает `H2` (`POST /api/v1/handoffs/{H2}/accept`) и повторяет `accept` для `H2`
+- **THEN** отклонение `H1` не меняет `assignee_actor_id` и lease, принятие `H2` атомарно назначает `dev-2` с увеличением `revision` и передает/освобождает lease `dev-1`, а повторный `accept` возвращает `409 Conflict`
+
+### Requirement: UTF-8 безопасные квоты на advisory lock в PostgreSQL и отказоустойчивый `ctx agent mail wait`
+`PGStore.PostTaskMessage` MUST сериализовать проверку почасовых квот агента (`20/час` для почты, `10/час` для `consult`, возвращая `429 Too Many Requests` при превышении) и лимита ходов `max_peer_turns` через `pg_advisory_xact_lock(hashtextextended($1, 0))` с UTF-8 безопасным ключом без NUL-байтов (`0x00`) и явным префиксированием длин полей (`task_mail_quota:<len>:<author>:<len>:<recipient>`). Команда `ctx agent mail wait` (с автоподхватом `task_id` из `.ctx/session.json` или `.task-id`) SHALL сначала проверять текущее состояние треда в БД (немедленно возвращая уже записанный ответ на `--message-id` или последний `reply`/`decision_note` после крайнего `question`/`handoff`, игнорируя `status_note`), а затем совмещать поток `recovery.v1` SSE с экспоненциальным переподключением и фоновым опросом БД каждую `1s`, гарантируя доставку ответа даже при обрывах SSE и для тихих `reply`.
+
+#### Scenario: UTF-8 безопасный ключ advisory lock исключает коллизии и NUL-байты в PostgreSQL 17
+- **GIVEN** пары `(authorActorID, recipientActorID)`: `("a:b", "c")`, `("a", "b:c")` и строка с встроенным NUL-байтом `"\x00"`
+- **WHEN** `PGStore.PostTaskMessage` формирует ключ блокировки через `taskMailQuotaLockKey` и выполняет `pg_advisory_xact_lock(hashtextextended($1, 0))`
+- **THEN** формируются валидные UTF-8 строки без байта `0x00`, пары `("a:b", "c")` и `("a", "b:c")` дают разные ключи, а квота корректно применяется на PostgreSQL 17 без ошибки кодировки
+
+#### Scenario: `ctx agent mail wait` доставляет ответ при обрыве SSE и для тихого `reply`
+- **GIVEN** в треде задачи опубликован `question`, после чего человек отправляет обычный `reply` (не публикующий пробуждающее SSE-событие), а SSE-соединение агента временно обрывается
+- **WHEN** агент запускает `ctx agent mail wait --dir <worktree>` (как до, так и после записи ответа)
+- **THEN** команда автоматически определяет `task_id` из worktree, находит ответ через первичную проверку БД или `1s` fallback-опрос / переподключение SSE и возвращает JSON-конверт с `reply` и `thread_url`
