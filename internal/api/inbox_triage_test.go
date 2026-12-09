@@ -1057,3 +1057,114 @@ func TestInboxTwoZoneTriageAndEmptyZones(t *testing.T) {
 		t.Fatalf("search form missing %q", wantOOB)
 	}
 }
+
+func TestInboxCumulativeGateFilter(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	taskL0, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:     "Cumulative gate task L0",
+		CreatedBy: "dev-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.PostTaskMessage(ctx, store.TaskMessage{
+		TaskID:        taskL0.ID,
+		AuthorActorID: "dev-1",
+		Audience:      store.AudienceTeam,
+		Kind:          store.TaskMessageKindStatusNote,
+		BodyMarkdown:  "GateL0Marker background note",
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		level string
+		title string
+	}{
+		{store.GateLevelL1, "GateL1Marker clarification"},
+		{store.GateLevelL2, "GateL2Marker checkpoint"},
+		{store.GateLevelL3, "GateL3Marker escalation"},
+	} {
+		if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+			CreatedBy:        "dev-1",
+			RecipientActorID: "dev-1",
+			Audience:         store.AudienceTeam,
+			GateLevel:        tc.level,
+			Title:            tc.title,
+			BodyMarkdown:     "Body for " + tc.level,
+			Mode:             store.ActionPageModeSingle,
+			Options:          []store.ActionPageOption{{ID: "A", Label: "OK"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cookies := editorialLoginCookie(t, ts, "dev1-tok")
+
+	cases := []struct {
+		name    string
+		path    string
+		want    []string
+		notWant []string
+	}{
+		{
+			name:    "all levels",
+			path:    "/inbox?scope=all",
+			want:    []string{"GateL0Marker", "GateL1Marker", "GateL2Marker", "GateL3Marker"},
+			notWant: nil,
+		},
+		{
+			name:    "gate L1 cumulative (L1, L2, L3)",
+			path:    "/inbox?scope=all&gate=L1",
+			want:    []string{"GateL1Marker", "GateL2Marker", "GateL3Marker"},
+			notWant: []string{"GateL0Marker"},
+		},
+		{
+			name:    "gate L2 cumulative (L2, L3)",
+			path:    "/inbox?scope=all&gate=L2",
+			want:    []string{"GateL2Marker", "GateL3Marker"},
+			notWant: []string{"GateL0Marker", "GateL1Marker"},
+		},
+		{
+			name:    "gate L3 exact (L3 only)",
+			path:    "/inbox?scope=all&gate=L3",
+			want:    []string{"GateL3Marker"},
+			notWant: []string{"GateL0Marker", "GateL1Marker", "GateL2Marker"},
+		},
+		{
+			name:    "gate L0 exact (L0 only)",
+			path:    "/inbox?scope=all&gate=L0",
+			want:    []string{"GateL0Marker"},
+			notWant: []string{"GateL1Marker", "GateL2Marker", "GateL3Marker"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, html := editorialGetHTML(t, ts, tc.path, cookies)
+			if code != http.StatusOK {
+				t.Fatalf("GET %s status=%d", tc.path, code)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(html, w) {
+					t.Fatalf("GET %s expected %q in HTML", tc.path, w)
+				}
+			}
+			for _, nw := range tc.notWant {
+				if strings.Contains(html, nw) {
+					t.Fatalf("GET %s must not contain %q in HTML", tc.path, nw)
+				}
+			}
+		})
+	}
+}

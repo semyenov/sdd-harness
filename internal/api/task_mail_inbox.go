@@ -12,6 +12,23 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+func matchesGateFilter(itemGate, gateFilter string) bool {
+	switch gateFilter {
+	case "":
+		return true
+	case store.GateLevelL0:
+		return strings.EqualFold(strings.TrimSpace(itemGate), store.GateLevelL0)
+	case store.GateLevelL1:
+		return gatePriorityRank(itemGate) >= 1
+	case store.GateLevelL2:
+		return gatePriorityRank(itemGate) >= 2
+	case store.GateLevelL3:
+		return gatePriorityRank(itemGate) >= 3
+	default:
+		return strings.EqualFold(strings.TrimSpace(itemGate), gateFilter)
+	}
+}
+
 func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.Actor, scope, gateFilter, filterTaskID, query string, limit int) ([]InboxItem, error) {
 	if actor == nil || !actor.Active {
 		return []InboxItem{}, nil
@@ -105,10 +122,14 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		if scope == "all" {
 			pageStatus = ""
 		}
+		pageGateFilter := ""
+		if gateFilter == store.GateLevelL3 {
+			pageGateFilter = store.GateLevelL3
+		}
 		pages, err := repo.ListActionPages(ctx, store.ActionPageFilter{
 			TaskID:        filterTaskID,
 			Status:        pageStatus,
-			GateLevel:     gateFilter,
+			GateLevel:     pageGateFilter,
 			Query:         query,
 			ViewerActorID: actor.ID,
 			ViewerIsAdmin: isAdmin,
@@ -153,6 +174,9 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			if gateLvl == "" {
 				gateLvl = store.GateLevelL2
 			}
+			if !matchesGateFilter(gateLvl, gateFilter) {
+				continue
+			}
 			items = append(items, InboxItem{
 				ItemType:         "action_page",
 				ID:               p.ID,
@@ -184,7 +208,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	}
 
 	// 3. Ожидающие формальные решения /r/{task_id} (из пакетного wfCache, без N+1).
-	if gateFilter == "" || gateFilter == store.GateLevelL2 {
+	if matchesGateFilter(store.GateLevelL2, gateFilter) {
 		for i := range tasks {
 			t := tasks[i]
 			wf := wfCache[t.ID]
@@ -486,7 +510,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			if anchor.Kind == store.TaskMessageKindStatusNote || anchor.Kind == store.TaskMessageKindDecisionNote {
 				threadGate = store.GateLevelL0
 			}
-			if gateFilter != "" && threadGate != gateFilter {
+			if !matchesGateFilter(threadGate, gateFilter) {
 				continue
 			}
 			items = append(items, InboxItem{
@@ -516,7 +540,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	}
 
 	// 5. Открытые формальные передачи задач (task_handoffs) как L2-элементы в /inbox.
-	if gateFilter == "" || gateFilter == store.GateLevelL2 {
+	if matchesGateFilter(store.GateLevelL2, gateFilter) {
 		hFilter := store.TaskHandoffFilter{
 			TaskID: filterTaskID,
 			Limit:  100,
