@@ -60,7 +60,7 @@
               </div>
               <div class="tg-card-eyebrow-right">
                 {{if .OpenPageCount}}<span class="tg-pill tg-pill-warn">Открытых страниц: {{.OpenPageCount}}</span>{{end}}
-                <span class="tg-card-time">{{.UpdatedAt}}</span>
+                <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
               </div>
             </div>
 
@@ -78,7 +78,7 @@
                 <span class="tg-metric">Сообщений: {{.MessageCount}}</span>
               </div>
               <div class="tg-card-footer-right">
-                <a href="{{.ArchivePath}}">Вся лента</a>
+                <a class="tg-muted-link" href="{{.ArchivePath}}">Вся лента</a>
                 {{if .ReviewPath}}<a href="{{.ReviewPath}}"><strong>Согласование</strong></a>{{end}}
                 <a href="{{.ThreadPath}}">Тред задачи &rarr;</a>
               </div>
