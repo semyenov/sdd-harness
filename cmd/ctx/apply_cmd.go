@@ -38,9 +38,9 @@ var (
 		"internal/adapters/",
 	}
 	applyLocalExact = map[string]bool{
-		"go.mod":                          true,
-		"go.sum":                          true,
-		"Makefile":                        true,
+		"go.mod":                           true,
+		"go.sum":                           true,
+		"Makefile":                         true,
 		"scripts/launch-harnessd-local.sh": true,
 	}
 	applyCPPrefixes = []string{
@@ -264,7 +264,7 @@ func gitChangedFilesBetweenRefs(ctx context.Context, repoDir, fromRef, toRef str
 		return nil, err
 	}
 	var files []string
-	for _, raw := range strings.Split(string(out), "\x00") {
+	for raw := range strings.SplitSeq(string(out), "\x00") {
 		p := strings.TrimSpace(raw)
 		if p != "" {
 			files = append(files, p)

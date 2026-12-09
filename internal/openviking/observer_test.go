@@ -191,7 +191,7 @@ func TestObserverCircuitBreakerAndSanitizedError(t *testing.T) {
 		BreakerCooldown:  time.Minute,
 	})
 
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		_, err := c.Status(context.Background())
 		if !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("attempt %d: expected ErrUnavailable, got %v", i+1, err)

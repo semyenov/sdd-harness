@@ -167,10 +167,7 @@ func (c *Client) Since(ctx context.Context, since time.Time) (SyncResult, error)
 		return SyncResult{}, errors.New("не удалось найти Redux store в открытом окне А-Чата")
 	}
 
-	days := int(time.Since(since).Hours()/24) + 2
-	if days < 1 {
-		days = 1
-	}
+	days := max(int(time.Since(since).Hours()/24)+2, 1)
 	var chats []ChatInfo
 	if err := cdp.eval(listChatsJS, []any{days}, &chats); err != nil {
 		return SyncResult{}, fmt.Errorf("achat list chats: %w", err)
@@ -325,7 +322,7 @@ func (c *cdpConn) writeTextFrame(payload []byte) error {
 	_, _ = rand.Read(mask[:])
 	header = append(header, mask[:]...)
 	masked := make([]byte, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		masked[i] = payload[i] ^ mask[i%4]
 	}
 	if _, err := c.conn.Write(header); err != nil {

@@ -260,7 +260,7 @@ func TestDesktopNotifierTTLExpiryAndBoundedCache(t *testing.T) {
 		window:  5 * time.Minute,
 		sendFn:  func(_ context.Context, _, _, _ string) error { return nil },
 	}
-	for i := 0; i < desktopNotifyCacheSize+200; i++ {
+	for i := range desktopNotifyCacheSize + 200 {
 		bounded.NotifyActionPage(context.Background(), fmt.Sprintf("page-%d", i), "msg", "http://127.0.0.1:8799")
 	}
 	if got := bounded.seen.Len(); got > desktopNotifyCacheSize {
@@ -311,7 +311,7 @@ func TestDaemonBackOff(t *testing.T) {
 
 			maxAllowed := time.Duration(float64(tc.wantMax) * (1 + jitter))
 			var last time.Duration
-			for i := 0; i < 12; i++ {
+			for i := range 12 {
 				last = nextFn()
 				if last <= 0 || last > maxAllowed {
 					t.Fatalf("step %d interval %v outside (0, %v]", i, last, maxAllowed)
@@ -342,7 +342,7 @@ func TestWakeRouterBoundedLRU(t *testing.T) {
 	router := NewWakeRouter(nil, 50*time.Millisecond, time.Second, nil)
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 
-	for i := 0; i < wakeRouterCacheSize+300; i++ {
+	for i := range wakeRouterCacheSize + 300 {
 		key := fmt.Sprintf("agy|/tmp/wt-%d|conv-%d", i, i)
 		if !router.allowDispatch(key, int64(i+1), now) {
 			t.Fatalf("expected initial dispatch for %s to be allowed", key)

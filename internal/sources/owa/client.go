@@ -199,7 +199,7 @@ func (c *Client) readCanary() string {
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		fields := strings.Split(line, "\t")
 		if len(fields) == 7 && fields[5] == "X-OWA-CANARY" {
 			return strings.TrimSpace(fields[6])

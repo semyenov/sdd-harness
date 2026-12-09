@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/security"
 	sddmcp "github.com/sdd-harness/sdd-harness/internal/mcp"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 

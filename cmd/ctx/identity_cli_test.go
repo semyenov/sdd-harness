@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -144,13 +145,7 @@ func TestCLIAgentAndTaintIdentityHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildAgentCommand: %v", err)
 	}
-	foundEnvAgent := false
-	for _, kv := range cmd.Env {
-		if kv == "SDD_AGENT_KIND=codex" {
-			foundEnvAgent = true
-			break
-		}
-	}
+	foundEnvAgent := slices.Contains(cmd.Env, "SDD_AGENT_KIND=codex")
 	if !foundEnvAgent {
 		t.Fatalf("expected SDD_AGENT_KIND=codex in BuildAgentCommand env")
 	}

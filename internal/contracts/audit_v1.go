@@ -17,14 +17,14 @@ import (
 )
 
 const (
-	AuditV1Version        = "audit.v1"
-	AuditV1MaxDurationMS  = int64(9007199254740991) // 2^53 - 1
+	AuditV1Version       = "audit.v1"
+	AuditV1MaxDurationMS = int64(9007199254740991) // 2^53 - 1
 )
 
 var (
-	uuidV4Re    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	hex64Re     = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	rfc3339ZRe  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)
+	uuidV4Re   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	hex64Re    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	rfc3339ZRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)
 )
 
 // AuditV1WireEvent представляет одно событие внутри пакетного запроса audit.v1.

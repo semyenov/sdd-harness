@@ -236,7 +236,7 @@ func ValidateSpecMarkdown(relPath, content string, isDelta bool) []Issue {
 // сгенерированной ScaffoldOpenSpecChange (ровно один шаблонный Requirement).
 func IsScaffoldSpecPlaceholder(content string) bool {
 	reqCount := 0
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		if reReqHeading.MatchString(strings.TrimSpace(line)) {
 			reqCount++
 		}

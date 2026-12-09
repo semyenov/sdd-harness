@@ -142,8 +142,8 @@ func TestAuditV1NormativeVectorsAndCollisionRollback(t *testing.T) {
 	badPayloads := []string{
 		`{"events":[]}`, // legacy-формат
 		`{"version":"audit.v1","version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[]}`, // дублирующийся ключ
-		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"deny","duration_ms":0}}]}`, // подмененное решение
-		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00.100Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0}}]}`, // хвостовой ноль в метке времени
+		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"deny","duration_ms":0}}]}`,                 // подмененное решение
+		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00.100Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0}}]}`,            // хвостовой ноль в метке времени
 		`{"version":"audit.v1","producer_id":"11111111-1111-4111-8111-111111111111","batch_id":"22222222-2222-4222-8222-222222222222","events":[{"event_id":"33333333-3333-4333-8333-333333333333","payload_hash":"` + expectedHash + `","payload":{"occurred_at":"2025-01-01T00:00:00Z","actor_id":"a","agent_kind":"x","session_id":"s","phase":"implementation","hook_event":"pre","decision":"allow","duration_ms":0,"tool_name":""}}]}`, // пустая опциональная строка
 	}
 	for i, bad := range badPayloads {
@@ -288,7 +288,7 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 
 	// Вектор 5: повторное авторизованное освобождение возвращает 204, затем page/renew/handoff возвращают 409 recovery_expired.
 	relBody, _ := json.Marshal(map[string]any{"snapshot_id": snap.SnapshotID, "lease_token": snap.LeaseToken})
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		rRel, _ := doHTTP(t, http.MethodPost, ts.URL+"/api/v1/recovery/leases/release", "tok-dev1", map[string]string{"Recovery-Version": "recovery.v1", "Content-Type": "application/json"}, string(relBody))
 		if rRel.StatusCode != http.StatusNoContent {
 			t.Fatalf("release[%d] expected 204, got %d", i, rRel.StatusCode)

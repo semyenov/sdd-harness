@@ -78,8 +78,8 @@ func readGitBranchFast(worktreeRoot string) string {
 	}
 	head := strings.TrimSpace(string(headRaw))
 	const refPrefix = "ref: refs/heads/"
-	if strings.HasPrefix(head, refPrefix) {
-		return strings.TrimSpace(strings.TrimPrefix(head, refPrefix))
+	if after, ok := strings.CutPrefix(head, refPrefix); ok {
+		return strings.TrimSpace(after)
 	}
 	return ""
 }
@@ -105,7 +105,7 @@ func listGitUnmergedPaths(worktreeRoot string) map[string]struct{} {
 		return nil
 	}
 	paths := make(map[string]struct{})
-	for _, raw := range strings.Split(string(out), "\x00") {
+	for raw := range strings.SplitSeq(string(out), "\x00") {
 		p := strings.TrimPrefix(filepath.ToSlash(raw), "./")
 		if p != "" {
 			paths[p] = struct{}{}
@@ -481,19 +481,19 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 		}
 		body := hubclient.LeaseHeartbeatInputBody{
 			WorktreeKey: wk,
-			TaskId:      hubclient.Ptr(strings.TrimSpace(sess.TaskID)),
-			RepoName:    hubclient.Ptr(strings.TrimSpace(sess.RepoName)),
-			Branch:      hubclient.Ptr(branch),
-			AgentKind:   hubclient.Ptr(agentKind),
-			SessionId:   hubclient.Ptr(sessionID),
-			Phase:       hubclient.Ptr(string(sess.Phase)),
+			TaskId:      new(strings.TrimSpace(sess.TaskID)),
+			RepoName:    new(strings.TrimSpace(sess.RepoName)),
+			Branch:      new(branch),
+			AgentKind:   new(agentKind),
+			SessionId:   new(sessionID),
+			Phase:       new(string(sess.Phase)),
 			State:       &hbState,
 		}
 		if summary := strings.TrimSpace(sess.LastActivitySummary); summary != "" {
-			body.ActivitySummary = hubclient.Ptr(summary)
+			body.ActivitySummary = new(summary)
 		}
 		if taskProgress != "" {
-			body.TaskProgress = hubclient.Ptr(taskProgress)
+			body.TaskProgress = new(taskProgress)
 		}
 		hbCtx, hbCancel := context.WithTimeout(ctx, 2*time.Second)
 		_, _ = hc.HeartbeatAgentLeaseWithResponse(
@@ -525,10 +525,10 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 		}
 		body := hubclient.LeaseHeartbeatInputBody{
 			WorktreeKey: wk,
-			RepoName:    hubclient.Ptr(strings.TrimSpace(p.RepoName)),
-			Branch:      hubclient.Ptr(strings.TrimSpace(p.Branch)),
-			AgentKind:   hubclient.Ptr(agentKind),
-			SessionId:   hubclient.Ptr(p.SessionID),
+			RepoName:    new(strings.TrimSpace(p.RepoName)),
+			Branch:      new(strings.TrimSpace(p.Branch)),
+			AgentKind:   new(agentKind),
+			SessionId:   new(p.SessionID),
 			Phase:       hubclient.Ptr(string(contracts.PhaseSpec)),
 			State:       &hbState,
 		}
@@ -544,7 +544,7 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 	getCtx, getCancel := context.WithTimeout(ctx, 3*time.Second)
 	defer getCancel()
 	resp, err := hc.ListAgentLeasesWithResponse(getCtx, &hubclient.ListAgentLeasesParams{
-		ActiveOnly: hubclient.Ptr("true"),
+		ActiveOnly: new("true"),
 	})
 	if err != nil || resp.StatusCode() != http.StatusOK || resp.JSON200 == nil || resp.JSON200.Leases == nil {
 		return

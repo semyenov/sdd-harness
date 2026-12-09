@@ -48,29 +48,29 @@ var (
 
 // TaskMessage представляет одну неизменяемую реплику в асинхронном треде командной задачи.
 type TaskMessage struct {
-	ID               string    `json:"id"`
-	TaskID           string    `json:"task_id"`
-	ParentID         string    `json:"parent_id,omitempty"`
-	IdempotencyKey   string    `json:"idempotency_key,omitempty"`
-	AuthorActorID    string    `json:"author_actor_id"`
-	AuthorKind       string    `json:"author_kind"`
+	ID                   string    `json:"id"`
+	TaskID               string    `json:"task_id"`
+	ParentID             string    `json:"parent_id,omitempty"`
+	IdempotencyKey       string    `json:"idempotency_key,omitempty"`
+	AuthorActorID        string    `json:"author_actor_id"`
+	AuthorKind           string    `json:"author_kind"`
 	AuthorAgent          string    `json:"author_agent,omitempty"`
 	AuthorSession        string    `json:"author_session,omitempty"`
 	RecipientActorID     string    `json:"recipient_actor_id,omitempty"`
 	RecipientSessionID   string    `json:"recipient_session_id,omitempty"`
 	RecipientWorktreeKey string    `json:"recipient_worktree_key,omitempty"`
 	Audience             string    `json:"audience"`
-	Kind             string    `json:"kind"`
-	RequirementRef   string    `json:"requirement_ref,omitempty"`
-	VersionRef       string    `json:"version_ref,omitempty"`
-	Capability       string    `json:"capability,omitempty"`
-	ActionPageID     string    `json:"action_page_id,omitempty"`
-	HopCount         int       `json:"hop_count,omitempty"`
-	DelegationRootID string    `json:"delegation_root_id,omitempty"`
-	DecisionID       string    `json:"decision_id,omitempty"`
-	BodyMarkdown     string    `json:"body_markdown"`
-	ContentSHA256    string    `json:"content_sha256"`
-	CreatedAt        time.Time `json:"created_at"`
+	Kind                 string    `json:"kind"`
+	RequirementRef       string    `json:"requirement_ref,omitempty"`
+	VersionRef           string    `json:"version_ref,omitempty"`
+	Capability           string    `json:"capability,omitempty"`
+	ActionPageID         string    `json:"action_page_id,omitempty"`
+	HopCount             int       `json:"hop_count,omitempty"`
+	DelegationRootID     string    `json:"delegation_root_id,omitempty"`
+	DecisionID           string    `json:"decision_id,omitempty"`
+	BodyMarkdown         string    `json:"body_markdown"`
+	ContentSHA256        string    `json:"content_sha256"`
+	CreatedAt            time.Time `json:"created_at"`
 }
 
 // TaskMessageFilter задает фильтрацию сообщений треда/почты.
@@ -112,21 +112,21 @@ func IsValidCapabilityName(raw string) bool {
 }
 
 type canonicalTaskMessageSnapshot struct {
-	TaskID           string `json:"task_id"`
-	ParentID         string `json:"parent_id,omitempty"`
-	AuthorActorID    string `json:"author_actor_id"`
+	TaskID               string `json:"task_id"`
+	ParentID             string `json:"parent_id,omitempty"`
+	AuthorActorID        string `json:"author_actor_id"`
 	AuthorKind           string `json:"author_kind"`
 	RecipientActorID     string `json:"recipient_actor_id,omitempty"`
 	RecipientSessionID   string `json:"recipient_session_id,omitempty"`
 	RecipientWorktreeKey string `json:"recipient_worktree_key,omitempty"`
 	Audience             string `json:"audience"`
-	Kind             string `json:"kind"`
-	RequirementRef   string `json:"requirement_ref,omitempty"`
-	VersionRef       string `json:"version_ref,omitempty"`
-	Capability       string `json:"capability,omitempty"`
-	ActionPageID     string `json:"action_page_id,omitempty"`
-	DecisionID       string `json:"decision_id,omitempty"`
-	BodyMarkdown     string `json:"body_markdown"`
+	Kind                 string `json:"kind"`
+	RequirementRef       string `json:"requirement_ref,omitempty"`
+	VersionRef           string `json:"version_ref,omitempty"`
+	Capability           string `json:"capability,omitempty"`
+	ActionPageID         string `json:"action_page_id,omitempty"`
+	DecisionID           string `json:"decision_id,omitempty"`
+	BodyMarkdown         string `json:"body_markdown"`
 }
 
 // Normalize приводит идентификаторы и значения по умолчанию сообщения к каноническому виду.
@@ -250,21 +250,21 @@ func isPeerTurnKind(kind string) bool {
 // ComputeContentSHA256 вычисляет канонический SHA-256 снимка сообщения.
 func (m TaskMessage) ComputeContentSHA256() string {
 	snap := canonicalTaskMessageSnapshot{
-		TaskID:           m.TaskID,
-		ParentID:         m.ParentID,
-		AuthorActorID:    m.AuthorActorID,
+		TaskID:               m.TaskID,
+		ParentID:             m.ParentID,
+		AuthorActorID:        m.AuthorActorID,
 		AuthorKind:           m.AuthorKind,
 		RecipientActorID:     m.RecipientActorID,
 		RecipientSessionID:   m.RecipientSessionID,
 		RecipientWorktreeKey: m.RecipientWorktreeKey,
 		Audience:             m.Audience,
-		Kind:             m.Kind,
-		RequirementRef:   m.RequirementRef,
-		VersionRef:       m.VersionRef,
-		Capability:       m.Capability,
-		ActionPageID:     m.ActionPageID,
-		DecisionID:       m.DecisionID,
-		BodyMarkdown:     m.BodyMarkdown,
+		Kind:                 m.Kind,
+		RequirementRef:       m.RequirementRef,
+		VersionRef:           m.VersionRef,
+		Capability:           m.Capability,
+		ActionPageID:         m.ActionPageID,
+		DecisionID:           m.DecisionID,
+		BodyMarkdown:         m.BodyMarkdown,
 	}
 	raw, _ := json.Marshal(snap)
 	sum := sha256.Sum256(raw)

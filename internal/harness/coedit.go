@@ -292,7 +292,7 @@ func readGitRefSHAFast(commonDir, refName string) string {
 		}
 	}
 	if packed, err := os.ReadFile(filepath.Join(commonDir, "packed-refs")); err == nil {
-		for _, line := range strings.Split(string(packed), "\n") {
+		for line := range strings.SplitSeq(string(packed), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "^") {
 				continue

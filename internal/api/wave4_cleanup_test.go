@@ -102,7 +102,7 @@ func TestWave4LegacyContextExplorerRemovedAndAuditAudienceSQLACL(t *testing.T) {
 	}
 	fillers := make([]contracts.AuditEvent, 0, 210)
 	baseAt := time.Now().UTC().Add(-10 * time.Minute)
-	for i := 0; i < 210; i++ {
+	for i := range 210 {
 		fillers = append(fillers, contracts.AuditEvent{
 			OccurredAt: baseAt.Add(time.Duration(i) * time.Second),
 			ActorID:    "dev-2",

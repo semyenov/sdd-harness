@@ -206,8 +206,8 @@ func formatDocSectionLabel(heading string) string {
 	clean := strings.TrimSpace(heading)
 	lower := strings.ToLower(clean)
 	if strings.HasPrefix(lower, "документ:") {
-		if idx := strings.Index(clean, ":"); idx >= 0 {
-			rel := strings.TrimSpace(clean[idx+1:])
+		if _, after, ok := strings.Cut(clean, ":"); ok {
+			rel := strings.TrimSpace(after)
 			rel = strings.Trim(rel, "`\"' ")
 			rel = strings.ReplaceAll(rel, "\\", "/")
 			relLower := strings.ToLower(rel)
@@ -393,7 +393,7 @@ func parseProposalFrontmatterLines(lines []string) (proposalFrontmatterSummary, 
 			if val == "" {
 				currentList = "depends_on"
 			} else if val != "[]" {
-				for _, item := range strings.Split(strings.Trim(val, "[]"), ",") {
+				for item := range strings.SplitSeq(strings.Trim(val, "[]"), ",") {
 					item = strings.Trim(strings.TrimSpace(item), `"'`)
 					if item != "" {
 						meta.DependsOn = append(meta.DependsOn, item)
@@ -405,7 +405,7 @@ func parseProposalFrontmatterLines(lines []string) (proposalFrontmatterSummary, 
 			if val == "" {
 				currentList = "owned_paths"
 			} else if val != "[]" {
-				for _, item := range strings.Split(strings.Trim(val, "[]"), ",") {
+				for item := range strings.SplitSeq(strings.Trim(val, "[]"), ",") {
 					item = strings.Trim(strings.TrimSpace(item), `"'`)
 					if item != "" {
 						meta.OwnedPaths = append(meta.OwnedPaths, item)

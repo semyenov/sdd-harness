@@ -45,7 +45,7 @@ func TestHumanCoEditingLoopDeletionsIgnoredBudgetAndMainBranchAdvance(t *testing
 	// Создаем 70 служебных файлов в .ctx/ (> maxCoEditScanFiles=64), чтобы убедиться, что они не съедают бюджет сканирования!
 	ctxDir := filepath.Join(wt, ".ctx", "materials")
 	_ = os.MkdirAll(ctxDir, 0o755)
-	for i := 0; i < 70; i++ {
+	for i := range 70 {
 		_ = os.WriteFile(filepath.Join(ctxDir, fmt.Sprintf("m-%03d.md", i)), []byte("mat\n"), 0o644)
 	}
 	// Неотслеживаемый шаблон OpenSpec до SessionStart не должен вызывать ложное срабатывание.

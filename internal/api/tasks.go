@@ -54,10 +54,10 @@ type GetTaskInput struct {
 
 type TaskDetailOutput struct {
 	Body struct {
-		Task       contracts.Task          `json:"task"`
+		Task       contracts.Task            `json:"task"`
 		Pins       []contracts.TaskPinDetail `json:"pins"`
-		Proposals  []store.ProposalRecord  `json:"proposals"`
-		Admissions []contracts.Admission   `json:"admissions"`
+		Proposals  []store.ProposalRecord    `json:"proposals"`
+		Admissions []contracts.Admission     `json:"admissions"`
 	}
 }
 

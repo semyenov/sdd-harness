@@ -145,22 +145,18 @@ func TestReliableContextDeliveryPostgres(t *testing.T) {
 	var evA, evB contracts.Event
 	var errA, errB error
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		evA, errA = storeA.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "tx-a", Summary: "A"})
-	}()
+	})
 	<-enteredA
 
 	bStarted := make(chan struct{})
 	bDone := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		close(bStarted)
 		evB, errB = storeB.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "tx-b", Summary: "B"})
 		close(bDone)
-	}()
+	})
 	<-bStarted
 
 	select {

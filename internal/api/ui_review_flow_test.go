@@ -29,7 +29,7 @@ func TestUIReviewFlowInboxAttentionReasons(t *testing.T) {
 	cookies := []*http.Cookie{cookie}
 
 	task, err := mem.CreateTask(ctx, store.CreateTaskInput{
-		Title:        "Wave 1 review flow task",
+		Title:     "Wave 1 review flow task",
 		CreatedBy: "admin-1",
 	})
 	if err != nil {

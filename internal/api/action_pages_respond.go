@@ -234,7 +234,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 			refs := req.PostForm["annotation_requirement_ref"]
 			cmts := req.PostForm["annotation_comment"]
 			n := max(len(fps), max(len(lrs), max(len(refs), len(cmts))))
-			for i := 0; i < n; i++ {
+			for i := range n {
 				var a store.ReviewAnnotation
 				if i < len(fps) {
 					a.FilePath = strings.TrimSpace(fps[i])

@@ -345,7 +345,7 @@ func TestInboxGateL0NotStarvedPast500L1Messages(t *testing.T) {
 	}
 
 	// Создаем >500 более свежих L1-сообщений (включая в том же треде l0Task и в шумном треде).
-	for i := 0; i < 520; i++ {
+	for i := range 520 {
 		targetTaskID := noisyTask.ID
 		if i%10 == 0 {
 			targetTaskID = l0Task.ID

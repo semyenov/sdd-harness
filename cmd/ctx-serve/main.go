@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -19,9 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -70,19 +71,17 @@ type bootstrapSource struct {
 }
 
 func main() {
-	for _, arg := range os.Args[1:] {
-		if arg == "--dump-openapi" {
-			raw, err := api.ExportOpenAPI30("0.1.0")
-			if err != nil {
-				_, _ = os.Stderr.WriteString("export openapi: " + err.Error() + "\n")
-				os.Exit(1)
-			}
-			if _, err := os.Stdout.Write(raw); err != nil {
-				_, _ = os.Stderr.WriteString("write openapi: " + err.Error() + "\n")
-				os.Exit(1)
-			}
-			return
+	if slices.Contains(os.Args[1:], "--dump-openapi") {
+		raw, err := api.ExportOpenAPI30("0.1.0")
+		if err != nil {
+			_, _ = os.Stderr.WriteString("export openapi: " + err.Error() + "\n")
+			os.Exit(1)
 		}
+		if _, err := os.Stdout.Write(raw); err != nil {
+			_, _ = os.Stderr.WriteString("write openapi: " + err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))

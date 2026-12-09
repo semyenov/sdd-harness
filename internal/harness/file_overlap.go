@@ -497,7 +497,7 @@ func scanWorktreeTouchedFiles(ctx context.Context, worktreeRoot string) (map[str
 			continue
 		}
 		if diffOut, dErr := runGitOverlap(gitCtx, worktreeRoot, "diff", "--name-only", "-z", base+"...HEAD"); dErr == nil {
-			for _, p := range strings.Split(diffOut, "\x00") {
+			for p := range strings.SplitSeq(diffOut, "\x00") {
 				if p != "" {
 					addPath(p)
 				}

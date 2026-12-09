@@ -97,9 +97,9 @@ func TestHubClientGetMeAndAgentLeaseHeaders(t *testing.T) {
 		context.Background(),
 		LeaseHeartbeatInputBody{
 			WorktreeKey: "repo/feat-x",
-			SessionId:   Ptr("sess-1"),
-			AgentKind:   Ptr("agy"),
-			Phase:       Ptr("implement"),
+			SessionId:   new("sess-1"),
+			AgentKind:   new("agy"),
+			Phase:       new("implement"),
 			State:       &state,
 		},
 		WithAgentHeaders("agent", "agy", "sess-1"),
@@ -115,7 +115,7 @@ func TestHubClientGetMeAndAgentLeaseHeaders(t *testing.T) {
 	}
 
 	listResp, err := c.ListAgentLeasesWithResponse(context.Background(), &ListAgentLeasesParams{
-		ActiveOnly: Ptr("true"),
+		ActiveOnly: new("true"),
 	})
 	if err != nil {
 		t.Fatalf("ListAgentLeasesWithResponse: %v", err)

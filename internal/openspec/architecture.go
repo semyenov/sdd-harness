@@ -50,18 +50,18 @@ var (
 // ArchitectureManifest описывает исполняемую C4-архитектуру (C1/C2/C3) и каноническую
 // идентичность репозитория для мульти-репозиторной работы команды.
 type ArchitectureManifest struct {
-	SchemaVersion string            `yaml:"schema_version" json:"schema_version"`
-	RepoID        string            `yaml:"repo_id" json:"repo_id"`
-	DisplayName   string            `yaml:"display_name,omitempty" json:"display_name,omitempty"`
-	Kind          string            `yaml:"kind" json:"kind"`
-	Stack         string            `yaml:"stack" json:"stack"`
-	DefaultBranch string            `yaml:"default_branch,omitempty" json:"default_branch,omitempty"`
-	RemoteURLs    []string          `yaml:"remote_urls,omitempty" json:"remote_urls,omitempty"`
-	C1            C1Context         `yaml:"c1,omitempty" json:"c1,omitempty"`
-	Containers    []C2Container     `yaml:"containers,omitempty" json:"containers,omitempty"`
-	Components    []C3Component     `yaml:"components,omitempty" json:"components,omitempty"`
-	Exposes       []ContractExpose  `yaml:"exposes,omitempty" json:"exposes,omitempty"`
-	DependsOn     []ContractPin     `yaml:"depends_on,omitempty" json:"depends_on,omitempty"`
+	SchemaVersion string           `yaml:"schema_version" json:"schema_version"`
+	RepoID        string           `yaml:"repo_id" json:"repo_id"`
+	DisplayName   string           `yaml:"display_name,omitempty" json:"display_name,omitempty"`
+	Kind          string           `yaml:"kind" json:"kind"`
+	Stack         string           `yaml:"stack" json:"stack"`
+	DefaultBranch string           `yaml:"default_branch,omitempty" json:"default_branch,omitempty"`
+	RemoteURLs    []string         `yaml:"remote_urls,omitempty" json:"remote_urls,omitempty"`
+	C1            C1Context        `yaml:"c1,omitempty" json:"c1"`
+	Containers    []C2Container    `yaml:"containers,omitempty" json:"containers,omitempty"`
+	Components    []C3Component    `yaml:"components,omitempty" json:"components,omitempty"`
+	Exposes       []ContractExpose `yaml:"exposes,omitempty" json:"exposes,omitempty"`
+	DependsOn     []ContractPin    `yaml:"depends_on,omitempty" json:"depends_on,omitempty"`
 }
 
 // C1Context описывает контекст системы (уровень C1).

@@ -59,9 +59,9 @@ func writeWaveProposalChange(t *testing.T, repoDir, slug string, wave int, depen
 	spec := "# Capability: " + slug + "\n\n## ADDED Requirements\n\n### Requirement: " + slug + "\nThe system SHALL implement " + slug + ".\n\n#### Scenario: Primary\n- **GIVEN** repo\n- **WHEN** run\n- **THEN** ok\n"
 
 	for rel, content := range map[string]string{
-		"proposal.md":                    fm.String(),
-		"design.md":                      design,
-		"tasks.md":                       tasks,
+		"proposal.md":                           fm.String(),
+		"design.md":                             design,
+		"tasks.md":                              tasks,
 		filepath.Join("specs", slug, "spec.md"): spec,
 	} {
 		if err := os.WriteFile(filepath.Join(changeDir, rel), []byte(content), 0o644); err != nil {

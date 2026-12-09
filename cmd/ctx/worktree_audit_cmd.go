@@ -166,4 +166,3 @@ func (c *AuditReconcileCmd) Run(cli *CLI) error {
 	fmt.Fprintf(cli.stdout(), "Операторская сверка аудита выполнена (session=%s, operator=%s)\n", scope, c.Operator)
 	return nil
 }
-

@@ -428,10 +428,7 @@ func (e *Engine) buildGuidanceBlock(ctx context.Context, sess *SessionBinding, a
 	prefix := b.String()
 	maxPrefix := maxGuidanceBytes - len(footer)
 	if len(prefix) > maxPrefix {
-		cut := maxPrefix - truncatedSuffixBytes
-		if cut < 0 {
-			cut = 0
-		}
+		cut := max(maxPrefix-truncatedSuffixBytes, 0)
 		prefix = strings.TrimRight(truncateUTF8(prefix, cut), "\n")
 	}
 	msg := prefix + footer
@@ -514,7 +511,7 @@ func readOpenTasksSummary(worktreeRoot string, maxItems int) []string {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(raw), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
 			trimmed := strings.TrimSpace(line)
 			if strings.HasPrefix(trimmed, "- [ ] ") {
 				if len(trimmed) > 100 {

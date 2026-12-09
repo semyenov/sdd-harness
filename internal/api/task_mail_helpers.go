@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,12 +23,7 @@ func canAccessTaskMail(ctx context.Context, repo store.Repository, actor *store.
 	if aud == "" || aud == store.AudienceTeam {
 		return true
 	}
-	for _, allowedID := range collectRestrictedAudienceActors(ctx, repo, authorID, recipientID, taskID, extraActorIDs...) {
-		if allowedID == actor.ID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(collectRestrictedAudienceActors(ctx, repo, authorID, recipientID, taskID, extraActorIDs...), actor.ID)
 }
 
 func actionPageActorIDs(ctx context.Context, repo store.Repository, actionPageID string) []string {
@@ -113,10 +109,8 @@ func canActorSeeEvent(ctx context.Context, repo store.Repository, actor *store.A
 	}
 	switch raw := ev.Payload["visible_actors"].(type) {
 	case []string:
-		for _, id := range raw {
-			if id == actor.ID {
-				return true
-			}
+		if slices.Contains(raw, actor.ID) {
+			return true
 		}
 	case []any:
 		for _, item := range raw {

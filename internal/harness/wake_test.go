@@ -131,7 +131,7 @@ type failingSlowDriver struct {
 	calls atomic.Int32
 }
 
-func (f *failingSlowDriver) Name() string                   { return "failing" }
+func (f *failingSlowDriver) Name() string                     { return "failing" }
 func (f *failingSlowDriver) Supports(harness.WakeTarget) bool { return true }
 func (f *failingSlowDriver) Wake(ctx context.Context, _ harness.WakeTarget, _ harness.WakeSignal) error {
 	f.calls.Add(1)
@@ -576,7 +576,7 @@ type recordingWakeDriver struct {
 	onWake func(harness.WakeTarget, harness.WakeSignal)
 }
 
-func (r *recordingWakeDriver) Name() string                  { return "recording" }
+func (r *recordingWakeDriver) Name() string                       { return "recording" }
 func (r *recordingWakeDriver) Supports(_ harness.WakeTarget) bool { return true }
 func (r *recordingWakeDriver) Wake(_ context.Context, tgt harness.WakeTarget, sig harness.WakeSignal) error {
 	if r.onWake != nil {
@@ -632,7 +632,7 @@ func TestWakeRouterBoundedCacheAndRateLimit(t *testing.T) {
 
 	// 5. Массовый поток уникальных целей не вызывает паник/гонок в bounded LRU.
 	batch := make([]harness.WakeTarget, 0, 16)
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		batch = append(batch, harness.WakeTarget{
 			WorktreeRoot:   fmt.Sprintf("/tmp/wt-burst-%d", i),
 			ActorID:        "dev-1",

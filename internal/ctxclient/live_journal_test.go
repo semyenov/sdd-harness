@@ -288,9 +288,9 @@ func TestStartFeatureHumanDoesNotSendAgentSessionHeaderAndScopesKeyByTaskID(t *t
 		idemKey    string
 	}
 	var (
-		mu       sync.Mutex
-		posts    []capturedPost
-		taskSeq  int
+		mu      sync.Mutex
+		posts   []capturedPost
+		taskSeq int
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

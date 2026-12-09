@@ -186,7 +186,7 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 210; i++ {
+	for i := range 210 {
 		_, _, err := repo.CreateActionPage(ctx, store.ActionPage{
 			CreatedBy:        "admin-1",
 			RecipientActorID: "dev-2",
@@ -616,13 +616,13 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 		CreatedAt:        time.Now().UTC().Add(-10 * time.Minute),
 	}, nil)
 	_, _, _ = repo.PostTaskMessage(ctx, store.TaskMessage{
-		TaskID:           taskKeyMatch.ID,
-		AuthorActorID:    "admin-1",
-		AuthorKind:       store.TaskMessageAuthorHuman,
-		Audience:         store.AudienceTeam,
-		Kind:             store.TaskMessageKindReply,
-		BodyMarkdown:     "Посторонняя поздняя заметка",
-		CreatedAt:        time.Now().UTC(),
+		TaskID:        taskKeyMatch.ID,
+		AuthorActorID: "admin-1",
+		AuthorKind:    store.TaskMessageAuthorHuman,
+		Audience:      store.AudienceTeam,
+		Kind:          store.TaskMessageKindReply,
+		BodyMarkdown:  "Посторонняя поздняя заметка",
+		CreatedAt:     time.Now().UTC(),
 	}, nil)
 
 	getDevHTML := func(path string) string {

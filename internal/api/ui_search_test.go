@@ -511,7 +511,7 @@ func TestUISearchEdgeCasesLimitsAndViewer(t *testing.T) {
 		t.Fatalf("UpsertActor viewer: %v", err)
 	}
 
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		_, err := repo.CreateTask(ctx, store.CreateTaskInput{
 			TicketKey: "LIM-" + string(rune('A'+i)),
 			Title:     "EdgeCase & Special? Query+Test",

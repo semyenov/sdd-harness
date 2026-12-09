@@ -33,11 +33,11 @@ type CursorCheckpoint struct {
 
 // InstalledSnapshot представляет полное локально установленное состояние recovery.v1.
 type InstalledSnapshot struct {
-	Version    string                     `json:"version"`
-	SnapshotID string                     `json:"snapshot_id"`
-	Epoch      string                     `json:"epoch"`
-	Cursor     int64                      `json:"cursor"`
-	Items      map[string]map[string]any  `json:"items"` // "kind::uri" -> авторитетное значение
+	Version     string                    `json:"version"`
+	SnapshotID  string                    `json:"snapshot_id"`
+	Epoch       string                    `json:"epoch"`
+	Cursor      int64                     `json:"cursor"`
+	Items       map[string]map[string]any `json:"items"` // "kind::uri" -> авторитетное значение
 	InstalledAt time.Time                 `json:"installed_at"`
 }
 
@@ -808,10 +808,10 @@ func (d *Daemon) RunRecoverySnapshot(ctx context.Context) error {
 		}
 
 		var page struct {
-			Version       string `json:"version"`
-			SnapshotID    string `json:"snapshot_id"`
-			Epoch         string `json:"epoch"`
-			Cursor        string `json:"cursor"`
+			Version       string  `json:"version"`
+			SnapshotID    string  `json:"snapshot_id"`
+			Epoch         string  `json:"epoch"`
+			Cursor        string  `json:"cursor"`
 			NextPageToken *string `json:"next_page_token"`
 			Items         []struct {
 				Kind  string         `json:"kind"`

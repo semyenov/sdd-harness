@@ -75,21 +75,21 @@ type MaterialIndex struct {
 
 // BriefInput содержит все входные данные, необходимые для материализации .context/ внутри worktree.
 type BriefInput struct {
-	WorktreeRoot string
-	SessionID    string
-	Phase        contracts.SDDPhase
-	SpecSlug     string
-	SpecTitle    string
-	SpecSHA256   string
-	SpecBody     string
-	SpecDrifted  bool
-	LatestSeq    int64
-	DeltaSummary string
-	TaskID       string
-	TaskKey      string
-	TaskTitle    string
-	TaskRepoName string
-	TaskRepoRole string
+	WorktreeRoot      string
+	SessionID         string
+	Phase             contracts.SDDPhase
+	SpecSlug          string
+	SpecTitle         string
+	SpecSHA256        string
+	SpecBody          string
+	SpecDrifted       bool
+	LatestSeq         int64
+	DeltaSummary      string
+	TaskID            string
+	TaskKey           string
+	TaskTitle         string
+	TaskRepoName      string
+	TaskRepoRole      string
 	TaskDocPath       string
 	TaskURI           string
 	Materials         []ContextMaterial
@@ -266,7 +266,7 @@ func collectExistingMaterialIndex(worktreeRoot, ctxDir, matDir string) ([]string
 	existingByRel := map[string]string{}
 	if raw, err := os.ReadFile(filepath.Join(ctxDir, "brief.md")); err == nil {
 		inSection := false
-		for _, line := range strings.Split(string(raw), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "## Materialized Context Files" {
 				inSection = true
@@ -328,7 +328,7 @@ func EnsureGitExclude(worktreeRoot, entry string) error {
 		return err
 	}
 	existing, _ := os.ReadFile(excludePath)
-	for _, line := range strings.Split(string(existing), "\n") {
+	for line := range strings.SplitSeq(string(existing), "\n") {
 		if strings.TrimSpace(line) == entry {
 			return nil
 		}
@@ -359,10 +359,10 @@ func resolveGitExcludePath(worktreeRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "gitdir:") {
-			gitDir := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+		if after, ok := strings.CutPrefix(line, "gitdir:"); ok {
+			gitDir := strings.TrimSpace(after)
 			if !filepath.IsAbs(gitDir) {
 				gitDir = filepath.Join(worktreeRoot, gitDir)
 			}
