@@ -1,13 +1,13 @@
 package api
 
 import (
-	"bytes"
 	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
 
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -21,22 +21,29 @@ func normalizeTaskStatusFilter(raw string) string {
 	}
 }
 
-func matchesTaskStatusFilter(status contracts.TaskStatus, filter string) bool {
+func taskFilterStatuses(filter string) []contracts.TaskStatus {
 	switch filter {
 	case "active":
-		return status == contracts.TaskStatusTodo || status == contracts.TaskStatusInProgress || status == contracts.TaskStatusInReview
+		return []contracts.TaskStatus{
+			contracts.TaskStatusTodo,
+			contracts.TaskStatusInProgress,
+			contracts.TaskStatusInReview,
+		}
 	case "in_review":
-		return status == contracts.TaskStatusInReview
+		return []contracts.TaskStatus{contracts.TaskStatusInReview}
 	case "done":
-		return status == contracts.TaskStatusDone || status == contracts.TaskStatusArchived
+		return []contracts.TaskStatus{
+			contracts.TaskStatusDone,
+			contracts.TaskStatusArchived,
+		}
 	case "todo":
-		return status == contracts.TaskStatusTodo
+		return []contracts.TaskStatus{contracts.TaskStatusTodo}
 	case "in_progress":
-		return status == contracts.TaskStatusInProgress
+		return []contracts.TaskStatus{contracts.TaskStatusInProgress}
 	case "archived":
-		return status == contracts.TaskStatusArchived
+		return []contracts.TaskStatus{contracts.TaskStatusArchived}
 	default:
-		return true
+		return nil
 	}
 }
 
@@ -89,6 +96,17 @@ func buildTasksEmptyState(totalCount int, status, query, clearSearchURL string) 
 	return "Задачи еще не созданы.", "", "", ""
 }
 
+func isTasksListPartialRequest(req *http.Request) bool {
+	if !strings.EqualFold(strings.TrimSpace(req.Header.Get("HX-Request")), "true") {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(req.Header.Get("HX-Boosted")), "true") {
+		return false
+	}
+	target := strings.TrimPrefix(strings.TrimSpace(req.Header.Get("HX-Target")), "#")
+	return target == "tasks-list-wrap"
+}
+
 func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
@@ -99,61 +117,16 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	ctx := req.Context()
 	statusFilter := normalizeTaskStatusFilter(req.URL.Query().Get("status"))
 	query := strings.TrimSpace(req.URL.Query().Get("q"))
-	needle := strings.ToLower(query)
-
 	isAdmin := res.Actor.Role == contracts.RoleAdmin
-	tasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
+
+	tasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{
+		Statuses: taskFilterStatuses(statusFilter),
+		Query:    query,
+		Limit:    200,
+	})
 	if err != nil {
 		http.Error(w, "failed to list tasks", http.StatusInternalServerError)
 		return
-	}
-	pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
-		ViewerActorID: res.Actor.ID,
-		ViewerIsAdmin: isAdmin,
-		EnforceACL:    true,
-		Limit:         200,
-	})
-	if err != nil {
-		http.Error(w, "failed to list action pages", http.StatusInternalServerError)
-		return
-	}
-	msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{
-		ViewerActorID: res.Actor.ID,
-		ViewerIsAdmin: isAdmin,
-		EnforceACL:    true,
-		Limit:         500,
-	})
-	if err != nil {
-		http.Error(w, "failed to list task messages", http.StatusInternalServerError)
-		return
-	}
-
-	taskIDs := make([]string, 0, len(tasks))
-	for i := range tasks {
-		taskIDs = append(taskIDs, tasks[i].ID)
-	}
-	wfByID, wfErr := deps.Repo.ListWorkflows(ctx, taskIDs)
-	if wfErr != nil || wfByID == nil {
-		wfByID = make(map[string]store.Workflow)
-	}
-
-	openPagesByTask := make(map[string]int)
-	totalPagesByTask := make(map[string]int)
-	for _, p := range pages {
-		if p.TaskID == "" {
-			continue
-		}
-		totalPagesByTask[p.TaskID]++
-		if p.Status == store.ActionPageStatusOpen {
-			openPagesByTask[p.TaskID]++
-		}
-	}
-	msgsByTask := make(map[string]int)
-	for _, m := range msgs {
-		if m.TaskID == "" {
-			continue
-		}
-		msgsByTask[m.TaskID]++
 	}
 
 	sort.Slice(tasks, func(i, j int) bool {
@@ -163,30 +136,76 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return tasks[i].ID > tasks[j].ID
 	})
 
-	actorNames := loadActorNames(ctx, deps.Repo)
-	openVisiblePages, _ := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
-		Status:        store.ActionPageStatusOpen,
-		ViewerActorID: res.Actor.ID,
-		ViewerIsAdmin: res.Actor.Role == contracts.RoleAdmin,
-		EnforceACL:    true,
-		Limit:         200,
-	})
-	_, activeByTask := buildActiveAgentLeaseViews(ctx, deps.Repo, res, actorNames, openVisiblePages)
+	taskIDs := make([]string, 0, len(tasks))
+	for i := range tasks {
+		taskIDs = append(taskIDs, tasks[i].ID)
+	}
+
+	openPagesByTask := make(map[string]int)
+	totalPagesByTask := make(map[string]int)
+	msgsByTask := make(map[string]int)
+	wfByID := make(map[string]store.Workflow)
+	var actorNames map[string]string
+	var activeByTask map[string]activeAgentLeaseView
+
+	if len(taskIDs) > 0 {
+		pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+			TaskIDs:       taskIDs,
+			ViewerActorID: res.Actor.ID,
+			ViewerIsAdmin: isAdmin,
+			EnforceACL:    true,
+			Limit:         200,
+		})
+		if err != nil {
+			http.Error(w, "failed to list action pages", http.StatusInternalServerError)
+			return
+		}
+		msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{
+			TaskIDs:       taskIDs,
+			ViewerActorID: res.Actor.ID,
+			ViewerIsAdmin: isAdmin,
+			EnforceACL:    true,
+			Limit:         500,
+		})
+		if err != nil {
+			http.Error(w, "failed to list task messages", http.StatusInternalServerError)
+			return
+		}
+		if loadedWF, wfErr := deps.Repo.ListWorkflows(ctx, taskIDs); wfErr == nil && loadedWF != nil {
+			wfByID = loadedWF
+		}
+
+		openVisiblePages := make([]store.ActionPage, 0, len(pages))
+		for _, p := range pages {
+			if p.TaskID == "" {
+				continue
+			}
+			totalPagesByTask[p.TaskID]++
+			if p.Status == store.ActionPageStatusOpen {
+				openPagesByTask[p.TaskID]++
+				openVisiblePages = append(openVisiblePages, p)
+			}
+		}
+		for _, m := range msgs {
+			if m.TaskID == "" {
+				continue
+			}
+			msgsByTask[m.TaskID]++
+		}
+
+		actorNames = loadActorNames(ctx, deps.Repo)
+		_, activeByTask = buildActiveAgentLeaseViews(ctx, deps.Repo, res, actorNames, openVisiblePages)
+	}
+
 	csrfToken := ""
 	if res.Session != nil {
 		csrfToken = res.Session.CSRFToken
 	}
 
-	items := make([]taskOverviewItemView, 0, len(tasks))
+	items := make([]views.TaskOverviewItem, 0, len(tasks))
 	for _, t := range tasks {
-		if !matchesTaskStatusFilter(t.Status, statusFilter) {
-			continue
-		}
 		assigneeName := resolveActorName(actorNames, t.AssigneeActorID)
 		createdByName := resolveActorName(actorNames, t.CreatedBy)
-		if !matchesLiteralQuery(needle, t.TicketKey, t.Title, t.Description, t.ID, t.CreatedBy, createdByName, t.AssigneeActorID, assigneeName) {
-			continue
-		}
 		wf := wfByID[t.ID]
 		latestVer := latestWorkflowVersion(wf)
 		reviewPath := ""
@@ -209,7 +228,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				agentActivity = ag.ActivitySummary
 			}
 		}
-		items = append(items, taskOverviewItemView{
+		items = append(items, views.TaskOverviewItem{
 			ID:                  t.ID,
 			TicketKey:           t.TicketKey,
 			Title:               t.Title,
@@ -241,25 +260,30 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	clearSearchURL := buildTasksURL(statusFilter, "")
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildTasksEmptyState(len(tasks), statusFilter, query, clearSearchURL)
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return tasksPageTmpl.Execute(buf, tasksOverviewPageView{
-			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
-			ActorID:          res.Actor.ID,
-			ActorName:        actorName,
-			CSRFToken:        csrfToken,
-			Status:           statusFilter,
-			Query:               query,
-			HasQuery:            query != "",
-			AllURL:              buildTasksURL("all", query),
-			ActiveURL:           buildTasksURL("active", query),
-			InReviewURL:         buildTasksURL("in_review", query),
-			DoneURL:             buildTasksURL("done", query),
-			ClearSearchURL:      clearSearchURL,
-			EmptyTitle:          emptyTitle,
-			EmptyBody:           emptyBody,
-			EmptyActionLabel:    emptyActionLabel,
-			EmptyActionURL:      emptyActionURL,
-			Items:               items,
-		})
-	})
+	pageData := views.TasksPageData{
+		ActorID:          res.Actor.ID,
+		ActorName:        actorName,
+		CSRFToken:        csrfToken,
+		Status:           statusFilter,
+		Query:            query,
+		HasQuery:         query != "",
+		AllURL:           buildTasksURL("all", query),
+		ActiveURL:        buildTasksURL("active", query),
+		InReviewURL:      buildTasksURL("in_review", query),
+		DoneURL:          buildTasksURL("done", query),
+		ClearSearchURL:   clearSearchURL,
+		EmptyTitle:       emptyTitle,
+		EmptyBody:        emptyBody,
+		EmptyActionLabel: emptyActionLabel,
+		EmptyActionURL:   emptyActionURL,
+		Items:            items,
+	}
+
+	if isTasksListPartialRequest(req) {
+		renderTempl(w, ctx, http.StatusOK, views.TasksListPartial(pageData))
+		return
+	}
+
+	pageData.Shell = toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res))
+	renderTempl(w, ctx, http.StatusOK, views.TasksPage(pageData, uiAssets.viewPaths()))
 }

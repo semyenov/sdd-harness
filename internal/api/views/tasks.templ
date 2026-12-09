@@ -1,0 +1,225 @@
+package views
+
+import (
+	"strconv"
+	"strings"
+)
+
+// TaskOverviewItem describes a single task card on /tasks.
+type TaskOverviewItem struct {
+	ID                  string
+	TicketKey           string
+	Title               string
+	Description         string
+	Status              string
+	AssigneeActorID     string
+	AssigneeName        string
+	CreatedBy           string
+	CreatedByName       string
+	LatestVersion       string
+	ThreadPath          string
+	ArchivePath         string
+	ReviewPath          string
+	OpenPageCount       int
+	TotalPageCount      int
+	MessageCount        int
+	ActiveAgentBadge    string
+	ActiveAgentState    string
+	ActiveAgentPhase    string
+	ActiveAgentProgress string
+	ActiveAgentActivity string
+	UpdatedAt           string
+}
+
+// TasksPageData holds all typed view data for GET /tasks.
+type TasksPageData struct {
+	Shell            NavShell
+	ActorID          string
+	ActorName        string
+	CSRFToken        string
+	Status           string
+	Query            string
+	HasQuery         bool
+	AllURL           string
+	ActiveURL        string
+	InReviewURL      string
+	DoneURL          string
+	ClearSearchURL   string
+	EmptyTitle       string
+	EmptyBody        string
+	EmptyActionLabel string
+	EmptyActionURL   string
+	Items            []TaskOverviewItem
+}
+
+func taskTabClass(active bool) string {
+	if active {
+		return "tg-tab active"
+	}
+	return "tg-tab"
+}
+
+func taskStatusInlineClass(item TaskOverviewItem) string {
+	if item.OpenPageCount > 0 {
+		return "tg-status-inline warn"
+	}
+	if item.ActiveAgentBadge != "" {
+		return "tg-status-inline accent"
+	}
+	return "tg-status-inline ok"
+}
+
+func taskStatusDotClass(item TaskOverviewItem) string {
+	if item.OpenPageCount > 0 {
+		return "tg-dot tg-dot-warn"
+	}
+	if item.ActiveAgentBadge != "" {
+		return "tg-dot tg-dot-accent tg-dot-pulse"
+	}
+	return "tg-dot tg-dot-ok"
+}
+
+func taskAgentBadgeText(item TaskOverviewItem) string {
+	parts := []string{item.ActiveAgentBadge, item.ActiveAgentState}
+	if item.ActiveAgentPhase != "" {
+		parts = append(parts, item.ActiveAgentPhase)
+	}
+	if item.ActiveAgentProgress != "" {
+		parts = append(parts, item.ActiveAgentProgress)
+	}
+	return strings.Join(parts, " · ")
+}
+
+templ TasksTabs(data TasksPageData) {
+	<nav id="tasks-tabs" class="tg-tabs" aria-label="Фильтр по статусу задач" hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">
+		<a class={ taskTabClass(data.Status == "all") } href={ templ.URL(data.AllURL) }>Все</a>
+		<a class={ taskTabClass(data.Status == "active") } href={ templ.URL(data.ActiveURL) }>В работе</a>
+		<a class={ taskTabClass(data.Status == "in_review") } href={ templ.URL(data.InReviewURL) }>На ревью</a>
+		<a class={ taskTabClass(data.Status == "done") } href={ templ.URL(data.DoneURL) }>Завершенные</a>
+	</nav>
+}
+
+templ TasksClearSearch(data TasksPageData) {
+	<span id="tasks-clear-search">
+		if data.HasQuery {
+			<a class="tg-chip" href={ templ.URL(data.ClearSearchURL) } hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">Сбросить</a>
+		}
+	</span>
+}
+
+templ TasksListSection(data TasksPageData) {
+	<div id="tasks-list-wrap">
+		if len(data.Items) == 0 {
+			<div class="tg-banner neutral">
+				<div><strong>{ data.EmptyTitle }</strong></div>
+				if data.EmptyBody != "" {
+					<div class="tg-mt-4">{ data.EmptyBody }</div>
+				}
+				if data.EmptyActionLabel != "" {
+					<div class="tg-mt-10"><a href={ templ.URL(data.EmptyActionURL) } hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">{ data.EmptyActionLabel }</a></div>
+				}
+			</div>
+		} else {
+			<ul class="tg-mail-list">
+				for _, item := range data.Items {
+					<li class="tg-mail-item">
+						<div class="tg-card-eyebrow">
+							<div class="tg-card-eyebrow-left">
+								if item.TicketKey != "" {
+									<span class="tg-pill tg-pill-accent">{ item.TicketKey }</span>
+								}
+								<span class={ taskStatusInlineClass(item) }>
+									<span class={ taskStatusDotClass(item) } aria-hidden="true"></span>
+									{ item.Status }
+								</span>
+								if item.LatestVersion != "" {
+									<code>{ item.LatestVersion }</code>
+								}
+								if item.ActiveAgentBadge != "" {
+									<span class="tg-pill tg-pill-accent">{ taskAgentBadgeText(item) }</span>
+								}
+							</div>
+							<div class="tg-card-eyebrow-right">
+								if item.OpenPageCount > 0 {
+									<span class="tg-pill tg-pill-warn">{ "Открытых страниц: " + strconv.Itoa(item.OpenPageCount) }</span>
+								}
+								<time class="tg-card-time" data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
+							</div>
+						</div>
+						<div class="tg-card-body">
+							<a class="tg-mail-title" href={ templ.URL(item.ThreadPath) }>{ item.Title }</a>
+							if item.Description != "" {
+								<p class="tg-card-snippet">{ item.Description }</p>
+							}
+							if item.ActiveAgentActivity != "" {
+								<div class="tg-task-agent-activity"><span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span><code>{ item.ActiveAgentActivity }</code></div>
+							}
+						</div>
+						<div class="tg-card-footer">
+							<div class="tg-card-footer-left">
+								if item.CreatedByName != "" {
+									<span>Автор: <strong>{ item.CreatedByName }</strong></span>
+								} else if item.CreatedBy != "" {
+									<span>{ "Автор: " + item.CreatedBy }</span>
+								}
+								if item.AssigneeName != "" {
+									<span>Исполнитель: <strong>{ item.AssigneeName }</strong></span>
+								} else if item.AssigneeActorID != "" {
+									<span>{ "Исполнитель: " + item.AssigneeActorID }</span>
+								}
+								<span class="tg-metric">{ "Страниц: " + strconv.Itoa(item.TotalPageCount) }</span>
+								<span class="tg-metric">{ "Сообщений: " + strconv.Itoa(item.MessageCount) }</span>
+							</div>
+							<div class="tg-card-footer-right">
+								<a class="tg-muted-link" href={ templ.URL(item.ArchivePath) }>Вся лента</a>
+								if item.ReviewPath != "" {
+									<a href={ templ.URL(item.ReviewPath) }><strong>Согласование</strong></a>
+								}
+								<a href={ templ.URL(item.ThreadPath) }>Тред задачи @templ.Raw("&rarr;")</a>
+							</div>
+						</div>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ TasksListPartial(data TasksPageData) {
+	@TasksListSection(data)
+	@TasksTabs(data)
+	@TasksClearSearch(data)
+}
+
+templ TasksPage(data TasksPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Задачи — CTX",
+		ActiveNav: "tasks",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<header class="tg-page-head">
+			<div class="tg-kicker">
+				<span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Задачи</span>
+			</div>
+			<h1 class="tg-title">Командные задачи</h1>
+			<p class="tg-subtitle">Полный обзор задач проекта, их документов, отчетов, переписки и согласований.</p>
+		</header>
+		<div id="tasks-region">
+			<div class="tg-filters-stack">
+				<div class="tg-toolbar">
+					@TasksTabs(data)
+					<form class="tg-search-bar" method="GET" action="/tasks" role="search" hx-get="/tasks" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true">
+						if data.Status != "all" {
+							<input type="hidden" name="status" value={ data.Status }/>
+						}
+						<input class="tg-input" type="search" name="q" value={ data.Query } aria-label="Поиск по задачам" placeholder="Поиск по тикету, названию, описанию или участнику (/)" hx-get="/tasks" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true"/>
+						<button class="tg-btn secondary tg-btn-search" type="submit">Найти</button>
+						@TasksClearSearch(data)
+					</form>
+				</div>
+			</div>
+			@TasksListSection(data)
+		</div>
+	}
+}

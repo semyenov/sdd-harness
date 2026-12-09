@@ -291,6 +291,19 @@ func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts
 		args = append(args, string(filter.Status))
 		argIdx++
 	}
+	if len(filter.Statuses) > 0 {
+		statuses := make([]string, 0, len(filter.Statuses))
+		for _, st := range filter.Statuses {
+			if st != "" {
+				statuses = append(statuses, string(st))
+			}
+		}
+		if len(statuses) > 0 {
+			where = append(where, fmt.Sprintf("t.status = ANY($%d)", argIdx))
+			args = append(args, statuses)
+			argIdx++
+		}
+	}
 	if filter.Phase != "" {
 		where = append(where, fmt.Sprintf("t.phase = $%d", argIdx))
 		args = append(args, string(filter.Phase))
@@ -311,14 +324,19 @@ func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts
 		args = append(args, cs)
 		argIdx++
 	}
+
+	query := taskSelectBase
 	if q := strings.TrimSpace(filter.Query); q != "" {
+		query += ` LEFT JOIN actors ca ON ca.id = t.created_by LEFT JOIN actors aa ON aa.id = t.assignee_actor_id`
 		pattern := "%" + escapeLikePattern(strings.ToLower(q)) + "%"
-		where = append(where, fmt.Sprintf("(lower(t.ticket_key) LIKE $%d ESCAPE '\\' OR lower(t.change_slug) LIKE $%d ESCAPE '\\' OR lower(t.title) LIKE $%d ESCAPE '\\' OR lower(t.description) LIKE $%d ESCAPE '\\')", argIdx, argIdx, argIdx, argIdx))
+		where = append(where, fmt.Sprintf(
+			"(lower(t.id::text) LIKE $%d ESCAPE '\\' OR lower(t.ticket_key) LIKE $%d ESCAPE '\\' OR lower(t.change_slug) LIKE $%d ESCAPE '\\' OR lower(COALESCE(sp.slug, '')) LIKE $%d ESCAPE '\\' OR lower(t.title) LIKE $%d ESCAPE '\\' OR lower(t.description) LIKE $%d ESCAPE '\\' OR lower(t.created_by) LIKE $%d ESCAPE '\\' OR lower(COALESCE(ca.name, '')) LIKE $%d ESCAPE '\\' OR lower(COALESCE(t.assignee_actor_id, '')) LIKE $%d ESCAPE '\\' OR lower(COALESCE(aa.name, '')) LIKE $%d ESCAPE '\\')",
+			argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx,
+		))
 		args = append(args, pattern)
 		argIdx++
 	}
 
-	query := taskSelectBase
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -326,6 +344,12 @@ func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts
 	if filter.Limit > 0 {
 		query += fmt.Sprintf(" LIMIT $%d", argIdx)
 		args = append(args, filter.Limit)
+		argIdx++
+	}
+	if filter.Offset > 0 {
+		query += fmt.Sprintf(" OFFSET $%d", argIdx)
+		args = append(args, filter.Offset)
+		argIdx++
 	}
 
 	rows, err := s.pool.Query(ctx, query, args...)

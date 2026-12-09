@@ -281,6 +281,18 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 		}
 		taskID = parsed.String()
 	}
+	var taskIDSet map[string]struct{}
+	if len(filter.TaskIDs) > 0 {
+		taskIDSet = make(map[string]struct{}, len(filter.TaskIDs))
+		for _, rawID := range filter.TaskIDs {
+			if parsed, err := uuid.Parse(strings.TrimSpace(rawID)); err == nil {
+				taskIDSet[parsed.String()] = struct{}{}
+			}
+		}
+		if len(taskIDSet) == 0 {
+			return []TaskMessage{}, nil
+		}
+	}
 	recipient := strings.TrimSpace(filter.RecipientActorID)
 	author := strings.TrimSpace(filter.AuthorActorID)
 	kind := strings.TrimSpace(filter.Kind)
@@ -294,6 +306,11 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 	for _, msg := range m.taskMessages {
 		if taskID != "" && msg.TaskID != taskID {
 			continue
+		}
+		if len(taskIDSet) > 0 {
+			if _, ok := taskIDSet[msg.TaskID]; !ok {
+				continue
+			}
 		}
 		if recipient != "" && msg.RecipientActorID != recipient {
 			continue

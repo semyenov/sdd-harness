@@ -187,6 +187,7 @@ type ActionPage struct {
 // ActionPageFilter задает параметры списка страниц действий.
 type ActionPageFilter struct {
 	TaskID           string
+	TaskIDs          []string
 	RecipientActorID string
 	Status           string
 	Kind             string

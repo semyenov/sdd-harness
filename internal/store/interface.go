@@ -186,12 +186,14 @@ type AuditFilter struct {
 // TaskFilter фильтрует список командных задач.
 type TaskFilter struct {
 	Status          contracts.TaskStatus
+	Statuses        []contracts.TaskStatus
 	Phase           contracts.SDDPhase
 	AssigneeActorID string
 	SpecID          string
 	ChangeSlug      string
 	Query           string
 	Limit           int
+	Offset          int
 }
 
 // CreateTaskInput описывает параметры создания командной задачи.

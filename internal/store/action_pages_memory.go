@@ -148,6 +148,18 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 		}
 		taskID = parsed.String()
 	}
+	var taskIDSet map[string]struct{}
+	if len(filter.TaskIDs) > 0 {
+		taskIDSet = make(map[string]struct{}, len(filter.TaskIDs))
+		for _, rawID := range filter.TaskIDs {
+			if parsed, err := uuid.Parse(strings.TrimSpace(rawID)); err == nil {
+				taskIDSet[parsed.String()] = struct{}{}
+			}
+		}
+		if len(taskIDSet) == 0 {
+			return []ActionPage{}, nil
+		}
+	}
 	recipient := strings.TrimSpace(filter.RecipientActorID)
 	status := strings.TrimSpace(filter.Status)
 	kind := strings.TrimSpace(filter.Kind)
@@ -163,6 +175,11 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 	for _, p := range m.actionPages {
 		if taskID != "" && p.TaskID != taskID {
 			continue
+		}
+		if len(taskIDSet) > 0 {
+			if _, ok := taskIDSet[p.TaskID]; !ok {
+				continue
+			}
 		}
 		if recipient != "" && p.RecipientActorID != recipient {
 			continue

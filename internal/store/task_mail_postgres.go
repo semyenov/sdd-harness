@@ -500,6 +500,19 @@ func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter
 		args = append(args, parsed.String())
 		conds = append(conds, fmt.Sprintf("task_id = $%d", len(args)))
 	}
+	if len(filter.TaskIDs) > 0 {
+		validIDs := make([]string, 0, len(filter.TaskIDs))
+		for _, rawID := range filter.TaskIDs {
+			if parsed, err := uuid.Parse(strings.TrimSpace(rawID)); err == nil {
+				validIDs = append(validIDs, parsed.String())
+			}
+		}
+		if len(validIDs) == 0 {
+			return []TaskMessage{}, nil
+		}
+		args = append(args, validIDs)
+		conds = append(conds, fmt.Sprintf("task_id = ANY($%d::uuid[])", len(args)))
+	}
 	if recipient := strings.TrimSpace(filter.RecipientActorID); recipient != "" {
 		args = append(args, recipient)
 		conds = append(conds, fmt.Sprintf("recipient_actor_id = $%d", len(args)))
