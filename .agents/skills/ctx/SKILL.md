@@ -71,7 +71,7 @@ description: Единый навык командной работы через 
   - `ctx agent check --dir <wt> [--json]` -- проверки `.harness/checks.json` (L0-сводка fail-open, `--no-log` отключает).
   - `ctx agent arch check --dir <wt>` -- проверка C4-манифеста `openspec/architecture.yaml` и C3-границ пакетов (включая `stdlib_only`).
   - `ctx agent diff [--dir <wt>] [--base <ref>]` -- read-only diff и `# Review snapshot: <sha>`.
-  - `ctx agent log "<текст>" [--dir <wt>]` (алиас `note`) -- короткая L0-заметка (`status_note`) без сырых логов/секретов.
+  - `ctx agent log "<текст>" [--dir <wt>]` (алиас `note`) -- короткая L0-заметка (`status_note`) без сырых логов/секретов. **Пишите только если это действительно нужно человеку/команде** (блокер, риск, изменение скоупа/архитектуры, итог крупного этапа с фактами проверок, передача контекста); не пишите рутинный шум о переходах фаз и мелких правках.
   - `ctx agent propose "<заголовок>" [--kind note|decision|spec_delta] [--body "..."] [--dir <wt>]` -- публикация в `/proposals` с автоподхватом `task_id`/`SessionID`.
   - `ctx agent checkpoint create --stage <plan|review> --dir <wt> --change <slug>` -- публикация полного пакета OpenSpec в `/p/{id}` для `CHECKPOINT 1`/`2`.
   - `ctx agent page create|get|list|wait|close` -- страницы `/p/{id}`. **ОБЯЗАТЕЛЬНО:** на каждом `CHECKPOINT` (при доступном `CTX Hub`) публикуйте страницу (`checkpoint create` или `page create --input ...`), давайте `page_url` и запускайте фоновый `ctx agent page wait --id <uuid>`; при ответе в чате или новой редакции сразу закрывайте старую (`ctx agent page close --id <uuid> --reason "..."`).

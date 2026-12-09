@@ -518,6 +518,8 @@ type threadMessageView struct {
 	QuoteText        string
 	ReplyExcerpt     string
 	CreatedAt        string
+	IsCompactL0      bool
+	RepeatCount      int
 }
 
 type threadHandoffView struct {
