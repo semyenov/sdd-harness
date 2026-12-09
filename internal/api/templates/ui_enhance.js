@@ -289,6 +289,13 @@
   });
 
   // Command Palette (<dialog id="tg-cmdk">) - live lookup so hx-boost body swaps stay wired
+  if (typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "")) {
+    document.querySelectorAll(".tg-cmdk-trigger .tg-kbd").forEach((el) => {
+      if (el.textContent && el.textContent.trim() === "Ctrl+K") {
+        el.textContent = "\u2318K";
+      }
+    });
+  }
   let cmdkItems = [];
   let cmdkActive = 0;
   let cmdkDebounceTimer = null;

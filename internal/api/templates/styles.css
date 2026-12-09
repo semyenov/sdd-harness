@@ -3216,7 +3216,8 @@ button.tg-cmdk-item {
 }
 
 .tg-cmdk-item.is-active {
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--accent-soft);
+  box-shadow: none;
 }
 
 .tg-cmdk-group {
@@ -4857,6 +4858,60 @@ main.tg-shell { overflow-wrap: anywhere; }
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* TopNav header visual hierarchy and Cmd+K layout polish */
+.tg-topnav .tg-brand {
+  position: relative;
+  padding-right: 14px;
+}
+
+.tg-topnav .tg-brand::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+
+.tg-topnav-links a.active {
+  border-color: transparent;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.tg-nav-more-btn,
+.tg-prefs-btn {
+  border-color: transparent;
+  background: transparent;
+}
+
+.tg-nav-more-btn:hover,
+.tg-prefs-btn:hover {
+  border-color: transparent;
+  background: var(--surface);
+}
+
+dialog.tg-cmdk {
+  width: min(640px, calc(100vw - 24px));
+}
+
+.tg-cmdk-item {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.tg-cmdk-meta {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 
 
 /* Universal 3-Band Card System (.tg-ucard: Header / Body / Footer) */
