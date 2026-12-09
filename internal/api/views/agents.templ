@@ -57,49 +57,56 @@ templ AgentsPage(data AgentsPageData, assets AssetPaths) {
 									</div>
 								</div>
 								<div class="tg-agent-card-body">
-									if ag.TaskPath != "" || ag.TicketKey != "" || ag.TaskTitle != "" {
-										<div class="tg-agent-task">
-											if ag.TaskPath != "" {
-												<a href={ templ.URL(ag.TaskPath) }>
+									<div class="tg-agent-row-main">
+										if ag.TaskPath != "" || ag.TicketKey != "" || ag.TaskTitle != "" {
+											<div class="tg-agent-task">
+												if ag.TaskPath != "" {
+													<a href={ templ.URL(ag.TaskPath) }>
+														if ag.TicketKey != "" {
+															<span class="tg-pill tg-pill-accent">{ ag.TicketKey }</span>
+															{ " " }
+														}
+														if ag.TaskTitle != "" {
+															{ ag.TaskTitle }
+														} else {
+															Задача
+														}
+													</a>
+												} else {
 													if ag.TicketKey != "" {
 														<span class="tg-pill tg-pill-accent">{ ag.TicketKey }</span>
 														{ " " }
 													}
-													if ag.TaskTitle != "" {
-														{ ag.TaskTitle }
-													} else {
-														Задача
-													}
-												</a>
-											} else {
-												if ag.TicketKey != "" {
-													<span class="tg-pill tg-pill-accent">{ ag.TicketKey }</span>
-													{ " " }
+													{ ag.TaskTitle }
 												}
-												{ ag.TaskTitle }
-											}
-										</div>
-									}
-									if ag.TaskProgress != "" {
-										<div class="tg-agent-progress">
-											<span class="tg-pill tg-pill-accent">{ ag.TaskProgress }</span>
-											if ag.HasTaskProgressBar {
-												<progress class="tg-agent-progress-bar" value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
-											}
-										</div>
-									}
-									<div class="tg-agent-worktree">
-										<code>{ ag.Branch }</code>
-										if ag.WorktreeKey != ag.Branch {
-											<span class="tg-muted">(<code>{ ag.WorktreeKey }</code>)</span>
+											</div>
 										}
-										if ag.CopyWorktreeText != "" {
-											<button type="button" class="tg-btn secondary tg-btn-xs" data-copy-text={ ag.CopyWorktreeText }>Копировать</button>
+										if ag.TaskProgress != "" {
+											<div class="tg-agent-progress">
+												<span class="tg-pill tg-pill-accent">{ ag.TaskProgress }</span>
+												if ag.HasTaskProgressBar {
+													<progress class="tg-agent-progress-bar" value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
+												}
+											</div>
 										}
 									</div>
-									if ag.ActivitySummary != "" {
-										<div class="tg-agent-activity"><code>{ ag.ActivitySummary }</code></div>
-									}
+									<div class="tg-agent-row-meta">
+										<div class="tg-agent-worktree">
+											<code title={ ag.WorktreeKey }>
+												if ag.WorktreeKey != "" {
+													{ ag.WorktreeKey }
+												} else {
+													{ ag.Branch }
+												}
+											</code>
+											if ag.CopyWorktreeText != "" {
+												<button type="button" class="tg-btn secondary tg-btn-xs" data-copy-text={ ag.CopyWorktreeText } title="Копировать worktree_key">Копировать</button>
+											}
+											if ag.ActivitySummary != "" {
+												<span class="tg-sep">·</span><code class="tg-agent-activity-inline">{ ag.ActivitySummary }</code>
+											}
+										</div>
+									</div>
 									if ag.StatusNote != "" {
 										<div class="tg-agent-note">{ ag.StatusNote }</div>
 									}
