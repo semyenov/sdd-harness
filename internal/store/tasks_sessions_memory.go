@@ -284,10 +284,57 @@ func (m *MemoryStore) UpdateTask(_ context.Context, id string, in UpdateTaskInpu
 		t.PinnedURIs = uris
 	}
 	t.Revision++
-	t.UpdatedAt = m.nowUTC()
+	now := m.nowUTC()
+	t.UpdatedAt = now
 	m.tasks[normID] = t
+	if t.Status == contracts.TaskStatusDone || t.Status == contracts.TaskStatusArchived {
+		m.releaseTaskLeasesLocked(normID, now)
+	}
 	enriched := m.enrichTaskLocked(t)
 	return &enriched, nil
+}
+
+func (m *MemoryStore) releaseTaskLeasesLocked(taskID string, now time.Time) {
+	if m.agentLeases == nil {
+		return
+	}
+	releasedSessions := make(map[string]struct{})
+	for k, l := range m.agentLeases {
+		if l.TaskID != taskID || l.State == AgentLeaseStateReleased {
+			continue
+		}
+		l.State = AgentLeaseStateReleased
+		l.WaitingPageID = ""
+		l.ActivitySummary = ""
+		l.TaskProgress = ""
+		if l.ExpiresAt.After(now) {
+			l.ExpiresAt = now
+		}
+		l.UpdatedAt = now
+		m.agentLeases[k] = l
+		if l.SessionID != "" {
+			releasedSessions[l.SessionID] = struct{}{}
+		}
+	}
+	if m.agentSessions == nil {
+		return
+	}
+	for sessID := range releasedSessions {
+		hasOtherActive := false
+		for _, other := range m.agentLeases {
+			if other.SessionID == sessID && other.IsActive(now) {
+				hasOtherActive = true
+				break
+			}
+		}
+		if !hasOtherActive {
+			if sess, ok := m.agentSessions[sessID]; ok && sess.Status != AgentSessionStatusEnded {
+				sess.Status = AgentSessionStatusIdle
+				sess.LastSeenAt = now
+				m.agentSessions[sessID] = sess
+			}
+		}
+	}
 }
 
 func (m *MemoryStore) enrichTaskLocked(t contracts.Task) contracts.Task {

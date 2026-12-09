@@ -49,6 +49,10 @@ components:
     description: Shared domain types and API DTOs (leaf)
     packages:
       - internal/contracts
+  - id: hubclient
+    description: Generated typed HTTP client for CTX Hub OpenAPI (leaf)
+    packages:
+      - internal/hubclient
   - id: hookwire
     description: Stdlib-only wire protocol between harness-hook and harnessd (leaf)
     packages:
@@ -149,6 +153,7 @@ components:
       - contracts
       - gitops
       - hookwire
+      - hubclient
       - openspec
       - security
   - id: embed
@@ -166,6 +171,7 @@ components:
       - embed
       - gitops
       - harness
+      - hubclient
       - openspec
       - openviking
       - store

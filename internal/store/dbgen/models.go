@@ -11,6 +11,44 @@ import (
 	"github.com/google/uuid"
 )
 
+type ActionPage struct {
+	ID               uuid.UUID       `json:"id"`
+	RepoName         string          `json:"repo_name"`
+	IdempotencyKey   string          `json:"idempotency_key"`
+	TaskID           *uuid.UUID      `json:"task_id"`
+	CreatedBy        string          `json:"created_by"`
+	CreatedByKind    string          `json:"created_by_kind"`
+	CreatedByAgent   string          `json:"created_by_agent"`
+	CreatedBySession string          `json:"created_by_session"`
+	RecipientActorID *string         `json:"recipient_actor_id"`
+	Audience         string          `json:"audience"`
+	RequirementRef   string          `json:"requirement_ref"`
+	VersionRef       string          `json:"version_ref"`
+	Capability       string          `json:"capability"`
+	ParentMessageID  *uuid.UUID      `json:"parent_message_id"`
+	Kind             string          `json:"kind"`
+	GateLevel        string          `json:"gate_level"`
+	TargetID         string          `json:"target_id"`
+	TargetSha256     string          `json:"target_sha256"`
+	TargetRevision   int64           `json:"target_revision"`
+	Title            string          `json:"title"`
+	Subtitle         string          `json:"subtitle"`
+	BodyMarkdown     string          `json:"body_markdown"`
+	Mode             string          `json:"mode"`
+	OptionsJson      json.RawMessage `json:"options_json"`
+	SourcesJson      json.RawMessage `json:"sources_json"`
+	AllowComment     bool            `json:"allow_comment"`
+	ContentSha256    string          `json:"content_sha256"`
+	Status           string          `json:"status"`
+	ResponseJson     []byte          `json:"response_json"`
+	AnnotationsJson  json.RawMessage `json:"annotations_json"`
+	CreatedAt        time.Time       `json:"created_at"`
+	RespondedAt      *time.Time      `json:"responded_at"`
+	ClosedBy         *string         `json:"closed_by"`
+	CloseReason      string          `json:"close_reason"`
+	ClosedAt         *time.Time      `json:"closed_at"`
+}
+
 type Actor struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -34,6 +72,37 @@ type Admission struct {
 	CreatedAt         time.Time       `json:"created_at"`
 }
 
+type AgentLease struct {
+	WorktreeKey     string     `json:"worktree_key"`
+	TaskID          *uuid.UUID `json:"task_id"`
+	RepoName        string     `json:"repo_name"`
+	Branch          string     `json:"branch"`
+	ActorID         string     `json:"actor_id"`
+	AgentKind       string     `json:"agent_kind"`
+	SessionID       string     `json:"session_id"`
+	Phase           string     `json:"phase"`
+	State           string     `json:"state"`
+	WaitingPageID   *uuid.UUID `json:"waiting_page_id"`
+	ConflictSummary string     `json:"conflict_summary"`
+	ActivitySummary string     `json:"activity_summary"`
+	TaskProgress    string     `json:"task_progress"`
+	HeartbeatAt     time.Time  `json:"heartbeat_at"`
+	ExpiresAt       time.Time  `json:"expires_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+type AgentSession struct {
+	ID          string     `json:"id"`
+	ActorID     string     `json:"actor_id"`
+	AgentKind   string     `json:"agent_kind"`
+	RepoName    string     `json:"repo_name"`
+	WorktreeKey string     `json:"worktree_key"`
+	Status      string     `json:"status"`
+	StartedAt   time.Time  `json:"started_at"`
+	LastSeenAt  time.Time  `json:"last_seen_at"`
+	EndedAt     *time.Time `json:"ended_at"`
+}
+
 type AuditEvent struct {
 	ID            int64     `json:"id"`
 	OccurredAt    time.Time `json:"occurred_at"`
@@ -55,12 +124,27 @@ type AuditEvent struct {
 	PayloadHash   string    `json:"payload_hash"`
 }
 
+type AuditProducer struct {
+	ProducerID string    `json:"producer_id"`
+	ActorID    string    `json:"actor_id"`
+	Active     bool      `json:"active"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 type Blob struct {
 	Sha256      string    `json:"sha256"`
 	ContentType string    `json:"content_type"`
 	ByteSize    int64     `json:"byte_size"`
 	BodyText    string    `json:"body_text"`
 	CreatedAt   time.Time `json:"created_at"`
+}
+
+type CapabilityMaintainer struct {
+	RepoName        string    `json:"repo_name"`
+	Capability      string    `json:"capability"`
+	ReviewerActorID string    `json:"reviewer_actor_id"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type Event struct {
@@ -93,6 +177,9 @@ type MaterialVersion struct {
 	BlobSha256     string          `json:"blob_sha256"`
 	Title          string          `json:"title"`
 	SearchBody     string          `json:"search_body"`
+	AbstractL0     *string         `json:"abstract_l0"`
+	OverviewL1     *string         `json:"overview_l1"`
+	TierSyncedAt   *time.Time      `json:"tier_synced_at"`
 	ProvenanceJson json.RawMessage `json:"provenance_json"`
 	SourceVersion  string          `json:"source_version"`
 	TocJson        json.RawMessage `json:"toc_json"`
@@ -100,8 +187,15 @@ type MaterialVersion struct {
 	CreatedAt      time.Time       `json:"created_at"`
 }
 
+type ProjectTaskKey struct {
+	ProjectKey string    `json:"project_key"`
+	TicketKey  string    `json:"ticket_key"`
+	TaskID     uuid.UUID `json:"task_id"`
+}
+
 type Proposal struct {
 	ID                  string     `json:"id"`
+	RepoName            string     `json:"repo_name"`
 	SpecID              *string    `json:"spec_id"`
 	AuthorActorID       string     `json:"author_actor_id"`
 	AuthorKind          string     `json:"author_kind"`
@@ -116,6 +210,76 @@ type Proposal struct {
 	CreatedAt           time.Time  `json:"created_at"`
 	TaskUuid            *uuid.UUID `json:"task_uuid"`
 	RejectionReason     string     `json:"rejection_reason"`
+}
+
+type PublicationIntent struct {
+	ID                string    `json:"id"`
+	TransitionKey     string    `json:"transition_key"`
+	VikingUri         string    `json:"viking_uri"`
+	MaterialID        string    `json:"material_id"`
+	MaterialVersionID *string   `json:"material_version_id"`
+	BlobSha256        *string   `json:"blob_sha256"`
+	Generation        int64     `json:"generation"`
+	Status            string    `json:"status"`
+	Attempts          int32     `json:"attempts"`
+	LastError         string    `json:"last_error"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type RecoveryLease struct {
+	SnapshotID     string    `json:"snapshot_id"`
+	ActorID        string    `json:"actor_id"`
+	Scope          string    `json:"scope"`
+	LeaseTokenHash string    `json:"lease_token_hash"`
+	PageSecretHash string    `json:"page_secret_hash"`
+	Cursor         int64     `json:"cursor"`
+	Epoch          string    `json:"epoch"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	MaxExpiresAt   time.Time `json:"max_expires_at"`
+	Released       bool      `json:"released"`
+	HandoffPinned  bool      `json:"handoff_pinned"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type RecoverySnapshot struct {
+	SnapshotID string    `json:"snapshot_id"`
+	ActorID    string    `json:"actor_id"`
+	Scope      string    `json:"scope"`
+	Epoch      string    `json:"epoch"`
+	Cursor     int64     `json:"cursor"`
+	Boundary   int64     `json:"boundary"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type RecoverySnapshotItem struct {
+	SnapshotID string `json:"snapshot_id"`
+	Seq        int32  `json:"seq"`
+	Kind       string `json:"kind"`
+	Uri        string `json:"uri"`
+	State      string `json:"state"`
+	ValueJson  []byte `json:"value_json"`
+}
+
+type RepoDependency struct {
+	ConsumerRepoID string    `json:"consumer_repo_id"`
+	ProviderRepoID string    `json:"provider_repo_id"`
+	ContractSlug   string    `json:"contract_slug"`
+	PinnedSha256   string    `json:"pinned_sha256"`
+	Drifted        bool      `json:"drifted"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type Repository struct {
+	RepoID             string          `json:"repo_id"`
+	DisplayName        string          `json:"display_name"`
+	DefaultBranch      string          `json:"default_branch"`
+	Kind               string          `json:"kind"`
+	Stack              string          `json:"stack"`
+	RemoteUrls         json.RawMessage `json:"remote_urls"`
+	ArchitectureJson   json.RawMessage `json:"architecture_json"`
+	ArchitectureSha256 string          `json:"architecture_sha256"`
+	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
 type Source struct {
@@ -146,8 +310,131 @@ type Spec struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
+type StreamState struct {
+	ID                int32     `json:"id"`
+	Epoch             string    `json:"epoch"`
+	RetentionBoundary int64     `json:"retention_boundary"`
+	HighWatermark     int64     `json:"high_watermark"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type Task struct {
+	ID              uuid.UUID       `json:"id"`
+	TicketKey       string          `json:"ticket_key"`
+	ChangeSlug      string          `json:"change_slug"`
+	Title           string          `json:"title"`
+	Description     string          `json:"description"`
+	Status          string          `json:"status"`
+	Phase           string          `json:"phase"`
+	AssigneeActorID *string         `json:"assignee_actor_id"`
+	CreatedBy       string          `json:"created_by"`
+	SpecID          *string         `json:"spec_id"`
+	PinnedUrisJson  json.RawMessage `json:"pinned_uris_json"`
+	Revision        int64           `json:"revision"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+type TaskHandoff struct {
+	ID               uuid.UUID       `json:"id"`
+	TaskID           uuid.UUID       `json:"task_id"`
+	FromActorID      string          `json:"from_actor_id"`
+	FromExecutorKind string          `json:"from_executor_kind"`
+	FromAgentKind    string          `json:"from_agent_kind"`
+	FromSessionID    string          `json:"from_session_id"`
+	ToActorID        string          `json:"to_actor_id"`
+	Capability       string          `json:"capability"`
+	WorktreeKey      string          `json:"worktree_key"`
+	TransferLease    bool            `json:"transfer_lease"`
+	Status           string          `json:"status"`
+	Summary          string          `json:"summary"`
+	ContextRefs      json.RawMessage `json:"context_refs"`
+	ResolutionNote   string          `json:"resolution_note"`
+	AcceptedBy       *string         `json:"accepted_by"`
+	AcceptedAt       *time.Time      `json:"accepted_at"`
+	ResolvedBy       *string         `json:"resolved_by"`
+	ResolvedAt       *time.Time      `json:"resolved_at"`
+	MessageID        *uuid.UUID      `json:"message_id"`
+	IdempotencyKey   string          `json:"idempotency_key"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
 type TaskMaterialPin struct {
 	TaskID     uuid.UUID `json:"task_id"`
 	MaterialID string    `json:"material_id"`
 	VersionID  string    `json:"version_id"`
+}
+
+type TaskMessage struct {
+	ID                   uuid.UUID  `json:"id"`
+	TaskID               uuid.UUID  `json:"task_id"`
+	ParentID             *uuid.UUID `json:"parent_id"`
+	IdempotencyKey       string     `json:"idempotency_key"`
+	AuthorActorID        string     `json:"author_actor_id"`
+	AuthorKind           string     `json:"author_kind"`
+	AuthorAgent          string     `json:"author_agent"`
+	AuthorSession        string     `json:"author_session"`
+	RecipientActorID     *string    `json:"recipient_actor_id"`
+	RecipientSessionID   string     `json:"recipient_session_id"`
+	RecipientWorktreeKey string     `json:"recipient_worktree_key"`
+	Audience             string     `json:"audience"`
+	Kind                 string     `json:"kind"`
+	RequirementRef       string     `json:"requirement_ref"`
+	VersionRef           string     `json:"version_ref"`
+	Capability           string     `json:"capability"`
+	ActionPageID         *uuid.UUID `json:"action_page_id"`
+	HopCount             int32      `json:"hop_count"`
+	DelegationRootID     *uuid.UUID `json:"delegation_root_id"`
+	DecisionID           string     `json:"decision_id"`
+	BodyMarkdown         string     `json:"body_markdown"`
+	ContentSha256        string     `json:"content_sha256"`
+	CreatedAt            time.Time  `json:"created_at"`
+}
+
+type TaskRepository struct {
+	TaskID    uuid.UUID `json:"task_id"`
+	RepoID    string    `json:"repo_id"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type TaskWorkflow struct {
+	TaskID uuid.UUID       `json:"task_id"`
+	Record json.RawMessage `json:"record"`
+}
+
+type UriOwnership struct {
+	VikingUri           string    `json:"viking_uri"`
+	SourceID            string    `json:"source_id"`
+	ExternalKey         string    `json:"external_key"`
+	MaterialID          string    `json:"material_id"`
+	DesiredGeneration   int64     `json:"desired_generation"`
+	ConfirmedGeneration int64     `json:"confirmed_generation"`
+	ConfirmedVersionID  string    `json:"confirmed_version_id"`
+	ConfirmedSha256     string    `json:"confirmed_sha256"`
+	PublicationStatus   string    `json:"publication_status"`
+	LastError           string    `json:"last_error"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+type UriOwnershipConflict struct {
+	ID                  int64     `json:"id"`
+	VikingUri           string    `json:"viking_uri"`
+	OwnerSourceID       string    `json:"owner_source_id"`
+	OwnerExternalKey    string    `json:"owner_external_key"`
+	ClaimantSourceID    string    `json:"claimant_source_id"`
+	ClaimantExternalKey string    `json:"claimant_external_key"`
+	Reason              string    `json:"reason"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
+type WebSession struct {
+	ID               string    `json:"id"`
+	SessionTokenHash string    `json:"session_token_hash"`
+	CsrfToken        string    `json:"csrf_token"`
+	ActorID          string    `json:"actor_id"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	CreatedAt        time.Time `json:"created_at"`
+	LastSeenAt       time.Time `json:"last_seen_at"`
 }

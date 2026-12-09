@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store/dbgen"
 )
 
 const taskMessageSelectColumns = `
@@ -44,36 +45,108 @@ func scanTaskMessage(row actionPageScanner) (TaskMessage, error) {
 	return m, nil
 }
 
-func insertTaskMessageTx(ctx context.Context, tx pgx.Tx, msg TaskMessage) error {
-	var parentID any
-	if msg.ParentID != "" {
-		parentID = msg.ParentID
+func taskMessageFromDB(row dbgen.TaskMessage) TaskMessage {
+	m := TaskMessage{
+		ID:                   row.ID.String(),
+		TaskID:               row.TaskID.String(),
+		IdempotencyKey:       row.IdempotencyKey,
+		AuthorActorID:        row.AuthorActorID,
+		AuthorKind:           row.AuthorKind,
+		AuthorAgent:          row.AuthorAgent,
+		AuthorSession:        row.AuthorSession,
+		RecipientSessionID:   row.RecipientSessionID,
+		RecipientWorktreeKey: row.RecipientWorktreeKey,
+		Audience:             row.Audience,
+		Kind:                 row.Kind,
+		RequirementRef:       row.RequirementRef,
+		VersionRef:           row.VersionRef,
+		Capability:           row.Capability,
+		HopCount:             int(row.HopCount),
+		DecisionID:           row.DecisionID,
+		BodyMarkdown:         row.BodyMarkdown,
+		ContentSHA256:        row.ContentSha256,
+		CreatedAt:            row.CreatedAt,
 	}
-	var actionPageID any
-	if msg.ActionPageID != "" {
-		actionPageID = msg.ActionPageID
+	if row.ParentID != nil {
+		m.ParentID = row.ParentID.String()
 	}
-	var delegationRootID any
-	if msg.DelegationRootID != "" {
-		delegationRootID = msg.DelegationRootID
+	if row.RecipientActorID != nil {
+		m.RecipientActorID = *row.RecipientActorID
 	}
-	_, err := tx.Exec(ctx, `
-		INSERT INTO task_messages (
-			id, task_id, parent_id, idempotency_key,
-			author_actor_id, author_kind, author_agent, author_session,
-			recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind,
-			requirement_ref, version_ref, capability, action_page_id,
-			hop_count, delegation_root_id,
-			decision_id, body_markdown, content_sha256, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''),$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
-		msg.ID, msg.TaskID, parentID, msg.IdempotencyKey,
-		msg.AuthorActorID, msg.AuthorKind, msg.AuthorAgent, msg.AuthorSession,
-		msg.RecipientActorID, msg.RecipientSessionID, msg.RecipientWorktreeKey, msg.Audience, msg.Kind,
-		msg.RequirementRef, msg.VersionRef, msg.Capability, actionPageID,
-		msg.HopCount, delegationRootID,
-		msg.DecisionID, msg.BodyMarkdown, msg.ContentSHA256, msg.CreatedAt,
-	)
-	return err
+	if row.ActionPageID != nil {
+		m.ActionPageID = row.ActionPageID.String()
+	}
+	if row.DelegationRootID != nil {
+		m.DelegationRootID = row.DelegationRootID.String()
+	}
+	if m.Audience == "" {
+		m.Audience = AudienceTeam
+	}
+	return m
+}
+
+func parseOptionalUUID(raw string) (*uuid.UUID, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parsed, err := uuid.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
+}
+
+func insertTaskMessageTx(ctx context.Context, qtx *dbgen.Queries, msg TaskMessage) error {
+	msgUUID, err := uuid.Parse(msg.ID)
+	if err != nil {
+		return ErrTaskMessageInput
+	}
+	taskUUID, err := uuid.Parse(msg.TaskID)
+	if err != nil {
+		return ErrNotFound
+	}
+	parentUUID, err := parseOptionalUUID(msg.ParentID)
+	if err != nil {
+		return ErrNotFound
+	}
+	actionPageUUID, err := parseOptionalUUID(msg.ActionPageID)
+	if err != nil {
+		return ErrNotFound
+	}
+	delegationRootUUID, err := parseOptionalUUID(msg.DelegationRootID)
+	if err != nil {
+		return ErrNotFound
+	}
+	var recipientPtr *string
+	if msg.RecipientActorID != "" {
+		r := msg.RecipientActorID
+		recipientPtr = &r
+	}
+	return qtx.InsertTaskMessage(ctx, dbgen.InsertTaskMessageParams{
+		ID:                   msgUUID,
+		TaskID:               taskUUID,
+		ParentID:             parentUUID,
+		IdempotencyKey:       msg.IdempotencyKey,
+		AuthorActorID:        msg.AuthorActorID,
+		AuthorKind:           msg.AuthorKind,
+		AuthorAgent:          msg.AuthorAgent,
+		AuthorSession:        msg.AuthorSession,
+		RecipientActorID:     recipientPtr,
+		RecipientSessionID:   msg.RecipientSessionID,
+		RecipientWorktreeKey: msg.RecipientWorktreeKey,
+		Audience:             msg.Audience,
+		Kind:                 msg.Kind,
+		RequirementRef:       msg.RequirementRef,
+		VersionRef:           msg.VersionRef,
+		Capability:           msg.Capability,
+		ActionPageID:         actionPageUUID,
+		HopCount:             int32(msg.HopCount),
+		DelegationRootID:     delegationRootUUID,
+		DecisionID:           msg.DecisionID,
+		BodyMarkdown:         msg.BodyMarkdown,
+		ContentSha256:        msg.ContentSHA256,
+		CreatedAt:            msg.CreatedAt,
+	})
 }
 
 func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error) {
@@ -96,17 +169,21 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 		return TaskMessage{}, false, err
 	}
 	defer tx.Rollback(ctx)
+	qtx := s.q.WithTx(tx)
 
 	if msg.IdempotencyKey != "" {
-		row := tx.QueryRow(ctx, taskMessageSelectColumns+` WHERE author_actor_id = $1 AND idempotency_key = $2`, msg.AuthorActorID, msg.IdempotencyKey)
-		existing, lookupErr := scanTaskMessage(row)
+		existingRow, lookupErr := qtx.GetTaskMessageByIdempotency(ctx, dbgen.GetTaskMessageByIdempotencyParams{
+			AuthorActorID:  msg.AuthorActorID,
+			IdempotencyKey: msg.IdempotencyKey,
+		})
 		if lookupErr == nil {
+			existing := taskMessageFromDB(existingRow)
 			if existing.ContentSHA256 != msg.ContentSHA256 {
 				return TaskMessage{}, false, ErrConflict
 			}
 			return existing, false, nil
 		}
-		if !errors.Is(lookupErr, ErrNotFound) {
+		if !errors.Is(lookupErr, pgx.ErrNoRows) {
 			return TaskMessage{}, false, lookupErr
 		}
 	}
@@ -126,49 +203,33 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 				return TaskMessage{}, false, err
 			}
 		}
-		var parentTaskID string
-		if err := tx.QueryRow(ctx, `SELECT task_id::text FROM task_messages WHERE id = $1`, msg.ParentID).Scan(&parentTaskID); err != nil {
+		parentUUID, err := uuid.Parse(msg.ParentID)
+		if err != nil {
+			return TaskMessage{}, false, ErrNotFound
+		}
+		parentInfo, err := qtx.GetTaskMessageParentInfo(ctx, parentUUID)
+		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return TaskMessage{}, false, ErrNotFound
 			}
 			return TaskMessage{}, false, err
 		}
-		if parentTaskID != msg.TaskID {
+		if parentInfo.TaskID.String() != msg.TaskID {
 			return TaskMessage{}, false, ErrNotFound
 		}
 		if msg.AuthorKind == TaskMessageAuthorAgent && isPeerTurnKind(msg.Kind) {
-			turnRows, tErr := tx.Query(ctx, `
-				WITH RECURSIVE anc AS (
-					SELECT id, parent_id, author_kind, kind, 1 AS depth
-					FROM task_messages
-					WHERE id = $1
-					UNION ALL
-					SELECT m.id, m.parent_id, m.author_kind, m.kind, anc.depth + 1
-					FROM task_messages m
-					JOIN anc ON m.id = anc.parent_id
-					WHERE anc.depth < 64
-				)
-				SELECT author_kind, kind FROM anc ORDER BY depth ASC`, msg.ParentID)
+			turnRows, tErr := qtx.ListTaskMessageTurnAncestors(ctx, parentUUID)
 			if tErr != nil {
 				return TaskMessage{}, false, tErr
 			}
 			consecutiveAgentTurns := 0
-			for turnRows.Next() {
-				var aAuthorKind, aKind string
-				if scanErr := turnRows.Scan(&aAuthorKind, &aKind); scanErr != nil {
-					turnRows.Close()
-					return TaskMessage{}, false, scanErr
-				}
-				if aAuthorKind == TaskMessageAuthorHuman || aAuthorKind == TaskMessageAuthorSystem {
+			for _, anc := range turnRows {
+				if anc.AuthorKind == TaskMessageAuthorHuman || anc.AuthorKind == TaskMessageAuthorSystem {
 					break
 				}
-				if aAuthorKind == TaskMessageAuthorAgent && isPeerTurnKind(aKind) {
+				if anc.AuthorKind == TaskMessageAuthorAgent && isPeerTurnKind(anc.Kind) {
 					consecutiveAgentTurns++
 				}
-			}
-			turnRows.Close()
-			if err := turnRows.Err(); err != nil {
-				return TaskMessage{}, false, err
 			}
 			if consecutiveAgentTurns >= MaxPeerConsultTurns {
 				return TaskMessage{}, false, ErrPeerConsultTurnLimit
@@ -177,21 +238,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 		if msg.Kind == TaskMessageKindConsult {
 			// Обходим всю цепочку предков по parent_id (даже через промежуточные reply/question/status_note),
 			// чтобы исключить обход max_hops=2 и циклов через не-consult промежуточное сообщение.
-			rows, qErr := tx.Query(ctx, `
-				WITH RECURSIVE anc AS (
-					SELECT id, parent_id, kind, hop_count, COALESCE(delegation_root_id::text, '') AS root_id,
-					       author_actor_id, COALESCE(recipient_actor_id, '') AS recipient_actor_id, author_session, recipient_session_id, 1 AS depth
-					FROM task_messages
-					WHERE id = $1
-					UNION ALL
-					SELECT m.id, m.parent_id, m.kind, m.hop_count, COALESCE(m.delegation_root_id::text, '') AS root_id,
-					       m.author_actor_id, COALESCE(m.recipient_actor_id, '') AS recipient_actor_id, m.author_session, m.recipient_session_id, anc.depth + 1
-					FROM task_messages m
-					JOIN anc ON m.id = anc.parent_id
-					WHERE anc.depth < 64
-				)
-				SELECT id::text, kind, hop_count, root_id, author_actor_id, recipient_actor_id, author_session, recipient_session_id
-				FROM anc`, msg.ParentID)
+			ancRows, qErr := qtx.ListTaskMessageConsultAncestors(ctx, parentUUID)
 			if qErr != nil {
 				return TaskMessage{}, false, qErr
 			}
@@ -199,35 +246,25 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 			topConsultID := ""
 			topConsultRoot := ""
 			cycleDetected := false
-			for rows.Next() {
-				var aID, aKind, aRoot, aAuthor, aRecipient, aAuthorSess, aRecipSess string
-				var aHop int
-				if scanErr := rows.Scan(&aID, &aKind, &aHop, &aRoot, &aAuthor, &aRecipient, &aAuthorSess, &aRecipSess); scanErr != nil {
-					rows.Close()
-					return TaskMessage{}, false, scanErr
-				}
-				if aKind == TaskMessageKindConsult {
+			for _, anc := range ancRows {
+				if anc.Kind == TaskMessageKindConsult {
 					consultAncestors++
-					topConsultID = aID
-					if aRoot != "" {
-						topConsultRoot = aRoot
+					topConsultID = anc.ID.String()
+					if anc.DelegationRootID != nil {
+						topConsultRoot = anc.DelegationRootID.String()
 					}
 					if msg.RecipientSessionID != "" {
-						if aAuthorSess == msg.RecipientSessionID || aRecipSess == msg.RecipientSessionID {
+						if anc.AuthorSession == msg.RecipientSessionID || anc.RecipientSessionID == msg.RecipientSessionID {
 							cycleDetected = true
 						} else if msg.RecipientActorID != "" && msg.RecipientActorID != msg.AuthorActorID &&
-							((aAuthorSess == "" && aAuthor == msg.RecipientActorID) ||
-								(aRecipSess == "" && aRecipient == msg.RecipientActorID)) {
+							((anc.AuthorSession == "" && anc.AuthorActorID == msg.RecipientActorID) ||
+								(anc.RecipientSessionID == "" && anc.RecipientActorID == msg.RecipientActorID)) {
 							cycleDetected = true
 						}
-					} else if aAuthor == msg.RecipientActorID || aRecipient == msg.RecipientActorID {
+					} else if anc.AuthorActorID == msg.RecipientActorID || anc.RecipientActorID == msg.RecipientActorID {
 						cycleDetected = true
 					}
 				}
-			}
-			rows.Close()
-			if err := rows.Err(); err != nil {
-				return TaskMessage{}, false, err
 			}
 			if consultAncestors > 0 {
 				msg.HopCount = consultAncestors + 1
@@ -242,33 +279,27 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 				if cycleDetected {
 					return TaskMessage{}, false, ErrConsultCycle
 				}
+				rootUUID, err := uuid.Parse(rootID)
+				if err != nil {
+					return TaskMessage{}, false, err
+				}
 				var chainCycle bool
 				if msg.RecipientSessionID != "" {
-					if err := tx.QueryRow(ctx, `
-						SELECT EXISTS (
-							SELECT 1 FROM task_messages
-							WHERE kind = 'consult'
-							  AND (id = $1 OR delegation_root_id = $1)
-							  AND (
-								author_session = $2 OR recipient_session_id = $2
-								OR ($3 <> '' AND $3 <> $4 AND (
-									(author_session = '' AND author_actor_id = $3)
-									OR (recipient_session_id = '' AND recipient_actor_id = $3)
-								))
-							  )
-						)`, rootID, msg.RecipientSessionID, msg.RecipientActorID, msg.AuthorActorID,
-					).Scan(&chainCycle); err != nil {
+					chainCycle, err = qtx.HasConsultChainCycleBySession(ctx, dbgen.HasConsultChainCycleBySessionParams{
+						ID:            rootUUID,
+						AuthorSession: msg.RecipientSessionID,
+						Column3:       msg.RecipientActorID,
+						Column4:       msg.AuthorActorID,
+					})
+					if err != nil {
 						return TaskMessage{}, false, err
 					}
 				} else {
-					if err := tx.QueryRow(ctx, `
-						SELECT EXISTS (
-							SELECT 1 FROM task_messages
-							WHERE kind = 'consult'
-							  AND (id = $1 OR delegation_root_id = $1)
-							  AND (author_actor_id = $2 OR recipient_actor_id = $2)
-						)`, rootID, msg.RecipientActorID,
-					).Scan(&chainCycle); err != nil {
+					chainCycle, err = qtx.HasConsultChainCycleByActor(ctx, dbgen.HasConsultChainCycleByActorParams{
+						ID:            rootUUID,
+						AuthorActorID: msg.RecipientActorID,
+					})
+					if err != nil {
 						return TaskMessage{}, false, err
 					}
 				}
@@ -287,57 +318,57 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 		}
 		// Повторяем проверку IdempotencyKey уже под lock, чтобы исключить TOCTOU на границе 19/20.
 		if msg.IdempotencyKey != "" {
-			row := tx.QueryRow(ctx, taskMessageSelectColumns+` WHERE author_actor_id = $1 AND idempotency_key = $2`, msg.AuthorActorID, msg.IdempotencyKey)
-			existing, lookupErr := scanTaskMessage(row)
+			existingRow, lookupErr := qtx.GetTaskMessageByIdempotency(ctx, dbgen.GetTaskMessageByIdempotencyParams{
+				AuthorActorID:  msg.AuthorActorID,
+				IdempotencyKey: msg.IdempotencyKey,
+			})
 			if lookupErr == nil {
+				existing := taskMessageFromDB(existingRow)
 				if existing.ContentSHA256 != msg.ContentSHA256 {
 					return TaskMessage{}, false, ErrConflict
 				}
 				return existing, false, nil
 			}
-			if !errors.Is(lookupErr, ErrNotFound) {
+			if !errors.Is(lookupErr, pgx.ErrNoRows) {
 				return TaskMessage{}, false, lookupErr
 			}
 		}
+		var recipientPtr *string
+		if msg.RecipientActorID != "" {
+			r := msg.RecipientActorID
+			recipientPtr = &r
+		}
 		if msg.Kind == TaskMessageKindConsult {
-			var consultCount int
 			cutoff := time.Now().UTC().Add(-1 * time.Hour)
-			if err := tx.QueryRow(ctx, `
-				SELECT COUNT(*) FROM task_messages
-				WHERE author_kind = 'agent'
-				  AND kind = 'consult'
-				  AND author_actor_id = $1
-				  AND recipient_actor_id IS NOT DISTINCT FROM NULLIF($2, '')
-				  AND created_at >= $3`,
-				msg.AuthorActorID, msg.RecipientActorID, cutoff,
-			).Scan(&consultCount); err != nil {
+			consultCount, err := qtx.CountRecentAgentConsultMessages(ctx, dbgen.CountRecentAgentConsultMessagesParams{
+				AuthorActorID:    msg.AuthorActorID,
+				RecipientActorID: recipientPtr,
+				CreatedAt:        cutoff,
+			})
+			if err != nil {
 				return TaskMessage{}, false, err
 			}
-			if consultCount >= DefaultAgentConsultHourlyQuota {
+			if int(consultCount) >= DefaultAgentConsultHourlyQuota {
 				return TaskMessage{}, false, ErrConsultQuotaExceeded
 			}
 		}
 		if msg.Kind != TaskMessageKindStatusNote {
-			var recentCount int
 			cutoff := time.Now().UTC().Add(-1 * time.Hour)
-			if err := tx.QueryRow(ctx, `
-				SELECT COUNT(*) FROM task_messages
-				WHERE author_kind = 'agent'
-				  AND kind <> 'status_note'
-				  AND author_actor_id = $1
-				  AND recipient_actor_id IS NOT DISTINCT FROM NULLIF($2, '')
-				  AND created_at >= $3`,
-				msg.AuthorActorID, msg.RecipientActorID, cutoff,
-			).Scan(&recentCount); err != nil {
+			recentCount, err := qtx.CountRecentAgentMailMessages(ctx, dbgen.CountRecentAgentMailMessagesParams{
+				AuthorActorID:    msg.AuthorActorID,
+				RecipientActorID: recipientPtr,
+				CreatedAt:        cutoff,
+			})
+			if err != nil {
 				return TaskMessage{}, false, err
 			}
-			if recentCount >= DefaultAgentMailHourlyQuota {
+			if int(recentCount) >= DefaultAgentMailHourlyQuota {
 				return TaskMessage{}, false, ErrRateLimited
 			}
 		}
 	}
 
-	if err := insertTaskMessageTx(ctx, tx, msg); err != nil {
+	if err := insertTaskMessageTx(ctx, qtx, msg); err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
 			if pgErr.Code == "23505" {
@@ -392,8 +423,17 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 }
 
 func (s *PGStore) getTaskMessageByIdempotency(ctx context.Context, authorID, key string) (TaskMessage, error) {
-	row := s.pool.QueryRow(ctx, taskMessageSelectColumns+` WHERE author_actor_id = $1 AND idempotency_key = $2`, authorID, key)
-	return scanTaskMessage(row)
+	row, err := s.q.GetTaskMessageByIdempotency(ctx, dbgen.GetTaskMessageByIdempotencyParams{
+		AuthorActorID:  authorID,
+		IdempotencyKey: key,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return TaskMessage{}, ErrNotFound
+		}
+		return TaskMessage{}, err
+	}
+	return taskMessageFromDB(row), nil
 }
 
 func (s *PGStore) SetTaskMessageActionPage(ctx context.Context, messageID, actionPageID string) error {
@@ -405,7 +445,10 @@ func (s *PGStore) SetTaskMessageActionPage(ctx context.Context, messageID, actio
 	if err != nil {
 		return ErrTaskMessageInput
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE task_messages SET action_page_id = $2 WHERE id = $1`, parsedMsg.String(), parsedPage.String())
+	affected, err := s.q.SetTaskMessageActionPage(ctx, dbgen.SetTaskMessageActionPageParams{
+		ID:           parsedMsg,
+		ActionPageID: &parsedPage,
+	})
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
@@ -413,7 +456,7 @@ func (s *PGStore) SetTaskMessageActionPage(ctx context.Context, messageID, actio
 		}
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if affected == 0 {
 		return ErrNotFound
 	}
 	return nil
@@ -424,10 +467,19 @@ func (s *PGStore) GetTaskMessage(ctx context.Context, id string) (TaskMessage, e
 	if err != nil {
 		return TaskMessage{}, ErrNotFound
 	}
-	row := s.pool.QueryRow(ctx, taskMessageSelectColumns+` WHERE id = $1`, parsed.String())
-	return scanTaskMessage(row)
+	row, err := s.q.GetTaskMessageByID(ctx, parsed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return TaskMessage{}, ErrNotFound
+		}
+		return TaskMessage{}, err
+	}
+	return taskMessageFromDB(row), nil
 }
 
+// ListTaskMessages осознанно остается на параметризованном pgx:
+// запрос динамически собирает опциональные фильтры, STRPOS-поиск по task_messages/tasks
+// и условный ACL-подзапрос по tasks/task_workflows/action_pages/jsonb_each.
 func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error) {
 	limit := filter.Limit
 	if limit <= 0 {
@@ -538,16 +590,11 @@ func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, re
 	if !IsValidCapabilityName(capability) || reviewerActorID == "" {
 		return CapabilityMaintainer{}, ErrTaskMessageInput
 	}
-	now := time.Now().UTC()
-	var rec CapabilityMaintainer
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO capability_maintainers (repo_name, capability, reviewer_actor_id, updated_at)
-		VALUES ('', $1, $2, $3)
-		ON CONFLICT (repo_name, capability) DO UPDATE
-		SET reviewer_actor_id = EXCLUDED.reviewer_actor_id, updated_at = EXCLUDED.updated_at
-		RETURNING capability, reviewer_actor_id, updated_at`,
-		capability, reviewerActorID, now,
-	).Scan(&rec.Capability, &rec.ReviewerActorID, &rec.UpdatedAt)
+	row, err := s.q.UpsertCapabilityMaintainer(ctx, dbgen.UpsertCapabilityMaintainerParams{
+		Capability:      capability,
+		ReviewerActorID: reviewerActorID,
+		UpdatedAt:       time.Now().UTC(),
+	})
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
@@ -555,7 +602,11 @@ func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, re
 		}
 		return CapabilityMaintainer{}, err
 	}
-	return rec, nil
+	return CapabilityMaintainer{
+		Capability:      row.Capability,
+		ReviewerActorID: row.ReviewerActorID,
+		UpdatedAt:       row.UpdatedAt,
+	}, nil
 }
 
 func (s *PGStore) DeleteCapabilityMaintainer(ctx context.Context, capability string) (bool, error) {
@@ -563,11 +614,11 @@ func (s *PGStore) DeleteCapabilityMaintainer(ctx context.Context, capability str
 	if !IsValidCapabilityName(capability) {
 		return false, ErrTaskMessageInput
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM capability_maintainers WHERE repo_name = '' AND capability = $1`, capability)
+	affected, err := s.q.DeleteCapabilityMaintainer(ctx, capability)
 	if err != nil {
 		return false, err
 	}
-	return tag.RowsAffected() > 0, nil
+	return affected > 0, nil
 }
 
 func (s *PGStore) GetCapabilityMaintainer(ctx context.Context, capability string) (CapabilityMaintainer, error) {
@@ -575,38 +626,32 @@ func (s *PGStore) GetCapabilityMaintainer(ctx context.Context, capability string
 	if capability == "" {
 		return CapabilityMaintainer{}, ErrNotFound
 	}
-	var rec CapabilityMaintainer
-	err := s.pool.QueryRow(ctx, `
-		SELECT capability, reviewer_actor_id, updated_at
-		FROM capability_maintainers
-		WHERE repo_name = '' AND capability = $1`, capability,
-	).Scan(&rec.Capability, &rec.ReviewerActorID, &rec.UpdatedAt)
+	row, err := s.q.GetCapabilityMaintainer(ctx, capability)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return CapabilityMaintainer{}, ErrNotFound
 		}
 		return CapabilityMaintainer{}, err
 	}
-	return rec, nil
+	return CapabilityMaintainer{
+		Capability:      row.Capability,
+		ReviewerActorID: row.ReviewerActorID,
+		UpdatedAt:       row.UpdatedAt,
+	}, nil
 }
 
 func (s *PGStore) ListCapabilityMaintainers(ctx context.Context) ([]CapabilityMaintainer, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT capability, reviewer_actor_id, updated_at
-		FROM capability_maintainers
-		WHERE repo_name = ''
-		ORDER BY capability ASC`)
+	rows, err := s.q.ListCapabilityMaintainers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []CapabilityMaintainer{}
-	for rows.Next() {
-		var rec CapabilityMaintainer
-		if err := rows.Scan(&rec.Capability, &rec.ReviewerActorID, &rec.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, rec)
+	out := make([]CapabilityMaintainer, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, CapabilityMaintainer{
+			Capability:      row.Capability,
+			ReviewerActorID: row.ReviewerActorID,
+			UpdatedAt:       row.UpdatedAt,
+		})
 	}
-	return out, rows.Err()
+	return out, nil
 }

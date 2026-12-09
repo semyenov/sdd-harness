@@ -4,7 +4,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.Version=$(VERSION)
 
 .DEFAULT_GOAL := build
-.PHONY: check test test-postgres build build-linux release install-local reload-cp up-local down-local up-full up-full-fast spec-validate
+.PHONY: check test test-postgres build build-linux release install-local reload-cp up-local down-local up-full up-full-fast spec-validate gen-hubclient
 
 .PHONY: agent-status agent
 agent-status:
@@ -56,6 +56,11 @@ test:
 
 spec-validate:
 	$(GO) run ./cmd/ctx spec validate --dir .
+
+gen-hubclient:
+	mkdir -p api
+	$(GO) run ./cmd/ctx-serve --dump-openapi > api/openapi.json
+	$(GO) generate ./internal/hubclient
 
 build:
 	mkdir -p bin
