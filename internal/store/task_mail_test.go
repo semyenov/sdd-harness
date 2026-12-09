@@ -215,7 +215,7 @@ func TestTaskMailStoreQuotaUnaddressedWindowOrderingAndUnicodeRefs(t *testing.T)
 	}
 
 	// F5: Неадресные агентские сообщения (RecipientActorID == "") также подчиняются квоте DefaultAgentMailHourlyQuota.
-	for i := 0; i < store.DefaultAgentMailHourlyQuota; i++ {
+	for i := range store.DefaultAgentMailHourlyQuota {
 		if _, _, err := st.PostTaskMessage(ctx, store.TaskMessage{
 			TaskID:        task.ID,
 			AuthorActorID: "dev-1",

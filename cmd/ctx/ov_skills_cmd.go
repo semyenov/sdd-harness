@@ -39,10 +39,10 @@ func (c *AgentOVSkillsCmd) Run(cli *CLI) error {
 
 // OVSkillsCmd предоставляет оператору полный CRUD скиллов OpenViking.
 type OVSkillsCmd struct {
-	List   AgentOVSkillsCmd  `cmd:"" default:"withargs" help:"Показать или найти скиллы OpenViking"`
-	Get    OVSkillGetCmd     `cmd:"" help:"Показать содержимое скилла по имени"`
-	Update OVSkillUpdateCmd  `cmd:"" help:"Обновить скилл из Markdown-файла (только admin)"`
-	Delete OVSkillDeleteCmd  `cmd:"" help:"Удалить скилл по имени (только admin)"`
+	List   AgentOVSkillsCmd `cmd:"" default:"withargs" help:"Показать или найти скиллы OpenViking"`
+	Get    OVSkillGetCmd    `cmd:"" help:"Показать содержимое скилла по имени"`
+	Update OVSkillUpdateCmd `cmd:"" help:"Обновить скилл из Markdown-файла (только admin)"`
+	Delete OVSkillDeleteCmd `cmd:"" help:"Удалить скилл по имени (только admin)"`
 }
 
 type OVSkillGetCmd struct {

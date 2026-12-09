@@ -18,8 +18,8 @@ import (
 var templateFS embed.FS
 
 var (
-	telegraphBaseCSS = mustReadTemplateFile("templates/styles.css")
-	uiEnhanceJS      = mustReadTemplateFile("templates/ui_enhance.js")
+	telegraphBaseCSS  = mustReadTemplateFile("templates/styles.css")
+	uiEnhanceJS       = mustReadTemplateFile("templates/ui_enhance.js")
 	baseTemplateFuncs = template.FuncMap{
 		"baseCSSLink": func() template.HTML {
 			return template.HTML(`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`)
@@ -237,25 +237,25 @@ type reviewAnnotationView struct {
 }
 
 type actionPageView struct {
-	Shell               navShellView
-	TOC                 []tocHeadingView
-	ID                  string
-	Title               string
-	Subtitle            string
-	GateLevel           string
-	GateLabel           string
-	IsL3                bool
-	CreatedBy           string
-	CreatedByName       string
-	CreatedByBadge      string
-	RecipientActorID    string
-	RecipientName       string
-	AudienceLabel       string
-	IsRestricted        bool
-	RefLabel            string
-	VersionRef          string
-	LatestVersion       string
-	StaleVersion        bool
+	Shell                         navShellView
+	TOC                           []tocHeadingView
+	ID                            string
+	Title                         string
+	Subtitle                      string
+	GateLevel                     string
+	GateLabel                     string
+	IsL3                          bool
+	CreatedBy                     string
+	CreatedByName                 string
+	CreatedByBadge                string
+	RecipientActorID              string
+	RecipientName                 string
+	AudienceLabel                 string
+	IsRestricted                  bool
+	RefLabel                      string
+	VersionRef                    string
+	LatestVersion                 string
+	StaleVersion                  bool
 	InboxPath                     string
 	ReturnTo                      string
 	ThreadPath                    string
@@ -326,46 +326,46 @@ type reviewSourceView struct {
 }
 
 type reviewPageView struct {
-	Shell              navShellView
-	TaskID             string
-	Snapshot           string
-	Title              string
-	Description        string
-	StatusBadge        string
-	ReturnTo           string
-	InboxPath          string
-	NextQueueURL       string
-	NextQueueTitle     string
-	NextQueueRemaining int
-	Revision           int64
-	ActionLabel        string
-	EffectText         string
-	VersionSHA         string
-	ReviewerID         string
-	ReviewerName       string
-	ReviewerPublicKey  string
-	CanSign            bool
-	CSRFToken          string
+	Shell               navShellView
+	TaskID              string
+	Snapshot            string
+	Title               string
+	Description         string
+	StatusBadge         string
+	ReturnTo            string
+	InboxPath           string
+	NextQueueURL        string
+	NextQueueTitle      string
+	NextQueueRemaining  int
+	Revision            int64
+	ActionLabel         string
+	EffectText          string
+	VersionSHA          string
+	ReviewerID          string
+	ReviewerName        string
+	ReviewerPublicKey   string
+	CanSign             bool
+	CSRFToken           string
 	ClosedReceipt       string
 	ClosedNotice        string
 	RecordedAnnotations []reviewAnnotationView
 	ErrorMessage        string
-	Requirements       []reviewReqDiffView
-	Questions          []reviewQuestionView
-	Sources            []reviewSourceView
-	HasSpec            bool
-	SubmissionID       string
-	SubmissionActor    string
-	SubmissionCoverage string
-	AssignmentID       string
-	AssignmentAssignee string
-	AssignmentReqs     string
-	AssignmentOutcome  string
-	AssignmentCrit     string
-	SubmissionResult   string
-	SubmissionCheck    string
-	ReturnReason       string
-	RawSnapshotText    string
+	Requirements        []reviewReqDiffView
+	Questions           []reviewQuestionView
+	Sources             []reviewSourceView
+	HasSpec             bool
+	SubmissionID        string
+	SubmissionActor     string
+	SubmissionCoverage  string
+	AssignmentID        string
+	AssignmentAssignee  string
+	AssignmentReqs      string
+	AssignmentOutcome   string
+	AssignmentCrit      string
+	SubmissionResult    string
+	SubmissionCheck     string
+	ReturnReason        string
+	RawSnapshotText     string
 }
 
 type inboxItemView struct {
@@ -521,26 +521,26 @@ type threadMessageView struct {
 }
 
 type threadHandoffView struct {
-	ID              string
-	Status          string
-	StatusLabel     string
-	FromActorID     string
-	FromName        string
-	FromBadge       string
-	ToActorID       string
-	ToName          string
-	Capability      string
-	WorktreeKey     string
-	TransferLease   bool
-	Summary         string
-	ContextRefs     []string
-	ResolutionNote  string
-	AcceptedByName  string
-	ResolvedByName  string
-	CanAccept       bool
-	CanComplete     bool
-	CanDecline      bool
-	CreatedAt       string
+	ID             string
+	Status         string
+	StatusLabel    string
+	FromActorID    string
+	FromName       string
+	FromBadge      string
+	ToActorID      string
+	ToName         string
+	Capability     string
+	WorktreeKey    string
+	TransferLease  bool
+	Summary        string
+	ContextRefs    []string
+	ResolutionNote string
+	AcceptedByName string
+	ResolvedByName string
+	CanAccept      bool
+	CanComplete    bool
+	CanDecline     bool
+	CreatedAt      string
 }
 
 type threadPipelineStepView struct {

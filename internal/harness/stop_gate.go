@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,11 +225,8 @@ func InspectLinkedWorktrees(ctx context.Context, currentRoot string, maxItems in
 		if len(changes) > 0 {
 			foundPinned := false
 			if s.ChangeName != "" {
-				for _, ch := range changes {
-					if ch == s.ChangeName {
-						foundPinned = true
-						break
-					}
+				if slices.Contains(changes, s.ChangeName) {
+					foundPinned = true
 				}
 			}
 			if !foundPinned {
@@ -239,7 +237,7 @@ func InspectLinkedWorktrees(ctx context.Context, currentRoot string, maxItems in
 		summaries = append(summaries, s)
 	}
 
-	for _, rawLine := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
+	for rawLine := range strings.SplitSeq(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			flush()
@@ -280,7 +278,7 @@ func countChangeTasks(worktreeRoot, changeName string) (done, total int) {
 	if err != nil {
 		return 0, 0
 	}
-	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "- [x] "), strings.HasPrefix(trimmed, "- [X] "):

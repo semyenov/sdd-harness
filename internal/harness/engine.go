@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -230,10 +231,8 @@ func appendPeerNoticeLocked(m map[string][]string, sid, notice string) {
 	if m == nil || sid == "" || notice == "" {
 		return
 	}
-	for _, existing := range m[sid] {
-		if existing == notice {
-			return
-		}
+	if slices.Contains(m[sid], notice) {
+		return
 	}
 	list := append(m[sid], notice)
 	if len(list) > 10 {
@@ -442,10 +441,8 @@ func (e *Engine) BroadcastNoticeExcludingActors(_ int64, notice string, excludeA
 }
 
 func appendPendingNotice(s *SessionBinding, notice string) {
-	for _, existing := range s.PendingNotices {
-		if existing == notice {
-			return
-		}
+	if slices.Contains(s.PendingNotices, notice) {
+		return
 	}
 	s.PendingNotices = append(s.PendingNotices, notice)
 	if len(s.PendingNotices) > 10 {

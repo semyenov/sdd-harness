@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -253,9 +254,7 @@ func (s *Store) loadAllLatest(sourceFilter string) ([]Item, error) {
 			if err != nil {
 				return nil, err
 			}
-			for k, v := range m {
-				latest[k] = v
-			}
+			maps.Copy(latest, m)
 		}
 	}
 	out := make([]Item, 0, len(latest))

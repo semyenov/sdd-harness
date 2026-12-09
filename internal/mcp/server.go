@@ -11,8 +11,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -312,10 +312,10 @@ func detectActiveSpecSlug(rel string, baselineSlugs map[string]bool) string {
 }
 
 func extractFirstHeading(md, fallback string) string {
-	for _, line := range strings.Split(md, "\n") {
+	for line := range strings.SplitSeq(md, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "# ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "# "))
+		if after, ok := strings.CutPrefix(line, "# "); ok {
+			return strings.TrimSpace(after)
 		}
 	}
 	return fallback

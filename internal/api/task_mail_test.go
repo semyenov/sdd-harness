@@ -165,12 +165,12 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 		return resp.StatusCode, out
 	}
 	replyPayload := map[string]any{
-		"parent_id":          postResp.Message.ID,
-		"idempotency_key":    "reply-r3-1",
-		"kind":               "reply",
-		"requirement_ref":    "R3",
-		"version_ref":        "v1",
-		"body_markdown":      "Да, проверять обязательно.\n\nAcked-by: admin-1",
+		"parent_id":       postResp.Message.ID,
+		"idempotency_key": "reply-r3-1",
+		"kind":            "reply",
+		"requirement_ref": "R3",
+		"version_ref":     "v1",
+		"body_markdown":   "Да, проверять обязательно.\n\nAcked-by: admin-1",
 	}
 	c1, r1 := sendCookieJSON(http.MethodPost, "/api/v1/tasks/"+task.ID+"/messages", adminCookie, adminCSRF, replyPayload)
 	c2, r2 := sendCookieJSON(http.MethodPost, "/api/v1/tasks/"+task.ID+"/messages", adminCookie, adminCSRF, replyPayload)
@@ -194,16 +194,16 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 
 	// 5. Создаем restricted страницу действия `/p/{id}` для admin-1 и проверяем ACL для чужого dev-2.
 	pCode, pRaw := doAuthJSON(http.MethodPost, "/api/v1/pages", "dev1-tok", map[string]any{
-		"task_id":           task.ID,
+		"task_id":            task.ID,
 		"recipient_actor_id": "admin-1",
-		"audience":          "restricted",
-		"requirement_ref":   "R3",
-		"version_ref":       "v1",
-		"parent_message_id": postResp.Message.ID,
-		"title":             "Уточнить R3 на v1",
-		"body_markdown":     "Выберите вариант",
-		"mode":              "single",
-		"options":           []map[string]any{{"id": "opt1", "label": "Вариант 1"}},
+		"audience":           "restricted",
+		"requirement_ref":    "R3",
+		"version_ref":        "v1",
+		"parent_message_id":  postResp.Message.ID,
+		"title":              "Уточнить R3 на v1",
+		"body_markdown":      "Выберите вариант",
+		"mode":               "single",
+		"options":            []map[string]any{{"id": "opt1", "label": "Вариант 1"}},
 	})
 	if pCode != http.StatusOK {
 		t.Fatalf("POST /api/v1/pages failed %d: %s", pCode, string(pRaw))
@@ -812,7 +812,7 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 	}
 
 	// 4. G6: limit применяется ПОСЛЕ ACL — 2 старых team + 3 новых restricted -> limit=2 для dev-2 вернет 2 team-сообщения!
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if code, raw := doAuthJSON(http.MethodPost, "/api/v1/tasks/"+task.ID+"/messages", "dev1-tok", map[string]any{
 			"recipient_actor_id": "admin-1",
 			"audience":           "restricted",
@@ -839,7 +839,7 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < store.DefaultAgentMailHourlyQuota; i++ {
+	for i := range store.DefaultAgentMailHourlyQuota {
 		if code, raw := doAuthJSON(http.MethodPost, "/api/v1/tasks/"+taskQuota.ID+"/messages", "dev2-tok", map[string]any{
 			"recipient_actor_id": "admin-1",
 			"kind":               "question",

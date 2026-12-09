@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,13 +58,7 @@ func TestBuildBriefSurfacesPeerTaskIDAndTouchedFilesAndMergeSyncClearsSnapshot(t
 	if found.TaskID != demoTaskID {
 		t.Fatalf("expected TaskID=%q, got %q", demoTaskID, found.TaskID)
 	}
-	hasFeature := false
-	for _, f := range found.TouchedFiles {
-		if f == "feature.go" {
-			hasFeature = true
-			break
-		}
-	}
+	hasFeature := slices.Contains(found.TouchedFiles, "feature.go")
 	if !hasFeature {
 		t.Fatalf("expected feature.go in TouchedFiles, got %+v", found.TouchedFiles)
 	}

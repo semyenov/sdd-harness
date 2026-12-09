@@ -90,22 +90,22 @@ type AtomicIngestInput struct {
 
 // AtomicIngestResult сообщает результат CommitSourceVersion.
 type AtomicIngestResult struct {
-	Material    *MaterialRecord
-	Spec        *SpecRecord
-	Event       *contracts.Event
-	Intent      *PublicationIntent
-	Ownership   *URIOwnership
+	Material     *MaterialRecord
+	Spec         *SpecRecord
+	Event        *contracts.Event
+	Intent       *PublicationIntent
+	Ownership    *URIOwnership
 	Deduplicated bool
 }
 
 // OwnershipTransferInput явно переназначает канонический URI новому владельцу и версии.
 type OwnershipTransferInput struct {
-	VikingURI         string
-	NewSourceID       string
-	NewExternalKey    string
-	NewMaterialID     string
-	TransitionKey     string
-	ActorID           string
+	VikingURI      string
+	NewSourceID    string
+	NewExternalKey string
+	NewMaterialID  string
+	TransitionKey  string
+	ActorID        string
 }
 
 // AuditProducerBinding привязывает UUIDv4 producer_id к единственному актору с ролью, отличной от viewer.

@@ -151,7 +151,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 	}
 
 	// 1c. Проверяем, что 22 агентских status_note не исчерпывают квоту DefaultAgentMailHourlyQuota (20/час).
-	for i := 0; i < 22; i++ {
+	for i := range 22 {
 		if _, _, qErr := repo.PostTaskMessage(ctx, store.TaskMessage{
 			TaskID:        task.ID,
 			AuthorActorID: "dev-1",

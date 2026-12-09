@@ -105,7 +105,7 @@ func validateResourceURI(uri string, allowRoot bool) error {
 				return fmt.Errorf("%w: control character in URI %q", ErrInvalidURI, uri)
 			}
 		}
-		for _, seg := range strings.Split(strings.TrimSuffix(p, "/"), "/") {
+		for seg := range strings.SplitSeq(strings.TrimSuffix(p, "/"), "/") {
 			if seg == "" || seg == ".." || seg == "." {
 				return fmt.Errorf("%w: path traversal in URI %q", ErrInvalidURI, uri)
 			}

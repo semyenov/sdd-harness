@@ -17,10 +17,10 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
 	sddmcp "github.com/sdd-harness/sdd-harness/internal/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 

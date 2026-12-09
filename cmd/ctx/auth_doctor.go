@@ -201,7 +201,7 @@ type authProfileSummary struct {
 	DisplayName string    `json:"display_name,omitempty"`
 	Role        string    `json:"role,omitempty"`
 	Active      bool      `json:"active"`
-	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type authWhoamiOutput struct {

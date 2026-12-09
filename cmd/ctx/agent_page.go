@@ -372,7 +372,7 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 		terminalErr error
 	)
 	checkAnswered := func() {
-		for attempt := 0; attempt < 3; attempt++ {
+		for range 3 {
 			if waitCtx.Err() != nil {
 				return
 			}

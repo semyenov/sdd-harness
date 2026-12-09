@@ -18,8 +18,10 @@ import (
 
 type identityFakeOV struct{}
 
-func (identityFakeOV) Health(context.Context) error                                              { return nil }
-func (identityFakeOV) PutResource(context.Context, string, string, string, map[string]any) error { return nil }
+func (identityFakeOV) Health(context.Context) error { return nil }
+func (identityFakeOV) PutResource(context.Context, string, string, string, map[string]any) error {
+	return nil
+}
 
 func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 	ctx := context.Background()

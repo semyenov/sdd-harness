@@ -289,8 +289,8 @@ func componentMatchesPkg(comp C3Component, relPkg string) bool {
 		if p == "" {
 			continue
 		}
-		if strings.HasSuffix(p, "/...") {
-			base := strings.TrimSuffix(p, "/...")
+		if before, ok := strings.CutSuffix(p, "/..."); ok {
+			base := before
 			if relPkg == base || strings.HasPrefix(relPkg, base+"/") {
 				return true
 			}

@@ -2,8 +2,8 @@ package harness_test
 
 import (
 	"context"
-        "fmt"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -2037,7 +2037,7 @@ func TestMergeHeadPolicyAllowsOnlyUnmergedInNonMainNonReview(t *testing.T) {
 func TestGuidanceBlockPreservesCLIFooterUnderHeavyPrefix(t *testing.T) {
 	root := t.TempDir()
 	// Создаем 16 длинных capabilities и 6 длинных кириллических задач, чтобы префикс гарантированно превысил 1800 байт.
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		capDir := filepath.Join(root, "openspec", "specs", fmt.Sprintf("long-capability-domain-module-%02d", i))
 		if err := os.MkdirAll(capDir, 0o755); err != nil {
 			t.Fatal(err)

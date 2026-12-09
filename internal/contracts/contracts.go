@@ -174,11 +174,11 @@ const (
 type EventKind string
 
 const (
-	EventSpecUpdated       EventKind = "spec.updated"
-	EventContextUpdated    EventKind = "context.updated"
-	EventProposalCreated   EventKind = "proposal.created"
-	EventProposalRejected  EventKind = "proposal.rejected"
-	EventAdmissionRecorded EventKind = "admission.recorded"
+	EventSpecUpdated              EventKind = "spec.updated"
+	EventContextUpdated           EventKind = "context.updated"
+	EventProposalCreated          EventKind = "proposal.created"
+	EventProposalRejected         EventKind = "proposal.rejected"
+	EventAdmissionRecorded        EventKind = "admission.recorded"
 	EventTaskCreated              EventKind = "task.created"
 	EventTaskUpdated              EventKind = "task.updated"
 	EventTaskPinsUpdated          EventKind = "task.pins_updated"

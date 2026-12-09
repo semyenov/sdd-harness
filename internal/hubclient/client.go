@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	defaultTimeout      = 15 * time.Second
-	maxAuditRespBytes   = 4 << 20
-	headerExecutorKind  = "X-Executor-Kind"
-	headerAgentKind     = "X-Agent-Kind"
-	headerAgentSession  = "X-Agent-Session"
+	defaultTimeout     = 15 * time.Second
+	maxAuditRespBytes  = 4 << 20
+	headerExecutorKind = "X-Executor-Kind"
+	headerAgentKind    = "X-Agent-Kind"
+	headerAgentSession = "X-Agent-Session"
 )
 
 // HubClient wraps the generated oapi-codegen ClientWithResponses with Bearer
@@ -112,8 +112,10 @@ func (c *HubClient) PostAuditV1BatchRaw(ctx context.Context, body []byte) (int, 
 }
 
 // Ptr returns a pointer to v.
+//
+//go:fix inline
 func Ptr[T any](v T) *T {
-	return &v
+	return new(v)
 }
 
 // DerefString returns the string value pointed to by p, or "" if p is nil.

@@ -101,7 +101,7 @@ func IfNoneMatchMatches(headerVal, etag string) bool {
 		return true
 	}
 	target := strings.TrimPrefix(etag, "W/")
-	for _, part := range strings.Split(headerVal, ",") {
+	for part := range strings.SplitSeq(headerVal, ",") {
 		cand := strings.TrimSpace(part)
 		if cand == "" {
 			continue

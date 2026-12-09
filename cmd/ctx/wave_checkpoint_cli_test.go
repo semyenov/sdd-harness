@@ -100,9 +100,9 @@ func writeCLIOpenSpecChange(t *testing.T, repoDir, slug string, wave int, depend
 	spec = "# Capability Delta: tui-cli\n\n## ADDED Requirements\n\n### Requirement: " + slug + "\nThe system SHALL satisfy " + slug + ".\n\n#### Scenario: Primary\n- **GIVEN** setup\n- **WHEN** executed\n- **THEN** verified\n\nSPEC_TAIL\n"
 
 	for rel, body := range map[string]string{
-		"proposal.md":         proposal,
-		"design.md":           design,
-		"tasks.md":            tasks,
+		"proposal.md":           proposal,
+		"design.md":             design,
+		"tasks.md":              tasks,
 		"specs/tui-cli/spec.md": spec,
 	} {
 		if err := os.WriteFile(filepath.Join(changeDir, rel), []byte(body), 0o644); err != nil {
@@ -225,9 +225,7 @@ func TestAgentCheckpointCreatePlanReviewAndWaitSSE(t *testing.T) {
 	// Горутина ждет появления новой открытой страницы review и отвечает на нее вариантом A.
 	var wg sync.WaitGroup
 	respondErrCh := make(chan error, 1)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		deadline := time.Now().Add(4 * time.Second)
 		for time.Now().Before(deadline) {
 			pages, listErr := repo.ListActionPages(ctx, store.ActionPageFilter{Status: store.ActionPageStatusOpen, Limit: 10})
@@ -260,7 +258,7 @@ func TestAgentCheckpointCreatePlanReviewAndWaitSSE(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 		respondErrCh <- fmt.Errorf("timed out waiting for review checkpoint page to appear")
-	}()
+	})
 
 	stdout.Reset()
 	stderr.Reset()

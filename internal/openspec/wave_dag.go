@@ -244,7 +244,7 @@ func isSafeWaveOwnedPath(raw string) bool {
 			return false
 		}
 	}
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == ".." {
 			return false
 		}

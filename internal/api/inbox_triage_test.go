@@ -797,7 +797,7 @@ func TestInboxTriageEventsWindowTransparencyPaginationAndACL(t *testing.T) {
 	}
 
 	// 2. Append 405 newer events so the first 400-event window does not include the two older events.
-	for i := 0; i < 405; i++ {
+	for i := range 405 {
 		if _, err := repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventTaskUpdated,
 			EntityID: fmt.Sprintf("task-%d", i),

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -119,9 +120,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	items := make([]specOverviewItemView, 0, len(specs))
 	capRowMap := make(map[string]maintainerRowView, len(specs)+len(maintRows))
-	for capName, row := range maintByCap {
-		capRowMap[capName] = row
-	}
+	maps.Copy(capRowMap, maintByCap)
 	for _, s := range specs {
 		if _, ok := capRowMap[s.Slug]; !ok {
 			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}

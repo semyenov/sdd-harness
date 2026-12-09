@@ -55,6 +55,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 	ts := httptest.NewServer(router)
 	defer ts.Close()
 
+	// Cancel SSE client before defer ts.Close() (LIFO) to avoid httptest.Server shutdown deadlock.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

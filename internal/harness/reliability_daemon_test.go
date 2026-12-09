@@ -311,7 +311,7 @@ func TestParallelToolCallsWithoutCallIDResolveAllMarkersAndLiveReconcile(t *test
 	})
 
 	// 3 параллельных мутирующих pre_tool без ToolCallID (как в pi-go).
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		resp := eng.Handle(ctx, hookwire.Request{
 			Agent:    hookwire.AgentPiGo,
 			Event:    hookwire.EventPreTool,
@@ -329,7 +329,7 @@ func TestParallelToolCallsWithoutCallIDResolveAllMarkersAndLiveReconcile(t *test
 	}
 
 	// 3 соответствующих post_tool без ToolCallID должны закрыть все 3 маркера по FIFO.
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		resp := eng.Handle(ctx, hookwire.Request{
 			Agent:    hookwire.AgentPiGo,
 			Event:    hookwire.EventPostTool,

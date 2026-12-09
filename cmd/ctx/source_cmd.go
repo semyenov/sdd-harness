@@ -65,8 +65,8 @@ func parseSinceWindow(raw string, now time.Time) (time.Time, error) {
 	if raw == "" || raw == "0" || raw == "all" {
 		return time.Time{}, nil
 	}
-	if strings.HasSuffix(raw, "d") {
-		n, err := strconv.Atoi(strings.TrimSuffix(raw, "d"))
+	if before, ok := strings.CutSuffix(raw, "d"); ok {
+		n, err := strconv.Atoi(before)
 		if err != nil || n < 0 {
 			return time.Time{}, fmt.Errorf("некорректный период --since %q", raw)
 		}
@@ -83,11 +83,11 @@ func parseSinceWindow(raw string, now time.Time) (time.Time, error) {
 }
 
 type sourceSyncReport struct {
-	Target   string   `json:"target"`
-	StateDir string   `json:"state_dir"`
-	OWASaved int      `json:"owa_saved"`
-	AChatSaved int    `json:"achat_saved"`
-	Warnings []string `json:"warnings,omitempty"`
+	Target     string   `json:"target"`
+	StateDir   string   `json:"state_dir"`
+	OWASaved   int      `json:"owa_saved"`
+	AChatSaved int      `json:"achat_saved"`
+	Warnings   []string `json:"warnings,omitempty"`
 }
 
 func (c *SourceSyncCmd) Run(cli *CLI) error {

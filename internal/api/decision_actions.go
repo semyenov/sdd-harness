@@ -15,8 +15,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -356,11 +356,11 @@ func openProposalDecisionPage(ctx context.Context, deps Dependencies, actor *sto
 		CreatedByAgent:   createdByAgent,
 		CreatedBySession: createdBySession,
 		Audience:         store.AudienceTeam,
-		Title:        title,
-		Subtitle:     subtitle,
-		BodyMarkdown: body,
-		Mode:         store.ActionPageModeSingle,
-		AllowComment: true,
+		Title:            title,
+		Subtitle:         subtitle,
+		BodyMarkdown:     body,
+		Mode:             store.ActionPageModeSingle,
+		AllowComment:     true,
 		Options: []store.ActionPageOption{
 			{ID: "approve", Label: "Утвердить и опубликовать", Description: "Опубликовать решение в базу команды и OpenViking", Style: "primary"},
 			{ID: "reject", Label: "Отклонить", Description: "Отклонить предложение без публикации (причину укажите в комментарии)", Style: "danger"},
@@ -455,11 +455,11 @@ func openSpecDecisionPage(ctx context.Context, deps Dependencies, actor *store.A
 		CreatedByAgent:   createdByAgent,
 		CreatedBySession: createdBySession,
 		Audience:         store.AudienceTeam,
-		Title:          title,
-		Subtitle:       subtitle,
-		BodyMarkdown:   body,
-		Mode:           store.ActionPageModeSingle,
-		AllowComment:   true,
+		Title:            title,
+		Subtitle:         subtitle,
+		BodyMarkdown:     body,
+		Mode:             store.ActionPageModeSingle,
+		AllowComment:     true,
 		Options: []store.ActionPageOption{
 			{ID: "approve", Label: "Утвердить спецификацию", Description: "Закрепить текущую ревизию спецификации как approved", Style: "primary"},
 			{ID: "request_changes", Label: "Вернуть на доработку", Description: "Оставить спецификацию в draft с комментарием", Style: "secondary"},

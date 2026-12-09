@@ -214,7 +214,7 @@ func TestClientCircuitBreakerFastFail(t *testing.T) {
 		BreakerCooldown:  time.Hour,
 	})
 
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if _, err := c.Find(context.Background(), "test", 5); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("attempt %d: expected ErrUnavailable, got %v", i, err)
 		}
@@ -265,7 +265,7 @@ func TestClientCircuitBreakerRecoversAfterCooldown(t *testing.T) {
 		}
 		c.sdk = sdk
 
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			if _, err := c.Find(t.Context(), "test", 5); !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("call %d before cooldown: want ErrUnavailable, got %v", i+1, err)
 			}
@@ -276,7 +276,7 @@ func TestClientCircuitBreakerRecoversAfterCooldown(t *testing.T) {
 		}
 		time.Sleep(2 * time.Nanosecond)
 		healthy = true
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			res, err := c.Find(t.Context(), "test", 5)
 			if err != nil || len(res) != 1 || res[0].Abstract != "L0 summary" {
 				t.Fatalf("call %d after cooldown: result=%+v err=%v", i+1, res, err)
@@ -346,7 +346,7 @@ func TestClientURIValidationRequestIDAndTieredAPIs(t *testing.T) {
 	// Отмена контекста клиентом не должна размыкать circuit breaker.
 	canceledCtx, cancelNow := context.WithCancel(context.Background())
 	cancelNow()
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		_, _ = c.Abstract(canceledCtx, "viking://resources/specs/a/spec.md")
 	}
 	if done, ok := c.breaker.allow(); !ok {
@@ -582,7 +582,7 @@ func TestClientPutResourceExhausted409AndDeadlineAfter409DoNotTripBreaker(t *tes
 		})
 		defer c.CloseIdleConnections()
 
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			err := c.PutResource(context.Background(), "viking://resources/team/decisions/always-busy.md", "Busy", "Body", nil)
 			if !errors.Is(err, ErrPathBusy) {
 				t.Fatalf("call %d: expected ErrPathBusy, got %v", i, err)
@@ -605,7 +605,7 @@ func TestClientPutResourceExhausted409AndDeadlineAfter409DoNotTripBreaker(t *tes
 		})
 		defer c.CloseIdleConnections()
 
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 			err := c.PutResource(ctx, "viking://resources/team/decisions/deadline-busy.md", "Busy", "Body", nil)
 			cancel()

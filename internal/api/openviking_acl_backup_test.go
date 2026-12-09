@@ -34,8 +34,8 @@ func (f *fakeACLPackOV) SyncActor(ctx context.Context, _, _, _ string, _ bool) e
 func (f *fakeACLPackOV) GetACL(_ context.Context, uri string) (map[string]any, error) {
 	return map[string]any{"uri": uri}, nil
 }
-func (f *fakeACLPackOV) GrantACL(context.Context, string, string, string) error  { return nil }
-func (f *fakeACLPackOV) RevokeACL(context.Context, string, string) error         { return nil }
+func (f *fakeACLPackOV) GrantACL(context.Context, string, string, string) error { return nil }
+func (f *fakeACLPackOV) RevokeACL(context.Context, string, string) error        { return nil }
 func (f *fakeACLPackOV) BackupOVPack(ctx context.Context, dest string, _ bool) (string, error) {
 	f.backupCalls++
 	f.lastBackup = dest

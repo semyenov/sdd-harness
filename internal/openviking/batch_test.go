@@ -60,7 +60,7 @@ func TestBatchPutResourcesChunkingPathBusyRetryAndURIValidation(t *testing.T) {
 
 	// 2. 55 документов разбиваются на 2 чанка (50 + 5), первый чанк успешно повторяется после 409 path_busy.
 	items := make([]BatchResource, 0, 55)
-	for i := 0; i < 55; i++ {
+	for i := range 55 {
 		items = append(items, BatchResource{
 			URI:      fmt.Sprintf("viking://resources/git/repo/doc-%02d.md", i),
 			Title:    fmt.Sprintf("Doc %d", i),

@@ -40,17 +40,17 @@ type Assignment struct {
 	Status       string            `json:"status"`
 }
 type WorkflowEvent struct {
-	SubmissionID         string           `json:"submission_id,omitempty"`
-	RequirementRevisions map[string]int64 `json:"requirement_revisions,omitempty"`
-	DecisionID           string           `json:"decision_id,omitempty"`
-	DecisionDigest       string           `json:"decision_digest,omitempty"`
-	Revision             int64            `json:"revision"`
-	Actor                string           `json:"actor"`
-	Operation            string           `json:"operation"`
-	Assignment           string           `json:"assignment,omitempty"`
-	Plan                 *Assignment      `json:"plan,omitempty"`
-	Version              string           `json:"version,omitempty"`
-	Evidence             string           `json:"evidence,omitempty"`
+	SubmissionID         string             `json:"submission_id,omitempty"`
+	RequirementRevisions map[string]int64   `json:"requirement_revisions,omitempty"`
+	DecisionID           string             `json:"decision_id,omitempty"`
+	DecisionDigest       string             `json:"decision_digest,omitempty"`
+	Revision             int64              `json:"revision"`
+	Actor                string             `json:"actor"`
+	Operation            string             `json:"operation"`
+	Assignment           string             `json:"assignment,omitempty"`
+	Plan                 *Assignment        `json:"plan,omitempty"`
+	Version              string             `json:"version,omitempty"`
+	Evidence             string             `json:"evidence,omitempty"`
 	Check                string             `json:"check,omitempty"`
 	Reason               string             `json:"reason,omitempty"`
 	Annotations          []ReviewAnnotation `json:"annotations,omitempty"`
@@ -77,20 +77,20 @@ type WorkflowDecision struct {
 	Key          string `json:"key"`
 }
 type WorkflowCommand struct {
-	SubmissionID string            `json:"submission_id,omitempty"`
-	DecisionID   string            `json:"-"`
-	Decision     *WorkflowDecision `json:"decision,omitempty"`
-	Key          string            `json:"key" minLength:"1" maxLength:"128"`
-	Expected     int64             `json:"expected" minimum:"0"`
-	Action       string            `json:"action" enum:"draft,assign,submit,approve,accept,return,request,cancel"`
-	Spec         *WorkflowVersion  `json:"spec,omitempty"`
-	Version      string            `json:"version,omitempty"`
-	AssignmentID string            `json:"assignment_id,omitempty"`
-	Assignee     string            `json:"assignee,omitempty"`
-	Requirements []string          `json:"requirements,omitempty"`
-	Outcome      string            `json:"outcome,omitempty"`
-	Criterion    string            `json:"criterion,omitempty"`
-	Result       string            `json:"result,omitempty"`
+	SubmissionID string             `json:"submission_id,omitempty"`
+	DecisionID   string             `json:"-"`
+	Decision     *WorkflowDecision  `json:"decision,omitempty"`
+	Key          string             `json:"key" minLength:"1" maxLength:"128"`
+	Expected     int64              `json:"expected" minimum:"0"`
+	Action       string             `json:"action" enum:"draft,assign,submit,approve,accept,return,request,cancel"`
+	Spec         *WorkflowVersion   `json:"spec,omitempty"`
+	Version      string             `json:"version,omitempty"`
+	AssignmentID string             `json:"assignment_id,omitempty"`
+	Assignee     string             `json:"assignee,omitempty"`
+	Requirements []string           `json:"requirements,omitempty"`
+	Outcome      string             `json:"outcome,omitempty"`
+	Criterion    string             `json:"criterion,omitempty"`
+	Result       string             `json:"result,omitempty"`
 	Check        string             `json:"check,omitempty"`
 	Reason       string             `json:"reason,omitempty"`
 	Annotations  []ReviewAnnotation `json:"annotations,omitempty"`

@@ -366,7 +366,7 @@ func Diff(ctx context.Context, dir, filePath string) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "+++ untracked: %s\n", filePath)
-	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
 		b.WriteString("+")
 		b.WriteString(line)
 		b.WriteByte('\n')

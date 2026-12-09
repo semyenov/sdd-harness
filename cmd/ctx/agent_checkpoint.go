@@ -203,7 +203,7 @@ func waitActionPageWithClient(client *ctxclient.Client, pageID string, timeout t
 		terminalErr error
 	)
 	checkAnswered := func() {
-		for attempt := 0; attempt < 3; attempt++ {
+		for range 3 {
 			if waitCtx.Err() != nil {
 				return
 			}

@@ -155,7 +155,7 @@ func TestTasksSearchBeyond200AndACLScopedCounts(t *testing.T) {
 	time.Sleep(2 * time.Millisecond)
 
 	// Create 210 newer tasks (some with pages) so targetTask is guaranteed to be beyond position 200.
-	for i := 0; i < 210; i++ {
+	for i := range 210 {
 		filler, err := repo.CreateTask(ctx, store.CreateTaskInput{
 			TicketKey:   fmt.Sprintf("FILL-%03d", i+1),
 			Title:       fmt.Sprintf("Filler Task %03d", i+1),

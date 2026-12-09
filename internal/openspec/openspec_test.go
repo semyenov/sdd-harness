@@ -189,7 +189,7 @@ func TestNormalizeBaselineSpecsInRepository(t *testing.T) {
 			continue
 		}
 		norm := openspec.NormalizeBaselineSpec(string(raw), e.Name())
-		for _, line := range strings.Split(norm, "\n") {
+		for line := range strings.SplitSeq(norm, "\n") {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "## ADDED Requirements" || trimmed == "## MODIFIED Requirements" || trimmed == "## REMOVED Requirements" {
 				t.Fatalf("%s still contains raw delta heading %q after normalization", e.Name(), trimmed)

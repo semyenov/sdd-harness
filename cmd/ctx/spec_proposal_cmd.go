@@ -260,4 +260,3 @@ func (c *ProposalRejectCmd) Run(cli *CLI) error {
 	fmt.Fprintln(cli.stdout(), string(out))
 	return nil
 }
-

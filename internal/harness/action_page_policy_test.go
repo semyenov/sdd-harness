@@ -136,7 +136,7 @@ func TestDaemonDeliversPageAndDecisionNoticesToBeforeTurnWithoutClobberingDelta(
 
 	// Конкурентный прогон BroadcastNotice + Handle(EventBeforeTurn) под -race + проверка UTF-8 и санитизации.
 	var wg sync.WaitGroup
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
@@ -151,9 +151,7 @@ func TestDaemonDeliversPageAndDecisionNoticesToBeforeTurnWithoutClobberingDelta(
 				},
 			})
 		}(i)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			resp := eng.Handle(ctx, hookwire.Request{
 				Agent:     hookwire.AgentAgy,
 				Event:     hookwire.EventBeforeTurn,
@@ -164,12 +162,12 @@ func TestDaemonDeliversPageAndDecisionNoticesToBeforeTurnWithoutClobberingDelta(
 			if !utf8.ValidString(resp.InjectContext) {
 				t.Errorf("invalid UTF-8 in InjectContext")
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
 	// Проверка санитизации переносов строк и сохранения свежих уведомлений при >700 рун.
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		_ = d.ApplyEventEffectsDurably(ctx, contracts.Event{
 			Seq:      int64(200 + i),
 			Kind:     contracts.EventActionPageResponded,

@@ -44,11 +44,11 @@ type Daemon struct {
 	wakeRouter  *WakeRouter
 	leaseWakeCh chan struct{}
 	http        *http.Client
-	logger  *slog.Logger
-	ln      net.Listener
-	mu      sync.Mutex
-	lastSeq int64
-	cursor  CursorCheckpoint
+	logger      *slog.Logger
+	ln          net.Listener
+	mu          sync.Mutex
+	lastSeq     int64
+	cursor      CursorCheckpoint
 
 	// Хуки инъекции сбоев для детерминированных тестов восстановления и падений.
 	beforeEffectFail          func(contracts.Event) error
@@ -453,7 +453,7 @@ func (d *Daemon) postAdmission(ctx context.Context, adm contracts.Admission) err
 				Passed:     ch.Passed,
 			}
 			if ch.Output != "" {
-				item.Output = hubclient.Ptr(ch.Output)
+				item.Output = new(ch.Output)
 			}
 			items = append(items, item)
 		}
@@ -492,7 +492,7 @@ func (d *Daemon) lookupContextHints(ctx context.Context, query string) ([]Contex
 	}
 	resp, err := hc.SearchContextWithResponse(ctx, &hubclient.SearchContextParams{
 		Q:     query,
-		Limit: hubclient.Ptr[int64](3),
+		Limit: new(int64(3)),
 	})
 	if err != nil {
 		return nil, err
@@ -546,7 +546,7 @@ func (d *Daemon) checkHubUpdates(ctx context.Context, _ SessionBinding) (*HubSna
 	}
 
 	propsResp, err := hc.ListProposalsWithResponse(ctx, &hubclient.ListProposalsParams{
-		Status: hubclient.Ptr("approved"),
+		Status: new("approved"),
 	})
 	if err == nil && propsResp.StatusCode() < 400 && propsResp.JSON200 != nil && propsResp.JSON200.Proposals != nil {
 		for _, p := range *propsResp.JSON200.Proposals {
@@ -577,10 +577,10 @@ func (d *Daemon) fetchContextPack(ctx context.Context, sess SessionBinding) ([]C
 	defer cancel()
 
 	resp, err := hc.AssembleContextPackWithResponse(reqCtx, hubclient.AssembleContextPackJSONRequestBody{
-		Query:    hubclient.Ptr(query),
-		SpecSlug: hubclient.Ptr(strings.TrimSpace(sess.SpecSlug)),
-		Limit:    hubclient.Ptr[int64](8),
-		MaxBytes: hubclient.Ptr[int64](65536),
+		Query:    new(query),
+		SpecSlug: new(strings.TrimSpace(sess.SpecSlug)),
+		Limit:    new(int64(8)),
+		MaxBytes: new(int64(65536)),
 	})
 	if err != nil {
 		return nil, err
@@ -621,7 +621,7 @@ func buildContextPackQuery(sess SessionBinding) string {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(raw), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
 			line = strings.TrimSpace(strings.TrimLeft(line, "#"))
 			if line != "" {
 				parts = append(parts, line)

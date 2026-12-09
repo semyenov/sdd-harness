@@ -247,9 +247,7 @@ func TestAgentPageCLIWaitLiveSSEAndTimeout(t *testing.T) {
 
 	var respondWG sync.WaitGroup
 	respondErrCh := make(chan error, 1)
-	respondWG.Add(1)
-	go func() {
-		defer respondWG.Done()
+	respondWG.Go(func() {
 		time.Sleep(120 * time.Millisecond)
 		form := url.Values{
 			"_csrf":       {loginOut.CSRFToken},
@@ -267,7 +265,7 @@ func TestAgentPageCLIWaitLiveSSEAndTimeout(t *testing.T) {
 			return
 		}
 		resp.Body.Close()
-	}()
+	})
 	defer respondWG.Wait()
 
 	// 1. ctx agent page wait просыпается по SSE сразу после клика.
