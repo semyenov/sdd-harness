@@ -2766,6 +2766,7 @@
       if (badge) {
         badge.textContent = text;
         badge.classList.toggle("hidden", unreadCount === 0);
+        badge.classList.toggle("inline-flex", unreadCount > 0);
       }
       if (panelCount) {
         panelCount.textContent = text;
