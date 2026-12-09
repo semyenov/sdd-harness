@@ -32,7 +32,7 @@ func resolveInboxViewer(ctx context.Context, repo store.Repository, actor *store
 	if authModeFromCtx(ctx) == "cookie" || exec.ExplicitHuman {
 		return v
 	}
-	if exec.Kind == contracts.ExecutorAgent || exec.SessionID != "" || exec.AgentKind != "" {
+	if exec.Kind == contracts.ExecutorAgent || exec.SessionID != "" {
 		v.Kind = contracts.MailRecipientAgent
 		v.AgentKind = exec.AgentKind
 		v.SessionID = exec.SessionID
