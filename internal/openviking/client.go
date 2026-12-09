@@ -19,7 +19,7 @@ import (
 const (
 	defaultHealthTimeout = 1 * time.Second
 	defaultReadTimeout   = 2 * time.Second
-	defaultWriteTimeout  = 15 * time.Second
+	defaultWriteTimeout  = 30 * time.Second
 	defaultWaitTimeout   = 30 * time.Second
 )
 
@@ -499,7 +499,7 @@ func (c *Client) Link(ctx context.Context, fromURI, toURI, reason string) error 
 	if err != nil {
 		return wrapSanitizedError("link", fromURI, err)
 	}
-	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
+	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, defaultPathBusyMaxAttempts, func() error {
 		req, err := http.NewRequestWithContext(opCtx, http.MethodPost, c.baseURL+"/api/v1/relations/link", bytes.NewReader(payload))
 		if err != nil {
 			return err
@@ -546,7 +546,7 @@ func (c *Client) Unlink(ctx context.Context, fromURI, toURI string) error {
 	if err != nil {
 		return wrapSanitizedError("unlink", fromURI, err)
 	}
-	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
+	err = doWithPathBusyRetry(opCtx, c.retryBaseDelay, defaultPathBusyMaxAttempts, func() error {
 		req, err := http.NewRequestWithContext(opCtx, http.MethodDelete, c.baseURL+"/api/v1/relations/link", bytes.NewReader(payload))
 		if err != nil {
 			return err
@@ -617,8 +617,14 @@ func decodeRawAPIError(resp *http.Response) error {
 		msg = strings.TrimSpace(parsed.Detail)
 	}
 	code := strings.TrimSpace(parsed.Error.Code)
-	if code == "" && resp.StatusCode == http.StatusConflict && strings.Contains(strings.ToLower(string(body)), "path_busy") {
-		code = "path_busy"
+	if code == "" && resp.StatusCode == http.StatusConflict {
+		lowBody := strings.ToLower(string(body))
+		for _, marker := range []string{"path_busy", "resourcebusy", "locked"} {
+			if strings.Contains(lowBody, marker) {
+				code = "path_busy"
+				break
+			}
+		}
 	}
 	return &ovsdk.Error{
 		StatusCode: resp.StatusCode,

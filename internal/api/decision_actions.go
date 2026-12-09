@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,6 +19,31 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
+
+func sanitizePublishErrForLog(scanner *security.Scanner, err error) string {
+	reason := "publish_failed"
+	switch {
+	case errors.Is(err, openviking.ErrPathBusy):
+		reason = "path_busy"
+	case errors.Is(err, openviking.ErrUnavailable):
+		reason = "unavailable"
+	}
+	if err == nil {
+		return reason
+	}
+	msg := err.Error()
+	if scanner != nil {
+		sanitized, findings := scanner.SanitizeForIngestion(msg)
+		if len(findings) > 0 {
+			return reason
+		}
+		msg = sanitized
+	}
+	if len(msg) > 256 {
+		msg = msg[:256]
+	}
+	return msg
+}
 
 func approveSpecCore(ctx context.Context, deps Dependencies, actor *store.Actor, slug, expectedSHA string, expectedRevision int64) (*store.SpecRecord, int, string) {
 	if actor == nil || actor.Role != contracts.RoleAdmin {
@@ -127,9 +153,20 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 		"author":      pr.AuthorActorID,
 		"approved_by": pr.ReviewedBy,
 	}
-	// Публикуем в OpenViking ДО записи активного материала, чтобы ошибка 502
+	// Публикуем в OpenViking ДО записи активного материала, чтобы ошибка 503/502
 	// никогда не привела к попаданию неутвержденного предложения в поиск Postgres.
 	if err := deps.OV.PutResource(ctx, vikingURI, sanitizedTitle, sanitizedBody, prov); err != nil {
+		slog.WarnContext(ctx, "approve proposal: openviking publish failed",
+			"proposal_id", pr.ID,
+			"viking_uri", vikingURI,
+			"err", sanitizePublishErrForLog(deps.Scanner, err),
+		)
+		if errors.Is(err, openviking.ErrPathBusy) {
+			return nil, http.StatusServiceUnavailable, "openviking resource busy; retry the reviewed revision"
+		}
+		if errors.Is(err, openviking.ErrUnavailable) {
+			return nil, http.StatusServiceUnavailable, "openviking unavailable; retry the reviewed revision"
+		}
 		return nil, http.StatusBadGateway, "publish to openviking failed"
 	}
 	matIn := store.UpsertMaterialInput{
