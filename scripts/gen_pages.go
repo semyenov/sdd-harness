@@ -315,6 +315,7 @@ const docPageTmpl = `<!doctype html>
   <title>{{.Title}} — CTX</title>
   <style>` + sharedCSS + `
     .mermaid {
+      position: relative;
       margin: 16px 0;
       padding: 16px;
       border-radius: 10px;
@@ -322,6 +323,66 @@ const docPageTmpl = `<!doctype html>
       border: 1px solid var(--border);
       overflow-x: auto;
       text-align: center;
+      cursor: zoom-in;
+      transition: border-color 0.15s;
+    }
+    .mermaid:hover { border-color: var(--accent); }
+    .mermaid::after {
+      content: "Увеличить";
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+      opacity: 0.75;
+    }
+    .mermaid:hover::after { opacity: 1; color: var(--accent); border-color: var(--accent); }
+    #mermaid-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(15, 13, 12, 0.88);
+      padding: 24px;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #mermaid-modal.open { display: flex; }
+    .mm-bar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .mm-bar button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .mm-bar button:hover { border-color: var(--accent); color: var(--accent); }
+    .mm-stage {
+      flex: 1;
+      overflow: auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mm-stage svg {
+      max-width: none !important;
+      height: auto !important;
+      transform-origin: center center;
+      transition: transform 0.12s ease;
     }
   </style>
 </head>
@@ -330,6 +391,15 @@ const docPageTmpl = `<!doctype html>
     <main class="prose">
       {{.Body}}
     </main>
+  </div>
+  <div id="mermaid-modal" role="dialog" aria-modal="true" aria-label="Просмотр схемы">
+    <div class="mm-bar">
+      <button type="button" id="mm-out">−</button>
+      <button type="button" id="mm-reset">100%</button>
+      <button type="button" id="mm-in">+</button>
+      <button type="button" id="mm-close">Закрыть (Esc)</button>
+    </div>
+    <div class="mm-stage" id="mm-stage"></div>
   </div>
   <script type="module">
     const blocks = document.querySelectorAll('pre > code.language-mermaid');
@@ -344,6 +414,34 @@ const docPageTmpl = `<!doctype html>
         code.parentElement.replaceWith(div);
       });
       await mermaid.run({ querySelector: '.mermaid' });
+
+      const modal = document.getElementById('mermaid-modal');
+      const stage = document.getElementById('mm-stage');
+      let scale = 1.25;
+      const applyScale = () => {
+        const svg = stage.querySelector('svg');
+        if (svg) svg.style.transform = 'scale(' + scale + ')';
+      };
+      document.querySelectorAll('.mermaid').forEach((el) => {
+        el.addEventListener('click', () => {
+          const svg = el.querySelector('svg');
+          if (!svg) return;
+          stage.innerHTML = '';
+          const clone = svg.cloneNode(true);
+          clone.removeAttribute('style');
+          stage.appendChild(clone);
+          scale = 1.25;
+          applyScale();
+          modal.classList.add('open');
+        });
+      });
+      document.getElementById('mm-in').onclick = () => { scale = Math.min(3, scale + 0.25); applyScale(); };
+      document.getElementById('mm-out').onclick = () => { scale = Math.max(0.5, scale - 0.25); applyScale(); };
+      document.getElementById('mm-reset').onclick = () => { scale = 1; applyScale(); };
+      const close = () => modal.classList.remove('open');
+      document.getElementById('mm-close').onclick = close;
+      modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     }
   </script>
 </body>
