@@ -64,7 +64,7 @@
             <span class="font-mono text-[11.5px] tabular-nums text-muted/80 whitespace-nowrap" data-tooltip="Порядковый номер события">#{{.Seq}}</span>
             <div class="flex items-center gap-2 min-w-0">
               <span class="w-2 h-2 rounded-full shrink-0 {{if eq .DotClass "tg-dot-ok"}}bg-ok-dot{{else if eq .DotClass "tg-dot-warn"}}bg-warn-dot{{else if eq .DotClass "tg-dot-danger"}}bg-danger{{else if eq .DotClass "tg-dot-muted"}}bg-muted{{else}}bg-accent{{end}}" aria-hidden="true"></span>
-              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface text-text-strong border border-border truncate" data-tooltip="{{.Kind}}">{{.KindLabel}}</span>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface text-muted border border-border truncate" data-tooltip="{{.Kind}}">{{.KindLabel}}</span>
               <span class="sr-only">{{.Kind}}</span>
             </div>
             <div class="flex items-center gap-2 min-w-0 w-full sm:w-auto">

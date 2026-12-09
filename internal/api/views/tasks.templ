@@ -86,9 +86,27 @@ func taskStatusDotClass(item TaskOverviewItem) string {
 		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
 	}
 	if item.ActiveAgentBadge != "" {
-		return "w-2 h-2 rounded-full shrink-0 bg-accent animate-pulse"
+		return "w-2 h-2 rounded-full shrink-0 bg-ok-dot animate-pulse"
 	}
-	return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
+	st := strings.ToLower(strings.TrimSpace(item.Status))
+	if st == "done" || strings.Contains(st, "заверш") {
+		return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
+	}
+	if st == "in_review" || strings.Contains(st, "ревью") {
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+	}
+	return "w-2 h-2 rounded-full shrink-0 bg-muted/50"
+}
+
+func taskStatusTextClass(item TaskOverviewItem) string {
+	st := strings.ToLower(strings.TrimSpace(item.Status))
+	if st == "done" || strings.Contains(st, "заверш") {
+		return "font-medium text-ok-text"
+	}
+	if st == "in_review" || strings.Contains(st, "ревью") {
+		return "font-medium text-warn-text"
+	}
+	return "font-medium text-muted"
 }
 
 func taskAgentBadgeText(item TaskOverviewItem) string {
@@ -150,7 +168,7 @@ templ TasksListSection(data TasksPageData) {
 								}
 							</div>
 							<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-								<span class="font-medium text-text">{ item.Status }</span>
+								<span class={ taskStatusTextClass(item) }>{ item.Status }</span>
 								<time data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
 							</div>
 						</div>

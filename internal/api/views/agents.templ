@@ -18,13 +18,13 @@ type AgentsPageExtra struct {
 }
 
 func agentCardDotClass(c AgentCard) string {
-	if c.HasConflict {
+	if c.HasConflict || c.IsStaleHeartbeat {
 		return "w-2 h-2 rounded-full shrink-0 bg-danger"
 	}
-	if c.IsWaiting || c.IsStaleHeartbeat {
+	if c.IsWaiting {
 		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
 	}
-	return "w-2 h-2 rounded-full shrink-0 bg-accent animate-pulse"
+	return "w-2 h-2 rounded-full shrink-0 bg-ok-dot animate-pulse"
 }
 
 func agentFilterTabClass(active bool) string {
@@ -35,18 +35,18 @@ func agentFilterTabClass(active bool) string {
 }
 
 func agentStateTone(c AgentCard) string {
-	if c.HasConflict {
+	if c.HasConflict || c.IsStaleHeartbeat {
 		return "danger"
 	}
-	if c.IsWaiting || c.IsStaleHeartbeat {
+	if c.IsWaiting {
 		return "warn"
 	}
-	return "accent"
+	return "ok"
 }
 
 func agentRowClass(c AgentCard) string {
 	base := "group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col"
-	if c.HasConflict {
+	if c.HasConflict || c.IsStaleHeartbeat {
 		return base + " bg-danger-bg/40"
 	}
 	if c.IsWaiting {
@@ -159,7 +159,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ ag.PhaseLabel }</span>
 										}
 										if ag.IsStaleHeartbeat && ag.IsWaiting {
-											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Связь не подтверждена</span>
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border">Связь не подтверждена</span>
 										}
 									</div>
 									<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">

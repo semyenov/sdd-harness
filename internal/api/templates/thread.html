@@ -98,9 +98,9 @@
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if eq .Status "accepted"}}bg-ok-bg text-ok-text border-ok-border{{else if eq .Status "open"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-surface text-muted border-border{{end}}">{{.StatusLabel}}</span>
                   <span>От: <strong class="text-text-strong">{{.FromName}}</strong></span>
-                  {{if .FromBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.FromBadge}}</span>{{end}}
+                  {{if .FromBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if eq .FromBadge "Агент"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.FromBadge}}</span>{{end}}
                   <span>&rarr; <strong class="text-text-strong">{{.ToName}}</strong></span>
-                  {{if .Capability}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-accent-soft text-accent border-accent-border">{{.Capability}}</span>{{end}}
+                  {{if .Capability}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.Capability}}</span>{{end}}
                   {{if .WorktreeKey}}<button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" data-tooltip="Скопировать">{{.WorktreeKey}}</button>{{end}}
                   {{if .TransferLease}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">перенос аренды</span>{{end}}
                 </div>
@@ -163,12 +163,12 @@
           {{if eq .Kind "checkpoint"}}
           {{with .Page}}
           <article id="page-{{.ID}}" class="flex items-start gap-3" data-timeline-kind="checkpoint" data-page-id="{{.ID}}">
-            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}" aria-hidden="true">{{.GateLevel}}</div>
+            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else if eq .GateLevel "L1"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}" aria-hidden="true">{{.GateLevel}}</div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2 mb-1 text-[12.5px]">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                   {{if .CreatedByName}}<strong class="text-text-strong font-semibold">{{.CreatedByName}}</strong>{{end}}
-                  {{if .CreatedByBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.CreatedByBadge}}</span>{{end}}
+                  {{if .CreatedByBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if eq .CreatedByBadge "Агент"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.CreatedByBadge}}</span>{{end}}
                   {{if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text">{{.RecipientName}}</strong></span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                   {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-warn-bg text-warn-text border-warn-border">Устарело: {{.LatestVersion}}</span>{{end}}
@@ -226,7 +226,7 @@
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0 text-[12.5px]">
                   <strong class="text-text-strong font-semibold">{{.AuthorName}}</strong>
                   {{if .FromAddress}}<code class="text-[11.5px] text-muted">{{.FromAddress}}</code>{{end}}
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AuthorKindLabel}}</span>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.AuthorKindLabel}}</span>
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if or (eq .Kind "question") (eq .Kind "handoff")}}bg-accent-soft text-accent border-accent-border{{else if eq .Kind "decision_note"}}bg-ok-bg text-ok-text border-ok-border{{else}}bg-surface text-muted border-border{{end}}">{{.KindLabel}}</span>
                   {{if and .ToAddress (ne .ToAddress "team@all")}}<span class="text-muted">&rarr; <strong class="text-text">{{.ToAddress}}</strong></span>{{else if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text">{{.RecipientName}}</strong></span>{{else if eq .ToAddress "team@all"}}<span class="text-muted">&rarr; Всей команде</span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
@@ -352,7 +352,7 @@
             {{if .ActivitySummary}}
             <div class="pt-2 border-t border-border/60 text-[11.5px] font-mono text-muted truncate" title="{{.ActivitySummary}}">$ {{.ActivitySummary}}</div>
             {{end}}
-            {{if .ConflictSummary}}<div class="text-[11.5px] text-warn-text">Конфликт: {{.ConflictSummary}}</div>{{end}}
+            {{if .ConflictSummary}}<div class="text-[11.5px] text-danger">Конфликт: {{.ConflictSummary}}</div>{{end}}
             {{if .WaitingPagePath}}
             <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12px] font-medium text-accent-text no-underline transition-colors" href="{{.WaitingPagePath}}"><span>Ответить</span><span>&rarr;</span></a>
             {{end}}
