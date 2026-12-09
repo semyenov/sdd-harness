@@ -137,7 +137,7 @@ func TestSimplifyWebUI_StripProposalYAMLFrontmatter(t *testing.T) {
 		"# Design",
 	}, "\n")
 
-	_, sections, _, err := splitActionPageDocumentSections(fencedMD)
+	_, sections, _, err := splitActionPageDocumentSections(fencedMD, "")
 	if err != nil {
 		t.Fatalf("splitActionPageDocumentSections error: %v", err)
 	}

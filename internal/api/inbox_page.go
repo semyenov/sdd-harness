@@ -452,8 +452,8 @@ func buildInboxEmptyState(scope, taskLabel string, invalidTaskFilter bool, query
 	}
 	switch scope {
 	case "waiting":
-		return "Нет вопросов, по которым вы ждете ответ",
-			"Когда вы отправите вопрос или handoff коллеге, он появится здесь до получения ответа.",
+		return "Вы пока не ждете ответов",
+			"Здесь появятся вопросы, которые вы отправили коллегам.",
 			"Открыть всю почту",
 			"/inbox?scope=all"
 	case "all":

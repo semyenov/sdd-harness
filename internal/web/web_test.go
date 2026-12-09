@@ -135,3 +135,16 @@ func TestAssetRegistryETagAnd304(t *testing.T) {
 		t.Fatalf("expected 304, got %d", rec304.Code)
 	}
 }
+
+func TestRenderEditorialDocumentRepeatedTitle(t *testing.T) {
+	for _, heading := range []string{"# **Обзор** #", "Обзор\n====", "\n  # Обзор"} {
+		html, _, err := RenderEditorialDocument(heading+"\n\n## Документ", map[string]bool{}, "Обзор")
+		if err != nil || strings.Contains(string(html), "Обзор") || !strings.Contains(string(html), "Документ") {
+			t.Fatalf("repeated title %q: %s (%v)", heading, html, err)
+		}
+	}
+	html, _, err := RenderEditorialDocument("    # Обзор\n    команда", map[string]bool{}, "Обзор")
+	if err != nil || !strings.Contains(string(html), "Обзор") || !strings.Contains(string(html), "команда") {
+		t.Fatalf("indented code lost: %s (%v)", html, err)
+	}
+}

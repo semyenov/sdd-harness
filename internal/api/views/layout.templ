@@ -42,7 +42,7 @@ templ TopNav(active string, shell NavShell) {
 					<a href="/specs" { navLinkAttrs(active, "specs", 0)... }>Спецификации</a>
 					<a id="tg-nav-agents" href="/agents" { activeClassAttr(active == "agents")... } { countAttr(shell.AgentsCount)... } { agentsStateAttr(shell.AgentsCount, shell.AgentsState)... }>Агенты</a>
 				</span>
-				<button type="button" id="tg-nav-more-btn" class={ moreBtnClass(active) } popovertarget="tg-more-popover" aria-label="Дополнительные разделы" { countAttr(shell.ProposalsCount)... }>Еще</button>
+				<button type="button" id="tg-nav-more-btn" class={ moreBtnClass(active) } popovertarget="tg-more-popover" aria-label="Дополнительные разделы" { countAttr(shell.ProposalsCount)... }>Еще<svg class="tg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6 -6" /></svg></button>
 				<div id="tg-more-popover" popover class="tg-popover tg-nav-more-menu" hx-boost="true">
 					<a id="tg-nav-proposals" href="/proposals" { navLinkAttrs(active, "proposals", shell.ProposalsCount)... }>Предложения</a>
 					<a href="/architecture" { navLinkAttrs(active, "architecture", 0)... }>Архитектура</a>
@@ -51,7 +51,7 @@ templ TopNav(active string, shell NavShell) {
 				</div>
 			</div>
 			<div class="tg-topnav-right">
-				<button type="button" class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>
+				<button type="button" class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><svg class="tg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg><span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>
 				<button type="button" class="tg-nav-action tg-prefs-btn" popovertarget="tg-prefs-popover" aria-label={ "Меню темы и профиля: " + actorDisplayLabel(shell.ActorName) } title={ actorDisplayLabel(shell.ActorName) }><span class="tg-prefs-label">{ actorDisplayLabel(shell.ActorName) }</span></button>
 			</div>
 		</nav>

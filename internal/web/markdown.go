@@ -286,8 +286,17 @@ func RenderEditorialMarkdown(src string) (template.HTML, []TOCHeading, error) {
 
 // RenderEditorialMarkdownWithSeen рендерит Markdown с учетом уже использованных идентификаторов заголовков.
 func RenderEditorialMarkdownWithSeen(src string, seenIDs map[string]bool) (template.HTML, []TOCHeading, error) {
+	return RenderEditorialDocument(src, seenIDs, "")
+}
+
+// RenderEditorialDocument omits a leading H1 already displayed by the page.
+func RenderEditorialDocument(src string, seenIDs map[string]bool, pageTitle string) (template.HTML, []TOCHeading, error) {
 	srcBytes := []byte(src)
 	doc := editorialMarkdown.Parser().Parse(text.NewReader(srcBytes))
+	if h, ok := doc.FirstChild().(*ast.Heading); ok && h.Level == 1 && pageTitle != "" &&
+		extractMarkdownNodeText(h, srcBytes) == strings.Join(strings.Fields(pageTitle), " ") {
+		doc.RemoveChild(doc, h)
+	}
 
 	var toc []TOCHeading
 	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {

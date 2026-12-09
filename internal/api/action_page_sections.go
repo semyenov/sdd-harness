@@ -1,6 +1,8 @@
 package api
 
 import (
+	"github.com/sdd-harness/sdd-harness/internal/web"
+
 	"fmt"
 	stdhtml "html"
 	"html/template"
@@ -22,7 +24,7 @@ type docSectionBoundary struct {
 // splitActionPageDocumentSections разбивает многодокументный Markdown чекпоинта OpenSpec
 // на вводный блок и >= 2 структурных секций с общим реестром якорей TOC.
 // Если найдено меньше 2 секций, возвращает пустой срез без изменения исходного Markdown.
-func splitActionPageDocumentSections(bodyMarkdown string) (template.HTML, []actionPageDocSectionView, []tocHeadingView, error) {
+func splitActionPageDocumentSections(bodyMarkdown, title string) (template.HTML, []actionPageDocSectionView, []tocHeadingView, error) {
 	normalized := strings.ReplaceAll(bodyMarkdown, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
 
@@ -88,9 +90,9 @@ func splitActionPageDocumentSections(bodyMarkdown string) (template.HTML, []acti
 	if boundaries[0].hrLineIdx >= 0 {
 		introEnd = boundaries[0].hrLineIdx
 	}
-	introRaw := strings.TrimSpace(strings.Join(lines[:introEnd], "\n"))
+	introRaw := strings.Join(lines[:introEnd], "\n")
 	if introRaw != "" {
-		rendered, introTOC, err := renderEditorialMarkdownWithSeen(introRaw, seenIDs)
+		rendered, introTOC, err := web.RenderEditorialDocument(introRaw, seenIDs, title)
 		if err != nil {
 			return "", nil, nil, err
 		}

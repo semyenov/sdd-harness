@@ -4,26 +4,27 @@
 
 :root {
   color-scheme: light dark;
-  --bg: #fbfbfa;
+  --bg: #f9f9f8;
   --card: #ffffff;
-  --surface: #f4f3ef;
-  --surface-hover: #eceae3;
+  --surface: #f1f0ef;
+  --surface-hover: #e9e8e6;
   --surface-elevated: #ffffff;
   --header-bg: rgba(251, 251, 250, 0.86);
   --text: #2c2b28;
-  --text-strong: #191816;
-  --muted: #6f6d66;
+  --text-strong: #21201c;
+  --muted: #63635e;
   --border: rgba(55, 53, 47, 0.11);
   --border-strong: rgba(55, 53, 47, 0.2);
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.09);
-  --accent-border: rgba(37, 99, 235, 0.34);
+  --accent: #096b60;
+  --accent-hover: #07584f;
+  --accent-soft: #d9f3ee;
+  --accent-border: #77bcb0;
   --accent-text: #ffffff;
   --ring: 0 0 0 3px var(--accent-soft);
   --inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  --link: #2457c5;
-  --danger: #c62828;
+  --link: #067568;
+  --danger: #b42424;
+  --danger-text: #ffffff;
   --danger-bg: rgba(198, 40, 40, 0.08);
   --danger-border: rgba(198, 40, 40, 0.28);
   --ok-bg: #eef8f2;
@@ -37,7 +38,7 @@
   --code-bg: #f6f5f1;
   --code-head: #eeece5;
   --inline-code-bg: rgba(135, 131, 120, 0.13);
-  --inline-code-text: #c2410c;
+  --inline-code-text: #9c3d17;
   --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.04), 0 1px 1px rgba(28, 25, 23, 0.02);
   --shadow-md: 0 10px 28px rgba(28, 25, 23, 0.08), 0 2px 6px rgba(28, 25, 23, 0.04);
   --radius-sm: 6px;
@@ -56,7 +57,7 @@
   --hl-str: #0f766e;
   --hl-num: #b45309;
   --hl-com: #78746c;
-  --hl-fn: #1d4ed8;
+  --hl-fn: #07584f;
   --hl-type: #9a3412;
   --hl-op: #57534e;
   --hl-add-bg: rgba(31, 157, 99, 0.12);
@@ -76,15 +77,16 @@
     --muted: #a6a49b;
     --border: rgba(255, 255, 255, 0.10);
     --border-strong: rgba(255, 255, 255, 0.19);
-    --accent: #5b8def;
-    --accent-hover: #79a4f7;
-    --accent-soft: rgba(91, 141, 239, 0.16);
-    --accent-border: rgba(91, 141, 239, 0.45);
-    --accent-text: #ffffff;
+    --accent: #8bdac8;
+    --accent-hover: #adf0dd;
+    --accent-soft: #0d2d2a;
+    --accent-border: #207e73;
+    --accent-text: #0d1514;
     --ring: 0 0 0 3px var(--accent-soft);
     --inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    --link: #8bb4ff;
+    --link: #8bdac8;
     --danger: #f07178;
+  --danger-text: #271315;
     --danger-bg: rgba(240, 113, 120, 0.12);
     --danger-border: rgba(240, 113, 120, 0.34);
     --ok-bg: rgba(31, 157, 99, 0.14);
@@ -126,15 +128,16 @@
   --muted: #a6a49b;
   --border: rgba(255, 255, 255, 0.10);
   --border-strong: rgba(255, 255, 255, 0.19);
-  --accent: #5b8def;
-  --accent-hover: #79a4f7;
-  --accent-soft: rgba(91, 141, 239, 0.16);
-  --accent-border: rgba(91, 141, 239, 0.45);
-  --accent-text: #ffffff;
+  --accent: #8bdac8;
+  --accent-hover: #adf0dd;
+  --accent-soft: #0d2d2a;
+  --accent-border: #207e73;
+  --accent-text: #0d1514;
   --ring: 0 0 0 3px var(--accent-soft);
   --inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --link: #8bb4ff;
+  --link: #8bdac8;
   --danger: #f07178;
+  --danger-text: #271315;
   --danger-bg: rgba(240, 113, 120, 0.12);
   --danger-border: rgba(240, 113, 120, 0.34);
   --ok-bg: rgba(31, 157, 99, 0.14);
@@ -316,12 +319,6 @@ a:hover { text-decoration: underline; }
   user-select: none;
   anchor-name: --tg-nav-more;
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
-}
-
-.tg-nav-more-btn::after {
-  content: "\25BE";
-  font-size: 10px;
-  opacity: 0.7;
 }
 
 .tg-nav-more-btn:hover,
@@ -625,7 +622,7 @@ a:hover { text-decoration: underline; }
 .tg-popover-label {
   font-size: 11.5px;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
   margin-bottom: 6px;
@@ -718,7 +715,6 @@ main.tg-login-shell {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 32px 28px;
-  box-shadow: var(--shadow-md);
 }
 
 /* 2-Column Editorial Split Layout */
@@ -751,10 +747,10 @@ main.tg-login-shell {
 
 .tg-aside-card {
   background: var(--card);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
   padding: 15px 16px;
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  box-shadow: none;
   font-size: 13px;
   min-width: 0;
   max-width: 100%;
@@ -764,7 +760,7 @@ main.tg-login-shell {
 .tg-aside-title {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   color: var(--muted);
   margin: 0 0 10px;
@@ -909,7 +905,6 @@ button.tg-aside-link {
 }
 
 .tg-toc .tg-toc-l3 {
-  border-left: 1px solid var(--border);
   margin-left: 10px;
   padding-left: 6px;
 }
@@ -982,7 +977,6 @@ button.tg-aside-link {
 }
 
 .tg-toc-mobile-list .tg-toc-l3 {
-  border-left: 1px solid var(--border);
   margin-left: 10px;
   padding-left: 6px;
 }
@@ -993,7 +987,7 @@ button.tg-aside-link {
 }
 
 .tg-page-head h1.tg-title {
-  font-size: clamp(22px, 2.2vw, 26px);
+  font-size: clamp(24px, 2.2vw, 32px);
   line-height: 1.25;
   margin-bottom: var(--space-1);
 }
@@ -1114,8 +1108,8 @@ h1.tg-title {
 
 /* Editorial Markdown Body */
 .tg-body {
-  font-size: 15.5px;
-  line-height: 1.74;
+  font-size: 17px;
+  line-height: 1.65;
   margin-bottom: var(--space-6);
   color: var(--text);
   overflow-wrap: break-word;
@@ -1338,9 +1332,8 @@ pre code, .tg-body pre code { background: transparent; padding: 0; border: 0; bo
 .tg-body blockquote {
   margin: 16px 0;
   padding: 12px 16px;
-  border-left: 3px solid var(--accent-border);
   background: var(--surface);
-  border-radius: 0 8px 8px 0;
+  border-radius: 8px;
   color: var(--text);
 }
 
@@ -1399,7 +1392,7 @@ pre code, .tg-body pre code { background: transparent; padding: 0; border: 0; bo
 .tg-section-title {
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   color: var(--muted);
   margin: 0 0 14px;
@@ -1503,7 +1496,7 @@ textarea.tg-comment:hover, input.tg-input:hover, select.tg-select:hover {
 
 textarea.tg-comment:focus, input.tg-input:focus, select.tg-select:focus,
 textarea.tg-comment:focus-visible, input.tg-input:focus-visible, select.tg-select:focus-visible {
-  outline: 2px solid transparent;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-color: var(--accent-border);
   box-shadow: var(--ring);
@@ -1542,7 +1535,7 @@ button.tg-btn.secondary:hover, a.tg-btn.secondary:hover { background: var(--surf
 button.tg-btn.danger, a.tg-btn.danger {
   background: var(--danger);
   border-color: var(--danger);
-  color: #ffffff;
+  color: var(--danger-text);
   box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
@@ -1554,34 +1547,29 @@ button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 .tg-banner {
   padding: 14px 16px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--ok-border);
-  border-left-width: 3px;
-  border-left-color: var(--ok-dot);
+  border: 0;
   background: var(--ok-bg);
   color: var(--ok-text);
   font-size: 14px;
   line-height: 1.55;
   margin: 16px 0;
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  box-shadow: none;
 }
 
 .tg-banner.ok {
   border-color: var(--ok-border);
-  border-left-color: var(--ok-dot);
   background: var(--ok-bg);
   color: var(--ok-text);
 }
 
 .tg-banner.neutral {
-  border-color: var(--border);
-  border-left-color: var(--border-strong);
-  background: var(--card);
+  background: transparent;
   color: var(--muted);
+  padding-inline: 0;
 }
 
 .tg-banner.warn {
   border-color: var(--warn-border);
-  border-left-color: var(--warn-dot);
   background: var(--warn-bg);
   color: var(--warn-text);
 }
@@ -1589,7 +1577,6 @@ button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 .tg-banner.error,
 .tg-banner.danger {
   border-color: var(--danger-border);
-  border-left-color: var(--danger);
   background: var(--danger-bg);
   color: var(--danger);
 }
@@ -1623,15 +1610,15 @@ button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 }
 
 .tg-req-added {
-  border-left: 3px solid var(--ok-dot);
+  background: var(--ok-bg);
 }
 
 .tg-req-removed {
-  border-left: 3px solid var(--danger);
+  background: var(--danger-bg);
 }
 
 .tg-req-changed {
-  border-left: 3px solid var(--warn-dot);
+  background: var(--warn-bg);
 }
 
 .tg-req-diff {
@@ -1663,7 +1650,7 @@ button.tg-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
   display: inline-block;
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   color: var(--muted);
   margin-bottom: 3px;
@@ -1853,11 +1840,11 @@ details.tg-details pre {
 }
 
 .tg-agent-card {
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-lg);
   padding: 16px 20px;
   background: var(--card);
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1870,16 +1857,16 @@ details.tg-details pre {
 }
 
 .tg-agent-card.is-waiting {
-  border-left: 3px solid var(--warn-dot);
+  background: var(--warn-bg);
 }
 
 .tg-agent-card.is-stale {
-  border-color: var(--warn-border);
+  background: var(--warn-bg);
 }
 
 .tg-agent-card.is-conflict {
   border-color: var(--danger-border);
-  border-left: 3px solid var(--danger);
+  background: var(--danger-bg);
 }
 
 .tg-agent-card-head {
@@ -1994,7 +1981,7 @@ details.tg-details pre {
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--muted);
 }
 
@@ -2104,11 +2091,11 @@ details.tg-details pre {
 }
 
 .tg-mail-item {
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-lg);
   padding: var(--space-4) var(--space-5);
   background: var(--card);
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  box-shadow: none;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2122,13 +2109,13 @@ details.tg-details pre {
 }
 
 .tg-mail-item:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-sm);
+  background: var(--surface-hover);
+  box-shadow: none;
 }
 
 .tg-mail-item.gate-l3 {
   border-color: var(--danger-border);
-  border-left: 3px solid var(--danger);
+  background: var(--danger-bg);
 }
 
 .tg-pill-danger {
@@ -2478,7 +2465,7 @@ details.tg-details pre {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: inset 0 1px 2px rgba(28, 25, 23, 0.04);
+  box-shadow: none;
   width: fit-content;
   max-width: 100%;
 }
@@ -2505,10 +2492,10 @@ details.tg-details pre {
 }
 
 .tg-tab.active {
-  color: var(--text-strong);
-  background: var(--surface-elevated);
-  border-color: var(--border);
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  color: var(--link);
+  background: var(--accent-soft);
+  border-color: transparent;
+  box-shadow: none;
   font-weight: 600;
 }
 
@@ -2580,10 +2567,10 @@ details.tg-details pre {
 
 .tg-doc-card {
   background: var(--card);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-lg);
   padding: 18px 20px;
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  box-shadow: none;
   min-width: 0;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -2667,10 +2654,10 @@ details.tg-details pre {
   box-shadow: var(--shadow-sm);
 }
 
-.tg-msg.depth-1 { margin-left: 20px; border-left: 3px solid var(--accent-border); }
-.tg-msg.depth-2 { margin-left: 40px; border-left: 3px solid var(--accent-border); }
-.tg-msg.depth-3 { margin-left: 60px; border-left: 3px solid var(--accent-border); }
-.tg-msg.depth-4 { margin-left: 80px; border-left: 3px solid var(--accent-border); }
+.tg-msg.depth-1 { margin-left: 20px; }
+.tg-msg.depth-2 { margin-left: 40px; }
+.tg-msg.depth-3 { margin-left: 60px; }
+.tg-msg.depth-4 { margin-left: 80px; }
 
 .tg-msg-head {
   display: flex;
@@ -2896,7 +2883,7 @@ button.tg-cmdk-item {
   padding: 8px 12px 4px;
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.04em;
   color: var(--muted);
   user-select: none;
@@ -3025,7 +3012,6 @@ h1.tg-title.tg-login-title { font-size: 26px; }
 }
 
 .tg-toc-mobile .tg-toc-l3 {
-  border-left: 1px solid var(--border);
   margin-left: 10px;
   padding-left: 6px;
 }
@@ -3104,6 +3090,7 @@ h1.tg-title.tg-login-title { font-size: 26px; }
   .tg-topnav { flex-wrap: wrap; gap: 8px 12px; }
   .tg-topnav-left { display: contents; }
   .tg-topnav .tg-brand { order: 1; }
+  .tg-nav-more-btn { order: 2; margin-right: auto; }
   .tg-topnav-right { order: 2; }
   .tg-topnav-links {
     order: 3;
@@ -3187,7 +3174,7 @@ h1.tg-title.tg-login-title { font-size: 26px; }
 }
 
 .tg-maint-meta.muted {
-  opacity: 0.75;
+  color: var(--muted);
 }
 
 .tg-maint-controls {
@@ -3388,7 +3375,7 @@ h1.tg-title.tg-login-title { font-size: 26px; }
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--muted);
 }
 
@@ -3410,7 +3397,7 @@ h1.tg-title.tg-login-title { font-size: 26px; }
 }
 
 .tg-team-row.is-inactive .tg-team-member {
-  opacity: 0.62;
+  color: var(--muted);
 }
 
 .tg-team-member {
@@ -3610,7 +3597,7 @@ h1.tg-title.tg-login-title { font-size: 26px; }
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--muted);
   margin-bottom: 6px;
 }
@@ -3920,7 +3907,8 @@ h1.tg-title.tg-login-title { font-size: 26px; }
 }
 
 .tg-action-dock [data-dock-jump].is-target-visible {
-  opacity: 0.58;
+  color: var(--muted);
+  background: var(--surface);
 }
 
 .tg-doc-intro {
@@ -4013,7 +4001,7 @@ a.tg-btn.danger:focus-visible,
 .tg-chip.active:focus-visible,
 .tg-copy-btn:focus-visible,
 .tg-copyable:focus-visible {
-  outline: 2px solid transparent;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   box-shadow: var(--ring);
 }
@@ -4058,11 +4046,11 @@ a.tg-btn.danger:focus-visible,
 }
 
 .tg-arch-card {
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-lg);
   padding: 16px 20px;
   background: var(--card);
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -4078,7 +4066,7 @@ a.tg-btn.danger:focus-visible,
 
 .tg-arch-card.is-drift {
   border-color: var(--danger-border);
-  border-left: 4px solid var(--danger);
+  background: var(--danger-bg);
 }
 
 .tg-arch-card-head {
@@ -4354,3 +4342,6 @@ a.tg-btn.danger:focus-visible,
 }
 
 
+
+main.tg-shell { overflow-wrap: anywhere; }
+.tg-icon { width: 1em; height: 1em; flex: none; vertical-align: -0.12em; }

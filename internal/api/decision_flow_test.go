@@ -59,7 +59,7 @@ func TestSplitActionPageDocumentSections(t *testing.T) {
 			"Details.",
 		}, "\n")
 
-		introHTML, sections, toc, err := splitActionPageDocumentSections(body)
+		introHTML, sections, toc, err := splitActionPageDocumentSections(body, "")
 		if err != nil {
 			t.Fatalf("splitActionPageDocumentSections failed: %v", err)
 		}
@@ -119,7 +119,7 @@ func TestSplitActionPageDocumentSections(t *testing.T) {
 			"Requirements.",
 		}, "\n")
 
-		_, sections, _, err := splitActionPageDocumentSections(body)
+		_, sections, _, err := splitActionPageDocumentSections(body, "")
 		if err != nil {
 			t.Fatalf("splitActionPageDocumentSections failed: %v", err)
 		}
@@ -149,7 +149,7 @@ func TestSplitActionPageDocumentSections(t *testing.T) {
 			"Текст 2",
 		}, "\n")
 
-		_, sections, _, err := splitActionPageDocumentSections(body)
+		_, sections, _, err := splitActionPageDocumentSections(body, "")
 		if err != nil {
 			t.Fatalf("splitActionPageDocumentSections failed: %v", err)
 		}
@@ -160,7 +160,7 @@ func TestSplitActionPageDocumentSections(t *testing.T) {
 
 	t.Run("single document returns no sections", func(t *testing.T) {
 		body := "## Короткий вопрос\n\nНужно выбрать вариант.\n\n## Подробности\n\nБез разделителя и не OpenSpec."
-		introHTML, sections, toc, err := splitActionPageDocumentSections(body)
+		introHTML, sections, toc, err := splitActionPageDocumentSections(body, "")
 		if err != nil {
 			t.Fatalf("splitActionPageDocumentSections failed: %v", err)
 		}

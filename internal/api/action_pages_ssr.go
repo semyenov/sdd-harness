@@ -1,6 +1,8 @@
 package api
 
 import (
+	"github.com/sdd-harness/sdd-harness/internal/web"
+
 	"bytes"
 	"context"
 	"errors"
@@ -67,13 +69,13 @@ type actionPageRenderView struct {
 }
 
 func buildActionPageView(ctx context.Context, deps Dependencies, page store.ActionPage, res *authResult, errMsg string, draft *actionPageDraft) (actionPageRenderView, error) {
-	docIntroHTML, docSections, toc, err := splitActionPageDocumentSections(page.BodyMarkdown)
+	docIntroHTML, docSections, toc, err := splitActionPageDocumentSections(page.BodyMarkdown, page.Title)
 	if err != nil {
 		return actionPageRenderView{}, err
 	}
 	var bodyHTML template.HTML
 	if len(docSections) < 2 {
-		bodyHTML, toc, err = renderEditorialMarkdown(page.BodyMarkdown)
+		bodyHTML, toc, err = web.RenderEditorialDocument(page.BodyMarkdown, make(map[string]bool), page.Title)
 		if err != nil {
 			return actionPageRenderView{}, err
 		}

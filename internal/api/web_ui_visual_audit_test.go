@@ -73,7 +73,7 @@ func TestWebUIVisualAuditPolish(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /agents status=%d", code)
 	}
-	if !strings.Contains(agentsBody, `title="Копировать worktree_key"`) || !strings.Contains(agentsBody, `tg-agent-row-main`) {
+	if !strings.Contains(agentsBody, `title="Копировать worktree_key"`) || !strings.Contains(agentsBody, `tg-agent-row-main`) || !strings.Contains(agentsBody, `<span data-copy-label>Копировать</span>`) {
 		t.Fatalf("GET /agents missing compact layout or copy tooltip")
 	}
 
@@ -109,5 +109,32 @@ func TestWebUIVisualAuditPolish(t *testing.T) {
 		!strings.Contains(archBody, "CTX Hub — HTTP/Huma OpenAPI 3.1 server, SSR UI, SSE stream") ||
 		!strings.Contains(archBody, "and River workers") {
 		t.Fatalf("GET /architecture did not wrap full container description into <tspan> lines")
+	}
+}
+
+func TestSoftUIActionTitleAndDirectionalAccents(t *testing.T) {
+	ts, repo, token := newSimplifyWebUITestServer(t)
+	task, err := repo.CreateTask(t.Context(), store.CreateTaskInput{Title: "Редизайн", CreatedBy: "admin-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _, err := repo.CreateActionPage(t.Context(), store.ActionPage{
+		TaskID: task.ID, CreatedBy: "admin-1", Audience: store.AudienceTeam,
+		Title: "Обзор изменений", BodyMarkdown: "# **Обзор изменений** #\r\n\r\n## Подробности\nТекст",
+		Mode: store.ActionPageModeSingle, Options: []store.ActionPageOption{{ID: "A", Label: "Принять"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := editorialLoginCookie(t, ts, token)
+	code, _, html := editorialGetHTML(t, ts, "/p/"+page.ID, cookies)
+	if code != http.StatusOK || strings.Count(html, ">Обзор изменений</h") != 1 || !strings.Contains(html, "Подробности") {
+		t.Fatal("expected one visible title and the document content")
+	}
+	_, _, css := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
+	for _, line := range strings.Split(css, "\n") {
+		if strings.Contains(line, "border-left") && !strings.Contains(line, "solid transparent") {
+			t.Errorf("unexpected directional border: %s", line)
+		}
 	}
 }

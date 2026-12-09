@@ -302,7 +302,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, ">Еще</button><div id=\"tg-more-popover\" popover class=\"tg-popover tg-nav-more-menu\" hx-boost=\"true\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, ">Еще<svg class=\"tg-icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9l6 6l6 -6\"></path></svg></button><div id=\"tg-more-popover\" popover class=\"tg-popover tg-nav-more-menu\" hx-boost=\"true\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -406,7 +406,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, ">Команда</a></div></div><div class=\"tg-topnav-right\"><button type=\"button\" class=\"tg-nav-action tg-cmdk-trigger\" data-open-cmdk aria-label=\"Быстрый переход\"><span class=\"tg-cmdk-label\">Переход</span><span class=\"tg-kbd\">Ctrl+K</span></button> <button type=\"button\" class=\"tg-nav-action tg-prefs-btn\" popovertarget=\"tg-prefs-popover\" aria-label=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, ">Команда</a></div></div><div class=\"tg-topnav-right\"><button type=\"button\" class=\"tg-nav-action tg-cmdk-trigger\" data-open-cmdk aria-label=\"Быстрый переход\"><svg class=\"tg-icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\"></path><path d=\"M21 21l-6 -6\"></path></svg><span class=\"tg-cmdk-label\">Переход</span><span class=\"tg-kbd\">Ctrl+K</span></button> <button type=\"button\" class=\"tg-nav-action tg-prefs-btn\" popovertarget=\"tg-prefs-popover\" aria-label=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -3281,7 +3281,8 @@ func TestTopNavSingleRowDesktopAndResponsiveLayout(t *testing.T) {
 			`>События</a>`,
 			`href="/team"`,
 			`>Команда</a>`,
-			`class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>`,
+			`class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><svg class="tg-icon" aria-hidden="true"`,
+			`<span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>`,
 			`class="tg-nav-action tg-prefs-btn" popovertarget="tg-prefs-popover" aria-label="Меню темы и профиля: ` + escapedLongName + `" title="` + escapedLongName + `"><span class="tg-prefs-label">` + escapedLongName + `</span></button>`,
 		} {
 			if !strings.Contains(headerHTML, want) {
@@ -3567,7 +3568,7 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-page-head h1.tg-title {",
-			wants:    []string{"font-size: clamp(22px, 2.2vw, 26px);", "line-height: 1.25;", "margin-bottom: var(--space-1);"},
+			wants:    []string{"font-size: clamp(24px, 2.2vw, 32px);", "line-height: 1.25;", "margin-bottom: var(--space-1);"},
 		},
 		{
 			selector: ".tg-subtitle {",
@@ -3628,7 +3629,7 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		},
 		{
 			selector: ".tg-mail-item:hover {",
-			wants:    []string{"border-color: var(--border-strong);", "box-shadow: var(--shadow-sm);"},
+			wants:    []string{"background: var(--surface-hover);", "box-shadow: none;"},
 			forbids:  []string{"var(--shadow-md)"},
 		},
 		{
@@ -3851,7 +3852,7 @@ func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
 				"button.tg-btn.danger:focus-visible",
 				".tg-tab.active:focus-visible",
 				".tg-chip.active:focus-visible",
-				"outline: 2px solid transparent;",
+				"outline: 2px solid var(--accent);",
 				"outline-offset: 2px;",
 				"box-shadow: var(--ring);",
 			},
@@ -3875,12 +3876,12 @@ func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
 		},
 		{
 			selector: "textarea.tg-comment:focus, input.tg-input:focus, select.tg-select:focus,",
-			wants:    []string{"outline: 2px solid transparent;", "outline-offset: 2px;", "border-color: var(--accent-border);", "box-shadow: var(--ring);"},
+			wants:    []string{"outline: 2px solid var(--accent);", "outline-offset: 2px;", "border-color: var(--accent-border);", "box-shadow: var(--ring);"},
 			forbids:  []string{"outline: none;"},
 		},
 		{
 			selector: ".tg-tabs {",
-			wants:    []string{"background: var(--surface);", "min-height: 36px;", "align-items: center;", "inset 0 1px 2px"},
+			wants:    []string{"background: var(--surface);", "min-height: 36px;", "align-items: center;", "box-shadow: none;"},
 		},
 		{
 			selector: ".tg-tab:hover:not(.active) {",
@@ -3888,52 +3889,52 @@ func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
 		},
 		{
 			selector: ".tg-tab.active {",
-			wants:    []string{"background: var(--surface-elevated);", "var(--shadow-sm)", "var(--inset-highlight)"},
+			wants:    []string{"background: var(--accent-soft);", "font-weight: 600;"},
 		},
 		{
 			selector: ".tg-mail-item {",
-			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+			wants:    []string{"background: var(--card);", "box-shadow: none;"},
 		},
 		{
 			selector: ".tg-mail-item:hover {",
-			wants:    []string{"border-color: var(--border-strong);", "box-shadow: var(--shadow-sm);"},
+			wants:    []string{"background: var(--surface-hover);", "box-shadow: none;"},
 			forbids:  []string{"var(--shadow-md)"},
 		},
 		{
 			selector: ".tg-agent-card {",
-			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+			wants:    []string{"background: var(--card);", "box-shadow: none;"},
 		},
 		{
 			selector: ".tg-doc-card {",
-			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+			wants:    []string{"background: var(--card);", "box-shadow: none;"},
 		},
 		{
 			selector: ".tg-aside-card {",
-			wants:    []string{"background: var(--card);", "var(--inset-highlight)"},
+			wants:    []string{"background: var(--card);", "box-shadow: none;"},
 		},
 		{
 			selector: ".tg-banner {",
-			wants:    []string{"border-left-width: 3px;", "border-left-color: var(--ok-dot);"},
+			wants:    []string{"border: 0;", "box-shadow: none;"},
 		},
 		{
 			selector: ".tg-banner.ok {",
-			wants:    []string{"border-left-color: var(--ok-dot);", "background: var(--ok-bg);"},
+			wants:    []string{"background: var(--ok-bg);"},
 		},
 		{
 			selector: ".tg-banner.neutral {",
-			wants:    []string{"border-left-color: var(--border-strong);", "background: var(--card);"},
+			wants:    []string{"background: transparent;", "padding-inline: 0;"},
 		},
 		{
 			selector: ".tg-banner.warn {",
-			wants:    []string{"border-left-color: var(--warn-dot);"},
+			wants:    []string{"background: var(--warn-bg);"},
 		},
 		{
 			selector: ".tg-banner.error,",
-			wants:    []string{".tg-banner.danger", "border-left-color: var(--danger);"},
+			wants:    []string{".tg-banner.danger", "background: var(--danger-bg);"},
 		},
 		{
 			selector: ".tg-body blockquote {",
-			wants:    []string{"border-left: 3px solid var(--accent-border);", "background: var(--surface);"},
+			wants:    []string{"background: var(--surface);"},
 		},
 		{
 			selector: ".tg-body tbody tr:hover td {",
@@ -3957,7 +3958,7 @@ func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
 		},
 		{
 			selector: ".tg-arch-card {",
-			wants:    []string{"var(--shadow-sm), var(--inset-highlight)"},
+			wants:    []string{"box-shadow: none;"},
 		},
 		{
 			selector: ".tg-arch-card code {",
