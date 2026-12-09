@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/renameio/v2"
 	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 )
 
@@ -272,7 +271,7 @@ func SaveCredentials(store *CredentialsStore) error {
 		return fmt.Errorf("marshal credentials: %w", err)
 	}
 	raw = append(raw, '\n')
-	if err := renameio.WriteFile(path, raw, 0o600); err != nil {
+	if err := atomicWriteFile(path, raw, 0o600); err != nil {
 		return fmt.Errorf("write credentials file: %w", err)
 	}
 	return nil

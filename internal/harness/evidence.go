@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 const maxEvidenceBytes = 32 * 1024 * 1024
@@ -37,9 +36,9 @@ func CaptureFileEvidence(worktreeRoot, targetPath string) (*FileEvidence, error)
 		return nil, fmt.Errorf("not a regular file: %s", rel)
 	}
 
-	f, err := os.OpenFile(absPath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openEvidenceFile(absPath)
 	if err != nil {
-		return nil, fmt.Errorf("open with O_NOFOLLOW: %w", err)
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 

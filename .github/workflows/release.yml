@@ -28,6 +28,11 @@ jobs:
           go-version-file: go.mod
 
       - name: Verify (go vet and go test)
+        env:
+          GIT_AUTHOR_NAME: "GitHub Actions"
+          GIT_AUTHOR_EMAIL: "actions@users.noreply.github.com"
+          GIT_COMMITTER_NAME: "GitHub Actions"
+          GIT_COMMITTER_EMAIL: "actions@users.noreply.github.com"
         run: |
           go vet ./...
           go test ./...
