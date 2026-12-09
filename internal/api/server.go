@@ -215,6 +215,13 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		mcpHandler.ServeHTTP(w, req.WithContext(mCtx))
 	}))
 
+	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		renderErrorPage(w, req, deps, http.StatusNotFound, "")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
+		renderErrorPage(w, req, deps, http.StatusMethodNotAllowed, "")
+	})
+
 	return r, humaAPI
 }
 

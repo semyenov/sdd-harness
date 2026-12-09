@@ -21,7 +21,7 @@ import (
 func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "task_id")))
 	if err != nil {
-		http.Error(w, "invalid task id", http.StatusBadRequest)
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
 		return
 	}
 	taskID := parsed.String()
@@ -36,10 +36,10 @@ func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	view, status, err := buildTaskThreadView(req.Context(), deps, taskID, res, viewFilter, "")
 	if err != nil {
 		if status == http.StatusNotFound {
-			http.NotFound(w, req)
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Задача не найдена или недоступна.")
 			return
 		}
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
@@ -50,40 +50,40 @@ func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Depe
 func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "task_id")))
 	if err != nil {
-		http.Error(w, "invalid task id", http.StatusBadRequest)
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
 		return
 	}
 	taskID := parsed.String()
 
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		renderErrorPage(w, req, deps, http.StatusUnauthorized, "")
 		return
 	}
 	if res.AuthMode != "cookie" || res.Session == nil {
-		http.Error(w, "human browser cookie session required", http.StatusForbidden)
+		renderErrorPage(w, req, deps, http.StatusForbidden, "Требуется активная браузерная сессия.")
 		return
 	}
 	if res.Actor == nil || res.Actor.Role == contracts.RoleViewer {
-		http.Error(w, "viewer role is read-only", http.StatusForbidden)
+		renderErrorPage(w, req, deps, http.StatusForbidden, "У роли «Наблюдатель» нет прав на изменение.")
 		return
 	}
 
 	req.Body = http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)
 	if err := req.ParseForm(); err != nil {
-		http.Error(w, "invalid form payload", http.StatusBadRequest)
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Не удалось прочитать данные формы.")
 		return
 	}
 	csrf := strings.TrimSpace(req.PostForm.Get("_csrf"))
 	if !constantTimeEqual(csrf, res.Session.CSRFToken) {
-		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		renderErrorPage(w, req, deps, http.StatusForbidden, "Неверный или устаревший CSRF-токен. Обновите страницу и попробуйте снова.")
 		return
 	}
 
 	renderErr := func(status int, msg string) {
 		view, _, bErr := buildTaskThreadView(req.Context(), deps, taskID, res, normalizeThreadViewFilter(req.URL.Query().Get("view")), msg)
 		if bErr != nil {
-			http.Error(w, msg, status)
+			renderErrorPage(w, req, deps, status, msg)
 			return
 		}
 		renderHTML(w, status, func(buf *bytes.Buffer) error {

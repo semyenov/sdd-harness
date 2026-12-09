@@ -1,0 +1,82 @@
+package views
+
+import "strconv"
+
+type ErrorPageData struct {
+	Status      int
+	Heading     string
+	Description string
+	Path        string
+	Shell       *NavShell
+	Assets      AssetPaths
+}
+
+func errorBadgeClasses(status int) string {
+	switch {
+	case status >= 500:
+		return "border-danger-border bg-danger-bg text-danger"
+	case status == 403 || status == 401:
+		return "border-danger-border bg-danger-bg text-danger"
+	default:
+		return "border-warn-border bg-warn-bg text-warn"
+	}
+}
+
+templ ErrorPage(data ErrorPageData) {
+	@BaseLayout(LayoutConfig{
+		Title:          strconv.Itoa(data.Status) + " — " + data.Heading + " — CTX",
+		Assets:         data.Assets,
+		Shell:          data.Shell,
+		DisableHistory: true,
+	}) {
+		if data.Shell != nil {
+			<section class="min-h-[65vh] flex items-center justify-center px-4 py-12">
+				@errorPageCard(data, false)
+			</section>
+		} else {
+			<main class="min-h-screen flex items-center justify-center p-4 bg-bg relative overflow-hidden">
+				<div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--accent-soft)_0%,transparent_55%)] opacity-60" aria-hidden="true"></div>
+				@errorPageCard(data, true)
+			</main>
+		}
+	}
+}
+
+templ errorPageCard(data ErrorPageData, showBrand bool) {
+	<div class="relative w-full max-w-[480px] rounded-2xl border border-border bg-card p-7 sm:p-8 shadow-lg text-center">
+		if showBrand {
+			<div class="flex items-center justify-center gap-2.5 mb-6">
+				@BrandMark("w-8 h-8 rounded-xl", "w-4 h-4")
+				<div class="text-left">
+					<div class="text-[15px] font-bold tracking-tight text-text-strong leading-none">CTX</div>
+					<div class="text-[11px] text-muted mt-0.5">Spec-Driven Control Plane</div>
+				</div>
+			</div>
+		}
+		<div class={ "inline-flex items-center justify-center px-3.5 py-1 rounded-full border text-[13px] font-mono font-bold tracking-wide mb-4", errorBadgeClasses(data.Status) }>
+			HTTP { strconv.Itoa(data.Status) }
+		</div>
+		<div class="font-mono text-[44px] sm:text-[52px] font-bold tracking-tight text-text-strong leading-none mb-3">
+			{ strconv.Itoa(data.Status) }
+		</div>
+		<h1 class="text-[20px] sm:text-[22px] font-bold tracking-[-0.02em] text-text-strong m-0">
+			{ data.Heading }
+		</h1>
+		<p class="text-[13.5px] text-muted mt-2.5 mb-5 leading-relaxed">
+			{ data.Description }
+		</p>
+		if data.Path != "" {
+			<div class="mb-6 px-3 py-2 rounded-lg bg-surface/80 border border-border text-[12px] font-mono text-muted truncate" title={ data.Path }>
+				{ data.Path }
+			</div>
+		}
+		<div class="flex flex-wrap items-center justify-center gap-2.5">
+			<a href="/inbox" class="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-accent-text font-semibold text-[13.5px] no-underline transition-all">
+				Во входящие
+			</a>
+			<a href="/tasks" class="inline-flex items-center justify-center px-4 py-2 rounded-lg border border-border bg-surface hover:bg-card text-text-strong font-medium text-[13.5px] no-underline transition-all">
+				К задачам
+			</a>
+		</div>
+	</div>
+}

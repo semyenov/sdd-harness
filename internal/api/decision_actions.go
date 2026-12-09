@@ -629,7 +629,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 
 	proposals, err := deps.Repo.ListProposals(ctx, "")
 	if err != nil {
-		http.Error(w, "failed to list proposals", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	pendingCount := 0
@@ -751,20 +751,20 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 	ctx := req.Context()
 	proposalID := strings.TrimSpace(chi.URLParam(req, "id"))
 	if proposalID == "" {
-		http.NotFound(w, req)
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Предложение не найдено.")
 		return
 	}
 	pr, err := deps.Repo.GetProposal(ctx, proposalID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, req)
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Предложение не найдено или было удалено.")
 			return
 		}
-		http.Error(w, "failed to load proposal", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	if pr == nil {
-		http.NotFound(w, req)
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Предложение не найдено.")
 		return
 	}
 
@@ -811,7 +811,7 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 	renderBody := stripDuplicateLeadingH1(pr.BodyText, pr.Title)
 	bodyHTML, toc, err := renderEditorialMarkdown(renderBody)
 	if err != nil {
-		http.Error(w, "render error", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 

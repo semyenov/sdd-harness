@@ -21,7 +21,7 @@ import (
 func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "id")))
 	if err != nil {
-		http.Error(w, "invalid page id", http.StatusBadRequest)
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор страницы.")
 		return
 	}
 	id := parsed.String()
@@ -36,14 +36,14 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	page, err := deps.Repo.GetActionPage(req.Context(), id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, req)
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Страница действия не найдена или недоступна.")
 			return
 		}
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	if !canAccessTaskMail(req.Context(), deps.Repo, res.Actor, page.Audience, page.CreatedBy, page.RecipientActorID, page.TaskID) {
-		http.NotFound(w, req)
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Страница действия не найдена или недоступна.")
 		return
 	}
 
@@ -54,7 +54,7 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	}
 	view, err := buildActionPageView(req.Context(), deps, page, res, "", draft)
 	if err != nil {
-		http.Error(w, "render error", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {

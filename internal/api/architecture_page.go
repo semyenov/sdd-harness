@@ -85,7 +85,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 
 		allRepos, err := deps.Repo.ListRepositories(ctx)
 		if err != nil {
-			http.Error(w, "failed to load repositories", http.StatusInternalServerError)
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 			return
 		}
 
