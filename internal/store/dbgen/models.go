@@ -319,20 +319,21 @@ type StreamState struct {
 }
 
 type Task struct {
-	ID              uuid.UUID       `json:"id"`
-	TicketKey       string          `json:"ticket_key"`
-	ChangeSlug      string          `json:"change_slug"`
-	Title           string          `json:"title"`
-	Description     string          `json:"description"`
-	Status          string          `json:"status"`
-	Phase           string          `json:"phase"`
-	AssigneeActorID *string         `json:"assignee_actor_id"`
-	CreatedBy       string          `json:"created_by"`
-	SpecID          *string         `json:"spec_id"`
-	PinnedUrisJson  json.RawMessage `json:"pinned_uris_json"`
-	Revision        int64           `json:"revision"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
+	ID               uuid.UUID       `json:"id"`
+	TicketKey        string          `json:"ticket_key"`
+	ChangeSlug       string          `json:"change_slug"`
+	Title            string          `json:"title"`
+	Description      string          `json:"description"`
+	Status           string          `json:"status"`
+	Phase            string          `json:"phase"`
+	AssigneeActorID  *string         `json:"assignee_actor_id"`
+	CreatedBy        string          `json:"created_by"`
+	SpecID           *string         `json:"spec_id"`
+	SourceProposalID *string         `json:"source_proposal_id"`
+	PinnedUrisJson   json.RawMessage `json:"pinned_uris_json"`
+	Revision         int64           `json:"revision"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 type TaskHandoff struct {
@@ -400,6 +401,17 @@ type TaskRepository struct {
 	RepoID    string    `json:"repo_id"`
 	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type TaskSubscription struct {
+	TaskID            uuid.UUID `json:"task_id"`
+	SubscriberAddress string    `json:"subscriber_address"`
+	SubscriberKind    string    `json:"subscriber_kind"`
+	ActorID           string    `json:"actor_id"`
+	SessionID         string    `json:"session_id"`
+	WorktreeKey       string    `json:"worktree_key"`
+	Source            string    `json:"source"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 type TaskWorkflow struct {

@@ -196,8 +196,8 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		t.Fatalf("expected 303 on human reply POST /tasks/{id}/reply, got %d", respR.StatusCode)
 	}
 	eventsAfterR, _ := repo.ListEventsSince(ctx, 0, 100)
-	if len(eventsAfterR) != len(eventsAfterQ) {
-		t.Fatalf("kind=reply must not emit SSE event, before=%d after=%d", len(eventsAfterQ), len(eventsAfterR))
+	if len(eventsAfterR) != len(eventsAfterQ)+1 {
+		t.Fatalf("human kind=reply must emit metadata-only SSE event, before=%d after=%d", len(eventsAfterQ), len(eventsAfterR))
 	}
 
 	// kind=handoff -> 303 + SSE; недопустимый kind=decision_note -> 422.

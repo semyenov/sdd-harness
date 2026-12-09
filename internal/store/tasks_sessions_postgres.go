@@ -147,10 +147,10 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO tasks (
 			id, ticket_key, change_slug, title, description, status, phase,
-			assignee_actor_id, created_by, spec_id, pinned_uris_json,
+			assignee_actor_id, created_by, spec_id, source_proposal_id, pinned_uris_json,
 			revision, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $12)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, $13)
 	`,
 		taskUUID,
 		ticketKey,
@@ -162,6 +162,7 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		nullableText(in.AssigneeActorID),
 		in.CreatedBy,
 		nullableText(in.SpecID),
+		nullableText(in.SourceProposalID),
 		urisJSON,
 		now,
 	)
@@ -208,6 +209,7 @@ const taskSelectBase = `
 		t.created_by,
 		COALESCE(t.spec_id, ''),
 		COALESCE(sp.slug, ''),
+		COALESCE(t.source_proposal_id, ''),
 		t.pinned_uris_json,
 		(
 			SELECT COUNT(*)
@@ -245,6 +247,7 @@ func scanTaskRow(scan func(dest ...any) error) (contracts.Task, error) {
 		&t.CreatedBy,
 		&t.SpecID,
 		&t.SpecSlug,
+		&t.SourceProposalID,
 		&urisRaw,
 		&t.PinsCount,
 		&t.ProposalsCount,

@@ -205,6 +205,73 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 		return nil, http.StatusInternalServerError, "approve proposal failed"
 	}
 
+	linkedTicketKey := ""
+	var subscriberAddresses []string
+	if approved.Kind == contracts.ProposalSpecDelta || approved.Kind == contracts.ProposalDecision {
+		taskID := strings.TrimSpace(approved.TaskUUID)
+		if taskID == "" {
+			creatorID := strings.TrimSpace(approved.AuthorActorID)
+			if creatorID == "" {
+				creatorID = actor.ID
+			}
+			desc := sanitizedBody
+			if runes := []rune(desc); len(runes) > 8000 {
+				desc = string(runes[:8000]) + "\n..."
+			}
+			createdTask, tErr := deps.Repo.CreateTask(ctx, store.CreateTaskInput{
+				Title:            sanitizedTitle,
+				Description:      desc,
+				SpecID:           approved.SpecID,
+				Status:           contracts.TaskStatusTodo,
+				Phase:            contracts.PhaseSpec,
+				CreatedBy:        creatorID,
+				SourceProposalID: approved.ID,
+			})
+			if tErr == nil && createdTask != nil {
+				taskID = createdTask.ID
+				linkedTicketKey = createdTask.TicketKey
+				if lErr := deps.Repo.LinkProposalTask(ctx, approved.ID, createdTask.ID); lErr == nil {
+					approved.TaskUUID = createdTask.ID
+				}
+			} else if tErr != nil {
+				slog.WarnContext(ctx, "approve proposal: auto-create task failed", "proposal_id", approved.ID, "err", tErr)
+			}
+		} else if existingTask, gErr := deps.Repo.GetTask(ctx, taskID); gErr == nil && existingTask != nil {
+			linkedTicketKey = existingTask.TicketKey
+		}
+
+		if taskID != "" {
+			autoSubscribeProposalParticipants(ctx, deps.Repo, taskID, approved, actor.ID)
+			if subs, sErr := deps.Repo.ListTaskSubscriptions(ctx, taskID); sErr == nil {
+				subscriberAddresses = make([]string, 0, len(subs))
+				for _, sub := range subs {
+					subscriberAddresses = append(subscriberAddresses, sub.SubscriberAddress)
+				}
+			}
+		}
+	}
+
+	eventSummary := fmt.Sprintf("Proposal %s approved", approved.ID)
+	if linkedTicketKey != "" {
+		eventSummary = fmt.Sprintf("Proposal %s approved -> task %s", approved.ID, linkedTicketKey)
+	}
+	_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+		Kind:     contracts.EventProposalApproved,
+		EntityID: approved.ID,
+		SpecID:   approved.SpecID,
+		Summary:  eventSummary,
+		Payload: map[string]any{
+			"proposal_id":          approved.ID,
+			"proposal_kind":        string(approved.Kind),
+			"task_id":              approved.TaskUUID,
+			"ticket_key":           linkedTicketKey,
+			"author_actor_id":      approved.AuthorActorID,
+			"reviewed_by":          approved.ReviewedBy,
+			"viking_uri":           vikingURI,
+			"subscriber_addresses": subscriberAddresses,
+		},
+	})
+
 	if deps.OV != nil {
 		if teamMats, lErr := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneTeam}); lErr == nil {
 			entries := make([]openviking.DirectoryEntry, 0, len(teamMats))

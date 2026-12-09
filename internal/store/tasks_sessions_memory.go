@@ -113,11 +113,24 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 		ticketKey = m.nextAutoTicketKeyLocked()
 	}
 
+	sourceProposalID := strings.TrimSpace(in.SourceProposalID)
+	if sourceProposalID != "" {
+		if _, ok := m.proposals[sourceProposalID]; !ok {
+			return nil, fmt.Errorf("source proposal %q: %w", sourceProposalID, ErrNotFound)
+		}
+		for _, existing := range m.tasks {
+			if existing.SourceProposalID == sourceProposalID {
+				return nil, ErrConflict
+			}
+		}
+	}
+
 	task := contracts.Task{
-		ID:              id,
-		TicketKey:       ticketKey,
-		ChangeSlug:      strings.TrimSpace(in.ChangeSlug),
-		Title:           strings.TrimSpace(in.Title),
+		ID:               id,
+		TicketKey:        ticketKey,
+		ChangeSlug:       strings.TrimSpace(in.ChangeSlug),
+		Title:            strings.TrimSpace(in.Title),
+		SourceProposalID: sourceProposalID,
 		Description:     in.Description,
 		Status:          status,
 		Phase:           phase,

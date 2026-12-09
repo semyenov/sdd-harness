@@ -92,6 +92,29 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	}
 	isAdmin := actor.Role == contracts.RoleAdmin
 	viewer := resolveInboxViewer(ctx, repo, actor)
+	agentContextTaskIDs := make(map[string]bool)
+	if viewer.Kind == contracts.MailRecipientAgent && repo != nil {
+		if viewer.Address != "" {
+			if subIDs, err := repo.ListSubscribedTaskIDs(ctx, viewer.Address); err == nil {
+				for _, tid := range subIDs {
+					agentContextTaskIDs[tid] = true
+				}
+			}
+		}
+		if viewer.SessionID != "" || viewer.WorktreeKey != "" {
+			if leases, err := repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 200}); err == nil {
+				for _, l := range leases {
+					if l.TaskID == "" {
+						continue
+					}
+					if (viewer.SessionID != "" && l.SessionID == viewer.SessionID) ||
+						(viewer.WorktreeKey != "" && l.WorktreeKey == viewer.WorktreeKey) {
+						agentContextTaskIDs[l.TaskID] = true
+					}
+				}
+			}
+		}
+	}
 
 	// 1. Загружаем задачи и пакетно workflows (без N+1 ReadWorkflow).
 	var tasks []contracts.Task
@@ -508,6 +531,10 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 								(viewer.WorktreeKey != "" && m.RecipientWorktreeKey == viewer.WorktreeKey) ||
 								(viewer.Address != "" && contracts.EqualMailAddress(m.ToAddress, viewer.Address))
 							if addressedToAgent && !isFromSelf {
+								if isLatestOrUnreplied {
+									mineCandidates = append(mineCandidates, m)
+								}
+							} else if m.AuthorKind == store.TaskMessageAuthorHuman && m.Kind != store.TaskMessageKindStatusNote && agentContextTaskIDs[m.TaskID] && !isFromSelf {
 								if isLatestOrUnreplied {
 									mineCandidates = append(mineCandidates, m)
 								}

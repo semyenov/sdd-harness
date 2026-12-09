@@ -184,6 +184,7 @@ CREATE TABLE tasks (
     assignee_actor_id TEXT REFERENCES actors(id),
     created_by TEXT NOT NULL REFERENCES actors(id),
     spec_id TEXT REFERENCES specs(id),
+    source_proposal_id TEXT REFERENCES proposals(id) ON DELETE SET NULL,
     pinned_uris_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     revision BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -195,6 +196,7 @@ CREATE INDEX idx_tasks_assignee ON tasks (assignee_actor_id) WHERE assignee_acto
 CREATE INDEX idx_tasks_spec ON tasks (spec_id) WHERE spec_id IS NOT NULL;
 CREATE INDEX idx_tasks_ticket_lower ON tasks (LOWER(ticket_key)) WHERE ticket_key <> '';
 CREATE INDEX idx_tasks_change_slug ON tasks (change_slug) WHERE change_slug <> '';
+CREATE UNIQUE INDEX uq_tasks_source_proposal_id ON tasks (source_proposal_id) WHERE source_proposal_id IS NOT NULL;
 ALTER TABLE task_material_pins
     ADD CONSTRAINT fk_task_material_pins_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE;
 ALTER TABLE proposals
@@ -546,3 +548,18 @@ CREATE TABLE task_repositories (
 
 CREATE INDEX idx_task_repositories_repo ON task_repositories (repo_id);
 CREATE UNIQUE INDEX idx_task_repositories_primary ON task_repositories (task_id) WHERE role = 'primary';
+
+CREATE TABLE task_subscriptions (
+    task_id            UUID        NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    subscriber_address TEXT        NOT NULL,
+    subscriber_kind    TEXT        NOT NULL CHECK (subscriber_kind IN ('human', 'agent')),
+    actor_id           TEXT        NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
+    session_id         TEXT        NOT NULL DEFAULT '',
+    worktree_key       TEXT        NOT NULL DEFAULT '',
+    source             TEXT        NOT NULL DEFAULT 'auto' CHECK (source IN ('auto', 'manual')),
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (task_id, subscriber_address)
+);
+
+CREATE INDEX idx_task_subscriptions_actor ON task_subscriptions (actor_id, task_id);
+CREATE INDEX idx_task_subscriptions_addr ON task_subscriptions (subscriber_address);

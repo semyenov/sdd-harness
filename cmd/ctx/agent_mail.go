@@ -25,6 +25,8 @@ type AgentMailCmd struct {
 	Inbox       AgentMailInboxCmd       `cmd:"" help:"Показать единый список входящих (вопросы, ревью, треды)"`
 	Thread      AgentMailThreadCmd      `cmd:"" aliases:"list" help:"Прочитать тред переписки задачи с метками версий и untrusted_content"`
 	Wait        AgentMailWaitCmd        `cmd:"" help:"Дождаться нового ответа в треде задачи (устойчиво к обрыву SSE)"`
+	Subscribe   AgentMailSubscribeCmd   `cmd:"" help:"Подписаться на тред задачи"`
+	Unsubscribe AgentMailUnsubscribeCmd `cmd:"" help:"Отписаться от треда задачи"`
 }
 
 type AgentMailSendCmd struct {
@@ -263,6 +265,57 @@ func postTaskMailAndPrint(cli *CLI, dir, taskID string, payload map[string]any) 
 		out["action_page_url"] = fullPageURL
 	}
 	return json.NewEncoder(cli.stdout()).Encode(out)
+}
+
+type AgentMailSubscribeCmd struct {
+	TaskID  string `name:"task-id" aliases:"task" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir     string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
+	Address string `help:"Необязательный канонический почтовый адрес подписчика"`
+}
+
+func (c *AgentMailSubscribeCmd) Run(cli *CLI) error {
+	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	if rawTaskID == "" {
+		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+	}
+	taskID, err := uuid.Parse(rawTaskID)
+	if err != nil {
+		return fmt.Errorf("некорректный --task-id: %w", err)
+	}
+	client := cli.clientForDir(c.Dir)
+	sub, err := client.SubscribeTask(context.Background(), taskID.String(), c.Address, "")
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(cli.stdout()).Encode(map[string]any{
+		"ok":           true,
+		"subscription": sub,
+	})
+}
+
+type AgentMailUnsubscribeCmd struct {
+	TaskID  string `name:"task-id" aliases:"task" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	Dir     string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
+	Address string `help:"Необязательный канонический почтовый адрес подписчика"`
+}
+
+func (c *AgentMailUnsubscribeCmd) Run(cli *CLI) error {
+	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
+	if rawTaskID == "" {
+		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+	}
+	taskID, err := uuid.Parse(rawTaskID)
+	if err != nil {
+		return fmt.Errorf("некорректный --task-id: %w", err)
+	}
+	client := cli.clientForDir(c.Dir)
+	if err := client.UnsubscribeTask(context.Background(), taskID.String(), c.Address); err != nil {
+		return err
+	}
+	return json.NewEncoder(cli.stdout()).Encode(map[string]any{
+		"ok":      true,
+		"task_id": taskID.String(),
+	})
 }
 
 type AgentMailInboxCmd struct {

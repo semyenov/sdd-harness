@@ -191,6 +191,8 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 			return nil, huma.Error500InternalServerError("create task failed", err)
 		}
 
+		autoSubscribeTaskCreators(ctx, deps.Repo, actor, created)
+
 		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventTaskCreated,
 			EntityID: created.ID,

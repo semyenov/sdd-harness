@@ -206,9 +206,10 @@ type CreateTaskInput struct {
 	Status          contracts.TaskStatus
 	Phase           contracts.SDDPhase
 	AssigneeActorID string
-	CreatedBy       string
-	SpecID          string
-	PinnedURIs      []string
+	CreatedBy        string
+	SpecID           string
+	SourceProposalID string
+	PinnedURIs       []string
 }
 
 // UpdateTaskInput описывает частичное обновление командной задачи с оптимистичной блокировкой.
@@ -306,6 +307,12 @@ type TaskMailStore interface {
 	SetTaskMessageActionPage(ctx context.Context, messageID, actionPageID string) error
 	GetTaskMessage(ctx context.Context, id string) (TaskMessage, error)
 	ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error)
+
+	UpsertTaskSubscription(ctx context.Context, in TaskSubscriptionInput) (*TaskSubscription, error)
+	DeleteTaskSubscription(ctx context.Context, taskID, subscriberAddress string) error
+	ListTaskSubscriptions(ctx context.Context, taskID string) ([]TaskSubscription, error)
+	ListSubscribedTaskIDs(ctx context.Context, subscriberAddress string) ([]string, error)
+	LinkProposalTask(ctx context.Context, proposalID, taskID string) error
 }
 
 // ActionPageStore управляет страницами действий (чекпоинтами и вопросами).

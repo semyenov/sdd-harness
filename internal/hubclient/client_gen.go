@@ -1045,6 +1045,15 @@ type ListTaskMessagesOutputBody struct {
 	TaskLabel     *string           `json:"task_label,omitempty"`
 }
 
+// ListTaskSubscriptionsOutputBody defines model for ListTaskSubscriptionsOutputBody.
+type ListTaskSubscriptionsOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/ListTaskSubscriptionsOutputBody.json
+	Schema        *string             `json:"$schema,omitempty"`
+	Subscriptions *[]TaskSubscription `json:"subscriptions"`
+}
+
 // ListTasksOutputBody defines model for ListTasksOutputBody.
 type ListTasksOutputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -1681,6 +1690,25 @@ type Submission struct {
 	Version      string           `json:"version"`
 }
 
+// SubscribeTaskInputBody defines model for SubscribeTaskInputBody.
+type SubscribeTaskInputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/SubscribeTaskInputBody.json
+	Schema            *string `json:"$schema,omitempty"`
+	SubscriberAddress *string `json:"subscriber_address,omitempty"`
+	WorktreeKey       *string `json:"worktree_key,omitempty"`
+}
+
+// SubscribeTaskOutputBody defines model for SubscribeTaskOutputBody.
+type SubscribeTaskOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/SubscribeTaskOutputBody.json
+	Schema       *string          `json:"$schema,omitempty"`
+	Subscription TaskSubscription `json:"subscription"`
+}
+
 // SyncSourceInputBody defines model for SyncSourceInputBody.
 type SyncSourceInputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -1706,24 +1734,25 @@ type Task struct {
 	// Schema A URL to the JSON Schema for this object.
 	//
 	// Example: https://example.com/schemas/Task.json
-	Schema          *string   `json:"$schema,omitempty"`
-	AssigneeActorId *string   `json:"assignee_actor_id,omitempty"`
-	ChangeSlug      *string   `json:"change_slug,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	CreatedBy       string    `json:"created_by"`
-	Description     string    `json:"description"`
-	Id              string    `json:"id"`
-	Phase           string    `json:"phase"`
-	PinnedUris      *[]string `json:"pinned_uris"`
-	PinsCount       int64     `json:"pins_count"`
-	ProposalsCount  int64     `json:"proposals_count"`
-	Revision        int64     `json:"revision"`
-	SpecId          *string   `json:"spec_id,omitempty"`
-	SpecSlug        *string   `json:"spec_slug,omitempty"`
-	Status          string    `json:"status"`
-	TicketKey       *string   `json:"ticket_key,omitempty"`
-	Title           string    `json:"title"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	Schema           *string   `json:"$schema,omitempty"`
+	AssigneeActorId  *string   `json:"assignee_actor_id,omitempty"`
+	ChangeSlug       *string   `json:"change_slug,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	CreatedBy        string    `json:"created_by"`
+	Description      string    `json:"description"`
+	Id               string    `json:"id"`
+	Phase            string    `json:"phase"`
+	PinnedUris       *[]string `json:"pinned_uris"`
+	PinsCount        int64     `json:"pins_count"`
+	ProposalsCount   int64     `json:"proposals_count"`
+	Revision         int64     `json:"revision"`
+	SourceProposalId *string   `json:"source_proposal_id,omitempty"`
+	SpecId           *string   `json:"spec_id,omitempty"`
+	SpecSlug         *string   `json:"spec_slug,omitempty"`
+	Status           string    `json:"status"`
+	TicketKey        *string   `json:"ticket_key,omitempty"`
+	Title            string    `json:"title"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // TaskDetailOutputBody defines model for TaskDetailOutputBody.
@@ -1818,6 +1847,18 @@ type TaskPinDetail struct {
 	Title         string  `json:"title"`
 	VikingUri     string  `json:"viking_uri"`
 	Zone          string  `json:"zone"`
+}
+
+// TaskSubscription defines model for TaskSubscription.
+type TaskSubscription struct {
+	ActorId           string    `json:"actor_id"`
+	CreatedAt         time.Time `json:"created_at"`
+	SessionId         *string   `json:"session_id,omitempty"`
+	Source            string    `json:"source"`
+	SubscriberAddress string    `json:"subscriber_address"`
+	SubscriberKind    string    `json:"subscriber_kind"`
+	TaskId            string    `json:"task_id"`
+	WorktreeKey       *string   `json:"worktree_key,omitempty"`
 }
 
 // TaskSummary defines model for TaskSummary.
@@ -1920,6 +1961,17 @@ type URIOwnershipConflict struct {
 	OwnerSourceId       string    `json:"owner_source_id"`
 	Reason              string    `json:"reason"`
 	VikingUri           string    `json:"viking_uri"`
+}
+
+// UnsubscribeTaskOutputBody defines model for UnsubscribeTaskOutputBody.
+type UnsubscribeTaskOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/UnsubscribeTaskOutputBody.json
+	Schema            *string `json:"$schema,omitempty"`
+	Ok                bool    `json:"ok"`
+	SubscriberAddress string  `json:"subscriber_address"`
+	TaskId            string  `json:"task_id"`
 }
 
 // UpdateActorRoleInputBody defines model for UpdateActorRoleInputBody.
@@ -2215,6 +2267,11 @@ type ListTaskMessagesParams struct {
 	Limit *int64 `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// UnsubscribeTaskParams defines parameters for UnsubscribeTask.
+type UnsubscribeTaskParams struct {
+	Address *string `form:"address,omitempty" json:"address,omitempty"`
+}
+
 // UiListNotificationsParams defines parameters for UiListNotifications.
 type UiListNotificationsParams struct {
 	// Unread Показывать только непрочитанные уведомления (по умолчанию true)
@@ -2343,6 +2400,9 @@ type ConfirmTeamTaskInChatJSONRequestBody = ChatConfirmationInputBody
 
 // CreateTaskHandoffJSONRequestBody defines body for CreateTaskHandoff for application/json ContentType.
 type CreateTaskHandoffJSONRequestBody = CreateTaskHandoffInputBody
+
+// SubscribeTaskJSONRequestBody defines body for SubscribeTask for application/json ContentType.
+type SubscribeTaskJSONRequestBody = SubscribeTaskInputBody
 
 // SetTaskPinJSONRequestBody defines body for SetTaskPin for application/json ContentType.
 type SetTaskPinJSONRequestBody = PinUpdateBody
@@ -3112,6 +3172,30 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v1/tasks/{task_id}/handoffs (the `CreateTaskHandoff` operationId).
 	CreateTaskHandoff(ctx context.Context, taskId openapi_types.UUID, body CreateTaskHandoffJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UnsubscribeTask Отписаться от треда задачи
+	//
+	// Corresponds with DELETE /api/v1/tasks/{task_id}/subscriptions (the `UnsubscribeTask` operationId).
+	UnsubscribeTask(ctx context.Context, taskId string, params *UnsubscribeTaskParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListTaskSubscriptions Список подписчиков задачи
+	//
+	// Corresponds with GET /api/v1/tasks/{task_id}/subscriptions (the `ListTaskSubscriptions` operationId).
+	ListTaskSubscriptions(ctx context.Context, taskId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SubscribeTaskWithBody Подписаться на тред задачи
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+	SubscribeTaskWithBody(ctx context.Context, taskId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SubscribeTask Подписаться на тред задачи
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+	SubscribeTask(ctx context.Context, taskId string, body SubscribeTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListTaskPins performs a GET /api/v1/tasks/{task}/pins (the `ListTaskPins` operationId) request.
 	ListTaskPins(ctx context.Context, task openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4992,6 +5076,70 @@ func (c *Client) CreateTaskHandoffWithBody(ctx context.Context, taskId openapi_t
 // Corresponds with POST /api/v1/tasks/{task_id}/handoffs (the `CreateTaskHandoff` operationId).
 func (c *Client) CreateTaskHandoff(ctx context.Context, taskId openapi_types.UUID, body CreateTaskHandoffJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateTaskHandoffRequest(c.Server, taskId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UnsubscribeTask Отписаться от треда задачи
+//
+// Corresponds with DELETE /api/v1/tasks/{task_id}/subscriptions (the `UnsubscribeTask` operationId).
+func (c *Client) UnsubscribeTask(ctx context.Context, taskId string, params *UnsubscribeTaskParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnsubscribeTaskRequest(c.Server, taskId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListTaskSubscriptions Список подписчиков задачи
+//
+// Corresponds with GET /api/v1/tasks/{task_id}/subscriptions (the `ListTaskSubscriptions` operationId).
+func (c *Client) ListTaskSubscriptions(ctx context.Context, taskId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListTaskSubscriptionsRequest(c.Server, taskId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SubscribeTaskWithBody Подписаться на тред задачи
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+func (c *Client) SubscribeTaskWithBody(ctx context.Context, taskId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSubscribeTaskRequestWithBody(c.Server, taskId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SubscribeTask Подписаться на тред задачи
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+func (c *Client) SubscribeTask(ctx context.Context, taskId string, body SubscribeTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSubscribeTaskRequest(c.Server, taskId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -8972,6 +9120,148 @@ func NewCreateTaskHandoffRequestWithBody(server string, taskId openapi_types.UUI
 	return req, nil
 }
 
+// NewUnsubscribeTaskRequest constructs an http.Request for the UnsubscribeTask method
+func NewUnsubscribeTaskRequest(server string, taskId string, params *UnsubscribeTaskParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "task_id", taskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/subscriptions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Address != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "address", *params.Address, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListTaskSubscriptionsRequest constructs an http.Request for the ListTaskSubscriptions method
+func NewListTaskSubscriptionsRequest(server string, taskId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "task_id", taskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/subscriptions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSubscribeTaskRequest calls the generic SubscribeTask builder with application/json body
+func NewSubscribeTaskRequest(server string, taskId string, body SubscribeTaskJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSubscribeTaskRequestWithBody(server, taskId, "application/json", bodyReader)
+}
+
+// NewSubscribeTaskRequestWithBody constructs an http.Request for the SubscribeTask method, with any body, and a specified content type
+func NewSubscribeTaskRequestWithBody(server string, taskId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "task_id", taskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/subscriptions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListTaskPinsRequest constructs an http.Request for the ListTaskPins method
 func NewListTaskPinsRequest(server string, task openapi_types.UUID) (*http.Request, error) {
 	var err error
@@ -10123,6 +10413,34 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v1/tasks/{task_id}/handoffs (the `CreateTaskHandoff` operationId).
 	CreateTaskHandoffWithResponse(ctx context.Context, taskId openapi_types.UUID, body CreateTaskHandoffJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTaskHandoffResponse, error)
+
+	// UnsubscribeTaskWithResponse Отписаться от треда задачи
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/tasks/{task_id}/subscriptions (the `UnsubscribeTask` operationId).
+	UnsubscribeTaskWithResponse(ctx context.Context, taskId string, params *UnsubscribeTaskParams, reqEditors ...RequestEditorFn) (*UnsubscribeTaskResponse, error)
+
+	// ListTaskSubscriptionsWithResponse Список подписчиков задачи
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/tasks/{task_id}/subscriptions (the `ListTaskSubscriptions` operationId).
+	ListTaskSubscriptionsWithResponse(ctx context.Context, taskId string, reqEditors ...RequestEditorFn) (*ListTaskSubscriptionsResponse, error)
+
+	// SubscribeTaskWithBodyWithResponse Подписаться на тред задачи
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+	SubscribeTaskWithBodyWithResponse(ctx context.Context, taskId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubscribeTaskResponse, error)
+
+	// SubscribeTaskWithResponse Подписаться на тред задачи
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+	SubscribeTaskWithResponse(ctx context.Context, taskId string, body SubscribeTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*SubscribeTaskResponse, error)
 
 	// ListTaskPinsWithResponse performs a GET /api/v1/tasks/{task}/pins (the `ListTaskPins` operationId) request.
 	//
@@ -14064,6 +14382,150 @@ func (r CreateTaskHandoffResponse) ContentType() string {
 	return ""
 }
 
+type UnsubscribeTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UnsubscribeTaskOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UnsubscribeTaskResponse) GetJSON200() *UnsubscribeTaskOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r UnsubscribeTaskResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UnsubscribeTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UnsubscribeTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UnsubscribeTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UnsubscribeTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListTaskSubscriptionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ListTaskSubscriptionsOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListTaskSubscriptionsResponse) GetJSON200() *ListTaskSubscriptionsOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListTaskSubscriptionsResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListTaskSubscriptionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListTaskSubscriptionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListTaskSubscriptionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListTaskSubscriptionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SubscribeTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SubscribeTaskOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SubscribeTaskResponse) GetJSON200() *SubscribeTaskOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SubscribeTaskResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SubscribeTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SubscribeTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SubscribeTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SubscribeTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListTaskPinsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -15903,6 +16365,58 @@ func (c *ClientWithResponses) CreateTaskHandoffWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseCreateTaskHandoffResponse(rsp)
+}
+
+// UnsubscribeTaskWithResponse Отписаться от треда задачи
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/tasks/{task_id}/subscriptions (the `UnsubscribeTask` operationId).
+func (c *ClientWithResponses) UnsubscribeTaskWithResponse(ctx context.Context, taskId string, params *UnsubscribeTaskParams, reqEditors ...RequestEditorFn) (*UnsubscribeTaskResponse, error) {
+	rsp, err := c.UnsubscribeTask(ctx, taskId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUnsubscribeTaskResponse(rsp)
+}
+
+// ListTaskSubscriptionsWithResponse Список подписчиков задачи
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/tasks/{task_id}/subscriptions (the `ListTaskSubscriptions` operationId).
+func (c *ClientWithResponses) ListTaskSubscriptionsWithResponse(ctx context.Context, taskId string, reqEditors ...RequestEditorFn) (*ListTaskSubscriptionsResponse, error) {
+	rsp, err := c.ListTaskSubscriptions(ctx, taskId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListTaskSubscriptionsResponse(rsp)
+}
+
+// SubscribeTaskWithBodyWithResponse Подписаться на тред задачи
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+func (c *ClientWithResponses) SubscribeTaskWithBodyWithResponse(ctx context.Context, taskId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubscribeTaskResponse, error) {
+	rsp, err := c.SubscribeTaskWithBody(ctx, taskId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSubscribeTaskResponse(rsp)
+}
+
+// SubscribeTaskWithResponse Подписаться на тред задачи
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tasks/{task_id}/subscriptions (the `SubscribeTask` operationId).
+func (c *ClientWithResponses) SubscribeTaskWithResponse(ctx context.Context, taskId string, body SubscribeTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*SubscribeTaskResponse, error) {
+	rsp, err := c.SubscribeTask(ctx, taskId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSubscribeTaskResponse(rsp)
 }
 
 // ListTaskPinsWithResponse performs a GET /api/v1/tasks/{task}/pins (the `ListTaskPins` operationId) request.
@@ -18726,6 +19240,105 @@ func ParseCreateTaskHandoffResponse(rsp *http.Response) (*CreateTaskHandoffRespo
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest TaskHandoffOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUnsubscribeTaskResponse parses an HTTP response from a UnsubscribeTaskWithResponse call
+func ParseUnsubscribeTaskResponse(rsp *http.Response) (*UnsubscribeTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UnsubscribeTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UnsubscribeTaskOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListTaskSubscriptionsResponse parses an HTTP response from a ListTaskSubscriptionsWithResponse call
+func ParseListTaskSubscriptionsResponse(rsp *http.Response) (*ListTaskSubscriptionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListTaskSubscriptionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ListTaskSubscriptionsOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSubscribeTaskResponse parses an HTTP response from a SubscribeTaskWithResponse call
+func ParseSubscribeTaskResponse(rsp *http.Response) (*SubscribeTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SubscribeTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SubscribeTaskOutputBody
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

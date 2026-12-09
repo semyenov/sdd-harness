@@ -46,6 +46,7 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Post("/tasks/{task_id}/reply", func(w http.ResponseWriter, req *http.Request) {
 		handlePostTaskThreadReplyHTML(w, req, deps)
 	})
+	r.Post("/tasks/{task_id}/subscription", handleTaskSubscriptionToggle(deps))
 }
 
 type inboxItemRenderView struct {
