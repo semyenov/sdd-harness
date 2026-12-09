@@ -76,3 +76,57 @@ func resolveDecisionQueue(ctx context.Context, repo store.Repository, actor *sto
 		Remaining: len(actionable),
 	}
 }
+
+// resolveLatestOpenActionPage ищет более свежий открытый ActionPage того же вида
+// для той же задачи (или того же TargetID для spec_approve) с соблюдением ACL и пробросом return_to.
+func resolveLatestOpenActionPage(ctx context.Context, repo store.Repository, actor *store.Actor, page store.ActionPage, returnTo string) (string, string) {
+	if actor == nil || !actor.Active {
+		return "", ""
+	}
+	taskID := strings.TrimSpace(page.TaskID)
+	targetID := strings.TrimSpace(page.TargetID)
+	if taskID == "" && (page.Kind != store.ActionPageKindSpecApprove || targetID == "") {
+		return "", ""
+	}
+	pages, err := repo.ListActionPages(ctx, store.ActionPageFilter{
+		TaskID:        taskID,
+		Status:        store.ActionPageStatusOpen,
+		ViewerActorID: actor.ID,
+		ViewerIsAdmin: actor.Role == contracts.RoleAdmin,
+		EnforceACL:    true,
+		Limit:         50,
+	})
+	if err != nil || len(pages) == 0 {
+		return "", ""
+	}
+	var best *store.ActionPage
+	for i := range pages {
+		cand := pages[i]
+		if cand.ID == page.ID || cand.Status != store.ActionPageStatusOpen || cand.Kind != page.Kind {
+			continue
+		}
+		if targetID != "" && strings.TrimSpace(cand.TargetID) != targetID {
+			continue
+		}
+		isNewer := cand.CreatedAt.After(page.CreatedAt) ||
+			(page.TargetRevision > 0 && cand.TargetRevision > page.TargetRevision) ||
+			(cand.CreatedAt.Equal(page.CreatedAt) && (page.Status != store.ActionPageStatusOpen || cand.VersionRef != page.VersionRef))
+		if !isNewer {
+			continue
+		}
+		if best == nil ||
+			cand.CreatedAt.After(best.CreatedAt) ||
+			(cand.CreatedAt.Equal(best.CreatedAt) && cand.TargetRevision > best.TargetRevision) {
+			cp := cand
+			best = &cp
+		}
+	}
+	if best == nil {
+		return "", ""
+	}
+	path := "/p/" + best.ID
+	if safeReturn := safeInboxReturnPath(returnTo); safeReturn != "" {
+		path = appendDecisionReturnTo(path, safeReturn)
+	}
+	return path, best.Title
+}

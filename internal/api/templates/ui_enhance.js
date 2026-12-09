@@ -113,6 +113,7 @@
     initTocScrollspy();
     initInlineAnnotations();
     initActionDock();
+    initDecisionReceiptFocus();
     const swapped = ev && ev.detail && ev.detail.target;
     const isPartialSwap = Boolean(ev && ev.type === "htmx:afterSwap" && swapped);
     if (!isPartialSwap || (swapped.matches && swapped.matches("form[data-thread-composer]")) || (swapped.querySelector && swapped.querySelector("form[data-thread-composer]"))) {
@@ -855,14 +856,91 @@
 
   let softRefreshPending = false;
   let softRefreshScrollY = 0;
+  let softRefreshFocusKey = null;
+  let softRefreshTargetSelector = "";
   let softRefreshTimer = null;
   let pendingSoftToastInfo = null;
   let pendingSoftDeferred = null;
+
+  function escapeAttrSelectorValue(val) {
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+      return CSS.escape(val);
+    }
+    return String(val).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  }
+
+  function captureSoftRefreshFocus(targetSelector) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) return null;
+    const container = targetSelector ? document.querySelector(targetSelector) : null;
+    if (!container || !container.contains(active)) return null;
+    if (!active.matches || !active.matches("a, button, input, summary")) return null;
+    const inboxItem = active.closest ? active.closest("[data-inbox-id]") : null;
+    return {
+      id: active.id || "",
+      tag: (active.tagName || "").toLowerCase(),
+      inboxID: inboxItem ? (inboxItem.getAttribute("data-inbox-id") || "").trim() : "",
+      href: active.getAttribute("href") || "",
+      name: active.getAttribute("name") || "",
+      value: active.getAttribute("value") || "",
+      isTitle: Boolean(active.classList && active.classList.contains("tg-mail-title"))
+    };
+  }
+
+  function restoreSoftRefreshFocus(targetSelector, key) {
+    if (!targetSelector || !key) return;
+    const container = document.querySelector(targetSelector);
+    if (!container) return;
+    let match = null;
+    if (key.id) {
+      const byID = document.getElementById(key.id);
+      if (byID && container.contains(byID)) match = byID;
+    }
+    if (!match && key.inboxID) {
+      const item = container.querySelector('[data-inbox-id="' + escapeAttrSelectorValue(key.inboxID) + '"]');
+      if (item) {
+        if (key.tag === "button" && key.name && key.value) {
+          match = Array.from(item.querySelectorAll("button")).find(
+            (b) => b.getAttribute("name") === key.name && b.getAttribute("value") === key.value
+          ) || null;
+        }
+        if (!match && key.href) {
+          const links = Array.from(item.querySelectorAll("a[href]")).filter((a) => a.getAttribute("href") === key.href);
+          if (links.length > 0) {
+            match = (key.isTitle ? links.find((a) => a.classList.contains("tg-mail-title")) : null) || links[0];
+          }
+        }
+        if (!match) {
+          match = item.querySelector("a.tg-mail-title, a[href], button, input, summary");
+        }
+      }
+    }
+    if (!match && key.href) {
+      const links = Array.from(container.querySelectorAll("a[href]")).filter((a) => a.getAttribute("href") === key.href);
+      if (links.length > 0) {
+        match = (key.isTitle ? links.find((a) => a.classList.contains("tg-mail-title")) : null) || links[0];
+      }
+    }
+    if (!match && key.tag && key.name) {
+      match = Array.from(container.querySelectorAll(key.tag)).find(
+        (el) => el.getAttribute("name") === key.name && (!key.value || el.getAttribute("value") === key.value)
+      ) || null;
+    }
+    if (match && typeof match.focus === "function") {
+      try {
+        match.focus({ preventScroll: true });
+      } catch (_) {
+        match.focus();
+      }
+    }
+  }
 
   function softRefreshList(targetSelector) {
     if (!targetSelector || !window.htmx || typeof window.htmx.ajax !== "function") return false;
     if (!document.querySelector(targetSelector)) return false;
     softRefreshScrollY = window.scrollY || 0;
+    softRefreshFocusKey = captureSoftRefreshFocus(targetSelector);
+    softRefreshTargetSelector = targetSelector;
     softRefreshPending = true;
     const url = window.location.pathname + window.location.search;
     Promise.resolve(window.htmx.ajax("GET", url, {
@@ -871,6 +949,8 @@
       swap: "outerHTML"
     })).catch(() => {}).finally(() => {
       softRefreshPending = false;
+      softRefreshFocusKey = null;
+      softRefreshTargetSelector = "";
     });
     return true;
   }
@@ -905,8 +985,13 @@
       syncNavCountersFromHTML(xhr.responseText);
     }
     const savedY = softRefreshScrollY;
+    const savedFocusKey = softRefreshFocusKey;
+    const savedTargetSelector = softRefreshTargetSelector;
     softRefreshPending = false;
+    softRefreshFocusKey = null;
+    softRefreshTargetSelector = "";
     window.requestAnimationFrame(() => {
+      restoreSoftRefreshFocus(savedTargetSelector, savedFocusKey);
       if (Math.abs((window.scrollY || 0) - savedY) > 2) {
         window.scrollTo(window.scrollX || 0, savedY);
       }
@@ -1971,6 +2056,37 @@
     countEl.textContent = String(nonEmpty);
   }
 
+  function focusFirstDecisionControl(targetEl) {
+    if (!targetEl) return;
+    const control = targetEl.querySelector(
+      'input[name="option_id"]:not([disabled]), input[name="selected_ids"]:not([disabled]), input[name="confirm_l3"]:not([disabled]), button[type="submit"]:not([disabled]), textarea:not([disabled])'
+    );
+    if (control && typeof control.focus === "function") {
+      try {
+        control.focus({ preventScroll: true });
+      } catch (_) {
+        control.focus();
+      }
+    }
+  }
+
+  function initDecisionReceiptFocus() {
+    const receipt = document.querySelector("[data-decision-receipt]");
+    if (!receipt) return;
+    if (document.querySelector("[autofocus]")) return;
+    const hash = (window.location.hash || "").trim();
+    if (hash && hash !== "#decision-section" && hash !== "#decision-receipt") return;
+    const nextLink = receipt.querySelector("[data-next-queue-link]");
+    const focusTarget = nextLink || receipt;
+    if (focusTarget && typeof focusTarget.focus === "function") {
+      try {
+        focusTarget.focus({ preventScroll: false });
+      } catch (_) {
+        focusTarget.focus();
+      }
+    }
+  }
+
   function initActionDock() {
     cleanupActionDock();
     const dock = document.querySelector("[data-action-dock]");
@@ -2021,6 +2137,7 @@
     for (const btn of buttons) {
       const active = btn.getAttribute("data-doc-tab") === resolved;
       btn.setAttribute("aria-selected", active ? "true" : "false");
+      btn.setAttribute("tabindex", active ? "0" : "-1");
     }
 
     if (persist) {
@@ -2098,7 +2215,54 @@
     }
   });
 
+  document.addEventListener("keydown", (ev) => {
+    if (ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const tabBtn = ev.target && ev.target.closest ? ev.target.closest('[data-doc-tabs] [role="tab"]') : null;
+    if (!tabBtn) return;
+    const tabsEl = tabBtn.closest("[data-doc-tabs]");
+    if (!tabsEl) return;
+    const buttons = Array.from(tabsEl.querySelectorAll('[role="tab"][data-doc-tab]'));
+    if (!buttons.length) return;
+    const idx = buttons.indexOf(tabBtn);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (ev.key === "ArrowRight") {
+      nextIdx = (idx + 1) % buttons.length;
+    } else if (ev.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + buttons.length) % buttons.length;
+    } else if (ev.key === "Home") {
+      nextIdx = 0;
+    } else if (ev.key === "End") {
+      nextIdx = buttons.length - 1;
+    } else {
+      return;
+    }
+    ev.preventDefault();
+    const nextBtn = buttons[nextIdx];
+    const nextTabID = (nextBtn.getAttribute("data-doc-tab") || "").trim();
+    if (nextTabID) {
+      applyDocTab(tabsEl, nextTabID, true);
+    }
+    if (typeof nextBtn.focus === "function") {
+      nextBtn.focus();
+    }
+  });
+
   document.addEventListener("click", (ev) => {
+    const dockJump = ev.target.closest("[data-dock-jump]");
+    if (dockJump) {
+      const dock = dockJump.closest("[data-action-dock]");
+      const targetSel = (dock && dock.getAttribute("data-dock-target")) || dockJump.getAttribute("href") || "#decision-section";
+      const targetEl = targetSel && targetSel.startsWith("#") ? document.querySelector(targetSel) : document.getElementById("decision-section");
+      if (targetEl) {
+        ev.preventDefault();
+        if (typeof targetEl.scrollIntoView === "function") {
+          targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        focusFirstDecisionControl(targetEl);
+      }
+      return;
+    }
     const tabBtn = ev.target.closest("[data-doc-tab]");
     if (tabBtn) {
       const tabsEl = tabBtn.closest("[data-doc-tabs]");
@@ -2125,4 +2289,5 @@
   initThreadComposer();
   initInlineAnnotations();
   initActionDock();
+  initDecisionReceiptFocus();
 })();

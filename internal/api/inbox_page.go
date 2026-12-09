@@ -48,6 +48,87 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	})
 }
 
+type inboxItemRenderView struct {
+	inboxItemView
+	AttentionReason string
+}
+
+type inboxPageRenderView struct {
+	inboxPageView
+	ActionItems     []inboxItemRenderView
+	BackgroundItems []inboxItemRenderView
+	Items           []inboxItemRenderView
+}
+
+func resolveInboxAttentionReason(it InboxItem, currentActorID string, actorNames map[string]string) string {
+	recipientOther := it.RecipientActorID != "" && currentActorID != "" && it.RecipientActorID != currentActorID
+	recipientName := resolveActorName(actorNames, it.RecipientActorID)
+	if recipientName == "" {
+		recipientName = it.RecipientActorID
+	}
+	switch it.ItemType {
+	case "action_page":
+		if it.Status != store.ActionPageStatusOpen {
+			return ""
+		}
+		pageKind := it.PageKind
+		if pageKind == "" {
+			pageKind = it.Kind
+		}
+		switch pageKind {
+		case store.ActionPageKindProposalApprove:
+			return "Ожидает утверждения предложения"
+		case store.ActionPageKindSignoff:
+			if recipientOther {
+				return "Ждет подписи от " + recipientName
+			}
+			return "Ожидает вашей подписи"
+		default:
+			// checkpoint, question, spec_approve
+			if recipientOther {
+				return "Ждет ответа от " + recipientName
+			}
+			return "Агент ждет вашего решения"
+		}
+	case "handoff":
+		if it.Status != store.TaskHandoffStatusOpen {
+			return ""
+		}
+		if recipientOther {
+			return "Задача передана: " + recipientName
+		}
+		return "Вам передали задачу"
+	case "review":
+		if !isInboxStatusOpen(it.Status) {
+			return ""
+		}
+		if recipientOther {
+			return "Ждет согласования от " + recipientName
+		}
+		return "Ожидает вашего согласования"
+	case "thread":
+		if !isInboxStatusOpen(it.Status) {
+			return ""
+		}
+		switch it.Kind {
+		case store.TaskMessageKindHandoff:
+			if recipientOther {
+				return "Задача передана: " + recipientName
+			}
+			return "Вам передали задачу"
+		case store.TaskMessageKindQuestion, store.TaskMessageKindConsult:
+			if recipientOther {
+				return "Ждет ответа от " + recipientName
+			}
+			if it.RecipientActorID != "" && it.RecipientActorID == currentActorID {
+				return "Ждет вашего ответа"
+			}
+			return "Нужен ответ команды"
+		}
+	}
+	return ""
+}
+
 func audienceLabel(audience string) string {
 	if strings.TrimSpace(audience) == store.AudienceRestricted {
 		return "Ограниченный доступ"
@@ -99,9 +180,9 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	now := time.Now().UTC()
 	twoZoneMode := scope == "mine" || scope == "all"
-	viewItems := make([]inboxItemView, 0, len(items))
-	actionItems := make([]inboxItemView, 0, len(items))
-	backgroundItems := make([]inboxItemView, 0, len(items))
+	viewItems := make([]inboxItemRenderView, 0, len(items))
+	actionItems := make([]inboxItemRenderView, 0, len(items))
+	backgroundItems := make([]inboxItemRenderView, 0, len(items))
 	for _, it := range items {
 		typeLabel := "Комментарий"
 		switch it.ItemType {
@@ -202,39 +283,42 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		case "review":
 			actionLabel = "Согласовать"
 		}
-		itemView := inboxItemView{
-			ID:               it.ID,
-			TypeLabel:        typeLabel,
-			ItemType:         it.ItemType,
-			GateLevel:        it.GateLevel,
-			GateLabel:        gateLevelLabel(it.GateLevel),
-			IsL3:             it.GateLevel == store.GateLevelL3,
-			StatusLabel:      statusLabel,
-			IsAnswered:       isAnswered,
-			IsClosed:         isClosed,
-			CanQuickRespond:  canQuickRespond,
-			PageSHA256:       it.PageSHA256,
-			QuickOptions:     quickOptions,
-			ResponseSummary:  it.ResponseSummary,
-			TaskLabel:        it.TaskLabel,
-			Title:            it.Title,
-			Subtitle:         it.Subtitle,
-			URLPath:          itemURLPath,
-			AuthorActorID:    it.AuthorActorID,
-			AuthorName:       resolveActorName(actorNames, it.AuthorActorID),
-			AuthorBadge:      formatExecutorBadge(it.AuthorKind, it.AuthorAgent),
-			RecipientActorID: it.RecipientActorID,
-			RecipientName:    resolveActorName(actorNames, it.RecipientActorID),
-			AudienceLabel:    audienceLabel(it.Audience),
-			IsRestricted:     it.Audience == store.AudienceRestricted,
-			RefLabel:         refLabel,
-			LatestVersion:    it.LatestVersion,
-			StaleVersion:     it.StaleVersion,
-			MessageCount:     it.MessageCount,
-			UpdatedAt:        it.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-			NeedsAction:      needsAction,
-			WaitingDuration:  waitingDuration,
-			ActionLabel:      actionLabel,
+		itemView := inboxItemRenderView{
+			inboxItemView: inboxItemView{
+				ID:               it.ID,
+				TypeLabel:        typeLabel,
+				ItemType:         it.ItemType,
+				GateLevel:        it.GateLevel,
+				GateLabel:        gateLevelLabel(it.GateLevel),
+				IsL3:             it.GateLevel == store.GateLevelL3,
+				StatusLabel:      statusLabel,
+				IsAnswered:       isAnswered,
+				IsClosed:         isClosed,
+				CanQuickRespond:  canQuickRespond,
+				PageSHA256:       it.PageSHA256,
+				QuickOptions:     quickOptions,
+				ResponseSummary:  it.ResponseSummary,
+				TaskLabel:        it.TaskLabel,
+				Title:            it.Title,
+				Subtitle:         it.Subtitle,
+				URLPath:          itemURLPath,
+				AuthorActorID:    it.AuthorActorID,
+				AuthorName:       resolveActorName(actorNames, it.AuthorActorID),
+				AuthorBadge:      formatExecutorBadge(it.AuthorKind, it.AuthorAgent),
+				RecipientActorID: it.RecipientActorID,
+				RecipientName:    resolveActorName(actorNames, it.RecipientActorID),
+				AudienceLabel:    audienceLabel(it.Audience),
+				IsRestricted:     it.Audience == store.AudienceRestricted,
+				RefLabel:         refLabel,
+				LatestVersion:    it.LatestVersion,
+				StaleVersion:     it.StaleVersion,
+				MessageCount:     it.MessageCount,
+				UpdatedAt:        it.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+				NeedsAction:      needsAction,
+				WaitingDuration:  waitingDuration,
+				ActionLabel:      actionLabel,
+			},
+			AttentionReason: resolveInboxAttentionReason(it, res.Actor.ID, actorNames),
 		}
 		viewItems = append(viewItems, itemView)
 		if twoZoneMode {
@@ -260,37 +344,39 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if nonL0Gate == store.GateLevelL0 {
 		nonL0Gate = ""
 	}
-	view := inboxPageView{
-		Shell:                buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
-		ActorID:              res.Actor.ID,
-		ActorName:            actorName,
-		CSRFToken:            csrfToken,
-		ActiveSelectionLabel: buildInboxSelectionLabel(scope, gate, filterTaskLabel, query),
-		Scope:                scope,
-		Gate:                 gate,
-		Query:                query,
-		HasQuery:             query != "",
-		FilterTaskID:         filterTaskID,
-		FilterTaskLabel:      filterTaskLabel,
-		CurrentURL:           currentURL,
-		MineURL:              buildInboxURL("mine", nonL0Gate, filterTaskID, query),
-		WaitingURL:           buildInboxURL("waiting", nonL0Gate, filterTaskID, query),
-		AllURL:               buildInboxURL("all", gate, filterTaskID, query),
-		GateAllURL:           buildInboxURL(scope, "", filterTaskID, query),
-		GateL3URL:            buildInboxURL(scope, store.GateLevelL3, filterTaskID, query),
-		GateL2URL:            buildInboxURL(scope, store.GateLevelL2, filterTaskID, query),
-		GateL1URL:            buildInboxURL(scope, store.GateLevelL1, filterTaskID, query),
-		GateL0URL:            buildInboxURL("all", store.GateLevelL0, filterTaskID, query),
-		ClearSearchURL:       clearSearchURL,
-		ClearTaskURL:         clearTaskURL,
-		EmptyTitle:           emptyTitle,
-		EmptyBody:            emptyBody,
-		EmptyActionLabel:     emptyActionLabel,
-		EmptyActionURL:       emptyActionURL,
-		TwoZoneMode:          twoZoneMode,
-		ActionItems:          actionItems,
-		BackgroundItems:      backgroundItems,
-		Items:                viewItems,
+	view := inboxPageRenderView{
+		inboxPageView: inboxPageView{
+			Shell:                buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
+			ActorID:              res.Actor.ID,
+			ActorName:            actorName,
+			CSRFToken:            csrfToken,
+			ActiveSelectionLabel: buildInboxSelectionLabel(scope, gate, filterTaskLabel, query),
+			Scope:                scope,
+			Gate:                 gate,
+			Query:                query,
+			HasQuery:             query != "",
+			FilterTaskID:         filterTaskID,
+			FilterTaskLabel:      filterTaskLabel,
+			CurrentURL:           currentURL,
+			MineURL:              buildInboxURL("mine", nonL0Gate, filterTaskID, query),
+			WaitingURL:           buildInboxURL("waiting", nonL0Gate, filterTaskID, query),
+			AllURL:               buildInboxURL("all", gate, filterTaskID, query),
+			GateAllURL:           buildInboxURL(scope, "", filterTaskID, query),
+			GateL3URL:            buildInboxURL(scope, store.GateLevelL3, filterTaskID, query),
+			GateL2URL:            buildInboxURL(scope, store.GateLevelL2, filterTaskID, query),
+			GateL1URL:            buildInboxURL(scope, store.GateLevelL1, filterTaskID, query),
+			GateL0URL:            buildInboxURL("all", store.GateLevelL0, filterTaskID, query),
+			ClearSearchURL:       clearSearchURL,
+			ClearTaskURL:         clearTaskURL,
+			EmptyTitle:           emptyTitle,
+			EmptyBody:            emptyBody,
+			EmptyActionLabel:     emptyActionLabel,
+			EmptyActionURL:       emptyActionURL,
+			TwoZoneMode:          twoZoneMode,
+		},
+		ActionItems:     actionItems,
+		BackgroundItems: backgroundItems,
+		Items:           viewItems,
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return inboxPageTmpl.Execute(buf, view)

@@ -80,7 +80,7 @@
           </div>
           <ul class="tg-mail-list tg-mail-list-action">
             {{range .ActionItems}}
-            <li class="tg-mail-item{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3{{end}}">
+            <li class="tg-mail-item{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
               <div class="tg-card-eyebrow">
                 <div class="tg-card-eyebrow-left">
                   {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
@@ -106,6 +106,7 @@
 
               <div class="tg-card-body">
                 <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+                {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
                 {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
                 {{if .CanQuickRespond}}
                 <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
@@ -145,7 +146,7 @@
           </div>
           <ul class="tg-mail-list tg-mail-list-background">
             {{range .BackgroundItems}}
-            <li class="tg-mail-item tg-compact tg-mail-item-muted">
+            <li class="tg-mail-item tg-compact tg-mail-item-muted" data-inbox-id="{{.ItemType}}:{{.ID}}">
               <div class="tg-card-eyebrow">
                 <div class="tg-card-eyebrow-left">
                   {{if .GateLabel}}<span class="tg-muted-meta">{{.GateLabel}}</span><span class="tg-sep">·</span>{{end}}
@@ -167,6 +168,7 @@
 
               <div class="tg-card-body">
                 <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+                {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
                 {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
                 {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
               </div>
@@ -190,7 +192,7 @@
         {{else}}
         <ul class="tg-mail-list">
           {{range .Items}}
-          <li class="tg-mail-item{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3{{end}}">
+          <li class="tg-mail-item{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
             <div class="tg-card-eyebrow">
               <div class="tg-card-eyebrow-left">
                 {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
@@ -214,6 +216,7 @@
 
             <div class="tg-card-body">
               <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
+              {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
               {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
               {{if .CanQuickRespond}}
               <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">

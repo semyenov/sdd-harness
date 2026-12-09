@@ -1030,16 +1030,22 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	http.Redirect(w, req, "/p/"+updated.ID, http.StatusSeeOther)
 }
 
-func buildActionPageView(ctx context.Context, deps Dependencies, page store.ActionPage, res *authResult, errMsg string, draft *actionPageDraft) (actionPageView, error) {
+type actionPageRenderView struct {
+	actionPageView
+	LatestOpenPagePath  string
+	LatestOpenPageTitle string
+}
+
+func buildActionPageView(ctx context.Context, deps Dependencies, page store.ActionPage, res *authResult, errMsg string, draft *actionPageDraft) (actionPageRenderView, error) {
 	docIntroHTML, docSections, toc, err := splitActionPageDocumentSections(page.BodyMarkdown)
 	if err != nil {
-		return actionPageView{}, err
+		return actionPageRenderView{}, err
 	}
 	var bodyHTML template.HTML
 	if len(docSections) < 2 {
 		bodyHTML, toc, err = renderEditorialMarkdown(page.BodyMarkdown)
 		if err != nil {
-			return actionPageView{}, err
+			return actionPageRenderView{}, err
 		}
 		docIntroHTML = ""
 		docSections = nil
@@ -1129,8 +1135,12 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		}
 		if wf, err := deps.Repo.ReadWorkflow(ctx, page.TaskID); err == nil {
 			latestVer := latestWorkflowVersion(wf)
-			view.LatestVersion = latestVer
-			view.StaleVersion = isStaleVersionRef(page.VersionRef, latestVer)
+			if isStaleVersionRef(page.VersionRef, latestVer) {
+				view.LatestVersion = latestVer
+				view.StaleVersion = true
+			} else if !view.StaleVersion {
+				view.LatestVersion = latestVer
+			}
 			if wf.Pending != nil {
 				if preview, pErr := decisionBody(page.TaskID, wf); pErr == nil {
 					view.ReviewPath = "/r/" + page.TaskID + "?snapshot=" + store.HashBytes([]byte(preview))
@@ -1236,7 +1246,14 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		}
 	}
 
-	return view, nil
+	renderView := actionPageRenderView{
+		actionPageView: view,
+	}
+	if view.StaleVersion || view.IsStaleSHA || page.Status == store.ActionPageStatusClosed || errMsg != "" {
+		renderView.LatestOpenPagePath, renderView.LatestOpenPageTitle = resolveLatestOpenActionPage(ctx, deps.Repo, actor, page, returnTo)
+	}
+
+	return renderView, nil
 }
 
 func renderHTML(w http.ResponseWriter, status int, exec func(*bytes.Buffer) error) {

@@ -25,7 +25,12 @@
         {{if .StaleVersion}}
         <div class="tg-banner warn" role="status">
           <div>Запрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
-          {{if .SpecPath}}<div style="margin-top:8px"><a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a></div>{{end}}
+          {{if or .LatestOpenPagePath .SpecPath}}
+          <div class="tg-receipt-actions" style="margin-top:8px">
+            {{if .LatestOpenPagePath}}<a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
+            {{if .SpecPath}}<a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>{{end}}
+          </div>
+          {{end}}
         </div>
         {{end}}
 
@@ -45,12 +50,12 @@
           {{if .DocIntroHTML}}<div class="tg-doc-intro">{{.DocIntroHTML}}</div>{{end}}
           <div class="tg-doc-tabs" role="tablist" aria-label="Разделы документа" data-doc-tabs data-page-id="{{.ID}}">
             {{range $idx, $sec := .DocSections}}
-            <button type="button" class="tg-doc-tab" role="tab" aria-selected="{{if eq $idx 0}}true{{else}}false{{end}}" aria-controls="panel-{{$sec.ID}}" data-doc-tab="{{$sec.ID}}">{{$sec.Label}}</button>
+            <button type="button" id="tab-{{$sec.ID}}" class="tg-doc-tab" role="tab" aria-selected="{{if eq $idx 0}}true{{else}}false{{end}}" tabindex="{{if eq $idx 0}}0{{else}}-1{{end}}" aria-controls="panel-{{$sec.ID}}" data-doc-tab="{{$sec.ID}}">{{$sec.Label}}</button>
             {{end}}
-            <button type="button" class="tg-doc-tab tg-doc-tab-all" role="tab" aria-selected="false" data-doc-tab="all">Показать все целиком</button>
+            <button type="button" id="tab-all" class="tg-doc-tab tg-doc-tab-all" role="tab" aria-selected="false" tabindex="-1" data-doc-tab="all">Показать все целиком</button>
           </div>
           {{range .DocSections}}
-          <section id="panel-{{.ID}}" class="tg-doc-panel" data-doc-panel="{{.ID}}" role="tabpanel">
+          <section id="panel-{{.ID}}" class="tg-doc-panel" data-doc-panel="{{.ID}}" role="tabpanel" aria-labelledby="tab-{{.ID}}">
             {{.BodyHTML}}
           </section>
           {{end}}
@@ -85,16 +90,22 @@
           <div id="err-stale_sha" class="tg-banner warn" role="alert">
             <div><strong>Снимок страницы устарел.</strong> {{.ErrorMessage}}</div>
             <div style="margin-top:6px;font-size:13px">Актуальный статус: <strong>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</strong> · SHA-256: <code>{{.ShortSHA}}</code></div>
+            {{if .LatestOpenPagePath}}<div style="margin-top:8px"><a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a></div>{{end}}
           </div>
           {{else if .ErrorMessage}}
           <div class="tg-banner error" role="alert">
             <div>{{.ErrorMessage}}</div>
-            {{if .SpecPath}}<div style="margin-top:8px"><a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a></div>{{end}}
+            {{if or .LatestOpenPagePath .SpecPath}}
+            <div class="tg-receipt-actions" style="margin-top:8px">
+              {{if .LatestOpenPagePath}}<a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
+              {{if .SpecPath}}<a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>{{end}}
+            </div>
+            {{end}}
           </div>
           {{end}}
 
           {{if eq .Status "answered"}}
-          <div class="tg-banner" role="status">
+          <div id="decision-receipt" class="tg-banner" role="status" tabindex="-1" data-decision-receipt>
             <div><strong>Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</div>
             {{if .ResponseComment}}<div style="margin-top:6px"><strong>Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
             {{if .ResponseAnnotations}}
@@ -112,7 +123,7 @@
             <div style="margin-top:8px;font-size:13px">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
             <div class="tg-receipt-actions">
               {{if gt .NextQueueRemaining 0}}
-              <a class="tg-btn" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) -></a>
+              <a class="tg-btn" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) -></a>
               {{end}}
               {{if .ReturnTo}}
               <a class="tg-btn secondary" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a>
@@ -127,8 +138,11 @@
             {{if .CloseReason}}<div style="margin-top:6px">Причина: {{.CloseReason}}</div>{{end}}
             <div style="margin-top:8px;font-size:13px">{{if .ClosedByName}}Закрыл: {{.ClosedByName}}{{else if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
             <div class="tg-receipt-actions">
+              {{if .LatestOpenPagePath}}
+              <a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>
+              {{end}}
               {{if gt .NextQueueRemaining 0}}
-              <a class="tg-btn" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) -></a>
+              <a class="tg-btn{{if .LatestOpenPagePath}} secondary{{end}}" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) -></a>
               {{end}}
               {{if .SpecPath}}
               <a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>
