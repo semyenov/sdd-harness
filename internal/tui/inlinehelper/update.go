@@ -114,7 +114,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.notice != "" {
 			cmds = append(cmds, tea.Println(m.formatScrollbackLine(msg.isErr, msg.notice, msg.detail)))
 		}
-		if msg.goToMenu {
+		if msg.handledReviewID != "" {
+			remaining := make([]reviewItem, 0, len(m.reviewItems))
+			for _, it := range m.reviewItems {
+				if it.ID != msg.handledReviewID {
+					remaining = append(remaining, it)
+				}
+			}
+			m.reviewItems = remaining
+			m.selectedRev = nil
+			if len(m.reviewItems) > 0 {
+				m.mode = modeApproveList
+				m.clampCursor()
+			} else {
+				m.mode = modeMenu
+				m.cursor = 0
+			}
+		} else if msg.goToMenu {
 			m.mode = modeMenu
 			m.cursor = 0
 		}
@@ -136,23 +152,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch m.mode {
 		case modeMenu:
-			return m.updateMenu(key)
+			return m.updateMenu(normalizeNavKey(key))
 		case modeWorktrees:
-			return m.updateWorktrees(key)
+			return m.updateWorktrees(normalizeNavKey(key))
 		case modeStart:
 			return m.updateStart(msg, key)
 		case modeStartDone:
-			return m.updateStartDone(key)
+			return m.updateStartDone(normalizeNavKey(key))
 		case modeApproveList:
-			return m.updateApproveList(key)
+			return m.updateApproveList(normalizeNavKey(key))
 		case modeApproveDetail:
-			return m.updateApproveDetail(msg, key)
+			return m.updateApproveDetail(msg, normalizeNavKey(key))
 		case modeDone:
-			return m.updateDone(key)
+			return m.updateDone(normalizeNavKey(key))
 		case modeSearch:
 			return m.updateSearch(msg, key)
 		case modeUnlock:
-			return m.updateUnlock(key)
+			return m.updateUnlock(normalizeNavKey(key))
 		}
 	}
 	return m, nil
@@ -227,6 +243,9 @@ func (m *Model) menuActions() []menuAction {
 		menuAction{ID: "search", Label: "Поиск по материалам", Hint: "ctx search"},
 		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "ctx sync (control-plane + .ctx/)"},
 	)
+	if len(actions) > 9 {
+		actions = actions[:9]
+	}
 	return actions
 }
 

@@ -92,14 +92,15 @@ type specBodyMsg struct {
 }
 
 type actionDoneMsg struct {
-	notice    string
-	detail    []string
-	isErr     bool
-	refresh   bool
-	goToMenu  bool
-	startRes  *ctxclient.StartFeatureResult
-	hits      []store.SearchHit
-	hitsQuery string
+	notice          string
+	detail          []string
+	isErr           bool
+	refresh         bool
+	goToMenu        bool
+	handledReviewID string
+	startRes        *ctxclient.StartFeatureResult
+	hits            []store.SearchHit
+	hitsQuery       string
 }
 
 var agentCycle = []string{"pigo", "codex", "agy"}
@@ -323,6 +324,63 @@ func (m *Model) clampCursor() {
 	if m.cursor < 0 {
 		m.cursor = 0
 	}
+}
+
+var russianNavKeyMap = map[string]string{
+	"й": "q", "Й": "q",
+	"о": "j", "О": "j",
+	"л": "k", "Л": "k",
+	"к": "r", "К": "r",
+	"а": "f", "А": "f",
+	"ф": "a", "Ф": "a",
+	"н": "y", "Н": "y",
+	"ч": "x", "Ч": "x",
+	"г": "u", "Г": "u",
+	"щ": "o", "Щ": "o",
+	",": "?",
+}
+
+// normalizeNavKey преобразует клавиши русской раскладки в латинские хоткеи для режимов навигации.
+func normalizeNavKey(key string) string {
+	if mapped, ok := russianNavKeyMap[key]; ok {
+		return mapped
+	}
+	return key
+}
+
+func (m *Model) effectiveBaseURL() string {
+	if s := strings.TrimSpace(m.cfg.ControlPlaneURL); s != "" {
+		return strings.TrimRight(s, "/")
+	}
+	if m.cfg.Client != nil {
+		if s := strings.TrimSpace(m.cfg.Client.BaseURL); s != "" {
+			return strings.TrimRight(s, "/")
+		}
+	}
+	if m.brief != nil {
+		if s := strings.TrimSpace(m.brief.ControlPlane.URL); s != "" {
+			return strings.TrimRight(s, "/")
+		}
+	}
+	return ""
+}
+
+// canonicalURL формирует каноническую ссылку ресурса control-plane (/proposals/{id}, /specs/{slug}, /tasks/{id}, /pages/{id}, /timeline).
+func (m *Model) canonicalURL(path string) string {
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	if base := m.effectiveBaseURL(); base != "" {
+		return base + path
+	}
+	return path
+}
+
+func (m *Model) canonicalReviewURL(item reviewItem) string {
+	if item.IsSpec {
+		return m.canonicalURL("/specs/" + item.ID)
+	}
+	return m.canonicalURL("/proposals/" + item.ID)
 }
 
 func normalizeAgent(raw string) string {

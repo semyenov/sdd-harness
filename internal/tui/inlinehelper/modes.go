@@ -126,6 +126,17 @@ func (m *Model) updateApproveList(key string) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.cursor = (m.cursor + 1) % len(m.reviewItems)
 		return m, nil
+	case "a", "y":
+		item := m.reviewItems[m.cursor]
+		return m, m.startBusy("Отправка утверждения...", m.approveItemCmd(item))
+	case "r", "x":
+		item := m.reviewItems[m.cursor]
+		if item.IsSpec {
+			m.notice = "Черновики спецификаций нельзя отклонить через reject (обновите спецификацию или утвердите ее)."
+			m.noticeIsErr = true
+			return m, nil
+		}
+		return m, m.startBusy("Отклонение предложения...", m.rejectProposalCmd(item))
 	case "enter":
 		item := m.reviewItems[m.cursor]
 		m.selectedRev = &item
