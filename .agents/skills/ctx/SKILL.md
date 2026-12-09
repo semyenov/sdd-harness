@@ -65,7 +65,7 @@ description: Единый навык командной работы через 
   - `ctx agent proposal list [--status approved|pending]` -- решения и предложения команды.
   - `ctx agent audit` -- диагностика маркеров аудита `CTX Daemon`.
 - **Жизненный цикл и проверки:**
-  - `ctx agent start <slug> --why "..."` -- создать worktree `.worktrees/feat-<slug>` (`phase=spec`) и каркас OpenSpec.
+  - `ctx agent start <slug> --why "..."` -- создать worktree `.worktrees/feat-<slug>` (`phase=spec`) и каркас OpenSpec. **Флаг `--why "..."` обязателен** (1-2 предложения о цели и контексте задачи), чтобы карточка задачи в `CTX Hub` никогда не была без описания.
   - `ctx agent spec validate --dir <wt> [--change <slug>]` -- валидация OpenSpec.
   - `ctx agent phase <spec|implement|review> --dir <wt> [--spec <slug>]` -- переключить фазу.
   - `ctx agent task list [--dir <wt>]` / `ctx agent task done <N> [--dir <wt>]` -- чек-лист `tasks.md`.
