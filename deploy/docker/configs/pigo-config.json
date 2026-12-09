@@ -24,8 +24,8 @@
   "mcp": {
     "servers": [
       {
-        "name": "sdd-control-plane",
-        "url": "http://control-plane:8080/mcp"
+        "name": "ctx",
+        "url": "http://ctx-serve:8080/mcp"
       }
     ]
   }

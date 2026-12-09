@@ -21,13 +21,17 @@ services:
       timeout: 3s
       retries: 15
     networks:
-      - sdd-net
+      sdd-net:
+        aliases:
+          # Deprecated aliases kept temporarily for rollout compatibility.
+          - sdd-control-plane
+          - control-plane
 
-  control-plane:
+  ctx-serve:
     build:
       context: ../../.runtime/linux-bin
       dockerfile: ../../deploy/docker/Dockerfile.control-plane.local
-    container_name: sdd-control-plane
+    container_name: ctx-serve
     restart: unless-stopped
     depends_on:
       postgres:
@@ -43,7 +47,11 @@ services:
     ports:
       - "127.0.0.1:${CONTROL_PLANE_PORT:-8799}:8080"
     networks:
-      - sdd-net
+      sdd-net:
+        aliases:
+          # Deprecated aliases kept temporarily for rollout compatibility.
+          - sdd-control-plane
+          - control-plane
 
 volumes:
   postgres_local_data:

@@ -96,11 +96,11 @@ services:
     networks:
       - cp-internal
 
-  control-plane:
+  ctx-serve:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.control-plane
-    container_name: sdd-control-plane
+    container_name: ctx-serve
     restart: unless-stopped
     depends_on:
       postgres:
@@ -130,8 +130,15 @@ services:
       timeout: 5s
       retries: 10
     networks:
-      - sdd-net
-      - cp-internal
+      sdd-net:
+        aliases:
+          # Deprecated aliases kept temporarily for rollout compatibility.
+          - sdd-control-plane
+          - control-plane
+      cp-internal:
+        aliases:
+          - sdd-control-plane
+          - control-plane
 
   agent-host:
     build:
@@ -140,10 +147,10 @@ services:
     container_name: sdd-agent-host
     restart: unless-stopped
     depends_on:
-      control-plane:
+      ctx-serve:
         condition: service_healthy
     environment:
-      CONTROL_PLANE_URL: http://control-plane:8080
+      CONTROL_PLANE_URL: http://ctx-serve:8080
       CONTROL_PLANE_TOKEN: ${AGENT_CONTROL_PLANE_TOKEN:-sdd-dev-token}
       SDD_ACTOR_ID: ${SDD_ACTOR_ID:-dev-1}
       SDD_HARNESS_SOCK: /run/harness/harnessd.sock
@@ -155,7 +162,7 @@ services:
       ANTHROPIC_API_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
       GEMINI_BASE_URL: http://llm-proxy:8080/v1
       GEMINI_API_KEY: ${LLM_VIRTUAL_KEY:-sk-sdd-dev-virtual}
-      CONTROL_PLANE_MCP_URL: http://control-plane:8080/mcp
+      CONTROL_PLANE_MCP_URL: http://ctx-serve:8080/mcp
     volumes:
       - ../..:/workspace/repos/sdd-harness
       - worktrees_data:/workspace/worktrees

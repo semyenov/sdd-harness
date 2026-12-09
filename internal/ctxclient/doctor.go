@@ -130,6 +130,11 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	// 6. audit_spool: незакрытые маркеры блокировки и очередь событий (строго read-only).
 	report.Checks = append(report.Checks, checkAuditSpool(stateDir))
 
+	// 7. mcp_config: опциональная проверка на устаревшие MCP-алиасы sdd-control-plane.
+	if mcpCheck, ok := checkLegacyMCPAliases(); ok {
+		report.Checks = append(report.Checks, mcpCheck)
+	}
+
 	for _, ch := range report.Checks {
 		if ch.Status == DoctorStatusFail {
 			report.OK = false
@@ -570,4 +575,44 @@ func checkAuditSpool(stateDir string) DoctorCheck {
 		Status:  DoctorStatusOK,
 		Summary: "неразрешенных маркеров: 0, ожидающих событий: 0",
 	}
+}
+
+func checkLegacyMCPAliases() (DoctorCheck, bool) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(homeDir) == "" {
+		return DoctorCheck{}, false
+	}
+	var legacyFiles []string
+
+	agyPath := filepath.Join(homeDir, ".gemini", "config", "mcp_config.json")
+	if raw, err := os.ReadFile(agyPath); err == nil {
+		var doc struct {
+			MCPServers map[string]any `json:"mcpServers"`
+		}
+		if json.Unmarshal(raw, &doc) == nil {
+			if _, ok := doc.MCPServers["sdd-control-plane"]; ok {
+				legacyFiles = append(legacyFiles, agyPath)
+			}
+		}
+	}
+
+	codexPath := filepath.Join(homeDir, ".codex", "config.toml")
+	if raw, err := os.ReadFile(codexPath); err == nil {
+		content := string(raw)
+		if strings.Contains(content, "[mcp_servers.sdd-control-plane]") ||
+			strings.Contains(content, `[mcp_servers."sdd-control-plane"]`) ||
+			strings.Contains(content, "[mcp_servers.sdd_control_plane]") {
+			legacyFiles = append(legacyFiles, codexPath)
+		}
+	}
+
+	if len(legacyFiles) == 0 {
+		return DoctorCheck{}, false
+	}
+	return DoctorCheck{
+		Name:    "mcp_config",
+		Status:  DoctorStatusWarn,
+		Summary: fmt.Sprintf("обнаружен устаревший MCP-алиас sdd-control-plane (%s)", strings.Join(legacyFiles, ", ")),
+		Hint:    "выполните ctx setup для миграции на единый алиас ctx",
+	}, true
 }

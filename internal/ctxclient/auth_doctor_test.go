@@ -977,3 +977,57 @@ func TestRunDoctorOpenVikingObserverStatuses(t *testing.T) {
 		t.Fatalf("expected 404 fallback to omit openviking_observer, got %+v", ch)
 	}
 }
+
+func TestRunDoctorFlagsLegacyMCPAliases(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+
+	findMCP := func(rep *ctxclient.DoctorReport) (ctxclient.DoctorCheck, bool) {
+		for _, ch := range rep.Checks {
+			if ch.Name == "mcp_config" {
+				return ch, true
+			}
+		}
+		return ctxclient.DoctorCheck{}, false
+	}
+
+	// Clean HOME: no mcp_config warning.
+	repClean := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:      t.TempDir(),
+		BaseURL:  "http://127.0.0.1:1",
+		StateDir: t.TempDir(),
+	})
+	if ch, found := findMCP(repClean); found {
+		t.Fatalf("expected no mcp_config check on clean HOME, got %+v", ch)
+	}
+
+	// Legacy sdd-control-plane in agy mcp_config.json and codex config.toml -> WARN.
+	agyPath := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(agyPath), 0o755); err != nil {
+		t.Fatalf("mkdir agy: %v", err)
+	}
+	if err := os.WriteFile(agyPath, []byte(`{"mcpServers":{"sdd-control-plane":{"serverUrl":"http://127.0.0.1:8080/mcp"}}}`), 0o600); err != nil {
+		t.Fatalf("write agy: %v", err)
+	}
+	codexPath := filepath.Join(home, ".codex", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(codexPath), 0o755); err != nil {
+		t.Fatalf("mkdir codex: %v", err)
+	}
+	if err := os.WriteFile(codexPath, []byte("[mcp_servers.sdd_control_plane]\nurl = \"http://127.0.0.1:8080/mcp\"\n"), 0o600); err != nil {
+		t.Fatalf("write codex: %v", err)
+	}
+
+	repLegacy := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:      t.TempDir(),
+		BaseURL:  "http://127.0.0.1:1",
+		StateDir: t.TempDir(),
+	})
+	ch, found := findMCP(repLegacy)
+	if !found || ch.Status != ctxclient.DoctorStatusWarn {
+		t.Fatalf("expected mcp_config WARN for legacy aliases, got found=%v ch=%+v", found, ch)
+	}
+	if !strings.Contains(ch.Summary, agyPath) || !strings.Contains(ch.Summary, codexPath) {
+		t.Fatalf("expected both legacy paths in summary, got %q", ch.Summary)
+	}
+}
