@@ -1,0 +1,245 @@
+# Архитектура CTX
+
+Навигация: [Обзор](./README.md) | [Пример задачи](./walkthrough.md) | **Архитектура** | [Безопасность](./security-and-resilience.md) | [Процесс и почта](./workflow-and-collaboration.md) | [Контекст и навигация](./context-and-knowledge.md) | [Старт и демо](./quickstart-and-demo.md) | [Презентация](./ctx-team-presentation.md)
+
+---
+
+CTX (`sdd-harness`) спроектирован как система управления Spec-Driven Development на чистом Go (`1.26.10`, единый `go.mod`) без зависимостей от Node.js, Bun, TypeScript или Python. Вся логика разделена между двумя статическими бинарниками: локальным контуром исполнения (`ctx`) на рабочей станции разработчика и серверным контуром управления (`ctx-serve`) команды.
+
+---
+
+## 1. Топология и упаковка в два бинарника
+
+Разделение на два бинарника изолирует горячий путь перехвата хуков агента от серверной базы данных, Web UI и фоновых индексаторов, сохраняя единую кодовую базу и общие доменные контракты (`internal/contracts`).
+
+| Бинарник | Контур и среда | Внутренние роли и ключевые зависимости |
+|---|---|---|
+| **`ctx`** (`cmd/ctx`) | Рабочая станция разработчика (macOS / Linux) | CLI для человека и агента (`kong v1.17.0`), интерактивный inline-помощник (`bubbletea/v2 v2.2.0`), фоновый **CTX Daemon** (`ctx daemon`), перехватчик хуков **CTX Hook** (`ctx hook`, pre-Kong fast-path), встроенные навыки (`go:embed`), обратная совместимость по `argv[0]` (`harness-hook`, `harnessd`) |
+| **`ctx-serve`** (`cmd/ctx-serve`) | Сервер команды / контейнер (**CTX Hub**) | REST API с OpenAPI 3.1 (`huma/v2 v2.41.0` + `chi/v5 v5.5.0`), Go SSR Web UI (`a-h/templ v0.3.1118` + `html/template` + `goldmark v1.8.7` + HTMX), SSE-поток `recovery.v1`, Streamable HTTP MCP (`go-sdk v1.9.0`), транзакционные воркеры (`river v0.51.2`), миграции БД (`goose/v3 v3.30.2`, `25` миграций), раздача `/install.sh` и `/downloads/{file}` |
+
+Такая упаковка устраняет дрейф версий между CLI, локальным демоном и перехватчиком хуков: разработчик обновляет один файл `ctx`, а `ctx-serve` раздает эталонные артефакты с проверкой контрольных сумм (подробнее в [Безопасность](./security-and-resilience.md)).
+
+---
+
+## 2. Локальный горячий путь (`ctx hook` -> `CTX Daemon`)
+
+Любой поддерживаемый агент (`agy`, `codex`, `pi-go`) работает поверх единого локального контура. На каждый вызов инструмента или смену фазы агент запускает `ctx hook`, который общается с фоновым демоном по локальному Unix domain socket (`0600`).
+
+```mermaid
+flowchart LR
+  AGT["Агент (agy / codex / pi-go)"] --> HOOK["ctx hook (pre-Kong, stdlib-only)"]
+  HOOK --> SOCK["Unix socket (0600)"]
+  SOCK --> DAEMON["CTX Daemon (ctx daemon)"]
+  DAEMON --> POL["CEL PolicyEngine + Lease/Overlap"]
+  DAEMON --> SPOOL["AuditSpool (disk -> audit.v1)"]
+  DAEMON --> GATE["Stop Gates (OpenSpec / checks.json)"]
+  DAEMON --> SSE["SSE Client (recovery.v1) + WakeRouter"]
+  SSE <--> HUB["CTX Hub (ctx-serve)"]
+```
+
+### Бюджет задержек и инварианты горячего пути
+
+| Этап пути `PreToolUse` | Целевой бюджет | Техническая реализация |
+|---|---|---|
+| Диспетчеризация `ctx hook` | `<5 ms` (типовой wire roundtrip), `<25 ms` SLA | Pre-Kong перехват в `cmd/ctx/main.go` для `argv[0] == "harness-hook"` или `ctx hook ...` до инициализации CLI-парсера |
+| Зависимости клиентского пути | `0` сторонних пакетов | Компоненты `hookwire` и `adapters` имеют флаг `stdlib_only: true` (проверяется автоматически) |
+| Вычисление политик и фазы | `<1 ms`, zero-network | In-memory движок `cel-go v0.33.4` + прямое чтение `.git/HEAD` с диска без `fork`/`exec` внешнего `git` |
+| Захват worktree-lease | `<1 ms` | Локальная проверка `CheckAndClaimWorktreeLease` без сетевого похода в CTX Hub |
+| Проверка пересечения файлов | `<0.1 ms` | In-memory проверка `CheckFileOverlapConflict` по активным worktree-сессиям |
+
+Ключевые обязанности фонового **CTX Daemon** (работает как `LaunchAgent` на macOS или `systemd --user` на Linux):
+
+1. **Zero-network и zero-fork `PreToolUse`:** оценка прав на инструмент, запись в файл или bash-команду никогда не блокируется сетью и не порождает дочерних процессов `git`.
+2. **Pre-action `AuditSpool`:** до мутирующего действия демон фиксирует двухфазный маркер на диске и асинхронно выгружает батчи в `/api/v1/audit/batch` (`audit.v1`) с экспоненциальным backoff (`backoff/v5 v5.0.3`). Механика `fsync` и отказоустойчивости разобрана в [Безопасность](./security-and-resilience.md).
+3. **Stop Gates:** перед завершением хода в фазе `implement` демон прогоняет проектные проверки из `.harness/checks.json`, а в фазе `spec` валидирует OpenSpec-артефакты. В неуправляемых каталогах без `openspec/` (например, `$HOME`) проверка пропускается с `DecisionAllow` (`unmanaged_workspace`).
+4. **SSE, зеркало материалов и `WakeRouter`:** демон держит постоянный SSE-канал `/api/v1/events` (`recovery.v1`), синхронизирует локальное зеркало `.ctx/materials/`, показывает нативные уведомления человеку и пробуждает `idle`-сессии агентов при получении ответа или `peer_consult` (сценарии описаны в [Процесс и почта](./workflow-and-collaboration.md)).
+
+---
+
+## 3. Серверный контур (`CTX Hub` / `ctx-serve`)
+
+`ctx-serve` объединяет четыре подсистемы в одном Go-процессе поверх общего пула подключений к PostgreSQL 17 (`pgx/v5 v5.13.0`):
+
+1. **Contract-first REST API (`Huma v2` + OpenAPI 3.1):**
+   - `78` Huma v2 операций со строгой JSON Schema валидацией входов и выходов, плюс потоковый SSE `/api/v1/events` (`recovery.v1`) и прием батчей аудита `/api/v1/audit/batch` (`audit.v1`).
+   - Единый источник контракта: `ctx-serve --dump-openapi` выгружает OpenAPI 3.1 спецификацию, из которой `oapi-codegen/v2 v2.9.0` генерирует типизированный Go-клиент `internal/hubclient`. Ручное дублирование DTO между клиентом и сервером исключено:
+   ```text
+   internal/api (78 Huma v2 ops)
+     -> ctx-serve --dump-openapi (OpenAPI 3.1 JSON)
+     -> oapi-codegen/v2 v2.9.0
+     -> internal/hubclient (typed Go client for ctx & ctx daemon)
+   ```
+2. **Серверный Web UI (Go SSR + HTMX + SSE):**
+   - `12` SSR-страниц (`/inbox`, `/t/{id}`, `/p/{id}`, `/r/{id}`, `/tasks`, `/proposals`, `/specs`, `/s/{slug}`, `/agents`, `/architecture`, `/events`, `/team` и др.) и `14` POST-действий.
+   - Шаблоны компилируются в Go-код через `a-h/templ v0.3.1118`, Markdown рендерится на сервере через `goldmark v1.8.7`, интерактивность обеспечена HTMX и мягким обновлением по SSE без сброса несохраненных черновиков в формах.
+   - Применяется жесткий набор HTTP-заголовков безопасности и CSP (точные директивы приведены в [Безопасность](./security-and-resilience.md)).
+3. **Транзакционные фоновые воркеры (`River`):**
+   - Очередь `river v0.51.2` работает прямо в PostgreSQL 17. Постановка задач индексации Git/Confluence и публикации утвержденных документов в OpenViking выполняется в той же ACID-транзакции, что и обновление доменных таблиц (`proposals`, `materials`, `publication_intents`).
+   - Типобезопасные SQL-запросы генерируются `sqlc v1.30.0`, схема эволюционирует через `25` миграций `goose/v3 v3.30.2`.
+4. **Streamable HTTP MCP (`/mcp`) и раздача дистрибутива:**
+   - Встроенный MCP-сервер (`go-sdk v1.9.0`) предоставляет строго `5` read/propose-инструментов; мутирующие governance-операции через MCP намеренно отсутствуют:
+
+   | MCP-инструмент | Класс | Назначение |
+   |---|---|---|
+   | `sdd_get_spec` | Read | Чтение утвержденной спецификации по `slug` и ее `SHA-256` |
+   | `sdd_search_context` | Read | Гибридный поиск (PostgreSQL FTS + OpenViking) по утвержденным материалам |
+   | `sdd_list_decisions` | Read | Просмотр принятых командных решений и ADR |
+   | `sdd_get_context_pack` | Read | Сборка ограниченного по байтам пакета контекста (L2 -> L1 -> L0) |
+   | `sdd_propose_note` | Propose | Отправка черновика заметки в очередь предложений (`proposals`) на проверку админу |
+
+   - Эндпоинты `/install.sh` и `/downloads/{file}` отдают клиентский бинарник и файл `checksums.txt` для самообновления `ctx upgrade`.
+
+---
+
+## 4. Доменная модель данных и разделение трех хранилищ
+
+Транзакционное ядро PostgreSQL 17 связывает задачи, неизменяемую почту, страницы решений, спецификации, предложения, аренды worktree и аудит-события строгими внешними ключами и индексами идемпотентности.
+
+```mermaid
+erDiagram
+  TASKS ||--o{ TASK_MESSAGES : "contains"
+  TASKS ||--o{ ACTION_PAGES : "gates"
+  TASKS ||--o{ PROPOSALS : "produces"
+  TASKS ||--o{ AGENT_LEASES : "locks_worktree"
+  SPECS ||--o{ TASKS : "governs"
+  SPECS ||--o{ PROPOSALS : "evolves"
+  ACTION_PAGES ||--o| TASK_MESSAGES : "links_reply"
+  ACTION_PAGES ||--o{ AGENT_LEASES : "blocks_waiting"
+
+  TASKS {
+    uuid id PK
+    text ticket_key
+    text status
+    text phase
+    text spec_id FK
+    bigint revision
+  }
+  TASK_MESSAGES {
+    uuid id PK
+    uuid task_id FK
+    text kind
+    text audience
+    int hop_count
+    text content_sha256
+  }
+  ACTION_PAGES {
+    uuid id PK
+    uuid task_id FK
+    text kind
+    text gate_level
+    text status
+    text content_sha256
+  }
+  SPECS {
+    text id PK
+    text repo_name
+    text slug
+    text status
+    text approved_sha256
+  }
+  PROPOSALS {
+    text id PK
+    text spec_id FK
+    text kind
+    text status
+    text blob_sha256
+  }
+  AGENT_LEASES {
+    text worktree_key PK
+    uuid task_id FK
+    text session_id
+    text phase
+    text state
+    timestamptz expires_at
+  }
+  AUDIT_EVENTS {
+    bigserial id PK
+    text producer_id
+    text event_id
+    text hook_event
+    text decision
+    text payload_hash
+  }
+```
+
+### Границы ответственности трех хранилищ
+
+| Хранилище | Назначение и содержимое | Инвариант согласованности |
+|---|---|---|
+| **Git** (нативный бинарник через `os/exec`) | Исходный код, канонические спецификации `openspec/specs/`, активные изменения `openspec/changes/`, C4-манифест `openspec/architecture.yaml` | Единственный источник правды для кода и OpenSpec; все изменения проходят через ветку, проверки и ревью |
+| **PostgreSQL 17** (`pgx/v5`, `sqlc`, `goose/v3`, `river`) | Задачи, почта, страницы решений, `blobs`, `materials`, `material_versions` (с `TSVECTOR` FTS), ACL, квоты, `agent_leases`, `uri_ownership`, `publication_intents`, `audit_events`, multi-repo граф | ACID-транзакции, SQL CAS по `content_sha256`, строгие SQL-фильтры `audience` и уникальные ключи идемпотентности |
+| **OpenViking** (`OpenViking/sdk/go v0.0.7`, `viking://resources/`) | Иерархический и векторный поиск по утвержденному командному контексту (уровни L0 / L1 / L2 и граф связей Relations) | Агенты **никогда** не пишут в `viking://resources/` напрямую; публикация идет только через governance-слой `CTX Hub` и River-воркеры |
+
+Подробнее о гибридной сборке `ContextPack` (PostgreSQL FTS + OpenViking RRF + прогрессивная деградация L2 -> L1 -> L0) см. в [Контекст и навигация](./context-and-knowledge.md).
+
+---
+
+## 5. Исполняемая C4-архитектура (`openspec/architecture.yaml`)
+
+В CTX архитектура не живет в устаревающих слайдах -- она описана в машинном манифесте [`openspec/architecture.yaml`](../openspec/architecture.yaml) и проверяется на уровне графа импортов Go:
+
+- **C1 (Контекст):** `3` внешних актора (`developer`, `team-admin`, `ai-agent`) и `6` внешних систем (`postgres-17`, `openviking`, `confluence-dc`, `git-remotes`, `exchange-owa`, `achat-express`).
+- **C2 (Контейнеры):** `4` контейнера (`ctx-hub`, `ctx`, `ctx-daemon`, `ctx-hook`) и публикуемые контракты (`/s/{slug}`).
+- **C3 (Компоненты):** `21` компонент, покрывающий все `30` Go-пакетов репозитория (`0` нарушений), включая `3` строго изолированных `stdlib_only: true` компонента (`hookwire`, `adapters`, `embed` -- всего `6` пакетов).
+
+Фрагмент реального манифеста `openspec/architecture.yaml`:
+
+```yaml
+schema_version: v1
+repo_id: semyenov/sdd-harness
+display_name: CTX
+kind: platform
+stack: go
+c1:
+  system: CTX
+  external_actors: [developer, team-admin, ai-agent]
+  external_systems:
+    - postgres-17
+    - openviking
+    - confluence-dc
+    - git-remotes
+    - exchange-owa
+    - achat-express
+containers:
+  - id: ctx-hub      # HTTP/Huma OpenAPI 3.1, SSR UI, SSE, MCP, River
+  - id: ctx          # Developer/agent CLI + TUI
+  - id: ctx-daemon   # Local Unix-socket daemon, CEL, leases, audit spool
+  - id: ctx-hook     # Fast-path (<5ms) stdlib-only hook client
+components:
+  - id: hookwire
+    packages: [internal/hookwire]
+    stdlib_only: true
+  - id: adapters
+    packages: [internal/adapters, internal/adapters/...]
+    allowed_imports: [hookwire]
+    stdlib_only: true
+  - id: embed
+    packages: ["."]
+    stdlib_only: true
+```
+
+Проверка выполняется локально и в CI командой `ctx agent arch check`:
+
+```text
+Архитектура: openspec/architecture.yaml (repo_id=semyenov/sdd-harness, stack=go)
+Манифест:    valid=true, sha=608cc772dfaa
+C3-границы:  status=passed, checked_packages=30, violations=0
+```
+
+После `ctx repo sync` серверная страница `/architecture` рендерит чистый серверный SVG (без клиентских JS-библиотек и внешних CDN) в трех режимах: **`c2`** (контекст и контейнеры), **`c3`** (слоистый DAG компонентов с границами `allowed_imports`) и **`landscape`** (multi-repo карта зависимостей с автоматической подсветкой **`DRIFT`**, если провайдер обновил контракт, а потребитель еще ссылается на старый `pinned_sha256`).
+
+---
+
+## 6. Архитектурные компромиссы ("Почему мы выбрали именно этот стек")
+
+| Решение в CTX | Отвергнутая альтернатива | Инженерное обоснование компромисса |
+|---|---|---|
+| **Go SSR (`templ` + HTMX + SSE)** | Отдельный SPA-фронт (React / Next.js) | Один бинарник, нулевой Node-toolchain, строгий CSP без внешних CDN, мгновенный TTFB и единая типизация представлений с сервером. Цена -- отсутствие сложного офлайн-редактора в браузере, что не требуется для триажа и утверждения решений |
+| **Два статических Go-бинарника (`ctx`, `ctx-serve`)** | Микросервисы + хуки на Node.js / Python | Холодный старт `ctx hook` `<5 ms` (`stdlib_only`), простое развертывание и обновление через `checksums.txt`, транзакционная связка API + River в одной БД. Цена -- вертикальное масштабирование `ctx-serve` до выделения отдельных воркеров при росте нагрузки |
+| **Гибридный поиск (PostgreSQL FTS + OpenViking vectors)** | Vector-only RAG | Точные совпадения тикетов, имен символов и кодов ошибок берет PostgreSQL `TSVECTOR`, семантику и уровни L0/L1/L2 дает OpenViking. При падении OpenViking поиск деградирует в FTS без простоя команды |
+| **Нативный `git` через `os/exec` argv slices** | Библиотека `go-git` | Полная совместимость с `git worktree`, `git merge-tree`, `--no-optional-locks` и системными настройками Git без багов альтернативных реализаций; передача аргументов срезом исключает shell-инъекции |
+| **Локальный Unix-socket демон (`ctx daemon`)** | Прямые HTTP-хуки от агента в CTX Hub | `PreToolUse` работает за `<5 ms` без сети даже при сбое сервера; локальный `AuditSpool` и CEL-политики гарантируют непрерывный контроль и буферизацию событий до восстановления связи |
+
+---
+
+Далее: [Безопасность и отказоустойчивость](./security-and-resilience.md) | [Пример задачи](./walkthrough.md) | [Старт и демо](./quickstart-and-demo.md)
