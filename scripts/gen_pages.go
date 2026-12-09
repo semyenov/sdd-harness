@@ -234,6 +234,7 @@ const sharedCSS = `
     .prose h1 { font-size: 26px; margin: 0 0 16px; letter-spacing: -0.02em; color: var(--text-strong); }
     .prose h2 { font-size: 19px; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--text-strong); }
     .prose h3 { font-size: 15.5px; margin: 20px 0 8px; color: var(--text-strong); }
+    .prose hr { border: none; border-top: 1px solid var(--border); margin: 28px 0; }
     .prose strong { color: var(--text-strong); }
     .prose p, .prose li { font-size: 14.5px; color: var(--text); }
     .prose code {
