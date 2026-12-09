@@ -528,11 +528,20 @@ func registerProposalHTMLRoutes(r chi.Router, deps Dependencies) {
 	})
 }
 
+const stalePublishingProposalThreshold = 5 * time.Minute
+
 func proposalStatusLabel(status contracts.ProposalStatus) string {
+	return proposalStatusLabelAt(status, time.Time{}, time.Time{})
+}
+
+func proposalStatusLabelAt(status contracts.ProposalStatus, createdAt, now time.Time) string {
 	switch status {
 	case contracts.ProposalPending:
 		return "Ожидает"
 	case contracts.ProposalPublishing:
+		if !createdAt.IsZero() && !now.IsZero() && now.Sub(createdAt) > stalePublishingProposalThreshold {
+			return "Публикация прервана"
+		}
 		return "Публикуется"
 	case contracts.ProposalApproved:
 		return "Утверждено"
@@ -667,7 +676,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			Kind:             string(pr.Kind),
 			KindLabel:        kindLabel,
 			Status:           string(pr.Status),
-			StatusLabel:      proposalStatusLabel(pr.Status),
+			StatusLabel:      proposalStatusLabelAt(pr.Status, pr.CreatedAt, time.Now().UTC()),
 			IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
 			IsRejected:       pr.Status == contracts.ProposalRejected,
 			AuthorActorID:    pr.AuthorActorID,
