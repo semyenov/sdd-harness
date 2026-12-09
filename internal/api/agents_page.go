@@ -23,6 +23,7 @@ type agentCardView struct {
 	HasConflict        bool
 	IsStaleHeartbeat   bool
 	CopyWorktreeText   string
+	NextAction         *nextActionView
 }
 
 type agentsPageView struct {
@@ -35,10 +36,12 @@ type agentsPageView struct {
 	AllCount         int
 	WaitingCount     int
 	WorkingCount     int
+	StaleCount       int
 	ConflictCount    int
 	AllURL           string
 	WaitingURL       string
 	WorkingURL       string
+	StaleURL         string
 	ConflictsURL     string
 	EmptyTitle       string
 	EmptyBody        string
@@ -49,7 +52,7 @@ type agentsPageView struct {
 
 func normalizeAgentsFilter(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "waiting", "working", "conflicts":
+	case "waiting", "working", "stale", "conflicts":
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
 		return "all"
@@ -149,7 +152,12 @@ func buildAgentsEmptyState(totalCount int, filter string) (title, body, actionLa
 			"/agents"
 	case "working":
 		return "Нет агентов в активной работе",
-			"Активные агенты сейчас ожидают ответа оператора.",
+			"Активные агенты сейчас ожидают ответа оператора или не подтвердили связь.",
+			"Показать всех агентов",
+			"/agents"
+	case "stale":
+		return "Нет агентов без подтвержденной связи",
+			"Все активные агенты недавно обновляли heartbeat.",
 			"Показать всех агентов",
 			"/agents"
 	case "conflicts":
@@ -184,8 +192,24 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	})
 	rawLeases, _ := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 50})
 	heartbeatByKey := make(map[string]time.Time, len(rawLeases))
+	taskIDByKey := make(map[string]string, len(rawLeases))
+	openHandoffByTask := make(map[string]bool)
 	for _, l := range rawLeases {
 		heartbeatByKey[l.WorktreeKey] = l.HeartbeatAt
+		tid := strings.TrimSpace(l.TaskID)
+		if tid == "" {
+			continue
+		}
+		taskIDByKey[l.WorktreeKey] = tid
+		if _, checked := openHandoffByTask[tid]; checked {
+			continue
+		}
+		handoffs, hErr := deps.Repo.ListTaskHandoffs(ctx, store.TaskHandoffFilter{
+			TaskID: tid,
+			Status: store.TaskHandoffStatusOpen,
+			Limit:  1,
+		})
+		openHandoffByTask[tid] = hErr == nil && len(handoffs) > 0
 	}
 
 	baseViews, _ := buildActiveAgentLeaseViewsFromLeases(ctx, deps.Repo, res, actorNames, openVisiblePages, rawLeases, true)
@@ -194,16 +218,26 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	allCards := make([]agentCardView, 0, len(baseViews))
 	waitingCount := 0
 	workingCount := 0
+	staleCount := 0
 	conflictCount := 0
 	for _, v := range baseViews {
 		done, total, hasBar := parseTaskProgress(v.TaskProgress)
 		hasConflict := strings.TrimSpace(v.ConflictSummary) != ""
 		hb := heartbeatByKey[v.WorktreeKey]
 		isStale := !hb.IsZero() && now.Sub(hb) > staleHeartbeatThreshold
+		if isStale && !v.IsWaiting {
+			v.StateLabel = "Связь не подтверждена"
+		}
 		copyText := strings.TrimSpace(v.Branch)
 		if copyText == "" {
 			copyText = strings.TrimSpace(v.WorktreeKey)
 		}
+		nextAction := resolveNextAction(nextActionInput{
+			TaskPath:        v.TaskPath,
+			WaitingPagePath: v.WaitingPagePath,
+			HasOpenHandoff:  openHandoffByTask[taskIDByKey[v.WorktreeKey]],
+			HasConflict:     hasConflict,
+		})
 		card := agentCardView{
 			activeAgentLeaseView: v,
 			HasTaskProgressBar:   hasBar,
@@ -212,11 +246,15 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 			HasConflict:          hasConflict,
 			IsStaleHeartbeat:     isStale,
 			CopyWorktreeText:     copyText,
+			NextAction:           nextAction,
 		}
 		allCards = append(allCards, card)
+		if card.IsStaleHeartbeat {
+			staleCount++
+		}
 		if card.IsWaiting {
 			waitingCount++
-		} else {
+		} else if !card.IsStaleHeartbeat {
 			workingCount++
 		}
 		if card.HasConflict {
@@ -232,7 +270,11 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 				continue
 			}
 		case "working":
-			if card.IsWaiting {
+			if card.IsWaiting || card.IsStaleHeartbeat {
+				continue
+			}
+		case "stale":
+			if !card.IsStaleHeartbeat {
 				continue
 			}
 		case "conflicts":
@@ -254,7 +296,16 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildAgentsEmptyState(len(allCards), filter)
 	agentsCount, agentsState := summarizeAgentsNavStateFromLeases(rawLeases)
 	viewCards := make([]views.AgentCard, 0, len(filtered))
+	nextActions := make(map[string]views.AgentNextAction)
 	for _, card := range filtered {
+		if card.NextAction != nil {
+			nextActions[card.WorktreeKey] = views.AgentNextAction{
+				Kind:  card.NextAction.Kind,
+				Tone:  card.NextAction.Tone,
+				Label: card.NextAction.Label,
+				Href:  card.NextAction.Href,
+			}
+		}
 		viewCards = append(viewCards, views.AgentCard{
 			WorktreeKey:        card.WorktreeKey,
 			Branch:             card.Branch,
@@ -286,7 +337,7 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		AgentsCount: &agentsCount,
 		AgentsState: &agentsState,
 	})
-	renderTempl(w, ctx, http.StatusOK, views.AgentsPage(views.AgentsPageData{
+	renderTempl(w, ctx, http.StatusOK, views.AgentsPageWithExtra(views.AgentsPageData{
 		Shell:            toViewNavShell(shell),
 		ActorID:          res.Actor.ID,
 		ActorName:        actorName,
@@ -306,5 +357,9 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		EmptyActionLabel: emptyActionLabel,
 		EmptyActionURL:   emptyActionURL,
 		Agents:           viewCards,
+	}, views.AgentsPageExtra{
+		StaleCount:  staleCount,
+		StaleURL:    buildAgentsFilterURL("stale"),
+		NextActions: nextActions,
 	}, uiAssets.viewPaths()))
 }
