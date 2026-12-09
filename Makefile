@@ -75,8 +75,16 @@ release:
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-darwin-amd64 ./cmd/ctx
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-linux-amd64 ./cmd/ctx
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-linux-arm64 ./cmd/ctx
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-windows-amd64.exe ./cmd/ctx
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-windows-arm64.exe ./cmd/ctx
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-linux-amd64 ./cmd/ctx-serve
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-linux-arm64 ./cmd/ctx-serve
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-darwin-arm64 ./cmd/ctx-serve
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-darwin-amd64 ./cmd/ctx-serve
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-windows-amd64.exe ./cmd/ctx-serve
+	cp scripts/install.sh dist/$(VERSION)/install.sh
+	cp scripts/install.ps1 dist/$(VERSION)/install.ps1
+	chmod +x dist/$(VERSION)/install.sh
 	cd dist/$(VERSION) && (command -v sha256sum >/dev/null 2>&1 && sha256sum ctx-* > checksums.txt || shasum -a 256 ctx-* > checksums.txt)
 	rm -rf dist/latest && mkdir -p dist/latest && cp dist/$(VERSION)/* dist/latest/
 

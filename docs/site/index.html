@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CTX — установка и релизы</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1115;
+      --card: #161920;
+      --border: #2a2f3a;
+      --text: #e6e8ec;
+      --muted: #9aa3b2;
+      --accent: #6ea8fe;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f7f8fa;
+        --card: #ffffff;
+        --border: #dfe3ea;
+        --text: #14171f;
+        --muted: #5a6475;
+        --accent: #1d4ed8;
+      }
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    main {
+      max-width: 760px;
+      margin: 48px auto;
+      padding: 0 20px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    p.lead { margin: 0 0 28px; color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 16px; }
+    pre {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-size: 13px;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 24px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CTX (sdd-harness)</h1>
+    <p class="lead">Установка CLI с автоматической проверкой SHA-256 из GitHub Releases.</p>
+
+    <section class="card">
+      <h2>macOS и Linux</h2>
+      <pre><code>curl -fsSL https://semyenov.github.io/sdd-harness/install.sh | sh</code></pre>
+    </section>
+
+    <section class="card">
+      <h2>Windows (PowerShell)</h2>
+      <pre><code>irm https://semyenov.github.io/sdd-harness/install.ps1 | iex</code></pre>
+    </section>
+
+    <div class="links">
+      <a href="https://github.com/semyenov/sdd-harness/releases">GitHub Releases</a>
+      <a href="./install.sh">install.sh</a>
+      <a href="./install.ps1">install.ps1</a>
+    </div>
+  </main>
+</body>
+</html>
