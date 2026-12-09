@@ -14,18 +14,6 @@
       <article class="min-w-0">
         <header class="mb-4">
           <h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{{.Title}}</h1>
-          <div class="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border">{{.KindLabel}}</span>
-            <span class="inline-flex items-center gap-1.5 text-[12.5px] font-medium {{if eq .Status "approved"}}text-ok-text{{else if .IsPending}}text-warn-text{{else if .IsRejected}}text-danger{{else}}text-muted{{end}}">
-              <span class="w-2 h-2 rounded-full shrink-0 {{if eq .Status "approved"}}bg-ok-dot{{else if .IsPending}}bg-warn-dot{{else if .IsRejected}}bg-danger{{else}}bg-muted{{end}}" aria-hidden="true"></span>
-              {{.StatusLabel}}
-            </span>
-            <span class="text-muted/60 select-none">&middot;</span>
-            <span>{{if .AuthorName}}{{.AuthorName}}{{else}}{{.AuthorActorID}}{{end}}</span>
-            {{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}
-            <span class="text-muted/60 select-none">&middot;</span>
-            <time data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
-          </div>
         </header>
 
         {{tocMobile .TOC}}
@@ -54,7 +42,7 @@
             <dl class="m-0 space-y-2 text-[12.5px]">
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><span class="inline-flex items-center gap-1.5 font-medium {{if eq .Status "approved"}}text-ok-text{{else if .IsPending}}text-warn-text{{else if .IsRejected}}text-danger{{else}}text-muted{{end}}"><span class="w-2 h-2 rounded-full shrink-0 {{if eq .Status "approved"}}bg-ok-dot{{else if .IsPending}}bg-warn-dot{{else if .IsRejected}}bg-danger{{else}}bg-muted{{end}}" aria-hidden="true"></span>{{.StatusLabel}}</span></dd></div>
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Тип</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.KindLabel}}</dd></div>
-              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{if .AuthorName}}{{.AuthorName}}{{else}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}</dd></div>
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words inline-flex items-center justify-end gap-1.5">{{if .AuthorName}}{{.AuthorName}}{{else}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}{{if .AuthorBadge}}<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}</dd></div>
               {{if or .ReviewedByName .ReviewedBy}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ревьюер</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{if .ReviewedByName}}{{.ReviewedByName}}{{else}}<button type="button" class="tg-copyable" data-copy-text="{{.ReviewedBy}}" data-tooltip="Скопировать ID">{{.ReviewedBy}}</button>{{end}}</dd></div>{{end}}
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Создано</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><time data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time></dd></div>
               {{if .ShortSHA}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">SHA-256</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" data-tooltip="Скопировать">{{.ShortSHA}}</button></dd></div>{{end}}
