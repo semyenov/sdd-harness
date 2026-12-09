@@ -46,6 +46,7 @@ type CLI struct {
 	Maintainers MaintainersCmd `cmd:"" group:"Утверждение и поиск:" help:"Управление мейнтейнерами возможностей OpenSpec (MAINTAINERS)"`
 	Auth        AuthCmd        `cmd:"" group:"Утверждение и поиск:" help:"Управление профилями авторизации (login, whoami, switch, logout)"`
 	Doctor      DoctorCmd      `cmd:"" group:"Утверждение и поиск:" help:"Диагностика среды: control-plane, токен, harnessd, бинарники, хуки и audit_spool"`
+	Notify      NotifyCmd      `cmd:"" group:"Утверждение и поиск:" help:"Проверка системных уведомлений ОС (test)"`
 	Setup       SetupCmd       `cmd:"" group:"Утверждение и поиск:" help:"Настроить рабочую станцию: профиль, встроенные skills, правила Codex и сервис ctx daemon"`
 	Init        InitCmd        `cmd:"" group:"Утверждение и поиск:" help:"Создать переносимые .agents/hooks.json и .codex/hooks.json в текущем репозитории"`
 	Upgrade     UpgradeCmd     `cmd:"" group:"Утверждение и поиск:" help:"Обновить бинарник ctx с fail-closed проверкой SHA-256"`

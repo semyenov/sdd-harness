@@ -665,13 +665,14 @@ func (d *Daemon) ProcessSSEStreamFrame(ctx context.Context, streamEpoch string, 
 	if err := d.ApplyEventEffectsDurably(ctx, ev); err != nil {
 		return err
 	}
-	if d.notifier != nil {
+	if d.notifier != nil && d.shouldDesktopNotify(ev) {
+		baseURL := d.cfg.ControlPlaneURL
 		switch ev.Kind {
-		case contracts.EventKind("action_page.created"):
-			go d.notifier.NotifyActionPage(context.Background(), ev.EntityID, ev.Summary, d.cfg.ControlPlaneURL)
+		case contracts.EventActionPageCreated:
+			go d.notifier.NotifyActionPage(context.Background(), ev.EntityID, ev.Summary, baseURL)
 		case contracts.EventTaskMessagePosted:
 			if pid, ok := ev.Payload["action_page_id"].(string); ok && strings.TrimSpace(pid) != "" {
-				go d.notifier.NotifyActionPage(context.Background(), pid, ev.Summary, d.cfg.ControlPlaneURL)
+				go d.notifier.NotifyActionPage(context.Background(), pid, ev.Summary, baseURL)
 			}
 		}
 	}
@@ -694,6 +695,19 @@ func (d *Daemon) ProcessSSEStreamFrame(ctx context.Context, streamEpoch string, 
 	d.lastSeq = frameSeq
 	d.mu.Unlock()
 	return nil
+}
+
+func (d *Daemon) shouldDesktopNotify(ev contracts.Event) bool {
+	recipient, _ := ev.Payload["recipient_actor_id"].(string)
+	recipient = strings.TrimSpace(recipient)
+	if recipient == "" {
+		return true
+	}
+	cur := strings.TrimSpace(d.currentActorID())
+	if isPlaceholderActorID(cur) {
+		return true
+	}
+	return recipient == cur
 }
 
 // RunRecoverySnapshot выполняет полное получение снимка recovery.v1, строгую проверку пагинации,

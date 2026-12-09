@@ -158,6 +158,23 @@ func staleActionPageMessage(page store.ActionPage) string {
 	}
 }
 
+func safeActionPageSummary(title string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(title) {
+		if r < 32 || r == 127 {
+			b.WriteRune(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	clean := strings.Join(strings.Fields(b.String()), " ")
+	runes := []rune(clean)
+	if len(runes) > 120 {
+		clean = string(runes[:120])
+	}
+	return clean
+}
+
 func scanTextClean(scanner *security.Scanner, fields ...string) bool {
 	for _, field := range fields {
 		if field == "" {
@@ -383,6 +400,23 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				FilePath:   "/p/" + created.ID,
 				FileSHA256: created.ContentSHA256,
 			}})
+			evPayload := map[string]any{
+				"audience":           created.Audience,
+				"created_by":         created.CreatedBy,
+				"recipient_actor_id": created.RecipientActorID,
+				"task_id":            created.TaskID,
+				"gate_level":         created.GateLevel,
+				"page_path":          "/p/" + created.ID,
+			}
+			if created.Audience == store.AudienceRestricted {
+				evPayload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, created.CreatedBy, created.RecipientActorID, created.TaskID)
+			}
+			_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+				Kind:     contracts.EventActionPageCreated,
+				EntityID: created.ID,
+				Summary:  safeActionPageSummary(created.Title),
+				Payload:  evPayload,
+			})
 		}
 
 		out := &ActionPageOutput{}
