@@ -1,0 +1,127 @@
+package views
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/web"
+)
+
+templ BaseLayout(cfg LayoutConfig) {
+	<!doctype html>
+	<html lang="ru">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ cfg.Title }</title>
+			@templ.Raw(themeBootScriptHTML)
+			<link rel="stylesheet" href={ cfg.Assets.StylesPath }/>
+		</head>
+		<body>
+			if cfg.Shell != nil {
+				@TopNav(cfg.ActiveNav, *cfg.Shell)
+				<main class="tg-shell" { mainStreamAttrs(*cfg.Shell, cfg.DisableHistory)... }>
+					{ children... }
+				</main>
+				@UIFooter(cfg.Assets)
+			} else {
+				{ children... }
+			}
+		</body>
+	</html>
+}
+
+templ TopNav(active string, shell NavShell) {
+	<header class="tg-topbar-wrap">
+		<nav class="tg-topnav" aria-label="Разделы">
+			<div class="tg-topnav-left">
+				<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>CTX</a>
+				<span class="tg-topnav-links" hx-boost="true">
+					<a id="tg-nav-inbox" href="/inbox" { navLinkAttrs(active, "inbox", shell.InboxCount)... }>Входящие</a>
+					<a href="/tasks" { navLinkAttrs(active, "tasks", 0)... }>Задачи</a>
+					<a href="/specs" { navLinkAttrs(active, "specs", 0)... }>Спецификации</a>
+					<a id="tg-nav-agents" href="/agents" { activeClassAttr(active == "agents")... } { countAttr(shell.AgentsCount)... } { agentsStateAttr(shell.AgentsCount, shell.AgentsState)... }>Агенты</a>
+				</span>
+				<button type="button" id="tg-nav-more-btn" class={ moreBtnClass(active) } popovertarget="tg-more-popover" aria-label="Дополнительные разделы" { countAttr(shell.ProposalsCount)... }>Еще</button>
+				<div id="tg-more-popover" popover class="tg-popover tg-nav-more-menu" hx-boost="true">
+					<a id="tg-nav-proposals" href="/proposals" { navLinkAttrs(active, "proposals", shell.ProposalsCount)... }>Предложения</a>
+					<a href="/architecture" { navLinkAttrs(active, "architecture", 0)... }>Архитектура</a>
+					<a href="/events" { navLinkAttrs(active, "events", 0)... }>События</a>
+					<a href="/team" { navLinkAttrs(active, "team", 0)... }>Команда</a>
+				</div>
+			</div>
+			<div class="tg-topnav-right">
+				<button type="button" class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>
+				<button type="button" class="tg-nav-action tg-prefs-btn" popovertarget="tg-prefs-popover" aria-label={ "Меню темы и профиля: " + actorDisplayLabel(shell.ActorName) } title={ actorDisplayLabel(shell.ActorName) }><span class="tg-prefs-label">{ actorDisplayLabel(shell.ActorName) }</span></button>
+			</div>
+		</nav>
+		<div id="tg-htmx-bar" class="tg-htmx-bar" role="progressbar" aria-hidden="true"></div>
+	</header>
+	<div id="tg-prefs-popover" popover class="tg-popover">
+		if strings.TrimSpace(shell.ActorID) != "" {
+			<div class="tg-popover-user"><strong>{ actorDisplayLabel(shell.ActorName) }</strong><code>{ strings.TrimSpace(shell.ActorID) }</code></div>
+		}
+		<div class="tg-popover-label">Тема оформления</div>
+		<div class="tg-theme-group" role="group" aria-label="Выбор темы">
+			<button type="button" class="tg-theme-btn" data-set-theme="system" aria-pressed="true">Авто</button>
+			<button type="button" class="tg-theme-btn" data-set-theme="light" aria-pressed="false">Светлая</button>
+			<button type="button" class="tg-theme-btn" data-set-theme="dark" aria-pressed="false">Темная</button>
+		</div>
+		<div class="tg-popover-hint"><span>Клавиши навигации</span><span><span class="tg-kbd">j</span> <span class="tg-kbd">k</span> <span class="tg-kbd">/</span> <span class="tg-kbd">?</span></span></div>
+		if strings.TrimSpace(shell.CSRFToken) != "" {
+			<div class="tg-popover-actions"><button type="button" class="tg-btn secondary tg-popover-logout" data-logout data-csrf-token={ strings.TrimSpace(shell.CSRFToken) }>Выйти</button></div>
+		}
+	</div>
+}
+
+templ UIFooter(assets AssetPaths) {
+	<dialog id="tg-cmdk" class="tg-cmdk" aria-label="Быстрый переход">
+		<div class="tg-cmdk-head">
+			<input id="tg-cmdk-input" class="tg-cmdk-input" type="search" maxlength="120" placeholder="Поиск задач, страниц, спецификаций, команд..." autocomplete="off"/>
+			<span class="tg-kbd">Esc</span>
+		</div>
+		<ul id="tg-cmdk-list" class="tg-cmdk-list"></ul>
+		<div class="tg-cmdk-foot">
+			<span><span class="tg-kbd">j</span>/<span class="tg-kbd">k</span> список</span>
+			<span><span class="tg-kbd">/</span> поиск</span>
+			<span><span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">a</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы</span>
+			<span><span class="tg-kbd">Ctrl+Enter</span> отправить</span>
+		</div>
+	</dialog>
+	<div id="tg-sse-toast" class="tg-sse-toast" role="status" aria-live="polite">
+		<span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span>
+		<span id="tg-sse-text">Появились новые обновления</span>
+		<a id="tg-sse-open" class="tg-btn tg-btn-sm tg-sse-open" href="/inbox">Открыть</a>
+		<button id="tg-sse-reload" type="button" class="tg-btn secondary tg-btn-sm">Обновить</button>
+		<button id="tg-sse-dismiss" type="button" class="tg-btn secondary tg-btn-xs" aria-label="Скрыть">x</button>
+	</div>
+	<script src={ assets.HTMXPath }></script>
+	@templ.Raw(htmxConfigScript)
+	<script src={ assets.UIEnhancePath }></script>
+}
+
+templ TOCMobile(items []web.TOCHeading) {
+	if len(items) > 0 {
+		<details class="tg-toc-mobile">
+			<summary class="tg-toc-mobile-summary">Оглавление ({ strconv.Itoa(len(items)) })</summary>
+			<ul class="tg-toc-mobile-list">
+				for _, it := range items {
+					<li class={ "tg-toc-l" + strconv.Itoa(it.Level) }><a href={ templ.URL("#" + it.ID) }>{ it.Text }</a></li>
+				}
+			</ul>
+		</details>
+	}
+}
+
+templ TOCDesktop(items []web.TOCHeading) {
+	if len(items) > 0 {
+		<nav class="tg-aside-card tg-toc-desktop" aria-label="Оглавление">
+			<h2 class="tg-aside-title">Оглавление</h2>
+			<ul class="tg-toc">
+				for _, it := range items {
+					<li class={ "tg-toc-l" + strconv.Itoa(it.Level) }><a href={ templ.URL("#" + it.ID) }>{ it.Text }</a></li>
+				}
+			</ul>
+		</nav>
+	}
+}

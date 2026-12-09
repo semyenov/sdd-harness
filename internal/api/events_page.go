@@ -176,9 +176,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	// Аутентификация строго ДО чтения событий из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return loginPageTmpl.Execute(buf, nil)
-		})
+		renderLoginPage(w, req.Context())
 		return
 	}
 

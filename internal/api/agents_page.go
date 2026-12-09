@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,13 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 const staleHeartbeatThreshold = 5 * time.Minute
-
-var agentsPageTmpl = mustParseEmbeddedTemplate("templates/agents.html")
 
 type agentCardView struct {
 	activeAgentLeaseView
@@ -168,9 +166,7 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return loginPageTmpl.Execute(buf, nil)
-		})
+		renderLoginPage(w, req.Context())
 		return
 	}
 
@@ -257,30 +253,58 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	}
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildAgentsEmptyState(len(allCards), filter)
 	agentsCount, agentsState := summarizeAgentsNavStateFromLeases(rawLeases)
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return agentsPageTmpl.Execute(buf, agentsPageView{
-			Shell: buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{
-				AgentsCount: &agentsCount,
-				AgentsState: &agentsState,
-			}),
-			ActorID:          res.Actor.ID,
-			ActorName:        actorName,
-			CSRFToken:        csrfToken,
-			Filter:           filter,
-			ReturnTo:         returnTo,
-			AllCount:         len(allCards),
-			WaitingCount:     waitingCount,
-			WorkingCount:     workingCount,
-			ConflictCount:    conflictCount,
-			AllURL:           buildAgentsFilterURL("all"),
-			WaitingURL:       buildAgentsFilterURL("waiting"),
-			WorkingURL:       buildAgentsFilterURL("working"),
-			ConflictsURL:     buildAgentsFilterURL("conflicts"),
-			EmptyTitle:       emptyTitle,
-			EmptyBody:        emptyBody,
-			EmptyActionLabel: emptyActionLabel,
-			EmptyActionURL:   emptyActionURL,
-			Agents:           filtered,
+	viewCards := make([]views.AgentCard, 0, len(filtered))
+	for _, card := range filtered {
+		viewCards = append(viewCards, views.AgentCard{
+			WorktreeKey:        card.WorktreeKey,
+			Branch:             card.Branch,
+			ActorName:          card.ActorName,
+			AgentBadge:         card.AgentBadge,
+			PhaseLabel:         card.PhaseLabel,
+			StateLabel:         card.StateLabel,
+			IsWaiting:          card.IsWaiting,
+			WaitingPagePath:    card.WaitingPagePath,
+			TaskPath:           card.TaskPath,
+			TaskTitle:          card.TaskTitle,
+			TicketKey:          card.TicketKey,
+			ActivitySummary:    card.ActivitySummary,
+			TaskProgress:       card.TaskProgress,
+			StatusNote:         card.StatusNote,
+			ConflictSummary:    card.ConflictSummary,
+			HeartbeatAt:        card.HeartbeatAt,
+			HeartbeatRelative:  card.HeartbeatRelative,
+			CanRelease:         card.CanRelease,
+			HasTaskProgressBar: card.HasTaskProgressBar,
+			TaskProgressDone:   card.TaskProgressDone,
+			TaskProgressTotal:  card.TaskProgressTotal,
+			HasConflict:        card.HasConflict,
+			IsStaleHeartbeat:   card.IsStaleHeartbeat,
+			CopyWorktreeText:   card.CopyWorktreeText,
 		})
+	}
+	shell := buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{
+		AgentsCount: &agentsCount,
+		AgentsState: &agentsState,
 	})
+	renderTempl(w, ctx, http.StatusOK, views.AgentsPage(views.AgentsPageData{
+		Shell:            toViewNavShell(shell),
+		ActorID:          res.Actor.ID,
+		ActorName:        actorName,
+		CSRFToken:        csrfToken,
+		Filter:           filter,
+		ReturnTo:         returnTo,
+		AllCount:         len(allCards),
+		WaitingCount:     waitingCount,
+		WorkingCount:     workingCount,
+		ConflictCount:    conflictCount,
+		AllURL:           buildAgentsFilterURL("all"),
+		WaitingURL:       buildAgentsFilterURL("waiting"),
+		WorkingURL:       buildAgentsFilterURL("working"),
+		ConflictsURL:     buildAgentsFilterURL("conflicts"),
+		EmptyTitle:       emptyTitle,
+		EmptyBody:        emptyBody,
+		EmptyActionLabel: emptyActionLabel,
+		EmptyActionURL:   emptyActionURL,
+		Agents:           viewCards,
+	}, uiAssets.viewPaths()))
 }

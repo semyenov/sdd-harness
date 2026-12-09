@@ -136,6 +136,7 @@ components:
     description: Huma v2 REST API, auth middleware, SSE hub and SSR pages
     packages:
       - internal/api
+      - internal/api/views
     allowed_imports:
       - contextpack
       - contracts

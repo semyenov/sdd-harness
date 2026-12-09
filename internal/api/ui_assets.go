@@ -3,6 +3,7 @@ package api
 import (
 	"github.com/go-chi/chi/v5"
 
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/web"
 )
 
@@ -54,6 +55,14 @@ func buildUIAssetRegistry() uiAssetRegistry {
 			htmx.filename:      htmx,
 			uiEnhance.filename: uiEnhance,
 		},
+	}
+}
+
+func (r uiAssetRegistry) viewPaths() views.AssetPaths {
+	return views.AssetPaths{
+		StylesPath:    r.styles.path,
+		HTMXPath:      r.htmx.path,
+		UIEnhancePath: r.uiEnhance.path,
 	}
 }
 
