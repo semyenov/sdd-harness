@@ -43,6 +43,7 @@ type pageData struct {
 }
 
 var mdLinkRe = regexp.MustCompile(`href="(\./)?([A-Za-z0-9._-]+\.md)(#[^"]*)?"`)
+var navLineRe = regexp.MustCompile(`(?s)^\s*<p>(<strong>)?Навигация:(</strong>)?.*?</p>\s*`)
 
 func main() {
 	outDir := flag.String("out", "_site", "output directory for GitHub Pages")
@@ -74,7 +75,8 @@ func main() {
 		if err := md.Convert(raw, &buf); err != nil {
 			fatal(fmt.Errorf("convert %s: %w", d.Src, err))
 		}
-		rendered := mdLinkRe.ReplaceAllStringFunc(buf.String(), func(m string) string {
+		rendered := navLineRe.ReplaceAllString(buf.String(), "")
+		rendered = mdLinkRe.ReplaceAllStringFunc(rendered, func(m string) string {
 			sub := mdLinkRe.FindStringSubmatch(m)
 			if len(sub) < 3 {
 				return m
@@ -215,6 +217,7 @@ const sharedCSS = `
     main {
       max-width: 860px;
       width: 100%;
+      min-width: 0;
       margin: 0 auto;
       padding: 36px 28px 64px;
     }
