@@ -297,6 +297,17 @@ func (e *Engine) CheckWorktreeLeaseConflict(sess *SessionBinding, req hookwire.R
 	return e.checkWorktreeLeaseConflictLocked(sess, req, time.Now().UTC())
 }
 
+func isClaimReadyCLIOwner(agentKind, sessionID, worktreeSessionID string) bool {
+	sid := strings.TrimSpace(sessionID)
+	if strings.HasPrefix(sid, "ctx-cli-") {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(agentKind), "agent") && (sid == "" || sid == strings.TrimSpace(worktreeSessionID)) {
+		return true
+	}
+	return false
+}
+
 // CheckAndClaimWorktreeLease атомарно под одним e.mu.Lock проверяет конфликт владения
 // (локальный и удаленный) и при свободном worktree немедленно закрепляет локальное владение
 // за вызывающей агентской сессией (исключая TOCTOU-гонку между двумя одновременными PreToolUse).
@@ -314,7 +325,8 @@ func (e *Engine) CheckAndClaimWorktreeLease(sess *SessionBinding, req hookwire.R
 		return true, r, false
 	}
 	if req.Agent != "" && incomingSess != "" {
-		if _, _, hasActiveOwner := hasActiveLocalOwnerLocked(sess, now); !hasActiveOwner {
+		ownerAgent, ownerSess, hasActiveOwner := hasActiveLocalOwnerLocked(sess, now)
+		if !hasActiveOwner || isClaimReadyCLIOwner(ownerAgent, ownerSess, sess.SessionID) {
 			sess.LastAgentKind = req.Agent
 			sess.LastHookSessionID = incomingSess
 			sess.LeaseReleased = false
@@ -334,7 +346,7 @@ func (e *Engine) checkWorktreeLeaseConflictLocked(sess *SessionBinding, req hook
 	displayKey := firstNonEmpty(wk, WorktreeLogicalKey(sess.RepoName, sess.WorktreeRoot, ""), "worktree")
 
 	// 1. Локальная проверка владельца активного worktree.
-	if ownerAgent, ownerSess, active := hasActiveLocalOwnerLocked(sess, now); active {
+	if ownerAgent, ownerSess, active := hasActiveLocalOwnerLocked(sess, now); active && !isClaimReadyCLIOwner(ownerAgent, ownerSess, sess.SessionID) {
 		agentMismatch := ownerAgent != "" && (incomingAgent == "" || !strings.EqualFold(ownerAgent, incomingAgent))
 		sessMismatch := ownerSess != "" && (incomingSess == "" || ownerSess != incomingSess)
 		if agentMismatch || sessMismatch {
@@ -358,6 +370,15 @@ func (e *Engine) checkWorktreeLeaseConflictLocked(sess *SessionBinding, req hook
 			}
 			actorMismatch := rl.ActorID != "" && strings.TrimSpace(sess.ActorID) != "" &&
 				!isPlaceholderActorID(sess.ActorID) && rl.ActorID != strings.TrimSpace(sess.ActorID)
+			if !actorMismatch {
+				if strings.HasPrefix(strings.TrimSpace(rl.SessionID), "ctx-cli-") {
+					continue
+				}
+				if strings.TrimSpace(rl.SessionID) != "" && strings.TrimSpace(rl.SessionID) == strings.TrimSpace(sess.SessionID) &&
+					(rl.AgentKind == "" || strings.EqualFold(rl.AgentKind, "agent") || strings.EqualFold(rl.AgentKind, incomingAgent)) {
+					continue
+				}
+			}
 			sessMismatch := rl.SessionID != "" && (incomingSess == "" || rl.SessionID != incomingSess)
 			if actorMismatch || sessMismatch {
 				return true, fmt.Sprintf(
