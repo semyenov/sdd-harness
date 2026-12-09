@@ -6,18 +6,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/sources/confluence"
 	gitsource "github.com/sdd-harness/sdd-harness/internal/sources/git"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
+
+// EventContractDriftDetected фиксирует обнаружение расхождения (CONTRACT DRIFT) между
+// актуальной версией контракта поставщика и pinned_sha256 зависимого репозитория.
+const EventContractDriftDetected contracts.EventKind = "contract_drift_detected"
 
 // SyncSourceArgs ставит в очередь дедуплицированный запуск синхронизации для одного именованного источника.
 type SyncSourceArgs struct {
@@ -143,7 +150,11 @@ func RunSourceSyncByName(
 			cfg.RepoName = src.Name
 		}
 		_, err = gitsource.Sync(ctx, repo, ov, scanner, src.ID, cfg)
-		return err
+		if err != nil {
+			return err
+		}
+		_, _ = DetectContractDrift(ctx, repo)
+		return nil
 	case "confluence_dc":
 		var cfg confluence.Config
 		if err := json.Unmarshal(rawCfg, &cfg); err != nil {
@@ -188,4 +199,108 @@ func NewRiverClient(pool *pgxpool.Pool, repo store.Repository, ov openviking.Pub
 			),
 		},
 	})
+}
+
+// DetectContractDrift проверяет актуальные SHA-256 спецификаций контрактов против pinned_sha256
+// в repo_dependencies, обновляет статус drifted и публикует дедуплицированные события contract_drift_detected.
+func DetectContractDrift(ctx context.Context, repo store.Repository) (int, error) {
+	if repo == nil {
+		return 0, nil
+	}
+	repos, err := repo.ListRepositories(ctx)
+	if err != nil {
+		return 0, err
+	}
+	sort.Slice(repos, func(i, j int) bool {
+		return repos[i].RepoID < repos[j].RepoID
+	})
+
+	newDrifts := 0
+	for _, r := range repos {
+		dependents, dErr := repo.ListRepoDependents(ctx, r.RepoID)
+		if dErr != nil || len(dependents) == 0 {
+			continue
+		}
+		wasDrifted := make(map[string]map[string]bool)
+		slugSet := make(map[string]struct{})
+		for _, dep := range dependents {
+			slug := strings.TrimSpace(dep.ContractSlug)
+			if slug == "" {
+				continue
+			}
+			slugSet[slug] = struct{}{}
+			if wasDrifted[slug] == nil {
+				wasDrifted[slug] = make(map[string]bool)
+			}
+			wasDrifted[slug][dep.ConsumerRepoID] = dep.Drifted
+		}
+		slugs := make([]string, 0, len(slugSet))
+		for s := range slugSet {
+			slugs = append(slugs, s)
+		}
+		sort.Strings(slugs)
+
+		for _, slug := range slugs {
+			sp, sErr := repo.GetSpecByRepoSlug(ctx, r.RepoID, slug)
+			if sErr != nil || sp == nil {
+				sp, sErr = repo.GetSpecBySlug(ctx, slug)
+			}
+			if sErr != nil || sp == nil {
+				continue
+			}
+			currentSHA := strings.TrimSpace(sp.CurrentSHA256)
+			if currentSHA == "" {
+				currentSHA = strings.TrimSpace(sp.ApprovedSHA256)
+			}
+			if currentSHA == "" {
+				continue
+			}
+			affected, mErr := repo.MarkContractDrift(ctx, r.RepoID, slug, currentSHA)
+			if mErr != nil {
+				continue
+			}
+			for _, dep := range affected {
+				if !dep.Drifted {
+					continue
+				}
+				if wasDrifted[slug][dep.ConsumerRepoID] {
+					continue
+				}
+				newDrifts++
+				_, _ = repo.AppendEvent(ctx, contracts.Event{
+					Kind:     EventContractDriftDetected,
+					EntityID: fmt.Sprintf("%s:%s:%s", dep.ConsumerRepoID, dep.ProviderRepoID, dep.ContractSlug),
+					SpecID:   sp.ID,
+					Revision: sp.Revision,
+					Summary: fmt.Sprintf(
+						"CONTRACT DRIFT: %s -> %s/%s (pinned %s != current %s)",
+						dep.ConsumerRepoID,
+						dep.ProviderRepoID,
+						dep.ContractSlug,
+						shortDriftSHA(dep.PinnedSHA256),
+						shortDriftSHA(currentSHA),
+					),
+					Payload: map[string]any{
+						"consumer_repo_id": dep.ConsumerRepoID,
+						"provider_repo_id": dep.ProviderRepoID,
+						"contract_slug":    dep.ContractSlug,
+						"pinned_sha256":    dep.PinnedSHA256,
+						"current_sha256":   currentSHA,
+					},
+				})
+			}
+		}
+	}
+	return newDrifts, nil
+}
+
+func shortDriftSHA(sha string) string {
+	s := strings.TrimSpace(sha)
+	if len(s) > 12 {
+		return s[:12]
+	}
+	if s == "" {
+		return "none"
+	}
+	return s
 }

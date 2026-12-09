@@ -39,6 +39,14 @@ type archStackTabView struct {
 	Count int
 }
 
+type archC3ComponentView struct {
+	ID             string
+	Description    string
+	Packages       []string
+	AllowedImports []string
+	StdlibOnly     bool
+}
+
 type architecturePageView struct {
 	Shell            navShellView
 	ActorID          string
@@ -56,6 +64,7 @@ type architecturePageView struct {
 	DiagramSVG       template.HTML
 	HasC2View        bool
 	HasC3View        bool
+	C3Components     []archC3ComponentView
 	ViewC2URL        string
 	ViewC3URL        string
 	ViewLandscapeURL string
@@ -184,6 +193,19 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 
 		hasC2 := manifestHasC2(focusManifest)
 		hasC3 := manifestHasC3(focusManifest)
+		var c3Components []archC3ComponentView
+		if hasC3 {
+			c3Components = make([]archC3ComponentView, 0, len(focusManifest.Components))
+			for _, comp := range focusManifest.Components {
+				c3Components = append(c3Components, archC3ComponentView{
+					ID:             comp.ID,
+					Description:    comp.Description,
+					Packages:       comp.Packages,
+					AllowedImports: comp.AllowedImports,
+					StdlibOnly:     comp.StdlibOnly,
+				})
+			}
+		}
 		diagramView := "landscape"
 		switch requestedView {
 		case "c2":
@@ -256,6 +278,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 				DiagramSVG:       diagramSVG,
 				HasC2View:        hasC2,
 				HasC3View:        hasC3,
+				C3Components:     c3Components,
 				ViewC2URL:        buildViewURL("c2"),
 				ViewC3URL:        buildViewURL("c3"),
 				ViewLandscapeURL: buildViewURL("landscape"),

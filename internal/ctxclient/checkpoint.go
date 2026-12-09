@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -35,6 +36,7 @@ type CheckpointBuildOptions struct {
 	TaskID           string
 	ChecksSummary    string
 	IdempotencyKey   string
+	Client           *Client
 }
 
 // CheckpointPageRequest соответствует контракту тела POST /api/v1/pages.
@@ -198,6 +200,10 @@ func BuildCheckpointDocument(ctx context.Context, opts CheckpointBuildOptions) (
 		body.WriteByte('\n')
 	}
 
+	if blastSection := buildCheckpointBlastRadiusMarkdown(ctx, absDir, ch.Name, docs, opts.Client); blastSection != "" {
+		body.WriteString(blastSection)
+	}
+
 	for _, d := range docs {
 		rendered := formatCheckpointDocMarkdown(d.relPath, d.content)
 		body.WriteString("---\n\n")
@@ -289,6 +295,9 @@ func BuildCheckpointDocument(ctx context.Context, opts CheckpointBuildOptions) (
 func PublishCheckpoint(ctx context.Context, client *Client, opts CheckpointBuildOptions) (*CheckpointPublishResult, error) {
 	if client == nil || strings.TrimSpace(client.BaseURL) == "" {
 		return nil, errors.New("control-plane client is required")
+	}
+	if opts.Client == nil {
+		opts.Client = client
 	}
 	doc, err := BuildCheckpointDocument(ctx, opts)
 	if err != nil {
@@ -809,4 +818,115 @@ func isProposalPlaceholder(s string) bool {
 		return true
 	}
 	return low == "todo" || low == "tbd" || low == "..." || strings.HasPrefix(low, "todo:")
+}
+
+func buildCheckpointBlastRadiusMarkdown(
+	ctx context.Context,
+	absDir string,
+	changeName string,
+	docs []checkpointDocFile,
+	client *Client,
+) string {
+	manifest, err := openspec.LoadArchitecture(absDir)
+	if err != nil || manifest == nil {
+		return ""
+	}
+
+	exposed := make(map[string]string)
+	addExposed := func(list []openspec.ContractExpose) {
+		for _, ex := range list {
+			slug := strings.TrimSpace(ex.Slug)
+			if slug == "" {
+				continue
+			}
+			exposed[strings.ToLower(slug)] = slug
+		}
+	}
+	addExposed(manifest.Exposes)
+	for _, c := range manifest.Containers {
+		addExposed(c.Exposes)
+	}
+	if len(exposed) == 0 {
+		return ""
+	}
+
+	touchedSet := make(map[string]string)
+	checkCandidate := func(cand string) {
+		low := strings.ToLower(strings.TrimSpace(cand))
+		if low == "" {
+			return
+		}
+		if canonical, ok := exposed[low]; ok {
+			touchedSet[low] = canonical
+		}
+	}
+	checkCandidate(changeName)
+	for _, d := range docs {
+		if strings.HasPrefix(d.relPath, "specs/") && strings.HasSuffix(d.relPath, "/spec.md") {
+			capName := strings.TrimSuffix(strings.TrimPrefix(d.relPath, "specs/"), "/spec.md")
+			checkCandidate(capName)
+		}
+	}
+	if len(touchedSet) == 0 {
+		return ""
+	}
+
+	if client == nil || strings.TrimSpace(client.BaseURL) == "" {
+		return ""
+	}
+
+	subCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	graph, err := client.GetArchitectureGraph(subCtx)
+	if err != nil || graph == nil || len(graph.Edges) == 0 {
+		return ""
+	}
+
+	providerID := strings.ToLower(strings.TrimSpace(manifest.RepoID))
+	var affected []store.RepoDependency
+	for _, edge := range graph.Edges {
+		if providerID != "" && !strings.EqualFold(strings.TrimSpace(edge.ProviderRepoID), providerID) {
+			continue
+		}
+		if _, ok := touchedSet[strings.ToLower(strings.TrimSpace(edge.ContractSlug))]; !ok {
+			continue
+		}
+		affected = append(affected, edge)
+	}
+	if len(affected) == 0 {
+		return ""
+	}
+
+	sort.Slice(affected, func(i, j int) bool {
+		if affected[i].ContractSlug != affected[j].ContractSlug {
+			return affected[i].ContractSlug < affected[j].ContractSlug
+		}
+		if affected[i].ConsumerRepoID != affected[j].ConsumerRepoID {
+			return affected[i].ConsumerRepoID < affected[j].ConsumerRepoID
+		}
+		return affected[i].PinnedSHA256 < affected[j].PinnedSHA256
+	})
+
+	touchedList := make([]string, 0, len(touchedSet))
+	for _, canonical := range touchedSet {
+		touchedList = append(touchedList, "`"+canonical+"`")
+	}
+	sort.Strings(touchedList)
+
+	var b strings.Builder
+	b.WriteString("## Blast Radius (C2)\n\n")
+	fmt.Fprintf(&b, "ВНИМАНИЕ: изменение затрагивает публичные контракты (%s), что может вызвать `CONTRACT DRIFT` у зависимых C2-потребителей.\n\n", strings.Join(touchedList, ", "))
+	for _, edge := range affected {
+		pinned := strings.TrimSpace(edge.PinnedSHA256)
+		if pinned == "" {
+			pinned = "none"
+		}
+		driftTag := ""
+		if edge.Drifted {
+			driftTag = " [DRIFT]"
+		}
+		fmt.Fprintf(&b, "- `%s` -- контракт `%s`, `pinned_sha256`: `%s`%s\n", edge.ConsumerRepoID, edge.ContractSlug, pinned, driftTag)
+	}
+	b.WriteByte('\n')
+	return b.String()
 }
