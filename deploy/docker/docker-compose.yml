@@ -1,7 +1,7 @@
 services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:17}
-    container_name: sdd-postgres
+    container_name: ctx-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-sdd}
@@ -20,7 +20,7 @@ services:
 
   llm-proxy:
     image: maximhq/bifrost:latest
-    container_name: sdd-llm-proxy
+    container_name: ctx-llm-proxy
     restart: unless-stopped
     depends_on:
       postgres:
@@ -53,7 +53,7 @@ services:
   litellm-fallback:
     profiles: ["litellm"]
     image: ghcr.io/berriai/litellm:main-stable
-    container_name: sdd-litellm-fallback
+    container_name: ctx-litellm-fallback
     restart: unless-stopped
     depends_on:
       postgres:
@@ -71,7 +71,7 @@ services:
 
   openviking:
     image: ghcr.io/volcengine/openviking:latest
-    container_name: sdd-openviking
+    container_name: ctx-openviking
     restart: unless-stopped
     depends_on:
       llm-proxy:
@@ -144,7 +144,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.agent-host
-    container_name: sdd-agent-host
+    container_name: ctx-agent-host
     restart: unless-stopped
     depends_on:
       ctx-serve:
