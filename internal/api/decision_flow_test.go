@@ -350,7 +350,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		`data-action-dock`,
 		`data-dock-ann-count`,
 		`href="#decision-section"`,
-		`Пропустить ->`,
+		`Пропустить &rarr;`,
 		`return_to=%2Finbox%3Fscope%3Dmine`,
 		`L2`,
 	} {
@@ -381,7 +381,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 			`data-action-dock`,
 			`data-dock-ann-count`,
 			`href="#sign-section"`,
-			`Пропустить ->`,
+			`Пропустить &rarr;`,
 			`data-next-queue-remaining="2"`,
 			`data-next-queue-url="`,
 			`return_to=%2Finbox%3Fscope%3Dmine`,
@@ -422,7 +422,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("GET /p/P1 receipt status=%d", codeReceipt)
 	}
 	for _, want := range []string{
-		`Следующий запрос (2) ->`,
+		`Следующий запрос (2) &rarr;`,
 		`return_to=%2Finbox%3Fscope%3Dmine`,
 		`<strong data-dock-ann-count>2</strong>`,
 	} {
@@ -449,7 +449,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("GET /review/R1 receipt status=%d", codeR1Receipt)
 	}
 	for _, want := range []string{
-		`Следующий запрос (1) ->`,
+		`Следующий запрос (1) &rarr;`,
 		"/p/" + p2.ID + "?return_to=%2Finbox%3Fscope%3Dmine",
 		`<strong data-dock-ann-count>1</strong>`,
 	} {
@@ -480,7 +480,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	if codeDoneDev2 != http.StatusOK {
 		t.Fatalf("dev-2 GET /p/P_done status=%d", codeDoneDev2)
 	}
-	if !strings.Contains(htmlDoneDev2, `Следующий запрос (1) ->`) || !strings.Contains(htmlDoneDev2, `href="/p/`+pOpen.ID+`"`) {
+	if !strings.Contains(htmlDoneDev2, `Следующий запрос (1) &rarr;`) || !strings.Contains(htmlDoneDev2, `href="/p/`+pOpen.ID+`"`) {
 		t.Fatalf("dev-2 on P_done expected next queue (1) pointing to P_open")
 	}
 	for _, secret := range []string{pRestr1.ID, pRestr2.ID, "Secret Restricted Alpha", "Secret Restricted Beta"} {

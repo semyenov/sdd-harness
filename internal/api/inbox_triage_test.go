@@ -127,7 +127,7 @@ func TestInboxTriageOOBFilterSyncAndNoJSForm(t *testing.T) {
 		`href="/inbox?gate=L2&amp;q=spec&amp;scope=mine"`,
 		`href="/inbox?gate=L3&amp;q=spec&amp;scope=all"`,
 		`<span id="inbox-clear-search"><a class="tg-chip" href="/inbox?gate=L2&amp;scope=all"`,
-		`Очистить поиск</a></span>`,
+		`Сбросить</a></span>`,
 	} {
 		if !strings.Contains(htmlQ, want) {
 			t.Fatalf("GET /inbox?scope=all&gate=L2&q=spec missing %q", want)
@@ -666,7 +666,7 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 		`class="tg-split"`,
 		`data-spec-layout="true"`,
 		`class="tg-aside"`,
-		`class="tg-spec-head"`,
+		`class="tg-page-head tg-detail-head tg-spec-head"`,
 		`class="tg-spec-body-wrap"`,
 		`<details class="tg-toc-mobile">`,
 		`Оглавление (2)`,

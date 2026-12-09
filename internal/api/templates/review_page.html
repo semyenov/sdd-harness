@@ -3,25 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} — Согласование</title>
+  <title>{{.Title}} — Согласование — CTX</title>
   {{themeBootScript}}
   {{baseCSSLink}}
 </head>
 <body>
-  {{topNavShell "" .Shell}}
+  {{topNavShell "inbox" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="tg-split">
       <article class="tg-main-col"{{if .CanSign}} data-annotatable="true"{{end}}>
-        <div class="tg-kicker">
-          <a href="{{.InboxPath}}" class="tg-back-link">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Почта{{end}}</a>
-          <span class="tg-sep">·</span>
-          <span class="tg-status-inline {{if .ErrorMessage}}warn{{else if .ClosedReceipt}}ok{{else if .CanSign}}warn{{end}}">
-            <span class="tg-dot {{if .ErrorMessage}}tg-dot-danger{{else if .ClosedReceipt}}tg-dot-ok{{else if .CanSign}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
-            {{.StatusBadge}}
-          </span>
-        </div>
-        <h1 class="tg-title">{{.Title}}</h1>
-        {{if .Description}}<p class="tg-subtitle">{{.Description}}</p>{{end}}
+        <header class="tg-page-head tg-detail-head">
+          <div class="tg-kicker">
+            <a href="{{.InboxPath}}" class="tg-back-link">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Входящие{{end}}</a>
+            <span class="tg-sep">·</span>
+            <span class="tg-status-inline {{if .ErrorMessage}}warn{{else if .ClosedReceipt}}ok{{else if .CanSign}}warn{{end}}">
+              <span class="tg-dot {{if .ErrorMessage}}tg-dot-danger{{else if .ClosedReceipt}}tg-dot-ok{{else if .CanSign}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
+              {{.StatusBadge}}
+            </span>
+          </div>
+          <h1 class="tg-title">{{.Title}}</h1>
+          {{if .Description}}<p class="tg-subtitle">{{.Description}}</p>{{end}}
+        </header>
 
         {{if .ErrorMessage}}
         <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
@@ -31,7 +33,7 @@
         <div class="tg-banner" role="status">
           <div>{{.ClosedReceipt}}</div>
           {{if .RecordedAnnotations}}
-          <div style="margin-top:8px"><strong>Структурированные замечания ({{len .RecordedAnnotations}}):</strong></div>
+          <div class="tg-mt-8"><strong>Структурированные замечания ({{len .RecordedAnnotations}}):</strong></div>
           <ul class="tg-ann-list">
             {{range .RecordedAnnotations}}
             <li class="tg-ann-item">
@@ -44,7 +46,7 @@
           {{end}}
           <div class="tg-receipt-actions">
             {{if gt .NextQueueRemaining 0}}
-            <a class="tg-btn" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) -></a>
+            <a class="tg-btn" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
             {{end}}
             {{if .ReturnTo}}
             <a class="tg-btn secondary" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a>
@@ -92,12 +94,12 @@
               {{range .Questions}}
               <li class="tg-req-item">
                 <div>{{.Text}}</div>
-                <div class="tg-req-key" style="margin-top:4px">{{.Requirements}} · {{.StatusText}}</div>
+                <div class="tg-req-key tg-mt-4">{{.Requirements}} · {{.StatusText}}</div>
               </li>
               {{end}}
             </ul>
             {{else}}
-            <p style="color:var(--muted);font-size:14px">В этой версии вопросы не записаны.</p>
+            <div class="tg-banner neutral">В этой версии вопросы не записаны.</div>
             {{end}}
           </div>
           <div class="tg-section" id="sources-section">
@@ -112,21 +114,21 @@
               {{end}}
             </ul>
             {{else}}
-            <p style="color:var(--muted);font-size:14px">К этой версии не приложены источники. Происхождение правила не подтверждено.</p>
+            <div class="tg-banner neutral">К этой версии не приложены источники. Происхождение правила не подтверждено.</div>
             {{end}}
           </div>
           {{end}}
           {{if .AssignmentID}}
           <div class="tg-req-item">
             <div class="tg-req-key">Поручение {{.AssignmentID}}{{if .AssignmentAssignee}} · Исполнитель: {{.AssignmentAssignee}}{{end}}{{if .SubmissionID}} · Сдача {{.SubmissionID}}{{end}}</div>
-            {{if .AssignmentReqs}}<div style="font-size:13px;color:var(--muted);margin-bottom:6px">Требования: {{.AssignmentReqs}}</div>{{end}}
+            {{if .AssignmentReqs}}<div class="tg-text-sm-muted tg-mb-6">Требования: {{.AssignmentReqs}}</div>{{end}}
             {{if .AssignmentOutcome}}<div><strong>Ожидаемый результат:</strong> {{.AssignmentOutcome}}</div>{{end}}
             {{if .AssignmentCrit}}<div><strong>Критерий приемки:</strong> {{.AssignmentCrit}}</div>{{end}}
-            {{if .SubmissionResult}}<div style="margin-top:6px"><strong>Сдано:</strong> {{.SubmissionResult}}</div>{{end}}
-            {{if .SubmissionActor}}<div style="font-size:13px;color:var(--muted)">Автор сдачи: {{.SubmissionActor}}</div>{{end}}
-            {{if .SubmissionCoverage}}<div style="font-size:13px;color:var(--muted)">Проверенные редакции: {{.SubmissionCoverage}}</div>{{end}}
-            {{if .SubmissionCheck}}<div style="margin-top:6px"><strong>Проверка:</strong> {{.SubmissionCheck}}</div>{{end}}
-            {{if .ReturnReason}}<div style="margin-top:6px"><strong>Причина возврата:</strong> {{.ReturnReason}}</div>{{end}}
+            {{if .SubmissionResult}}<div class="tg-mt-6"><strong>Сдано:</strong> {{.SubmissionResult}}</div>{{end}}
+            {{if .SubmissionActor}}<div class="tg-text-sm-muted">Автор сдачи: {{.SubmissionActor}}</div>{{end}}
+            {{if .SubmissionCoverage}}<div class="tg-text-sm-muted">Проверенные редакции: {{.SubmissionCoverage}}</div>{{end}}
+            {{if .SubmissionCheck}}<div class="tg-mt-6"><strong>Проверка:</strong> {{.SubmissionCheck}}</div>{{end}}
+            {{if .ReturnReason}}<div class="tg-mt-6"><strong>Причина возврата:</strong> {{.ReturnReason}}</div>{{end}}
           </div>
           {{end}}
         </section>
@@ -134,20 +136,20 @@
 
         {{if .CanSign}}
         <section class="tg-section" id="sign-section">
-          <div id="key-reg-box" class="tg-banner warn" style="display:none"></div>
-          <div id="sign-error" class="tg-banner error" style="display:none" role="alert"></div>
-          <div id="sign-receipt" class="tg-banner" style="display:none" role="status" data-next-queue-url="{{.NextQueueURL}}" data-next-queue-remaining="{{.NextQueueRemaining}}" data-next-queue-title="{{.NextQueueTitle}}" data-inbox-path="{{.InboxPath}}" data-return-to="{{.ReturnTo}}"></div>
+          <div id="key-reg-box" class="tg-banner warn tg-is-hidden"></div>
+          <div id="sign-error" class="tg-banner error tg-is-hidden" role="alert"></div>
+          <div id="sign-receipt" class="tg-banner tg-is-hidden" role="status" data-next-queue-url="{{.NextQueueURL}}" data-next-queue-remaining="{{.NextQueueRemaining}}" data-next-queue-title="{{.NextQueueTitle}}" data-inbox-path="{{.InboxPath}}" data-return-to="{{.ReturnTo}}"></div>
           <details id="ann-box" class="tg-ann-box">
-            <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к решению (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
+            <summary class="tg-ann-summary">Добавить структурированное замечание к решению (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
             <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
               <div class="tg-ann-row">
                 <div class="tg-ann-grid">
-                  <input class="tg-input" style="margin:0" type="text" data-ann-field="file_path" placeholder="Файл (например internal/api/server.go)">
-                  <input class="tg-input" style="margin:0" type="text" data-ann-field="line_range" placeholder="Строки 10-20">
-                  <input class="tg-input" style="margin:0" type="text" data-ann-field="requirement_ref" placeholder="Треб. R1">
+                  <input class="tg-input tg-m-0" type="text" data-ann-field="file_path" placeholder="Файл (например internal/api/server.go)">
+                  <input class="tg-input tg-m-0" type="text" data-ann-field="line_range" placeholder="Строки 10-20">
+                  <input class="tg-input tg-m-0" type="text" data-ann-field="requirement_ref" placeholder="Треб. R1">
                 </div>
                 <div class="tg-ann-row-actions">
-                  <input class="tg-input" style="margin:0" type="text" data-ann-field="comment" placeholder="Текст замечания">
+                  <input class="tg-input tg-m-0" type="text" data-ann-field="comment" placeholder="Текст замечания">
                   <button type="button" class="tg-btn secondary tg-ann-remove" data-ann-remove aria-label="Удалить замечание">Удалить</button>
                 </div>
               </div>
@@ -187,11 +189,11 @@
             {{if .CanSign}}
             <a class="tg-btn tg-btn-sm" href="#sign-section" data-dock-jump>К подписи</a>
             {{if gt .NextQueueRemaining 0}}
-            <a class="tg-btn secondary tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Пропустить -></a>
+            <a class="tg-btn secondary tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Пропустить &rarr;</a>
             {{end}}
             {{else}}
             {{if gt .NextQueueRemaining 0}}
-            <a class="tg-btn tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) -></a>
+            <a class="tg-btn tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
             {{else}}
             <a class="tg-btn secondary tg-btn-sm" href="{{.InboxPath}}">{{if .ReturnTo}}К выборке{{else}}Во входящие{{end}}</a>
             {{end}}
@@ -209,12 +211,12 @@
             {{if .ReviewerName}}<div class="tg-kv-row"><dt>Принимающий</dt><dd>{{.ReviewerName}}</dd></div>{{end}}
             {{if .VersionSHA}}<div class="tg-kv-row"><dt>Версия</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.VersionSHA}}" title="Нажмите, чтобы скопировать версию">{{.VersionSHA}}</button></dd></div>{{end}}
             {{if and .Snapshot (not .ErrorMessage)}}<div class="tg-kv-row"><dt>Снимок</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать полный SHA-256 снимка">{{slice .Snapshot 0 12}}</button></dd></div>{{end}}
-            {{if .CanSign}}<div class="tg-kv-row" id="browser-key-row" style="display:none"><dt>Ключ браузера</dt><dd><button type="button" id="browser-key-copy" class="tg-copyable" data-copy-text="" title="Нажмите, чтобы скопировать открытый ключ Ed25519"></button></dd></div>{{end}}
+            {{if .CanSign}}<div class="tg-kv-row tg-is-hidden" id="browser-key-row"><dt>Ключ браузера</dt><dd><button type="button" id="browser-key-copy" class="tg-copyable" data-copy-text="" title="Нажмите, чтобы скопировать открытый ключ Ed25519"></button></dd></div>{{end}}
           </dl>
           <div class="tg-aside-actions">
             {{if .CanSign}}<a class="tg-aside-link primary" href="#sign-section"><span>Подписать решение</span><span>&darr;</span></a>{{end}}
-            {{if and .CanSign (gt .NextQueueRemaining 0)}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>-></span></a>{{end}}
-            {{if and (not .CanSign) (gt .NextQueueRemaining 0)}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>-></span></a>{{end}}
+            {{if and .CanSign (gt .NextQueueRemaining 0)}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>&rarr;</span></a>{{end}}
+            {{if and (not .CanSign) (gt .NextQueueRemaining 0)}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
             <a class="tg-aside-link" href="/t/{{.TaskID}}"><span>Тред задачи</span><span>&rarr;</span></a>
             <a class="tg-aside-link" href="{{.InboxPath}}"><span>{{if .ReturnTo}}Вернуться к выборке{{else}}Входящие{{end}}</span><span>{{if .ReturnTo}}&larr;{{else}}&rarr;{{end}}</span></a>
           </div>
@@ -285,6 +287,7 @@
             keyCopyBtn.textContent = pub.length > 12 ? pub.slice(0, 12) + "..." : pub;
           }
           if (keyRow) {
+            keyRow.classList.remove("tg-is-hidden");
             keyRow.style.display = "";
           }
           if (pub !== expectedPub) {
@@ -394,7 +397,7 @@
             nextLink.className = "tg-btn";
             nextLink.setAttribute("href", safeNextURL);
             if (nextTitle) nextLink.title = nextTitle;
-            nextLink.textContent = "Следующий запрос (" + nextRemaining + ") ->";
+            nextLink.textContent = "Следующий запрос (" + nextRemaining + ") \u2192";
             actionsRow.appendChild(nextLink);
           }
           if (safeReturnTo) {
@@ -439,7 +442,7 @@
                 dockNext.className = "tg-btn tg-btn-sm";
                 dockNext.setAttribute("href", safeNextURL);
                 if (nextTitle) dockNext.title = nextTitle;
-                dockNext.textContent = "Следующий запрос (" + nextRemaining + ") ->";
+                dockNext.textContent = "Следующий запрос (" + nextRemaining + ") \u2192";
                 dockActions.appendChild(dockNext);
               } else {
                 const dockBack = document.createElement("a");

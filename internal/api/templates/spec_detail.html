@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} — Спецификация</title>
+  <title>{{.Title}} — Спецификация — CTX</title>
   {{themeBootScript}}
   {{baseCSSLink}}
 </head>
@@ -12,7 +12,7 @@
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="tg-split" data-spec-layout="true">
       <article class="tg-main-col">
-        <header class="tg-spec-head">
+        <header class="tg-page-head tg-detail-head tg-spec-head">
           <div class="tg-kicker">
             <a href="/specs" class="tg-back-link">&larr; Все спецификации</a>
             <span class="tg-sep">·</span>
@@ -24,11 +24,11 @@
         {{tocMobile .TOC}}
 
         {{if or .AbstractL0 .OverviewHTML}}
-        <details class="tg-ann-box" style="margin-bottom:16px">
-          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Краткая выжимка</summary>
-          <div style="margin-top:8px">
-            {{if .AbstractL0}}<p style="margin:0 0 8px 0;font-size:13.5px"><strong>L0:</strong> {{.AbstractL0}}</p>{{end}}
-            {{if .OverviewHTML}}<div class="tg-body" style="font-size:13.5px">{{.OverviewHTML}}</div>{{end}}
+        <details class="tg-ann-box tg-mb-14">
+          <summary class="tg-ann-summary">Краткая выжимка</summary>
+          <div class="tg-mt-8">
+            {{if .AbstractL0}}<p class="tg-m-0 tg-mb-8 tg-text-md-muted"><strong>L0:</strong> {{.AbstractL0}}</p>{{end}}
+            {{if .OverviewHTML}}<div class="tg-body tg-text-sm">{{.OverviewHTML}}</div>{{end}}
           </div>
         </details>
         {{end}}
@@ -40,14 +40,14 @@
           <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
           {{end}}
           {{if .RelatedDecisions}}
-          <section class="tg-section" style="margin-top:20px">
+          <section class="tg-section tg-mt-24">
             <h2 class="tg-section-title">Связанные решения и источники</h2>
             <ul class="tg-sources">
               {{range .RelatedDecisions}}
               <li class="tg-source">
                 <div>
                   <strong>{{.Title}}</strong>
-                  {{if .AbstractL0}}<div style="font-size:13px;color:var(--text-muted);margin-top:3px">{{.AbstractL0}}</div>{{end}}
+                  {{if .AbstractL0}}<div class="tg-inline-code-meta">{{.AbstractL0}}</div>{{end}}
                   {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
                 </div>
                 <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
@@ -75,9 +75,9 @@
           </dl>
           <div class="tg-aside-actions">
             {{if .CanOpenDecision}}
-            <form method="POST" action="{{.OpenDecisionPath}}" style="margin:0">
+            <form method="POST" action="{{.OpenDecisionPath}}" class="tg-m-0">
               <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-              <button class="tg-btn" type="submit" style="width:100%;font-size:13px;padding:8px 12px">Открыть согласование</button>
+              <button class="tg-btn tg-btn-sm tg-btn-full" type="submit">Открыть согласование</button>
             </form>
             {{end}}
             <button type="button" class="tg-aside-link" data-copy-url="{{.CanonicalPath}}" title="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>

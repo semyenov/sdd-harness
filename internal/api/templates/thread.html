@@ -12,15 +12,17 @@
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="tg-split">
       <div class="tg-main-col">
-        <div class="tg-kicker">
-          <a href="/tasks" class="tg-back-link">&larr; Все задачи</a>
-          <span class="tg-sep">·</span>
-          {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
-          {{if .TaskStatusLabel}}<span class="tg-status-inline"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.TaskStatusLabel}}</span>{{end}}
-          <span class="tg-sep">·</span>
-          <a href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}">К переписке ({{len .Messages}})</a>
-        </div>
-        <h1 class="tg-title">{{.TaskTitle}}</h1>
+        <header class="tg-page-head tg-detail-head">
+          <div class="tg-kicker">
+            <a href="/tasks" class="tg-back-link">&larr; Все задачи</a>
+            <span class="tg-sep">·</span>
+            {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
+            {{if .TaskStatusLabel}}<span class="tg-status-inline"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.TaskStatusLabel}}</span>{{end}}
+            <span class="tg-sep">·</span>
+            <a href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}">К переписке ({{len .Messages}})</a>
+          </div>
+          <h1 class="tg-title">{{.TaskTitle}}</h1>
+        </header>
 
         <div id="task-status-header" class="tg-task-status-header">
           {{if .PipelineSteps}}
@@ -75,21 +77,21 @@
 
         <section class="tg-cover">
           {{if .TaskDescriptionHTML}}
-          <div class="tg-cover-desc tg-body" style="margin-bottom:0">{{.TaskDescriptionHTML}}</div>
+          <div class="tg-cover-desc tg-body tg-mb-0">{{.TaskDescriptionHTML}}</div>
           {{else}}
-          <div class="tg-cover-desc" style="color:var(--muted)">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
+          <div class="tg-cover-desc tg-muted">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
           {{end}}
         </section>
 
         {{if .TaskContextItems}}
-        <details class="tg-ann-box" style="margin-bottom:16px">
-          <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Связанный контекст ({{len .TaskContextItems}})</summary>
-          <ul class="tg-sources" style="margin-top:10px">
+        <details class="tg-ann-box tg-mb-14">
+          <summary class="tg-ann-summary">Связанный контекст ({{len .TaskContextItems}})</summary>
+          <ul class="tg-sources tg-mt-10">
             {{range .TaskContextItems}}
             <li class="tg-source">
               <div>
                 {{if .URLPath}}<a href="{{.URLPath}}"><strong>{{.Title}}</strong></a>{{else}}<strong>{{.Title}}</strong>{{end}}
-                {{if .AbstractL0}}<div style="font-size:13px;color:var(--text-muted);margin-top:3px">{{.AbstractL0}}</div>{{end}}
+                {{if .AbstractL0}}<div class="tg-inline-code-meta">{{.AbstractL0}}</div>{{end}}
                 {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
               </div>
               <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
@@ -102,8 +104,8 @@
         <div id="task-live-region" data-task-id="{{.TaskID}}" data-view="{{.View}}">
           <nav id="task-view-tabs" class="tg-tabs" aria-label="Фильтр ленты задачи" hx-boost="true" hx-target="#task-live-region" hx-select="#task-live-region" hx-swap="outerHTML" hx-push-url="true">
             <a class="tg-tab{{if eq .View "all"}} active{{end}}" href="{{.ViewAllURL}}"{{if eq .View "all"}} aria-current="page"{{end}}>Все</a>
-            <a class="tg-tab{{if eq .View "docs"}} active{{end}}" href="{{.ViewDocsURL}}"{{if eq .View "docs"}} aria-current="page"{{end}}>Документы и решения ({{.DocsCount}})</a>
-            <a class="tg-tab{{if eq .View "messages"}} active{{end}}" href="{{.ViewMessagesURL}}"{{if eq .View "messages"}} aria-current="page"{{end}}>Переписка ({{.MessagesCount}})</a>
+            <a class="tg-tab{{if eq .View "docs"}} active{{end}}" href="{{.ViewDocsURL}}"{{if eq .View "docs"}} aria-current="page"{{end}}>Документы и решения <span class="tg-tab-count">{{.DocsCount}}</span></a>
+            <a class="tg-tab{{if eq .View "messages"}} active{{end}}" href="{{.ViewMessagesURL}}"{{if eq .View "messages"}} aria-current="page"{{end}}>Переписка <span class="tg-tab-count">{{.MessagesCount}}</span></a>
           </nav>
 
         {{if ne .View "messages"}}
@@ -127,36 +129,36 @@
                   {{if .WorktreeKey}}<code>{{.WorktreeKey}}</code>{{end}}
                   {{if .TransferLease}}<span class="tg-pill">перенос аренды</span>{{end}}
                 </div>
-                <span style="font-size:12.5px;color:var(--muted)">{{.CreatedAt}}</span>
+                <span class="tg-text-xs-muted">{{.CreatedAt}}</span>
               </div>
-              <div style="margin:8px 0;font-size:14.5px;line-height:1.55">{{.Summary}}</div>
+              <div class="tg-my-8 tg-text-body-sm">{{.Summary}}</div>
               {{if .ContextRefs}}
-              <div class="tg-mail-meta" style="margin-bottom:8px">
+              <div class="tg-mail-meta tg-mb-8">
                 <span>Ссылки:</span>
                 {{range .ContextRefs}}<code>{{.}}</code>{{end}}
               </div>
               {{end}}
               {{if .ResolutionNote}}
-              <div style="font-size:13.5px;color:var(--muted);margin-bottom:8px">Комментарий: {{.ResolutionNote}}</div>
+              <div class="tg-text-md-muted tg-mb-8">Комментарий: {{.ResolutionNote}}</div>
               {{end}}
               {{if or .CanAccept .CanComplete .CanDecline}}
-              <div class="tg-task-links" style="margin-top:8px">
+              <div class="tg-task-links tg-mt-8">
                 {{if .CanAccept}}
-                <form method="POST" action="/handoffs/{{.ID}}/accept" style="margin:0;display:inline">
+                <form method="POST" action="/handoffs/{{.ID}}/accept" class="tg-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn" type="submit" style="padding:4px 11px;font-size:12.5px">Принять передачу</button>
+                  <button class="tg-btn tg-btn-sm" type="submit">Принять передачу</button>
                 </form>
                 {{end}}
                 {{if .CanComplete}}
-                <form method="POST" action="/handoffs/{{.ID}}/complete" style="margin:0;display:inline">
+                <form method="POST" action="/handoffs/{{.ID}}/complete" class="tg-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn" type="submit" style="padding:4px 11px;font-size:12.5px">Завершить</button>
+                  <button class="tg-btn tg-btn-sm" type="submit">Завершить</button>
                 </form>
                 {{end}}
                 {{if .CanDecline}}
-                <form method="POST" action="/handoffs/{{.ID}}/decline" style="margin:0;display:inline">
+                <form method="POST" action="/handoffs/{{.ID}}/decline" class="tg-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn secondary" type="submit" style="padding:4px 11px;font-size:12.5px">Отклонить</button>
+                  <button class="tg-btn secondary tg-btn-sm" type="submit">Отклонить</button>
                 </form>
                 {{end}}
               </div>
@@ -184,9 +186,9 @@
                   {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                   {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
                 </div>
-                <a href="{{.Path}}" style="font-size:13px;font-weight:600">Открыть полностью &rarr;</a>
+                <a href="{{.Path}}" class="tg-link-strong-sm">Открыть полностью &rarr;</a>
               </div>
-              <div class="tg-doc-title"><a href="{{.Path}}" style="color:inherit">{{.Title}}</a></div>
+              <div class="tg-doc-title"><a href="{{.Path}}" class="tg-link-inherit">{{.Title}}</a></div>
               {{if .Subtitle}}<div class="tg-doc-subtitle">{{.Subtitle}}</div>{{end}}
               <div class="tg-mail-meta">
                 {{if .CreatedByName}}<span>От: {{.CreatedByName}}</span>{{end}}
@@ -198,12 +200,12 @@
 
               <details class="tg-doc-details"{{if .OpenByDefault}} open{{end}}>
                 <summary><span class="tg-doc-closed-lbl">&#9656; Показать содержание документа</span><span class="tg-doc-open-lbl">&#9662; Свернуть содержание документа</span></summary>
-                <div class="tg-doc-body tg-body" style="margin-bottom:0">{{.BodyHTML}}</div>
+                <div class="tg-doc-body tg-body tg-mb-0">{{.BodyHTML}}</div>
               </details>
 
               {{if .IsAnswered}}
               <div class="tg-doc-answer">
-                <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span style="opacity:.8">· {{.ResponseTime}}</span>{{end}}</div>
+                <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
                 {{if .ResponseComment}}<div class="tg-doc-answer-comment">{{.ResponseComment}}</div>{{end}}
                 {{if .ResponseAnnotations}}
                 <ul class="tg-ann-list">
@@ -219,7 +221,7 @@
               </div>
               {{else if .IsClosed}}
               <div class="tg-doc-closed">
-                <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span style="opacity:.8">· {{.ResponseTime}}</span>{{end}}</div>
+                <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
               </div>
               {{end}}
             </article>
@@ -245,11 +247,11 @@
                   {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
                 </div>
                 <div class="tg-msg-actions">
-                  <a href="{{$.ViewAllURL}}#msg-{{.ID}}" style="color:var(--muted)" title="Постоянная ссылка">{{.CreatedAt}}</a>
+                  <a href="{{$.ViewAllURL}}#msg-{{.ID}}" class="tg-muted-link" title="Постоянная ссылка">{{.CreatedAt}}</a>
                   {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
                 </div>
               </div>
-              <div class="tg-msg-body tg-body" style="margin-bottom:0">{{.BodyHTML}}</div>
+              <div class="tg-msg-body tg-body tg-mb-0">{{.BodyHTML}}</div>
             </article>
             {{end}}
           </section>
@@ -278,7 +280,7 @@
                 {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
               </div>
               <div class="tg-msg-actions">
-                <a href="#msg-{{.ID}}" style="color:var(--muted)" title="Постоянная ссылка">{{.CreatedAt}}</a>
+                <a href="#msg-{{.ID}}" class="tg-muted-link" title="Постоянная ссылка">{{.CreatedAt}}</a>
                 {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
                 {{if and $.CanReply (ne .AuthorKind "system")}}
                 <button type="button" class="tg-reply-btn" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
@@ -286,7 +288,7 @@
                 {{end}}
               </div>
             </div>
-            <div class="tg-msg-body tg-body" style="margin-bottom:0">{{.BodyHTML}}</div>
+            <div class="tg-msg-body tg-body tg-mb-0">{{.BodyHTML}}</div>
           </article>
           {{end}}
           {{end}}
@@ -303,7 +305,7 @@
           <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
-            <div id="reply-parent-banner" class="tg-reply-ctx" style="display:none">
+            <div id="reply-parent-banner" class="tg-reply-ctx tg-is-hidden">
               <span id="reply-parent-text"></span>
               <button type="button" id="reply-parent-clear" class="tg-quote-btn">Отменить</button>
             </div>

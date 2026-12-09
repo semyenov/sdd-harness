@@ -33,7 +33,7 @@
             {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
             <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск по теме, задаче или тексту (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
             <button class="tg-btn secondary tg-btn-search" type="submit">Найти</button>
-            <span id="inbox-clear-search">{{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Очистить поиск</a>{{end}}</span>
+            <span id="inbox-clear-search">{{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
           </form>
         </div>
 
@@ -69,7 +69,7 @@
             {{if .Shell.AgentsCount}}<a href="/agents">Активных агентов: {{.Shell.AgentsCount}}</a>{{end}}
           </div>
           {{end}}
-          {{if .EmptyActionLabel}}<div class="tg-mt-10"><a href="{{.EmptyActionURL}}">{{.EmptyActionLabel}}</a></div>{{end}}
+          {{if .EmptyActionLabel}}<div class="tg-mt-10"><a href="{{.EmptyActionURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">{{.EmptyActionLabel}}</a></div>{{end}}
         </div>
         {{else if .TwoZoneMode}}
         {{if .ActionItems}}
@@ -99,7 +99,7 @@
                   {{if .WaitingDuration}}
                   <span class="tg-card-time tg-waiting-time" title="{{.UpdatedAt}}">Ждет {{.WaitingDuration}}</span>
                   {{else}}
-                  <span class="tg-card-time">{{.UpdatedAt}}</span>
+                  <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
                   {{end}}
                 </div>
               </div>
@@ -162,7 +162,7 @@
                     {{.StatusLabel}}
                   </span>
                   {{end}}
-                  <span class="tg-card-time">{{.UpdatedAt}}</span>
+                  <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
                 </div>
               </div>
 
@@ -210,7 +210,7 @@
                 {{else}}
                 <span class="tg-dot {{if and .IsL3 (not .IsAnswered) (not .IsClosed)}}tg-dot-danger{{else if .StaleVersion}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
                 {{end}}
-                <span class="tg-card-time">{{.UpdatedAt}}</span>
+                <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
               </div>
             </div>
 

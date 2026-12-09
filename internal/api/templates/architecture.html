@@ -11,13 +11,17 @@
   {{topNavShell "architecture" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Карта системы</span>
+      </div>
       <h1 class="tg-title">Архитектура и сервисы</h1>
       <p class="tg-subtitle">Репозитории, межсервисные зависимости и актуальность контрактов.</p>
     </header>
 
+    <div id="architecture-region">
     <div class="tg-filters-stack">
       <div class="tg-toolbar">
-        <nav class="tg-tabs" aria-label="Фильтр архитектуры" hx-boost="true">
+        <nav class="tg-tabs" aria-label="Фильтр архитектуры" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
           <a class="tg-tab {{if and (eq .StackFilter "") (not .DriftedOnly)}}active{{end}}" href="/architecture">Все <span class="tg-tab-count">{{.TotalRepos}}</span></a>
           <a class="tg-tab {{if .DriftedOnly}}active{{end}}" href="/architecture?drifted=1">Устаревшие контракты <span class="tg-tab-count">{{.DriftedEdges}}</span></a>
           {{range .Stacks}}
@@ -37,7 +41,7 @@
     <section class="tg-arch-diagram-card" aria-label="Диаграмма архитектуры">
       <div class="tg-arch-diagram-head">
         <div class="tg-arch-diagram-title">{{.DiagramTitle}}</div>
-        <nav class="tg-tabs" aria-label="Уровень диаграммы" hx-boost="true">
+        <nav class="tg-tabs" aria-label="Уровень диаграммы" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
           {{if .HasC2View}}<a class="tg-tab {{if eq .DiagramView "c2"}}active{{end}}" href="{{.ViewC2URL}}">C1/C2 Контейнеры</a>{{end}}
           {{if .HasC3View}}<a class="tg-tab {{if eq .DiagramView "c3"}}active{{end}}" href="{{.ViewC3URL}}">C3 Компоненты</a>{{end}}
           <a class="tg-tab {{if eq .DiagramView "landscape"}}active{{end}}" href="{{.ViewLandscapeURL}}">Сервисы</a>
@@ -94,6 +98,7 @@
       </div>
     </details>
     {{end}}
+    </div>
   </main>
   {{uiFooter}}
 </body>

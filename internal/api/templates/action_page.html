@@ -8,40 +8,42 @@
   {{baseCSSLink}}
 </head>
 <body>
-  {{topNavShell "" .Shell}}
+  {{topNavShell "inbox" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="tg-split">
       <article class="tg-main-col"{{if and (eq .Status "open") .CanRespond .AllowComment}} data-annotatable="true"{{end}}>
-        <div class="tg-kicker">
-          <a href="{{.InboxPath}}" class="tg-back-link">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Почта{{end}}</a>
-          <span class="tg-sep">·</span>
-          <span class="tg-status-inline {{if eq .Status "answered"}}ok{{else if eq .Status "closed"}}{{else}}warn{{end}}">
-            <span class="tg-dot {{if eq .Status "answered"}}tg-dot-ok{{else if eq .Status "closed"}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
-            {{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}
-          </span>
-          {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
-        </div>
+        <header class="tg-page-head tg-detail-head">
+          <div class="tg-kicker">
+            <a href="{{.InboxPath}}" class="tg-back-link">&larr; {{if .ReturnTo}}Вернуться к выборке{{else}}Входящие{{end}}</a>
+            <span class="tg-sep">·</span>
+            <span class="tg-status-inline {{if eq .Status "answered"}}ok{{else if eq .Status "closed"}}{{else}}warn{{end}}">
+              <span class="tg-dot {{if eq .Status "answered"}}tg-dot-ok{{else if eq .Status "closed"}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+              {{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Ожидает решения{{end}}
+            </span>
+            {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
+          </div>
 
-        {{if .StaleVersion}}
-        <div class="tg-banner warn" role="status">
-          <div>Запрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
-          {{if or .LatestOpenPagePath .SpecPath}}
-          <div class="tg-receipt-actions" style="margin-top:8px">
-            {{if .LatestOpenPagePath}}<a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
-            {{if .SpecPath}}<a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>{{end}}
+          {{if .StaleVersion}}
+          <div class="tg-banner warn" role="status">
+            <div>Запрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
+            {{if or .LatestOpenPagePath .SpecPath}}
+            <div class="tg-receipt-actions tg-mt-8">
+              {{if .LatestOpenPagePath}}<a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
+              {{if .SpecPath}}<a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>{{end}}
+            </div>
+            {{end}}
           </div>
           {{end}}
-        </div>
-        {{end}}
 
-        {{if .ParentPath}}
-        <div class="tg-kicker" style="margin-bottom:14px">
-          <a href="{{.ParentPath}}">В ответ на: {{.ParentSummary}}</a>
-        </div>
-        {{end}}
+          {{if .ParentPath}}
+          <div class="tg-kicker tg-mb-14">
+            <a href="{{.ParentPath}}">В ответ на: {{.ParentSummary}}</a>
+          </div>
+          {{end}}
 
-        <h1 class="tg-title">{{.Title}}</h1>
-        {{if .Subtitle}}<p class="tg-subtitle">{{.Subtitle}}</p>{{end}}
+          <h1 class="tg-title">{{.Title}}</h1>
+          {{if .Subtitle}}<p class="tg-subtitle">{{.Subtitle}}</p>{{end}}
+        </header>
 
         {{tocMobile .TOC}}
 
@@ -89,14 +91,14 @@
           {{if .IsStaleSHA}}
           <div id="err-stale_sha" class="tg-banner warn" role="alert">
             <div><strong>Снимок страницы устарел.</strong> {{.ErrorMessage}}</div>
-            <div style="margin-top:6px;font-size:13px">Актуальный статус: <strong>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</strong> · SHA-256: <code>{{.ShortSHA}}</code></div>
-            {{if .LatestOpenPagePath}}<div style="margin-top:8px"><a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a></div>{{end}}
+            <div class="tg-mt-6 tg-text-sm">Актуальный статус: <strong>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</strong> · SHA-256: <code>{{.ShortSHA}}</code></div>
+            {{if .LatestOpenPagePath}}<div class="tg-mt-8"><a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a></div>{{end}}
           </div>
           {{else if .ErrorMessage}}
           <div class="tg-banner error" role="alert">
             <div>{{.ErrorMessage}}</div>
             {{if or .LatestOpenPagePath .SpecPath}}
-            <div class="tg-receipt-actions" style="margin-top:8px">
+            <div class="tg-receipt-actions tg-mt-8">
               {{if .LatestOpenPagePath}}<a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
               {{if .SpecPath}}<a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>{{end}}
             </div>
@@ -107,9 +109,9 @@
           {{if eq .Status "answered"}}
           <div id="decision-receipt" class="tg-banner" role="status" tabindex="-1" data-decision-receipt>
             <div><strong>Выбрано:</strong> {{range $i, $lbl := .SelectedLabels}}{{if $i}}, {{end}}{{$lbl}}{{end}}</div>
-            {{if .ResponseComment}}<div style="margin-top:6px"><strong>Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
+            {{if .ResponseComment}}<div class="tg-mt-6"><strong>Комментарий:</strong> {{.ResponseComment}}</div>{{end}}
             {{if .ResponseAnnotations}}
-            <div style="margin-top:8px"><strong>Структурированные замечания ({{len .ResponseAnnotations}}):</strong></div>
+            <div class="tg-mt-8"><strong>Структурированные замечания ({{len .ResponseAnnotations}}):</strong></div>
             <ul class="tg-ann-list">
               {{range .ResponseAnnotations}}
               <li class="tg-ann-item">
@@ -120,10 +122,10 @@
               {{end}}
             </ul>
             {{end}}
-            <div style="margin-top:8px;font-size:13px">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
+            <div class="tg-mt-8 tg-text-sm">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
             <div class="tg-receipt-actions">
               {{if gt .NextQueueRemaining 0}}
-              <a class="tg-btn" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) -></a>
+              <a class="tg-btn" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
               {{end}}
               {{if .ReturnTo}}
               <a class="tg-btn secondary" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a>
@@ -135,14 +137,14 @@
           {{else if eq .Status "closed"}}
           <div class="tg-banner neutral" role="status">
             <div><strong>Запрос закрыт и больше не требует ответа.</strong></div>
-            {{if .CloseReason}}<div style="margin-top:6px">Причина: {{.CloseReason}}</div>{{end}}
-            <div style="margin-top:8px;font-size:13px">{{if .ClosedByName}}Закрыл: {{.ClosedByName}}{{else if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
+            {{if .CloseReason}}<div class="tg-mt-6">Причина: {{.CloseReason}}</div>{{end}}
+            <div class="tg-mt-8 tg-text-sm">{{if .ClosedByName}}Закрыл: {{.ClosedByName}}{{else if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
             <div class="tg-receipt-actions">
               {{if .LatestOpenPagePath}}
               <a class="tg-btn" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>
               {{end}}
               {{if gt .NextQueueRemaining 0}}
-              <a class="tg-btn{{if .LatestOpenPagePath}} secondary{{end}}" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) -></a>
+              <a class="tg-btn{{if .LatestOpenPagePath}} secondary{{end}}" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
               {{end}}
               {{if .SpecPath}}
               <a class="tg-btn secondary" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>
@@ -165,7 +167,7 @@
             {{if .IsL3}}
             <div class="tg-banner error" role="alert">
               <strong>Эскалация уровня L3 (высокий риск).</strong>
-              <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-weight:500">
+              <label class="tg-check-row">
                 <input type="checkbox" name="confirm_l3" value="true" required{{if .DraftConfirmL3}} checked{{end}}{{if eq .ErrorField "confirm_l3"}} aria-invalid="true" aria-describedby="err-confirm_l3" autofocus{{end}}>
                 <span>Я проверил последствия и подтверждаю решение L3</span>
               </label>
@@ -178,16 +180,16 @@
               <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
               {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
-                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
+                <summary class="tg-ann-summary">Добавить структурированное замечание к файлу/требованию (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
                 <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
                   <div class="tg-ann-row">
                     <div class="tg-ann-grid">
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                      <input class="tg-input tg-m-0" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                      <input class="tg-input tg-m-0" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                      <input class="tg-input tg-m-0" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
                     </div>
                     <div class="tg-ann-row-actions">
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                      <input class="tg-input tg-m-0" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
                       <button type="button" class="tg-btn secondary tg-ann-remove" data-ann-remove aria-label="Удалить замечание">Удалить</button>
                     </div>
                   </div>
@@ -227,16 +229,16 @@
               <textarea class="tg-comment" name="comment" rows="3" placeholder="Комментарий (опционально, Ctrl+Enter для отправки)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
               {{if eq .ErrorField "comment"}}<div id="err-comment" class="tg-field-error" role="alert">{{.ErrorMessage}}</div>{{end}}
               <details class="tg-ann-box"{{if .DraftAnnotationsOpen}} open{{end}}>
-                <summary style="cursor:pointer;font-size:13.5px;font-weight:600">Добавить структурированное замечание к файлу/требованию (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
+                <summary class="tg-ann-summary">Добавить структурированное замечание к файлу/требованию (опционально) <span class="tg-pill tg-ann-count" data-ann-count hidden>0</span></summary>
                 <div class="tg-ann-rows" data-ann-rows data-ann-max="50">
                   <div class="tg-ann-row">
                     <div class="tg-ann-grid">
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                      <input class="tg-input tg-m-0" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                      <input class="tg-input tg-m-0" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                      <input class="tg-input tg-m-0" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
                     </div>
                     <div class="tg-ann-row-actions">
-                      <input class="tg-input" style="margin:0" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                      <input class="tg-input tg-m-0" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
                       <button type="button" class="tg-btn secondary tg-ann-remove" data-ann-remove aria-label="Удалить замечание">Удалить</button>
                     </div>
                   </div>
@@ -271,11 +273,11 @@
             {{if and (eq .Status "open") .CanRespond}}
             <a class="tg-btn tg-btn-sm" href="#decision-section" data-dock-jump>К выбору</a>
             {{if gt .NextQueueRemaining 0}}
-            <a class="tg-btn secondary tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Пропустить -></a>
+            <a class="tg-btn secondary tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Пропустить &rarr;</a>
             {{end}}
             {{else}}
             {{if gt .NextQueueRemaining 0}}
-            <a class="tg-btn tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) -></a>
+            <a class="tg-btn tg-btn-sm" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
             {{else}}
             <a class="tg-btn secondary tg-btn-sm" href="{{.InboxPath}}">{{if .ReturnTo}}К выборке{{else}}Во входящие{{end}}</a>
             {{end}}
@@ -301,10 +303,10 @@
           <div class="tg-aside-actions">
             {{if and (eq .Status "open") .CanRespond}}
             <a class="tg-aside-link primary" href="#decision-section"><span>Перейти к выбору</span><span>&darr;</span></a>
-            {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>-></span></a>{{end}}
+            {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>&rarr;</span></a>{{end}}
             {{else}}
             <a class="tg-aside-link" href="#decision-section"><span>К итогам решения</span><span>&darr;</span></a>
-            {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>-></span></a>{{end}}
+            {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
             {{end}}
             {{if .ReturnTo}}<a class="tg-aside-link" href="{{.ReturnTo}}"><span>Вернуться к выборке</span><span>&larr;</span></a>{{end}}
             {{if .SpecPath}}<a class="tg-aside-link" href="{{.SpecPath}}"><span>Актуальная спецификация</span><span>&rarr;</span></a>{{end}}

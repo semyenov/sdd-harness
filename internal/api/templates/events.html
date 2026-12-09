@@ -11,6 +11,9 @@
   {{topNavShell "events" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Аудит и поток</span>
+      </div>
       <h1 class="tg-title">Лента событий</h1>
       <p class="tg-subtitle">Журнал событий в реальном времени с учетом прав доступа.</p>
     </header>
@@ -50,7 +53,7 @@
           {{if or .HasOlder .HasQuery}}
           <div class="tg-pagination-bar tg-mt-10">
             {{if .HasOlder}}<a class="tg-btn secondary" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
-            {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}">Сбросить поиск</a>{{end}}
+            {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}
           </div>
           {{end}}
         </div>
@@ -69,7 +72,7 @@
                 {{if .EntityID}}<code>{{.EntityID}}</code>{{end}}
               </div>
               <div class="tg-card-eyebrow-right">
-                <span class="tg-card-time">{{.CreatedAt}}</span>
+                <time class="tg-card-time" data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
               </div>
             </div>
             <div class="tg-card-title-row">

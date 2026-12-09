@@ -1027,7 +1027,7 @@ func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
 		t.Fatalf("GET /p/%s bad response code=%d csp=%q cc=%q", page.ID, code, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
 	}
 	pageKicker := extractHTMLChunk(t, htmlPage, `<div class="tg-kicker">`, `</div>`)
-	for _, want := range []string{`&larr; Почта`, `Ожидает решения`, `L2`} {
+	for _, want := range []string{`&larr; Входящие`, `Ожидает решения`, `L2`} {
 		if !strings.Contains(pageKicker, want) {
 			t.Fatalf("/p kicker missing %q: %s", want, pageKicker)
 		}
@@ -1073,7 +1073,7 @@ func TestEditorialDetailPagesKickerAndAsideDedup(t *testing.T) {
 		t.Fatalf("GET /r/%s bad response code=%d", task.ID, code)
 	}
 	reviewKicker := extractHTMLChunk(t, htmlReview, `<div class="tg-kicker">`, `</div>`)
-	for _, want := range []string{`&larr; Почта`, `Согласование`} {
+	for _, want := range []string{`&larr; Входящие`, `Согласование`} {
 		if !strings.Contains(reviewKicker, want) {
 			t.Fatalf("/r kicker missing %q: %s", want, reviewKicker)
 		}

@@ -59,7 +59,7 @@ func agentNextAction(extra AgentsPageExtra, worktreeKey string) (AgentNextAction
 
 func agentNextActionClass(na AgentNextAction) string {
 	if na.Tone == "danger" {
-		return "tg-banner danger tg-agent-conflict"
+		return "tg-banner error tg-agent-conflict"
 	}
 	return "tg-banner warn tg-agent-conflict"
 }

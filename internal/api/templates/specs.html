@@ -11,6 +11,9 @@
   {{topNavShell "specs" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Реестр контрактов</span>
+      </div>
       <h1 class="tg-title">Спецификации</h1>
       <p class="tg-subtitle">Актуальные спецификации проекта.</p>
     </header>
@@ -55,7 +58,7 @@
                 <span class="tg-muted-meta">rev {{.Revision}}</span>
               </div>
               <div class="tg-card-eyebrow-right">
-                <span class="tg-card-time">{{.UpdatedAt}}</span>
+                <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
               </div>
             </div>
 

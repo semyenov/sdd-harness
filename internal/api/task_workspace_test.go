@@ -399,8 +399,8 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 		`hx-select="#task-live-region"`,
 		`hx-swap="outerHTML"`,
 		`hx-push-url="true"`,
-		`Документы и решения (4)`, // 2 pages + 1 handoff + 1 decision_note
-		`Переписка (3)`,           // 3 visible messages for dev-1
+		`Документы и решения <span class="tg-tab-count">4</span>`, // 2 pages + 1 handoff + 1 decision_note
+		`Переписка <span class="tg-tab-count">3</span>`,           // 3 visible messages for dev-1
 		`id="task-handoffs"`,
 		`id="task-docs"`,
 		`id="task-messages"`,
@@ -446,7 +446,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 
 	// Scenario 4: dev-2 sees ACL-filtered counts (3 docs: 1 team page + 1 handoff + 1 team decision_note; 2 messages: decision_note + question) and NO restricted content.
 	_, htmlDev2Docs := getHTML("/t/"+task.ID+"?view=docs", dev2Cookie)
-	if !strings.Contains(htmlDev2Docs, `Документы и решения (3)`) || !strings.Contains(htmlDev2Docs, `Переписка (2)`) {
+	if !strings.Contains(htmlDev2Docs, `Документы и решения <span class="tg-tab-count">3</span>`) || !strings.Contains(htmlDev2Docs, `Переписка <span class="tg-tab-count">2</span>`) {
 		t.Fatalf("expected ACL-filtered tab counts (3 docs, 2 messages) for dev-2:\n%s", htmlDev2Docs)
 	}
 	if strings.Contains(htmlDev2Docs, "Приватный документ dev-1") || strings.Contains(htmlDev2Docs, "Скрытый текст документа") {
@@ -454,7 +454,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	}
 
 	_, htmlDev2Msgs := getHTML("/t/"+task.ID+"?view=messages", dev2Cookie)
-	if !strings.Contains(htmlDev2Msgs, `Переписка (2)`) {
+	if !strings.Contains(htmlDev2Msgs, `Переписка <span class="tg-tab-count">2</span>`) {
 		t.Fatalf("expected ACL-filtered message count (2) for dev-2:\n%s", htmlDev2Msgs)
 	}
 	if strings.Contains(htmlDev2Msgs, "Приватная заметка только для dev-1") {

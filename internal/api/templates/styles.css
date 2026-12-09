@@ -4345,3 +4345,38 @@ a.tg-btn.danger:focus-visible,
 
 main.tg-shell { overflow-wrap: anywhere; }
 .tg-icon { width: 1em; height: 1em; flex: none; vertical-align: -0.12em; }
+
+/* Unified detail page headers and utility classes replacing inline styles */
+.tg-detail-head {
+  margin-bottom: 18px;
+}
+
+.tg-detail-head .tg-kicker {
+  display: flex;
+}
+
+.tg-mt-3 { margin-top: 3px; }
+.tg-mt-6 { margin-top: 6px; }
+.tg-mt-12 { margin-top: 12px; }
+.tg-mt-14 { margin-top: 14px; }
+.tg-mb-6 { margin-bottom: 6px; }
+.tg-mb-8 { margin-bottom: 8px; }
+.tg-mb-10 { margin-bottom: 10px; }
+.tg-mb-14 { margin-bottom: 14px; }
+.tg-my-8 { margin: 8px 0; }
+.tg-inline-form { margin: 0; display: inline; }
+.tg-text-sm { font-size: 13px; }
+.tg-text-sm-muted { font-size: 13px; color: var(--muted); }
+.tg-text-xs-muted { font-size: 12.5px; color: var(--muted); }
+.tg-text-md-muted { font-size: 13.5px; color: var(--muted); }
+.tg-text-body-sm { font-size: 14.5px; line-height: 1.55; }
+.tg-muted-op { opacity: 0.8; }
+.tg-link-inherit { color: inherit; }
+.tg-link-strong-sm { font-size: 13px; font-weight: 600; }
+.tg-check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 500; }
+.tg-ann-summary { cursor: pointer; font-size: 13.5px; font-weight: 600; }
+.tg-inline-code-meta { font-size: 13px; color: var(--text-muted, var(--muted)); margin-top: 3px; }
+.tg-detail-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tg-is-hidden { display: none; }
+.tg-btn-full { width: 100%; }
+

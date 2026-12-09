@@ -11,6 +11,9 @@
   {{topNavShell "proposals" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="tg-page-head">
+      <div class="tg-kicker">
+        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>База знаний</span>
+      </div>
       <h1 class="tg-title">Предложения и решения</h1>
       <p class="tg-subtitle">Очередь предложений для публикации в общую базу знаний команды.</p>
     </header>
@@ -55,7 +58,7 @@
                 {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
               </div>
               <div class="tg-card-eyebrow-right">
-                <span class="tg-card-time">{{.CreatedAt}}</span>
+                <time class="tg-card-time" data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
               </div>
             </div>
 

@@ -274,7 +274,7 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 	for _, want := range []string{
 		"/t/" + taskA.ID + "#msg-" + oldMsg.ID,
 		"УникальныйТокенПоиска",
-		"Очистить поиск",
+		"Сбросить",
 		"scope=waiting",
 		"task_id=" + taskA.ID,
 	} {
@@ -285,7 +285,7 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 
 	// Поиск по чужой restricted-реплике дает пустой результат "Ничего не найдено" и НЕ раскрывает совпадение.
 	htmlEmpty := getHTML("/inbox?scope=all&q=" + url.QueryEscape("ЧужойСекретДляПоиска"))
-	if !strings.Contains(htmlEmpty, "Ничего не найдено") || !strings.Contains(htmlEmpty, "Очистить поиск") || strings.Contains(htmlEmpty, taskB.ID) {
+	if !strings.Contains(htmlEmpty, "Ничего не найдено") || !strings.Contains(htmlEmpty, "Сбросить") || strings.Contains(htmlEmpty, taskB.ID) {
 		t.Fatalf("expected empty ACL-safe search result, got:\n%s", htmlEmpty)
 	}
 
