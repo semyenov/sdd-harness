@@ -568,6 +568,12 @@ type threadPipelineStepView struct {
 	IsCurrent bool
 }
 
+type threadTimelineItemView struct {
+	Kind    string // "checkpoint" or "message"
+	Page    *threadTaskPageView
+	Message *threadMessageView
+}
+
 type threadPageView struct {
 	Shell               navShellView
 	TOC                 []tocHeadingView
@@ -593,6 +599,7 @@ type threadPageView struct {
 	TaskPages           []threadTaskPageView
 	Handoffs            []threadHandoffView
 	Messages            []threadMessageView
+	Timeline            []threadTimelineItemView
 	RecipientOptions    []threadRecipientOptionView
 	CurrentActorID      string
 	CanReply            bool

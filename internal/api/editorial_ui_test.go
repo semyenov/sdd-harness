@@ -1701,9 +1701,9 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		if !strings.Contains(receiptPageHTML, want) {
 			t.Fatalf("/p receipt missing annotation %q", want)
 		}
-		if !strings.Contains(threadHTML, want) {
-			t.Fatalf("/t thread missing annotation %q", want)
-		}
+	}
+	if !strings.Contains(threadHTML, `/pages/`+pageSingle.ID) || !strings.Contains(threadHTML, `Ответ записан`) {
+		t.Fatalf("/tasks thread missing compact checkpoint link or status for %s", pageSingle.ID)
 	}
 
 	// 4. Graceful degradation без JS: отправка одной базовой строки на confirm-странице.

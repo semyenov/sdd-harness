@@ -590,9 +590,9 @@ func TestInboxTriageThreadReplyQuoteCancelAndJumpAnchor(t *testing.T) {
 	}
 
 	jumpIdx := strings.Index(html, `href="#task-messages"`)
-	docsIdx := strings.Index(html, `id="task-docs"`)
-	if jumpIdx < 0 || docsIdx < 0 || jumpIdx > docsIdx {
-		t.Fatalf("expected 'К переписке (2)' anchor near header before #task-docs")
+	msgsIdx := strings.Index(html, `id="task-messages"`)
+	if jumpIdx < 0 || msgsIdx < 0 || jumpIdx > msgsIdx {
+		t.Fatalf("expected 'К переписке (2)' anchor near header before #task-messages")
 	}
 	for _, want := range []string{
 		`data-reply-action="reply"`,

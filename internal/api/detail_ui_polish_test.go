@@ -116,7 +116,7 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="task-active-agent"`,
-		`Открыть полностью &rarr;`,
+		`Открыть &rarr;`,
 		`Проверьте компактные карточки и сайдбар.`,
 	} {
 		if !strings.Contains(threadBody, want) {

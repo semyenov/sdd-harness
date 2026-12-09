@@ -541,11 +541,8 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	})
 
 	taskPages := make([]threadTaskPageView, 0, len(visiblePages))
+	pageTimes := make([]time.Time, 0, len(visiblePages))
 	for _, p := range visiblePages {
-		pageBodyHTML, rErr := renderSafeMarkdown(stripAllProposalFrontmatterMarkdown(p.BodyMarkdown))
-		if rErr != nil {
-			return threadPageView{}, http.StatusInternalServerError, rErr
-		}
 		isAnswered := p.Status == store.ActionPageStatusAnswered && p.Response != nil
 		isClosed := p.Status == store.ActionPageStatusClosed
 		statusLabel := "Ожидает ответа"
@@ -600,13 +597,13 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			IsAnswered:          isAnswered,
 			IsClosed:            isClosed,
 			OpenByDefault:       !isClosed && (!isAnswered || len(visiblePages) == 1),
-			BodyHTML:            pageBodyHTML,
 			ResponseSummary:     respSummary,
 			ResponseComment:     respComment,
 			ResponseAnnotations: respAnns,
 			ResponseTime:        respTime,
 			CreatedAt:           p.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
+		pageTimes = append(pageTimes, p.CreatedAt)
 	}
 
 	// Сообщения уже отфильтрованы по SQL/store ACL; новые ответы ActionPage не дублируются в task_messages.
@@ -636,6 +633,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		}
 	}
 	msgViews := make([]threadMessageView, 0, len(ordered))
+	msgTimes := make([]time.Time, 0, len(ordered))
 	lastCompactKey := ""
 	for _, item := range ordered {
 		m := item.msg
@@ -646,6 +644,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			if len(msgViews) > 0 && msgViews[len(msgViews)-1].IsCompactL0 && lastCompactKey == compactKey {
 				msgViews[len(msgViews)-1].RepeatCount++
 				msgViews[len(msgViews)-1].CreatedAt = m.CreatedAt.UTC().Format("2006-01-02 15:04 UTC")
+				msgTimes[len(msgTimes)-1] = m.CreatedAt
 				continue
 			}
 		}
@@ -687,6 +686,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			IsCompactL0:      isCompactL0,
 			RepeatCount:      1,
 		})
+		msgTimes = append(msgTimes, m.CreatedAt)
 	}
 
 	canReply := res != nil && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
@@ -837,6 +837,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	}
 	docsCount := len(taskPages) + len(handoffViews) + len(decisionNotes)
 	messagesCount := len(msgViews)
+	timeline := buildThreadTimeline(viewFilter, taskPages, pageTimes, msgViews, msgTimes)
 
 	shell := buildNavShellForAuth(ctx, deps.Repo, res)
 	shell.BreadcrumbTitle = taskDisplayLabel(task)
@@ -876,6 +877,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		TaskPages:           taskPages,
 		Handoffs:            handoffViews,
 		Messages:            msgViews,
+		Timeline:            timeline,
 		RecipientOptions:    recipientOptions,
 		CurrentActorID:      currentActorID,
 		CanReply:            canReply,
@@ -940,6 +942,104 @@ func buildTaskThreadRenderView(view threadPageView) threadPageRenderView {
 type orderedThreadMsg struct {
 	msg   store.TaskMessage
 	depth int
+}
+
+type threadTimelineBlock struct {
+	kind   string // "checkpoint" or "message"
+	sortAt time.Time
+	sortID string
+	items  []threadTimelineItemView
+}
+
+func buildThreadTimeline(viewFilter string, taskPages []threadTaskPageView, pageTimes []time.Time, msgViews []threadMessageView, msgTimes []time.Time) []threadTimelineItemView {
+	includePages := viewFilter != "messages"
+	includeAllMessages := viewFilter != "docs"
+	includeDecisionNotesOnly := viewFilter == "docs"
+
+	var blocks []threadTimelineBlock
+	if includePages {
+		for i := range taskPages {
+			p := taskPages[i]
+			var ts time.Time
+			if i < len(pageTimes) {
+				ts = pageTimes[i]
+			}
+			blocks = append(blocks, threadTimelineBlock{
+				kind:   "checkpoint",
+				sortAt: ts,
+				sortID: p.ID,
+				items: []threadTimelineItemView{{
+					Kind: "checkpoint",
+					Page: &p,
+				}},
+			})
+		}
+	}
+
+	if includeAllMessages {
+		for i := 0; i < len(msgViews); {
+			m := msgViews[i]
+			var ts time.Time
+			if i < len(msgTimes) {
+				ts = msgTimes[i]
+			}
+			block := threadTimelineBlock{
+				kind:   "message",
+				sortAt: ts,
+				sortID: m.ID,
+				items: []threadTimelineItemView{{
+					Kind:    "message",
+					Message: &m,
+				}},
+			}
+			i++
+			for i < len(msgViews) && msgViews[i].Depth > 0 {
+				child := msgViews[i]
+				block.items = append(block.items, threadTimelineItemView{
+					Kind:    "message",
+					Message: &child,
+				})
+				i++
+			}
+			blocks = append(blocks, block)
+		}
+	} else if includeDecisionNotesOnly {
+		for i := range msgViews {
+			if msgViews[i].Kind != store.TaskMessageKindDecisionNote {
+				continue
+			}
+			m := msgViews[i]
+			var ts time.Time
+			if i < len(msgTimes) {
+				ts = msgTimes[i]
+			}
+			blocks = append(blocks, threadTimelineBlock{
+				kind:   "message",
+				sortAt: ts,
+				sortID: m.ID,
+				items: []threadTimelineItemView{{
+					Kind:    "message",
+					Message: &m,
+				}},
+			})
+		}
+	}
+
+	sort.SliceStable(blocks, func(i, j int) bool {
+		if !blocks[i].sortAt.Equal(blocks[j].sortAt) {
+			return blocks[i].sortAt.Before(blocks[j].sortAt)
+		}
+		if blocks[i].kind != blocks[j].kind {
+			return blocks[i].kind == "checkpoint"
+		}
+		return blocks[i].sortID < blocks[j].sortID
+	})
+
+	out := make([]threadTimelineItemView, 0, len(blocks))
+	for _, b := range blocks {
+		out = append(out, b.items...)
+	}
+	return out
 }
 
 func orderThreadMessagesTree(msgs []store.TaskMessage) []orderedThreadMsg {
