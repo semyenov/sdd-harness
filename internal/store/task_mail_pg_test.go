@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -367,5 +369,31 @@ func TestWave3PostgresDecisionDedupSQLACLSearchAndBatchWorkflows(t *testing.T) {
 	})
 	if err != nil || len(reviewerMsgs) != 1 || reviewerMsgs[0].ID != restrMsg.ID {
 		t.Fatalf("expected workflow reviewer to see restricted message via SQL ACL, got len=%d err=%v", len(reviewerMsgs), err)
+	}
+}
+
+func TestTaskMailQuotaLockKeyNoNULAndInjective(t *testing.T) {
+	cases := [][2]string{
+		{"dev-1", "dev-1"},
+		{"dev-1", ""},
+		{"", "dev-2"},
+		{"a:b", "c"},
+		{"a", "b:c"},
+		{"dev\x00-1", "dev\x00-2"},
+	}
+	for _, tc := range cases {
+		key := taskMailQuotaLockKey(tc[0], tc[1])
+		if strings.ContainsRune(key, 0) {
+			t.Fatalf("taskMailQuotaLockKey(%q, %q) contains NUL byte: %q", tc[0], tc[1], key)
+		}
+		if !utf8.ValidString(key) {
+			t.Fatalf("taskMailQuotaLockKey(%q, %q) is not valid UTF-8: %q", tc[0], tc[1], key)
+		}
+	}
+	if k1, k2 := taskMailQuotaLockKey("a:b", "c"), taskMailQuotaLockKey("a", "b:c"); k1 == k2 {
+		t.Fatalf("expected distinct lock keys for (a:b, c) and (a, b:c), both got %q", k1)
+	}
+	if k1, k2 := taskMailQuotaLockKey("dev-1", ""), taskMailQuotaLockKey("", "dev-1"); k1 == k2 {
+		t.Fatalf("expected distinct lock keys for (dev-1, '') and ('', dev-1), both got %q", k1)
 	}
 }

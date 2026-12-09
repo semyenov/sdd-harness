@@ -85,6 +85,12 @@ func taskMessageFromDB(row dbgen.TaskMessage) TaskMessage {
 	return m
 }
 
+func taskMailQuotaLockKey(authorActorID, recipientActorID string) string {
+	author := strings.ReplaceAll(authorActorID, "\x00", "")
+	recipient := strings.ReplaceAll(recipientActorID, "\x00", "")
+	return fmt.Sprintf("task_mail_quota:%d:%s:%d:%s", len(author), author, len(recipient), recipient)
+}
+
 func parseOptionalUUID(raw string) (*uuid.UUID, error) {
 	if raw == "" {
 		return nil, nil
@@ -312,7 +318,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 
 	if msg.AuthorKind == TaskMessageAuthorAgent {
 		// Сериализуем проверку идемпотентности и квоты по (author, recipient) на транзакционном advisory lock (64-bit).
-		lockKey := "task_mail_quota:" + msg.AuthorActorID + "\x00" + msg.RecipientActorID
+		lockKey := taskMailQuotaLockKey(msg.AuthorActorID, msg.RecipientActorID)
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
 			return TaskMessage{}, false, err
 		}
