@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/renameio/v2"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/tmaxmax/go-sse"
 )
@@ -92,7 +93,7 @@ func (d *Daemon) SaveCursorCheckpoint(cp CursorCheckpoint) error {
 	if err != nil {
 		return err
 	}
-	return writeFileDurable(d.cursorPath(), append(raw, '\n'), 0o600)
+	return renameio.WriteFile(d.cursorPath(), append(raw, '\n'), 0o600)
 }
 
 // LoadInstalledSnapshot возвращает последнее атомарно установленное состояние снимка recovery.v1.

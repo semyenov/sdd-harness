@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 )
 
@@ -44,16 +45,22 @@ type Store struct {
 	scanner *security.Scanner
 }
 
-// DefaultStateDir возвращает каталог локального архива (~/.local/state/sdd-harness/sources).
+// DefaultStateDir возвращает каталог локального архива ($SDD_SOURCES_STATE_DIR > ~/.ctx/sources),
+// сохраняя read-fallback на legacy ~/.local/state/sdd-harness/sources, если новый каталог еще не создан.
 func DefaultStateDir() string {
 	if env := strings.TrimSpace(os.Getenv("SDD_SOURCES_STATE_DIR")); env != "" {
 		return env
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return filepath.Join(os.TempDir(), "sdd-harness-sources")
+	canonical := ctxpaths.SourcesDir()
+	if _, err := os.Stat(canonical); err == nil {
+		return canonical
 	}
-	return filepath.Join(home, ".local", "state", "sdd-harness", "sources")
+	if legacy := ctxpaths.LegacySourcesDir(); legacy != "" {
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
+	}
+	return canonical
 }
 
 // Open создает или открывает локальное хранилище с fail-closed сканером секретов.

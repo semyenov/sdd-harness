@@ -13,6 +13,7 @@ import (
 	"time"
 
 	sddharness "github.com/sdd-harness/sdd-harness"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
@@ -40,9 +41,9 @@ type SetupResult struct {
 	ConfigSaved    bool     `json:"config_saved"`
 }
 
-// InstallEmbeddedSkills распаковывает встроенный навык sdd-harness (embed_skills.go)
-// в каталоги навыков agy (~/.gemini/config/skills), codex (~/.codex/skills) и pi-go (~/.pi-go/skills),
-// а также записывает правила авторазрешения ~/.codex/rules/sdd-harness.rules.
+// InstallEmbeddedSkills распаковывает единый встроенный навык ctx (embed_skills.go)
+// в каталоги навыков agy (~/.gemini/config/skills/ctx), codex (~/.codex/skills/ctx) и pi-go (~/.pi-go/skills/ctx),
+// очищает устаревшие skills/sdd-harness и sdd-harness.rules, и записывает ~/.codex/rules/ctx.rules.
 func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string, error) {
 	if strings.TrimSpace(homeDir) == "" {
 		h, err := os.UserHomeDir()
@@ -61,9 +62,17 @@ func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string
 	}
 
 	targets := []string{
+		filepath.Join(homeDir, ".gemini", "config", "skills", "ctx"),
+		filepath.Join(homeDir, ".codex", "skills", "ctx"),
+		filepath.Join(homeDir, ".pi-go", "skills", "ctx"),
+	}
+	legacyTargets := []string{
 		filepath.Join(homeDir, ".gemini", "config", "skills", "sdd-harness"),
 		filepath.Join(homeDir, ".codex", "skills", "sdd-harness"),
 		filepath.Join(homeDir, ".pi-go", "skills", "sdd-harness"),
+	}
+	for _, old := range legacyTargets {
+		_ = os.RemoveAll(old)
 	}
 	entries, err := fs.ReadDir(sub, ".")
 	if err != nil {
@@ -97,10 +106,11 @@ func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string
 		_ = os.WriteFile(filepath.Join(dst, ".sdd-skill-sha256"), []byte(skillSHA+"\n"), 0o644)
 	}
 
-	rulesPath := filepath.Join(homeDir, ".codex", "rules", "sdd-harness.rules")
+	rulesPath := filepath.Join(homeDir, ".codex", "rules", "ctx.rules")
 	if err := os.MkdirAll(filepath.Dir(rulesPath), 0o755); err != nil {
 		return "", nil, "", err
 	}
+	_ = os.Remove(filepath.Join(homeDir, ".codex", "rules", "sdd-harness.rules"))
 	rulesContent := strings.Join([]string{
 		"# Managed by ctx setup: allow non-interactive ctx agent commands without confirmation",
 		`prefix_rule(pattern=["ctx", "agent"], decision="allow")`,
@@ -154,6 +164,10 @@ func SetupWorkstation(_ context.Context, opts SetupOptions) (*SetupResult, error
 	if strings.TrimSpace(opts.URL) != "" {
 		cfg, _ := LoadUserConfig()
 		cfg.ControlPlaneURL = strings.TrimSpace(opts.URL)
+		if codexBin := resolveCodexBinary(homeDir, goos); codexBin != "" {
+			cfg.Daemon.Wake.CodexResume = true
+			cfg.Daemon.Wake.CodexBin = codexBin
+		}
 		if err := SaveUserConfig(cfg); err == nil {
 			res.ConfigSaved = true
 		}
@@ -272,13 +286,18 @@ func systemdEscapeEnv(s string) string {
 func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
 	pathEnv := buildDaemonServicePath(homeDir, goos)
 	codexBin := resolveCodexBinary(homeDir, goos)
+	logPath := ctxpaths.DaemonLogPathFor(homeDir)
+	_ = os.MkdirAll(ctxpaths.HomeDirFor(homeDir), 0o700)
 
 	switch goos {
 	case "darwin":
-		plistPath := filepath.Join(homeDir, "Library", "LaunchAgents", "io.sdd-harness.ctx-daemon.plist")
-		if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
+		agentsDir := filepath.Join(homeDir, "Library", "LaunchAgents")
+		plistPath := filepath.Join(agentsDir, "io.ctx.daemon.plist")
+		if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 			return "", err
 		}
+		_ = os.Remove(filepath.Join(agentsDir, "io.sdd-harness.harnessd.plist"))
+		_ = os.Remove(filepath.Join(agentsDir, "io.sdd-harness.ctx-daemon.plist"))
 		var envBlock strings.Builder
 		envBlock.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
 		fmt.Fprintf(&envBlock, "    <key>PATH</key><string>%s</string>\n", xmlEscape(pathEnv))
@@ -291,7 +310,7 @@ func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>io.sdd-harness.ctx-daemon</string>
+  <key>Label</key><string>io.ctx.daemon</string>
   <key>ProgramArguments</key>
   <array>
     <string>%s</string>
@@ -300,11 +319,11 @@ func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
   </array>
 %s  <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>
-  <key>StandardErrorPath</key><string>/tmp/sdd-harnessd.log</string>
+  <key>StandardOutPath</key><string>%s</string>
+  <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, xmlEscape(ctxBin), envBlock.String())
+`, xmlEscape(ctxBin), envBlock.String(), xmlEscape(logPath), xmlEscape(logPath))
 		if err := os.WriteFile(plistPath, []byte(plist), 0o644); err != nil {
 			return "", fmt.Errorf("запись LaunchAgent %s: %w", plistPath, err)
 		}

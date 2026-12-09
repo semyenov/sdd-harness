@@ -52,14 +52,14 @@ COPY --from=pigo-builder /out/pi-go /usr/local/bin/pi-go
 # Pre-wire system-level hooks and Streamable HTTP MCP configs for codex, agy, and pi-go.
 COPY deploy/docker/configs/codex-hooks.json /etc/codex/hooks.json
 COPY deploy/docker/configs/codex-config.toml /etc/codex/config.toml
-COPY deploy/docker/configs/codex-sdd-harness.rules /etc/codex/rules/sdd-harness.rules
-COPY --chown=dev:dev deploy/docker/configs/codex-sdd-harness.rules /home/dev/.codex/rules/sdd-harness.rules
+COPY deploy/docker/configs/codex-sdd-harness.rules /etc/codex/rules/ctx.rules
+COPY --chown=dev:dev deploy/docker/configs/codex-sdd-harness.rules /home/dev/.codex/rules/ctx.rules
 COPY --chown=dev:dev deploy/docker/configs/agy-hooks.json /home/dev/.gemini/config/hooks.json
 COPY --chown=dev:dev deploy/docker/configs/agy-mcp-config.json /home/dev/.gemini/config/mcp_config.json
 COPY --chown=dev:dev deploy/docker/configs/pigo-config.json /home/dev/.pi-go/config.json
-COPY --chown=dev:dev .agents/skills/sdd-harness /home/dev/.codex/skills/sdd-harness
-COPY --chown=dev:dev .agents/skills/sdd-harness /home/dev/.gemini/config/skills/sdd-harness
-COPY --chown=dev:dev .agents/skills/sdd-harness /home/dev/.pi-go/skills/sdd-harness
+COPY --chown=dev:dev .agents/skills/ctx /home/dev/.codex/skills/ctx
+COPY --chown=dev:dev .agents/skills/ctx /home/dev/.gemini/config/skills/ctx
+COPY --chown=dev:dev .agents/skills/ctx /home/dev/.pi-go/skills/ctx
 COPY deploy/docker/configs/agent-entrypoint.sh /usr/local/bin/agent-entrypoint.sh
 RUN chmod +x /usr/local/bin/agent-entrypoint.sh
 

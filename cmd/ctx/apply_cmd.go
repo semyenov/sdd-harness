@@ -111,7 +111,7 @@ func matchesApplyTarget(p string, prefixes []string, exact map[string]bool) bool
 // бинарников и Docker control-plane без ручного угадывания целей Make и без обрыва активных агентов.
 type ApplyCmd struct {
 	Dir      string `default:"." help:"Каталог репозитория"`
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon (audit_spool)"`
+	StateDir string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon (по умолчанию ~/.ctx/state)"`
 	DryRun   bool   `name:"dry-run" help:"Только показать план пересборки без выполнения команд"`
 	All      bool   `help:"Принудительно запланировать обе цели (install-local и reload-cp)"`
 	Force    bool   `help:"Игнорировать предупреждения об активных агентах и незакрытых маркерах аудита"`
@@ -274,10 +274,7 @@ func gitChangedFilesBetweenRefs(ctx context.Context, repoDir, fromRef, toRef str
 }
 
 func readUnresolvedAuditMarkersForApply(stateDir string) []string {
-	stateDir = strings.TrimSpace(stateDir)
-	if stateDir == "" {
-		stateDir = "/tmp"
-	}
+	stateDir = defaultStateDir(stateDir)
 	markersDir := filepath.Join(stateDir, "audit_spool", "markers")
 	entries, err := os.ReadDir(markersDir)
 	if err != nil {

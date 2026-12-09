@@ -198,7 +198,7 @@ func (cli *CLI) client() *ctxclient.Client {
 type ChatCmd struct {
 	Agent    string `help:"Интерактивный агент CLI для запуска: agy, codex или pigo (по умолчанию из настроек)"`
 	Dir      string `default:"." help:"Каталог worktree для запуска агента"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	Sock     string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
 	HarnessD string `help:"Путь к бинарному файлу CTX Daemon (определяется автоматически рядом с ctx)"`
 	HookBin  string `help:"Путь к бинарному файлу CTX Hook (определяется автоматически рядом с ctx)"`
 	NoAutoD  bool   `help:"Не запускать CTX Daemon автоматически, если сокет отсутствует"`
@@ -211,10 +211,11 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	}
 	cpURL := cli.effectiveURL()
 	tok := ctxclient.ResolveLocalToken(cpURL, strings.TrimSpace(cli.Token), c.Dir)
+	sockPath := defaultHookSock(c.Sock)
 	cmd, err := ctxclient.BuildAgentCommand(ctxclient.AgentLaunchOptions{
 		Agent:           cfg.DefaultAgent,
 		WorkDir:         c.Dir,
-		SockPath:        c.Sock,
+		SockPath:        sockPath,
 		ControlPlaneURL: cpURL,
 		Token:           tok,
 		HarnessDBin:     c.HarnessD,
@@ -224,7 +225,7 @@ func (c *ChatCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cli.stdout(), "Запуск %s в %s (ctx-daemon=%s, ctx-hub=%s)\n", cmd.Path, cmd.Dir, c.Sock, ctxclient.RedactURL(cpURL))
+	fmt.Fprintf(cli.stdout(), "Запуск %s в %s (ctx-daemon=%s, ctx-hub=%s)\n", cmd.Path, cmd.Dir, sockPath, ctxclient.RedactURL(cpURL))
 	if cli.in != nil {
 		cmd.Stdin = cli.in
 	} else {
@@ -238,8 +239,8 @@ func (c *ChatCmd) Run(cli *CLI) error {
 type HelperCmd struct {
 	Dir      string `default:"." help:"Каталог репозитория или worktree"`
 	Agent    string `help:"Агент по умолчанию (agy, codex, pigo)"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
-	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" default:"/tmp" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
+	Sock     string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
+	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
 	HarnessD string `help:"Путь к бинарному файлу CTX Daemon"`
 	HookBin  string `help:"Путь к бинарному файлу CTX Hook"`
 	NoAutoD  bool   `help:"Не запускать CTX Daemon автоматически"`

@@ -14,17 +14,25 @@ func TestMain(m *testing.M) {
 	tmpHome, err := os.MkdirTemp("", "sdd-ctxclient-test-home-*")
 	if err == nil {
 		_ = os.Setenv("HOME", tmpHome)
+		_ = os.Setenv("CTX_HOME", tmpHome+"/.ctx")
 		_ = os.Setenv("XDG_CONFIG_HOME", tmpHome)
 		defer os.RemoveAll(tmpHome)
 	}
 	for _, k := range []string{
 		"SDD_CONFIG_PATH",
+		"SDD_CREDENTIALS_PATH",
+		"SDD_HARNESS_STATE_DIR",
+		"SDD_SOURCES_STATE_DIR",
+		"OWA_COOKIES_PATH",
 		"SDD_AUTH_TOKEN",
 		"SDD_TOKEN",
 		"SDD_API_KEY",
 		"SDD_ACTOR_ID",
 	} {
 		_ = os.Setenv(k, "")
+	}
+	if os.Getenv("SDD_TEST_HELPER_SOCKET") == "" {
+		_ = os.Setenv("SDD_HARNESS_SOCK", "")
 	}
 	_ = os.Setenv("CONTROL_PLANE_URL", isolatedTestControlPlaneURL)
 	_ = os.Setenv("SDD_CONTROL_PLANE_URL", isolatedTestControlPlaneURL)

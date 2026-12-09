@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
@@ -73,17 +74,11 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	}
 	sockPath := strings.TrimSpace(opts.SockPath)
 	if sockPath == "" {
-		sockPath = strings.TrimSpace(os.Getenv("SDD_HARNESS_SOCK"))
-	}
-	if sockPath == "" {
-		sockPath = "/tmp/sdd-harnessd.sock"
+		sockPath = ctxpaths.DialSocketPath()
 	}
 	stateDir := strings.TrimSpace(opts.StateDir)
 	if stateDir == "" {
-		stateDir = strings.TrimSpace(os.Getenv("SDD_HARNESS_STATE_DIR"))
-	}
-	if stateDir == "" {
-		stateDir = "/tmp"
+		stateDir = ctxpaths.StateDir()
 	}
 	exePath := strings.TrimSpace(opts.ExecutablePath)
 	if exePath == "" {

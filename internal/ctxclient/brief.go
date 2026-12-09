@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
@@ -241,10 +242,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 // inspectUnresolvedAuditMarkersReadOnly читает незакрытые pre-action маркеры аудита harnessd
 // строго в режиме чтения без создания каталогов на диске.
 func inspectUnresolvedAuditMarkersReadOnly() *BriefAuditMarkersSummary {
-	stateDir := strings.TrimSpace(os.Getenv("SDD_HARNESS_STATE_DIR"))
-	if stateDir == "" {
-		stateDir = "/tmp"
-	}
+	stateDir := ctxpaths.StateDir()
 	markersDir := filepath.Join(stateDir, "audit_spool", "markers")
 	entries, err := os.ReadDir(markersDir)
 	if err != nil {

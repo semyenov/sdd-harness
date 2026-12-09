@@ -58,6 +58,11 @@ components:
     packages:
       - internal/hookwire
     stdlib_only: true
+  - id: ctxpaths
+    description: Stdlib-only canonical ~/.ctx home, config, socket and state path resolver (leaf)
+    packages:
+      - internal/ctxpaths
+    stdlib_only: true
   - id: adapters
     description: Stdlib-only hook adapters for agy, codex, and pi-go
     packages:
@@ -109,6 +114,7 @@ components:
       - internal/sources/...
     allowed_imports:
       - contracts
+      - ctxpaths
       - openviking
       - security
       - store
@@ -152,6 +158,7 @@ components:
       - internal/harness
     allowed_imports:
       - contracts
+      - ctxpaths
       - gitops
       - hookwire
       - hubclient
@@ -169,6 +176,7 @@ components:
     allowed_imports:
       - contextpack
       - contracts
+      - ctxpaths
       - embed
       - gitops
       - harness
@@ -183,6 +191,7 @@ components:
     allowed_imports:
       - contracts
       - ctxclient
+      - ctxpaths
       - harness
       - openspec
       - store
@@ -206,6 +215,7 @@ components:
       - contextpack
       - contracts
       - ctxclient
+      - ctxpaths
       - harness
       - hookwire
       - openspec

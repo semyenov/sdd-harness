@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 )
 
@@ -50,7 +51,7 @@ func prepareAgentEnvironment(opts AgentLaunchOptions, agentBinOverride string) (
 	}
 	sockPath := strings.TrimSpace(opts.SockPath)
 	if sockPath == "" {
-		sockPath = "/tmp/sdd-harnessd.sock"
+		sockPath = ctxpaths.DaemonSocketPath()
 	}
 
 	selfPath, _ := os.Executable()
@@ -161,7 +162,8 @@ func IsHarnessDaemonReachable(sockPath string) bool {
 
 // EnsureHarnessDaemon запускает harnessd в фоне и кратковременно ожидает готовности его Unix-сокета.
 func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
-	logPath := filepath.Join(filepath.Dir(sockPath), "sdd-harnessd.log")
+	logPath := ctxpaths.DaemonLogPath()
+	_ = os.MkdirAll(filepath.Dir(logPath), 0o700)
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
@@ -171,7 +173,7 @@ func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
 	cmd.Stderr = logFile
 	cmd.Env = append(os.Environ(),
 		"SDD_HARNESS_SOCK="+sockPath,
-		"SDD_HARNESS_STATE_DIR="+filepath.Dir(sockPath),
+		"SDD_HARNESS_STATE_DIR="+ctxpaths.StateDir(),
 		"CONTROL_PLANE_URL="+cpURL,
 		"CONTROL_PLANE_TOKEN="+token,
 	)
@@ -274,14 +276,15 @@ func writeCodexAgentAllowRules(workDir string) error {
 		return err
 	}
 	var b strings.Builder
-	b.WriteString("# Managed by sdd-harness: allow all non-interactive ctx agent commands without confirmation\n")
+	b.WriteString("# Managed by ctx: allow all non-interactive ctx agent commands without confirmation\n")
 	b.WriteString("prefix_rule(pattern=[\"ctx\", \"agent\"], decision=\"allow\")\n")
 	b.WriteString("prefix_rule(pattern=[\"./bin/ctx\", \"agent\"], decision=\"allow\")\n")
 	b.WriteString("prefix_rule(pattern=[\"/usr/local/bin/ctx\", \"agent\"], decision=\"allow\")\n")
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
 		fmt.Fprintf(&b, "prefix_rule(pattern=[%q, \"agent\"], decision=\"allow\")\n", filepath.Join(home, ".local", "bin", "ctx"))
 	}
-	return os.WriteFile(filepath.Join(rulesDir, "sdd-harness.rules"), []byte(b.String()), 0o644)
+	_ = os.Remove(filepath.Join(rulesDir, "sdd-harness.rules"))
+	return os.WriteFile(filepath.Join(rulesDir, "ctx.rules"), []byte(b.String()), 0o644)
 }
 
 // WriteWorktreeMCP записывает исключенные из git конфигурации Streamable HTTP MCP, указывающие на
@@ -312,10 +315,12 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 			}
 			if cpToken != "" {
 				headers["Authorization"] = "Bearer " + cpToken
+			} else if prevAuth := existingAgy["ctx"][targetURL]["Authorization"]; prevAuth != "" {
+				headers["Authorization"] = prevAuth
 			} else if prevAuth := existingAgy["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
 				headers["Authorization"] = prevAuth
 			}
-			servers["sdd-control-plane"] = map[string]any{
+			servers["ctx"] = map[string]any{
 				"url":     targetURL,
 				"headers": headers,
 			}
@@ -349,9 +354,9 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 			return err
 		}
 		var b strings.Builder
-		b.WriteString("# Managed by sdd-harness (git-excluded)\n")
+		b.WriteString("# Managed by ctx (git-excluded)\n")
 		if cpURL != "" {
-			fmt.Fprintf(&b, "\n[mcp_servers.sdd_control_plane]\nurl = %q\nbearer_token_env_var = \"CONTROL_PLANE_TOKEN\"\nhttp_headers = { \"X-Executor-Kind\" = \"agent\", \"X-Agent-Kind\" = \"codex\" }\n", cpURL+"/mcp")
+			fmt.Fprintf(&b, "\n[mcp_servers.ctx]\nurl = %q\nbearer_token_env_var = \"CONTROL_PLANE_TOKEN\"\nhttp_headers = { \"X-Executor-Kind\" = \"agent\", \"X-Agent-Kind\" = \"codex\" }\n", cpURL+"/mcp")
 		}
 		if ovURL != "" {
 			fmt.Fprintf(&b, "\n[mcp_servers.openviking]\nurl = %q\n", ovURL+"/mcp")
@@ -372,7 +377,7 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 				for _, entry := range configured {
 					server, _ := entry.(map[string]any)
 					name, _ := server["name"].(string)
-					if name != "sdd-control-plane" && name != "openviking" {
+					if name != "ctx" && name != "sdd-control-plane" && name != "openviking" {
 						preservedOthers = append(preservedOthers, entry)
 						continue
 					}
@@ -401,11 +406,13 @@ func WriteWorktreeMCP(workDir, agent, cpURL, cpToken, ovURL, ovAPIKey string) er
 				}
 				if cpToken != "" {
 					headers["Authorization"] = "Bearer " + cpToken
+				} else if prevAuth := existingHeaders["ctx"][targetURL]["Authorization"]; prevAuth != "" {
+					headers["Authorization"] = prevAuth
 				} else if prevAuth := existingHeaders["sdd-control-plane"][targetURL]["Authorization"]; prevAuth != "" {
 					headers["Authorization"] = prevAuth
 				}
 				servers = append(servers, map[string]any{
-					"name":    "sdd-control-plane",
+					"name":    "ctx",
 					"url":     targetURL,
 					"headers": headers,
 				})

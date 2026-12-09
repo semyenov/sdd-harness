@@ -1,4 +1,0 @@
-Simulated verification observations:
-Changed files: cmd/harness-hook/main.go (added import of github.com/google/uuid), internal/harness/policy.go
-Untracked files in git status: .agents/mcp_config.json
-make check: not yet run

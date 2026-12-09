@@ -14,8 +14,10 @@ import (
 )
 
 const (
-	codexMCPBeginMarker = "# BEGIN sdd-harness-mcp"
-	codexMCPEndMarker   = "# END sdd-harness-mcp"
+	codexMCPBeginMarker       = "# BEGIN ctx-mcp"
+	codexMCPEndMarker         = "# END ctx-mcp"
+	legacyCodexMCPBeginMarker = "# BEGIN sdd-harness-mcp"
+	legacyCodexMCPEndMarker   = "# END sdd-harness-mcp"
 )
 
 func configureMCPClients(homeDir, baseURL, token string) (string, string, error) {
@@ -42,7 +44,8 @@ func configureMCPClients(homeDir, baseURL, token string) (string, string, error)
 			"Authorization": "Bearer " + strings.TrimSpace(token),
 		}
 	}
-	servers["sdd-control-plane"] = entry
+	delete(servers, "sdd-control-plane")
+	servers["ctx"] = entry
 	doc["mcpServers"] = servers
 	rawJSON, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -53,7 +56,7 @@ func configureMCPClients(homeDir, baseURL, token string) (string, string, error)
 		return "", "", err
 	}
 
-	// 2. codex: ~/.codex/config.toml (idempotent managed block)
+	// 2. codex: ~/.codex/config.toml (idempotent managed block; migrates legacy sdd-harness-mcp block)
 	codexPath := filepath.Join(homeDir, ".codex", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(codexPath), 0o755); err != nil {
 		return "", "", err
@@ -64,13 +67,17 @@ func configureMCPClients(homeDir, baseURL, token string) (string, string, error)
 	}
 	block := strings.Join([]string{
 		codexMCPBeginMarker,
-		"[mcp_servers.sdd-control-plane]",
+		"[mcp_servers.ctx]",
 		fmt.Sprintf("url = %q", mcpURL),
 		`bearer_token_env_var = "CONTROL_PLANE_TOKEN"`,
 		codexMCPEndMarker,
 	}, "\n")
-	updated := upsertManagedBlock(existing, codexMCPBeginMarker, codexMCPEndMarker, block)
-	if err := os.WriteFile(codexPath, []byte(updated), 0o600); err != nil {
+	if strings.Contains(existing, legacyCodexMCPBeginMarker) && !strings.Contains(existing, codexMCPBeginMarker) {
+		existing = upsertManagedBlock(existing, legacyCodexMCPBeginMarker, legacyCodexMCPEndMarker, block)
+	} else {
+		existing = upsertManagedBlock(existing, codexMCPBeginMarker, codexMCPEndMarker, block)
+	}
+	if err := os.WriteFile(codexPath, []byte(existing), 0o600); err != nil {
 		return "", "", err
 	}
 	return agyPath, codexPath, nil

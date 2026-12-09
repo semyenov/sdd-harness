@@ -1,5 +1,0 @@
-Simulated workspace observations:
-Change: openspec/changes/tui-refresh
-tasks.md: 5 done [x], 2 open [ ] (live terminal smoke test and migration cutover gate)
-Overlapping active change: openspec/changes/simplify-ux (not yet archived, modifies operator-tui)
-Automated tests: 1 Scenario in specs/operator-tui/spec.md has no automated test yet

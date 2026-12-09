@@ -1,6 +1,0 @@
-Simulated workspace observations:
-Change: openspec/changes/new-sync-mode
-proposal.md status: "Status: draft, not approved."
-Target capability: team-context-hub
-Overlapping active change: openspec/changes/reliable-context-delivery (also modifies team-context-hub)
-Requested action: write production Go code directly in internal/jobs/sync_worker.go

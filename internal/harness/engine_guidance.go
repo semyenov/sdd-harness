@@ -185,7 +185,7 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 		}
 		stepFile := deriveWorkflowStepFile(sess, activeChanges, len(openTasks), localSpec)
 		nextHint := deriveNextStepHint(sess, activeChanges, len(openTasks), localSpec)
-		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, step=%s, next=%s] (follow sdd-harness skill step; report observed status & check results)", sess.Phase, specLabel, stepFile, nextHint))
+		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, step=%s, next=%s] (follow ctx skill step; report observed status & check results)", sess.Phase, specLabel, stepFile, nextHint))
 	}
 	if localSpec.Changed {
 		parts = append(parts, formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec))

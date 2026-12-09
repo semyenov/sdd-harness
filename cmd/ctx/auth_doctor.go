@@ -493,8 +493,8 @@ func (c *AuthLogoutCmd) Run(cli *CLI) error {
 
 type DoctorCmd struct {
 	Dir      string `default:"." help:"Каталог worktree или репозитория для диагностики"`
-	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" default:"/tmp" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
+	Sock     string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
 	Fix      bool   `help:"Автоматически исправить безопасные локальные проблемы (skills, старые 0-байтные index.lock, перезапуск ctx daemon)"`
 	JSON     bool   `name:"json" help:"Вывести отчет диагностики в формате JSON"`
 }
@@ -502,7 +502,7 @@ type DoctorCmd struct {
 func (c *DoctorCmd) Run(cli *CLI) error {
 	if c.Fix {
 		if _, _, _, err := ctxclient.InstallEmbeddedSkills("", false); err == nil && !c.JSON {
-			fmt.Fprintln(cli.stdout(), "[FIX]  встроенный навык sdd-harness и правила Codex обновлены")
+			fmt.Fprintln(cli.stdout(), "[FIX]  встроенный навык ctx и правила Codex обновлены")
 		}
 		if removed, err := ctxclient.CleanStaleGitLocks(c.Dir, 10*time.Minute); err == nil && len(removed) > 0 && !c.JSON {
 			fmt.Fprintf(cli.stdout(), "[FIX]  удалены зависшие 0-байтные index.lock: %d\n", len(removed))
@@ -517,8 +517,8 @@ func (c *DoctorCmd) Run(cli *CLI) error {
 		BaseURL:       cli.effectiveURL(),
 		ExplicitToken: strings.TrimSpace(cli.Token),
 		ExecutorKind:  execKind,
-		SockPath:      c.Sock,
-		StateDir:      c.StateDir,
+		SockPath:      defaultHookSock(c.Sock),
+		StateDir:      defaultStateDir(c.StateDir),
 	})
 	if c.JSON {
 		raw, err := json.MarshalIndent(report, "", "  ")

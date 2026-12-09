@@ -14,6 +14,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/adapters/agy"
 	"github.com/sdd-harness/sdd-harness/internal/adapters/codex"
 	"github.com/sdd-harness/sdd-harness/internal/adapters/pigo"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
 )
 
@@ -39,13 +40,14 @@ func defaultHookSock(raw string) string {
 	if s := strings.TrimSpace(raw); s != "" {
 		return s
 	}
-	if s := strings.TrimSpace(os.Getenv("SDD_HARNESS_SOCK")); s != "" {
+	return ctxpaths.DialSocketPath()
+}
+
+func defaultStateDir(raw string) string {
+	if s := strings.TrimSpace(raw); s != "" {
 		return s
 	}
-	if _, err := os.Stat("/run/harness/harnessd.sock"); err == nil {
-		return "/run/harness/harnessd.sock"
-	}
-	return "/tmp/sdd-harnessd.sock"
+	return ctxpaths.StateDir()
 }
 
 // runHookArgs выполняет fast-path разбор аргументов `ctx hook ...` или `harness-hook ...`

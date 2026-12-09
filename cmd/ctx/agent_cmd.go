@@ -51,11 +51,11 @@ type AgentAuditCmd struct {
 type AgentAuditExplainCmd struct {
 	Explanation string `arg:"" help:"Краткое понятное пояснение на русском: что произошло и безопасно ли разблокировать"`
 	Author      string `default:"agent" help:"Идентификатор агента-автора пояснения"`
-	StateDir    string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
+	StateDir    string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
 }
 
 func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
-	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	spool, err := harness.OpenAuditSpool(defaultStateDir(c.StateDir), "")
 	if err != nil {
 		return err
 	}

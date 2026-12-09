@@ -23,7 +23,7 @@ type GoCmd struct {
 	AgentArg string `arg:"" optional:"" help:"Агент для запуска: agy, codex или pigo (по умолчанию из настроек)"`
 	Agent    string `help:"Переопределить агента через флаг (agy, codex, pigo)"`
 	Dir      string `default:"." help:"Каталог worktree для запуска агента"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	Sock     string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
 	HarnessD string `help:"Путь к бинарному файлу CTX Daemon (определяется автоматически рядом с ctx)"`
 	HookBin  string `help:"Путь к бинарному файлу CTX Hook (определяется автоматически рядом с ctx)"`
 	NoAutoD  bool   `help:"Не запускать CTX Daemon автоматически, если сокет отсутствует"`
@@ -276,12 +276,12 @@ type UnlockCmd struct {
 	Reason   string `arg:"" optional:"" help:"Необязательная причина снятия блокировки аудита"`
 	Session  string `help:"Опциональный ID сессии (по умолчанию все заблокированные сессии)"`
 	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
+	StateDir string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
 	Yes      bool   `short:"y" help:"Снять блокировку без интерактивного подтверждения"`
 }
 
 func (c *UnlockCmd) Run(cli *CLI) error {
-	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	spool, err := harness.OpenAuditSpool(defaultStateDir(c.StateDir), "")
 	if err != nil {
 		return err
 	}

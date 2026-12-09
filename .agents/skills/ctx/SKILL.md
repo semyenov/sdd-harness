@@ -1,6 +1,6 @@
 ---
-name: sdd-harness
-description: Навык командной работы через CTX (ctx) в Codex, agy и pi-go: командные тикеты, брифинг, планирование OpenSpec, реализация, обратная синхронизация спека, ревью, финализация и синхронизация общего контекста.
+name: ctx
+description: Единый навык командной работы через CTX (ctx) в Codex, agy и pi-go: командные тикеты, брифинг, планирование OpenSpec, реализация, обратная синхронизация спека, ревью, финализация и синхронизация общего контекста.
 ---
 
 # CTX: Пошаговый рабочий цикл (agy, codex, pi-go)
@@ -38,6 +38,7 @@ description: Навык командной работы через CTX (ctx) в 
 3. **ВСЕГДА** останавливайтесь на `CHECKPOINT` и ждите явного ответа человека.
 4. **НИКОГДА** не обходите policy-хуки `CTX Daemon` и ворота утверждения.
 5. **ВСЕГДА** общайтесь на языке пользователя (обычная клавиатурная пунктуация).
+6. **ВСЕГДА выносите действия пользователя в самый низ ответа:** на `CHECKPOINT`, при запросе выбора, при блокировке или после шага с ручными командами (`ctx unlock`, `ctx apply`, `ctx repo sync`, `make install-local`) все ссылки на страницы решений (`/p/{id}`, `/r/{id}`), команды для терминала/редактора и варианты ответа (`[A]` / `[B]` / `[C]`) должны находиться **в самом конце сообщения** единым блоком, чтобы пользователь видел требуемые действия сразу без прокрутки вверх.
 
 ### Карта шагов
 
@@ -80,7 +81,7 @@ description: Навык командной работы через CTX (ctx) в 
   - `ctx agent sync [--dir <wt>]` -- синхронизация `CTX Hub`/OpenViking и `.ctx/`.
 - **Межсессионный peer consult (`ctx agent mail`):**
   - `ctx agent mail send --task-id <id> --kind consult --to-worktree <branch-or-key> [--to-session <sid>] --body "..."`
-  - `ctx agent mail reply --task-id <id> --parent-id <msg-id> --to-session <sid> --body "..."`
+  - `ctx agent mail reply --task-id <id> --parent <msg-id> --to-session <sid> --body "..."`
   - `ctx agent mail list --task-id <id>`
   - Anti-ping-pong: лимит `4` последовательных хода агентов -> `409 Conflict` (сбрасывается человеком/системой). Доставка: `working` -> `PendingNotices` в `BeforeTurn`, `idle` -> `WakeRouter`.
 
@@ -101,7 +102,7 @@ description: Навык командной работы через CTX (ctx) в 
 ### Безопасность и диагностика
 
 - Не выводите токены, `.env`, `.ctx/session.json`, секреты и промпты; не коммитьте `.ctx/`, `.context/`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.codex/`, `.pi-go/`; без `git add -A` / `git add .`.
-- `CTX Daemon unavailable (fail-closed)` -> `pgrep -fl "ctx daemon|harnessd"` или `launchctl print "gui/$(id -u)/io.sdd-harness.harnessd"` (`make install-local` на macOS).
+- `CTX Daemon unavailable (fail-closed)` -> `pgrep -fl "ctx daemon|harnessd"` или `launchctl print "gui/$(id -u)/io.ctx.daemon"` (`make install-local` на macOS).
 - `LOCAL SPEC CHANGED` -> `ctx agent spec validate` -> подтверждение человека -> `ctx agent spec repin <slug> --dir <wt>`.
 - `unresolved pre-action audit marker` -> `ctx agent audit`, `git status`, `ctx agent audit explain "<причина>"`, затем человек выполняет `ctx unlock`.
 

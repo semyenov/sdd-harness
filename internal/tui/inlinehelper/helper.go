@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -971,10 +972,7 @@ func (m *Model) effectiveStateDir() string {
 	if s := strings.TrimSpace(m.cfg.StateDir); s != "" {
 		return s
 	}
-	if s := strings.TrimSpace(os.Getenv("SDD_HARNESS_STATE_DIR")); s != "" {
-		return s
-	}
-	return "/tmp"
+	return ctxpaths.StateDir()
 }
 
 func (m *Model) loadSnapshotCmd() tea.Cmd {
@@ -1113,10 +1111,7 @@ func (m *Model) effectiveSockPath() string {
 	if s := strings.TrimSpace(m.cfg.SockPath); s != "" {
 		return s
 	}
-	if s := strings.TrimSpace(os.Getenv("SDD_HARNESS_SOCK")); s != "" {
-		return s
-	}
-	return "/tmp/sdd-harnessd.sock"
+	return ctxpaths.DialSocketPath()
 }
 
 func (m *Model) doctorCmd() tea.Cmd {
