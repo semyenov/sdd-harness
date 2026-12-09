@@ -233,6 +233,7 @@ func (m *Model) syncCmd() tea.Cmd {
 
 func (m *Model) approveItemCmd(item reviewItem) tea.Cmd {
 	cl := m.cfg.Client
+	itemURL := m.canonicalReviewURL(item)
 	return func() tea.Msg {
 		if cl == nil {
 			return actionDoneMsg{notice: "control-plane не настроен.", isErr: true, goToMenu: true}
@@ -249,9 +250,10 @@ func (m *Model) approveItemCmd(item reviewItem) tea.Cmd {
 				return actionDoneMsg{notice: err.Error(), isErr: true}
 			}
 			return actionDoneMsg{
-				notice:   fmt.Sprintf("Утверждена спецификация %s (rev=%d).", approved.Slug, approved.Revision),
-				refresh:  true,
-				goToMenu: true,
+				notice:          fmt.Sprintf("Утверждена спецификация %s (rev=%d).", approved.Slug, approved.Revision),
+				detail:          []string{"URL: " + itemURL},
+				refresh:         true,
+				handledReviewID: approved.Slug,
 			}
 		}
 		approved, err := cl.ApproveProposal(ctx, item.ID, item.SHA)
@@ -259,15 +261,17 @@ func (m *Model) approveItemCmd(item reviewItem) tea.Cmd {
 			return actionDoneMsg{notice: err.Error(), isErr: true}
 		}
 		return actionDoneMsg{
-			notice:   fmt.Sprintf("Утверждено предложение %s (%s).", shortID(approved.ID), approved.Title),
-			refresh:  true,
-			goToMenu: true,
+			notice:          fmt.Sprintf("Утверждено предложение %s (%s).", shortID(approved.ID), approved.Title),
+			detail:          []string{"URL: " + itemURL},
+			refresh:         true,
+			handledReviewID: approved.ID,
 		}
 	}
 }
 
 func (m *Model) rejectProposalCmd(item reviewItem) tea.Cmd {
 	cl := m.cfg.Client
+	itemURL := m.canonicalReviewURL(item)
 	return func() tea.Msg {
 		if cl == nil {
 			return actionDoneMsg{notice: "control-plane не настроен.", isErr: true, goToMenu: true}
@@ -279,9 +283,10 @@ func (m *Model) rejectProposalCmd(item reviewItem) tea.Cmd {
 			return actionDoneMsg{notice: err.Error(), isErr: true}
 		}
 		return actionDoneMsg{
-			notice:   fmt.Sprintf("Отклонено предложение %s (%s).", shortID(rejected.ID), rejected.Title),
-			refresh:  true,
-			goToMenu: true,
+			notice:          fmt.Sprintf("Отклонено предложение %s (%s).", shortID(rejected.ID), rejected.Title),
+			detail:          []string{"URL: " + itemURL},
+			refresh:         true,
+			handledReviewID: rejected.ID,
 		}
 	}
 }

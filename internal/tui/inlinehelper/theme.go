@@ -20,21 +20,22 @@ type Theme struct {
 	Border  lipgloss.Style
 }
 
-// NewTheme строит палитру с использованием lipgloss.LightDark без блокирующего I/O.
+// NewTheme строит 5-цветную семантическую палитру CTX (Warm Stone, Terracotta, Emerald, Amber, Crimson)
+// с использованием lipgloss.LightDark без блокирующего I/O.
 func NewTheme(hasDark bool) Theme {
 	ld := lipgloss.LightDark(hasDark)
 	return Theme{
 		HasDark: hasDark,
-		Brand:   lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#1D4ED8"), lipgloss.Color("#60A5FA"))),
-		Strong:  lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#111827"), lipgloss.Color("#F3F4F6"))),
-		Muted:   lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#6B7280"), lipgloss.Color("#9CA3AF"))),
-		OK:      lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#15803D"), lipgloss.Color("#4ADE80"))),
+		Brand:   lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#C2410C"), lipgloss.Color("#FB923C"))),
+		Strong:  lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#1C1917"), lipgloss.Color("#F5F5F4"))),
+		Muted:   lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#78716C"), lipgloss.Color("#A8A29E"))),
+		OK:      lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#047857"), lipgloss.Color("#34D399"))),
 		Warn:    lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#B45309"), lipgloss.Color("#FBBF24"))),
-		Err:     lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#B91C1C"), lipgloss.Color("#F87171"))),
-		Cursor:  lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#0E7490"), lipgloss.Color("#22D3EE"))),
-		Section: lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#1F2937"), lipgloss.Color("#E5E7EB"))),
-		Spinner: lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#0E7490"), lipgloss.Color("#38BDF8"))),
-		Border:  lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#D1D5DB"), lipgloss.Color("#374151"))),
+		Err:     lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#BE123C"), lipgloss.Color("#FB7185"))),
+		Cursor:  lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#C2410C"), lipgloss.Color("#FB923C"))),
+		Section: lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#292524"), lipgloss.Color("#E7E5E4"))),
+		Spinner: lipgloss.NewStyle().Bold(true).Foreground(ld(lipgloss.Color("#C2410C"), lipgloss.Color("#FB923C"))),
+		Border:  lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#D6D3D1"), lipgloss.Color("#44403C"))),
 	}
 }
 
@@ -81,10 +82,18 @@ func keyMapForMode(mode helperMode, agent string, canReject bool) modeKeyMap {
 	case modeApproveList:
 		nav := kb("up/down", "выбор")
 		open := kb("enter", "просмотр")
+		approve := kb("a", "утвердить")
 		back := kb("esc", "назад")
+		if canReject {
+			reject := kb("r", "отклонить")
+			return modeKeyMap{
+				short: []key.Binding{nav, open, approve, reject, back},
+				full:  [][]key.Binding{{nav, open, approve}, {reject, back}},
+			}
+		}
 		return modeKeyMap{
-			short: []key.Binding{nav, open, back},
-			full:  [][]key.Binding{{nav, open, back}},
+			short: []key.Binding{nav, open, approve, back},
+			full:  [][]key.Binding{{nav, open, approve, back}},
 		}
 	case modeApproveDetail:
 		scroll := kb("up/down", "прокрутка")

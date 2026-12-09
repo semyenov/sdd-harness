@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 // View рендерит компактный inline-виджет Charm v2 без захвата экрана (AltScreen=false),
@@ -104,6 +105,26 @@ func (m *Model) renderHeader(b *strings.Builder) {
 	if len(m.reviewItems) > 0 {
 		sub = append(sub, m.theme.Warn.Render(fmt.Sprintf("на утверждении: %d", len(m.reviewItems))))
 	}
+	if ds := m.brief.DiscoveryState; ds != nil {
+		switch ds.Status {
+		case openspec.DiscoveryStatusNeedsDiscovery:
+			sub = append(sub, m.theme.Warn.Render("discovery: требуется"))
+		case openspec.DiscoveryStatusPartial:
+			sub = append(sub, m.theme.Warn.Render("discovery: частично"))
+		}
+	}
+	if len(m.brief.ActiveLeases) > 0 {
+		sub = append(sub, m.theme.OK.Render(fmt.Sprintf("агентов: %d", len(m.brief.ActiveLeases))))
+	}
+	waitingPages := 0
+	for _, l := range m.brief.ActiveLeases {
+		if strings.TrimSpace(l.WaitingPageID) != "" {
+			waitingPages++
+		}
+	}
+	if checkpoints := max(waitingPages, m.brief.ControlPlane.OpenInboxCount); checkpoints > 0 {
+		sub = append(sub, m.theme.Warn.Render(fmt.Sprintf("чекпоинтов: %d", checkpoints)))
+	}
 	if wp := m.brief.WavePlan; wp != nil && (len(wp.Waves) > 0 || len(wp.PathOverlaps) > 0 || len(wp.Cycles) > 0) {
 		waveTag := fmt.Sprintf("волн: %d", len(wp.Waves))
 		var warnings []string
@@ -145,12 +166,6 @@ func (m *Model) renderMenu(b *strings.Builder) {
 		}
 		b.WriteString(prefix + label + hint + "\n")
 	}
-	hintLine := lipgloss.NewStyle().
-		Inherit(m.theme.Muted).
-		PaddingLeft(2).
-		Width(max(40, m.width)).
-		Render("Команды: ctx open [inbox|proposals] | ctx auth whoami | ctx wave status | ctx doctor")
-	b.WriteString(hintLine + "\n")
 }
 
 func (m *Model) renderWorktrees(b *strings.Builder) {
@@ -292,6 +307,7 @@ func (m *Model) renderApproveDetail(b *strings.Builder) {
 		shortHex(it.SHA),
 		m.theme.Muted.Render(fmt.Sprintf("прокрутка %d%%", pct)),
 	))
+	b.WriteString("  " + m.theme.Muted.Render("URL: "+m.canonicalReviewURL(*it)) + "\n")
 	b.WriteString(m.previewVP.View() + "\n")
 }
 
@@ -346,7 +362,12 @@ func (m *Model) renderUnlock(b *strings.Builder) {
 }
 
 func (m *Model) renderFooter(b *strings.Builder) {
-	canReject := m.selectedRev != nil && !m.selectedRev.IsSpec
+	canReject := false
+	if m.mode == modeApproveDetail && m.selectedRev != nil {
+		canReject = !m.selectedRev.IsSpec
+	} else if m.mode == modeApproveList && m.cursor >= 0 && m.cursor < len(m.reviewItems) {
+		canReject = !m.reviewItems[m.cursor].IsSpec
+	}
 	km := keyMapForMode(m.mode, m.agent, canReject)
 	b.WriteString(m.help.View(km) + "\n")
 }

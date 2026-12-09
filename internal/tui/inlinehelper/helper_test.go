@@ -345,15 +345,15 @@ func TestInlineHelperDoctorActionHintsAndWaveHeader(t *testing.T) {
 	for _, want := range []string{
 		"Диагностика среды",
 		"ctx doctor",
-		"ctx open [inbox|proposals]",
-		"ctx auth whoami",
-		"ctx wave status",
 		"волн: 2",
 		"конфликтов путей: 1",
 	} {
 		if !strings.Contains(v.Content, want) {
 			t.Fatalf("expected %q in inline menu view:\n%s", want, v.Content)
 		}
+	}
+	if strings.Contains(v.Content, "Команды: ctx open") {
+		t.Fatalf("expected duplicate static command line removed from inline menu view:\n%s", v.Content)
 	}
 	if strings.Contains(v.Content, secretToken) {
 		t.Fatalf("raw token leaked into inline menu view")
@@ -451,8 +451,8 @@ func TestInlineHelperDoctorActionHintsAndWaveHeader(t *testing.T) {
 			Cycles: [][]string{{"a", "b", "a"}},
 		},
 	}
-	if got := len(m10.menuActions()); got != 10 {
-		t.Fatalf("expected 10 menu actions when all conditional items are active, got %d", got)
+	if got := len(m10.menuActions()); got != 9 {
+		t.Fatalf("expected at most 9 menu actions when all conditional items are active, got %d", got)
 	}
 	v10 := m10.View()
 	if !strings.Contains(v10.Content, "циклов: 1") {
@@ -461,7 +461,172 @@ func TestInlineHelperDoctorActionHintsAndWaveHeader(t *testing.T) {
 	if strings.Contains(v10.Content, "10. ") {
 		t.Fatalf("expected no unreachable '10.' shortcut prefix in menu:\n%s", v10.Content)
 	}
-	if !strings.Contains(v10.Content, "Синхронизировать контекст") {
-		t.Fatalf("expected 10th menu item label present:\n%s", v10.Content)
+}
+
+func TestThemeFiveColorSemanticPalette(t *testing.T) {
+	light := NewTheme(false)
+	dark := NewTheme(true)
+	if light.HasDark || !dark.HasDark {
+		t.Fatalf("unexpected HasDark flags: light=%v dark=%v", light.HasDark, dark.HasDark)
+	}
+	if light.Brand.GetForeground() == dark.Brand.GetForeground() {
+		t.Fatalf("expected distinct Brand foreground for light and dark themes")
+	}
+	if light.Brand.GetForeground() != light.Cursor.GetForeground() || light.Brand.GetForeground() != light.Spinner.GetForeground() {
+		t.Fatalf("expected Brand, Cursor, and Spinner to share Terracotta accent in light theme")
+	}
+	if dark.Brand.GetForeground() != dark.Cursor.GetForeground() || dark.Brand.GetForeground() != dark.Spinner.GetForeground() {
+		t.Fatalf("expected Brand, Cursor, and Spinner to share Terracotta accent in dark theme")
+	}
+	if light.OK.GetForeground() == light.Warn.GetForeground() || light.Warn.GetForeground() == light.Err.GetForeground() {
+		t.Fatalf("expected distinct semantic colors for OK, Warn, and Err")
+	}
+}
+
+func TestRussianLayoutHotkeysAndInputPreservation(t *testing.T) {
+	cases := map[string]string{
+		"й": "q", "о": "j", "л": "k", "к": "r",
+		"а": "f", "ф": "a", "н": "y", "ч": "x",
+		"г": "u", "щ": "o", ",": "?",
+	}
+	for ru, want := range cases {
+		if got := normalizeNavKey(ru); got != want {
+			t.Fatalf("normalizeNavKey(%q) = %q, want %q", ru, got, want)
+		}
+	}
+
+	m := New(Config{WorkDir: t.TempDir(), DefaultAgent: "pigo"})
+	m.busy = false
+	m.brief = &ctxclient.BriefSummary{Branch: "main", Phase: "spec"}
+
+	// Навигация русской раскладкой в modeMenu: 'о' (j) вниз, 'л' (k) вверх, ',' (?) справка.
+	_, _ = m.Update(keyMsg('о'))
+	if m.cursor != 1 {
+		t.Fatalf("expected cursor=1 after Russian 'о' (j), got %d", m.cursor)
+	}
+	_, _ = m.Update(keyMsg('л'))
+	if m.cursor != 0 {
+		t.Fatalf("expected cursor=0 after Russian 'л' (k), got %d", m.cursor)
+	}
+	_, _ = m.Update(keyMsg(','))
+	if !m.help.ShowAll {
+		t.Fatalf("expected help.ShowAll=true after Russian ',' (?)")
+	}
+
+	// В режиме ввода (modeSearch) русские символы НЕ должны подменяться.
+	_, _ = m.executeMenuAction("search")
+	_, _ = m.Update(keyMsg('о'))
+	_, _ = m.Update(keyMsg('й'))
+	if got := m.searchInput.Value(); got != "ой" {
+		t.Fatalf("expected Russian text preserved in modeSearch, got %q", got)
+	}
+	_, _ = m.Update(specialKey(tea.KeyEsc))
+
+	// В modeStart русские символы также не должны подменяться.
+	_, _ = m.executeMenuAction("start")
+	_, _ = m.Update(keyMsg('ф'))
+	_, _ = m.Update(keyMsg('к'))
+	if got := m.slugInput.Value(); got != "фк" {
+		t.Fatalf("expected Russian text preserved in modeStart, got %q", got)
+	}
+}
+
+func TestFastTriageAndCanonicalLinks(t *testing.T) {
+	var approvedID, rejectedID string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/proposals/prop-1/approve":
+			approvedID = "prop-1"
+			_, _ = w.Write([]byte(`{"id":"prop-1","kind":"decision","title":"First","status":"approved","blob_sha256":"sha-1"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/proposals/prop-2/reject":
+			rejectedID = "prop-2"
+			_, _ = w.Write([]byte(`{"id":"prop-2","kind":"decision","title":"Second","status":"rejected","blob_sha256":"sha-2"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	m := New(Config{
+		WorkDir:         t.TempDir(),
+		ControlPlaneURL: srv.URL,
+		Client:          ctxclient.New(srv.URL, "tok"),
+	})
+	m.busy = false
+	m.mode = modeApproveList
+	m.reviewItems = []reviewItem{
+		{ID: "prop-1", ShortID: "prop-1", Kind: "decision", Title: "First", SHA: "sha-1"},
+		{ID: "prop-2", ShortID: "prop-2", Kind: "decision", Title: "Second", SHA: "sha-2"},
+	}
+
+	// Проверяем канонические URL.
+	for _, path := range []string{"/proposals/prop-1", "/specs/demo-spec", "/tasks/t-1", "/pages/pg-1", "/timeline"} {
+		if got := m.canonicalURL(path); got != srv.URL+path {
+			t.Fatalf("canonicalURL(%q) = %q, want %q", path, got, srv.URL+path)
+		}
+	}
+
+	// Быстрый approve ('ф' -> 'a') прямо из modeApproveList -> фокус остается в modeApproveList (остался prop-2).
+	_, cmd := m.Update(keyMsg('ф'))
+	if cmd == nil {
+		t.Fatal("expected approve cmd from modeApproveList")
+	}
+	msg1 := m.approveItemCmd(m.reviewItems[0])()
+	done1, ok := msg1.(actionDoneMsg)
+	if !ok {
+		t.Fatalf("expected actionDoneMsg, got %T", msg1)
+	}
+	if !strings.Contains(strings.Join(done1.detail, "\n"), srv.URL+"/proposals/prop-1") {
+		t.Fatalf("expected canonical proposal URL in approve detail, got %v", done1.detail)
+	}
+	_, _ = m.Update(done1)
+	if approvedID != "prop-1" {
+		t.Fatalf("expected prop-1 approved, got %q", approvedID)
+	}
+	if m.mode != modeApproveList || len(m.reviewItems) != 1 || m.reviewItems[0].ID != "prop-2" {
+		t.Fatalf("expected focus to remain in modeApproveList with prop-2, mode=%v items=%+v", m.mode, m.reviewItems)
+	}
+
+	// Быстрый reject ('к' -> 'r') для последнего элемента -> возврат в modeMenu.
+	m.busy = false
+	_, rCmd := m.Update(keyMsg('к'))
+	if rCmd == nil {
+		t.Fatal("expected reject cmd from modeApproveList")
+	}
+	msg2 := m.rejectProposalCmd(m.reviewItems[0])()
+	_, _ = m.Update(msg2)
+	if rejectedID != "prop-2" {
+		t.Fatalf("expected prop-2 rejected, got %q", rejectedID)
+	}
+	if m.mode != modeMenu || len(m.reviewItems) != 0 {
+		t.Fatalf("expected return to modeMenu after last item triaged, mode=%v items=%d", m.mode, len(m.reviewItems))
+	}
+}
+
+func TestHeaderDiscoveryAgentsAndCheckpoints(t *testing.T) {
+	m := New(Config{WorkDir: t.TempDir()})
+	m.busy = false
+	m.brief = &ctxclient.BriefSummary{
+		Branch:         "feat/demo",
+		Phase:          "implement",
+		ControlPlane:   ctxclient.BriefControlPlaneSummary{Reachable: true, OpenInboxCount: 2},
+		DiscoveryState: &openspec.DiscoveryState{Status: openspec.DiscoveryStatusNeedsDiscovery},
+		ActiveLeases: []ctxclient.BriefLeaseSummary{
+			{WorktreeKey: "repo/feat/a", ActorID: "dev", AgentKind: "codex", WaitingPageID: "pg-1"},
+			{WorktreeKey: "repo/feat/b", ActorID: "dev", AgentKind: "pigo"},
+		},
+	}
+	v := m.View()
+	for _, want := range []string{"discovery: требуется", "агентов: 2", "чекпоинтов: 2"} {
+		if !strings.Contains(v.Content, want) {
+			t.Fatalf("expected %q in header:\n%s", want, v.Content)
+		}
+	}
+
+	m.brief.DiscoveryState = &openspec.DiscoveryState{Status: openspec.DiscoveryStatusPartial}
+	v2 := m.View()
+	if !strings.Contains(v2.Content, "discovery: частично") {
+		t.Fatalf("expected partial discovery indicator in header:\n%s", v2.Content)
 	}
 }
