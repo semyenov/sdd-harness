@@ -43,7 +43,7 @@ func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return threadPageTmpl.Execute(buf, view)
+		return threadPageTmpl.Execute(buf, buildTaskThreadRenderView(view))
 	})
 }
 
@@ -87,7 +87,7 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 			return
 		}
 		renderHTML(w, status, func(buf *bytes.Buffer) error {
-			return threadPageTmpl.Execute(buf, view)
+			return threadPageTmpl.Execute(buf, buildTaskThreadRenderView(view))
 		})
 	}
 
@@ -737,6 +737,58 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		ErrorMessage:        errMsg,
 		TaskContextItems:    taskContextItems,
 	}, http.StatusOK, nil
+}
+
+type threadPageRenderView struct {
+	threadPageView
+	NextAction *nextActionView
+}
+
+func buildTaskThreadRenderView(view threadPageView) threadPageRenderView {
+	waitingPagePath := ""
+	hasConflict := false
+	for _, ag := range view.ActiveAgents {
+		if waitingPagePath == "" && strings.TrimSpace(ag.WaitingPagePath) != "" {
+			waitingPagePath = strings.TrimSpace(ag.WaitingPagePath)
+		}
+		if strings.TrimSpace(ag.ConflictSummary) != "" {
+			hasConflict = true
+		}
+	}
+	if waitingPagePath == "" {
+		for i := len(view.TaskPages) - 1; i >= 0; i-- {
+			p := view.TaskPages[i]
+			if !p.IsAnswered && !p.IsClosed && strings.TrimSpace(p.Path) != "" {
+				waitingPagePath = strings.TrimSpace(p.Path)
+				break
+			}
+		}
+	}
+	hasOpenHandoff := false
+	for _, h := range view.Handoffs {
+		if h.Status == store.TaskHandoffStatusOpen {
+			hasOpenHandoff = true
+			break
+		}
+	}
+	handoffPath := "#task-handoffs"
+	if view.View == "messages" && strings.TrimSpace(view.ViewDocsURL) != "" {
+		handoffPath = view.ViewDocsURL + "#task-handoffs"
+	}
+	taskPath := ""
+	if strings.TrimSpace(view.TaskID) != "" {
+		taskPath = "/t/" + strings.TrimSpace(view.TaskID)
+	}
+	return threadPageRenderView{
+		threadPageView: view,
+		NextAction: resolveNextAction(nextActionInput{
+			TaskPath:        taskPath,
+			WaitingPagePath: waitingPagePath,
+			HasOpenHandoff:  hasOpenHandoff,
+			HandoffPath:     handoffPath,
+			HasConflict:     hasConflict,
+		}),
+	}
 }
 
 type orderedThreadMsg struct {

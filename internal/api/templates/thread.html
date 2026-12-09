@@ -33,6 +33,12 @@
             {{end}}
           </ol>
           {{end}}
+          {{if .NextAction}}
+          <div id="task-next-action" class="tg-banner {{.NextAction.Tone}}" data-next-action-kind="{{.NextAction.Kind}}">
+            <span>Что дальше:</span>
+            <a href="{{.NextAction.Href}}"><strong>{{.NextAction.Label}}</strong></a>
+          </div>
+          {{end}}
           {{if .ActiveAgents}}
           <section id="task-active-agent" class="tg-task-agent-strip" aria-label="Активный агент">
             {{range .ActiveAgents}}

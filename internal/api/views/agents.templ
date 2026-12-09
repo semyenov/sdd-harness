@@ -2,7 +2,71 @@ package views
 
 import "strconv"
 
+// AgentNextAction describes the unified next operator action for an agent card on /agents.
+type AgentNextAction struct {
+	Kind  string
+	Tone  string
+	Label string
+	Href  string
+}
+
+// AgentsPageExtra carries stale heartbeat summary and per-card next actions without changing types.go.
+type AgentsPageExtra struct {
+	StaleCount  int
+	StaleURL    string
+	NextActions map[string]AgentNextAction
+}
+
+func agentCardDotClass(c AgentCard) string {
+	if c.HasConflict {
+		return "tg-dot tg-dot-danger"
+	}
+	if c.IsWaiting || c.IsStaleHeartbeat {
+		return "tg-dot tg-dot-warn"
+	}
+	return "tg-dot tg-dot-accent tg-dot-pulse"
+}
+
+func agentCardStatusClass(c AgentCard) string {
+	if c.HasConflict {
+		return "tg-status-inline danger"
+	}
+	if c.IsWaiting || c.IsStaleHeartbeat {
+		return "tg-status-inline warn"
+	}
+	return "tg-status-inline accent"
+}
+
+func agentNextAction(extra AgentsPageExtra, worktreeKey string) (AgentNextAction, bool) {
+	if len(extra.NextActions) == 0 {
+		return AgentNextAction{}, false
+	}
+	na, ok := extra.NextActions[worktreeKey]
+	if !ok || na.Label == "" || na.Href == "" {
+		return AgentNextAction{}, false
+	}
+	return na, true
+}
+
+func agentNextActionClass(na AgentNextAction) string {
+	if na.Tone == "danger" {
+		return "tg-banner danger tg-agent-conflict"
+	}
+	return "tg-banner warn tg-agent-conflict"
+}
+
+func agentStaleURL(extra AgentsPageExtra) string {
+	if extra.StaleURL != "" {
+		return extra.StaleURL
+	}
+	return "/agents?filter=stale"
+}
+
 templ AgentsPage(data AgentsPageData, assets AssetPaths) {
+	@AgentsPageWithExtra(data, AgentsPageExtra{}, assets)
+}
+
+templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets AssetPaths) {
 	@BaseLayout(LayoutConfig{
 		Title:     "Агенты — CTX",
 		ActiveNav: "agents",
@@ -23,6 +87,7 @@ templ AgentsPage(data AgentsPageData, assets AssetPaths) {
 						<a class={ agentTabClass(data.Filter == "all") } href={ templ.URL(data.AllURL) } hx-get={ data.AllURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Все <span class="tg-tab-count">{ strconv.Itoa(data.AllCount) }</span></a>
 						<a class={ agentTabClass(data.Filter == "waiting") } href={ templ.URL(data.WaitingURL) } hx-get={ data.WaitingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Ждут ответа <span class="tg-tab-count">{ strconv.Itoa(data.WaitingCount) }</span></a>
 						<a class={ agentTabClass(data.Filter == "working") } href={ templ.URL(data.WorkingURL) } hx-get={ data.WorkingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">В работе <span class="tg-tab-count">{ strconv.Itoa(data.WorkingCount) }</span></a>
+						<a class={ agentTabClass(data.Filter == "stale") } href={ templ.URL(agentStaleURL(extra)) } hx-get={ agentStaleURL(extra) } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Без связи <span class="tg-tab-count">{ strconv.Itoa(extra.StaleCount) }</span></a>
 						<a class={ agentTabClass(data.Filter == "conflicts") } href={ templ.URL(data.ConflictsURL) } hx-get={ data.ConflictsURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Конфликты <span class="tg-tab-count">{ strconv.Itoa(data.ConflictCount) }</span></a>
 					</nav>
 				</div>
@@ -44,10 +109,13 @@ templ AgentsPage(data AgentsPageData, assets AssetPaths) {
 							<li class={ agentCardClass(ag) }>
 								<div class="tg-agent-card-head">
 									<div class="tg-agent-info">
-										<span class={ agentDotClass(ag) } aria-hidden="true"></span>
+										<span class={ agentCardDotClass(ag) } aria-hidden="true"></span>
 										<strong>{ ag.ActorName }</strong>
 										<span class="tg-pill">{ ag.AgentBadge }</span>
-										<span class={ agentStatusClass(ag) }>{ ag.StateLabel }</span>
+										<span class={ agentCardStatusClass(ag) }>{ ag.StateLabel }</span>
+										if ag.IsStaleHeartbeat && ag.IsWaiting {
+											<span class="tg-pill tg-pill-warn">Связь не подтверждена</span>
+										}
 										if ag.PhaseLabel != "" {
 											<span class="tg-pill">{ ag.PhaseLabel }</span>
 										}
@@ -113,6 +181,13 @@ templ AgentsPage(data AgentsPageData, assets AssetPaths) {
 									if ag.HasConflict {
 										<div class="tg-banner error tg-agent-conflict">
 											<strong>Конфликт файлов:</strong> { ag.ConflictSummary }
+										</div>
+									}
+									if na, ok := agentNextAction(extra, ag.WorktreeKey); ok {
+										<div class={ agentNextActionClass(na) } data-next-action-kind={ na.Kind }>
+											<span>Что дальше:</span>
+											{ " " }
+											<a href={ templ.URL(na.Href) }><strong>{ na.Label }</strong></a>
 										</div>
 									}
 								</div>
