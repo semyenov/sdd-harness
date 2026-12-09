@@ -199,7 +199,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 
 	rawEvents, err := deps.Repo.ListEventsBefore(ctx, beforeID, eventsScanWindow+1)
 	if err != nil {
-		http.Error(w, "failed to load events", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	hasMoreInStore := len(rawEvents) > eventsScanWindow

@@ -124,7 +124,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		Limit: 200,
 	})
 	if err != nil {
-		http.Error(w, "failed to list tasks", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 
@@ -178,7 +178,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			Limit:         200,
 		})
 		if err != nil {
-			http.Error(w, "failed to list action pages", http.StatusInternalServerError)
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 			return
 		}
 		msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{
@@ -189,7 +189,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			Limit:         500,
 		})
 		if err != nil {
-			http.Error(w, "failed to list task messages", http.StatusInternalServerError)
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 			return
 		}
 		if loadedWF, wfErr := deps.Repo.ListWorkflows(ctx, taskIDs); wfErr == nil && loadedWF != nil {

@@ -100,29 +100,24 @@ func handleGetTeamHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 func requireTeamAdminFormAuth(w http.ResponseWriter, req *http.Request, deps Dependencies) (context.Context, *authResult, bool) {
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil || res == nil || res.Actor == nil {
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		renderErrorPage(w, req, deps, http.StatusUnauthorized, "")
 		return nil, nil, false
 	}
 	if res.AuthMode != "cookie" || res.Session == nil {
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "cookie session required", http.StatusForbidden)
+		renderErrorPage(w, req, deps, http.StatusForbidden, "Требуется активная браузерная сессия.")
 		return nil, nil, false
 	}
 	req.Body = http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)
 	if err := req.ParseForm(); err != nil {
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "invalid form", http.StatusBadRequest)
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Не удалось прочитать данные формы.")
 		return nil, nil, false
 	}
 	if !constantTimeEqual(strings.TrimSpace(req.PostFormValue("csrf_token")), res.Session.CSRFToken) {
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		renderErrorPage(w, req, deps, http.StatusForbidden, "Неверный или устаревший CSRF-токен.")
 		return nil, nil, false
 	}
 	if res.Actor.Role != contracts.RoleAdmin {
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "admin role required", http.StatusForbidden)
+		renderErrorPage(w, req, deps, http.StatusForbidden, "Для этого действия требуются права администратора.")
 		return nil, nil, false
 	}
 	webCtx := context.WithValue(req.Context(), executorCtxKey{}, resolveExecutorFromRequest(res.AuthMode, res.Session, "", "", "", false))

@@ -376,23 +376,23 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	if req.URL.RawPath != "" {
 		unescaped, uErr := url.PathUnescape(rawSlug)
 		if uErr != nil {
-			http.Error(w, "invalid spec slug", http.StatusBadRequest)
+			renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор спецификации.")
 			return
 		}
 		rawSlug = unescaped
 	}
 	slug := strings.TrimSpace(rawSlug)
 	if slug == "" || len(slug) > 128 || strings.Contains(slug, "/") || strings.Contains(slug, "\\") || strings.Contains(slug, "..") {
-		http.Error(w, "invalid spec slug", http.StatusBadRequest)
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор спецификации.")
 		return
 	}
 	spec, err := deps.Repo.GetSpecBySlug(req.Context(), slug)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, req)
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
 			return
 		}
-		http.Error(w, "failed to load spec", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	bodyText := spec.BodyText
@@ -403,14 +403,14 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		mat, mErr := deps.Repo.GetMaterial(req.Context(), spec.SourceMaterialID)
 		if mErr != nil {
 			if errors.Is(mErr, store.ErrNotFound) {
-				http.NotFound(w, req)
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
 				return
 			}
-			http.Error(w, "failed to load spec material", http.StatusInternalServerError)
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 			return
 		}
 		if mat == nil || mat.Exposure != contracts.ExposureActive || (mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
-			http.NotFound(w, req)
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
 			return
 		}
 		if strings.TrimSpace(bodyText) == "" {
@@ -451,7 +451,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	renderBody := stripDuplicateLeadingH1(bodyText, title)
 	bodyHTML, toc, err := renderEditorialMarkdown(renderBody)
 	if err != nil {
-		http.Error(w, "render error", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 	csrf := ""

@@ -30,7 +30,7 @@ func registerReviewPageRoute(r chi.Router, deps Dependencies) {
 func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "id")))
 	if err != nil {
-		http.Error(w, "invalid task id", http.StatusBadRequest)
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
 		return
 	}
 	id := parsed.String()
@@ -45,10 +45,10 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	task, err := deps.Repo.GetTask(req.Context(), id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, req)
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Страница согласования не найдена или недоступна.")
 			return
 		}
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
 
