@@ -38,7 +38,7 @@
     </div>
     {{else}}
     {{if .DiagramSVG}}
-    <section class="tg-arch-diagram-card" aria-label="Диаграмма архитектуры">
+    <section{{if eq .DiagramView "c3"}} id="c3-components"{{end}} class="tg-arch-diagram-card" aria-label="Диаграмма архитектуры">
       <div class="tg-arch-diagram-head">
         <div class="tg-arch-diagram-title">{{.DiagramTitle}}</div>
         <nav class="tg-tabs" aria-label="Уровень диаграммы" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
@@ -50,6 +50,23 @@
       <div class="tg-arch-diagram-scroll">
         {{.DiagramSVG}}
       </div>
+    </section>
+    {{end}}
+
+    {{if and .HasC3View (ne .DiagramView "c3")}}
+    <section id="c3-components" class="tg-arch-diagram-card tg-mt-24" aria-label="C3 компоненты">
+      <div class="tg-arch-diagram-head">
+        <div class="tg-arch-diagram-title">Компоненты (C3)</div>
+        <a class="tg-tab" href="{{.ViewC3URL}}">Открыть C3 граф</a>
+      </div>
+      <ul class="tg-arch-deps">
+        {{range .C3Components}}
+        <li class="tg-arch-dep">
+          <strong>{{.ID}}</strong>{{if .StdlibOnly}} <span class="tg-pill">stdlib</span>{{end}}{{if .Description}} <span class="tg-muted">- {{.Description}}</span>{{end}}
+          {{if .Packages}}<div>{{range $i, $p := .Packages}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</div>{{end}}
+        </li>
+        {{end}}
+      </ul>
     </section>
     {{end}}
 

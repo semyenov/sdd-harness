@@ -306,10 +306,17 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 		}
 		cx := boundaryX + boundaryPX
 		fmt.Fprintf(&b, `<g class="tg-svg-group">`)
+		tag := strings.Join(nonEmptyStrings(c.Kind, c.Stack), " · ")
+		tooltip := fmt.Sprintf("Контейнер %s", c.ID)
+		if tag != "" {
+			tooltip += " (" + tag + ")"
+		}
+		tooltip += " - перейти к C3-компонентам"
+		fmt.Fprintf(&b, `<a href="#c3-components" class="tg-svg-link">`)
+		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(tooltip))
 		fmt.Fprintf(&b, `<rect class="tg-svg-container" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, cx, cy, contW, h)
 		fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, cx+14, cy+24, html.EscapeString(truncateSVGText(c.ID, 32)))
 
-		tag := strings.Join(nonEmptyStrings(c.Kind, c.Stack), " · ")
 		if tag != "" {
 			tagRunes := len([]rune(tag))
 			pillW := max(54, tagRunes*7+16)
@@ -329,6 +336,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 			}
 			b.WriteString(`</text>`)
 		}
+		b.WriteString(`</a>`)
 
 		if len(c.Exposes) > 0 {
 			exX := cx + 14
@@ -348,6 +356,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 				}
 				href := "/s/" + url.PathEscape(slug)
 				fmt.Fprintf(&b, `<a href="%s" class="tg-svg-link">`, html.EscapeString(href))
+				fmt.Fprintf(&b, `<title>Контракт: %s</title>`, html.EscapeString(slug))
 				fmt.Fprintf(&b, `<rect class="tg-svg-contract-pill" x="%d" y="%d" width="%d" height="22" rx="6"/>`, exX, exY, pw)
 				fmt.Fprintf(&b, `<text class="tg-svg-contract-text" x="%d" y="%d" text-anchor="middle">%s</text>`, exX+pw/2, exY+15, html.EscapeString(label))
 				b.WriteString(`</a>`)
@@ -635,7 +644,7 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 		edgeClass := "tg-svg-edge"
 		marker := "url(#tg-arrow)"
 		if e.Drifted {
-			edgeClass = "tg-svg-edge is-drift"
+			edgeClass = "tg-svg-edge is-drift tg-svg-edge-drift"
 			marker = "url(#tg-arrow-danger)"
 		}
 		fmt.Fprintf(&b, `<path class="%s" d="M %d %d C %d %d, %d %d, %d %d" marker-end="%s"/>`, edgeClass, x1, y1, x1+dx, y1, x2-dx, y2, x2-2, y2, marker)
@@ -643,16 +652,19 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 		midX := (x1 + x2) / 2
 		midY := (y1+y2)/2 + ((i%3)-1)*14
 		label := truncateSVGText(e.ContractSlug, 24)
+		edgeTitle := fmt.Sprintf("Контракт: %s (%s -> %s)", e.ContractSlug, e.ConsumerRepoID, e.ProviderRepoID)
 		if e.Drifted {
 			label = "DRIFT: " + truncateSVGText(e.ContractSlug, 18)
+			edgeTitle = fmt.Sprintf("CONTRACT DRIFT: %s (%s -> %s)", e.ContractSlug, e.ConsumerRepoID, e.ProviderRepoID)
 		}
 		pw := max(72, len([]rune(label))*7+18)
 		pillClass := "tg-svg-edge-pill"
 		if e.Drifted {
-			pillClass = "tg-svg-edge-pill is-drift"
+			pillClass = "tg-svg-edge-pill is-drift tg-svg-edge-drift"
 		}
 		href := "/s/" + url.PathEscape(strings.TrimSpace(e.ContractSlug))
 		fmt.Fprintf(&b, `<a href="%s" class="tg-svg-edge-link">`, html.EscapeString(href))
+		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(edgeTitle))
 		fmt.Fprintf(&b, `<rect class="%s" x="%d" y="%d" width="%d" height="22" rx="6"/>`, pillClass, midX-pw/2, midY-11, pw)
 		fmt.Fprintf(&b, `<text class="tg-svg-edge-label" x="%d" y="%d" text-anchor="middle">%s</text>`, midX, midY+4, html.EscapeString(label))
 		b.WriteString(`</a>`)
@@ -672,7 +684,10 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 			}
 			meta := strings.Join(nonEmptyStrings(r.Kind, r.Stack, r.DefaultBranch), " · ")
 
+			repoHref := "/architecture?view=c2&repo=" + url.QueryEscape(r.RepoID)
 			fmt.Fprintf(&b, `<g class="tg-svg-group">`)
+			fmt.Fprintf(&b, `<a href="%s" class="tg-svg-link">`, html.EscapeString(repoHref))
+			fmt.Fprintf(&b, `<title>%s (%s)</title>`, html.EscapeString(displayName), html.EscapeString(r.RepoID))
 			fmt.Fprintf(&b, `<rect class="%s" x="%d" y="%d" width="%d" height="%d" rx="11"/>`, nodeClass, p.x, p.y, nodeW, nodeH)
 			fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, p.x+16, p.y+28, html.EscapeString(truncateSVGText(displayName, 26)))
 			if meta != "" {
@@ -683,6 +698,7 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 			} else {
 				fmt.Fprintf(&b, `<circle class="tg-svg-dot-ok" cx="%d" cy="%d" r="4"/>`, p.x+nodeW-18, p.y+24)
 			}
+			b.WriteString(`</a>`)
 			b.WriteString(`</g>`)
 		}
 	}
