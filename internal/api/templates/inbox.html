@@ -80,17 +80,17 @@
           </div>
           <ul class="tg-mail-list tg-mail-list-action">
             {{range .ActionItems}}
-            <li class="tg-mail-item{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
-              <div class="tg-card-eyebrow">
-                <div class="tg-card-eyebrow-left">
+            <li class="tg-mail-item tg-ucard{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3 tg-ucard-danger{{else}} tg-ucard-warn{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
+              <header class="tg-ucard-head">
+                <div class="tg-ucard-head-start">
                   {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
                   <span class="tg-muted-meta">{{.TypeLabel}}</span>
                   {{if .TaskLabel}}<span class="tg-sep">·</span><span><strong>{{.TaskLabel}}</strong></span>{{end}}
                   {{if .RefLabel}}<span class="tg-muted-meta">{{.RefLabel}}</span>{{end}}
                   {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                 </div>
-                <div class="tg-card-eyebrow-right">
-                  {{if and .StatusLabel (or .IsL3 (ne .StatusLabel "Открыт"))}}
+                <div class="tg-ucard-head-end">
+                  {{if .StatusLabel}}
                   <span class="tg-status-inline {{if .IsL3}}danger{{else}}warn{{end}}">
                     <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
                     {{.StatusLabel}}
@@ -102,36 +102,36 @@
                   <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
                   {{end}}
                 </div>
-              </div>
+              </header>
 
-              <div class="tg-card-body">
+              <div class="tg-ucard-body">
                 <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
                 {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
                 {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
-                {{if .CanQuickRespond}}
-                <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                  <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
-                  <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
-                  {{range .QuickOptions}}
-                  <button class="tg-btn tg-btn-sm {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
-                  {{end}}
-                </form>
-                {{end}}
                 {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
               </div>
 
-              <div class="tg-card-footer">
-                <div class="tg-card-footer-left">
+              <footer class="tg-ucard-foot">
+                <div class="tg-ucard-foot-meta">
                   {{if .AuthorName}}<span>От: <strong>{{.AuthorName}}</strong></span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
                   {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
-                </div>
-                <div class="tg-card-footer-right">
                   {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
                   {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
+                </div>
+                <div class="tg-ucard-foot-actions">
+                  {{if .CanQuickRespond}}
+                  <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
+                    <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
+                    {{range .QuickOptions}}
+                    <button class="tg-btn tg-btn-sm {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+                    {{end}}
+                  </form>
+                  {{end}}
                   <a class="tg-btn tg-btn-sm" href="{{.URLPath}}">{{if .ActionLabel}}{{.ActionLabel}}{{else}}Открыть{{end}} &rarr;</a>
                 </div>
-              </div>
+              </footer>
             </li>
             {{end}}
           </ul>
@@ -146,16 +146,16 @@
           </div>
           <ul class="tg-mail-list tg-mail-list-background">
             {{range .BackgroundItems}}
-            <li class="tg-mail-item tg-compact tg-mail-item-muted" data-inbox-id="{{.ItemType}}:{{.ID}}">
-              <div class="tg-card-eyebrow">
-                <div class="tg-card-eyebrow-left">
+            <li class="tg-mail-item tg-compact tg-mail-item-muted" data-ucard="compact-muted" data-inbox-id="{{.ItemType}}:{{.ID}}">
+              <header class="tg-ucard-head">
+                <div class="tg-ucard-head-start">
                   {{if .GateLabel}}<span class="tg-muted-meta">{{.GateLabel}}</span><span class="tg-sep">·</span>{{end}}
                   <span class="tg-muted-meta">{{.TypeLabel}}</span>
                   {{if .TaskLabel}}<span class="tg-sep">·</span><span><strong>{{.TaskLabel}}</strong></span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                   {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                 </div>
-                <div class="tg-card-eyebrow-right">
+                <div class="tg-ucard-head-end">
                   {{if .StatusLabel}}
                   <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else}}accent{{end}}">
                     <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
@@ -164,26 +164,26 @@
                   {{end}}
                   <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
                 </div>
-              </div>
+              </header>
 
-              <div class="tg-card-body">
+              <div class="tg-ucard-body">
                 <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
                 {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
                 {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
                 {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
               </div>
 
-              <div class="tg-card-footer">
-                <div class="tg-card-footer-left">
+              <footer class="tg-ucard-foot">
+                <div class="tg-ucard-foot-meta">
                   {{if .AuthorName}}<span>От: <strong>{{.AuthorName}}</strong></span>{{if .AuthorBadge}}<span class="tg-muted-meta">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
                   {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
-                </div>
-                <div class="tg-card-footer-right">
                   <span>{{.AudienceLabel}}</span>
                   {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
-                  <a href="{{.URLPath}}">Открыть &rarr;</a>
                 </div>
-              </div>
+                <div class="tg-ucard-foot-actions">
+                  <a class="tg-btn secondary tg-btn-sm" href="{{.URLPath}}">Открыть &rarr;</a>
+                </div>
+              </footer>
             </li>
             {{end}}
           </ul>
@@ -192,16 +192,16 @@
         {{else}}
         <ul class="tg-mail-list">
           {{range .Items}}
-          <li class="tg-mail-item{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
-            <div class="tg-card-eyebrow">
-              <div class="tg-card-eyebrow-left">
+          <li class="tg-mail-item tg-ucard{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3 tg-ucard-danger{{else if and (not .IsAnswered) (not .IsClosed)}} tg-ucard-warn{{else}} tg-ucard-muted{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
+            <header class="tg-ucard-head">
+              <div class="tg-ucard-head-start">
                 {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
                 <span class="tg-pill tg-pill-accent">{{.TypeLabel}}</span>
                 {{if .TaskLabel}}<span><strong>{{.TaskLabel}}</strong></span>{{end}}
                 {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                 {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
               </div>
-              <div class="tg-card-eyebrow-right">
+              <div class="tg-ucard-head-end">
                 {{if .StatusLabel}}
                 <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else if .IsL3}}danger{{else}}warn{{end}}">
                   <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else if .IsL3}}tg-dot-danger{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
@@ -212,36 +212,36 @@
                 {{end}}
                 <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
               </div>
-            </div>
+            </header>
 
-            <div class="tg-card-body">
+            <div class="tg-ucard-body">
               <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
               {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
               {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
-              {{if .CanQuickRespond}}
-              <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
-                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
-                <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
-                {{range .QuickOptions}}
-                <button class="tg-btn tg-btn-sm {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
-                {{end}}
-              </form>
-              {{end}}
               {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
             </div>
 
-            <div class="tg-card-footer">
-              <div class="tg-card-footer-left">
+            <footer class="tg-ucard-foot">
+              <div class="tg-ucard-foot-meta">
                 {{if .AuthorName}}<span>От: <strong>{{.AuthorName}}</strong></span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
                 {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
-              </div>
-              <div class="tg-card-footer-right">
                 <span>{{.AudienceLabel}}</span>
                 {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
-                <a href="{{.URLPath}}">Открыть &rarr;</a>
               </div>
-            </div>
+              <div class="tg-ucard-foot-actions">
+                {{if .CanQuickRespond}}
+                <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+                  <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
+                  <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
+                  {{range .QuickOptions}}
+                  <button class="tg-btn tg-btn-sm {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+                  {{end}}
+                </form>
+                {{end}}
+                <a class="tg-btn {{if or .IsAnswered .IsClosed}}secondary {{end}}tg-btn-sm" href="{{.URLPath}}">Открыть &rarr;</a>
+              </div>
+            </footer>
           </li>
           {{end}}
         </ul>

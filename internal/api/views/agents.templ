@@ -27,14 +27,28 @@ func agentCardDotClass(c AgentCard) string {
 	return "tg-dot tg-dot-accent tg-dot-pulse"
 }
 
-func agentStateBadgeClass(c AgentCard) string {
+func agentStateTone(c AgentCard) string {
 	if c.HasConflict {
-		return "tg-agent-state-badge danger"
+		return "danger"
 	}
 	if c.IsWaiting || c.IsStaleHeartbeat {
-		return "tg-agent-state-badge warn"
+		return "warn"
 	}
-	return "tg-agent-state-badge accent"
+	return "accent"
+}
+
+func agentUCardClass(c AgentCard) string {
+	cls := agentCardClass(c) + " tg-ucard"
+	if c.HasConflict {
+		return cls + " tg-ucard-danger"
+	}
+	if c.IsWaiting {
+		return cls + " tg-ucard-warn"
+	}
+	if c.IsStaleHeartbeat {
+		return cls + " tg-ucard-muted"
+	}
+	return cls
 }
 
 func agentProgressBarClass(c AgentCard) string {
@@ -113,36 +127,28 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 				} else {
 					<ul class="tg-agents-cards">
 						for _, ag := range data.Agents {
-							<li class={ agentCardClass(ag) }>
-								<div class="tg-agent-card-head">
-									<div class="tg-agent-info">
-										<span class={ agentStateBadgeClass(ag) }>
-											<span class={ agentCardDotClass(ag) } aria-hidden="true"></span>
-											{ ag.StateLabel }
-										</span>
+							<li class={ agentUCardClass(ag) }>
+								<header class="tg-ucard-head">
+									<div class="tg-ucard-head-start">
+										if ag.TicketKey != "" {
+											<span class="tg-pill tg-pill-accent tg-agent-ticket">{ ag.TicketKey }</span>
+										}
 										if ag.PhaseLabel != "" {
 											<span class="tg-pill tg-agent-phase">{ ag.PhaseLabel }</span>
 										}
 										if ag.IsStaleHeartbeat && ag.IsWaiting {
 											<span class="tg-pill tg-pill-warn">Связь не подтверждена</span>
 										}
-										<span class="tg-agent-identity">
-											<strong class="tg-agent-actor">{ ag.ActorName }</strong>
-											<span class="tg-sep" aria-hidden="true">·</span>
-											<span class="tg-agent-kind">{ ag.AgentBadge }</span>
-										</span>
 									</div>
-									<div class="tg-agent-heartbeat-wrap">
+									<div class="tg-ucard-head-end">
+										@StatePill(agentStateTone(ag), agentCardDotClass(ag), ag.StateLabel)
 										<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
 									</div>
-								</div>
-								<div class="tg-agent-card-body">
-									<div class="tg-agent-row-main">
-										if ag.TaskPath != "" || ag.TicketKey != "" || ag.TaskTitle != "" {
+								</header>
+								<div class="tg-ucard-body">
+									<div class="tg-agent-row-main tg-ucard-title-row">
+										if ag.TaskPath != "" || ag.TaskTitle != "" {
 											<div class="tg-agent-task">
-												if ag.TicketKey != "" {
-													<span class="tg-pill tg-pill-accent tg-agent-ticket">{ ag.TicketKey }</span>
-												}
 												if ag.TaskPath != "" {
 													<a class="tg-agent-task-title" href={ templ.URL(ag.TaskPath) }>
 														if ag.TaskTitle != "" {
@@ -202,28 +208,35 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										</div>
 									}
 								</div>
-								if ag.WaitingPagePath != "" || ag.TaskPath != "" || ag.CanRelease {
-									<div class="tg-agent-actions">
-										<div class="tg-agent-actions-primary">
-											if ag.WaitingPagePath != "" {
-												<a class="tg-btn tg-btn-sm" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
+								<footer class="tg-ucard-foot">
+									<div class="tg-ucard-foot-meta">
+										<span class="tg-agent-identity">
+											<strong class="tg-agent-actor">{ ag.ActorName }</strong>
+											<span class="tg-sep" aria-hidden="true">·</span>
+											<span class="tg-agent-kind">{ ag.AgentBadge }</span>
+										</span>
+									</div>
+									if ag.CanRelease || ag.TaskPath != "" || ag.WaitingPagePath != "" {
+										<div class="tg-ucard-foot-actions">
+											if ag.CanRelease {
+												<span class="tg-ucard-action-danger">
+													<form method="POST" action="/leases/release" class="tg-inline-form">
+														<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+														<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
+														<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+														<button class="tg-btn secondary tg-btn-sm tg-btn-ghost-danger" type="submit">Освободить</button>
+													</form>
+												</span>
 											}
 											if ag.TaskPath != "" {
 												<a class="tg-btn secondary tg-btn-sm" href={ templ.URL(ag.TaskPath) }>Тред задачи</a>
 											}
+											if ag.WaitingPagePath != "" {
+												<a class="tg-btn tg-btn-sm" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
+											}
 										</div>
-										if ag.CanRelease {
-											<div class="tg-agent-actions-secondary">
-												<form method="POST" action="/leases/release" class="tg-inline-form">
-													<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
-													<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
-													<input type="hidden" name="return_to" value={ data.ReturnTo }/>
-													<button class="tg-btn secondary tg-btn-sm tg-btn-ghost-danger" type="submit">Освободить</button>
-												</form>
-											</div>
-										}
-									</div>
-								}
+									}
+								</footer>
 							</li>
 						}
 					</ul>

@@ -59,14 +59,21 @@ func taskTabClass(active bool) string {
 	return "tg-tab"
 }
 
-func taskStatusInlineClass(item TaskOverviewItem) string {
+func taskStatusTone(item TaskOverviewItem) string {
 	if item.OpenPageCount > 0 {
-		return "tg-status-inline warn"
+		return "warn"
 	}
 	if item.ActiveAgentBadge != "" {
-		return "tg-status-inline accent"
+		return "accent"
 	}
-	return "tg-status-inline ok"
+	return "ok"
+}
+
+func taskUCardClass(item TaskOverviewItem) string {
+	if item.OpenPageCount > 0 {
+		return "tg-mail-item tg-ucard tg-ucard-warn"
+	}
+	return "tg-mail-item tg-ucard"
 }
 
 func taskStatusDotClass(item TaskOverviewItem) string {
@@ -122,16 +129,12 @@ templ TasksListSection(data TasksPageData) {
 		} else {
 			<ul class="tg-mail-list">
 				for _, item := range data.Items {
-					<li class="tg-mail-item">
-						<div class="tg-card-eyebrow">
-							<div class="tg-card-eyebrow-left">
+					<li class={ taskUCardClass(item) }>
+						<header class="tg-ucard-head">
+							<div class="tg-ucard-head-start">
 								if item.TicketKey != "" {
 									<span class="tg-pill tg-pill-accent">{ item.TicketKey }</span>
 								}
-								<span class={ taskStatusInlineClass(item) }>
-									<span class={ taskStatusDotClass(item) } aria-hidden="true"></span>
-									{ item.Status }
-								</span>
 								if item.LatestVersion != "" {
 									<code>{ item.LatestVersion }</code>
 								}
@@ -139,14 +142,15 @@ templ TasksListSection(data TasksPageData) {
 									<span class="tg-pill tg-pill-accent">{ taskAgentBadgeText(item) }</span>
 								}
 							</div>
-							<div class="tg-card-eyebrow-right">
+							<div class="tg-ucard-head-end">
 								if item.OpenPageCount > 0 {
 									<span class="tg-pill tg-pill-warn">{ "Открытых страниц: " + strconv.Itoa(item.OpenPageCount) }</span>
 								}
+								@StatePill(taskStatusTone(item), taskStatusDotClass(item), item.Status)
 								<time class="tg-card-time" data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
 							</div>
-						</div>
-						<div class="tg-card-body">
+						</header>
+						<div class="tg-ucard-body">
 							<a class="tg-mail-title" href={ templ.URL(item.ThreadPath) }>{ item.Title }</a>
 							if item.Description != "" {
 								<p class="tg-card-snippet">{ item.Description }</p>
@@ -155,8 +159,8 @@ templ TasksListSection(data TasksPageData) {
 								<div class="tg-task-agent-activity"><span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span><code>{ item.ActiveAgentActivity }</code></div>
 							}
 						</div>
-						<div class="tg-card-footer">
-							<div class="tg-card-footer-left">
+						<footer class="tg-ucard-foot">
+							<div class="tg-ucard-foot-meta">
 								if item.CreatedByName != "" {
 									<span>Автор: <strong>{ item.CreatedByName }</strong></span>
 								} else if item.CreatedBy != "" {
@@ -170,14 +174,14 @@ templ TasksListSection(data TasksPageData) {
 								<span class="tg-metric">{ "Страниц: " + strconv.Itoa(item.TotalPageCount) }</span>
 								<span class="tg-metric">{ "Сообщений: " + strconv.Itoa(item.MessageCount) }</span>
 							</div>
-							<div class="tg-card-footer-right">
+							<div class="tg-ucard-foot-actions">
 								<a class="tg-muted-link" href={ templ.URL(item.ArchivePath) }>Вся лента</a>
+								<a class="tg-btn secondary tg-btn-sm" href={ templ.URL(item.ThreadPath) }>Тред задачи @templ.Raw("&rarr;")</a>
 								if item.ReviewPath != "" {
-									<a href={ templ.URL(item.ReviewPath) }><strong>Согласование</strong></a>
+									<a class="tg-btn tg-btn-sm" href={ templ.URL(item.ReviewPath) }>Согласование @templ.Raw("&rarr;")</a>
 								}
-								<a href={ templ.URL(item.ThreadPath) }>Тред задачи @templ.Raw("&rarr;")</a>
 							</div>
-						</div>
+						</footer>
 					</li>
 				}
 			</ul>

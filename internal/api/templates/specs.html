@@ -47,37 +47,37 @@
         {{else}}
         <ul class="tg-mail-list">
           {{range .Items}}
-          <li class="tg-mail-item">
-            <div class="tg-card-eyebrow">
-              <div class="tg-card-eyebrow-left">
+          <li class="tg-mail-item tg-ucard{{if eq .Status "draft"}} tg-ucard-warn{{end}}">
+            <header class="tg-ucard-head">
+              <div class="tg-ucard-head-start">
                 <span class="tg-pill tg-pill-accent">{{.Slug}}</span>
-                <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else if eq .Status "draft"}}warn{{end}}">
+                <span class="tg-muted-meta">rev {{.Revision}}</span>
+              </div>
+              <div class="tg-ucard-head-end">
+                <span class="tg-state-pill {{if eq .Status "approved"}}ok{{else if eq .Status "draft"}}warn{{else}}neutral{{end}}">
                   <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else if eq .Status "draft"}}tg-dot-warn{{end}}" aria-hidden="true"></span>
                   {{.StatusLabel}}
                 </span>
-                <span class="tg-muted-meta">rev {{.Revision}}</span>
-              </div>
-              <div class="tg-card-eyebrow-right">
                 <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
               </div>
-            </div>
+            </header>
 
-            <div class="tg-card-body">
+            <div class="tg-ucard-body">
               <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
               {{if .Excerpt}}<p class="tg-card-snippet">{{.Excerpt}}</p>{{end}}
             </div>
 
-            <div class="tg-card-footer">
-              <div class="tg-card-footer-left">
+            <footer class="tg-ucard-foot">
+              <div class="tg-ucard-foot-meta">
                 {{if .RequirementCount}}<span class="tg-metric">Требований: <strong>{{.RequirementCount}}</strong></span>{{end}}
                 {{if .ScenarioCount}}<span class="tg-metric">Сценариев: <strong>{{.ScenarioCount}}</strong></span>{{end}}
                 {{if .MaintainerName}}<span class="tg-metric">Мейнтейнер: <strong>{{.MaintainerName}}</strong></span>{{end}}
                 {{if .ApprovedBy}}<span>Утвердил: <strong>{{.ApprovedBy}}</strong></span>{{end}}
               </div>
-              <div class="tg-card-footer-right">
-                <a href="{{.URLPath}}">Читать спецификацию &rarr;</a>
+              <div class="tg-ucard-foot-actions">
+                <a class="tg-btn secondary tg-btn-sm" href="{{.URLPath}}">Читать спецификацию &rarr;</a>
               </div>
-            </div>
+            </footer>
           </li>
           {{end}}
         </ul>

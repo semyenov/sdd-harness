@@ -47,52 +47,51 @@
         {{else}}
         <ul class="tg-mail-list">
           {{range .Items}}
-          <li class="tg-mail-item">
-            <div class="tg-card-eyebrow">
-              <div class="tg-card-eyebrow-left">
+          <li class="tg-mail-item tg-ucard{{if .IsPending}} tg-ucard-warn{{else if .IsRejected}} tg-ucard-danger{{end}}">
+            <header class="tg-ucard-head">
+              <div class="tg-ucard-head-start">
                 <span class="tg-pill tg-pill-accent">{{.KindLabel}}</span>
+                {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
+              </div>
+              <div class="tg-ucard-head-end">
                 <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else if .IsPending}}warn{{else if .IsRejected}}danger{{end}}">
                   <span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else if .IsPending}}tg-dot-warn{{else if .IsRejected}}tg-dot-danger{{end}}" aria-hidden="true"></span>
                   {{.StatusLabel}}
                 </span>
-                {{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.FullSHA}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button>{{end}}
-              </div>
-              <div class="tg-card-eyebrow-right">
                 <time class="tg-card-time" data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
               </div>
-            </div>
+            </header>
 
-            <div class="tg-card-body">
+            <div class="tg-ucard-body">
               <div class="tg-mail-title-plain">{{.Title}}</div>
               {{if .Snippet}}<p class="tg-card-snippet">{{.Snippet}}</p>{{end}}
+              {{if .BodyHTML}}
+              <details class="tg-doc-details">
+                <summary><span class="tg-doc-closed-lbl">&#9656; Показать полный текст предложения</span><span class="tg-doc-open-lbl">&#9662; Свернуть текст предложения</span></summary>
+                <div class="tg-doc-body tg-body tg-mb-0">{{.BodyHTML}}</div>
+              </details>
+              {{end}}
             </div>
 
-            {{if .BodyHTML}}
-            <details class="tg-doc-details">
-              <summary><span class="tg-doc-closed-lbl">&#9656; Показать полный текст предложения</span><span class="tg-doc-open-lbl">&#9662; Свернуть текст предложения</span></summary>
-              <div class="tg-doc-body tg-body tg-mb-0">{{.BodyHTML}}</div>
-            </details>
-            {{end}}
-
-            <div class="tg-card-footer">
-              <div class="tg-card-footer-left">
+            <footer class="tg-ucard-foot">
+              <div class="tg-ucard-foot-meta">
                 <span>Автор: <strong>{{if .AuthorName}}{{.AuthorName}}{{else}}{{.AuthorActorID}}{{end}}</strong></span>
                 {{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}
                 {{if .ReviewedByName}}<span>Ревьюер: <strong>{{.ReviewedByName}}</strong></span>{{else if .ReviewedBy}}<span>Ревьюер: {{.ReviewedBy}}</span>{{end}}
               </div>
               {{if .IsPending}}
-              <div class="tg-card-footer-right">
+              <div class="tg-ucard-foot-actions">
                 {{if .DecisionPagePath}}
-                <a href="{{.DecisionPagePath}}"><strong>Открыть согласование &rarr;</strong></a>
+                <a class="tg-btn tg-btn-sm" href="{{.DecisionPagePath}}">Открыть согласование &rarr;</a>
                 {{else if $.CanOpen}}
-                <form method="POST" action="{{.OpenDecisionPath}}" class="tg-m-0">
+                <form method="POST" action="{{.OpenDecisionPath}}" class="tg-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn secondary tg-btn-sm" type="submit">Открыть согласование</button>
+                  <button class="tg-btn tg-btn-sm" type="submit">Открыть согласование</button>
                 </form>
                 {{end}}
               </div>
               {{end}}
-            </div>
+            </footer>
           </li>
           {{end}}
         </ul>

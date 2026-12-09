@@ -55,34 +55,47 @@
 
     <ul class="tg-arch-cards">
       {{range .Repos}}
-      <li class="tg-arch-card{{if gt .DriftedCount 0}} is-drift{{end}}">
-        <div class="tg-arch-card-head">
-          <div class="tg-arch-title-row">
-            <strong>{{.DisplayName}}</strong>
-            {{if ne .DisplayName .RepoID}}<code>{{.RepoID}}</code>{{end}}
+      <li class="tg-arch-card tg-ucard{{if gt .DriftedCount 0}} is-drift tg-ucard-danger{{end}}">
+        <header class="tg-ucard-head">
+          <div class="tg-ucard-head-start">
+            <code>{{.RepoID}}</code>
             <span class="tg-muted-meta">{{if .Kind}}{{.Kind}}{{end}}{{if and .Kind .Stack}} · {{end}}{{if .Stack}}{{.Stack}}{{end}}{{if and (or .Kind .Stack) .DefaultBranch}} · {{end}}{{if .DefaultBranch}}{{.DefaultBranch}}{{end}}</span>
           </div>
-          {{if gt .DriftedCount 0}}
-          <span class="tg-pill tg-pill-danger">Контракт устарел ({{.DriftedCount}})</span>
-          {{else}}
-          <span class="tg-status-inline ok"><span class="tg-dot tg-dot-ok" aria-hidden="true"></span>Актуален</span>
+          <div class="tg-ucard-head-end">
+            {{if gt .DriftedCount 0}}
+            <span class="tg-state-pill danger"><span class="tg-dot tg-dot-danger" aria-hidden="true"></span>Контракт устарел ({{.DriftedCount}})</span>
+            {{else}}
+            <span class="tg-state-pill ok"><span class="tg-dot tg-dot-ok" aria-hidden="true"></span>Актуален</span>
+            {{end}}
+          </div>
+        </header>
+        <div class="tg-ucard-body">
+          <div class="tg-arch-service-title">{{.DisplayName}}</div>
+          {{if .Dependencies}}
+          <ul class="tg-arch-deps">
+            {{range .Dependencies}}
+            <li class="tg-arch-dep">
+              <span class="tg-muted">Зависит от</span> <code>{{.ProviderRepoID}}</code> · <a href="/s/{{.ContractSlug}}"><strong>{{.ContractSlug}}</strong></a>
+              {{if .Drifted}}<span class="tg-pill tg-pill-danger">Контракт устарел</span>{{end}}
+            </li>
+            {{end}}
+          </ul>
+          {{end}}
+          {{if .UsedBy}}
+          <div class="tg-muted-meta">
+            Используется в: {{range $i, $u := .UsedBy}}{{if $i}}, {{end}}<code>{{$u.ProviderRepoID}}</code>{{end}}
+          </div>
           {{end}}
         </div>
-        {{if .Dependencies}}
-        <ul class="tg-arch-deps">
-          {{range .Dependencies}}
-          <li class="tg-arch-dep">
-            <span class="tg-muted">Зависит от</span> <code>{{.ProviderRepoID}}</code> · <a href="/s/{{.ContractSlug}}"><strong>{{.ContractSlug}}</strong></a>
-            {{if .Drifted}}<span class="tg-pill tg-pill-danger">Контракт устарел</span>{{end}}
-          </li>
-          {{end}}
-        </ul>
-        {{end}}
-        {{if .UsedBy}}
-        <div class="tg-muted-meta tg-mt-4">
-          Используется в: {{range $i, $u := .UsedBy}}{{if $i}}, {{end}}<code>{{$u.ProviderRepoID}}</code>{{end}}
-        </div>
-        {{end}}
+        <footer class="tg-ucard-foot">
+          <div class="tg-ucard-foot-meta">
+            <span class="tg-metric">Зависимостей: <strong>{{len .Dependencies}}</strong></span>
+            {{if .UsedBy}}<span class="tg-metric">Используется в: <strong>{{len .UsedBy}}</strong></span>{{end}}
+          </div>
+          <div class="tg-ucard-foot-actions">
+            <a class="tg-btn secondary tg-btn-sm" href="/architecture?repo={{.RepoID}}">Фокус C2/C3 &rarr;</a>
+          </div>
+        </footer>
       </li>
       {{end}}
     </ul>

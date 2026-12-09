@@ -60,10 +60,9 @@
         {{else}}
         <ul class="tg-mail-list">
           {{range .Items}}
-          <li class="tg-mail-item tg-compact">
-            <div class="tg-card-eyebrow">
-              <div class="tg-card-eyebrow-left">
-                <span class="tg-dot {{.DotClass}}" aria-hidden="true"></span>
+          <li class="tg-mail-item tg-compact tg-ucard tg-ucard-compact">
+            <header class="tg-ucard-head">
+              <div class="tg-ucard-head-start">
                 <span class="tg-pill tg-pill-accent">{{.KindLabel}}</span>
                 <code>{{.Kind}}</code>
                 <span>#{{.Seq}}</span>
@@ -71,17 +70,20 @@
                 {{if .Revision}}<span>rev {{.Revision}}</span>{{end}}
                 {{if .EntityID}}<code>{{.EntityID}}</code>{{end}}
               </div>
-              <div class="tg-card-eyebrow-right">
+              <div class="tg-ucard-head-end">
+                <span class="tg-dot {{.DotClass}}" aria-hidden="true"></span>
                 <time class="tg-card-time" data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
               </div>
-            </div>
-            <div class="tg-card-title-row">
-              {{if .TargetPath}}
-              <a class="tg-mail-title" href="{{.TargetPath}}">{{.Summary}}</a>
-              <a class="tg-event-target-link" href="{{.TargetPath}}">{{.TargetLabel}} &rarr;</a>
-              {{else}}
-              <div class="tg-mail-title-plain">{{.Summary}}</div>
-              {{end}}
+            </header>
+            <div class="tg-ucard-body">
+              <div class="tg-ucard-title-row">
+                {{if .TargetPath}}
+                <a class="tg-mail-title" href="{{.TargetPath}}">{{.Summary}}</a>
+                <a class="tg-event-target-link" href="{{.TargetPath}}">{{.TargetLabel}} &rarr;</a>
+                {{else}}
+                <div class="tg-mail-title-plain">{{.Summary}}</div>
+                {{end}}
+              </div>
             </div>
           </li>
           {{end}}
