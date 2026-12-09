@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
@@ -14,8 +15,9 @@ import (
 )
 
 type fakeSemanticOV struct {
-	hits []openviking.SemanticHit
-	err  error
+	hits   []openviking.SemanticHit
+	err    error
+	onFind func()
 }
 
 func (f fakeSemanticOV) Health(context.Context) error { return nil }
@@ -23,6 +25,9 @@ func (f fakeSemanticOV) PutResource(context.Context, string, string, string, map
 	return nil
 }
 func (f fakeSemanticOV) Find(context.Context, string, int) ([]openviking.SemanticHit, error) {
+	if f.onFind != nil {
+		f.onFind()
+	}
 	return f.hits, f.err
 }
 
@@ -78,13 +83,27 @@ func TestAssembleMergesPinnedTeamFTSAndSemanticWithBudget(t *testing.T) {
 	if !pack.SemanticUsed {
 		t.Fatal("expected SemanticUsed=true")
 	}
-	if len(pack.Materials) != 4 {
-		t.Fatalf("expected 4 deduplicated materials, got %d: %+v", len(pack.Materials), pack.Materials)
+	type materialSummary struct {
+		Title  string
+		URI    string
+		Reason string
 	}
-	if pack.Materials[0].Reason != "pinned" || pack.Materials[1].Reason != "team_decision" || pack.Materials[2].Reason != "fts" || pack.Materials[3].Reason != "semantic" {
-		t.Fatalf("unexpected priority ordering: %+v", []string{
-			pack.Materials[0].Reason, pack.Materials[1].Reason, pack.Materials[2].Reason, pack.Materials[3].Reason,
+	got := make([]materialSummary, 0, len(pack.Materials))
+	for _, material := range pack.Materials {
+		got = append(got, materialSummary{
+			Title:  material.Title,
+			URI:    material.VikingURI,
+			Reason: material.Reason,
 		})
+	}
+	want := []materialSummary{
+		{Title: "Pinned Architecture Guide", URI: "viking://resources/git/docs/pinned.md", Reason: "pinned"},
+		{Title: "ADR-01 Use Go 1.26", URI: "viking://resources/team/decisions/adr-01.md", Reason: "team_decision"},
+		{Title: "RISKINT-168 BKI Contract", URI: "viking://resources/git/analytics/RISKINT-168.md", Reason: "fts"},
+		{Title: "Credit Bureau Retry Policy", URI: "viking://resources/git/ri/semantic.md", Reason: "semantic"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("assembled materials (-want +got):\n%s", diff)
 	}
 	if pack.TotalBytes > 2100 {
 		t.Fatalf("expected byte budget respected, got %d", pack.TotalBytes)
@@ -102,7 +121,8 @@ func TestAssembleDegradesCleanlyWhenSemanticFails(t *testing.T) {
 		BodyText:    "Exact FTS match.",
 	})
 
-	ov := fakeSemanticOV{err: errors.New("openviking unavailable")}
+	findCalls := 0
+	ov := fakeSemanticOV{err: errors.New("openviking unavailable"), onFind: func() { findCalls++ }}
 	pack, err := contextpack.Assemble(ctx, repo, ov, contextpack.Request{
 		Query: "RISKINT-168",
 	})
@@ -114,6 +134,18 @@ func TestAssembleDegradesCleanlyWhenSemanticFails(t *testing.T) {
 	}
 	if len(pack.Materials) != 1 || pack.Materials[0].Reason != "fts" {
 		t.Fatalf("expected FTS fallback material, got %+v", pack.Materials)
+	}
+
+	findCalls = 0
+	hits, semanticUsed, err := contextpack.HybridSearch(ctx, repo, ov, contextpack.SearchOptions{
+		Query: "RISKINT-168",
+		Mode:  "hybrid",
+	})
+	if err != nil || semanticUsed || len(hits) != 1 || hits[0].VikingURI != "viking://resources/git/analytics/RISKINT-168.md" {
+		t.Fatalf("HybridSearch FTS fallback: hits=%+v semantic=%v err=%v", hits, semanticUsed, err)
+	}
+	if findCalls != 1 {
+		t.Fatalf("expected one OpenViking call during hybrid search, got %d", findCalls)
 	}
 }
 

@@ -4,7 +4,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.Version=$(VERSION)
 
 .DEFAULT_GOAL := build
-.PHONY: check test test-postgres build build-linux release install-local reload-cp up-local down-local up-full up-full-fast spec-validate gen-hubclient
+.PHONY: check test test-postgres test-postgres-container build build-linux release install-local reload-cp up-local down-local up-full up-full-fast spec-validate gen-hubclient
 
 .PHONY: agent-status agent
 agent-status:
@@ -49,6 +49,9 @@ check: test spec-validate
 test-postgres:
 	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN должен указывать на одноразовую базу данных PostgreSQL' >&2; exit 1)
 	$(GO) test -count=1 -run 'Postgres|PGStore' ./internal/store
+
+test-postgres-container:
+	SDD_TEST_POSTGRES_DSN= SDD_TEST_POSTGRES_CONTAINER=1 $(GO) test -count=1 -run '^TestAuditEventsPostgresMigration00013AndSQLACL$$' ./internal/store
 
 test:
 	$(GO) vet ./...

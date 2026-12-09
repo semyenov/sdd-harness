@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	ovsdk "github.com/volcengine/OpenViking/sdk/go"
@@ -195,24 +197,13 @@ func TestClientPathBusyRetryAndIdempotentRm(t *testing.T) {
 	}
 }
 
-func TestClientCircuitBreakerFastFailAndRecovery(t *testing.T) {
+func TestClientCircuitBreakerFastFail(t *testing.T) {
 	var hits atomic.Int32
-	var healthy atomic.Bool
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		if !healthy.Load() {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"status":"error","error":{"code":"unavailable","message":"down"}}`))
-			return
-		}
-		if r.URL.Path == "/health" {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"status":"ok","healthy":true}`))
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok","result":{"resources":[{"uri":"viking://resources/specs/a/spec.md","score":0.9,"abstract":"L0 summary"}]}}`))
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"status":"error","error":{"code":"unavailable","message":"down"}}`))
 	}))
 	defer srv.Close()
 
@@ -220,7 +211,7 @@ func TestClientCircuitBreakerFastFailAndRecovery(t *testing.T) {
 		BaseURL:          srv.URL,
 		APIKey:           "ov-key",
 		BreakerThreshold: 2,
-		BreakerCooldown:  50 * time.Millisecond,
+		BreakerCooldown:  time.Hour,
 	})
 
 	for i := 0; i < 2; i++ {
@@ -235,17 +226,66 @@ func TestClientCircuitBreakerFastFailAndRecovery(t *testing.T) {
 	if hits.Load() != beforeOpen {
 		t.Fatalf("expected circuit breaker to short-circuit without HTTP call")
 	}
+}
 
-	// После cooldown и восстановления сервиса цепь снова замыкается.
-	time.Sleep(70 * time.Millisecond)
-	healthy.Store(true)
-	res, err := c.Find(context.Background(), "test", 5)
-	if err != nil {
-		t.Fatalf("expected recovery after cooldown, got %v", err)
-	}
-	if len(res) != 1 || res[0].Abstract != "L0 summary" {
-		t.Fatalf("unexpected find result after recovery: %#v", res)
-	}
+type breakerTestTransport func(*http.Request) (*http.Response, error)
+
+func (transport breakerTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return transport(req)
+}
+
+func TestClientCircuitBreakerRecoversAfterCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const cooldown = time.Minute
+		const baseURL = "http://openviking.test"
+		c := NewClientWithConfig(ClientConfig{BaseURL: baseURL, BreakerThreshold: 2, BreakerCooldown: cooldown})
+		hits := 0
+		healthy := false
+		transport := breakerTestTransport(func(req *http.Request) (*http.Response, error) {
+			hits++
+			status := http.StatusServiceUnavailable
+			body := `{"status":"error","error":{"code":"unavailable","message":"down"}}`
+			if healthy {
+				if hits == 3 {
+					if _, allowed := c.breaker.allow(); allowed {
+						t.Error("breaker allowed a second probe while the first was pending")
+					}
+				}
+				status = http.StatusOK
+				body = `{"status":"ok","result":{"resources":[{"uri":"viking://resources/specs/a/spec.md","score":0.9,"abstract":"L0 summary"}]}}`
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		})
+		sdk, err := ovsdk.NewClient(ovsdk.Config{
+			BaseURL:    baseURL,
+			HTTPClient: &http.Client{Transport: transport},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.sdk = sdk
+
+		for i := 0; i < 2; i++ {
+			if _, err := c.Find(t.Context(), "test", 5); !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("call %d before cooldown: want ErrUnavailable, got %v", i+1, err)
+			}
+		}
+		time.Sleep(cooldown - time.Nanosecond)
+		if _, err := c.Find(t.Context(), "test", 5); !errors.Is(err, ErrUnavailable) || hits != 2 {
+			t.Fatalf("call before cooldown ended: hits=%d err=%v", hits, err)
+		}
+		time.Sleep(2 * time.Nanosecond)
+		healthy = true
+		for i := 0; i < 2; i++ {
+			res, err := c.Find(t.Context(), "test", 5)
+			if err != nil || len(res) != 1 || res[0].Abstract != "L0 summary" {
+				t.Fatalf("call %d after cooldown: result=%+v err=%v", i+1, res, err)
+			}
+		}
+		if hits != 4 {
+			t.Fatalf("expected one HTTP call per attempt outside the open state, got %d", hits)
+		}
+	})
 }
 
 func TestClientURIValidationRequestIDAndTieredAPIs(t *testing.T) {

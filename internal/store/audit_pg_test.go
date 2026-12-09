@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"testing"
@@ -10,17 +9,36 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 func TestAuditEventsPostgresMigration00013AndSQLACL(t *testing.T) {
+	ctx := t.Context()
 	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("SDD_TEST_POSTGRES_DSN not set")
+		if os.Getenv("SDD_TEST_POSTGRES_CONTAINER") != "1" {
+			t.Skip("set SDD_TEST_POSTGRES_DSN or run make test-postgres-container")
+		}
+		container, err := postgres.Run(ctx, "postgres:17", postgres.BasicWaitStrategies())
+		if container != nil {
+			t.Cleanup(func() {
+				if err := testcontainers.TerminateContainer(container); err != nil {
+					t.Errorf("terminate PostgreSQL test container: %v", err)
+				}
+			})
+		}
+		if err != nil {
+			t.Fatalf("start PostgreSQL test container: %v", err)
+		}
+		dsn, err = container.ConnectionString(ctx, "sslmode=disable")
+		if err != nil {
+			t.Fatal("could not resolve PostgreSQL test container connection string")
+		}
 	}
-	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
+		t.Fatal("could not initialize PostgreSQL test pool from the connection string")
 	}
 	defer pool.Close()
 

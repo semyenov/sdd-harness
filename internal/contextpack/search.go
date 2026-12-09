@@ -81,22 +81,18 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 	)
 
 	if mode == "hybrid" || mode == "fts" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			ftsHits, ftsErr = repo.SearchMaterials(ctx, store.SearchQuery{
 				Query:      query,
 				Zone:       opts.Zone,
 				SourceKind: opts.SourceKind,
 				Limit:      limit * 2,
 			})
-		}()
+		})
 	}
 	if (mode == "hybrid" || mode == "semantic") && ov != nil {
 		if scoped, ok := ov.(openviking.ScopedSearcher); ok {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 				defer cancel()
 				var targets []string
@@ -111,18 +107,16 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 					semHits = hits
 					semUsed = true
 				}
-			}()
+			})
 		} else if searcher, ok := ov.(openviking.Searcher); ok {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 				defer cancel()
 				if hits, err := searcher.Find(semCtx, query, limit*2); err == nil {
 					semHits = hits
 					semUsed = true
 				}
-			}()
+			})
 		}
 	}
 	wg.Wait()

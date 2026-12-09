@@ -319,22 +319,18 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			semHits []openviking.SemanticHit
 			semOK   bool
 		)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if hits, err := repo.SearchMaterials(ctx, store.SearchQuery{
 				Query: query,
 				Limit: limit * 2,
 			}); err == nil {
 				ftsHits = hits
 			}
-		}()
+		})
 
 		if ov != nil {
 			if scoped, ok := ov.(openviking.ScopedSearcher); ok {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 					defer cancel()
 					hits, err := scoped.FindScoped(semCtx, query, openviking.FindOptions{
@@ -346,11 +342,9 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 						semHits = hits
 						semOK = true
 					}
-				}()
+				})
 			} else if searcher, ok := ov.(openviking.Searcher); ok {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 					defer cancel()
 					hits, err := searcher.Find(semCtx, query, limit*2)
@@ -358,7 +352,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 						semHits = hits
 						semOK = true
 					}
-				}()
+				})
 			}
 		}
 		wg.Wait()
