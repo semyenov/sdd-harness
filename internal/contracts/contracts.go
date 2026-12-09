@@ -182,6 +182,7 @@ const (
 	EventTaskCreated              EventKind = "task.created"
 	EventTaskUpdated              EventKind = "task.updated"
 	EventTaskPinsUpdated          EventKind = "task.pins_updated"
+	EventActionPageCreated        EventKind = "action_page.created"
 	EventActionPageResponded      EventKind = "action_page.responded"
 	EventActionPageClosed         EventKind = "action_page.closed"
 	EventWorkflowDecisionRecorded EventKind = "workflow.decision_recorded"

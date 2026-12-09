@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -32,6 +33,11 @@ func NewDesktopNotifier() *DesktopNotifier {
 		sendFn:  sendNativeOSNotification,
 		seen:    make(map[string]time.Time),
 	}
+}
+
+// DesktopNotifyEnabledFromEnv возвращает true, если системные уведомления включены в текущем окружении.
+func DesktopNotifyEnabledFromEnv() bool {
+	return desktopNotifyEnabledFromEnv()
 }
 
 func desktopNotifyEnabledFromEnv() bool {
@@ -100,10 +106,46 @@ func sanitizeNotifyText(s string, maxLen int) string {
 		b.WriteRune(r)
 	}
 	clean := strings.Join(strings.Fields(b.String()), " ")
-	if maxLen > 0 && len(clean) > maxLen {
-		clean = clean[:maxLen]
+	if maxLen > 0 {
+		runes := []rune(clean)
+		if len(runes) > maxLen {
+			clean = string(runes[:maxLen])
+		}
 	}
 	return clean
+}
+
+var (
+	nativeNotifySender func(ctx context.Context, title, subtitle, body string) error
+	notifyLookPath     = exec.LookPath
+	notifyGOOS         = func() string { return runtime.GOOS }
+)
+
+// SendTestNotification отправляет тестовое системное уведомление через нативный механизм ОС
+// без shell-интерполяции. Возвращает ошибку, если ОС не поддерживается или утилита не найдена.
+func SendTestNotification(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	title := "SDD Harness -- тестовое уведомление"
+	subtitle := "Системные уведомления работают"
+	body := "Проверка доставки уведомлений ctx notify test"
+	if nativeNotifySender != nil {
+		return nativeNotifySender(ctx, title, subtitle, body)
+	}
+	switch goos := notifyGOOS(); goos {
+	case "darwin":
+		if _, err := notifyLookPath("osascript"); err != nil {
+			return fmt.Errorf("утилита osascript не найдена в PATH: %w", err)
+		}
+	case "linux":
+		if _, err := notifyLookPath("notify-send"); err != nil {
+			return fmt.Errorf("утилита notify-send не найдена в PATH: %w", err)
+		}
+	default:
+		return fmt.Errorf("системные уведомления не поддерживаются на ОС %q (поддерживаются darwin и linux)", goos)
+	}
+	return sendNativeOSNotification(ctx, title, subtitle, body)
 }
 
 func sendNativeOSNotification(ctx context.Context, title, subtitle, body string) error {
