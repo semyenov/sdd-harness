@@ -2,7 +2,6 @@ package views
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/web"
 )
@@ -17,10 +16,10 @@ templ BaseLayout(cfg LayoutConfig) {
 			@templ.Raw(themeBootScriptHTML)
 			<link rel="stylesheet" href={ cfg.Assets.StylesPath }/>
 		</head>
-		<body>
+		<body class="bg-bg text-text min-h-screen">
 			if cfg.Shell != nil {
 				@TopNav(cfg.ActiveNav, *cfg.Shell)
-				<main class="tg-shell" { mainStreamAttrs(*cfg.Shell, cfg.DisableHistory)... }>
+				<main class="tg-shell min-h-screen" { mainStreamAttrs(*cfg.Shell, cfg.DisableHistory)... }>
 					{ children... }
 				</main>
 				@UIFooter(cfg.Assets)
@@ -31,82 +30,62 @@ templ BaseLayout(cfg LayoutConfig) {
 	</html>
 }
 
-templ TopNav(active string, shell NavShell) {
-	<header class="tg-topbar-wrap">
-		<nav class="tg-topnav" aria-label="Разделы">
-			<div class="tg-topnav-left">
-				<a href="/inbox" class="tg-brand"><span class="tg-brand-mark" aria-hidden="true"></span>CTX</a>
-				<span class="tg-topnav-links" hx-boost="true">
-					<a id="tg-nav-inbox" href="/inbox" { navLinkAttrs(active, "inbox", shell.InboxCount)... }>Входящие</a>
-					<a href="/tasks" { navLinkAttrs(active, "tasks", 0)... }>Задачи</a>
-					<a href="/specs" { navLinkAttrs(active, "specs", 0)... }>Спецификации</a>
-					<a id="tg-nav-agents" href="/agents" { activeClassAttr(active == "agents")... } { countAttr(shell.AgentsCount)... } { agentsStateAttr(shell.AgentsCount, shell.AgentsState)... }>Агенты</a>
-				</span>
-				<button type="button" id="tg-nav-more-btn" class={ moreBtnClass(active) } popovertarget="tg-more-popover" aria-label="Дополнительные разделы" { countAttr(shell.ProposalsCount)... }>Еще<svg class="tg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6 -6" /></svg></button>
-				<div id="tg-more-popover" popover class="tg-popover tg-nav-more-menu" hx-boost="true">
-					<a id="tg-nav-proposals" href="/proposals" { navLinkAttrs(active, "proposals", shell.ProposalsCount)... }>Предложения</a>
-					<a href="/architecture" { navLinkAttrs(active, "architecture", 0)... }>Архитектура</a>
-					<a href="/events" { navLinkAttrs(active, "events", 0)... }>События</a>
-					<a href="/team" { navLinkAttrs(active, "team", 0)... }>Команда</a>
-				</div>
-			</div>
-			<div class="tg-topnav-right">
-				<button type="button" class="tg-nav-action tg-cmdk-trigger" data-open-cmdk aria-label="Быстрый переход"><svg class="tg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg><span class="tg-cmdk-label">Переход</span><span class="tg-kbd">Ctrl+K</span></button>
-				<button type="button" class="tg-nav-action tg-prefs-btn" popovertarget="tg-prefs-popover" aria-label={ "Меню темы и профиля: " + actorDisplayLabel(shell.ActorName) } title={ actorDisplayLabel(shell.ActorName) }><span class="tg-prefs-label">{ actorDisplayLabel(shell.ActorName) }</span></button>
-			</div>
-		</nav>
-		<div id="tg-htmx-bar" class="tg-htmx-bar" role="progressbar" aria-hidden="true"></div>
-	</header>
-	<div id="tg-prefs-popover" popover class="tg-popover">
-		if strings.TrimSpace(shell.ActorID) != "" {
-			<div class="tg-popover-user"><strong>{ actorDisplayLabel(shell.ActorName) }</strong><code>{ strings.TrimSpace(shell.ActorID) }</code></div>
-		}
-		<div class="tg-popover-label">Тема оформления</div>
-		<div class="tg-theme-group" role="group" aria-label="Выбор темы">
-			<button type="button" class="tg-theme-btn" data-set-theme="system" aria-pressed="true">Авто</button>
-			<button type="button" class="tg-theme-btn" data-set-theme="light" aria-pressed="false">Светлая</button>
-			<button type="button" class="tg-theme-btn" data-set-theme="dark" aria-pressed="false">Темная</button>
-		</div>
-		<div class="tg-popover-hint"><span>Клавиши навигации</span><span><span class="tg-kbd">j</span> <span class="tg-kbd">k</span> <span class="tg-kbd">/</span> <span class="tg-kbd">?</span></span></div>
-		if strings.TrimSpace(shell.CSRFToken) != "" {
-			<div class="tg-popover-actions"><button type="button" class="tg-btn secondary tg-popover-logout" data-logout data-csrf-token={ strings.TrimSpace(shell.CSRFToken) }>Выйти</button></div>
-		}
-	</div>
-}
-
 templ UIFooter(assets AssetPaths) {
-	<dialog id="tg-cmdk" class="tg-cmdk" aria-label="Быстрый переход">
-		<div class="tg-cmdk-head">
-			<input id="tg-cmdk-input" class="tg-cmdk-input" type="search" maxlength="120" placeholder="Поиск задач, страниц, спецификаций, команд..." autocomplete="off"/>
-			<span class="tg-kbd">Esc</span>
+	<dialog id="tg-cmdk" class="tg-cmdk p-0 w-[min(640px,calc(100vw-24px))] mx-auto mt-[12vh] rounded-xl border border-border bg-card text-text shadow-2xl overflow-hidden" aria-label="Быстрый переход">
+		<div class="flex items-center gap-2.5 px-4 py-3 border-b border-border">
+			@IconSearch("w-4 h-4 text-muted shrink-0")
+			<input id="tg-cmdk-input" class="w-full bg-transparent border-0 outline-none text-[14.5px] text-text-strong placeholder:text-muted" type="search" maxlength="120" placeholder="Поиск задач, страниц, спецификаций, команд..." autocomplete="off"/>
+			<span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface border border-border text-muted shrink-0">Esc</span>
 		</div>
-		<ul id="tg-cmdk-list" class="tg-cmdk-list"></ul>
-		<div class="tg-cmdk-foot">
-			<span><span class="tg-kbd">↑</span>/<span class="tg-kbd">↓</span> выбор</span>
-			<span><span class="tg-kbd">Enter</span> открыть</span>
-			<span><span class="tg-kbd">Esc</span> закрыть</span>
-			<span><span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">a</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы</span>
+		<ul id="tg-cmdk-list" class="list-none m-0 p-2 max-h-[55vh] overflow-y-auto space-y-0.5"></ul>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 border-t border-border bg-surface/60 text-[11.5px] text-muted">
+			<span><kbd class="font-mono px-1 rounded bg-card border border-border">↑</kbd>/<kbd class="font-mono px-1 rounded bg-card border border-border">↓</kbd> выбор</span>
+			<span><kbd class="font-mono px-1 rounded bg-card border border-border">Enter</kbd> открыть</span>
+			<span><kbd class="font-mono px-1 rounded bg-card border border-border">Esc</kbd> закрыть</span>
+			<span><kbd class="font-mono px-1 rounded bg-card border border-border">g</kbd> + буква разделы</span>
 		</div>
 	</dialog>
-	<div id="tg-sse-toast" class="tg-sse-toast" role="status" aria-live="polite">
-		<span class="tg-dot tg-dot-accent tg-dot-pulse" aria-hidden="true"></span>
-		<span id="tg-sse-text">Появились новые обновления</span>
-		<a id="tg-sse-open" class="tg-btn tg-btn-sm tg-sse-open" href="/inbox">Открыть</a>
-		<button id="tg-sse-reload" type="button" class="tg-btn secondary tg-btn-sm">Обновить</button>
-		<button id="tg-sse-dismiss" type="button" class="tg-btn secondary tg-btn-xs" aria-label="Скрыть">x</button>
+	<div id="tg-sse-toast" class="tg-sse-toast fixed bottom-4 right-4 z-50 hidden items-center gap-2.5 px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-lg text-[13px]" role="status" aria-live="polite">
+		@StatusDot("accent", true)
+		<span id="tg-sse-text" class="text-text-strong font-medium">Появились новые обновления</span>
+		<a id="tg-sse-open" class="px-2.5 py-1 rounded-md bg-accent text-accent-text text-[12px] font-medium no-underline" href="/inbox">Открыть</a>
+		<button id="tg-sse-reload" type="button" class="px-2.5 py-1 rounded-md border border-border bg-surface text-text text-[12px] cursor-pointer">Обновить</button>
+		<button id="tg-sse-dismiss" type="button" class="px-1.5 py-0.5 rounded text-muted hover:text-text-strong cursor-pointer" aria-label="Скрыть">✕</button>
 	</div>
 	<script src={ assets.HTMXPath }></script>
+	if assets.IdiomorphPath != "" {
+		<script src={ assets.IdiomorphPath }></script>
+	}
 	@templ.Raw(htmxConfigScript)
-	<script src={ assets.UIEnhancePath }></script>
+	if assets.SvgPanZoomPath != "" {
+		<script defer src={ assets.SvgPanZoomPath }></script>
+	}
+	<script defer src={ assets.UIEnhancePath }></script>
+	if assets.AlpinePath != "" {
+		<script defer src={ assets.AlpinePath }></script>
+	}
+}
+
+func tocIndentClass(level int) string {
+	switch {
+	case level <= 1:
+		return "pl-0"
+	case level == 2:
+		return "pl-3"
+	case level == 3:
+		return "pl-6"
+	default:
+		return "pl-9"
+	}
 }
 
 templ TOCMobile(items []web.TOCHeading) {
 	if len(items) > 0 {
-		<details class="tg-toc-mobile">
-			<summary class="tg-toc-mobile-summary">Оглавление ({ strconv.Itoa(len(items)) })</summary>
-			<ul class="tg-toc-mobile-list">
+		<details class="lg:hidden mb-4 rounded-lg border border-border bg-card">
+			<summary class="cursor-pointer px-3.5 py-2 text-[13px] font-semibold text-text-strong select-none">Оглавление ({ strconv.Itoa(len(items)) })</summary>
+			<ul class="list-none m-0 px-3 pb-3 pt-2 border-t border-border space-y-1 text-[12.5px]">
 				for _, it := range items {
-					<li class={ "tg-toc-l" + strconv.Itoa(it.Level) }><a href={ templ.URL("#" + it.ID) }>{ it.Text }</a></li>
+					<li class={ tocIndentClass(it.Level) }><a href={ templ.URL("#" + it.ID) } class="block py-0.5 text-muted hover:text-text-strong no-underline">{ it.Text }</a></li>
 				}
 			</ul>
 		</details>
@@ -115,11 +94,11 @@ templ TOCMobile(items []web.TOCHeading) {
 
 templ TOCDesktop(items []web.TOCHeading) {
 	if len(items) > 0 {
-		<nav class="tg-aside-card tg-toc-desktop" aria-label="Оглавление">
-			<h2 class="tg-aside-title">Оглавление</h2>
-			<ul class="tg-toc">
+		<nav class="hidden lg:block rounded-lg border border-border bg-card p-3.5" aria-label="Оглавление">
+			<h2 class="text-[11.5px] font-semibold uppercase tracking-wider text-muted mb-2.5">Оглавление</h2>
+			<ul class="list-none m-0 p-0 space-y-1 text-[12.5px]">
 				for _, it := range items {
-					<li class={ "tg-toc-l" + strconv.Itoa(it.Level) }><a href={ templ.URL("#" + it.ID) }>{ it.Text }</a></li>
+					<li class={ tocIndentClass(it.Level) }><a href={ templ.URL("#" + it.ID) } class="block py-0.5 text-muted hover:text-text-strong no-underline truncate">{ it.Text }</a></li>
 				}
 			</ul>
 		</nav>

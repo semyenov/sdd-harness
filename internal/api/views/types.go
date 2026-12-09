@@ -19,7 +19,7 @@ const (
     const errBox = document.getElementById("login-error");
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      errBox.classList.add("tg-hidden");
+      errBox.classList.add("hidden");
       btn.disabled = true;
       try {
         const res = await fetch("/api/v1/auth/session", {
@@ -34,7 +34,7 @@ const (
         window.location.reload();
       } catch (e) {
         errBox.textContent = e instanceof Error ? e.message : "Ошибка входа.";
-        errBox.classList.remove("tg-hidden");
+        errBox.classList.remove("hidden");
         btn.disabled = false;
       }
     });
@@ -43,9 +43,12 @@ const (
 
 // AssetPaths holds versioned static asset paths served by internal/web.AssetRegistry.
 type AssetPaths struct {
-	StylesPath    string
-	HTMXPath      string
-	UIEnhancePath string
+	StylesPath     string
+	HTMXPath       string
+	IdiomorphPath  string
+	SvgPanZoomPath string
+	AlpinePath     string
+	UIEnhancePath  string
 }
 
 // NavShell carries authenticated navigation bar state and SSE stream metadata.
@@ -57,8 +60,12 @@ type NavShell struct {
 	ProposalsCount int
 	AgentsCount    int
 	AgentsState    string
-	StreamEpoch    string
-	StreamCursor   int64
+	StreamEpoch        string
+	StreamCursor       int64
+	BreadcrumbTitle    string
+	BreadcrumbSubtitle string
+	BreadcrumbStatus   string
+	BreadcrumbTone     string
 }
 
 // LayoutConfig configures BaseLayout for authenticated or unauthenticated pages.

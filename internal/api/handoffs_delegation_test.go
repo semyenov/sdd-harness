@@ -363,7 +363,7 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 		t.Fatalf("GET /p/%s missing versioned stylesheet link (code=%d)", dResp.ActionPageID, code)
 	}
 	cssCode, _, cssBody := doHTML(http.MethodGet, uiAssets.styles.path, "", nil)
-	if cssCode != http.StatusOK || !strings.Contains(cssBody, "grid-template-columns: minmax(0, 1fr);") || !strings.Contains(cssBody, "overflow-x: hidden;") {
-		t.Fatalf("GET %s missing sidebar overflow CSS fix (code=%d)", uiAssets.styles.path, cssCode)
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, ".tg-shell") || !strings.Contains(cssBody, ".tg-sidebar") {
+		t.Fatalf("GET %s missing sidebar/shell CSS (code=%d)", uiAssets.styles.path, cssCode)
 	}
 }

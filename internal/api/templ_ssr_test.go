@@ -28,21 +28,17 @@ func TestTemplSSR_TopNavParityAndXSS(t *testing.T) {
 		AgentsState:    "waiting",
 	})
 	for _, want := range []string{
-		`<header class="tg-topbar-wrap">`,
-		`<nav class="tg-topnav" aria-label="Разделы">`,
-		`></span>CTX</a>`,
-		`<span class="tg-topnav-links" hx-boost="true">`,
+		`class="tg-sidebar `,
+		`aria-label="Навигация"`,
+		`aria-label="Разделы" hx-boost="true"`,
+		`<span>CTX</span>`,
 		`id="tg-nav-inbox"`,
 		`data-count="3"`,
 		`id="tg-nav-agents"`,
 		`data-count="4"`,
 		`data-agents-state="waiting"`,
-		`id="tg-nav-more-btn"`,
-		`class="tg-nav-more-btn active"`,
-		`popovertarget="tg-more-popover"`,
+		`id="tg-nav-proposals"`,
 		`data-count="2"`,
-		`id="tg-more-popover"`,
-		`id="tg-prefs-popover"`,
 		`data-logout`,
 		`data-csrf-token="csrf-tok-123"`,
 		`id="tg-htmx-bar"`,
@@ -73,15 +69,15 @@ func TestTemplSSR_TopNavParityAndXSS(t *testing.T) {
 func TestTemplSSR_UIFooterParity(t *testing.T) {
 	html := hubUIFooterHTML()
 	for _, want := range []string{
-		`<dialog id="tg-cmdk" class="tg-cmdk" aria-label="Быстрый переход">`,
+		`<dialog id="tg-cmdk" class="tg-cmdk `,
+		`aria-label="Быстрый переход"`,
 		`id="tg-cmdk-input"`,
 		`id="tg-cmdk-list"`,
-		`<span class="tg-kbd">g</span>`,
-		`<span class="tg-kbd">a</span>`,
+		`>g</kbd>`,
 		`id="tg-sse-toast"`,
 		`<script src="` + uiAssets.htmx.path + `"></script>`,
 		`htmx.config.allowEval=false;htmx.config.selfRequestsOnly=true;htmx.config.includeIndicatorStyles=false;`,
-		`<script src="` + uiAssets.uiEnhance.path + `"></script>`,
+		`<script defer src="` + uiAssets.uiEnhance.path + `"></script>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("UIFooter missing %q:\n%s", want, html)
@@ -108,20 +104,21 @@ func TestTemplSSR_TOCMobileAndDesktop(t *testing.T) {
 	desk := renderTOCDesktopHTML(items)
 
 	for _, want := range []string{
-		`<details class="tg-toc-mobile">`,
+		`<details class="lg:hidden `,
 		`Оглавление (2)`,
-		`<li class="tg-toc-l2"><a href="#overview">Overview</a></li>`,
-		`<li class="tg-toc-l3">`,
+		`href="#overview"`,
+		`Overview</a></li>`,
 	} {
 		if !strings.Contains(mob, want) {
 			t.Fatalf("TOCMobile missing %q:\n%s", want, mob)
 		}
 	}
 	for _, want := range []string{
-		`<nav class="tg-aside-card tg-toc-desktop" aria-label="Оглавление">`,
-		`<h2 class="tg-aside-title">Оглавление</h2>`,
-		`<li class="tg-toc-l2"><a href="#overview">Overview</a></li>`,
-		`<li class="tg-toc-l3">`,
+		`<nav class="hidden lg:block `,
+		`aria-label="Оглавление"`,
+		`>Оглавление</h2>`,
+		`href="#overview"`,
+		`Overview</a></li>`,
 	} {
 		if !strings.Contains(desk, want) {
 			t.Fatalf("TOCDesktop missing %q:\n%s", want, desk)
@@ -149,7 +146,7 @@ func TestTemplSSR_BaseLayoutAndLoginIsolation(t *testing.T) {
 		`sdd_theme`,
 		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 		`id="login-form"`,
-		`<label class="tg-field-label" for="token-input">`,
+		`<label class="block text-[12px] font-semibold text-text-strong mb-1.5" for="token-input">`,
 		`ctx setup`,
 	} {
 		if !strings.Contains(loginHTML, want) {
@@ -260,7 +257,7 @@ func TestTemplSSR_AgentsPageHTTPAndParity(t *testing.T) {
 		`hx-select-oob="#agents-filter-tabs"`,
 		`id="agents-list-wrap"`,
 		`feat/templ-pilot`,
-		`<progress class="tg-agent-progress-bar" value="3" max="6"`,
+		`3/6`,
 		`Конфликт файлов:`,
 		`action="/leases/release"`,
 		`<input type="hidden" name="return_to" value="/agents?filter=waiting">`,

@@ -347,9 +347,9 @@ func TestAgentsPageStaleHeartbeatExcludedFromWorking(t *testing.T) {
 		t.Fatalf("GET /agents status=%d", code)
 	}
 	for _, want := range []string{
-		`Все <span class="tg-tab-count">2</span>`,
-		`В работе <span class="tg-tab-count">1</span>`,
-		`Без связи <span class="tg-tab-count">1</span>`,
+		`Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">2</span>`,
+		`В работе <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">1</span>`,
+		`Без связи <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">1</span>`,
 		`Связь не подтверждена`,
 		`feat/fresh-working`,
 		`feat/stale-working`,

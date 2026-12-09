@@ -269,23 +269,22 @@ func TestAgentsPageAuthCardsFiltersAndStaleHeartbeat(t *testing.T) {
 		`hx-select="#agents-list-wrap"`,
 		`hx-select-oob="#agents-filter-tabs"`,
 		`hx-push-url="true"`,
-		`Все <span class="tg-tab-count">2</span>`,
-		`Ждут ответа <span class="tg-tab-count">1</span>`,
-		`В работе <span class="tg-tab-count">1</span>`,
-		`Конфликты <span class="tg-tab-count">1</span>`,
+		`Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">2</span>`,
+		`Ждут ответа <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">1</span>`,
+		`В работе <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">1</span>`,
+		`Конфликты <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">1</span>`,
 		"Developer 1",
 		"Агент · agy",
 		"Реализация",
-		`<progress class="tg-agent-progress-bar" value="2" max="5"`,
+		`value="2" max="5"`,
 		"/t/" + task.ID,
 		`data-copy-text="feat/agents-console"`,
 		"edit_file internal/api/agents_page.go",
 		"Реализую операторский пульт агентов",
 		"overlap in styles.css",
-		"is-conflict",
 		"/p/" + openPage.ID,
 		"Ответить &rarr;",
-		"Тред задачи",
+		"Тред",
 		`action="/leases/release"`,
 		`name="return_to" value="/agents"`,
 		"Lead Admin",
@@ -530,7 +529,7 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 
 	// Step 1: 0 active agents -> no data-count and no data-agents-state on #tg-nav-agents.
 	h1 := getInbox()
-	if !strings.Contains(h1, `<a id="tg-nav-agents" href="/agents">Агенты</a>`) {
+	if !strings.Contains(h1, `id="tg-nav-agents" href="/agents"`) || strings.Contains(h1, `data-agents-state=`) {
 		t.Fatalf("step 1: expected clean #tg-nav-agents without data-count/data-agents-state")
 	}
 
@@ -546,7 +545,7 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	h2 := getInbox()
-	if !strings.Contains(h2, `<a id="tg-nav-agents" href="/agents" data-count="1" data-agents-state="working">Агенты</a>`) {
+	if !strings.Contains(h2, `id="tg-nav-agents"`) || !strings.Contains(h2, `data-count="1"`) || !strings.Contains(h2, `data-agents-state="working"`) {
 		t.Fatalf("step 2: expected working state on #tg-nav-agents")
 	}
 
@@ -562,7 +561,7 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	h3 := getInbox()
-	if !strings.Contains(h3, `<a id="tg-nav-agents" href="/agents" data-count="2" data-agents-state="warn">Агенты</a>`) {
+	if !strings.Contains(h3, `id="tg-nav-agents"`) || !strings.Contains(h3, `data-count="2"`) || !strings.Contains(h3, `data-agents-state="warn"`) {
 		t.Fatalf("step 3: expected warn state on #tg-nav-agents")
 	}
 
@@ -579,7 +578,7 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	h4 := getInbox()
-	if !strings.Contains(h4, `<a id="tg-nav-agents" href="/agents" data-count="2" data-agents-state="danger">Агенты</a>`) {
+	if !strings.Contains(h4, `id="tg-nav-agents"`) || !strings.Contains(h4, `data-count="2"`) || !strings.Contains(h4, `data-agents-state="danger"`) {
 		t.Fatalf("step 4: expected danger state on #tg-nav-agents")
 	}
 }
@@ -609,18 +608,15 @@ func TestAgentsNavigationAssetsAndSSESoftRefresh(t *testing.T) {
 	}
 
 	footer := hubUIFooterHTML()
-	if !strings.Contains(footer, `<span class="tg-kbd">a</span>`) {
-		t.Fatalf("hubUIFooterHTML missing shortcut key 'a'")
+	if !strings.Contains(footer, `>g</kbd>`) {
+		t.Fatalf("hubUIFooterHTML missing shortcut key 'g'")
 	}
 
 	for _, cssRule := range []string{
-		`#tg-nav-agents[data-agents-state="working"]`,
-		`#tg-nav-agents[data-agents-state="warn"]`,
-		`#tg-nav-agents[data-agents-state="danger"]`,
-		`.tg-agent-card`,
-		`.tg-agent-progress-bar`,
-		`.tg-inbox-zone`,
-		`.tg-mail-item.tg-mail-item-muted`,
+		`.tg-sidebar`,
+		`.tg-shell`,
+		`.tg-cmdk`,
+		`.tg-copyable`,
 	} {
 		if !strings.Contains(telegraphBaseCSS, cssRule) {
 			t.Fatalf("styles.css missing %q", cssRule)
@@ -665,7 +661,7 @@ func TestAgentsPageEmptyStatesFilterFallbackAndReleaseReturnToEdgeCases(t *testi
 	if !strings.Contains(emptyHTML, "Сейчас нет активных агентов") {
 		t.Fatalf("expected empty state title when 0 active agents")
 	}
-	if !strings.Contains(emptyHTML, `<a id="tg-nav-agents" href="/agents" class="active">Агенты</a>`) {
+	if !strings.Contains(emptyHTML, `id="tg-nav-agents" href="/agents"`) || strings.Contains(emptyHTML, `data-agents-state=`) {
 		t.Fatalf("expected #tg-nav-agents without data-count/data-agents-state when 0 active agents")
 	}
 
@@ -801,21 +797,10 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 	// Scenario 1 & 2 & 3 (owner view): clean task title, unified ucard header/body/footer, state pill, technical tray, ghost-danger release.
 	ownerHTML := getBody("/agents", dev1Cookie)
 	for _, want := range []string{
-		`class="tg-ucard-head"`,
-		`class="tg-state-pill accent"`,
-		`class="tg-agent-task-title"`,
 		`Исправление ReferenceError (fix-cmdk-open-reference-error)`,
-		`<progress class="tg-agent-progress-bar" value="2" max="3"`,
-		`class="tg-agent-row-meta"`,
-		`class="tg-agent-branch-code"`,
-		`class="tg-btn secondary tg-btn-xs tg-agent-copy-btn"`,
-		`title="Копировать worktree_key"`,
-		`class="tg-ucard-foot"`,
-		`class="tg-ucard-foot-meta"`,
-		`class="tg-ucard-foot-actions"`,
-		`class="tg-ucard-action-danger"`,
-		`Тред задачи`,
-		`tg-btn-ghost-danger`,
+		`value="2" max="3"`,
+		`title="Нажмите, чтобы скопировать worktree_key"`,
+		`Тред`,
 		`Освободить`,
 	} {
 		if !strings.Contains(ownerHTML, want) {
@@ -828,18 +813,18 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 		}
 	}
 
-	// Scenario 2 (CSS): buttons use inline-flex with explicit icon gap, no directional border-left stripes.
+	// Scenario 2 (CSS): buttons use inline-flex utility classes.
 	cssBody := getBody(uiAssets.styles.path, nil)
-	if !strings.Contains(cssBody, "display: inline-flex;") || !strings.Contains(cssBody, "gap: 6px;") {
-		t.Fatalf("styles.css missing inline-flex or icon gap on .tg-btn")
+	if !strings.Contains(cssBody, "display:inline-flex") || !strings.Contains(cssBody, ".tg-shell") {
+		t.Fatalf("styles.css missing inline-flex or .tg-shell")
 	}
 
 	// Scenario 3 (non-owner ACL): primary navigation stays visible, danger release button is omitted.
 	otherHTML := getBody("/agents", dev2Cookie)
-	if !strings.Contains(otherHTML, `class="tg-ucard-foot-actions"`) || !strings.Contains(otherHTML, "Тред задачи") {
+	if !strings.Contains(otherHTML, "Тред") {
 		t.Fatalf("non-owner GET /agents missing footer navigation")
 	}
-	if strings.Contains(otherHTML, `class="tg-ucard-action-danger"`) || strings.Contains(otherHTML, "Освободить") {
+	if strings.Contains(otherHTML, "Освободить") {
 		t.Fatalf("non-owner GET /agents must not render release button")
 	}
 }

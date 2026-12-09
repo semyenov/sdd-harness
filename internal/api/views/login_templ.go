@@ -38,7 +38,23 @@ func LoginPage(assets AssetPaths) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<main class=\"tg-login-shell\"><div class=\"tg-login-card\"><div class=\"tg-kicker\"><span class=\"tg-brand-mark\" aria-hidden=\"true\"></span> <span>CTX</span></div><h1 class=\"tg-title tg-login-title\">Вход в CTX</h1><p class=\"tg-subtitle tg-login-subtitle\">Введите ваш токен доступа. Сессия сохранится безопасно в cookies.</p><form id=\"login-form\"><label class=\"tg-field-label\" for=\"token-input\">Токен доступа</label> <input id=\"token-input\" class=\"tg-input\" type=\"password\" autocomplete=\"off\" placeholder=\"Токен доступа\" required> <button id=\"login-btn\" class=\"tg-btn tg-btn-block\" type=\"submit\">Войти</button></form><p class=\"tg-muted-meta tg-mt-10\">Токен можно получить через <code>ctx setup</code> или у администратора команды.</p><p id=\"login-error\" class=\"tg-banner error tg-hidden\" role=\"alert\"></p></div></main>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<main class=\"min-h-screen flex items-center justify-center p-4 bg-bg relative overflow-hidden\"><div class=\"pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--accent-soft)_0%,transparent_55%)] opacity-60\" aria-hidden=\"true\"></div><div class=\"relative w-full max-w-[400px] rounded-2xl border border-border bg-card p-7 shadow-lg\"><div class=\"flex items-center gap-2.5 mb-6\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = BrandMark("w-8 h-8 rounded-xl", "w-4 h-4").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div><div class=\"text-[15px] font-bold tracking-tight text-text-strong leading-none\">CTX</div><div class=\"text-[11px] text-muted mt-0.5\">Spec-Driven Control Plane</div></div></div><h1 class=\"text-[22px] font-bold tracking-[-0.02em] text-text-strong m-0\">Вход в рабочее пространство</h1><p class=\"text-[13px] text-muted mt-1.5 mb-6 leading-relaxed\">Введите персональный токен доступа. Сессия сохраняется в защищённых httpOnly cookies.</p><form id=\"login-form\" class=\"space-y-4\"><div><label class=\"block text-[12px] font-semibold text-text-strong mb-1.5\" for=\"token-input\">Токен доступа</label><div class=\"relative\"><span class=\"pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted\" aria-hidden=\"true\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = IconKey("w-4 h-4").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</span> <input id=\"token-input\" class=\"w-full pl-9 pr-3 py-2.5 rounded-lg border border-border bg-bg text-text-strong text-[13.5px] font-mono placeholder:font-sans placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-all\" type=\"password\" autocomplete=\"off\" placeholder=\"Вставьте токен доступа\" required></div></div><button id=\"login-btn\" class=\"w-full py-2.5 px-4 rounded-lg bg-accent hover:bg-accent-hover text-accent-text font-semibold text-[13.5px] transition-all cursor-pointer\" type=\"submit\">Войти</button></form><p id=\"login-error\" class=\"mt-4 p-3 rounded-lg border border-danger-border bg-danger-bg text-danger text-[12.5px] hidden\" role=\"alert\"></p><div class=\"mt-6 pt-5 border-t border-border/70\"><div class=\"text-[11.5px] text-muted mb-2\">Нет токена? Получите его через CLI или у администратора:</div><div class=\"flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface/80 border border-border text-[12px] font-mono text-text-strong\"><span class=\"select-all\">ctx setup</span> <span class=\"text-[11px] font-sans text-muted\">CLI</span></div></div></div></main>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

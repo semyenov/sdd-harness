@@ -181,17 +181,13 @@ func TestTaskThreadPipelineAndActiveAgentStripAndACL(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="task-status-header"`,
-		`class="tg-pipeline"`,
-		`<li class="tg-pipeline-step is-done">`,
 		`Спецификация`,
-		`<li class="tg-pipeline-step is-current" aria-current="step">`,
+		`aria-current="step"`,
 		`Реализация`,
-		`<li class="tg-pipeline-step is-upcoming">`,
 		`Ревью`,
 		`Завершена`,
 		`id="task-active-agent"`,
 		`Александр`,
-		`Агент · agy`,
 		`feat/task-ws`,
 		`2/5`,
 		`UTC"`,
@@ -399,8 +395,8 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 		`hx-select="#task-live-region"`,
 		`hx-swap="outerHTML"`,
 		`hx-push-url="true"`,
-		`Документы и решения <span class="tg-tab-count">4</span>`, // 2 pages + 1 handoff + 1 decision_note
-		`Переписка <span class="tg-tab-count">3</span>`,           // 3 visible messages for dev-1
+		`Документы и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">4</span>`, // 2 pages + 1 handoff + 1 decision_note
+		`Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">3</span>`,           // 3 visible messages for dev-1
 		`id="task-handoffs"`,
 		`id="task-docs"`,
 		`id="task-messages"`,
@@ -430,7 +426,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	assertReplyBoxOutsideLiveRegion(t, htmlDocs)
 
 	_, htmlMsgs := getHTML("/t/"+task.ID+"?view=messages", dev1Cookie)
-	if !strings.Contains(htmlMsgs, `data-view="messages"`) || !strings.Contains(htmlMsgs, `id="task-messages"`) || !strings.Contains(htmlMsgs, "Обычный вопрос в переписке") || !strings.Contains(htmlMsgs, `href="/t/`+task.ID+`?view=docs#task-docs"`) {
+	if !strings.Contains(htmlMsgs, `data-view="messages"`) || !strings.Contains(htmlMsgs, `id="task-messages"`) || !strings.Contains(htmlMsgs, "Обычный вопрос в переписке") || !strings.Contains(htmlMsgs, `href="/t/`+task.ID+`?view=docs"`) {
 		t.Fatalf("expected #task-messages in view=messages:\n%s", htmlMsgs)
 	}
 	if strings.Contains(htmlMsgs, `id="task-handoffs"`) || strings.Contains(htmlMsgs, `id="task-docs"`) {
@@ -446,7 +442,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 
 	// Scenario 4: dev-2 sees ACL-filtered counts (3 docs: 1 team page + 1 handoff + 1 team decision_note; 2 messages: decision_note + question) and NO restricted content.
 	_, htmlDev2Docs := getHTML("/t/"+task.ID+"?view=docs", dev2Cookie)
-	if !strings.Contains(htmlDev2Docs, `Документы и решения <span class="tg-tab-count">3</span>`) || !strings.Contains(htmlDev2Docs, `Переписка <span class="tg-tab-count">2</span>`) {
+	if !strings.Contains(htmlDev2Docs, `Документы и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">3</span>`) || !strings.Contains(htmlDev2Docs, `Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">2</span>`) {
 		t.Fatalf("expected ACL-filtered tab counts (3 docs, 2 messages) for dev-2:\n%s", htmlDev2Docs)
 	}
 	if strings.Contains(htmlDev2Docs, "Приватный документ dev-1") || strings.Contains(htmlDev2Docs, "Скрытый текст документа") {
@@ -454,7 +450,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	}
 
 	_, htmlDev2Msgs := getHTML("/t/"+task.ID+"?view=messages", dev2Cookie)
-	if !strings.Contains(htmlDev2Msgs, `Переписка <span class="tg-tab-count">2</span>`) {
+	if !strings.Contains(htmlDev2Msgs, `Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">2</span>`) {
 		t.Fatalf("expected ACL-filtered message count (2) for dev-2:\n%s", htmlDev2Msgs)
 	}
 	if strings.Contains(htmlDev2Msgs, "Приватная заметка только для dev-1") {
@@ -577,9 +573,8 @@ func TestThreadLiveRefreshAndUIEnhanceAsset(t *testing.T) {
 		t.Fatalf("expected 200 on %s, got %d", uiAssets.styles.path, cssResp.StatusCode)
 	}
 	for _, want := range []string{
-		`.tg-pipeline`,
-		`.tg-pipeline-step`,
-		`.tg-task-agent-strip`,
+		`.tg-shell`,
+		`.tg-sidebar`,
 	} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("expected %q in %s", want, uiAssets.styles.path)

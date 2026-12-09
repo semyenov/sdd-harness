@@ -42,15 +42,15 @@ func TestRebrandCTXOnSSRPages(t *testing.T) {
 		auth     bool
 		mustHave []string
 	}{
-		{name: "login_unauth_inbox", path: "/inbox", auth: false, mustHave: []string{"Вход — CTX", "Вход в CTX"}},
-		{name: "inbox", path: "/inbox", auth: true, mustHave: []string{"Входящие — CTX", "></span>CTX</a>"}},
-		{name: "tasks", path: "/tasks", auth: true, mustHave: []string{"Задачи — CTX", "></span>CTX</a>"}},
-		{name: "specs", path: "/specs", auth: true, mustHave: []string{"Спецификации — CTX", "></span>CTX</a>"}},
-		{name: "proposals", path: "/proposals", auth: true, mustHave: []string{"Предложения — CTX", "></span>CTX</a>"}},
-		{name: "agents", path: "/agents", auth: true, mustHave: []string{"Агенты — CTX", "></span>CTX</a>"}},
-		{name: "architecture", path: "/architecture", auth: true, mustHave: []string{"Архитектура — CTX", "></span>CTX</a>"}},
-		{name: "events", path: "/events", auth: true, mustHave: []string{"События — CTX", "></span>CTX</a>"}},
-		{name: "team", path: "/team", auth: true, mustHave: []string{"Команда — CTX", "CTX Hub", "></span>CTX</a>"}},
+		{name: "login_unauth_inbox", path: "/inbox", auth: false, mustHave: []string{"Вход — CTX", "Вход в рабочее пространство"}},
+		{name: "inbox", path: "/inbox", auth: true, mustHave: []string{"Входящие — CTX", "<span>CTX</span>"}},
+		{name: "tasks", path: "/tasks", auth: true, mustHave: []string{"Задачи — CTX", "<span>CTX</span>"}},
+		{name: "specs", path: "/specs", auth: true, mustHave: []string{"Спецификации — CTX", "<span>CTX</span>"}},
+		{name: "proposals", path: "/proposals", auth: true, mustHave: []string{"Предложения — CTX", "<span>CTX</span>"}},
+		{name: "agents", path: "/agents", auth: true, mustHave: []string{"Агенты — CTX", "<span>CTX</span>"}},
+		{name: "architecture", path: "/architecture", auth: true, mustHave: []string{"Архитектура — CTX", "<span>CTX</span>"}},
+		{name: "events", path: "/events", auth: true, mustHave: []string{"События — CTX", "<span>CTX</span>"}},
+		{name: "team", path: "/team", auth: true, mustHave: []string{"Команда — CTX", "CTX Hub", "<span>CTX</span>"}},
 	}
 
 	for _, tc := range pages {

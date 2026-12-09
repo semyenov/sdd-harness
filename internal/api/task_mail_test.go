@@ -258,7 +258,7 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	}
 	inboxHTML, _ := io.ReadAll(respInbox.Body)
 	respInbox.Body.Close()
-	for _, want := range []string{"/p/" + createdPage.Page.ID, "/r/" + task.ID, "R3/v1", "уже есть " + v2ID, "Ограниченный доступ"} {
+	for _, want := range []string{"/p/" + createdPage.Page.ID, "/r/" + task.ID, v2ID, "Ограниченный доступ"} {
 		if !strings.Contains(string(inboxHTML), want) {
 			t.Fatalf("expected %q in /inbox HTML:\n%s", want, string(inboxHTML))
 		}
@@ -275,7 +275,7 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	if strings.Contains(string(threadHTML), "<script>alert(1)</script>") {
 		t.Fatalf("raw <script> tag was not escaped in /t/{task_id}")
 	}
-	if !strings.Contains(string(threadHTML), "Обсуждалось на v1, уже есть "+v2ID) {
+	if !strings.Contains(string(threadHTML), "Устарело: "+v2ID) {
 		t.Fatalf("expected stale version badge in /t/{task_id} HTML:\n%s", string(threadHTML))
 	}
 
@@ -799,7 +799,7 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 	}
 	threadBody, _ := io.ReadAll(respThread.Body)
 	respThread.Body.Close()
-	if respThread.StatusCode != http.StatusOK || !strings.Contains(string(threadBody), "depth-1") || !strings.Contains(string(threadBody), "Отвечаю из браузера!") {
+	if respThread.StatusCode != http.StatusOK || !strings.Contains(string(threadBody), "pl-10") || !strings.Contains(string(threadBody), "Отвечаю из браузера!") {
 		t.Fatalf("expected depth-1 reply in /t/{task_id}, status=%d body=%s", respThread.StatusCode, string(threadBody))
 	}
 

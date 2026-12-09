@@ -346,7 +346,6 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("GET /p/P1 CSP=%q want %q", hdrP1.Get("Content-Security-Policy"), actionPageCSP)
 	}
 	for _, want := range []string{
-		`class="tg-action-dock"`,
 		`data-action-dock`,
 		`data-dock-ann-count`,
 		`href="#decision-section"`,
@@ -377,7 +376,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 			t.Fatalf("GET %s headers invalid: cache=%q csp=%q", rPath, hdrR.Get("Cache-Control"), hdrR.Get("Content-Security-Policy"))
 		}
 		for _, want := range []string{
-			`class="tg-action-dock"`,
+			`data-action-dock`,
 			`data-action-dock`,
 			`data-dock-ann-count`,
 			`href="#sign-section"`,
@@ -544,7 +543,6 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("GET /p/pTabs status=%d", codeTabs)
 	}
 	for _, want := range []string{
-		`class="tg-doc-tabs"`,
 		`data-doc-tabs`,
 		`data-doc-tab="doc-sec-1">Proposal</button>`,
 		`data-doc-tab="doc-sec-2">Design</button>`,
@@ -584,8 +582,8 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	if strings.Contains(htmlSingle, `class="tg-doc-tabs"`) || strings.Contains(htmlSingle, `data-doc-tabs`) {
 		t.Fatalf("single-document page must not render .tg-doc-tabs")
 	}
-	if !strings.Contains(htmlSingle, `class="tg-body"`) || !strings.Contains(htmlSingle, `class="tg-action-dock"`) {
-		t.Fatalf("single-document page missing .tg-body or .tg-action-dock")
+	if !strings.Contains(htmlSingle, `class="tg-body`) || !strings.Contains(htmlSingle, `data-action-dock`) {
+		t.Fatalf("single-document page missing .tg-body or data-action-dock")
 	}
 
 	// Edge cases from Pass 1 review:
@@ -656,9 +654,9 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("non-admin dev-2 must not receive unsignable pending review in decision queue: %+v", qNonAdmin)
 	}
 
-	// (d) Assets contain .tg-dock-ann-pill[hidden], decodeURIComponent, hashchange, and .tg-cmdk-item anchor handling.
-	if !strings.Contains(telegraphBaseCSS, ".tg-dock-ann-pill[hidden]") {
-		t.Fatalf("styles.css missing .tg-dock-ann-pill[hidden] rule")
+	// (d) Assets contain .tg-shell, decodeURIComponent, hashchange, and .tg-cmdk-item anchor handling.
+	if !strings.Contains(telegraphBaseCSS, ".tg-shell") {
+		t.Fatalf("styles.css missing .tg-shell rule")
 	}
 	for _, wantJS := range []string{"decodeURIComponent", "hashchange", `.tg-cmdk-item[href^="#"]`} {
 		if !strings.Contains(uiEnhanceJS, wantJS) {

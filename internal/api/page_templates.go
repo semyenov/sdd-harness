@@ -76,8 +76,12 @@ type navShellView struct {
 	ProposalsCount int
 	AgentsCount    int
 	AgentsState    string
-	StreamEpoch    string
-	StreamCursor   int64
+	StreamEpoch        string
+	StreamCursor       int64
+	BreadcrumbTitle    string
+	BreadcrumbSubtitle string
+	BreadcrumbStatus   string
+	BreadcrumbTone     string
 }
 
 type navShellOpts struct {
@@ -157,8 +161,12 @@ func toViewNavShell(shell navShellView) views.NavShell {
 		ProposalsCount: shell.ProposalsCount,
 		AgentsCount:    shell.AgentsCount,
 		AgentsState:    shell.AgentsState,
-		StreamEpoch:    shell.StreamEpoch,
-		StreamCursor:   shell.StreamCursor,
+		StreamEpoch:        shell.StreamEpoch,
+		StreamCursor:       shell.StreamCursor,
+		BreadcrumbTitle:    shell.BreadcrumbTitle,
+		BreadcrumbSubtitle: shell.BreadcrumbSubtitle,
+		BreadcrumbStatus:   shell.BreadcrumbStatus,
+		BreadcrumbTone:     shell.BreadcrumbTone,
 	}
 }
 

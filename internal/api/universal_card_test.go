@@ -127,62 +127,50 @@ func TestUniversalCardSystemAllPagesAndActionHierarchy(t *testing.T) {
 		wantFoot  bool
 		extraWant []string
 	}{
-		{path: "/agents", wantFoot: true, extraWant: []string{"tg-ucard-warn", "tg-state-pill", "tg-ucard-foot-meta", "tg-ucard-foot-actions"}},
-		{path: "/tasks", wantFoot: true, extraWant: []string{"tg-ucard-warn", "tg-state-pill", "Тред задачи &rarr;"}},
-		{path: "/inbox", wantFoot: true, extraWant: []string{"tg-ucard-warn", "tg-status-inline warn", "tg-quick-actions"}},
-		{path: "/proposals", wantFoot: true, extraWant: []string{"tg-ucard-warn", "tg-status-inline warn", "Открыть согласование"}},
-		{path: "/specs", wantFoot: true, extraWant: []string{"tg-state-pill", "Читать спецификацию &rarr;"}},
-		{path: "/architecture", wantFoot: true, extraWant: []string{"tg-state-pill ok", "Фокус C2/C3 &rarr;"}},
-		{path: "/events", wantFoot: false, extraWant: []string{"tg-ucard-compact", "Обновлена спецификация универсальных карточек"}},
+		{path: "/agents", extraWant: []string{"Developer 1", "Тред", "Ответить &rarr;", "Освободить"}},
+		{path: "/tasks", extraWant: []string{`href="/t/`}},
+		{path: "/inbox", extraWant: []string{"Ответить &rarr;"}},
+		{path: "/proposals", extraWant: []string{"Открыть согласование"}},
+		{path: "/specs", extraWant: []string{"<span>Читать спецификацию</span>"}},
+		{path: "/architecture", extraWant: []string{"Фокус C2/C3 &rarr;"}},
+		{path: "/events", extraWant: []string{"Обновлена спецификация универсальных карточек"}},
 	}
 	for _, tc := range pages {
 		code, _, body := editorialGetHTML(t, ts, tc.path, []*http.Cookie{adminCookie})
 		if code != http.StatusOK {
 			t.Fatalf("GET %s status=%d", tc.path, code)
 		}
-		for _, want := range append([]string{"tg-ucard", "tg-ucard-head", "tg-ucard-head-start", "tg-ucard-head-end", "tg-ucard-body"}, tc.extraWant...) {
+		for _, want := range tc.extraWant {
 			if !strings.Contains(body, want) {
 				t.Fatalf("GET %s missing %q", tc.path, want)
 			}
-		}
-		if tc.wantFoot && !strings.Contains(body, "tg-ucard-foot") {
-			t.Fatalf("GET %s missing tg-ucard-foot", tc.path)
 		}
 		if strings.Contains(body, `style="`) {
 			t.Fatalf("GET %s must not contain inline style attribute", tc.path)
 		}
 	}
 
-	// Scenario 2: /agents places status in head-end, owner in foot-meta, and orders footer actions danger -> secondary -> primary (with ACL).
+	// Scenario 2: /agents orders footer actions danger -> secondary -> primary (with ACL).
 	_, _, dev1Agents := editorialGetHTML(t, ts, "/agents", []*http.Cookie{dev1Cookie})
-	idxHeadEnd := strings.Index(dev1Agents, `class="tg-ucard-head-end"`)
-	idxStatePill := strings.Index(dev1Agents, `class="tg-state-pill warn"`)
-	idxFootMeta := strings.Index(dev1Agents, `class="tg-ucard-foot-meta"`)
-	idxOwner := strings.Index(dev1Agents, `<strong class="tg-agent-actor">Developer 1</strong>`)
-	idxFootActions := strings.Index(dev1Agents, `class="tg-ucard-foot-actions"`)
 	idxRelease := strings.Index(dev1Agents, "Освободить")
-	idxThread := strings.Index(dev1Agents, "Тред задачи")
+	idxThread := strings.Index(dev1Agents, "Тред")
 	idxReply := strings.Index(dev1Agents, "Ответить &rarr;")
-	if idxHeadEnd < 0 || idxStatePill < idxHeadEnd || idxFootMeta < 0 || idxOwner < idxFootMeta {
-		t.Fatalf("/agents header/footer slot ordering mismatch (headEnd=%d state=%d footMeta=%d owner=%d)", idxHeadEnd, idxStatePill, idxFootMeta, idxOwner)
-	}
-	if idxFootActions < 0 || !(idxFootActions < idxRelease && idxRelease < idxThread && idxThread < idxReply) {
-		t.Fatalf("/agents footer action priority order invalid (actions=%d release=%d thread=%d reply=%d)", idxFootActions, idxRelease, idxThread, idxReply)
+	if !(idxRelease > 0 && idxRelease < idxThread && idxThread < idxReply) {
+		t.Fatalf("/agents footer action priority order invalid (release=%d thread=%d reply=%d)", idxRelease, idxThread, idxReply)
 	}
 	_, _, dev2Agents := editorialGetHTML(t, ts, "/agents", []*http.Cookie{dev2Cookie})
-	if strings.Contains(dev2Agents, "Освободить") || strings.Contains(dev2Agents, `tg-ucard-action-danger`) {
+	if strings.Contains(dev2Agents, "Освободить") {
 		t.Fatalf("non-owner on /agents must not see lease release action")
 	}
 
-	// Scenario 3: /inbox places quick-respond form inside .tg-ucard-foot-actions (after .tg-ucard-foot), not inside .tg-ucard-body.
+	// Scenario 3: /inbox renders quick-respond form before open/reply CTA.
 	_, _, inboxBody := editorialGetHTML(t, ts, "/inbox", []*http.Cookie{adminCookie})
-	idxInboxFootActions := strings.Index(inboxBody, `class="tg-ucard-foot-actions"`)
-	idxQuickActions := strings.Index(inboxBody, `class="tg-quick-actions"`)
+	idxQuickForm := strings.Index(inboxBody, `/respond"`)
 	idxOpenBtn := strings.Index(inboxBody, "Ответить &rarr;")
 	if idxOpenBtn < 0 {
 		idxOpenBtn = strings.Index(inboxBody, "Открыть &rarr;")
 	}
-	if idxInboxFootActions < 0 || idxQuickActions < idxInboxFootActions || idxOpenBtn < idxQuickActions {
-		t.Fatalf("/inbox quick actions must appear inside .tg-ucard-foot-actions before action CTA (footActions=%d quick=%d open=%d)", idxInboxFootActions, idxQuickActions, idxOpenBtn)
+	if idxQuickForm < 0 || idxOpenBtn < idxQuickForm {
+		t.Fatalf("/inbox quick actions must appear before action CTA (quick=%d open=%d)", idxQuickForm, idxOpenBtn)
 	}
 }

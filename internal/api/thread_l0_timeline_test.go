@@ -68,10 +68,7 @@ func TestThreadCompactL0TimelineAndCollapseDuplicates(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /t/%s status=%d", task.ID, code)
 	}
-	if !strings.Contains(html, `class="tg-msg tg-msg-l0 depth-0"`) {
-		t.Fatalf("expected compact L0 row class tg-msg-l0 in /t/%s", task.ID)
-	}
-	if !strings.Contains(html, `<span class="tg-pill tg-msg-l0-repeat">&times;3</span>`) {
+	if !strings.Contains(html, `&times;3`) {
 		t.Fatalf("expected collapsed repeat badge &times;3 in /t/%s", task.ID)
 	}
 	if got := strings.Count(html, "Переход worktree feat/demo в фазу review (spec=demo)."); got != 1 {

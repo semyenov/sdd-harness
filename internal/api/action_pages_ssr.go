@@ -278,6 +278,31 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		}
 	}
 
+	switch {
+	case view.TaskLabel != "":
+		view.Shell.BreadcrumbTitle = view.TaskLabel
+	case page.Kind == store.ActionPageKindSpecApprove && strings.TrimSpace(page.TargetID) != "":
+		view.Shell.BreadcrumbTitle = strings.TrimSpace(page.TargetID)
+	default:
+		view.Shell.BreadcrumbTitle = shortSHA(page.ID)
+	}
+	view.Shell.BreadcrumbSubtitle = page.Title
+	switch page.Status {
+	case store.ActionPageStatusAnswered:
+		view.Shell.BreadcrumbStatus = "Ответ записан"
+		view.Shell.BreadcrumbTone = "ok"
+	case store.ActionPageStatusClosed:
+		view.Shell.BreadcrumbStatus = "Закрыт"
+		view.Shell.BreadcrumbTone = ""
+	default:
+		view.Shell.BreadcrumbStatus = "Ожидает решения"
+		if gateLevel == store.GateLevelL3 {
+			view.Shell.BreadcrumbTone = "danger"
+		} else {
+			view.Shell.BreadcrumbTone = "warn"
+		}
+	}
+
 	renderView := actionPageRenderView{
 		actionPageView: view,
 	}

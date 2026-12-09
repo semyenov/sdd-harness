@@ -10,88 +10,94 @@
 <body>
   {{topNavShell "events" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
-    <header class="tg-page-head">
-      <div class="tg-kicker">
-        <span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Аудит и поток</span>
-      </div>
-      <h1 class="tg-title">Лента событий</h1>
-      <p class="tg-subtitle">Журнал событий в реальном времени с учетом прав доступа.</p>
+    <header class="sr-only">
+      <h1>Лента событий</h1>
+      <p>Журнал событий в реальном времени с учетом прав доступа.</p>
     </header>
 
     <div id="events-region">
-      <div class="tg-filters-stack">
-        <div class="tg-toolbar">
-          <nav id="events-tabs" class="tg-tabs" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
-            <a class="tg-tab {{if eq .Category "all"}}active{{end}}" href="{{.AllURL}}">Все</a>
-            <a class="tg-tab {{if eq .Category "mail"}}active{{end}}" href="{{.MailURL}}">Почта и решения</a>
-            <a class="tg-tab {{if eq .Category "tasks"}}active{{end}}" href="{{.TasksURL}}">Задачи</a>
-            <a class="tg-tab {{if eq .Category "specs"}}active{{end}}" href="{{.SpecsURL}}">Спецификации и предложения</a>
-            <a class="tg-tab {{if eq .Category "system"}}active{{end}}" href="{{.SystemURL}}">Система</a>
-          </nav>
+      <div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+        <nav id="events-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Category "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.AllURL}}">Все</a>
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Category "mail"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.MailURL}}">Почта и решения</a>
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Category "tasks"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.TasksURL}}">Задачи</a>
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Category "specs"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.SpecsURL}}">Спецификации и предложения</a>
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Category "system"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.SystemURL}}">Система</a>
+        </nav>
 
-          <form class="tg-search-bar" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
-            {{if ne .Category "all"}}<input type="hidden" name="category" value="{{.Category}}">{{end}}
-            <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
-            <button class="tg-btn secondary tg-btn-search" type="submit">Найти</button>
-            <span id="events-clear-search">{{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
-          </form>
-        </div>
+        <form class="tg-search-bar flex items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
+          {{if ne .Category "all"}}<input type="hidden" name="category" value="{{.Category}}">{{end}}
+          <div class="hidden">
+            <input type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
+            <button type="submit">Найти</button>
+          </div>
+          <span id="events-clear-search">{{if .HasQuery}}<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
+        </form>
       </div>
 
       <div id="events-list-wrap">
-        <div class="tg-events-window">
+        <div class="flex items-center justify-between gap-2 text-[12px] text-muted mb-2.5">
           <span>{{.WindowSummary}}</span>
           {{if .BeforeID}}
-          <a href="{{.LatestURL}}">&larr; К новым событиям</a>
+          <a class="font-medium text-accent hover:text-accent-hover no-underline" href="{{.LatestURL}}">&larr; К новым событиям</a>
           {{end}}
         </div>
 
         {{if not .Items}}
-        <div class="tg-banner neutral">
-          <div><strong>{{.EmptyTitle}}</strong></div>
-          {{if .EmptyBody}}<div class="tg-mt-4">{{.EmptyBody}}</div>{{end}}
+        <div class="rounded-xl border border-dashed border-border-strong bg-card/70 px-6 py-10 text-center flex flex-col items-center justify-center gap-2">
+          <div class="w-10 h-10 rounded-full bg-surface border border-border flex items-center justify-center text-muted mb-1" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg>
+          </div>
+          <h3 class="text-[15px] font-semibold text-text-strong m-0">{{.EmptyTitle}}</h3>
+          {{if .EmptyBody}}<p class="text-[13px] text-muted m-0 max-w-md">{{.EmptyBody}}</p>{{end}}
           {{if or .HasOlder .HasQuery}}
-          <div class="tg-pagination-bar tg-mt-10">
-            {{if .HasOlder}}<a class="tg-btn secondary" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
-            {{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}
+          <div class="flex items-center justify-center gap-2 mt-2">
+            {{if .HasOlder}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
+            {{if .HasQuery}}<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}
           </div>
           {{end}}
         </div>
         {{else}}
-        <ul class="tg-mail-list">
+        <ul class="list-none m-0 p-0 flex flex-col gap-3">
           {{range .Items}}
-          <li class="tg-mail-item tg-compact tg-ucard tg-ucard-compact">
-            <header class="tg-ucard-head">
-              <div class="tg-ucard-head-start">
-                <span class="tg-pill tg-pill-accent">{{.KindLabel}}</span>
+          <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col">
+            <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0 {{if eq .DotClass "tg-dot-ok"}}bg-ok-dot{{else if eq .DotClass "tg-dot-warn"}}bg-warn-dot{{else if eq .DotClass "tg-dot-danger"}}bg-danger{{else if eq .DotClass "tg-dot-muted"}}bg-muted{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border">{{.KindLabel}}</span>
                 <code>{{.Kind}}</code>
-                <span>#{{.Seq}}</span>
-                {{if .SpecID}}<span>spec: <code>{{.SpecID}}</code></span>{{end}}
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+                <span class="font-mono text-[11.5px]">#{{.Seq}}</span>
+                <time data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
+              </div>
+            </div>
+            <div class="px-4 py-3 flex flex-col gap-1.5">
+              {{if .TargetPath}}
+              <a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href="{{.TargetPath}}">{{.Summary}}</a>
+              {{else}}
+              <div class="text-[14.5px] font-semibold text-text-strong">{{.Summary}}</div>
+              {{end}}
+            </div>
+            <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                {{if .SpecID}}<span>spec: <a class="text-link hover:underline font-medium no-underline" href="/s/{{.SpecID}}">{{.SpecID}}</a></span>{{end}}
                 {{if .Revision}}<span>rev {{.Revision}}</span>{{end}}
-                {{if .EntityID}}<code>{{.EntityID}}</code>{{end}}
+                {{if .EntityID}}<button type="button" class="tg-copyable" data-copy-text="{{.EntityID}}" title="Скопировать ID">{{.EntityID}}</button>{{end}}
               </div>
-              <div class="tg-ucard-head-end">
-                <span class="tg-dot {{.DotClass}}" aria-hidden="true"></span>
-                <time class="tg-card-time" data-utc="{{.CreatedAt}}" title="{{.CreatedAt}}">{{.CreatedAt}}</time>
+              {{if .TargetPath}}
+              <div class="shrink-0">
+                <a class="text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.TargetPath}}">{{.TargetLabel}} &rarr;</a>
               </div>
-            </header>
-            <div class="tg-ucard-body">
-              <div class="tg-ucard-title-row">
-                {{if .TargetPath}}
-                <a class="tg-mail-title" href="{{.TargetPath}}">{{.Summary}}</a>
-                <a class="tg-event-target-link" href="{{.TargetPath}}">{{.TargetLabel}} &rarr;</a>
-                {{else}}
-                <div class="tg-mail-title-plain">{{.Summary}}</div>
-                {{end}}
-              </div>
+              {{end}}
             </div>
           </li>
           {{end}}
         </ul>
         {{if or .HasOlder .BeforeID}}
-        <div class="tg-pagination-bar">
-          {{if .BeforeID}}<a class="tg-chip" href="{{.LatestURL}}">&larr; К новым событиям</a>{{end}}
-          {{if .HasOlder}}<a class="tg-btn secondary" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}
+        <div class="flex items-center justify-between gap-2 mt-4">
+          <div>{{if .BeforeID}}<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.LatestURL}}">&larr; К новым событиям</a>{{end}}</div>
+          <div>{{if .HasOlder}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href="{{.OlderURL}}">Ранее &rarr;</a>{{end}}</div>
         </div>
         {{end}}
         {{end}}

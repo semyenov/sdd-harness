@@ -10,80 +10,83 @@
 <body>
   {{topNavShell "specs" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
-    <div class="tg-split" data-spec-layout="true">
-      <article class="tg-main-col">
-        <header class="tg-page-head tg-detail-head tg-spec-head">
-          <div class="tg-kicker">
-            <a href="/specs" class="tg-back-link">&larr; Все спецификации</a>
-            <span class="tg-sep">·</span>
-            <span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}</span>
+    <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full" data-spec-layout="true">
+      <article class="min-w-0">
+        <header class="sr-only">
+          <div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted mb-2">
+            <a href="/specs" class="text-muted hover:text-text-strong no-underline font-medium">&larr; Все спецификации</a>
+            <span class="text-muted/60 select-none">·</span>
+            <span class="inline-flex items-center gap-1.5 text-[12.5px] font-medium {{if eq .Status "approved"}}text-ok-text{{else}}text-warn-text{{end}}">
+              <span class="w-2 h-2 rounded-full shrink-0 {{if eq .Status "approved"}}bg-ok-dot{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>
+              {{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}
+            </span>
           </div>
-          <h1 class="tg-title">{{.Title}}</h1>
+          <h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{{.Title}}</h1>
         </header>
 
         {{tocMobile .TOC}}
 
         {{if or .AbstractL0 .OverviewHTML}}
-        <details class="tg-ann-box tg-mb-14">
-          <summary class="tg-ann-summary">Краткая выжимка</summary>
-          <div class="tg-mt-8">
-            {{if .AbstractL0}}<p class="tg-m-0 tg-mb-8 tg-text-md-muted"><strong>L0:</strong> {{.AbstractL0}}</p>{{end}}
-            {{if .OverviewHTML}}<div class="tg-body tg-text-sm">{{.OverviewHTML}}</div>{{end}}
+        <details class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mb-4">
+          <summary class="cursor-pointer text-[13px] font-medium text-text-strong select-none">Краткая выжимка</summary>
+          <div class="mt-2.5 space-y-2">
+            {{if .AbstractL0}}<p class="m-0 text-[13px] text-muted"><strong class="text-text-strong">L0:</strong> {{.AbstractL0}}</p>{{end}}
+            {{if .OverviewHTML}}<div class="tg-body text-[13px]">{{.OverviewHTML}}</div>{{end}}
           </div>
         </details>
         {{end}}
 
-        <div class="tg-spec-body-wrap">
+        <div>
           {{if .BodyHTML}}
-          <div class="tg-body">{{.BodyHTML}}</div>
+          <div class="tg-body rounded-xl border border-border bg-card p-5 sm:p-6">{{.BodyHTML}}</div>
           {{else}}
-          <div class="tg-banner neutral">Текст спецификации пока пуст.</div>
+          <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Текст спецификации пока пуст.</div>
           {{end}}
           {{if .RelatedDecisions}}
-          <section class="tg-section tg-mt-24">
-            <h2 class="tg-section-title">Связанные решения и источники</h2>
-            <ul class="tg-sources">
+          <section class="mt-6">
+            <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Связанные решения и источники</h2>
+            <ul class="list-none m-0 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
               {{range .RelatedDecisions}}
-              <li class="tg-source">
-                <div>
-                  <strong>{{.Title}}</strong>
-                  {{if .AbstractL0}}<div class="tg-inline-code-meta">{{.AbstractL0}}</div>{{end}}
-                  {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
+              <li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+                <div class="min-w-0 space-y-0.5">
+                  <strong class="text-text-strong">{{.Title}}</strong>
+                  {{if .AbstractL0}}<div class="text-[12.5px] text-muted">{{.AbstractL0}}</div>{{end}}
+                  {{if .VikingURI}}<div class="truncate"><code>{{.VikingURI}}</code></div>{{end}}
                 </div>
-                <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
+                <div class="shrink-0">{{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.ShortSHA}}" title="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>{{end}}</div>
               </li>
               {{end}}
             </ul>
           </section>
           {{end}}
-          <footer class="tg-footer">
+          <footer class="mt-6 pt-4 border-t border-border flex flex-wrap items-center gap-2 text-[12px] text-muted">
             <span>Ревизия {{.Revision}} · {{.UpdatedAt}}</span>
           </footer>
         </div>
       </article>
 
-      <aside class="tg-aside" aria-label="Сведения и оглавление">
-        <section class="tg-aside-card tg-spec-passport">
-          <div class="tg-aside-head">
-            <h2 class="tg-aside-title">Паспорт спецификации</h2>
+      <aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto" aria-label="Сведения и оглавление">
+        <section class="rounded-xl border border-border bg-card p-4">
+          <div class="pb-2.5 mb-3 border-b border-border">
+            <h2 class="text-[13px] font-semibold text-text-strong tracking-tight m-0">Паспорт спецификации</h2>
           </div>
-          <div class="tg-aside-body">
-            <dl class="tg-kv">
-              <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "approved"}}ok{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "approved"}}tg-dot-ok{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}</span></dd></div>
-              <div class="tg-kv-row"><dt>Slug</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Slug}}" title="Нажмите, чтобы скопировать slug">{{.Slug}}</button></dd></div>
-              <div class="tg-kv-row"><dt>Ревизия</dt><dd>rev {{.Revision}}</dd></div>
-              {{if .ApprovedBy}}<div class="tg-kv-row"><dt>Утвердил</dt><dd>{{.ApprovedBy}}</dd></div>{{end}}
-              <div class="tg-kv-row"><dt>Обновлено</dt><dd>{{.UpdatedAt}}</dd></div>
-              {{if .ShortSHA}}<div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>{{end}}
+          <div>
+            <dl class="m-0 space-y-2 text-[12.5px]">
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><span class="inline-flex items-center gap-1.5 font-medium {{if eq .Status "approved"}}text-ok-text{{else}}text-warn-text{{end}}"><span class="w-2 h-2 rounded-full shrink-0 {{if eq .Status "approved"}}bg-ok-dot{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>{{if .StatusLabel}}{{.StatusLabel}}{{else}}{{.Status}}{{end}}</span></dd></div>
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Slug</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.Slug}}" title="Нажмите, чтобы скопировать slug">{{.Slug}}</button></dd></div>
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ревизия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">rev {{.Revision}}</dd></div>
+              {{if .ApprovedBy}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Утвердил</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.ApprovedBy}}</dd></div>{{end}}
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Обновлено</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.UpdatedAt}}</dd></div>
+              {{if .ShortSHA}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">SHA-256</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.CurrentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>{{end}}
             </dl>
-            <div class="tg-aside-actions">
+            <div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
               {{if .CanOpenDecision}}
-              <form method="POST" action="{{.OpenDecisionPath}}" class="tg-m-0">
+              <form method="POST" action="{{.OpenDecisionPath}}" class="m-0">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-                <button class="tg-btn tg-btn-sm tg-btn-full" type="submit">Открыть согласование</button>
+                <button class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-medium text-white cursor-pointer transition-colors w-full" type="submit"><span>Открыть согласование</span><span aria-hidden="true">&rarr;</span></button>
               </form>
               {{end}}
-              <button type="button" class="tg-aside-link" data-copy-url="{{.CanonicalPath}}" title="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+              <button type="button" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors w-full" data-copy-url="{{.CanonicalPath}}" title="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
             </div>
           </div>
         </section>

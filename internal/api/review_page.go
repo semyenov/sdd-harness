@@ -63,8 +63,16 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	if task.TicketKey != "" {
 		title = task.TicketKey + " · " + title
 	}
+	shell := buildNavShellForAuth(req.Context(), deps.Repo, res)
+	shell.BreadcrumbTitle = taskDisplayLabel(task)
+	if shell.BreadcrumbTitle == "" {
+		shell.BreadcrumbTitle = shortSHA(id)
+	}
+	shell.BreadcrumbSubtitle = strings.TrimSpace(task.Title)
+	shell.BreadcrumbStatus = "Согласование"
+	shell.BreadcrumbTone = "warn"
 	view := reviewPageView{
-		Shell:              buildNavShellForAuth(req.Context(), deps.Repo, res),
+		Shell:              shell,
 		TaskID:             id,
 		Snapshot:           snapshot,
 		Title:              title,
@@ -89,6 +97,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 
 	if !reSnapshotSHA256.MatchString(snapshot) {
 		view.ErrorMessage = "Ссылка на решение неполная: ожидается 64-символьный SHA-256 снимка в параметре snapshot."
+		syncReviewBreadcrumb(&view)
 		renderHTML(w, http.StatusBadRequest, func(buf *bytes.Buffer) error {
 			return reviewPageTmpl.Execute(buf, view)
 		})
@@ -128,6 +137,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 					Comment:        a.Comment,
 				})
 			}
+			syncReviewBreadcrumb(&view)
 			renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 				return reviewPageTmpl.Execute(buf, view)
 			})
@@ -154,6 +164,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 				populateSpecDetails(&view, spec, nil)
 				raw, _ := json.MarshalIndent(spec, "", "  ")
 				view.RawSnapshotText = string(raw)
+				syncReviewBreadcrumb(&view)
 				renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 					return reviewPageTmpl.Execute(buf, view)
 				})
@@ -161,6 +172,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 			}
 		}
 		view.ErrorMessage = "Запрос закрыт. Решение для этой ссылки не зарегистрировано."
+		syncReviewBreadcrumb(&view)
 		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 			return reviewPageTmpl.Execute(buf, view)
 		})
@@ -171,6 +183,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	actualSHA := store.HashBytes([]byte(body))
 	if actualSHA != snapshot {
 		view.ErrorMessage = "Версия изменилась. Попросите агента открыть актуальное решение."
+		syncReviewBreadcrumb(&view)
 		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 			return reviewPageTmpl.Execute(buf, view)
 		})
@@ -192,9 +205,24 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		view.ReviewerPublicKey = deps.WorkflowReviewerKeys[wf.Pending.Reviewer]
 	}
 
+	syncReviewBreadcrumb(&view)
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return reviewPageTmpl.Execute(buf, view)
 	})
+}
+
+func syncReviewBreadcrumb(view *reviewPageView) {
+	view.Shell.BreadcrumbStatus = view.StatusBadge
+	switch {
+	case view.ErrorMessage != "":
+		view.Shell.BreadcrumbTone = "danger"
+	case view.ClosedReceipt != "" || view.StatusBadge == "Версия утверждена":
+		view.Shell.BreadcrumbTone = "ok"
+	case view.CanSign || view.ClosedNotice != "":
+		view.Shell.BreadcrumbTone = "warn"
+	default:
+		view.Shell.BreadcrumbTone = "accent"
+	}
 }
 
 func populateReviewPreview(view *reviewPageView, wf store.Workflow) {

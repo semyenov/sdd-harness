@@ -114,7 +114,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"Ответил Тимлид: Принять и слить в main",
 		"Выглядит отлично",
 		"Ожидает ответа",
-		`class="tg-doc-details"`,
+		"<details ",
 		restrictedPage.Title,
 		`name="recipient_actor_id"`,
 		`name="kind"`,
@@ -327,7 +327,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 
 	// 7. На странице /t/{task_id} отображаются русские бейджи (Участник, Агент, Вопрос, Поручение, Ответ), ветка с дочерним ответом и аудит без сырого текста.
 	_, htmlAfter := getHTML("/t/"+task.ID, adminCookie)
-	for _, want := range []string{"Тимлид", "Участник", "Агент", "Вопрос", "Поручение", "Ответ", "уточни детали релиза", "Обычная тихая заметка", "Дополнительное уточнение к решению по чекпоинту", "depth-1"} {
+	for _, want := range []string{"Тимлид", "Участник", "Агент", "Вопрос", "Поручение", "Ответ", "уточни детали релиза", "Обычная тихая заметка", "Дополнительное уточнение к решению по чекпоинту", "pl-10"} {
 		if !strings.Contains(htmlAfter, want) {
 			t.Fatalf("expected localized %q in /t/{task_id} after posting:\n%s", want, htmlAfter)
 		}

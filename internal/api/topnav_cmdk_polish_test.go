@@ -16,11 +16,11 @@ func TestTopNavAndCmdkPolish(t *testing.T) {
 	}
 	css := string(cssRaw)
 	for _, want := range []string{
-		".tg-topnav .tg-brand::after",
-		".tg-nav-more-btn,\n.tg-prefs-btn",
-		"background: var(--accent-soft);",
-		"flex-shrink: 0;",
-		"text-overflow: ellipsis;",
+		".tg-sidebar",
+		".tg-cmdk",
+		".tg-cmdk-item",
+		"--accent",
+		"text-overflow:ellipsis",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("styles.css missing expected TopNav/Cmd+K polish rule %q", want)

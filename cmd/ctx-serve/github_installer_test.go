@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -26,11 +27,12 @@ func TestGitHubInstaller_InstallShAndFailClosedChecksum(t *testing.T) {
 	sum := sha256.Sum256(payload)
 	validChecksum := hex.EncodeToString(sum[:])
 
-	checksumBody := fmt.Sprintf("%s  %s\n", validChecksum, assetName)
+	var checksumBody atomic.Value
+	checksumBody.Store(fmt.Sprintf("%s  %s\n", validChecksum, assetName))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/checksums.txt":
-			_, _ = w.Write([]byte(checksumBody))
+			_, _ = w.Write([]byte(checksumBody.Load().(string)))
 		case "/" + assetName:
 			_, _ = w.Write(payload)
 		default:
@@ -60,7 +62,7 @@ func TestGitHubInstaller_InstallShAndFailClosedChecksum(t *testing.T) {
 	}
 
 	// 2. Mismatched SHA-256 -> fail-closed exit != 0 and binary NOT installed.
-	checksumBody = fmt.Sprintf("%s  %s\n", strings.Repeat("0", 64), assetName)
+	checksumBody.Store(fmt.Sprintf("%s  %s\n", strings.Repeat("0", 64), assetName))
 	badDir := t.TempDir()
 	badCmd := exec.Command("sh", scriptPath)
 	badCmd.Env = append(os.Environ(),

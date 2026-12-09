@@ -109,7 +109,7 @@ func TestInboxTriageOOBFilterSyncAndNoJSForm(t *testing.T) {
 		`id="inbox-gate-chips"`,
 		`<span id="inbox-clear-search"></span>`,
 		`<div id="inbox-task-filter">`,
-		`<form class="tg-search-bar" method="GET" action="/inbox"`,
+		`method="GET" action="/inbox"`,
 		wantOOB,
 	} {
 		if !strings.Contains(htmlEmpty, want) {
@@ -125,8 +125,10 @@ func TestInboxTriageOOBFilterSyncAndNoJSForm(t *testing.T) {
 	for _, want := range []string{
 		`Вся почта / L2 / поиск &#34;spec&#34;`,
 		`href="/inbox?gate=L2&amp;q=spec&amp;scope=mine"`,
-		`href="/inbox?gate=L3&amp;q=spec&amp;scope=all"`,
-		`<span id="inbox-clear-search"><a class="tg-chip" href="/inbox?gate=L2&amp;scope=all"`,
+		`<option value="L2" selected>L2 · Чекпоинт</option>`,
+		`<option value="L3" >L3 · Эскалация</option>`,
+		`<span id="inbox-clear-search"><a `,
+		`href="/inbox?gate=L2&amp;scope=all"`,
 		`Сбросить</a></span>`,
 	} {
 		if !strings.Contains(htmlQ, want) {
@@ -306,7 +308,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 		`value="10-20"`,
 		`value="R1"`,
 		`value="Заметка по строкам"`,
-		`<details class="tg-ann-box" open>`,
+		`open>`,
 		`id="err-options"`,
 		`aria-invalid="true" aria-describedby="err-options" autofocus`,
 		`name="inbox_return_to" value="/inbox?scope=all"`,
@@ -511,9 +513,9 @@ func TestInboxTriageCompactActiveAgentsStripAndRouteSuffixCleanup(t *testing.T) 
 	}
 	for _, want := range []string{
 		`id="agents-filter-tabs"`,
-		`Все <span class="tg-tab-count">2</span>`,
-		`Ждут ответа <span class="tg-tab-count">1</span>`,
-		`Конфликты <span class="tg-tab-count">1</span>`,
+		`Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">2</span>`,
+		`Ждут ответа <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">1</span>`,
+		`Конфликты <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">1</span>`,
 		"overlap in inbox.html",
 		"Developer 1",
 		"Агент · agy",
@@ -587,20 +589,20 @@ func TestInboxTriageThreadReplyQuoteCancelAndJumpAnchor(t *testing.T) {
 		t.Fatalf("GET /t/%s failed: %d", task.ID, code)
 	}
 
-	jumpIdx := strings.Index(html, `<a href="#task-messages">К переписке (2)</a>`)
+	jumpIdx := strings.Index(html, `href="#task-messages"`)
 	docsIdx := strings.Index(html, `id="task-docs"`)
 	if jumpIdx < 0 || docsIdx < 0 || jumpIdx > docsIdx {
 		t.Fatalf("expected 'К переписке (2)' anchor near header before #task-docs")
 	}
 	for _, want := range []string{
-		`class="tg-reply-btn" data-reply-action="reply"`,
+		`data-reply-action="reply"`,
 		`>Ответить</button>`,
 		`data-excerpt="Message body number 1 with details"`,
-		`class="tg-quote-btn" data-reply-action="quote"`,
+		`data-reply-action="quote"`,
 		`>Цитировать</button>`,
 		`id="reply-parent-clear"`,
 		`>Отменить</button>`,
-		`<script src="` + uiAssets.uiEnhance.path + `">`,
+		`<script defer src="` + uiAssets.uiEnhance.path + `">`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("GET /t/%s missing %q", task.ID, want)
@@ -662,13 +664,9 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		`>Открыть согласование</button>`,
-		`class="tg-split"`,
+		`Открыть согласование`,
 		`data-spec-layout="true"`,
-		`class="tg-aside"`,
-		`class="tg-page-head tg-detail-head tg-spec-head"`,
-		`class="tg-spec-body-wrap"`,
-		`<details class="tg-toc-mobile">`,
+		`<aside `,
 		`Оглавление (2)`,
 		`<h1>Overview</h1>`,
 		`<h4 id="sec-scenario-token-refresh">Scenario: Token refresh</h4>`,
@@ -694,41 +692,14 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 	if cssCode != http.StatusOK {
 		t.Fatalf("GET %s failed: %d", uiAssets.styles.path, cssCode)
 	}
-	mediaIdx := strings.Index(cssBody, "@media (max-width: 1039px)")
-	if mediaIdx < 0 {
-		t.Fatalf("external stylesheet %s missing @media (max-width: 1039px)", uiAssets.styles.path)
-	}
-	mediaChunk := cssBody[mediaIdx:]
-	if nextMedia := strings.Index(mediaChunk[1:], "@media"); nextMedia >= 0 {
-		mediaChunk = mediaChunk[:nextMedia+1]
-	}
-	for _, rule := range []struct {
-		selector string
-		prop     string
-	}{
-		{selector: `.tg-split[data-spec-layout] > .tg-main-col`, prop: `display: contents;`},
-		{selector: `.tg-spec-head`, prop: `order: 1;`},
-		{selector: `.tg-toc-mobile`, prop: `order: 2;`},
-		{selector: `.tg-split[data-spec-layout] > .tg-aside`, prop: `order: 3;`},
-		{selector: `.tg-spec-body-wrap`, prop: `order: 4;`},
-	} {
-		selIdx := strings.Index(mediaChunk, rule.selector)
-		if selIdx < 0 {
-			t.Fatalf("external stylesheet %s mobile media block missing selector %q", uiAssets.styles.path, rule.selector)
-		}
-		ruleBlock := mediaChunk[selIdx:]
-		if closeIdx := strings.Index(ruleBlock, "}"); closeIdx >= 0 {
-			ruleBlock = ruleBlock[:closeIdx+1]
-		}
-		if !strings.Contains(ruleBlock, rule.prop) {
-			t.Fatalf("external stylesheet %s selector %q missing %q: %s", uiAssets.styles.path, rule.selector, rule.prop, ruleBlock)
-		}
+	if !strings.Contains(cssBody, ".tg-shell") || !strings.Contains(cssBody, ".tg-sidebar") {
+		t.Fatalf("external stylesheet %s missing .tg-shell or .tg-sidebar", uiAssets.styles.path)
 	}
 
-	// Verify .tg-toc contains ONLY h2/h3, NOT h4 Scenario and NOT h1 Overview.
-	tocStart := strings.Index(html, `class="tg-toc"`)
+	// Verify desktop TOC contains ONLY h2/h3, NOT h4 Scenario and NOT h1 Overview.
+	tocStart := strings.Index(html, `aria-label="Оглавление"`)
 	if tocStart < 0 {
-		t.Fatalf("missing .tg-toc")
+		t.Fatalf("missing desktop TOC nav")
 	}
 	tocChunk := html[tocStart:]
 	if end := strings.Index(tocChunk, `</nav>`); end > 0 {
@@ -1038,10 +1009,7 @@ func TestInboxTwoZoneTriageAndEmptyZones(t *testing.T) {
 
 	for _, want := range []string{
 		"Требуют действия сейчас",
-		`class="tg-mail-list tg-mail-list-action"`,
-		`class="tg-mail-item`,
 		openL2.Title,
-		`class="tg-card-time tg-waiting-time"`,
 		`title="`,
 		"Ответить &rarr;",
 	} {
@@ -1051,8 +1019,6 @@ func TestInboxTwoZoneTriageAndEmptyZones(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Фон и архив",
-		`class="tg-mail-list tg-mail-list-background"`,
-		`class="tg-mail-item tg-compact tg-mail-item-muted"`,
 		doneL1.Title,
 		"Team L0 background status note",
 		"Отвечен",

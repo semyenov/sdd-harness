@@ -298,13 +298,13 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 	})
 	_, _, _ = repo.UpsertSpec(ctx, "same-h1", "Capability: action-pages", matSame.ID, matSame.BlobSHA256)
 	htmlSame := getHTML("/s/same-h1")
-	bodyStart := strings.Index(htmlSame, `<div class="tg-spec-body-wrap">`)
+	bodyStart := strings.Index(htmlSame, `<div class="tg-body rounded-xl`)
 	if bodyStart < 0 {
-		t.Fatalf("expected .tg-spec-body-wrap in /s/same-h1:\n%s", htmlSame)
+		t.Fatalf("expected .tg-body rounded-xl in /s/same-h1:\n%s", htmlSame)
 	}
 	bodySection := htmlSame[bodyStart:]
-	if footerIdx := strings.Index(bodySection, `<footer class="tg-footer">`); footerIdx >= 0 {
-		bodySection = bodySection[:footerIdx]
+	if endIdx := strings.Index(bodySection, `</div>`); endIdx >= 0 {
+		bodySection = bodySection[:endIdx]
 	}
 	if strings.Contains(bodySection, "Capability: action-pages") {
 		t.Fatalf("expected duplicate leading H1 stripped in /s/same-h1 body:\n%s", bodySection)
@@ -638,8 +638,8 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 	}
 	htmlWaiting := getDevHTML("/inbox?scope=waiting&q=SDD-777")
 	for _, want := range []string{
-		">Входящие</a>",
-		`<h1 class="tg-title">Входящие</h1>`,
+		">Входящие</span>",
+		`<h1>Входящие</h1>`,
 		`aria-label="Поиск по почте"`,
 		"Личное обращение",
 		"/t/" + taskKeyMatch.ID + "#msg-" + qMsg.ID,

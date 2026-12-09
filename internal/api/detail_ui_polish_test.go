@@ -116,37 +116,16 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="task-active-agent"`,
-		`class="tg-task-agent-row tg-ucard tg-ucard-compact tg-ucard-warn"`,
-		`class="tg-ucard-head"`,
-		`class="tg-ucard-head-start"`,
-		`class="tg-ucard-head-end"`,
-		`class="tg-ucard-body"`,
-		`class="tg-agent-row-meta"`,
-		`class="tg-agent-activity-chip"`,
-		`class="tg-ucard-foot"`,
-		`class="tg-doc-card tg-ucard tg-ucard-warn"`,
 		`Открыть полностью &rarr;`,
-		`class="tg-msg-head"`,
-		`class="tg-msg-body tg-body tg-mb-0"`,
 		`Проверьте компактные карточки и сайдбар.`,
-		`class="tg-aside-head"`,
-		`class="tg-aside-body"`,
 	} {
 		if !strings.Contains(threadBody, want) {
 			t.Fatalf("GET /t/%s missing %q", task.ID, want)
 		}
 	}
 	activeAgentChunk := extractHTMLChunk(t, threadBody, `<section id="task-active-agent"`, `</section>`)
-	for _, want := range []string{`tg-ucard-head`, `tg-ucard-body`, `tg-ucard-foot`, `Ответить &rarr;`} {
-		if !strings.Contains(activeAgentChunk, want) {
-			t.Fatalf("#task-active-agent missing %q", want)
-		}
-	}
-	docCardChunk := extractHTMLChunk(t, threadBody, `<article class="tg-doc-card tg-ucard`, `</article>`)
-	for _, want := range []string{`tg-ucard-head`, `tg-ucard-body`, `tg-ucard-foot`} {
-		if !strings.Contains(docCardChunk, want) {
-			t.Fatalf(".tg-doc-card missing %q", want)
-		}
+	if !strings.Contains(activeAgentChunk, `<span>Ответить</span><span>&rarr;</span>`) {
+		t.Fatalf("#task-active-agent missing Ответить ->")
 	}
 	if strings.Contains(threadBody, `style="`) {
 		t.Fatalf("GET /t/%s must not contain inline style attribute", task.ID)
@@ -157,7 +136,7 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /p/%s status=%d", page.ID, code)
 	}
-	for _, want := range []string{`class="tg-aside-card"`, `class="tg-aside-head"`, `class="tg-aside-body"`, `Сводка запроса`} {
+	for _, want := range []string{`Сводка запроса`} {
 		if !strings.Contains(actionBody, want) {
 			t.Fatalf("GET /p/%s missing %q", page.ID, want)
 		}
@@ -171,7 +150,7 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 	if code != http.StatusBadRequest && code != http.StatusOK {
 		t.Fatalf("GET /r/%s unexpected status=%d", task.ID, code)
 	}
-	for _, want := range []string{`class="tg-aside-card"`, `class="tg-aside-head"`, `class="tg-aside-body"`, `Согласование`} {
+	for _, want := range []string{`Согласование`} {
 		if !strings.Contains(reviewBody, want) {
 			t.Fatalf("GET /r/%s missing %q", task.ID, want)
 		}
@@ -185,7 +164,7 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /s/%s status=%d", specRec.Slug, code)
 	}
-	for _, want := range []string{`class="tg-aside-card tg-spec-passport"`, `class="tg-aside-head"`, `class="tg-aside-body"`, `Паспорт спецификации`} {
+	for _, want := range []string{`Паспорт спецификации`} {
 		if !strings.Contains(specBody, want) {
 			t.Fatalf("GET /s/%s missing %q", specRec.Slug, want)
 		}
@@ -194,25 +173,19 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 		t.Fatalf("GET /s/%s must not contain inline style attribute", specRec.Slug)
 	}
 
-	// 5. /team (admin): .tg-team-add-panel uses .tg-ucard bands and preserves CSRF/form contract, no inline style="".
+	// 5. /team (admin): create panel preserves CSRF/form contract, no inline style="".
 	code, _, teamAdminBody := editorialGetHTML(t, ts, "/team", []*http.Cookie{adminCookie})
 	if code != http.StatusOK {
 		t.Fatalf("GET /team (admin) status=%d", code)
 	}
-	addPanelChunk := extractHTMLChunk(t, teamAdminBody, `<div class="tg-team-add-panel tg-ucard">`, `</details>`)
 	for _, want := range []string{
-		`class="tg-ucard-head"`,
 		`Новый участник`,
-		`class="tg-ucard-body"`,
-		`class="tg-ucard-foot tg-team-add-actions"`,
-		`class="tg-ucard-foot-meta"`,
-		`class="tg-ucard-foot-actions"`,
 		`name="csrf_token"`,
 		`action="/team/actors"`,
 		`Создать и выдать токен`,
 	} {
-		if !strings.Contains(addPanelChunk, want) {
-			t.Fatalf("/team .tg-team-add-panel missing %q", want)
+		if !strings.Contains(teamAdminBody, want) {
+			t.Fatalf("/team admin missing %q", want)
 		}
 	}
 	if strings.Contains(teamAdminBody, `style="`) {

@@ -15,12 +15,10 @@ func TestCmdkPalette_LayoutHighlightAndFooter(t *testing.T) {
 	}
 	css := string(cssBytes)
 	for _, needle := range []string{
-		".tg-cmdk-main {",
-		".tg-cmdk-title {",
-		".tg-cmdk-subtitle {",
-		".tg-cmdk-mark {",
-		".tg-cmdk-item.is-active {",
-		"max-width: 40%;",
+		".tg-cmdk",
+		".tg-cmdk-item",
+		".tg-cmdk-meta",
+		".tg-cmdk-group",
 	} {
 		if !strings.Contains(css, needle) {
 			t.Fatalf("styles.css missing expected rule %q", needle)
@@ -62,8 +60,8 @@ func TestCmdkPalette_LayoutHighlightAndFooter(t *testing.T) {
 	for _, needle := range []string{
 		`<dialog id="tg-cmdk"`,
 		`выбор`,
-		`Enter</span> открыть`,
-		`Esc</span> закрыть`,
+		`Enter</kbd> открыть`,
+		`Esc</kbd> закрыть`,
 	} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("/inbox HTML missing expected cmdk footer snippet %q", needle)

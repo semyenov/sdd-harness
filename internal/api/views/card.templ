@@ -1,19 +1,68 @@
 package views
 
-func statePillClass(tone string) string {
-	switch tone {
-	case "accent", "ok", "warn", "danger", "neutral":
-		return "tg-state-pill " + tone
-	default:
-		return "tg-state-pill neutral"
+templ CardShell(extraClass string) {
+	<div class={ "group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col " + extraClass }>
+		{ children... }
+	</div>
+}
+
+templ CardHeader() {
+	<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+		{ children... }
+	</div>
+}
+
+templ CardBody() {
+	<div class="px-4 py-3 flex flex-col gap-1.5">
+		{ children... }
+	</div>
+}
+
+templ CardFooter() {
+	<div class="px-4 py-2 bg-surface/20 border-t border-border/60 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] text-muted">
+		{ children... }
+	</div>
+}
+
+templ StatusDot(tone string, pulse bool) {
+	if pulse {
+		<span class={ "w-2 h-2 rounded-full shrink-0 animate-pulse " + dotColorClass(tone) } aria-hidden="true"></span>
+	} else {
+		<span class={ "w-2 h-2 rounded-full shrink-0 " + dotColorClass(tone) } aria-hidden="true"></span>
 	}
 }
 
-templ StatePill(tone, dotClass, label string) {
-	<span class={ statePillClass(tone) }>
-		if dotClass != "" {
-			<span class={ dotClass } aria-hidden="true"></span>
-		}
-		{ label }
-	</span>
+func dotColorClass(tone string) string {
+	switch tone {
+	case "ok":
+		return "bg-ok-dot"
+	case "warn":
+		return "bg-warn-dot"
+	case "danger":
+		return "bg-danger"
+	case "accent":
+		return "bg-accent"
+	default:
+		return "bg-muted/60"
+	}
+}
+
+templ StatePill(tone, extraClass, label string) {
+	<span class={ statePillClass(tone) + " " + extraClass }>{ label }</span>
+}
+
+func statePillClass(tone string) string {
+	base := "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border leading-none "
+	switch tone {
+	case "ok":
+		return base + "bg-ok-bg text-ok-text border-ok-border"
+	case "warn":
+		return base + "bg-warn-bg text-warn-text border-warn-border"
+	case "danger":
+		return base + "bg-danger-bg text-danger border-danger-border"
+	case "accent":
+		return base + "bg-accent-soft text-accent border-accent-border"
+	default:
+		return base + "bg-surface text-muted border-border"
+	}
 }

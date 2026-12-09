@@ -725,8 +725,21 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	docsCount := len(taskPages) + len(handoffViews) + len(decisionNotes)
 	messagesCount := len(msgViews)
 
+	shell := buildNavShellForAuth(ctx, deps.Repo, res)
+	shell.BreadcrumbTitle = taskDisplayLabel(task)
+	shell.BreadcrumbSubtitle = task.Title
+	shell.BreadcrumbStatus = taskStatusLabel(task.Status)
+	switch strings.ToLower(string(task.Status)) {
+	case "done":
+		shell.BreadcrumbTone = "ok"
+	case "in_review":
+		shell.BreadcrumbTone = "accent"
+	default:
+		shell.BreadcrumbTone = "warn"
+	}
+
 	return threadPageView{
-		Shell:               buildNavShellForAuth(ctx, deps.Repo, res),
+		Shell:               shell,
 		TOC:                 threadTOC,
 		TaskID:              task.ID,
 		TaskLabel:           taskDisplayLabel(task),

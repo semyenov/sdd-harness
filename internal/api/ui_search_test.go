@@ -462,8 +462,8 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 
 	for _, want := range []string{
 		`.tg-cmdk-group`,
-		`button.tg-cmdk-item`,
-		`.tg-cmdk-status`,
+		`.tg-cmdk-item`,
+		`.tg-cmdk`,
 	} {
 		if !strings.Contains(cssSrc, want) {
 			t.Fatalf("styles.css missing expected selector %q", want)
@@ -472,7 +472,7 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 
 	// 3. Проверка разметки подвала палитры hubUIFooterHTML и SSR-страницы /inbox
 	footer := hubUIFooterHTML()
-	wantFoot := `<span class="tg-kbd">g</span> <span class="tg-kbd">i</span>/<span class="tg-kbd">t</span>/<span class="tg-kbd">a</span>/<span class="tg-kbd">p</span>/<span class="tg-kbd">s</span>/<span class="tg-kbd">e</span>/<span class="tg-kbd">m</span> разделы`
+	wantFoot := `>g</kbd> + буква разделы`
 	if !strings.Contains(footer, wantFoot) {
 		t.Fatalf("hubUIFooterHTML missing %q", wantFoot)
 	}

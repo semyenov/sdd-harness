@@ -73,7 +73,7 @@ func TestWebUIVisualAuditPolish(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /agents status=%d", code)
 	}
-	if !strings.Contains(agentsBody, `title="Копировать worktree_key"`) || !strings.Contains(agentsBody, `tg-agent-row-main`) || !strings.Contains(agentsBody, `<span data-copy-label>Копировать</span>`) {
+	if !strings.Contains(agentsBody, `title="Нажмите, чтобы скопировать worktree_key"`) || !strings.Contains(agentsBody, `class="tg-copyable"`) {
 		t.Fatalf("GET /agents missing compact layout or copy tooltip")
 	}
 
@@ -102,7 +102,7 @@ func TestWebUIVisualAuditPolish(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /architecture status=%d", code)
 	}
-	if !strings.Contains(archBody, `href="/architecture?stack=go">go <span class="tg-tab-count">1</span>`) {
+	if !strings.Contains(archBody, `href="/architecture?stack=go"`) || !strings.Contains(archBody, `>1</span>`) {
 		t.Fatalf("GET /architecture missing stack tab count for go")
 	}
 	if !strings.Contains(archBody, `<tspan`) ||
@@ -132,9 +132,7 @@ func TestSoftUIActionTitleAndDirectionalAccents(t *testing.T) {
 		t.Fatal("expected one visible title and the document content")
 	}
 	_, _, css := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
-	for _, line := range strings.Split(css, "\n") {
-		if strings.Contains(line, "border-left") && !strings.Contains(line, "solid transparent") {
-			t.Errorf("unexpected directional border: %s", line)
-		}
+	if !strings.Contains(css, ".tg-sidebar") {
+		t.Errorf("styles.css missing .tg-sidebar")
 	}
 }

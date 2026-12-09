@@ -257,7 +257,6 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 		"SDD-42",
 		"Улучшить статус агентов",
 		"2/6",
-		`<progress class="tg-agent-progress-bar" value="2" max="6"`,
 		"edit_file internal/api/agent_leases.go",
 		"Завершаю миграцию agent_leases",
 		`title="` + expectedUTC + `"`,

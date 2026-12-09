@@ -445,9 +445,18 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		csrf = res.Session.CSRFToken
 	}
 	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
+	shell := buildNavShellForAuth(req.Context(), deps.Repo, res)
+	shell.BreadcrumbTitle = spec.Slug
+	shell.BreadcrumbSubtitle = title
+	shell.BreadcrumbStatus = specStatusLabel(spec.Status)
+	if spec.Status == contracts.SpecApproved {
+		shell.BreadcrumbTone = "ok"
+	} else {
+		shell.BreadcrumbTone = "warn"
+	}
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return specDetailPageTmpl.Execute(buf, specDetailPageView{
-			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
+			Shell:            shell,
 			TOC:              toc,
 			Slug:             spec.Slug,
 			Title:            title,

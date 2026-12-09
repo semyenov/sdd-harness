@@ -1,4 +1,14 @@
 (function() {
+  document.addEventListener("alpine:init", () => {
+    if (!window.Alpine) return;
+    window.Alpine.data("sidebarNav", () => ({
+      open: false,
+      toggle() { this.open = !this.open; },
+      close() { this.open = false; },
+      sidebarClass() { return this.open ? "is-open" : ""; }
+    }));
+  });
+
   const THEME_KEY = "sdd_theme";
   const root = document.documentElement;
 
@@ -2339,6 +2349,27 @@
     }
   });
 
+  function initArchPanZoom() {
+    if (typeof window.svgPanZoom !== "function") return;
+    document.querySelectorAll("svg.tg-arch-svg").forEach((svg) => {
+      if (svg.dataset.panZoomInit === "1") return;
+      svg.dataset.panZoomInit = "1";
+      try {
+        window.svgPanZoom(svg, {
+          zoomEnabled: true,
+          controlIconsEnabled: true,
+          fit: true,
+          center: true,
+          minZoom: 0.4,
+          maxZoom: 4,
+          mouseWheelZoomEnabled: true,
+        });
+      } catch (_) {}
+    });
+  }
+
+  document.body.addEventListener("htmx:afterSwap", initArchPanZoom);
+  initArchPanZoom();
   initDocTabs();
   initTocScrollspy();
   initThreadComposer();

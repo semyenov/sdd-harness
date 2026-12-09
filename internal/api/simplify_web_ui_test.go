@@ -47,55 +47,23 @@ func TestSimplifyWebUI_TopNavMoreMenuAndCmdK(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("GET %s status=%d", path, code)
 		}
-		start := strings.Index(body, `<header class="tg-topbar-wrap">`)
-		end := strings.Index(body, `</header>`)
-		if start < 0 || end <= start {
-			t.Fatalf("GET %s missing topbar header", path)
+		if !strings.Contains(body, `class="tg-sidebar `) {
+			t.Fatalf("GET %s missing left sidebar", path)
 		}
-		header := body[start : end+len("</header>")]
-
-		linksStart := strings.Index(header, `<span class="tg-topnav-links"`)
-		moreStart := strings.Index(header, `id="tg-more-popover"`)
-		if linksStart < 0 || moreStart < 0 || moreStart <= linksStart {
-			t.Fatalf("GET %s missing primary links or tg-more-popover in header: %s", path, header)
-		}
-		if !strings.Contains(header, `popovertarget="tg-more-popover"`) {
-			t.Fatalf("GET %s header missing popovertarget=\"tg-more-popover\"", path)
-		}
-		primaryHTML := header[linksStart:moreStart]
-		moreHTML := header[moreStart:]
-
-		for _, want := range []string{`href="/inbox"`, `href="/tasks"`, `href="/specs"`, `href="/agents"`} {
-			if !strings.Contains(primaryHTML, want) {
-				t.Fatalf("GET %s primary nav missing %s", path, want)
-			}
-		}
-		for _, want := range []string{`href="/proposals"`, `href="/architecture"`, `href="/events"`, `href="/team"`} {
-			if strings.Contains(primaryHTML, want) {
-				t.Fatalf("GET %s secondary link %s must be inside tg-nav-more, not primary nav", path, want)
-			}
-			if !strings.Contains(moreHTML, want) {
-				t.Fatalf("GET %s tg-nav-more missing %s", path, want)
+		for _, want := range []string{`href="/inbox"`, `href="/tasks"`, `href="/specs"`, `href="/agents"`, `href="/proposals"`, `href="/architecture"`, `href="/events"`, `href="/team"`} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("GET %s sidebar nav missing %s", path, want)
 			}
 		}
 	}
 
-	// CSS: .tg-topnav must NOT have overflow: hidden (so dropdown is not clipped)
+	// CSS: .tg-sidebar and .tg-cmdk are present in styles.css
 	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
 	if cssCode != http.StatusOK {
 		t.Fatalf("GET styles status=%d", cssCode)
 	}
-	idx := strings.Index(cssBody, "\n.tg-topnav {")
-	if idx < 0 {
-		t.Fatalf("styles.css missing .tg-topnav block")
-	}
-	closeIdx := strings.Index(cssBody[idx:], "}")
-	topnavBlock := cssBody[idx : idx+closeIdx+1]
-	if strings.Contains(topnavBlock, "overflow: hidden") {
-		t.Fatalf(".tg-topnav must not contain overflow: hidden:\n%s", topnavBlock)
-	}
-	if !strings.Contains(cssBody, "anchor-name: --tg-nav-more") || !strings.Contains(cssBody, "position-anchor: --tg-nav-more") {
-		t.Fatalf("styles.css must anchor .tg-popover.tg-nav-more-menu to .tg-nav-more-btn")
+	if !strings.Contains(cssBody, ".tg-sidebar") || !strings.Contains(cssBody, ".tg-cmdk") {
+		t.Fatalf("styles.css missing .tg-sidebar or .tg-cmdk")
 	}
 
 	// JS: Command Palette includes /architecture and #tg-more-popover positions under #tg-nav-more-btn
@@ -227,7 +195,7 @@ func TestSimplifyWebUI_SpecsDetailArchitectureAndLogin(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /specs status=%d", code)
 	}
-	if !strings.Contains(specsBody, `<details class="tg-ann-box tg-maint-details">`) {
+	if !strings.Contains(specsBody, `<details `) {
 		t.Fatalf("/specs must collapse maintainers in <details>")
 	}
 	if strings.Contains(specsBody, `data-copy-text="`+sp.CurrentSHA256+`"`) {
@@ -251,7 +219,7 @@ func TestSimplifyWebUI_SpecsDetailArchitectureAndLogin(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /architecture status=%d", code)
 	}
-	for _, want := range []string{`href="/s/payments-api"`, `<details class="tg-ann-box tg-mt-24">`, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
+	for _, want := range []string{`href="/s/payments-api"`, `<details `, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
 		if !strings.Contains(archBody, want) {
 			t.Fatalf("/architecture missing %q", want)
 		}

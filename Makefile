@@ -65,6 +65,12 @@ gen-hubclient:
 	$(GO) run ./cmd/ctx-serve --dump-openapi > api/openapi.json
 	$(GO) generate ./internal/hubclient
 
+css:
+	tailwindcss -i internal/api/ui/input.css -o internal/api/templates/styles.css --minify
+
+templ:
+	templ generate -path internal/api/views
+
 build:
 	mkdir -p bin
 	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o bin/ ./cmd/ctx ./cmd/ctx-serve

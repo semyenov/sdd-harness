@@ -30,11 +30,11 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 			if !strings.Contains(body, "— CTX</title>") {
 				t.Errorf("%s: expected <title> ending with '— CTX'", name)
 			}
-			if !strings.Contains(body, `<header class="tg-page-head">`) {
-				t.Errorf("%s: expected <header class=\"tg-page-head\">", name)
+			if !strings.Contains(body, `<header`) {
+				t.Errorf("%s: expected <header>", name)
 			}
-			if !strings.Contains(body, `class="tg-kicker"`) {
-				t.Errorf("%s: expected tg-kicker in page header", name)
+			if !strings.Contains(body, `<h1`) {
+				t.Errorf("%s: expected <h1> in page header", name)
 			}
 		}
 	})
@@ -55,8 +55,8 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 			if !strings.Contains(body, "— CTX</title>") {
 				t.Errorf("%s: expected <title> ending with '— CTX'", name)
 			}
-			if !strings.Contains(body, `tg-page-head tg-detail-head`) {
-				t.Errorf("%s: expected <header class=\"tg-page-head tg-detail-head\">", name)
+			if !strings.Contains(body, `<header`) {
+				t.Errorf("%s: expected <header>", name)
 			}
 			if strings.Contains(body, `style="`) {
 				t.Errorf("%s: must not contain inline style= attributes", name)
@@ -88,8 +88,8 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 				t.Fatalf("read %s: %v", name, err)
 			}
 			body := string(raw)
-			if !strings.Contains(body, `<time class="tg-card-time" data-utc="`) {
-				t.Errorf("%s: expected <time class=\"tg-card-time\" data-utc=...>", name)
+			if !strings.Contains(body, `data-utc="`) {
+				t.Errorf("%s: expected time with data-utc=...", name)
 			}
 			if strings.Contains(body, "Очистить поиск") || strings.Contains(body, "Сбросить поиск") {
 				t.Errorf("%s: search reset button must be labeled Сбросить", name)
@@ -108,16 +108,16 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read thread.html: %v", err)
 		}
-		if !strings.Contains(string(threadRaw), `<span class="tg-tab-count">{{.DocsCount}}</span>`) {
-			t.Errorf("thread.html: expected tg-tab-count in task view tabs")
+		if !strings.Contains(string(threadRaw), `>{{.DocsCount}}</span>`) {
+			t.Errorf("thread.html: expected DocsCount badge in task view tabs")
 		}
 
 		reviewRaw, err := os.ReadFile(filepath.Join(tplDir, "review_page.html"))
 		if err != nil {
 			t.Fatalf("read review_page.html: %v", err)
 		}
-		if !strings.Contains(string(reviewRaw), `<div class="tg-banner neutral">В этой версии вопросы не записаны.</div>`) {
-			t.Errorf("review_page.html: expected tg-banner neutral for empty questions")
+		if !strings.Contains(string(reviewRaw), `В этой версии вопросы не записаны.`) {
+			t.Errorf("review_page.html: expected empty questions message")
 		}
 
 		for _, path := range []string{

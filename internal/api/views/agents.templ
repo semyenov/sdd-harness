@@ -19,12 +19,19 @@ type AgentsPageExtra struct {
 
 func agentCardDotClass(c AgentCard) string {
 	if c.HasConflict {
-		return "tg-dot tg-dot-danger"
+		return "w-2 h-2 rounded-full shrink-0 bg-danger"
 	}
 	if c.IsWaiting || c.IsStaleHeartbeat {
-		return "tg-dot tg-dot-warn"
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
 	}
-	return "tg-dot tg-dot-accent tg-dot-pulse"
+	return "w-2 h-2 rounded-full shrink-0 bg-accent animate-pulse"
+}
+
+func agentFilterTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
+	}
+	return "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border no-underline transition-colors"
 }
 
 func agentStateTone(c AgentCard) string {
@@ -37,25 +44,22 @@ func agentStateTone(c AgentCard) string {
 	return "accent"
 }
 
-func agentUCardClass(c AgentCard) string {
-	cls := agentCardClass(c) + " tg-ucard"
+func agentRowClass(c AgentCard) string {
+	base := "group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col"
 	if c.HasConflict {
-		return cls + " tg-ucard-danger"
+		return base + " bg-danger-bg/40"
 	}
 	if c.IsWaiting {
-		return cls + " tg-ucard-warn"
+		return base + " bg-warn-bg/30"
 	}
-	if c.IsStaleHeartbeat {
-		return cls + " tg-ucard-muted"
-	}
-	return cls
+	return base
 }
 
 func agentProgressBarClass(c AgentCard) string {
 	if c.TaskProgressTotal > 0 && c.TaskProgressDone >= c.TaskProgressTotal {
-		return "tg-agent-progress-bar is-complete"
+		return "w-16 h-1.5 accent-ok-dot"
 	}
-	return "tg-agent-progress-bar"
+	return "w-16 h-1.5 accent-accent"
 }
 
 func agentNextAction(extra AgentsPageExtra, worktreeKey string) (AgentNextAction, bool) {
@@ -71,9 +75,9 @@ func agentNextAction(extra AgentsPageExtra, worktreeKey string) (AgentNextAction
 
 func agentNextActionClass(na AgentNextAction) string {
 	if na.Tone == "danger" {
-		return "tg-banner error tg-agent-conflict"
+		return "mt-1.5 px-2.5 py-1 rounded-md bg-danger-bg text-danger text-[12px]"
 	}
-	return "tg-banner warn tg-agent-conflict"
+	return "mt-1.5 px-2.5 py-1 rounded-md bg-warn-bg text-warn-text text-[12px]"
 }
 
 func agentStaleURL(extra AgentsPageExtra) string {
@@ -94,109 +98,75 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 		Shell:     &data.Shell,
 		Assets:    assets,
 	}) {
-		<header class="tg-page-head">
-			<div class="tg-kicker">
-				<span class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>Агенты</span>
-			</div>
-			<h1 class="tg-title">Операторский пульт агентов</h1>
-			<p class="tg-subtitle">Активные worktree-сессии, прогресс по задачам, конфликты файлов и прямые действия оператора.</p>
+		<header class="sr-only">
+			<h1>Операторский пульт агентов</h1>
+			<p>Активные worktree-сессии, прогресс по задачам, конфликты файлов и прямые действия оператора.</p>
 		</header>
 		<div id="agents-region">
-			<div class="tg-filters-stack">
-				<div class="tg-toolbar">
-					<nav id="agents-filter-tabs" class="tg-tabs" aria-label="Фильтр агентов">
-						<a class={ agentTabClass(data.Filter == "all") } href={ templ.URL(data.AllURL) } hx-get={ data.AllURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Все <span class="tg-tab-count">{ strconv.Itoa(data.AllCount) }</span></a>
-						<a class={ agentTabClass(data.Filter == "waiting") } href={ templ.URL(data.WaitingURL) } hx-get={ data.WaitingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Ждут ответа <span class="tg-tab-count">{ strconv.Itoa(data.WaitingCount) }</span></a>
-						<a class={ agentTabClass(data.Filter == "working") } href={ templ.URL(data.WorkingURL) } hx-get={ data.WorkingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">В работе <span class="tg-tab-count">{ strconv.Itoa(data.WorkingCount) }</span></a>
-						<a class={ agentTabClass(data.Filter == "stale") } href={ templ.URL(agentStaleURL(extra)) } hx-get={ agentStaleURL(extra) } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Без связи <span class="tg-tab-count">{ strconv.Itoa(extra.StaleCount) }</span></a>
-						<a class={ agentTabClass(data.Filter == "conflicts") } href={ templ.URL(data.ConflictsURL) } hx-get={ data.ConflictsURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Конфликты <span class="tg-tab-count">{ strconv.Itoa(data.ConflictCount) }</span></a>
-					</nav>
-				</div>
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+				<nav id="agents-filter-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр агентов">
+					<a class={ agentFilterTabClass(data.Filter == "all") } href={ templ.URL(data.AllURL) } hx-get={ data.AllURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
+					<a class={ agentFilterTabClass(data.Filter == "waiting") } href={ templ.URL(data.WaitingURL) } hx-get={ data.WaitingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Ждут ответа <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.WaitingCount) }</span></a>
+					<a class={ agentFilterTabClass(data.Filter == "working") } href={ templ.URL(data.WorkingURL) } hx-get={ data.WorkingURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">В работе <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.WorkingCount) }</span></a>
+					<a class={ agentFilterTabClass(data.Filter == "stale") } href={ templ.URL(agentStaleURL(extra)) } hx-get={ agentStaleURL(extra) } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Без связи <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(extra.StaleCount) }</span></a>
+					<a class={ agentFilterTabClass(data.Filter == "conflicts") } href={ templ.URL(data.ConflictsURL) } hx-get={ data.ConflictsURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">Конфликты <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.ConflictCount) }</span></a>
+				</nav>
 			</div>
 			<div id="agents-list-wrap">
 				if len(data.Agents) == 0 {
-					<div class="tg-banner neutral">
-						<div><strong>{ data.EmptyTitle }</strong></div>
-						if data.EmptyBody != "" {
-							<div class="tg-mt-4">{ data.EmptyBody }</div>
-						}
+					@EmptyState("agents", data.EmptyTitle, data.EmptyBody, "") {
 						if data.EmptyActionLabel != "" {
-							<div class="tg-mt-10"><a href={ templ.URL(data.EmptyActionURL) } hx-get={ data.EmptyActionURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">{ data.EmptyActionLabel }</a></div>
+							<div class="mt-2">
+								<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href={ templ.URL(data.EmptyActionURL) } hx-get={ data.EmptyActionURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">{ data.EmptyActionLabel }</a>
+							</div>
 						}
-					</div>
+					}
 				} else {
-					<ul class="tg-agents-cards">
+					<ul class="list-none m-0 p-0 flex flex-col gap-3">
 						for _, ag := range data.Agents {
-							<li class={ agentUCardClass(ag) }>
-								<header class="tg-ucard-head">
-									<div class="tg-ucard-head-start">
+							<li class={ agentRowClass(ag) }>
+								<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+									<div class="flex flex-wrap items-center gap-2 min-w-0">
+										<span class={ agentCardDotClass(ag) } title={ ag.StateLabel } aria-hidden="true"></span>
 										if ag.TicketKey != "" {
-											<span class="tg-pill tg-pill-accent tg-agent-ticket">{ ag.TicketKey }</span>
+											<button type="button" class="tg-copyable" data-copy-text={ ag.TicketKey } title="Скопировать ключ задачи">{ ag.TicketKey }</button>
 										}
 										if ag.PhaseLabel != "" {
-											<span class="tg-pill tg-agent-phase">{ ag.PhaseLabel }</span>
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ ag.PhaseLabel }</span>
 										}
 										if ag.IsStaleHeartbeat && ag.IsWaiting {
-											<span class="tg-pill tg-pill-warn">Связь не подтверждена</span>
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Связь не подтверждена</span>
 										}
 									</div>
-									<div class="tg-ucard-head-end">
-										@StatePill(agentStateTone(ag), agentCardDotClass(ag), ag.StateLabel)
+									<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+										@StatePill(agentStateTone(ag), "", ag.StateLabel)
 										<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
 									</div>
-								</header>
-								<div class="tg-ucard-body">
-									<div class="tg-agent-row-main tg-ucard-title-row">
-										if ag.TaskPath != "" || ag.TaskTitle != "" {
-											<div class="tg-agent-task">
-												if ag.TaskPath != "" {
-													<a class="tg-agent-task-title" href={ templ.URL(ag.TaskPath) }>
-														if ag.TaskTitle != "" {
-															{ ag.TaskTitle }
-														} else {
-															Задача
-														}
-													</a>
+								</div>
+								<div class="px-4 py-3 flex flex-col gap-1.5">
+									if ag.TaskPath != "" || ag.TaskTitle != "" {
+										if ag.TaskPath != "" {
+											<a class="text-[15px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(ag.TaskPath) }>
+												if ag.TaskTitle != "" {
+													{ ag.TaskTitle }
 												} else {
-													<span class="tg-agent-task-title">{ ag.TaskTitle }</span>
+													Задача
 												}
-											</div>
+											</a>
+										} else {
+											<span class="text-[15px] font-semibold text-text-strong">{ ag.TaskTitle }</span>
 										}
-										if ag.TaskProgress != "" {
-											<div class="tg-agent-progress">
-												<span class="tg-agent-progress-count">{ ag.TaskProgress }</span>
-												if ag.HasTaskProgressBar {
-													<progress class={ agentProgressBarClass(ag) } value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
-												}
-											</div>
-										}
-									</div>
-									<div class="tg-agent-row-meta">
-										<div class="tg-agent-worktree">
-											<svg class="tg-icon tg-agent-meta-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><path d="M6 8.5v7"></path><path d="M18 8.5a6 6 0 0 1 -6 6h-6"></path></svg>
-											<code class="tg-agent-branch-code" title={ ag.WorktreeKey }>
-												if ag.WorktreeKey != "" {
-													{ ag.WorktreeKey }
-												} else {
-													{ ag.Branch }
-												}
-											</code>
-											if ag.CopyWorktreeText != "" {
-												<button type="button" class="tg-btn secondary tg-btn-xs tg-agent-copy-btn" data-copy-text={ ag.CopyWorktreeText } title="Копировать worktree_key"><svg class="tg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"></path><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"></path></svg><span data-copy-label>Копировать</span></button>
-											}
-										</div>
-										if ag.ActivitySummary != "" {
-											<div class="tg-agent-activity-chip">
-												<span class="tg-agent-activity-prompt" aria-hidden="true">$</span>
-												<code class="tg-agent-activity-inline">{ ag.ActivitySummary }</code>
-											</div>
-										}
-									</div>
+									} else if ag.WorktreeKey != "" {
+										<span class="text-[15px] font-semibold text-text-strong font-mono">{ ag.WorktreeKey }</span>
+									}
+									if ag.ActivitySummary != "" {
+										<div><code class="text-[11.5px]">{ "$ " + ag.ActivitySummary }</code></div>
+									}
 									if ag.StatusNote != "" {
-										<p class="tg-agent-note">{ ag.StatusNote }</p>
+										<div class="text-[12.5px] text-muted">{ ag.StatusNote }</div>
 									}
 									if ag.HasConflict {
-										<div class="tg-banner error tg-agent-conflict">
+										<div class="px-2.5 py-1 rounded-md bg-danger-bg text-danger text-[12px]">
 											<strong>Конфликт файлов:</strong> { ag.ConflictSummary }
 										</div>
 									}
@@ -204,39 +174,58 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										<div class={ agentNextActionClass(na) } data-next-action-kind={ na.Kind }>
 											<span>Что дальше:</span>
 											{ " " }
-											<a href={ templ.URL(na.Href) }><strong>{ na.Label }</strong></a>
+											<a class="font-semibold underline" href={ templ.URL(na.Href) }>{ na.Label }</a>
 										</div>
 									}
 								</div>
-								<footer class="tg-ucard-foot">
-									<div class="tg-ucard-foot-meta">
-										<span class="tg-agent-identity">
-											<strong class="tg-agent-actor">{ ag.ActorName }</strong>
-											<span class="tg-sep" aria-hidden="true">·</span>
-											<span class="tg-agent-kind">{ ag.AgentBadge }</span>
-										</span>
+								<div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+									<div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+										<strong class="font-medium text-text">{ ag.ActorName }</strong>
+										<span aria-hidden="true">·</span>
+										<span>{ ag.AgentBadge }</span>
+										<span aria-hidden="true">·</span>
+										if ag.CopyWorktreeText != "" {
+											<button type="button" class="tg-copyable" data-copy-text={ ag.CopyWorktreeText } title="Нажмите, чтобы скопировать worktree_key">
+												if ag.WorktreeKey != "" {
+													{ ag.WorktreeKey }
+												} else {
+													{ ag.Branch }
+												}
+											</button>
+										} else if ag.WorktreeKey != "" {
+											<button type="button" class="tg-copyable" data-copy-text={ ag.WorktreeKey } title="Нажмите, чтобы скопировать worktree_key">{ ag.WorktreeKey }</button>
+										} else if ag.Branch != "" {
+											<button type="button" class="tg-copyable" data-copy-text={ ag.Branch } title="Нажмите, чтобы скопировать ветку">{ ag.Branch }</button>
+										}
+										if ag.TaskProgress != "" {
+											<span aria-hidden="true">·</span>
+											<span class="inline-flex items-center gap-1.5">
+												<span class="font-mono">{ ag.TaskProgress }</span>
+												if ag.HasTaskProgressBar {
+													<progress class={ agentProgressBarClass(ag) } value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
+												}
+											</span>
+										}
 									</div>
-									if ag.CanRelease || ag.TaskPath != "" || ag.WaitingPagePath != "" {
-										<div class="tg-ucard-foot-actions">
-											if ag.CanRelease {
-												<span class="tg-ucard-action-danger">
-													<form method="POST" action="/leases/release" class="tg-inline-form">
-														<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
-														<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
-														<input type="hidden" name="return_to" value={ data.ReturnTo }/>
-														<button class="tg-btn secondary tg-btn-sm tg-btn-ghost-danger" type="submit">Освободить</button>
-													</form>
-												</span>
-											}
-											if ag.TaskPath != "" {
-												<a class="tg-btn secondary tg-btn-sm" href={ templ.URL(ag.TaskPath) }>Тред задачи</a>
-											}
-											if ag.WaitingPagePath != "" {
-												<a class="tg-btn tg-btn-sm" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
-											}
-										</div>
-									}
-								</footer>
+									<div class="shrink-0 flex items-center gap-2">
+										if ag.CanRelease {
+											<form method="POST" action="/leases/release" class="m-0 inline">
+												<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+												<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
+												<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+												<button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[12px] font-medium cursor-pointer transition-colors" type="submit">Освободить</button>
+											</form>
+										}
+										if ag.TaskPath != "" {
+											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium no-underline transition-colors" href={ templ.URL(ag.TaskPath) }>Тред</a>
+										}
+										if ag.WaitingPagePath != "" {
+											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-white text-[12px] font-medium border border-transparent no-underline transition-colors" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
+										} else if ag.IsWaiting {
+											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-white text-[12px] font-medium border border-transparent no-underline transition-colors" href="/inbox">Входящие @templ.Raw("&rarr;")</a>
+										}
+									</div>
+								</div>
 							</li>
 						}
 					</ul>

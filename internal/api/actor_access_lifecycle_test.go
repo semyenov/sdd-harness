@@ -640,10 +640,6 @@ func TestTeamPageSSRDirectoryCSRFAndOneTimeToken(t *testing.T) {
 		t.Fatalf("reloaded /team missing newly created actor QA UI")
 	}
 	for _, want := range []string{
-		`class="tg-team-table"`,
-		`class="tg-team-avatar`,
-		`class="tg-team-menu"`,
-		`<details class="tg-team-add"`,
 		`data-copy-text="admin"`,
 		`data-role="admin">Админ<`,
 		`data-role="member">Участник<`,

@@ -10,128 +10,124 @@
 <body>
   {{topNavShell "inbox" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
-    <header class="tg-page-head">
-      <div class="tg-kicker">
-        <span id="inbox-selection-kicker" class="tg-status-inline accent"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.ActiveSelectionLabel}}</span>
+    <header class="sr-only">
+      <div>
+        <span id="inbox-selection-kicker">{{.ActiveSelectionLabel}}</span>
       </div>
-      <h1 class="tg-title">Входящие</h1>
-      <p class="tg-subtitle">Единая лента вопросов, формальных согласований, отчетов и тредов переписки.</p>
+      <h1>Входящие</h1>
+      <p>Единая лента вопросов, формальных согласований, отчетов и тредов переписки.</p>
     </header>
 
     <div id="inbox-region">
-      <div class="tg-filters-stack">
-        <div class="tg-toolbar">
-          <nav id="inbox-scope-tabs" class="tg-tabs" aria-label="Разделы почты" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">
-            <a class="tg-tab {{if eq .Scope "mine"}}active{{end}}" href="{{.MineURL}}">Для меня</a>
-            <a class="tg-tab {{if eq .Scope "waiting"}}active{{end}}" href="{{.WaitingURL}}">Жду ответа</a>
-            <a class="tg-tab {{if eq .Scope "all"}}active{{end}}" href="{{.AllURL}}">Вся почта</a>
-          </nav>
-
-          <form class="tg-search-bar" method="GET" action="/inbox" role="search" hx-get="/inbox" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
-            <input type="hidden" name="scope" value="{{.Scope}}">
-            {{if .Gate}}<input type="hidden" name="gate" value="{{.Gate}}">{{end}}
-            {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
-            <input class="tg-input" type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск по теме, задаче или тексту (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
-            <button class="tg-btn secondary tg-btn-search" type="submit">Найти</button>
-            <span id="inbox-clear-search">{{if .HasQuery}}<a class="tg-chip" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
-          </form>
-        </div>
-
-        <nav id="inbox-gate-chips" class="tg-subfilter" aria-label="Фильтр по уровню гейта" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">
-          <span class="tg-subfilter-label">Уровень:</span>
-          <a class="tg-chip {{if eq .Gate ""}}active{{end}}" href="{{.GateAllURL}}">Все уровни</a>
-          <a class="tg-chip {{if eq .Gate "L3"}}active{{end}}" href="{{.GateL3URL}}">L3 · Эскалация</a>
-          <a class="tg-chip {{if eq .Gate "L2"}}active{{end}}" href="{{.GateL2URL}}">L2 · Чекпоинт</a>
-          <a class="tg-chip {{if eq .Gate "L1"}}active{{end}}" href="{{.GateL1URL}}">L1 · Уточнение</a>
-          <a class="tg-chip {{if eq .Gate "L0"}}active{{end}}" href="{{.GateL0URL}}">L0 · Инфо</a>
+      <div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+        <nav id="inbox-scope-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Разделы почты" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Scope "mine"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.MineURL}}">Для меня</a>
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Scope "waiting"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.WaitingURL}}">Жду ответа</a>
+          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Scope "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.AllURL}}">Вся почта</a>
         </nav>
+
+        <form class="tg-search-bar flex items-center gap-2" method="GET" action="/inbox" role="search" hx-get="/inbox" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
+          <input type="hidden" name="scope" value="{{.Scope}}">
+          {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
+          <div class="relative shrink-0">
+            <select id="inbox-gate-chips" name="gate" aria-label="Фильтр по уровню гейта" class="appearance-none h-9 pl-3 pr-8 rounded-lg border border-border bg-card text-[13px] font-medium text-text-strong hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" hx-get="/inbox" hx-include="closest form" hx-trigger="change" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
+              <option value="" {{if eq .Gate ""}}selected{{end}}>Все уровни</option>
+              <option value="L3" {{if eq .Gate "L3"}}selected{{end}}>L3 · Эскалация</option>
+              <option value="L2" {{if eq .Gate "L2"}}selected{{end}}>L2 · Чекпоинт</option>
+              <option value="L1" {{if eq .Gate "L1"}}selected{{end}}>L1 · Уточнение</option>
+              <option value="L0" {{if eq .Gate "L0"}}selected{{end}}>L0 · Инфо</option>
+            </select>
+            <svg class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+          </div>
+          <div class="hidden">
+            <input type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
+            <button type="submit">Найти</button>
+          </div>
+          <span id="inbox-clear-search">{{if .HasQuery}}<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
+        </form>
       </div>
 
       <div id="inbox-task-filter">
       {{if .FilterTaskID}}
-      <div class="tg-kicker tg-mb-12">
-        <span class="tg-pill tg-pill-accent">Фильтр по задаче: {{.FilterTaskLabel}}</span>
-        <a href="{{.ClearTaskURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить фильтр задачи</a>
+      <div class="flex flex-wrap items-center gap-2 mb-3 text-[12.5px]">
+        <a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href="/t/{{.FilterTaskID}}">Фильтр по задаче: {{.FilterTaskLabel}} &rarr;</a>
+        <a class="text-accent hover:text-accent-hover no-underline" href="{{.ClearTaskURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить фильтр задачи</a>
       </div>
       {{end}}
       </div>
 
       <div id="inbox-list-wrap">
         {{if not .Items}}
-        <div class="tg-banner neutral">
-          <div><strong>{{.EmptyTitle}}</strong></div>
-          {{if .EmptyBody}}<div class="tg-mt-4">{{.EmptyBody}}</div>{{end}}
+        <div class="rounded-xl border border-dashed border-border-strong bg-card/70 px-6 py-10 text-center flex flex-col items-center justify-center gap-2">
+          <div class="w-10 h-10 rounded-full bg-surface border border-border flex items-center justify-center text-muted mb-1" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+          </div>
+          <h3 class="text-[15px] font-semibold text-text-strong m-0">{{.EmptyTitle}}</h3>
+          {{if .EmptyBody}}<p class="text-[13px] text-muted m-0 max-w-md">{{.EmptyBody}}</p>{{end}}
           {{if or .Shell.ProposalsCount .Shell.AgentsCount}}
-          <div class="tg-mt-8 tg-muted-meta">
+          <div class="text-[12.5px] text-muted mt-1">
             Сейчас в системе:
-            {{if .Shell.ProposalsCount}}<a href="/proposals?status=pending">Ожидающих предложений: {{.Shell.ProposalsCount}}</a>{{end}}
+            {{if .Shell.ProposalsCount}}<a class="text-link hover:underline" href="/proposals?status=pending">Ожидающих предложений: {{.Shell.ProposalsCount}}</a>{{end}}
             {{if and .Shell.ProposalsCount .Shell.AgentsCount}} · {{end}}
-            {{if .Shell.AgentsCount}}<a href="/agents">Активных агентов: {{.Shell.AgentsCount}}</a>{{end}}
+            {{if .Shell.AgentsCount}}<a class="text-link hover:underline" href="/agents">Активных агентов: {{.Shell.AgentsCount}}</a>{{end}}
           </div>
           {{end}}
-          {{if .EmptyActionLabel}}<div class="tg-mt-10"><a href="{{.EmptyActionURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">{{.EmptyActionLabel}}</a></div>{{end}}
+          {{if .EmptyActionLabel}}<div class="mt-2"><a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href="{{.EmptyActionURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">{{.EmptyActionLabel}}</a></div>{{end}}
         </div>
         {{else if .TwoZoneMode}}
         {{if .ActionItems}}
-        <section id="inbox-action-zone" class="tg-inbox-zone tg-inbox-zone-action" aria-label="Требуют действия сейчас">
-          <div class="tg-inbox-zone-head">
-            <h2 class="tg-inbox-zone-title">Требуют действия сейчас</h2>
-            <span class="tg-pill tg-pill-warn">{{len .ActionItems}}</span>
+        <section id="inbox-action-zone" class="mb-7" aria-label="Требуют действия сейчас">
+          <div class="{{if not .BackgroundItems}}sr-only {{end}}flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <h2 class="text-[12px] font-semibold uppercase tracking-wider text-muted m-0">Требуют действия сейчас</h2>
+              <span class="px-1.5 py-0.5 rounded-full bg-warn-bg text-warn-text border border-warn-border text-[11px] font-semibold">{{len .ActionItems}}</span>
+            </div>
           </div>
-          <ul class="tg-mail-list tg-mail-list-action">
+          <ul class="list-none m-0 p-0 flex flex-col gap-3">
             {{range .ActionItems}}
-            <li class="tg-mail-item tg-ucard{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3 tg-ucard-danger{{else}} tg-ucard-warn{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
-              <header class="tg-ucard-head">
-                <div class="tg-ucard-head-start">
-                  {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
-                  <span class="tg-muted-meta">{{.TypeLabel}}</span>
-                  {{if .TaskLabel}}<span class="tg-sep">·</span><span><strong>{{.TaskLabel}}</strong></span>{{end}}
-                  {{if .RefLabel}}<span class="tg-muted-meta">{{.RefLabel}}</span>{{end}}
-                  {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
+            <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} bg-danger-bg/25{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
+              <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                  <span class="w-2 h-2 rounded-full shrink-0 {{if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                  <span>{{.TypeLabel}}</span>
+                  {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
+                  {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else if eq .GateLevel "L1"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.GateLabel}}</span>{{end}}
+                  {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Устарело: {{.LatestVersion}}</span>{{end}}
                 </div>
-                <div class="tg-ucard-head-end">
-                  {{if .StatusLabel}}
-                  <span class="tg-status-inline {{if .IsL3}}danger{{else}}warn{{end}}">
-                    <span class="tg-dot {{if .IsL3}}tg-dot-danger{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
-                    {{.StatusLabel}}
-                  </span>
-                  {{end}}
+                <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
                   {{if .WaitingDuration}}
-                  <span class="tg-card-time tg-waiting-time" title="{{.UpdatedAt}}">Ждет {{.WaitingDuration}}</span>
+                  <span class="font-medium text-warn-text" title="{{.UpdatedAt}}">Ждет {{.WaitingDuration}}</span>
                   {{else}}
-                  <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
+                  <time data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
                   {{end}}
                 </div>
-              </header>
-
-              <div class="tg-ucard-body">
-                <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
-                {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
-                {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
-                {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
               </div>
-
-              <footer class="tg-ucard-foot">
-                <div class="tg-ucard-foot-meta">
-                  {{if .AuthorName}}<span>От: <strong>{{.AuthorName}}</strong></span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
-                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
-                  {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
-                  {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
+              <div class="px-4 py-3 flex flex-col gap-1.5">
+                <a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href="{{.URLPath}}">{{.Title}}</a>
+                {{if .Subtitle}}<p class="text-[13px] text-muted m-0">{{.Subtitle}}</p>{{end}}
+                {{if .AttentionReason}}<div class="text-[12px] text-muted" data-attention-reason>{{.AttentionReason}}</div>{{end}}
+              </div>
+              <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{end}}
+                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
+                  {{if .MessageCount}}{{if or .AuthorName .RecipientName}}<span>·</span>{{end}}<span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
+                  {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
                 </div>
-                <div class="tg-ucard-foot-actions">
+                <div class="flex items-center gap-2 shrink-0">
                   {{if .CanQuickRespond}}
-                  <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+                  <form class="flex items-center gap-1.5 m-0" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                     <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
                     <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
                     {{range .QuickOptions}}
-                    <button class="tg-btn tg-btn-sm {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+                    <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-white border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
                     {{end}}
                   </form>
                   {{end}}
-                  <a class="tg-btn tg-btn-sm" href="{{.URLPath}}">{{if .ActionLabel}}{{.ActionLabel}}{{else}}Открыть{{end}} &rarr;</a>
+                  <a class="text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.URLPath}}">{{if .ActionLabel}}{{.ActionLabel}}{{else}}Открыть{{end}} &rarr;</a>
                 </div>
-              </footer>
+              </div>
             </li>
             {{end}}
           </ul>
@@ -139,109 +135,101 @@
         {{end}}
 
         {{if .BackgroundItems}}
-        <section id="inbox-background-zone" class="tg-inbox-zone tg-inbox-zone-background" aria-label="Фон и архив">
-          <div class="tg-inbox-zone-head">
-            <h2 class="tg-inbox-zone-title">Фон и архив</h2>
-            <span class="tg-pill">{{len .BackgroundItems}}</span>
+        <section id="inbox-background-zone" class="mb-7" aria-label="Фон и архив">
+          <div class="{{if not .ActionItems}}sr-only {{end}}flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <h2 class="text-[12px] font-semibold uppercase tracking-wider text-muted m-0">Фон и архив</h2>
+              <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted border border-border">{{len .BackgroundItems}}</span>
+            </div>
           </div>
-          <ul class="tg-mail-list tg-mail-list-background">
+          <ul class="list-none m-0 p-0 flex flex-col gap-3">
             {{range .BackgroundItems}}
-            <li class="tg-mail-item tg-compact tg-mail-item-muted" data-ucard="compact-muted" data-inbox-id="{{.ItemType}}:{{.ID}}">
-              <header class="tg-ucard-head">
-                <div class="tg-ucard-head-start">
-                  {{if .GateLabel}}<span class="tg-muted-meta">{{.GateLabel}}</span><span class="tg-sep">·</span>{{end}}
-                  <span class="tg-muted-meta">{{.TypeLabel}}</span>
-                  {{if .TaskLabel}}<span class="tg-sep">·</span><span><strong>{{.TaskLabel}}</strong></span>{{end}}
+            <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col" data-ucard="compact-muted" data-inbox-id="{{.ItemType}}:{{.ID}}">
+              <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                  <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                  <span>{{.TypeLabel}}</span>
+                  {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-                  {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
+                  {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.GateLabel}}</span>{{end}}
+                  {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                 </div>
-                <div class="tg-ucard-head-end">
+                <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
                   {{if .StatusLabel}}
-                  <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else}}accent{{end}}">
-                    <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
-                    {{.StatusLabel}}
-                  </span>
+                  <span class="inline-flex items-center gap-1 text-[11.5px] font-medium {{if .IsAnswered}}text-ok-text{{else if .IsClosed}}text-muted{{else}}text-accent{{end}}">{{.StatusLabel}}</span>
                   {{end}}
-                  <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
+                  <time data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
                 </div>
-              </header>
-
-              <div class="tg-ucard-body">
-                <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
-                {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
-                {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
-                {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
               </div>
-
-              <footer class="tg-ucard-foot">
-                <div class="tg-ucard-foot-meta">
-                  {{if .AuthorName}}<span>От: <strong>{{.AuthorName}}</strong></span>{{if .AuthorBadge}}<span class="tg-muted-meta">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
-                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
-                  <span>{{.AudienceLabel}}</span>
-                  {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
+              <div class="px-4 py-3 flex flex-col gap-1.5">
+                <a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href="{{.URLPath}}">{{.Title}}</a>
+                {{if .AttentionReason}}<div class="text-[12px] text-muted" data-attention-reason>{{.AttentionReason}}</div>{{end}}
+                {{if .Subtitle}}<p class="text-[13px] text-muted m-0">{{.Subtitle}}</p>{{end}}
+                {{if .ResponseSummary}}<div class="text-[12px] px-2.5 py-1 rounded-md border {{if .IsClosed}}bg-surface text-muted border-border{{else}}bg-ok-bg text-ok-text border-ok-border{{end}}">{{.ResponseSummary}}</div>{{end}}
+              </div>
+              <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" title="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
+                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" title="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
+                  {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
+                  {{if .MessageCount}}<span>·</span><span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
                 </div>
-                <div class="tg-ucard-foot-actions">
-                  <a class="tg-btn secondary tg-btn-sm" href="{{.URLPath}}">Открыть &rarr;</a>
+                <div class="flex items-center gap-2 shrink-0">
+                  <a class="text-[12px] font-medium text-muted hover:text-accent no-underline whitespace-nowrap" href="{{.URLPath}}">Открыть &rarr;</a>
                 </div>
-              </footer>
+              </div>
             </li>
             {{end}}
           </ul>
         </section>
         {{end}}
         {{else}}
-        <ul class="tg-mail-list">
+        <ul class="list-none m-0 p-0 flex flex-col gap-3">
           {{range .Items}}
-          <li class="tg-mail-item tg-ucard{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} gate-l3 tg-ucard-danger{{else if and (not .IsAnswered) (not .IsClosed)}} tg-ucard-warn{{else}} tg-ucard-muted{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
-            <header class="tg-ucard-head">
-              <div class="tg-ucard-head-start">
-                {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else if eq .GateLevel "L1"}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
-                <span class="tg-pill tg-pill-accent">{{.TypeLabel}}</span>
-                {{if .TaskLabel}}<span><strong>{{.TaskLabel}}</strong></span>{{end}}
+          <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} bg-danger-bg/25{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
+            <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else if .StaleVersion}}bg-warn-dot{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                <span>{{.TypeLabel}}</span>
+                {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                 {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-                {{if .StaleVersion}}<span class="tg-pill tg-stale">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
+                {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else if eq .GateLevel "L1"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.GateLabel}}</span>{{end}}
+                {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
               </div>
-              <div class="tg-ucard-head-end">
+              <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
                 {{if .StatusLabel}}
-                <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else if .IsL3}}danger{{else}}warn{{end}}">
-                  <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else if .IsL3}}tg-dot-danger{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
-                  {{.StatusLabel}}
-                </span>
-                {{else}}
-                <span class="tg-dot {{if and .IsL3 (not .IsAnswered) (not .IsClosed)}}tg-dot-danger{{else if .StaleVersion}}tg-dot-warn{{else}}tg-dot-accent{{end}}" aria-hidden="true"></span>
+                <span class="inline-flex items-center gap-1 text-[11.5px] font-medium {{if .IsAnswered}}text-ok-text{{else if .IsClosed}}text-muted{{else if .IsL3}}text-danger{{else}}text-warn-text{{end}}">{{.StatusLabel}}</span>
                 {{end}}
-                <time class="tg-card-time" data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
+                <time data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
               </div>
-            </header>
-
-            <div class="tg-ucard-body">
-              <a class="tg-mail-title" href="{{.URLPath}}">{{.Title}}</a>
-              {{if .AttentionReason}}<div class="tg-muted-meta" data-attention-reason>{{.AttentionReason}}</div>{{end}}
-              {{if .Subtitle}}<p class="tg-card-snippet">{{.Subtitle}}</p>{{end}}
-              {{if .ResponseSummary}}<div class="tg-card-outcome {{if .IsClosed}}closed{{end}}">{{.ResponseSummary}}</div>{{end}}
             </div>
-
-            <footer class="tg-ucard-foot">
-              <div class="tg-ucard-foot-meta">
-                {{if .AuthorName}}<span>От: <strong>{{.AuthorName}}</strong></span>{{if .AuthorBadge}}<span class="tg-pill">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<span>От: {{.AuthorActorID}}</span>{{end}}
-                {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; {{.RecipientActorID}}</span>{{end}}
-                <span>{{.AudienceLabel}}</span>
-                {{if .MessageCount}}<span class="tg-metric">Реплик: {{.MessageCount}}</span>{{end}}
+            <div class="px-4 py-3 flex flex-col gap-1.5">
+              <a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href="{{.URLPath}}">{{.Title}}</a>
+              {{if .AttentionReason}}<div class="text-[12px] text-muted" data-attention-reason>{{.AttentionReason}}</div>{{end}}
+              {{if .Subtitle}}<p class="text-[13px] text-muted m-0">{{.Subtitle}}</p>{{end}}
+              {{if .ResponseSummary}}<div class="text-[12px] px-2.5 py-1 rounded-md border {{if .IsClosed}}bg-surface text-muted border-border{{else}}bg-ok-bg text-ok-text border-ok-border{{end}}">{{.ResponseSummary}}</div>{{end}}
+            </div>
+            <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" title="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
+                {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" title="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
+                {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
+                {{if .MessageCount}}<span>·</span><span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
               </div>
-              <div class="tg-ucard-foot-actions">
+              <div class="flex items-center gap-2 shrink-0">
                 {{if .CanQuickRespond}}
-                <form class="tg-quick-actions" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+                <form class="flex items-center gap-1.5 m-0" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
                   <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                   <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
                   <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
                   {{range .QuickOptions}}
-                  <button class="tg-btn tg-btn-sm {{if .Style}}{{.Style}}{{else}}secondary{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+                  <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-white border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
                   {{end}}
                 </form>
                 {{end}}
-                <a class="tg-btn {{if or .IsAnswered .IsClosed}}secondary {{end}}tg-btn-sm" href="{{.URLPath}}">Открыть &rarr;</a>
+                <a class="text-[12px] font-medium {{if or .IsAnswered .IsClosed}}text-muted hover:text-accent{{else}}text-accent hover:text-accent-hover{{end}} no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.URLPath}}">Открыть &rarr;</a>
               </div>
-            </footer>
+            </div>
           </li>
           {{end}}
         </ul>

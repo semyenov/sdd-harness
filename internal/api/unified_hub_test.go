@@ -280,7 +280,7 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 	// 5. Единая верхняя навигация .tg-topnav присутствует на всех SSR-страницах (/inbox, /tasks, /proposals, /specs, /s/{slug}, /t/{id}, /p/{id}, /r/{id}, /review/{id}).
 	for _, path := range []string{"/inbox", "/tasks", "/proposals", "/specs", "/s/action-pages", "/t/" + task1.ID, "/p/" + openPage.ID, wantReviewPath, "/review/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))} {
 		codeNav, _, bodyNav := getWithCookie(path, adminCookie)
-		for _, navLink := range []string{`class="tg-topnav"`, `href="/inbox"`, `href="/tasks"`, `href="/proposals"`, `href="/specs"`} {
+		for _, navLink := range []string{`class="tg-sidebar `, `href="/inbox"`, `href="/tasks"`, `href="/proposals"`, `href="/specs"`} {
 			if codeNav != http.StatusOK || !strings.Contains(bodyNav, navLink) {
 				t.Fatalf("expected topnav %q on %s (code=%d)", navLink, path, codeNav)
 			}

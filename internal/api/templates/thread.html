@@ -10,104 +10,60 @@
 <body>
   {{topNavShell "tasks" .Shell}}
   <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
-    <div class="tg-split">
-      <div class="tg-main-col">
-        <header class="tg-page-head tg-detail-head">
-          <div class="tg-kicker">
-            <a href="/tasks" class="tg-back-link">&larr; Все задачи</a>
-            <span class="tg-sep">·</span>
-            {{if .TaskLabel}}<span class="tg-pill tg-pill-accent">{{.TaskLabel}}</span>{{end}}
-            {{if .TaskStatusLabel}}<span class="tg-status-inline"><span class="tg-dot tg-dot-accent" aria-hidden="true"></span>{{.TaskStatusLabel}}</span>{{end}}
-            <span class="tg-sep">·</span>
+    <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
+      <div class="min-w-0">
+        <header class="sr-only">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-[22px] sm:text-[24px] font-bold tracking-tight text-text-strong leading-tight m-0">{{.TaskTitle}}</h1>
+          </div>
+          <div class="sr-only">
+            <a href="/tasks">Все задачи</a>
+            {{if .TaskStatusLabel}}<span>{{.TaskStatusLabel}}</span>{{end}}
             <a href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}">К переписке ({{len .Messages}})</a>
           </div>
-          <h1 class="tg-title">{{.TaskTitle}}</h1>
         </header>
 
-        <div id="task-status-header" class="tg-task-status-header">
+        <div id="task-status-header" class="space-y-3 mb-5">
           {{if .PipelineSteps}}
-          <ol class="tg-pipeline" aria-label="Этапы жизненного цикла задачи">
+          <ol class="flex flex-wrap items-center gap-1.5 list-none m-0 p-0" aria-label="Этапы жизненного цикла задачи">
             {{range .PipelineSteps}}
-            <li class="tg-pipeline-step is-{{.State}}"{{if .IsCurrent}} aria-current="step"{{end}}>
-              <span class="tg-pipeline-dot" aria-hidden="true"></span>
-              <span class="tg-pipeline-label">{{.Label}}</span>
+            <li class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium border {{if eq .State "done"}}bg-ok-bg text-ok-text border-ok-border{{else if eq .State "current"}}bg-accent-soft text-accent border-accent-border{{else if eq .State "blocked"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-surface text-muted border-border{{end}}"{{if .IsCurrent}} aria-current="step"{{end}}>
+              <span class="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true"></span>
+              <span>{{.Label}}</span>
             </li>
             {{end}}
           </ol>
           {{end}}
           {{if .NextAction}}
-          <div id="task-next-action" class="tg-banner {{.NextAction.Tone}}" data-next-action-kind="{{.NextAction.Kind}}">
+          <div id="task-next-action" class="rounded-lg border px-4 py-3 text-[13.5px] leading-relaxed {{if eq .NextAction.Tone "ok"}}border-ok-border bg-ok-bg text-ok-text{{else if eq .NextAction.Tone "warn"}}border-warn-border bg-warn-bg text-warn-text{{else if eq .NextAction.Tone "error"}}border-danger-border bg-danger-bg text-danger{{else}}border-border bg-surface text-text-strong{{end}}" data-next-action-kind="{{.NextAction.Kind}}">
             <span>Что дальше:</span>
-            <a href="{{.NextAction.Href}}"><strong>{{.NextAction.Label}}</strong></a>
+            <a href="{{.NextAction.Href}}" class="underline font-semibold text-inherit"><strong>{{.NextAction.Label}}</strong></a>
           </div>
-          {{end}}
-          {{if .ActiveAgents}}
-          <section id="task-active-agent" class="tg-task-agent-strip" aria-label="Активный агент">
-            {{range .ActiveAgents}}
-            <div class="tg-task-agent-row tg-ucard tg-ucard-compact{{if .IsWaiting}} tg-ucard-warn{{end}}">
-              <header class="tg-ucard-head">
-                <div class="tg-ucard-head-start">
-                  <strong>{{.ActorName}}</strong>
-                  {{if .AgentBadge}}<span class="tg-pill">{{.AgentBadge}}</span>{{end}}
-                  {{if .PhaseLabel}}<span class="tg-pill">{{.PhaseLabel}}</span>{{end}}
-                  {{if .TaskProgress}}<span class="tg-pill tg-pill-accent">{{.TaskProgress}}</span>{{end}}
-                </div>
-                <div class="tg-ucard-head-end">
-                  <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}"><span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>{{.StateLabel}}</span>
-                  <span class="tg-card-time" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
-                </div>
-              </header>
-              <div class="tg-ucard-body">
-                <div class="tg-agent-row-meta">
-                  <div class="tg-agent-worktree">
-                    <code class="tg-agent-branch-code">{{.WorktreeKey}}</code>
-                    {{if and .Branch (ne .Branch .WorktreeKey)}}<code class="tg-agent-branch-code">{{.Branch}}</code>{{end}}
-                  </div>
-                  {{if .ActivitySummary}}
-                  <div class="tg-agent-activity-chip">
-                    <span class="tg-agent-activity-prompt" aria-hidden="true">$</span>
-                    <code class="tg-agent-activity-inline">{{.ActivitySummary}}</code>
-                  </div>
-                  {{end}}
-                </div>
-                {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
-              </div>
-              {{if .WaitingPagePath}}
-              <footer class="tg-ucard-foot">
-                <div class="tg-ucard-foot-meta"></div>
-                <div class="tg-ucard-foot-actions">
-                  <a class="tg-btn tg-btn-sm tg-agent-quick-link" href="{{.WaitingPagePath}}">Ответить &rarr;</a>
-                </div>
-              </footer>
-              {{end}}
-            </div>
-            {{end}}
-          </section>
           {{end}}
         </div>
 
         {{tocMobile .TOC}}
 
-        <section class="tg-cover">
+        <section class="mb-5">
           {{if .TaskDescriptionHTML}}
-          <div class="tg-cover-desc tg-body tg-mb-0">{{.TaskDescriptionHTML}}</div>
+          <div class="tg-body mb-0">{{.TaskDescriptionHTML}}</div>
           {{else}}
-          <div class="tg-cover-desc tg-muted">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
+          <div class="text-[13.5px] text-muted">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
           {{end}}
         </section>
 
         {{if .TaskContextItems}}
-        <details class="tg-ann-box tg-mb-14">
-          <summary class="tg-ann-summary">Связанный контекст ({{len .TaskContextItems}})</summary>
-          <ul class="tg-sources tg-mt-10">
+        <details class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mb-4">
+          <summary class="cursor-pointer text-[13px] font-medium text-text-strong select-none">Связанный контекст ({{len .TaskContextItems}})</summary>
+          <ul class="list-none m-0 mt-2.5 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
             {{range .TaskContextItems}}
-            <li class="tg-source">
-              <div>
-                {{if .URLPath}}<a href="{{.URLPath}}"><strong>{{.Title}}</strong></a>{{else}}<strong>{{.Title}}</strong>{{end}}
-                {{if .AbstractL0}}<div class="tg-inline-code-meta">{{.AbstractL0}}</div>{{end}}
-                {{if .VikingURI}}<div><code>{{.VikingURI}}</code></div>{{end}}
+            <li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+              <div class="min-w-0 space-y-0.5">
+                {{if .URLPath}}<a href="{{.URLPath}}" class="text-text-strong hover:text-accent no-underline"><strong>{{.Title}}</strong></a>{{else}}<strong class="text-text-strong">{{.Title}}</strong>{{end}}
+                {{if .AbstractL0}}<div class="text-[12.5px] text-muted">{{.AbstractL0}}</div>{{end}}
+                {{if .VikingURI}}<div class="truncate"><code>{{.VikingURI}}</code></div>{{end}}
               </div>
-              <div>{{if .ShortSHA}}<code>{{.ShortSHA}}</code>{{end}}</div>
+              <div class="shrink-0">{{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.ShortSHA}}" title="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>{{end}}</div>
             </li>
             {{end}}
           </ul>
@@ -115,63 +71,63 @@
         {{end}}
 
         <div id="task-live-region" data-task-id="{{.TaskID}}" data-view="{{.View}}">
-          <nav id="task-view-tabs" class="tg-tabs" aria-label="Фильтр ленты задачи" hx-boost="true" hx-target="#task-live-region" hx-select="#task-live-region" hx-swap="outerHTML" hx-push-url="true">
-            <a class="tg-tab{{if eq .View "all"}} active{{end}}" href="{{.ViewAllURL}}"{{if eq .View "all"}} aria-current="page"{{end}}>Все</a>
-            <a class="tg-tab{{if eq .View "docs"}} active{{end}}" href="{{.ViewDocsURL}}"{{if eq .View "docs"}} aria-current="page"{{end}}>Документы и решения <span class="tg-tab-count">{{.DocsCount}}</span></a>
-            <a class="tg-tab{{if eq .View "messages"}} active{{end}}" href="{{.ViewMessagesURL}}"{{if eq .View "messages"}} aria-current="page"{{end}}>Переписка <span class="tg-tab-count">{{.MessagesCount}}</span></a>
+          <nav id="task-view-tabs" class="inline-flex flex-wrap items-center gap-1 mb-4" aria-label="Фильтр ленты задачи" hx-boost="true" hx-target="#task-live-region" hx-select="#task-live-region" hx-swap="outerHTML" hx-push-url="true">
+            <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewAllURL}}"{{if eq .View "all"}} aria-current="page"{{end}}>Все</a>
+            <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "docs"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewDocsURL}}"{{if eq .View "docs"}} aria-current="page"{{end}}>Документы и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{{.DocsCount}}</span></a>
+            <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "messages"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewMessagesURL}}"{{if eq .View "messages"}} aria-current="page"{{end}}>Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{{.MessagesCount}}</span></a>
           </nav>
 
         {{if ne .View "messages"}}
         {{if .ReviewPath}}
-        <div class="tg-banner warn">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}"><strong>открыть страницу согласования</strong></a>. Сообщения в треде не меняют статус согласования.</div>
+        <div class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4">По задаче ожидается формальное решение: <a href="{{.ReviewPath}}" class="underline font-semibold text-inherit"><strong>открыть страницу согласования</strong></a>. Сообщения в треде не меняют статус согласования.</div>
         {{end}}
 
         {{if .Handoffs}}
-        <section class="tg-section" id="task-handoffs">
-          <h2 class="tg-section-title">Передачи задачи</h2>
-          <div class="tg-doc-list">
+        <section class="mt-6" id="task-handoffs">
+          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Передачи задачи</h2>
+          <div class="space-y-3">
             {{range .Handoffs}}
-            <article id="handoff-{{.ID}}" class="tg-doc-card">
-              <div class="tg-doc-head">
-                <div class="tg-mail-meta">
-                  <span class="tg-pill {{if eq .Status "accepted"}}tg-pill-ok{{else if eq .Status "open"}}tg-pill-warn{{end}}">{{.StatusLabel}}</span>
-                  <span>От: <strong>{{.FromName}}</strong></span>
-                  {{if .FromBadge}}<span class="tg-pill">{{.FromBadge}}</span>{{end}}
-                  <span>&rarr; <strong>{{.ToName}}</strong></span>
-                  {{if .Capability}}<span class="tg-pill tg-pill-accent">{{.Capability}}</span>{{end}}
-                  {{if .WorktreeKey}}<code>{{.WorktreeKey}}</code>{{end}}
-                  {{if .TransferLease}}<span class="tg-pill">перенос аренды</span>{{end}}
+            <article id="handoff-{{.ID}}" class="rounded-xl border border-border bg-card px-4 py-3.5 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-muted">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if eq .Status "accepted"}}bg-ok-bg text-ok-text border-ok-border{{else if eq .Status "open"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-surface text-muted border-border{{end}}">{{.StatusLabel}}</span>
+                  <span>От: <strong class="text-text-strong">{{.FromName}}</strong></span>
+                  {{if .FromBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.FromBadge}}</span>{{end}}
+                  <span>&rarr; <strong class="text-text-strong">{{.ToName}}</strong></span>
+                  {{if .Capability}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-accent-soft text-accent border-accent-border">{{.Capability}}</span>{{end}}
+                  {{if .WorktreeKey}}<button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" title="Нажмите, чтобы скопировать worktree">{{.WorktreeKey}}</button>{{end}}
+                  {{if .TransferLease}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">перенос аренды</span>{{end}}
                 </div>
-                <span class="tg-text-xs-muted">{{.CreatedAt}}</span>
+                <span class="text-[12px] text-muted whitespace-nowrap">{{.CreatedAt}}</span>
               </div>
-              <div class="tg-my-8 tg-text-body-sm">{{.Summary}}</div>
+              <div class="text-[13.5px] text-text-strong">{{.Summary}}</div>
               {{if .ContextRefs}}
-              <div class="tg-mail-meta tg-mb-8">
+              <div class="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
                 <span>Ссылки:</span>
                 {{range .ContextRefs}}<code>{{.}}</code>{{end}}
               </div>
               {{end}}
               {{if .ResolutionNote}}
-              <div class="tg-text-md-muted tg-mb-8">Комментарий: {{.ResolutionNote}}</div>
+              <div class="text-[12.5px] text-muted">Комментарий: {{.ResolutionNote}}</div>
               {{end}}
               {{if or .CanAccept .CanComplete .CanDecline}}
-              <div class="tg-task-links tg-mt-8">
+              <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
                 {{if .CanAccept}}
-                <form method="POST" action="/handoffs/{{.ID}}/accept" class="tg-inline-form">
+                <form method="POST" action="/handoffs/{{.ID}}/accept" class="inline m-0">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn tg-btn-sm" type="submit">Принять передачу</button>
+                  <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white cursor-pointer transition-colors" type="submit">Принять передачу</button>
                 </form>
                 {{end}}
                 {{if .CanComplete}}
-                <form method="POST" action="/handoffs/{{.ID}}/complete" class="tg-inline-form">
+                <form method="POST" action="/handoffs/{{.ID}}/complete" class="inline m-0">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn tg-btn-sm" type="submit">Завершить</button>
+                  <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white cursor-pointer transition-colors" type="submit">Завершить</button>
                 </form>
                 {{end}}
                 {{if .CanDecline}}
-                <form method="POST" action="/handoffs/{{.ID}}/decline" class="tg-inline-form">
+                <form method="POST" action="/handoffs/{{.ID}}/decline" class="inline m-0">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="tg-btn secondary tg-btn-sm" type="submit">Отклонить</button>
+                  <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors" type="submit">Отклонить</button>
                 </form>
                 {{end}}
               </div>
@@ -183,45 +139,47 @@
         {{end}}
 
         {{if .TaskPages}}
-        <section class="tg-section" id="task-docs">
-          <h2 class="tg-section-title">Документы, чекпоинты и отчеты</h2>
-          <div class="tg-doc-list">
+        <section class="mt-6" id="task-docs">
+          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Документы, чекпоинты и отчеты</h2>
+          <div class="space-y-3">
             {{range .TaskPages}}
-            <article class="tg-doc-card tg-ucard{{if and (not .IsAnswered) (not .IsClosed)}} tg-ucard-warn{{end}}">
-              <header class="tg-ucard-head">
-                <div class="tg-ucard-head-start">
-                  {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
+            <article class="rounded-xl border {{if and (not .IsAnswered) (not .IsClosed)}}border-warn-border bg-warn-bg/15{{else}}border-border bg-card{{end}} px-4 py-3.5 flex flex-col gap-2.5">
+              <header class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}">{{.GateLabel}}</span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-                  {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
-                  {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
+                  {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-warn-bg text-warn-text border-warn-border">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
+                  {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
                 </div>
-                <div class="tg-ucard-head-end">
-                  <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else}}warn{{end}}">
-                    <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+                <div class="flex items-center gap-2.5 shrink-0">
+                  <span class="inline-flex items-center gap-1.5 text-[12px] font-medium {{if .IsAnswered}}text-ok-text{{else if .IsClosed}}text-muted{{else}}text-warn-text{{end}}">
+                    <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/60{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>
                     {{.StatusLabel}}
                   </span>
-                  <span class="tg-card-time">{{.CreatedAt}}</span>
+                  <span class="text-[12px] text-muted whitespace-nowrap">{{.CreatedAt}}</span>
                 </div>
               </header>
-              <div class="tg-ucard-body">
-                <div class="tg-doc-title"><a href="{{.Path}}" class="tg-link-inherit">{{.Title}}</a></div>
-                {{if .Subtitle}}<div class="tg-doc-subtitle">{{.Subtitle}}</div>{{end}}
+              <div class="flex flex-col gap-1.5">
+                <div class="text-[15px] font-semibold leading-snug"><a href="{{.Path}}" class="text-text-strong hover:text-accent no-underline">{{.Title}}</a></div>
+                {{if .Subtitle}}<div class="text-[13px] text-muted">{{.Subtitle}}</div>{{end}}
 
-                <details class="tg-doc-details"{{if .OpenByDefault}} open{{end}}>
-                  <summary><span class="tg-doc-closed-lbl">&#9656; Показать содержание документа</span><span class="tg-doc-open-lbl">&#9662; Свернуть содержание документа</span></summary>
-                  <div class="tg-doc-body tg-body tg-mb-0">{{.BodyHTML}}</div>
+                <details class="group/doc mt-1"{{if .OpenByDefault}} open{{end}}>
+                  <summary class="cursor-pointer text-[12.5px] font-medium text-muted hover:text-text-strong select-none list-none [&::-webkit-details-marker]:hidden"><span class="group-open/doc:hidden">&#9656; Показать содержание документа</span><span class="hidden group-open/doc:inline">&#9662; Свернуть содержание документа</span></summary>
+                  <div class="tg-body mt-2 mb-0">{{.BodyHTML}}</div>
                 </details>
 
                 {{if .IsAnswered}}
-                <div class="tg-doc-answer">
-                  <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
-                  {{if .ResponseComment}}<div class="tg-doc-answer-comment">{{.ResponseComment}}</div>{{end}}
+                <div class="rounded-md border border-ok-border bg-ok-bg px-3 py-2 text-[12.5px] text-ok-text space-y-1">
+                  <div><strong class="font-semibold">{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="opacity-75">· {{.ResponseTime}}</span>{{end}}</div>
+                  {{if .ResponseComment}}<div>{{.ResponseComment}}</div>{{end}}
                   {{if .ResponseAnnotations}}
-                  <ul class="tg-ann-list">
+                  <ul class="list-none m-0 mt-1.5 p-0 space-y-1">
                     {{range .ResponseAnnotations}}
-                    <li class="tg-ann-item">
-                      {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
-                      {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
+                    <li class="rounded border border-border bg-card/80 px-2.5 py-1.5 text-text-strong space-y-0.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
+                        {{if .RequirementRef}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.RequirementRef}}</span>{{end}}
+                      </div>
                       <div>{{.Comment}}</div>
                     </li>
                     {{end}}
@@ -229,19 +187,19 @@
                   {{end}}
                 </div>
                 {{else if .IsClosed}}
-                <div class="tg-doc-closed">
-                  <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
+                <div class="rounded-md border border-border bg-surface px-3 py-2 text-[12.5px] text-muted">
+                  <div><strong class="font-semibold text-text-strong">{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="opacity-75">· {{.ResponseTime}}</span>{{end}}</div>
                 </div>
                 {{end}}
               </div>
-              <footer class="tg-ucard-foot">
-                <div class="tg-ucard-foot-meta">
+              <footer class="pt-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                   {{if .CreatedByName}}<span>От: {{.CreatedByName}}</span>{{end}}
-                  {{if .CreatedByBadge}}<span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}
+                  {{if .CreatedByBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.CreatedByBadge}}</span>{{end}}
                   {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
                 </div>
-                <div class="tg-ucard-foot-actions">
-                  <a href="{{.Path}}" class="tg-btn secondary tg-btn-sm tg-link-strong-sm">Открыть полностью &rarr;</a>
+                <div class="flex items-center gap-2 shrink-0">
+                  <a href="{{.Path}}" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors">Открыть полностью &rarr;</a>
                 </div>
               </footer>
             </article>
@@ -253,145 +211,196 @@
 
         {{if eq .View "docs"}}
           {{if .DecisionNotes}}
-          <section class="tg-section" id="task-decisions">
-            <h2 class="tg-section-title">Зафиксированные решения</h2>
+          <section class="mt-6" id="task-decisions">
+            <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Зафиксированные решения</h2>
+            <div class="space-y-3">
             {{range .DecisionNotes}}
-            <article id="decision-{{.ID}}" class="tg-msg depth-0">
-              <div class="tg-msg-head">
-                <div class="tg-msg-who">
-                  <strong>{{.AuthorName}}</strong>
-                  <span class="tg-pill">{{.AuthorKindLabel}}</span>
-                  <span class="tg-pill tg-pill-ok">{{.KindLabel}}</span>
-                  {{if .RecipientName}}<span>&rarr; <strong>{{.RecipientName}}</strong></span>{{end}}
+            <article id="decision-{{.ID}}" class="rounded-xl border border-border bg-card overflow-hidden">
+              <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-border bg-surface/40 text-[12.5px]">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <strong class="text-text-strong">{{.AuthorName}}</strong>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AuthorKindLabel}}</span>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-ok-bg text-ok-text border-ok-border">{{.KindLabel}}</span>
+                  {{if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text-strong">{{.RecipientName}}</strong></span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-                  {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
+                  {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
                 </div>
-                <div class="tg-msg-actions">
-                  <a href="{{$.ViewAllURL}}#msg-{{.ID}}" class="tg-muted-link" title="Постоянная ссылка">{{.CreatedAt}}</a>
-                  {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
+                <div class="flex items-center gap-2 shrink-0 text-[12px] text-muted">
+                  <a href="{{$.ViewAllURL}}#msg-{{.ID}}" class="text-muted hover:text-text-strong no-underline" title="Постоянная ссылка">{{.CreatedAt}}</a>
+                  {{if .ActionPagePath}}<a href="{{.ActionPagePath}}" class="font-medium text-accent hover:underline">Открыть документ</a>{{end}}
                 </div>
               </div>
-              <div class="tg-msg-body tg-body tg-mb-0">{{.BodyHTML}}</div>
+              <div class="tg-body px-4 py-3 mb-0">{{.BodyHTML}}</div>
             </article>
             {{end}}
+            </div>
           </section>
           {{end}}
           {{if and (not .ReviewPath) (not .Handoffs) (not .TaskPages) (not .DecisionNotes)}}
-          <div class="tg-banner neutral">Документов, передач и зафиксированных решений по задаче пока нет. <a href="{{.ViewAllURL}}">Показать всю ленту</a></div>
+          <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Документов, передач и зафиксированных решений по задаче пока нет. <a href="{{.ViewAllURL}}" class="text-accent hover:underline">Показать всю ленту</a></div>
           {{end}}
         {{end}}
 
         {{if ne .View "docs"}}
-        <section class="tg-section" id="task-messages">
-          <h2 class="tg-section-title">Переписка по задаче</h2>
+        <section class="mt-6" id="task-messages">
+          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Переписка по задаче</h2>
           {{if not .Messages}}
-          <div class="tg-banner neutral">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
+          <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
           {{else}}
+          <div class="space-y-4">
           {{range .Messages}}
           {{if .IsCompactL0}}
-          <article id="msg-{{.ID}}" class="tg-msg tg-msg-l0 depth-0">
-            <span class="tg-dot tg-dot-accent" aria-hidden="true"></span>
-            <span class="tg-msg-l0-author">{{.AuthorName}}</span>
-            <div class="tg-msg-l0-body tg-body">{{.BodyHTML}}</div>
-            {{if gt .RepeatCount 1}}<span class="tg-pill tg-msg-l0-repeat">&times;{{.RepeatCount}}</span>{{end}}
-            <a href="#msg-{{.ID}}" class="tg-muted-link tg-msg-l0-time" title="Постоянная ссылка">{{.CreatedAt}}</a>
-          </article>
-          {{else}}
-          <article id="msg-{{.ID}}" class="tg-msg depth-{{.Depth}}">
-            <div class="tg-msg-head">
-              <div class="tg-msg-who">
-                <strong>{{.AuthorName}}</strong>
-                <span class="tg-pill">{{.AuthorKindLabel}}</span>
-                <span class="tg-pill {{if or (eq .Kind "question") (eq .Kind "handoff")}}tg-pill-accent{{else if eq .Kind "decision_note"}}tg-pill-ok{{end}}">{{.KindLabel}}</span>
-                {{if .RecipientName}}<span>&rarr; <strong>{{.RecipientName}}</strong></span>{{end}}
-                {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-                {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Обсуждалось на {{.VersionRef}}, уже есть {{.LatestVersion}}</span>{{end}}
-                {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
+          <article id="msg-{{.ID}}" class="flex items-start gap-3">
+            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 bg-surface text-muted border border-border" aria-hidden="true">L0</div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-2 mb-1 text-[12px] text-muted">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <strong class="text-text font-semibold">{{.AuthorName}}</strong>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">L0 · Инфо</span>
+                  {{if gt .RepeatCount 1}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">&times;{{.RepeatCount}}</span>{{end}}
+                </div>
+                <a href="#msg-{{.ID}}" class="text-muted hover:text-text-strong no-underline text-[11.5px] shrink-0 whitespace-nowrap" title="Постоянная ссылка">{{.CreatedAt}}</a>
               </div>
-              <div class="tg-msg-actions">
-                <a href="#msg-{{.ID}}" class="tg-muted-link" title="Постоянная ссылка">{{.CreatedAt}}</a>
-                {{if .ActionPagePath}}<a href="{{.ActionPagePath}}">Открыть документ</a>{{end}}
-                {{if and $.CanReply (ne .AuthorKind "system")}}
-                <button type="button" class="tg-reply-btn" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
-                <button type="button" class="tg-quote-btn" data-reply-action="quote" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Цитировать</button>
-                {{end}}
+              <div class="rounded-xl rounded-tl-sm border border-border/70 bg-surface/40 px-3.5 py-2 text-[13px] text-muted">
+                <div class="tg-body mb-0">{{.BodyHTML}}</div>
               </div>
             </div>
-            <div class="tg-msg-body tg-body tg-mb-0">{{.BodyHTML}}</div>
+          </article>
+          {{else}}
+          <article id="msg-{{.ID}}" class="group flex items-start gap-3{{if eq .Depth 1}} pl-10{{else if eq .Depth 2}} pl-16{{else if gt .Depth 2}} pl-20{{end}}">
+            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[11.5px] font-bold select-none mt-0.5 {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border border-accent-border{{else}}bg-surface text-text-strong border border-border{{end}}" aria-hidden="true">
+              {{if eq .AuthorKind "agent"}}AI{{else}}{{slice .AuthorName 0 1}}{{end}}
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0 text-[12.5px]">
+                  <strong class="text-text-strong font-semibold">{{.AuthorName}}</strong>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AuthorKindLabel}}</span>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if or (eq .Kind "question") (eq .Kind "handoff")}}bg-accent-soft text-accent border-accent-border{{else if eq .Kind "decision_note"}}bg-ok-bg text-ok-text border-ok-border{{else}}bg-surface text-muted border-border{{end}}">{{.KindLabel}}</span>
+                  {{if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text">{{.RecipientName}}</strong></span>{{end}}
+                  {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
+                  {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-warn-bg text-warn-text border-warn-border">Устарело: {{.LatestVersion}}</span>{{end}}
+                  {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0 text-[11.5px] text-muted">
+                  <a href="#msg-{{.ID}}" class="text-muted hover:text-text-strong no-underline whitespace-nowrap" title="Постоянная ссылка">{{.CreatedAt}}</a>
+                  {{if .ActionPagePath}}<a href="{{.ActionPagePath}}" class="font-medium text-accent hover:underline whitespace-nowrap">Документ</a>{{end}}
+                  {{if and $.CanReply (ne .AuthorKind "system")}}
+                  <div class="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                    <button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
+                    <button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="quote" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Цитировать</button>
+                  </div>
+                  {{end}}
+                </div>
+              </div>
+              <div class="rounded-2xl rounded-tl-sm border border-border bg-card px-4 py-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]">
+                <div class="tg-body mb-0">{{.BodyHTML}}</div>
+              </div>
+            </div>
           </article>
           {{end}}
           {{end}}
+          </div>
           {{end}}
         </section>
         {{end}}
         </div>
 
         {{if .CanReply}}
-        <section class="tg-section" id="reply-box">
-          <h2 class="tg-section-title">Написать в тред задачи</h2>
+        <section class="mt-6" id="reply-box">
+          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Написать в тред задачи</h2>
           {{if .ErrorMessage}}
-          <div class="tg-banner error" role="alert">{{.ErrorMessage}}</div>
+          <div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">{{.ErrorMessage}}</div>
           {{end}}
-          <form class="tg-composer" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
+          <form class="rounded-xl border border-border bg-card overflow-hidden shadow-[0_1px_2px_rgba(28,25,23,0.04)]" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
-            <div id="reply-parent-banner" class="tg-reply-ctx tg-is-hidden">
-              <span id="reply-parent-text"></span>
-              <button type="button" id="reply-parent-clear" class="tg-quote-btn">Отменить</button>
+            <div id="reply-parent-banner" class="flex items-center justify-between gap-2 px-4 py-2 border-b border-border bg-accent-soft/50 text-[12.5px] text-text tg-is-hidden">
+              <span id="reply-parent-text" class="truncate"></span>
+              <button type="button" id="reply-parent-clear" class="inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0">Отменить</button>
             </div>
-            <textarea id="reply-body" class="tg-comment tg-composer-textarea" name="body_markdown" rows="5" required placeholder="Напишите вопрос, поручение или комментарий (Markdown, Ctrl+Enter для отправки)..."></textarea>
-            <div class="tg-composer-controls">
-              <div class="tg-field">
-                <label for="reply-recipient">Кому</label>
-                <select id="reply-recipient" class="tg-select" name="recipient_actor_id">
+            <div class="p-3.5">
+              <textarea id="reply-body" class="w-full bg-transparent border-0 outline-none resize-y text-[14px] text-text-strong placeholder:text-muted leading-relaxed" name="body_markdown" rows="4" required placeholder="Напишите сообщение, вопрос или поручение (Markdown, Ctrl+Enter для отправки)..."></textarea>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-surface/50 border-t border-border">
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="reply-recipient" class="px-2.5 py-1 rounded-md border border-border bg-card text-[12.5px] text-text-strong focus:outline-none focus:border-accent" name="recipient_actor_id" aria-label="Кому">
                   <option value="">Всей команде</option>
                   {{range .RecipientOptions}}
                   <option value="{{.ID}}">{{.Label}}</option>
                   {{end}}
                 </select>
-              </div>
-              <div class="tg-field">
-                <label for="reply-kind">Режим отправки</label>
-                <select id="reply-kind" class="tg-select" name="kind">
+                <select id="reply-kind" class="px-2.5 py-1 rounded-md border border-border bg-card text-[12.5px] text-text-strong focus:outline-none focus:border-accent" name="kind" aria-label="Режим отправки">
                   <option value="question">Вопрос / поручение (уведомить)</option>
                   <option value="reply">Заметка в тред (без уведомления)</option>
                 </select>
               </div>
+              <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white cursor-pointer transition-colors" type="submit">Отправить</button>
             </div>
-            <div class="tg-composer-bar">
-              <span id="reply-delivery-hint" class="tg-composer-hint">Сообщение сохранится в треде задачи и отправит уведомление адресату.</span>
-              <button class="tg-btn" type="submit">Отправить</button>
-            </div>
+            <span id="reply-delivery-hint" class="sr-only">Сообщение сохранится в треде задачи и отправит уведомление адресату.</span>
           </form>
         </section>
         {{end}}
       </div>
 
-      <aside class="tg-aside" aria-label="Сведения о задаче">
-        <section class="tg-aside-card">
-          <div class="tg-aside-head">
-            <h2 class="tg-aside-title">Сводка задачи</h2>
+      <aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto" aria-label="Сведения о задаче">
+        <section class="rounded-xl border border-border bg-card p-4">
+          <div class="pb-2.5 mb-3 border-b border-border">
+            <h2 class="text-[13px] font-semibold text-text-strong tracking-tight m-0">Сводка задачи</h2>
           </div>
-          <div class="tg-aside-body">
-            <dl class="tg-kv">
-              {{if .TaskLabel}}<div class="tg-kv-row"><dt>Ключ</dt><dd><code>{{.TaskLabel}}</code></dd></div>{{end}}
-              {{if .TaskStatusLabel}}<div class="tg-kv-row"><dt>Статус</dt><dd>{{.TaskStatusLabel}}</dd></div>{{end}}
-              {{if .LatestVersion}}<div class="tg-kv-row"><dt>Версия</dt><dd><code>{{.LatestVersion}}</code></dd></div>{{end}}
-              {{if .AudienceLabel}}<div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>{{end}}
-              {{if .TaskCreatedByName}}<div class="tg-kv-row"><dt>Автор</dt><dd>{{.TaskCreatedByName}}</dd></div>{{end}}
-              {{if .TaskAssigneeName}}<div class="tg-kv-row"><dt>Исполнитель</dt><dd>{{.TaskAssigneeName}}</dd></div>{{end}}
-              <div class="tg-kv-row"><dt>Документов</dt><dd>{{len .TaskPages}}</dd></div>
-              <div class="tg-kv-row"><dt>Сообщений</dt><dd>{{len .Messages}}</dd></div>
+          <div>
+            <dl class="m-0 space-y-2 text-[12.5px]">
+              {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ключ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Нажмите, чтобы скопировать ключ задачи">{{.TaskLabel}}</button></dd></div>{{end}}
+              {{if .TaskStatusLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskStatusLabel}}</dd></div>{{end}}
+              {{if .LatestVersion}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Версия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.LatestVersion}}" title="Нажмите, чтобы скопировать версию">{{.LatestVersion}}</button></dd></div>{{end}}
+              {{if .AudienceLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Доступ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.AudienceLabel}}</dd></div>{{end}}
+              {{if .TaskCreatedByName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskCreatedByName}}</dd></div>{{end}}
+              {{if .TaskAssigneeName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Исполнитель</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskAssigneeName}}</dd></div>{{end}}
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Документов</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{len .TaskPages}}</dd></div>
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Сообщений</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{len .Messages}}</dd></div>
             </dl>
-            <div class="tg-aside-actions">
-              {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
-              <a class="tg-aside-link" href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
-              {{if .CanReply}}<a class="tg-aside-link" href="#reply-box"><span>Написать в тред</span><span>&darr;</span></a>{{end}}
-              {{if .TaskPages}}<a class="tg-aside-link" href="{{if eq .View "messages"}}{{.ViewDocsURL}}#task-docs{{else}}#task-docs{{end}}"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
-              <a class="tg-aside-link" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
+            <div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
+              {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-medium text-white no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+              <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
             </div>
           </div>
         </section>
+
+        {{if .ActiveAgents}}
+        <section id="task-active-agent" class="rounded-xl border border-border bg-card p-4 space-y-3" aria-label="Активный агент">
+          <div class="pb-2.5 border-b border-border flex items-center justify-between gap-2">
+            <h2 class="text-[13px] font-semibold text-text-strong tracking-tight m-0">Активные агенты</h2>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-ok-bg text-ok-text border border-ok-border">{{len .ActiveAgents}}</span>
+          </div>
+          {{range .ActiveAgents}}
+          <div class="space-y-2 text-[12.5px]{{if .IsWaiting}} p-2.5 rounded-lg bg-warn-bg/30 border border-warn-border{{end}}">
+            <div class="flex items-center justify-between gap-2">
+              <strong class="text-text-strong truncate">{{.ActorName}}</strong>
+              <span class="inline-flex items-center gap-1 text-[11.5px] font-medium shrink-0 {{if .IsWaiting}}text-warn-text{{else}}text-ok-text{{end}}">
+                <span class="w-1.5 h-1.5 rounded-full {{if .IsWaiting}}bg-warn-dot{{else}}bg-ok-dot animate-pulse{{end}}" aria-hidden="true"></span>
+                <span>{{.StateLabel}}</span>
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              {{if .PhaseLabel}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border bg-surface text-muted border-border">{{.PhaseLabel}}</span>{{end}}
+              {{if .TaskProgress}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border bg-accent-soft text-accent border-accent-border">{{.TaskProgress}}</span>{{end}}
+              <span class="text-[11px] text-muted ml-auto" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" title="Скопировать worktree">{{.WorktreeKey}}</button>
+              {{if and .Branch (ne .Branch .WorktreeKey)}}<button type="button" class="tg-copyable" data-copy-text="{{.Branch}}" title="Скопировать ветку">{{.Branch}}</button>{{end}}
+            </div>
+            {{if .ActivitySummary}}
+            <div class="px-2 py-1 rounded bg-surface border border-border text-[11.5px] font-mono text-text-strong truncate" title="{{.ActivitySummary}}">$ {{.ActivitySummary}}</div>
+            {{end}}
+            {{if .ConflictSummary}}<div class="text-[11.5px] text-warn-text">Конфликт: {{.ConflictSummary}}</div>{{end}}
+            {{if .WaitingPagePath}}
+            <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12px] font-medium text-white no-underline transition-colors" href="{{.WaitingPagePath}}"><span>Ответить</span><span>&rarr;</span></a>
+            {{end}}
+          </div>
+          {{end}}
+        </section>
+        {{end}}
 
         {{tocDesktop .TOC}}
       </aside>

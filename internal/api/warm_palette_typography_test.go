@@ -17,13 +17,13 @@ func TestWarmTerracottaPaletteAndTypography(t *testing.T) {
 	css := string(raw)
 
 	for _, want := range []string{
-		"--accent: #b5522d;",
-		"--ok-text: #3d6342;",
-		"--accent: #e08a64;",
-		"--ok-text: #9ec4a3;",
-		"letter-spacing: -0.025em;",
-		".tg-page-head .tg-subtitle",
-		"border: 1px solid var(--border);",
+		"--accent:#b5522d",
+		"--ok-text:#3d6342",
+		"--accent:#e08a64",
+		"--ok-text:#9ec4a3",
+		".tg-shell",
+		".tg-sidebar",
+		"border:1px solid var(--border)",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("styles.css missing expected token/rule %q", want)
