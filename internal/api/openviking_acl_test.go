@@ -130,8 +130,11 @@ func TestDockerConfigsIsolateAgentHostFromOpenViking(t *testing.T) {
 		if strings.Contains(string(raw), "openviking:1933") {
 			t.Fatalf("%s must not point agent-host directly to openviking:1933", name)
 		}
-		if !strings.Contains(string(raw), "control-plane:8080/mcp") {
-			t.Fatalf("%s must keep control-plane MCP endpoint", name)
+		if !strings.Contains(string(raw), "ctx-serve:8080/mcp") {
+			t.Fatalf("%s must keep ctx-serve MCP endpoint", name)
+		}
+		if strings.Contains(string(raw), "sdd-control-plane") {
+			t.Fatalf("%s must not use legacy sdd-control-plane alias", name)
 		}
 	}
 }

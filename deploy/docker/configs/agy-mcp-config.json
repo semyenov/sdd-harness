@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "sdd-control-plane": {
-      "url": "http://control-plane:8080/mcp"
+    "ctx": {
+      "url": "http://ctx-serve:8080/mcp"
     }
   }
 }

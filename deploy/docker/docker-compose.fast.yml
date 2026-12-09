@@ -17,7 +17,7 @@ services:
       - cp-internal
       - ov-egress
 
-  control-plane:
+  ctx-serve:
     build:
       context: ../../.runtime/linux-bin
       dockerfile: ../../deploy/docker/Dockerfile.control-plane.fast

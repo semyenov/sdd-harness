@@ -24,7 +24,7 @@ printf '%s\n' '<one-time-token>' | ~/.local/bin/ctx setup --url https://ctx.team
 Что `ctx setup` делает автоматически на macOS и Linux:
 - сохраняет профиль подключения в `~/.config/sdd-harness/credentials.json` (`0600`);
 - распаковывает встроенный навык `sdd-harness` в `~/.gemini/config/skills/sdd-harness`, `~/.codex/skills/sdd-harness`, `~/.pi-go/skills/sdd-harness` и записывает `~/.codex/rules/sdd-harness.rules`;
-- идемпотентно настраивает MCP-сервер `sdd-control-plane` (`<url>/mcp`) в `~/.gemini/config/mcp_config.json` (сохраняя остальные серверы) и `~/.codex/config.toml`;
+- идемпотентно настраивает MCP-сервер `ctx` (`<url>/mcp`) в `~/.gemini/config/mcp_config.json` (сохраняя остальные серверы и очищая legacy `sdd-control-plane`) и `~/.codex/config.toml`;
 - создает и запускает пользовательский сервис локального демона **CTX Daemon** (`ctx daemon run`, macOS LaunchAgent или Linux `systemd --user`) без хранения токенов в файлах сервиса.
 
 ### Подключение любого рабочего репозитория

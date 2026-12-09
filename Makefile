@@ -159,7 +159,7 @@ build-linux:
 
 reload-cp: build-linux
 	mkdir -p dist/latest
-	cd deploy/docker && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build control-plane
+	cd deploy/docker && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build ctx-serve
 
 up-local: build build-linux
 	docker compose -f deploy/docker/docker-compose.local.yml up -d --build
