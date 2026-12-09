@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -307,6 +308,9 @@ func PublishCheckpoint(ctx context.Context, client *Client, opts CheckpointBuild
 	pageURL, err := joinControlPlaneURL(client.BaseURL, resp.PagePath)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(doc.Request.TaskID) != "" {
+		syncTaskSummaryFromProposalBestEffort(ctx, client, opts.WorktreeDir, doc.Change, doc.Request.TaskID)
 	}
 	return &CheckpointPublishResult{
 		ID:             resp.Page.ID,
@@ -664,4 +668,145 @@ func joinControlPlaneURL(baseURL, pagePath string) (string, error) {
 		Fragment: rel.Fragment,
 	}
 	return link.String(), nil
+}
+
+func syncTaskSummaryFromProposalBestEffort(ctx context.Context, client *Client, dir, changeSlug, taskID string) {
+	if client == nil || strings.TrimSpace(taskID) == "" || strings.TrimSpace(changeSlug) == "" {
+		return
+	}
+	absDir := strings.TrimSpace(dir)
+	if absDir == "" {
+		absDir = "."
+	}
+	proposalPath := filepath.Join(absDir, "openspec", "changes", changeSlug, "proposal.md")
+	rawBytes, err := os.ReadFile(proposalPath)
+	if err != nil || len(rawBytes) == 0 {
+		return
+	}
+	propTitle, propDesc := extractTaskSummaryFromProposal(string(rawBytes), changeSlug)
+	if propTitle == "" && propDesc == "" {
+		return
+	}
+	subCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	task, err := client.GetTask(subCtx, taskID)
+	if err != nil || task == nil {
+		return
+	}
+	patch := PatchTaskRequest{ExpectedRevision: task.Revision}
+	changed := false
+	curTitle := strings.TrimSpace(task.Title)
+	if propTitle != "" && (curTitle == "" || strings.EqualFold(curTitle, changeSlug)) {
+		t := propTitle
+		patch.Title = &t
+		changed = true
+	}
+	if propDesc != "" && strings.TrimSpace(task.Description) == "" {
+		d := propDesc
+		patch.Description = &d
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	_, _ = client.PatchTask(subCtx, taskID, patch)
+}
+
+func extractTaskSummaryFromProposal(rawMD, changeSlug string) (string, string) {
+	normalized := strings.ReplaceAll(rawMD, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	idx := 0
+	for idx < len(lines) && strings.TrimSpace(lines[idx]) == "" {
+		idx++
+	}
+	if idx < len(lines) && strings.TrimSpace(lines[idx]) == "---" {
+		for j := idx + 1; j < len(lines); j++ {
+			if strings.TrimSpace(lines[j]) == "---" {
+				idx = j + 1
+				break
+			}
+		}
+	}
+
+	var title string
+	var section string
+	var whyLines []string
+	var whatLines []string
+
+	for ; idx < len(lines); idx++ {
+		raw := lines[idx]
+		trimmed := strings.TrimSpace(raw)
+		if title == "" && strings.HasPrefix(trimmed, "# ") {
+			title = cleanProposalHeading(strings.TrimSpace(strings.TrimPrefix(trimmed, "# ")), changeSlug)
+			continue
+		}
+		if strings.HasPrefix(trimmed, "## ") {
+			h := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
+			switch {
+			case strings.HasPrefix(h, "why") || strings.HasPrefix(h, "зачем") || strings.HasPrefix(h, "проблема"):
+				section = "why"
+			case strings.HasPrefix(h, "what changes") || strings.HasPrefix(h, "что меняется") || strings.HasPrefix(h, "изменения"):
+				section = "what"
+			default:
+				section = ""
+			}
+			continue
+		}
+		switch section {
+		case "why":
+			whyLines = append(whyLines, raw)
+		case "what":
+			whatLines = append(whatLines, raw)
+		}
+	}
+
+	whyText := strings.TrimSpace(strings.Join(whyLines, "\n"))
+	whatText := strings.TrimSpace(strings.Join(whatLines, "\n"))
+	if isProposalPlaceholder(whyText) {
+		whyText = ""
+	}
+	if isProposalPlaceholder(whatText) {
+		whatText = ""
+	}
+	var descParts []string
+	if whyText != "" {
+		descParts = append(descParts, whyText)
+	}
+	if whatText != "" {
+		descParts = append(descParts, "**Что меняется:**\n"+whatText)
+	}
+	desc := strings.TrimSpace(strings.Join(descParts, "\n\n"))
+	runes := []rune(desc)
+	if len(runes) > 2000 {
+		desc = strings.TrimSpace(string(runes[:1997])) + "..."
+	}
+	return title, desc
+}
+
+func cleanProposalHeading(raw, changeSlug string) string {
+	s := strings.TrimSpace(raw)
+	for _, prefix := range []string{"Proposal:", "proposal:", "Предложение:"} {
+		if strings.HasPrefix(s, prefix) {
+			s = strings.TrimSpace(strings.TrimPrefix(s, prefix))
+			break
+		}
+	}
+	if changeSlug != "" {
+		suffix := "(" + changeSlug + ")"
+		if strings.HasSuffix(s, suffix) {
+			s = strings.TrimSpace(strings.TrimSuffix(s, suffix))
+		}
+	}
+	if isProposalPlaceholder(s) || strings.EqualFold(s, changeSlug) {
+		return ""
+	}
+	return s
+}
+
+func isProposalPlaceholder(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if low == "" {
+		return true
+	}
+	return low == "todo" || low == "tbd" || low == "..." || strings.HasPrefix(low, "todo:")
 }
