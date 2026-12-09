@@ -266,6 +266,7 @@ func (m *MemoryStore) GetTaskMessage(_ context.Context, id string) (TaskMessage,
 	if !ok {
 		return TaskMessage{}, ErrNotFound
 	}
+	msg.EnsureAddresses()
 	return msg, nil
 }
 
@@ -327,6 +328,7 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 		if queryLower != "" && !m.taskMessageMatchesQueryLocked(msg, queryLower) {
 			continue
 		}
+		msg.EnsureAddresses()
 		out = append(out, msg)
 	}
 	sort.Slice(out, func(i, j int) bool {

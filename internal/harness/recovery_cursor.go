@@ -148,6 +148,10 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	case contracts.EventTaskMessagePosted:
 		kind, _ := ev.Payload["kind"].(string)
 		kind = strings.TrimSpace(kind)
+		authorKind, _ := ev.Payload["author_kind"].(string)
+		isHumanAuthor := strings.EqualFold(strings.TrimSpace(authorKind), contracts.ExecutorHuman)
+		recipientKind, _ := ev.Payload["recipient_kind"].(string)
+		recipientKind = strings.TrimSpace(recipientKind)
 		recipientSession, _ := ev.Payload["recipient_session_id"].(string)
 		recipientSession = strings.TrimSpace(recipientSession)
 		recipientWorktree, _ := ev.Payload["recipient_worktree_key"].(string)
@@ -155,9 +159,10 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		authorSession, _ := ev.Payload["author_session"].(string)
 		authorSession = strings.TrimSpace(authorSession)
 		isPeerAddressed := recipientSession != "" || recipientWorktree != ""
+		isHumanToAgentReply := isHumanAuthor && kind == "reply" && (isPeerAddressed || strings.EqualFold(recipientKind, contracts.MailRecipientAgent))
 
-		// Обычная реплика reply (без recipient_session_id/worktree_key) и status_note не пробуждают чужих агентов.
-		if kind != "question" && kind != "handoff" && kind != "consult" && kind != "draft_answer" && !(kind == "reply" && isPeerAddressed) {
+		// Обычная реплика reply (без recipient_session_id/worktree_key и не от человека к агенту) и status_note не пробуждают агентов.
+		if kind != "question" && kind != "handoff" && kind != "consult" && kind != "draft_answer" && !(kind == "reply" && (isPeerAddressed || isHumanToAgentReply)) {
 			return nil
 		}
 		if isPeerAddressed {
@@ -167,6 +172,9 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 			recipientActor, _ := ev.Payload["recipient_actor_id"].(string)
 			recipientActor = strings.TrimSpace(recipientActor)
 			notice := formatPeerConsultNotice(ev)
+			if isHumanAuthor {
+				notice = formatTaskMessageNotice(ev)
+			}
 			idleTargets, _ := d.engine.DeliverPeerConsultNotice(notice, recipientActor, recipientSession, recipientWorktree, authorSession)
 			if len(idleTargets) > 0 {
 				d.mu.Lock()
@@ -182,31 +190,35 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		author = strings.TrimSpace(author)
 		recipient, _ := ev.Payload["recipient_actor_id"].(string)
 		recipient = strings.TrimSpace(recipient)
+		excludeActor := author
+		if isHumanAuthor {
+			excludeActor = ""
+		}
 		if recipient == "" {
 			audience, _ := ev.Payload["audience"].(string)
 			if strings.TrimSpace(audience) == "restricted" {
 				visible := extractEventStringSlice(ev, "visible_actors")
 				targets := make([]string, 0, len(visible))
 				for _, id := range visible {
-					if id != "" && id != author {
+					if id != "" && (isHumanAuthor || id != author) {
 						targets = append(targets, id)
 					}
 				}
 				if len(targets) > 0 {
 					d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), targets...)
-					d.dispatchWake(targets, author, "", ev)
+					d.dispatchWake(targets, excludeActor, "", ev)
 				}
 				return nil
 			}
-			d.engine.BroadcastNoticeExcludingActors(ev.Seq, formatTaskMessageNotice(ev), author)
-			d.dispatchWake(nil, author, "", ev)
+			d.engine.BroadcastNoticeExcludingActors(ev.Seq, formatTaskMessageNotice(ev), excludeActor)
+			d.dispatchWake(nil, excludeActor, "", ev)
 			return nil
 		}
-		if recipient == author {
+		if recipient == author && !isHumanAuthor {
 			return nil
 		}
 		d.engine.BroadcastNoticeForActors(ev.Seq, formatTaskMessageNotice(ev), recipient)
-		d.dispatchWake([]string{recipient}, author, "", ev)
+		d.dispatchWake([]string{recipient}, excludeActor, "", ev)
 		return nil
 	case contracts.EventWorkflowDecisionRecorded:
 		d.engine.BroadcastNotice(ev.Seq, formatWorkflowDecisionNotice(ev))
@@ -465,8 +477,17 @@ func formatTaskMessageNotice(ev contracts.Event) string {
 		kind = sanitizeSafeIdentifier(v, 32)
 	}
 	author := ""
-	if v, ok := ev.Payload["author_actor_id"].(string); ok {
-		author = sanitizeSafeIdentifier(v, 64)
+	if v, ok := ev.Payload["from_address"].(string); ok {
+		author = contracts.NormalizeMailAddress(v)
+	}
+	if author == "" {
+		if v, ok := ev.Payload["author_actor_id"].(string); ok {
+			author = sanitizeSafeIdentifier(v, 64)
+		}
+	}
+	toAddr := ""
+	if v, ok := ev.Payload["to_address"].(string); ok {
+		toAddr = contracts.NormalizeMailAddress(v)
 	}
 	reqRef := ""
 	if v, ok := ev.Payload["requirement_ref"].(string); ok {
@@ -495,6 +516,9 @@ func formatTaskMessageNotice(ev contracts.Event) string {
 	parts := []string{header}
 	if author != "" {
 		parts = append(parts, "from "+author)
+	}
+	if toAddr != "" {
+		parts = append(parts, "to "+toAddr)
 	}
 	if reqRef != "" || verRef != "" {
 		ref := strings.Trim(reqRef+"/"+verRef, "/")

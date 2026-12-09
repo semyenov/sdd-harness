@@ -118,7 +118,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		restrictedPage.Title,
 		`name="recipient_actor_id"`,
 		`name="kind"`,
-		"Александр (dev-1)",
+		"Александр (dev-1@human)",
 	} {
 		if codeAdmin != http.StatusOK || !strings.Contains(htmlAdmin, want) {
 			t.Fatalf("expected %q in admin /tasks/{task_id} (code=%d):\n%s", want, codeAdmin, htmlAdmin)

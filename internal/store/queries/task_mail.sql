@@ -2,6 +2,7 @@
 INSERT INTO task_messages (
     id, task_id, parent_id, idempotency_key,
     author_actor_id, author_kind, author_agent, author_session,
+    from_address, to_address, recipient_kind,
     recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind,
     requirement_ref, version_ref, capability, action_page_id,
     hop_count, delegation_root_id,
@@ -9,10 +10,11 @@ INSERT INTO task_messages (
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7, $8,
-    $9, $10, $11, $12, $13,
-    $14, $15, $16, $17,
-    $18, $19,
-    $20, $21, $22, $23
+    $9, $10, $11,
+    $12, $13, $14, $15, $16,
+    $17, $18, $19, $20,
+    $21, $22,
+    $23, $24, $25, $26
 );
 
 -- name: GetTaskMessageByID :one

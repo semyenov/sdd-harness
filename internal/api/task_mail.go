@@ -29,6 +29,9 @@ type InboxItem struct {
 	AuthorActorID    string    `json:"author_actor_id,omitempty"`
 	AuthorKind       string    `json:"author_kind,omitempty"`
 	AuthorAgent      string    `json:"author_agent,omitempty"`
+	FromAddress      string    `json:"from_address,omitempty"`
+	ToAddress        string    `json:"to_address,omitempty"`
+	RecipientKind    string    `json:"recipient_kind,omitempty"`
 	RecipientActorID string    `json:"recipient_actor_id,omitempty"`
 	Audience         string    `json:"audience"`
 	Kind             string    `json:"kind,omitempty"`
@@ -53,6 +56,7 @@ type PostTaskMessageInput struct {
 	Body struct {
 		ParentID             string `json:"parent_id,omitempty"`
 		IdempotencyKey       string `json:"idempotency_key,omitempty" maxLength:"128"`
+		ToAddress            string `json:"to_address,omitempty" maxLength:"220"`
 		RecipientActorID     string `json:"recipient_actor_id,omitempty"`
 		RecipientSessionID   string `json:"recipient_session_id,omitempty" maxLength:"128"`
 		RecipientWorktreeKey string `json:"recipient_worktree_key,omitempty" maxLength:"180"`

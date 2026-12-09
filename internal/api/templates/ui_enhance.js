@@ -1783,17 +1783,21 @@
       const bannerText = form.querySelector("#reply-parent-text");
       const body = form.querySelector("#reply-body");
       const authorID = actionBtn.getAttribute("data-author") || "";
+      const fromAddress = actionBtn.getAttribute("data-from-address") || "";
       const authorName = actionBtn.getAttribute("data-author-name") || authorID;
       const parentID = actionBtn.getAttribute("data-parent") || "";
       const excerpt = actionBtn.getAttribute("data-excerpt") || "";
 
       if (parentInput) parentInput.value = parentID;
-      if (recipientEl && authorID && authorID !== currentActor && hasSelectOption(recipientEl, authorID)) {
+      const targetRecipient = (fromAddress && hasSelectOption(recipientEl, fromAddress))
+        ? fromAddress
+        : (authorID && authorID !== currentActor && hasSelectOption(recipientEl, authorID) ? authorID : "");
+      if (recipientEl && targetRecipient) {
         if (!recipientAutoSwitched) {
           prevRecipient = recipientEl.value;
         }
-        if (recipientEl.value !== authorID) {
-          recipientEl.value = authorID;
+        if (recipientEl.value !== targetRecipient) {
+          recipientEl.value = targetRecipient;
           recipientAutoSwitched = true;
           updateThreadDeliveryHint(form);
         }

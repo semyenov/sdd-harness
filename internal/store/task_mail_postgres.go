@@ -17,6 +17,7 @@ import (
 const taskMessageSelectColumns = `
 	SELECT id::text, task_id::text, COALESCE(parent_id::text, ''), idempotency_key,
 	       author_actor_id, author_kind, author_agent, author_session,
+	       from_address, to_address, recipient_kind,
 	       COALESCE(recipient_actor_id, ''), recipient_session_id, recipient_worktree_key, audience, kind,
 	       requirement_ref, version_ref, capability, COALESCE(action_page_id::text, ''),
 	       hop_count, COALESCE(delegation_root_id::text, ''),
@@ -28,6 +29,7 @@ func scanTaskMessage(row actionPageScanner) (TaskMessage, error) {
 	err := row.Scan(
 		&m.ID, &m.TaskID, &m.ParentID, &m.IdempotencyKey,
 		&m.AuthorActorID, &m.AuthorKind, &m.AuthorAgent, &m.AuthorSession,
+		&m.FromAddress, &m.ToAddress, &m.RecipientKind,
 		&m.RecipientActorID, &m.RecipientSessionID, &m.RecipientWorktreeKey, &m.Audience, &m.Kind,
 		&m.RequirementRef, &m.VersionRef, &m.Capability, &m.ActionPageID,
 		&m.HopCount, &m.DelegationRootID,
@@ -42,6 +44,7 @@ func scanTaskMessage(row actionPageScanner) (TaskMessage, error) {
 	if m.Audience == "" {
 		m.Audience = AudienceTeam
 	}
+	m.EnsureAddresses()
 	return m, nil
 }
 
@@ -54,6 +57,9 @@ func taskMessageFromDB(row dbgen.TaskMessage) TaskMessage {
 		AuthorKind:           row.AuthorKind,
 		AuthorAgent:          row.AuthorAgent,
 		AuthorSession:        row.AuthorSession,
+		FromAddress:          row.FromAddress,
+		ToAddress:            row.ToAddress,
+		RecipientKind:        row.RecipientKind,
 		RecipientSessionID:   row.RecipientSessionID,
 		RecipientWorktreeKey: row.RecipientWorktreeKey,
 		Audience:             row.Audience,
@@ -82,6 +88,7 @@ func taskMessageFromDB(row dbgen.TaskMessage) TaskMessage {
 	if m.Audience == "" {
 		m.Audience = AudienceTeam
 	}
+	m.EnsureAddresses()
 	return m
 }
 
@@ -137,6 +144,9 @@ func insertTaskMessageTx(ctx context.Context, qtx *dbgen.Queries, msg TaskMessag
 		AuthorKind:           msg.AuthorKind,
 		AuthorAgent:          msg.AuthorAgent,
 		AuthorSession:        msg.AuthorSession,
+		FromAddress:          msg.FromAddress,
+		ToAddress:            msg.ToAddress,
+		RecipientKind:        msg.RecipientKind,
 		RecipientActorID:     recipientPtr,
 		RecipientSessionID:   msg.RecipientSessionID,
 		RecipientWorktreeKey: msg.RecipientWorktreeKey,

@@ -285,9 +285,10 @@
               <div class="flex items-center justify-between gap-2 mb-1">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0 text-[12.5px]">
                   <strong class="text-text-strong font-semibold">{{.AuthorName}}</strong>
+                  {{if .FromAddress}}<code class="text-[11.5px] text-muted">{{.FromAddress}}</code>{{end}}
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AuthorKindLabel}}</span>
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if or (eq .Kind "question") (eq .Kind "handoff")}}bg-accent-soft text-accent border-accent-border{{else if eq .Kind "decision_note"}}bg-ok-bg text-ok-text border-ok-border{{else}}bg-surface text-muted border-border{{end}}">{{.KindLabel}}</span>
-                  {{if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text">{{.RecipientName}}</strong></span>{{end}}
+                  {{if and .ToAddress (ne .ToAddress "team@all")}}<span class="text-muted">&rarr; <strong class="text-text">{{.ToAddress}}</strong></span>{{else if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text">{{.RecipientName}}</strong></span>{{else if eq .ToAddress "team@all"}}<span class="text-muted">&rarr; Всей команде</span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                   {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-warn-bg text-warn-text border-warn-border">Устарело: {{.LatestVersion}}</span>{{end}}
                   {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
@@ -297,8 +298,8 @@
                   {{if .ActionPagePath}}<a href="{{.ActionPagePath}}" class="font-medium text-accent hover:underline whitespace-nowrap">Документ</a>{{end}}
                   {{if and $.CanReply (ne .AuthorKind "system")}}
                   <div class="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
-                    <button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
-                    <button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="quote" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Цитировать</button>
+                    <button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="reply" data-parent="{{.ID}}" data-author="{{.AuthorActorID}}" data-from-address="{{.FromAddress}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Ответить</button>
+                    <button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="quote" data-parent="{{.ID}}" data-quote="{{.QuoteText}}" data-author="{{.AuthorActorID}}" data-from-address="{{.FromAddress}}" data-author-name="{{.AuthorName}}" data-excerpt="{{.ReplyExcerpt}}">Цитировать</button>
                   </div>
                   {{end}}
                 </div>
@@ -334,14 +335,14 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-surface/50 border-t border-border rounded-b-xl">
               <div class="flex flex-wrap items-center gap-2">
-                <div class="relative inline-block" x-data="shadcnSelect" data-initial-value="" data-initial-label="Всей команде" x-on:click.outside="close" x-on:keydown.escape.window="close">
-                  <input id="reply-recipient" type="hidden" name="recipient_actor_id" value="" x-bind:value="selected" data-shadcn-select-input="true">
+                <div class="relative inline-block" x-data="shadcnSelect" data-initial-value="team@all" data-initial-label="Всей команде (team@all)" x-on:click.outside="close" x-on:keydown.escape.window="close">
+                  <input id="reply-recipient" type="hidden" name="recipient_actor_id" value="team@all" x-bind:value="selected" data-shadcn-select-input="true">
                   <button type="button" class="h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Кому" x-bind:aria-expanded="open">
-                    <span class="truncate" x-text="selectedLabel">Всей команде</span>
+                    <span class="truncate" x-text="selectedLabel">Всей команде (team@all)</span>
                     <svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
                   </button>
-                  <div x-show="open" x-cloak class="absolute left-0 bottom-full mb-1 min-w-[180px] rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Кому">
-                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="" data-option-label="Всей команде" x-on:click="choose"><span>Всей команде</span></button>
+                  <div x-show="open" x-cloak class="absolute left-0 bottom-full mb-1 min-w-[220px] rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Кому">
+                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="team@all" data-option-label="Всей команде (team@all)" x-on:click="choose"><span>Всей команде (team@all)</span></button>
                     {{range .RecipientOptions}}
                     <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="{{.ID}}" data-option-label="{{.Label}}" x-on:click="choose"><span>{{.Label}}</span></button>
                     {{end}}

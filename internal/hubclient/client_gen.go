@@ -843,6 +843,7 @@ type InboxItem struct {
 	AuthorActorId    *string   `json:"author_actor_id,omitempty"`
 	AuthorAgent      *string   `json:"author_agent,omitempty"`
 	AuthorKind       *string   `json:"author_kind,omitempty"`
+	FromAddress      *string   `json:"from_address,omitempty"`
 	GateLevel        *string   `json:"gate_level,omitempty"`
 	Id               string    `json:"id"`
 	ItemType         string    `json:"item_type"`
@@ -850,6 +851,7 @@ type InboxItem struct {
 	LatestVersion    *string   `json:"latest_version,omitempty"`
 	MessageCount     *int64    `json:"message_count,omitempty"`
 	RecipientActorId *string   `json:"recipient_actor_id,omitempty"`
+	RecipientKind    *string   `json:"recipient_kind,omitempty"`
 	RequirementRef   *string   `json:"requirement_ref,omitempty"`
 	ResponseSummary  *string   `json:"response_summary,omitempty"`
 	StaleVersion     *bool     `json:"stale_version,omitempty"`
@@ -858,6 +860,7 @@ type InboxItem struct {
 	TaskId           *string   `json:"task_id,omitempty"`
 	TaskLabel        *string   `json:"task_label,omitempty"`
 	Title            string    `json:"title"`
+	ToAddress        *string   `json:"to_address,omitempty"`
 	UpdatedAt        time.Time `json:"updated_at"`
 	UrlPath          string    `json:"url_path"`
 	VersionRef       *string   `json:"version_ref,omitempty"`
@@ -1339,6 +1342,7 @@ type PostTaskMessageInputBody struct {
 	RecipientSessionId   *string                           `json:"recipient_session_id,omitempty"`
 	RecipientWorktreeKey *string                           `json:"recipient_worktree_key,omitempty"`
 	RequirementRef       *string                           `json:"requirement_ref,omitempty"`
+	ToAddress            *string                           `json:"to_address,omitempty"`
 	VersionRef           *string                           `json:"version_ref,omitempty"`
 }
 
@@ -1784,6 +1788,7 @@ type TaskMessageDTO struct {
 	CreatedAt            time.Time `json:"created_at"`
 	DecisionId           *string   `json:"decision_id,omitempty"`
 	DelegationRootId     *string   `json:"delegation_root_id,omitempty"`
+	FromAddress          *string   `json:"from_address,omitempty"`
 	HopCount             *int64    `json:"hop_count,omitempty"`
 	Id                   string    `json:"id"`
 	IdempotencyKey       *string   `json:"idempotency_key,omitempty"`
@@ -1792,11 +1797,13 @@ type TaskMessageDTO struct {
 	MessagePath          string    `json:"message_path"`
 	ParentId             *string   `json:"parent_id,omitempty"`
 	RecipientActorId     *string   `json:"recipient_actor_id,omitempty"`
+	RecipientKind        *string   `json:"recipient_kind,omitempty"`
 	RecipientSessionId   *string   `json:"recipient_session_id,omitempty"`
 	RecipientWorktreeKey *string   `json:"recipient_worktree_key,omitempty"`
 	RequirementRef       *string   `json:"requirement_ref,omitempty"`
 	StaleVersion         *bool     `json:"stale_version,omitempty"`
 	TaskId               string    `json:"task_id"`
+	ToAddress            *string   `json:"to_address,omitempty"`
 	UntrustedContent     bool      `json:"untrusted_content"`
 	VersionRef           *string   `json:"version_ref,omitempty"`
 }

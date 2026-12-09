@@ -56,6 +56,9 @@ type TaskMessage struct {
 	AuthorKind           string    `json:"author_kind"`
 	AuthorAgent          string    `json:"author_agent,omitempty"`
 	AuthorSession        string    `json:"author_session,omitempty"`
+	FromAddress          string    `json:"from_address,omitempty"`
+	ToAddress            string    `json:"to_address,omitempty"`
+	RecipientKind        string    `json:"recipient_kind,omitempty"`
 	RecipientActorID     string    `json:"recipient_actor_id,omitempty"`
 	RecipientSessionID   string    `json:"recipient_session_id,omitempty"`
 	RecipientWorktreeKey string    `json:"recipient_worktree_key,omitempty"`
@@ -184,6 +187,22 @@ func (m *TaskMessage) Normalize() error {
 	m.RecipientActorID = strings.TrimSpace(m.RecipientActorID)
 	m.RecipientSessionID = contracts.SanitizeAgentSession(m.RecipientSessionID)
 	m.RecipientWorktreeKey = contracts.SanitizeWorktreeKey(m.RecipientWorktreeKey)
+	if rawFrom := strings.TrimSpace(m.FromAddress); rawFrom != "" {
+		normFrom := contracts.NormalizeMailAddress(rawFrom)
+		if normFrom == "" {
+			return ErrTaskMessageInput
+		}
+		m.FromAddress = normFrom
+	}
+	if rawTo := strings.TrimSpace(m.ToAddress); rawTo != "" {
+		normTo := contracts.NormalizeMailAddress(rawTo)
+		if normTo == "" {
+			return ErrTaskMessageInput
+		}
+		m.ToAddress = normTo
+	}
+	m.RecipientKind = contracts.NormalizeRecipientKind(m.RecipientKind)
+	m.EnsureAddresses()
 	m.Audience = strings.TrimSpace(m.Audience)
 	if m.Audience == "" {
 		m.Audience = AudienceTeam
@@ -197,6 +216,32 @@ func (m *TaskMessage) Normalize() error {
 	m.Capability = strings.TrimSpace(m.Capability)
 	m.DecisionID = strings.TrimSpace(m.DecisionID)
 	return nil
+}
+
+// EnsureAddresses гарантирует детерминированное заполнение from_address, to_address и recipient_kind
+// (включая обратную совместимость с историческими строками без этих колонок).
+func (m *TaskMessage) EnsureAddresses() {
+	derivedFrom, derivedTo, derivedKind := contracts.DeriveTaskMessageAddresses(
+		m.AuthorKind, m.AuthorActorID, m.AuthorAgent, "",
+		m.RecipientKind, m.RecipientActorID, "", m.RecipientWorktreeKey,
+	)
+	if strings.TrimSpace(m.FromAddress) == "" {
+		m.FromAddress = derivedFrom
+	} else if norm := contracts.NormalizeMailAddress(m.FromAddress); norm != "" {
+		m.FromAddress = norm
+	}
+	if strings.TrimSpace(m.ToAddress) == "" {
+		m.ToAddress = derivedTo
+	} else if norm := contracts.NormalizeMailAddress(m.ToAddress); norm != "" {
+		m.ToAddress = norm
+	}
+	if normKind := contracts.NormalizeRecipientKind(m.RecipientKind); normKind != "" {
+		m.RecipientKind = normKind
+	} else if parsed, err := contracts.ParseMailAddress(m.ToAddress); err == nil {
+		m.RecipientKind = parsed.Kind
+	} else {
+		m.RecipientKind = derivedKind
+	}
 }
 
 // Validate проверяет корректность полей сообщения задачи.
