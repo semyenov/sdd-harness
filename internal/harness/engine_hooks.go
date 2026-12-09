@@ -105,8 +105,24 @@ func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req h
 	return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
 }
 
+func isOpenSpecManagedWorkspace(worktreeRoot, specSlug string) bool {
+	if strings.TrimSpace(specSlug) != "" {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(worktreeRoot, "openspec", "config.yaml")); err == nil {
+		return true
+	}
+	if st, err := os.Stat(filepath.Join(worktreeRoot, "openspec", "changes")); err == nil && st.IsDir() {
+		return true
+	}
+	return false
+}
+
 func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
 	if sess.Phase == contracts.PhaseSpec {
+		if !isOpenSpecManagedWorkspace(sess.WorktreeRoot, sess.SpecSlug) {
+			return hookwire.Response{Decision: hookwire.DecisionAllow, Status: "unmanaged_workspace"}
+		}
 		if issues := openspec.ValidateAllActive(sess.WorktreeRoot); len(issues) > 0 {
 			e.mu.Lock()
 			sess.StopRetries++
