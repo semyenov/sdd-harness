@@ -316,7 +316,7 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 			IsWaiting:          card.IsWaiting,
 			WaitingPagePath:    card.WaitingPagePath,
 			TaskPath:           card.TaskPath,
-			TaskTitle:          card.TaskTitle,
+			TaskTitle:          stripMarkdownSnippetNoise(card.TaskTitle),
 			TicketKey:          card.TicketKey,
 			ActivitySummary:    card.ActivitySummary,
 			TaskProgress:       card.TaskProgress,
