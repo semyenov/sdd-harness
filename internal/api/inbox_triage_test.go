@@ -125,8 +125,8 @@ func TestInboxTriageOOBFilterSyncAndNoJSForm(t *testing.T) {
 	for _, want := range []string{
 		`Вся почта / L2 / поиск &#34;spec&#34;`,
 		`href="/inbox?gate=L2&amp;q=spec&amp;scope=mine"`,
-		`data-option-value="L2"`,
-		`data-option-value="L3"`,
+		`>L2+</a>`,
+		`>L3</a>`,
 		`<span id="inbox-clear-search"><a `,
 		`href="/inbox?gate=L2&amp;scope=all"`,
 		`Сбросить</a></span>`,
