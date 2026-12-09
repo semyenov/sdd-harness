@@ -34,6 +34,8 @@ templ IconNav(key string, class string) {
 			@icon.BookMarked(icon.Props{Class: class + " stroke-[1.65]"})
 		case "agents":
 			@icon.Cpu(icon.Props{Class: class + " stroke-[1.65]"})
+		case "timeline":
+			@icon.Activity(icon.Props{Class: class + " stroke-[1.65]"})
 		case "architecture":
 			@icon.Boxes(icon.Props{Class: class + " stroke-[1.65]"})
 		case "events":

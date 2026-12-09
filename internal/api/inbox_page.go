@@ -37,6 +37,9 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/events", func(w http.ResponseWriter, req *http.Request) {
 		handleGetEventsHTML(w, req, deps)
 	})
+	r.Get("/timeline", func(w http.ResponseWriter, req *http.Request) {
+		handleGetTimelineHTML(w, req, deps)
+	})
 	r.Get("/specs/{slug}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecHTML(w, req, deps)
 	})
