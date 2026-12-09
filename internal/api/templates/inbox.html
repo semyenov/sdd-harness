@@ -84,7 +84,7 @@
             <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} bg-danger-bg/25{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
               <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-2 min-w-0">
-                  <span class="w-2 h-2 rounded-full shrink-0 {{if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                  <span class="w-2 h-2 rounded-full shrink-0 {{if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else if eq .GateLevel "L1"}}bg-accent{{else}}bg-muted/50{{end}}" aria-hidden="true"></span>
                   <span>{{.TypeLabel}}</span>
                   {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                   {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else if eq .GateLevel "L1"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}" data-tooltip="{{if .IsL3}}L3 — Критическое изменение, строгий гейт{{else if eq .GateLevel "L2"}}L2 — Требуется утверждение ревьюера{{else if eq .GateLevel "L1"}}L1 — Уведомление команды, без блокировки{{else}}L0 — Автоматически, без подтверждения{{end}}">{{.GateLabel}}</span>{{end}}
@@ -105,7 +105,7 @@
               </div>
               <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{end}}
+                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if eq .AuthorBadge "Агент"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.AuthorBadge}}</span>{{end}}{{end}}
                   {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
                   {{if .MessageCount}}{{if or .AuthorName .RecipientName}}<span>·</span>{{end}}<span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
                   {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
@@ -143,7 +143,7 @@
             <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col" data-ucard="compact-muted" data-inbox-id="{{.ItemType}}:{{.ID}}">
               <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-2 min-w-0">
-                  <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                  <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else if eq .GateLevel "L1"}}bg-accent{{else}}bg-muted/50{{end}}" aria-hidden="true"></span>
                   <span>{{.TypeLabel}}</span>
                   {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
@@ -152,7 +152,7 @@
                 </div>
                 <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
                   {{if .StatusLabel}}
-                  <span class="inline-flex items-center gap-1 text-[11.5px] font-medium {{if .IsAnswered}}text-ok-text{{else if .IsClosed}}text-muted{{else}}text-accent{{end}}">{{.StatusLabel}}</span>
+                  <span class="inline-flex items-center gap-1 text-[11.5px] font-medium {{if .IsAnswered}}text-ok-text{{else if .IsClosed}}text-muted{{else if .IsL3}}text-danger{{else}}text-warn-text{{end}}">{{.StatusLabel}}</span>
                   {{end}}
                   <time data-utc="{{.UpdatedAt}}" title="{{.UpdatedAt}}">{{.UpdatedAt}}</time>
                 </div>
@@ -165,7 +165,7 @@
               </div>
               <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
+                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if eq .AuthorBadge "Агент"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
                   {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" data-tooltip="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
                   {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
                   {{if .MessageCount}}<span>·</span><span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
@@ -185,7 +185,7 @@
           <li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col{{if and .IsL3 (not .IsAnswered) (not .IsClosed)}} bg-danger-bg/25{{end}}" data-inbox-id="{{.ItemType}}:{{.ID}}">
             <div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
               <div class="flex flex-wrap items-center gap-2 min-w-0">
-                <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else if .StaleVersion}}bg-warn-dot{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else if .StaleVersion}}bg-warn-dot{{else if eq .GateLevel "L1"}}bg-accent{{else}}bg-muted/50{{end}}" aria-hidden="true"></span>
                 <span>{{.TypeLabel}}</span>
                 {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                 {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
@@ -207,7 +207,7 @@
             </div>
             <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
+                {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if eq .AuthorBadge "Агент"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
                 {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" data-tooltip="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
                 {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
                 {{if .MessageCount}}<span>·</span><span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
