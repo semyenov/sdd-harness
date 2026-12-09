@@ -14,7 +14,11 @@ import (
 	ovsdk "github.com/volcengine/OpenViking/sdk/go"
 )
 
-const resourceURIPrefix = "viking://resources/"
+const (
+	resourceURIPrefix          = "viking://resources/"
+	defaultPathBusyMaxAttempts = 10
+	defaultPathBusyMaxInterval = 2 * time.Second
+)
 
 var (
 	// ErrInvalidURI возвращается при попытке доступа к URI вне viking://resources/ или с path traversal.
@@ -130,13 +134,19 @@ func isPathBusyErr(err error) bool {
 	var apiErr *ovsdk.Error
 	if errors.As(err, &apiErr) {
 		if apiErr.StatusCode == http.StatusConflict {
-			low := strings.ToLower(apiErr.Code + " " + apiErr.Message)
-			if strings.Contains(low, "path_busy") || strings.Contains(low, "busy") {
+			if strings.EqualFold(strings.TrimSpace(apiErr.Code), "CONFLICT") {
 				return true
+			}
+			low := strings.ToLower(apiErr.Code + " " + apiErr.Message)
+			for _, marker := range []string{"path_busy", "busy", "resourcebusy", "locked"} {
+				if strings.Contains(low, marker) {
+					return true
+				}
 			}
 		}
 	}
-	return strings.Contains(strings.ToLower(err.Error()), "path_busy")
+	lowErr := strings.ToLower(err.Error())
+	return strings.Contains(lowErr, "path_busy") || strings.Contains(lowErr, "resourcebusy")
 }
 
 func isNotFoundErr(err error) bool {
@@ -208,26 +218,35 @@ func sanitizeErrorToken(s string) string {
 
 func doWithPathBusyRetry(ctx context.Context, baseDelay time.Duration, maxAttempts int, fn func() error) error {
 	if maxAttempts <= 0 {
-		maxAttempts = 4
+		maxAttempts = defaultPathBusyMaxAttempts
 	}
 	if baseDelay <= 0 {
 		baseDelay = 150 * time.Millisecond
 	}
+	baseDelay = min(baseDelay, defaultPathBusyMaxInterval)
 	eb := backoff.NewExponentialBackOff()
 	eb.InitialInterval = baseDelay
+	eb.MaxInterval = defaultPathBusyMaxInterval
 	eb.RandomizationFactor = 0.25
 	eb.Multiplier = 2
 	eb.Reset()
 
+	var lastBusyErr error
 	_, err := backoff.Retry(ctx, func() (struct{}, error) {
 		if callErr := fn(); callErr != nil {
 			if !isPathBusyErr(callErr) {
+				lastBusyErr = nil
 				return struct{}{}, backoff.Permanent(callErr)
 			}
+			lastBusyErr = callErr
 			return struct{}{}, callErr
 		}
+		lastBusyErr = nil
 		return struct{}{}, nil
 	}, backoff.WithBackOff(eb), backoff.WithMaxTries(uint(maxAttempts)))
+	if errors.Is(err, context.DeadlineExceeded) && lastBusyErr != nil {
+		return fmt.Errorf("%w: %w", lastBusyErr, err)
+	}
 	return err
 }
 
@@ -336,7 +355,7 @@ func doSDKWriteRetry[T any](
 
 	sdk := c.sdkFor(opCtx)
 	var out T
-	err := doWithPathBusyRetry(opCtx, c.retryBaseDelay, 4, func() error {
+	err := doWithPathBusyRetry(opCtx, c.retryBaseDelay, defaultPathBusyMaxAttempts, func() error {
 		var callErr error
 		out, callErr = fn(opCtx, sdk)
 		return callErr

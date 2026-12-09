@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	ovsdk "github.com/volcengine/OpenViking/sdk/go"
 )
 
 func TestClientPutResourceUsesContentWriteAndTrustedHeaders(t *testing.T) {
@@ -377,4 +379,204 @@ func TestClientFindUsesNormalizedTargetURI(t *testing.T) {
 			t.Fatalf("Find %s=%#v, want explicit bool false (not null)", field, gotPayload[field])
 		}
 	}
+}
+
+func TestIsPathBusyErrMatchesConflictAndLocked(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "409 CONFLICT with ResourceBusyError",
+			err:  &ovsdk.Error{StatusCode: http.StatusConflict, Code: "CONFLICT", Message: "ResourceBusyError: path lock held"},
+			want: true,
+		},
+		{
+			name: "409 CONFLICT without busy in message",
+			err:  &ovsdk.Error{StatusCode: http.StatusConflict, Code: "CONFLICT", Message: "concurrent write rejected"},
+			want: true,
+		},
+		{
+			name: "409 locked message",
+			err:  &ovsdk.Error{StatusCode: http.StatusConflict, Code: "ERR_LOCK", Message: "target is locked"},
+			want: true,
+		},
+		{
+			name: "409 path_busy",
+			err:  &ovsdk.Error{StatusCode: http.StatusConflict, Code: "path_busy", Message: ""},
+			want: true,
+		},
+		{
+			name: "409 unrelated conflict",
+			err:  &ovsdk.Error{StatusCode: http.StatusConflict, Code: "ALREADY_EXISTS", Message: "duplicate entity"},
+			want: false,
+		},
+		{
+			name: "409 ALREADY_EXISTS with conflict word in message is not path busy",
+			err:  &ovsdk.Error{StatusCode: http.StatusConflict, Code: "ALREADY_EXISTS", Message: "version conflict on entity"},
+			want: false,
+		},
+		{
+			name: "400 with CONFLICT code is not path busy",
+			err:  &ovsdk.Error{StatusCode: http.StatusBadRequest, Code: "CONFLICT", Message: "invalid"},
+			want: false,
+		},
+		{
+			name: "plain ResourceBusyError string",
+			err:  errors.New("openviking ResourceBusyError during write"),
+			want: true,
+		},
+		{
+			name: "nil error",
+			err:  nil,
+			want: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isPathBusyErr(tc.err); got != tc.want {
+				t.Fatalf("isPathBusyErr(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestClientPutResourceRetriesMoreThanFourConflictAttemptsAndPreservesBreaker(t *testing.T) {
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/content/write" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		if attempts.Add(1) <= 6 {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"status":"error","error":{"code":"CONFLICT","message":"ResourceBusyError: lock held by sync"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok","result":{}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClientWithConfig(ClientConfig{
+		BaseURL:          srv.URL,
+		APIKey:           "ov-secret",
+		RetryBaseDelay:   2 * time.Millisecond,
+		BreakerThreshold: 2,
+		BreakerCooldown:  time.Minute,
+	})
+	defer c.CloseIdleConnections()
+
+	if err := c.PutResource(context.Background(), "viking://resources/team/decisions/conflict.md", "Conflict", "Body", nil); err != nil {
+		t.Fatalf("PutResource should succeed after 6 409 CONFLICT retries, got: %v", err)
+	}
+	if got := attempts.Load(); got != 7 {
+		t.Fatalf("expected 7 write attempts, got %d", got)
+	}
+	if done, ok := c.breaker.allow(); !ok {
+		t.Fatal("HTTP 409 CONFLICT must not trip circuit breaker")
+	} else {
+		done(true)
+	}
+}
+
+func TestDoWithPathBusyRetryHonorsContextDeadlineAndMaxInterval(t *testing.T) {
+	if defaultPathBusyMaxInterval != 2*time.Second {
+		t.Fatalf("defaultPathBusyMaxInterval = %v, want 2s", defaultPathBusyMaxInterval)
+	}
+	if defaultPathBusyMaxAttempts != 10 {
+		t.Fatalf("defaultPathBusyMaxAttempts = %d, want 10", defaultPathBusyMaxAttempts)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Millisecond)
+	defer cancel()
+
+	var attempts atomic.Int32
+	start := time.Now()
+	err := doWithPathBusyRetry(ctx, 25*time.Millisecond, 10, func() error {
+		attempts.Add(1)
+		return &ovsdk.Error{StatusCode: http.StatusConflict, Code: "CONFLICT", Message: "ResourceBusyError"}
+	})
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
+	}
+	if got := attempts.Load(); got >= 10 {
+		t.Fatalf("expected retry to stop before maxAttempts=10 on deadline, got %d attempts", got)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("retry did not stop promptly on context deadline: elapsed=%v", elapsed)
+	}
+}
+
+func TestClientDefaultWriteTimeoutIs30Seconds(t *testing.T) {
+	c := NewClient("http://127.0.0.1:1933", "ov-secret")
+	defer c.CloseIdleConnections()
+
+	if c.writeTimeout != 30*time.Second {
+		t.Fatalf("default writeTimeout = %v, want 30s", c.writeTimeout)
+	}
+}
+
+func TestClientPutResourceExhausted409AndDeadlineAfter409DoNotTripBreaker(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/content/write" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"status":"error","error":{"code":"CONFLICT","message":"ResourceBusyError: lock held"}}`))
+	}))
+	defer srv.Close()
+
+	t.Run("repeated exhausted 409 CONFLICT does not trip breaker", func(t *testing.T) {
+		c := NewClientWithConfig(ClientConfig{
+			BaseURL:          srv.URL,
+			APIKey:           "ov-secret",
+			RetryBaseDelay:   1 * time.Millisecond,
+			BreakerThreshold: 2,
+			BreakerCooldown:  time.Minute,
+		})
+		defer c.CloseIdleConnections()
+
+		for i := 0; i < 3; i++ {
+			err := c.PutResource(context.Background(), "viking://resources/team/decisions/always-busy.md", "Busy", "Body", nil)
+			if !errors.Is(err, ErrPathBusy) {
+				t.Fatalf("call %d: expected ErrPathBusy, got %v", i, err)
+			}
+		}
+		if done, ok := c.breaker.allow(); !ok {
+			t.Fatal("exhausted 409 CONFLICT retries must not trip circuit breaker")
+		} else {
+			done(true)
+		}
+	})
+
+	t.Run("ctx deadline during 409 backoff preserves ErrPathBusy and does not trip breaker", func(t *testing.T) {
+		c := NewClientWithConfig(ClientConfig{
+			BaseURL:          srv.URL,
+			APIKey:           "ov-secret",
+			RetryBaseDelay:   30 * time.Millisecond,
+			BreakerThreshold: 2,
+			BreakerCooldown:  time.Minute,
+		})
+		defer c.CloseIdleConnections()
+
+		for i := 0; i < 3; i++ {
+			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+			err := c.PutResource(ctx, "viking://resources/team/decisions/deadline-busy.md", "Busy", "Body", nil)
+			cancel()
+			if !errors.Is(err, ErrPathBusy) {
+				t.Fatalf("call %d: expected ErrPathBusy on deadline during 409 backoff, got %v", i, err)
+			}
+		}
+		if done, ok := c.breaker.allow(); !ok {
+			t.Fatal("deadline during 409 backoff must not trip circuit breaker")
+		} else {
+			done(true)
+		}
+	})
 }
