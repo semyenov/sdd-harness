@@ -15,6 +15,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/gitops"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 const (
@@ -73,63 +74,139 @@ func LoadChecksPlan(worktreeRoot string) (*contracts.ChecksPlan, error) {
 	return &plan, nil
 }
 
-// RunChecks последовательно выполняет каждый шаг в ChecksPlan, останавливаясь при первом сбое.
+// RunChecks последовательно выполняет каждый шаг в ChecksPlan, останавливаясь при первом сбое,
+// а при наличии openspec/architecture.yaml дополнительно выполняет детерминированную проверку arch_fitness.
 func RunChecks(ctx context.Context, worktreeRoot string, plan *contracts.ChecksPlan) ([]contracts.CheckResult, bool) {
-	if plan == nil || len(plan.Steps) == 0 {
-		return nil, true
-	}
-	results := make([]contracts.CheckResult, 0, len(plan.Steps))
-	for _, step := range plan.Steps {
-		if len(step.Command) == 0 {
-			continue
-		}
-		timeoutSec := step.TimeoutSeconds
-		if timeoutSec <= 0 {
-			timeoutSec = defaultStepTimeoutSec
-		}
-		stepCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
-		start := time.Now()
-		cmd := exec.CommandContext(stepCtx, step.Command[0], step.Command[1:]...)
-		cmd.Dir = worktreeRoot
-		cmd.WaitDelay = time.Second
-		configureCheckProcess(cmd)
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &out
-		err := cmd.Run()
-		dur := time.Since(start).Milliseconds()
-		cancel()
+	var results []contracts.CheckResult
+	if plan != nil && len(plan.Steps) > 0 {
+		results = make([]contracts.CheckResult, 0, len(plan.Steps)+1)
+		for _, step := range plan.Steps {
+			if len(step.Command) == 0 {
+				continue
+			}
+			timeoutSec := step.TimeoutSeconds
+			if timeoutSec <= 0 {
+				timeoutSec = defaultStepTimeoutSec
+			}
+			stepCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+			start := time.Now()
+			cmd := exec.CommandContext(stepCtx, step.Command[0], step.Command[1:]...)
+			cmd.Dir = worktreeRoot
+			cmd.WaitDelay = time.Second
+			configureCheckProcess(cmd)
+			var out bytes.Buffer
+			cmd.Stdout = &out
+			cmd.Stderr = &out
+			err := cmd.Run()
+			dur := time.Since(start).Milliseconds()
+			cancel()
 
-		exitCode := 0
-		passed := true
-		if err != nil {
-			passed = false
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) {
-				exitCode = exitErr.ExitCode()
-			} else {
-				exitCode = 1
+			exitCode := 0
+			passed := true
+			if err != nil {
+				passed = false
+				var exitErr *exec.ExitError
+				if errors.As(err, &exitErr) {
+					exitCode = exitErr.ExitCode()
+				} else {
+					exitCode = 1
+				}
+			}
+			outStr := strings.TrimSpace(out.String())
+			if err != nil && outStr == "" {
+				outStr = err.Error()
+			}
+			if len(outStr) > maxCheckOutputTruncByte {
+				outStr = outStr[len(outStr)-maxCheckOutputTruncByte:]
+			}
+			results = append(results, contracts.CheckResult{
+				Name:       step.Name,
+				Passed:     passed,
+				ExitCode:   exitCode,
+				DurationMS: dur,
+				Output:     outStr,
+			})
+			if !passed {
+				return results, false
 			}
 		}
-		outStr := strings.TrimSpace(out.String())
-		if err != nil && outStr == "" {
-			outStr = err.Error()
-		}
-		if len(outStr) > maxCheckOutputTruncByte {
-			outStr = outStr[len(outStr)-maxCheckOutputTruncByte:]
-		}
-		results = append(results, contracts.CheckResult{
-			Name:       step.Name,
-			Passed:     passed,
-			ExitCode:   exitCode,
-			DurationMS: dur,
-			Output:     outStr,
-		})
+	}
+	if archRes, passed := runArchFitnessCheck(ctx, worktreeRoot); archRes != nil {
+		results = append(results, *archRes)
 		if !passed {
 			return results, false
 		}
 	}
 	return results, true
+}
+
+func runArchFitnessCheck(ctx context.Context, worktreeRoot string) (*contracts.CheckResult, bool) {
+	root := strings.TrimSpace(worktreeRoot)
+	if root == "" {
+		return nil, true
+	}
+	manifestPath := filepath.Join(root, openspec.ArchitectureManifestRelPath)
+	if _, err := os.Stat(manifestPath); errors.Is(err, os.ErrNotExist) {
+		return nil, true
+	}
+	archCtx, cancel := context.WithTimeout(ctx, defaultStepTimeoutSec*time.Second)
+	defer cancel()
+	start := time.Now()
+	rep, err := openspec.CheckArchitecture(archCtx, root)
+	dur := time.Since(start).Milliseconds()
+	if err != nil {
+		return &contracts.CheckResult{
+			Name:       "arch_fitness",
+			Passed:     false,
+			ExitCode:   1,
+			DurationMS: dur,
+			Output:     err.Error(),
+		}, false
+	}
+	if rep == nil || rep.C3Status == openspec.C3StatusMissing {
+		return nil, true
+	}
+	// В минимальном окружении (например launchd без Go в PATH) не устраиваем бесконечную блокировку Stop-gate.
+	if rep.C3Status == openspec.C3StatusFailed && len(rep.Violations) == 1 && rep.Violations[0].Rule == "go_list_error" {
+		if _, lookErr := exec.LookPath("go"); lookErr != nil {
+			return nil, true
+		}
+	}
+	if !rep.ManifestValid || rep.C3Status == openspec.C3StatusFailed || len(rep.Violations) > 0 {
+		outStr := formatArchViolations(rep.Violations)
+		if outStr == "" {
+			outStr = fmt.Sprintf("C3 architecture check failed (status=%s)", rep.C3Status)
+		}
+		if len(outStr) > maxCheckOutputTruncByte {
+			outStr = outStr[:maxCheckOutputTruncByte]
+		}
+		return &contracts.CheckResult{
+			Name:       "arch_fitness",
+			Passed:     false,
+			ExitCode:   1,
+			DurationMS: dur,
+			Output:     outStr,
+		}, false
+	}
+	return &contracts.CheckResult{
+		Name:       "arch_fitness",
+		Passed:     true,
+		ExitCode:   0,
+		DurationMS: dur,
+		Output:     fmt.Sprintf("status=%s checked_packages=%d", rep.C3Status, rep.CheckedPackages),
+	}, true
+}
+
+func formatArchViolations(violations []openspec.ArchitectureViolation) string {
+	lines := make([]string, 0, len(violations))
+	for _, v := range violations {
+		if v.Component != "" && v.ForbiddenImport != "" {
+			lines = append(lines, fmt.Sprintf("[%s] %s -> %s: %s", v.Rule, v.Component, v.ForbiddenImport, v.Message))
+		} else {
+			lines = append(lines, fmt.Sprintf("[%s] %s", v.Rule, v.Message))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // WriteAdmission сохраняет .ctx/admission.json внутри worktree.

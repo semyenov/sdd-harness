@@ -214,6 +214,10 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		}
 	}
 
+	if err := checkFinishArchitectureGate(ctx, absDir); err != nil {
+		return nil, err
+	}
+
 	res := &FinishChangeResult{Branch: currentBranch}
 	if savedSnap != nil {
 		res.SnapshotSHA = savedSnap.SnapshotSHA256
@@ -494,6 +498,35 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		}
 	}
 	return res, nil
+}
+
+func checkFinishArchitectureGate(ctx context.Context, absDir string) error {
+	manifestPath := filepath.Join(absDir, openspec.ArchitectureManifestRelPath)
+	if _, err := os.Stat(manifestPath); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	rep, err := openspec.CheckArchitecture(ctx, absDir)
+	if err != nil {
+		return fmt.Errorf("проверка C3-границ архитектуры (%s): %w", openspec.ArchitectureManifestRelPath, err)
+	}
+	if rep == nil || rep.C3Status == openspec.C3StatusMissing || rep.C3Status == openspec.C3StatusSkippedNonGo {
+		return nil
+	}
+	if !rep.ManifestValid || rep.C3Status == openspec.C3StatusFailed || len(rep.Violations) > 0 {
+		lines := make([]string, 0, len(rep.Violations))
+		for _, v := range rep.Violations {
+			if v.Component != "" && v.ForbiddenImport != "" {
+				lines = append(lines, fmt.Sprintf("- [%s] %s -> %s: %s", v.Rule, v.Component, v.ForbiddenImport, v.Message))
+			} else {
+				lines = append(lines, fmt.Sprintf("- [%s] %s", v.Rule, v.Message))
+			}
+		}
+		if len(lines) == 0 {
+			return fmt.Errorf("проверка C3-границ архитектуры (%s) завершилась со статусом %s", openspec.ArchitectureManifestRelPath, rep.C3Status)
+		}
+		return fmt.Errorf("проверка C3-границ архитектуры (%s) выявила нарушения (%d):\n%s", openspec.ArchitectureManifestRelPath, len(rep.Violations), strings.Join(lines, "\n"))
+	}
+	return nil
 }
 
 func emitFinishStatusNoteBestEffort(ctx context.Context, client *Client, worktreeDir, taskID, change string, res *FinishChangeResult, noLog bool) {
