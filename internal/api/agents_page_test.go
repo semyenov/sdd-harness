@@ -736,3 +736,107 @@ func TestAgentsPageEmptyStatesFilterFallbackAndReleaseReturnToEdgeCases(t *testi
 		t.Fatalf("return_to=https://evil.com -> Location=%q, want /inbox", loc)
 	}
 }
+
+func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-1", Name: "Developer 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true})
+	_ = repo.UpsertActor(ctx, store.Actor{ID: "dev-2", Name: "Developer 2", Role: contracts.RoleMember, TokenHash: store.HashToken("dev2-tok"), Active: true})
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Исправление ReferenceError (`fix-cmdk-open-reference-error`)",
+		TicketKey:       "SDD-139",
+		CreatedBy:       "dev-1",
+		AssigneeActorID: "dev-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := repo.AcquireOrHeartbeatAgentLease(ctx, store.AgentLease{
+		WorktreeKey:     "sdd-harness/feat/fix-cmdk-open-reference-error",
+		RepoName:        "sdd-harness",
+		Branch:          "feat/fix-cmdk-open-reference-error",
+		ActorID:         "dev-1",
+		AgentKind:       "agy",
+		SessionID:       "sess-redesign-1",
+		Phase:           contracts.PhaseImplement,
+		State:           store.AgentLeaseStateWorking,
+		TaskID:          task.ID,
+		TaskProgress:    "2/3",
+		ActivitySummary: "ctx agent task done (2/3)",
+	}, 15*time.Minute, false, true); err != nil {
+		t.Fatal(err)
+	}
+
+	dev1Cookie, _ := loginCookieSession(t, ts.URL, "dev1-tok")
+	dev2Cookie, _ := loginCookieSession(t, ts.URL, "dev2-tok")
+
+	getBody := func(path string, cookie *http.Cookie) string {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s status=%d", path, resp.StatusCode)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		return string(raw)
+	}
+
+	// Scenario 1 & 2 & 3 (owner view): clean task title, state badge, technical tray, split footer with ghost-danger release.
+	ownerHTML := getBody("/agents", dev1Cookie)
+	for _, want := range []string{
+		`class="tg-agent-state-badge accent"`,
+		`class="tg-agent-task-title"`,
+		`Исправление ReferenceError (fix-cmdk-open-reference-error)`,
+		`<progress class="tg-agent-progress-bar" value="2" max="3"`,
+		`class="tg-agent-row-meta"`,
+		`class="tg-agent-branch-code"`,
+		`class="tg-btn secondary tg-btn-xs tg-agent-copy-btn"`,
+		`title="Копировать worktree_key"`,
+		`class="tg-agent-actions-primary"`,
+		`Тред задачи`,
+		`class="tg-agent-actions-secondary"`,
+		`tg-btn-ghost-danger`,
+		`Освободить`,
+	} {
+		if !strings.Contains(ownerHTML, want) {
+			t.Fatalf("owner GET /agents missing %q", want)
+		}
+	}
+	for _, forbid := range []string{"`fix-cmdk-open-reference-error`", `style="`} {
+		if strings.Contains(ownerHTML, forbid) {
+			t.Fatalf("owner GET /agents must not contain %q", forbid)
+		}
+	}
+
+	// Scenario 2 (CSS): buttons use inline-flex with explicit icon gap, no directional border-left stripes.
+	cssBody := getBody(uiAssets.styles.path, nil)
+	if !strings.Contains(cssBody, "display: inline-flex;") || !strings.Contains(cssBody, "gap: 6px;") {
+		t.Fatalf("styles.css missing inline-flex or icon gap on .tg-btn")
+	}
+
+	// Scenario 3 (non-owner ACL): primary navigation stays visible, secondary release button is omitted.
+	otherHTML := getBody("/agents", dev2Cookie)
+	if !strings.Contains(otherHTML, `class="tg-agent-actions-primary"`) || !strings.Contains(otherHTML, "Тред задачи") {
+		t.Fatalf("non-owner GET /agents missing primary navigation footer")
+	}
+	if strings.Contains(otherHTML, `class="tg-agent-actions-secondary"`) || strings.Contains(otherHTML, "Освободить") {
+		t.Fatalf("non-owner GET /agents must not render release footer/button")
+	}
+}

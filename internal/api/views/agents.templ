@@ -27,14 +27,21 @@ func agentCardDotClass(c AgentCard) string {
 	return "tg-dot tg-dot-accent tg-dot-pulse"
 }
 
-func agentCardStatusClass(c AgentCard) string {
+func agentStateBadgeClass(c AgentCard) string {
 	if c.HasConflict {
-		return "tg-status-inline danger"
+		return "tg-agent-state-badge danger"
 	}
 	if c.IsWaiting || c.IsStaleHeartbeat {
-		return "tg-status-inline warn"
+		return "tg-agent-state-badge warn"
 	}
-	return "tg-status-inline accent"
+	return "tg-agent-state-badge accent"
+}
+
+func agentProgressBarClass(c AgentCard) string {
+	if c.TaskProgressTotal > 0 && c.TaskProgressDone >= c.TaskProgressTotal {
+		return "tg-agent-progress-bar is-complete"
+	}
+	return "tg-agent-progress-bar"
 }
 
 func agentNextAction(extra AgentsPageExtra, worktreeKey string) (AgentNextAction, bool) {
@@ -109,16 +116,21 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 							<li class={ agentCardClass(ag) }>
 								<div class="tg-agent-card-head">
 									<div class="tg-agent-info">
-										<span class={ agentCardDotClass(ag) } aria-hidden="true"></span>
-										<strong>{ ag.ActorName }</strong>
-										<span class="tg-pill">{ ag.AgentBadge }</span>
-										<span class={ agentCardStatusClass(ag) }>{ ag.StateLabel }</span>
+										<span class={ agentStateBadgeClass(ag) }>
+											<span class={ agentCardDotClass(ag) } aria-hidden="true"></span>
+											{ ag.StateLabel }
+										</span>
+										if ag.PhaseLabel != "" {
+											<span class="tg-pill tg-agent-phase">{ ag.PhaseLabel }</span>
+										}
 										if ag.IsStaleHeartbeat && ag.IsWaiting {
 											<span class="tg-pill tg-pill-warn">Связь не подтверждена</span>
 										}
-										if ag.PhaseLabel != "" {
-											<span class="tg-pill">{ ag.PhaseLabel }</span>
-										}
+										<span class="tg-agent-identity">
+											<strong class="tg-agent-actor">{ ag.ActorName }</strong>
+											<span class="tg-sep" aria-hidden="true">·</span>
+											<span class="tg-agent-kind">{ ag.AgentBadge }</span>
+										</span>
 									</div>
 									<div class="tg-agent-heartbeat-wrap">
 										<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
@@ -128,12 +140,11 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 									<div class="tg-agent-row-main">
 										if ag.TaskPath != "" || ag.TicketKey != "" || ag.TaskTitle != "" {
 											<div class="tg-agent-task">
+												if ag.TicketKey != "" {
+													<span class="tg-pill tg-pill-accent tg-agent-ticket">{ ag.TicketKey }</span>
+												}
 												if ag.TaskPath != "" {
-													<a href={ templ.URL(ag.TaskPath) }>
-														if ag.TicketKey != "" {
-															<span class="tg-pill tg-pill-accent">{ ag.TicketKey }</span>
-															{ " " }
-														}
+													<a class="tg-agent-task-title" href={ templ.URL(ag.TaskPath) }>
 														if ag.TaskTitle != "" {
 															{ ag.TaskTitle }
 														} else {
@@ -141,26 +152,23 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 														}
 													</a>
 												} else {
-													if ag.TicketKey != "" {
-														<span class="tg-pill tg-pill-accent">{ ag.TicketKey }</span>
-														{ " " }
-													}
-													{ ag.TaskTitle }
+													<span class="tg-agent-task-title">{ ag.TaskTitle }</span>
 												}
 											</div>
 										}
 										if ag.TaskProgress != "" {
 											<div class="tg-agent-progress">
-												<span class="tg-pill tg-pill-accent">{ ag.TaskProgress }</span>
+												<span class="tg-agent-progress-count">{ ag.TaskProgress }</span>
 												if ag.HasTaskProgressBar {
-													<progress class="tg-agent-progress-bar" value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
+													<progress class={ agentProgressBarClass(ag) } value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
 												}
 											</div>
 										}
 									</div>
 									<div class="tg-agent-row-meta">
 										<div class="tg-agent-worktree">
-											<code title={ ag.WorktreeKey }>
+											<svg class="tg-icon tg-agent-meta-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><path d="M6 8.5v7"></path><path d="M18 8.5a6 6 0 0 1 -6 6h-6"></path></svg>
+											<code class="tg-agent-branch-code" title={ ag.WorktreeKey }>
 												if ag.WorktreeKey != "" {
 													{ ag.WorktreeKey }
 												} else {
@@ -168,15 +176,18 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 												}
 											</code>
 											if ag.CopyWorktreeText != "" {
-												<button type="button" class="tg-btn secondary tg-btn-xs" data-copy-text={ ag.CopyWorktreeText } title="Копировать worktree_key"><svg class="tg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg><span data-copy-label>Копировать</span></button>
-											}
-											if ag.ActivitySummary != "" {
-												<span class="tg-sep">·</span><code class="tg-agent-activity-inline">{ ag.ActivitySummary }</code>
+												<button type="button" class="tg-btn secondary tg-btn-xs tg-agent-copy-btn" data-copy-text={ ag.CopyWorktreeText } title="Копировать worktree_key"><svg class="tg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"></path><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"></path></svg><span data-copy-label>Копировать</span></button>
 											}
 										</div>
+										if ag.ActivitySummary != "" {
+											<div class="tg-agent-activity-chip">
+												<span class="tg-agent-activity-prompt" aria-hidden="true">$</span>
+												<code class="tg-agent-activity-inline">{ ag.ActivitySummary }</code>
+											</div>
+										}
 									</div>
 									if ag.StatusNote != "" {
-										<div class="tg-agent-note">{ ag.StatusNote }</div>
+										<p class="tg-agent-note">{ ag.StatusNote }</p>
 									}
 									if ag.HasConflict {
 										<div class="tg-banner error tg-agent-conflict">
@@ -191,22 +202,28 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										</div>
 									}
 								</div>
-								<div class="tg-agent-actions">
-									if ag.WaitingPagePath != "" {
-										<a class="tg-btn tg-btn-sm" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
-									}
-									if ag.TaskPath != "" {
-										<a class="tg-btn secondary tg-btn-sm" href={ templ.URL(ag.TaskPath) }>Тред задачи</a>
-									}
-									if ag.CanRelease {
-										<form method="POST" action="/leases/release" class="tg-inline-form">
-											<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
-											<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
-											<input type="hidden" name="return_to" value={ data.ReturnTo }/>
-											<button class="tg-btn secondary tg-btn-sm" type="submit">Освободить</button>
-										</form>
-									}
-								</div>
+								if ag.WaitingPagePath != "" || ag.TaskPath != "" || ag.CanRelease {
+									<div class="tg-agent-actions">
+										<div class="tg-agent-actions-primary">
+											if ag.WaitingPagePath != "" {
+												<a class="tg-btn tg-btn-sm" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
+											}
+											if ag.TaskPath != "" {
+												<a class="tg-btn secondary tg-btn-sm" href={ templ.URL(ag.TaskPath) }>Тред задачи</a>
+											}
+										</div>
+										if ag.CanRelease {
+											<div class="tg-agent-actions-secondary">
+												<form method="POST" action="/leases/release" class="tg-inline-form">
+													<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+													<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
+													<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+													<button class="tg-btn secondary tg-btn-sm tg-btn-ghost-danger" type="submit">Освободить</button>
+												</form>
+											</div>
+										}
+									</div>
+								}
 							</li>
 						}
 					</ul>
