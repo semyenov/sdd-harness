@@ -1,0 +1,53 @@
+# Справочник команд CTX (`ctx agent` vs `ctx`) и диагностика
+
+Бинарник: `./bin/ctx` в репозитории, иначе `ctx` из `PATH`. Агент использует только `ctx agent ...` (без `curl`, MCP и TTY/governance команд). Подробные флаги любой команды: `ctx agent <cmd> --help`.
+
+## Контекст (read-only)
+
+- `ctx agent brief [--dir .] [--json]` -- worktree, ветка, `behind_main`, фаза, спек/дрейф, задачи, `discovery_state`, шаг навыка, здоровье `CTX Hub`/OpenViking.
+- `ctx agent discover [--dir .] [--json]` -- детерминированное read-only сканирование brownfield-репозитория (стек, точки входа, модули, БД/миграции, тесты, CI, интеграции) без LLM и секретов.
+- `ctx agent pack "<запрос>" [--spec <slug>] [--limit 6] [--full]` -- гибридный пакет контекста (PostgreSQL + решения + OpenViking). **JIT-правило:** сначала вызывайте без `--full` (`--limit 6`), затем `--full` или `ctx agent spec get <slug>` точечно для 1-2 нужных артефактов. Приоритет доверия: `AGENTS.md` + `openspec/specs/` + `approved` proposals > `ctx agent search`.
+- `ctx agent search "<запрос>" [--zone confirmed|team] [--limit 10]` -- поиск по базе знаний.
+- `ctx agent spec list` / `ctx agent spec get <slug>` -- спецификации `CTX Hub`.
+- `ctx agent proposal list [--status approved|pending]` -- решения и предложения команды.
+- `ctx agent audit` -- диагностика маркеров аудита `CTX Daemon`.
+
+## Жизненный цикл и проверки
+
+- `ctx agent start <slug> --why "..."` -- создать worktree `.worktrees/feat-<slug>` (`phase=spec`) и каркас OpenSpec. **Флаг `--why "..."` обязателен** (1-2 предложения), чтобы карточка задачи в `CTX Hub` не была пустой.
+- `ctx agent spec validate --dir <wt> [--change <slug>]` -- валидация OpenSpec.
+- `ctx agent phase <spec|implement|review> --dir <wt> [--spec <slug>]` -- переключить фазу.
+- `ctx agent task list [--dir <wt>]` / `ctx agent task done <N> [--dir <wt>]` -- чек-лист `tasks.md`.
+- `ctx agent spec repin [<slug>] --dir <wt>` -- переприкрепить SHA-256 после согласованной правки спека.
+- `ctx agent check --dir <wt> [--json]` -- проверки `.harness/checks.json` (L0-сводка fail-open, `--no-log` отключает).
+- `ctx agent arch check --dir <wt>` -- проверка C4-манифеста `openspec/architecture.yaml` и C3-границ пакетов (включая `stdlib_only`).
+- `ctx agent diff [--dir <wt>] [--base <ref>]` -- read-only diff и `# Review snapshot: <sha>`.
+- `ctx agent log "<текст>" [--dir <wt>]` (алиас `note`) -- короткая содержательная L0-заметка в тред задачи (что сделано, какие тесты пройдены, риски; без сырых логов/секретов). Обязательно оставляйте 1 запись по итогам реализации/ревью.
+- `ctx agent propose "<заголовок>" --kind <note|decision|spec_delta> --body "..." [--dir <wt>]` -- проактивное предложение в `/proposals` для улучшений вне текущего скоупа (не дублируйте запросы пользователя из чата; передавайте `--body` inline).
+- `ctx agent checkpoint create --stage <plan|review> --dir <wt> --change <slug>` -- публикация полного пакета OpenSpec в `/pages/{id}` для `CHECKPOINT 1`/`2`.
+- `ctx agent page create|get|list|wait|close` -- страницы `/pages/{id}`. При ответе в чате или новой редакции закрывайте старую (`ctx agent page close --id <uuid> --reason "..."`).
+- `ctx agent finish <slug> --dir <wt> [--commit "<msg>"] [--path ...] [--merge] [--cleanup]` -- финализация (drift -> архив -> валидация -> коммит -> 3-way merge -> sync -> cleanup).
+- `ctx agent merge-sync --dir <wt> [--base <ref>] [--continue] [--abort]` -- подтянуть `main` в worktree (3-way автослияние OpenSpec).
+- `ctx agent lease list|takeover|release` -- владение worktree.
+- `ctx agent sync [--dir <wt>]` -- синхронизация `CTX Hub`/OpenViking и `.ctx/`.
+
+## Почта задач и подписки (`ctx agent mail`)
+
+- `ctx agent mail send --task-id <id> --kind consult --to-worktree <branch-or-key> [--to-session <sid>] --body "..."`
+- `ctx agent mail reply --task-id <id> --parent <msg-id> --to-session <sid> --body "..."`
+- `ctx agent mail list --task-id <id>` / `ctx agent mail inbox`
+- `ctx agent mail subscribe --task-id <id>` / `ctx agent mail unsubscribe --task-id <id>`
+- Anti-ping-pong: лимит `4` последовательных хода агентов -> `409 Conflict` (сбрасывается человеком/системой).
+
+## Команды только для человека-оператора (заблокированы в `PolicyEngine`)
+
+- **Governance:** `ctx approve`, `ctx reject`, `ctx unlock`, `ctx spec approve`, `ctx proposal approve`, `ctx proposal reject`, `ctx audit reconcile`.
+- **TTY:** `ctx go`, `ctx chat`, `ctx start ... --open`.
+- **Обслуживание:** `ctx repo sync` (обновляет `/architecture` SVG после правок `openspec/architecture.yaml`), `ctx notify test`, `ctx apply`.
+
+## Безопасность и диагностика
+
+- Не выводите токены, `.env`, `.ctx/session.json`, секреты и промпты; не коммитьте `.ctx/`, `.context/`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.codex/`, `.pi-go/`; без `git add -A` / `git add .`.
+- `CTX Daemon unavailable (fail-closed)` -> `pgrep -fl "ctx daemon|harnessd"` или `launchctl print "gui/$(id -u)/io.ctx.daemon"` (`make install-local` на macOS).
+- `LOCAL SPEC CHANGED` -> `ctx agent spec validate` -> подтверждение человека -> `ctx agent spec repin <slug> --dir <wt>`.
+- `unresolved pre-action audit marker` -> `ctx agent audit`, `git status`, `ctx agent audit explain "<причина>"`, затем человек выполняет `ctx unlock`.
