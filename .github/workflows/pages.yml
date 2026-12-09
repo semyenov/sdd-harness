@@ -25,16 +25,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
       - name: Build Pages site artifact
-        run: |
-          mkdir -p _site
-          cp docs/site/index.html _site/index.html
-          cp scripts/install.sh _site/install.sh
-          cp scripts/install.ps1 _site/install.ps1
-          touch _site/.nojekyll
+        run: go run ./scripts/gen_pages.go -out _site
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
