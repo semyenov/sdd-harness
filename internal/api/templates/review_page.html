@@ -204,21 +204,25 @@
 
       <aside class="tg-aside" aria-label="Сведения о согласовании">
         <section class="tg-aside-card">
-          <h2 class="tg-aside-title">Согласование</h2>
-          <dl class="tg-kv">
-            <div class="tg-kv-row"><dt>Статус</dt><dd>{{.StatusBadge}}</dd></div>
-            {{if .Revision}}<div class="tg-kv-row"><dt>Ревизия</dt><dd>{{.Revision}}</dd></div>{{end}}
-            {{if .ReviewerName}}<div class="tg-kv-row"><dt>Принимающий</dt><dd>{{.ReviewerName}}</dd></div>{{end}}
-            {{if .VersionSHA}}<div class="tg-kv-row"><dt>Версия</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.VersionSHA}}" title="Нажмите, чтобы скопировать версию">{{.VersionSHA}}</button></dd></div>{{end}}
-            {{if and .Snapshot (not .ErrorMessage)}}<div class="tg-kv-row"><dt>Снимок</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать полный SHA-256 снимка">{{slice .Snapshot 0 12}}</button></dd></div>{{end}}
-            {{if .CanSign}}<div class="tg-kv-row tg-is-hidden" id="browser-key-row"><dt>Ключ браузера</dt><dd><button type="button" id="browser-key-copy" class="tg-copyable" data-copy-text="" title="Нажмите, чтобы скопировать открытый ключ Ed25519"></button></dd></div>{{end}}
-          </dl>
-          <div class="tg-aside-actions">
-            {{if .CanSign}}<a class="tg-aside-link primary" href="#sign-section"><span>Подписать решение</span><span>&darr;</span></a>{{end}}
-            {{if and .CanSign (gt .NextQueueRemaining 0)}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>&rarr;</span></a>{{end}}
-            {{if and (not .CanSign) (gt .NextQueueRemaining 0)}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
-            <a class="tg-aside-link" href="/t/{{.TaskID}}"><span>Тред задачи</span><span>&rarr;</span></a>
-            <a class="tg-aside-link" href="{{.InboxPath}}"><span>{{if .ReturnTo}}Вернуться к выборке{{else}}Входящие{{end}}</span><span>{{if .ReturnTo}}&larr;{{else}}&rarr;{{end}}</span></a>
+          <div class="tg-aside-head">
+            <h2 class="tg-aside-title">Согласование</h2>
+          </div>
+          <div class="tg-aside-body">
+            <dl class="tg-kv">
+              <div class="tg-kv-row"><dt>Статус</dt><dd>{{.StatusBadge}}</dd></div>
+              {{if .Revision}}<div class="tg-kv-row"><dt>Ревизия</dt><dd>{{.Revision}}</dd></div>{{end}}
+              {{if .ReviewerName}}<div class="tg-kv-row"><dt>Принимающий</dt><dd>{{.ReviewerName}}</dd></div>{{end}}
+              {{if .VersionSHA}}<div class="tg-kv-row"><dt>Версия</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.VersionSHA}}" title="Нажмите, чтобы скопировать версию">{{.VersionSHA}}</button></dd></div>{{end}}
+              {{if and .Snapshot (not .ErrorMessage)}}<div class="tg-kv-row"><dt>Снимок</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.Snapshot}}" title="Нажмите, чтобы скопировать полный SHA-256 снимка">{{slice .Snapshot 0 12}}</button></dd></div>{{end}}
+              {{if .CanSign}}<div class="tg-kv-row tg-is-hidden" id="browser-key-row"><dt>Ключ браузера</dt><dd><button type="button" id="browser-key-copy" class="tg-copyable" data-copy-text="" title="Нажмите, чтобы скопировать открытый ключ Ed25519"></button></dd></div>{{end}}
+            </dl>
+            <div class="tg-aside-actions">
+              {{if .CanSign}}<a class="tg-aside-link primary" href="#sign-section"><span>Подписать решение</span><span>&darr;</span></a>{{end}}
+              {{if and .CanSign (gt .NextQueueRemaining 0)}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>&rarr;</span></a>{{end}}
+              {{if and (not .CanSign) (gt .NextQueueRemaining 0)}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
+              <a class="tg-aside-link" href="/t/{{.TaskID}}"><span>Тред задачи</span><span>&rarr;</span></a>
+              <a class="tg-aside-link" href="{{.InboxPath}}"><span>{{if .ReturnTo}}Вернуться к выборке{{else}}Входящие{{end}}</span><span>{{if .ReturnTo}}&larr;{{else}}&rarr;{{end}}</span></a>
+            </div>
           </div>
         </section>
       </aside>

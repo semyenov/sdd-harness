@@ -44,28 +44,41 @@
           {{if .ActiveAgents}}
           <section id="task-active-agent" class="tg-task-agent-strip" aria-label="Активный агент">
             {{range .ActiveAgents}}
-            <div class="tg-task-agent-row">
-              <div class="tg-task-agent-main">
-                <div class="tg-agent-info">
-                  <span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>
+            <div class="tg-task-agent-row tg-ucard tg-ucard-compact{{if .IsWaiting}} tg-ucard-warn{{end}}">
+              <header class="tg-ucard-head">
+                <div class="tg-ucard-head-start">
                   <strong>{{.ActorName}}</strong>
                   {{if .AgentBadge}}<span class="tg-pill">{{.AgentBadge}}</span>{{end}}
-                  <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}">{{.StateLabel}}</span>
                   {{if .PhaseLabel}}<span class="tg-pill">{{.PhaseLabel}}</span>{{end}}
                   {{if .TaskProgress}}<span class="tg-pill tg-pill-accent">{{.TaskProgress}}</span>{{end}}
-                  <code>{{.WorktreeKey}}</code>
-                  {{if and .Branch (ne .Branch .WorktreeKey)}}<code>{{.Branch}}</code>{{end}}
-                  <span class="tg-muted" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
-                  {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
                 </div>
-                {{if .ActivitySummary}}
-                <div class="tg-agent-activity"><code>{{.ActivitySummary}}</code></div>
-                {{end}}
+                <div class="tg-ucard-head-end">
+                  <span class="tg-status-inline {{if .IsWaiting}}warn{{else}}accent{{end}}"><span class="tg-dot {{if .IsWaiting}}tg-dot-warn{{else}}tg-dot-accent tg-dot-pulse{{end}}" aria-hidden="true"></span>{{.StateLabel}}</span>
+                  <span class="tg-card-time" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
+                </div>
+              </header>
+              <div class="tg-ucard-body">
+                <div class="tg-agent-row-meta">
+                  <div class="tg-agent-worktree">
+                    <code class="tg-agent-branch-code">{{.WorktreeKey}}</code>
+                    {{if and .Branch (ne .Branch .WorktreeKey)}}<code class="tg-agent-branch-code">{{.Branch}}</code>{{end}}
+                  </div>
+                  {{if .ActivitySummary}}
+                  <div class="tg-agent-activity-chip">
+                    <span class="tg-agent-activity-prompt" aria-hidden="true">$</span>
+                    <code class="tg-agent-activity-inline">{{.ActivitySummary}}</code>
+                  </div>
+                  {{end}}
+                </div>
+                {{if .ConflictSummary}}<span class="tg-pill tg-pill-warn">Конфликт: {{.ConflictSummary}}</span>{{end}}
               </div>
               {{if .WaitingPagePath}}
-              <div class="tg-task-agent-actions">
-                <a class="tg-agent-quick-link" href="{{.WaitingPagePath}}">Ответить &rarr;</a>
-              </div>
+              <footer class="tg-ucard-foot">
+                <div class="tg-ucard-foot-meta"></div>
+                <div class="tg-ucard-foot-actions">
+                  <a class="tg-btn tg-btn-sm tg-agent-quick-link" href="{{.WaitingPagePath}}">Ответить &rarr;</a>
+                </div>
+              </footer>
               {{end}}
             </div>
             {{end}}
@@ -174,56 +187,63 @@
           <h2 class="tg-section-title">Документы, чекпоинты и отчеты</h2>
           <div class="tg-doc-list">
             {{range .TaskPages}}
-            <article class="tg-doc-card">
-              <div class="tg-doc-head">
-                <div class="tg-mail-meta">
-                  <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else}}warn{{end}}">
-                    <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
-                    {{.StatusLabel}}
-                  </span>
+            <article class="tg-doc-card tg-ucard{{if and (not .IsAnswered) (not .IsClosed)}} tg-ucard-warn{{end}}">
+              <header class="tg-ucard-head">
+                <div class="tg-ucard-head-start">
                   {{if .GateLabel}}<span class="tg-pill {{if .IsL3}}tg-pill-danger{{else if eq .GateLevel "L2"}}tg-pill-warn{{else}}tg-pill-accent{{end}}">{{.GateLabel}}</span>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                   {{if .StaleVersion}}<span class="tg-pill tg-pill-warn">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
                   {{if .IsRestricted}}<span class="tg-pill">{{.AudienceLabel}}</span>{{end}}
                 </div>
-                <a href="{{.Path}}" class="tg-link-strong-sm">Открыть полностью &rarr;</a>
-              </div>
-              <div class="tg-doc-title"><a href="{{.Path}}" class="tg-link-inherit">{{.Title}}</a></div>
-              {{if .Subtitle}}<div class="tg-doc-subtitle">{{.Subtitle}}</div>{{end}}
-              <div class="tg-mail-meta">
-                {{if .CreatedByName}}<span>От: {{.CreatedByName}}</span>{{end}}
-                {{if .CreatedByBadge}}<span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}
-                {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
-                <span class="tg-sep">·</span>
-                <span>{{.CreatedAt}}</span>
-              </div>
+                <div class="tg-ucard-head-end">
+                  <span class="tg-status-inline {{if .IsAnswered}}ok{{else if .IsClosed}}{{else}}warn{{end}}">
+                    <span class="tg-dot {{if .IsAnswered}}tg-dot-ok{{else if .IsClosed}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>
+                    {{.StatusLabel}}
+                  </span>
+                  <span class="tg-card-time">{{.CreatedAt}}</span>
+                </div>
+              </header>
+              <div class="tg-ucard-body">
+                <div class="tg-doc-title"><a href="{{.Path}}" class="tg-link-inherit">{{.Title}}</a></div>
+                {{if .Subtitle}}<div class="tg-doc-subtitle">{{.Subtitle}}</div>{{end}}
 
-              <details class="tg-doc-details"{{if .OpenByDefault}} open{{end}}>
-                <summary><span class="tg-doc-closed-lbl">&#9656; Показать содержание документа</span><span class="tg-doc-open-lbl">&#9662; Свернуть содержание документа</span></summary>
-                <div class="tg-doc-body tg-body tg-mb-0">{{.BodyHTML}}</div>
-              </details>
+                <details class="tg-doc-details"{{if .OpenByDefault}} open{{end}}>
+                  <summary><span class="tg-doc-closed-lbl">&#9656; Показать содержание документа</span><span class="tg-doc-open-lbl">&#9662; Свернуть содержание документа</span></summary>
+                  <div class="tg-doc-body tg-body tg-mb-0">{{.BodyHTML}}</div>
+                </details>
 
-              {{if .IsAnswered}}
-              <div class="tg-doc-answer">
-                <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
-                {{if .ResponseComment}}<div class="tg-doc-answer-comment">{{.ResponseComment}}</div>{{end}}
-                {{if .ResponseAnnotations}}
-                <ul class="tg-ann-list">
-                  {{range .ResponseAnnotations}}
-                  <li class="tg-ann-item">
-                    {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
-                    {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
-                    <div>{{.Comment}}</div>
-                  </li>
+                {{if .IsAnswered}}
+                <div class="tg-doc-answer">
+                  <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
+                  {{if .ResponseComment}}<div class="tg-doc-answer-comment">{{.ResponseComment}}</div>{{end}}
+                  {{if .ResponseAnnotations}}
+                  <ul class="tg-ann-list">
+                    {{range .ResponseAnnotations}}
+                    <li class="tg-ann-item">
+                      {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
+                      {{if .RequirementRef}}<span class="tg-pill">{{.RequirementRef}}</span>{{end}}
+                      <div>{{.Comment}}</div>
+                    </li>
+                    {{end}}
+                  </ul>
                   {{end}}
-                </ul>
+                </div>
+                {{else if .IsClosed}}
+                <div class="tg-doc-closed">
+                  <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
+                </div>
                 {{end}}
               </div>
-              {{else if .IsClosed}}
-              <div class="tg-doc-closed">
-                <div><strong>{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="tg-muted-op">· {{.ResponseTime}}</span>{{end}}</div>
-              </div>
-              {{end}}
+              <footer class="tg-ucard-foot">
+                <div class="tg-ucard-foot-meta">
+                  {{if .CreatedByName}}<span>От: {{.CreatedByName}}</span>{{end}}
+                  {{if .CreatedByBadge}}<span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}
+                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
+                </div>
+                <div class="tg-ucard-foot-actions">
+                  <a href="{{.Path}}" class="tg-btn secondary tg-btn-sm tg-link-strong-sm">Открыть полностью &rarr;</a>
+                </div>
+              </footer>
             </article>
             {{end}}
           </div>
@@ -339,23 +359,27 @@
 
       <aside class="tg-aside" aria-label="Сведения о задаче">
         <section class="tg-aside-card">
-          <h2 class="tg-aside-title">Сводка задачи</h2>
-          <dl class="tg-kv">
-            {{if .TaskLabel}}<div class="tg-kv-row"><dt>Ключ</dt><dd><code>{{.TaskLabel}}</code></dd></div>{{end}}
-            {{if .TaskStatusLabel}}<div class="tg-kv-row"><dt>Статус</dt><dd>{{.TaskStatusLabel}}</dd></div>{{end}}
-            {{if .LatestVersion}}<div class="tg-kv-row"><dt>Версия</dt><dd><code>{{.LatestVersion}}</code></dd></div>{{end}}
-            {{if .AudienceLabel}}<div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>{{end}}
-            {{if .TaskCreatedByName}}<div class="tg-kv-row"><dt>Автор</dt><dd>{{.TaskCreatedByName}}</dd></div>{{end}}
-            {{if .TaskAssigneeName}}<div class="tg-kv-row"><dt>Исполнитель</dt><dd>{{.TaskAssigneeName}}</dd></div>{{end}}
-            <div class="tg-kv-row"><dt>Документов</dt><dd>{{len .TaskPages}}</dd></div>
-            <div class="tg-kv-row"><dt>Сообщений</dt><dd>{{len .Messages}}</dd></div>
-          </dl>
-          <div class="tg-aside-actions">
-            {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
-            <a class="tg-aside-link" href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
-            {{if .CanReply}}<a class="tg-aside-link" href="#reply-box"><span>Написать в тред</span><span>&darr;</span></a>{{end}}
-            {{if .TaskPages}}<a class="tg-aside-link" href="{{if eq .View "messages"}}{{.ViewDocsURL}}#task-docs{{else}}#task-docs{{end}}"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
-            <a class="tg-aside-link" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
+          <div class="tg-aside-head">
+            <h2 class="tg-aside-title">Сводка задачи</h2>
+          </div>
+          <div class="tg-aside-body">
+            <dl class="tg-kv">
+              {{if .TaskLabel}}<div class="tg-kv-row"><dt>Ключ</dt><dd><code>{{.TaskLabel}}</code></dd></div>{{end}}
+              {{if .TaskStatusLabel}}<div class="tg-kv-row"><dt>Статус</dt><dd>{{.TaskStatusLabel}}</dd></div>{{end}}
+              {{if .LatestVersion}}<div class="tg-kv-row"><dt>Версия</dt><dd><code>{{.LatestVersion}}</code></dd></div>{{end}}
+              {{if .AudienceLabel}}<div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>{{end}}
+              {{if .TaskCreatedByName}}<div class="tg-kv-row"><dt>Автор</dt><dd>{{.TaskCreatedByName}}</dd></div>{{end}}
+              {{if .TaskAssigneeName}}<div class="tg-kv-row"><dt>Исполнитель</dt><dd>{{.TaskAssigneeName}}</dd></div>{{end}}
+              <div class="tg-kv-row"><dt>Документов</dt><dd>{{len .TaskPages}}</dd></div>
+              <div class="tg-kv-row"><dt>Сообщений</dt><dd>{{len .Messages}}</dd></div>
+            </dl>
+            <div class="tg-aside-actions">
+              {{if .ReviewPath}}<a class="tg-aside-link primary" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+              <a class="tg-aside-link" href="{{if eq .View "docs"}}{{.ViewMessagesURL}}#task-messages{{else}}#task-messages{{end}}"><span>К переписке ({{len .Messages}})</span><span>&darr;</span></a>
+              {{if .CanReply}}<a class="tg-aside-link" href="#reply-box"><span>Написать в тред</span><span>&darr;</span></a>{{end}}
+              {{if .TaskPages}}<a class="tg-aside-link" href="{{if eq .View "messages"}}{{.ViewDocsURL}}#task-docs{{else}}#task-docs{{end}}"><span>Документы ({{len .TaskPages}})</span><span>&darr;</span></a>{{end}}
+              <a class="tg-aside-link" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
+            </div>
           </div>
         </section>
 

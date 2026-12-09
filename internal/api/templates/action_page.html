@@ -288,31 +288,35 @@
 
       <aside class="tg-aside" aria-label="Сведения о странице действия">
         <section class="tg-aside-card">
-          <h2 class="tg-aside-title">Сводка запроса</h2>
-          <dl class="tg-kv">
-            <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "answered"}}ok{{else if eq .Status "closed"}}{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "answered"}}tg-dot-ok{{else if eq .Status "closed"}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if eq .Status "answered"}}Отвечен{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</span></dd></div>
-            {{if .GateLabel}}<div class="tg-kv-row"><dt>Уровень</dt><dd>{{.GateLabel}}</dd></div>{{end}}
-            {{if .TaskLabel}}<div class="tg-kv-row"><dt>Задача</dt><dd>{{.TaskLabel}}</dd></div>{{end}}
-            {{if .RefLabel}}<div class="tg-kv-row"><dt>Ссылка</dt><dd><code>{{.RefLabel}}</code></dd></div>{{end}}
-            <div class="tg-kv-row"><dt>Автор</dt><dd>{{if .CreatedByName}}{{.CreatedByName}}{{else}}{{.CreatedBy}}{{end}}{{if .CreatedByBadge}} <span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}</dd></div>
-            {{if .RecipientName}}<div class="tg-kv-row"><dt>Кому</dt><dd>{{.RecipientName}}</dd></div>{{else if .RecipientActorID}}<div class="tg-kv-row"><dt>Кому</dt><dd>{{.RecipientActorID}}</dd></div>{{end}}
-            {{if .CreatedAt}}<div class="tg-kv-row"><dt>Создано</dt><dd>{{.CreatedAt}}</dd></div>{{end}}
-            <div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>
-            <div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>
-          </dl>
-          <div class="tg-aside-actions">
-            {{if and (eq .Status "open") .CanRespond}}
-            <a class="tg-aside-link primary" href="#decision-section"><span>Перейти к выбору</span><span>&darr;</span></a>
-            {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>&rarr;</span></a>{{end}}
-            {{else}}
-            <a class="tg-aside-link" href="#decision-section"><span>К итогам решения</span><span>&darr;</span></a>
-            {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
-            {{end}}
-            {{if .ReturnTo}}<a class="tg-aside-link" href="{{.ReturnTo}}"><span>Вернуться к выборке</span><span>&larr;</span></a>{{end}}
-            {{if .SpecPath}}<a class="tg-aside-link" href="{{.SpecPath}}"><span>Актуальная спецификация</span><span>&rarr;</span></a>{{end}}
-            {{if .ThreadPath}}<a class="tg-aside-link" href="{{.ThreadPath}}"><span>Тред задачи</span><span>&rarr;</span></a>{{end}}
-            <button type="button" class="tg-aside-link" data-copy-url="/p/{{.ID}}" title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
-            {{if .ReviewPath}}<a class="tg-aside-link" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+          <div class="tg-aside-head">
+            <h2 class="tg-aside-title">Сводка запроса</h2>
+          </div>
+          <div class="tg-aside-body">
+            <dl class="tg-kv">
+              <div class="tg-kv-row"><dt>Статус</dt><dd><span class="tg-status-inline {{if eq .Status "answered"}}ok{{else if eq .Status "closed"}}{{else}}warn{{end}}"><span class="tg-dot {{if eq .Status "answered"}}tg-dot-ok{{else if eq .Status "closed"}}{{else}}tg-dot-warn{{end}}" aria-hidden="true"></span>{{if eq .Status "answered"}}Отвечен{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</span></dd></div>
+              {{if .GateLabel}}<div class="tg-kv-row"><dt>Уровень</dt><dd>{{.GateLabel}}</dd></div>{{end}}
+              {{if .TaskLabel}}<div class="tg-kv-row"><dt>Задача</dt><dd>{{.TaskLabel}}</dd></div>{{end}}
+              {{if .RefLabel}}<div class="tg-kv-row"><dt>Ссылка</dt><dd><code>{{.RefLabel}}</code></dd></div>{{end}}
+              <div class="tg-kv-row"><dt>Автор</dt><dd>{{if .CreatedByName}}{{.CreatedByName}}{{else}}{{.CreatedBy}}{{end}}{{if .CreatedByBadge}} <span class="tg-pill">{{.CreatedByBadge}}</span>{{end}}</dd></div>
+              {{if .RecipientName}}<div class="tg-kv-row"><dt>Кому</dt><dd>{{.RecipientName}}</dd></div>{{else if .RecipientActorID}}<div class="tg-kv-row"><dt>Кому</dt><dd>{{.RecipientActorID}}</dd></div>{{end}}
+              {{if .CreatedAt}}<div class="tg-kv-row"><dt>Создано</dt><dd>{{.CreatedAt}}</dd></div>{{end}}
+              <div class="tg-kv-row"><dt>Доступ</dt><dd>{{.AudienceLabel}}</dd></div>
+              <div class="tg-kv-row"><dt>SHA-256</dt><dd><button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>
+            </dl>
+            <div class="tg-aside-actions">
+              {{if and (eq .Status "open") .CanRespond}}
+              <a class="tg-aside-link primary" href="#decision-section"><span>Перейти к выбору</span><span>&darr;</span></a>
+              {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>&rarr;</span></a>{{end}}
+              {{else}}
+              <a class="tg-aside-link" href="#decision-section"><span>К итогам решения</span><span>&darr;</span></a>
+              {{if gt .NextQueueRemaining 0}}<a class="tg-aside-link primary" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
+              {{end}}
+              {{if .ReturnTo}}<a class="tg-aside-link" href="{{.ReturnTo}}"><span>Вернуться к выборке</span><span>&larr;</span></a>{{end}}
+              {{if .SpecPath}}<a class="tg-aside-link" href="{{.SpecPath}}"><span>Актуальная спецификация</span><span>&rarr;</span></a>{{end}}
+              {{if .ThreadPath}}<a class="tg-aside-link" href="{{.ThreadPath}}"><span>Тред задачи</span><span>&rarr;</span></a>{{end}}
+              <button type="button" class="tg-aside-link" data-copy-url="/p/{{.ID}}" title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+              {{if .ReviewPath}}<a class="tg-aside-link" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+            </div>
           </div>
         </section>
 

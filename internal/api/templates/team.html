@@ -62,32 +62,42 @@
       {{if .IsAdmin}}
       <details class="tg-team-add"{{if .OpenCreateForm}} open{{end}}>
         <summary class="tg-btn tg-team-add-trigger">+ Добавить участника</summary>
-        <div class="tg-team-add-panel">
-          <div class="tg-team-add-title">Новый участник</div>
+        <div class="tg-team-add-panel tg-ucard">
+          <header class="tg-ucard-head">
+            <div class="tg-ucard-head-start">
+              <strong class="tg-team-add-title">Новый участник</strong>
+            </div>
+          </header>
           <form method="POST" action="/team/actors" class="tg-team-add-form" hx-boost="false">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <div class="tg-team-add-grid">
-              <div class="tg-team-field">
-                <label class="tg-field-label" for="team-actor-id">ID участника</label>
-                <input id="team-actor-id" class="tg-input tg-team-input" type="text" name="id" maxlength="64" required placeholder="dev-2">
-              </div>
-              <div class="tg-team-field">
-                <label class="tg-field-label" for="team-actor-name">Имя</label>
-                <input id="team-actor-name" class="tg-input tg-team-input" type="text" name="name" maxlength="120" required placeholder="Иван Петров">
-              </div>
-              <div class="tg-team-field">
-                <label class="tg-field-label" for="team-actor-role">Роль</label>
-                <select id="team-actor-role" class="tg-select tg-team-select" name="role" required>
-                  <option value="member" selected>Участник (member)</option>
-                  <option value="viewer">Наблюдатель (viewer)</option>
-                  <option value="admin">Админ (admin)</option>
-                </select>
+            <div class="tg-ucard-body">
+              <div class="tg-team-add-grid">
+                <div class="tg-team-field">
+                  <label class="tg-field-label" for="team-actor-id">ID участника</label>
+                  <input id="team-actor-id" class="tg-input tg-team-input" type="text" name="id" maxlength="64" required placeholder="dev-2">
+                </div>
+                <div class="tg-team-field">
+                  <label class="tg-field-label" for="team-actor-name">Имя</label>
+                  <input id="team-actor-name" class="tg-input tg-team-input" type="text" name="name" maxlength="120" required placeholder="Иван Петров">
+                </div>
+                <div class="tg-team-field">
+                  <label class="tg-field-label" for="team-actor-role">Роль</label>
+                  <select id="team-actor-role" class="tg-select tg-team-select" name="role" required>
+                    <option value="member" selected>Участник (member)</option>
+                    <option value="viewer">Наблюдатель (viewer)</option>
+                    <option value="admin">Админ (admin)</option>
+                  </select>
+                </div>
               </div>
             </div>
-            <div class="tg-team-add-actions">
-              <span class="tg-team-add-hint">Одноразовый токен будет показан сразу после создания.</span>
-              <button class="tg-btn tg-btn-sm" type="submit">Создать и выдать токен</button>
-            </div>
+            <footer class="tg-ucard-foot tg-team-add-actions">
+              <div class="tg-ucard-foot-meta">
+                <span class="tg-team-add-hint">Одноразовый токен будет показан сразу после создания.</span>
+              </div>
+              <div class="tg-ucard-foot-actions">
+                <button class="tg-btn tg-btn-sm" type="submit">Создать и выдать токен</button>
+              </div>
+            </footer>
           </form>
         </div>
       </details>
