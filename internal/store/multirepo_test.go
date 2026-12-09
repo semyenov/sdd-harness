@@ -168,3 +168,62 @@ func TestRepositoryRegistryAndContractDrift(t *testing.T) {
 		t.Fatalf("expected 2 task repo links, got %d", len(links))
 	}
 }
+
+func TestMemoryStoreAtomicIngestUsesDefaultSpecKey(t *testing.T) {
+	ctx := t.Context()
+	st := NewMemoryStore()
+	const slug = "auth-contract"
+	const repoName = "team/service"
+	namedMaterial, _, err := st.UpsertMaterial(ctx, UpsertMaterialInput{
+		ExternalKey: "repo-auth",
+		VikingURI:   "viking://resources/git/team/service/auth-contract.md",
+		BodyText:    "named repo revision",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, _, err := st.UpsertSpecForRepo(ctx, repoName, slug, "Repo auth", namedMaterial.ID, namedMaterial.BlobSHA256, "contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := AtomicIngestInput{
+		TransitionKey: "import-auth-first",
+		SpecSlug:      slug,
+		SpecTitle:     "Default auth",
+		Material: UpsertMaterialInput{
+			SourceID:    "git",
+			ExternalKey: "openspec/specs/auth-contract/spec.md",
+			VikingURI:   "viking://resources/specs/auth-contract/spec.md",
+			BodyText:    "first revision",
+		},
+	}
+	first, err := st.CommitSourceVersion(ctx, in)
+	if err != nil || first.Spec == nil || first.Spec.Revision != 1 {
+		t.Fatalf("first import: result=%+v err=%v", first, err)
+	}
+
+	in.TransitionKey = "import-auth-second"
+	in.Material.BodyText = "second revision"
+	second, err := st.CommitSourceVersion(ctx, in)
+	if err != nil || second.Spec == nil || second.Spec.Revision != 2 || second.Spec.ID != first.Spec.ID {
+		t.Fatalf("updated import: result=%+v err=%v", second, err)
+	}
+
+	got, err := st.GetSpecBySlug(ctx, slug)
+	if err != nil || got.ID != first.Spec.ID || got.Revision != 2 || got.BodyText != in.Material.BodyText {
+		t.Fatalf("default spec after update: spec=%+v err=%v", got, err)
+	}
+	same, changed, err := st.UpsertSpec(ctx, slug, got.Title, got.SourceMaterialID, got.CurrentSHA256)
+	if err != nil || changed || same.ID != got.ID || same.Revision != got.Revision {
+		t.Fatalf("same-SHA upsert after import: spec=%+v changed=%v err=%v", same, changed, err)
+	}
+	other, err := st.GetSpecByRepoSlug(ctx, repoName, slug)
+	if err != nil || other.ID != named.ID || other.Revision != named.Revision || other.CurrentSHA256 != named.CurrentSHA256 || other.BodyText != namedMaterial.BodyText {
+		t.Fatalf("named repo spec after default import: spec=%+v err=%v", other, err)
+	}
+
+	repeated, err := st.CommitSourceVersion(ctx, in)
+	if err != nil || !repeated.Deduplicated || repeated.Spec == nil || repeated.Spec.ID != got.ID || repeated.Spec.Revision != got.Revision {
+		t.Fatalf("repeated import: result=%+v err=%v", repeated, err)
+	}
+}
