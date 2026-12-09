@@ -356,19 +356,28 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		t.Fatalf("missing action_page.responded SSE for L3")
 	}
 
-	// Проверяем рендер annotations[] на /pages/{id} и /tasks/{task_id}.
-	for _, path := range []string{"/pages/" + pL3.ID, "/tasks/" + task.ID} {
-		hReq, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
-		hReq.AddCookie(adminCookie)
-		hResp, err := http.DefaultClient.Do(hReq)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hb, _ := io.ReadAll(hResp.Body)
-		hResp.Body.Close()
-		if !strings.Contains(string(hb), "internal/api/action_pages.go") || !strings.Contains(string(hb), "Проверить валидацию L3") {
-			t.Fatalf("expected annotation rendered on %s", path)
-		}
+	// Проверяем рендер annotations[] на /pages/{id} и компактную карточку чекпоинта на /tasks/{task_id}.
+	hReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/pages/"+pL3.ID, nil)
+	hReq.AddCookie(adminCookie)
+	hResp, err := http.DefaultClient.Do(hReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hb, _ := io.ReadAll(hResp.Body)
+	hResp.Body.Close()
+	if !strings.Contains(string(hb), "internal/api/action_pages.go") || !strings.Contains(string(hb), "Проверить валидацию L3") {
+		t.Fatalf("expected annotation rendered on /pages/%s", pL3.ID)
+	}
+	tReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/tasks/"+task.ID, nil)
+	tReq.AddCookie(adminCookie)
+	tResp, err := http.DefaultClient.Do(tReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb, _ := io.ReadAll(tResp.Body)
+	tResp.Body.Close()
+	if !strings.Contains(string(tb), "/pages/"+pL3.ID) || !strings.Contains(string(tb), "Ответ записан") {
+		t.Fatalf("expected compact answered checkpoint card on /tasks/%s", task.ID)
 	}
 
 	// 6. Workflow decision confirmation (/reviews/{id} + /workflow/decision/confirm):

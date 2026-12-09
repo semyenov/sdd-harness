@@ -398,7 +398,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 		`Документы и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">4</span>`, // 2 pages + 1 handoff + 1 decision_note
 		`Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">3</span>`,           // 3 visible messages for dev-1
 		`id="task-handoffs"`,
-		`id="task-docs"`,
+		`data-timeline-kind="checkpoint"`,
 		`id="task-messages"`,
 	} {
 		if !strings.Contains(htmlAll, want) {
@@ -411,8 +411,8 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	for _, want := range []string{
 		`data-view="docs"`,
 		`id="task-handoffs"`,
-		`id="task-docs"`,
-		`id="task-decisions"`,
+		`data-timeline-kind="checkpoint"`,
+		`id="task-messages"`,
 		`Зафиксированное решение по задаче`,
 		`href="/tasks/` + task.ID + `?view=messages#task-messages"`,
 	} {
@@ -420,8 +420,8 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 			t.Fatalf("expected %q in view=docs:\n%s", want, htmlDocs)
 		}
 	}
-	if strings.Contains(htmlDocs, `id="task-messages"`) || strings.Contains(htmlDocs, "Обычный вопрос в переписке") {
-		t.Fatalf("view=docs must not render #task-messages or regular questions:\n%s", htmlDocs)
+	if strings.Contains(htmlDocs, "Обычный вопрос в переписке") {
+		t.Fatalf("view=docs must not render regular questions:\n%s", htmlDocs)
 	}
 	assertReplyBoxOutsideLiveRegion(t, htmlDocs)
 
@@ -429,13 +429,13 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	if !strings.Contains(htmlMsgs, `data-view="messages"`) || !strings.Contains(htmlMsgs, `id="task-messages"`) || !strings.Contains(htmlMsgs, "Обычный вопрос в переписке") || !strings.Contains(htmlMsgs, `href="/tasks/`+task.ID+`?view=docs"`) {
 		t.Fatalf("expected #task-messages in view=messages:\n%s", htmlMsgs)
 	}
-	if strings.Contains(htmlMsgs, `id="task-handoffs"`) || strings.Contains(htmlMsgs, `id="task-docs"`) {
-		t.Fatalf("view=messages must not render #task-handoffs or #task-docs:\n%s", htmlMsgs)
+	if strings.Contains(htmlMsgs, `id="task-handoffs"`) || strings.Contains(htmlMsgs, `data-timeline-kind="checkpoint"`) {
+		t.Fatalf("view=messages must not render #task-handoffs or checkpoint items:\n%s", htmlMsgs)
 	}
 	assertReplyBoxOutsideLiveRegion(t, htmlMsgs)
 
 	_, htmlUnknown := getHTML("/tasks/"+task.ID+"?view=unknown", dev1Cookie)
-	if !strings.Contains(htmlUnknown, `data-view="all"`) || !strings.Contains(htmlUnknown, `id="task-docs"`) || !strings.Contains(htmlUnknown, `id="task-messages"`) {
+	if !strings.Contains(htmlUnknown, `data-view="all"`) || !strings.Contains(htmlUnknown, `data-timeline-kind="checkpoint"`) || !strings.Contains(htmlUnknown, `id="task-messages"`) {
 		t.Fatalf("view=unknown must fall back to view=all:\n%s", htmlUnknown)
 	}
 	assertReplyBoxOutsideLiveRegion(t, htmlUnknown)

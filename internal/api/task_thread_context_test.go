@@ -103,18 +103,16 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
 	dev2Cookie, _ := loginCookieSession(t, ts.URL, "dev2-tok")
 
-	// 1. admin-1 видит Cover Letter, обе страницы, раскрываемый Markdown без <script>, человеческий итог ответа, рабочий якорь #msg- на карточке и НЕ видит голую дублирующую авто-реплику в переписке!
+	// 1. admin-1 видит Cover Letter, компактные карточки обеих страниц без инлайн-раскрытия, человеческий итог ответа и НЕ видит голую дублирующую авто-реплику в переписке!
 	codeAdmin, htmlAdmin := getHTML("/tasks/"+task.ID, adminCookie)
 	for _, want := range []string{
 		"SDD-6",
 		"В работе",
 		"Полное <strong>описание</strong> задачи",
 		"CHECKPOINT 2: Итоговый отчет",
-		"Добавлен Cover Letter",
 		"Ответил Тимлид: Принять и слить в main",
-		"Выглядит отлично",
 		"Ожидает ответа",
-		`x-data="sidebarNav"`,
+		`Открыть &rarr;`,
 		restrictedPage.Title,
 		`name="recipient_actor_id"`,
 		`name="kind"`,
@@ -123,6 +121,9 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		if codeAdmin != http.StatusOK || !strings.Contains(htmlAdmin, want) {
 			t.Fatalf("expected %q in admin /tasks/{task_id} (code=%d):\n%s", want, codeAdmin, htmlAdmin)
 		}
+	}
+	if strings.Contains(htmlAdmin, "Показать содержание документа") || strings.Contains(htmlAdmin, "Добавлен Cover Letter") {
+		t.Fatalf("expected compact checkpoint card without inline body expansion in /tasks/{task_id}")
 	}
 	if strings.Contains(htmlAdmin, "<script>alert(1)</script>") || strings.Contains(htmlAdmin, "<script>bad()</script>") || strings.Contains(htmlAdmin, "выбран(ы) A") || strings.Contains(htmlAdmin, `class="tg-msg depth-`) {
 		t.Fatalf("expected sanitized HTML and deduplicated auto-reply stub in /tasks/{task_id}:\n%s", htmlAdmin)

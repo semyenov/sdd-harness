@@ -143,124 +143,62 @@
           </div>
         </section>
         {{end}}
-
-        {{if .TaskPages}}
-        <section class="mb-6" id="task-docs">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Документы, чекпоинты и отчеты</h2>
-          <div class="space-y-3">
-            {{range .TaskPages}}
-            <article class="rounded-xl border {{if and (not .IsAnswered) (not .IsClosed)}}border-warn-border bg-warn-bg/15{{else}}border-border bg-card{{end}} px-4 py-3.5 flex flex-col gap-2.5">
-              <header class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
-                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}" data-tooltip="{{if .IsL3}}L3 — Критическое изменение, строгий гейт{{else if eq .GateLevel "L2"}}L2 — Требуется утверждение ревьюера{{else if eq .GateLevel "L1"}}L1 — Уведомление команды, без блокировки{{else}}L0 — Автоматически, без подтверждения{{end}}">{{.GateLabel}}</span>{{end}}
-                  {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-                  {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-warn-bg text-warn-text border-warn-border">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
-                  {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
-                </div>
-                <div class="flex items-center gap-2.5 shrink-0">
-                  <span class="inline-flex items-center gap-1.5 text-[12px] font-medium {{if .IsAnswered}}text-ok-text{{else if .IsClosed}}text-muted{{else}}text-warn-text{{end}}">
-                    <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/60{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>
-                    {{.StatusLabel}}
-                  </span>
-                  <span class="text-[12px] text-muted whitespace-nowrap">{{.CreatedAt}}</span>
-                </div>
-              </header>
-              <div class="flex flex-col gap-1.5">
-                <div class="text-[15px] font-semibold leading-snug"><a href="{{.Path}}" class="text-text-strong hover:text-accent no-underline">{{.Title}}</a></div>
-                {{if .Subtitle}}<div class="text-[13px] text-muted">{{.Subtitle}}</div>{{end}}
-
-                <div x-data="sidebarNav" class="mt-1">
-                  <button type="button" class="inline-flex items-center gap-1.5 cursor-pointer text-[12.5px] font-medium text-muted hover:text-text-strong select-none" x-on:click="toggle" :aria-expanded="open">
-                    <svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
-                    <span x-show="closed">Показать содержание документа</span>
-                    <span x-show="open" x-cloak>Свернуть содержание документа</span>
-                  </button>
-                  <div x-show="open" x-cloak class="tg-body tg-thread-doc-body mt-2 mb-0">{{.BodyHTML}}</div>
-                </div>
-
-                {{if .IsAnswered}}
-                <div class="text-[12.5px] text-muted space-y-1">
-                  <div><strong class="font-semibold">{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="opacity-75">· {{.ResponseTime}}</span>{{end}}</div>
-                  {{if .ResponseComment}}<div>{{.ResponseComment}}</div>{{end}}
-                  {{if .ResponseAnnotations}}
-                  <ul class="list-none m-0 mt-1.5 p-0 space-y-1">
-                    {{range .ResponseAnnotations}}
-                    <li class="rounded border border-border bg-card/80 px-2.5 py-1.5 text-text-strong space-y-0.5">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        {{if .FilePath}}<code>{{.FilePath}}{{if .LineRange}}:{{.LineRange}}{{end}}</code>{{else if .LineRange}}<code>строки {{.LineRange}}</code>{{end}}
-                        {{if .RequirementRef}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.RequirementRef}}</span>{{end}}
-                      </div>
-                      <div>{{.Comment}}</div>
-                    </li>
-                    {{end}}
-                  </ul>
-                  {{end}}
-                </div>
-                {{else if .IsClosed}}
-                <div class="rounded-md border border-border bg-surface px-3 py-2 text-[12.5px] text-muted">
-                  <div><strong class="font-semibold text-text-strong">{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="opacity-75">· {{.ResponseTime}}</span>{{end}}</div>
-                </div>
-                {{end}}
-              </div>
-              <footer class="pt-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
-                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  {{if .CreatedByName}}<span>От: {{.CreatedByName}}</span>{{end}}
-                  {{if .CreatedByBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.CreatedByBadge}}</span>{{end}}
-                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{end}}
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <a href="{{.Path}}" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors">Открыть полностью &rarr;</a>
-                </div>
-              </footer>
-            </article>
-            {{end}}
-          </div>
-        </section>
-        {{end}}
         {{end}}
 
-        {{if eq .View "docs"}}
-          {{if .DecisionNotes}}
-          <section class="mb-6" id="task-decisions">
-            <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Зафиксированные решения</h2>
-            <div class="space-y-3">
-            {{range .DecisionNotes}}
-            <article id="decision-{{.ID}}" class="rounded-xl border border-border bg-card overflow-hidden">
-              <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-border bg-surface/40 text-[12.5px]">
-                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <strong class="text-text-strong">{{.AuthorName}}</strong>
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AuthorKindLabel}}</span>
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-ok-bg text-ok-text border-ok-border">{{.KindLabel}}</span>
-                  {{if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text-strong">{{.RecipientName}}</strong></span>{{end}}
-                  {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
-                  {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
-                </div>
-                <div class="flex items-center gap-2 shrink-0 text-[12px] text-muted">
-                  <a href="{{$.ViewAllURL}}#msg-{{.ID}}" class="text-muted hover:text-text-strong no-underline" title="Постоянная ссылка">{{.CreatedAt}}</a>
-                  {{if .ActionPagePath}}<a href="{{.ActionPagePath}}" class="font-medium text-accent hover:underline">Открыть документ</a>{{end}}
-                </div>
-              </div>
-              <div class="tg-body px-4 py-3 mb-0">{{.BodyHTML}}</div>
-            </article>
-            {{end}}
-            </div>
-          </section>
-          {{end}}
-          {{if and (not .ReviewPath) (not .Handoffs) (not .TaskPages) (not .DecisionNotes)}}
-          <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Документов, передач и зафиксированных решений по задаче пока нет. <a href="{{.ViewAllURL}}" class="text-accent hover:underline">Показать всю ленту</a></div>
-          {{end}}
-        {{end}}
-
-        {{if ne .View "docs"}}
         <section class="mb-6" id="task-messages">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Переписка по задаче</h2>
-          {{if not .Messages}}
-          <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">{{if eq .View "docs"}}Документы и решения{{else if eq .View "messages"}}Переписка по задаче{{else}}Лента задачи{{end}}</h2>
+          {{if not .Timeline}}
+            {{if eq .View "docs"}}
+              {{if and (not .ReviewPath) (not .Handoffs)}}
+              <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Документов, передач и зафиксированных решений по задаче пока нет. <a href="{{.ViewAllURL}}" class="text-accent hover:underline">Показать всю ленту</a></div>
+              {{end}}
+            {{else if eq .View "messages"}}
+            <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
+            {{else}}
+            <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">В ленте задачи пока нет сообщений и документов.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
+            {{end}}
           {{else}}
           <div class="space-y-4">
-          {{range .Messages}}
+          {{range .Timeline}}
+          {{if eq .Kind "checkpoint"}}
+          {{with .Page}}
+          <article id="page-{{.ID}}" class="flex items-start gap-3" data-timeline-kind="checkpoint" data-page-id="{{.ID}}">
+            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-accent-soft text-accent border-accent-border{{end}}" aria-hidden="true">{{.GateLevel}}</div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-2 mb-1 text-[12.5px]">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {{if .CreatedByName}}<strong class="text-text-strong font-semibold">{{.CreatedByName}}</strong>{{end}}
+                  {{if .CreatedByBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.CreatedByBadge}}</span>{{end}}
+                  {{if .RecipientName}}<span class="text-muted">&rarr; <strong class="text-text">{{.RecipientName}}</strong></span>{{end}}
+                  {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
+                  {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-warn-bg text-warn-text border-warn-border">Устарело: {{.LatestVersion}}</span>{{end}}
+                  {{if .IsRestricted}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.AudienceLabel}}</span>{{end}}
+                </div>
+                <a href="#page-{{.ID}}" class="text-muted hover:text-text-strong no-underline text-[11.5px] shrink-0 whitespace-nowrap" title="Постоянная ссылка">{{.CreatedAt}}</a>
+              </div>
+              <div class="rounded-2xl rounded-tl-sm border {{if and (not .IsAnswered) (not .IsClosed)}}border-warn-border bg-warn-bg/15{{else}}border-border bg-card{{end}} px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <a href="{{.Path}}" class="text-[14px] font-semibold text-text-strong hover:text-accent no-underline leading-snug">{{.Title}}</a>
+                    <span class="inline-flex items-center gap-1.5 text-[12px] font-medium shrink-0 {{if .IsAnswered}}text-ok-text{{else if .IsClosed}}text-muted{{else}}text-warn-text{{end}}">
+                      <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/60{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>
+                      {{.StatusLabel}}
+                    </span>
+                  </div>
+                  {{if .Subtitle}}<div class="text-[12.5px] text-muted truncate">{{.Subtitle}}</div>{{end}}
+                  {{if or .IsAnswered .IsClosed}}
+                  <div class="text-[12.5px] text-muted truncate"><strong class="font-semibold text-text">{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="opacity-75">&middot; {{.ResponseTime}}</span>{{end}}</div>
+                  {{end}}
+                </div>
+                <a href="{{.Path}}" class="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-md text-[12.5px] font-medium {{if and (not .IsAnswered) (not .IsClosed)}}bg-accent hover:bg-accent-hover text-accent-text{{else}}bg-card hover:bg-surface text-text-strong border border-border{{end}} no-underline shrink-0 transition-colors">Открыть &rarr;</a>
+              </div>
+            </div>
+          </article>
+          {{end}}
+          {{else}}
+          {{with .Message}}
           {{if .IsCompactL0}}
-          <article id="msg-{{.ID}}" class="flex items-start gap-3">
+          <article id="msg-{{.ID}}" class="flex items-start gap-3" data-timeline-kind="message">
             <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 bg-surface text-muted border border-border" aria-hidden="true">L0</div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2 mb-1 text-[12px] text-muted">
@@ -277,7 +215,7 @@
             </div>
           </article>
           {{else}}
-          <article id="msg-{{.ID}}" class="group flex items-start gap-3{{if eq .Depth 1}} pl-10{{else if eq .Depth 2}} pl-16{{else if gt .Depth 2}} pl-20{{end}}">
+          <article id="msg-{{.ID}}" class="group flex items-start gap-3{{if eq .Depth 1}} pl-10{{else if eq .Depth 2}} pl-16{{else if gt .Depth 2}} pl-20{{end}}" data-timeline-kind="message">
             <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[11.5px] font-bold select-none mt-0.5 {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border border-accent-border{{else}}bg-surface text-text-strong border border-border{{end}}" aria-hidden="true">
               {{if eq .AuthorKind "agent"}}AI{{else}}{{slice .AuthorName 0 1}}{{end}}
             </div>
@@ -311,10 +249,11 @@
           </article>
           {{end}}
           {{end}}
+          {{end}}
+          {{end}}
           </div>
           {{end}}
         </section>
-        {{end}}
         </div>
 
         {{if .CanReply}}
