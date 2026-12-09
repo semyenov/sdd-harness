@@ -43,9 +43,9 @@ type TimelinePageData struct {
 
 func timelineTabClass(active bool) string {
 	if active {
-		return "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline shadow-xs"
+		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
 	}
-	return "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border no-underline transition-colors"
+	return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border no-underline transition-colors"
 }
 
 func timelineNodeDotClass(tone string) string {
@@ -87,13 +87,10 @@ templ TimelinePage(d TimelinePageData, assets AssetPaths) {
 		Shell:     &d.Shell,
 		Assets:    assets,
 	}) {
-		<div class="max-w-4xl mx-auto px-4 sm:px-6 py-5 space-y-5">
-			<div class="tg-page-head flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-				<div>
-					<h1 class="tg-title text-[22px] font-bold tracking-tight text-text-strong">Таймлайн</h1>
-					<p class="tg-subtitle text-[13px] text-muted mt-0.5">Смысловой ход работы команды и агентов по времени</p>
-				</div>
-				<div id="timeline-mode-tabs" class="inline-flex items-center gap-1.5" role="tablist" aria-label="Режим таймлайна">
+		<div class="space-y-4">
+			<h1 class="sr-only">Таймлайн</h1>
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px]">
+				<div id="timeline-mode-tabs" class="inline-flex flex-wrap items-center gap-1" role="tablist" aria-label="Режим таймлайна">
 					<a
 						href={ templ.URL(d.ImportantURL) }
 						class={ timelineTabClass(d.Mode == "important") }
@@ -107,7 +104,7 @@ templ TimelinePage(d TimelinePageData, assets AssetPaths) {
 						hx-push-url="true"
 					>
 						<span>Важное</span>
-						<span class="font-mono text-[11px] text-muted">{ strconv.Itoa(d.ImportantCount) }</span>
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(d.ImportantCount) }</span>
 					</a>
 					<a
 						href={ templ.URL(d.AllURL) }
@@ -122,7 +119,7 @@ templ TimelinePage(d TimelinePageData, assets AssetPaths) {
 						hx-push-url="true"
 					>
 						<span>Всё</span>
-						<span class="font-mono text-[11px] text-muted">{ strconv.Itoa(d.AllCount) }</span>
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(d.AllCount) }</span>
 					</a>
 				</div>
 			</div>
