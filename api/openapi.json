@@ -4162,6 +4162,105 @@
         ],
         "type": "object"
       },
+      "UINotificationActionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/UINotificationActionBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "unread_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "unread_count"
+        ],
+        "type": "object"
+      },
+      "UINotificationItem": {
+        "additionalProperties": false,
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "item_type": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "task_label": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "tier_label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item_type",
+          "tier",
+          "tier_label",
+          "title",
+          "href",
+          "read",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "UINotificationsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/UINotificationsBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UINotificationItem"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "unread_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread_count",
+          "items"
+        ],
+        "type": "object"
+      },
       "UISearchBody": {
         "additionalProperties": false,
         "properties": {
@@ -8417,6 +8516,148 @@
             "description": "Error"
           }
         }
+      }
+    },
+    "/api/v1/ui/notifications": {
+      "get": {
+        "operationId": "ui-list-notifications",
+        "parameters": [
+          {
+            "description": "Показывать только непрочитанные уведомления (по умолчанию true)",
+            "explode": false,
+            "in": "query",
+            "name": "unread",
+            "schema": {
+              "default": true,
+              "description": "Показывать только непрочитанные уведомления (по умолчанию true)",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Максимум элементов в ответе (1..50, по умолчанию 20)",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "description": "Максимум элементов в ответе (1..50, по умолчанию 20)",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UINotificationsBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List unread L1/L2/L3 notifications for the header Notification Center"
+      }
+    },
+    "/api/v1/ui/notifications/read-all": {
+      "post": {
+        "operationId": "ui-mark-all-notifications-read",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UINotificationActionBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mark all currently open L1/L2/L3 notifications as read for the current actor"
+      }
+    },
+    "/api/v1/ui/notifications/{id}/read": {
+      "post": {
+        "operationId": "ui-mark-notification-read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UINotificationActionBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mark a single notification as read for the current actor"
       }
     },
     "/api/v1/ui/search": {
