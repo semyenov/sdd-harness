@@ -514,6 +514,9 @@ type threadMessageView struct {
 	AuthorName       string
 	AuthorKind       string
 	AuthorKindLabel  string
+	FromAddress      string
+	ToAddress        string
+	RecipientKind    string
 	RecipientActorID string
 	RecipientName    string
 	AudienceLabel    string

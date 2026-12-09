@@ -1403,6 +1403,9 @@
           "author_kind": {
             "type": "string"
           },
+          "from_address": {
+            "type": "string"
+          },
           "gate_level": {
             "type": "string"
           },
@@ -1423,6 +1426,9 @@
             "type": "integer"
           },
           "recipient_actor_id": {
+            "type": "string"
+          },
+          "recipient_kind": {
             "type": "string"
           },
           "requirement_ref": {
@@ -1447,6 +1453,9 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          },
+          "to_address": {
             "type": "string"
           },
           "updated_at": {
@@ -2724,6 +2733,10 @@
           },
           "requirement_ref": {
             "maxLength": 64,
+            "type": "string"
+          },
+          "to_address": {
+            "maxLength": 220,
             "type": "string"
           },
           "version_ref": {
@@ -4037,6 +4050,9 @@
           "delegation_root_id": {
             "type": "string"
           },
+          "from_address": {
+            "type": "string"
+          },
           "hop_count": {
             "format": "int64",
             "type": "integer"
@@ -4062,6 +4078,9 @@
           "recipient_actor_id": {
             "type": "string"
           },
+          "recipient_kind": {
+            "type": "string"
+          },
           "recipient_session_id": {
             "type": "string"
           },
@@ -4075,6 +4094,9 @@
             "type": "boolean"
           },
           "task_id": {
+            "type": "string"
+          },
+          "to_address": {
             "type": "string"
           },
           "untrusted_content": {

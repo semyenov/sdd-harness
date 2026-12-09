@@ -31,6 +31,7 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 		}
 		if !scanTextClean(deps.Scanner,
 			in.Body.IdempotencyKey,
+			in.Body.ToAddress,
 			in.Body.RecipientSessionID,
 			in.Body.RecipientWorktreeKey,
 			in.Body.RequirementRef,
@@ -93,32 +94,97 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 		if rawRecipientWorktree != "" && recipientWorktree == "" {
 			return nil, huma.Error422UnprocessableEntity("invalid recipient_worktree_key")
 		}
-		if (recipient == "" || recipientSession == "" || recipientWorktree == "") && (recipientSession != "" || recipientWorktree != "") {
-			if leases, lErr := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 200}); lErr == nil {
-				for _, l := range leases {
-					if recipient != "" && strings.TrimSpace(l.ActorID) != recipient {
-						continue
-					}
-					matched := false
-					if recipientSession != "" && strings.TrimSpace(l.SessionID) == recipientSession {
-						matched = true
-					} else if recipientSession == "" && recipientWorktree != "" && contracts.SanitizeWorktreeKey(l.WorktreeKey) == recipientWorktree {
-						matched = true
-					}
-					if !matched {
-						continue
-					}
-					if recipient == "" {
-						recipient = strings.TrimSpace(l.ActorID)
-					}
-					if recipientSession == "" {
-						recipientSession = contracts.SanitizeAgentSession(l.SessionID)
-					}
-					if recipientWorktree == "" {
-						recipientWorktree = contracts.SanitizeWorktreeKey(l.WorktreeKey)
-					}
-					break
+
+		recipientKind := ""
+		toAddress := ""
+		recipientAgentKind := ""
+		var activeLeases []store.AgentLease
+		loadActiveLeases := func() []store.AgentLease {
+			if activeLeases != nil {
+				return activeLeases
+			}
+			leases, lErr := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 200})
+			if lErr == nil {
+				activeLeases = leases
+			} else {
+				activeLeases = []store.AgentLease{}
+			}
+			return activeLeases
+		}
+
+		if rawTo := strings.TrimSpace(in.Body.ToAddress); rawTo != "" {
+			parsedTo, parseErr := contracts.ParseMailAddress(rawTo)
+			if parseErr != nil {
+				return nil, huma.Error422UnprocessableEntity("invalid to_address")
+			}
+			toAddress = parsedTo.Raw
+			recipientKind = parsedTo.Kind
+			switch parsedTo.Kind {
+			case contracts.MailRecipientHuman:
+				if recipient == "" {
+					recipient = parsedTo.Local
 				}
+			case contracts.MailRecipientAgent:
+				recipientAgentKind = parsedTo.Local
+				for _, l := range loadActiveLeases() {
+					wt := contracts.SanitizeWorktreeKey(l.WorktreeKey)
+					if wt != "" && wt == parsedTo.Target && (contracts.SanitizeAgentKind(l.AgentKind) == "" || contracts.SanitizeAgentKind(l.AgentKind) == parsedTo.Local) {
+						if recipient == "" {
+							recipient = strings.TrimSpace(l.ActorID)
+						}
+						if recipientSession == "" {
+							recipientSession = contracts.SanitizeAgentSession(l.SessionID)
+						}
+						if recipientWorktree == "" {
+							recipientWorktree = wt
+						}
+						break
+					}
+				}
+				if recipientWorktree == "" && strings.Contains(parsedTo.Target, "/") {
+					recipientWorktree = contracts.SanitizeWorktreeKey(parsedTo.Target)
+				}
+				if recipient == "" && !strings.Contains(parsedTo.Target, "/") {
+					recipient = parsedTo.Target
+				}
+			case contracts.MailRecipientTeam:
+				recipient = ""
+				recipientSession = ""
+				recipientWorktree = ""
+			case contracts.MailRecipientSystem:
+				recipient = ""
+				recipientSession = ""
+				recipientWorktree = ""
+			}
+		}
+
+		if (recipient == "" || recipientSession == "" || recipientWorktree == "" || recipientAgentKind == "") && (recipientSession != "" || recipientWorktree != "") {
+			for _, l := range loadActiveLeases() {
+				if recipient != "" && strings.TrimSpace(l.ActorID) != recipient {
+					continue
+				}
+				matched := false
+				if recipientSession != "" && strings.TrimSpace(l.SessionID) == recipientSession {
+					matched = true
+				} else if recipientSession == "" && recipientWorktree != "" && contracts.SanitizeWorktreeKey(l.WorktreeKey) == recipientWorktree {
+					matched = true
+				}
+				if !matched {
+					continue
+				}
+				if recipient == "" {
+					recipient = strings.TrimSpace(l.ActorID)
+				}
+				if recipientSession == "" {
+					recipientSession = contracts.SanitizeAgentSession(l.SessionID)
+				}
+				if recipientWorktree == "" {
+					recipientWorktree = contracts.SanitizeWorktreeKey(l.WorktreeKey)
+				}
+				if recipientAgentKind == "" {
+					recipientAgentKind = contracts.SanitizeAgentKind(l.AgentKind)
+				}
+				break
 			}
 		}
 		if recipient == "" && capability != "" {
@@ -170,6 +236,30 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 			authorKind = store.TaskMessageAuthorAgent
 		}
 
+		authorWorktree := ""
+		if authorKind == store.TaskMessageAuthorAgent && authorSession != "" {
+			for _, l := range loadActiveLeases() {
+				if strings.TrimSpace(l.SessionID) == authorSession {
+					authorWorktree = contracts.SanitizeWorktreeKey(l.WorktreeKey)
+					if authorAgent == "" {
+						authorAgent = contracts.SanitizeAgentKind(l.AgentKind)
+					}
+					break
+				}
+			}
+		}
+		derivedFrom, derivedTo, derivedRecipientKind := contracts.DeriveTaskMessageAddresses(
+			authorKind, actor.ID, authorAgent, authorWorktree,
+			recipientKind, recipient, recipientAgentKind, recipientWorktree,
+		)
+		fromAddress := derivedFrom
+		if toAddress == "" {
+			toAddress = derivedTo
+		}
+		if recipientKind == "" {
+			recipientKind = derivedRecipientKind
+		}
+
 		msg := store.TaskMessage{
 			TaskID:               task.ID,
 			ParentID:             strings.TrimSpace(in.Body.ParentID),
@@ -178,6 +268,9 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 			AuthorKind:           authorKind,
 			AuthorAgent:          authorAgent,
 			AuthorSession:        authorSession,
+			FromAddress:          fromAddress,
+			ToAddress:            toAddress,
+			RecipientKind:        recipientKind,
 			RecipientActorID:     recipient,
 			RecipientSessionID:   recipientSession,
 			RecipientWorktreeKey: recipientWorktree,
@@ -190,17 +283,21 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 		}
 
 		// Обычная реплика reply без recipient_session_id НЕ эмитит пробуждающее SSE-событие (анти-петля).
-		// Адресный reply с recipient_session_id (отличным от author_session) эмитит metadata-only событие
-		// для доставки ответа обратно целевой сессии (под защитой лимита max_peer_turns=4).
+		// Адресный reply с recipient_session_id (отличным от author_session) или от человека к агенту
+		// эмитит metadata-only событие для доставки ответа обратно целевой сессии (под защитой лимита max_peer_turns=4).
 		// Для draft_answer событие эмитится ПОСЛЕ создания и привязки L2 ActionPage, чтобы payload содержал action_page_id.
 		var ev *contracts.Event
 		isAddressedPeerReply := kind == store.TaskMessageKindReply && recipientSession != "" && recipientSession != authorSession
-		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult || isAddressedPeerReply {
+		isAddressedHumanToAgentReply := authorKind == store.TaskMessageAuthorHuman && kind == store.TaskMessageKindReply && recipientKind == contracts.MailRecipientAgent
+		if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || kind == store.TaskMessageKindConsult || isAddressedPeerReply || isAddressedHumanToAgentReply {
 			payload := map[string]any{
 				"task_id":            task.ID,
 				"parent_id":          msg.ParentID,
 				"author_actor_id":    actor.ID,
 				"author_kind":        authorKind,
+				"from_address":       fromAddress,
+				"to_address":         toAddress,
+				"recipient_kind":     recipientKind,
 				"recipient_actor_id": recipient,
 				"kind":               kind,
 				"requirement_ref":    msg.RequirementRef,
@@ -220,9 +317,9 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 			if audience == store.AudienceRestricted {
 				payload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, actor.ID, recipient, task.ID)
 			}
-			summary := fmt.Sprintf("Task %s %s from %s", taskDisplayLabel(task), kind, actor.ID)
-			if recipient != "" {
-				summary += " to " + recipient
+			summary := fmt.Sprintf("Task %s %s from %s", taskDisplayLabel(task), kind, fromAddress)
+			if toAddress != "" {
+				summary += " to " + toAddress
 			}
 			ev = &contracts.Event{
 				Kind:    contracts.EventTaskMessagePosted,

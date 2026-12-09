@@ -288,6 +288,9 @@ CREATE TABLE task_messages (
     author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent', 'system')),
     author_agent TEXT NOT NULL DEFAULT '',
     author_session TEXT NOT NULL DEFAULT '',
+    from_address TEXT NOT NULL DEFAULT '',
+    to_address TEXT NOT NULL DEFAULT '',
+    recipient_kind TEXT NOT NULL DEFAULT '',
     recipient_actor_id TEXT NULL REFERENCES actors(id) ON DELETE SET NULL,
     recipient_session_id TEXT NOT NULL DEFAULT '',
     recipient_worktree_key TEXT NOT NULL DEFAULT '',
@@ -313,6 +316,8 @@ CREATE INDEX idx_task_messages_task_created
 CREATE INDEX idx_task_messages_recipient_created
     ON task_messages (recipient_actor_id, created_at DESC)
     WHERE recipient_actor_id IS NOT NULL;
+CREATE INDEX idx_task_messages_to_address
+    ON task_messages (task_id, to_address, created_at DESC);
 CREATE INDEX idx_task_messages_quota
     ON task_messages (author_actor_id, recipient_actor_id, created_at DESC)
     WHERE author_kind = 'agent';

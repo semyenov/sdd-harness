@@ -12,6 +12,48 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+// InboxViewer описывает почтовую идентичность вызывающего при построении /inbox (human vs agent).
+type InboxViewer struct {
+	ActorID     string
+	Kind        string // human | agent
+	AgentKind   string
+	SessionID   string
+	WorktreeKey string
+	Address     string
+}
+
+func resolveInboxViewer(ctx context.Context, repo store.Repository, actor *store.Actor) InboxViewer {
+	v := InboxViewer{
+		ActorID: actor.ID,
+		Kind:    contracts.MailRecipientHuman,
+		Address: contracts.FormatHumanMailAddress(actor.ID),
+	}
+	exec := executorFromCtx(ctx)
+	if authModeFromCtx(ctx) == "cookie" || exec.ExplicitHuman {
+		return v
+	}
+	if exec.Kind == contracts.ExecutorAgent || exec.SessionID != "" || exec.AgentKind != "" {
+		v.Kind = contracts.MailRecipientAgent
+		v.AgentKind = exec.AgentKind
+		v.SessionID = exec.SessionID
+		if v.SessionID != "" && repo != nil {
+			if leases, err := repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 200}); err == nil {
+				for _, l := range leases {
+					if strings.TrimSpace(l.SessionID) == v.SessionID {
+						v.WorktreeKey = contracts.SanitizeWorktreeKey(l.WorktreeKey)
+						if v.AgentKind == "" {
+							v.AgentKind = contracts.SanitizeAgentKind(l.AgentKind)
+						}
+						break
+					}
+				}
+			}
+		}
+		v.Address = contracts.FormatAgentMailAddress(v.AgentKind, v.WorktreeKey, actor.ID)
+	}
+	return v
+}
+
 func matchesGateFilter(itemGate, gateFilter string) bool {
 	switch gateFilter {
 	case "":
@@ -49,6 +91,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		limit = 200
 	}
 	isAdmin := actor.Role == contracts.RoleAdmin
+	viewer := resolveInboxViewer(ctx, repo, actor)
 
 	// 1. Загружаем задачи и пакетно workflows (без N+1 ReadWorkflow).
 	var tasks []contracts.Task
@@ -454,14 +497,38 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 						if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
 							continue
 						}
-						if m.RecipientActorID == actor.ID {
-							if (hasNonStatus && m.ID == nonStatusLatest.ID) || ((m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) && !repliedParents[m.ID]) {
+						isActionableKind := m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult
+						isLatestOrUnreplied := (hasNonStatus && m.ID == nonStatusLatest.ID) || (isActionableKind && !repliedParents[m.ID])
+						isBroadcast := m.ToAddress == contracts.MailAddressTeamAll || (m.ToAddress == "" && m.RecipientActorID == "")
+						isFromSelf := contracts.EqualMailAddress(m.FromAddress, viewer.Address) ||
+							(viewer.Kind == contracts.MailRecipientAgent && viewer.SessionID != "" && m.AuthorSession == viewer.SessionID)
+
+						if viewer.Kind == contracts.MailRecipientAgent {
+							addressedToAgent := (viewer.SessionID != "" && m.RecipientSessionID == viewer.SessionID) ||
+								(viewer.WorktreeKey != "" && m.RecipientWorktreeKey == viewer.WorktreeKey) ||
+								(viewer.Address != "" && contracts.EqualMailAddress(m.ToAddress, viewer.Address))
+							if addressedToAgent && !isFromSelf {
+								if isLatestOrUnreplied {
+									mineCandidates = append(mineCandidates, m)
+								}
+							} else if isBroadcast && !isFromSelf && isActionableKind && !repliedParents[m.ID] &&
+								(m.AuthorKind == store.TaskMessageAuthorHuman || m.AuthorActorID != actor.ID) {
+								mineCandidates = append(mineCandidates, m)
+							} else if m.RecipientActorID == actor.ID && !isFromSelf && (m.AuthorActorID != actor.ID || m.RecipientKind != contracts.MailRecipientHuman) {
+								if isLatestOrUnreplied {
+									mineCandidates = append(mineCandidates, m)
+								}
+							}
+						} else {
+							addressedToHuman := contracts.EqualMailAddress(m.ToAddress, viewer.Address) ||
+								(m.RecipientActorID == actor.ID && m.RecipientKind != contracts.MailRecipientAgent)
+							if addressedToHuman && !isFromSelf {
+								if isLatestOrUnreplied {
+									mineCandidates = append(mineCandidates, m)
+								}
+							} else if isBroadcast && !isFromSelf && m.AuthorActorID != actor.ID && isActionableKind && !repliedParents[m.ID] {
 								mineCandidates = append(mineCandidates, m)
 							}
-						} else if m.RecipientActorID == "" && m.AuthorActorID != actor.ID &&
-							(m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
-							!repliedParents[m.ID] {
-							mineCandidates = append(mineCandidates, m)
 						}
 					}
 					if len(mineCandidates) == 0 {
@@ -479,9 +546,12 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 						if m.Kind == store.TaskMessageKindDraftAnswer && m.ActionPageID != "" {
 							continue
 						}
+						isFromViewer := contracts.EqualMailAddress(m.FromAddress, viewer.Address) ||
+							(viewer.SessionID == "" && m.AuthorActorID == actor.ID)
+						isToSelf := contracts.EqualMailAddress(m.ToAddress, viewer.Address)
 						if (m.Kind == store.TaskMessageKindQuestion || m.Kind == store.TaskMessageKindHandoff || m.Kind == store.TaskMessageKindConsult) &&
-							m.AuthorActorID == actor.ID &&
-							(m.RecipientActorID == "" || m.RecipientActorID != actor.ID) &&
+							isFromViewer &&
+							!isToSelf &&
 							!repliedParents[m.ID] {
 							waitCandidates = append(waitCandidates, m)
 						}
@@ -524,6 +594,9 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				AuthorActorID:    anchor.AuthorActorID,
 				AuthorKind:       anchor.AuthorKind,
 				AuthorAgent:      anchor.AuthorAgent,
+				FromAddress:      anchor.FromAddress,
+				ToAddress:        anchor.ToAddress,
+				RecipientKind:    anchor.RecipientKind,
 				RecipientActorID: anchor.RecipientActorID,
 				Audience:         anchor.Audience,
 				Kind:             anchor.Kind,

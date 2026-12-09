@@ -93,7 +93,14 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 
 	body := strings.TrimSpace(req.PostForm.Get("body_markdown"))
 	parentID := strings.TrimSpace(req.PostForm.Get("parent_id"))
+	rawToAddress := strings.TrimSpace(req.PostForm.Get("to_address"))
 	recipient := strings.TrimSpace(req.PostForm.Get("recipient_actor_id"))
+	rawRecipientSession := strings.TrimSpace(req.PostForm.Get("recipient_session_id"))
+	rawRecipientWorktree := strings.TrimSpace(req.PostForm.Get("recipient_worktree_key"))
+	if rawToAddress == "" && strings.Contains(recipient, "@") {
+		rawToAddress = recipient
+		recipient = ""
+	}
 	kind := strings.TrimSpace(req.PostForm.Get("kind"))
 	if kind == "" {
 		kind = store.TaskMessageKindReply
@@ -114,7 +121,7 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		renderErr(http.StatusServiceUnavailable, "scanner unavailable")
 		return
 	}
-	if !scanTextClean(deps.Scanner, body, reqRef, verRef, recipient) {
+	if !scanTextClean(deps.Scanner, body, reqRef, verRef, recipient, rawToAddress, rawRecipientSession, rawRecipientWorktree) {
 		renderErr(http.StatusUnprocessableEntity, "Удалите секреты или персональные данные из текста сообщения.")
 		return
 	}
@@ -149,14 +156,83 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		if verRef == "" {
 			verRef = parent.VersionRef
 		}
-		// Автоподставляем автора родителя только если поле recipient_actor_id не было явно передано формой
-		// и автор родителя является активным non-viewer участником.
-		if !req.PostForm.Has("recipient_actor_id") && recipient == "" && parent.AuthorActorID != res.Actor.ID && isActiveAssignableActor(req.Context(), deps.Repo, parent.AuthorActorID) {
-			recipient = parent.AuthorActorID
+		// Автоподставляем автора родителя только если поле адресата не было явно передано формой.
+		if !req.PostForm.Has("to_address") && !req.PostForm.Has("recipient_actor_id") && rawToAddress == "" && recipient == "" {
+			if parent.FromAddress != "" && !contracts.EqualMailAddress(parent.FromAddress, contracts.FormatHumanMailAddress(res.Actor.ID)) {
+				rawToAddress = parent.FromAddress
+			} else if parent.AuthorActorID != res.Actor.ID && isActiveAssignableActor(req.Context(), deps.Repo, parent.AuthorActorID) {
+				recipient = parent.AuthorActorID
+			}
 		}
 	}
-	if recipient == res.Actor.ID {
+
+	fromAddress := contracts.FormatHumanMailAddress(res.Actor.ID)
+	toAddress := ""
+	recipientKind := ""
+	recipientSession := contracts.SanitizeAgentSession(rawRecipientSession)
+	recipientWorktree := contracts.SanitizeWorktreeKey(rawRecipientWorktree)
+	recipientAgentKind := ""
+
+	if rawToAddress != "" {
+		parsedTo, parseErr := contracts.ParseMailAddress(rawToAddress)
+		if parseErr != nil {
+			renderErr(http.StatusUnprocessableEntity, "Некорректный адрес получателя.")
+			return
+		}
+		toAddress = parsedTo.Raw
+		recipientKind = parsedTo.Kind
+		switch parsedTo.Kind {
+		case contracts.MailRecipientHuman:
+			if recipient == "" {
+				recipient = parsedTo.Local
+			}
+		case contracts.MailRecipientAgent:
+			recipientAgentKind = parsedTo.Local
+			if leases, lErr := deps.Repo.ListAgentLeases(req.Context(), store.AgentLeaseFilter{ActiveOnly: true, Limit: 200}); lErr == nil {
+				for _, l := range leases {
+					wt := contracts.SanitizeWorktreeKey(l.WorktreeKey)
+					if wt != "" && wt == parsedTo.Target && (contracts.SanitizeAgentKind(l.AgentKind) == "" || contracts.SanitizeAgentKind(l.AgentKind) == parsedTo.Local) {
+						if recipient == "" {
+							recipient = strings.TrimSpace(l.ActorID)
+						}
+						if recipientSession == "" {
+							recipientSession = contracts.SanitizeAgentSession(l.SessionID)
+						}
+						if recipientWorktree == "" {
+							recipientWorktree = wt
+						}
+						break
+					}
+				}
+			}
+			if recipientWorktree == "" && strings.Contains(parsedTo.Target, "/") {
+				recipientWorktree = contracts.SanitizeWorktreeKey(parsedTo.Target)
+			}
+			if recipient == "" && !strings.Contains(parsedTo.Target, "/") {
+				recipient = parsedTo.Target
+			}
+		case contracts.MailRecipientTeam, contracts.MailRecipientSystem:
+			recipient = ""
+			recipientSession = ""
+			recipientWorktree = ""
+		}
+	}
+	if toAddress == "" {
+		_, derivedTo, derivedKind := contracts.DeriveTaskMessageAddresses(
+			store.TaskMessageAuthorHuman, res.Actor.ID, "", "",
+			recipientKind, recipient, recipientAgentKind, recipientWorktree,
+		)
+		toAddress = derivedTo
+		recipientKind = derivedKind
+	}
+	// Проверка self-send по каноническому адресу: admin@human -> admin@human сбрасывается в team@all,
+	// а admin@human -> agy@<worktree> сохраняет адресата.
+	if contracts.EqualMailAddress(fromAddress, toAddress) {
 		recipient = ""
+		recipientSession = ""
+		recipientWorktree = ""
+		recipientKind = contracts.MailRecipientTeam
+		toAddress = contracts.MailAddressTeamAll
 	}
 	if recipient != "" {
 		recActor, err := deps.Repo.GetActorByID(req.Context(), recipient)
@@ -166,14 +242,19 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		}
 	}
 
-	// Письмо от человека (cookie-сессия) в режиме question/handoff публикует metadata-only SSE-уведомление адресату.
+	// Письмо от человека (cookie-сессия) в режиме question/handoff или адресный reply агенту
+	// публикует metadata-only SSE-уведомление адресату.
 	var ev *contracts.Event
-	if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff {
+	isAddressedToAgent := kind == store.TaskMessageKindReply && recipientKind == contracts.MailRecipientAgent
+	if kind == store.TaskMessageKindQuestion || kind == store.TaskMessageKindHandoff || isAddressedToAgent {
 		payload := map[string]any{
 			"task_id":            task.ID,
 			"parent_id":          parentID,
 			"author_actor_id":    res.Actor.ID,
 			"author_kind":        store.TaskMessageAuthorHuman,
+			"from_address":       fromAddress,
+			"to_address":         toAddress,
+			"recipient_kind":     recipientKind,
 			"recipient_actor_id": recipient,
 			"kind":               kind,
 			"requirement_ref":    reqRef,
@@ -181,12 +262,18 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 			"audience":           audience,
 			"thread_path":        "/tasks/" + task.ID,
 		}
+		if recipientSession != "" {
+			payload["recipient_session_id"] = recipientSession
+		}
+		if recipientWorktree != "" {
+			payload["recipient_worktree_key"] = recipientWorktree
+		}
 		if audience == store.AudienceRestricted {
 			payload["visible_actors"] = collectRestrictedAudienceActors(req.Context(), deps.Repo, res.Actor.ID, recipient, task.ID, extraRestrictedActors...)
 		}
-		summary := fmt.Sprintf("Task %s %s from %s", taskDisplayLabel(task), kind, res.Actor.ID)
-		if recipient != "" {
-			summary += " to " + recipient
+		summary := fmt.Sprintf("Task %s %s from %s", taskDisplayLabel(task), kind, fromAddress)
+		if toAddress != "" {
+			summary += " to " + toAddress
 		}
 		ev = &contracts.Event{
 			Kind:    contracts.EventTaskMessagePosted,
@@ -196,17 +283,22 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 	}
 
 	created, isNew, err := deps.Repo.PostTaskMessage(req.Context(), store.TaskMessage{
-		TaskID:           taskID,
-		ParentID:         parentID,
-		AuthorActorID:    res.Actor.ID,
-		AuthorKind:       store.TaskMessageAuthorHuman,
-		RecipientActorID: recipient,
-		Audience:         audience,
-		Kind:             kind,
-		RequirementRef:   reqRef,
-		VersionRef:       verRef,
-		BodyMarkdown:     body,
-		CreatedAt:        time.Now().UTC(),
+		TaskID:               taskID,
+		ParentID:             parentID,
+		AuthorActorID:        res.Actor.ID,
+		AuthorKind:           store.TaskMessageAuthorHuman,
+		FromAddress:          fromAddress,
+		ToAddress:            toAddress,
+		RecipientKind:        recipientKind,
+		RecipientActorID:     recipient,
+		RecipientSessionID:   recipientSession,
+		RecipientWorktreeKey: recipientWorktree,
+		Audience:             audience,
+		Kind:                 kind,
+		RequirementRef:       reqRef,
+		VersionRef:           verRef,
+		BodyMarkdown:         body,
+		CreatedAt:            time.Now().UTC(),
 	}, ev)
 	if err != nil {
 		renderErr(http.StatusUnprocessableEntity, "Не удалось сохранить сообщение.")
@@ -381,26 +473,30 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	}
 
 	actorNames := make(map[string]string)
-	var recipientOptions []threadRecipientOptionView
+	var humanRecipientOptions []threadRecipientOptionView
 	if actors, aErr := deps.Repo.ListActors(ctx); aErr == nil {
 		for _, a := range actors {
 			if strings.TrimSpace(a.Name) != "" {
 				actorNames[a.ID] = strings.TrimSpace(a.Name)
 			}
 			if a.Active && a.Role != contracts.RoleViewer && (res == nil || res.Actor == nil || a.ID != res.Actor.ID) {
-				label := a.ID
-				if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
-					label = strings.TrimSpace(a.Name) + " (" + a.ID + ")"
+				addr := contracts.FormatHumanMailAddress(a.ID)
+				if addr == "" {
+					continue
 				}
-				recipientOptions = append(recipientOptions, threadRecipientOptionView{
-					ID:    a.ID,
+				label := addr
+				if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
+					label = strings.TrimSpace(a.Name) + " (" + addr + ")"
+				}
+				humanRecipientOptions = append(humanRecipientOptions, threadRecipientOptionView{
+					ID:    addr,
 					Label: label,
 				})
 			}
 		}
 	}
-	sort.Slice(recipientOptions, func(i, j int) bool {
-		return recipientOptions[i].Label < recipientOptions[j].Label
+	sort.Slice(humanRecipientOptions, func(i, j int) bool {
+		return humanRecipientOptions[i].Label < humanRecipientOptions[j].Label
 	})
 
 	wf, _ := deps.Repo.ReadWorkflow(ctx, task.ID)
@@ -569,6 +665,9 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			AuthorName:       displayActorName(actorNames, m.AuthorActorID),
 			AuthorKind:       m.AuthorKind,
 			AuthorKindLabel:  formatExecutorBadge(m.AuthorKind, m.AuthorAgent),
+			FromAddress:      m.FromAddress,
+			ToAddress:        m.ToAddress,
+			RecipientKind:    m.RecipientKind,
 			RecipientActorID: m.RecipientActorID,
 			RecipientName:    displayActorName(actorNames, m.RecipientActorID),
 			AudienceLabel:    audienceLabel(m.Audience),
@@ -707,13 +806,27 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		}
 	}
 	var activeAgents []activeAgentLeaseView
+	var recipientOptions []threadRecipientOptionView
 	if leases, lErr := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{
 		TaskID:     task.ID,
 		ActiveOnly: true,
 		Limit:      10,
 	}); lErr == nil && len(leases) > 0 {
 		activeAgents, _ = buildActiveAgentLeaseViewsFromLeases(ctx, deps.Repo, res, actorNames, allPages, leases, false)
+		seenAgentAddr := make(map[string]bool, len(leases))
+		for _, l := range leases {
+			addr := contracts.FormatAgentMailAddress(l.AgentKind, l.WorktreeKey, l.ActorID)
+			if addr == "" || seenAgentAddr[addr] {
+				continue
+			}
+			seenAgentAddr[addr] = true
+			recipientOptions = append(recipientOptions, threadRecipientOptionView{
+				ID:    addr,
+				Label: "Агент: " + addr,
+			})
+		}
 	}
+	recipientOptions = append(recipientOptions, humanRecipientOptions...)
 	pipelineSteps := buildThreadPipelineSteps(task.Status, wf.Pending != nil, activeAgents)
 
 	var decisionNotes []threadMessageView
