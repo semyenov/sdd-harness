@@ -390,7 +390,33 @@
     }
   }
 
-  function appendCmdkGroup(cmdkList, label, items, cmdk) {
+  function appendHighlightedText(parent, text, query) {
+    const raw = text || "";
+    const q = (query || "").trim();
+    if (!q) {
+      parent.textContent = raw;
+      return;
+    }
+    const lowerRaw = raw.toLowerCase();
+    const lowerQ = q.toLowerCase();
+    const idx = lowerRaw.indexOf(lowerQ);
+    if (idx < 0) {
+      parent.textContent = raw;
+      return;
+    }
+    if (idx > 0) {
+      parent.appendChild(document.createTextNode(raw.slice(0, idx)));
+    }
+    const mark = document.createElement("mark");
+    mark.className = "tg-cmdk-mark";
+    mark.textContent = raw.slice(idx, idx + q.length);
+    parent.appendChild(mark);
+    if (idx + q.length < raw.length) {
+      parent.appendChild(document.createTextNode(raw.slice(idx + q.length)));
+    }
+  }
+
+  function appendCmdkGroup(cmdkList, label, items, cmdk, query) {
     if (!items || !items.length) return 0;
     const valid = [];
     for (const it of items) {
@@ -429,13 +455,33 @@
           if (safeHref.startsWith("#") && cmdk && cmdk.open) cmdk.close();
         });
       }
+      el.addEventListener("mouseenter", () => {
+        const all = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item"));
+        const idx = all.indexOf(el);
+        if (idx >= 0) {
+          cmdkActive = idx;
+          all.forEach((node, i) => node.classList.toggle("is-active", i === cmdkActive));
+        }
+      });
+      const main = document.createElement("span");
+      main.className = "tg-cmdk-main";
       const t = document.createElement("span");
-      t.textContent = it.title || "";
-      const m = document.createElement("span");
-      m.className = "tg-cmdk-meta";
-      m.textContent = it.meta || "";
-      el.appendChild(t);
-      el.appendChild(m);
+      t.className = "tg-cmdk-title";
+      appendHighlightedText(t, it.title || "", query);
+      main.appendChild(t);
+      if (it.subtitle) {
+        const sub = document.createElement("span");
+        sub.className = "tg-cmdk-subtitle";
+        appendHighlightedText(sub, it.subtitle, query);
+        main.appendChild(sub);
+      }
+      el.appendChild(main);
+      if (it.meta) {
+        const m = document.createElement("span");
+        m.className = "tg-cmdk-meta";
+        m.textContent = it.meta;
+        el.appendChild(m);
+      }
       li.appendChild(el);
       cmdkList.appendChild(li);
       added += 1;
@@ -451,8 +497,9 @@
     const matchesLocal = (it) => {
       if (!q) return true;
       const t = (it.title || "").toLowerCase();
+      const s = (it.subtitle || "").toLowerCase();
       const m = (it.meta || "").toLowerCase();
-      return t.includes(q) || m.includes(q);
+      return t.includes(q) || s.includes(q) || m.includes(q);
     };
 
     const navItems = cmdkItems.filter((it) => it.group === "nav" && matchesLocal(it));
@@ -460,10 +507,10 @@
       .filter((it) => it.group === "actions")
       .map((it) => {
         if (it.action === "next-inbox" && cmdkNextInbox) {
-          const nextMeta = cmdkNextInbox.meta
+          const nextSub = cmdkNextInbox.meta
             ? cmdkNextInbox.title + " (" + cmdkNextInbox.meta + ")"
             : cmdkNextInbox.title;
-          return { title: it.title, meta: nextMeta || "/inbox", action: it.action, group: it.group };
+          return { title: it.title, subtitle: nextSub || "", meta: "/inbox", action: it.action, group: it.group };
         }
         return it;
       })
@@ -490,17 +537,17 @@
     cmdkActive = 0;
 
     let total = 0;
-    total += appendCmdkGroup(cmdkList, "Разделы", navItems, cmdk);
-    total += appendCmdkGroup(cmdkList, "Быстрые команды", actionItems, cmdk);
+    total += appendCmdkGroup(cmdkList, "Разделы", navItems, cmdk, q);
+    total += appendCmdkGroup(cmdkList, "Быстрые команды", actionItems, cmdk, q);
 
     if (q && Array.isArray(cmdkRemoteGroups)) {
       for (const grp of cmdkRemoteGroups) {
         if (!grp || !Array.isArray(grp.items) || !grp.items.length) continue;
-        total += appendCmdkGroup(cmdkList, grp.label || grp.key || "Результаты", grp.items, cmdk);
+        total += appendCmdkGroup(cmdkList, grp.label || grp.key || "Результаты", grp.items, cmdk, q);
       }
     }
 
-    total += appendCmdkGroup(cmdkList, "На этой странице", pageItems, cmdk);
+    total += appendCmdkGroup(cmdkList, "На этой странице", pageItems, cmdk, q);
 
     if (cmdkStatusText) {
       const st = document.createElement("li");
@@ -595,6 +642,7 @@
     cmdkNextInboxLoaded = false;
     if (cmdkInput) cmdkInput.value = "";
     renderCmdk("");
+    if (cmdkList) cmdkList.scrollTop = 0;
     if (!cmdk.open) cmdk.showModal();
     if (cmdkInput) cmdkInput.focus();
     fetchCmdkSearch("");
@@ -646,10 +694,10 @@
     if (!cmdkList) return;
     const items = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item"));
     if (!items.length) return;
-    if (ev.key === "ArrowDown") {
+    if (ev.key === "ArrowDown" || (ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === "n")) {
       ev.preventDefault();
       cmdkActive = (cmdkActive + 1) % items.length;
-    } else if (ev.key === "ArrowUp") {
+    } else if (ev.key === "ArrowUp" || (ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === "p")) {
       ev.preventDefault();
       cmdkActive = (cmdkActive - 1 + items.length) % items.length;
     } else if (ev.key === "Enter") {
