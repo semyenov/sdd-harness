@@ -33,6 +33,22 @@
       <div class="tg-mt-4">Выполните <code>ctx repo sync</code> в репозитории с файлом <code>openspec/architecture.yaml</code>.</div>
     </div>
     {{else}}
+    {{if .DiagramSVG}}
+    <section class="tg-arch-diagram-card" aria-label="Диаграмма архитектуры">
+      <div class="tg-arch-diagram-head">
+        <div class="tg-arch-diagram-title">{{.DiagramTitle}}</div>
+        <nav class="tg-tabs" aria-label="Уровень диаграммы" hx-boost="true">
+          {{if .HasC2View}}<a class="tg-tab {{if eq .DiagramView "c2"}}active{{end}}" href="{{.ViewC2URL}}">C1/C2 Контейнеры</a>{{end}}
+          {{if .HasC3View}}<a class="tg-tab {{if eq .DiagramView "c3"}}active{{end}}" href="{{.ViewC3URL}}">C3 Компоненты</a>{{end}}
+          <a class="tg-tab {{if eq .DiagramView "landscape"}}active{{end}}" href="{{.ViewLandscapeURL}}">Сервисы</a>
+        </nav>
+      </div>
+      <div class="tg-arch-diagram-scroll">
+        {{.DiagramSVG}}
+      </div>
+    </section>
+    {{end}}
+
     <ul class="tg-arch-cards">
       {{range .Repos}}
       <li class="tg-arch-card{{if gt .DriftedCount 0}} is-drift{{end}}">

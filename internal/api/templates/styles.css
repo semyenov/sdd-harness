@@ -4127,3 +4127,191 @@ a.tg-btn.danger:focus-visible,
   line-height: 1.58;
 }
 
+.tg-arch-diagram-card {
+  margin: 0 0 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-sm), var(--inset-highlight);
+}
+
+.tg-arch-diagram-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.tg-arch-diagram-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tg-arch-diagram-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 8px;
+}
+
+.tg-arch-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 640px;
+  font-family: inherit;
+}
+
+.tg-svg-boundary {
+  fill: var(--bg);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.tg-svg-boundary-title {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.tg-svg-container,
+.tg-svg-node,
+.tg-svg-comp {
+  fill: var(--card);
+  stroke: var(--border-strong);
+  stroke-width: 1.25;
+}
+
+.tg-svg-node.is-drift {
+  stroke: var(--danger);
+  stroke-width: 1.75;
+}
+
+.tg-svg-actor {
+  fill: var(--accent-soft);
+  stroke: var(--accent-border);
+  stroke-width: 1.25;
+}
+
+.tg-svg-ext {
+  fill: var(--surface-elevated);
+  stroke: var(--border-strong);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+}
+
+.tg-svg-kicker {
+  fill: var(--muted);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+
+.tg-svg-label {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tg-svg-desc,
+.tg-svg-meta {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.tg-svg-pill {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.tg-svg-badge-stdlib {
+  fill: var(--accent-soft);
+  stroke: var(--accent-border);
+  stroke-width: 1;
+}
+
+.tg-svg-pill-text {
+  fill: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.tg-svg-contract-pill {
+  fill: var(--accent-soft);
+  stroke: var(--accent-border);
+  stroke-width: 1;
+}
+
+.tg-svg-contract-text {
+  fill: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.tg-svg-link:hover .tg-svg-contract-pill,
+.tg-svg-edge-link:hover .tg-svg-edge-pill {
+  stroke: var(--accent);
+}
+
+.tg-svg-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.tg-svg-edge-muted {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.2;
+  opacity: 0.72;
+}
+
+.tg-svg-edge.is-drift {
+  stroke: var(--danger);
+  stroke-width: 1.75;
+  stroke-dasharray: 5 4;
+}
+
+.tg-svg-arrow {
+  fill: var(--border-strong);
+}
+
+.tg-svg-arrow-danger {
+  fill: var(--danger);
+}
+
+.tg-svg-edge-pill {
+  fill: var(--card);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.tg-svg-edge-pill.is-drift {
+  fill: var(--danger-bg);
+  stroke: var(--danger-border);
+}
+
+.tg-svg-edge-label {
+  fill: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.tg-svg-status-drift {
+  fill: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: end;
+}
+
+.tg-svg-dot-ok {
+  fill: var(--ok-dot);
+}
+

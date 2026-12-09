@@ -3,7 +3,9 @@ package api
 import (
 	"bytes"
 	"fmt"
+	"html/template"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -33,17 +35,25 @@ type archRepoCardView struct {
 }
 
 type architecturePageView struct {
-	Shell        navShellView
-	ActorID      string
-	ActorName    string
-	StackFilter  string
-	DriftedOnly  bool
-	TotalRepos   int
-	TotalEdges   int
-	DriftedEdges int
-	Stacks       []string
-	Repos        []archRepoCardView
-	Mermaid      string
+	Shell            navShellView
+	ActorID          string
+	ActorName        string
+	StackFilter      string
+	DriftedOnly      bool
+	TotalRepos       int
+	TotalEdges       int
+	DriftedEdges     int
+	Stacks           []string
+	Repos            []archRepoCardView
+	Mermaid          string
+	DiagramView      string
+	DiagramTitle     string
+	DiagramSVG       template.HTML
+	HasC2View        bool
+	HasC3View        bool
+	ViewC2URL        string
+	ViewC3URL        string
+	ViewLandscapeURL string
 }
 
 func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
@@ -58,6 +68,8 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		}
 		stackFilter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("stack")))
 		driftedOnly := req.URL.Query().Get("drifted") == "1" || strings.EqualFold(req.URL.Query().Get("drifted"), "true")
+		requestedView := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("view")))
+		requestedRepo := strings.TrimSpace(req.URL.Query().Get("repo"))
 
 		allRepos, err := deps.Repo.ListRepositories(ctx)
 		if err != nil {
@@ -150,21 +162,98 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			actorName = res.Actor.ID
 		}
 
+		var focusRepo *store.RepositoryRecord
+		var focusManifest *archManifestDTO
+		for i := range filteredNodes {
+			m := parseArchManifestDTO(filteredNodes[i].ArchitectureJSON)
+			if requestedRepo != "" && filteredNodes[i].RepoID == requestedRepo {
+				focusRepo = &filteredNodes[i]
+				focusManifest = m
+				break
+			}
+			if focusRepo == nil && (manifestHasC2(m) || manifestHasC3(m)) {
+				focusRepo = &filteredNodes[i]
+				focusManifest = m
+			}
+		}
+
+		hasC2 := manifestHasC2(focusManifest)
+		hasC3 := manifestHasC3(focusManifest)
+		diagramView := "landscape"
+		switch requestedView {
+		case "c2":
+			if hasC2 {
+				diagramView = "c2"
+			}
+		case "c3":
+			if hasC3 {
+				diagramView = "c3"
+			}
+		case "landscape":
+			diagramView = "landscape"
+		default:
+			if len(filteredNodes) == 1 && hasC2 {
+				diagramView = "c2"
+			}
+		}
+
+		diagramTitle := "Граф сервисов и контрактов"
+		if focusRepo != nil {
+			focusName := focusRepo.DisplayName
+			if focusName == "" {
+				focusName = focusRepo.RepoID
+			}
+			switch diagramView {
+			case "c2":
+				diagramTitle = fmt.Sprintf("Система и контейнеры (C1/C2) — %s", focusName)
+			case "c3":
+				diagramTitle = fmt.Sprintf("Компоненты и зависимости (C3) — %s", focusName)
+			}
+		}
+
+		var diagramSVG template.HTML
+		if len(filteredNodes) > 0 {
+			diagramSVG = renderArchitectureSVG(diagramView, filteredNodes, filteredEdges, focusRepo, focusManifest)
+		}
+
+		buildViewURL := func(view string) string {
+			q := url.Values{}
+			q.Set("view", view)
+			if stackFilter != "" {
+				q.Set("stack", stackFilter)
+			}
+			if driftedOnly {
+				q.Set("drifted", "1")
+			}
+			if requestedRepo != "" {
+				q.Set("repo", requestedRepo)
+			}
+			return "/architecture?" + q.Encode()
+		}
+
 		w.Header().Set("Content-Security-Policy", actionPageCSP)
 		w.Header().Set("Cache-Control", "no-store")
 		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 			return architecturePageTmpl.Execute(buf, architecturePageView{
-				Shell:        buildNavShellForAuth(ctx, deps.Repo, res),
-				ActorID:      res.Actor.ID,
-				ActorName:    actorName,
-				StackFilter:  stackFilter,
-				DriftedOnly:  driftedOnly,
-				TotalRepos:   len(allRepos),
-				TotalEdges:   totalEdges,
-				DriftedEdges: driftedEdges,
-				Stacks:       stacks,
-				Repos:        cards,
-				Mermaid:      renderArchitecturePageMermaid(filteredNodes, filteredEdges),
+				Shell:            buildNavShellForAuth(ctx, deps.Repo, res),
+				ActorID:          res.Actor.ID,
+				ActorName:        actorName,
+				StackFilter:      stackFilter,
+				DriftedOnly:      driftedOnly,
+				TotalRepos:       len(allRepos),
+				TotalEdges:       totalEdges,
+				DriftedEdges:     driftedEdges,
+				Stacks:           stacks,
+				Repos:            cards,
+				Mermaid:          renderArchitecturePageMermaid(filteredNodes, filteredEdges),
+				DiagramView:      diagramView,
+				DiagramTitle:     diagramTitle,
+				DiagramSVG:       diagramSVG,
+				HasC2View:        hasC2,
+				HasC3View:        hasC3,
+				ViewC2URL:        buildViewURL("c2"),
+				ViewC3URL:        buildViewURL("c3"),
+				ViewLandscapeURL: buildViewURL("landscape"),
 			})
 		})
 	})
