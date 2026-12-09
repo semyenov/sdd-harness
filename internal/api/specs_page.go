@@ -389,6 +389,14 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	spec, err := deps.Repo.GetSpecBySlug(req.Context(), slug)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
+			if specs, lErr := deps.Repo.ListSpecs(req.Context()); lErr == nil {
+				for _, item := range specs {
+					if item.ID == slug && strings.TrimSpace(item.Slug) != "" {
+						http.Redirect(w, req, "/specs/"+url.PathEscape(item.Slug), http.StatusFound)
+						return
+					}
+				}
+			}
 			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
 			return
 		}
