@@ -466,7 +466,7 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 
 	if opts.Cleanup {
 		if !opts.NoSync && (res.SyncError != "" || res.LocalSyncWarning != "") {
-			res.CleanupWarning = "удаление worktree и ветки отложено из-за сбоя синхронизации; повторите `ctx agent finish` после восстановления control-plane"
+			res.CleanupWarning = "удаление worktree и ветки отложено из-за сбоя синхронизации; повторите `ctx agent finish` после восстановления CTX Hub"
 			return res, nil
 		}
 		dirtyNow, err := GitStatus(ctx, absDir)

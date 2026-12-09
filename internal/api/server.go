@@ -71,8 +71,8 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	})
 	registerStaticAssetRoutes(r)
 
-	cfg := huma.DefaultConfig("sdd-harness control-plane", firstNonEmpty(deps.Version, "0.1.0"))
-	cfg.Info.Description = "Shared Team Context Hub and Remote SDD Harness Control Plane"
+	cfg := huma.DefaultConfig("CTX Hub API", firstNonEmpty(deps.Version, "0.1.0"))
+	cfg.Info.Description = "Shared Team Context Hub (CTX Hub)"
 	humaAPI := humachi.New(r, cfg)
 
 	// Публичная проверка работоспособности.

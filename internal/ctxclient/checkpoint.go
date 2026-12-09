@@ -645,7 +645,7 @@ func resolveCheckpointTaskID(absDir, slug, explicit string) string {
 func joinControlPlaneURL(baseURL, pagePath string) (string, error) {
 	base, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
-		return "", fmt.Errorf("некорректный базовый URL control-plane: %q", baseURL)
+		return "", fmt.Errorf("некорректный базовый URL CTX Hub: %q", baseURL)
 	}
 	rel, err := url.Parse(strings.TrimSpace(pagePath))
 	if err != nil {

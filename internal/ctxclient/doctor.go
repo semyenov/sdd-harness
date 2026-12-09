@@ -161,7 +161,7 @@ func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
 		return DoctorCheck{
 			Name:    "control_plane",
 			Status:  DoctorStatusFail,
-			Summary: fmt.Sprintf("control-plane недоступен (%s): %s", safeURL, errText),
+			Summary: fmt.Sprintf("CTX Hub недоступен (%s): %s", safeURL, errText),
 			Hint:    "проверьте CONTROL_PLANE_URL или запустите локальный стек (make up-cp)",
 		}
 	}
@@ -290,14 +290,14 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 				Name:    "auth",
 				Status:  DoctorStatusFail,
 				Summary: fmt.Sprintf("не удалось проверить токен через /api/v1/me (HTTP %d, source=%s, executor_kind=%s)%s", apiErr.StatusCode, source, execKind, credsSuffix),
-				Hint:    "убедитесь, что control-plane запущен, и выполните ctx auth whoami",
+				Hint:    "убедитесь, что CTX Hub запущен, и выполните ctx auth whoami",
 			}, source, nil
 		}
 		return DoctorCheck{
 			Name:    "auth",
 			Status:  DoctorStatusFail,
 			Summary: fmt.Sprintf("не удалось проверить токен через /api/v1/me (source=%s, executor_kind=%s): %s%s", source, execKind, SanitizeNetworkError(err), credsSuffix),
-			Hint:    "убедитесь, что control-plane запущен, и выполните ctx auth whoami",
+			Hint:    "убедитесь, что CTX Hub запущен, и выполните ctx auth whoami",
 		}, source, nil
 	}
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
@@ -305,7 +305,7 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 			Name:    "auth",
 			Status:  DoctorStatusFail,
 			Summary: fmt.Sprintf("некорректный ответ /api/v1/me: пустой actor.id (source=%s, executor_kind=%s)", source, execKind),
-			Hint:    "убедитесь, что URL указывает на sdd-harness control-plane, и выполните ctx auth whoami",
+			Hint:    "убедитесь, что URL указывает на CTX Hub, и выполните ctx auth whoami",
 		}, source, nil
 	}
 	if credsErr != nil {
@@ -567,7 +567,7 @@ func checkAuditSpool(stateDir string) DoctorCheck {
 			Name:    "audit_spool",
 			Status:  DoctorStatusWarn,
 			Summary: fmt.Sprintf("неразрешенных маркеров: 0, ожидающих событий в буфере: %d", pending),
-			Hint:    "убедитесь, что control-plane доступен для выгрузки буфера аудита",
+			Hint:    "убедитесь, что CTX Hub доступен для выгрузки буфера аудита",
 		}
 	}
 	return DoctorCheck{

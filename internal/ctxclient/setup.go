@@ -233,7 +233,7 @@ func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
 			return "", err
 		}
 		unit := fmt.Sprintf(`[Unit]
-Description=SDD Harness Local Policy Daemon (ctx daemon)
+Description=CTX Local Policy Daemon (ctx daemon)
 After=network.target
 
 [Service]

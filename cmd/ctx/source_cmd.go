@@ -24,7 +24,7 @@ type SourceCmd struct {
 	Sync   SourceSyncCmd   `cmd:"" help:"Синхронизировать локальный архив почты (owa) и/или А-Чата (achat)"`
 	Search SourceSearchCmd `cmd:"" help:"Поиск по локальному архиву личных источников (owa, achat)"`
 	Show   SourceShowCmd   `cmd:"" help:"Показать одну запись из локального архива по ID"`
-	Attach SourceAttachCmd `cmd:"" help:"Прикрепить очищенную запись к задаче в control-plane (fail-closed, по умолчанию restricted)"`
+	Attach SourceAttachCmd `cmd:"" help:"Прикрепить очищенную запись к задаче в CTX Hub (fail-closed, по умолчанию restricted)"`
 }
 
 type SourceSyncCmd struct {
@@ -53,7 +53,7 @@ type SourceShowCmd struct {
 
 type SourceAttachCmd struct {
 	ID       string `arg:"" help:"ID записи из локального архива"`
-	Task     string `required:"" help:"ID задачи в control-plane"`
+	Task     string `required:"" help:"ID задачи в CTX Hub"`
 	Audience string `default:"restricted" enum:"restricted,team" help:"Видимость сообщения в задаче (по умолчанию restricted)"`
 	StateDir string `help:"Переопределить каталог локального архива"`
 }

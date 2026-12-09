@@ -79,7 +79,7 @@ func UpgradeBinary(ctx context.Context, opts UpgradeOptions) (*UpgradeResult, er
 	if downloadsBase == "" {
 		base := strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
 		if base == "" {
-			return nil, errors.New("не указан URL control-plane или --release-url")
+			return nil, errors.New("не указан URL CTX Hub или --release-url")
 		}
 		if ver, err := fetchServerVersion(ctx, httpClient, base); err == nil && ver != nil {
 			targetVersion = strings.TrimSpace(ver.Version)

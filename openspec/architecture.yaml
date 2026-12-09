@@ -142,7 +142,7 @@ components:
       - store
       - web
   - id: harness
-    description: Local harnessd engine, CEL policies, stop gates, leases and audit spool
+    description: Local CTX Daemon engine, CEL policies, stop gates, leases and audit spool
     packages:
       - internal/harness
     allowed_imports:
@@ -152,12 +152,12 @@ components:
       - openspec
       - security
   - id: embed
-    description: Embedded sdd-harness skill files (root module package)
+    description: Embedded CTX skill files (root module package)
     packages:
       - .
     stdlib_only: true
   - id: ctxclient
-    description: Control-plane HTTP/SSE client and local SDD workflow orchestration
+    description: CTX Hub HTTP/SSE client and local SDD workflow orchestration
     packages:
       - internal/ctxclient
     allowed_imports:
@@ -180,7 +180,7 @@ components:
       - openspec
       - store
   - id: cmd-ctx-serve
-    description: Server binary (control-plane API, SSR Web UI, MCP, River workers, /install.sh)
+    description: Server binary (CTX Hub API, SSR Web UI, MCP, River workers, /install.sh)
     packages:
       - cmd/ctx-serve
     allowed_imports:
