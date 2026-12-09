@@ -657,14 +657,24 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	})
 	actorNames := loadActorNames(ctx, deps.Repo)
 	items := make([]proposalOverviewItemView, 0, len(proposals))
+	var tabAllCount, tabPendingCount, tabApprovedCount, tabRejectedCount int
 	for _, pr := range proposals {
-		if !matchesProposalStatusFilter(pr.Status, statusFilter) {
-			continue
-		}
 		kindLabel := proposalKindLabel(pr.Kind)
 		authorName := resolveActorName(actorNames, pr.AuthorActorID)
 		reviewedByName := resolveActorName(actorNames, pr.ReviewedBy)
 		if !matchesLiteralQuery(needle, pr.Title, pr.BodyText, string(pr.Kind), kindLabel, pr.BlobSHA256, pr.AuthorActorID, authorName, pr.ReviewedBy, reviewedByName) {
+			continue
+		}
+		tabAllCount++
+		switch pr.Status {
+		case contracts.ProposalPending, contracts.ProposalPublishing:
+			tabPendingCount++
+		case contracts.ProposalApproved:
+			tabApprovedCount++
+		case contracts.ProposalRejected:
+			tabRejectedCount++
+		}
+		if !matchesProposalStatusFilter(pr.Status, statusFilter) {
 			continue
 		}
 		bodyHTML, _ := renderSafeMarkdown(pr.BodyText)
@@ -715,6 +725,10 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			PendingURL:       buildProposalsURL("pending", query),
 			ApprovedURL:      buildProposalsURL("approved", query),
 			RejectedURL:      buildProposalsURL("rejected", query),
+			AllCount:         tabAllCount,
+			PendingCount:     tabPendingCount,
+			ApprovedCount:    tabApprovedCount,
+			RejectedCount:    tabRejectedCount,
 			ClearSearchURL:   clearSearchURL,
 			EmptyTitle:       emptyTitle,
 			EmptyBody:        emptyBody,

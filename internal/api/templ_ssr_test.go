@@ -104,7 +104,8 @@ func TestTemplSSR_TOCMobileAndDesktop(t *testing.T) {
 	desk := renderTOCDesktopHTML(items)
 
 	for _, want := range []string{
-		`<details class="lg:hidden `,
+		`lg:hidden`,
+		`x-data="sidebarNav"`,
 		`Оглавление (2)`,
 		`href="#overview"`,
 		`Overview</a></li>`,

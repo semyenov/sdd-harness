@@ -1,0 +1,7 @@
+{
+  "componentsDir": "internal/api/views/ui",
+  "utilsDir": "internal/api/views/utils",
+  "moduleName": "github.com/sdd-harness/sdd-harness",
+  "jsDir": "internal/api/templates/ui",
+  "jsPublicPath": "/assets/ui"
+}

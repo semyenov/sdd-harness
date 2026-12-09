@@ -117,7 +117,7 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 		`control-plane`,
 		`postgres-17`,
 		`href="/s/action-pages"`,
-		`<details `,
+		`x-data="sidebarNav"`,
 		`Экспорт диаграммы (Mermaid)`,
 	} {
 		if !strings.Contains(body, want) {

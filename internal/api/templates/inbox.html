@@ -9,7 +9,7 @@
 </head>
 <body>
   {{topNavShell "inbox" .Shell}}
-  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <header class="sr-only">
       <div>
         <span id="inbox-selection-kicker">{{.ActiveSelectionLabel}}</span>
@@ -21,29 +21,48 @@
     <div id="inbox-region">
       <div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
         <nav id="inbox-scope-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Разделы почты" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">
-          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Scope "mine"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.MineURL}}">Для меня</a>
-          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Scope "waiting"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.WaitingURL}}">Жду ответа</a>
-          <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] {{if eq .Scope "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.AllURL}}">Вся почта</a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Scope "mine"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.MineURL}}">Для меня <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.MineCount}}</span></a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Scope "waiting"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.WaitingURL}}">Жду ответа <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.WaitingCount}}</span></a>
+          <a class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] {{if eq .Scope "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors{{end}} no-underline" href="{{.AllURL}}">Вся почта <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{{.AllCount}}</span></a>
         </nav>
 
         <form class="tg-search-bar flex items-center gap-2" method="GET" action="/inbox" role="search" hx-get="/inbox" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
           <input type="hidden" name="scope" value="{{.Scope}}">
           {{if .FilterTaskID}}<input type="hidden" name="task_id" value="{{.FilterTaskID}}">{{end}}
-          <div class="relative shrink-0">
-            <select id="inbox-gate-chips" name="gate" aria-label="Фильтр по уровню гейта" class="appearance-none h-9 pl-3 pr-8 rounded-lg border border-border bg-card text-[13px] font-medium text-text-strong hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" hx-get="/inbox" hx-include="closest form" hx-trigger="change" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
-              <option value="" {{if eq .Gate ""}}selected{{end}}>Все уровни</option>
-              <option value="L3" {{if eq .Gate "L3"}}selected{{end}}>L3 · Эскалация</option>
-              <option value="L2" {{if eq .Gate "L2"}}selected{{end}}>L2 · Чекпоинт</option>
-              <option value="L1" {{if eq .Gate "L1"}}selected{{end}}>L1 · Уточнение</option>
-              <option value="L0" {{if eq .Gate "L0"}}selected{{end}}>L0 · Инфо</option>
-            </select>
-            <svg class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+          <div id="inbox-gate-chips" class="relative inline-block min-w-[160px] shrink-0" x-data="shadcnSelect" data-initial-value="{{.Gate}}" data-initial-label="{{if eq .Gate "L3"}}L3 · Эскалация{{else if eq .Gate "L2"}}L2 · Чекпоинт{{else if eq .Gate "L1"}}L1 · Уточнение{{else if eq .Gate "L0"}}L0 · Инфо{{else}}Все уровни{{end}}" x-on:click.outside="close" x-on:keydown.escape.window="close">
+            <input type="hidden" name="gate" value="{{.Gate}}" x-bind:value="selected" data-shadcn-select-input="true" hx-get="/inbox" hx-include="closest form" hx-trigger="change" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
+            <button type="button" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 cursor-pointer hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors" aria-haspopup="listbox" aria-expanded="false" aria-label="Фильтр по уровню гейта" x-bind:aria-expanded="open" x-on:click="toggle">
+              <span class="truncate" x-text="selectedLabel">{{if eq .Gate "L3"}}L3 · Эскалация{{else if eq .Gate "L2"}}L2 · Чекпоинт{{else if eq .Gate "L1"}}L1 · Уточнение{{else if eq .Gate "L0"}}L0 · Инфо{{else}}Все уровни{{end}}</span>
+              <svg class="w-3.5 h-3.5 shrink-0 text-muted" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+            </button>
+            <div class="absolute right-0 mt-1 min-w-full w-max max-h-64 overflow-y-auto rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" x-show="open" x-cloak>
+              <button type="button" role="option" class="w-full px-3 py-1.5 text-left text-[13px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer bg-transparent border-0" data-option-value="" data-option-label="Все уровни" aria-selected="{{if eq .Gate ""}}true{{else}}false{{end}}" x-on:click="choose">
+                <span class="truncate">Все уровни</span>
+                <svg data-option-check="true" class="w-3.5 h-3.5 shrink-0 text-accent {{if eq .Gate ""}}opacity-100{{else}}opacity-0{{end}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+              </button>
+              <button type="button" role="option" class="w-full px-3 py-1.5 text-left text-[13px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer bg-transparent border-0" data-option-value="L3" data-option-label="L3 · Эскалация" aria-selected="{{if eq .Gate "L3"}}true{{else}}false{{end}}" x-on:click="choose">
+                <span class="truncate">L3 · Эскалация</span>
+                <svg data-option-check="true" class="w-3.5 h-3.5 shrink-0 text-accent {{if eq .Gate "L3"}}opacity-100{{else}}opacity-0{{end}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+              </button>
+              <button type="button" role="option" class="w-full px-3 py-1.5 text-left text-[13px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer bg-transparent border-0" data-option-value="L2" data-option-label="L2 · Чекпоинт" aria-selected="{{if eq .Gate "L2"}}true{{else}}false{{end}}" x-on:click="choose">
+                <span class="truncate">L2 · Чекпоинт</span>
+                <svg data-option-check="true" class="w-3.5 h-3.5 shrink-0 text-accent {{if eq .Gate "L2"}}opacity-100{{else}}opacity-0{{end}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+              </button>
+              <button type="button" role="option" class="w-full px-3 py-1.5 text-left text-[13px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer bg-transparent border-0" data-option-value="L1" data-option-label="L1 · Уточнение" aria-selected="{{if eq .Gate "L1"}}true{{else}}false{{end}}" x-on:click="choose">
+                <span class="truncate">L1 · Уточнение</span>
+                <svg data-option-check="true" class="w-3.5 h-3.5 shrink-0 text-accent {{if eq .Gate "L1"}}opacity-100{{else}}opacity-0{{end}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+              </button>
+              <button type="button" role="option" class="w-full px-3 py-1.5 text-left text-[13px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer bg-transparent border-0" data-option-value="L0" data-option-label="L0 · Инфо" aria-selected="{{if eq .Gate "L0"}}true{{else}}false{{end}}" x-on:click="choose">
+                <span class="truncate">L0 · Инфо</span>
+                <svg data-option-check="true" class="w-3.5 h-3.5 shrink-0 text-accent {{if eq .Gate "L0"}}opacity-100{{else}}opacity-0{{end}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+              </button>
+            </div>
           </div>
           <div class="hidden">
             <input type="search" name="q" value="{{.Query}}" aria-label="Поиск по почте" placeholder="Поиск (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
             <button type="submit">Найти</button>
           </div>
-          <span id="inbox-clear-search">{{if .HasQuery}}<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
+          <span id="inbox-clear-search">{{if .HasQuery}}<a class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить</a>{{end}}</span>
         </form>
       </div>
 
@@ -90,7 +109,7 @@
                 <div class="flex flex-wrap items-center gap-2 min-w-0">
                   <span class="w-2 h-2 rounded-full shrink-0 {{if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else}}bg-accent{{end}}" aria-hidden="true"></span>
                   <span>{{.TypeLabel}}</span>
-                  {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
+                  {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                   {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else if eq .GateLevel "L1"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.GateLabel}}</span>{{end}}
                   {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Устарело: {{.LatestVersion}}</span>{{end}}
                 </div>
@@ -103,8 +122,8 @@
                 </div>
               </div>
               <div class="px-4 py-3 flex flex-col gap-1.5">
-                <a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href="{{.URLPath}}">{{.Title}}</a>
-                {{if .Subtitle}}<p class="text-[13px] text-muted m-0">{{.Subtitle}}</p>{{end}}
+                <a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href="{{.URLPath}}">{{.Title}}</a>
+                {{if .Subtitle}}<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{{.Subtitle}}</p>{{end}}
                 {{if .AttentionReason}}<div class="text-[12px] text-muted" data-attention-reason>{{.AttentionReason}}</div>{{end}}
               </div>
               <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
@@ -121,11 +140,11 @@
                     <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
                     <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
                     {{range .QuickOptions}}
-                    <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-white border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+                    <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-accent-text border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
                     {{end}}
                   </form>
                   {{end}}
-                  <a class="text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.URLPath}}">{{if .ActionLabel}}{{.ActionLabel}}{{else}}Открыть{{end}} &rarr;</a>
+                  <a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.URLPath}}"><span>{{if .ActionLabel}}{{.ActionLabel}}{{else}}Открыть{{end}}</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
                 </div>
               </div>
             </li>
@@ -149,7 +168,7 @@
                 <div class="flex flex-wrap items-center gap-2 min-w-0">
                   <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else}}bg-accent{{end}}" aria-hidden="true"></span>
                   <span>{{.TypeLabel}}</span>
-                  {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
+                  {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                   {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                   {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.GateLabel}}</span>{{end}}
                   {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
@@ -162,20 +181,20 @@
                 </div>
               </div>
               <div class="px-4 py-3 flex flex-col gap-1.5">
-                <a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href="{{.URLPath}}">{{.Title}}</a>
+                <a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href="{{.URLPath}}">{{.Title}}</a>
                 {{if .AttentionReason}}<div class="text-[12px] text-muted" data-attention-reason>{{.AttentionReason}}</div>{{end}}
-                {{if .Subtitle}}<p class="text-[13px] text-muted m-0">{{.Subtitle}}</p>{{end}}
-                {{if .ResponseSummary}}<div class="text-[12px] px-2.5 py-1 rounded-md border {{if .IsClosed}}bg-surface text-muted border-border{{else}}bg-ok-bg text-ok-text border-ok-border{{end}}">{{.ResponseSummary}}</div>{{end}}
+                {{if .Subtitle}}<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{{.Subtitle}}</p>{{end}}
+                {{if .ResponseSummary}}<div class="text-[12.5px] text-muted">{{.ResponseSummary}}</div>{{end}}
               </div>
               <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" title="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
-                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" title="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
+                  {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
+                  {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" data-tooltip="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
                   {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
                   {{if .MessageCount}}<span>·</span><span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  <a class="text-[12px] font-medium text-muted hover:text-accent no-underline whitespace-nowrap" href="{{.URLPath}}">Открыть &rarr;</a>
+                  <a class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-accent no-underline whitespace-nowrap" href="{{.URLPath}}"><span>Открыть</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
                 </div>
               </div>
             </li>
@@ -191,7 +210,7 @@
               <div class="flex flex-wrap items-center gap-2 min-w-0">
                 <span class="w-2 h-2 rounded-full shrink-0 {{if .IsAnswered}}bg-ok-dot{{else if .IsClosed}}bg-muted/50{{else if .IsL3}}bg-danger{{else if eq .GateLevel "L2"}}bg-warn-dot{{else if .StaleVersion}}bg-warn-dot{{else}}bg-accent{{end}}" aria-hidden="true"></span>
                 <span>{{.TypeLabel}}</span>
-                {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
+                {{if .TaskLabel}}<button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать ключ задачи">{{.TaskLabel}}</button>{{end}}
                 {{if .RefLabel}}<code>{{.RefLabel}}</code>{{end}}
                 {{if .GateLabel}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if .IsL3}}bg-danger-bg text-danger border-danger-border{{else if eq .GateLevel "L2"}}bg-warn-bg text-warn-text border-warn-border{{else if eq .GateLevel "L1"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.GateLabel}}</span>{{end}}
                 {{if .StaleVersion}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">Устарело: уже есть {{.LatestVersion}}</span>{{end}}
@@ -204,15 +223,15 @@
               </div>
             </div>
             <div class="px-4 py-3 flex flex-col gap-1.5">
-              <a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href="{{.URLPath}}">{{.Title}}</a>
+              <a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href="{{.URLPath}}">{{.Title}}</a>
               {{if .AttentionReason}}<div class="text-[12px] text-muted" data-attention-reason>{{.AttentionReason}}</div>{{end}}
-              {{if .Subtitle}}<p class="text-[13px] text-muted m-0">{{.Subtitle}}</p>{{end}}
-              {{if .ResponseSummary}}<div class="text-[12px] px-2.5 py-1 rounded-md border {{if .IsClosed}}bg-surface text-muted border-border{{else}}bg-ok-bg text-ok-text border-ok-border{{end}}">{{.ResponseSummary}}</div>{{end}}
+              {{if .Subtitle}}<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{{.Subtitle}}</p>{{end}}
+              {{if .ResponseSummary}}<div class="text-[12.5px] text-muted">{{.ResponseSummary}}</div>{{end}}
             </div>
             <div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" title="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
-                {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" title="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
+                {{if .AuthorName}}<span class="font-medium text-text">{{.AuthorName}}</span>{{if .AuthorBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{{.AuthorBadge}}</span>{{end}}{{else if .AuthorActorID}}<button type="button" class="tg-copyable" data-copy-text="{{.AuthorActorID}}" data-tooltip="Скопировать ID">{{.AuthorActorID}}</button>{{end}}
+                {{if .RecipientName}}<span>&rarr; {{.RecipientName}}</span>{{else if .RecipientActorID}}<span>&rarr; <button type="button" class="tg-copyable" data-copy-text="{{.RecipientActorID}}" data-tooltip="Скопировать ID">{{.RecipientActorID}}</button></span>{{end}}
                 {{if .AudienceLabel}}<span>·</span><span>{{.AudienceLabel}}</span>{{end}}
                 {{if .MessageCount}}<span>·</span><span title="Реплик">Реплик: <strong class="font-medium text-text">{{.MessageCount}}</strong></span>{{end}}
               </div>
@@ -223,11 +242,11 @@
                   <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
                   <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
                   {{range .QuickOptions}}
-                  <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-white border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
+                  <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-accent-text border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}" type="submit" name="option_id" value="{{.ID}}">{{.Label}}</button>
                   {{end}}
                 </form>
                 {{end}}
-                <a class="text-[12px] font-medium {{if or .IsAnswered .IsClosed}}text-muted hover:text-accent{{else}}text-accent hover:text-accent-hover{{end}} no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.URLPath}}">Открыть &rarr;</a>
+                <a class="inline-flex items-center gap-1 text-[12px] font-medium {{if or .IsAnswered .IsClosed}}text-muted hover:text-accent{{else}}text-accent hover:text-accent-hover{{end}} no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href="{{.URLPath}}"><span>Открыть</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
               </div>
             </div>
           </li>

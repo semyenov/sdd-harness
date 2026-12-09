@@ -5,7 +5,51 @@
       open: false,
       toggle() { this.open = !this.open; },
       close() { this.open = false; },
-      sidebarClass() { return this.open ? "is-open" : ""; }
+      sidebarClass() { return this.open ? "is-open" : ""; },
+      chevronClass() { return this.open ? "rotate-180" : ""; },
+      closed() { return !this.open; }
+    }));
+    window.Alpine.data("shadcnSelect", () => ({
+      open: false,
+      selected: "",
+      selectedLabel: "",
+      init() {
+        this.selected = this.$el.dataset.initialValue || "";
+        this.selectedLabel = this.$el.dataset.initialLabel || "";
+        this.syncOptions();
+      },
+      toggle() { this.open = !this.open; },
+      close() { this.open = false; },
+      choose(ev) {
+        const btn = ev && ev.currentTarget;
+        if (!btn) return;
+        const val = btn.dataset.optionValue || "";
+        const label = btn.dataset.optionLabel || val;
+        const changed = this.selected !== val;
+        this.selected = val;
+        this.selectedLabel = label;
+        this.open = false;
+        this.syncOptions();
+        const input = this.$el.querySelector("[data-shadcn-select-input]");
+        if (input) {
+          input.value = val;
+          if (changed) {
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      },
+      syncOptions() {
+        const opts = this.$el.querySelectorAll("[data-option-value]");
+        opts.forEach((opt) => {
+          const isSelected = (opt.dataset.optionValue || "") === this.selected;
+          opt.setAttribute("aria-selected", isSelected ? "true" : "false");
+          const check = opt.querySelector("[data-option-check]");
+          if (check) {
+            check.classList.toggle("opacity-100", isSelected);
+            check.classList.toggle("opacity-0", !isSelected);
+          }
+        });
+      }
     }));
   });
 
@@ -217,6 +261,79 @@
     }
   });
 
+  // Sonner-style toast helper (#tg-toast-stack)
+  let lastAutoToastAt = 0;
+  window.ctxToast = function(message, tone) {
+    if (!message) return;
+    let stack = document.getElementById("tg-toast-stack");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.id = "tg-toast-stack";
+      stack.className = "fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm";
+      stack.setAttribute("aria-live", "polite");
+      stack.setAttribute("aria-atomic", "false");
+      document.body.appendChild(stack);
+    }
+    while (stack.children.length >= 4) {
+      stack.firstElementChild.remove();
+    }
+    const toast = document.createElement("div");
+    toast.setAttribute("role", "status");
+    toast.className = "pointer-events-auto rounded-lg border border-border bg-card text-text-strong px-3.5 py-2.5 shadow-lg text-[12.5px] font-medium flex items-center gap-2.5 transition-all duration-200";
+    const dot = document.createElement("span");
+    let dotColor = "bg-accent";
+    if (tone === "ok" || tone === "success") dotColor = "bg-ok-dot";
+    else if (tone === "warn") dotColor = "bg-warn-dot";
+    else if (tone === "error" || tone === "danger") dotColor = "bg-danger";
+    dot.className = "w-2 h-2 rounded-full shrink-0 " + dotColor;
+    dot.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.className = "flex-1 leading-snug";
+    text.textContent = String(message);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "text-muted hover:text-text-strong text-[12px] leading-none px-1 bg-transparent border-0 cursor-pointer shrink-0";
+    closeBtn.setAttribute("aria-label", "Закрыть");
+    closeBtn.textContent = "×";
+    const dismiss = () => {
+      toast.classList.add("opacity-0", "translate-y-1");
+      window.setTimeout(() => toast.remove(), 220);
+    };
+    closeBtn.addEventListener("click", dismiss);
+    toast.appendChild(dot);
+    toast.appendChild(text);
+    toast.appendChild(closeBtn);
+    stack.appendChild(toast);
+    window.setTimeout(dismiss, 3200);
+  };
+
+  document.addEventListener("htmx:afterRequest", (ev) => {
+    const detail = ev.detail || {};
+    const cfg = detail.requestConfig || {};
+    const verb = String(cfg.verb || "").toUpperCase();
+    if (!verb || verb === "GET" || verb === "HEAD") return;
+    if (detail.successful) {
+      window.ctxToast("Изменения сохранены", "ok");
+    } else if (detail.xhr && detail.xhr.status >= 400) {
+      window.ctxToast("Не удалось выполнить действие (" + detail.xhr.status + ")", "danger");
+    }
+  });
+
+  document.addEventListener("htmx:sseMessage", () => {
+    const now = Date.now();
+    if (now - lastAutoToastAt > 8000) {
+      lastAutoToastAt = now;
+      window.ctxToast("Данные обновлены", "info");
+    }
+  });
+
+  window.addEventListener("DOMContentLoaded", () => {
+    const notice = document.querySelector('main [role="status"]');
+    if (notice && notice.textContent && notice.textContent.trim().length > 0 && notice.textContent.trim().length < 140) {
+      window.ctxToast(notice.textContent.trim(), "ok");
+    }
+  });
+
   // One-click copy with double-click protection and plain-HTTP fallback
   function fallbackCopy(text) {
     const ta = document.createElement("textarea");
@@ -255,6 +372,9 @@
     }
     labelEl.textContent = ok ? "Скопировано" : "Не удалось";
     btn.classList.toggle("is-copied", ok);
+    if (ok && typeof window.ctxToast === "function") {
+      window.ctxToast("Скопировано в буфер", "ok");
+    }
     if (btn._copyTimer) {
       window.clearTimeout(btn._copyTimer);
       btn._copyTimer = null;
@@ -674,6 +794,14 @@
       openCmdk();
       return;
     }
+    if (ev.target.closest("[data-theme-cycle]")) {
+      const cur = root.getAttribute("data-theme") || "system";
+      const next = cur === "dark" ? "light" : (cur === "light" ? "system" : "dark");
+      applyTheme(next);
+      const label = next === "dark" ? "Тема: темная" : (next === "light" ? "Тема: светлая" : "Тема: системная");
+      if (typeof window.ctxToast === "function") window.ctxToast(label, "info");
+      return;
+    }
     const { cmdk } = getCmdkEls();
     if (cmdk && ev.target === cmdk) {
       cancelCmdkPending();
@@ -711,10 +839,10 @@
     if (!cmdkList) return;
     const items = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item"));
     if (!items.length) return;
-    if (ev.key === "ArrowDown" || (ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === "n")) {
+    if (ev.key === "ArrowDown" || (ev.ctrlKey && !ev.metaKey && !ev.altKey && (ev.code === "KeyN" || ev.key.toLowerCase() === "n"))) {
       ev.preventDefault();
       cmdkActive = (cmdkActive + 1) % items.length;
-    } else if (ev.key === "ArrowUp" || (ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === "p")) {
+    } else if (ev.key === "ArrowUp" || (ev.ctrlKey && !ev.metaKey && !ev.altKey && (ev.code === "KeyP" || ev.key.toLowerCase() === "p"))) {
       ev.preventDefault();
       cmdkActive = (cmdkActive - 1 + items.length) % items.length;
     } else if (ev.key === "Enter") {
@@ -788,10 +916,16 @@
     if (ev.metaKey || ev.ctrlKey || ev.altKey || isEditable(ev.target)) return;
 
     const now = Date.now();
+    const code = ev.code || "";
+    const keyLower = (ev.key || "").toLowerCase();
     if (pendingG && now - pendingG < 900) {
       pendingG = 0;
-      const map = { i: "/inbox", t: "/tasks", a: "/agents", p: "/proposals", s: "/specs", r: "/architecture", e: "/events", m: "/team" };
-      const dest = map[ev.key.toLowerCase()];
+      const codeMap = {
+        KeyI: "/inbox", KeyT: "/tasks", KeyA: "/agents", KeyP: "/proposals",
+        KeyS: "/specs", KeyR: "/architecture", KeyE: "/events", KeyM: "/team"
+      };
+      const keyMap = { i: "/inbox", t: "/tasks", a: "/agents", p: "/proposals", s: "/specs", r: "/architecture", e: "/events", m: "/team" };
+      const dest = codeMap[code] || keyMap[keyLower];
       if (dest) {
         ev.preventDefault();
         window.location.href = dest;
@@ -802,12 +936,12 @@
     if (ev.key === "Escape") {
       closeNavMore();
       clearListFocus();
-    } else if (ev.key === "g") {
+    } else if (!ev.shiftKey && (code === "KeyG" || keyLower === "g")) {
       pendingG = now;
-    } else if (ev.key === "j") {
+    } else if (!ev.shiftKey && (code === "KeyJ" || keyLower === "j")) {
       ev.preventDefault();
       moveListFocus(1);
-    } else if (ev.key === "k") {
+    } else if (!ev.shiftKey && (code === "KeyK" || keyLower === "k")) {
       ev.preventDefault();
       moveListFocus(-1);
     } else if (ev.key === "Enter" && listIdx >= 0 && !isInteractiveControl(ev.target)) {
@@ -817,7 +951,7 @@
         ev.preventDefault();
         window.location.href = link.getAttribute("href");
       }
-    } else if (ev.key === "/") {
+    } else if (ev.key === "/" || (!ev.shiftKey && code === "Slash")) {
       const search = document.querySelector('main input[type="search"]');
       if (search) {
         ev.preventDefault();
@@ -826,7 +960,7 @@
       } else if (openCmdk()) {
         ev.preventDefault();
       }
-    } else if (ev.key === "?") {
+    } else if (ev.key === "?" || (ev.shiftKey && code === "Slash")) {
       if (openCmdk()) ev.preventDefault();
     }
   });
@@ -2355,9 +2489,9 @@
       if (svg.dataset.panZoomInit === "1") return;
       svg.dataset.panZoomInit = "1";
       try {
-        window.svgPanZoom(svg, {
+        svg.__sddPanZoom = window.svgPanZoom(svg, {
           zoomEnabled: true,
-          controlIconsEnabled: true,
+          controlIconsEnabled: false,
           fit: true,
           center: true,
           minZoom: 0.4,
@@ -2368,7 +2502,102 @@
     });
   }
 
+  document.addEventListener("click", (ev) => {
+    const zoomBtn = ev.target.closest("[data-arch-zoom]");
+    if (!zoomBtn) return;
+    const container = zoomBtn.closest("section") || zoomBtn.parentElement && zoomBtn.parentElement.parentElement;
+    const svg = container ? container.querySelector("svg.tg-arch-svg") : document.querySelector("svg.tg-arch-svg");
+    const panZoomInstance = svg && svg.__sddPanZoom;
+    if (!panZoomInstance) return;
+    const action = zoomBtn.getAttribute("data-arch-zoom");
+    if (action === "in") {
+      panZoomInstance.zoomIn();
+    } else if (action === "out") {
+      panZoomInstance.zoomOut();
+    } else if (action === "reset") {
+      panZoomInstance.resetZoom();
+      panZoomInstance.fit();
+      panZoomInstance.center();
+    }
+  });
+
+  function initTooltips() {
+    let tip = document.getElementById("tg-tooltip");
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.id = "tg-tooltip";
+      tip.setAttribute("role", "tooltip");
+      document.body.appendChild(tip);
+    }
+    let activeTarget = null;
+    function show(el) {
+      const text = el.getAttribute("data-tooltip");
+      if (!text) return;
+      activeTarget = el;
+      tip.textContent = text;
+      tip.classList.add("is-visible");
+      const r = el.getBoundingClientRect();
+      const pos = el.getAttribute("data-tooltip-pos");
+      const preferBottom = pos === "bottom" || r.top < 44;
+      const top = preferBottom ? r.bottom + 6 : r.top - tip.offsetHeight - 6;
+      const left = Math.max(12 + tip.offsetWidth / 2, Math.min(window.innerWidth - 12 - tip.offsetWidth / 2, r.left + r.width / 2));
+      tip.style.top = Math.round(top) + "px";
+      tip.style.left = Math.round(left) + "px";
+    }
+    function hide() {
+      activeTarget = null;
+      tip.classList.remove("is-visible");
+    }
+    document.addEventListener("mouseover", (ev) => {
+      const el = ev.target && ev.target.closest ? ev.target.closest("[data-tooltip]") : null;
+      if (el && el !== activeTarget) show(el);
+    });
+    document.addEventListener("mouseout", (ev) => {
+      if (!activeTarget) return;
+      const rel = ev.relatedTarget;
+      if (!rel || !activeTarget.contains(rel)) hide();
+    });
+    document.addEventListener("focusin", (ev) => {
+      const el = ev.target && ev.target.closest ? ev.target.closest("[data-tooltip]") : null;
+      if (el) show(el);
+    });
+    document.addEventListener("focusout", hide);
+    window.addEventListener("scroll", hide, true);
+  }
+
+  function initCodeCopyButtons() {
+    document.querySelectorAll(".tg-body pre").forEach((pre) => {
+      if (pre.dataset.copyBound === "1") return;
+      pre.dataset.copyBound = "1";
+      pre.style.position = "relative";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "absolute top-2 right-2 px-2 py-1 rounded-md border border-border bg-card/90 hover:bg-surface text-muted hover:text-text-strong text-[11px] font-medium cursor-pointer transition-colors";
+      btn.textContent = "Копировать";
+      btn.setAttribute("data-tooltip", "Скопировать блок кода");
+      btn.addEventListener("click", () => {
+        const code = pre.querySelector("code");
+        const text = (code ? code.innerText : pre.innerText || "").trim();
+        if (!text) return;
+        const done = () => {
+          btn.textContent = "Скопировано";
+          if (typeof window.ctxToast === "function") {
+            window.ctxToast("Код скопирован", "success");
+          }
+          window.setTimeout(() => { btn.textContent = "Копировать"; }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(() => {});
+        }
+      });
+      pre.appendChild(btn);
+    });
+  }
+
   document.body.addEventListener("htmx:afterSwap", initArchPanZoom);
+  document.body.addEventListener("htmx:afterSwap", initCodeCopyButtons);
+  initTooltips();
+  initCodeCopyButtons();
   initArchPanZoom();
   initDocTabs();
   initTocScrollspy();

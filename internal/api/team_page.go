@@ -36,6 +36,8 @@ type teamPageView struct {
 	ActorName          string
 	IsAdmin            bool
 	CSRFToken          string
+	Filter             string
+	AllCount           int
 	ActiveCount        int
 	InactiveCount      int
 	AdminCount         int
@@ -261,7 +263,20 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 			inactiveCount++
 		}
 	}
+	filter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("filter")))
+	if filter != "active" && filter != "admin" && filter != "inactive" {
+		filter = "all"
+	}
 	for _, a := range actors {
+		if filter == "active" && !a.Active {
+			continue
+		}
+		if filter == "admin" && (!a.Active || a.Role != contracts.RoleAdmin) {
+			continue
+		}
+		if filter == "inactive" && a.Active {
+			continue
+		}
 		name := strings.TrimSpace(a.Name)
 		if name == "" {
 			name = a.ID
@@ -319,6 +334,8 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 			ActorName:          actorName,
 			IsAdmin:            isAdmin,
 			CSRFToken:          csrf,
+			Filter:             filter,
+			AllCount:           len(actors),
 			ActiveCount:        activeCount,
 			InactiveCount:      inactiveCount,
 			AdminCount:         adminCount,

@@ -276,14 +276,14 @@ func TestAgentsPageAuthCardsFiltersAndStaleHeartbeat(t *testing.T) {
 		"Developer 1",
 		"Агент · agy",
 		"Реализация",
-		`value="2" max="5"`,
+		`aria-valuenow="2" aria-valuemin="0" aria-valuemax="5"`,
 		"/t/" + task.ID,
 		`data-copy-text="feat/agents-console"`,
 		"edit_file internal/api/agents_page.go",
 		"Реализую операторский пульт агентов",
 		"overlap in styles.css",
 		"/p/" + openPage.ID,
-		"Ответить &rarr;",
+		`<span>Ответить</span>`,
 		"Тред",
 		`action="/leases/release"`,
 		`name="return_to" value="/agents"`,
@@ -798,8 +798,8 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 	ownerHTML := getBody("/agents", dev1Cookie)
 	for _, want := range []string{
 		`Исправление ReferenceError (fix-cmdk-open-reference-error)`,
-		`value="2" max="3"`,
-		`title="Нажмите, чтобы скопировать worktree_key"`,
+		`aria-valuenow="2" aria-valuemin="0" aria-valuemax="3"`,
+		`data-tooltip="Скопировать worktree_key"`,
 		`Тред`,
 		`Освободить`,
 	} {

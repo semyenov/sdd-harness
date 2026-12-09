@@ -9,7 +9,7 @@
 </head>
 <body>
   {{topNavShell "inbox" .Shell}}
-  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
       <article class="min-w-0"{{if and (eq .Status "open") .CanRespond .AllowComment}} data-annotatable="true"{{end}}>
         <header class="sr-only">
@@ -30,7 +30,7 @@
           <div>Запрос относится к версии <code>{{.VersionRef}}</code>, но уже существует более новая версия <code>{{.LatestVersion}}</code>.</div>
           {{if or .LatestOpenPagePath .SpecPath}}
           <div class="flex flex-wrap items-center gap-2 mt-2.5">
-            {{if .LatestOpenPagePath}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
+            {{if .LatestOpenPagePath}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
             {{if .SpecPath}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>{{end}}
           </div>
           {{end}}
@@ -49,13 +49,6 @@
 
         {{if .DocSections}}
         <div class="tg-body rounded-xl border border-border bg-card p-5 sm:p-6">
-          {{if .DocIntroHTML}}<div class="mb-4">{{.DocIntroHTML}}</div>{{end}}
-          <div class="flex flex-wrap items-center gap-1 mb-4" role="tablist" aria-label="Разделы документа" data-doc-tabs data-page-id="{{.ID}}">
-            {{range $idx, $sec := .DocSections}}
-            <button type="button" id="tab-{{$sec.ID}}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-medium border border-border/50 bg-transparent text-muted hover:text-text-strong hover:bg-surface hover:border-border aria-selected:font-semibold aria-selected:bg-card aria-selected:border-border aria-selected:text-text-strong cursor-pointer transition-colors" role="tab" aria-selected="{{if eq $idx 0}}true{{else}}false{{end}}" tabindex="{{if eq $idx 0}}0{{else}}-1{{end}}" aria-controls="panel-{{$sec.ID}}" data-doc-tab="{{$sec.ID}}">{{$sec.Label}}</button>
-            {{end}}
-            <button type="button" id="tab-all" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-medium border border-border/50 bg-transparent text-muted hover:text-text-strong hover:bg-surface hover:border-border aria-selected:font-semibold aria-selected:bg-card aria-selected:border-border aria-selected:text-text-strong cursor-pointer transition-colors ml-auto" role="tab" aria-selected="false" tabindex="-1" data-doc-tab="all">Показать все целиком</button>
-          </div>
           {{range .DocSections}}
           <section id="panel-{{.ID}}" data-doc-panel="{{.ID}}" role="tabpanel" aria-labelledby="tab-{{.ID}}">
             {{.BodyHTML}}
@@ -68,7 +61,7 @@
 
         {{if .Sources}}
         <section class="mt-6" id="sources-section">
-          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Источники контекста</h2>
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Источники контекста</h2>
           <ul class="list-none m-0 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
             {{range .Sources}}
             <li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
@@ -78,7 +71,7 @@
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.Status}}</span>
-                <button type="button" class="tg-copyable" data-copy-text="{{.ShortSHA}}" title="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>
+                <button type="button" class="tg-copyable" data-copy-text="{{.ShortSHA}}" data-tooltip="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>
               </div>
             </li>
             {{end}}
@@ -87,19 +80,19 @@
         {{end}}
 
         <section class="mt-6" id="decision-section">
-          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">{{if eq .Status "answered"}}Итог решения{{else if eq .Status "closed"}}Статус запроса{{else}}Ваш выбор{{end}}</h2>
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">{{if eq .Status "answered"}}Итог решения{{else if eq .Status "closed"}}Статус запроса{{else}}Ваш выбор{{end}}</h2>
           {{if .IsStaleSHA}}
           <div id="err-stale_sha" class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">
             <div><strong class="font-semibold">Снимок страницы устарел.</strong> {{.ErrorMessage}}</div>
-            <div class="mt-1.5 text-[12.5px]">Актуальный статус: <strong>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</strong> · SHA-256: <button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></div>
-            {{if .LatestOpenPagePath}}<div class="mt-2.5"><a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a></div>{{end}}
+            <div class="mt-1.5 text-[12.5px]">Актуальный статус: <strong>{{if eq .Status "answered"}}Ответ записан{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</strong> · SHA-256: <button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" data-tooltip="Скопировать">{{.ShortSHA}}</button></div>
+            {{if .LatestOpenPagePath}}<div class="mt-2.5"><a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a></div>{{end}}
           </div>
           {{else if .ErrorMessage}}
           <div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">
             <div>{{.ErrorMessage}}</div>
             {{if or .LatestOpenPagePath .SpecPath}}
             <div class="flex flex-wrap items-center gap-2 mt-2.5">
-              {{if .LatestOpenPagePath}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
+              {{if .LatestOpenPagePath}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>{{end}}
               {{if .SpecPath}}<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>{{end}}
             </div>
             {{end}}
@@ -127,7 +120,7 @@
             <div class="mt-2.5 text-[12.5px] opacity-85">Ответил: {{.ResponseActor}} · {{.ResponseTime}} · можно вернуться в чат</div>
             <div class="flex flex-wrap items-center gap-2 mt-3">
               {{if gt .NextQueueRemaining 0}}
-              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
+              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}" data-next-queue-link>Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
               {{end}}
               {{if .ReturnTo}}
               <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.ReturnTo}}">&larr; Вернуться к выборке</a>
@@ -143,10 +136,10 @@
             <div class="mt-2 text-[12.5px]">{{if .ClosedByName}}Закрыл: {{.ClosedByName}}{{else if .ClosedBy}}Закрыл: {{.ClosedBy}}{{end}}{{if .ClosedAt}} · {{.ClosedAt}}{{end}}</div>
             <div class="flex flex-wrap items-center gap-2 mt-3">
               {{if .LatestOpenPagePath}}
-              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>
+              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href="{{.LatestOpenPagePath}}" title="{{.LatestOpenPageTitle}}" data-latest-action-page>Открыть актуальный запрос &rarr;</a>
               {{end}}
               {{if gt .NextQueueRemaining 0}}
-              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium {{if .LatestOpenPagePath}}bg-card hover:bg-surface text-text-strong border border-border{{else}}bg-accent hover:bg-accent-hover text-white{{end}} no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
+              <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium {{if .LatestOpenPagePath}}bg-card hover:bg-surface text-text-strong border border-border{{else}}bg-accent hover:bg-accent-hover text-accent-text{{end}} no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}">Следующий запрос ({{.NextQueueRemaining}}) &rarr;</a>
               {{end}}
               {{if .SpecPath}}
               <a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href="{{.SpecPath}}">Открыть актуальную спецификацию &rarr;</a>
@@ -182,26 +175,31 @@
               <div class="space-y-3">
                 <textarea class="w-full px-3 py-2 rounded-lg border border-border bg-bg text-[13.5px] text-text-strong placeholder:text-muted leading-relaxed resize-y focus:outline-none focus:border-accent" name="comment" rows="3" placeholder="Комментарий (опционально)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
                 {{if eq .ErrorField "comment"}}<div id="err-comment" class="text-[12.5px] font-medium text-danger" role="alert">{{.ErrorMessage}}</div>{{end}}
-                <details class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5"{{if .DraftAnnotationsOpen}} open{{end}}>
-                  <summary class="cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none">Добавить структурированное замечание к файлу/требованию (опционально) <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border" data-ann-count hidden>0</span></summary>
-                  <div class="mt-3 space-y-2.5" data-ann-rows data-ann-max="50">
-                    <div class="tg-ann-row space-y-2 p-2.5 rounded-md border border-border bg-surface/50">
-                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
-                        <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
-                        <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
-                      </div>
-                      <div class="flex items-center gap-2">
-                        <input class="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
-                        <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+                <div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5">
+                  <button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+                    <span class="flex items-center gap-2">Добавить структурированное замечание к файлу/требованию (опционально) <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border" data-ann-count hidden>0</span></span>
+                    <svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+                  </button>
+                  <div x-show="open" x-cloak>
+                    <div class="mt-3 space-y-2.5" data-ann-rows data-ann-max="50">
+                      <div class="tg-ann-row space-y-2 p-2.5 rounded-md border border-border bg-surface/50">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                          <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                          <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <input class="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                          <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+                        </div>
                       </div>
                     </div>
+                    {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="mt-2 text-[12.5px] font-medium text-danger" role="alert">{{.ErrorMessage}}</div>{{end}}
+                    <div class="mt-2.5">
+                      <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors" data-ann-add>+ Добавить замечание</button>
+                    </div>
                   </div>
-                  {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="mt-2 text-[12.5px] font-medium text-danger" role="alert">{{.ErrorMessage}}</div>{{end}}
-                  <div class="mt-2.5">
-                    <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors" data-ann-add>+ Добавить замечание</button>
-                  </div>
-                </details>
+                </div>
               </div>
               {{end}}
               {{if eq .ErrorField "options"}}<div id="err-options" class="text-[12.5px] font-medium text-danger" role="alert">{{.ErrorMessage}}</div>{{end}}
@@ -212,7 +210,7 @@
                     <span class="block text-[13.5px] font-medium text-text-strong">{{$opt.Label}}</span>
                     {{if $opt.Description}}<span class="block text-[12.5px] text-muted mt-0.5">{{$opt.Description}}</span>{{end}}
                   </div>
-                  <button class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[13.5px] font-medium cursor-pointer transition-colors {{if eq $opt.Style "danger"}}bg-danger hover:bg-danger/90 text-white{{else if eq $opt.Style "secondary"}}bg-card hover:bg-surface text-text-strong border border-border{{else}}bg-accent hover:bg-accent-hover text-white{{end}}" type="submit" name="option_id" value="{{$opt.ID}}"{{if and (eq $.ErrorField "options") (eq $idx 0)}} aria-invalid="true" aria-describedby="err-options" autofocus{{end}}>{{$opt.Label}}</button>
+                  <button class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[13.5px] font-medium cursor-pointer transition-colors {{if eq $opt.Style "danger"}}bg-danger hover:bg-danger/90 text-white{{else if eq $opt.Style "secondary"}}bg-card hover:bg-surface text-text-strong border border-border{{else}}bg-accent hover:bg-accent-hover text-accent-text{{end}}" type="submit" name="option_id" value="{{$opt.ID}}"{{if and (eq $.ErrorField "options") (eq $idx 0)}} aria-invalid="true" aria-describedby="err-options" autofocus{{end}}>{{$opt.Label}}</button>
                 </div>
                 {{end}}
               </div>
@@ -233,30 +231,35 @@
               <div class="space-y-3">
                 <textarea class="w-full px-3 py-2 rounded-lg border border-border bg-bg text-[13.5px] text-text-strong placeholder:text-muted leading-relaxed resize-y focus:outline-none focus:border-accent" name="comment" rows="3" placeholder="Комментарий (опционально, Ctrl+Enter для отправки)"{{if eq .ErrorField "comment"}} aria-invalid="true" aria-describedby="err-comment" autofocus{{end}}>{{.DraftComment}}</textarea>
                 {{if eq .ErrorField "comment"}}<div id="err-comment" class="text-[12.5px] font-medium text-danger" role="alert">{{.ErrorMessage}}</div>{{end}}
-                <details class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5"{{if .DraftAnnotationsOpen}} open{{end}}>
-                  <summary class="cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none">Добавить структурированное замечание к файлу/требованию (опционально) <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border" data-ann-count hidden>0</span></summary>
-                  <div class="mt-3 space-y-2.5" data-ann-rows data-ann-max="50">
-                    <div class="tg-ann-row space-y-2 p-2.5 rounded-md border border-border bg-surface/50">
-                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
-                        <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
-                        <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
-                      </div>
-                      <div class="flex items-center gap-2">
-                        <input class="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
-                        <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+                <div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5">
+                  <button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+                    <span class="flex items-center gap-2">Добавить структурированное замечание к файлу/требованию (опционально) <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border" data-ann-count hidden>0</span></span>
+                    <svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+                  </button>
+                  <div x-show="open" x-cloak>
+                    <div class="mt-3 space-y-2.5" data-ann-rows data-ann-max="50">
+                      <div class="tg-ann-row space-y-2 p-2.5 rounded-md border border-border bg-surface/50">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_file_path" data-ann-field="file_path" value="{{.DraftAnnotationFilePath}}" placeholder="Файл (например internal/api/server.go)"{{if eq .ErrorField "annotations"}} aria-invalid="true" aria-describedby="err-annotations" autofocus{{end}}>
+                          <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_line_range" data-ann-field="line_range" value="{{.DraftAnnotationLineRange}}" placeholder="Строки 10-20">
+                          <input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value="{{.DraftAnnotationRequirementRef}}" placeholder="Треб. R1">
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <input class="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_comment" data-ann-field="comment" value="{{.DraftAnnotationComment}}" placeholder="Текст замечания">
+                          <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+                        </div>
                       </div>
                     </div>
+                    {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="mt-2 text-[12.5px] font-medium text-danger" role="alert">{{.ErrorMessage}}</div>{{end}}
+                    <div class="mt-2.5">
+                      <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors" data-ann-add>+ Добавить замечание</button>
+                    </div>
                   </div>
-                  {{if eq .ErrorField "annotations"}}<div id="err-annotations" class="mt-2 text-[12.5px] font-medium text-danger" role="alert">{{.ErrorMessage}}</div>{{end}}
-                  <div class="mt-2.5">
-                    <button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors" data-ann-add>+ Добавить замечание</button>
-                  </div>
-                </details>
+                </div>
               </div>
               {{end}}
               <div>
-                <button class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[13.5px] font-medium bg-accent hover:bg-accent-hover text-white cursor-pointer transition-colors" type="submit">Подтвердить выбор</button>
+                <button class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[13.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text cursor-pointer transition-colors" type="submit">Подтвердить выбор</button>
               </div>
             {{end}}
           </form>
@@ -265,7 +268,7 @@
 
         <footer class="mt-6 pt-4 border-t border-border flex flex-wrap items-center gap-2 text-[12px] text-muted">
           <span>SHA-256 содержимого:</span>
-          <button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать SHA-256">{{.ContentSHA256}}</button>
+          <button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" data-tooltip="Скопировать">{{.ContentSHA256}}</button>
         </footer>
 
         <div class="hidden" data-action-dock data-dock-target="#decision-section"{{if and (eq .Status "open") .CanRespond .AllowComment}} data-dock-live-ann="true"{{end}}>
@@ -294,30 +297,30 @@
         </div>
       </article>
 
-      <aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto" aria-label="Сведения о странице действия">
+      <aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения о странице действия">
         <section class="rounded-xl border border-border bg-card p-4">
           <div class="pb-2.5 mb-3 border-b border-border">
-            <h2 class="text-[13px] font-semibold text-text-strong tracking-tight m-0">Сводка запроса</h2>
+            <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Сводка запроса</h2>
           </div>
           <div>
             <dl class="m-0 space-y-2 text-[12.5px]">
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><span class="inline-flex items-center gap-1.5 font-medium {{if eq .Status "answered"}}text-ok-text{{else if eq .Status "closed"}}text-muted{{else}}text-warn-text{{end}}"><span class="w-2 h-2 rounded-full shrink-0 {{if eq .Status "answered"}}bg-ok-dot{{else if eq .Status "closed"}}bg-muted/60{{else}}bg-warn-dot{{end}}" aria-hidden="true"></span>{{if eq .Status "answered"}}Отвечен{{else if eq .Status "closed"}}Закрыт{{else}}Открыт{{end}}</span></dd></div>
               {{if .GateLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Уровень</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.GateLabel}}</dd></div>{{end}}
-              {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Задача</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Нажмите, чтобы скопировать задачу">{{.TaskLabel}}</button></dd></div>{{end}}
+              {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Задача</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать">{{.TaskLabel}}</button></dd></div>{{end}}
               {{if .RefLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ссылка</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><code>{{.RefLabel}}</code></dd></div>{{end}}
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{if .CreatedByName}}{{.CreatedByName}}{{else}}{{.CreatedBy}}{{end}}{{if .CreatedByBadge}} <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-surface text-muted border-border">{{.CreatedByBadge}}</span>{{end}}</dd></div>
               {{if .RecipientName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Кому</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.RecipientName}}</dd></div>{{else if .RecipientActorID}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Кому</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.RecipientActorID}}</dd></div>{{end}}
               {{if .CreatedAt}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Создано</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.CreatedAt}}</dd></div>{{end}}
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Доступ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.AudienceLabel}}</dd></div>
-              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">SHA-256</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" title="Нажмите, чтобы скопировать полный SHA-256">{{.ShortSHA}}</button></dd></div>
+              <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">SHA-256</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.ContentSHA256}}" data-tooltip="Скопировать">{{.ShortSHA}}</button></dd></div>
             </dl>
             <div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
               {{if and (eq .Status "open") .CanRespond}}
-              <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-medium text-white no-underline transition-colors" href="#decision-section"><span>Перейти к выбору</span><span>&darr;</span></a>
+              <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="#decision-section"><span>Перейти к выбору</span><span>&darr;</span></a>
               {{if gt .NextQueueRemaining 0}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Пропустить</span><span>&rarr;</span></a>{{end}}
               {{else}}
               <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="#decision-section"><span>К итогам решения</span><span>&darr;</span></a>
-              {{if gt .NextQueueRemaining 0}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-medium text-white no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
+              {{if gt .NextQueueRemaining 0}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="{{.NextQueueURL}}" title="{{.NextQueueTitle}}"><span>Следующий запрос ({{.NextQueueRemaining}})</span><span>&rarr;</span></a>{{end}}
               {{end}}
               {{if .ReturnTo}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="{{.ReturnTo}}"><span>Вернуться к выборке</span><span>&larr;</span></a>{{end}}
               {{if .SpecPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="{{.SpecPath}}"><span>Актуальная спецификация</span><span>&rarr;</span></a>{{end}}
@@ -328,7 +331,19 @@
           </div>
         </section>
 
-        {{tocDesktop .TOC}}
+        {{if .DocSections}}
+        <nav class="rounded-lg border border-border bg-card p-3.5" aria-label="Документы пакета">
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted pb-2.5 mb-2.5 border-b border-border">Документы</h2>
+          <div class="flex flex-col gap-0.5" role="tablist" aria-label="Разделы документа" data-doc-tabs data-page-id="{{.ID}}">
+            {{range $idx, $sec := .DocSections}}
+            <button type="button" id="tab-{{$sec.ID}}" class="w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] font-medium text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-surface aria-selected:text-text-strong aria-selected:font-semibold truncate cursor-pointer transition-colors" role="tab" aria-selected="{{if eq $idx 0}}true{{else}}false{{end}}" tabindex="{{if eq $idx 0}}0{{else}}-1{{end}}" aria-controls="panel-{{$sec.ID}}" data-doc-tab="{{$sec.ID}}">{{$sec.Label}}</button>
+            {{end}}
+            <button type="button" id="tab-all" class="w-full text-left px-2.5 py-1.5 mt-1 pt-2 border-t border-border/60 rounded-md text-[12px] font-medium text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-surface aria-selected:text-text-strong aria-selected:font-semibold truncate cursor-pointer transition-colors" role="tab" aria-selected="false" tabindex="-1" data-doc-tab="all">Показать все целиком</button>
+          </div>
+        </nav>
+        {{end}}
+
+        {{if not .DocSections}}{{tocDesktop .TOC}}{{end}}
       </aside>
     </div>
   </main>

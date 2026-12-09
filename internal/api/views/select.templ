@@ -1,0 +1,87 @@
+package views
+
+type SelectOption struct {
+	Value string
+	Label string
+}
+
+func selectInitialLabel(value string, options []SelectOption) string {
+	for _, opt := range options {
+		if opt.Value == value {
+			return opt.Label
+		}
+	}
+	if len(options) > 0 {
+		return options[0].Label
+	}
+	return ""
+}
+
+func selectCheckClass(selected bool) string {
+	if selected {
+		return "w-3.5 h-3.5 shrink-0 text-accent opacity-100"
+	}
+	return "w-3.5 h-3.5 shrink-0 text-accent opacity-0"
+}
+
+func selectAriaSelected(selected bool) string {
+	if selected {
+		return "true"
+	}
+	return "false"
+}
+
+templ ShadcnSelect(id, name, value, ariaLabel string, options []SelectOption) {
+	<div
+		if id != "" {
+			id={ id }
+		}
+		class="relative inline-block min-w-[140px]"
+		x-data="shadcnSelect"
+		data-initial-value={ value }
+		data-initial-label={ selectInitialLabel(value, options) }
+		x-on:click.outside="close"
+		x-on:keydown.escape.window="close"
+	>
+		<input type="hidden" name={ name } value={ value } x-bind:value="selected" data-shadcn-select-input="true"/>
+		<button
+			type="button"
+			class="w-full h-9 px-3 rounded-md border border-border bg-card text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 cursor-pointer hover:bg-surface-hover focus:outline-none focus:ring-2 focus:ring-accent/30"
+			aria-haspopup="listbox"
+			aria-expanded="false"
+			if ariaLabel != "" {
+				aria-label={ ariaLabel }
+			}
+			x-bind:aria-expanded="open"
+			x-on:click="toggle"
+		>
+			<span class="truncate" x-text="selectedLabel">{ selectInitialLabel(value, options) }</span>
+			<svg class="w-4 h-4 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="m6 9 6 6 6-6"></path>
+			</svg>
+		</button>
+		<div
+			class="absolute left-0 mt-1 min-w-full w-max max-h-64 overflow-y-auto rounded-lg border border-border bg-card shadow-md py-1 z-40"
+			role="listbox"
+			x-show="open"
+			x-cloak
+		>
+			for _, opt := range options {
+				<button
+					type="button"
+					role="option"
+					class="w-full px-3 py-1.5 text-left text-[13px] text-text-strong hover:bg-surface-hover flex items-center justify-between gap-2 cursor-pointer bg-transparent border-0"
+					data-option-value={ opt.Value }
+					data-option-label={ opt.Label }
+					aria-selected={ selectAriaSelected(opt.Value == value) }
+					x-on:click="choose"
+				>
+					<span class="truncate">{ opt.Label }</span>
+					<svg data-option-check="true" class={ selectCheckClass(opt.Value == value) } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<path d="M20 6 9 17l-5-5"></path>
+					</svg>
+				</button>
+			}
+		</div>
+	</div>
+}

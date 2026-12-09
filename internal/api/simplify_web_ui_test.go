@@ -195,8 +195,8 @@ func TestSimplifyWebUI_SpecsDetailArchitectureAndLogin(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /specs status=%d", code)
 	}
-	if !strings.Contains(specsBody, `<details `) {
-		t.Fatalf("/specs must collapse maintainers in <details>")
+	if !strings.Contains(specsBody, `x-data="sidebarNav"`) {
+		t.Fatalf("/specs must collapse maintainers in sidebarNav accordion")
 	}
 	if strings.Contains(specsBody, `data-copy-text="`+sp.CurrentSHA256+`"`) {
 		t.Fatalf("/specs list cards must not render ShortSHA copy button")
@@ -219,7 +219,7 @@ func TestSimplifyWebUI_SpecsDetailArchitectureAndLogin(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /architecture status=%d", code)
 	}
-	for _, want := range []string{`href="/s/payments-api"`, `<details `, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
+	for _, want := range []string{`href="/s/payments-api"`, `x-data="sidebarNav"`, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
 		if !strings.Contains(archBody, want) {
 			t.Fatalf("/architecture missing %q", want)
 		}

@@ -53,6 +53,11 @@ type eventsPageView struct {
 	TasksURL       string
 	SpecsURL       string
 	SystemURL      string
+	AllCount       int
+	MailCount      int
+	TasksCount     int
+	SpecsCount     int
+	SystemCount    int
 	ClearSearchURL string
 	Items          []eventFeedItemView
 }
@@ -203,6 +208,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	}
 
 	items := make([]eventFeedItemView, 0, min(len(rawEvents), eventsPageLimit))
+	var allCount, mailCount, tasksCount, specsCount, systemCount int
 	scanned := 0
 	var lastScannedSeq int64
 	reachedLimitEarly := false
@@ -215,9 +221,6 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 			continue
 		}
 		evCat, label, dotCls, targetPath, targetLabel := classifyEventView(ev)
-		if category != "all" && evCat != category {
-			continue
-		}
 		summary := strings.TrimSpace(ev.Summary)
 		if summary == "" {
 			summary = fmt.Sprintf("Событие %s", string(ev.Kind))
@@ -233,6 +236,20 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 			if !strings.Contains(haystack, queryLower) {
 				continue
 			}
+		}
+		allCount++
+		switch evCat {
+		case "mail":
+			mailCount++
+		case "tasks":
+			tasksCount++
+		case "specs":
+			specsCount++
+		default:
+			systemCount++
+		}
+		if category != "all" && evCat != category {
+			continue
 		}
 		items = append(items, eventFeedItemView{
 			Seq:         ev.Seq,
@@ -316,6 +333,11 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 			TasksURL:       buildEventsURL("tasks", query, 0),
 			SpecsURL:       buildEventsURL("specs", query, 0),
 			SystemURL:      buildEventsURL("system", query, 0),
+			AllCount:       allCount,
+			MailCount:      mailCount,
+			TasksCount:     tasksCount,
+			SpecsCount:     specsCount,
+			SystemCount:    systemCount,
 			ClearSearchURL: buildEventsURL(category, "", 0),
 			Items:          items,
 		})

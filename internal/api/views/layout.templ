@@ -19,7 +19,7 @@ templ BaseLayout(cfg LayoutConfig) {
 		<body class="bg-bg text-text min-h-screen">
 			if cfg.Shell != nil {
 				@TopNav(cfg.ActiveNav, *cfg.Shell)
-				<main class="tg-shell min-h-screen" { mainStreamAttrs(*cfg.Shell, cfg.DisableHistory)... }>
+				<main class="tg-shell min-h-screen" hx-ext="morph" { mainStreamAttrs(*cfg.Shell, cfg.DisableHistory)... }>
 					{ children... }
 				</main>
 				@UIFooter(cfg.Assets)
@@ -52,6 +52,7 @@ templ UIFooter(assets AssetPaths) {
 		<button id="tg-sse-reload" type="button" class="px-2.5 py-1 rounded-md border border-border bg-surface text-text text-[12px] cursor-pointer">Обновить</button>
 		<button id="tg-sse-dismiss" type="button" class="px-1.5 py-0.5 rounded text-muted hover:text-text-strong cursor-pointer" aria-label="Скрыть">✕</button>
 	</div>
+	@ToastStack()
 	<script src={ assets.HTMXPath }></script>
 	if assets.IdiomorphPath != "" {
 		<script src={ assets.IdiomorphPath }></script>
@@ -68,35 +69,36 @@ templ UIFooter(assets AssetPaths) {
 
 func tocIndentClass(level int) string {
 	switch {
-	case level <= 1:
+	case level <= 2:
 		return "pl-0"
-	case level == 2:
-		return "pl-3"
 	case level == 3:
-		return "pl-6"
+		return "pl-3"
 	default:
-		return "pl-9"
+		return "pl-6"
 	}
 }
 
 templ TOCMobile(items []web.TOCHeading) {
 	if len(items) > 0 {
-		<details class="lg:hidden mb-4 rounded-lg border border-border bg-card">
-			<summary class="cursor-pointer px-3.5 py-2 text-[13px] font-semibold text-text-strong select-none">Оглавление ({ strconv.Itoa(len(items)) })</summary>
-			<ul class="list-none m-0 px-3 pb-3 pt-2 border-t border-border space-y-1 text-[12.5px]">
+		<div class="lg:hidden mb-4 rounded-lg border border-border bg-card" x-data="sidebarNav">
+			<button type="button" class="w-full cursor-pointer px-3.5 py-2 text-[13px] font-semibold text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+				<span>Оглавление ({ strconv.Itoa(len(items)) })</span>
+				<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+			</button>
+			<ul x-show="open" x-cloak class="list-none m-0 px-3 pb-3 pt-2 border-t border-border space-y-1 text-[12.5px]">
 				for _, it := range items {
 					<li class={ tocIndentClass(it.Level) }><a href={ templ.URL("#" + it.ID) } class="block py-0.5 text-muted hover:text-text-strong no-underline">{ it.Text }</a></li>
 				}
 			</ul>
-		</details>
+		</div>
 	}
 }
 
 templ TOCDesktop(items []web.TOCHeading) {
 	if len(items) > 0 {
-		<nav class="hidden lg:block rounded-lg border border-border bg-card p-3.5" aria-label="Оглавление">
-			<h2 class="text-[11.5px] font-semibold uppercase tracking-wider text-muted mb-2.5">Оглавление</h2>
-			<ul class="list-none m-0 p-0 space-y-1 text-[12.5px]">
+		<nav class="hidden lg:block rounded-xl border border-border bg-card p-4" aria-label="Оглавление">
+			<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted pb-2.5 mb-2.5 border-b border-border">Оглавление</h2>
+			<ul class="list-none m-0 p-0 space-y-1 text-[12.5px] max-h-[42vh] overflow-y-auto pr-1">
 				for _, it := range items {
 					<li class={ tocIndentClass(it.Level) }><a href={ templ.URL("#" + it.ID) } class="block py-0.5 text-muted hover:text-text-strong no-underline truncate">{ it.Text }</a></li>
 				}

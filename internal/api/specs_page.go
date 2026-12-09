@@ -119,14 +119,12 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		activeMatByID[am.ID] = am
 	}
 	items := make([]specOverviewItemView, 0, len(specs))
+	var allCount, approvedCount, draftCount, supersededCount int
 	capRowMap := make(map[string]maintainerRowView, len(specs)+len(maintRows))
 	maps.Copy(capRowMap, maintByCap)
 	for _, s := range specs {
 		if _, ok := capRowMap[s.Slug]; !ok {
 			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}
-		}
-		if !matchesSpecStatusFilter(s.Status, statusFilter) {
-			continue
 		}
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
@@ -157,6 +155,18 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			approvedBy = s.ApprovedBy
 		}
 		if !matchesLiteralQuery(needle, s.Slug, title, excerpt, bodyText, approvedBy, s.ApprovedBy) {
+			continue
+		}
+		allCount++
+		switch s.Status {
+		case contracts.SpecApproved:
+			approvedCount++
+		case contracts.SpecDraft:
+			draftCount++
+		case contracts.SpecSuperseded:
+			supersededCount++
+		}
+		if !matchesSpecStatusFilter(s.Status, statusFilter) {
 			continue
 		}
 		maint := maintByCap[s.Slug]
@@ -223,6 +233,10 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ApprovedURL:      buildSpecsURL("approved", query),
 			DraftURL:         buildSpecsURL("draft", query),
 			SupersededURL:    buildSpecsURL("superseded", query),
+			AllCount:         allCount,
+			ApprovedCount:    approvedCount,
+			DraftCount:       draftCount,
+			SupersededCount:  supersededCount,
 			ClearSearchURL:   clearSearchURL,
 			EmptyTitle:       emptyTitle,
 			EmptyBody:        emptyBody,

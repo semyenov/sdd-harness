@@ -44,6 +44,10 @@ type TasksPageData struct {
 	ActiveURL        string
 	InReviewURL      string
 	DoneURL          string
+	AllCount         int
+	ActiveCount      int
+	InReviewCount    int
+	DoneCount        int
 	ClearSearchURL   string
 	EmptyTitle       string
 	EmptyBody        string
@@ -100,10 +104,10 @@ func taskAgentBadgeText(item TaskOverviewItem) string {
 
 templ TasksTabs(data TasksPageData) {
 	<nav id="tasks-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр по статусу задач" hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">
-		<a class={ taskTabClass(data.Status == "all") } href={ templ.URL(data.AllURL) }>Все</a>
-		<a class={ taskTabClass(data.Status == "active") } href={ templ.URL(data.ActiveURL) }>В работе</a>
-		<a class={ taskTabClass(data.Status == "in_review") } href={ templ.URL(data.InReviewURL) }>На ревью</a>
-		<a class={ taskTabClass(data.Status == "done") } href={ templ.URL(data.DoneURL) }>Завершенные</a>
+		<a class={ taskTabClass(data.Status == "all") } href={ templ.URL(data.AllURL) }>Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
+		<a class={ taskTabClass(data.Status == "active") } href={ templ.URL(data.ActiveURL) }>В работе <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.ActiveCount) }</span></a>
+		<a class={ taskTabClass(data.Status == "in_review") } href={ templ.URL(data.InReviewURL) }>На ревью <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.InReviewCount) }</span></a>
+		<a class={ taskTabClass(data.Status == "done") } href={ templ.URL(data.DoneURL) }>Завершенные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.DoneCount) }</span></a>
 	</nav>
 }
 
@@ -133,7 +137,7 @@ templ TasksListSection(data TasksPageData) {
 							<div class="flex flex-wrap items-center gap-2 min-w-0">
 								<span class={ taskStatusDotClass(item) } title={ item.Status } aria-hidden="true"></span>
 								if item.TicketKey != "" {
-									<button type="button" class="tg-copyable" data-copy-text={ item.TicketKey } title="Скопировать ключ задачи">{ item.TicketKey }</button>
+									<button type="button" class="tg-copyable" data-copy-text={ item.TicketKey } data-tooltip="Скопировать ключ задачи">{ item.TicketKey }</button>
 								}
 								if item.LatestVersion != "" {
 									<code class="text-[11.5px]">{ item.LatestVersion }</code>
@@ -151,9 +155,9 @@ templ TasksListSection(data TasksPageData) {
 							</div>
 						</div>
 						<div class="px-4 py-3 flex flex-col gap-1.5">
-							<a class="text-[14.5px] font-semibold text-text-strong hover:text-accent no-underline" href={ templ.URL(item.ThreadPath) }>{ item.Title }</a>
+							<a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(item.ThreadPath) }>{ item.Title }</a>
 							if item.Description != "" {
-								<p class="text-[13px] text-muted m-0">{ item.Description }</p>
+								<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Description }</p>
 							}
 							if item.ActiveAgentActivity != "" {
 								<div><code class="text-[11.5px]">{ item.ActiveAgentActivity }</code></div>
@@ -164,14 +168,14 @@ templ TasksListSection(data TasksPageData) {
 								if item.CreatedByName != "" {
 									<span>Автор: <strong class="font-medium text-text">{ item.CreatedByName }</strong></span>
 								} else if item.CreatedBy != "" {
-									<span>Автор: <button type="button" class="tg-copyable" data-copy-text={ item.CreatedBy } title="Скопировать ID">{ item.CreatedBy }</button></span>
+									<span>Автор: <button type="button" class="tg-copyable" data-copy-text={ item.CreatedBy } data-tooltip="Скопировать ID">{ item.CreatedBy }</button></span>
 								}
 								if item.AssigneeName != "" {
 									<span aria-hidden="true">·</span>
 									<span>Исполнитель: <strong class="font-medium text-text">{ item.AssigneeName }</strong></span>
 								} else if item.AssigneeActorID != "" {
 									<span aria-hidden="true">·</span>
-									<span>Исполнитель: <button type="button" class="tg-copyable" data-copy-text={ item.AssigneeActorID } title="Скопировать ID">{ item.AssigneeActorID }</button></span>
+									<span>Исполнитель: <button type="button" class="tg-copyable" data-copy-text={ item.AssigneeActorID } data-tooltip="Скопировать ID">{ item.AssigneeActorID }</button></span>
 								}
 								<span aria-hidden="true">·</span>
 								<span>{ "Страниц: " + strconv.Itoa(item.TotalPageCount) }</span>
@@ -182,7 +186,7 @@ templ TasksListSection(data TasksPageData) {
 								<a class="text-[12px] text-muted hover:text-text-strong no-underline whitespace-nowrap" href={ templ.URL(item.ArchivePath) }>Лента</a>
 								<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium no-underline transition-colors" href={ templ.URL(item.ThreadPath) }>Тред</a>
 								if item.ReviewPath != "" {
-									<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-white text-[12px] font-medium border border-transparent no-underline transition-colors" href={ templ.URL(item.ReviewPath) }>Согласование @templ.Raw("&rarr;")</a>
+									<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline transition-colors" href={ templ.URL(item.ReviewPath) }><span>Согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
 								}
 							</div>
 						</div>

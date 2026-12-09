@@ -9,7 +9,7 @@
 </head>
 <body>
   {{topNavShell "tasks" .Shell}}
-  <main class="tg-shell" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
       <div class="min-w-0">
         <header class="sr-only">
@@ -23,39 +23,52 @@
           </div>
         </header>
 
-        <div id="task-status-header" class="space-y-3 mb-5">
-          {{if .PipelineSteps}}
-          <ol class="flex flex-wrap items-center gap-1.5 list-none m-0 p-0" aria-label="Этапы жизненного цикла задачи">
-            {{range .PipelineSteps}}
-            <li class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium border {{if eq .State "done"}}bg-ok-bg text-ok-text border-ok-border{{else if eq .State "current"}}bg-accent-soft text-accent border-accent-border{{else if eq .State "blocked"}}bg-warn-bg text-warn-text border-warn-border{{else}}bg-surface text-muted border-border{{end}}"{{if .IsCurrent}} aria-current="step"{{end}}>
-              <span class="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true"></span>
-              <span>{{.Label}}</span>
-            </li>
-            {{end}}
-          </ol>
-          {{end}}
-          {{if .NextAction}}
-          <div id="task-next-action" class="rounded-lg border px-4 py-3 text-[13.5px] leading-relaxed {{if eq .NextAction.Tone "ok"}}border-ok-border bg-ok-bg text-ok-text{{else if eq .NextAction.Tone "warn"}}border-warn-border bg-warn-bg text-warn-text{{else if eq .NextAction.Tone "error"}}border-danger-border bg-danger-bg text-danger{{else}}border-border bg-surface text-text-strong{{end}}" data-next-action-kind="{{.NextAction.Kind}}">
-            <span>Что дальше:</span>
-            <a href="{{.NextAction.Href}}" class="underline font-semibold text-inherit"><strong>{{.NextAction.Label}}</strong></a>
+        <div id="task-live-region" data-task-id="{{.TaskID}}" data-view="{{.View}}">
+          <div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+            <nav id="task-view-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр ленты задачи" hx-boost="true" hx-target="#task-live-region" hx-select="#task-live-region" hx-swap="outerHTML" hx-push-url="true">
+              <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewAllURL}}"{{if eq .View "all"}} aria-current="page"{{end}}>Все</a>
+              <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "docs"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewDocsURL}}"{{if eq .View "docs"}} aria-current="page"{{end}}>Документы и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{{.DocsCount}}</span></a>
+              <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "messages"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewMessagesURL}}"{{if eq .View "messages"}} aria-current="page"{{end}}>Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{{.MessagesCount}}</span></a>
+            </nav>
           </div>
-          {{end}}
-        </div>
 
-        {{tocMobile .TOC}}
+          <div id="task-status-header" class="{{if not .NextAction}}sr-only{{else}}mb-4{{end}}">
+            {{if .PipelineSteps}}
+            <ol class="sr-only" aria-label="Этапы жизненного цикла задачи">
+              {{range .PipelineSteps}}
+              <li{{if .IsCurrent}} aria-current="step"{{end}}>{{.Label}}</li>
+              {{end}}
+            </ol>
+            {{end}}
+            {{if .NextAction}}
+            <div id="task-next-action" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-2.5 text-[13px] {{if eq .NextAction.Tone "warn"}}border-warn-border{{else if eq .NextAction.Tone "error"}}border-danger-border{{else if eq .NextAction.Tone "ok"}}border-ok-border{{else}}border-border{{end}}" data-next-action-kind="{{.NextAction.Kind}}">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0 {{if eq .NextAction.Tone "ok"}}bg-ok-dot{{else if eq .NextAction.Tone "warn"}}bg-warn-dot{{else if eq .NextAction.Tone "error"}}bg-danger{{else}}bg-accent{{end}}" aria-hidden="true"></span>
+                <span class="text-muted">Что дальше:</span>
+                <strong class="font-semibold text-text-strong truncate">{{.NextAction.Label}}</strong>
+              </div>
+              <a href="{{.NextAction.Href}}" class="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-semibold no-underline shrink-0 transition-colors">Открыть &rarr;</a>
+            </div>
+            {{end}}
+          </div>
 
-        <section class="mb-5">
-          {{if .TaskDescriptionHTML}}
-          <div class="tg-body mb-0">{{.TaskDescriptionHTML}}</div>
-          {{else}}
-          <div class="text-[13.5px] text-muted">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
-          {{end}}
-        </section>
+          {{tocMobile .TOC}}
+
+          <section class="mb-5">
+            {{if .TaskDescriptionHTML}}
+            <div class="tg-body mb-0">{{.TaskDescriptionHTML}}</div>
+            {{else}}
+            <div class="text-[13.5px] text-muted">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
+            {{end}}
+          </section>
 
         {{if .TaskContextItems}}
-        <details class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mb-4">
-          <summary class="cursor-pointer text-[13px] font-medium text-text-strong select-none">Связанный контекст ({{len .TaskContextItems}})</summary>
-          <ul class="list-none m-0 mt-2.5 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+        <div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mb-4">
+          <button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+            <span>Связанный контекст ({{len .TaskContextItems}})</span>
+            <svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <ul x-show="open" x-cloak class="list-none m-0 mt-2.5 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
             {{range .TaskContextItems}}
             <li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
               <div class="min-w-0 space-y-0.5">
@@ -63,19 +76,12 @@
                 {{if .AbstractL0}}<div class="text-[12.5px] text-muted">{{.AbstractL0}}</div>{{end}}
                 {{if .VikingURI}}<div class="truncate"><code>{{.VikingURI}}</code></div>{{end}}
               </div>
-              <div class="shrink-0">{{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.ShortSHA}}" title="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>{{end}}</div>
+              <div class="shrink-0">{{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.ShortSHA}}" data-tooltip="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>{{end}}</div>
             </li>
             {{end}}
           </ul>
-        </details>
+        </div>
         {{end}}
-
-        <div id="task-live-region" data-task-id="{{.TaskID}}" data-view="{{.View}}">
-          <nav id="task-view-tabs" class="inline-flex flex-wrap items-center gap-1 mb-4" aria-label="Фильтр ленты задачи" hx-boost="true" hx-target="#task-live-region" hx-select="#task-live-region" hx-swap="outerHTML" hx-push-url="true">
-            <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "all"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewAllURL}}"{{if eq .View "all"}} aria-current="page"{{end}}>Все</a>
-            <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "docs"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewDocsURL}}"{{if eq .View "docs"}} aria-current="page"{{end}}>Документы и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{{.DocsCount}}</span></a>
-            <a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors {{if eq .View "messages"}}font-semibold bg-card border border-border text-text-strong{{else}}font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border{{end}}" href="{{.ViewMessagesURL}}"{{if eq .View "messages"}} aria-current="page"{{end}}>Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{{.MessagesCount}}</span></a>
-          </nav>
 
         {{if ne .View "messages"}}
         {{if .ReviewPath}}
@@ -83,8 +89,8 @@
         {{end}}
 
         {{if .Handoffs}}
-        <section class="mt-6" id="task-handoffs">
-          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Передачи задачи</h2>
+        <section class="mb-6" id="task-handoffs">
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Передачи задачи</h2>
           <div class="space-y-3">
             {{range .Handoffs}}
             <article id="handoff-{{.ID}}" class="rounded-xl border border-border bg-card px-4 py-3.5 space-y-2.5">
@@ -95,7 +101,7 @@
                   {{if .FromBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.FromBadge}}</span>{{end}}
                   <span>&rarr; <strong class="text-text-strong">{{.ToName}}</strong></span>
                   {{if .Capability}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-accent-soft text-accent border-accent-border">{{.Capability}}</span>{{end}}
-                  {{if .WorktreeKey}}<button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" title="Нажмите, чтобы скопировать worktree">{{.WorktreeKey}}</button>{{end}}
+                  {{if .WorktreeKey}}<button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" data-tooltip="Скопировать">{{.WorktreeKey}}</button>{{end}}
                   {{if .TransferLease}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">перенос аренды</span>{{end}}
                 </div>
                 <span class="text-[12px] text-muted whitespace-nowrap">{{.CreatedAt}}</span>
@@ -115,13 +121,13 @@
                 {{if .CanAccept}}
                 <form method="POST" action="/handoffs/{{.ID}}/accept" class="inline m-0">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white cursor-pointer transition-colors" type="submit">Принять передачу</button>
+                  <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text cursor-pointer transition-colors" type="submit">Принять передачу</button>
                 </form>
                 {{end}}
                 {{if .CanComplete}}
                 <form method="POST" action="/handoffs/{{.ID}}/complete" class="inline m-0">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white cursor-pointer transition-colors" type="submit">Завершить</button>
+                  <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text cursor-pointer transition-colors" type="submit">Завершить</button>
                 </form>
                 {{end}}
                 {{if .CanDecline}}
@@ -139,8 +145,8 @@
         {{end}}
 
         {{if .TaskPages}}
-        <section class="mt-6" id="task-docs">
-          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Документы, чекпоинты и отчеты</h2>
+        <section class="mb-6" id="task-docs">
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Документы, чекпоинты и отчеты</h2>
           <div class="space-y-3">
             {{range .TaskPages}}
             <article class="rounded-xl border {{if and (not .IsAnswered) (not .IsClosed)}}border-warn-border bg-warn-bg/15{{else}}border-border bg-card{{end}} px-4 py-3.5 flex flex-col gap-2.5">
@@ -163,13 +169,17 @@
                 <div class="text-[15px] font-semibold leading-snug"><a href="{{.Path}}" class="text-text-strong hover:text-accent no-underline">{{.Title}}</a></div>
                 {{if .Subtitle}}<div class="text-[13px] text-muted">{{.Subtitle}}</div>{{end}}
 
-                <details class="group/doc mt-1"{{if .OpenByDefault}} open{{end}}>
-                  <summary class="cursor-pointer text-[12.5px] font-medium text-muted hover:text-text-strong select-none list-none [&::-webkit-details-marker]:hidden"><span class="group-open/doc:hidden">&#9656; Показать содержание документа</span><span class="hidden group-open/doc:inline">&#9662; Свернуть содержание документа</span></summary>
-                  <div class="tg-body mt-2 mb-0">{{.BodyHTML}}</div>
-                </details>
+                <div x-data="sidebarNav" class="mt-1">
+                  <button type="button" class="inline-flex items-center gap-1.5 cursor-pointer text-[12.5px] font-medium text-muted hover:text-text-strong select-none" x-on:click="toggle" :aria-expanded="open">
+                    <svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+                    <span x-show="closed">Показать содержание документа</span>
+                    <span x-show="open" x-cloak>Свернуть содержание документа</span>
+                  </button>
+                  <div x-show="open" x-cloak class="tg-body mt-2 mb-0">{{.BodyHTML}}</div>
+                </div>
 
                 {{if .IsAnswered}}
-                <div class="rounded-md border border-ok-border bg-ok-bg px-3 py-2 text-[12.5px] text-ok-text space-y-1">
+                <div class="text-[12.5px] text-muted space-y-1">
                   <div><strong class="font-semibold">{{.ResponseSummary}}</strong>{{if .ResponseTime}} <span class="opacity-75">· {{.ResponseTime}}</span>{{end}}</div>
                   {{if .ResponseComment}}<div>{{.ResponseComment}}</div>{{end}}
                   {{if .ResponseAnnotations}}
@@ -211,8 +221,8 @@
 
         {{if eq .View "docs"}}
           {{if .DecisionNotes}}
-          <section class="mt-6" id="task-decisions">
-            <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Зафиксированные решения</h2>
+          <section class="mb-6" id="task-decisions">
+            <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Зафиксированные решения</h2>
             <div class="space-y-3">
             {{range .DecisionNotes}}
             <article id="decision-{{.ID}}" class="rounded-xl border border-border bg-card overflow-hidden">
@@ -242,8 +252,8 @@
         {{end}}
 
         {{if ne .View "docs"}}
-        <section class="mt-6" id="task-messages">
-          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Переписка по задаче</h2>
+        <section class="mb-6" id="task-messages">
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Переписка по задаче</h2>
           {{if not .Messages}}
           <div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
           {{else}}
@@ -308,11 +318,11 @@
 
         {{if .CanReply}}
         <section class="mt-6" id="reply-box">
-          <h2 class="text-[15px] font-semibold text-text-strong tracking-tight mt-0 mb-3">Написать в тред задачи</h2>
+          <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Написать в тред задачи</h2>
           {{if .ErrorMessage}}
           <div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">{{.ErrorMessage}}</div>
           {{end}}
-          <form class="rounded-xl border border-border bg-card overflow-hidden shadow-[0_1px_2px_rgba(28,25,23,0.04)]" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
+          <form class="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
             <div id="reply-parent-banner" class="flex items-center justify-between gap-2 px-4 py-2 border-b border-border bg-accent-soft/50 text-[12.5px] text-text tg-is-hidden">
@@ -322,20 +332,34 @@
             <div class="p-3.5">
               <textarea id="reply-body" class="w-full bg-transparent border-0 outline-none resize-y text-[14px] text-text-strong placeholder:text-muted leading-relaxed" name="body_markdown" rows="4" required placeholder="Напишите сообщение, вопрос или поручение (Markdown, Ctrl+Enter для отправки)..."></textarea>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-surface/50 border-t border-border">
+            <div class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-surface/50 border-t border-border rounded-b-xl">
               <div class="flex flex-wrap items-center gap-2">
-                <select id="reply-recipient" class="px-2.5 py-1 rounded-md border border-border bg-card text-[12.5px] text-text-strong focus:outline-none focus:border-accent" name="recipient_actor_id" aria-label="Кому">
-                  <option value="">Всей команде</option>
-                  {{range .RecipientOptions}}
-                  <option value="{{.ID}}">{{.Label}}</option>
-                  {{end}}
-                </select>
-                <select id="reply-kind" class="px-2.5 py-1 rounded-md border border-border bg-card text-[12.5px] text-text-strong focus:outline-none focus:border-accent" name="kind" aria-label="Режим отправки">
-                  <option value="question">Вопрос / поручение (уведомить)</option>
-                  <option value="reply">Заметка в тред (без уведомления)</option>
-                </select>
+                <div class="relative inline-block" x-data="shadcnSelect" data-initial-value="" data-initial-label="Всей команде" x-on:click.outside="close" x-on:keydown.escape.window="close">
+                  <input id="reply-recipient" type="hidden" name="recipient_actor_id" value="" x-bind:value="selected" data-shadcn-select-input="true">
+                  <button type="button" class="h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Кому" x-bind:aria-expanded="open">
+                    <span class="truncate" x-text="selectedLabel">Всей команде</span>
+                    <svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+                  </button>
+                  <div x-show="open" x-cloak class="absolute left-0 bottom-full mb-1 min-w-[180px] rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Кому">
+                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="" data-option-label="Всей команде" x-on:click="choose"><span>Всей команде</span></button>
+                    {{range .RecipientOptions}}
+                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="{{.ID}}" data-option-label="{{.Label}}" x-on:click="choose"><span>{{.Label}}</span></button>
+                    {{end}}
+                  </div>
+                </div>
+                <div class="relative inline-block" x-data="shadcnSelect" data-initial-value="question" data-initial-label="Вопрос / поручение (уведомить)" x-on:click.outside="close" x-on:keydown.escape.window="close">
+                  <input id="reply-kind" type="hidden" name="kind" value="question" x-bind:value="selected" data-shadcn-select-input="true">
+                  <button type="button" class="h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Режим отправки" x-bind:aria-expanded="open">
+                    <span class="truncate" x-text="selectedLabel">Вопрос / поручение (уведомить)</span>
+                    <svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+                  </button>
+                  <div x-show="open" x-cloak class="absolute left-0 bottom-full mb-1 min-w-[240px] rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Режим отправки">
+                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="question" data-option-label="Вопрос / поручение (уведомить)" x-on:click="choose"><span>Вопрос / поручение (уведомить)</span></button>
+                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="reply" data-option-label="Заметка в тред (без уведомления)" x-on:click="choose"><span>Заметка в тред (без уведомления)</span></button>
+                  </div>
+                </div>
               </div>
-              <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-white cursor-pointer transition-colors" type="submit">Отправить</button>
+              <button class="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-[12.5px] font-semibold bg-accent hover:bg-accent-hover text-accent-text cursor-pointer transition-colors" type="submit">Отправить</button>
             </div>
             <span id="reply-delivery-hint" class="sr-only">Сообщение сохранится в треде задачи и отправит уведомление адресату.</span>
           </form>
@@ -343,16 +367,16 @@
         {{end}}
       </div>
 
-      <aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto" aria-label="Сведения о задаче">
+      <aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения о задаче">
         <section class="rounded-xl border border-border bg-card p-4">
           <div class="pb-2.5 mb-3 border-b border-border">
-            <h2 class="text-[13px] font-semibold text-text-strong tracking-tight m-0">Сводка задачи</h2>
+            <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Сводка задачи</h2>
           </div>
           <div>
             <dl class="m-0 space-y-2 text-[12.5px]">
-              {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ключ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" title="Нажмите, чтобы скопировать ключ задачи">{{.TaskLabel}}</button></dd></div>{{end}}
+              {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ключ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать">{{.TaskLabel}}</button></dd></div>{{end}}
               {{if .TaskStatusLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskStatusLabel}}</dd></div>{{end}}
-              {{if .LatestVersion}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Версия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.LatestVersion}}" title="Нажмите, чтобы скопировать версию">{{.LatestVersion}}</button></dd></div>{{end}}
+              {{if .LatestVersion}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Версия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.LatestVersion}}" data-tooltip="Скопировать">{{.LatestVersion}}</button></dd></div>{{end}}
               {{if .AudienceLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Доступ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.AudienceLabel}}</dd></div>{{end}}
               {{if .TaskCreatedByName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskCreatedByName}}</dd></div>{{end}}
               {{if .TaskAssigneeName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Исполнитель</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskAssigneeName}}</dd></div>{{end}}
@@ -360,7 +384,7 @@
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Сообщений</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{len .Messages}}</dd></div>
             </dl>
             <div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
-              {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-medium text-white no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
+              {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
               <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
             </div>
           </div>
@@ -369,7 +393,7 @@
         {{if .ActiveAgents}}
         <section id="task-active-agent" class="rounded-xl border border-border bg-card p-4 space-y-3" aria-label="Активный агент">
           <div class="pb-2.5 border-b border-border flex items-center justify-between gap-2">
-            <h2 class="text-[13px] font-semibold text-text-strong tracking-tight m-0">Активные агенты</h2>
+            <h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Активные агенты</h2>
             <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-ok-bg text-ok-text border border-ok-border">{{len .ActiveAgents}}</span>
           </div>
           {{range .ActiveAgents}}
@@ -387,15 +411,15 @@
               <span class="text-[11px] text-muted ml-auto" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" title="Скопировать worktree">{{.WorktreeKey}}</button>
-              {{if and .Branch (ne .Branch .WorktreeKey)}}<button type="button" class="tg-copyable" data-copy-text="{{.Branch}}" title="Скопировать ветку">{{.Branch}}</button>{{end}}
+              <button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" data-tooltip="Скопировать">{{.WorktreeKey}}</button>
+              {{if and .Branch (ne .Branch .WorktreeKey)}}<button type="button" class="tg-copyable" data-copy-text="{{.Branch}}" data-tooltip="Скопировать">{{.Branch}}</button>{{end}}
             </div>
             {{if .ActivitySummary}}
             <div class="px-2 py-1 rounded bg-surface border border-border text-[11.5px] font-mono text-text-strong truncate" title="{{.ActivitySummary}}">$ {{.ActivitySummary}}</div>
             {{end}}
             {{if .ConflictSummary}}<div class="text-[11.5px] text-warn-text">Конфликт: {{.ConflictSummary}}</div>{{end}}
             {{if .WaitingPagePath}}
-            <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12px] font-medium text-white no-underline transition-colors" href="{{.WaitingPagePath}}"><span>Ответить</span><span>&rarr;</span></a>
+            <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12px] font-medium text-accent-text no-underline transition-colors" href="{{.WaitingPagePath}}"><span>Ответить</span><span>&rarr;</span></a>
             {{end}}
           </div>
           {{end}}

@@ -119,14 +119,35 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	query := strings.TrimSpace(req.URL.Query().Get("q"))
 	isAdmin := res.Actor.Role == contracts.RoleAdmin
 
-	tasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{
-		Statuses: taskFilterStatuses(statusFilter),
-		Query:    query,
-		Limit:    200,
+	allTasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{
+		Query: query,
+		Limit: 200,
 	})
 	if err != nil {
 		http.Error(w, "failed to list tasks", http.StatusInternalServerError)
 		return
+	}
+
+	var allCount, activeCount, inReviewCount, doneCount int
+	allowedStatuses := make(map[contracts.TaskStatus]bool)
+	for _, st := range taskFilterStatuses(statusFilter) {
+		allowedStatuses[st] = true
+	}
+	tasks := allTasks[:0:0]
+	for _, t := range allTasks {
+		allCount++
+		switch t.Status {
+		case contracts.TaskStatusTodo, contracts.TaskStatusInProgress:
+			activeCount++
+		case contracts.TaskStatusInReview:
+			activeCount++
+			inReviewCount++
+		case contracts.TaskStatusDone, contracts.TaskStatusArchived:
+			doneCount++
+		}
+		if len(allowedStatuses) == 0 || allowedStatuses[t.Status] {
+			tasks = append(tasks, t)
+		}
 	}
 
 	sort.Slice(tasks, func(i, j int) bool {
@@ -271,6 +292,10 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		ActiveURL:        buildTasksURL("active", query),
 		InReviewURL:      buildTasksURL("in_review", query),
 		DoneURL:          buildTasksURL("done", query),
+		AllCount:         allCount,
+		ActiveCount:      activeCount,
+		InReviewCount:    inReviewCount,
+		DoneCount:        doneCount,
 		ClearSearchURL:   clearSearchURL,
 		EmptyTitle:       emptyTitle,
 		EmptyBody:        emptyBody,

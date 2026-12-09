@@ -125,8 +125,8 @@ func TestInboxTriageOOBFilterSyncAndNoJSForm(t *testing.T) {
 	for _, want := range []string{
 		`Вся почта / L2 / поиск &#34;spec&#34;`,
 		`href="/inbox?gate=L2&amp;q=spec&amp;scope=mine"`,
-		`<option value="L2" selected>L2 · Чекпоинт</option>`,
-		`<option value="L3" >L3 · Эскалация</option>`,
+		`data-option-value="L2"`,
+		`data-option-value="L3"`,
 		`<span id="inbox-clear-search"><a `,
 		`href="/inbox?gate=L2&amp;scope=all"`,
 		`Сбросить</a></span>`,
@@ -308,7 +308,7 @@ func TestInboxTriageActionPageDraftPreservationFailClosedAndStaleSHA(t *testing.
 		`value="10-20"`,
 		`value="R1"`,
 		`value="Заметка по строкам"`,
-		`open>`,
+		`name="annotation_file_path"`,
 		`id="err-options"`,
 		`aria-invalid="true" aria-describedby="err-options" autofocus`,
 		`name="inbox_return_to" value="/inbox?scope=all"`,
@@ -1011,7 +1011,7 @@ func TestInboxTwoZoneTriageAndEmptyZones(t *testing.T) {
 		"Требуют действия сейчас",
 		openL2.Title,
 		`title="`,
-		"Ответить &rarr;",
+		`<span>Ответить</span>`,
 	} {
 		if !strings.Contains(actionChunk, want) {
 			t.Fatalf("#inbox-action-zone missing %q", want)

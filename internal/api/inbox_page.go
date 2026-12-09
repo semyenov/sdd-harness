@@ -344,6 +344,33 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if nonL0Gate == store.GateLevelL0 {
 		nonL0Gate = ""
 	}
+	var mineCount, waitingCount, allCount int
+	switch scope {
+	case "mine":
+		mineCount = len(items)
+		if wItems, wErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "waiting", nonL0Gate, rawFilterTaskID, query, 100); wErr == nil {
+			waitingCount = len(wItems)
+		}
+		if aItems, aErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "all", gate, rawFilterTaskID, query, 100); aErr == nil {
+			allCount = len(aItems)
+		}
+	case "waiting":
+		waitingCount = len(items)
+		if mItems, mErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "mine", nonL0Gate, rawFilterTaskID, query, 100); mErr == nil {
+			mineCount = len(mItems)
+		}
+		if aItems, aErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "all", gate, rawFilterTaskID, query, 100); aErr == nil {
+			allCount = len(aItems)
+		}
+	default:
+		allCount = len(items)
+		if mItems, mErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "mine", nonL0Gate, rawFilterTaskID, query, 100); mErr == nil {
+			mineCount = len(mItems)
+		}
+		if wItems, wErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "waiting", nonL0Gate, rawFilterTaskID, query, 100); wErr == nil {
+			waitingCount = len(wItems)
+		}
+	}
 	view := inboxPageRenderView{
 		inboxPageView: inboxPageView{
 			Shell:                buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
@@ -361,6 +388,9 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			MineURL:              buildInboxURL("mine", nonL0Gate, filterTaskID, query),
 			WaitingURL:           buildInboxURL("waiting", nonL0Gate, filterTaskID, query),
 			AllURL:               buildInboxURL("all", gate, filterTaskID, query),
+			MineCount:            mineCount,
+			WaitingCount:         waitingCount,
+			AllCount:             allCount,
 			GateAllURL:           buildInboxURL(scope, "", filterTaskID, query),
 			GateL3URL:            buildInboxURL(scope, store.GateLevelL3, filterTaskID, query),
 			GateL2URL:            buildInboxURL(scope, store.GateLevelL2, filterTaskID, query),

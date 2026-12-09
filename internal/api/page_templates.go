@@ -450,6 +450,9 @@ type inboxPageView struct {
 	MineURL              string
 	WaitingURL           string
 	AllURL               string
+	MineCount            int
+	WaitingCount         int
+	AllCount             int
 	GateAllURL           string
 	GateL3URL            string
 	GateL2URL            string
@@ -649,6 +652,10 @@ type specsOverviewPageView struct {
 	ApprovedURL      string
 	DraftURL         string
 	SupersededURL    string
+	AllCount         int
+	ApprovedCount    int
+	DraftCount       int
+	SupersededCount  int
 	ClearSearchURL   string
 	EmptyTitle       string
 	EmptyBody        string
@@ -719,6 +726,10 @@ type proposalsOverviewPageView struct {
 	PendingURL       string
 	ApprovedURL      string
 	RejectedURL      string
+	AllCount         int
+	PendingCount     int
+	ApprovedCount    int
+	RejectedCount    int
 	ClearSearchURL   string
 	EmptyTitle       string
 	EmptyBody        string

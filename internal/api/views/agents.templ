@@ -56,10 +56,34 @@ func agentRowClass(c AgentCard) string {
 }
 
 func agentProgressBarClass(c AgentCard) string {
+	widthClass := agentProgressWidthClass(c)
 	if c.TaskProgressTotal > 0 && c.TaskProgressDone >= c.TaskProgressTotal {
-		return "w-16 h-1.5 accent-ok-dot"
+		return "h-full rounded-full bg-ok-dot transition-all " + widthClass
 	}
-	return "w-16 h-1.5 accent-accent"
+	return "h-full rounded-full bg-accent transition-all " + widthClass
+}
+
+func agentProgressWidthClass(c AgentCard) string {
+	if c.TaskProgressTotal <= 0 {
+		return "w-0"
+	}
+	pct := (c.TaskProgressDone * 100) / c.TaskProgressTotal
+	switch {
+	case pct <= 0:
+		return "w-0"
+	case pct < 30:
+		return "w-1/4"
+	case pct < 42:
+		return "w-1/3"
+	case pct < 60:
+		return "w-1/2"
+	case pct < 72:
+		return "w-2/3"
+	case pct < 100:
+		return "w-3/4"
+	default:
+		return "w-full"
+	}
 }
 
 func agentNextAction(extra AgentsPageExtra, worktreeKey string) (AgentNextAction, bool) {
@@ -129,7 +153,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 									<div class="flex flex-wrap items-center gap-2 min-w-0">
 										<span class={ agentCardDotClass(ag) } title={ ag.StateLabel } aria-hidden="true"></span>
 										if ag.TicketKey != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.TicketKey } title="Скопировать ключ задачи">{ ag.TicketKey }</button>
+											<button type="button" class="tg-copyable" data-copy-text={ ag.TicketKey } data-tooltip="Скопировать ключ задачи">{ ag.TicketKey }</button>
 										}
 										if ag.PhaseLabel != "" {
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ ag.PhaseLabel }</span>
@@ -163,7 +187,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										<div><code class="text-[11.5px]">{ "$ " + ag.ActivitySummary }</code></div>
 									}
 									if ag.StatusNote != "" {
-										<div class="text-[12.5px] text-muted">{ ag.StatusNote }</div>
+										<div class="text-[12.5px] text-muted leading-relaxed line-clamp-2 max-w-3xl">{ ag.StatusNote }</div>
 									}
 									if ag.HasConflict {
 										<div class="px-2.5 py-1 rounded-md bg-danger-bg text-danger text-[12px]">
@@ -185,7 +209,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										<span>{ ag.AgentBadge }</span>
 										<span aria-hidden="true">·</span>
 										if ag.CopyWorktreeText != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.CopyWorktreeText } title="Нажмите, чтобы скопировать worktree_key">
+											<button type="button" class="tg-copyable" data-copy-text={ ag.CopyWorktreeText } data-tooltip="Скопировать worktree_key">
 												if ag.WorktreeKey != "" {
 													{ ag.WorktreeKey }
 												} else {
@@ -193,16 +217,18 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 												}
 											</button>
 										} else if ag.WorktreeKey != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.WorktreeKey } title="Нажмите, чтобы скопировать worktree_key">{ ag.WorktreeKey }</button>
+											<button type="button" class="tg-copyable" data-copy-text={ ag.WorktreeKey } data-tooltip="Скопировать worktree_key">{ ag.WorktreeKey }</button>
 										} else if ag.Branch != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.Branch } title="Нажмите, чтобы скопировать ветку">{ ag.Branch }</button>
+											<button type="button" class="tg-copyable" data-copy-text={ ag.Branch } data-tooltip="Скопировать ветку">{ ag.Branch }</button>
 										}
 										if ag.TaskProgress != "" {
 											<span aria-hidden="true">·</span>
 											<span class="inline-flex items-center gap-1.5">
 												<span class="font-mono">{ ag.TaskProgress }</span>
 												if ag.HasTaskProgressBar {
-													<progress class={ agentProgressBarClass(ag) } value={ strconv.Itoa(ag.TaskProgressDone) } max={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }></progress>
+													<div class="w-16 h-1.5 rounded-full bg-surface overflow-hidden border border-border/50" role="progressbar" aria-valuenow={ strconv.Itoa(ag.TaskProgressDone) } aria-valuemin="0" aria-valuemax={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress }>
+														<div class={ agentProgressBarClass(ag) }></div>
+													</div>
 												}
 											</span>
 										}
@@ -220,9 +246,9 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium no-underline transition-colors" href={ templ.URL(ag.TaskPath) }>Тред</a>
 										}
 										if ag.WaitingPagePath != "" {
-											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-white text-[12px] font-medium border border-transparent no-underline transition-colors" href={ templ.URL(ag.WaitingPagePath) }>Ответить @templ.Raw("&rarr;")</a>
+											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline transition-colors" href={ templ.URL(ag.WaitingPagePath) }><span>Ответить</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
 										} else if ag.IsWaiting {
-											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-white text-[12px] font-medium border border-transparent no-underline transition-colors" href="/inbox">Входящие @templ.Raw("&rarr;")</a>
+											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline transition-colors" href="/inbox"><span>Входящие</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
 										}
 									</div>
 								</div>

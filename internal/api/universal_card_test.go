@@ -127,12 +127,12 @@ func TestUniversalCardSystemAllPagesAndActionHierarchy(t *testing.T) {
 		wantFoot  bool
 		extraWant []string
 	}{
-		{path: "/agents", extraWant: []string{"Developer 1", "Тред", "Ответить &rarr;", "Освободить"}},
+		{path: "/agents", extraWant: []string{"Developer 1", "Тред", `<span>Ответить</span>`, "Освободить"}},
 		{path: "/tasks", extraWant: []string{`href="/t/`}},
-		{path: "/inbox", extraWant: []string{"Ответить &rarr;"}},
+		{path: "/inbox", extraWant: []string{`<span>Ответить</span>`}},
 		{path: "/proposals", extraWant: []string{"Открыть согласование"}},
 		{path: "/specs", extraWant: []string{"<span>Читать спецификацию</span>"}},
-		{path: "/architecture", extraWant: []string{"Фокус C2/C3 &rarr;"}},
+		{path: "/architecture", extraWant: []string{"<span>Фокус C2/C3</span>"}},
 		{path: "/events", extraWant: []string{"Обновлена спецификация универсальных карточек"}},
 	}
 	for _, tc := range pages {
@@ -154,7 +154,7 @@ func TestUniversalCardSystemAllPagesAndActionHierarchy(t *testing.T) {
 	_, _, dev1Agents := editorialGetHTML(t, ts, "/agents", []*http.Cookie{dev1Cookie})
 	idxRelease := strings.Index(dev1Agents, "Освободить")
 	idxThread := strings.Index(dev1Agents, "Тред")
-	idxReply := strings.Index(dev1Agents, "Ответить &rarr;")
+	idxReply := strings.Index(dev1Agents, `<span>Ответить</span>`)
 	if !(idxRelease > 0 && idxRelease < idxThread && idxThread < idxReply) {
 		t.Fatalf("/agents footer action priority order invalid (release=%d thread=%d reply=%d)", idxRelease, idxThread, idxReply)
 	}
@@ -166,7 +166,7 @@ func TestUniversalCardSystemAllPagesAndActionHierarchy(t *testing.T) {
 	// Scenario 3: /inbox renders quick-respond form before open/reply CTA.
 	_, _, inboxBody := editorialGetHTML(t, ts, "/inbox", []*http.Cookie{adminCookie})
 	idxQuickForm := strings.Index(inboxBody, `/respond"`)
-	idxOpenBtn := strings.Index(inboxBody, "Ответить &rarr;")
+	idxOpenBtn := strings.Index(inboxBody, `<span>Ответить</span>`)
 	if idxOpenBtn < 0 {
 		idxOpenBtn = strings.Index(inboxBody, "Открыть &rarr;")
 	}

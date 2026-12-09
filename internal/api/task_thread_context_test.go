@@ -114,7 +114,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"Ответил Тимлид: Принять и слить в main",
 		"Выглядит отлично",
 		"Ожидает ответа",
-		"<details ",
+		`x-data="sidebarNav"`,
 		restrictedPage.Title,
 		`name="recipient_actor_id"`,
 		`name="kind"`,

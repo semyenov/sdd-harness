@@ -135,12 +135,22 @@
   --inline-code-text: #e6b89c;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
 @layer base {
   html {
     scrollbar-gutter: stable;
     scroll-padding-top: 72px;
+    overscroll-behavior: none;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--accent);
   }
   body {
+    overscroll-behavior: none;
     @apply bg-bg text-text font-sans text-[14px] leading-relaxed antialiased tabular-nums m-0 selection:bg-accent-soft selection:text-text-strong;
   }
   h1 {
@@ -168,8 +178,13 @@
   select {
     appearance: none;
     -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2388857d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 14px 14px;
+    padding-right: 30px !important;
     cursor: pointer;
-    @apply min-w-0 max-w-full rounded-md border border-border bg-card text-text-strong text-[13px] font-medium py-1.5 pl-3 pr-8 transition-colors hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft;
+    @apply min-w-0 max-w-full rounded-md border border-border bg-card text-text-strong text-[13px] font-medium py-1.5 pl-3 transition-colors hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft;
   }
   summary::-webkit-details-marker {
     display: none;
@@ -202,8 +217,13 @@
 
 /* Rendered Markdown prose (goldmark HTML) */
 .tg-body { @apply text-[14px] leading-[1.65] text-text; }
-.tg-body > :first-child { @apply mt-0; }
-.tg-body > :last-child { @apply mb-0; }
+.tg-body > :first-child,
+.tg-body > section > :first-child { @apply mt-0; }
+.tg-body > :last-child,
+.tg-body > section > :last-child { @apply mb-0; }
+.tg-body > section[data-doc-panel] > h2:first-child {
+  @apply text-[11px] font-mono font-semibold uppercase tracking-[0.07em] text-muted border-0 pb-0 mb-2 mt-0;
+}
 .tg-body h1, .tg-body h2, .tg-body h3, .tg-body h4 {
   @apply text-text-strong font-semibold tracking-tight mt-6 mb-2.5 leading-snug;
 }
@@ -219,6 +239,8 @@
 .tg-body ul { @apply list-disc; }
 .tg-body ol { @apply list-decimal; }
 .tg-body li > p { @apply my-1; }
+.tg-body li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.15rem; }
+.tg-body input[type="checkbox"] { @apply mr-1.5 align-middle; }
 .tg-body blockquote { @apply border-l-2 border-border-strong pl-3.5 text-muted my-3 italic; }
 .tg-body table { @apply w-full border-collapse text-[13px] my-3.5 rounded-lg overflow-hidden; }
 .tg-body th, .tg-body td { @apply border border-border px-3 py-1.5 text-left align-top; }
@@ -324,6 +346,29 @@ main.tg-shell {
   @apply inline-block max-w-full truncate align-middle font-mono text-[11.5px] px-1.5 py-0.5 rounded-md bg-surface border border-border text-text-strong hover:border-accent hover:text-accent cursor-pointer transition-colors leading-snug text-left;
 }
 
+/* Global floating tooltip (rendered via #tg-tooltip in ui_enhance.js so overflow:hidden never clips it) */
+#tg-tooltip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text-strong);
+  color: var(--bg);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 2px);
+  transition: opacity 110ms ease, transform 110ms ease;
+}
+#tg-tooltip.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 /* Generated C4 Architecture SVG diagram (.tg-arch-svg / .tg-svg-*) */
 .tg-arch-svg { display: block; width: 100%; height: 100%; font-family: inherit; }
 .tg-svg-boundary { fill: var(--bg); stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 6 4; }
@@ -350,3 +395,9 @@ main.tg-shell {
 .tg-svg-edge-pill.is-drift { fill: var(--danger-bg); stroke: var(--danger-border); }
 .tg-svg-edge-label { fill: var(--text); font-size: 10.5px; font-weight: 600; }
 .tg-svg-status-drift { fill: var(--danger); font-size: 11px; font-weight: 600; }
+
+/* Optical vertical centering for digits inside circular counter badges */
+span.normal-nums.rounded-full {
+  line-height: 0;
+  padding-bottom: 0.5px;
+}

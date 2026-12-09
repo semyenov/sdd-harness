@@ -500,7 +500,7 @@ func TestEditorialEdgeCasesTOCHighlightingProposalsReviewAndViewerACL(t *testing
 
 	// /proposals позволяет раскрыть полный текст предложения и экранирует <script>.
 	pCode, _, propHTML := editorialGetHTML(t, ts, "/proposals", adminCookies)
-	if pCode != http.StatusOK || !strings.Contains(propHTML, `<details`) || !strings.Contains(propHTML, "Full proposal text") || strings.Contains(propHTML, "<script>alert(1)</script>") {
+	if pCode != http.StatusOK || !strings.Contains(propHTML, `x-data="sidebarNav"`) || !strings.Contains(propHTML, "Full proposal text") || strings.Contains(propHTML, "<script>alert(1)</script>") {
 		t.Fatalf("unexpected /proposals expandable view code=%d", pCode)
 	}
 
@@ -1168,9 +1168,9 @@ func TestEditorialMobileTOCAndScrollspy(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("GET %s status=%d", tc.path, code)
 		}
-		mobileTOC := extractHTMLChunk(t, html, `<details class="lg:hidden `, `</details>`)
-		if strings.Contains(mobileTOC, ` open>`) {
-			t.Fatalf("GET %s mobile TOC must be collapsed by default", tc.path)
+		mobileTOC := extractHTMLChunk(t, html, `<div class="lg:hidden mb-4 rounded-lg border border-border bg-card" x-data="sidebarNav">`, `</div>`)
+		if !strings.Contains(mobileTOC, `x-show="open"`) {
+			t.Fatalf("GET %s mobile TOC must be collapsed by default with x-show=\"open\"", tc.path)
 		}
 		for _, want := range []string{`Оглавление (2)`, tc.wantH2, tc.wantH3} {
 			if !strings.Contains(mobileTOC, want) {
@@ -2107,7 +2107,7 @@ func TestEditorialSpecsMaintainersCompactMatrix(t *testing.T) {
 		`Developer 1`,
 		`<input type="hidden" name="capability" value="action-pages">`,
 		`<input type="hidden" name="capability" value="tui-cli">`,
-		`<option value="dev-1" selected>Developer 1 (dev-1)</option>`,
+		`data-option-value="dev-1"`,
 		`action="/specs/maintainers/delete"`,
 		`list="maint-capabilities-list"`,
 		`<datalist id="maint-capabilities-list">`,
