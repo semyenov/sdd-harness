@@ -171,6 +171,8 @@ CREATE TABLE task_material_pins (
     PRIMARY KEY (task_id, material_id)
 );
 
+CREATE SEQUENCE task_ticket_seq START 1;
+
 CREATE TABLE tasks (
     id UUID PRIMARY KEY,
     ticket_key TEXT NOT NULL DEFAULT '',

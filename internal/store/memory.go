@@ -49,6 +49,7 @@ type MemoryStore struct {
 
 	// Командные задачи и браузерные сессии
 	tasks                 map[string]contracts.Task
+	nextTicketNum         int64
 	webSessions           map[string]memWebSession // ключ -- id сессии
 	actionPages           map[string]ActionPage
 	actionPageIdem        map[string]string
