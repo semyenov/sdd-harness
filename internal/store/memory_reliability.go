@@ -81,6 +81,8 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 	defer m.mu.Unlock()
 
 	now := m.now()
+	specSlug := strings.TrimSpace(in.SpecSlug)
+	specLookupKey := specKey("", specSlug)
 	if in.TransitionKey != "" {
 		if existingID, ok := m.intentByTransKey[in.TransitionKey]; ok {
 			intent := m.intents[existingID]
@@ -91,8 +93,8 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 				mat = &cp
 			}
 			var sp *SpecRecord
-			if in.SpecSlug != "" {
-				if rec, ok := m.specs[in.SpecSlug]; ok {
+			if specSlug != "" {
+				if rec, ok := m.specs[specLookupKey]; ok {
 					cp := rec
 					sp = &cp
 				}
@@ -189,12 +191,13 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 
 	// Опциональное обновление ревизии спецификации под той же атомарной блокировкой.
 	var specPtr *SpecRecord
-	if strings.TrimSpace(in.SpecSlug) != "" {
-		sp, exists := m.specs[in.SpecSlug]
+	if specSlug != "" {
+		sp, exists := m.specs[specLookupKey]
 		if !exists {
 			sp = SpecRecord{
 				ID:               uuid.NewString(),
-				Slug:             in.SpecSlug,
+				Slug:             specSlug,
+				SpecKind:         normalizeSpecKind(""),
 				Title:            in.SpecTitle,
 				SourceMaterialID: mat.ID,
 				CurrentSHA256:    sha,
@@ -216,7 +219,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 			}
 			sp.UpdatedAt = now
 		}
-		m.specs[in.SpecSlug] = sp
+		m.specs[specLookupKey] = sp
 		cp := sp
 		specPtr = &cp
 	}
