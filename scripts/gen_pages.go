@@ -142,23 +142,25 @@ func fatal(err error) {
 const sharedCSS = `
     :root {
       color-scheme: light dark;
-      --bg: #181614;
-      --card: #211e1b;
-      --surface: #2a2622;
-      --border: #36312c;
-      --text: #f0ede8;
-      --muted: #a69e94;
-      --accent: #d97757;
-      --accent-soft: rgba(217, 119, 87, 0.14);
+      --bg: #171513;
+      --card: #1f1c19;
+      --surface: #282420;
+      --border: #36302a;
+      --text: #d9d3cb;
+      --text-strong: #f5f2ed;
+      --muted: #9c948a;
+      --accent: #e07b54;
+      --accent-soft: rgba(224, 123, 84, 0.14);
     }
     @media (prefers-color-scheme: light) {
       :root {
         --bg: #faf8f5;
         --card: #ffffff;
-        --surface: #f3efe9;
-        --border: #e5dfd6;
-        --text: #1c1917;
-        --muted: #6b635b;
+        --surface: #f2ede6;
+        --border: #e4ddd3;
+        --text: #3b3630;
+        --text-strong: #1c1917;
+        --muted: #70685f;
         --accent: #c25934;
         --accent-soft: rgba(194, 89, 52, 0.10);
       }
@@ -229,16 +231,18 @@ const sharedCSS = `
       margin-bottom: 16px;
     }
     .card h2 { margin: 0 0 10px; font-size: 15px; }
-    .prose h1 { font-size: 26px; margin: 0 0 16px; letter-spacing: -0.02em; }
-    .prose h2 { font-size: 19px; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-    .prose h3 { font-size: 15.5px; margin: 20px 0 8px; }
-    .prose p, .prose li { font-size: 14.5px; }
+    .prose h1 { font-size: 26px; margin: 0 0 16px; letter-spacing: -0.02em; color: var(--text-strong); }
+    .prose h2 { font-size: 19px; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--text-strong); }
+    .prose h3 { font-size: 15.5px; margin: 20px 0 8px; color: var(--text-strong); }
+    .prose strong { color: var(--text-strong); }
+    .prose p, .prose li { font-size: 14.5px; color: var(--text); }
     .prose code {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12.5px;
-      padding: 2px 5px;
+      padding: 1.5px 5px;
       border-radius: 5px;
       background: var(--surface);
+      color: var(--text-strong);
       border: 1px solid var(--border);
     }
     .prose pre, pre {
@@ -406,7 +410,35 @@ const docPageTmpl = `<!doctype html>
     if (blocks.length > 0) {
       const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
       const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'neutral' });
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        themeVariables: isDark ? {
+          background: '#1f1c19',
+          primaryColor: '#282420',
+          primaryTextColor: '#f5f2ed',
+          primaryBorderColor: '#e07b54',
+          secondaryColor: '#24201d',
+          tertiaryColor: '#171513',
+          lineColor: '#9c948a',
+          textColor: '#d9d3cb',
+          clusterBkg: '#1a1715',
+          clusterBorder: '#474038',
+          edgeLabelBackground: '#1f1c19'
+        } : {
+          background: '#ffffff',
+          primaryColor: '#f2ede6',
+          primaryTextColor: '#1c1917',
+          primaryBorderColor: '#c25934',
+          secondaryColor: '#faf8f5',
+          tertiaryColor: '#f2ede6',
+          lineColor: '#70685f',
+          textColor: '#3b3630',
+          clusterBkg: '#faf8f5',
+          clusterBorder: '#d6cdc1',
+          edgeLabelBackground: '#ffffff'
+        }
+      });
       blocks.forEach((code) => {
         const div = document.createElement('div');
         div.className = 'mermaid';
