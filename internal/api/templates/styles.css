@@ -4662,6 +4662,46 @@ main.tg-shell { overflow-wrap: anywhere; }
 .tg-is-hidden { display: none; }
 .tg-btn-full { width: 100%; }
 
+/* Compact timeline row for L0 status_note events in /t/{id} */
+.tg-msg-l0 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tg-msg-l0-author {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.tg-msg-l0-body {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 0;
+}
+
+.tg-msg-l0-body p {
+  margin: 0;
+}
+
+.tg-msg-l0-time {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+
 /* Universal 3-Band Card System (.tg-ucard: Header / Body / Footer) */
 .tg-ucard {
   padding: 0;

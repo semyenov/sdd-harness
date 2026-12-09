@@ -54,6 +54,7 @@ type WorktreePhaseCmd struct {
 }
 
 func (c *WorktreePhaseCmd) Run(cli *CLI) error {
+	prev, _ := ctxclient.LoadSessionBinding(c.Dir)
 	b, err := ctxclient.UpdateWorktreePhaseWithSpec(c.Dir, contracts.SDDPhase(c.Phase), c.Spec)
 	if err != nil {
 		return err
@@ -64,7 +65,8 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 		TaskID:          b.TaskID,
 		ActivitySummary: "ctx agent phase " + string(b.Phase),
 	})
-	if !c.NoLog {
+	phaseChanged := prev == nil || prev.Phase != b.Phase || strings.TrimSpace(prev.SpecSlug) != strings.TrimSpace(b.SpecSlug)
+	if !c.NoLog && phaseChanged {
 		emitPhaseStatusNoteBestEffort(cli, c.Dir, b)
 	}
 	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", b.WorktreeRoot, b.Phase, b.SpecSlug, b.SpecApproved)

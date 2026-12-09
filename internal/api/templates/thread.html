@@ -268,6 +268,15 @@
           <div class="tg-banner neutral">Отдельных писем в переписке пока нет.{{if .CanReply}} Вы можете задать вопрос участнику или оставить заметку ниже.{{end}}</div>
           {{else}}
           {{range .Messages}}
+          {{if .IsCompactL0}}
+          <article id="msg-{{.ID}}" class="tg-msg tg-msg-l0 depth-0">
+            <span class="tg-dot tg-dot-accent" aria-hidden="true"></span>
+            <span class="tg-msg-l0-author">{{.AuthorName}}</span>
+            <div class="tg-msg-l0-body tg-body">{{.BodyHTML}}</div>
+            {{if gt .RepeatCount 1}}<span class="tg-pill tg-msg-l0-repeat">&times;{{.RepeatCount}}</span>{{end}}
+            <a href="#msg-{{.ID}}" class="tg-muted-link tg-msg-l0-time" title="Постоянная ссылка">{{.CreatedAt}}</a>
+          </article>
+          {{else}}
           <article id="msg-{{.ID}}" class="tg-msg depth-{{.Depth}}">
             <div class="tg-msg-head">
               <div class="tg-msg-who">
@@ -290,6 +299,7 @@
             </div>
             <div class="tg-msg-body tg-body tg-mb-0">{{.BodyHTML}}</div>
           </article>
+          {{end}}
           {{end}}
           {{end}}
         </section>

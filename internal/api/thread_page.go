@@ -533,9 +533,27 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	}
 
 	ordered := orderThreadMessagesTree(cleanMsgs)
+	hasChild := make(map[string]bool, len(ordered))
+	for _, item := range ordered {
+		if item.msg.ParentID != "" {
+			hasChild[item.msg.ParentID] = true
+		}
+	}
 	msgViews := make([]threadMessageView, 0, len(ordered))
+	lastCompactKey := ""
 	for _, item := range ordered {
 		m := item.msg
+		isCompactL0 := m.Kind == "status_note" && item.depth == 0 && !hasChild[m.ID] && m.ActionPageID == ""
+		compactKey := ""
+		if isCompactL0 {
+			compactKey = m.AuthorActorID + "\x00" + strings.TrimSpace(m.BodyMarkdown)
+			if len(msgViews) > 0 && msgViews[len(msgViews)-1].IsCompactL0 && lastCompactKey == compactKey {
+				msgViews[len(msgViews)-1].RepeatCount++
+				msgViews[len(msgViews)-1].CreatedAt = m.CreatedAt.UTC().Format("2006-01-02 15:04 UTC")
+				continue
+			}
+		}
+		lastCompactKey = compactKey
 		bodyHTML, rErr := renderSafeMarkdown(m.BodyMarkdown)
 		if rErr != nil {
 			return threadPageView{}, http.StatusInternalServerError, rErr
@@ -567,6 +585,8 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			QuoteText:        quote,
 			ReplyExcerpt:     excerpt,
 			CreatedAt:        m.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+			IsCompactL0:      isCompactL0,
+			RepeatCount:      1,
 		})
 	}
 
