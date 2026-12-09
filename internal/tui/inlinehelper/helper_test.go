@@ -630,3 +630,110 @@ func TestHeaderDiscoveryAgentsAndCheckpoints(t *testing.T) {
 		t.Fatalf("expected partial discovery indicator in header:\n%s", v2.Content)
 	}
 }
+
+func TestGuidedRolloutStagesAndZeroNoiseWhenReady(t *testing.T) {
+	// Этап 1: Hub не подключен -> активен Hub, подсказка ctx setup / ctx doctor.
+	uninitDir := t.TempDir()
+	m := New(Config{WorkDir: uninitDir})
+	m.busy = false
+	m.brief = &ctxclient.BriefSummary{
+		Branch:       "main",
+		Phase:        "specify",
+		ControlPlane: ctxclient.BriefControlPlaneSummary{Reachable: false},
+	}
+	if got := m.rolloutState().Stage; got != rolloutNeedHub {
+		t.Fatalf("expected rolloutNeedHub, got %v", got)
+	}
+	v1 := m.View().Content
+	for _, want := range []string{"Внедрение:", "[→] Hub", "[ ] Init", "[ ] Discovery", "ctx setup --url ... --token-stdin"} {
+		if !strings.Contains(v1, want) {
+			t.Fatalf("stage 1 view missing %q:\n%s", want, v1)
+		}
+	}
+	actions1 := m.menuActions()
+	if len(actions1) == 0 || actions1[0].ID != "rollout_hub" {
+		t.Fatalf("expected first action rollout_hub, got %+v", actions1)
+	}
+	if len(actions1) > 9 {
+		t.Fatalf("expected at most 9 actions, got %d", len(actions1))
+	}
+
+	// Этап 2: Hub подключен, но репозиторий не инициализирован -> активен Init, первый пункт ctx init.
+	m.brief.ControlPlane.Reachable = true
+	if got := m.rolloutState().Stage; got != rolloutNeedInit {
+		t.Fatalf("expected rolloutNeedInit, got %v", got)
+	}
+	v2 := m.View().Content
+	for _, want := range []string{"Внедрение:", "[✓] Hub", "[→] Init", "[ ] Discovery", "Инициализировать репозиторий (ctx init)"} {
+		if !strings.Contains(v2, want) {
+			t.Fatalf("stage 2 view missing %q:\n%s", want, v2)
+		}
+	}
+	actions2 := m.menuActions()
+	if len(actions2) == 0 || actions2[0].ID != "rollout_init" {
+		t.Fatalf("expected first action rollout_init, got %+v", actions2)
+	}
+
+	// Выполнение ctx init прямо из TUI создает .agents/hooks.json и .codex/hooks.json.
+	initMsg := m.initRepoCmd()()
+	doneInit, ok := initMsg.(actionDoneMsg)
+	if !ok || doneInit.isErr {
+		t.Fatalf("expected successful initRepoCmd, got %+v", initMsg)
+	}
+	if _, err := os.Stat(filepath.Join(uninitDir, ".agents", "hooks.json")); err != nil {
+		t.Fatalf("expected .agents/hooks.json to be created: %v", err)
+	}
+
+	// Этап 3: Репозиторий инициализирован, но требуется Brownfield Discovery.
+	if err := os.WriteFile(filepath.Join(uninitDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.brief.DiscoveryState = &openspec.DiscoveryState{
+		Status:           openspec.DiscoveryStatusNeedsDiscovery,
+		MissingArtifacts: []string{"AGENTS.md", "docs/architecture.yaml"},
+	}
+	if got := m.rolloutState().Stage; got != rolloutNeedDiscovery {
+		t.Fatalf("expected rolloutNeedDiscovery, got %v", got)
+	}
+	v3 := m.View().Content
+	for _, want := range []string{"Внедрение:", "[✓] Hub", "[✓] Init", "[→] Discovery", "Запустить Brownfield Discovery (ctx agent discover)"} {
+		if !strings.Contains(v3, want) {
+			t.Fatalf("stage 3 view missing %q:\n%s", want, v3)
+		}
+	}
+	actions3 := m.menuActions()
+	if len(actions3) == 0 || actions3[0].ID != "rollout_discover" {
+		t.Fatalf("expected first action rollout_discover, got %+v", actions3)
+	}
+
+	// Выполнение Brownfield Discovery прямо из TUI возвращает компактный отчет.
+	discMsg := m.discoverRepoCmd()()
+	doneDisc, ok := discMsg.(actionDoneMsg)
+	if !ok || doneDisc.isErr {
+		t.Fatalf("expected successful discoverRepoCmd, got %+v", discMsg)
+	}
+	if !strings.Contains(doneDisc.notice, "Brownfield Discovery:") {
+		t.Fatalf("expected discovery summary notice, got %q", doneDisc.notice)
+	}
+
+	// Также проверяем partial как незавершенный Discovery.
+	m.brief.DiscoveryState.Status = openspec.DiscoveryStatusPartial
+	if got := m.rolloutState().Stage; got != rolloutNeedDiscovery {
+		t.Fatalf("expected rolloutNeedDiscovery for partial, got %v", got)
+	}
+
+	// Этап 4: Все 3 шага пройдены -> баннер внедрения скрыт (zero noise).
+	m.brief.DiscoveryState.Status = openspec.DiscoveryStatusComplete
+	if got := m.rolloutState().Stage; got != rolloutReady {
+		t.Fatalf("expected rolloutReady, got %v", got)
+	}
+	v4 := m.View().Content
+	if strings.Contains(v4, "Внедрение:") {
+		t.Fatalf("expected rollout indicator to be hidden when ready (zero noise), got:\n%s", v4)
+	}
+	for _, act := range m.menuActions() {
+		if strings.HasPrefix(act.ID, "rollout_") {
+			t.Fatalf("expected no rollout menu actions when ready, got %+v", act)
+		}
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 func (m *Model) loadSnapshotCmd() tea.Cmd {
@@ -287,6 +288,72 @@ func (m *Model) rejectProposalCmd(item reviewItem) tea.Cmd {
 			detail:          []string{"URL: " + itemURL},
 			refresh:         true,
 			handledReviewID: rejected.ID,
+		}
+	}
+}
+
+func (m *Model) initRepoCmd() tea.Cmd {
+	workDir := m.workDir
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		res, err := ctxclient.InitRepoHooks(ctx, ctxclient.InitRepoOptions{RepoDir: workDir})
+		if err != nil {
+			return actionDoneMsg{
+				notice: fmt.Sprintf("Ошибка инициализации репозитория: %v", err),
+				isErr:  true,
+			}
+		}
+		var details []string
+		if res != nil {
+			if res.AgyHooksPath != "" {
+				details = append(details, "agy: "+res.AgyHooksPath)
+			}
+			if res.CodexHooksPath != "" {
+				details = append(details, "codex: "+res.CodexHooksPath)
+			}
+		}
+		return actionDoneMsg{
+			notice:  "Репозиторий инициализирован (хуки .agents/.codex созданы).",
+			detail:  details,
+			refresh: true,
+		}
+	}
+}
+
+func (m *Model) discoverRepoCmd() tea.Cmd {
+	workDir := m.workDir
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		rep, err := openspec.DiscoverRepository(ctx, workDir)
+		if err != nil {
+			return actionDoneMsg{
+				notice: fmt.Sprintf("Ошибка Brownfield Discovery: %v", err),
+				isErr:  true,
+			}
+		}
+		var details []string
+		if len(rep.Languages) > 0 {
+			langs := make([]string, 0, min(4, len(rep.Languages)))
+			for i := 0; i < len(rep.Languages) && i < 4; i++ {
+				langs = append(langs, fmt.Sprintf("%s (%d)", rep.Languages[i].Language, rep.Languages[i].Files))
+			}
+			details = append(details, "Языки: "+strings.Join(langs, ", "))
+		}
+		if len(rep.Modules) > 0 {
+			details = append(details, fmt.Sprintf("Модулей: %d, тестовых файлов: %d", len(rep.Modules), rep.Tests.TestFiles))
+		} else if rep.Tests.TestFiles > 0 {
+			details = append(details, fmt.Sprintf("Тестовых файлов: %d", rep.Tests.TestFiles))
+		}
+		if len(rep.State.MissingArtifacts) > 0 {
+			details = append(details, "Не хватает артефактов: "+strings.Join(rep.State.MissingArtifacts, ", "))
+			details = append(details, "Подсказка: запустите агента на step-00-brownfield-discover.md")
+		}
+		return actionDoneMsg{
+			notice:  fmt.Sprintf("Brownfield Discovery: статус %s.", rep.State.Status),
+			detail:  details,
+			refresh: true,
 		}
 	}
 }
