@@ -18,6 +18,8 @@ c1:
     - openviking
     - confluence-dc
     - git-remotes
+    - exchange-owa
+    - achat-express
 
 containers:
   - id: ctx-hub
@@ -200,5 +202,7 @@ components:
       - harness
       - hookwire
       - openspec
+      - security
+      - sources
       - store
       - tui
