@@ -76,6 +76,7 @@ ctx doctor --fix     # диагностика и автопочинка сред
 
 | Документ | О чём |
 | --- | --- |
+| [docs/why-ctx-and-concepts.md](docs/why-ctx-and-concepts.md) | Что мы построили в CTX, почему это работает и на какие инженерные статьи (2025–2026) опирается |
 | [docs/TEAM_ROLLOUT.md](docs/TEAM_ROLLOUT.md) | Глубокий blueprint внедрения в команде: топология, TLS/SSE, GitHub Releases, `/downloads`, роли и 4-недельный rollout |
 | [docs/quickstart-and-demo.md](docs/quickstart-and-demo.md) | Локальный запуск стека `ctx-*` и первый сквозной цикл за 5 минут |
 | [docs/architecture.md](docs/architecture.md) | C4-архитектура, Web UI v2, схема PostgreSQL 17, `task_subscriptions` и OpenViking |

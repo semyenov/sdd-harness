@@ -24,6 +24,7 @@ type docSpec struct {
 }
 
 var docsList = []docSpec{
+	{Src: "docs/why-ctx-and-concepts.md", Slug: "why-ctx", Title: "Зачем CTX и концепты", Desc: "Что мы построили, почему это работает и на какие статьи индустрии опирается"},
 	{Src: "docs/TEAM_ROLLOUT.md", Slug: "team-rollout", Title: "Внедрение в команде", Desc: "Топология, TLS/SSE, GitHub Releases, роли и 4-недельный rollout"},
 	{Src: "docs/quickstart-and-demo.md", Slug: "quickstart", Title: "Quickstart и демо", Desc: "Локальный запуск стека ctx-* и первый цикл за 5 минут"},
 	{Src: "docs/architecture.md", Slug: "architecture", Title: "Архитектура", Desc: "C4, Web UI v2 (templ + Tailwind v4), PG 17, OpenViking"},
