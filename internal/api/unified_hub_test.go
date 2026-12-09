@@ -164,8 +164,8 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 		t.Fatalf("expected 302 -> /inbox with no-store on GET /, got %d loc=%q cc=%q", respRoot.StatusCode, respRoot.Header.Get("Location"), respRoot.Header.Get("Cache-Control"))
 	}
 
-	// 2. Неавторизованные GET /tasks, /specs, /s/action-pages и /s/no-such-spec рендерят loginPageTmpl без утечки данных и existence oracle.
-	for _, path := range []string{"/tasks", "/specs", "/s/action-pages", "/s/no-such-spec"} {
+	// 2. Неавторизованные GET /tasks, /specs, /specs/action-pages и /specs/no-such-spec рендерят loginPageTmpl без утечки данных и existence oracle.
+	for _, path := range []string{"/tasks", "/specs", "/specs/action-pages", "/specs/no-such-spec"} {
 		resp, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -257,13 +257,13 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 		t.Fatalf("expected task filter indicator and reset link on /inbox?scope=all&task_id=..., code=%d", codeFilt)
 	}
 
-	// 4. GET /tasks показывает все задачи (включая тихую SDD-6 без сообщений), ссылку на /r/{id}?snapshot=... и ACL-безопасные счетчики (Страниц + Сообщений без эхо-дублей).
+	// 4. GET /tasks показывает все задачи (включая тихую SDD-6 без сообщений), ссылку на /reviews/{id}?snapshot=... и ACL-безопасные счетчики (Страниц + Сообщений без эхо-дублей).
 	wfPending, _ := repo.ReadWorkflow(ctx, task1.ID)
 	preview, _ := decisionBody(task1.ID, wfPending)
-	wantReviewPath := "/r/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+	wantReviewPath := "/reviews/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))
 
 	codeTasksDev2, hdrTasks, htmlTasksDev2 := getWithCookie("/tasks", dev2Cookie)
-	for _, want := range []string{"SDD-5", "SDD-6", "Тихая задача без сообщений", "/t/" + task1.ID, "/t/" + taskQuiet.ID, "/inbox?scope=all&amp;task_id=" + task1.ID, wantReviewPath, "Страниц: 2", "Сообщений: 0"} {
+	for _, want := range []string{"SDD-5", "SDD-6", "Тихая задача без сообщений", "/tasks/" + task1.ID, "/tasks/" + taskQuiet.ID, "/inbox?scope=all&amp;task_id=" + task1.ID, wantReviewPath, "Страниц: 2", "Сообщений: 0"} {
 		if codeTasksDev2 != http.StatusOK || !strings.Contains(htmlTasksDev2, want) {
 			t.Fatalf("expected %q in dev-2 /tasks (code=%d):\n%s", want, codeTasksDev2, htmlTasksDev2)
 		}
@@ -277,8 +277,8 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 		t.Fatalf("expected admin-1 to see 3 pages and 1 message on SDD-5 in /tasks:\n%s", htmlTasksAdmin)
 	}
 
-	// 5. Единая верхняя навигация .tg-topnav присутствует на всех SSR-страницах (/inbox, /tasks, /proposals, /specs, /s/{slug}, /t/{id}, /p/{id}, /r/{id}, /review/{id}).
-	for _, path := range []string{"/inbox", "/tasks", "/proposals", "/specs", "/s/action-pages", "/t/" + task1.ID, "/p/" + openPage.ID, wantReviewPath, "/review/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))} {
+	// 5. Единая верхняя навигация .tg-topnav присутствует на всех SSR-страницах (/inbox, /tasks, /proposals, /specs, /specs/{slug}, /tasks/{id}, /pages/{id}, /reviews/{id}, /review/{id}).
+	for _, path := range []string{"/inbox", "/tasks", "/proposals", "/specs", "/specs/action-pages", "/tasks/" + task1.ID, "/pages/" + openPage.ID, wantReviewPath, "/review/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))} {
 		codeNav, _, bodyNav := getWithCookie(path, adminCookie)
 		for _, navLink := range []string{`class="tg-sidebar `, `href="/inbox"`, `href="/tasks"`, `href="/proposals"`, `href="/specs"`} {
 			if codeNav != http.StatusOK || !strings.Contains(bodyNav, navLink) {
@@ -287,36 +287,36 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 		}
 	}
 
-	// 6. GET /specs и GET /s/action-pages безопасно рендерят спецификации и экранируют <script>.
+	// 6. GET /specs и GET /specs/action-pages безопасно рендерят спецификации и экранируют <script>.
 	codeSpecs, hdrSpecs, htmlSpecs := getWithCookie("/specs", dev2Cookie)
-	if codeSpecs != http.StatusOK || !strings.Contains(htmlSpecs, "/s/action-pages") || !strings.Contains(htmlSpecs, "Action Pages &amp; Unified Hub") || !strings.Contains(htmlSpecs, "rev 2") {
+	if codeSpecs != http.StatusOK || !strings.Contains(htmlSpecs, "/specs/action-pages") || !strings.Contains(htmlSpecs, "Action Pages &amp; Unified Hub") || !strings.Contains(htmlSpecs, "rev 2") {
 		t.Fatalf("unexpected /specs output (code=%d):\n%s", codeSpecs, htmlSpecs)
 	}
 	if hdrSpecs.Get("Content-Security-Policy") != actionPageCSP || hdrSpecs.Get("Cache-Control") != "no-store" {
 		t.Fatalf("missing security headers on /specs")
 	}
-	codeSpecDetail, hdrSpecDetail, htmlSpecDetail := getWithCookie("/s/action-pages", dev2Cookie)
+	codeSpecDetail, hdrSpecDetail, htmlSpecDetail := getWithCookie("/specs/action-pages", dev2Cookie)
 	if codeSpecDetail != http.StatusOK || !strings.Contains(htmlSpecDetail, "Безопасный текст") || strings.Contains(htmlSpecDetail, "<script>alert(1)</script>") || !strings.Contains(htmlSpecDetail, `href="/specs"`) {
-		t.Fatalf("unexpected /s/action-pages output (code=%d):\n%s", codeSpecDetail, htmlSpecDetail)
+		t.Fatalf("unexpected /specs/action-pages output (code=%d):\n%s", codeSpecDetail, htmlSpecDetail)
 	}
 	if hdrSpecDetail.Get("Content-Security-Policy") != actionPageCSP || hdrSpecDetail.Get("Cache-Control") != "no-store" {
-		t.Fatalf("missing security headers on /s/action-pages")
+		t.Fatalf("missing security headers on /specs/action-pages")
 	}
 	// Несуществующая спецификация -> 404; некорректные и URL-encoded slug -> 400.
-	if code404, _, _ := getWithCookie("/s/no-such-spec", dev2Cookie); code404 != http.StatusNotFound {
+	if code404, _, _ := getWithCookie("/specs/no-such-spec", dev2Cookie); code404 != http.StatusNotFound {
 		t.Fatalf("expected 404 for unknown spec slug, got %d", code404)
 	}
-	for _, badPath := range []string{"/s/" + url.PathEscape("bad..slug"), "/s/bad%2Fslug", "/s/bad%2e%2eslug"} {
+	for _, badPath := range []string{"/specs/" + url.PathEscape("bad..slug"), "/specs/bad%2Fslug", "/specs/bad%2e%2eslug"} {
 		if code400, _, _ := getWithCookie(badPath, dev2Cookie); code400 != http.StatusBadRequest {
 			t.Fatalf("expected 400 for invalid spec slug %s, got %d", badPath, code400)
 		}
 	}
 
-	// 7. Отозванный материал спецификации (RevokeMaterial) не отдается через /s/{slug} (404).
+	// 7. Отозванный материал спецификации (RevokeMaterial) не отдается через /specs/{slug} (404).
 	if err := repo.RevokeMaterial(ctx, mat.ID); err != nil {
 		t.Fatal(err)
 	}
-	if codeRevoked, _, _ := getWithCookie("/s/action-pages", dev2Cookie); codeRevoked != http.StatusNotFound {
-		t.Fatalf("expected 404 on /s/action-pages after source material revoked, got %d", codeRevoked)
+	if codeRevoked, _, _ := getWithCookie("/specs/action-pages", dev2Cookie); codeRevoked != http.StatusNotFound {
+		t.Fatalf("expected 404 on /specs/action-pages after source material revoked, got %d", codeRevoked)
 	}
 }

@@ -142,7 +142,7 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 		t.Fatalf("expected real agent_kind=agy and session_id=sess-wave-1 in audit_events, got %+v", auditResp.Events)
 	}
 
-	// 3. Проверяем рендер имен и бейджа "Агент · agy" на /inbox, /t/{id} и /p/{id}.
+	// 3. Проверяем рендер имен и бейджа "Агент · agy" на /inbox, /tasks/{id} и /pages/{id}.
 	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
 	getHTML := func(path string) string {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
@@ -158,7 +158,7 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 		}
 		return string(b)
 	}
-	for _, path := range []string{"/inbox", "/t/" + task.ID, "/p/" + pageResp.Page.ID} {
+	for _, path := range []string{"/inbox", "/tasks/" + task.ID, "/pages/" + pageResp.Page.ID} {
 		html := getHTML(path)
 		if !strings.Contains(html, "Developer 1") || !strings.Contains(html, "Агент · agy") {
 			t.Fatalf("expected resolved name Developer 1 and badge 'Агент · agy' on %s, got:\n%s", path, html)
@@ -171,7 +171,7 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 		"kind":          {"reply"},
 		"body_markdown": {"Ответ живого человека."},
 	}
-	replyReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(form.Encode()))
+	replyReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(form.Encode()))
 	replyReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	replyReq.Header.Set(HeaderExecutorKind, "agent")
 	replyReq.Header.Set(HeaderAgentKind, "codex")
@@ -185,7 +185,7 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("expected 303 on cookie reply, got %d", resp.StatusCode)
 	}
-	threadHTML := getHTML("/t/" + task.ID)
+	threadHTML := getHTML("/tasks/" + task.ID)
 	if !strings.Contains(threadHTML, "Lead Admin") || !strings.Contains(threadHTML, "Участник") {
 		t.Fatalf("expected cookie reply rendered as human 'Участник', got:\n%s", threadHTML)
 	}
@@ -211,7 +211,7 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 	if badHdrResp.Page.CreatedByKind != contracts.ExecutorAgent || badHdrResp.Page.CreatedByAgent != "agent" || badHdrResp.Page.CreatedBySession != "" {
 		t.Fatalf("expected fail-closed sanitized agent identity, got %+v", badHdrResp.Page)
 	}
-	badPageHTML := getHTML("/p/" + badHdrResp.Page.ID)
+	badPageHTML := getHTML("/pages/" + badHdrResp.Page.ID)
 	if strings.Contains(badPageHTML, "<script>alert(1)</script>") {
 		t.Fatalf("XSS payload from X-Agent-Kind leaked into HTML")
 	}
@@ -247,13 +247,13 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 	if cpOut.Page.CreatedByKind != contracts.ExecutorHuman || cpOut.Page.CreatedByAgent != "" || cpOut.Page.CreatedBySession != "" {
 		t.Fatalf("human cookie page must NOT store agent or web_session id: %+v", cpOut.Page)
 	}
-	// Bearer-агент не может ответить на /p/{id}/respond (403).
-	bearerRespCode, _ := doAgentJSON(http.MethodPost, "/p/"+pageResp.Page.ID+"/respond", "admin-tok", agentHdrs, map[string]any{
+	// Bearer-агент не может ответить на /pages/{id}/respond (403).
+	bearerRespCode, _ := doAgentJSON(http.MethodPost, "/pages/"+pageResp.Page.ID+"/respond", "admin-tok", agentHdrs, map[string]any{
 		"page_sha256":  pageResp.Page.ContentSHA256,
 		"selected_ids": []string{"A"},
 	})
 	if bearerRespCode != http.StatusForbidden {
-		t.Fatalf("expected 403 for bearer agent on /p/{id}/respond, got %d", bearerRespCode)
+		t.Fatalf("expected 403 for bearer agent on /pages/{id}/respond, got %d", bearerRespCode)
 	}
 
 	// 7. Ответ человека на страницу агента публикует created_by_session в SSE action_page.responded.
@@ -262,7 +262,7 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 		"page_sha256":  pageResp.Page.ContentSHA256,
 		"selected_ids": []string{"A"},
 	})
-	respondReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageResp.Page.ID+"/respond", bytes.NewReader(respPayload))
+	respondReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageResp.Page.ID+"/respond", bytes.NewReader(respPayload))
 	respondReq.Header.Set("Content-Type", "application/json")
 	respondReq.Header.Set(HeaderExecutorKind, "agent")
 	respondReq.Header.Set(HeaderAgentKind, "codex")
@@ -298,7 +298,7 @@ func TestDualIdentityActionPageMessageUIAndAudit(t *testing.T) {
 	_ = json.Unmarshal(raw, &auditResp)
 	foundWebAudit := false
 	for _, ev := range auditResp.Events {
-		if ev.HookEvent == "action_page.created" && ev.FilePath == "/p/"+cpOut.Page.ID && ev.AgentKind == "web" && ev.SessionID != "" {
+		if ev.HookEvent == "action_page.created" && ev.FilePath == "/pages/"+cpOut.Page.ID && ev.AgentKind == "web" && ev.SessionID != "" {
 			foundWebAudit = true
 		}
 	}

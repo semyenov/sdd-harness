@@ -42,8 +42,8 @@ func TestBuildActiveAgentLeaseViewsFromLeases(t *testing.T) {
 	if len(views) != 1 {
 		t.Fatalf("expected 1 view, got %d", len(views))
 	}
-	if views[0].WaitingPagePath != "/p/page-restr" {
-		t.Fatalf("expected waiting page path /p/page-restr, got %q", views[0].WaitingPagePath)
+	if views[0].WaitingPagePath != "/pages/page-restr" {
+		t.Fatalf("expected waiting page path /pages/page-restr, got %q", views[0].WaitingPagePath)
 	}
 	if views[0].PhaseLabel != "Реализация" || views[0].StateLabel != "Ждет ответа" {
 		t.Fatalf("unexpected phase/state labels: %+v", views[0])
@@ -175,7 +175,7 @@ func TestTaskThreadPipelineAndActiveAgentStripAndACL(t *testing.T) {
 	dev2Cookie, _ := loginCookieSession(t, ts.URL, "dev2-tok")
 
 	// Scenario 1: pipeline + active agent strip with HTML escaping.
-	code, htmlDev1 := getHTML("/t/"+task.ID, dev1Cookie)
+	code, htmlDev1 := getHTML("/tasks/"+task.ID, dev1Cookie)
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for dev-1, got %d", code)
 	}
@@ -194,14 +194,14 @@ func TestTaskThreadPipelineAndActiveAgentStripAndACL(t *testing.T) {
 		`edit &lt;script&gt;alert(1)&lt;/script&gt; thread.html`,
 	} {
 		if !strings.Contains(htmlDev1, want) {
-			t.Fatalf("expected %q in dev-1 /t/{id}:\n%s", want, htmlDev1)
+			t.Fatalf("expected %q in dev-1 /tasks/{id}:\n%s", want, htmlDev1)
 		}
 	}
 	if strings.Contains(htmlDev1, "<script>alert(1)</script>") {
 		t.Fatalf("raw script tag leaked in activity_summary:\n%s", htmlDev1)
 	}
 
-	// Scenario 2: strict ACL on /p/{id} waiting link in active agent badge.
+	// Scenario 2: strict ACL on /pages/{id} waiting link in active agent badge.
 	_, err = repo.AcquireOrHeartbeatAgentLease(ctx, store.AgentLease{
 		WorktreeKey:   "feat/task-ws",
 		TaskID:        task.ID,
@@ -216,12 +216,12 @@ func TestTaskThreadPipelineAndActiveAgentStripAndACL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, htmlDev1Wait := getHTML("/t/"+task.ID, dev1Cookie)
-	if !strings.Contains(htmlDev1Wait, "/p/"+restrictedPage.ID) {
-		t.Fatalf("expected dev-1 to see /p/%s link in #task-active-agent:\n%s", restrictedPage.ID, htmlDev1Wait)
+	_, htmlDev1Wait := getHTML("/tasks/"+task.ID, dev1Cookie)
+	if !strings.Contains(htmlDev1Wait, "/pages/"+restrictedPage.ID) {
+		t.Fatalf("expected dev-1 to see /pages/%s link in #task-active-agent:\n%s", restrictedPage.ID, htmlDev1Wait)
 	}
 
-	codeDev2, htmlDev2Wait := getHTML("/t/"+task.ID, dev2Cookie)
+	codeDev2, htmlDev2Wait := getHTML("/tasks/"+task.ID, dev2Cookie)
 	if codeDev2 != http.StatusOK {
 		t.Fatalf("expected 200 for dev-2, got %d", codeDev2)
 	}
@@ -386,7 +386,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	}
 
 	// Scenario 3: dev-1 checks all, docs, messages, unknown.
-	_, htmlAll := getHTML("/t/"+task.ID, dev1Cookie)
+	_, htmlAll := getHTML("/tasks/"+task.ID, dev1Cookie)
 	for _, want := range []string{
 		`id="task-live-region" data-task-id="` + task.ID + `" data-view="all"`,
 		`id="task-view-tabs"`,
@@ -407,14 +407,14 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	}
 	assertReplyBoxOutsideLiveRegion(t, htmlAll)
 
-	_, htmlDocs := getHTML("/t/"+task.ID+"?view=docs", dev1Cookie)
+	_, htmlDocs := getHTML("/tasks/"+task.ID+"?view=docs", dev1Cookie)
 	for _, want := range []string{
 		`data-view="docs"`,
 		`id="task-handoffs"`,
 		`id="task-docs"`,
 		`id="task-decisions"`,
 		`Зафиксированное решение по задаче`,
-		`href="/t/` + task.ID + `?view=messages#task-messages"`,
+		`href="/tasks/` + task.ID + `?view=messages#task-messages"`,
 	} {
 		if !strings.Contains(htmlDocs, want) {
 			t.Fatalf("expected %q in view=docs:\n%s", want, htmlDocs)
@@ -425,8 +425,8 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	}
 	assertReplyBoxOutsideLiveRegion(t, htmlDocs)
 
-	_, htmlMsgs := getHTML("/t/"+task.ID+"?view=messages", dev1Cookie)
-	if !strings.Contains(htmlMsgs, `data-view="messages"`) || !strings.Contains(htmlMsgs, `id="task-messages"`) || !strings.Contains(htmlMsgs, "Обычный вопрос в переписке") || !strings.Contains(htmlMsgs, `href="/t/`+task.ID+`?view=docs"`) {
+	_, htmlMsgs := getHTML("/tasks/"+task.ID+"?view=messages", dev1Cookie)
+	if !strings.Contains(htmlMsgs, `data-view="messages"`) || !strings.Contains(htmlMsgs, `id="task-messages"`) || !strings.Contains(htmlMsgs, "Обычный вопрос в переписке") || !strings.Contains(htmlMsgs, `href="/tasks/`+task.ID+`?view=docs"`) {
 		t.Fatalf("expected #task-messages in view=messages:\n%s", htmlMsgs)
 	}
 	if strings.Contains(htmlMsgs, `id="task-handoffs"`) || strings.Contains(htmlMsgs, `id="task-docs"`) {
@@ -434,14 +434,14 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	}
 	assertReplyBoxOutsideLiveRegion(t, htmlMsgs)
 
-	_, htmlUnknown := getHTML("/t/"+task.ID+"?view=unknown", dev1Cookie)
+	_, htmlUnknown := getHTML("/tasks/"+task.ID+"?view=unknown", dev1Cookie)
 	if !strings.Contains(htmlUnknown, `data-view="all"`) || !strings.Contains(htmlUnknown, `id="task-docs"`) || !strings.Contains(htmlUnknown, `id="task-messages"`) {
 		t.Fatalf("view=unknown must fall back to view=all:\n%s", htmlUnknown)
 	}
 	assertReplyBoxOutsideLiveRegion(t, htmlUnknown)
 
 	// Scenario 4: dev-2 sees ACL-filtered counts (3 docs: 1 team page + 1 handoff + 1 team decision_note; 2 messages: decision_note + question) and NO restricted content.
-	_, htmlDev2Docs := getHTML("/t/"+task.ID+"?view=docs", dev2Cookie)
+	_, htmlDev2Docs := getHTML("/tasks/"+task.ID+"?view=docs", dev2Cookie)
 	if !strings.Contains(htmlDev2Docs, `Документы и решения <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">3</span>`) || !strings.Contains(htmlDev2Docs, `Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">2</span>`) {
 		t.Fatalf("expected ACL-filtered tab counts (3 docs, 2 messages) for dev-2:\n%s", htmlDev2Docs)
 	}
@@ -449,7 +449,7 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 		t.Fatalf("restricted document leaked to dev-2 in view=docs:\n%s", htmlDev2Docs)
 	}
 
-	_, htmlDev2Msgs := getHTML("/t/"+task.ID+"?view=messages", dev2Cookie)
+	_, htmlDev2Msgs := getHTML("/tasks/"+task.ID+"?view=messages", dev2Cookie)
 	if !strings.Contains(htmlDev2Msgs, `Переписка <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">2</span>`) {
 		t.Fatalf("expected ACL-filtered message count (2) for dev-2:\n%s", htmlDev2Msgs)
 	}
@@ -466,8 +466,8 @@ func TestTaskThreadViewFilterHTMXFallbackAndACL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, htmlEmptyDocs := getHTML("/t/"+emptyTask.ID+"?view=docs", dev1Cookie)
-	if !strings.Contains(htmlEmptyDocs, "Показать всю ленту") || !strings.Contains(htmlEmptyDocs, `href="/t/`+emptyTask.ID+`"`) {
+	_, htmlEmptyDocs := getHTML("/tasks/"+emptyTask.ID+"?view=docs", dev1Cookie)
+	if !strings.Contains(htmlEmptyDocs, "Показать всю ленту") || !strings.Contains(htmlEmptyDocs, `href="/tasks/`+emptyTask.ID+`"`) {
 		t.Fatalf("expected empty state with link to view=all in empty view=docs:\n%s", htmlEmptyDocs)
 	}
 }
@@ -498,7 +498,7 @@ func TestThreadLiveRefreshAndUIEnhanceAsset(t *testing.T) {
 
 	dev1Cookie, _ := loginCookieSession(t, ts.URL, "dev1-tok")
 
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/t/"+task.ID+"?view=all", nil)
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/tasks/"+task.ID+"?view=all", nil)
 	req.AddCookie(dev1Cookie)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -508,7 +508,7 @@ func TestThreadLiveRefreshAndUIEnhanceAsset(t *testing.T) {
 	resp.Body.Close()
 	html := string(rawHTML)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on GET /t/{id}?view=all, got %d", resp.StatusCode)
+		t.Fatalf("expected 200 on GET /tasks/{id}?view=all, got %d", resp.StatusCode)
 	}
 
 	for _, want := range []string{
@@ -519,11 +519,11 @@ func TestThreadLiveRefreshAndUIEnhanceAsset(t *testing.T) {
 		uiAssets.styles.path,
 	} {
 		if !strings.Contains(html, want) {
-			t.Fatalf("expected %q in GET /t/{id}?view=all:\n%s", want, html)
+			t.Fatalf("expected %q in GET /tasks/{id}?view=all:\n%s", want, html)
 		}
 	}
 
-	// Verify versioned ui_enhance.js asset contains /t/ soft-refresh, focus isolation, #task-status-header sync, and silent events.
+	// Verify versioned ui_enhance.js asset contains /tasks/ soft-refresh, focus isolation, #task-status-header sync, and silent events.
 	jsResp, err := http.Get(ts.URL + uiAssets.uiEnhance.path)
 	if err != nil {
 		t.Fatal(err)
@@ -535,7 +535,7 @@ func TestThreadLiveRefreshAndUIEnhanceAsset(t *testing.T) {
 		t.Fatalf("expected 200 on %s, got %d", uiAssets.uiEnhance.path, jsResp.StatusCode)
 	}
 	for _, want := range []string{
-		`window.location.pathname.startsWith("/t/")`,
+		`window.location.pathname.startsWith("/tasks/")`,
 		`"#task-live-region"`,
 		`function canAutoSoftRefresh(targetSelector)`,
 		`if (targetSelector !== "#task-live-region") return false;`,

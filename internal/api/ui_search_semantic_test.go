@@ -103,7 +103,7 @@ func doUISearchRequest(t *testing.T, ts *httptest.Server, token, rawQuery string
 func TestUISearchHybridSemanticAndDeduplication(t *testing.T) {
 	ov := &stubSemanticOV{
 		hits: []openviking.SemanticHit{
-			// Duplicate of exact spec match (/s/secret-scanning) - must be deduplicated.
+			// Duplicate of exact spec match (/specs/secret-scanning) - must be deduplicated.
 			{
 				URI:      "viking://resources/specs/secret-scanning/spec.md",
 				Score:    0.95,
@@ -152,7 +152,7 @@ func TestUISearchHybridSemanticAndDeduplication(t *testing.T) {
 		t.Fatalf("expected 1 deduplicated & scoped semantic item, got %+v", semanticItems)
 	}
 	got := semanticItems[0]
-	if got.ID != "auth-flow" || got.Href != "/s/auth-flow" || got.MatchType != "semantic" || got.URI != "viking://resources/specs/auth-flow/spec.md" {
+	if got.ID != "auth-flow" || got.Href != "/specs/auth-flow" || got.MatchType != "semantic" || got.URI != "viking://resources/specs/auth-flow/spec.md" {
 		t.Fatalf("unexpected semantic item: %+v", got)
 	}
 	if got.Score != 0.88 || got.Subtitle == "" {

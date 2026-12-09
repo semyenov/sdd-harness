@@ -214,12 +214,12 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 	inboxHTMLBytes, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	inboxHTML := string(inboxHTMLBytes)
-	for _, want := range []string{"L3 · Эскалация", "L2 · Чекпоинт", "L1 · Уточнение", `action="/p/` + pL1.ID + `/respond"`} {
+	for _, want := range []string{"L3 · Эскалация", "L2 · Чекпоинт", "L1 · Уточнение", `action="/pages/` + pL1.ID + `/respond"`} {
 		if !strings.Contains(inboxHTML, want) {
 			t.Fatalf("missing %q in /inbox HTML:\n%s", want, inboxHTML)
 		}
 	}
-	if strings.Contains(inboxHTML, `action="/p/`+pL3.ID+`/respond"`) {
+	if strings.Contains(inboxHTML, `action="/pages/`+pL3.ID+`/respond"`) {
 		t.Fatalf("L3 page must NOT have 1-click inline respond form in /inbox")
 	}
 
@@ -231,7 +231,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		"option_id":   {"yes"},
 		"return_to":   {"/inbox?scope=mine"},
 	}
-	l1Req, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pL1.ID+"/respond", strings.NewReader(form.Encode()))
+	l1Req, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pL1.ID+"/respond", strings.NewReader(form.Encode()))
 	l1Req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	l1Req.AddCookie(adminCookie)
 	l1Resp, err := noRedir.Do(l1Req)
@@ -243,7 +243,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		t.Fatalf("expected 303 to /inbox?scope=mine, got %d loc=%q", l1Resp.StatusCode, l1Resp.Header.Get("Location"))
 	}
 
-	// 4b. HTML-форма на pL2 с annotation_* полями и небезопасным return_to=//evil.com -> редирект строго на /p/{id} и сохранение аннотации.
+	// 4b. HTML-форма на pL2 с annotation_* полями и небезопасным return_to=//evil.com -> редирект строго на /pages/{id} и сохранение аннотации.
 	formL2 := url.Values{
 		"_csrf":                      {adminCSRF},
 		"page_sha256":                {pL2.ContentSHA256},
@@ -254,7 +254,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		"annotation_requirement_ref": {"R2"},
 		"annotation_comment":         {"Замечание из HTML формы"},
 	}
-	l2Req, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pL2.ID+"/respond", strings.NewReader(formL2.Encode()))
+	l2Req, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pL2.ID+"/respond", strings.NewReader(formL2.Encode()))
 	l2Req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	l2Req.AddCookie(adminCookie)
 	l2Resp, err := noRedir.Do(l2Req)
@@ -262,14 +262,14 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		t.Fatal(err)
 	}
 	l2Resp.Body.Close()
-	if l2Resp.StatusCode != http.StatusSeeOther || l2Resp.Header.Get("Location") != "/p/"+pL2.ID {
-		t.Fatalf("expected safe redirect to /p/%s, got %d loc=%q", pL2.ID, l2Resp.StatusCode, l2Resp.Header.Get("Location"))
+	if l2Resp.StatusCode != http.StatusSeeOther || l2Resp.Header.Get("Location") != "/pages/"+pL2.ID {
+		t.Fatalf("expected safe redirect to /pages/%s, got %d loc=%q", pL2.ID, l2Resp.StatusCode, l2Resp.Header.Get("Location"))
 	}
 
 	// 5. Страница с AllowComment=false отклоняет annotations[] (422).
 	postRespondJSON := func(pageID string, payload map[string]any) (int, []byte) {
 		b, _ := json.Marshal(payload)
-		r, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageID+"/respond", bytes.NewReader(b))
+		r, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageID+"/respond", bytes.NewReader(b))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json")
 		r.Header.Set("X-CSRF-Token", adminCSRF)
@@ -356,8 +356,8 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		t.Fatalf("missing action_page.responded SSE for L3")
 	}
 
-	// Проверяем рендер annotations[] на /p/{id} и /t/{task_id}.
-	for _, path := range []string{"/p/" + pL3.ID, "/t/" + task.ID} {
+	// Проверяем рендер annotations[] на /pages/{id} и /tasks/{task_id}.
+	for _, path := range []string{"/pages/" + pL3.ID, "/tasks/" + task.ID} {
 		hReq, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
 		hReq.AddCookie(adminCookie)
 		hResp, err := http.DefaultClient.Do(hReq)
@@ -371,7 +371,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		}
 	}
 
-	// 6. Workflow decision confirmation (/r/{id} + /workflow/decision/confirm):
+	// 6. Workflow decision confirmation (/reviews/{id} + /workflow/decision/confirm):
 	//    - v1 подпись + annotations[] -> 403 Forbidden (защита от подмены без подписи!)
 	//    - секрет/плохой путь в annotations[] -> 422 Unprocessable Entity
 	//    - v2 подпись (включая HashReviewAnnotations) -> 200 OK
@@ -439,7 +439,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 		t.Fatalf("expected 409 on replay with different annotations, got %d", c)
 	}
 
-	rReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/r/"+task.ID+"?snapshot="+snap, nil)
+	rReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/reviews/"+task.ID+"?snapshot="+snap, nil)
 	rReq.AddCookie(adminCookie)
 	rResp, err := http.DefaultClient.Do(rReq)
 	if err != nil {
@@ -448,7 +448,7 @@ func TestTieredGatesInboxPriorityL1QuickRespondL3ConfirmAndAnnotations(t *testin
 	rb, _ := io.ReadAll(rResp.Body)
 	rResp.Body.Close()
 	if !strings.Contains(string(rb), "Подтверждено в ревью") {
-		t.Fatalf("expected recorded workflow annotation on /r/{id} receipt")
+		t.Fatalf("expected recorded workflow annotation on /reviews/{id} receipt")
 	}
 }
 

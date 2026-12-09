@@ -5981,7 +5981,7 @@
             "description": "Error"
           }
         },
-        "summary": "Единый список входящих вопросов /p/{id}, согласований /r/{id} и тредов задач"
+        "summary": "Единый список входящих вопросов /pages/{id}, согласований /reviews/{id} и тредов задач"
       }
     },
     "/api/v1/leases": {
@@ -7418,7 +7418,7 @@
             "description": "Error"
           }
         },
-        "summary": "Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для согласования предложения"
+        "summary": "Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для согласования предложения"
       }
     },
     "/api/v1/proposals/{id}/reject": {
@@ -7877,7 +7877,7 @@
             "description": "Error"
           }
         },
-        "summary": "Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для утверждения спецификации"
+        "summary": "Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для утверждения спецификации"
       }
     },
     "/api/v1/tasks": {

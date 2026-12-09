@@ -43,7 +43,7 @@ func TestDesktopNotifierDedupAndSanitize(t *testing.T) {
 	if strings.ContainsAny(calls[0].subtitle, "\n\r\t") {
 		t.Fatalf("control chars must be sanitized, got %q", calls[0].subtitle)
 	}
-	if calls[0].body != "http://127.0.0.1:8799/p/page-1" {
+	if calls[0].body != "http://127.0.0.1:8799/pages/page-1" {
 		t.Fatalf("unexpected body %q", calls[0].body)
 	}
 }
@@ -123,10 +123,10 @@ func TestProcessSSEStreamFrameRecipientFilter(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 
-	if !got["http://127.0.0.1:8799/p/page-mine"] {
+	if !got["http://127.0.0.1:8799/pages/page-mine"] {
 		t.Fatalf("expected notification for page-mine, got %v", got)
 	}
-	if !got["http://127.0.0.1:8799/p/page-team"] {
+	if !got["http://127.0.0.1:8799/pages/page-team"] {
 		t.Fatalf("expected notification for page-team, got %v", got)
 	}
 
@@ -165,7 +165,7 @@ func TestProcessSSEStreamFrameRecipientFilter(t *testing.T) {
 	}
 	select {
 	case body := <-chPlaceholder:
-		if body != "http://127.0.0.1:8799/p/page-placeholder" {
+		if body != "http://127.0.0.1:8799/pages/page-placeholder" {
 			t.Fatalf("unexpected placeholder notification body: %q", body)
 		}
 	case <-time.After(2 * time.Second):

@@ -322,7 +322,7 @@
           {{if .ErrorMessage}}
           <div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">{{.ErrorMessage}}</div>
           {{end}}
-          <form class="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]" method="POST" action="/t/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
+          <form class="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]" method="POST" action="/tasks/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
             <div id="reply-parent-banner" class="flex items-center justify-between gap-2 px-4 py-2 border-b border-border bg-accent-soft/50 text-[12.5px] text-text tg-is-hidden">
@@ -380,7 +380,7 @@
             <div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
               {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
               <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="/inbox?scope=all&amp;task_id={{.TaskID}}"><span>Вся лента задачи</span><span>&rarr;</span></a>
-              <button type="button" class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="/t/{{.TaskID}}" data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+              <button type="button" class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="/tasks/{{.TaskID}}" data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
             </div>
           </div>
         </section>

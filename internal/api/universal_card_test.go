@@ -128,7 +128,7 @@ func TestUniversalCardSystemAllPagesAndActionHierarchy(t *testing.T) {
 		extraWant []string
 	}{
 		{path: "/agents", extraWant: []string{"Developer 1", "Тред", `<span>Ответить</span>`, "Освободить"}},
-		{path: "/tasks", extraWant: []string{`href="/t/`}},
+		{path: "/tasks", extraWant: []string{`href="/tasks/`}},
 		{path: "/inbox", extraWant: []string{`<span>Ответить</span>`}},
 		{path: "/proposals", extraWant: []string{"Открыть согласование"}},
 		{path: "/specs", extraWant: []string{"<span>Читать спецификацию</span>"}},

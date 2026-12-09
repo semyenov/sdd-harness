@@ -487,7 +487,7 @@ func registerDecisionActionRoutes(api huma.API, deps Dependencies) {
 		OperationID: "open-proposal-decision-page",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/proposals/{id}/decision-page",
-		Summary:     "Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для согласования предложения",
+		Summary:     "Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для согласования предложения",
 	}, func(ctx context.Context, in *ProposalDecisionPageInput) (*ActionPageOutput, error) {
 		page, status, msg := openProposalDecisionPage(ctx, deps, actorFromCtx(ctx), in.ID)
 		if status != http.StatusOK {
@@ -495,7 +495,7 @@ func registerDecisionActionRoutes(api huma.API, deps Dependencies) {
 		}
 		out := &ActionPageOutput{}
 		out.Body.Page = page
-		out.Body.PagePath = "/p/" + page.ID
+		out.Body.PagePath = "/pages/" + page.ID
 		return out, nil
 	})
 
@@ -503,7 +503,7 @@ func registerDecisionActionRoutes(api huma.API, deps Dependencies) {
 		OperationID: "open-spec-decision-page",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/specs/{slug}/decision-page",
-		Summary:     "Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для утверждения спецификации",
+		Summary:     "Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для утверждения спецификации",
 	}, func(ctx context.Context, in *SpecDecisionPageInput) (*ActionPageOutput, error) {
 		page, status, msg := openSpecDecisionPage(ctx, deps, actorFromCtx(ctx), in.Slug)
 		if status != http.StatusOK {
@@ -511,7 +511,7 @@ func registerDecisionActionRoutes(api huma.API, deps Dependencies) {
 		}
 		out := &ActionPageOutput{}
 		out.Body.Page = page
-		out.Body.PagePath = "/p/" + page.ID
+		out.Body.PagePath = "/pages/" + page.ID
 		return out, nil
 	})
 }
@@ -526,7 +526,7 @@ func registerProposalHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Post("/proposals/{id}/open-decision", func(w http.ResponseWriter, req *http.Request) {
 		handleOpenProposalDecisionHTML(w, req, deps)
 	})
-	r.Post("/s/{slug}/open-decision", func(w http.ResponseWriter, req *http.Request) {
+	r.Post("/specs/{slug}/open-decision", func(w http.ResponseWriter, req *http.Request) {
 		handleOpenSpecDecisionHTML(w, req, deps)
 	})
 }
@@ -649,7 +649,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	pageByProposalID := make(map[string]string, len(openPages))
 	for _, p := range openPages {
 		if p.TargetID != "" {
-			pageByProposalID[p.TargetID] = "/p/" + p.ID
+			pageByProposalID[p.TargetID] = "/pages/" + p.ID
 		}
 	}
 	sort.Slice(proposals, func(i, j int) bool {
@@ -785,11 +785,11 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 				continue
 			}
 			if p.Status == store.ActionPageStatusOpen {
-				decisionPagePath = "/p/" + p.ID
+				decisionPagePath = "/pages/" + p.ID
 				break
 			}
 			if decisionPagePath == "" {
-				decisionPagePath = "/p/" + p.ID
+				decisionPagePath = "/pages/" + p.ID
 			}
 		}
 	}
@@ -797,7 +797,7 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 	taskLabel := ""
 	taskPath := ""
 	if strings.TrimSpace(pr.TaskUUID) != "" {
-		taskPath = "/t/" + url.PathEscape(pr.TaskUUID)
+		taskPath = "/tasks/" + url.PathEscape(pr.TaskUUID)
 		taskLabel = shortSHA(pr.TaskUUID)
 		if t, tErr := deps.Repo.GetTask(ctx, pr.TaskUUID); tErr == nil && t != nil {
 			if k := strings.TrimSpace(t.TicketKey); k != "" {
@@ -892,7 +892,7 @@ func handleOpenProposalDecisionHTML(w http.ResponseWriter, req *http.Request, de
 		http.Error(w, msg, status)
 		return
 	}
-	http.Redirect(w, req, "/p/"+page.ID, http.StatusSeeOther)
+	http.Redirect(w, req, "/pages/"+page.ID, http.StatusSeeOther)
 }
 
 func handleOpenSpecDecisionHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
@@ -922,5 +922,5 @@ func handleOpenSpecDecisionHTML(w http.ResponseWriter, req *http.Request, deps D
 		http.Error(w, msg, status)
 		return
 	}
-	http.Redirect(w, req, "/p/"+page.ID, http.StatusSeeOther)
+	http.Redirect(w, req, "/pages/"+page.ID, http.StatusSeeOther)
 }

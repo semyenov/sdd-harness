@@ -485,7 +485,7 @@
       { title: "Тема: Темная", meta: "Оформление", action: "theme:dark", group: "actions" }
     ];
     const seen = new Set(base.filter((x) => x.href).map((x) => x.href));
-    document.querySelectorAll("a.tg-mail-title, .tg-mail-item a[href^='/p/'], .tg-toc a").forEach((a) => {
+    document.querySelectorAll("a.tg-mail-title, .tg-mail-item a[href^='/pages/'], .tg-toc a").forEach((a) => {
       const href = a.getAttribute("href");
       let title = (a.textContent || "").trim();
       const card = a.closest(".tg-mail-item");
@@ -909,7 +909,7 @@
     if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key === "Enter") {
       const form = ev.target && ev.target.closest ? ev.target.closest("form") : null;
       if (form && ev.target.tagName && ev.target.tagName.toLowerCase() === "textarea") {
-        // В confirm-режиме /p/{id} нет дефолтного option_id — не отправляем без выбранной кнопки.
+        // В confirm-режиме /pages/{id} нет дефолтного option_id — не отправляем без выбранной кнопки.
         const confirmOptionBtns = form.querySelectorAll('button[type="submit"][name="option_id"]');
         if (confirmOptionBtns.length > 0) return;
         ev.preventDefault();
@@ -989,7 +989,7 @@
     if (sel) {
       return document.querySelector(sel) ? sel : null;
     }
-    if (window.location.pathname.startsWith("/t/") && document.querySelector("#task-live-region")) {
+    if (window.location.pathname.startsWith("/tasks/") && document.querySelector("#task-live-region")) {
       return "#task-live-region";
     }
     return null;
@@ -1215,15 +1215,15 @@
 
     switch (kind) {
       case "action_page.created":
-        return { label: "Новый запрос агента", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.created" };
+        return { label: "Новый запрос агента", href: entityID ? "/pages/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.created" };
       case "action_page.responded":
-        return { label: "Записан ответ по запросу", href: entityID ? "/p/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.responded" };
+        return { label: "Записан ответ по запросу", href: entityID ? "/pages/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.responded" };
       case "action_page.closed":
         return { label: "", href: "", taskID: payloadTaskID, kind: "action_page.closed", silent: true };
       case "task_message.posted":
-        return { label: "Новое сообщение в треде", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/inbox", taskID: taskID, kind: "task_message.posted" };
+        return { label: "Новое сообщение в треде", href: taskID ? "/tasks/" + encodeURIComponent(taskID) : "/inbox", taskID: taskID, kind: "task_message.posted" };
       case "workflow.decision_recorded":
-        return { label: "Записано решение по задаче", href: taskID ? "/t/" + encodeURIComponent(taskID) : "/tasks", taskID: taskID, kind: "workflow.decision_recorded" };
+        return { label: "Записано решение по задаче", href: taskID ? "/tasks/" + encodeURIComponent(taskID) : "/tasks", taskID: taskID, kind: "workflow.decision_recorded" };
       case "task_handoff_updated":
         return { label: "", href: "", taskID: payloadTaskID, kind: "task_handoff_updated", silent: true };
       case "agent_lease.updated":
@@ -1232,10 +1232,10 @@
       case "proposal.rejected":
         return { label: "Обновились предложения", href: "/proposals" };
       case "spec.updated":
-        return { label: "Обновилась спецификация", href: specID ? "/s/" + encodeURIComponent(specID) : "/specs" };
+        return { label: "Обновилась спецификация", href: specID ? "/specs/" + encodeURIComponent(specID) : "/specs" };
       case "task.created":
       case "task.updated":
-        return { label: "Обновилась задача", href: entityID ? "/t/" + encodeURIComponent(entityID) : "/tasks", taskID: taskID };
+        return { label: "Обновилась задача", href: entityID ? "/tasks/" + encodeURIComponent(entityID) : "/tasks", taskID: taskID };
       default:
         // Фоновые события (admission.recorded, context.updated и т.п.) не спамят баннером.
         return null;
@@ -1611,7 +1611,7 @@
     }
   });
 
-  // Thread Composer (/t/{id}) with sessionStorage drafts and hx-boost support
+  // Thread Composer (/tasks/{id}) with sessionStorage drafts and hx-boost support
   const THREAD_DRAFT_PREFIX = "sdd_thread_draft_v1:";
 
   function getThreadDraftKey(form) {

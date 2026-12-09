@@ -2605,7 +2605,7 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/handoffs/{id}/decline (the `DeclineTaskHandoff` operationId).
 	DeclineTaskHandoff(ctx context.Context, id openapi_types.UUID, body DeclineTaskHandoffJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetInbox Единый список входящих вопросов /p/{id}, согласований /r/{id} и тредов задач
+	// GetInbox Единый список входящих вопросов /pages/{id}, согласований /reviews/{id} и тредов задач
 	//
 	// Corresponds with GET /api/v1/inbox (the `GetInbox` operationId).
 	GetInbox(ctx context.Context, params *GetInboxParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2900,7 +2900,7 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/proposals/{id}/approve (the `ApproveProposal` operationId).
 	ApproveProposal(ctx context.Context, id string, body ApproveProposalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// OpenProposalDecisionPage Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для согласования предложения
+	// OpenProposalDecisionPage Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для согласования предложения
 	//
 	// Corresponds with POST /api/v1/proposals/{id}/decision-page (the `OpenProposalDecisionPage` operationId).
 	OpenProposalDecisionPage(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3000,7 +3000,7 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/specs/{slug}/approve (the `ApproveSpec` operationId).
 	ApproveSpec(ctx context.Context, slug string, body ApproveSpecJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// OpenSpecDecisionPage Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для утверждения спецификации
+	// OpenSpecDecisionPage Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для утверждения спецификации
 	//
 	// Corresponds with POST /api/v1/specs/{slug}/decision-page (the `OpenSpecDecisionPage` operationId).
 	OpenSpecDecisionPage(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3644,7 +3644,7 @@ func (c *Client) DeclineTaskHandoff(ctx context.Context, id openapi_types.UUID, 
 	return c.Client.Do(req)
 }
 
-// GetInbox Единый список входящих вопросов /p/{id}, согласований /r/{id} и тредов задач
+// GetInbox Единый список входящих вопросов /pages/{id}, согласований /reviews/{id} и тредов задач
 //
 // Corresponds with GET /api/v1/inbox (the `GetInbox` operationId).
 func (c *Client) GetInbox(ctx context.Context, params *GetInboxParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4429,7 +4429,7 @@ func (c *Client) ApproveProposal(ctx context.Context, id string, body ApprovePro
 	return c.Client.Do(req)
 }
 
-// OpenProposalDecisionPage Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для согласования предложения
+// OpenProposalDecisionPage Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для согласования предложения
 //
 // Corresponds with POST /api/v1/proposals/{id}/decision-page (the `OpenProposalDecisionPage` operationId).
 func (c *Client) OpenProposalDecisionPage(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4689,7 +4689,7 @@ func (c *Client) ApproveSpec(ctx context.Context, slug string, body ApproveSpecJ
 	return c.Client.Do(req)
 }
 
-// OpenSpecDecisionPage Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для утверждения спецификации
+// OpenSpecDecisionPage Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для утверждения спецификации
 //
 // Corresponds with POST /api/v1/specs/{slug}/decision-page (the `OpenSpecDecisionPage` operationId).
 func (c *Client) OpenSpecDecisionPage(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9546,7 +9546,7 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/handoffs/{id}/decline (the `DeclineTaskHandoff` operationId).
 	DeclineTaskHandoffWithResponse(ctx context.Context, id openapi_types.UUID, body DeclineTaskHandoffJSONRequestBody, reqEditors ...RequestEditorFn) (*DeclineTaskHandoffResponse, error)
 
-	// GetInboxWithResponse Единый список входящих вопросов /p/{id}, согласований /r/{id} и тредов задач
+	// GetInboxWithResponse Единый список входящих вопросов /pages/{id}, согласований /reviews/{id} и тредов задач
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -9881,7 +9881,7 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/proposals/{id}/approve (the `ApproveProposal` operationId).
 	ApproveProposalWithResponse(ctx context.Context, id string, body ApproveProposalJSONRequestBody, reqEditors ...RequestEditorFn) (*ApproveProposalResponse, error)
 
-	// OpenProposalDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для согласования предложения
+	// OpenProposalDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для согласования предложения
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -9993,7 +9993,7 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/specs/{slug}/approve (the `ApproveSpec` operationId).
 	ApproveSpecWithResponse(ctx context.Context, slug string, body ApproveSpecJSONRequestBody, reqEditors ...RequestEditorFn) (*ApproveSpecResponse, error)
 
-	// OpenSpecDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для утверждения спецификации
+	// OpenSpecDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для утверждения спецификации
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -14817,7 +14817,7 @@ func (c *ClientWithResponses) DeclineTaskHandoffWithResponse(ctx context.Context
 	return ParseDeclineTaskHandoffResponse(rsp)
 }
 
-// GetInboxWithResponse Единый список входящих вопросов /p/{id}, согласований /r/{id} и тредов задач
+// GetInboxWithResponse Единый список входящих вопросов /pages/{id}, согласований /reviews/{id} и тредов задач
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -15446,7 +15446,7 @@ func (c *ClientWithResponses) ApproveProposalWithResponse(ctx context.Context, i
 	return ParseApproveProposalResponse(rsp)
 }
 
-// OpenProposalDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для согласования предложения
+// OpenProposalDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для согласования предложения
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -15654,7 +15654,7 @@ func (c *ClientWithResponses) ApproveSpecWithResponse(ctx context.Context, slug 
 	return ParseApproveSpecResponse(rsp)
 }
 
-// OpenSpecDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/p/{id}) для утверждения спецификации
+// OpenSpecDecisionPageWithResponse Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для утверждения спецификации
 //
 // Returns a wrapper object for the known response body format(s).
 //

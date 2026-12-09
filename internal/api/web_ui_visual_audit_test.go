@@ -127,7 +127,7 @@ func TestSoftUIActionTitleAndDirectionalAccents(t *testing.T) {
 		t.Fatal(err)
 	}
 	cookies := editorialLoginCookie(t, ts, token)
-	code, _, html := editorialGetHTML(t, ts, "/p/"+page.ID, cookies)
+	code, _, html := editorialGetHTML(t, ts, "/pages/"+page.ID, cookies)
 	if code != http.StatusOK || strings.Count(html, ">Обзор изменений</h") != 1 || !strings.Contains(html, "Подробности") {
 		t.Fatal("expected one visible title and the document content")
 	}

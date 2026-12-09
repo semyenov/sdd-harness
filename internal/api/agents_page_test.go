@@ -277,12 +277,12 @@ func TestAgentsPageAuthCardsFiltersAndStaleHeartbeat(t *testing.T) {
 		"Агент · agy",
 		"Реализация",
 		`aria-valuenow="2" aria-valuemin="0" aria-valuemax="5"`,
-		"/t/" + task.ID,
+		"/tasks/" + task.ID,
 		`data-copy-text="feat/agents-console"`,
 		"edit_file internal/api/agents_page.go",
 		"Реализую операторский пульт агентов",
 		"overlap in styles.css",
-		"/p/" + openPage.ID,
+		"/pages/" + openPage.ID,
 		`<span>Ответить</span>`,
 		"Тред",
 		`action="/leases/release"`,
@@ -397,7 +397,7 @@ func TestAgentsPageACLAndReleaseReturnTo(t *testing.T) {
 	if !strings.Contains(html2, "feat/private-work") {
 		t.Fatalf("dev-2 should see lease card on /agents")
 	}
-	for _, forbid := range []string{"/p/" + restrPage.ID, "Приватный статус dev-1", "Освободить"} {
+	for _, forbid := range []string{"/pages/" + restrPage.ID, "Приватный статус dev-1", "Освободить"} {
 		if strings.Contains(html2, forbid) {
 			t.Fatalf("dev-2 must NOT see %q on /agents", forbid)
 		}

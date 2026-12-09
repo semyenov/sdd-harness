@@ -39,14 +39,14 @@ func TestWave4MaintainersHandoffAndDraftAnswerCLI(t *testing.T) {
 			_, _ = w.Write([]byte(`{"capability":"action-pages","deleted":true}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/tasks/"+taskID+"/handoffs":
 			_ = json.NewDecoder(r.Body).Decode(&lastHandoffCreate)
-			_, _ = w.Write([]byte(`{"handoff":{"id":"` + handoffID + `","task_id":"` + taskID + `","to_actor_id":"dev-2","status":"open"},"thread_path":"/t/` + taskID + `#handoff-` + handoffID + `"}`))
+			_, _ = w.Write([]byte(`{"handoff":{"id":"` + handoffID + `","task_id":"` + taskID + `","to_actor_id":"dev-2","status":"open"},"thread_path":"/tasks/` + taskID + `#handoff-` + handoffID + `"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/handoffs":
 			_, _ = w.Write([]byte(`{"handoffs":[{"id":"` + handoffID + `","task_id":"` + taskID + `","status":"open"}]}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/handoffs/"+handoffID+"/accept":
 			_, _ = w.Write([]byte(`{"handoff":{"id":"` + handoffID + `","status":"accepted"},"task":{"id":"` + taskID + `","assignee_actor_id":"dev-2"}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/tasks/"+taskID+"/messages":
 			_ = json.NewDecoder(r.Body).Decode(&lastDraftPayload)
-			_, _ = w.Write([]byte(`{"message":{"id":"m1","kind":"draft_answer","action_page_id":"` + pageID + `"},"thread_path":"/t/` + taskID + `","message_path":"/t/` + taskID + `#msg-m1","action_page_id":"` + pageID + `","action_page_url":"/p/` + pageID + `"}`))
+			_, _ = w.Write([]byte(`{"message":{"id":"m1","kind":"draft_answer","action_page_id":"` + pageID + `"},"thread_path":"/tasks/` + taskID + `","message_path":"/tasks/` + taskID + `#msg-m1","action_page_id":"` + pageID + `","action_page_url":"/pages/` + pageID + `"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -135,7 +135,7 @@ func TestWave4MaintainersHandoffAndDraftAnswerCLI(t *testing.T) {
 	if lastDraftPayload["kind"] != "draft_answer" {
 		t.Fatalf("expected kind=draft_answer, got %+v", lastDraftPayload)
 	}
-	if !strings.Contains(out.String(), pageID) || !strings.Contains(out.String(), "/p/"+pageID) {
+	if !strings.Contains(out.String(), pageID) || !strings.Contains(out.String(), "/pages/"+pageID) {
 		t.Fatalf("expected action_page_id and URL in draft-answer output: %s", out.String())
 	}
 }

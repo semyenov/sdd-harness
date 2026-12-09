@@ -154,7 +154,7 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 		t.Fatalf("admin POST /specs/maintainers/delete = (%d, %q), want (303, /specs)", code, loc)
 	}
 
-	// 3. Task handoff lifecycle + /inbox + /t/{task_id} HTML accept.
+	// 3. Task handoff lifecycle + /inbox + /tasks/{task_id} HTML accept.
 	task, err := repo.CreateTask(ctx, store.CreateTaskInput{Title: "Wave 4 Handoff", TicketKey: "SDD-40", CreatedBy: "dev-1", AssigneeActorID: "dev-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -188,21 +188,21 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 		t.Fatalf("unexpected handoff: %+v", hResp.Handoff)
 	}
 
-	// dev-2 sees pending handoff in /inbox and /t/{task_id}.
+	// dev-2 sees pending handoff in /inbox and /tasks/{task_id}.
 	code, _, inboxHTML := doHTML(http.MethodGet, "/inbox", "cookie-dev2", nil)
 	if code != http.StatusOK || !strings.Contains(inboxHTML, "Передача задачи") {
 		t.Fatalf("GET /inbox dev-2 missing handoff card: code=%d", code)
 	}
-	code, _, threadHTML := doHTML(http.MethodGet, "/t/"+task.ID, "cookie-dev2", nil)
+	code, _, threadHTML := doHTML(http.MethodGet, "/tasks/"+task.ID, "cookie-dev2", nil)
 	if code != http.StatusOK || !strings.Contains(threadHTML, "Принять передачу") {
-		t.Fatalf("GET /t/%s dev-2 missing accept button: code=%d", task.ID, code)
+		t.Fatalf("GET /tasks/%s dev-2 missing accept button: code=%d", task.ID, code)
 	}
 
 	// dev-2 accepts via HTML form (human cookie+CSRF) -> 303 redirect, task assignee -> dev-2, old lease released.
 	code, loc, _ = doHTML(http.MethodPost, "/handoffs/"+hResp.Handoff.ID+"/accept", "cookie-dev2", url.Values{
 		"csrf_token": {"csrf-dev2"},
 	})
-	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/t/"+task.ID) {
+	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/tasks/"+task.ID) {
 		t.Fatalf("POST /handoffs/%s/accept = (%d, %q)", hResp.Handoff.ID, code, loc)
 	}
 	updatedTask, _ := repo.GetTask(ctx, task.ID)
@@ -290,7 +290,7 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 		ActionPageURL string            `json:"action_page_url"`
 	}
 	_ = json.Unmarshal(dRaw, &dResp)
-	if dResp.ActionPageID == "" || dResp.ActionPageURL != "/p/"+dResp.ActionPageID {
+	if dResp.ActionPageID == "" || dResp.ActionPageURL != "/pages/"+dResp.ActionPageID {
 		t.Fatalf("expected linked L2 action page for draft_answer, got %+v", dResp)
 	}
 	page, err := repo.GetActionPage(ctx, dResp.ActionPageID)
@@ -298,8 +298,8 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 		t.Fatalf("unexpected draft_answer action page: %+v (err=%v)", page, err)
 	}
 
-	// Agent attempting to sign its own/maintainer's draft_answer via /p/{id}/respond must get 403.
-	code, _ = doJSON(http.MethodPost, "/p/"+dResp.ActionPageID+"/respond", "dev2-tok", agentHeaders, map[string]any{
+	// Agent attempting to sign its own/maintainer's draft_answer via /pages/{id}/respond must get 403.
+	code, _ = doJSON(http.MethodPost, "/pages/"+dResp.ActionPageID+"/respond", "dev2-tok", agentHeaders, map[string]any{
 		"page_sha256":  page.ContentSHA256,
 		"selected_ids": []string{"A"},
 	})
@@ -358,9 +358,9 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 	}
 
 	// Regression: ActionPage CSS prevents sidebar horizontal clipping (.tg-aside grid-template-columns + overflow-x: hidden + .tg-toc wrap).
-	code, _, pageHTML := doHTML(http.MethodGet, "/p/"+dResp.ActionPageID, "cookie-dev2", nil)
+	code, _, pageHTML := doHTML(http.MethodGet, "/pages/"+dResp.ActionPageID, "cookie-dev2", nil)
 	if code != http.StatusOK || !strings.Contains(pageHTML, `<link rel="stylesheet" href="`+uiAssets.styles.path+`">`) {
-		t.Fatalf("GET /p/%s missing versioned stylesheet link (code=%d)", dResp.ActionPageID, code)
+		t.Fatalf("GET /pages/%s missing versioned stylesheet link (code=%d)", dResp.ActionPageID, code)
 	}
 	cssCode, _, cssBody := doHTML(http.MethodGet, uiAssets.styles.path, "", nil)
 	if cssCode != http.StatusOK || !strings.Contains(cssBody, ".tg-shell") || !strings.Contains(cssBody, ".tg-sidebar") {

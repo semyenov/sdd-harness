@@ -70,7 +70,7 @@ type CheckpointDocument struct {
 	Request        CheckpointPageRequest `json:"request"`
 }
 
-// CheckpointPublishResult описывает опубликованную страницу чекпоинта (/p/{id}).
+// CheckpointPublishResult описывает опубликованную страницу чекпоинта (/pages/{id}).
 type CheckpointPublishResult struct {
 	ID             string           `json:"id"`
 	Change         string           `json:"change"`

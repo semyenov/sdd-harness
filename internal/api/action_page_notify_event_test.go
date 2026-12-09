@@ -109,8 +109,8 @@ func TestCreateActionPagePublishesSSEEvent(t *testing.T) {
 		t.Fatalf("expected exactly 1 %s event for page %s, got %d", contracts.EventActionPageCreated, created.Page.ID, len(matched))
 	}
 	ev := matched[0]
-	if ev.Payload["page_path"] != "/p/"+created.Page.ID {
-		t.Fatalf("expected page_path=/p/%s, got %v", created.Page.ID, ev.Payload["page_path"])
+	if ev.Payload["page_path"] != "/pages/"+created.Page.ID {
+		t.Fatalf("expected page_path=/pages/%s, got %v", created.Page.ID, ev.Payload["page_path"])
 	}
 	if ev.Payload["recipient_actor_id"] != "dev-2" {
 		t.Fatalf("expected recipient_actor_id=dev-2, got %v", ev.Payload["recipient_actor_id"])

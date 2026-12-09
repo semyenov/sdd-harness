@@ -202,24 +202,24 @@ func TestSimplifyWebUI_SpecsDetailArchitectureAndLogin(t *testing.T) {
 		t.Fatalf("/specs list cards must not render ShortSHA copy button")
 	}
 
-	// /s/payments-api: Russian status label and no duplicate footer SHA-256
-	code, _, detailBody := editorialGetHTML(t, ts, "/s/payments-api", cookies)
+	// /specs/payments-api: Russian status label and no duplicate footer SHA-256
+	code, _, detailBody := editorialGetHTML(t, ts, "/specs/payments-api", cookies)
 	if code != http.StatusOK {
-		t.Fatalf("GET /s/payments-api status=%d", code)
+		t.Fatalf("GET /specs/payments-api status=%d", code)
 	}
 	if !strings.Contains(detailBody, "Утверждена") {
-		t.Fatalf("/s/payments-api must show Russian status label Утверждена")
+		t.Fatalf("/specs/payments-api must show Russian status label Утверждена")
 	}
 	if strings.Contains(detailBody, "SHA-256 спецификации:") {
-		t.Fatalf("/s/payments-api must not duplicate SHA-256 in footer")
+		t.Fatalf("/specs/payments-api must not duplicate SHA-256 in footer")
 	}
 
-	// /architecture: clickable /s/<slug>, Mermaid in <details>, no Manifest SHA-256
+	// /architecture: clickable /specs/<slug>, Mermaid in <details>, no Manifest SHA-256
 	code, _, archBody := editorialGetHTML(t, ts, "/architecture", cookies)
 	if code != http.StatusOK {
 		t.Fatalf("GET /architecture status=%d", code)
 	}
-	for _, want := range []string{`href="/s/payments-api"`, `x-data="sidebarNav"`, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
+	for _, want := range []string{`href="/specs/payments-api"`, `x-data="sidebarNav"`, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
 		if !strings.Contains(archBody, want) {
 			t.Fatalf("/architecture missing %q", want)
 		}

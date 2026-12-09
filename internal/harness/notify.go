@@ -93,9 +93,9 @@ func (n *DesktopNotifier) NotifyActionPage(ctx context.Context, pageID, summary,
 	if subtitle == "" {
 		subtitle = "Новый чекпоинт / вопрос агента"
 	}
-	body := strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/p/" + pageID
+	body := strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/pages/" + pageID
 	if strings.TrimSpace(baseURL) == "" {
-		body = "/p/" + pageID
+		body = "/pages/" + pageID
 	}
 	body = sanitizeNotifyText(body, 140)
 	_ = send(ctx, title, subtitle, body)

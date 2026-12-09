@@ -563,7 +563,7 @@ func (c *AgentPageListCmd) Run(cli *CLI) error {
 	}
 	items := make([]listedPage, 0, len(resp.Pages))
 	for _, p := range resp.Pages {
-		u, err := buildPageURL(client.BaseURL, "/p/"+p.ID)
+		u, err := buildPageURL(client.BaseURL, "/pages/"+p.ID)
 		if err != nil {
 			return err
 		}

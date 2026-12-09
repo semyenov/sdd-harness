@@ -36,7 +36,7 @@ func TestCLIAgentAndTaintIdentityHeaders(t *testing.T) {
 		gotAgent = r.Header.Get("X-Agent-Kind")
 		gotSession = r.Header.Get("X-Agent-Session")
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"page":{"id":"11111111-1111-1111-1111-111111111111","content_sha256":"abc","status":"open"},"page_path":"/p/11111111-1111-1111-1111-111111111111"}`))
+		_, _ = w.Write([]byte(`{"page":{"id":"11111111-1111-1111-1111-111111111111","content_sha256":"abc","status":"open"},"page_path":"/pages/11111111-1111-1111-1111-111111111111"}`))
 	}))
 	defer srv.Close()
 

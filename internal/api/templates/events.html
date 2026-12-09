@@ -72,7 +72,7 @@
               {{end}}
             </div>
             <div class="flex items-center gap-2.5 shrink-0 text-[12px] text-muted whitespace-nowrap">
-              {{if .SpecID}}<a class="hidden md:inline text-link hover:underline font-mono text-[11.5px] no-underline" href="/s/{{.SpecID}}" data-tooltip="Открыть спецификацию">{{.SpecID}}{{if .Revision}} r{{.Revision}}{{end}}</a>{{end}}
+              {{if .SpecID}}<a class="hidden md:inline text-link hover:underline font-mono text-[11.5px] no-underline" href="/specs/{{.SpecID}}" data-tooltip="Открыть спецификацию">{{.SpecID}}{{if .Revision}} r{{.Revision}}{{end}}</a>{{end}}
               {{if .EntityID}}<button type="button" class="tg-copyable max-w-[110px] truncate text-[11.5px]" data-copy-text="{{.EntityID}}" data-tooltip="Скопировать ID">{{.EntityID}}</button>{{end}}
               <span class="font-mono text-[11.5px] text-muted/80" data-tooltip="Порядковый номер события">#{{.Seq}}</span>
               <time class="text-[11.5px] tabular-nums" data-utc="{{.CreatedAt}}" data-tooltip="{{.CreatedAt}}">{{.CreatedAt}}</time>

@@ -172,7 +172,7 @@
           {{else if not .CanRespond}}
           <div class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4">{{.ReadOnlyReason}}</div>
           {{else}}
-          <form method="POST" action="/p/{{.ID}}/respond" class="rounded-xl border border-border bg-card p-5 space-y-4">
+          <form method="POST" action="/pages/{{.ID}}/respond" class="rounded-xl border border-border bg-card p-5 space-y-4">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" name="page_sha256" value="{{.ContentSHA256}}">
             {{if .ReturnTo}}<input type="hidden" name="inbox_return_to" value="{{.ReturnTo}}">{{end}}
@@ -343,7 +343,7 @@
               {{if .ReturnTo}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="{{.ReturnTo}}"><span>Вернуться к выборке</span><span>&larr;</span></a>{{end}}
               {{if .SpecPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="{{.SpecPath}}"><span>Актуальная спецификация</span><span>&rarr;</span></a>{{end}}
               {{if .ThreadPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="{{.ThreadPath}}"><span>Тред задачи</span><span>&rarr;</span></a>{{end}}
-              <button type="button" class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="/p/{{.ID}}" title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+              <button type="button" class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="/pages/{{.ID}}" title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
               {{if .ReviewPath}}<a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="{{.ReviewPath}}"><span>Согласование</span><span>&rarr;</span></a>{{end}}
             </div>
           </div>

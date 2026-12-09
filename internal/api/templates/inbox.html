@@ -46,7 +46,7 @@
       <div id="inbox-task-filter">
       {{if .FilterTaskID}}
       <div class="flex flex-wrap items-center gap-2 mb-3 text-[12.5px]">
-        <a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href="/t/{{.FilterTaskID}}">Фильтр по задаче: {{.FilterTaskLabel}} &rarr;</a>
+        <a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href="/tasks/{{.FilterTaskID}}">Фильтр по задаче: {{.FilterTaskLabel}} &rarr;</a>
         <a class="text-accent hover:text-accent-hover no-underline" href="{{.ClearTaskURL}}" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить фильтр задачи</a>
       </div>
       {{end}}
@@ -112,7 +112,7 @@
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                   {{if .CanQuickRespond}}
-                  <form class="flex items-center gap-1.5 m-0" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+                  <form class="flex items-center gap-1.5 m-0" method="POST" action="/pages/{{.ID}}/respond" hx-post="/pages/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                     <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
                     <input type="hidden" name="return_to" value="{{$.CurrentURL}}">
@@ -214,7 +214,7 @@
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 {{if .CanQuickRespond}}
-                <form class="flex items-center gap-1.5 m-0" method="POST" action="/p/{{.ID}}/respond" hx-post="/p/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+                <form class="flex items-center gap-1.5 m-0" method="POST" action="/pages/{{.ID}}/respond" hx-post="/pages/{{.ID}}/respond" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
                   <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                   <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
                   <input type="hidden" name="return_to" value="{{$.CurrentURL}}">

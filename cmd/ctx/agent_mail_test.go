@@ -68,7 +68,7 @@ func TestCLIAgentMailSendReplyInboxThreadWaitAndBriefCounter(t *testing.T) {
 		} `json:"message"`
 		ThreadURL string `json:"thread_url"`
 	}
-	if err := json.Unmarshal(stdout.Bytes(), &sendResp); err != nil || sendResp.Message.ID == "" || !strings.Contains(sendResp.ThreadURL, "/t/"+task.ID) {
+	if err := json.Unmarshal(stdout.Bytes(), &sendResp); err != nil || sendResp.Message.ID == "" || !strings.Contains(sendResp.ThreadURL, "/tasks/"+task.ID) {
 		t.Fatalf("unexpected mail send output: %s err=%v", stdout.String(), err)
 	}
 
@@ -190,7 +190,7 @@ func TestCLIAgentMailSendReplyInboxThreadWaitAndBriefCounter(t *testing.T) {
 		ID      string `json:"id"`
 		PageURL string `json:"page_url"`
 	}
-	if err := json.Unmarshal(stdout.Bytes(), &createdPageOut); err != nil || createdPageOut.ID == "" || !strings.Contains(createdPageOut.PageURL, "/p/") {
+	if err := json.Unmarshal(stdout.Bytes(), &createdPageOut); err != nil || createdPageOut.ID == "" || !strings.Contains(createdPageOut.PageURL, "/pages/") {
 		t.Fatalf("G7: unexpected page create output:\n%s", stdout.String())
 	}
 	storedPage, err := st.GetActionPage(ctx, createdPageOut.ID)

@@ -387,16 +387,16 @@ func TestUISearchNextInboxItemPriorityAndACL(t *testing.T) {
 	if len(adminBody.Groups) != 0 {
 		t.Fatalf("expected empty groups for empty q (admin), got %+v", adminBody.Groups)
 	}
-	if adminBody.NextInboxItem == nil || adminBody.NextInboxItem.Href != "/p/"+pL3Restr.ID {
-		t.Fatalf("admin expected next_inbox_item /p/%s, got %+v", pL3Restr.ID, adminBody.NextInboxItem)
+	if adminBody.NextInboxItem == nil || adminBody.NextInboxItem.Href != "/pages/"+pL3Restr.ID {
+		t.Fatalf("admin expected next_inbox_item /pages/%s, got %+v", pL3Restr.ID, adminBody.NextInboxItem)
 	}
 
 	devBody := fetchEmpty(devCookie)
 	if len(devBody.Groups) != 0 {
 		t.Fatalf("expected empty groups for empty q (dev), got %+v", devBody.Groups)
 	}
-	if devBody.NextInboxItem == nil || devBody.NextInboxItem.Href != "/p/"+pL1.ID {
-		t.Fatalf("dev-2 expected next_inbox_item /p/%s without restricted leakage, got %+v", pL1.ID, devBody.NextInboxItem)
+	if devBody.NextInboxItem == nil || devBody.NextInboxItem.Href != "/pages/"+pL1.ID {
+		t.Fatalf("dev-2 expected next_inbox_item /pages/%s without restricted leakage, got %+v", pL1.ID, devBody.NextInboxItem)
 	}
 }
 

@@ -192,7 +192,7 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 		t.Fatalf("expected workflow.Pending untouched by free-text Acked-by, got %+v err=%v", wfNow, err)
 	}
 
-	// 5. Создаем restricted страницу действия `/p/{id}` для admin-1 и проверяем ACL для чужого dev-2.
+	// 5. Создаем restricted страницу действия `/pages/{id}` для admin-1 и проверяем ACL для чужого dev-2.
 	pCode, pRaw := doAuthJSON(http.MethodPost, "/api/v1/pages", "dev1-tok", map[string]any{
 		"task_id":            task.ID,
 		"recipient_actor_id": "admin-1",
@@ -221,7 +221,7 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 		t.Fatalf("expected dev-2 not to see restricted items in inbox, code=%d body=%s", code, string(rawInbox))
 	}
 	dev2Cookie, _ := loginCookieSession(t, ts.URL, "dev2-tok")
-	reqHTML, _ := http.NewRequest(http.MethodGet, ts.URL+"/t/"+task.ID, nil)
+	reqHTML, _ := http.NewRequest(http.MethodGet, ts.URL+"/tasks/"+task.ID, nil)
 	reqHTML.AddCookie(dev2Cookie)
 	respHTML, err := http.DefaultClient.Do(reqHTML)
 	if err != nil {
@@ -229,9 +229,9 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	}
 	dev2HTMLBytes, _ := io.ReadAll(respHTML.Body)
 	respHTML.Body.Close()
-	// F4: /t/{task_id} отдает 200 OK с пустым списком (как GET /api/v1/tasks/{id}/messages), без existence oracle и без утечки restricted-сообщений.
+	// F4: /tasks/{task_id} отдает 200 OK с пустым списком (как GET /api/v1/tasks/{id}/messages), без existence oracle и без утечки restricted-сообщений.
 	if respHTML.StatusCode != http.StatusOK || strings.Contains(string(dev2HTMLBytes), postResp.Message.ID) || strings.Contains(string(dev2HTMLBytes), "Нужно ли проверять R3") {
-		t.Fatalf("expected 200 empty thread without restricted leak on /t/{task_id} for dev-2, status=%d body=%s", respHTML.StatusCode, string(dev2HTMLBytes))
+		t.Fatalf("expected 200 empty thread without restricted leak on /tasks/{task_id} for dev-2, status=%d body=%s", respHTML.StatusCode, string(dev2HTMLBytes))
 	}
 
 	// SSE GET /api/v1/events?once=true для dev-2 не должен содержать restricted task_message.posted!
@@ -248,8 +248,8 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 		t.Fatalf("restricted event leaked over SSE to dev-2:\n%s", string(sseBytes))
 	}
 
-	// 6. Проверяем единый HTML /inbox и /t/{task_id} от имени admin-1:
-	// видны /p/{id}, /review/{id}, тред, предупреждение v1 -> v2, и экранирован <script>.
+	// 6. Проверяем единый HTML /inbox и /tasks/{task_id} от имени admin-1:
+	// видны /pages/{id}, /review/{id}, тред, предупреждение v1 -> v2, и экранирован <script>.
 	reqInbox, _ := http.NewRequest(http.MethodGet, ts.URL+"/inbox?scope=mine", nil)
 	reqInbox.AddCookie(adminCookie)
 	respInbox, err := http.DefaultClient.Do(reqInbox)
@@ -258,13 +258,13 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	}
 	inboxHTML, _ := io.ReadAll(respInbox.Body)
 	respInbox.Body.Close()
-	for _, want := range []string{"/p/" + createdPage.Page.ID, "/r/" + task.ID, v2ID, "Ограниченный доступ"} {
+	for _, want := range []string{"/pages/" + createdPage.Page.ID, "/reviews/" + task.ID, v2ID, "Ограниченный доступ"} {
 		if !strings.Contains(string(inboxHTML), want) {
 			t.Fatalf("expected %q in /inbox HTML:\n%s", want, string(inboxHTML))
 		}
 	}
 
-	reqThread, _ := http.NewRequest(http.MethodGet, ts.URL+"/t/"+task.ID, nil)
+	reqThread, _ := http.NewRequest(http.MethodGet, ts.URL+"/tasks/"+task.ID, nil)
 	reqThread.AddCookie(adminCookie)
 	respThread, err := http.DefaultClient.Do(reqThread)
 	if err != nil {
@@ -273,20 +273,20 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	threadHTML, _ := io.ReadAll(respThread.Body)
 	respThread.Body.Close()
 	if strings.Contains(string(threadHTML), "<script>alert(1)</script>") {
-		t.Fatalf("raw <script> tag was not escaped in /t/{task_id}")
+		t.Fatalf("raw <script> tag was not escaped in /tasks/{task_id}")
 	}
 	if !strings.Contains(string(threadHTML), "Устарело: "+v2ID) {
-		t.Fatalf("expected stale version badge in /t/{task_id} HTML:\n%s", string(threadHTML))
+		t.Fatalf("expected stale version badge in /tasks/{task_id} HTML:\n%s", string(threadHTML))
 	}
 
-	// 7. Транзакционный ответ на /p/{id}/respond добавляет reply в task_messages и НЕ сливает комментарий в SSE.
+	// 7. Транзакционный ответ на /pages/{id}/respond добавляет reply в task_messages и НЕ сливает комментарий в SSE.
 	form := url.Values{
 		"_csrf":       {adminCSRF},
 		"page_sha256": {createdPage.Page.ContentSHA256},
 		"option_id":   {"opt1"},
 		"comment":     {"Секретный комментарий человека для треда"},
 	}
-	reqResp, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+createdPage.Page.ID+"/respond", strings.NewReader(form.Encode()))
+	reqResp, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+createdPage.Page.ID+"/respond", strings.NewReader(form.Encode()))
 	reqResp.AddCookie(adminCookie)
 	reqResp.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqResp.Header.Set("Accept", "application/json")
@@ -296,7 +296,7 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	}
 	respResp.Body.Close()
 	if respResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on /p/{id}/respond, got %d", respResp.StatusCode)
+		t.Fatalf("expected 200 on /pages/{id}/respond, got %d", respResp.StatusCode)
 	}
 
 	// Новая сессия dev-1 читает тред и страницу из БД (без SSE): тред сохраняет R3/v1 + latest v2 без эхо-дубля,
@@ -339,7 +339,7 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 		t.Fatalf("decision confirm failed %d: %s", cConf, string(rConf))
 	}
 	_, rawAfterConfirm := doAuthJSON(http.MethodGet, "/api/v1/tasks/"+task.ID+"/messages", "dev1-tok", nil)
-	if !strings.Contains(string(rawAfterConfirm), `"kind":"decision_note"`) || !strings.Contains(string(rawAfterConfirm), "/r/"+task.ID+"?snapshot="+snap) {
+	if !strings.Contains(string(rawAfterConfirm), `"kind":"decision_note"`) || !strings.Contains(string(rawAfterConfirm), "/reviews/"+task.ID+"?snapshot="+snap) {
 		t.Fatalf("expected system decision_note with ?snapshot=<sha> in thread after /r confirm, got: %s", string(rawAfterConfirm))
 	}
 }
@@ -553,7 +553,7 @@ func TestTaskMailSecurityAndEdgeCaseRegressionsF1ToF13(t *testing.T) {
 		"page_sha256": {bobPage.Page.ContentSHA256},
 		"option_id":   {"secret_opt"},
 	}
-	reqAns, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+bobPage.Page.ID+"/respond", strings.NewReader(form.Encode()))
+	reqAns, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+bobPage.Page.ID+"/respond", strings.NewReader(form.Encode()))
 	reqAns.AddCookie(adminCookie)
 	reqAns.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqAns.Header.Set("Accept", "application/json")
@@ -599,13 +599,13 @@ func TestTaskMailSecurityAndEdgeCaseRegressionsF1ToF13(t *testing.T) {
 		t.Fatalf("F7: expected latestWorkflowVersion=v2-sha, got %q", gotVer)
 	}
 
-	// F11: POST /t/{task_id}/reply отвергает несуществующего/неактивного адресата (422).
+	// F11: POST /tasks/{task_id}/reply отвергает несуществующего/неактивного адресата (422).
 	formBadRecip := url.Values{
 		"_csrf":              {adminCSRF},
 		"body_markdown":      {"Нормальный текст"},
 		"recipient_actor_id": {"inactive-1"},
 	}
-	reqBadRecip, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task1.ID+"/reply", strings.NewReader(formBadRecip.Encode()))
+	reqBadRecip, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task1.ID+"/reply", strings.NewReader(formBadRecip.Encode()))
 	reqBadRecip.AddCookie(adminCookie)
 	reqBadRecip.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respBadRecip, err := http.DefaultClient.Do(reqBadRecip)
@@ -614,7 +614,7 @@ func TestTaskMailSecurityAndEdgeCaseRegressionsF1ToF13(t *testing.T) {
 	}
 	respBadRecip.Body.Close()
 	if respBadRecip.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("F11: expected 422 for inactive recipient_actor_id on /t/{id}/reply, got %d", respBadRecip.StatusCode)
+		t.Fatalf("F11: expected 422 for inactive recipient_actor_id on /tasks/{id}/reply, got %d", respBadRecip.StatusCode)
 	}
 
 	// F13: неактивный/viewer актор отвергается в PUT /api/v1/maintainers и POST /api/v1/pages.
@@ -684,7 +684,7 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 		t.Fatalf("expected 422 on PII in POST /api/v1/tasks/{id}/messages, got %d", code)
 	}
 
-	// 2. Same-creator dedup через HTTP POST /api/v1/pages + проверка GET /p/{id} (404) и GET /api/v1/pages (фильтр) для dev-2.
+	// 2. Same-creator dedup через HTTP POST /api/v1/pages + проверка GET /pages/{id} (404) и GET /api/v1/pages (фильтр) для dev-2.
 	cP1, rP1 := doAuthJSON(http.MethodPost, "/api/v1/pages", "dev1-tok", map[string]any{
 		"task_id":            task.ID,
 		"recipient_actor_id": "admin-1",
@@ -720,7 +720,7 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 	}
 
 	dev2Cookie, dev2CSRF := loginCookieSession(t, ts.URL, "dev2-tok")
-	reqHTMLPage, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/"+p1.Page.ID, nil)
+	reqHTMLPage, _ := http.NewRequest(http.MethodGet, ts.URL+"/pages/"+p1.Page.ID, nil)
 	reqHTMLPage.AddCookie(dev2Cookie)
 	respHTMLPage, err := http.DefaultClient.Do(reqHTMLPage)
 	if err != nil {
@@ -728,13 +728,13 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 	}
 	respHTMLPage.Body.Close()
 	if respHTMLPage.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 on GET /p/{id} for restricted page from dev-2, got %d", respHTMLPage.StatusCode)
+		t.Fatalf("expected 404 on GET /pages/{id} for restricted page from dev-2, got %d", respHTMLPage.StatusCode)
 	}
 	if code, rawList := doAuthJSON(http.MethodGet, "/api/v1/pages?task_id="+task.ID, "dev2-tok", nil); code != http.StatusOK || strings.Contains(string(rawList), p1.Page.ID) {
 		t.Fatalf("expected GET /api/v1/pages to filter restricted page for dev-2, got %d %s", code, string(rawList))
 	}
 
-	// 3. G5 (scope=waiting) + happy-path & PII 422 на POST /t/{task_id}/reply.
+	// 3. G5 (scope=waiting) + happy-path & PII 422 на POST /tasks/{task_id}/reply.
 	cQ, rQ := doAuthJSON(http.MethodPost, "/api/v1/tasks/"+task.ID+"/messages", "dev1-tok", map[string]any{
 		"recipient_actor_id": "dev-2",
 		"kind":               "question",
@@ -753,14 +753,14 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 		t.Fatalf("G5: expected unanswered question thread in dev-1 waiting inbox, got %d %s", code, string(rawWait))
 	}
 
-	// Fail-closed 422 на PII в POST /t/{task_id}/reply.
+	// Fail-closed 422 на PII в POST /tasks/{task_id}/reply.
 	noRedirectClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	badReplyForm := url.Values{
 		"_csrf":         {dev2CSRF},
 		"parent_id":     {qResp.Message.ID},
 		"body_markdown": {"Пишите на secret@example.com"},
 	}
-	reqBadReply, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(badReplyForm.Encode()))
+	reqBadReply, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(badReplyForm.Encode()))
 	reqBadReply.AddCookie(dev2Cookie)
 	reqBadReply.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respBadReply, err := noRedirectClient.Do(reqBadReply)
@@ -769,16 +769,16 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 	}
 	respBadReply.Body.Close()
 	if respBadReply.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422 on PII in POST /t/{task_id}/reply, got %d", respBadReply.StatusCode)
+		t.Fatalf("expected 422 on PII in POST /tasks/{task_id}/reply, got %d", respBadReply.StatusCode)
 	}
 
-	// Happy-path POST /t/{task_id}/reply (cookie + CSRF + parent_id + цитата -> 303 See Other + depth-1).
+	// Happy-path POST /tasks/{task_id}/reply (cookie + CSRF + parent_id + цитата -> 303 See Other + depth-1).
 	okReplyForm := url.Values{
 		"_csrf":         {dev2CSRF},
 		"parent_id":     {qResp.Message.ID},
 		"body_markdown": {"> Вопрос для dev-2\n\nОтвечаю из браузера!"},
 	}
-	reqOkReply, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(okReplyForm.Encode()))
+	reqOkReply, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(okReplyForm.Encode()))
 	reqOkReply.AddCookie(dev2Cookie)
 	reqOkReply.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respOkReply, err := noRedirectClient.Do(reqOkReply)
@@ -786,12 +786,12 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 		t.Fatal(err)
 	}
 	respOkReply.Body.Close()
-	if respOkReply.StatusCode != http.StatusSeeOther || !strings.HasPrefix(respOkReply.Header.Get("Location"), "/t/"+task.ID+"#msg-") {
-		t.Fatalf("expected 303 redirect to /t/{task_id}#msg-..., got %d loc=%q", respOkReply.StatusCode, respOkReply.Header.Get("Location"))
+	if respOkReply.StatusCode != http.StatusSeeOther || !strings.HasPrefix(respOkReply.Header.Get("Location"), "/tasks/"+task.ID+"#msg-") {
+		t.Fatalf("expected 303 redirect to /tasks/{task_id}#msg-..., got %d loc=%q", respOkReply.StatusCode, respOkReply.Header.Get("Location"))
 	}
 
-	// Проверяем отображение depth-1 на /t/{task_id}.
-	reqThread, _ := http.NewRequest(http.MethodGet, ts.URL+"/t/"+task.ID, nil)
+	// Проверяем отображение depth-1 на /tasks/{task_id}.
+	reqThread, _ := http.NewRequest(http.MethodGet, ts.URL+"/tasks/"+task.ID, nil)
 	reqThread.AddCookie(dev2Cookie)
 	respThread, err := http.DefaultClient.Do(reqThread)
 	if err != nil {
@@ -800,7 +800,7 @@ func TestTaskMailLoop2CoverageAndRegressions(t *testing.T) {
 	threadBody, _ := io.ReadAll(respThread.Body)
 	respThread.Body.Close()
 	if respThread.StatusCode != http.StatusOK || !strings.Contains(string(threadBody), "pl-10") || !strings.Contains(string(threadBody), "Отвечаю из браузера!") {
-		t.Fatalf("expected depth-1 reply in /t/{task_id}, status=%d body=%s", respThread.StatusCode, string(threadBody))
+		t.Fatalf("expected depth-1 reply in /tasks/{task_id}, status=%d body=%s", respThread.StatusCode, string(threadBody))
 	}
 
 	// G5: после ответа тред уходит из scope=waiting у dev-1 и НЕ попадает в scope=waiting у dev-2!

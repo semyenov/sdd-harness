@@ -115,7 +115,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 
 	var items []InboxItem
 
-	// 2. Страницы действий /p/{id}: ACL и поиск выполняются на уровне SQL/store ДО LIMIT.
+	// 2. Страницы действий /pages/{id}: ACL и поиск выполняются на уровне SQL/store ДО LIMIT.
 	gateFilter = normalizeGateFilter(gateFilter)
 	if gateFilter != store.GateLevelL0 {
 		pageStatus := store.ActionPageStatusOpen
@@ -184,7 +184,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				TaskLabel:        taskDisplayLabel(task),
 				Title:            p.Title,
 				Subtitle:         p.Subtitle,
-				URLPath:          "/p/" + p.ID,
+				URLPath:          "/pages/" + p.ID,
 				AuthorActorID:    p.CreatedBy,
 				AuthorKind:       p.CreatedByKind,
 				AuthorAgent:      p.CreatedByAgent,
@@ -207,7 +207,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 		}
 	}
 
-	// 3. Ожидающие формальные решения /r/{task_id} (из пакетного wfCache, без N+1).
+	// 3. Ожидающие формальные решения /reviews/{task_id} (из пакетного wfCache, без N+1).
 	if matchesGateFilter(store.GateLevelL2, gateFilter) {
 		for i := range tasks {
 			t := tasks[i]
@@ -226,7 +226,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				!strings.Contains(strings.ToLower(t.Title), qLower) {
 				continue
 			}
-			reviewPath := "/r/" + t.ID
+			reviewPath := "/reviews/" + t.ID
 			if preview, err := decisionBody(t.ID, wf); err == nil {
 				reviewPath += "?snapshot=" + store.HashBytes([]byte(preview))
 			}
@@ -520,7 +520,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				TaskLabel:        taskDisplayLabel(task),
 				Title:            title,
 				Subtitle:         truncateSnippet(anchor.BodyMarkdown, 140),
-				URLPath:          fmt.Sprintf("/t/%s#msg-%s", agg.taskID, anchor.ID),
+				URLPath:          fmt.Sprintf("/tasks/%s#msg-%s", agg.taskID, anchor.ID),
 				AuthorActorID:    anchor.AuthorActorID,
 				AuthorKind:       anchor.AuthorKind,
 				AuthorAgent:      anchor.AuthorAgent,
@@ -575,7 +575,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 					TaskLabel:        taskDisplayLabel(task),
 					Title:            title,
 					Subtitle:         truncateSnippet(h.Summary, 140),
-					URLPath:          fmt.Sprintf("/t/%s#handoff-%s", h.TaskID, h.ID),
+					URLPath:          fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID),
 					AuthorActorID:    h.FromActorID,
 					AuthorKind:       h.FromExecutorKind,
 					AuthorAgent:      h.FromAgentKind,

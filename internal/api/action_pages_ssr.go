@@ -146,7 +146,7 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	}
 
 	if page.Kind == store.ActionPageKindSpecApprove && strings.TrimSpace(page.TargetID) != "" {
-		view.SpecPath = "/s/" + url.PathEscape(strings.TrimSpace(page.TargetID))
+		view.SpecPath = "/specs/" + url.PathEscape(strings.TrimSpace(page.TargetID))
 		if cur, err := deps.Repo.GetSpecBySlug(ctx, page.TargetID); err == nil && cur != nil {
 			if page.Status == store.ActionPageStatusOpen && (cur.Revision != page.TargetRevision || cur.CurrentSHA256 != page.TargetSHA256) {
 				view.StaleVersion = true
@@ -157,7 +157,7 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	}
 
 	if page.TaskID != "" {
-		view.ThreadPath = "/t/" + page.TaskID
+		view.ThreadPath = "/tasks/" + page.TaskID
 		if task, err := deps.Repo.GetTask(ctx, page.TaskID); err == nil && task != nil {
 			if task.TicketKey != "" {
 				view.TaskLabel = task.TicketKey
@@ -175,9 +175,9 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 			}
 			if wf.Pending != nil {
 				if preview, pErr := decisionBody(page.TaskID, wf); pErr == nil {
-					view.ReviewPath = "/r/" + page.TaskID + "?snapshot=" + store.HashBytes([]byte(preview))
+					view.ReviewPath = "/reviews/" + page.TaskID + "?snapshot=" + store.HashBytes([]byte(preview))
 				} else {
-					view.ReviewPath = "/r/" + page.TaskID
+					view.ReviewPath = "/reviews/" + page.TaskID
 				}
 			}
 		}
@@ -185,7 +185,7 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 			if pm, err := deps.Repo.GetTaskMessage(ctx, page.ParentMessageID); err == nil {
 				if canAccessTaskMail(ctx, deps.Repo, res.Actor, pm.Audience, pm.AuthorActorID, pm.RecipientActorID, pm.TaskID, actionPageActorIDs(ctx, deps.Repo, pm.ActionPageID)...) {
 					view.ParentSummary = pm.AuthorActorID + ": " + truncateSnippet(pm.BodyMarkdown, 140)
-					view.ParentPath = "/t/" + page.TaskID + "#msg-" + pm.ID
+					view.ParentPath = "/tasks/" + page.TaskID + "#msg-" + pm.ID
 				}
 			}
 		}

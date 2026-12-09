@@ -109,10 +109,10 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 	adminCookie, _ := actorLoginCookieSession(t, ts, adminToken)
 	devCookie, _ := actorLoginCookieSession(t, ts, "dev-detail-tok")
 
-	// 1. /t/{id}: active agent ucard, doc card ucard, message header/body, structured aside, no inline style="".
-	code, _, threadBody := editorialGetHTML(t, ts, "/t/"+task.ID, []*http.Cookie{adminCookie})
+	// 1. /tasks/{id}: active agent ucard, doc card ucard, message header/body, structured aside, no inline style="".
+	code, _, threadBody := editorialGetHTML(t, ts, "/tasks/"+task.ID, []*http.Cookie{adminCookie})
 	if code != http.StatusOK {
-		t.Fatalf("GET /t/%s status=%d", task.ID, code)
+		t.Fatalf("GET /tasks/%s status=%d", task.ID, code)
 	}
 	for _, want := range []string{
 		`id="task-active-agent"`,
@@ -120,7 +120,7 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 		`Проверьте компактные карточки и сайдбар.`,
 	} {
 		if !strings.Contains(threadBody, want) {
-			t.Fatalf("GET /t/%s missing %q", task.ID, want)
+			t.Fatalf("GET /tasks/%s missing %q", task.ID, want)
 		}
 	}
 	activeAgentChunk := extractHTMLChunk(t, threadBody, `<section id="task-active-agent"`, `</section>`)
@@ -128,49 +128,49 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 		t.Fatalf("#task-active-agent missing Ответить ->")
 	}
 	if strings.Contains(threadBody, `style="`) {
-		t.Fatalf("GET /t/%s must not contain inline style attribute", task.ID)
+		t.Fatalf("GET /tasks/%s must not contain inline style attribute", task.ID)
 	}
 
-	// 2. /p/{id}: structured aside card, no inline style="".
-	code, _, actionBody := editorialGetHTML(t, ts, "/p/"+page.ID, []*http.Cookie{adminCookie})
+	// 2. /pages/{id}: structured aside card, no inline style="".
+	code, _, actionBody := editorialGetHTML(t, ts, "/pages/"+page.ID, []*http.Cookie{adminCookie})
 	if code != http.StatusOK {
-		t.Fatalf("GET /p/%s status=%d", page.ID, code)
+		t.Fatalf("GET /pages/%s status=%d", page.ID, code)
 	}
 	for _, want := range []string{`Сводка запроса`} {
 		if !strings.Contains(actionBody, want) {
-			t.Fatalf("GET /p/%s missing %q", page.ID, want)
+			t.Fatalf("GET /pages/%s missing %q", page.ID, want)
 		}
 	}
 	if strings.Contains(actionBody, `style="`) {
-		t.Fatalf("GET /p/%s must not contain inline style attribute", page.ID)
+		t.Fatalf("GET /pages/%s must not contain inline style attribute", page.ID)
 	}
 
-	// 3. /r/{id}: structured aside card, no inline style="".
-	code, _, reviewBody := editorialGetHTML(t, ts, "/r/"+task.ID, []*http.Cookie{adminCookie})
+	// 3. /reviews/{id}: structured aside card, no inline style="".
+	code, _, reviewBody := editorialGetHTML(t, ts, "/reviews/"+task.ID, []*http.Cookie{adminCookie})
 	if code != http.StatusBadRequest && code != http.StatusOK {
-		t.Fatalf("GET /r/%s unexpected status=%d", task.ID, code)
+		t.Fatalf("GET /reviews/%s unexpected status=%d", task.ID, code)
 	}
 	for _, want := range []string{`Согласование`} {
 		if !strings.Contains(reviewBody, want) {
-			t.Fatalf("GET /r/%s missing %q", task.ID, want)
+			t.Fatalf("GET /reviews/%s missing %q", task.ID, want)
 		}
 	}
 	if strings.Contains(reviewBody, `style="`) {
-		t.Fatalf("GET /r/%s must not contain inline style attribute", task.ID)
+		t.Fatalf("GET /reviews/%s must not contain inline style attribute", task.ID)
 	}
 
-	// 4. /s/{slug}: structured aside passport card, no inline style="".
-	code, _, specBody := editorialGetHTML(t, ts, "/s/"+specRec.Slug, []*http.Cookie{adminCookie})
+	// 4. /specs/{slug}: structured aside passport card, no inline style="".
+	code, _, specBody := editorialGetHTML(t, ts, "/specs/"+specRec.Slug, []*http.Cookie{adminCookie})
 	if code != http.StatusOK {
-		t.Fatalf("GET /s/%s status=%d", specRec.Slug, code)
+		t.Fatalf("GET /specs/%s status=%d", specRec.Slug, code)
 	}
 	for _, want := range []string{`Паспорт спецификации`} {
 		if !strings.Contains(specBody, want) {
-			t.Fatalf("GET /s/%s missing %q", specRec.Slug, want)
+			t.Fatalf("GET /specs/%s missing %q", specRec.Slug, want)
 		}
 	}
 	if strings.Contains(specBody, `style="`) {
-		t.Fatalf("GET /s/%s must not contain inline style attribute", specRec.Slug)
+		t.Fatalf("GET /specs/%s must not contain inline style attribute", specRec.Slug)
 	}
 
 	// 5. /team (admin): create panel preserves CSRF/form contract, no inline style="".

@@ -220,7 +220,7 @@ func TestDecisionQueueUnit(t *testing.T) {
 	if qDone.Remaining != 1 {
 		t.Fatalf("dev-2 on pDone remaining = %d, want 1", qDone.Remaining)
 	}
-	wantURL := "/p/" + pOpen.ID + "?return_to=%2Finbox%3Fscope%3Dmine"
+	wantURL := "/pages/" + pOpen.ID + "?return_to=%2Finbox%3Fscope%3Dmine"
 	if qDone.NextURL != wantURL {
 		t.Fatalf("dev-2 on pDone nextURL = %q, want %q", qDone.NextURL, wantURL)
 	}
@@ -288,7 +288,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		return created
 	}
 
-	// Scenario 1 + 2: Open /p/P1 (L2), /p/P2, and pending review /r/R1 + /review/R1.
+	// Scenario 1 + 2: Open /pages/P1 (L2), /pages/P2, and pending review /reviews/R1 + /review/R1.
 	p1 := createPage("Decision P1", "## Контекст\n\nДлинное описание первого запроса.\n", "dev-1", "", store.AudienceTeam, store.GateLevelL2)
 	p2 := createPage("Decision P2", "## Контекст\n\nВторой открытый запрос.\n", "dev-1", "", store.AudienceTeam, store.GateLevelL2)
 
@@ -329,21 +329,21 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	if codeInbox != http.StatusOK {
 		t.Fatalf("GET /inbox?scope=mine status=%d", codeInbox)
 	}
-	if !strings.Contains(htmlInbox, "/r/"+taskR1.ID+"?snapshot="+snapR1+"&amp;return_to=%2Finbox%3Fscope%3Dmine") {
+	if !strings.Contains(htmlInbox, "/reviews/"+taskR1.ID+"?snapshot="+snapR1+"&amp;return_to=%2Finbox%3Fscope%3Dmine") {
 		t.Fatalf("expected /inbox review link to preserve return_to")
 	}
 
-	// Open /p/P1?return_to=%2Finbox%3Fscope%3Dmine -> Sticky Action Dock + Skip link without mutating P1.
+	// Open /pages/P1?return_to=%2Finbox%3Fscope%3Dmine -> Sticky Action Dock + Skip link without mutating P1.
 	retQuery := "return_to=" + url.QueryEscape("/inbox?scope=mine")
-	codeP1, hdrP1, htmlP1 := editorialGetHTML(t, ts, "/p/"+p1.ID+"?"+retQuery, []*http.Cookie{adminCookie})
+	codeP1, hdrP1, htmlP1 := editorialGetHTML(t, ts, "/pages/"+p1.ID+"?"+retQuery, []*http.Cookie{adminCookie})
 	if codeP1 != http.StatusOK {
-		t.Fatalf("GET /p/P1 status=%d", codeP1)
+		t.Fatalf("GET /pages/P1 status=%d", codeP1)
 	}
 	if hdrP1.Get("Cache-Control") != "no-store" {
-		t.Fatalf("GET /p/P1 Cache-Control=%q want no-store", hdrP1.Get("Cache-Control"))
+		t.Fatalf("GET /pages/P1 Cache-Control=%q want no-store", hdrP1.Get("Cache-Control"))
 	}
 	if hdrP1.Get("Content-Security-Policy") != actionPageCSP {
-		t.Fatalf("GET /p/P1 CSP=%q want %q", hdrP1.Get("Content-Security-Policy"), actionPageCSP)
+		t.Fatalf("GET /pages/P1 CSP=%q want %q", hdrP1.Get("Content-Security-Policy"), actionPageCSP)
 	}
 	for _, want := range []string{
 		`data-action-dock`,
@@ -354,7 +354,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		`L2`,
 	} {
 		if !strings.Contains(htmlP1, want) {
-			t.Fatalf("GET /p/P1 missing %q", want)
+			t.Fatalf("GET /pages/P1 missing %q", want)
 		}
 	}
 	// Verify P1 is still open after viewing.
@@ -363,9 +363,9 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("P1 status changed to %q on view", p1AfterView.Status)
 	}
 
-	// Open /r/{R1} and /review/{R1} -> Sticky Action Dock + #sign-section + next-queue metadata.
+	// Open /reviews/{R1} and /review/{R1} -> Sticky Action Dock + #sign-section + next-queue metadata.
 	for _, rPath := range []string{
-		"/r/" + taskR1.ID + "?snapshot=" + snapR1 + "&" + retQuery,
+		"/reviews/" + taskR1.ID + "?snapshot=" + snapR1 + "&" + retQuery,
 		"/review/" + taskR1.ID + "?snapshot=" + snapR1 + "&" + retQuery,
 	} {
 		codeR, hdrR, htmlR := editorialGetHTML(t, ts, rPath, []*http.Cookie{adminCookie})
@@ -391,7 +391,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		}
 	}
 
-	// Respond to P1 with 2 annotations via POST /p/P1/respond.
+	// Respond to P1 with 2 annotations via POST /pages/P1/respond.
 	form := url.Values{}
 	form.Set("_csrf", adminCSRF)
 	form.Set("page_sha256", p1.ContentSHA256)
@@ -402,23 +402,23 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	form.Add("annotation_file_path", "internal/api/review_page.go")
 	form.Add("annotation_comment", "Check dock counter 2")
 
-	reqPost, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+p1.ID+"/respond", strings.NewReader(form.Encode()))
+	reqPost, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+p1.ID+"/respond", strings.NewReader(form.Encode()))
 	reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqPost.AddCookie(adminCookie)
 	clientNoRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	respPost, err := clientNoRedir.Do(reqPost)
 	if err != nil {
-		t.Fatalf("POST /p/P1/respond: %v", err)
+		t.Fatalf("POST /pages/P1/respond: %v", err)
 	}
 	respPost.Body.Close()
 	if respPost.StatusCode != http.StatusSeeOther {
-		t.Fatalf("POST /p/P1/respond status=%d want 303", respPost.StatusCode)
+		t.Fatalf("POST /pages/P1/respond status=%d want 303", respPost.StatusCode)
 	}
 
-	// Open answered receipt GET /p/P1?return_to=%2Finbox%3Fscope%3Dmine.
-	codeReceipt, _, htmlReceipt := editorialGetHTML(t, ts, "/p/"+p1.ID+"?"+retQuery, []*http.Cookie{adminCookie})
+	// Open answered receipt GET /pages/P1?return_to=%2Finbox%3Fscope%3Dmine.
+	codeReceipt, _, htmlReceipt := editorialGetHTML(t, ts, "/pages/"+p1.ID+"?"+retQuery, []*http.Cookie{adminCookie})
 	if codeReceipt != http.StatusOK {
-		t.Fatalf("GET /p/P1 receipt status=%d", codeReceipt)
+		t.Fatalf("GET /pages/P1 receipt status=%d", codeReceipt)
 	}
 	for _, want := range []string{
 		`Следующий запрос (2) &rarr;`,
@@ -426,7 +426,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		`<strong data-dock-ann-count>2</strong>`,
 	} {
 		if !strings.Contains(htmlReceipt, want) {
-			t.Fatalf("GET /p/P1 receipt missing %q", want)
+			t.Fatalf("GET /pages/P1 receipt missing %q", want)
 		}
 	}
 
@@ -449,7 +449,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	}
 	for _, want := range []string{
 		`Следующий запрос (1) &rarr;`,
-		"/p/" + p2.ID + "?return_to=%2Finbox%3Fscope%3Dmine",
+		"/pages/" + p2.ID + "?return_to=%2Finbox%3Fscope%3Dmine",
 		`<strong data-dock-ann-count>1</strong>`,
 	} {
 		if !strings.Contains(htmlR1Receipt, want) {
@@ -475,11 +475,11 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	pRestr1 := createPage("Secret Restricted Alpha", "Private 1", "admin-1", "dev-1", store.AudienceRestricted, store.GateLevelL2)
 	pRestr2 := createPage("Secret Restricted Beta", "Private 2", "admin-1", "dev-1", store.AudienceRestricted, store.GateLevelL2)
 
-	codeDoneDev2, _, htmlDoneDev2 := editorialGetHTML(t, ts, "/p/"+pDone.ID, []*http.Cookie{dev2Cookie})
+	codeDoneDev2, _, htmlDoneDev2 := editorialGetHTML(t, ts, "/pages/"+pDone.ID, []*http.Cookie{dev2Cookie})
 	if codeDoneDev2 != http.StatusOK {
-		t.Fatalf("dev-2 GET /p/P_done status=%d", codeDoneDev2)
+		t.Fatalf("dev-2 GET /pages/P_done status=%d", codeDoneDev2)
 	}
-	if !strings.Contains(htmlDoneDev2, `Следующий запрос (1) &rarr;`) || !strings.Contains(htmlDoneDev2, `href="/p/`+pOpen.ID+`"`) {
+	if !strings.Contains(htmlDoneDev2, `Следующий запрос (1) &rarr;`) || !strings.Contains(htmlDoneDev2, `href="/pages/`+pOpen.ID+`"`) {
 		t.Fatalf("dev-2 on P_done expected next queue (1) pointing to P_open")
 	}
 	for _, secret := range []string{pRestr1.ID, pRestr2.ID, "Secret Restricted Alpha", "Secret Restricted Beta"} {
@@ -488,9 +488,9 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		}
 	}
 
-	codeOpenDev2, _, htmlOpenDev2 := editorialGetHTML(t, ts, "/p/"+pOpen.ID, []*http.Cookie{dev2Cookie})
+	codeOpenDev2, _, htmlOpenDev2 := editorialGetHTML(t, ts, "/pages/"+pOpen.ID, []*http.Cookie{dev2Cookie})
 	if codeOpenDev2 != http.StatusOK {
-		t.Fatalf("dev-2 GET /p/P_open status=%d", codeOpenDev2)
+		t.Fatalf("dev-2 GET /pages/P_open status=%d", codeOpenDev2)
 	}
 	for _, forbidden := range []string{`Пропустить ->`, `Следующий запрос (`, pRestr1.ID, pRestr2.ID, "Secret Restricted Alpha", "Secret Restricted Beta"} {
 		if strings.Contains(htmlOpenDev2, forbidden) {
@@ -499,9 +499,9 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	}
 
 	// Viewer must not receive queue links.
-	codeViewer, _, htmlViewer := editorialGetHTML(t, ts, "/p/"+pDone.ID, []*http.Cookie{viewerCookie})
+	codeViewer, _, htmlViewer := editorialGetHTML(t, ts, "/pages/"+pDone.ID, []*http.Cookie{viewerCookie})
 	if codeViewer != http.StatusOK {
-		t.Fatalf("viewer GET /p/P_done status=%d", codeViewer)
+		t.Fatalf("viewer GET /pages/P_done status=%d", codeViewer)
 	}
 	if strings.Contains(htmlViewer, `Следующий запрос (`) || strings.Contains(htmlViewer, `Пропустить ->`) {
 		t.Fatalf("viewer must not see decision queue actions")
@@ -538,9 +538,9 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	pTabs := createPage("Checkpoint Tabs", checkpointMD, "dev-1", "", store.AudienceTeam, store.GateLevelL2)
 	origSHA := pTabs.ContentSHA256
 
-	codeTabs, _, htmlTabs := editorialGetHTML(t, ts, "/p/"+pTabs.ID, []*http.Cookie{adminCookie})
+	codeTabs, _, htmlTabs := editorialGetHTML(t, ts, "/pages/"+pTabs.ID, []*http.Cookie{adminCookie})
 	if codeTabs != http.StatusOK {
-		t.Fatalf("GET /p/pTabs status=%d", codeTabs)
+		t.Fatalf("GET /pages/pTabs status=%d", codeTabs)
 	}
 	for _, want := range []string{
 		`data-doc-tabs`,
@@ -556,7 +556,7 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		`Fake Heading`,
 	} {
 		if !strings.Contains(htmlTabs, want) {
-			t.Fatalf("GET /p/pTabs missing %q", want)
+			t.Fatalf("GET /pages/pTabs missing %q", want)
 		}
 	}
 	if strings.Count(htmlTabs, `data-doc-panel="`) != 3 {
@@ -575,9 +575,9 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 
 	// Scenario 5: Single-document action page renders without .tg-doc-tabs.
 	pSingle := createPage("Short Single Question", "Короткий вопрос команде без секций OpenSpec.", "dev-1", "", store.AudienceTeam, store.GateLevelL1)
-	codeSingle, _, htmlSingle := editorialGetHTML(t, ts, "/p/"+pSingle.ID, []*http.Cookie{adminCookie})
+	codeSingle, _, htmlSingle := editorialGetHTML(t, ts, "/pages/"+pSingle.ID, []*http.Cookie{adminCookie})
 	if codeSingle != http.StatusOK {
-		t.Fatalf("GET /p/pSingle status=%d", codeSingle)
+		t.Fatalf("GET /pages/pSingle status=%d", codeSingle)
 	}
 	if strings.Contains(htmlSingle, `class="tg-doc-tabs"`) || strings.Contains(htmlSingle, `data-doc-tabs`) {
 		t.Fatalf("single-document page must not render .tg-doc-tabs")
@@ -589,9 +589,9 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 	// Edge cases from Pass 1 review:
 	// (a) Exactly 1 OpenSpec section must NOT activate .tg-doc-tabs.
 	pOneSec := createPage("Single OpenSpec Section", "## Документ: proposal.md\n\nТолько один документ.", "dev-1", "", store.AudienceTeam, store.GateLevelL2)
-	codeOneSec, _, htmlOneSec := editorialGetHTML(t, ts, "/p/"+pOneSec.ID, []*http.Cookie{adminCookie})
+	codeOneSec, _, htmlOneSec := editorialGetHTML(t, ts, "/pages/"+pOneSec.ID, []*http.Cookie{adminCookie})
 	if codeOneSec != http.StatusOK {
-		t.Fatalf("GET /p/pOneSec status=%d", codeOneSec)
+		t.Fatalf("GET /pages/pOneSec status=%d", codeOneSec)
 	}
 	if strings.Contains(htmlOneSec, `class="tg-doc-tabs"`) || strings.Contains(htmlOneSec, `data-doc-tabs`) {
 		t.Fatalf("single OpenSpec section must not render .tg-doc-tabs")
@@ -599,18 +599,18 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 
 	// (b) Invalid return_to values are stripped; valid /inbox?scope=mine&gate=L2 is preserved.
 	for _, badRet := range []string{"https://evil.com", "//evil.com", `/\evil.com`} {
-		codeBad, _, htmlBad := editorialGetHTML(t, ts, "/p/"+pDone.ID+"?return_to="+url.QueryEscape(badRet), []*http.Cookie{dev2Cookie})
+		codeBad, _, htmlBad := editorialGetHTML(t, ts, "/pages/"+pDone.ID+"?return_to="+url.QueryEscape(badRet), []*http.Cookie{dev2Cookie})
 		if codeBad != http.StatusOK {
-			t.Fatalf("GET /p/P_done with bad return_to %q status=%d", badRet, codeBad)
+			t.Fatalf("GET /pages/P_done with bad return_to %q status=%d", badRet, codeBad)
 		}
 		if strings.Contains(htmlBad, "evil.com") {
 			t.Fatalf("invalid return_to %q leaked into HTML", badRet)
 		}
 	}
 	validRet := "/inbox?scope=mine&gate=L2"
-	codeValidRet, _, htmlValidRet := editorialGetHTML(t, ts, "/p/"+pDone.ID+"?return_to="+url.QueryEscape(validRet), []*http.Cookie{dev2Cookie})
+	codeValidRet, _, htmlValidRet := editorialGetHTML(t, ts, "/pages/"+pDone.ID+"?return_to="+url.QueryEscape(validRet), []*http.Cookie{dev2Cookie})
 	if codeValidRet != http.StatusOK {
-		t.Fatalf("GET /p/P_done with valid return_to status=%d", codeValidRet)
+		t.Fatalf("GET /pages/P_done with valid return_to status=%d", codeValidRet)
 	}
 	wantEncRet := "return_to=" + url.QueryEscape(validRet)
 	if !strings.Contains(htmlValidRet, wantEncRet) {

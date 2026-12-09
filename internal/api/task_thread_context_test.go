@@ -104,7 +104,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	dev2Cookie, _ := loginCookieSession(t, ts.URL, "dev2-tok")
 
 	// 1. admin-1 видит Cover Letter, обе страницы, раскрываемый Markdown без <script>, человеческий итог ответа, рабочий якорь #msg- на карточке и НЕ видит голую дублирующую авто-реплику в переписке!
-	codeAdmin, htmlAdmin := getHTML("/t/"+task.ID, adminCookie)
+	codeAdmin, htmlAdmin := getHTML("/tasks/"+task.ID, adminCookie)
 	for _, want := range []string{
 		"SDD-6",
 		"В работе",
@@ -121,17 +121,17 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"Александр (dev-1)",
 	} {
 		if codeAdmin != http.StatusOK || !strings.Contains(htmlAdmin, want) {
-			t.Fatalf("expected %q in admin /t/{task_id} (code=%d):\n%s", want, codeAdmin, htmlAdmin)
+			t.Fatalf("expected %q in admin /tasks/{task_id} (code=%d):\n%s", want, codeAdmin, htmlAdmin)
 		}
 	}
 	if strings.Contains(htmlAdmin, "<script>alert(1)</script>") || strings.Contains(htmlAdmin, "<script>bad()</script>") || strings.Contains(htmlAdmin, "выбран(ы) A") || strings.Contains(htmlAdmin, `class="tg-msg depth-`) {
-		t.Fatalf("expected sanitized HTML and deduplicated auto-reply stub in /t/{task_id}:\n%s", htmlAdmin)
+		t.Fatalf("expected sanitized HTML and deduplicated auto-reply stub in /tasks/{task_id}:\n%s", htmlAdmin)
 	}
 
 	// 2. dev-2 видит командную страницу, но НЕ видит restricted-страницу!
-	codeDev2, htmlDev2 := getHTML("/t/"+task.ID, dev2Cookie)
+	codeDev2, htmlDev2 := getHTML("/tasks/"+task.ID, dev2Cookie)
 	if codeDev2 != http.StatusOK || !strings.Contains(htmlDev2, "CHECKPOINT 2: Итоговый отчет") || strings.Contains(htmlDev2, restrictedPage.Title) || strings.Contains(htmlDev2, "Секретное содержание restricted") {
-		t.Fatalf("dev-2 /t/{task_id} ACL mismatch (code=%d):\n%s", codeDev2, htmlDev2)
+		t.Fatalf("dev-2 /tasks/{task_id} ACL mismatch (code=%d):\n%s", codeDev2, htmlDev2)
 	}
 
 	// 3. Человек admin-1 отправляет адресный question через веб-форму -> публикуется metadata-only SSE task_message.posted без сырого текста!
@@ -144,7 +144,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"kind":               {"question"},
 		"body_markdown":      {"СекретныйТекстВопросаНеДляSSE: уточни детали релиза"},
 	}
-	reqQ, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(qForm.Encode()))
+	reqQ, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(qForm.Encode()))
 	reqQ.AddCookie(adminCookie)
 	reqQ.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respQ, err := noRedirect.Do(reqQ)
@@ -153,7 +153,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	}
 	respQ.Body.Close()
 	if respQ.StatusCode != http.StatusSeeOther {
-		t.Fatalf("expected 303 on human question POST /t/{id}/reply, got %d", respQ.StatusCode)
+		t.Fatalf("expected 303 on human question POST /tasks/{id}/reply, got %d", respQ.StatusCode)
 	}
 
 	eventsAfterQ, _ := repo.ListEventsSince(ctx, 0, 100)
@@ -161,7 +161,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		t.Fatalf("expected 1 new SSE event for human question, before=%d after=%d", len(eventsBefore), len(eventsAfterQ))
 	}
 	lastEv := eventsAfterQ[len(eventsAfterQ)-1]
-	if lastEv.Kind != contracts.EventTaskMessagePosted || lastEv.Payload["recipient_actor_id"] != "dev-1" || lastEv.Payload["kind"] != "question" || lastEv.Payload["author_kind"] != "human" || lastEv.Payload["thread_path"] != "/t/"+task.ID {
+	if lastEv.Kind != contracts.EventTaskMessagePosted || lastEv.Payload["recipient_actor_id"] != "dev-1" || lastEv.Payload["kind"] != "question" || lastEv.Payload["author_kind"] != "human" || lastEv.Payload["thread_path"] != "/tasks/"+task.ID {
 		t.Fatalf("unexpected SSE event payload: %+v", lastEv)
 	}
 	if strings.Contains(lastEv.Summary, "СекретныйТекстВопросаНеДляSSE") {
@@ -184,7 +184,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"kind":               {"reply"},
 		"body_markdown":      {"Обычная тихая заметка"},
 	}
-	reqR, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(rForm.Encode()))
+	reqR, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(rForm.Encode()))
 	reqR.AddCookie(adminCookie)
 	reqR.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respR, err := noRedirect.Do(reqR)
@@ -193,7 +193,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	}
 	respR.Body.Close()
 	if respR.StatusCode != http.StatusSeeOther {
-		t.Fatalf("expected 303 on human reply POST /t/{id}/reply, got %d", respR.StatusCode)
+		t.Fatalf("expected 303 on human reply POST /tasks/{id}/reply, got %d", respR.StatusCode)
 	}
 	eventsAfterR, _ := repo.ListEventsSince(ctx, 0, 100)
 	if len(eventsAfterR) != len(eventsAfterQ) {
@@ -202,7 +202,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 
 	// kind=handoff -> 303 + SSE; недопустимый kind=decision_note -> 422.
 	hForm := url.Values{"_csrf": {adminCSRF}, "recipient_actor_id": {"dev-1"}, "kind": {"handoff"}, "body_markdown": {"Передаю задачу"}}
-	reqH, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(hForm.Encode()))
+	reqH, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(hForm.Encode()))
 	reqH.AddCookie(adminCookie)
 	reqH.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respH, err := noRedirect.Do(reqH)
@@ -219,7 +219,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	}
 
 	badKindForm := url.Values{"_csrf": {adminCSRF}, "kind": {"decision_note"}, "body_markdown": {"Подделка решения"}}
-	reqBadK, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(badKindForm.Encode()))
+	reqBadK, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(badKindForm.Encode()))
 	reqBadK.AddCookie(adminCookie)
 	reqBadK.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respBadK, err := noRedirect.Do(reqBadK)
@@ -231,8 +231,8 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		t.Fatalf("expected 422 for invalid kind=decision_note, got %d", respBadK.StatusCode)
 	}
 
-	// Bearer-only и viewer -> 403 Forbidden на POST /t/{id}/reply.
-	reqBearer, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader("body_markdown=hi"))
+	// Bearer-only и viewer -> 403 Forbidden на POST /tasks/{id}/reply.
+	reqBearer, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader("body_markdown=hi"))
 	reqBearer.Header.Set("Authorization", "Bearer dev1-tok")
 	reqBearer.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respBearer, err := noRedirect.Do(reqBearer)
@@ -241,10 +241,10 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	}
 	respBearer.Body.Close()
 	if respBearer.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 for bearer-only POST /t/{id}/reply, got %d", respBearer.StatusCode)
+		t.Fatalf("expected 403 for bearer-only POST /tasks/{id}/reply, got %d", respBearer.StatusCode)
 	}
 	viewerCookie, viewerCSRF := loginCookieSession(t, ts.URL, "viewer-tok")
-	reqViewer, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(url.Values{"_csrf": {viewerCSRF}, "body_markdown": {"hi"}}.Encode()))
+	reqViewer, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(url.Values{"_csrf": {viewerCSRF}, "body_markdown": {"hi"}}.Encode()))
 	reqViewer.AddCookie(viewerCookie)
 	reqViewer.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respViewer, err := noRedirect.Do(reqViewer)
@@ -253,7 +253,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	}
 	respViewer.Body.Close()
 	if respViewer.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 for viewer POST /t/{id}/reply, got %d", respViewer.StatusCode)
+		t.Fatalf("expected 403 for viewer POST /tasks/{id}/reply, got %d", respViewer.StatusCode)
 	}
 
 	// 5. J2: Restricted parent + human kind=question -> наследует audience=restricted, сохраняет visible_actors, НЕ утекает в SSE к dev-2!
@@ -276,7 +276,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"kind":               {"question"},
 		"body_markdown":      {"Уточнение по приватному вопросу"},
 	}
-	reqRF, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(restrFollowForm.Encode()))
+	reqRF, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(restrFollowForm.Encode()))
 	reqRF.AddCookie(adminCookie)
 	reqRF.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respRF, err := noRedirect.Do(reqRF)
@@ -313,7 +313,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		"kind":               {"reply"},
 		"body_markdown":      {"Дополнительное уточнение к решению по чекпоинту"},
 	}
-	reqCA, _ := http.NewRequest(http.MethodPost, ts.URL+"/t/"+task.ID+"/reply", strings.NewReader(childOfAutoForm.Encode()))
+	reqCA, _ := http.NewRequest(http.MethodPost, ts.URL+"/tasks/"+task.ID+"/reply", strings.NewReader(childOfAutoForm.Encode()))
 	reqCA.AddCookie(adminCookie)
 	reqCA.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	respCA, err := noRedirect.Do(reqCA)
@@ -325,11 +325,11 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 		t.Fatalf("expected 303 on child of auto-reply, got %d", respCA.StatusCode)
 	}
 
-	// 7. На странице /t/{task_id} отображаются русские бейджи (Участник, Агент, Вопрос, Поручение, Ответ), ветка с дочерним ответом и аудит без сырого текста.
-	_, htmlAfter := getHTML("/t/"+task.ID, adminCookie)
+	// 7. На странице /tasks/{task_id} отображаются русские бейджи (Участник, Агент, Вопрос, Поручение, Ответ), ветка с дочерним ответом и аудит без сырого текста.
+	_, htmlAfter := getHTML("/tasks/"+task.ID, adminCookie)
 	for _, want := range []string{"Тимлид", "Участник", "Агент", "Вопрос", "Поручение", "Ответ", "уточни детали релиза", "Обычная тихая заметка", "Дополнительное уточнение к решению по чекпоинту", "pl-10"} {
 		if !strings.Contains(htmlAfter, want) {
-			t.Fatalf("expected localized %q in /t/{task_id} after posting:\n%s", want, htmlAfter)
+			t.Fatalf("expected localized %q in /tasks/{task_id} after posting:\n%s", want, htmlAfter)
 		}
 	}
 	auditItems, _ := repo.ListAuditEvents(ctx, store.AuditFilter{Limit: 50})

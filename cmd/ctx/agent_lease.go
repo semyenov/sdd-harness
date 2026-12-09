@@ -61,7 +61,7 @@ func (c *AgentLeaseListCmd) Run(cli *CLI) error {
 		}
 		line := fmt.Sprintf("  - %s [%s/%s, phase=%s, state=%s, session=%s]", l.WorktreeKey, l.ActorID, agent, l.Phase, l.State, l.SessionID)
 		if l.WaitingPageID != "" {
-			line += " -> /p/" + l.WaitingPageID
+			line += " -> /pages/" + l.WaitingPageID
 		}
 		if l.ConflictSummary != "" {
 			line += " | КОНФЛИКТ: " + l.ConflictSummary

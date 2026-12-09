@@ -95,7 +95,7 @@ func TestProposalDetailPageSSRAndAuth(t *testing.T) {
 		"Admin User",
 		shortSHA(pr.BlobSHA256),
 		pr.ID[:min(8, len(pr.ID))],
-		"/t/" + task.ID,
+		"/tasks/" + task.ID,
 		"Скопировать ссылку",
 	} {
 		if !strings.Contains(html, want) {

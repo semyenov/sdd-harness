@@ -74,12 +74,12 @@ func TestUnifiedDecisionPagesProposalAndSpecApprovalWithFailClosedOV(t *testing.
 		t.Fatalf("expected deduplicated proposal_approve decision page, got c1=%d c2=%d p1=%+v p2=%+v", c1, c2, page1, page2)
 	}
 
-	// 2. Member НЕ может утвердить proposal через /p/{id}/respond (403).
+	// 2. Member НЕ может утвердить proposal через /pages/{id}/respond (403).
 	devCookie, devCSRF := loginCookieSession(t, ts.URL, "dev1-tok")
 	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
 	respond := func(page store.ActionPage, cookie *http.Cookie, csrf, optID string) int {
 		form := url.Values{"_csrf": {csrf}, "page_sha256": {page.ContentSHA256}, "option_id": {optID}}
-		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+page.ID+"/respond", strings.NewReader(form.Encode()))
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+page.ID+"/respond", strings.NewReader(form.Encode()))
 		req.AddCookie(cookie)
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Accept", "application/json")
@@ -272,7 +272,7 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 	// Регистронезависимый поиск по старой реплике ведет прямо на якорь #msg-<oldMsg.ID> и сохраняет q в ссылках вкладок.
 	htmlMatch := getHTML("/inbox?scope=mine&task_id=" + taskA.ID + "&q=" + url.QueryEscape("уникальныйтокенпоиска"))
 	for _, want := range []string{
-		"/t/" + taskA.ID + "#msg-" + oldMsg.ID,
+		"/tasks/" + taskA.ID + "#msg-" + oldMsg.ID,
 		"УникальныйТокенПоиска",
 		"Сбросить",
 		"scope=waiting",
@@ -289,7 +289,7 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 		t.Fatalf("expected empty ACL-safe search result, got:\n%s", htmlEmpty)
 	}
 
-	// 3. /s/{slug}: совпадающий начальный H1 показывается один раз, отличающийся сохраняется, источник не мутируется.
+	// 3. /specs/{slug}: совпадающий начальный H1 показывается один раз, отличающийся сохраняется, источник не мутируется.
 	matSame, _, _ := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
 		ExternalKey: "openspec/specs/same-h1/spec.md",
 		Zone:        contracts.ZoneConfirmed,
@@ -297,20 +297,20 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 		BodyText:    "# Capability: action-pages\n\n## Requirements\n\nContent here.",
 	})
 	_, _, _ = repo.UpsertSpec(ctx, "same-h1", "Capability: action-pages", matSame.ID, matSame.BlobSHA256)
-	htmlSame := getHTML("/s/same-h1")
+	htmlSame := getHTML("/specs/same-h1")
 	bodyStart := strings.Index(htmlSame, `<div class="tg-body rounded-xl`)
 	if bodyStart < 0 {
-		t.Fatalf("expected .tg-body rounded-xl in /s/same-h1:\n%s", htmlSame)
+		t.Fatalf("expected .tg-body rounded-xl in /specs/same-h1:\n%s", htmlSame)
 	}
 	bodySection := htmlSame[bodyStart:]
 	if endIdx := strings.Index(bodySection, `</div>`); endIdx >= 0 {
 		bodySection = bodySection[:endIdx]
 	}
 	if strings.Contains(bodySection, "Capability: action-pages") {
-		t.Fatalf("expected duplicate leading H1 stripped in /s/same-h1 body:\n%s", bodySection)
+		t.Fatalf("expected duplicate leading H1 stripped in /specs/same-h1 body:\n%s", bodySection)
 	}
 	if !strings.Contains(bodySection, "Requirements") || !strings.Contains(bodySection, "Content here.") {
-		t.Fatalf("expected body content preserved in /s/same-h1")
+		t.Fatalf("expected body content preserved in /specs/same-h1")
 	}
 	storedSame, _ := repo.GetSpecBySlug(ctx, "same-h1")
 	if !strings.HasPrefix(storedSame.BodyText, "# Capability: action-pages") {
@@ -324,9 +324,9 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 		BodyText:    "# Different Heading\n\nBody.",
 	})
 	_, _, _ = repo.UpsertSpec(ctx, "diff-h1", "Spec Title", matDiff.ID, matDiff.BlobSHA256)
-	htmlDiff := getHTML("/s/diff-h1")
+	htmlDiff := getHTML("/specs/diff-h1")
 	if !strings.Contains(htmlDiff, "<h1>Different Heading</h1>") {
-		t.Fatalf("expected differing H1 preserved in /s/diff-h1:\n%s", htmlDiff)
+		t.Fatalf("expected differing H1 preserved in /specs/diff-h1:\n%s", htmlDiff)
 	}
 }
 
@@ -386,7 +386,7 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 		t.Fatalf("expected 403 for query-string CSRF token, got %d", respBadCSRF.StatusCode)
 	}
 
-	// CSRF в POST form body -> 303 redirect на /p/{id}.
+	// CSRF в POST form body -> 303 redirect на /pages/{id}.
 	formOpen := url.Values{"csrf_token": {devCSRF}}
 	reqGoodOpen, _ := http.NewRequest(http.MethodPost, ts.URL+"/proposals/"+pr.ID+"/open-decision", strings.NewReader(formOpen.Encode()))
 	reqGoodOpen.AddCookie(devCookie)
@@ -397,10 +397,10 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 	}
 	loc := respGoodOpen.Header.Get("Location")
 	respGoodOpen.Body.Close()
-	if respGoodOpen.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/p/") {
-		t.Fatalf("expected 303 redirect to /p/{id}, got %d loc=%q", respGoodOpen.StatusCode, loc)
+	if respGoodOpen.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/pages/") {
+		t.Fatalf("expected 303 redirect to /pages/{id}, got %d loc=%q", respGoodOpen.StatusCode, loc)
 	}
-	pageID := strings.TrimPrefix(loc, "/p/")
+	pageID := strings.TrimPrefix(loc, "/pages/")
 
 	// Member открывает HTML страницу -> видит read-only предупреждение, а не активную форму.
 	reqHTML, _ := http.NewRequest(http.MethodGet, ts.URL+loc, nil)
@@ -451,7 +451,7 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 		t.Fatalf("expected governance decision page %s in creator dev-1 waiting inbox", pageID)
 	}
 
-	// 3. Admin отклоняет proposal через /p/{id}/respond с длинным кириллическим комментарием (>160 рун, без порчи UTF-8).
+	// 3. Admin отклоняет proposal через /pages/{id}/respond с длинным кириллическим комментарием (>160 рун, без порчи UTF-8).
 	pageObj, _ := repo.GetActionPage(ctx, pageID)
 	longCyrillic := strings.Repeat("Кириллица ", 25)
 	rejectForm := url.Values{
@@ -460,7 +460,7 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 		"option_id":   {"reject"},
 		"comment":     {longCyrillic},
 	}
-	reqRej, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+pageID+"/respond", strings.NewReader(rejectForm.Encode()))
+	reqRej, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+pageID+"/respond", strings.NewReader(rejectForm.Encode()))
 	reqRej.AddCookie(adminCookie)
 	reqRej.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqRej.Header.Set("Accept", "application/json")
@@ -514,8 +514,8 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 	_, _, _ = repo.UpsertSpec(ctx, "evolving", "Evolving Spec", mat2.ID, mat2.BlobSHA256)
 
 	// Проверка UX устаревшей открытой страницы spec_approve до ее автозакрытия:
-	// 1) GET /p/{id} показывает StaleVersion-баннер и прямую ссылку на /s/evolving.
-	staleGetReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/"+spPage1.ID, nil)
+	// 1) GET /pages/{id} показывает StaleVersion-баннер и прямую ссылку на /specs/evolving.
+	staleGetReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/pages/"+spPage1.ID, nil)
 	staleGetReq.AddCookie(adminCookie)
 	staleGetResp, err := http.DefaultClient.Do(staleGetReq)
 	if err != nil {
@@ -526,17 +526,17 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 	if staleGetResp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 on stale spec_approve GET, got %d", staleGetResp.StatusCode)
 	}
-	if !strings.Contains(string(staleGetBody), "rev 1") || !strings.Contains(string(staleGetBody), "rev 2") || !strings.Contains(string(staleGetBody), "/s/evolving") {
-		t.Fatalf("expected stale spec_approve GET to show rev 1/rev 2 notice and /s/evolving link")
+	if !strings.Contains(string(staleGetBody), "rev 1") || !strings.Contains(string(staleGetBody), "rev 2") || !strings.Contains(string(staleGetBody), "/specs/evolving") {
+		t.Fatalf("expected stale spec_approve GET to show rev 1/rev 2 notice and /specs/evolving link")
 	}
 
-	// 2) HTML POST /p/{id}/respond возвращает русскоязычное сообщение и ссылку /s/evolving без сырого "spec revision or sha256 mismatch".
+	// 2) HTML POST /pages/{id}/respond возвращает русскоязычное сообщение и ссылку /specs/evolving без сырого "spec revision or sha256 mismatch".
 	staleForm := url.Values{
 		"_csrf":       {adminCSRF},
 		"page_sha256": {spPage1.ContentSHA256},
 		"option_id":   {"approve"},
 	}
-	staleHTMLReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+spPage1.ID+"/respond", strings.NewReader(staleForm.Encode()))
+	staleHTMLReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+spPage1.ID+"/respond", strings.NewReader(staleForm.Encode()))
 	staleHTMLReq.AddCookie(adminCookie)
 	staleHTMLReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	staleHTMLResp, err := http.DefaultClient.Do(staleHTMLReq)
@@ -551,12 +551,12 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 	if strings.Contains(string(staleHTMLBody), "spec revision or sha256 mismatch") {
 		t.Fatalf("expected localized Russian error in HTML response, got raw English error")
 	}
-	if !strings.Contains(string(staleHTMLBody), "Спецификация обновилась") || !strings.Contains(string(staleHTMLBody), "/s/evolving") {
-		t.Fatalf("expected Russian stale-spec error and /s/evolving link in HTML response")
+	if !strings.Contains(string(staleHTMLBody), "Спецификация обновилась") || !strings.Contains(string(staleHTMLBody), "/specs/evolving") {
+		t.Fatalf("expected Russian stale-spec error and /specs/evolving link in HTML response")
 	}
 
-	// 3) JSON POST /p/{id}/respond сохраняет 409 Conflict и "spec revision or sha256 mismatch".
-	staleJSONReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+spPage1.ID+"/respond", strings.NewReader(staleForm.Encode()))
+	// 3) JSON POST /pages/{id}/respond сохраняет 409 Conflict и "spec revision or sha256 mismatch".
+	staleJSONReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+spPage1.ID+"/respond", strings.NewReader(staleForm.Encode()))
 	staleJSONReq.AddCookie(adminCookie)
 	staleJSONReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	staleJSONReq.Header.Set("Accept", "application/json")
@@ -585,7 +585,7 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 		"option_id":   {"request_changes"},
 		"comment":     {"Уточнить сценарий"},
 	}
-	reqRC, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/"+spPage2.ID+"/respond", strings.NewReader(rcForm.Encode()))
+	reqRC, _ := http.NewRequest(http.MethodPost, ts.URL+"/pages/"+spPage2.ID+"/respond", strings.NewReader(rcForm.Encode()))
 	reqRC.AddCookie(adminCookie)
 	reqRC.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqRC.Header.Set("Accept", "application/json")
@@ -642,7 +642,7 @@ func TestWave3SecurityAndEdgeCases(t *testing.T) {
 		`<h1>Входящие</h1>`,
 		`aria-label="Поиск по почте"`,
 		"Личное обращение",
-		"/t/" + taskKeyMatch.ID + "#msg-" + qMsg.ID,
+		"/tasks/" + taskKeyMatch.ID + "#msg-" + qMsg.ID,
 	} {
 		if !strings.Contains(htmlWaiting, want) {
 			t.Fatalf("expected %q in waiting inbox HTML:\n%s", want, htmlWaiting)

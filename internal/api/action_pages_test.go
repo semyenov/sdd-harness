@@ -169,7 +169,7 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&created)
 	resp.Body.Close()
 
-	if created.Page.ID == "" || created.PagePath != "/p/"+created.Page.ID || created.Page.Status != store.ActionPageStatusOpen {
+	if created.Page.ID == "" || created.PagePath != "/pages/"+created.Page.ID || created.Page.Status != store.ActionPageStatusOpen {
 		t.Fatalf("unexpected create response: %+v", created)
 	}
 
@@ -191,8 +191,8 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 		t.Fatalf("expected 1 audit event after idempotent replay, got %d", len(auditsAfterReplay))
 	}
 
-	// 5. Неавторизованный GET /p/{id} (и для существующего, и для отсутствующего UUID) показывает форму входа без утечки существования.
-	for _, path := range []string{created.PagePath, "/p/00000000-0000-0000-0000-000000000000"} {
+	// 5. Неавторизованный GET /pages/{id} (и для существующего, и для отсутствующего UUID) показывает форму входа без утечки существования.
+	for _, path := range []string{created.PagePath, "/pages/00000000-0000-0000-0000-000000000000"} {
 		r, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatalf("unauth GET %s: %v", path, err)
@@ -207,13 +207,13 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 		}
 	}
 
-	// 6. Авторизованный GET /p/{id} рендерит чистый Go HTML, ставит Cache-Control/CSP, экранирует <script> и показывает источник.
+	// 6. Авторизованный GET /pages/{id} рендерит чистый Go HTML, ставит Cache-Control/CSP, экранирует <script> и показывает источник.
 	adminCookie, adminCSRF := loginCookieSession(t, ts.URL, "admin-tok")
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+created.PagePath, nil)
 	req.AddCookie(adminCookie)
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("auth GET /p/{id}: %v", err)
+		t.Fatalf("auth GET /pages/{id}: %v", err)
 	}
 	pageHTMLBytes, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -231,7 +231,7 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 		t.Fatalf("expected title, source, and SHA in rendered HTML")
 	}
 
-	// 7. POST /p/{id}/respond по Bearer-токену без cookie -> 403 Forbidden.
+	// 7. POST /pages/{id}/respond по Bearer-токену без cookie -> 403 Forbidden.
 	form := url.Values{
 		"page_sha256": {created.Page.ContentSHA256},
 		"option_id":   {"stepwise"},
@@ -245,7 +245,7 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 		t.Fatalf("expected 403 for bearer-only respond, got %d", resp.StatusCode)
 	}
 
-	// 8. POST /p/{id}/respond с cookie и неверным/пустым CSRF -> 403 Forbidden.
+	// 8. POST /pages/{id}/respond с cookie и неверным/пустым CSRF -> 403 Forbidden.
 	for _, badCSRF := range []string{"", "wrong-csrf-token"} {
 		f := url.Values{"_csrf": {badCSRF}, "page_sha256": {created.Page.ContentSHA256}, "option_id": {"stepwise"}}
 		r, _ := http.NewRequest(http.MethodPost, ts.URL+created.PagePath+"/respond", strings.NewReader(f.Encode()))
@@ -328,7 +328,7 @@ func TestActionPagesAPIAndLifecycle(t *testing.T) {
 		t.Fatalf("expected 303 redirect to %s, got %d %s", created.PagePath, resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	// 13. Повторный GET /p/{id} показывает квитанцию без <form>.
+	// 13. Повторный GET /pages/{id} показывает квитанцию без <form>.
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+created.PagePath, nil)
 	req.AddCookie(adminCookie)
 	resp, _ = http.DefaultClient.Do(req)
@@ -553,7 +553,7 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 		t.Fatalf("expected %s event in SSE stream, got %+v", contracts.EventWorkflowDecisionRecorded, wfEvents)
 	}
 
-	// 6. Корневой маршрут / ведет на /inbox (302), а несуществующие маршруты (/nonexistent-spa-route, /p/<missing>, /review/not-a-uuid, /p/foo/bar) возвращают 404/400 без SPA fallback.
+	// 6. Корневой маршрут / ведет на /inbox (302), а несуществующие маршруты (/nonexistent-spa-route, /pages/<missing>, /review/not-a-uuid, /pages/foo/bar) возвращают 404/400 без SPA fallback.
 	noRedirectClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, _ = noRedirectClient.Get(tsNoSPA.URL + "/")
 	resp.Body.Close()
@@ -567,12 +567,12 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 		t.Fatalf("expected 404 for /nonexistent-spa-route, got %d", resp.StatusCode)
 	}
 
-	req, _ = http.NewRequest(http.MethodGet, tsNoSPA.URL+"/p/00000000-0000-0000-0000-000000000000", nil)
+	req, _ = http.NewRequest(http.MethodGet, tsNoSPA.URL+"/pages/00000000-0000-0000-0000-000000000000", nil)
 	req.AddCookie(adminCookieNoSPA)
 	resp, _ = http.DefaultClient.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for missing /p/{id}, got %d", resp.StatusCode)
+		t.Fatalf("expected 404 for missing /pages/{id}, got %d", resp.StatusCode)
 	}
 
 	resp, _ = http.Get(tsNoSPA.URL + "/review/not-a-uuid")
@@ -581,9 +581,9 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 		t.Fatalf("expected 400 for invalid /review/{id}, got %d", resp.StatusCode)
 	}
 
-	resp, _ = http.Get(tsNoSPA.URL + "/p/foo/bar")
+	resp, _ = http.Get(tsNoSPA.URL + "/pages/foo/bar")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for /p/foo/bar, got %d", resp.StatusCode)
+		t.Fatalf("expected 404 for /pages/foo/bar, got %d", resp.StatusCode)
 	}
 }
