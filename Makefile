@@ -70,6 +70,7 @@ release:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-linux-amd64 ./cmd/ctx-serve
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(VERSION)/ctx-serve-linux-arm64 ./cmd/ctx-serve
 	cd dist/$(VERSION) && (command -v sha256sum >/dev/null 2>&1 && sha256sum ctx-* > checksums.txt || shasum -a 256 ctx-* > checksums.txt)
+	rm -rf dist/latest && mkdir -p dist/latest && cp dist/$(VERSION)/* dist/latest/
 
 install-local: build
 	mkdir -p "$$HOME/.gemini/config/skills" "$$HOME/.codex/skills" "$$HOME/.codex/rules" "$$HOME/.pi-go/skills" "$$HOME/.local/bin"
@@ -114,6 +115,7 @@ build-linux:
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o .runtime/linux-bin/ ./cmd/ctx ./cmd/ctx-serve
 
 reload-cp: build-linux
+	mkdir -p dist/latest
 	cd deploy/docker && docker compose -f docker-compose.yml -f docker-compose.fast.yml up -d --build control-plane
 
 up-local: build build-linux
