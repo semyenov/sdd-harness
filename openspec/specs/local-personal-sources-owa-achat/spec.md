@@ -34,3 +34,11 @@
 - WHEN пользователь выполняет `ctx source search` и `ctx source show` по локальному архиву
 - THEN CLI выводит найденные записи в человекочитаемом виде или `--json`
 - AND при попытке `ctx source attach` элемента, содержащего сырой секрет, команда завершается ошибкой и не отправляет запрос в `ctx-serve`
+
+### Requirement: Корректный формат FieldURI и заголовка X-Requested-With для OWA JSON API
+Клиент `internal/sources/owa` MUST передавать `FieldURI` в формате коротких имен Exchange OWA JSON (`Subject`, `DateTimeReceived`, `From`, `Body`, `Attachments` без префиксов `item:`/`message:`) и заголовок `X-Requested-With: XMLHttpRequest`.
+
+#### Scenario: Запрос FindItem передает корректный FieldURI и X-Requested-With
+- WHEN вызывается `owa.Client.Recent`
+- THEN JSON-тело запроса содержит `"FieldURI":"Subject"` и не содержит `"item:Subject"`
+- AND запрос включает заголовок `X-Requested-With: XMLHttpRequest`

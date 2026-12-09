@@ -80,5 +80,11 @@ func TestOWAClientRecentRetry401AndStdinCredsOnly(t *testing.T) {
 		if !strings.Contains(c.stdin, `user = "moscow\\U_TEST:super-secret-pass"`) {
 			t.Fatalf("call %d expected credentials in stdin, got %q", i, c.stdin)
 		}
+		if !strings.Contains(joinedArgs, "X-Requested-With: XMLHttpRequest") {
+			t.Fatalf("call %d missing X-Requested-With header: %s", i, joinedArgs)
+		}
+		if !strings.Contains(joinedArgs, `"FieldURI":"Subject"`) || strings.Contains(joinedArgs, `"item:Subject"`) {
+			t.Fatalf("call %d invalid FieldURI format in payload: %s", i, joinedArgs)
+		}
 	}
 }
