@@ -330,9 +330,9 @@ const docPageTmpl = `<!doctype html>
       cursor: zoom-in;
       transition: border-color 0.15s;
     }
-    .mermaid:hover { border-color: var(--accent); }
+    .mermaid:hover { border-color: var(--muted); }
     .mermaid::after {
-      content: "Увеличить";
+      content: "Открыть";
       position: absolute;
       top: 8px;
       right: 10px;
@@ -342,9 +342,9 @@ const docPageTmpl = `<!doctype html>
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 2px 7px;
-      opacity: 0.75;
+      opacity: 0.7;
     }
-    .mermaid:hover::after { opacity: 1; color: var(--accent); border-color: var(--accent); }
+    .mermaid:hover::after { opacity: 1; color: var(--text-strong); border-color: var(--muted); }
     #mermaid-modal {
       display: none;
       position: fixed;
@@ -373,7 +373,7 @@ const docPageTmpl = `<!doctype html>
     .mm-bar button:hover { border-color: var(--accent); color: var(--accent); }
     .mm-stage {
       flex: 1;
-      overflow: auto;
+      overflow: hidden;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -381,12 +381,14 @@ const docPageTmpl = `<!doctype html>
       display: flex;
       align-items: center;
       justify-content: center;
+      cursor: grab;
+      user-select: none;
     }
+    .mm-stage.dragging { cursor: grabbing; }
     .mm-stage svg {
       max-width: none !important;
       height: auto !important;
       transform-origin: center center;
-      transition: transform 0.12s ease;
     }
   </style>
 </head>
@@ -449,10 +451,10 @@ const docPageTmpl = `<!doctype html>
 
       const modal = document.getElementById('mermaid-modal');
       const stage = document.getElementById('mm-stage');
-      let scale = 1.25;
-      const applyScale = () => {
+      let scale = 1.25, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
+      const applyTransform = () => {
         const svg = stage.querySelector('svg');
-        if (svg) svg.style.transform = 'scale(' + scale + ')';
+        if (svg) svg.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
       };
       document.querySelectorAll('.mermaid').forEach((el) => {
         el.addEventListener('click', () => {
@@ -462,14 +464,33 @@ const docPageTmpl = `<!doctype html>
           const clone = svg.cloneNode(true);
           clone.removeAttribute('style');
           stage.appendChild(clone);
-          scale = 1.25;
-          applyScale();
+          scale = 1.25; tx = 0; ty = 0;
+          applyTransform();
           modal.classList.add('open');
         });
       });
-      document.getElementById('mm-in').onclick = () => { scale = Math.min(3, scale + 0.25); applyScale(); };
-      document.getElementById('mm-out').onclick = () => { scale = Math.max(0.5, scale - 0.25); applyScale(); };
-      document.getElementById('mm-reset').onclick = () => { scale = 1; applyScale(); };
+      stage.addEventListener('mousedown', (e) => {
+        dragging = true; sx = e.clientX - tx; sy = e.clientY - ty;
+        stage.classList.add('dragging');
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        tx = e.clientX - sx; ty = e.clientY - sy;
+        applyTransform();
+      });
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false; stage.classList.remove('dragging');
+      });
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.15 : -0.15;
+        scale = Math.min(4, Math.max(0.4, scale + delta));
+        applyTransform();
+      }, { passive: false });
+      document.getElementById('mm-in').onclick = () => { scale = Math.min(4, scale + 0.25); applyTransform(); };
+      document.getElementById('mm-out').onclick = () => { scale = Math.max(0.4, scale - 0.25); applyTransform(); };
+      document.getElementById('mm-reset').onclick = () => { scale = 1; tx = 0; ty = 0; applyTransform(); };
       const close = () => modal.classList.remove('open');
       document.getElementById('mm-close').onclick = close;
       modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
