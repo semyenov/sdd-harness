@@ -45,3 +45,56 @@ func badgeToneClass(tone string) string {
 templ Pill(tone, text string) {
 	<span class={ "inline-flex items-center px-2 py-0.5 rounded-full border text-[11.5px] font-medium leading-none whitespace-nowrap " + badgeToneClass(tone) }>{ text }</span>
 }
+
+func avatarNormalizedVariant(variant string) string {
+	switch variant {
+	case "agent":
+		return "agent"
+	case "system":
+		return "system"
+	default:
+		return "human"
+	}
+}
+
+func avatarVariantClass(variant string) string {
+	switch avatarNormalizedVariant(variant) {
+	case "agent":
+		return "bg-accent-soft text-accent border-accent-border"
+	case "system":
+		return "bg-surface text-muted border-border"
+	default:
+		return "bg-surface text-text-strong border-border"
+	}
+}
+
+func avatarSizeClass(size string) string {
+	switch size {
+	case "sm":
+		return "w-7 h-7 text-[11px]"
+	default:
+		return "w-8 h-8 text-[11.5px]"
+	}
+}
+
+func avatarText(variant, label string) string {
+	if label != "" {
+		return label
+	}
+	switch avatarNormalizedVariant(variant) {
+	case "agent":
+		return "AI"
+	case "system":
+		return "L0"
+	default:
+		return "?"
+	}
+}
+
+templ Avatar(variant, label, size string) {
+	<span
+		class={ "rounded-full border inline-flex items-center justify-center font-semibold shrink-0 select-none " + avatarSizeClass(size) + " " + avatarVariantClass(variant) }
+		data-avatar-variant={ avatarNormalizedVariant(variant) }
+		aria-hidden="true"
+	>{ avatarText(variant, label) }</span>
+}

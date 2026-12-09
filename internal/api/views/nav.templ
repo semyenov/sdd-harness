@@ -232,13 +232,23 @@ templ ContentHeader(active string, shell NavShell) {
 								<button
 									id="tg-notif-push-toggle"
 									type="button"
+									role="switch"
+									aria-checked="false"
 									data-notif-push-toggle="true"
-									aria-pressed="false"
-									class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-card text-[11px] font-medium text-muted hover:text-text-strong hover:border-border-strong cursor-pointer transition-colors"
+									class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-border bg-card text-[11px] font-medium text-muted hover:text-text-strong hover:border-border-strong cursor-pointer transition-colors"
 									title="Уведомления браузера в фоне"
 								>
-									<span class="w-1.5 h-1.5 rounded-full bg-muted" data-notif-push-dot="true"></span>
-									<span data-notif-push-label="true">Push: выкл</span>
+									<span data-notif-push-label="true">Push</span>
+									<span
+										data-notif-push-track="true"
+										aria-hidden="true"
+										class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-border transition-colors"
+									>
+										<span
+											data-notif-push-thumb="true"
+											class="inline-block h-3 w-3 translate-x-0.5 rounded-full bg-card shadow-xs transition-transform"
+										></span>
+									</span>
 								</button>
 								<button
 									id="tg-notif-read-all"
@@ -297,9 +307,7 @@ templ SidebarFooter(shell NavShell) {
 	<div class="p-2.5 border-t border-border/80 shrink-0 bg-bg/60">
 		<div class="flex items-center justify-between gap-2 px-1">
 			<div class="flex items-center gap-2 min-w-0">
-				<span class="w-7 h-7 rounded-md bg-accent-soft text-accent border border-accent-border/50 inline-flex items-center justify-center text-[11px] font-bold shrink-0" aria-hidden="true">
-					{ actorInitials(shell.ActorName) }
-				</span>
+				@Avatar("human", actorInitials(shell.ActorName), "sm")
 				<div class="min-w-0">
 					<div class="text-[12.5px] font-semibold text-text-strong truncate leading-tight">{ actorDisplayLabel(shell.ActorName) }</div>
 					if strings.TrimSpace(shell.ActorID) != "" {

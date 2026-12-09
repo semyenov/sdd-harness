@@ -97,7 +97,7 @@
           {{if eq .Status "answered"}}
           <div id="decision-receipt" class="mb-4 focus:outline-none" role="status" tabindex="-1" data-decision-receipt>
             <div class="flex items-start gap-3">
-              <div class="w-7 h-7 rounded-full bg-surface border border-border text-[11px] font-semibold text-text-strong flex items-center justify-center shrink-0 select-none mt-0.5" aria-hidden="true">{{if .ResponseActor}}{{slice .ResponseActor 0 1}}{{else}}?{{end}}</div>
+              <div class="w-7 h-7 rounded-full border bg-surface text-text-strong border-border text-[11px] font-semibold inline-flex items-center justify-center shrink-0 select-none mt-0.5" data-avatar-variant="human" aria-hidden="true">{{if .ResponseActor}}{{slice .ResponseActor 0 1}}{{else}}?{{end}}</div>
               <div class="flex-1 min-w-0">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[12.5px]">
                   <div class="flex flex-wrap items-center gap-2 min-w-0">

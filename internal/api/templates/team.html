@@ -134,7 +134,7 @@
         {{range $a := .Actors}}
         <div class="px-4 py-3 grid grid-cols-1 {{if $.IsAdmin}}sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]{{else}}sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]{{end}} gap-3 items-center hover:bg-surface/50 transition-colors{{if not $a.Active}} opacity-65{{end}}">
           <div class="flex items-center gap-3 min-w-0">
-            <span class="w-8 h-8 rounded-full flex items-center justify-center text-[12px] font-semibold shrink-0 {{if eq $a.Role "admin"}}bg-accent-soft text-accent border border-accent-border{{else}}bg-surface text-text-strong border border-border{{end}}" aria-hidden="true">{{$a.Initials}}</span>
+            <span class="w-8 h-8 rounded-full border inline-flex items-center justify-center text-[11.5px] font-semibold shrink-0 select-none bg-surface text-text-strong border-border" data-avatar-variant="human" aria-hidden="true">{{$a.Initials}}</span>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-[13.5px] font-semibold text-text-strong truncate">{{$a.Name}}</span>

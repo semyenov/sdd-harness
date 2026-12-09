@@ -199,7 +199,7 @@
           {{with .Message}}
           {{if .IsCompactL0}}
           <article id="msg-{{.ID}}" class="flex items-start gap-3" data-timeline-kind="message">
-            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border border-accent-border{{else}}bg-surface text-muted border border-border{{end}}" aria-hidden="true">{{if eq .AuthorKind "agent"}}AI{{else}}L0{{end}}</div>
+            <div class="w-8 h-8 rounded-full border shrink-0 inline-flex items-center justify-center text-[11.5px] font-semibold select-none mt-0.5 {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}" data-avatar-variant="{{if eq .AuthorKind "agent"}}agent{{else}}system{{end}}" aria-hidden="true">{{if eq .AuthorKind "agent"}}AI{{else}}L0{{end}}</div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2 mb-1 text-[12px] text-muted">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -218,9 +218,7 @@
           </article>
           {{else}}
           <article id="msg-{{.ID}}" class="group flex items-start gap-3{{if eq .Depth 1}} pl-10{{else if eq .Depth 2}} pl-16{{else if gt .Depth 2}} pl-20{{end}}" data-timeline-kind="message">
-            <div class="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[11.5px] font-bold select-none mt-0.5 {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border border-accent-border{{else}}bg-surface text-text-strong border border-border{{end}}" aria-hidden="true">
-              {{if eq .AuthorKind "agent"}}AI{{else}}{{slice .AuthorName 0 1}}{{end}}
-            </div>
+            <div class="w-8 h-8 rounded-full border shrink-0 inline-flex items-center justify-center text-[11.5px] font-semibold select-none mt-0.5 {{if eq .AuthorKind "agent"}}bg-accent-soft text-accent border-accent-border{{else if eq .AuthorKind "system"}}bg-surface text-muted border-border{{else}}bg-surface text-text-strong border-border{{end}}" data-avatar-variant="{{if eq .AuthorKind "agent"}}agent{{else if eq .AuthorKind "system"}}system{{else}}human{{end}}" aria-hidden="true">{{if eq .AuthorKind "agent"}}AI{{else if eq .AuthorKind "system"}}L0{{else}}{{slice .AuthorName 0 1}}{{end}}</div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2 mb-1">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0 text-[12.5px]">
@@ -289,9 +287,10 @@
                     {{end}}
                   </div>
                 </div>
-                <label class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong hover:border-border-strong cursor-pointer select-none transition-colors" data-tooltip="Отправить как вопрос/поручение с уведомлением адресату">
-                  <input id="reply-kind" type="checkbox" name="kind" value="question" checked class="w-3.5 h-3.5 rounded border-border cursor-pointer">
+                <label class="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong hover:border-border-strong cursor-pointer select-none transition-colors" data-tooltip="Отправить как вопрос/поручение с уведомлением адресату">
+                  <input id="reply-kind" type="checkbox" role="switch" name="kind" value="question" checked class="sr-only peer">
                   <input type="hidden" name="kind" value="reply">
+                  <span aria-hidden="true" class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-border transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent-soft after:content-[''] after:block after:h-3 after:w-3 after:translate-x-0.5 after:rounded-full after:bg-card after:shadow-xs after:transition-transform peer-checked:after:translate-x-3.5"></span>
                   <span>Уведомить</span>
                 </label>
               </div>
