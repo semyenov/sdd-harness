@@ -104,3 +104,66 @@ func TestUserConfigLoadSavePrecedenceAndNoSecrets(t *testing.T) {
 		t.Fatalf("expected error for unsupported agent")
 	}
 }
+
+func TestUnifiedYAMLConfigLayersDaemonWakeAndAtomic0600(t *testing.T) {
+	ctxHome := filepath.Join(t.TempDir(), ".ctx")
+	t.Setenv("CTX_HOME", ctxHome)
+	t.Setenv("SDD_CONFIG_PATH", "")
+	t.Setenv("CONTROL_PLANE_URL", "")
+	t.Setenv("CTX_URL", "")
+	t.Setenv("SDD_DEFAULT_AGENT", "")
+	t.Setenv("SDD_WAKE_CODEX_RESUME", "")
+	t.Setenv("SDD_WAKE_CODEX_BIN", "")
+
+	notifyOff := false
+	if err := ctxclient.SaveUserConfig(ctxclient.UserConfig{
+		DefaultAgent:    "codex",
+		ControlPlaneURL: "http://global:8799",
+		ActorID:         "dev-1",
+		Daemon: ctxclient.DaemonUserConfig{
+			DesktopNotify: &notifyOff,
+			Wake: ctxclient.DaemonWakeConfig{
+				CodexResume: true,
+				CodexBin:    "/opt/homebrew/bin/codex",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveUserConfig YAML: %v", err)
+	}
+
+	yamlPath := filepath.Join(ctxHome, "config.yaml")
+	info, err := os.Stat(yamlPath)
+	if err != nil {
+		t.Fatalf("stat config.yaml: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 permissions on config.yaml, got %04o", info.Mode().Perm())
+	}
+
+	// Project-level override in <repo>/.ctx/config.yaml + env override on URL.
+	repoDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repoDir, ".ctx"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, ".ctx", "config.yaml"), []byte("default_agent: agy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONTROL_PLANE_URL", "http://env:8799")
+
+	resolved, err := ctxclient.ResolveUserConfigForDir(repoDir, ctxclient.UserConfig{})
+	if err != nil {
+		t.Fatalf("ResolveUserConfigForDir: %v", err)
+	}
+	if resolved.ControlPlaneURL != "http://env:8799" {
+		t.Fatalf("expected env URL override, got %q", resolved.ControlPlaneURL)
+	}
+	if resolved.DefaultAgent != "agy" {
+		t.Fatalf("expected repo .ctx/config.yaml to override default_agent to agy, got %q", resolved.DefaultAgent)
+	}
+	if !resolved.Daemon.Wake.CodexResume || resolved.Daemon.Wake.CodexBin != "/opt/homebrew/bin/codex" {
+		t.Fatalf("expected daemon.wake preserved from global config.yaml, got %+v", resolved.Daemon.Wake)
+	}
+	if resolved.Daemon.DesktopNotify == nil || *resolved.Daemon.DesktopNotify {
+		t.Fatalf("expected daemon.desktop_notify=false from global config.yaml, got %v", resolved.Daemon.DesktopNotify)
+	}
+}

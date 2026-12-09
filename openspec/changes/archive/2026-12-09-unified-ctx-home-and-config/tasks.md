@@ -1,0 +1,9 @@
+# Tasks: unified-ctx-home-and-config
+
+- [x] 1. Добавить `github.com/knadh/koanf/v2` (+ `providers/file`, `providers/env/v2`, `parsers/yaml`, `parsers/json`), `github.com/google/renameio/v2` и `gopkg.in/natefinch/lumberjack.v2` в `go.mod`; зарегистрировать `ctxpaths` (`stdlib_only: true`) в `openspec/architecture.yaml`.
+- [x] 2. Реализовать `internal/ctxpaths/paths.go` и unit-тесты `internal/ctxpaths/paths_test.go` (единый `CTX_HOME`/`~/.ctx`, macOS 104-byte `sun_path` fallback, Docker `/run/harness`, legacy read-fallbacks).
+- [x] 3. Перевести `internal/ctxclient/config.go` на `koanf/v2` + `renameio/v2` (`~/.ctx/config.yaml` + проектный `.ctx/config.yaml` + env + legacy JSON fallback + `actor_id` и `daemon.*`), и перевести `credentials.go` и `recovery_cursor.go` на `ctxpaths` + `renameio/v2` (`0700`/`0600`).
+- [x] 4. Заменить все дублирующиеся дефолты сокета и `StateDir` в `cmd/ctx/`, `internal/ctxclient/`, `internal/harness/`, `internal/sources/`, `internal/tui/` на `internal/ctxpaths`; подключить чтение `UserConfig` и `lumberjack.v2` в `cmd/ctx/daemon_cmd.go`.
+- [x] 5. Переименовать `.agents/skills/sdd-harness/` -> `.agents/skills/ctx/` (`name: ctx`, правило №6 про блок действий внизу, фикс `--parent`), удалить `.agents/skills/openspec-workflow/` и `.agents/skills/sdd-verify/` (перенеся 3 уникальных правила верификации в `AGENTS.md`), обновить `embed_skills.go`, `.dockerignore`, `Dockerfile.agent-host`, `engine_guidance.go`.
+- [x] 6. Унифицировать LaunchAgent на `io.ctx.daemon` (с bootout legacy `io.sdd-harness.*` и логом в `<home>/.ctx/daemon.log`), Codex rules на `ctx.rules` и MCP-сервер на `ctx` в `internal/ctxclient/setup.go`, `setup_helpers.go`, `chat.go`, `cmd/ctx/setup_cmd.go`, `Makefile`; обновить `testmain_test.go` и тесты.
+- [x] 7. Прогнать `go vet ./...`, `go test -race ./...`, `ctx agent arch check` и `ctx agent spec validate`.

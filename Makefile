@@ -82,22 +82,25 @@ release:
 
 install-local: build
 	mkdir -p "$$HOME/.gemini/config/skills" "$$HOME/.codex/skills" "$$HOME/.codex/rules" "$$HOME/.pi-go/skills" "$$HOME/.local/bin"
-	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.gemini/config/skills/sdd-harness"
-	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.codex/skills/sdd-harness"
-	ln -sfn "$$(pwd)/.agents/skills/sdd-harness" "$$HOME/.pi-go/skills/sdd-harness"
+	rm -rf "$$HOME/.gemini/config/skills/sdd-harness" "$$HOME/.codex/skills/sdd-harness" "$$HOME/.pi-go/skills/sdd-harness" "$$HOME/.codex/rules/sdd-harness.rules"
+	ln -sfn "$$(pwd)/.agents/skills/ctx" "$$HOME/.gemini/config/skills/ctx"
+	ln -sfn "$$(pwd)/.agents/skills/ctx" "$$HOME/.codex/skills/ctx"
+	ln -sfn "$$(pwd)/.agents/skills/ctx" "$$HOME/.pi-go/skills/ctx"
 	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/ctx"
 	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/harnessd"
 	ln -sfn "$$(pwd)/bin/ctx" "$$HOME/.local/bin/harness-hook"
 	printf '%s\n' \
-		'# Managed by sdd-harness: allow all non-interactive ctx agent commands without confirmation' \
+		'# Managed by ctx: allow all non-interactive ctx agent commands without confirmation' \
 		'prefix_rule(pattern=["ctx", "agent"], decision="allow")' \
 		'prefix_rule(pattern=["./bin/ctx", "agent"], decision="allow")' \
 		'prefix_rule(pattern=["/usr/local/bin/ctx", "agent"], decision="allow")' \
 		'prefix_rule(pattern=["'"$$HOME"'/.local/bin/ctx", "agent"], decision="allow")' \
-		> "$$HOME/.codex/rules/sdd-harness.rules"
+		> "$$HOME/.codex/rules/ctx.rules"
 	@if [ "$$(uname -s)" = "Darwin" ]; then \
-		mkdir -p "$$HOME/Library/LaunchAgents"; \
-		plist="$$HOME/Library/LaunchAgents/io.sdd-harness.harnessd.plist"; \
+		mkdir -p "$$HOME/Library/LaunchAgents" "$$HOME/.ctx"; \
+		chmod 700 "$$HOME/.ctx"; \
+		plist="$$HOME/Library/LaunchAgents/io.ctx.daemon.plist"; \
+		rm -f "$$HOME/Library/LaunchAgents/io.sdd-harness.harnessd.plist" "$$HOME/Library/LaunchAgents/io.sdd-harness.ctx-daemon.plist"; \
 		daemon_path="$$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"; \
 		codex_bin="$$(command -v codex 2>/dev/null || true)"; \
 		if [ -z "$$codex_bin" ] && [ -x /opt/homebrew/bin/codex ]; then codex_bin="/opt/homebrew/bin/codex"; fi; \
@@ -108,7 +111,7 @@ install-local: build
 				'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
 				'<plist version="1.0">' \
 				'<dict>' \
-				'  <key>Label</key><string>io.sdd-harness.harnessd</string>' \
+				'  <key>Label</key><string>io.ctx.daemon</string>' \
 				'  <key>ProgramArguments</key><array><string>'"$$HOME"'/.local/bin/ctx</string><string>daemon</string><string>run</string></array>' \
 				'  <key>EnvironmentVariables</key>' \
 				'  <dict>' \
@@ -122,13 +125,14 @@ install-local: build
 				'  </dict>' \
 				'  <key>RunAtLoad</key><true/>' \
 				'  <key>KeepAlive</key><true/>' \
-				'  <key>StandardOutPath</key><string>/tmp/sdd-harnessd.log</string>' \
-				'  <key>StandardErrorPath</key><string>/tmp/sdd-harnessd.log</string>' \
+				'  <key>StandardOutPath</key><string>'"$$HOME"'/.ctx/daemon.log</string>' \
+				'  <key>StandardErrorPath</key><string>'"$$HOME"'/.ctx/daemon.log</string>' \
 				'</dict>' \
 				'</plist>'; \
 		} > "$$plist"; \
 		launchctl bootout "gui/$$(id -u)/io.sdd-harness.ctx-daemon" >/dev/null 2>&1 || true; \
 		launchctl bootout "gui/$$(id -u)/io.sdd-harness.harnessd" >/dev/null 2>&1 || true; \
+		launchctl bootout "gui/$$(id -u)/io.ctx.daemon" >/dev/null 2>&1 || true; \
 		pkill -f '/bin/harnessd' >/dev/null 2>&1 || true; \
 		pkill -f 'ctx daemon run' >/dev/null 2>&1 || true; \
 		sleep 0.2; \

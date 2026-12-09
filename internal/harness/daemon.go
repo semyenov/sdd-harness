@@ -19,6 +19,7 @@ import (
 
 	"github.com/cenkalti/backoff/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
 	"github.com/sdd-harness/sdd-harness/internal/hubclient"
 	"github.com/tmaxmax/go-sse"
@@ -64,7 +65,7 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 		logger = slog.Default()
 	}
 	if cfg.SocketPath == "" {
-		cfg.SocketPath = "/run/harness/harnessd.sock"
+		cfg.SocketPath = ctxpaths.DaemonSocketPath()
 	}
 	if cfg.StateDir == "" {
 		cfg.StateDir = filepath.Dir(cfg.SocketPath)
@@ -191,7 +192,12 @@ func (d *Daemon) currentActorID() string {
 
 // Start открывает Unix-сокет и запускает фоновые горутины SSE и аудита до отмены ctx.
 func (d *Daemon) Start(ctx context.Context) error {
-	if err := os.MkdirAll(filepath.Dir(d.cfg.SocketPath), 0o755); err != nil {
+	sockDir := filepath.Dir(d.cfg.SocketPath)
+	dirPerm := os.FileMode(0o755)
+	if ctxpaths.IsManagedHomeDir(sockDir) {
+		dirPerm = 0o700
+	}
+	if err := os.MkdirAll(sockDir, dirPerm); err != nil {
 		return err
 	}
 	_ = os.Remove(d.cfg.SocketPath)
@@ -650,6 +656,6 @@ func (d *Daemon) loadLastSeq() int64 {
 }
 
 func (d *Daemon) saveLastSeq(seq int64) {
-	_ = os.MkdirAll(d.cfg.StateDir, 0o755)
+	_ = os.MkdirAll(d.cfg.StateDir, 0o700)
 	_ = os.WriteFile(d.seqPath(), []byte(strconv.FormatInt(seq, 10)+"\n"), 0o600)
 }

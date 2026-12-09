@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 )
 
 const defaultUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -58,12 +60,7 @@ func ConfigFromEnv() Config {
 	if svc == "" {
 		svc = "rint-exchange"
 	}
-	cookies := strings.TrimSpace(os.Getenv("OWA_COOKIES_PATH"))
-	if cookies == "" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			cookies = filepath.Join(home, ".config", "sdd-harness", "owa-cookies.txt")
-		}
-	}
+	cookies := ctxpaths.OWACookiesPath()
 	return Config{
 		Host:            host,
 		IP:              strings.TrimSpace(os.Getenv("OWA_IP")),

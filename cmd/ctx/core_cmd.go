@@ -255,7 +255,7 @@ type StartCmd struct {
 	Repo       string   `default:"." help:"Путь к git-репозиторию"`
 	Agent      string   `help:"Интерактивный агент CLI для запуска с --open (agy, codex, pigo)"`
 	Open       bool     `short:"o" help:"Запустить агента по умолчанию внутри нового worktree"`
-	Sock       string   `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	Sock       string   `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
 	HarnessD   string   `help:"Путь к бинарному файлу CTX Daemon"`
 	HookBin    string   `help:"Путь к бинарному файлу CTX Hook"`
 	NoAutoD    bool     `help:"Не запускать CTX Daemon автоматически"`
@@ -311,7 +311,7 @@ type NextCmd struct {
 	RunStep  bool   `name:"run" short:"r" help:"Выполнить рекомендуемый следующий шаг, если он автоматизируется"`
 	JSON     bool   `name:"json" help:"Вывести машиночитаемый NextStep в формате JSON"`
 	Agent    string `help:"Переопределение интерактивного агента CLI при запуске агента через --run"`
-	Sock     string `env:"SDD_HARNESS_SOCK" default:"/tmp/sdd-harnessd.sock" help:"Путь к Unix-сокету CTX Daemon (ctx daemon)"`
+	Sock     string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
 	HarnessD string `help:"Путь к бинарному файлу CTX Daemon"`
 	HookBin  string `help:"Путь к бинарному файлу CTX Hook"`
 	NoAutoD  bool   `help:"Не запускать CTX Daemon автоматически"`

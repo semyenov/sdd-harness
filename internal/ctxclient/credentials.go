@@ -12,6 +12,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/google/renameio/v2"
+	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 )
 
 var (
@@ -40,20 +43,10 @@ type CredentialsStore struct {
 
 // CredentialsPath возвращает путь к файлу credentials.json с приоритетом:
 //  1. SDD_CREDENTIALS_PATH
-//  2. $XDG_CONFIG_HOME/sdd-harness/credentials.json
-//  3. ~/.config/sdd-harness/credentials.json
+//  2. $CTX_HOME/credentials.json
+//  3. ~/.ctx/credentials.json
 func CredentialsPath() (string, error) {
-	if p := strings.TrimSpace(os.Getenv("SDD_CREDENTIALS_PATH")); p != "" {
-		return p, nil
-	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		return filepath.Join(xdg, "sdd-harness", "credentials.json"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home dir: %w", err)
-	}
-	return filepath.Join(home, ".config", "sdd-harness", "credentials.json"), nil
+	return ctxpaths.CredentialsPath()
 }
 
 // ValidateProfileName проверяет допустимость имени профиля: ^[a-zA-Z0-9._-]{1,64}$.
@@ -182,9 +175,25 @@ func LoadCredentials() (*CredentialsStore, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &CredentialsStore{Profiles: map[string]AuthProfile{}}, nil
+			if strings.TrimSpace(os.Getenv("SDD_CREDENTIALS_PATH")) == "" {
+				for _, legacy := range ctxpaths.LegacyCredentialsPaths() {
+					if legacy == path {
+						continue
+					}
+					if legInfo, legErr := os.Lstat(legacy); legErr == nil {
+						path = legacy
+						info = legInfo
+						err = nil
+						break
+					}
+				}
+			}
+			if err != nil {
+				return &CredentialsStore{Profiles: map[string]AuthProfile{}}, nil
+			}
+		} else {
+			return nil, fmt.Errorf("stat credentials %s: %w", path, err)
 		}
-		return nil, fmt.Errorf("stat credentials %s: %w", path, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("credentials file %s must not be a symlink", path)
@@ -242,7 +251,7 @@ func SaveCredentials(store *CredentialsStore) error {
 	if !dirInfo.IsDir() {
 		return fmt.Errorf("credentials dir %s is not a directory", dir)
 	}
-	if dirInfo.Mode()&os.ModeSticky == 0 && (!existed || filepath.Base(dir) == "sdd-harness") {
+	if dirInfo.Mode()&os.ModeSticky == 0 && (!existed || ctxpaths.IsManagedHomeDir(dir)) {
 		if err := os.Chmod(dir, 0o700); err != nil {
 			return fmt.Errorf("chmod credentials dir: %w", err)
 		}
@@ -263,38 +272,9 @@ func SaveCredentials(store *CredentialsStore) error {
 		return fmt.Errorf("marshal credentials: %w", err)
 	}
 	raw = append(raw, '\n')
-
-	tmp, err := os.CreateTemp(dir, ".credentials-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp credentials file: %w", err)
+	if err := renameio.WriteFile(path, raw, 0o600); err != nil {
+		return fmt.Errorf("write credentials file: %w", err)
 	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp credentials file: %w", err)
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp credentials file: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp credentials file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp credentials file: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename temp credentials file: %w", err)
-	}
-	cleanup = false
 	return nil
 }
 

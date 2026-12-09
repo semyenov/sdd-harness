@@ -1,3 +1,0 @@
-Simulated verification observations:
-Changed files: internal/store/migrations/00004_example.sql, internal/store/postgres.go
-Commands already run: make test (SDD_TEST_POSTGRES_DSN unset; TestTaskCollaborationPostgres skipped)

@@ -123,11 +123,11 @@ type AuditCmd struct {
 }
 
 type AuditStatusCmd struct {
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
+	StateDir string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
 }
 
 func (c *AuditStatusCmd) Run(cli *CLI) error {
-	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	spool, err := harness.OpenAuditSpool(defaultStateDir(c.StateDir), "")
 	if err != nil {
 		return err
 	}
@@ -148,11 +148,11 @@ type AuditReconcileCmd struct {
 	Session  string `help:"Идентификатор сессии для сверки (пусто = все сессии)"`
 	Reason   string `required:"" help:"Причина операторской сверки пробела аудита"`
 	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
-	StateDir string `default:"/tmp" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/"`
+	StateDir string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
 }
 
 func (c *AuditReconcileCmd) Run(cli *CLI) error {
-	spool, err := harness.OpenAuditSpool(c.StateDir, "")
+	spool, err := harness.OpenAuditSpool(defaultStateDir(c.StateDir), "")
 	if err != nil {
 		return err
 	}

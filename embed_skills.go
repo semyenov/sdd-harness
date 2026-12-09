@@ -8,12 +8,12 @@ import (
 	"sort"
 )
 
-//go:embed all:.agents/skills/sdd-harness/*.md
+//go:embed all:.agents/skills/ctx/*.md
 var embeddedSkillFS embed.FS
 
-// EmbeddedSkillFS возвращает файловую систему со встроенными файлами навыка sdd-harness.
+// EmbeddedSkillFS возвращает файловую систему со встроенными файлами навыка ctx.
 func EmbeddedSkillFS() (fs.FS, error) {
-	return fs.Sub(embeddedSkillFS, ".agents/skills/sdd-harness")
+	return fs.Sub(embeddedSkillFS, ".agents/skills/ctx")
 }
 
 // EmbeddedSkillSHA256 вычисляет детерминированный SHA-256 всех встроенных файлов навыка.

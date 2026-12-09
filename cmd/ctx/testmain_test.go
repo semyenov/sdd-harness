@@ -14,11 +14,17 @@ func TestMain(m *testing.M) {
 	tmpHome, err := os.MkdirTemp("", "sdd-ctx-cli-test-home-*")
 	if err == nil {
 		_ = os.Setenv("HOME", tmpHome)
+		_ = os.Setenv("CTX_HOME", tmpHome+"/.ctx")
 		_ = os.Setenv("XDG_CONFIG_HOME", tmpHome)
 		defer os.RemoveAll(tmpHome)
 	}
 	for _, k := range []string{
 		"SDD_CONFIG_PATH",
+		"SDD_CREDENTIALS_PATH",
+		"SDD_HARNESS_SOCK",
+		"SDD_HARNESS_STATE_DIR",
+		"SDD_SOURCES_STATE_DIR",
+		"OWA_COOKIES_PATH",
 		"SDD_AUTH_TOKEN",
 		"SDD_TOKEN",
 		"SDD_API_KEY",

@@ -204,11 +204,22 @@ func TestSetupConfiguresMCPPreservingExisting(t *testing.T) {
 	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(home, ".config", "sdd-harness", "credentials.json"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 
+	// Create legacy sdd-harness skill & rules to verify cleanup on setup.
+	legacySkillDir := filepath.Join(home, ".codex", "skills", "sdd-harness")
+	if err := os.MkdirAll(legacySkillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacyRules := filepath.Join(home, ".codex", "rules", "sdd-harness.rules")
+	if err := os.MkdirAll(filepath.Dir(legacyRules), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(legacyRules, []byte("# legacy\n"), 0o644)
+
 	agyMCP := filepath.Join(home, ".gemini", "config", "mcp_config.json")
 	if err := os.MkdirAll(filepath.Dir(agyMCP), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(agyMCP, []byte(`{"mcpServers":{"openviking":{"serverUrl":"http://127.0.0.1:2033/mcp"}}}`), 0o600); err != nil {
+	if err := os.WriteFile(agyMCP, []byte(`{"mcpServers":{"openviking":{"serverUrl":"http://127.0.0.1:2033/mcp"},"sdd-control-plane":{"serverUrl":"http://old/mcp"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -223,19 +234,28 @@ func TestSetupConfiguresMCPPreservingExisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetupWorkstation: %v", err)
 	}
+	if _, err := os.Stat(legacySkillDir); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy skills/sdd-harness to be cleaned up")
+	}
+	if _, err := os.Stat(legacyRules); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy sdd-harness.rules to be cleaned up")
+	}
+	if !strings.HasSuffix(res.CodexRulesPath, filepath.Join(".codex", "rules", "ctx.rules")) {
+		t.Fatalf("expected ctx.rules path, got %q", res.CodexRulesPath)
+	}
 	agyRaw, err := os.ReadFile(res.AgyMCPPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(agyRaw), "openviking") || !strings.Contains(string(agyRaw), "sdd-control-plane") || !strings.Contains(string(agyRaw), "http://127.0.0.1:8799/mcp") {
-		t.Fatalf("mcp_config.json must preserve openviking and add sdd-control-plane:\n%s", string(agyRaw))
+	if !strings.Contains(string(agyRaw), "openviking") || !strings.Contains(string(agyRaw), `"ctx"`) || strings.Contains(string(agyRaw), "sdd-control-plane") || !strings.Contains(string(agyRaw), "http://127.0.0.1:8799/mcp") {
+		t.Fatalf("mcp_config.json must preserve openviking, add ctx, and remove legacy sdd-control-plane:\n%s", string(agyRaw))
 	}
 	codexRaw, err := os.ReadFile(res.CodexMCPPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(codexRaw), "[mcp_servers.sdd-control-plane]") {
-		t.Fatalf("codex config.toml missing managed MCP block:\n%s", string(codexRaw))
+	if !strings.Contains(string(codexRaw), "[mcp_servers.ctx]") {
+		t.Fatalf("codex config.toml missing managed [mcp_servers.ctx] block:\n%s", string(codexRaw))
 	}
 }
 
