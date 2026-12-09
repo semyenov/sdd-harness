@@ -171,11 +171,26 @@ func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contrac
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
+	var statusSet map[contracts.TaskStatus]struct{}
+	if len(filter.Statuses) > 0 {
+		statusSet = make(map[contracts.TaskStatus]struct{}, len(filter.Statuses))
+		for _, st := range filter.Statuses {
+			if st != "" {
+				statusSet[st] = struct{}{}
+			}
+		}
+	}
+
 	q := strings.ToLower(strings.TrimSpace(filter.Query))
 	out := make([]contracts.Task, 0, len(m.tasks))
 	for _, t := range m.tasks {
 		if filter.Status != "" && t.Status != filter.Status {
 			continue
+		}
+		if len(statusSet) > 0 {
+			if _, ok := statusSet[t.Status]; !ok {
+				continue
+			}
 		}
 		if filter.Phase != "" && t.Phase != filter.Phase {
 			continue
@@ -189,13 +204,11 @@ func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contrac
 		if cs := strings.TrimSpace(filter.ChangeSlug); cs != "" && t.ChangeSlug != cs {
 			continue
 		}
-		if q != "" {
-			hay := strings.ToLower(t.TicketKey + " " + t.ChangeSlug + " " + t.Title + " " + t.Description)
-			if !strings.Contains(hay, q) {
-				continue
-			}
+		enriched := m.enrichTaskLocked(t)
+		if q != "" && !m.taskMatchesQueryLocked(enriched, q) {
+			continue
 		}
-		out = append(out, m.enrichTaskLocked(t))
+		out = append(out, enriched)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
@@ -203,10 +216,46 @@ func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contrac
 		}
 		return out[i].ID < out[j].ID
 	})
+	if filter.Offset > 0 {
+		if filter.Offset >= len(out) {
+			return []contracts.Task{}, nil
+		}
+		out = out[filter.Offset:]
+	}
 	if filter.Limit > 0 && len(out) > filter.Limit {
 		out = out[:filter.Limit]
 	}
 	return out, nil
+}
+
+func (m *MemoryStore) taskMatchesQueryLocked(t contracts.Task, q string) bool {
+	createdByName := ""
+	if a, ok := m.actors[t.CreatedBy]; ok {
+		createdByName = a.Name
+	}
+	assigneeName := ""
+	if t.AssigneeActorID != "" {
+		if a, ok := m.actors[t.AssigneeActorID]; ok {
+			assigneeName = a.Name
+		}
+	}
+	for _, field := range []string{
+		t.ID,
+		t.TicketKey,
+		t.ChangeSlug,
+		t.SpecSlug,
+		t.Title,
+		t.Description,
+		t.CreatedBy,
+		createdByName,
+		t.AssigneeActorID,
+		assigneeName,
+	} {
+		if field != "" && strings.Contains(strings.ToLower(field), q) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *MemoryStore) UpdateTask(_ context.Context, id string, in UpdateTaskInput) (*contracts.Task, error) {

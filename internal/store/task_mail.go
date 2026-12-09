@@ -76,6 +76,7 @@ type TaskMessage struct {
 // TaskMessageFilter задает фильтрацию сообщений треда/почты.
 type TaskMessageFilter struct {
 	TaskID           string
+	TaskIDs          []string
 	RecipientActorID string
 	AuthorActorID    string
 	Kind             string

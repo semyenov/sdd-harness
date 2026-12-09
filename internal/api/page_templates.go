@@ -48,7 +48,6 @@ var (
 	reviewPageTmpl     = mustParseEmbeddedTemplate("templates/review_page.html")
 	inboxPageTmpl      = mustParseEmbeddedTemplate("templates/inbox.html")
 	threadPageTmpl     = mustParseEmbeddedTemplate("templates/thread.html")
-	tasksPageTmpl      = mustParseEmbeddedTemplate("templates/tasks.html")
 	specsPageTmpl      = mustParseEmbeddedTemplate("templates/specs.html")
 	specDetailPageTmpl = mustParseEmbeddedTemplate("templates/spec_detail.html")
 	proposalsPageTmpl  = mustParseEmbeddedTemplate("templates/proposals.html")
@@ -599,51 +598,6 @@ type relatedDecisionView struct {
 	VikingURI  string
 	ShortSHA   string
 	AbstractL0 string
-}
-
-type taskOverviewItemView struct {
-	ID               string
-	TicketKey        string
-	Title            string
-	Description      string
-	Status           string
-	AssigneeActorID  string
-	AssigneeName     string
-	CreatedBy        string
-	CreatedByName    string
-	LatestVersion    string
-	ThreadPath       string
-	ArchivePath      string
-	ReviewPath       string
-	OpenPageCount    int
-	TotalPageCount   int
-	MessageCount     int
-	ActiveAgentBadge    string
-	ActiveAgentState    string
-	ActiveAgentPhase    string
-	ActiveAgentProgress string
-	ActiveAgentActivity string
-	UpdatedAt           string
-}
-
-type tasksOverviewPageView struct {
-	Shell            navShellView
-	ActorID          string
-	ActorName        string
-	CSRFToken        string
-	Status           string
-	Query               string
-	HasQuery            bool
-	AllURL              string
-	ActiveURL           string
-	InReviewURL         string
-	DoneURL             string
-	ClearSearchURL      string
-	EmptyTitle          string
-	EmptyBody           string
-	EmptyActionLabel    string
-	EmptyActionURL      string
-	Items               []taskOverviewItemView
 }
 
 type specOverviewItemView struct {
