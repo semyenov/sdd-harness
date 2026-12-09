@@ -202,12 +202,14 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		agentPhase := ""
 		agentProgress := ""
 		agentActivity := ""
-		if ag, ok := activeByTask[t.ID]; ok {
-			agentBadge = ag.AgentBadge
-			agentState = ag.StateLabel
-			agentPhase = ag.PhaseLabel
-			agentProgress = ag.TaskProgress
-			agentActivity = ag.ActivitySummary
+		if t.Status != contracts.TaskStatusDone && t.Status != contracts.TaskStatusArchived {
+			if ag, ok := activeByTask[t.ID]; ok {
+				agentBadge = ag.AgentBadge
+				agentState = ag.StateLabel
+				agentPhase = ag.PhaseLabel
+				agentProgress = ag.TaskProgress
+				agentActivity = ag.ActivitySummary
+			}
 		}
 		items = append(items, taskOverviewItemView{
 			ID:                  t.ID,
