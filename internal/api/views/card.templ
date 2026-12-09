@@ -1,0 +1,19 @@
+package views
+
+func statePillClass(tone string) string {
+	switch tone {
+	case "accent", "ok", "warn", "danger", "neutral":
+		return "tg-state-pill " + tone
+	default:
+		return "tg-state-pill neutral"
+	}
+}
+
+templ StatePill(tone, dotClass, label string) {
+	<span class={ statePillClass(tone) }>
+		if dotClass != "" {
+			<span class={ dotClass } aria-hidden="true"></span>
+		}
+		{ label }
+	</span>
+}

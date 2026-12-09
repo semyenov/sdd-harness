@@ -798,10 +798,11 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 		return string(raw)
 	}
 
-	// Scenario 1 & 2 & 3 (owner view): clean task title, state badge, technical tray, split footer with ghost-danger release.
+	// Scenario 1 & 2 & 3 (owner view): clean task title, unified ucard header/body/footer, state pill, technical tray, ghost-danger release.
 	ownerHTML := getBody("/agents", dev1Cookie)
 	for _, want := range []string{
-		`class="tg-agent-state-badge accent"`,
+		`class="tg-ucard-head"`,
+		`class="tg-state-pill accent"`,
 		`class="tg-agent-task-title"`,
 		`Исправление ReferenceError (fix-cmdk-open-reference-error)`,
 		`<progress class="tg-agent-progress-bar" value="2" max="3"`,
@@ -809,9 +810,11 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 		`class="tg-agent-branch-code"`,
 		`class="tg-btn secondary tg-btn-xs tg-agent-copy-btn"`,
 		`title="Копировать worktree_key"`,
-		`class="tg-agent-actions-primary"`,
+		`class="tg-ucard-foot"`,
+		`class="tg-ucard-foot-meta"`,
+		`class="tg-ucard-foot-actions"`,
+		`class="tg-ucard-action-danger"`,
 		`Тред задачи`,
-		`class="tg-agent-actions-secondary"`,
 		`tg-btn-ghost-danger`,
 		`Освободить`,
 	} {
@@ -831,12 +834,12 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 		t.Fatalf("styles.css missing inline-flex or icon gap on .tg-btn")
 	}
 
-	// Scenario 3 (non-owner ACL): primary navigation stays visible, secondary release button is omitted.
+	// Scenario 3 (non-owner ACL): primary navigation stays visible, danger release button is omitted.
 	otherHTML := getBody("/agents", dev2Cookie)
-	if !strings.Contains(otherHTML, `class="tg-agent-actions-primary"`) || !strings.Contains(otherHTML, "Тред задачи") {
-		t.Fatalf("non-owner GET /agents missing primary navigation footer")
+	if !strings.Contains(otherHTML, `class="tg-ucard-foot-actions"`) || !strings.Contains(otherHTML, "Тред задачи") {
+		t.Fatalf("non-owner GET /agents missing footer navigation")
 	}
-	if strings.Contains(otherHTML, `class="tg-agent-actions-secondary"`) || strings.Contains(otherHTML, "Освободить") {
-		t.Fatalf("non-owner GET /agents must not render release footer/button")
+	if strings.Contains(otherHTML, `class="tg-ucard-action-danger"`) || strings.Contains(otherHTML, "Освободить") {
+		t.Fatalf("non-owner GET /agents must not render release button")
 	}
 }
