@@ -4172,6 +4172,9 @@
             "readOnly": true,
             "type": "string"
           },
+          "degraded": {
+            "type": "boolean"
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/UISearchGroup"
@@ -4184,6 +4187,13 @@
           },
           "query": {
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
           }
         },
         "required": [
@@ -4225,10 +4235,23 @@
           "id": {
             "type": "string"
           },
+          "match_type": {
+            "type": "string"
+          },
           "meta": {
             "type": "string"
           },
+          "score": {
+            "format": "double",
+            "type": "number"
+          },
+          "subtitle": {
+            "type": "string"
+          },
           "title": {
+            "type": "string"
+          },
+          "uri": {
             "type": "string"
           }
         },
@@ -8442,6 +8465,16 @@
               "description": "Максимум элементов в каждой категории (1..10, по умолчанию 5)",
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Режим поиска: all (по умолчанию), exact или semantic",
+            "explode": false,
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "description": "Режим поиска: all (по умолчанию), exact или semantic",
+              "type": "string"
             }
           }
         ],

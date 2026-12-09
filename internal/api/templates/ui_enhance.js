@@ -615,8 +615,11 @@
       el.appendChild(main);
       if (it.meta) {
         const m = document.createElement("span");
-        m.className = "tg-cmdk-meta";
+        m.className = it.match_type === "semantic" ? "tg-cmdk-meta tg-cmdk-meta--semantic" : "tg-cmdk-meta";
         m.textContent = it.meta;
+        if (it.uri) {
+          m.title = it.uri;
+        }
         el.appendChild(m);
       }
       li.appendChild(el);
@@ -747,7 +750,9 @@
       }
       if (query) {
         cmdkRemoteGroups = Array.isArray(data.groups) ? data.groups : [];
-        cmdkStatusText = "";
+        cmdkStatusText = data.degraded
+          ? "Семантический поиск временно недоступен - показаны точные совпадения"
+          : "";
       }
       renderCmdk(query);
     }).catch((err) => {

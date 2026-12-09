@@ -1828,9 +1828,11 @@ type UISearchBody struct {
 	//
 	// Example: https://example.com/schemas/UISearchBody.json
 	Schema        *string          `json:"$schema,omitempty"`
+	Degraded      *bool            `json:"degraded,omitempty"`
 	Groups        *[]UISearchGroup `json:"groups"`
 	NextInboxItem *UISearchItem    `json:"next_inbox_item,omitempty"`
 	Query         string           `json:"query"`
+	Warnings      *[]string        `json:"warnings"`
 }
 
 // UISearchGroup defines model for UISearchGroup.
@@ -1842,10 +1844,14 @@ type UISearchGroup struct {
 
 // UISearchItem defines model for UISearchItem.
 type UISearchItem struct {
-	Href  string `json:"href"`
-	Id    string `json:"id"`
-	Meta  string `json:"meta"`
-	Title string `json:"title"`
+	Href      string   `json:"href"`
+	Id        string   `json:"id"`
+	MatchType *string  `json:"match_type,omitempty"`
+	Meta      string   `json:"meta"`
+	Score     *float64 `json:"score,omitempty"`
+	Subtitle  *string  `json:"subtitle,omitempty"`
+	Title     string   `json:"title"`
+	Uri       *string  `json:"uri,omitempty"`
 }
 
 // URIOwnership defines model for URIOwnership.
@@ -2175,6 +2181,9 @@ type UiGlobalSearchParams struct {
 
 	// Limit Максимум элементов в каждой категории (1..10, по умолчанию 5)
 	Limit *int64 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Mode Режим поиска: all (по умолчанию), exact или semantic
+	Mode *string `form:"mode,omitempty" json:"mode,omitempty"`
 }
 
 // CreateActorJSONRequestBody defines body for CreateActor for application/json ContentType.
@@ -8984,6 +8993,18 @@ func NewUiGlobalSearchRequest(server string, params *UiGlobalSearchParams) (*htt
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Mode != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "mode", *params.Mode, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
