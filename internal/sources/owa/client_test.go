@@ -86,5 +86,11 @@ func TestOWAClientRecentRetry401AndStdinCredsOnly(t *testing.T) {
 		if !strings.Contains(joinedArgs, `"FieldURI":"Subject"`) || strings.Contains(joinedArgs, `"item:Subject"`) {
 			t.Fatalf("call %d invalid FieldURI format in payload: %s", i, joinedArgs)
 		}
+		if !strings.Contains(joinedArgs, `{"__type":"FindItemJsonRequest:#Exchange","Header":{"__type":"JsonRequestHeaders:#Exchange"`) {
+			t.Fatalf("call %d must serialize __type as the first JSON key for WCF: %s", i, joinedArgs)
+		}
+		if !strings.Contains(joinedArgs, `{"__type":"PropertyUri:#Exchange","FieldURI":"Subject"}`) {
+			t.Fatalf("call %d PropertyUri must serialize __type first: %s", i, joinedArgs)
+		}
 	}
 }

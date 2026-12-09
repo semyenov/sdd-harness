@@ -232,29 +232,101 @@ func (c *Client) ensureSession(ctx context.Context) (string, error) {
 	return can, nil
 }
 
-func (c *Client) callService(ctx context.Context, action string, body map[string]any) (json.RawMessage, error) {
+type owaTimeZoneDef struct {
+	Type string `json:"__type"`
+	ID   string `json:"Id"`
+}
+
+type owaTimeZoneContext struct {
+	Type               string         `json:"__type"`
+	TimeZoneDefinition owaTimeZoneDef `json:"TimeZoneDefinition"`
+}
+
+type owaHeader struct {
+	Type                 string             `json:"__type"`
+	RequestServerVersion string             `json:"RequestServerVersion"`
+	TimeZoneContext      owaTimeZoneContext `json:"TimeZoneContext"`
+}
+
+type owaEnvelope struct {
+	Type   string    `json:"__type"`
+	Header owaHeader `json:"Header"`
+	Body   any       `json:"Body"`
+}
+
+type owaPropURI struct {
+	Type     string `json:"__type"`
+	FieldURI string `json:"FieldURI"`
+}
+
+type owaItemShape struct {
+	Type                 string       `json:"__type"`
+	BaseShape            string       `json:"BaseShape"`
+	BodyType             string       `json:"BodyType,omitempty"`
+	AdditionalProperties []owaPropURI `json:"AdditionalProperties,omitempty"`
+}
+
+type owaDistinguishedFolderID struct {
+	Type string `json:"__type"`
+	ID   string `json:"Id"`
+}
+
+type owaItemID struct {
+	Type string `json:"__type"`
+	ID   string `json:"Id"`
+}
+
+type owaPageView struct {
+	Type               string `json:"__type"`
+	BasePoint          string `json:"BasePoint"`
+	Offset             int    `json:"Offset"`
+	MaxEntriesReturned int    `json:"MaxEntriesReturned"`
+}
+
+type owaSortResult struct {
+	Type  string     `json:"__type"`
+	Order string     `json:"Order"`
+	Path  owaPropURI `json:"Path"`
+}
+
+type owaFindItemBody struct {
+	Type            string                     `json:"__type"`
+	ItemShape       owaItemShape               `json:"ItemShape"`
+	ParentFolderIds []owaDistinguishedFolderID `json:"ParentFolderIds"`
+	Traversal       string                     `json:"Traversal"`
+	Paging          owaPageView                `json:"Paging"`
+	SortOrder       []owaSortResult            `json:"SortOrder"`
+}
+
+type owaGetItemBody struct {
+	Type      string       `json:"__type"`
+	ItemShape owaItemShape `json:"ItemShape"`
+	ItemIds   []owaItemID  `json:"ItemIds"`
+}
+
+func (c *Client) callService(ctx context.Context, action string, body any) (json.RawMessage, error) {
 	return c.callServiceRetry(ctx, action, body, true)
 }
 
-func (c *Client) callServiceRetry(ctx context.Context, action string, body map[string]any, retry bool) (json.RawMessage, error) {
+func (c *Client) callServiceRetry(ctx context.Context, action string, body any, retry bool) (json.RawMessage, error) {
 	canary, err := c.ensureSession(ctx)
 	if err != nil {
 		return nil, err
 	}
-	envelope := map[string]any{
-		"__type": action + "JsonRequest:#Exchange",
-		"Header": map[string]any{
-			"__type":               "JsonRequestHeaders:#Exchange",
-			"RequestServerVersion": "Exchange2016",
-			"TimeZoneContext": map[string]any{
-				"__type": "TimeZoneContext:#Exchange",
-				"TimeZoneDefinition": map[string]any{
-					"__type": "TimeZoneDefinitionType:#Exchange",
-					"Id":     "Russian Standard Time",
+	envelope := owaEnvelope{
+		Type: action + "JsonRequest:#Exchange",
+		Header: owaHeader{
+			Type:                 "JsonRequestHeaders:#Exchange",
+			RequestServerVersion: "Exchange2016",
+			TimeZoneContext: owaTimeZoneContext{
+				Type: "TimeZoneContext:#Exchange",
+				TimeZoneDefinition: owaTimeZoneDef{
+					Type: "TimeZoneDefinitionType:#Exchange",
+					ID:   "Russian Standard Time",
 				},
 			},
 		},
-		"Body": body,
+		Body: body,
 	}
 	payload, err := json.Marshal(envelope)
 	if err != nil {
@@ -295,10 +367,10 @@ func (c *Client) callServiceRetry(ctx context.Context, action string, body map[s
 	return resp.Body.ResponseMessages.Items[0], nil
 }
 
-func propURI(name string) map[string]any {
-	return map[string]any{
-		"__type":   "PropertyUri:#Exchange",
-		"FieldURI": name,
+func propURI(name string) owaPropURI {
+	return owaPropURI{
+		Type:     "PropertyUri:#Exchange",
+		FieldURI: name,
 	}
 }
 
@@ -310,12 +382,12 @@ func (c *Client) Recent(ctx context.Context, folder string, limit int, since tim
 	if limit <= 0 {
 		limit = 50
 	}
-	body := map[string]any{
-		"__type": "FindItemRequest:#Exchange",
-		"ItemShape": map[string]any{
-			"__type":    "ItemResponseShape:#Exchange",
-			"BaseShape": "IdOnly",
-			"AdditionalProperties": []any{
+	body := owaFindItemBody{
+		Type: "FindItemRequest:#Exchange",
+		ItemShape: owaItemShape{
+			Type:      "ItemResponseShape:#Exchange",
+			BaseShape: "IdOnly",
+			AdditionalProperties: []owaPropURI{
 				propURI("Subject"),
 				propURI("DateTimeReceived"),
 				propURI("From"),
@@ -323,21 +395,21 @@ func (c *Client) Recent(ctx context.Context, folder string, limit int, since tim
 				propURI("Preview"),
 			},
 		},
-		"ParentFolderIds": []any{
-			map[string]any{"__type": "DistinguishedFolderId:#Exchange", "Id": folder},
+		ParentFolderIds: []owaDistinguishedFolderID{
+			{Type: "DistinguishedFolderId:#Exchange", ID: folder},
 		},
-		"Traversal": "Shallow",
-		"Paging": map[string]any{
-			"__type":             "IndexedPageView:#Exchange",
-			"BasePoint":          "Beginning",
-			"Offset":             0,
-			"MaxEntriesReturned": limit,
+		Traversal: "Shallow",
+		Paging: owaPageView{
+			Type:               "IndexedPageView:#Exchange",
+			BasePoint:          "Beginning",
+			Offset:             0,
+			MaxEntriesReturned: limit,
 		},
-		"SortOrder": []any{
-			map[string]any{
-				"__type": "SortResults:#Exchange",
-				"Order":  "Descending",
-				"Path":   propURI("DateTimeReceived"),
+		SortOrder: []owaSortResult{
+			{
+				Type:  "SortResults:#Exchange",
+				Order: "Descending",
+				Path:  propURI("DateTimeReceived"),
 			},
 		},
 	}
@@ -389,20 +461,20 @@ func (c *Client) Recent(ctx context.Context, folder string, limit int, since tim
 
 // Show загружает полный текст письма и список имен вложений по ItemId.
 func (c *Client) Show(ctx context.Context, itemID string) (MessageDetail, error) {
-	body := map[string]any{
-		"__type": "GetItemRequest:#Exchange",
-		"ItemShape": map[string]any{
-			"__type":    "ItemResponseShape:#Exchange",
-			"BaseShape": "Default",
-			"BodyType":  "Text",
-			"AdditionalProperties": []any{
+	body := owaGetItemBody{
+		Type: "GetItemRequest:#Exchange",
+		ItemShape: owaItemShape{
+			Type:      "ItemResponseShape:#Exchange",
+			BaseShape: "Default",
+			BodyType:  "Text",
+			AdditionalProperties: []owaPropURI{
 				propURI("DateTimeReceived"),
 				propURI("Attachments"),
 				propURI("Body"),
 			},
 		},
-		"ItemIds": []any{
-			map[string]any{"__type": "ItemId:#Exchange", "Id": itemID},
+		ItemIds: []owaItemID{
+			{Type: "ItemId:#Exchange", ID: itemID},
 		},
 	}
 	raw, err := c.callService(ctx, "GetItem", body)
