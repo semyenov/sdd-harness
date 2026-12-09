@@ -483,7 +483,7 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</span></div><div class=\"flex items-center gap-1.5 shrink-0\"><button id=\"tg-notif-push-toggle\" type=\"button\" data-notif-push-toggle=\"true\" aria-pressed=\"false\" class=\"inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border bg-card text-[11px] font-medium text-muted hover:text-text-strong hover:border-border-strong cursor-pointer transition-colors\" title=\"Уведомления браузера в фоне\"><span class=\"w-1.5 h-1.5 rounded-full bg-muted\" data-notif-push-dot=\"true\"></span> <span data-notif-push-label=\"true\">Push: выкл</span></button> <button id=\"tg-notif-read-all\" type=\"button\" data-notif-read-all=\"true\" class=\"px-2 py-1 rounded-md text-[11px] font-medium text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors\">Прочитать все</button></div></div><div id=\"tg-notif-list\" data-notif-list=\"true\" class=\"max-h-80 overflow-y-auto divide-y divide-border/70\"><div class=\"px-3.5 py-6 text-center text-[12px] text-muted\">Загрузка уведомлений...</div></div><div class=\"flex items-center justify-between px-3.5 py-2 border-t border-border/80 bg-surface/40 text-[11.5px]\"><a href=\"/inbox\" class=\"font-medium text-accent hover:underline no-underline\">Открыть все входящие</a> <span class=\"text-muted\">L1 / L2 / L3</span></div></div></div><a href=\"\" class=\"inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong no-underline transition-colors\" aria-label=\"Обновить страницу\" data-tooltip=\"Обновить страницу\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"></path><path d=\"M21 3v5h-5\"></path></svg></a></div></div></header>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</span></div><div class=\"flex items-center gap-1.5 shrink-0\"><button id=\"tg-notif-push-toggle\" type=\"button\" role=\"switch\" aria-checked=\"false\" data-notif-push-toggle=\"true\" class=\"inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-border bg-card text-[11px] font-medium text-muted hover:text-text-strong hover:border-border-strong cursor-pointer transition-colors\" title=\"Уведомления браузера в фоне\"><span data-notif-push-label=\"true\">Push</span> <span data-notif-push-track=\"true\" aria-hidden=\"true\" class=\"relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-border transition-colors\"><span data-notif-push-thumb=\"true\" class=\"inline-block h-3 w-3 translate-x-0.5 rounded-full bg-card shadow-xs transition-transform\"></span></span></button> <button id=\"tg-notif-read-all\" type=\"button\" data-notif-read-all=\"true\" class=\"px-2 py-1 rounded-md text-[11px] font-medium text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors\">Прочитать все</button></div></div><div id=\"tg-notif-list\" data-notif-list=\"true\" class=\"max-h-80 overflow-y-auto divide-y divide-border/70\"><div class=\"px-3.5 py-6 text-center text-[12px] text-muted\">Загрузка уведомлений...</div></div><div class=\"flex items-center justify-between px-3.5 py-2 border-t border-border/80 bg-surface/40 text-[11.5px]\"><a href=\"/inbox\" class=\"font-medium text-accent hover:underline no-underline\">Открыть все входящие</a> <span class=\"text-muted\">L1 / L2 / L3</span></div></div></div><a href=\"\" class=\"inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong no-underline transition-colors\" aria-label=\"Обновить страницу\" data-tooltip=\"Обновить страницу\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"></path><path d=\"M21 3v5h-5\"></path></svg></a></div></div></header>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -525,7 +525,7 @@ func SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Attr
 				var templ_7745c5c3_Var18 string
 				templ_7745c5c3_Var18, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 271, Col: 10}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 281, Col: 10}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var18)
 				if templ_7745c5c3_Err != nil {
@@ -543,7 +543,7 @@ func SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Attr
 			var templ_7745c5c3_Var19 string
 			templ_7745c5c3_Var19, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(href)).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 273, Col: 24}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 283, Col: 24}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var19)
 			if templ_7745c5c3_Err != nil {
@@ -600,7 +600,7 @@ func SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Attr
 		var templ_7745c5c3_Var22 string
 		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 279, Col: 33}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 289, Col: 33}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
 		if templ_7745c5c3_Err != nil {
@@ -627,7 +627,7 @@ func SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Attr
 				var templ_7745c5c3_Var23 string
 				templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinStringErrs(k)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 285, Col: 126}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 295, Col: 126}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
 				if templ_7745c5c3_Err != nil {
@@ -675,7 +675,7 @@ func SidebarSectionLabel(title string) templ.Component {
 		var templ_7745c5c3_Var25 string
 		templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 293, Col: 133}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 303, Col: 133}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 		if templ_7745c5c3_Err != nil {
@@ -706,29 +706,24 @@ func SidebarFooter(shell NavShell) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, "<div class=\"p-2.5 border-t border-border/80 shrink-0 bg-bg/60\"><div class=\"flex items-center justify-between gap-2 px-1\"><div class=\"flex items-center gap-2 min-w-0\"><span class=\"w-7 h-7 rounded-md bg-accent-soft text-accent border border-accent-border/50 inline-flex items-center justify-center text-[11px] font-bold shrink-0\" aria-hidden=\"true\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, "<div class=\"p-2.5 border-t border-border/80 shrink-0 bg-bg/60\"><div class=\"flex items-center justify-between gap-2 px-1\"><div class=\"flex items-center gap-2 min-w-0\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = Avatar("human", actorInitials(shell.ActorName), "sm").Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "<div class=\"min-w-0\"><div class=\"text-[12.5px] font-semibold text-text-strong truncate leading-tight\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var27 string
-		templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(actorInitials(shell.ActorName))
+		templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(actorDisplayLabel(shell.ActorName))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 301, Col: 37}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 312, Col: 122}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "</span><div class=\"min-w-0\"><div class=\"text-[12.5px] font-semibold text-text-strong truncate leading-tight\">")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var28 string
-		templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(actorDisplayLabel(shell.ActorName))
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 304, Col: 122}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -741,12 +736,12 @@ func SidebarFooter(shell NavShell) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var29 string
-			templ_7745c5c3_Var29, templ_7745c5c3_Err = templ.JoinStringErrs(strings.TrimSpace(shell.ActorID))
+			var templ_7745c5c3_Var28 string
+			templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(strings.TrimSpace(shell.ActorID))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 306, Col: 111}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 314, Col: 111}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var29))
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -764,12 +759,12 @@ func SidebarFooter(shell NavShell) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var30 string
-			templ_7745c5c3_Var30, templ_7745c5c3_Err = templruntime.NewAttributeExpression(strings.TrimSpace(shell.CSRFToken)).Resolve(ctx)
+			var templ_7745c5c3_Var29 string
+			templ_7745c5c3_Var29, templ_7745c5c3_Err = templruntime.NewAttributeExpression(strings.TrimSpace(shell.CSRFToken)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 311, Col: 299}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 319, Col: 299}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var30)
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var29)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -836,7 +831,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if shell.InboxCount > 0 {
-			templ_7745c5c3_Var32 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			templ_7745c5c3_Var31 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 				if !templ_7745c5c3_IsBuffer {
@@ -852,12 +847,12 @@ func TopNav(active string, shell NavShell) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var33 string
-				templ_7745c5c3_Var33, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.InboxCount))
+				var templ_7745c5c3_Var32 string
+				templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.InboxCount))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 345, Col: 248}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 353, Col: 248}
 				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var33))
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -867,7 +862,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = SidebarLink("tg-nav-inbox", "/inbox", active, "inbox", "Входящие", "", countAttr(shell.InboxCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var32), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("tg-nav-inbox", "/inbox", active, "inbox", "Входящие", "", countAttr(shell.InboxCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var31), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -882,7 +877,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if shell.ProposalsCount > 0 {
-			templ_7745c5c3_Var34 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			templ_7745c5c3_Var33 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 				if !templ_7745c5c3_IsBuffer {
@@ -898,12 +893,12 @@ func TopNav(active string, shell NavShell) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var35 string
-				templ_7745c5c3_Var35, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.ProposalsCount))
+				var templ_7745c5c3_Var34 string
+				templ_7745c5c3_Var34, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.ProposalsCount))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 353, Col: 249}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 361, Col: 249}
 				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var35))
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var34))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -913,7 +908,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = SidebarLink("tg-nav-proposals", "/proposals", active, "proposals", "Предложения", "", countAttr(shell.ProposalsCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var34), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("tg-nav-proposals", "/proposals", active, "proposals", "Предложения", "", countAttr(shell.ProposalsCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var33), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -928,7 +923,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if shell.AgentsCount > 0 {
-			templ_7745c5c3_Var36 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			templ_7745c5c3_Var35 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 				if !templ_7745c5c3_IsBuffer {
@@ -952,12 +947,12 @@ func TopNav(active string, shell NavShell) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var37 string
-				templ_7745c5c3_Var37, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.AgentsCount))
+				var templ_7745c5c3_Var36 string
+				templ_7745c5c3_Var36, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.AgentsCount))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 363, Col: 40}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 371, Col: 40}
 				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var37))
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var36))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -967,7 +962,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = SidebarLink("tg-nav-agents", "/agents", active, "agents", "Агенты", "", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var36), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("tg-nav-agents", "/agents", active, "agents", "Агенты", "", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var35), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

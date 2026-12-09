@@ -480,10 +480,11 @@
       { title: "Архитектура", meta: "g r · /architecture", href: "/architecture", group: "nav" },
       { title: "Лента событий", meta: "g e · /events", href: "/events", group: "nav" },
       { title: "Команда", meta: "g m · /team", href: "/team", group: "nav" },
-      { title: "Следующий открытый запрос во входящих", meta: "/inbox", action: "next-inbox", group: "actions" },
-      { title: "Тема: Авто (системная)", meta: "Оформление", action: "theme:system", group: "actions" },
-      { title: "Тема: Светлая", meta: "Оформление", action: "theme:light", group: "actions" },
-      { title: "Тема: Темная", meta: "Оформление", action: "theme:dark", group: "actions" }
+      { title: "Сменить тему (светлая / тёмная / система)", meta: "Оформление", action: "theme:cycle", group: "actions", keywords: "theme dark light system cycle тема темная тёмная светлая система оформление" },
+      { title: "Открыть Таймлайн", meta: "g l · /timeline", href: "/timeline", group: "actions", keywords: "timeline open таймлайн открыть вехи события" },
+      { title: "Открыть Входящие", meta: "g i · /inbox", href: "/inbox", group: "actions", keywords: "inbox open входящие открыть запросы согласования" },
+      { title: "Открыть Предложения", meta: "g p · /proposals", href: "/proposals", group: "actions", keywords: "proposals open предложения открыть решения" },
+      { title: "Следующий открытый запрос во входящих", meta: "/inbox", action: "next-inbox", group: "actions", keywords: "next inbox blocker следующий входящие блокер" }
     ];
     const seen = new Set(base.filter((x) => x.href).map((x) => x.href));
     document.querySelectorAll("a.tg-mail-title, .tg-mail-item a[href^='/pages/'], .tg-toc a").forEach((a) => {
@@ -501,8 +502,22 @@
     return base;
   }
 
+  function cycleTheme() {
+    const cur = root.getAttribute("data-theme") || "system";
+    const next = cur === "dark" ? "light" : (cur === "light" ? "system" : "dark");
+    applyTheme(next);
+    const label = next === "dark" ? "Тема: темная" : (next === "light" ? "Тема: светлая" : "Тема: системная");
+    if (typeof window.ctxToast === "function") window.ctxToast(label, "info");
+    return next;
+  }
+
   function runCmdkAction(action) {
     const { cmdk } = getCmdkEls();
+    if (action === "theme:cycle") {
+      cycleTheme();
+      if (cmdk && cmdk.open) cmdk.close();
+      return;
+    }
     if (action === "theme:system") {
       applyTheme("system");
       if (cmdk && cmdk.open) cmdk.close();
@@ -640,7 +655,8 @@
       const t = (it.title || "").toLowerCase();
       const s = (it.subtitle || "").toLowerCase();
       const m = (it.meta || "").toLowerCase();
-      return t.includes(q) || s.includes(q) || m.includes(q);
+      const k = (it.keywords || "").toLowerCase();
+      return t.includes(q) || s.includes(q) || m.includes(q) || k.includes(q);
     };
 
     const navItems = cmdkItems.filter((it) => it.group === "nav" && matchesLocal(it));
@@ -679,7 +695,7 @@
 
     let total = 0;
     total += appendCmdkGroup(cmdkList, "Разделы", navItems, cmdk, q);
-    total += appendCmdkGroup(cmdkList, "Быстрые команды", actionItems, cmdk, q);
+    total += appendCmdkGroup(cmdkList, "Действия", actionItems, cmdk, q);
 
     if (q && Array.isArray(cmdkRemoteGroups)) {
       for (const grp of cmdkRemoteGroups) {
@@ -801,11 +817,7 @@
       return;
     }
     if (ev.target.closest("[data-theme-cycle]")) {
-      const cur = root.getAttribute("data-theme") || "system";
-      const next = cur === "dark" ? "light" : (cur === "light" ? "system" : "dark");
-      applyTheme(next);
-      const label = next === "dark" ? "Тема: темная" : (next === "light" ? "Тема: светлая" : "Тема: системная");
-      if (typeof window.ctxToast === "function") window.ctxToast(label, "info");
+      cycleTheme();
       return;
     }
     const { cmdk } = getCmdkEls();
@@ -2777,28 +2789,39 @@
 
     function syncPushToggleUI() {
       if (!pushBtn) return;
-      const dot = pushBtn.querySelector("[data-notif-push-dot]");
+      const track = pushBtn.querySelector("[data-notif-push-track]");
+      const thumb = pushBtn.querySelector("[data-notif-push-thumb]");
       const label = pushBtn.querySelector("[data-notif-push-label]");
       if (!isDesktopPushSupported()) {
-        pushBtn.setAttribute("aria-pressed", "false");
+        pushBtn.setAttribute("aria-checked", "false");
         pushBtn.disabled = true;
+        if (track) {
+          track.classList.remove("bg-accent");
+          track.classList.add("bg-border");
+        }
+        if (thumb) {
+          thumb.classList.remove("translate-x-3.5");
+          thumb.classList.add("translate-x-0.5");
+        }
         if (label) label.textContent = "Push: н/д";
         return;
       }
       const active = isDesktopPushActive();
       const denied = window.Notification.permission === "denied";
-      pushBtn.setAttribute("aria-pressed", active ? "true" : "false");
-      if (dot) {
-        dot.classList.toggle("bg-ok-text", active);
-        dot.classList.toggle("bg-muted", !active);
+      pushBtn.setAttribute("aria-checked", active ? "true" : "false");
+      if (track) {
+        track.classList.toggle("bg-accent", active);
+        track.classList.toggle("bg-border", !active);
+      }
+      if (thumb) {
+        thumb.classList.toggle("translate-x-3.5", active);
+        thumb.classList.toggle("translate-x-0.5", !active);
       }
       if (label) {
-        if (active) {
-          label.textContent = "Push: вкл";
-        } else if (denied) {
+        if (denied) {
           label.textContent = "Push: заблок.";
         } else {
-          label.textContent = "Push: выкл";
+          label.textContent = "Push";
         }
       }
     }
