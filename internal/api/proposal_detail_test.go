@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -113,5 +114,187 @@ func TestProposalDetailPageSSRAndAuth(t *testing.T) {
 	}
 	if !strings.Contains(listRec.Body.String(), `href="/proposals/`+pr.ID+`"`) {
 		t.Errorf("GET /proposals HTML missing link to /proposals/%s", pr.ID)
+	}
+}
+
+func TestProposalsFastTriageDirectClickAndInlineDecisions(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+
+	admin := store.Actor{
+		ID:        "actor-admin-triage",
+		Name:      "Triage Admin",
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken("admin-triage-token"),
+		Active:    true,
+	}
+	if err := repo.UpsertActor(ctx, admin); err != nil {
+		t.Fatalf("UpsertActor: %v", err)
+	}
+
+	// 1. Pending proposal without open decision page -> title links to /proposals/{id}#decision.
+	prNoPage, err := repo.CreateProposal(ctx, "", admin.ID, contracts.ProposalNote, "Pending Without Page", "Body without page", "")
+	if err != nil {
+		t.Fatalf("CreateProposal prNoPage: %v", err)
+	}
+
+	// 2. Pending proposal with open decision page -> title links to /pages/{page_id}.
+	prWithPage, err := repo.CreateProposal(ctx, "", admin.ID, contracts.ProposalDecision, "Pending With Page", "Body with page", "")
+	if err != nil {
+		t.Fatalf("CreateProposal prWithPage: %v", err)
+	}
+
+	// 3. Rejected proposal -> title links to /proposals/{id}.
+	prRejected, err := repo.CreateProposal(ctx, "", admin.ID, contracts.ProposalNote, "Already Rejected", "Body rejected", "")
+	if err != nil {
+		t.Fatalf("CreateProposal prRejected: %v", err)
+	}
+	if _, err := repo.RejectProposal(ctx, prRejected.ID, prRejected.BlobSHA256, admin.ID, "out of scope"); err != nil {
+		t.Fatalf("RejectProposal: %v", err)
+	}
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	ov := &fakeACLPackOV{}
+	deps := Dependencies{
+		Repo:    repo,
+		Scanner: scanner,
+		OV:      ov,
+	}
+	page, status, msg := openProposalDecisionPage(ctx, deps, &admin, prWithPage.ID)
+	if status != http.StatusOK || page.ID == "" {
+		t.Fatalf("openProposalDecisionPage: status=%d msg=%q", status, msg)
+	}
+	router, _ := NewRouter(deps)
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	cookies := editorialLoginCookie(t, ts, "admin-triage-token")
+
+	// Verify /proposals direct click hrefs and inline Approve button.
+	code, _, listHTML := editorialGetHTML(t, ts, "/proposals", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /proposals status=%d, want 200", code)
+	}
+	for _, want := range []string{
+		`href="/proposals/` + prNoPage.ID + `#decision"`,
+		`href="/pages/` + page.ID + `"`,
+		`href="/proposals/` + prRejected.ID + `"`,
+		`action="/proposals/` + prNoPage.ID + `/approve"`,
+		`name="blob_sha256" value="` + prNoPage.BlobSHA256 + `"`,
+	} {
+		if !strings.Contains(listHTML, want) {
+			t.Errorf("GET /proposals missing %q", want)
+		}
+	}
+
+	// Verify /proposals/{id} renders #decision with inline Approve and Reject forms.
+	code, _, detailHTML := editorialGetHTML(t, ts, "/proposals/"+prNoPage.ID, cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /proposals/%s status=%d, want 200", prNoPage.ID, code)
+	}
+	for _, want := range []string{
+		`id="decision"`,
+		`action="/proposals/` + prNoPage.ID + `/approve"`,
+		`action="/proposals/` + prNoPage.ID + `/reject"`,
+	} {
+		if !strings.Contains(detailHTML, want) {
+			t.Errorf("GET /proposals/%s missing %q", prNoPage.ID, want)
+		}
+	}
+
+	// Extract CSRF token from detailHTML.
+	const csrfPrefix = `name="csrf_token" value="`
+	idx := strings.Index(detailHTML, csrfPrefix)
+	if idx < 0 {
+		t.Fatalf("csrf_token input not found in detailHTML")
+	}
+	rest := detailHTML[idx+len(csrfPrefix):]
+	endIdx := strings.Index(rest, `"`)
+	if endIdx <= 0 {
+		t.Fatalf("csrf_token value malformed")
+	}
+	csrfToken := rest[:endIdx]
+
+	noRedirectClient := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	postForm := func(path string, vals url.Values) *http.Response {
+		req, err := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(vals.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		resp, err := noRedirectClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Protection: invalid CSRF -> 403 Forbidden.
+	respBadCSRF := postForm("/proposals/"+prNoPage.ID+"/approve", url.Values{
+		"csrf_token":  {"wrong-csrf"},
+		"blob_sha256": {prNoPage.BlobSHA256},
+		"return_to":   {"/proposals"},
+	})
+	respBadCSRF.Body.Close()
+	if respBadCSRF.StatusCode != http.StatusForbidden {
+		t.Fatalf("approve with bad CSRF status=%d, want 403", respBadCSRF.StatusCode)
+	}
+
+	// Protection: mismatched blob_sha256 -> 409 Conflict.
+	respBadSHA := postForm("/proposals/"+prNoPage.ID+"/approve", url.Values{
+		"csrf_token":  {csrfToken},
+		"blob_sha256": {"0000000000000000000000000000000000000000000000000000000000000000"},
+		"return_to":   {"/proposals"},
+	})
+	respBadSHA.Body.Close()
+	if respBadSHA.StatusCode != http.StatusConflict {
+		t.Fatalf("approve with bad SHA status=%d, want 409", respBadSHA.StatusCode)
+	}
+
+	// Valid inline approve -> 303 See Other to /proposals and proposal becomes approved.
+	respApprove := postForm("/proposals/"+prNoPage.ID+"/approve", url.Values{
+		"csrf_token":  {csrfToken},
+		"blob_sha256": {prNoPage.BlobSHA256},
+		"return_to":   {"/proposals"},
+	})
+	respApprove.Body.Close()
+	if respApprove.StatusCode != http.StatusSeeOther {
+		t.Fatalf("inline approve status=%d, want 303", respApprove.StatusCode)
+	}
+	if gotLoc := respApprove.Header.Get("Location"); gotLoc != "/proposals" {
+		t.Fatalf("inline approve Location=%q, want /proposals", gotLoc)
+	}
+	gotApproved, err := repo.GetProposal(ctx, prNoPage.ID)
+	if err != nil || gotApproved.Status != contracts.ProposalApproved {
+		t.Fatalf("proposal after inline approve: status=%v err=%v", gotApproved.Status, err)
+	}
+
+	// Valid inline reject -> 303 See Other to /proposals/{id} and proposal becomes rejected.
+	respReject := postForm("/proposals/"+prWithPage.ID+"/reject", url.Values{
+		"csrf_token":  {csrfToken},
+		"blob_sha256": {prWithPage.BlobSHA256},
+		"reason":      {"needs more details"},
+		"return_to":   {"/proposals/" + prWithPage.ID},
+	})
+	respReject.Body.Close()
+	if respReject.StatusCode != http.StatusSeeOther {
+		t.Fatalf("inline reject status=%d, want 303", respReject.StatusCode)
+	}
+	if gotLoc := respReject.Header.Get("Location"); gotLoc != "/proposals/"+prWithPage.ID {
+		t.Fatalf("inline reject Location=%q, want /proposals/%s", gotLoc, prWithPage.ID)
+	}
+	gotRejected, err := repo.GetProposal(ctx, prWithPage.ID)
+	if err != nil || gotRejected.Status != contracts.ProposalRejected || gotRejected.Reason != "needs more details" {
+		t.Fatalf("proposal after inline reject: status=%v reason=%q err=%v", gotRejected.Status, gotRejected.Reason, err)
 	}
 }

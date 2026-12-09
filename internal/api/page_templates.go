@@ -714,6 +714,9 @@ type proposalOverviewItemView struct {
 	BodyHTML         template.HTML
 	DecisionPagePath string
 	OpenDecisionPath string
+	PrimaryHref      string
+	ApprovePath      string
+	RejectPath       string
 	CreatedAt        string
 }
 
@@ -722,6 +725,7 @@ type proposalsOverviewPageView struct {
 	ActorID          string
 	ActorName        string
 	CanOpen          bool
+	CanApprove       bool
 	CSRFToken        string
 	Status           string
 	Query            string
@@ -769,7 +773,10 @@ type proposalDetailPageView struct {
 	BodyHTML         template.HTML
 	DecisionPagePath string
 	OpenDecisionPath string
+	ApprovePath      string
+	RejectPath       string
 	CanonicalPath    string
 	CanOpen          bool
+	CanApprove       bool
 	CSRFToken        string
 }

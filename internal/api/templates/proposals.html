@@ -60,7 +60,7 @@
               </div>
             </div>
             <div class="px-4 py-3 flex flex-col gap-1.5">
-              <a href="/proposals/{{.ID}}" class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors">{{.Title}}</a>
+              <a href="{{.PrimaryHref}}" class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors">{{.Title}}</a>
               {{if .Snippet}}<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{{.Snippet}}</p>{{end}}
               {{if .BodyHTML}}
               <div class="mt-1 rounded-lg border border-border bg-surface/30 overflow-hidden" x-data="sidebarNav">
@@ -83,12 +83,20 @@
               <div class="flex items-center gap-3 shrink-0">
                 <a class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-text-strong no-underline whitespace-nowrap transition-colors" href="/proposals/{{.ID}}"><span>Открыть</span><span aria-hidden="true">&rarr;</span></a>
                 {{if .IsPending}}
+                {{if and $.CanApprove .FullSHA}}
+                <form method="POST" action="{{.ApprovePath}}" class="m-0 inline">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="blob_sha256" value="{{.FullSHA}}">
+                  <input type="hidden" name="return_to" value="/proposals">
+                  <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent cursor-pointer transition-colors" type="submit">Утвердить</button>
+                </form>
+                {{end}}
                 {{if .DecisionPagePath}}
                 <a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline whitespace-nowrap" href="{{.DecisionPagePath}}"><span>Открыть согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
                 {{else if $.CanOpen}}
                 <form method="POST" action="{{.OpenDecisionPath}}" class="m-0 inline">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent cursor-pointer transition-colors" type="submit">Открыть согласование</button>
+                  <button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md {{if $.CanApprove}}border border-border bg-bg hover:bg-surface text-text-strong{{else}}bg-accent hover:bg-accent-hover text-accent-text border border-transparent{{end}} text-[12px] font-medium cursor-pointer transition-colors" type="submit">Открыть согласование</button>
                 </form>
                 {{end}}
                 {{else if .DecisionPagePath}}

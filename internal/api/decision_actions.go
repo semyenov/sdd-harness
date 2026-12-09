@@ -529,6 +529,12 @@ func registerProposalHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Post("/proposals/{id}/open-decision", func(w http.ResponseWriter, req *http.Request) {
 		handleOpenProposalDecisionHTML(w, req, deps)
 	})
+	r.Post("/proposals/{id}/approve", func(w http.ResponseWriter, req *http.Request) {
+		handleApproveProposalHTML(w, req, deps)
+	})
+	r.Post("/proposals/{id}/reject", func(w http.ResponseWriter, req *http.Request) {
+		handleRejectProposalHTML(w, req, deps)
+	})
 	r.Post("/specs/{slug}/open-decision", func(w http.ResponseWriter, req *http.Request) {
 		handleOpenSpecDecisionHTML(w, req, deps)
 	})
@@ -684,6 +690,17 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			continue
 		}
 		bodyHTML, _ := renderSafeMarkdown(pr.BodyText)
+		isPending := pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing
+		escapedID := url.PathEscape(pr.ID)
+		decisionPagePath := pageByProposalID[pr.ID]
+		primaryHref := "/proposals/" + escapedID
+		if isPending {
+			if decisionPagePath != "" {
+				primaryHref = decisionPagePath
+			} else {
+				primaryHref = "/proposals/" + escapedID + "#decision"
+			}
+		}
 		items = append(items, proposalOverviewItemView{
 			ID:               pr.ID,
 			Title:            pr.Title,
@@ -691,7 +708,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			KindLabel:        kindLabel,
 			Status:           string(pr.Status),
 			StatusLabel:      proposalStatusLabelAt(pr.Status, pr.CreatedAt, time.Now().UTC()),
-			IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
+			IsPending:        isPending,
 			IsRejected:       pr.Status == contracts.ProposalRejected,
 			AuthorActorID:    pr.AuthorActorID,
 			AuthorName:       authorName,
@@ -702,8 +719,11 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			ShortSHA:         shortSHA(pr.BlobSHA256),
 			Snippet:          truncateSnippet(stripMarkdownSnippetNoise(pr.BodyText), 180),
 			BodyHTML:         bodyHTML,
-			DecisionPagePath: pageByProposalID[pr.ID],
-			OpenDecisionPath: "/proposals/" + url.PathEscape(pr.ID) + "/open-decision",
+			DecisionPagePath: decisionPagePath,
+			OpenDecisionPath: "/proposals/" + escapedID + "/open-decision",
+			PrimaryHref:      primaryHref,
+			ApprovePath:      "/proposals/" + escapedID + "/approve",
+			RejectPath:       "/proposals/" + escapedID + "/reject",
 			CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
@@ -723,6 +743,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			ActorID:          res.Actor.ID,
 			ActorName:        actorName,
 			CanOpen:          res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
+			CanApprove:       res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role == contracts.RoleAdmin,
 			CSRFToken:        csrf,
 			Status:           statusFilter,
 			Query:            query,
@@ -838,6 +859,8 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 		csrf = res.Session.CSRFToken
 	}
 	canOpen := res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer
+	canApprove := res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role == contracts.RoleAdmin
+	escapedID := url.PathEscape(pr.ID)
 
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
 		return proposalDetailPageTmpl.Execute(buf, proposalDetailPageView{
@@ -866,9 +889,12 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 			CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 			BodyHTML:         bodyHTML,
 			DecisionPagePath: decisionPagePath,
-			OpenDecisionPath: "/proposals/" + url.PathEscape(pr.ID) + "/open-decision",
-			CanonicalPath:    "/proposals/" + url.PathEscape(pr.ID),
+			OpenDecisionPath: "/proposals/" + escapedID + "/open-decision",
+			ApprovePath:      "/proposals/" + escapedID + "/approve",
+			RejectPath:       "/proposals/" + escapedID + "/reject",
+			CanonicalPath:    "/proposals/" + escapedID,
 			CanOpen:          canOpen,
+			CanApprove:       canApprove,
 			CSRFToken:        csrf,
 		})
 	})
@@ -896,6 +922,72 @@ func handleOpenProposalDecisionHTML(w http.ResponseWriter, req *http.Request, de
 		return
 	}
 	http.Redirect(w, req, "/pages/"+page.ID, http.StatusSeeOther)
+}
+
+func sanitizeProposalReturnURL(raw, fallback string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" || strings.HasPrefix(v, "//") || strings.ContainsAny(v, "\r\n") {
+		return fallback
+	}
+	if v == "/proposals" || strings.HasPrefix(v, "/proposals?") || strings.HasPrefix(v, "/proposals/") {
+		return v
+	}
+	return fallback
+}
+
+func handleApproveProposalHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil || res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "cookie session required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(req.PostFormValue("csrf_token"), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	proposalID := strings.TrimSpace(chi.URLParam(req, "id"))
+	expectedSHA := strings.TrimSpace(req.PostFormValue("blob_sha256"))
+	webCtx := context.WithValue(req.Context(), executorCtxKey{}, resolveExecutorFromRequest(res.AuthMode, res.Session, "", "", "", false))
+	_, status, msg := approveProposalCore(webCtx, deps, res.Actor, proposalID, expectedSHA)
+	if status != http.StatusOK {
+		http.Error(w, msg, status)
+		return
+	}
+	fallback := "/proposals/" + url.PathEscape(proposalID)
+	http.Redirect(w, req, sanitizeProposalReturnURL(req.PostFormValue("return_to"), fallback), http.StatusSeeOther)
+}
+
+func handleRejectProposalHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil || res.AuthMode != "cookie" || res.Session == nil {
+		http.Error(w, "cookie session required", http.StatusForbidden)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, maxActionPageBodyBytes)
+	if err := req.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if !constantTimeEqual(req.PostFormValue("csrf_token"), res.Session.CSRFToken) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	proposalID := strings.TrimSpace(chi.URLParam(req, "id"))
+	expectedSHA := strings.TrimSpace(req.PostFormValue("blob_sha256"))
+	reason := req.PostFormValue("reason")
+	webCtx := context.WithValue(req.Context(), executorCtxKey{}, resolveExecutorFromRequest(res.AuthMode, res.Session, "", "", "", false))
+	_, status, msg := rejectProposalCore(webCtx, deps, res.Actor, proposalID, expectedSHA, reason)
+	if status != http.StatusOK {
+		http.Error(w, msg, status)
+		return
+	}
+	fallback := "/proposals/" + url.PathEscape(proposalID)
+	http.Redirect(w, req, sanitizeProposalReturnURL(req.PostFormValue("return_to"), fallback), http.StatusSeeOther)
 }
 
 func handleOpenSpecDecisionHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
