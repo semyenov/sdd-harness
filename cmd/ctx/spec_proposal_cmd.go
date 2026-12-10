@@ -201,7 +201,8 @@ func (c *ProposalCreateCmd) Run(cli *CLI) error {
 		}
 		taskUUID = parsed.String()
 	}
-	rec, err := cli.clientForDir(c.Dir).CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
+	client := cli.clientForDir(c.Dir)
+	rec, err := client.CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
 		TaskUUID: taskUUID,
 		SpecID:   strings.TrimSpace(c.SpecID),
 		Kind:     contracts.ProposalKind(c.Kind),
@@ -211,8 +212,12 @@ func (c *ProposalCreateCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
+	propURL, _ := buildPageURL(client.BaseURL, "/proposals/"+url.PathEscape(rec.ID))
 	if c.JSON {
-		raw, err := json.MarshalIndent(rec, "", "  ")
+		raw, err := json.MarshalIndent(proposalCLIOutput{
+			ProposalRecord: rec,
+			URL:            propURL,
+		}, "", "  ")
 		if err != nil {
 			return err
 		}
@@ -221,6 +226,9 @@ func (c *ProposalCreateCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Создано предложение %s (kind=%s, status=%s, sha256=%s): %s\n",
 		rec.ID, rec.Kind, rec.Status, shortHex(rec.BlobSHA256), rec.Title)
+	if propURL != "" {
+		fmt.Fprintf(cli.stdout(), "Ссылка: %s\n", propURL)
+	}
 	return nil
 }
 

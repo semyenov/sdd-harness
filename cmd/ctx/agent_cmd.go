@@ -72,7 +72,7 @@ func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
 
 type AgentStartCmd struct {
 	Slug       string   `arg:"" help:"Название или slug фичи (например, team-web-ui)"`
-	Why        string   `help:"Краткое описание проблемы или задачи"`
+	Why        string   `required:"" help:"Краткое описание проблемы или задачи"`
 	Ticket     string   `help:"Необязательный ключ тикета (например SDD-9) для привязки задачи проекта"`
 	Project    string   `help:"Необязательный ключ проекта (по умолчанию имя каталога репозитория)"`
 	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
@@ -86,11 +86,15 @@ type AgentStartCmd struct {
 }
 
 func (c *AgentStartCmd) Run(cli *CLI) error {
+	why := strings.TrimSpace(c.Why)
+	if why == "" {
+		return fmt.Errorf("флаг --why обязателен и не должен быть пустым")
+	}
 	cfg, _ := cli.resolvedConfig("", c.Dir)
 	res, err := ctxclient.StartFeature(context.Background(), cli.clientForDir(c.Repo), ctxclient.StartFeatureOptions{
 		Repo:       c.Repo,
 		Name:       c.Slug,
-		Why:        c.Why,
+		Why:        why,
 		Ticket:     c.Ticket,
 		Project:    c.Project,
 		Wave:       c.Wave,
@@ -224,6 +228,7 @@ func (c *AgentSpecListCmd) Run(cli *CLI) error {
 type AgentProposalCmd struct {
 	List   AgentProposalListCmd `cmd:"" help:"Компактный список командных предложений и решений"`
 	Create ProposalCreateCmd    `cmd:"" help:"Создать командное предложение (note, decision или spec_delta)"`
+	Wait   AgentProposalWaitCmd `cmd:"" help:"Дождаться решения по предложению (approved или rejected) через SSE"`
 }
 
 type AgentProposalListCmd struct {

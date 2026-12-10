@@ -241,6 +241,18 @@ func (c *Client) ListProposals(ctx context.Context, status contracts.ProposalSta
 	return out.Proposals, nil
 }
 
+func (c *Client) GetProposal(ctx context.Context, id string) (*store.ProposalRecord, error) {
+	raw, err := c.DoJSON(ctx, http.MethodGet, "/api/v1/proposals/"+url.PathEscape(strings.TrimSpace(id)), nil)
+	if err != nil {
+		return nil, err
+	}
+	var out store.ProposalRecord
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Client) CreateProposal(ctx context.Context, req CreateProposalRequest) (*store.ProposalRecord, error) {
 	raw, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/proposals", req)
 	if err != nil {
