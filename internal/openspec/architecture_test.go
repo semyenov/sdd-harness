@@ -258,7 +258,7 @@ components:
 }
 
 func TestCheckArchitectureSkippedNonGo(t *testing.T) {
-	for _, stack := range []string{"jvm", "ts"} {
+	for _, stack := range []string{"infra", "docs"} {
 		t.Run(stack, func(t *testing.T) {
 			dir := t.TempDir()
 			writeTestFile(t, dir, ArchitectureManifestRelPath, `schema_version: v1
