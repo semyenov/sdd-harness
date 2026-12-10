@@ -417,7 +417,7 @@ func isReadOnlyTool(tool string) bool {
 		"search_web", "read_url_content", "list_resources", "read_resource",
 		"read", "list", "tree", "find", "search", "rule_search",
 		"session_history", "health",
-		"sdd_get_context_pack", "sdd_get_spec", "sdd_list_decisions", "sdd_search_context":
+		"sdd_get_context_pack", "sdd_get_spec", "sdd_list_decisions", "sdd_list_adrs", "sdd_get_adr", "sdd_search_context":
 		return true
 	default:
 		return false

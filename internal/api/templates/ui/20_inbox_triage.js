@@ -342,9 +342,9 @@
       pendingG = 0;
       const codeMap = {
         KeyI: "/inbox", KeyT: "/tasks", KeyA: "/agents", KeyL: "/timeline", KeyP: "/proposals",
-        KeyS: "/specs", KeyR: "/architecture", KeyE: "/events", KeyM: "/team"
+        KeyS: "/specs", KeyD: "/adrs", KeyR: "/architecture", KeyE: "/events", KeyM: "/team"
       };
-      const keyMap = { i: "/inbox", t: "/tasks", a: "/agents", l: "/timeline", p: "/proposals", s: "/specs", r: "/architecture", e: "/events", m: "/team" };
+      const keyMap = { i: "/inbox", t: "/tasks", a: "/agents", l: "/timeline", p: "/proposals", s: "/specs", d: "/adrs", r: "/architecture", e: "/events", m: "/team" };
       const dest = codeMap[code] || keyMap[keyLower];
       if (dest) {
         ev.preventDefault();

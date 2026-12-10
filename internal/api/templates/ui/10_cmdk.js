@@ -49,6 +49,7 @@
       { title: "Таймлайн", meta: "g l · /timeline", href: "/timeline", group: "nav" },
       { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals", group: "nav" },
       { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs", group: "nav" },
+      { title: "Решения (ADR)", meta: "g d · /adrs", href: "/adrs", group: "nav" },
       { title: "Архитектура", meta: "g r · /architecture", href: "/architecture", group: "nav" },
       { title: "Лента событий", meta: "g e · /events", href: "/events", group: "nav" },
       { title: "Команда", meta: "g m · /team", href: "/team", group: "nav" },

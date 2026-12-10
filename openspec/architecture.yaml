@@ -75,6 +75,12 @@ components:
     description: OpenSpec parser, validator, 3-way merge and C4 fitness checks (leaf)
     packages:
       - internal/openspec
+  - id: adrparser
+    description: Universal brownfield ADR Markdown discovery and parser
+    packages:
+      - internal/adrparser
+    allowed_imports:
+      - contracts
   - id: openviking
     description: OpenViking Go SDK resilient adapter (leaf)
     packages:
