@@ -220,7 +220,7 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 		}
 
 		exec := executorFromCtx(ctx)
-		authorKind := store.TaskMessageAuthorAgent
+		var authorKind string
 		authorAgent := ""
 		authorSession := ""
 		switch {

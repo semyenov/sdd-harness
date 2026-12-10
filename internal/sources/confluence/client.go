@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -318,7 +319,7 @@ func Sync(
 			},
 		})
 		if err != nil {
-			if err == store.ErrOwnershipConflict {
+			if errors.Is(err, store.ErrOwnershipConflict) {
 				summary.OwnershipConflicts++
 				continue
 			}

@@ -64,13 +64,13 @@ func mustParseEmbeddedTemplate(name string) *template.Template {
 }
 
 type navShellView struct {
-	ActorID        string
-	ActorName      string
-	CSRFToken      string
-	InboxCount     int
-	ProposalsCount int
-	AgentsCount    int
-	AgentsState    string
+	ActorID            string
+	ActorName          string
+	CSRFToken          string
+	InboxCount         int
+	ProposalsCount     int
+	AgentsCount        int
+	AgentsState        string
 	StreamEpoch        string
 	StreamCursor       int64
 	BreadcrumbTitle    string
@@ -149,13 +149,13 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 
 func toViewNavShell(shell navShellView) views.NavShell {
 	return views.NavShell{
-		ActorID:        shell.ActorID,
-		ActorName:      shell.ActorName,
-		CSRFToken:      shell.CSRFToken,
-		InboxCount:     shell.InboxCount,
-		ProposalsCount: shell.ProposalsCount,
-		AgentsCount:    shell.AgentsCount,
-		AgentsState:    shell.AgentsState,
+		ActorID:            shell.ActorID,
+		ActorName:          shell.ActorName,
+		CSRFToken:          shell.CSRFToken,
+		InboxCount:         shell.InboxCount,
+		ProposalsCount:     shell.ProposalsCount,
+		AgentsCount:        shell.AgentsCount,
+		AgentsState:        shell.AgentsState,
 		StreamEpoch:        shell.StreamEpoch,
 		StreamCursor:       shell.StreamCursor,
 		BreadcrumbTitle:    shell.BreadcrumbTitle,
@@ -569,32 +569,32 @@ type threadTimelineItemView struct {
 }
 
 type threadPageView struct {
-	Shell               navShellView
-	TOC                 []tocHeadingView
-	TaskID              string
-	TaskLabel           string
-	TaskTitle           string
-	TaskDescriptionHTML template.HTML
-	TaskStatusLabel     string
-	TaskCreatedByName   string
-	TaskAssigneeName    string
-	LatestVersion       string
-	ReviewPath          string
-	AudienceLabel       string
-	PipelineSteps       []threadPipelineStepView
-	ActiveAgents        []activeAgentLeaseView
-	View                string
-	ViewAllURL          string
-	ViewDocsURL         string
-	ViewMessagesURL     string
-	DocsCount           int
-	MessagesCount       int
-	DecisionNotes       []threadMessageView
-	TaskPages           []threadTaskPageView
-	Handoffs            []threadHandoffView
-	Messages            []threadMessageView
-	Timeline            []threadTimelineItemView
-	RecipientOptions    []threadRecipientOptionView
+	Shell                 navShellView
+	TOC                   []tocHeadingView
+	TaskID                string
+	TaskLabel             string
+	TaskTitle             string
+	TaskDescriptionHTML   template.HTML
+	TaskStatusLabel       string
+	TaskCreatedByName     string
+	TaskAssigneeName      string
+	LatestVersion         string
+	ReviewPath            string
+	AudienceLabel         string
+	PipelineSteps         []threadPipelineStepView
+	ActiveAgents          []activeAgentLeaseView
+	View                  string
+	ViewAllURL            string
+	ViewDocsURL           string
+	ViewMessagesURL       string
+	DocsCount             int
+	MessagesCount         int
+	DecisionNotes         []threadMessageView
+	TaskPages             []threadTaskPageView
+	Handoffs              []threadHandoffView
+	Messages              []threadMessageView
+	Timeline              []threadTimelineItemView
+	RecipientOptions      []threadRecipientOptionView
 	CurrentActorID        string
 	CanReply              bool
 	CSRFToken             string

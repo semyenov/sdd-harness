@@ -24,7 +24,7 @@ func SharedTaskID(dir string, create bool) (string, error) {
 		if err = root.WriteFile(temp, []byte(id+"\n"), 0644); err != nil {
 			return "", err
 		}
-		defer root.Remove(temp)
+		defer func() { _ = root.Remove(temp) }()
 		if err = root.Link(temp, name); err != nil && !errors.Is(err, os.ErrExist) {
 			return "", err
 		}

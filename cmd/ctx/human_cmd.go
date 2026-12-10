@@ -122,11 +122,11 @@ func (c *ApproveCmd) Run(cli *CLI) error {
 			return nil
 		}
 		if isTTY {
-			picked, cancelled, err := selectApprovalTargetHuh(cli, proposals, draftSpecs)
+			picked, canceled, err := selectApprovalTargetHuh(cli, proposals, draftSpecs)
 			if err != nil {
 				return err
 			}
-			if cancelled || strings.TrimSpace(picked) == "" {
+			if canceled || strings.TrimSpace(picked) == "" {
 				fmt.Fprintln(cli.stdout(), "Отменено.")
 				return nil
 			}
@@ -515,13 +515,13 @@ func shortID(id string) string {
 	return id
 }
 
-func truncateRunes(s string, max int) string {
+func truncateRunes(s string, maxLen int) string {
 	r := []rune(s)
-	if len(r) <= max {
+	if len(r) <= maxLen {
 		return s
 	}
-	if max <= 3 {
-		return string(r[:max])
+	if maxLen <= 3 {
+		return string(r[:maxLen])
 	}
-	return string(r[:max-3]) + "..."
+	return string(r[:maxLen-3]) + "..."
 }

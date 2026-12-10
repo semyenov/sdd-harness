@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	defaultBM25K1 = 1.2
-	defaultBM25B  = 0.75
+	defaultBM25K1       = 1.2
+	defaultBM25B        = 0.75
 	maxBM25SummaryBytes = 2048
 )
 

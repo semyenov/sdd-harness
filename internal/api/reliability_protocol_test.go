@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -192,7 +193,7 @@ func TestRecoveryV1ConformanceVectorsAndOwnershipTransferAPI(t *testing.T) {
 	if _, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "k2-conflict",
 		Material:      store.UpsertMaterialInput{SourceID: "src-b", ExternalKey: "k2", Zone: contracts.ZoneConfirmed, VikingURI: uri, Title: "B", BodyText: "beta"},
-	}); err != store.ErrOwnershipConflict {
+	}); !errors.Is(err, store.ErrOwnershipConflict) {
 		t.Fatalf("expected ownership conflict, got %v", err)
 	}
 	// Передача не от админа -> 403; передача от админа -> 200.

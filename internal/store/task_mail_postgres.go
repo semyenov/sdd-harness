@@ -159,7 +159,7 @@ func insertTaskMessageTx(ctx context.Context, qtx *dbgen.Queries, msg TaskMessag
 		RequirementRef:       msg.RequirementRef,
 		VersionRef:           msg.VersionRef,
 		Capability:           msg.Capability,
-		HopCount:             int32(msg.HopCount),
+		HopCount:             int32(min(max(msg.HopCount, 0), 1<<31-1)),
 		DelegationRootID:     delegationRootUUID,
 		DecisionID:           msg.DecisionID,
 		BodyMarkdown:         msg.BodyMarkdown,

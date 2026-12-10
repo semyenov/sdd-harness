@@ -13,8 +13,8 @@ func TestSupportedTreeSitterGrammars_StrictMITProfile(t *testing.T) {
 		t.Fatal("expected non-empty Tree-sitter grammar registry")
 	}
 	allowed := map[string]bool{
-		"MIT":        true,
-		"Apache-2.0": true,
+		"MIT":          true,
+		"Apache-2.0":   true,
 		"BSD-2-Clause": true,
 		"BSD-3-Clause": true,
 	}

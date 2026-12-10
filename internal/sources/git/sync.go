@@ -5,6 +5,7 @@ package gitsource
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path"
@@ -187,7 +188,7 @@ func Sync(
 		}
 		res, err := repo.CommitSourceVersion(ctx, ingestIn)
 		if err != nil {
-			if err == store.ErrOwnershipConflict {
+			if errors.Is(err, store.ErrOwnershipConflict) {
 				summary.OwnershipConflicts++
 				continue
 			}

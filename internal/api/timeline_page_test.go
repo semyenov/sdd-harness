@@ -109,18 +109,18 @@ func TestTimelinePageSSRFilterLinksCSPAndNav(t *testing.T) {
 			Payload:  map[string]any{"review_id": "rev-42"},
 		},
 		{
-			Kind:     contracts.EventContextUpdated,
-			SpecID:   "web-ui-and-design-system",
-			Summary:  "Шум синхронизации контекста 1",
+			Kind:    contracts.EventContextUpdated,
+			SpecID:  "web-ui-and-design-system",
+			Summary: "Шум синхронизации контекста 1",
 		},
 		{
-			Kind:     contracts.EventContextUpdated,
-			SpecID:   "web-ui-and-design-system",
-			Summary:  "Шум синхронизации контекста 2",
+			Kind:    contracts.EventContextUpdated,
+			SpecID:  "web-ui-and-design-system",
+			Summary: "Шум синхронизации контекста 2",
 		},
 		{
-			Kind:     contracts.EventKind("git.doc_updated"),
-			Summary:  "Массовое обновление git.doc_updated",
+			Kind:    contracts.EventKind("git.doc_updated"),
+			Summary: "Массовое обновление git.doc_updated",
 		},
 	}
 	for _, ev := range seedEvents {

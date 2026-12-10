@@ -161,12 +161,12 @@ func TestRepoDryRunCLINoNetworkAndNoLeaks(t *testing.T) {
 	secretVal := "super_secret_token_cli_dry_run_1234567890"
 	piiEmail := "alice.smith@example.com"
 	repoDir := initRepoSourceTestGitRepo(t, map[string]string{
-		".ctxignore":            "docs/ignore_me.md\n",
-		"README.md":             "# Clean\n",
-		"docs/pii.md":           "# PII\n\nContact: " + piiEmail + "\n",
-		"docs/ignore_me.md":     "# Ignored\n",
-		"docs/secret.md":        "# Secret\n\nAuthorization: Bearer " + secretVal + "\n",
-		"extra/not_allowed.md":  "# Outside\n",
+		".ctxignore":           "docs/ignore_me.md\n",
+		"README.md":            "# Clean\n",
+		"docs/pii.md":          "# PII\n\nContact: " + piiEmail + "\n",
+		"docs/ignore_me.md":    "# Ignored\n",
+		"docs/secret.md":       "# Secret\n\nAuthorization: Bearer " + secretVal + "\n",
+		"extra/not_allowed.md": "# Outside\n",
 	})
 
 	// URL указывает на заведомо недоступный адрес -- --dry-run не должен делать HTTP-запросы.

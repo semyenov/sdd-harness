@@ -1,10 +1,12 @@
 GO ?= go
+GOLANGCI_LINT ?= golangci-lint
+GOVULNCHECK ?= govulncheck
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.Version=$(VERSION)
 
 .DEFAULT_GOAL := build
-.PHONY: check test test-postgres test-postgres-container build build-linux release install-local reload-cp up-local down-local up-full up-full-fast spec-validate gen-hubclient
+.PHONY: check lint test test-postgres test-postgres-container build build-linux release install-local reload-cp up-local down-local up-full up-full-fast spec-validate gen-hubclient
 
 .PHONY: agent-status agent
 agent-status:
@@ -45,6 +47,18 @@ agent: agent-status
 	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
 
 check: test spec-validate
+
+lint:
+	@command -v $(GOLANGCI_LINT) >/dev/null 2>&1 || { \
+		echo 'golangci-lint not found in PATH. Install golangci-lint v2: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest' >&2; \
+		exit 1; \
+	}
+	$(GOLANGCI_LINT) run ./...
+	@if command -v $(GOVULNCHECK) >/dev/null 2>&1; then \
+		$(GOVULNCHECK) ./...; \
+	else \
+		$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./...; \
+	fi
 
 test-postgres:
 	@test -n "$$SDD_TEST_POSTGRES_DSN" || (echo 'SDD_TEST_POSTGRES_DSN должен указывать на одноразовую базу данных PostgreSQL' >&2; exit 1)

@@ -114,7 +114,7 @@ func NormalizeOriginURL(raw string) (string, error) {
 	if err != nil {
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
-			return "", fmt.Errorf("invalid control-plane URL %q: %v", RedactURL(trimmed), urlErr.Err)
+			return "", fmt.Errorf("invalid control-plane URL %q: %w", RedactURL(trimmed), urlErr.Err)
 		}
 		return "", fmt.Errorf("invalid control-plane URL %q", RedactURL(trimmed))
 	}
@@ -210,7 +210,7 @@ func LoadCredentials() (*CredentialsStore, error) {
 	}
 	var store CredentialsStore
 	if err := json.Unmarshal(raw, &store); err != nil {
-		return nil, fmt.Errorf("%w %s: %v", ErrCredentialsParse, path, err)
+		return nil, fmt.Errorf("%w %s: %w", ErrCredentialsParse, path, err)
 	}
 	if store.Profiles == nil {
 		store.Profiles = map[string]AuthProfile{}

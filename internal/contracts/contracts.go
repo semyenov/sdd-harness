@@ -233,24 +233,24 @@ type PublicActor struct {
 
 // Task представляет командную задачу в control-plane.
 type Task struct {
-	ID              string     `json:"id"`
-	TicketKey       string     `json:"ticket_key,omitempty"`
-	ChangeSlug      string     `json:"change_slug,omitempty"`
-	Title           string     `json:"title"`
-	Description     string     `json:"description"`
-	Status          TaskStatus `json:"status"`
-	Phase           SDDPhase   `json:"phase"`
-	AssigneeActorID string     `json:"assignee_actor_id,omitempty"`
+	ID               string     `json:"id"`
+	TicketKey        string     `json:"ticket_key,omitempty"`
+	ChangeSlug       string     `json:"change_slug,omitempty"`
+	Title            string     `json:"title"`
+	Description      string     `json:"description"`
+	Status           TaskStatus `json:"status"`
+	Phase            SDDPhase   `json:"phase"`
+	AssigneeActorID  string     `json:"assignee_actor_id,omitempty"`
 	CreatedBy        string     `json:"created_by"`
 	SpecID           string     `json:"spec_id,omitempty"`
 	SpecSlug         string     `json:"spec_slug,omitempty"`
 	SourceProposalID string     `json:"source_proposal_id,omitempty"`
-	PinnedURIs      []string   `json:"pinned_uris"`
-	PinsCount       int        `json:"pins_count"`
-	ProposalsCount  int        `json:"proposals_count"`
-	Revision        int64      `json:"revision"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	PinnedURIs       []string   `json:"pinned_uris"`
+	PinsCount        int        `json:"pins_count"`
+	ProposalsCount   int        `json:"proposals_count"`
+	Revision         int64      `json:"revision"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // TaskPinDetail описывает закрепленный за задачей материал с признаком устаревания.

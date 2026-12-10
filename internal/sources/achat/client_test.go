@@ -19,8 +19,7 @@ func TestAChatClientSinceSkipsUnreadByDefault(t *testing.T) {
 	nowMs := time.Now().UTC().UnixMilli()
 	var openedChatIDs []string
 
-	var ts *httptest.Server
-	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/json/list" {
 			wsURL := "ws://" + r.Host + "/devtools/page/1"
 			_ = json.NewEncoder(w).Encode([]map[string]string{

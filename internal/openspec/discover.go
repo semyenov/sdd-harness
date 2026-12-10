@@ -54,14 +54,14 @@ type TestSummary struct {
 
 // DiscoverReport is the deterministic read-only structural summary of a repository.
 type DiscoverReport struct {
-	RootDir            string          `json:"root_dir"`
-	State              DiscoveryState  `json:"state"`
-	Languages          []LanguageStat  `json:"languages,omitempty"`
-	BuildManifests     []string        `json:"build_manifests,omitempty"`
-	Entrypoints        []string        `json:"entrypoints,omitempty"`
-	Modules            []ModuleSummary `json:"modules,omitempty"`
-	DatabaseMigrations []string        `json:"database_migrations,omitempty"`
-	Tests              TestSummary     `json:"tests"`
+	RootDir            string               `json:"root_dir"`
+	State              DiscoveryState       `json:"state"`
+	Languages          []LanguageStat       `json:"languages,omitempty"`
+	BuildManifests     []string             `json:"build_manifests,omitempty"`
+	Entrypoints        []string             `json:"entrypoints,omitempty"`
+	Modules            []ModuleSummary      `json:"modules,omitempty"`
+	DatabaseMigrations []string             `json:"database_migrations,omitempty"`
+	Tests              TestSummary          `json:"tests"`
 	CIConfigs          []string             `json:"ci_configs,omitempty"`
 	Integrations       []string             `json:"integrations,omitempty"`
 	SymbolGraph        []PackageSymbolIndex `json:"symbol_graph,omitempty"`

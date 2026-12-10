@@ -36,8 +36,8 @@ func TestAgentStartRequiresNonEmptyWhy(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	cli = CLI{
 		URL:    "http://127.0.0.1:1",
-		Token:     "tok",
-		out: &out,
+		Token:  "tok",
+		out:    &out,
 		errOut: &errBuf,
 	}
 	cmd := &AgentStartCmd{
@@ -85,8 +85,8 @@ func TestAgentProposeAndProposalCreateCanonicalURLAndBodyValidation(t *testing.T
 		var out bytes.Buffer
 		return &CLI{
 			URL:    srv.URL,
-			Token:     "tok",
-			out: &out,
+			Token:  "tok",
+			out:    &out,
 			errOut: &bytes.Buffer{},
 		}, &out
 	}

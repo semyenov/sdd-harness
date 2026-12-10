@@ -899,8 +899,8 @@ func canonicalPath(p string) string {
 	if err != nil {
 		abs = filepath.Clean(p)
 	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return real
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
 	}
 	return abs
 }

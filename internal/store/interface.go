@@ -198,14 +198,14 @@ type TaskFilter struct {
 
 // CreateTaskInput описывает параметры создания командной задачи.
 type CreateTaskInput struct {
-	ID              string
-	TicketKey       string
-	ChangeSlug      string
-	Title           string
-	Description     string
-	Status          contracts.TaskStatus
-	Phase           contracts.SDDPhase
-	AssigneeActorID string
+	ID               string
+	TicketKey        string
+	ChangeSlug       string
+	Title            string
+	Description      string
+	Status           contracts.TaskStatus
+	Phase            contracts.SDDPhase
+	AssigneeActorID  string
 	CreatedBy        string
 	SpecID           string
 	SourceProposalID string
