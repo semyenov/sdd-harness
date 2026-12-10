@@ -848,6 +848,95 @@
         },
         "type": "object"
       },
+      "ConnectorIngestTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "max_items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "target_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ConnectorStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_secrets_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_error_code": {
+            "type": "string"
+          },
+          "last_sync_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "notifications_sent_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "enabled",
+          "blocked_secrets_count",
+          "notifications_sent_count"
+        ],
+        "type": "object"
+      },
+      "ConnectorStatusOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/ConnectorStatusOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorStatus"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "connectors"
+        ],
+        "type": "object"
+      },
       "ConsistencyReport": {
         "additionalProperties": false,
         "properties": {
@@ -4543,6 +4632,67 @@
         ],
         "type": "object"
       },
+      "TriggerConnectorIngestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/TriggerConnectorIngestInputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "max_items": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "target_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "task_id": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TriggerConnectorIngestOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/TriggerConnectorIngestOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/ConnectorIngestTrigger"
+          }
+        },
+        "required": [
+          "status",
+          "job_id",
+          "trigger"
+        ],
+        "type": "object"
+      },
       "UINotificationActionBody": {
         "additionalProperties": false,
         "properties": {
@@ -6003,6 +6153,86 @@
           }
         },
         "summary": "Prune expired PostgreSQL backups on ctx-serve (admin only)"
+      }
+    },
+    "/api/v1/connectors/status": {
+      "get": {
+        "operationId": "get-connectors-status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorStatusOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get safe operational status of OWA and A-Chat connectors"
+      }
+    },
+    "/api/v1/connectors/{kind}/ingest": {
+      "post": {
+        "operationId": "trigger-connector-ingest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "owa",
+                "achat"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerConnectorIngestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerConnectorIngestOutputBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Trigger read-only OWA or A-Chat context ingestion into /proposals"
       }
     },
     "/api/v1/context/ownership": {

@@ -331,6 +331,24 @@ func (e WorkflowCommandAction) Valid() bool {
 	}
 }
 
+// Defines values for TriggerConnectorIngestParamsKind.
+const (
+	Achat TriggerConnectorIngestParamsKind = "achat"
+	Owa   TriggerConnectorIngestParamsKind = "owa"
+)
+
+// Valid indicates whether the value is a known member of the TriggerConnectorIngestParamsKind enum.
+func (e TriggerConnectorIngestParamsKind) Valid() bool {
+	switch e {
+	case Achat:
+		return true
+	case Owa:
+		return true
+	default:
+		return false
+	}
+}
+
 // AcceptTaskHandoffResult defines model for AcceptTaskHandoffResult.
 type AcceptTaskHandoffResult struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -612,6 +630,35 @@ type CloseActionPageInputBody struct {
 	// Example: https://example.com/schemas/CloseActionPageInputBody.json
 	Schema *string `json:"$schema,omitempty"`
 	Reason *string `json:"reason,omitempty"`
+}
+
+// ConnectorIngestTrigger defines model for ConnectorIngestTrigger.
+type ConnectorIngestTrigger struct {
+	ActorId   *string    `json:"actor_id,omitempty"`
+	Kind      string     `json:"kind"`
+	MaxItems  *int64     `json:"max_items,omitempty"`
+	Since     *time.Time `json:"since,omitempty"`
+	TargetIds *[]string  `json:"target_ids"`
+	TaskId    *string    `json:"task_id,omitempty"`
+}
+
+// ConnectorStatus defines model for ConnectorStatus.
+type ConnectorStatus struct {
+	BlockedSecretsCount    int64      `json:"blocked_secrets_count"`
+	Enabled                bool       `json:"enabled"`
+	Kind                   string     `json:"kind"`
+	LastErrorCode          *string    `json:"last_error_code,omitempty"`
+	LastSyncAt             *time.Time `json:"last_sync_at,omitempty"`
+	NotificationsSentCount int64      `json:"notifications_sent_count"`
+}
+
+// ConnectorStatusOutputBody defines model for ConnectorStatusOutputBody.
+type ConnectorStatusOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/ConnectorStatusOutputBody.json
+	Schema     *string            `json:"$schema,omitempty"`
+	Connectors *[]ConnectorStatus `json:"connectors"`
 }
 
 // ConsistencyReport defines model for ConsistencyReport.
@@ -1958,6 +2005,29 @@ type TaskSummary struct {
 	TaskType   *string `json:"task_type,omitempty"`
 }
 
+// TriggerConnectorIngestInputBody defines model for TriggerConnectorIngestInputBody.
+type TriggerConnectorIngestInputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/TriggerConnectorIngestInputBody.json
+	Schema    *string    `json:"$schema,omitempty"`
+	MaxItems  *int64     `json:"max_items,omitempty"`
+	Since     *time.Time `json:"since,omitempty"`
+	TargetIds *[]string  `json:"target_ids"`
+	TaskId    *string    `json:"task_id,omitempty"`
+}
+
+// TriggerConnectorIngestOutputBody defines model for TriggerConnectorIngestOutputBody.
+type TriggerConnectorIngestOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/TriggerConnectorIngestOutputBody.json
+	Schema  *string                `json:"$schema,omitempty"`
+	JobId   string                 `json:"job_id"`
+	Status  string                 `json:"status"`
+	Trigger ConnectorIngestTrigger `json:"trigger"`
+}
+
 // UINotificationActionBody defines model for UINotificationActionBody.
 type UINotificationActionBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -2243,6 +2313,9 @@ type CreateWebSessionParams struct {
 	XForwardedProto *string `json:"X-Forwarded-Proto,omitempty"`
 }
 
+// TriggerConnectorIngestParamsKind defines parameters for TriggerConnectorIngest.
+type TriggerConnectorIngestParamsKind string
+
 // ListUriOwnershipConflictsParams defines parameters for ListUriOwnershipConflicts.
 type ListUriOwnershipConflictsParams struct {
 	VikingUri *string `form:"viking_uri,omitempty" json:"viking_uri,omitempty"`
@@ -2397,6 +2470,9 @@ type CreateWebSessionJSONRequestBody = CreateWebSessionInputBody
 
 // PrunePostgresBackupsJSONRequestBody defines body for PrunePostgresBackups for application/json ContentType.
 type PrunePostgresBackupsJSONRequestBody = BackupPruneInputBody
+
+// TriggerConnectorIngestJSONRequestBody defines body for TriggerConnectorIngest for application/json ContentType.
+type TriggerConnectorIngestJSONRequestBody = TriggerConnectorIngestInputBody
 
 // TransferUriOwnershipJSONRequestBody defines body for TransferUriOwnership for application/json ContentType.
 type TransferUriOwnershipJSONRequestBody = OwnershipTransferInputBody
@@ -2698,6 +2774,25 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
 	PrunePostgresBackups(ctx context.Context, body PrunePostgresBackupsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetConnectorsStatus Get safe operational status of OWA and A-Chat connectors
+	//
+	// Corresponds with GET /api/v1/connectors/status (the `GetConnectorsStatus` operationId).
+	GetConnectorsStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TriggerConnectorIngestWithBody Trigger read-only OWA or A-Chat context ingestion into /proposals
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+	TriggerConnectorIngestWithBody(ctx context.Context, kind TriggerConnectorIngestParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TriggerConnectorIngest Trigger read-only OWA or A-Chat context ingestion into /proposals
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+	TriggerConnectorIngest(ctx context.Context, kind TriggerConnectorIngestParamsKind, body TriggerConnectorIngestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUriOwnership List canonical URI ownership and sanitized publication status
 	//
@@ -3681,6 +3776,55 @@ func (c *Client) PrunePostgresBackupsWithBody(ctx context.Context, contentType s
 // Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
 func (c *Client) PrunePostgresBackups(ctx context.Context, body PrunePostgresBackupsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPrunePostgresBackupsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetConnectorsStatus Get safe operational status of OWA and A-Chat connectors
+//
+// Corresponds with GET /api/v1/connectors/status (the `GetConnectorsStatus` operationId).
+func (c *Client) GetConnectorsStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConnectorsStatusRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TriggerConnectorIngestWithBody Trigger read-only OWA or A-Chat context ingestion into /proposals
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+func (c *Client) TriggerConnectorIngestWithBody(ctx context.Context, kind TriggerConnectorIngestParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTriggerConnectorIngestRequestWithBody(c.Server, kind, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TriggerConnectorIngest Trigger read-only OWA or A-Chat context ingestion into /proposals
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+func (c *Client) TriggerConnectorIngest(ctx context.Context, kind TriggerConnectorIngestParamsKind, body TriggerConnectorIngestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTriggerConnectorIngestRequest(c.Server, kind, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6183,6 +6327,80 @@ func NewPrunePostgresBackupsRequestWithBody(server string, contentType string, b
 	}
 
 	operationPath := "/api/v1/backups/prune"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetConnectorsStatusRequest constructs an http.Request for the GetConnectorsStatus method
+func NewGetConnectorsStatusRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/connectors/status"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewTriggerConnectorIngestRequest calls the generic TriggerConnectorIngest builder with application/json body
+func NewTriggerConnectorIngestRequest(server string, kind TriggerConnectorIngestParamsKind, body TriggerConnectorIngestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewTriggerConnectorIngestRequestWithBody(server, kind, "application/json", bodyReader)
+}
+
+// NewTriggerConnectorIngestRequestWithBody constructs an http.Request for the TriggerConnectorIngest method, with any body, and a specified content type
+func NewTriggerConnectorIngestRequestWithBody(server string, kind TriggerConnectorIngestParamsKind, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "kind", kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/connectors/" + pathParam0 + "/ingest"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10126,6 +10344,27 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
 	PrunePostgresBackupsWithResponse(ctx context.Context, body PrunePostgresBackupsJSONRequestBody, reqEditors ...RequestEditorFn) (*PrunePostgresBackupsResponse, error)
 
+	// GetConnectorsStatusWithResponse Get safe operational status of OWA and A-Chat connectors
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/connectors/status (the `GetConnectorsStatus` operationId).
+	GetConnectorsStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetConnectorsStatusResponse, error)
+
+	// TriggerConnectorIngestWithBodyWithResponse Trigger read-only OWA or A-Chat context ingestion into /proposals
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+	TriggerConnectorIngestWithBodyWithResponse(ctx context.Context, kind TriggerConnectorIngestParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TriggerConnectorIngestResponse, error)
+
+	// TriggerConnectorIngestWithResponse Trigger read-only OWA or A-Chat context ingestion into /proposals
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+	TriggerConnectorIngestWithResponse(ctx context.Context, kind TriggerConnectorIngestParamsKind, body TriggerConnectorIngestJSONRequestBody, reqEditors ...RequestEditorFn) (*TriggerConnectorIngestResponse, error)
+
 	// ListUriOwnershipWithResponse List canonical URI ownership and sanitized publication status
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -11692,6 +11931,102 @@ func (r PrunePostgresBackupsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PrunePostgresBackupsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetConnectorsStatusResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConnectorStatusOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetConnectorsStatusResponse) GetJSON200() *ConnectorStatusOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetConnectorsStatusResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetConnectorsStatusResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetConnectorsStatusResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetConnectorsStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetConnectorsStatusResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type TriggerConnectorIngestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *TriggerConnectorIngestOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r TriggerConnectorIngestResponse) GetJSON202() *TriggerConnectorIngestOutputBody {
+	return r.JSON202
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r TriggerConnectorIngestResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r TriggerConnectorIngestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r TriggerConnectorIngestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TriggerConnectorIngestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r TriggerConnectorIngestResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -15736,6 +16071,45 @@ func (c *ClientWithResponses) PrunePostgresBackupsWithResponse(ctx context.Conte
 	return ParsePrunePostgresBackupsResponse(rsp)
 }
 
+// GetConnectorsStatusWithResponse Get safe operational status of OWA and A-Chat connectors
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/connectors/status (the `GetConnectorsStatus` operationId).
+func (c *ClientWithResponses) GetConnectorsStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetConnectorsStatusResponse, error) {
+	rsp, err := c.GetConnectorsStatus(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetConnectorsStatusResponse(rsp)
+}
+
+// TriggerConnectorIngestWithBodyWithResponse Trigger read-only OWA or A-Chat context ingestion into /proposals
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+func (c *ClientWithResponses) TriggerConnectorIngestWithBodyWithResponse(ctx context.Context, kind TriggerConnectorIngestParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TriggerConnectorIngestResponse, error) {
+	rsp, err := c.TriggerConnectorIngestWithBody(ctx, kind, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTriggerConnectorIngestResponse(rsp)
+}
+
+// TriggerConnectorIngestWithResponse Trigger read-only OWA or A-Chat context ingestion into /proposals
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/connectors/{kind}/ingest (the `TriggerConnectorIngest` operationId).
+func (c *ClientWithResponses) TriggerConnectorIngestWithResponse(ctx context.Context, kind TriggerConnectorIngestParamsKind, body TriggerConnectorIngestJSONRequestBody, reqEditors ...RequestEditorFn) (*TriggerConnectorIngestResponse, error) {
+	rsp, err := c.TriggerConnectorIngest(ctx, kind, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTriggerConnectorIngestResponse(rsp)
+}
+
 // ListUriOwnershipWithResponse List canonical URI ownership and sanitized publication status
 //
 // Returns a wrapper object for the known response body format(s).
@@ -17777,6 +18151,72 @@ func ParsePrunePostgresBackupsResponse(rsp *http.Response) (*PrunePostgresBackup
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetConnectorsStatusResponse parses an HTTP response from a GetConnectorsStatusWithResponse call
+func ParseGetConnectorsStatusResponse(rsp *http.Response) (*GetConnectorsStatusResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetConnectorsStatusResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConnectorStatusOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTriggerConnectorIngestResponse parses an HTTP response from a TriggerConnectorIngestWithResponse call
+func ParseTriggerConnectorIngestResponse(rsp *http.Response) (*TriggerConnectorIngestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TriggerConnectorIngestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest TriggerConnectorIngestOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest ErrorModel

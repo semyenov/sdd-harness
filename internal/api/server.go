@@ -20,6 +20,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
 	sddmcp "github.com/sdd-harness/sdd-harness/internal/mcp"
+	"github.com/sdd-harness/sdd-harness/internal/notify"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -35,8 +36,12 @@ type Dependencies struct {
 	OV                   openviking.Publisher
 	Backups              *backup.Manager
 	Scanner              *security.Scanner
-	Enqueue              SyncEnqueuer
-	Version              string
+	Enqueue                 SyncEnqueuer
+	ConnectorRuntime        *jobs.ConnectorRuntime
+	ConnectorIngestEnqueuer func(ctx context.Context, trigger contracts.ConnectorIngestTrigger) (string, error)
+	NotifyDispatcher        *notify.Dispatcher
+	NotifyEnqueuer          func(ctx context.Context, ev contracts.NotificationEvent) error
+	Version                 string
 	RecoveryPageSize     int
 	RecoveryLeaseTTL     time.Duration
 	RecoveryMaxLeaseTTL  time.Duration
@@ -201,6 +206,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerOwnershipRoutes(humaAPI, deps)
 	registerProposalRoutes(humaAPI, deps)
 	registerSourceRoutes(humaAPI, deps)
+	registerConnectorRoutes(humaAPI, deps)
 	registerOpenVikingOpsRoutes(humaAPI, deps)
 	registerOpenVikingACLBackupRoutes(humaAPI, deps)
 	registerBackupRoutes(humaAPI, deps)
