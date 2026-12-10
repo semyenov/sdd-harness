@@ -248,7 +248,7 @@ func (e *Engine) drainPageDecisionContext(sess *SessionBinding) string {
 		if dec.Summary != "" {
 			parts = append(parts, "summary="+dec.Summary)
 		}
-		parts = append(parts, fmt.Sprintf("next: ctx agent page get --id %s", dec.PageID))
+		parts = append(parts, "next: ctx agent page get --id "+dec.PageID)
 		lines = append(lines, "[ActionPage Decision] "+strings.Join(parts, " "))
 	}
 	return strings.Join(lines, "\n")

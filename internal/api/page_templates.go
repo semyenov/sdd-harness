@@ -409,41 +409,6 @@ type reviewPageView struct {
 	RawSnapshotText     string
 }
 
-type inboxItemView struct {
-	ID               string
-	TypeLabel        string
-	ItemType         string
-	GateLevel        string
-	GateLabel        string
-	IsL3             bool
-	StatusLabel      string
-	IsAnswered       bool
-	IsClosed         bool
-	CanQuickRespond  bool
-	PageSHA256       string
-	QuickOptions     []actionPageOptionView
-	ResponseSummary  string
-	TaskLabel        string
-	Title            string
-	Subtitle         string
-	URLPath          string
-	AuthorActorID    string
-	AuthorName       string
-	AuthorBadge      string
-	RecipientActorID string
-	RecipientName    string
-	AudienceLabel    string
-	IsRestricted     bool
-	RefLabel         string
-	LatestVersion    string
-	StaleVersion     bool
-	MessageCount     int
-	UpdatedAt        string
-	NeedsAction      bool
-	WaitingDuration  string
-	ActionLabel      string
-}
-
 type activeAgentLeaseView struct {
 	WorktreeKey       string
 	ParentWorktreeKey string
@@ -468,42 +433,6 @@ type activeAgentLeaseView struct {
 	HeartbeatAt       string
 	HeartbeatRelative string
 	CanRelease        bool
-}
-
-type inboxPageView struct {
-	Shell                navShellView
-	ActorID              string
-	ActorName            string
-	CSRFToken            string
-	ActiveSelectionLabel string
-	Scope                string
-	Gate                 string
-	Query                string
-	HasQuery             bool
-	FilterTaskID         string
-	FilterTaskLabel      string
-	CurrentURL           string
-	MineURL              string
-	WaitingURL           string
-	AllURL               string
-	MineCount            int
-	WaitingCount         int
-	AllCount             int
-	GateAllURL           string
-	GateL3URL            string
-	GateL2URL            string
-	GateL1URL            string
-	GateL0URL            string
-	ClearSearchURL       string
-	ClearTaskURL         string
-	EmptyTitle           string
-	EmptyBody            string
-	EmptyActionLabel     string
-	EmptyActionURL       string
-	TwoZoneMode          bool
-	ActionItems          []inboxItemView
-	BackgroundItems      []inboxItemView
-	Items                []inboxItemView
 }
 
 type threadTaskPageView struct {

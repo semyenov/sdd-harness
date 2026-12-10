@@ -62,19 +62,6 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Post("/tasks/{task_id}/subscription", handleTaskSubscriptionToggle(deps))
 }
 
-type inboxItemRenderView struct {
-	inboxItemView
-	AttentionReason string
-	RepoID          string
-}
-
-type inboxPageRenderView struct {
-	inboxPageView
-	ActionItems     []inboxItemRenderView
-	BackgroundItems []inboxItemRenderView
-	Items           []inboxItemRenderView
-}
-
 func resolveInboxAttentionReason(it InboxItem, currentActorID string, actorNames map[string]string) string {
 	recipientOther := it.RecipientActorID != "" && currentActorID != "" && it.RecipientActorID != currentActorID
 	recipientName := resolveActorName(actorNames, it.RecipientActorID)

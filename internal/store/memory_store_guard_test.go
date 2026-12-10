@@ -12,18 +12,18 @@ import (
 // memoryStoreTestAllowlist lists the legacy internal/store/*_test.go files that are still
 // allowed to call NewMemoryStore() until Wave 2/3 completes. Adding new callers is forbidden.
 var memoryStoreTestAllowlist = map[string]bool{
-	"action_pages_test.go":              true,
-	"actors_test.go":                    true,
-	"agent_leases_delegation_test.go":   true,
-	"agent_leases_test.go":              true,
-	"handoffs_test.go":                  true,
-	"memory_test.go":                    true,
+	"action_pages_test.go":                true,
+	"actors_test.go":                      true,
+	"agent_leases_delegation_test.go":     true,
+	"agent_leases_test.go":                true,
+	"handoffs_test.go":                    true,
+	"memory_test.go":                      true,
 	"multirepo_entity_scoping_pg_test.go": true,
-	"multirepo_test.go":                 true,
-	"schema_sync_test.go":               true,
-	"task_mail_addressing_test.go":      true,
-	"task_mail_test.go":                 true,
-	"tasks_sessions_test.go":            true,
+	"multirepo_test.go":                   true,
+	"schema_sync_test.go":                 true,
+	"task_mail_addressing_test.go":        true,
+	"task_mail_test.go":                   true,
+	"tasks_sessions_test.go":              true,
 }
 
 const maxMemoryStoreProdFiles = 12

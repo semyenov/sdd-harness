@@ -72,7 +72,7 @@ type MemoryStore struct {
 
 // NewMemoryStore создает пустой MemoryStore.
 //
-// Deprecated: для новых тестов в internal/store используйте openIsolatedPostgresStore(t)
+// Legacy: для новых тестов в internal/store используйте openIsolatedPostgresStore(t)
 // поверх PostgreSQL 17. MemoryStore сохраняется временно для внешних пакетов до Wave 2/3.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{

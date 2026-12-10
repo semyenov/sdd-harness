@@ -3,6 +3,7 @@ package ctxclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -419,11 +420,11 @@ func validateAgyHooksSchema(raw []byte) error {
 	}
 	hookCfg, ok := doc["sdd-harness"].(map[string]any)
 	if !ok {
-		return fmt.Errorf("missing top-level sdd-harness object")
+		return errors.New("missing top-level sdd-harness object")
 	}
 	enabled, ok := hookCfg["enabled"].(bool)
 	if !ok || !enabled {
-		return fmt.Errorf("sdd-harness.enabled must be true")
+		return errors.New("sdd-harness.enabled must be true")
 	}
 
 	groupedEvents := []string{"PreToolUse", "PostToolUse"}
@@ -469,7 +470,7 @@ func validateAgyHooksSchema(raw []byte) error {
 	if postInv, present := hookCfg["PostInvocation"]; present {
 		entries, ok := postInv.([]any)
 		if !ok || len(entries) == 0 {
-			return fmt.Errorf("PostInvocation: must be non-empty array when present")
+			return errors.New("PostInvocation: must be non-empty array when present")
 		}
 		for i, entry := range entries {
 			if err := validateAgyHookHandler("PostInvocation", i, entry); err != nil {
