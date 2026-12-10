@@ -40,6 +40,9 @@ type ArchitectureCheckReport struct {
 	C3Status           string                  `json:"c3_status"`
 	CheckedPackages    int                     `json:"checked_packages"`
 	Violations         []ArchitectureViolation `json:"violations,omitempty"`
+	Warnings           []ArchitectureWarning   `json:"warnings,omitempty"`
+	Legibility         *LegibilityReport       `json:"legibility,omitempty"`
+	AgentsMD           *AgentsMDReport         `json:"agents_md,omitempty"`
 }
 
 type goListPackage struct {
@@ -81,22 +84,43 @@ func CheckArchitecture(ctx context.Context, repoRoot string) (*ArchitectureCheck
 	rep.ManifestValid = true
 	rep.ArchitectureSHA256 = sha
 
+	orphanMode, maxFileLines, agentsMaxLines, agentsMaxTokens := resolveFitnessConfig(m.Fitness)
+
+	agentsRep, agentsWarnings, err := checkAgentsMDDiet(repoRoot, agentsMaxLines, agentsMaxTokens)
+	if err != nil {
+		return nil, err
+	}
+	rep.AgentsMD = agentsRep
+	rep.Warnings = append(rep.Warnings, agentsWarnings...)
+
 	if m.Stack != "go" {
 		rep.C3Status = C3StatusSkippedNonGo
+		sortArchitectureWarnings(rep.Warnings)
 		return rep, nil
 	}
 
-	violations, checked, err := checkGoC3Boundaries(ctx, repoRoot, m)
+	violations, boundaryWarnings, checked, err := checkGoC3Boundaries(ctx, repoRoot, m, orphanMode)
 	if err != nil {
 		rep.C3Status = C3StatusFailed
 		rep.Violations = []ArchitectureViolation{{
 			Rule:    "go_list_error",
 			Message: err.Error(),
 		}}
+		sortArchitectureWarnings(rep.Warnings)
 		return rep, nil
 	}
 	rep.CheckedPackages = checked
 	rep.Violations = violations
+	rep.Warnings = append(rep.Warnings, boundaryWarnings...)
+
+	legRep, legWarnings, err := checkAgentLegibility(repoRoot, maxFileLines)
+	if err != nil {
+		return nil, err
+	}
+	rep.Legibility = legRep
+	rep.Warnings = append(rep.Warnings, legWarnings...)
+	sortArchitectureWarnings(rep.Warnings)
+
 	if len(violations) > 0 {
 		rep.C3Status = C3StatusFailed
 	} else {
@@ -105,13 +129,25 @@ func CheckArchitecture(ctx context.Context, repoRoot string) (*ArchitectureCheck
 	return rep, nil
 }
 
-func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureManifest) ([]ArchitectureViolation, int, error) {
+func sortArchitectureWarnings(ws []ArchitectureWarning) {
+	sort.Slice(ws, func(i, j int) bool {
+		if ws[i].Rule != ws[j].Rule {
+			return ws[i].Rule < ws[j].Rule
+		}
+		if ws[i].Path != ws[j].Path {
+			return ws[i].Path < ws[j].Path
+		}
+		return ws[i].Package < ws[j].Package
+	})
+}
+
+func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureManifest, orphanMode string) ([]ArchitectureViolation, []ArchitectureWarning, int, error) {
 	pkgs, modPath, err := loadGoPackages(ctx, repoRoot, false, "./...")
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	if modPath == "" {
-		return nil, 0, errors.New("go list did not report module path")
+		return nil, nil, 0, errors.New("go list did not report module path")
 	}
 
 	compByID := make(map[string]C3Component, len(m.Components))
@@ -121,6 +157,7 @@ func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureMa
 
 	pkgToComp := make(map[string]C3Component, len(pkgs))
 	var violations []ArchitectureViolation
+	var warnings []ArchitectureWarning
 	stdlibTargets := make(map[string][]string) // compID -> []importPath
 
 	for _, pkg := range pkgs {
@@ -132,11 +169,24 @@ func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureMa
 			}
 		}
 		if len(matched) == 0 {
-			violations = append(violations, ArchitectureViolation{
-				Rule:    "uncovered_package",
-				Package: rel,
-				Message: fmt.Sprintf("package %q is not covered by any C3 component in %s", rel, ArchitectureManifestRelPath),
-			})
+			msg := fmt.Sprintf("package %q is not covered by any C3 component in %s", rel, ArchitectureManifestRelPath)
+			switch orphanMode {
+			case OrphanModeOff:
+			case OrphanModeWarning:
+				if isCmdOrInternalPkg(rel) {
+					warnings = append(warnings, ArchitectureWarning{
+						Rule:    "uncovered_package",
+						Package: rel,
+						Message: msg,
+					})
+				}
+			default:
+				violations = append(violations, ArchitectureViolation{
+					Rule:    "uncovered_package",
+					Package: rel,
+					Message: msg,
+				})
+			}
 			continue
 		}
 		if len(matched) > 1 {
@@ -145,11 +195,24 @@ func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureMa
 				ids = append(ids, mc.ID)
 			}
 			sort.Strings(ids)
-			violations = append(violations, ArchitectureViolation{
-				Rule:    "overlapping_component",
-				Package: rel,
-				Message: fmt.Sprintf("package %q matches multiple C3 components: %s", rel, strings.Join(ids, ", ")),
-			})
+			msg := fmt.Sprintf("package %q matches multiple C3 components: %s", rel, strings.Join(ids, ", "))
+			switch orphanMode {
+			case OrphanModeOff:
+			case OrphanModeWarning:
+				if isCmdOrInternalPkg(rel) {
+					warnings = append(warnings, ArchitectureWarning{
+						Rule:    "overlapping_component",
+						Package: rel,
+						Message: msg,
+					})
+				}
+			default:
+				violations = append(violations, ArchitectureViolation{
+					Rule:    "overlapping_component",
+					Package: rel,
+					Message: msg,
+				})
+			}
 			continue
 		}
 		comp := matched[0]
@@ -207,7 +270,7 @@ func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureMa
 		}
 		deps, _, err := loadGoPackages(ctx, repoRoot, true, stdlibTargets[compID]...)
 		if err != nil {
-			return nil, len(pkgs), fmt.Errorf("stdlib_only deps for %s: %w", compID, err)
+			return nil, nil, len(pkgs), fmt.Errorf("stdlib_only deps for %s: %w", compID, err)
 		}
 		for _, dep := range deps {
 			if dep.Standard {
@@ -240,7 +303,7 @@ func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureMa
 		}
 		return violations[i].ForbiddenImport < violations[j].ForbiddenImport
 	})
-	return violations, len(pkgs), nil
+	return violations, warnings, len(pkgs), nil
 }
 
 func loadGoPackages(ctx context.Context, dir string, withDeps bool, patterns ...string) ([]goListPackage, string, error) {

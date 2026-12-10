@@ -62,6 +62,15 @@ type ArchitectureManifest struct {
 	Components    []C3Component    `yaml:"components,omitempty" json:"components,omitempty"`
 	Exposes       []ContractExpose `yaml:"exposes,omitempty" json:"exposes,omitempty"`
 	DependsOn     []ContractPin    `yaml:"depends_on,omitempty" json:"depends_on,omitempty"`
+	Fitness       *FitnessConfig   `yaml:"fitness,omitempty" json:"fitness,omitempty"`
+}
+
+// FitnessConfig задает настраиваемые пороги и режимы C4/Agent Legibility фитнес-функций.
+type FitnessConfig struct {
+	OrphanMode        string `yaml:"orphan_mode,omitempty" json:"orphan_mode,omitempty"`
+	MaxFileLines      int    `yaml:"max_file_lines,omitempty" json:"max_file_lines,omitempty"`
+	AgentsMDMaxLines  int    `yaml:"agents_md_max_lines,omitempty" json:"agents_md_max_lines,omitempty"`
+	AgentsMDMaxTokens int    `yaml:"agents_md_max_tokens,omitempty" json:"agents_md_max_tokens,omitempty"`
 }
 
 // C1Context описывает контекст системы (уровень C1).
@@ -177,6 +186,9 @@ func normalizeManifest(m *ArchitectureManifest) {
 		sort.Strings(clean)
 		m.RemoteURLs = clean
 	}
+	if m.Fitness != nil {
+		m.Fitness.OrphanMode = strings.ToLower(strings.TrimSpace(m.Fitness.OrphanMode))
+	}
 }
 
 // ValidateArchitecture проверяет структурные инварианты манифеста C1/C2/C3.
@@ -252,6 +264,22 @@ func ValidateArchitecture(m *ArchitectureManifest) error {
 		seenComponents[id] = true
 		if len(c3.Packages) == 0 {
 			return fmt.Errorf("component %q must declare at least one package pattern", id)
+		}
+	}
+	if m.Fitness != nil {
+		switch m.Fitness.OrphanMode {
+		case "", OrphanModeError, OrphanModeWarning, OrphanModeOff:
+		default:
+			return fmt.Errorf("unsupported fitness.orphan_mode %q (expected error, warning, or off)", m.Fitness.OrphanMode)
+		}
+		if m.Fitness.MaxFileLines < 0 {
+			return fmt.Errorf("fitness.max_file_lines must be >= 0")
+		}
+		if m.Fitness.AgentsMDMaxLines < 0 {
+			return fmt.Errorf("fitness.agents_md_max_lines must be >= 0")
+		}
+		if m.Fitness.AgentsMDMaxTokens < 0 {
+			return fmt.Errorf("fitness.agents_md_max_tokens must be >= 0")
 		}
 	}
 	return nil
