@@ -51,10 +51,13 @@ type config struct {
 	BootstrapSources        string            `env:"BOOTSTRAP_SOURCES"`         // JSON-массив: [{"name","kind","config"}]
 	BootstrapAuditProducers string            `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON-массив: [{"producer_id","actor_id","active"}]
 	DownloadsDir            string            `env:"CTX_DOWNLOADS_DIR"`                  // Каталог релизных бинарников для /downloads и /install.sh
-	BackupDir               string            `env:"BACKUP_DIR"`                         // Каталог автоматических бэкапов PostgreSQL (пусто = отключено)
-	BackupInterval          time.Duration     `env:"BACKUP_INTERVAL" envDefault:"24h"`   // Интервал автоматических бэкапов
-	BackupKeepLast          int               `env:"BACKUP_KEEP_LAST" envDefault:"7"`    // Минимум последних бэкапов для хранения
-	BackupRetentionDays     int               `env:"BACKUP_RETENTION_DAYS" envDefault:"30"`
+	BackupDir                  string            `env:"BACKUP_DIR"`                         // Каталог автоматических бэкапов PostgreSQL (пусто = отключено)
+	BackupInterval             time.Duration     `env:"BACKUP_INTERVAL" envDefault:"24h"`   // Интервал автоматических бэкапов
+	BackupKeepLast             int               `env:"BACKUP_KEEP_LAST" envDefault:"7"`    // Минимум последних бэкапов для хранения
+	BackupRetentionDays        int               `env:"BACKUP_RETENTION_DAYS" envDefault:"30"`
+	OpenVikingWatchdogInterval time.Duration     `env:"OPENVIKING_WATCHDOG_INTERVAL" envDefault:"5m"`
+	OpenVikingWatchdogCooldown time.Duration     `env:"OPENVIKING_WATCHDOG_COOLDOWN" envDefault:"2m"`
+	OpenVikingWatchdogBatch    int               `env:"OPENVIKING_WATCHDOG_BATCH_SIZE" envDefault:"50"`
 }
 
 type bootstrapAuditProducer struct {
@@ -178,10 +181,38 @@ func main() {
 		logger.Info("postgres backup scheduler started", "dir", strings.TrimSpace(cfg.BackupDir), "interval", cfg.BackupInterval.String())
 	}
 
+	var ovWatchdog *openviking.Watchdog
+	if strings.TrimSpace(cfg.OpenVikingURL) != "" && cfg.OpenVikingWatchdogInterval > 0 {
+		ovWatchdog = openviking.NewWatchdog(
+			openviking.WatchdogConfig{
+				Interval:     cfg.OpenVikingWatchdogInterval,
+				HealCooldown: cfg.OpenVikingWatchdogCooldown,
+				BatchSize:    cfg.OpenVikingWatchdogBatch,
+				Logger:       logger,
+			},
+			storeWatchdogLister{repo: pgStore},
+			ovClient,
+			func(raw string) (string, bool, string) {
+				sanitized, findings := scanner.SanitizeForIngestion(raw)
+				if len(findings) > 0 {
+					return "", true, findings[0].RuleID
+				}
+				return sanitized, false, ""
+			},
+		)
+		go ovWatchdog.Start(ctx)
+		logger.Info("openviking auto-heal watchdog started",
+			"interval", cfg.OpenVikingWatchdogInterval.String(),
+			"cooldown", cfg.OpenVikingWatchdogCooldown.String(),
+			"batch_size", cfg.OpenVikingWatchdogBatch,
+		)
+	}
+
 	router, _ := api.NewRouter(api.Dependencies{
 		WorkflowReviewerKeys: cfg.WorkflowReviewerKeys,
 		Repo:                 pgStore,
 		OV:                   ovClient,
+		OVWatchdog:           ovWatchdog,
 		Backups:              backupMgr,
 		Scanner:              scanner,
 		Enqueue: func(c context.Context, sourceName string) error {
@@ -367,4 +398,28 @@ func publishBuiltinSkillsWithHealthGate(
 		return struct{}{}, nil
 	}, backoff.WithBackOff(eb), backoff.WithMaxTries(maxTries))
 	return err
+}
+
+type storeWatchdogLister struct {
+	repo store.SourceMaterialStore
+}
+
+func (l storeWatchdogLister) ListActiveMaterialsForWatchdog(ctx context.Context) ([]openviking.WatchdogMaterial, error) {
+	recs, err := l.repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]openviking.WatchdogMaterial, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, openviking.WatchdogMaterial{
+			ID:            r.ID,
+			VikingURI:     r.VikingURI,
+			Title:         r.Title,
+			BodyText:      r.BodyText,
+			Zone:          string(r.Zone),
+			SourceVersion: r.SourceVersion,
+			Provenance:    r.Provenance,
+		})
+	}
+	return out, nil
 }

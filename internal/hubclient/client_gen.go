@@ -879,14 +879,15 @@ type HealthBody struct {
 	// Schema A URL to the JSON Schema for this object.
 	//
 	// Example: https://example.com/schemas/HealthBody.json
-	Schema           *string    `json:"$schema,omitempty"`
-	BackupEnabled    *bool      `json:"backup_enabled,omitempty"`
-	BackupStatus     *string    `json:"backup_status,omitempty"`
-	LastBackupAt     *time.Time `json:"last_backup_at,omitempty"`
-	LastBackupSha256 *string    `json:"last_backup_sha256,omitempty"`
-	OpenvikingOk     bool       `json:"openviking_ok"`
-	PostgresOk       bool       `json:"postgres_ok"`
-	Status           string     `json:"status"`
+	Schema             *string         `json:"$schema,omitempty"`
+	BackupEnabled      *bool           `json:"backup_enabled,omitempty"`
+	BackupStatus       *string         `json:"backup_status,omitempty"`
+	LastBackupAt       *time.Time      `json:"last_backup_at,omitempty"`
+	LastBackupSha256   *string         `json:"last_backup_sha256,omitempty"`
+	OpenvikingOk       bool            `json:"openviking_ok"`
+	OpenvikingWatchdog *WatchdogStatus `json:"openviking_watchdog,omitempty"`
+	PostgresOk         bool            `json:"postgres_ok"`
+	Status             string          `json:"status"`
 }
 
 // InboxItem defines model for InboxItem.
@@ -2098,6 +2099,19 @@ type UpsertSourceInputBody struct {
 
 // UpsertSourceInputBodyKind defines model for UpsertSourceInputBody.Kind.
 type UpsertSourceInputBodyKind string
+
+// WatchdogStatus defines model for WatchdogStatus.
+type WatchdogStatus struct {
+	BlockedMaterials  *int64     `json:"blocked_materials,omitempty"`
+	Enabled           bool       `json:"enabled"`
+	ExpectedMaterials int64      `json:"expected_materials"`
+	IndexedMaterials  int64      `json:"indexed_materials"`
+	LastCheckAt       *time.Time `json:"last_check_at,omitempty"`
+	LastError         *string    `json:"last_error,omitempty"`
+	LastHealAt        *time.Time `json:"last_heal_at,omitempty"`
+	MissingMaterials  int64      `json:"missing_materials"`
+	State             string     `json:"state"`
+}
 
 // Workflow defines model for Workflow.
 type Workflow struct {

@@ -55,7 +55,7 @@ OpenViking (viking://resources/)
       ListActiveMaterialsForWatchdog(ctx context.Context) ([]WatchdogMaterial, error)
   }
   ```
-  В `cmd/ctx-serve/main.go` передается тонкий адаптер поверх `store.Repository.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneWorking})`.
+  В `cmd/ctx-serve/main.go` передается тонкий адаптер поверх `store.Repository.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})`.
 - `ContentSanitizer`:
   ```go
   type ContentSanitizer func(raw string) (sanitized string, blocked bool, ruleID string)

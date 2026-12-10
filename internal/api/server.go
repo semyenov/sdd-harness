@@ -28,11 +28,17 @@ import (
 // SyncEnqueuer позволяет control-plane запускать уникальные задачи River (или прямую синхронизацию в тестах).
 type SyncEnqueuer func(ctx context.Context, sourceName string) error
 
+// WatchdogStatusProvider предоставляет потокобезопасный снимок состояния Auto-Heal Watchdog.
+type WatchdogStatusProvider interface {
+	Status() openviking.WatchdogStatus
+}
+
 // Dependencies хранит подключенные зависимости для HTTP-сервера control-plane.
 type Dependencies struct {
 	WorkflowReviewerKeys map[string]string // Reviewer ID to base64 Ed25519 public key of the trusted chat client.
 	Repo                 store.Repository
 	OV                   openviking.Publisher
+	OVWatchdog           WatchdogStatusProvider
 	Backups              *backup.Manager
 	Scanner              *security.Scanner
 	Enqueue              SyncEnqueuer
@@ -103,6 +109,10 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			body.BackupStatus = st.Status
 			body.LastBackupAt = st.LastBackupAt
 			body.LastBackupSHA256 = st.LastBackupSHA256
+		}
+		if deps.OVWatchdog != nil {
+			wst := deps.OVWatchdog.Status()
+			body.OpenVikingWatchdog = &wst
 		}
 		return &HealthOutput{Body: body}, nil
 	})
@@ -263,13 +273,14 @@ func ActorFromContext(ctx context.Context) *store.Actor {
 // --- DTO и маршруты ---
 
 type HealthBody struct {
-	Status           string     `json:"status"`
-	PostgresOK       bool       `json:"postgres_ok"`
-	OpenVikingOK     bool       `json:"openviking_ok"`
-	BackupEnabled    bool       `json:"backup_enabled,omitempty"`
-	BackupStatus     string     `json:"backup_status,omitempty"`
-	LastBackupAt     *time.Time `json:"last_backup_at,omitempty"`
-	LastBackupSHA256 string     `json:"last_backup_sha256,omitempty"`
+	Status             string                     `json:"status"`
+	PostgresOK         bool                       `json:"postgres_ok"`
+	OpenVikingOK       bool                       `json:"openviking_ok"`
+	BackupEnabled      bool                       `json:"backup_enabled,omitempty"`
+	BackupStatus       string                     `json:"backup_status,omitempty"`
+	LastBackupAt       *time.Time                 `json:"last_backup_at,omitempty"`
+	LastBackupSHA256   string                     `json:"last_backup_sha256,omitempty"`
+	OpenVikingWatchdog *openviking.WatchdogStatus `json:"openviking_watchdog,omitempty"`
 }
 
 type HealthOutput struct {
