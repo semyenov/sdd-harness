@@ -1212,6 +1212,7 @@ type MaterialItem struct {
 	Tier          *string  `json:"tier,omitempty"`
 	Title         string   `json:"title"`
 	Truncated     *bool    `json:"truncated,omitempty"`
+	TrustLevel    *string  `json:"trust_level,omitempty"`
 	VikingUri     string   `json:"viking_uri"`
 	Zone          string   `json:"zone"`
 }
@@ -1687,6 +1688,7 @@ type Request struct {
 	Limit                *int64    `json:"limit,omitempty"`
 	MaxBytes             *int64    `json:"max_bytes,omitempty"`
 	PinnedUris           *[]string `json:"pinned_uris"`
+	ProjectId            *string   `json:"project_id,omitempty"`
 	Query                *string   `json:"query,omitempty"`
 	RepoName             *string   `json:"repo_name,omitempty"`
 	ScoreThreshold       *float64  `json:"score_threshold,omitempty"`

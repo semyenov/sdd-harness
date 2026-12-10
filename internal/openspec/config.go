@@ -12,8 +12,12 @@ import (
 
 // Config описывает конфигурацию OpenSpec из openspec/config.yaml.
 type Config struct {
-	Schema     string `yaml:"schema" json:"schema,omitempty"`
-	BaseBranch string `yaml:"base_branch" json:"base_branch,omitempty"`
+	Schema       string   `yaml:"schema" json:"schema,omitempty"`
+	BaseBranch   string   `yaml:"base_branch" json:"base_branch,omitempty"`
+	ProjectID    string   `yaml:"project_id" json:"project_id,omitempty"`
+	RepoRole     string   `yaml:"repo_role" json:"repo_role,omitempty"`
+	ArchivePaths []string `yaml:"archive_paths" json:"archive_paths,omitempty"`
+	IgnorePaths  []string `yaml:"ignore_paths" json:"ignore_paths,omitempty"`
 }
 
 // LoadConfig читает openspec/config.yaml из корня репозитория.
@@ -37,5 +41,7 @@ func LoadConfig(repoRoot string) (*Config, error) {
 	}
 	cfg.Schema = strings.TrimSpace(cfg.Schema)
 	cfg.BaseBranch = strings.TrimSpace(cfg.BaseBranch)
+	cfg.ProjectID = strings.TrimSpace(cfg.ProjectID)
+	cfg.RepoRole = NormalizeRepoRole(cfg.RepoRole)
 	return &cfg, nil
 }

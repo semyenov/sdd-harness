@@ -29,6 +29,7 @@ const (
 // Request задает входные параметры для гибридной сборки контекста задачи.
 type Request struct {
 	TaskID               string   `json:"task_id,omitempty"`
+	ProjectID            string   `json:"project_id,omitempty"`
 	RepoName             string   `json:"repo_name,omitempty"`
 	Query                string   `json:"query,omitempty"`
 	SpecSlug             string   `json:"spec_slug,omitempty"`
@@ -51,6 +52,7 @@ type MaterialItem struct {
 	BlobSHA256    string                `json:"blob_sha256"`
 	SourceVersion string                `json:"source_version"`
 	Reason        string                `json:"reason"` // pinned | team_decision | related | hybrid | fts | semantic
+	TrustLevel    string                `json:"trust_level,omitempty"`
 	Tier          string                `json:"tier,omitempty"`
 	Score         float64               `json:"score,omitempty"`
 	Abstract      string                `json:"abstract,omitempty"`
@@ -354,8 +356,12 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 				wg.Go(func() {
 					semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 					defer cancel()
+					targetURIs := req.TargetURIs
+					if strings.TrimSpace(req.ProjectID) != "" {
+						targetURIs = ProjectScopedTargetURIs(req.ProjectID, targetURIs)
+					}
 					hits, err := scoped.FindScoped(semCtx, query, openviking.FindOptions{
-						TargetURIs:     req.TargetURIs,
+						TargetURIs:     targetURIs,
 						Limit:          limit * 2,
 						ScoreThreshold: scoreThreshold,
 					})

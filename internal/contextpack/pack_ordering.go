@@ -46,7 +46,21 @@ func OrderUShaped(items []MaterialItem) []MaterialItem {
 	return out
 }
 
+func trustLevelWeight(trustLevel string) int {
+	switch strings.ToLower(strings.TrimSpace(trustLevel)) {
+	case "canonical":
+		return 300
+	case "task_evidence":
+		return 200
+	case "external_evidence":
+		return 100
+	default:
+		return 0
+	}
+}
+
 func uShapePriority(item MaterialItem) int {
+	trustW := trustLevelWeight(item.TrustLevel)
 	tierW := 0
 	switch strings.ToLower(strings.TrimSpace(item.Tier)) {
 	case "l2":
@@ -59,32 +73,32 @@ func uShapePriority(item MaterialItem) int {
 
 	reason := strings.ToLower(strings.TrimSpace(item.Reason))
 	if reason == "pinned" {
-		return 40 + tierW
+		return trustW + 40 + tierW
 	}
 	if tierW == 1 {
 		// Lower-priority L0 summaries are grouped at the bottom of the ranked list
 		// so they land in the middle of the U-shaped output.
 		switch reason {
 		case "team_decision":
-			return 13
+			return trustW + 13
 		case "hybrid", "fts", "semantic":
-			return 12
+			return trustW + 12
 		case "related":
-			return 11
+			return trustW + 11
 		default:
-			return 10
+			return trustW + 10
 		}
 	}
 
 	switch reason {
 	case "team_decision":
-		return 30 + tierW
+		return trustW + 30 + tierW
 	case "hybrid", "fts", "semantic":
-		return 20 + tierW
+		return trustW + 20 + tierW
 	case "related":
-		return 15 + tierW
+		return trustW + 15 + tierW
 	default:
-		return tierW
+		return trustW + tierW
 	}
 }
 
