@@ -20,6 +20,8 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download
 
+COPY embed_skills.go ./
+COPY .agents/skills/ctx ./.agents/skills/ctx
 COPY cmd ./cmd
 COPY internal ./internal
 

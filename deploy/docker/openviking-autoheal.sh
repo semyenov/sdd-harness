@@ -9,13 +9,14 @@ case "${1:-}" in
 esac
 
 # Clean any stale lock left by a previous SIGKILL before first attempt.
-rm -f /app/.openviking/.openviking.lock
+rm -f /app/.openviking/.openviking.lock /app/.openviking/data/.openviking.lock
 
-if openviking-entrypoint "$@"; then
+status=0
+openviking-entrypoint "$@" || status=$?
+if [ "${status}" -eq 0 ]; then
   exit 0
 fi
 
-status=$?
 echo "[openviking-autoheal] openviking-entrypoint exited with code ${status}; resetting rebuildable vectordb index and retrying once..." >&2
-rm -rf /app/.openviking/vectordb /app/.openviking/.openviking.lock
+rm -rf /app/.openviking/data/vectordb /app/.openviking/vectordb /app/.openviking/data/.openviking.lock /app/.openviking/.openviking.lock
 exec openviking-entrypoint "$@"
