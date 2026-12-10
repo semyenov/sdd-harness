@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
@@ -740,7 +741,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 		return proposals[i].ID > proposals[j].ID
 	})
 	actorNames := loadActorNames(ctx, deps.Repo)
-	items := make([]proposalOverviewItemView, 0, len(proposals))
+	items := make([]views.ProposalOverviewItem, 0, len(proposals))
 	var tabAllCount, tabPendingCount, tabApprovedCount, tabRejectedCount int
 	for _, pr := range proposals {
 		kindLabel := proposalKindLabel(pr.Kind)
@@ -773,7 +774,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 				primaryHref = "/proposals/" + escapedID + "#decision"
 			}
 		}
-		items = append(items, proposalOverviewItemView{
+		items = append(items, views.ProposalOverviewItem{
 			ID:               pr.ID,
 			Title:            pr.Title,
 			Kind:             string(pr.Kind),
@@ -790,7 +791,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			FullSHA:          pr.BlobSHA256,
 			ShortSHA:         shortSHA(pr.BlobSHA256),
 			Snippet:          truncateSnippet(stripMarkdownSnippetNoise(pr.BodyText), 180),
-			BodyHTML:         bodyHTML,
+			BodyHTML:         string(bodyHTML),
 			DecisionPagePath: decisionPagePath,
 			OpenDecisionPath: "/proposals/" + escapedID + "/open-decision",
 			PrimaryHref:      primaryHref,
@@ -809,33 +810,32 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	}
 	clearSearchURL := buildProposalsURL(statusFilter, "")
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildProposalsEmptyState(len(proposals), statusFilter, query, clearSearchURL)
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return proposalsPageTmpl.Execute(buf, proposalsOverviewPageView{
-			Shell:            buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{ProposalsCount: &pendingCount}),
-			ActorID:          res.Actor.ID,
-			ActorName:        actorName,
-			CanOpen:          res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
-			CanApprove:       res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role == contracts.RoleAdmin,
-			CSRFToken:        csrf,
-			Status:           statusFilter,
-			Query:            query,
-			HasQuery:         query != "",
-			AllURL:           buildProposalsURL("all", query),
-			PendingURL:       buildProposalsURL("pending", query),
-			ApprovedURL:      buildProposalsURL("approved", query),
-			RejectedURL:      buildProposalsURL("rejected", query),
-			AllCount:         tabAllCount,
-			PendingCount:     tabPendingCount,
-			ApprovedCount:    tabApprovedCount,
-			RejectedCount:    tabRejectedCount,
-			ClearSearchURL:   clearSearchURL,
-			EmptyTitle:       emptyTitle,
-			EmptyBody:        emptyBody,
-			EmptyActionLabel: emptyActionLabel,
-			EmptyActionURL:   emptyActionURL,
-			Items:            items,
-		})
-	})
+	pageData := views.ProposalsPageData{
+		Shell:            toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{ProposalsCount: &pendingCount})),
+		ActorID:          res.Actor.ID,
+		ActorName:        actorName,
+		CanOpen:          res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
+		CanApprove:       res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role == contracts.RoleAdmin,
+		CSRFToken:        csrf,
+		Status:           statusFilter,
+		Query:            query,
+		HasQuery:         query != "",
+		AllURL:           buildProposalsURL("all", query),
+		PendingURL:       buildProposalsURL("pending", query),
+		ApprovedURL:      buildProposalsURL("approved", query),
+		RejectedURL:      buildProposalsURL("rejected", query),
+		AllCount:         tabAllCount,
+		PendingCount:     tabPendingCount,
+		ApprovedCount:    tabApprovedCount,
+		RejectedCount:    tabRejectedCount,
+		ClearSearchURL:   clearSearchURL,
+		EmptyTitle:       emptyTitle,
+		EmptyBody:        emptyBody,
+		EmptyActionLabel: emptyActionLabel,
+		EmptyActionURL:   emptyActionURL,
+		Items:            items,
+	}
+	renderTempl(w, ctx, http.StatusOK, views.ProposalsPage(pageData, uiAssets.viewPaths()))
 }
 
 func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {

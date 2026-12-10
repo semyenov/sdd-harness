@@ -1,0 +1,310 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
+)
+
+// ProposalOverviewItem describes a single proposal card on /proposals.
+type ProposalOverviewItem struct {
+	ID               string
+	Title            string
+	Kind             string
+	KindLabel        string
+	Status           string
+	StatusLabel      string
+	IsPending        bool
+	IsRejected       bool
+	AuthorActorID    string
+	AuthorName       string
+	AuthorBadge      string
+	ReviewedBy       string
+	ReviewedByName   string
+	FullSHA          string
+	ShortSHA         string
+	Snippet          string
+	BodyHTML         string
+	DecisionPagePath string
+	OpenDecisionPath string
+	PrimaryHref      string
+	ApprovePath      string
+	RejectPath       string
+	CreatedAt        string
+}
+
+// ProposalsPageData holds all typed view data for GET /proposals.
+type ProposalsPageData struct {
+	Shell            NavShell
+	ActorID          string
+	ActorName        string
+	CanOpen          bool
+	CanApprove       bool
+	CSRFToken        string
+	Status           string
+	Query            string
+	HasQuery         bool
+	AllURL           string
+	PendingURL       string
+	ApprovedURL      string
+	RejectedURL      string
+	AllCount         int
+	PendingCount     int
+	ApprovedCount    int
+	RejectedCount    int
+	ClearSearchURL   string
+	EmptyTitle       string
+	EmptyBody        string
+	EmptyActionLabel string
+	EmptyActionURL   string
+	Items            []ProposalOverviewItem
+}
+
+func proposalTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
+	}
+	return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border no-underline transition-colors"
+}
+
+func proposalRowClass(item ProposalOverviewItem) string {
+	base := "group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col"
+	if item.IsRejected {
+		return base + " bg-danger-bg/20"
+	}
+	return base
+}
+
+func proposalStatusDotClass(item ProposalOverviewItem) string {
+	if item.Status == "approved" {
+		return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
+	}
+	if item.IsPending {
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+	}
+	if item.IsRejected {
+		return "w-2 h-2 rounded-full shrink-0 bg-danger"
+	}
+	return "w-2 h-2 rounded-full shrink-0 bg-muted"
+}
+
+func proposalStatusTextClass(item ProposalOverviewItem) string {
+	if item.Status == "approved" {
+		return "inline-flex items-center gap-1 text-[11.5px] font-medium text-ok-text"
+	}
+	if item.IsPending {
+		return "inline-flex items-center gap-1 text-[11.5px] font-medium text-warn-text"
+	}
+	if item.IsRejected {
+		return "inline-flex items-center gap-1 text-[11.5px] font-medium text-danger"
+	}
+	return "inline-flex items-center gap-1 text-[11.5px] font-medium text-muted"
+}
+
+func proposalAuthorBadgeClass(label string) string {
+	if label == "Агент" {
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-accent-soft text-accent border-accent-border"
+	}
+	return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-muted border-border"
+}
+
+func proposalOpenDecisionBtnClass(canApprove bool) string {
+	if canApprove {
+		return "h-auto px-2.5 py-1 rounded-md border border-border bg-bg hover:bg-surface text-text-strong text-[12px] font-medium shadow-none"
+	}
+	return "h-auto px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent shadow-none"
+}
+
+templ ProposalsTabs(data ProposalsPageData) {
+	<nav id="proposals-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр по статусу предложений" hx-boost="true" hx-target="#proposals-region" hx-select="#proposals-region" hx-swap="outerHTML">
+		<a class={ proposalTabClass(data.Status == "all") } href={ templ.URL(data.AllURL) } data-tooltip="Все предложения в очереди">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
+		<a class={ proposalTabClass(data.Status == "pending") } href={ templ.URL(data.PendingURL) } data-tooltip="Предложения, ожидающие решения">Ожидают <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.PendingCount) }</span></a>
+		<a class={ proposalTabClass(data.Status == "approved") } href={ templ.URL(data.ApprovedURL) } data-tooltip="Утвержденные предложения">Утвержденные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.ApprovedCount) }</span></a>
+		<a class={ proposalTabClass(data.Status == "rejected") } href={ templ.URL(data.RejectedURL) } data-tooltip="Отклоненные предложения">Отклоненные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.RejectedCount) }</span></a>
+	</nav>
+}
+
+templ ProposalsClearSearch(data ProposalsPageData) {
+	<span id="proposals-clear-search">
+		if data.HasQuery {
+			<a class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(data.ClearSearchURL) } hx-boost="true" hx-target="#proposals-region" hx-select="#proposals-region" hx-swap="outerHTML">Сбросить</a>
+		}
+	</span>
+}
+
+templ ProposalsListSection(data ProposalsPageData) {
+	<div id="proposals-list-wrap">
+		if len(data.Items) == 0 {
+			@EmptyState("proposals", data.EmptyTitle, data.EmptyBody, "") {
+				if data.EmptyActionLabel != "" {
+					<div class="mt-2">
+						@button.Button(button.Props{
+							Variant: button.VariantOutline,
+							Size:    button.SizeSm,
+							Href:    data.EmptyActionURL,
+							Class:   "h-auto px-3 py-1.5 rounded-lg border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline shadow-none",
+							Attributes: templ.Attributes{
+								"hx-boost":  "true",
+								"hx-target": "#proposals-region",
+								"hx-select": "#proposals-region",
+								"hx-swap":   "outerHTML",
+							},
+						}) {
+							{ data.EmptyActionLabel }
+						}
+					</div>
+				}
+			}
+		} else {
+			<ul class="list-none m-0 p-0 flex flex-col gap-3">
+				for _, item := range data.Items {
+					<li class={ proposalRowClass(item) }>
+						<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+							<div class="flex flex-wrap items-center gap-2 min-w-0">
+								<span class={ proposalStatusDotClass(item) } aria-hidden="true"></span>
+								@badge.Badge(badge.Props{
+									Variant: badge.VariantOutline,
+									Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-muted border-border",
+								}) {
+									{ item.KindLabel }
+								}
+								if item.ShortSHA != "" {
+									<button type="button" class="tg-copyable" data-copy-text={ item.FullSHA } data-tooltip="Скопировать полный SHA-256">{ item.ShortSHA }</button>
+								}
+							</div>
+							<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+								<span class={ proposalStatusTextClass(item) }>{ item.StatusLabel }</span>
+								<time data-utc={ item.CreatedAt } title={ item.CreatedAt }>{ item.CreatedAt }</time>
+							</div>
+						</div>
+						<div class="px-4 py-3 flex flex-col gap-1.5">
+							<a href={ templ.URL(item.PrimaryHref) } class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors">{ item.Title }</a>
+							if item.Snippet != "" {
+								<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Snippet }</p>
+							}
+							if item.BodyHTML != "" {
+								<div class="mt-1 rounded-lg border border-border bg-surface/30 overflow-hidden" x-data="sidebarNav">
+									<button type="button" x-on:click="toggle" :aria-expanded="open" class="w-full px-3 py-2 flex items-center justify-between gap-2 text-left bg-transparent border-0 cursor-pointer hover:bg-surface/60 transition-colors text-[12.5px] font-medium text-text-strong">
+										<span>Полный текст предложения</span>
+										<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+									</button>
+									<div x-show="open" x-cloak class="px-3 pb-3 pt-2.5 border-t border-border">
+										<div class="tg-doc-body tg-body mb-0">
+											@templ.Raw(item.BodyHTML)
+										</div>
+									</div>
+								</div>
+							}
+						</div>
+						<div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+							<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+								<span>
+									Автор:
+									if item.AuthorName != "" {
+										<strong class="font-medium text-text">{ item.AuthorName }</strong>
+									} else {
+										<button type="button" class="tg-copyable" data-copy-text={ item.AuthorActorID } data-tooltip="Скопировать ID">{ item.AuthorActorID }</button>
+									}
+								</span>
+								if item.AuthorBadge != "" {
+									@badge.Badge(badge.Props{
+										Variant: badge.VariantOutline,
+										Class:   proposalAuthorBadgeClass(item.AuthorBadge),
+									}) {
+										{ item.AuthorBadge }
+									}
+								}
+								if item.ReviewedByName != "" {
+									<span aria-hidden="true">·</span>
+									<span>Ревьюер: <strong class="font-medium text-text">{ item.ReviewedByName }</strong></span>
+								} else if item.ReviewedBy != "" {
+									<span aria-hidden="true">·</span>
+									<span>Ревьюер: <button type="button" class="tg-copyable" data-copy-text={ item.ReviewedBy } data-tooltip="Скопировать ID">{ item.ReviewedBy }</button></span>
+								}
+							</div>
+							<div class="flex items-center gap-3 shrink-0">
+								<a class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-text-strong no-underline whitespace-nowrap transition-colors" href={ templ.URL("/proposals/" + item.ID) }><span>Открыть</span><span aria-hidden="true">&rarr;</span></a>
+								if item.IsPending {
+									if data.CanApprove && item.FullSHA != "" {
+										<form method="POST" action={ templ.URL(item.ApprovePath) } class="m-0 inline">
+											<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+											<input type="hidden" name="blob_sha256" value={ item.FullSHA }/>
+											<input type="hidden" name="return_to" value="/proposals"/>
+											@button.Button(button.Props{
+												Type:  button.TypeSubmit,
+												Size:  button.SizeSm,
+												Class: "h-auto px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent shadow-none",
+											}) {
+												Утвердить
+											}
+										</form>
+										<form method="POST" action={ templ.URL(item.RejectPath) } class="m-0 inline">
+											<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+											<input type="hidden" name="blob_sha256" value={ item.FullSHA }/>
+											<input type="hidden" name="return_to" value="/proposals"/>
+											@button.Button(button.Props{
+												Type:    button.TypeSubmit,
+												Variant: button.VariantOutline,
+												Size:    button.SizeSm,
+												Class:   "h-auto px-2.5 py-1 rounded-md border-border bg-bg hover:bg-danger-bg hover:border-danger text-danger text-[12px] font-medium shadow-none",
+											}) {
+												Отклонить
+											}
+										</form>
+									}
+									if item.DecisionPagePath != "" {
+										<a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline whitespace-nowrap" href={ templ.URL(item.DecisionPagePath) }><span>Открыть согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
+									} else if data.CanOpen {
+										<form method="POST" action={ templ.URL(item.OpenDecisionPath) } class="m-0 inline">
+											<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+											@button.Button(button.Props{
+												Type:  button.TypeSubmit,
+												Size:  button.SizeSm,
+												Class: proposalOpenDecisionBtnClass(data.CanApprove),
+											}) {
+												Открыть согласование
+											}
+										</form>
+									}
+								} else if item.DecisionPagePath != "" {
+									<a class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-accent no-underline whitespace-nowrap" href={ templ.URL(item.DecisionPagePath) }><span>Согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
+								}
+							</div>
+						</div>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ ProposalsPage(data ProposalsPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Предложения — CTX",
+		ActiveNav: "proposals",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<header class="sr-only">
+			<h1>Предложения и решения</h1>
+			<p>Очередь предложений для публикации в общую базу знаний команды.</p>
+		</header>
+		<div id="proposals-region">
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+				@ProposalsTabs(data)
+				<form class="tg-search-bar flex items-center gap-2" method="GET" action="/proposals" role="search" hx-get="/proposals" hx-target="#proposals-list-wrap" hx-select="#proposals-list-wrap" hx-select-oob="#proposals-tabs,#proposals-clear-search" hx-swap="outerHTML" hx-push-url="true">
+					if data.Status != "all" {
+						<input type="hidden" name="status" value={ data.Status }/>
+					}
+					<div class="hidden">
+						<input type="search" name="q" value={ data.Query } aria-label="Поиск по предложениям" placeholder="Поиск по заголовку, тексту, типу, SHA или автору (/)" hx-get="/proposals" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#proposals-list-wrap" hx-select="#proposals-list-wrap" hx-select-oob="#proposals-tabs,#proposals-clear-search" hx-swap="outerHTML" hx-push-url="true"/>
+						<button type="submit">Найти</button>
+					</div>
+					@ProposalsClearSearch(data)
+				</form>
+			</div>
+			@ProposalsListSection(data)
+		</div>
+	}
+}

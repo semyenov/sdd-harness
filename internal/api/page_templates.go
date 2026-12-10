@@ -50,7 +50,6 @@ var (
 	threadPageTmpl     = mustParseEmbeddedTemplate("templates/thread.html")
 	specsPageTmpl      = mustParseEmbeddedTemplate("templates/specs.html")
 	specDetailPageTmpl     = mustParseEmbeddedTemplate("templates/spec_detail.html")
-	proposalsPageTmpl      = mustParseEmbeddedTemplate("templates/proposals.html")
 	proposalDetailPageTmpl = mustParseEmbeddedTemplate("templates/proposal_detail.html")
 	eventsPageTmpl     = mustParseEmbeddedTemplate("templates/events.html")
 	teamPageTmpl       = mustParseEmbeddedTemplate("templates/team.html")
@@ -703,58 +702,6 @@ type specDetailPageView struct {
 	CanonicalPath    string
 	OpenDecisionPath string
 	CSRFToken        string
-}
-
-type proposalOverviewItemView struct {
-	ID               string
-	Title            string
-	Kind             string
-	KindLabel        string
-	Status           string
-	StatusLabel      string
-	IsPending        bool
-	IsRejected       bool
-	AuthorActorID    string
-	AuthorName       string
-	AuthorBadge      string
-	ReviewedBy       string
-	ReviewedByName   string
-	FullSHA          string
-	ShortSHA         string
-	Snippet          string
-	BodyHTML         template.HTML
-	DecisionPagePath string
-	OpenDecisionPath string
-	PrimaryHref      string
-	ApprovePath      string
-	RejectPath       string
-	CreatedAt        string
-}
-
-type proposalsOverviewPageView struct {
-	Shell            navShellView
-	ActorID          string
-	ActorName        string
-	CanOpen          bool
-	CanApprove       bool
-	CSRFToken        string
-	Status           string
-	Query            string
-	HasQuery         bool
-	AllURL           string
-	PendingURL       string
-	ApprovedURL      string
-	RejectedURL      string
-	AllCount         int
-	PendingCount     int
-	ApprovedCount    int
-	RejectedCount    int
-	ClearSearchURL   string
-	EmptyTitle       string
-	EmptyBody        string
-	EmptyActionLabel string
-	EmptyActionURL   string
-	Items            []proposalOverviewItemView
 }
 
 type proposalDetailPageView struct {
