@@ -1309,6 +1309,32 @@
         },
         "type": "object"
       },
+      "ExecutionReport": {
+        "additionalProperties": false,
+        "properties": {
+          "checks_passed": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "commit_sha": {
+            "type": "string"
+          },
+          "files_changed": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GetInboxOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2604,6 +2630,9 @@
           },
           "description": {
             "type": "string"
+          },
+          "execution_report": {
+            "$ref": "#/components/schemas/ExecutionReport"
           },
           "expected_revision": {
             "format": "int64",

@@ -31,6 +31,7 @@ type AgentCmd struct {
 	Check       CheckCmd            `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
 	Diff        AgentDiffCmd        `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
 	Finish      AgentFinishCmd      `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
+	Close       AgentCloseCmd       `cmd:"" help:"Закрыть задачу в CTX Hub (status=done) с механическим отчетом об исполнении по git-коммиту"`
 	MergeSync   AgentMergeSyncCmd   `cmd:"" name:"merge-sync" help:"Безопасно слить main в feat/* worktree с автослиянием OpenSpec и режимами --continue/--abort"`
 	Sync        AgentSyncCmd        `cmd:"" help:"Синхронизировать общий контекст (CTX Hub + OpenViking) и локальный .ctx/"`
 	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`

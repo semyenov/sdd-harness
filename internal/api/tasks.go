@@ -71,9 +71,10 @@ type PatchTaskInput struct {
 		Description      *string               `json:"description,omitempty"`
 		Status           *contracts.TaskStatus `json:"status,omitempty"`
 		Phase            *contracts.SDDPhase   `json:"phase,omitempty"`
-		AssigneeActorID  *string               `json:"assignee_actor_id,omitempty"`
-		SpecID           *string               `json:"spec_id,omitempty"`
-		PinnedURIs       *[]string             `json:"pinned_uris,omitempty"`
+		AssigneeActorID  *string                    `json:"assignee_actor_id,omitempty"`
+		SpecID           *string                    `json:"spec_id,omitempty"`
+		PinnedURIs       *[]string                  `json:"pinned_uris,omitempty"`
+		ExecutionReport  *contracts.ExecutionReport `json:"execution_report,omitempty"`
 	}
 }
 
@@ -340,8 +341,54 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		if updated.Status == contracts.TaskStatusDone || updated.Status == contracts.TaskStatusArchived {
 			autoCloseOpenTaskActionPages(ctx, deps, actor, updated)
 		}
+		if updated.Status == contracts.TaskStatusDone && in.Body.ExecutionReport != nil {
+			publishTaskExecutionReport(ctx, deps, actor, updated, *in.Body.ExecutionReport)
+		}
 		return &TaskOutput{Body: *updated}, nil
 	})
+}
+
+func publishTaskExecutionReport(ctx context.Context, deps Dependencies, actor *store.Actor, task *contracts.Task, report contracts.ExecutionReport) {
+	if deps.Repo == nil || task == nil {
+		return
+	}
+	body := contracts.FormatExecutionReportMarkdown(report)
+	if body == "" {
+		return
+	}
+	authorID := "system"
+	authorKind := store.TaskMessageAuthorSystem
+	fromAddr := "system@ctx"
+	if actor != nil && strings.TrimSpace(actor.ID) != "" {
+		authorID = actor.ID
+		fromAddr = actor.ID + "@ctx"
+	}
+	msg := store.TaskMessage{
+		TaskID:         task.ID,
+		IdempotencyKey: fmt.Sprintf("exec-report:%s:%d", task.ID, task.Revision),
+		AuthorActorID:  authorID,
+		AuthorKind:     authorKind,
+		FromAddress:    fromAddr,
+		ToAddress:      "team@all",
+		Audience:       store.AudienceTeam,
+		Kind:           store.TaskMessageKindStatusNote,
+		BodyMarkdown:   body,
+	}
+	ev := &contracts.Event{
+		Kind:     contracts.EventTaskMessagePosted,
+		EntityID: task.ID,
+		SpecID:   task.SpecID,
+		Revision: task.Revision,
+		Summary:  fmt.Sprintf("Execution report posted for task %q by %s", task.Title, authorID),
+		Payload: map[string]any{
+			"task_id":      task.ID,
+			"kind":         store.TaskMessageKindStatusNote,
+			"from_address": fromAddr,
+			"to_address":   "team@all",
+			"commit_sha":   strings.TrimSpace(report.CommitSHA),
+		},
+	}
+	_, _, _ = deps.Repo.PostTaskMessage(ctx, msg, ev)
 }
 
 func autoCloseOpenTaskActionPages(ctx context.Context, deps Dependencies, actor *store.Actor, task *contracts.Task) {

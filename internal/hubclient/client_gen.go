@@ -805,6 +805,14 @@ type ErrorModel struct {
 	Type *string `json:"type,omitempty"`
 }
 
+// ExecutionReport defines model for ExecutionReport.
+type ExecutionReport struct {
+	ChecksPassed *[]string `json:"checks_passed"`
+	CommitSha    *string   `json:"commit_sha,omitempty"`
+	FilesChanged *[]string `json:"files_changed"`
+	Summary      *string   `json:"summary,omitempty"`
+}
+
 // GetInboxOutputBody defines model for GetInboxOutputBody.
 type GetInboxOutputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -1301,17 +1309,18 @@ type PatchTaskInputBody struct {
 	// Schema A URL to the JSON Schema for this object.
 	//
 	// Example: https://example.com/schemas/PatchTaskInputBody.json
-	Schema           *string   `json:"$schema,omitempty"`
-	AssigneeActorId  *string   `json:"assignee_actor_id,omitempty"`
-	ChangeSlug       *string   `json:"change_slug,omitempty"`
-	Description      *string   `json:"description,omitempty"`
-	ExpectedRevision int64     `json:"expected_revision"`
-	Phase            *string   `json:"phase,omitempty"`
-	PinnedUris       *[]string `json:"pinned_uris,omitempty"`
-	SpecId           *string   `json:"spec_id,omitempty"`
-	Status           *string   `json:"status,omitempty"`
-	TicketKey        *string   `json:"ticket_key,omitempty"`
-	Title            *string   `json:"title,omitempty"`
+	Schema           *string          `json:"$schema,omitempty"`
+	AssigneeActorId  *string          `json:"assignee_actor_id,omitempty"`
+	ChangeSlug       *string          `json:"change_slug,omitempty"`
+	Description      *string          `json:"description,omitempty"`
+	ExecutionReport  *ExecutionReport `json:"execution_report,omitempty"`
+	ExpectedRevision int64            `json:"expected_revision"`
+	Phase            *string          `json:"phase,omitempty"`
+	PinnedUris       *[]string        `json:"pinned_uris,omitempty"`
+	SpecId           *string          `json:"spec_id,omitempty"`
+	Status           *string          `json:"status,omitempty"`
+	TicketKey        *string          `json:"ticket_key,omitempty"`
+	Title            *string          `json:"title,omitempty"`
 }
 
 // PinUpdateBody defines model for PinUpdateBody.

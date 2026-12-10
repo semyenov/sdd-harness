@@ -1,0 +1,154 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+)
+
+// AgentCloseCmd closes a CTX Hub task with a mechanical execution report derived from git.
+type AgentCloseCmd struct {
+	Task    string `required:"" help:"Идентификатор задачи (UUID, ключ тикета SDD-XX или change_slug)"`
+	Commit  string `default:"HEAD" help:"Git-коммит или ref для извлечения списка измененных файлов (по умолчанию HEAD)"`
+	Summary string `required:"" help:"Краткое описание выполненной работы"`
+	Checks  string `help:"Список пройденных проверок через запятую (например, 'go test -race,arch check')"`
+	Repo    string `default:"." help:"Путь к git-репозиторию"`
+	JSON    bool   `help:"Вывести ответ задачи в формате JSON"`
+}
+
+func (c *AgentCloseCmd) Run(cli *CLI) error {
+	ctx := context.Background()
+	client := cli.clientForDir(c.Repo)
+
+	commitSHA, filesChanged, err := collectGitCommitReport(ctx, c.Repo, c.Commit)
+	if err != nil {
+		return err
+	}
+
+	task, err := resolveTaskForClose(ctx, client, c.Task)
+	if err != nil {
+		return err
+	}
+
+	checks := splitCommaList(c.Checks)
+	payload := map[string]any{
+		"expected_revision": task.Revision,
+		"status":            contracts.TaskStatusDone,
+		"execution_report": contracts.ExecutionReport{
+			CommitSHA:    commitSHA,
+			Summary:      strings.TrimSpace(c.Summary),
+			FilesChanged: filesChanged,
+			ChecksPassed: checks,
+		},
+	}
+
+	raw, err := client.DoJSON(ctx, http.MethodPatch, "/api/v1/tasks/"+url.PathEscape(task.ID), payload)
+	if err != nil {
+		return fmt.Errorf("close task %s: %w", task.ID, err)
+	}
+
+	if c.JSON {
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+
+	var updated contracts.Task
+	if err := json.Unmarshal(raw, &updated); err != nil {
+		return fmt.Errorf("decode updated task: %w", err)
+	}
+	fmt.Fprintf(cli.stdout(), "Task closed: %s (%s) status=%s rev=%d commit=%s files=%d checks=%d\n",
+		updated.ID, updated.TicketKey, updated.Status, updated.Revision, commitSHA, len(filesChanged), len(checks))
+	return nil
+}
+
+func collectGitCommitReport(ctx context.Context, repoDir, commitRef string) (string, []string, error) {
+	ref := strings.TrimSpace(commitRef)
+	if ref == "" {
+		ref = "HEAD"
+	}
+	revCmd := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", ref)
+	revOut, err := revCmd.Output()
+	if err != nil {
+		return "", nil, fmt.Errorf("git rev-parse %s: %w", ref, err)
+	}
+	sha := strings.TrimSpace(string(revOut))
+
+	diffCmd := exec.CommandContext(ctx, "git", "-C", repoDir, "diff-tree", "--no-commit-id", "--name-only", "-r", sha)
+	diffOut, err := diffCmd.Output()
+	if err != nil {
+		return "", nil, fmt.Errorf("git diff-tree %s: %w", sha, err)
+	}
+	var files []string
+	for _, line := range strings.Split(string(diffOut), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			files = append(files, trimmed)
+		}
+	}
+	return sha, files, nil
+}
+
+func resolveTaskForClose(ctx context.Context, client *ctxclient.Client, query string) (*contracts.Task, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, fmt.Errorf("task identifier is required")
+	}
+	if _, err := uuid.Parse(q); err == nil {
+		raw, err := client.DoJSON(ctx, http.MethodGet, "/api/v1/tasks/"+url.PathEscape(q), nil)
+		if err != nil {
+			return nil, fmt.Errorf("get task %s: %w", q, err)
+		}
+		var detail struct {
+			Task contracts.Task `json:"task"`
+		}
+		if err := json.Unmarshal(raw, &detail); err != nil {
+			return nil, fmt.Errorf("decode task detail: %w", err)
+		}
+		if detail.Task.ID == "" {
+			return nil, fmt.Errorf("task %s not found", q)
+		}
+		return &detail.Task, nil
+	}
+
+	raw, err := client.DoJSON(ctx, http.MethodGet, "/api/v1/tasks?q="+url.QueryEscape(q)+"&limit=50", nil)
+	if err != nil {
+		return nil, fmt.Errorf("search task %q: %w", q, err)
+	}
+	var list struct {
+		Tasks []contracts.Task `json:"tasks"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("decode task list: %w", err)
+	}
+	for i := range list.Tasks {
+		t := &list.Tasks[i]
+		if strings.EqualFold(strings.TrimSpace(t.TicketKey), q) || strings.EqualFold(strings.TrimSpace(t.ChangeSlug), q) {
+			return t, nil
+		}
+	}
+	if len(list.Tasks) == 1 {
+		return &list.Tasks[0], nil
+	}
+	return nil, fmt.Errorf("task %q not found", q)
+}
+
+func splitCommaList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
