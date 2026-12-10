@@ -1587,6 +1587,7 @@ type RegisterRepoInputBody struct {
 	Kind               *string                `json:"kind,omitempty"`
 	RemoteUrls         *[]string              `json:"remote_urls"`
 	RepoId             string                 `json:"repo_id"`
+	Specs              *[]RepoSpecInput       `json:"specs"`
 	Stack              *string                `json:"stack,omitempty"`
 }
 
@@ -1638,6 +1639,13 @@ type RepoDependencyInput struct {
 	ContractSlug   string  `json:"contract_slug"`
 	PinnedSha256   *string `json:"pinned_sha256,omitempty"`
 	ProviderRepoId string  `json:"provider_repo_id"`
+}
+
+// RepoSpecInput defines model for RepoSpecInput.
+type RepoSpecInput struct {
+	Markdown string  `json:"markdown"`
+	Slug     string  `json:"slug"`
+	Title    *string `json:"title,omitempty"`
 }
 
 // RepoSummary defines model for RepoSummary.

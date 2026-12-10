@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -19,6 +20,12 @@ type RepoDependencyInput struct {
 	ProviderRepoID string `json:"provider_repo_id" minLength:"1" maxLength:"180"`
 	ContractSlug   string `json:"contract_slug" minLength:"1" maxLength:"128"`
 	PinnedSHA256   string `json:"pinned_sha256,omitempty" maxLength:"64"`
+}
+
+type RepoSpecInput struct {
+	Slug     string `json:"slug" minLength:"1" maxLength:"128"`
+	Title    string `json:"title,omitempty" maxLength:"256"`
+	Markdown string `json:"markdown" minLength:"1"`
 }
 
 type RegisterRepoInput struct {
@@ -32,6 +39,7 @@ type RegisterRepoInput struct {
 		ArchitectureJSON   json.RawMessage       `json:"architecture_json,omitempty"`
 		ArchitectureSHA256 string                `json:"architecture_sha256,omitempty" maxLength:"64"`
 		Dependencies       []RepoDependencyInput `json:"dependencies,omitempty"`
+		Specs              []RepoSpecInput       `json:"specs,omitempty"`
 	}
 }
 
@@ -95,6 +103,59 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("upsert repository failed", err)
+		}
+
+		if len(in.Body.Specs) > 0 {
+			if deps.Scanner == nil {
+				return nil, huma.Error503ServiceUnavailable("secret scanner unavailable")
+			}
+			for _, spIn := range in.Body.Specs {
+				slug := strings.TrimSpace(spIn.Slug)
+				rawMD := spIn.Markdown
+				if slug == "" || strings.TrimSpace(rawMD) == "" {
+					continue
+				}
+				title := strings.TrimSpace(spIn.Title)
+				if title == "" {
+					title = slug
+				}
+				cleanTitle, titleFindings := deps.Scanner.SanitizeForIngestion(title)
+				if len(titleFindings) > 0 {
+					return nil, huma.Error422UnprocessableEntity("secret detected in spec title")
+				}
+				cleanBody, bodyFindings := deps.Scanner.SanitizeForIngestion(rawMD)
+				if len(bodyFindings) > 0 {
+					return nil, huma.Error422UnprocessableEntity("secret detected in spec markdown")
+				}
+				cleanTitle = security.RedactPII(cleanTitle)
+				cleanBody = security.RedactPII(cleanBody)
+
+				mat, _, mErr := deps.Repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+					ExternalKey: fmt.Sprintf("repo_sync:%s:%s", stored.RepoID, slug),
+					Zone:        contracts.ZoneConfirmed,
+					VikingURI:   fmt.Sprintf("viking://resources/repos/%s/specs/%s/spec.md", stored.RepoID, slug),
+					Title:       cleanTitle,
+					BodyText:    cleanBody,
+					Provenance: map[string]any{
+						"source":  "repo_sync",
+						"repo_id": stored.RepoID,
+						"slug":    slug,
+					},
+					TOC: security.ExtractMarkdownTOC(cleanBody),
+				})
+				if mErr != nil {
+					return nil, huma.Error500InternalServerError("upsert synced spec material failed", mErr)
+				}
+				spRec, _, sErr := deps.Repo.UpsertSpecForRepo(ctx, stored.RepoID, slug, cleanTitle, mat.ID, mat.BlobSHA256, "internal")
+				if sErr != nil {
+					return nil, huma.Error500InternalServerError("upsert synced spec failed", sErr)
+				}
+				if spRec != nil && (spRec.Status != contracts.SpecApproved || spRec.ApprovedSHA256 != mat.BlobSHA256) {
+					if _, aErr := deps.Repo.ApproveSpecForRepo(ctx, stored.RepoID, slug, mat.BlobSHA256, spRec.Revision, actor.ID); aErr != nil {
+						return nil, huma.Error500InternalServerError("approve synced spec failed", aErr)
+					}
+				}
+			}
 		}
 
 		depRecords := make([]store.RepoDependency, 0, len(in.Body.Dependencies))

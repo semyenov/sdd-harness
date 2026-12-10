@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -75,6 +76,7 @@ func Sync(
 	}
 
 	ignorer := loadCtxIgnoreFromCommit(ctx, cfg.LocalPath, commitSHA)
+	specRepoName := resolveRepoIDFromCommit(ctx, cfg.LocalPath, commitSHA)
 
 	rawRels := strings.Split(treeOut, "\n")
 	baselineSlugs := make(map[string]bool)
@@ -172,6 +174,7 @@ func Sync(
 			},
 		}
 		if specSlug != "" && strings.HasSuffix(rel, "/spec.md") {
+			ingestIn.SpecRepoName = specRepoName
 			ingestIn.SpecSlug = specSlug
 			ingestIn.SpecTitle = title
 			ingestIn.EventKind = contracts.EventSpecUpdated
@@ -328,6 +331,18 @@ func extractFirstHeading(md, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+func resolveRepoIDFromCommit(ctx context.Context, localPath, commitSHA string) string {
+	raw, err := gitOut(ctx, localPath, "show", commitSHA+":openspec/architecture.yaml")
+	if err != nil {
+		return ""
+	}
+	m, err := openspec.ParseArchitecture([]byte(raw))
+	if err != nil || m == nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(m.RepoID))
 }
 
 func gitOut(ctx context.Context, dir string, args ...string) (string, error) {

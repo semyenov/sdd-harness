@@ -252,3 +252,35 @@ func TestSyncAutoClosesStaleSpecApprovePages(t *testing.T) {
 		t.Fatalf("expected close reason to mention rev 2, got %q", afterPage.CloseReason)
 	}
 }
+
+func TestSyncUsesArchitectureRepoIDForSpecs(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	fixtureGit(t, dir, "init")
+	fixtureGit(t, dir, "config", "user.name", "Test")
+	fixtureGit(t, dir, "config", "user.email", "test@example.com")
+	fixtureFile(t, dir, "openspec/architecture.yaml", "schema_version: v1\nrepo_id: Semyenov/SDD-Harness\ndisplay_name: SDD Harness\nkind: service\nstack: go\n")
+	fixtureFile(t, dir, "openspec/specs/core-api/spec.md", "# Core API\n\nSpec body.\n")
+	fixtureGit(t, dir, "add", ".")
+	fixtureGit(t, dir, "commit", "-m", "init with architecture")
+
+	repo := store.NewMemoryStore()
+	if err := repo.UpsertSource(ctx, store.Source{ID: "src-arch", Name: "arch-fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{RepoName: "arch-fixture", LocalPath: dir}
+	if _, err := Sync(ctx, repo, nil, scanner, "src-arch", cfg); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	sp, err := repo.GetSpecByRepoSlug(ctx, "semyenov/sdd-harness", "core-api")
+	if err != nil {
+		t.Fatalf("expected spec under repo_id semyenov/sdd-harness: %v", err)
+	}
+	if sp.RepoName != "semyenov/sdd-harness" {
+		t.Fatalf("expected repo_name=semyenov/sdd-harness, got %q", sp.RepoName)
+	}
+}

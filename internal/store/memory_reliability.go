@@ -82,8 +82,9 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 	defer m.mu.Unlock()
 
 	now := m.now()
+	specRepoName := strings.TrimSpace(in.SpecRepoName)
 	specSlug := strings.TrimSpace(in.SpecSlug)
-	specLookupKey := specKey("", specSlug)
+	specLookupKey := specKey(specRepoName, specSlug)
 	if in.TransitionKey != "" {
 		if existingID, ok := m.intentByTransKey[in.TransitionKey]; ok {
 			intent := m.intents[existingID]
@@ -197,6 +198,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 		if !exists {
 			sp = SpecRecord{
 				ID:               uuid.NewString(),
+				RepoName:         specRepoName,
 				Slug:             specSlug,
 				SpecKind:         normalizeSpecKind(""),
 				Title:            in.SpecTitle,
