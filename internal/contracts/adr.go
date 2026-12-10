@@ -104,6 +104,9 @@ type ADR struct {
 	CurrentSHA256    string            `json:"current_sha256"`
 	ApprovedSHA256   string            `json:"approved_sha256"`
 	Revision         int               `json:"revision"`
+	ValidFrom        *time.Time        `json:"valid_from,omitempty"`
+	ValidUntil       *time.Time        `json:"valid_until,omitempty"`
+	SupersededBy     string            `json:"superseded_by,omitempty"`
 	CreatedAt        time.Time         `json:"created_at"`
 	UpdatedAt        time.Time         `json:"updated_at"`
 	OutgoingLinks    []ADRLink         `json:"outgoing_links,omitempty"`
@@ -139,6 +142,9 @@ type ADRUpsertInput struct {
 	ParseWarnings    []ADRParseWarning `json:"parse_warnings,omitempty"`
 	SourceMaterialID string            `json:"source_material_id,omitempty"`
 	CurrentSHA256    string            `json:"current_sha256,omitempty"`
+	ValidFrom        *time.Time        `json:"valid_from,omitempty"`
+	ValidUntil       *time.Time        `json:"valid_until,omitempty"`
+	SupersededBy     string            `json:"superseded_by,omitempty"`
 }
 
 // Validate checks required fields and enum constraints on ADRUpsertInput.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -27,16 +28,19 @@ func marshalJSONOrDefault(v any, def string) ([]byte, error) {
 
 func scanADRRow(row pgx.Row) (*contracts.ADR, error) {
 	var (
-		rec         contracts.ADR
-		scope       string
-		status      string
-		adrNum      *int
-		ticketKey   *string
-		sourceMatID *string
-		affectsRaw  []byte
-		evidenceRaw []byte
-		diagramRaw  []byte
-		warningsRaw []byte
+		rec          contracts.ADR
+		scope        string
+		status       string
+		adrNum       *int
+		ticketKey    *string
+		sourceMatID  *string
+		validFrom    *time.Time
+		validUntil   *time.Time
+		supersededBy *string
+		affectsRaw   []byte
+		evidenceRaw  []byte
+		diagramRaw   []byte
+		warningsRaw  []byte
 	)
 	err := row.Scan(
 		&rec.ID,
@@ -57,6 +61,9 @@ func scanADRRow(row pgx.Row) (*contracts.ADR, error) {
 		&rec.CurrentSHA256,
 		&rec.ApprovedSHA256,
 		&rec.Revision,
+		&validFrom,
+		&validUntil,
+		&supersededBy,
 		&rec.CreatedAt,
 		&rec.UpdatedAt,
 	)
@@ -69,6 +76,11 @@ func scanADRRow(row pgx.Row) (*contracts.ADR, error) {
 	rec.Scope = contracts.ADRScope(scope)
 	rec.Status = contracts.ADRStatus(status)
 	rec.ADRNumber = adrNum
+	rec.ValidFrom = validFrom
+	rec.ValidUntil = validUntil
+	if supersededBy != nil {
+		rec.SupersededBy = *supersededBy
+	}
 	if ticketKey != nil {
 		rec.TicketKey = *ticketKey
 	}
@@ -96,7 +108,8 @@ func scanADRRow(row pgx.Row) (*contracts.ADR, error) {
 
 const adrSelectCols = `id::text, project_id, scope, repo_name, source_path, adr_number, ticket_key,
 	title, status, body_md, affects_c4, evidence_refs, diagram_refs, parse_warnings,
-	source_material_id, current_sha256, approved_sha256, revision, created_at, updated_at`
+	source_material_id, current_sha256, approved_sha256, revision,
+	valid_from, valid_until, superseded_by::text, created_at, updated_at`
 
 func (p *PGStore) UpsertADR(ctx context.Context, in contracts.ADRUpsertInput) (*contracts.ADR, bool, error) {
 	if err := in.Validate(); err != nil {
@@ -130,16 +143,20 @@ func (p *PGStore) UpsertADR(ctx context.Context, in contracts.ADRUpsertInput) (*
 	if m := strings.TrimSpace(in.SourceMaterialID); m != "" {
 		matPtr = &m
 	}
+	var supersededByPtr *string
+	if sb := strings.TrimSpace(in.SupersededBy); sb != "" {
+		supersededByPtr = &sb
+	}
 
 	const q = `
 INSERT INTO adrs (
 	project_id, scope, repo_name, source_path, adr_number, ticket_key,
 	title, status, body_md, affects_c4, evidence_refs, diagram_refs, parse_warnings,
-	source_material_id, current_sha256
+	source_material_id, current_sha256, valid_from, valid_until, superseded_by
 ) VALUES (
 	$1, $2, $3, $4, $5, $6,
 	$7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb, $13::jsonb,
-	$14, $15
+	$14, $15, COALESCE($16, NOW()), $17, $18::uuid
 )
 ON CONFLICT (project_id, repo_name, source_path) DO UPDATE SET
 	scope = EXCLUDED.scope,
@@ -155,21 +172,27 @@ ON CONFLICT (project_id, repo_name, source_path) DO UPDATE SET
 	source_material_id = EXCLUDED.source_material_id,
 	revision = CASE WHEN adrs.current_sha256 <> EXCLUDED.current_sha256 THEN adrs.revision + 1 ELSE adrs.revision END,
 	current_sha256 = EXCLUDED.current_sha256,
+	valid_from = COALESCE($16, adrs.valid_from),
+	valid_until = COALESCE($17, adrs.valid_until),
+	superseded_by = COALESCE($18::uuid, adrs.superseded_by),
 	updated_at = NOW()
 RETURNING ` + adrSelectCols + `, (xmax = 0) AS inserted`
 
 	var (
-		rec         contracts.ADR
-		scope       string
-		status      string
-		adrNum      *int
-		ticketKey   *string
-		sourceMatID *string
-		affectsRaw  []byte
-		evidenceRaw []byte
-		diagramRaw  []byte
-		warningsRaw []byte
-		inserted    bool
+		rec          contracts.ADR
+		scope        string
+		status       string
+		adrNum       *int
+		ticketKey    *string
+		sourceMatID  *string
+		validFrom    *time.Time
+		validUntil   *time.Time
+		supersededBy *string
+		affectsRaw   []byte
+		evidenceRaw  []byte
+		diagramRaw   []byte
+		warningsRaw  []byte
+		inserted     bool
 	)
 	err = p.pool.QueryRow(ctx, q,
 		strings.TrimSpace(in.ProjectID),
@@ -187,6 +210,9 @@ RETURNING ` + adrSelectCols + `, (xmax = 0) AS inserted`
 		warningsJSON,
 		matPtr,
 		sha,
+		in.ValidFrom,
+		in.ValidUntil,
+		supersededByPtr,
 	).Scan(
 		&rec.ID,
 		&rec.ProjectID,
@@ -206,6 +232,9 @@ RETURNING ` + adrSelectCols + `, (xmax = 0) AS inserted`
 		&rec.CurrentSHA256,
 		&rec.ApprovedSHA256,
 		&rec.Revision,
+		&validFrom,
+		&validUntil,
+		&supersededBy,
 		&rec.CreatedAt,
 		&rec.UpdatedAt,
 		&inserted,
@@ -216,6 +245,11 @@ RETURNING ` + adrSelectCols + `, (xmax = 0) AS inserted`
 	rec.Scope = contracts.ADRScope(scope)
 	rec.Status = contracts.ADRStatus(status)
 	rec.ADRNumber = adrNum
+	rec.ValidFrom = validFrom
+	rec.ValidUntil = validUntil
+	if supersededBy != nil {
+		rec.SupersededBy = *supersededBy
+	}
 	if ticketKey != nil {
 		rec.TicketKey = *ticketKey
 	}
@@ -325,6 +359,27 @@ func (p *PGStore) ListADRs(ctx context.Context, filter contracts.ADRFilter) ([]c
 func (p *PGStore) ApproveADR(ctx context.Context, id string) (*contracts.ADR, error) {
 	const q = `UPDATE adrs SET approved_sha256 = current_sha256, updated_at = NOW() WHERE id = $1::uuid RETURNING ` + adrSelectCols
 	return scanADRRow(p.pool.QueryRow(ctx, q, id))
+}
+
+// SupersedeADR marks oldID as superseded by newID at supersededAt (valid_until).
+func (p *PGStore) SupersedeADR(ctx context.Context, oldID, newID string, supersededAt time.Time) (*contracts.ADR, error) {
+	if oldID == newID {
+		return nil, errors.New("cannot supersede an ADR with itself")
+	}
+	ts := supersededAt.UTC()
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+	const q = `
+UPDATE adrs
+SET status = 'superseded',
+    valid_until = $2,
+    superseded_by = $3::uuid,
+    updated_at = NOW()
+WHERE id = $1::uuid
+  AND EXISTS (SELECT 1 FROM adrs n WHERE n.id = $3::uuid AND n.project_id = adrs.project_id)
+RETURNING ` + adrSelectCols
+	return scanADRRow(p.pool.QueryRow(ctx, q, oldID, ts, newID))
 }
 
 func (p *PGStore) CreateADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (*contracts.ADRLink, error) {

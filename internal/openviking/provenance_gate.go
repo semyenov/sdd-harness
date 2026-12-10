@@ -33,6 +33,9 @@ type ProvenanceMeta struct {
 	ActorID        string `json:"actor_id,omitempty"`
 }
 
+// WriteProvenance is an alias for ProvenanceMeta used by provenance-gated client writes.
+type WriteProvenance = ProvenanceMeta
+
 func isValidIntegrityLevel(level string) bool {
 	switch level {
 	case IntegrityTrustedSpec, IntegrityTrustedHuman, IntegrityUntrustedExternal:

@@ -27,6 +27,14 @@ func cloneADR(a contracts.ADR) contracts.ADR {
 		v := *a.ADRNumber
 		out.ADRNumber = &v
 	}
+	if a.ValidFrom != nil {
+		v := *a.ValidFrom
+		out.ValidFrom = &v
+	}
+	if a.ValidUntil != nil {
+		v := *a.ValidUntil
+		out.ValidUntil = &v
+	}
 	out.AffectsC4 = slices.Clone(a.AffectsC4)
 	if out.AffectsC4 == nil {
 		out.AffectsC4 = []string{}
@@ -78,6 +86,17 @@ func (m *MemoryStore) UpsertADR(_ context.Context, in contracts.ADRUpsertInput) 
 		cur.DiagramRefs = slices.Clone(in.DiagramRefs)
 		cur.ParseWarnings = slices.Clone(in.ParseWarnings)
 		cur.SourceMaterialID = strings.TrimSpace(in.SourceMaterialID)
+		if in.ValidFrom != nil {
+			v := in.ValidFrom.UTC()
+			cur.ValidFrom = &v
+		}
+		if in.ValidUntil != nil {
+			v := in.ValidUntil.UTC()
+			cur.ValidUntil = &v
+		}
+		if sb := strings.TrimSpace(in.SupersededBy); sb != "" {
+			cur.SupersededBy = sb
+		}
 		if cur.CurrentSHA256 != sha {
 			cur.CurrentSHA256 = sha
 			cur.Revision++
@@ -90,6 +109,15 @@ func (m *MemoryStore) UpsertADR(_ context.Context, in contracts.ADRUpsertInput) 
 		return &res, false, nil
 	}
 
+	validFrom := now
+	if in.ValidFrom != nil {
+		validFrom = in.ValidFrom.UTC()
+	}
+	var validUntil *time.Time
+	if in.ValidUntil != nil {
+		v := in.ValidUntil.UTC()
+		validUntil = &v
+	}
 	id := uuid.NewString()
 	rec := cloneADR(contracts.ADR{
 		ID:               id,
@@ -110,6 +138,9 @@ func (m *MemoryStore) UpsertADR(_ context.Context, in contracts.ADRUpsertInput) 
 		CurrentSHA256:    sha,
 		ApprovedSHA256:   "",
 		Revision:         1,
+		ValidFrom:        &validFrom,
+		ValidUntil:       validUntil,
+		SupersededBy:     strings.TrimSpace(in.SupersededBy),
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	})
@@ -202,6 +233,37 @@ func (m *MemoryStore) ApproveADR(_ context.Context, id string) (*contracts.ADR, 
 	rec.UpdatedAt = time.Now().UTC()
 	m.adrs[id] = rec
 	res := cloneADR(rec)
+	return &res, nil
+}
+
+// SupersedeADR marks oldID as superseded by newID at supersededAt (valid_until).
+func (m *MemoryStore) SupersedeADR(_ context.Context, oldID, newID string, supersededAt time.Time) (*contracts.ADR, error) {
+	if oldID == newID {
+		return nil, errors.New("cannot supersede an ADR with itself")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	oldRec, ok := m.adrs[oldID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	newRec, ok := m.adrs[newID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if oldRec.ProjectID != newRec.ProjectID {
+		return nil, errors.New("cannot supersede ADR across different projects")
+	}
+	ts := supersededAt.UTC()
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+	oldRec.Status = contracts.ADRStatusSuperseded
+	oldRec.ValidUntil = &ts
+	oldRec.SupersededBy = newID
+	oldRec.UpdatedAt = time.Now().UTC()
+	m.adrs[oldID] = cloneADR(oldRec)
+	res := cloneADR(m.adrs[oldID])
 	return &res, nil
 }
 

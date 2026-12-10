@@ -34,28 +34,30 @@ type ClientConfig struct {
 	ReadTimeout      time.Duration
 	WriteTimeout     time.Duration
 	WaitTimeout      time.Duration
-	RetryBaseDelay   time.Duration
-	BreakerThreshold int
-	BreakerCooldown  time.Duration
+	RetryBaseDelay    time.Duration
+	BreakerThreshold  int
+	BreakerCooldown   time.Duration
+	EnforceProvenance bool
 }
 
 // Client взаимодействует с сервером OpenViking через официальный Go SDK.
 type Client struct {
-	baseURL        string
-	apiKey         string
-	account        string
-	user           string
-	actorPeerID    string
-	sdk            *ovsdk.Client
-	initErr        error
-	http           *http.Client
-	healthTimeout  time.Duration
-	readTimeout    time.Duration
-	writeTimeout   time.Duration
-	waitTimeout    time.Duration
-	retryBaseDelay time.Duration
-	breaker        *circuitBreaker
-	fallback       *BM25Index
+	baseURL           string
+	apiKey            string
+	account           string
+	user              string
+	actorPeerID       string
+	sdk               *ovsdk.Client
+	initErr           error
+	http              *http.Client
+	healthTimeout     time.Duration
+	readTimeout       time.Duration
+	writeTimeout      time.Duration
+	waitTimeout       time.Duration
+	retryBaseDelay    time.Duration
+	breaker           *circuitBreaker
+	fallback          *BM25Index
+	enforceProvenance bool
 }
 
 // NewClient создает адаптер OpenViking с настройками по умолчанию.
@@ -112,9 +114,10 @@ func NewClientWithConfig(cfg ClientConfig) *Client {
 		readTimeout:    readTimeout,
 		writeTimeout:   writeTimeout,
 		waitTimeout:    waitTimeout,
-		retryBaseDelay: retryBase,
-		breaker:        newCircuitBreaker(cfg.BreakerThreshold, cfg.BreakerCooldown),
-		fallback:       NewBM25Index(),
+		retryBaseDelay:    retryBase,
+		breaker:           newCircuitBreaker(cfg.BreakerThreshold, cfg.BreakerCooldown),
+		fallback:          NewBM25Index(),
+		enforceProvenance: cfg.EnforceProvenance,
 	}
 	if baseURL != "" {
 		extraHeaders := map[string]string{
@@ -207,6 +210,22 @@ func (c *Client) Health(ctx context.Context) error {
 // PutResource публикует очищенный Markdown-ресурс по URI viking://resources/...
 // через официальный SDK Write (POST /api/v1/content/write) с retry на 409 path_busy.
 func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown string, meta map[string]any) error {
+	if c.enforceProvenance {
+		var prov WriteProvenance
+		if meta != nil {
+			switch v := meta["provenance"].(type) {
+			case WriteProvenance:
+				prov = v
+			case *WriteProvenance:
+				if v != nil {
+					prov = *v
+				}
+			}
+		}
+		if err := ValidateWriteProvenance(vikingURI, prov); err != nil {
+			return err
+		}
+	}
 	if err := validateResourceURI(vikingURI, false); err != nil {
 		return err
 	}
@@ -232,6 +251,23 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 		})
 	}
 	return err
+}
+
+// WriteResourceWithProvenance enforces ValidateWriteProvenance fail-closed before
+// issuing any HTTP write request to OpenViking.
+func (c *Client) WriteResourceWithProvenance(ctx context.Context, uri, content string, meta WriteProvenance) error {
+	if err := ValidateWriteProvenance(uri, meta); err != nil {
+		return err
+	}
+	writeMeta := map[string]any{
+		"provenance": meta,
+		"trust_tier": TagTrustTier(meta),
+		"source":     strings.TrimSpace(meta.Source),
+	}
+	if pid := strings.TrimSpace(meta.ProposalID); pid != "" {
+		writeMeta["proposal_id"] = pid
+	}
+	return c.PutResource(ctx, uri, "", content, writeMeta)
 }
 
 // PutSkill устанавливает встроенный документ SKILL.md в viking://agent/skills.
