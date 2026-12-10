@@ -304,7 +304,7 @@ templ SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Att
 templ SidebarRepoSwitcher(shell NavShell) {
 	if len(shell.RepoOptions) > 0 || strings.TrimSpace(shell.ActiveRepo) != "" {
 		<div class="px-2.5 py-2 border-b border-border/70 shrink-0" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
-			<form method="post" action="/ui/repo" hx-boost="false" class="m-0">
+			<form method="post" action="/ui/repo" hx-boost="false" class="m-0" onchange="this.submit()">
 				if strings.TrimSpace(shell.CSRFToken) != "" {
 					<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
 				}
@@ -315,9 +315,6 @@ templ SidebarRepoSwitcher(shell NavShell) {
 						ID:    "tg-repo-select",
 						Name:  "repo",
 						Class: "h-8 px-2.5 py-1 text-[12.5px] font-medium rounded-lg border-border bg-card text-text-strong hover:bg-card/80 cursor-pointer",
-						Attributes: templ.Attributes{
-							"onchange": "this.form.submit()",
-						},
 					}) {
 						@selectbox.Value(selectbox.ValueProps{
 							Placeholder: "Все репозитории",
