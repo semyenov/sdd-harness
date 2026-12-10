@@ -72,9 +72,17 @@ type ReconcilePublicationsWorker struct {
 	Scanner *security.Scanner
 }
 
+type sanitizedCauseError struct {
+	msg   string
+	cause error
+}
+
+func (e *sanitizedCauseError) Error() string { return e.msg }
+func (e *sanitizedCauseError) Unwrap() error { return e.cause }
+
 func (w *ReconcilePublicationsWorker) Work(ctx context.Context, _ *river.Job[ReconcilePublicationsArgs]) error {
 	if _, err := ReconcileAuthoritativeProjections(ctx, w.Repo, w.OV, w.Scanner); err != nil {
-		return errors.New("publication reconciliation failed")
+		return fmt.Errorf("publication reconciliation failed: %w", err)
 	}
 	return nil
 }
@@ -89,7 +97,7 @@ type SyncSourceWorker struct {
 
 func (w *SyncSourceWorker) Work(ctx context.Context, job *river.Job[SyncSourceArgs]) error {
 	if err := RunSourceSyncByName(ctx, w.Repo, w.OV, w.Scanner, job.Args.SourceName); err != nil {
-		return errors.New("source sync failed")
+		return fmt.Errorf("source sync failed: %w", &sanitizedCauseError{msg: "sync execution error", cause: err})
 	}
 	return nil
 }

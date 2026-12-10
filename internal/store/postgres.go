@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +20,7 @@ import (
 type PGStore struct {
 	pool           *pgxpool.Pool
 	q              *dbgen.Queries
+	fanout         *pgEventFanout
 	nowFn          func() time.Time
 	pinMu          sync.Mutex
 	handoffMu      sync.Mutex
@@ -35,8 +35,16 @@ func NewPGStore(pool *pgxpool.Pool) *PGStore {
 	return &PGStore{
 		pool:        pool,
 		q:           dbgen.New(pool),
+		fanout:      newPGEventFanout(pool),
 		activePins:  make(map[string]int64),
 		pinRefCount: make(map[string]int),
+	}
+}
+
+// Close останавливает фоновый fan-out брокер событий.
+func (s *PGStore) Close() {
+	if s != nil && s.fanout != nil {
+		s.fanout.Close()
 	}
 }
 
@@ -683,37 +691,10 @@ func (s *PGStore) ListEventsBefore(ctx context.Context, beforeSeq int64, limit i
 }
 
 func (s *PGStore) SubscribeEvents(ctx context.Context) (<-chan int64, func(), error) {
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return nil, nil, err
+	if s == nil || s.fanout == nil {
+		return nil, nil, errors.New("event fanout unavailable")
 	}
-	if err := dbgen.New(conn).ListenSDDEvents(ctx); err != nil {
-		conn.Release()
-		return nil, nil, fmt.Errorf("listen sdd_events: %w", err)
-	}
-
-	ch := make(chan int64, 64)
-	subCtx, cancel := context.WithCancel(ctx)
-	go func() {
-		defer close(ch)
-		defer conn.Release()
-		for {
-			notif, err := conn.Conn().WaitForNotification(subCtx)
-			if err != nil {
-				return
-			}
-			seq, parseErr := strconv.ParseInt(notif.Payload, 10, 64)
-			if parseErr != nil {
-				continue
-			}
-			select {
-			case ch <- seq:
-			case <-subCtx.Done():
-				return
-			}
-		}
-	}()
-	return ch, cancel, nil
+	return s.fanout.Subscribe(ctx)
 }
 
 func normalizeAuditAudience(aud string) string {

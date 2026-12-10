@@ -18,9 +18,16 @@ import (
 type ReconcileSummary struct {
 	Attempted int
 	Confirmed int
+	Skipped   int
 	Deleted   int
 	Degraded  int
 	Blocked   int
+}
+
+// ReconcileOptions управляет режимом согласования авторитетных проекций.
+type ReconcileOptions struct {
+	// FullSweep принудительно перепубликует все URI, включая уже подтвержденные и неизмененные.
+	FullSweep bool
 }
 
 // ReconcilePendingPublications повторно пытается опубликовать все ожидающие или деградировавшие намерения публикации
@@ -132,21 +139,32 @@ func ReconcilePendingPublications(
 	return summary, errors.Join(errs...)
 }
 
-// ReconcileAuthoritativeProjections периодически повторно публикует последнюю авторитетную
-// очищенную версию для каждого принадлежащего URI, чтобы итоговая сходимость исправляла задержанные старые
-// удаленные записи без заявления о строгом удаленном условном fencing.
+// ReconcileAuthoritativeProjections инкрементально согласует авторитетные проекции OpenViking:
+// пропускает уже подтвержденные и неизмененные URI, обрабатывая только pending/degraded/устаревшие.
+// Для полного прохода используйте ReconcileAuthoritativeProjectionsWithOptions с FullSweep: true.
 func ReconcileAuthoritativeProjections(
 	ctx context.Context,
 	repo store.Repository,
 	ov openviking.Publisher,
 	scanner *security.Scanner,
 ) (*ReconcileSummary, error) {
+	return ReconcileAuthoritativeProjectionsWithOptions(ctx, repo, ov, scanner, ReconcileOptions{})
+}
+
+// ReconcileAuthoritativeProjectionsWithOptions согласует авторитетные проекции с учетом опций (инкрементально или полный sweep).
+func ReconcileAuthoritativeProjectionsWithOptions(
+	ctx context.Context,
+	repo store.Repository,
+	ov openviking.Publisher,
+	scanner *security.Scanner,
+	opts ReconcileOptions,
+) (*ReconcileSummary, error) {
 	pendingSummary, pendingErr := ReconcilePendingPublications(ctx, repo, ov, scanner, 200)
 	_ = pendingErr
 
 	owners, err := repo.ListURIOwnership(ctx)
 	if err != nil {
-		return nil, errors.New("list uri ownership failed")
+		return nil, fmt.Errorf("list uri ownership failed: %w", err)
 	}
 	summary := &ReconcileSummary{}
 	if pendingSummary != nil {
@@ -156,14 +174,15 @@ func ReconcileAuthoritativeProjections(
 	entries := make([]openviking.DirectoryEntry, 0, len(owners))
 	mutated := pendingSummary != nil && (pendingSummary.Confirmed > 0 || pendingSummary.Deleted > 0)
 	for _, own := range owners {
-		summary.Attempted++
 		mat, err := repo.GetMaterial(ctx, own.MaterialID)
 		if err != nil {
+			summary.Attempted++
 			summary.Degraded++
 			errs = append(errs, fmt.Errorf("uri %s: authoritative material unavailable", own.VikingURI))
 			continue
 		}
 		if mat.Exposure == contracts.ExposureRevoked {
+			summary.Attempted++
 			if own.PublicationStatus != store.PublicationDeleted {
 				if deleter, ok := ov.(openviking.Deleter); ok {
 					if err := deleter.Rm(ctx, own.VikingURI, false); err != nil {
@@ -180,9 +199,18 @@ func ReconcileAuthoritativeProjections(
 			continue
 		}
 		if mat.Zone == contracts.ZonePrivate {
+			summary.Attempted++
 			summary.Blocked++
 			continue
 		}
+		if !opts.FullSweep && isConfirmedAndUpToDate(own, mat) {
+			summary.Skipped++
+			entries = append(entries, openviking.DirectoryEntry{
+				URI: own.VikingURI, Title: mat.Title, Zone: string(mat.Zone), SourceVersion: mat.SourceVersion,
+			})
+			continue
+		}
+		summary.Attempted++
 		if scanner == nil {
 			summary.Blocked++
 			summary.Degraded++
@@ -219,7 +247,7 @@ func ReconcileAuthoritativeProjections(
 		summary.Confirmed++
 		mutated = true
 	}
-	if ov != nil && len(errs) == 0 && len(entries) > 0 {
+	if ov != nil && len(errs) == 0 && len(entries) > 0 && mutated {
 		if err := openviking.PublishDirectoryOverviews(ctx, ov, entries); err != nil {
 			errs = append(errs, fmt.Errorf("publish directory overviews: %s", sanitizePublicationError(err)))
 		}
@@ -228,6 +256,22 @@ func ReconcileAuthoritativeProjections(
 		waitProcessedBestEffort(ctx, ov)
 	}
 	return summary, errors.Join(errs...)
+}
+
+func isConfirmedAndUpToDate(own store.URIOwnership, mat *store.MaterialRecord) bool {
+	if own.PublicationStatus != store.PublicationConfirmed {
+		return false
+	}
+	if own.DesiredGeneration > 0 && own.ConfirmedGeneration != own.DesiredGeneration {
+		return false
+	}
+	if own.ConfirmedSHA256 != "" && mat.BlobSHA256 != "" && own.ConfirmedSHA256 != mat.BlobSHA256 {
+		return false
+	}
+	if own.ConfirmedVersionID != "" && mat.CurrentVersionID != "" && own.ConfirmedVersionID != mat.CurrentVersionID {
+		return false
+	}
+	return true
 }
 
 func waitProcessedBestEffort(ctx context.Context, ov openviking.Publisher) {

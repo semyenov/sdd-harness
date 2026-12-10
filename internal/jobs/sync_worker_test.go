@@ -64,15 +64,40 @@ func TestSyncAllFanoutEnqueueFailure(t *testing.T) {
 	}
 }
 
+var errSecretCredential = errors.New("secret credential")
+
 type failingSourceRepo struct{ store.Repository }
 
 func (failingSourceRepo) GetSourceByName(context.Context, string) (*store.Source, error) {
-	return nil, errors.New("secret credential")
+	return nil, errSecretCredential
 }
+
+func (failingSourceRepo) ListPendingPublicationIntents(context.Context, int) ([]store.PublicationIntent, error) {
+	return nil, nil
+}
+
+func (failingSourceRepo) ListURIOwnership(context.Context) ([]store.URIOwnership, error) {
+	return nil, errSecretCredential
+}
+
 func TestWorkerSanitizesError(t *testing.T) {
 	w := SyncSourceWorker{Repo: failingSourceRepo{}}
 	err := w.Work(context.Background(), &river.Job[SyncSourceArgs]{Args: SyncSourceArgs{SourceName: "example"}})
 	if err == nil || strings.Contains(err.Error(), "secret credential") {
 		t.Fatalf("unsafe error: %v", err)
+	}
+	if !errors.Is(err, errSecretCredential) {
+		t.Fatalf("expected wrapped cause via errors.Is, got %v", err)
+	}
+}
+
+func TestReconcilePublicationsWorkerWrapsError(t *testing.T) {
+	w := ReconcilePublicationsWorker{Repo: failingSourceRepo{}}
+	err := w.Work(context.Background(), &river.Job[ReconcilePublicationsArgs]{})
+	if err == nil {
+		t.Fatal("expected error from ReconcilePublicationsWorker.Work")
+	}
+	if !errors.Is(err, errSecretCredential) {
+		t.Fatalf("expected wrapped cause via errors.Is, got %v", err)
 	}
 }

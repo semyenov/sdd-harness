@@ -143,8 +143,8 @@ func TestPublicationRecoveryUnchangedVersionAndDelayedOldWriteConvergence(t *tes
 		t.Fatalf("expected simulated delayed write A")
 	}
 
-	// Периодическое согласование возвращает удаленную проекцию к авторитетной версии B.
-	if _, err := ReconcileAuthoritativeProjections(ctx, repo, ov, scanner); err != nil {
+	// Полный sweep согласования возвращает удаленную проекцию к авторитетной версии B.
+	if _, err := ReconcileAuthoritativeProjectionsWithOptions(ctx, repo, ov, scanner, ReconcileOptions{FullSweep: true}); err != nil {
 		t.Fatal(err)
 	}
 	if ov.get(uri) != "# Version B\n" {
@@ -322,5 +322,59 @@ func TestRevokeMaterialDeletesFromOpenVikingAndConvergesAfterOutage(t *testing.T
 	overview := ov.get("viking://resources/git/repo/docs/.overview.md")
 	if strings.Contains(overview, "Drop Doc") || !strings.Contains(overview, "Keep Doc") {
 		t.Fatalf("expected directory overview rebuilt without revoked doc, got:\n%s", overview)
+	}
+}
+
+func TestReconcileAuthoritativeProjectionsIncrementalAndFullSweep(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov := &faultPublisher{}
+
+	uri := "viking://resources/git/repo/docs/inc.md"
+	_, err = repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+		TransitionKey: "git:src1:inc:1",
+		Material: store.UpsertMaterialInput{
+			SourceID:    "src-1",
+			ExternalKey: "git:repo:docs/inc.md",
+			Zone:        contracts.ZoneConfirmed,
+			VikingURI:   uri,
+			Title:       "Inc Doc",
+			BodyText:    "# Inc v1\n",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Первичный проход подтверждает pending-намерение.
+	sum1, err := ReconcileAuthoritativeProjections(ctx, repo, ov, scanner)
+	if err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+	if sum1.Skipped != 1 {
+		t.Fatalf("expected 1 skipped after pending confirmation, got %+v", sum1)
+	}
+	putsAfterFirst := ov.putCalls
+
+	// Повторный инкрементальный проход не должен делать лишних PutResource для уже подтвержденного URI.
+	sum2, err := ReconcileAuthoritativeProjections(ctx, repo, ov, scanner)
+	if err != nil {
+		t.Fatalf("second incremental reconcile: %v", err)
+	}
+	if sum2.Skipped != 1 || sum2.Attempted != 0 || ov.putCalls != putsAfterFirst {
+		t.Fatalf("expected incremental skip without PutResource: sum=%+v putCalls=%d (was %d)", sum2, ov.putCalls, putsAfterFirst)
+	}
+
+	// Полный sweep должен перепубликовать подтвержденный URI.
+	sumFull, err := ReconcileAuthoritativeProjectionsWithOptions(ctx, repo, ov, scanner, ReconcileOptions{FullSweep: true})
+	if err != nil {
+		t.Fatalf("full sweep reconcile: %v", err)
+	}
+	if sumFull.Confirmed != 1 || sumFull.Skipped != 0 || ov.putCalls <= putsAfterFirst {
+		t.Fatalf("expected full sweep to republish: sum=%+v putCalls=%d (was %d)", sumFull, ov.putCalls, putsAfterFirst)
 	}
 }
