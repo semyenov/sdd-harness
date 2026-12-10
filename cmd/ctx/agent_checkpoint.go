@@ -36,7 +36,7 @@ type AgentCheckpointCreateCmd struct {
 	ChecksSummary string        `name:"checks-summary" help:"Краткая сводка результатов верификации (для --stage review)"`
 	Key           string        `help:"Необязательный явный ключ идемпотентности"`
 	Wait          bool          `help:"Сразу дождаться ответа человека по SSE (recovery.v1)"`
-	Timeout       time.Duration `default:"2h" help:"Максимальное время ожидания при --wait (0 -- без ограничения)"`
+	Timeout       time.Duration `default:"2h" aliases:"wait-timeout" help:"Максимальное время ожидания при --wait (0 -- без ограничения; алиас --wait-timeout)"`
 	JSON          bool          `name:"json" help:"Вывести результат в формате JSON"`
 }
 

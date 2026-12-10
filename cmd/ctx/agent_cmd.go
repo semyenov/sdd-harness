@@ -274,25 +274,53 @@ func (c *AgentDiffCmd) Run(cli *CLI) error {
 }
 
 type AgentFinishCmd struct {
-	Change   string   `arg:"" help:"Имя изменения OpenSpec"`
-	Dir      string   `default:"." help:"Каталог worktree"`
-	Commit   string   `help:"Зафиксировать проверенные изменения в ветке фичи с указанным сообщением коммита"`
-	Paths    []string `name:"path" sep:"none" help:"Точные относительные пути внутри worktree для коммита (повторяемый флаг; если не задан, берутся проверенные файлы снимка и архива)"`
-	Snapshot string   `help:"Ожидаемый SHA-256 (или префикс >= 8 hex) снимка ревью из ctx agent diff"`
-	Merge    bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
-	Cleanup  bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
-	NoSync   bool     `name:"no-sync" help:"Не запускать синхронизацию источников CTX Hub"`
-	NoLog    bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
-	JSON     bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
+	Change       string   `arg:"" help:"Имя изменения OpenSpec"`
+	Dir          string   `default:"." help:"Каталог worktree"`
+	Commit       string   `help:"Зафиксировать проверенные изменения в ветке фичи с указанным сообщением коммита"`
+	Paths        []string `name:"path" sep:"none" help:"Точные относительные пути внутри worktree для коммита (повторяемый флаг; если не задан, берутся проверенные файлы снимка и архива)"`
+	Snapshot     string   `help:"Ожидаемый SHA-256 (или префикс >= 8 hex) снимка ревью из ctx agent diff"`
+	AutoSnapshot bool     `name:"auto-snapshot" help:"Автоматически снять снимок ревью (ctx agent diff) перед финализацией, если --snapshot не задан"`
+	Merge        bool     `help:"Слить чистую ветку фичи в чистый основной worktree (main/master) и синхронизировать контекст"`
+	Cleanup      bool     `help:"После --merge удалить чистый связанный worktree и слитую ветку"`
+	NoSync       bool     `name:"no-sync" help:"Не запускать синхронизацию источников CTX Hub"`
+	NoLog        bool     `name:"no-log" help:"Не публиковать автоматическую L0-заметку в тред задачи"`
+	JSON         bool     `name:"json" help:"Вывести итог финализации в формате JSON"`
 }
 
 func (c *AgentFinishCmd) Run(cli *CLI) error {
+	snapshotSHA := c.Snapshot
+	if c.AutoSnapshot {
+		if strings.TrimSpace(c.Snapshot) != "" {
+			return errors.New("флаги --auto-snapshot и --snapshot взаимоисключающие; укажите не более одного")
+		}
+		report, snapErr := ctxclient.BuildReviewDiffReport(context.Background(), c.Dir, "")
+		if snapErr != nil {
+			err := fmt.Errorf("не удалось автоматически снять снимок ревью: %w", snapErr)
+			if c.JSON {
+				type partialFinishJSON struct {
+					*ctxclient.FinishChangeResult
+					Error string `json:"error"`
+				}
+				if raw, mErr := json.MarshalIndent(partialFinishJSON{
+					FinishChangeResult: &ctxclient.FinishChangeResult{},
+					Error:              err.Error(),
+				}, "", "  "); mErr == nil {
+					fmt.Fprintln(cli.stdout(), string(raw))
+				}
+			}
+			return err
+		}
+		if report != nil && strings.TrimSpace(report.SnapshotSHA256) != "" {
+			snapshotSHA = report.SnapshotSHA256
+		}
+	}
+
 	res, err := ctxclient.FinishChange(context.Background(), cli.clientForDir(c.Dir), ctxclient.FinishChangeOptions{
 		WorktreeDir:   c.Dir,
 		ChangeName:    c.Change,
 		CommitMessage: c.Commit,
 		CommitPaths:   c.Paths,
-		SnapshotSHA:   c.Snapshot,
+		SnapshotSHA:   snapshotSHA,
 		Merge:         c.Merge,
 		Cleanup:       c.Cleanup,
 		NoSync:        c.NoSync,
