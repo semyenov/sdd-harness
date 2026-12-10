@@ -26,7 +26,7 @@
       toggle() { this.open = !this.open; },
       close() { this.open = false; },
       choose(ev) {
-        const btn = ev && ev.currentTarget;
+        const btn = ev && (ev.currentTarget || (ev.target && ev.target.closest("[data-option-value]")));
         if (!btn) return;
         const val = btn.dataset.optionValue || "";
         const label = btn.dataset.optionLabel || val;
