@@ -1533,6 +1533,7 @@ type ProposalRecord struct {
 	CreatedAt           time.Time  `json:"created_at"`
 	Id                  string     `json:"id"`
 	Kind                string     `json:"kind"`
+	ProjectId           *string    `json:"project_id,omitempty"`
 	PublishedMaterialId *string    `json:"published_material_id,omitempty"`
 	Reason              *string    `json:"reason,omitempty"`
 	RepoName            *string    `json:"repo_name,omitempty"`
@@ -1668,6 +1669,7 @@ type RepositoryRecord struct {
 	DefaultBranch      string    `json:"default_branch"`
 	DisplayName        *string   `json:"display_name,omitempty"`
 	Kind               string    `json:"kind"`
+	ProjectId          *string   `json:"project_id,omitempty"`
 	RemoteUrls         *[]string `json:"remote_urls"`
 	RepoId             string    `json:"repo_id"`
 	Stack              string    `json:"stack"`
@@ -2483,6 +2485,9 @@ type UiListNotificationsParams struct {
 
 	// Limit Максимум элементов в ответе (1..50, по умолчанию 20)
 	Limit *int64 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Repo Фильтр активного репозитория или проекта (org/repo или project:<ns>)
+	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
 }
 
 // UiGlobalSearchParams defines parameters for UiGlobalSearch.
@@ -2495,6 +2500,9 @@ type UiGlobalSearchParams struct {
 
 	// Mode Режим поиска: all (по умолчанию), exact или semantic
 	Mode *string `form:"mode,omitempty" json:"mode,omitempty"`
+
+	// Repo Фильтр активного репозитория или проекта (org/repo или project:<ns>)
+	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
 }
 
 // CreateActorJSONRequestBody defines body for CreateActor for application/json ContentType.
@@ -10062,6 +10070,18 @@ func NewUiListNotificationsRequest(server string, params *UiListNotificationsPar
 
 		}
 
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -10192,6 +10212,18 @@ func NewUiGlobalSearchRequest(server string, params *UiGlobalSearchParams) (*htt
 		if params.Mode != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "mode", *params.Mode, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

@@ -9,7 +9,7 @@
 </head>
 <body>
   {{topNavShell "inbox" .Shell}}
-  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}"{{if .Shell.ActiveRepo}} data-active-scope="{{.Shell.ActiveRepo}}"{{end}}>
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
       <article class="tg-main-col min-w-0"{{if .CanSign}} data-annotatable="true"{{end}}>
         <header class="sr-only">

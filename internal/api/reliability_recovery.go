@@ -282,6 +282,7 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies, sseHub *sseAc
 		snapID := strings.TrimSpace(req.Header.Get("Recovery-Snapshot"))
 		leaseTok := strings.TrimSpace(req.Header.Get("Recovery-Lease"))
 		once := req.URL.Query().Get("once") == "true"
+		activeScope := resolveActiveRepo(req)
 
 		var st store.StreamState
 		var releasePin func()
@@ -358,8 +359,16 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies, sseHub *sseAc
 				if listErr != nil {
 					return false
 				}
+				var scopeResolver *repoScopeResolver
+				if activeScope != "" && len(events) > 0 {
+					scopeResolver = newRepoScopeResolver(ctx, deps.Repo)
+				}
 				for _, ev := range events {
 					if !canActorSeeEvent(ctx, deps.Repo, actor, ev) {
+						since = ev.Seq
+						continue
+					}
+					if scopeResolver != nil && !scopeResolver.MatchesStreamEvent(ev, activeScope) {
 						since = ev.Seq
 						continue
 					}

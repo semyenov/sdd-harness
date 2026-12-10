@@ -99,6 +99,8 @@ type SpecRecord struct {
 type ProposalRecord struct {
 	Reason              string                   `json:"reason,omitempty"`
 	TaskUUID            string                   `json:"task_uuid,omitempty"`
+	RepoName            string                   `json:"repo_name,omitempty"`
+	ProjectID           string                   `json:"project_id,omitempty"`
 	ID                  string                   `json:"id"`
 	RepoName            string                   `json:"repo_name,omitempty"`
 	SpecID              string                   `json:"spec_id,omitempty"`

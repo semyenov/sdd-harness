@@ -9,7 +9,7 @@
 </head>
 <body>
   {{topNavShell "inbox" .Shell}}
-  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}">
+  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}"{{if .Shell.ActiveRepo}} data-active-scope="{{.Shell.ActiveRepo}}"{{end}}>
     <header class="sr-only">
       <div>
         <span id="inbox-selection-kicker">{{.ActiveSelectionLabel}}</span>
