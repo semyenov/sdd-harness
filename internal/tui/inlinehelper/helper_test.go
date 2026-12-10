@@ -633,7 +633,15 @@ func TestHeaderDiscoveryAgentsAndCheckpoints(t *testing.T) {
 
 func TestGuidedRolloutStagesAndZeroNoiseWhenReady(t *testing.T) {
 	// Этап 1: Hub не подключен -> активен Hub, подсказка ctx setup / ctx doctor.
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
 	uninitDir := t.TempDir()
+	gitInit := exec.Command("git", "init", "-b", "main")
+	gitInit.Dir = uninitDir
+	gitInit.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	if out, err := gitInit.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, string(out))
+	}
 	m := New(Config{WorkDir: uninitDir})
 	m.busy = false
 	m.brief = &ctxclient.BriefSummary{
