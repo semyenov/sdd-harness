@@ -9,8 +9,93 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
+
+func normalizeTaskView(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "waves") {
+		return "waves"
+	}
+	return "list"
+}
+
+func buildTasksWavesURL() string {
+	return "/tasks?view=waves"
+}
+
+func buildWavePageViews(report openspec.WavePlanReport) (string, []views.WaveNodeView, []views.WaveOverlapView, []string, int) {
+	waveCols := computeWaveColumnNumbers(report.Waves)
+
+	inCycle := make(map[string]bool)
+	cycles := make([]string, 0, len(report.Cycles))
+	for _, cyc := range report.Cycles {
+		if len(cyc) == 0 {
+			continue
+		}
+		cycles = append(cycles, strings.Join(cyc, " -> "))
+		for _, name := range cyc {
+			inCycle[name] = true
+		}
+	}
+
+	hasConflict := make(map[string]bool)
+	overlaps := make([]views.WaveOverlapView, 0, len(report.PathOverlaps))
+	for _, ov := range report.PathOverlaps {
+		hasConflict[ov.ChangeA] = true
+		hasConflict[ov.ChangeB] = true
+		overlaps = append(overlaps, views.WaveOverlapView{
+			ChangeA: ov.ChangeA,
+			ChangeB: ov.ChangeB,
+			PathA:   ov.PathA,
+			PathB:   ov.PathB,
+		})
+	}
+
+	issueCount := len(cycles)
+	nodes := make([]views.WaveNodeView, 0, len(report.Waves))
+	for _, w := range report.Waves {
+		conflict := hasConflict[w.Change]
+		hasErr := w.ParseError != "" || len(w.MissingDependencies) > 0 || inCycle[w.Change]
+		if w.ParseError != "" || len(w.MissingDependencies) > 0 {
+			issueCount++
+		}
+		status := "Готова"
+		tone := "ok"
+		switch {
+		case hasErr:
+			status = "Ошибка"
+			tone = "danger"
+		case conflict:
+			status = "Конфликт путей"
+			tone = "danger"
+		case !w.Ready:
+			status = "Заблокирована"
+			tone = "warn"
+		}
+		nodes = append(nodes, views.WaveNodeView{
+			Change:              w.Change,
+			Wave:                waveCols[w.Change],
+			Status:              status,
+			Tone:                tone,
+			OwnedPaths:          append([]string(nil), w.OwnedPaths...),
+			DependsOn:           append([]string(nil), w.DependsOn...),
+			BlockedBy:           append([]string(nil), w.BlockedBy...),
+			MissingDependencies: append([]string(nil), w.MissingDependencies...),
+			ParseError:          w.ParseError,
+			HasConflict:         conflict,
+		})
+	}
+	sort.Slice(nodes, func(i, j int) bool {
+		if nodes[i].Wave != nodes[j].Wave {
+			return nodes[i].Wave < nodes[j].Wave
+		}
+		return nodes[i].Change < nodes[j].Change
+	})
+
+	svg := renderWaveGraphSVG(report)
+	return svg, nodes, overlaps, cycles, issueCount
+}
 
 func normalizeTaskStatusFilter(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -115,9 +200,49 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 	ctx := req.Context()
+	viewMode := normalizeTaskView(req.URL.Query().Get("view"))
 	statusFilter := normalizeTaskStatusFilter(req.URL.Query().Get("status"))
 	query := strings.TrimSpace(req.URL.Query().Get("q"))
 	isAdmin := res.Actor.Role == contracts.RoleAdmin
+
+	var waveReport openspec.WavePlanReport
+	if deps.WavePlanProvider != nil {
+		if rep, wErr := deps.WavePlanProvider(ctx); wErr == nil {
+			waveReport = rep
+		}
+	}
+	waveSVG, waveNodes, waveOverlaps, waveCycles, waveIssueCount := buildWavePageViews(waveReport)
+
+	if viewMode == "waves" {
+		csrfToken := ""
+		if res.Session != nil {
+			csrfToken = res.Session.CSRFToken
+		}
+		actorName := strings.TrimSpace(res.Actor.Name)
+		if actorName == "" {
+			actorName = res.Actor.ID
+		}
+		pageData := views.TasksPageData{
+			Shell:             toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res)),
+			ActorID:           res.Actor.ID,
+			ActorName:         actorName,
+			CSRFToken:         csrfToken,
+			View:              "waves",
+			ListViewURL:       buildTasksURL(statusFilter, query),
+			WavesViewURL:      buildTasksWavesURL(),
+			WaveCount:         len(waveNodes),
+			WaveConflictCount: len(waveOverlaps),
+			WaveIssueCount:    waveIssueCount,
+			WaveGraphSVG:      waveSVG,
+			WaveNodes:         waveNodes,
+			WaveOverlaps:      waveOverlaps,
+			WaveCycles:        waveCycles,
+			Status:            statusFilter,
+			Query:             query,
+		}
+		renderTempl(w, ctx, http.StatusOK, views.TasksPage(pageData, uiAssets.viewPaths()))
+		return
+	}
 
 	allTasks, err := deps.Repo.ListTasks(ctx, store.TaskFilter{
 		Query: query,
@@ -282,10 +407,16 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	clearSearchURL := buildTasksURL(statusFilter, "")
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildTasksEmptyState(len(tasks), statusFilter, query, clearSearchURL)
 	pageData := views.TasksPageData{
-		ActorID:          res.Actor.ID,
-		ActorName:        actorName,
-		CSRFToken:        csrfToken,
-		Status:           statusFilter,
+		ActorID:           res.Actor.ID,
+		ActorName:         actorName,
+		CSRFToken:         csrfToken,
+		View:              "list",
+		ListViewURL:       buildTasksURL(statusFilter, query),
+		WavesViewURL:      buildTasksWavesURL(),
+		WaveCount:         len(waveNodes),
+		WaveConflictCount: len(waveOverlaps),
+		WaveIssueCount:    waveIssueCount,
+		Status:            statusFilter,
 		Query:            query,
 		HasQuery:         query != "",
 		AllURL:           buildTasksURL("all", query),
