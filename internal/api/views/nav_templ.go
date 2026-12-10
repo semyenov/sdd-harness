@@ -711,20 +711,20 @@ func SidebarRepoSwitcher(shell NavShell) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		if len(shell.RepoOptions) > 0 || strings.TrimSpace(shell.ActiveRepo) != "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "<div class=\"px-2.5 py-2.5 border-b border-border/70 shrink-0 space-y-2\" data-repo-switcher=\"true\" data-active-repo=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "<div class=\"px-2.5 py-3 border-b border-border/70 shrink-0 flex flex-col gap-3\" data-repo-switcher=\"true\" data-active-repo=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var25 string
 			templ_7745c5c3_Var25, templ_7745c5c3_Err = templruntime.NewAttributeExpression(strings.TrimSpace(shell.ActiveRepo)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 346, Col: 154}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 346, Col: 162}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var25)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "\"><form method=\"post\" action=\"/ui/repo\" hx-boost=\"false\" data-auto-submit=\"true\" class=\"m-0 space-y-1\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "\"><form method=\"post\" action=\"/ui/repo\" hx-boost=\"false\" data-auto-submit=\"true\" class=\"m-0 flex flex-col gap-1.5\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -972,7 +972,7 @@ func SidebarRepoSwitcher(shell NavShell) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) != "" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 70, "<form method=\"post\" action=\"/ui/repo\" hx-boost=\"false\" data-auto-submit=\"true\" class=\"m-0 space-y-1\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 70, "<form method=\"post\" action=\"/ui/repo\" hx-boost=\"false\" data-auto-submit=\"true\" class=\"m-0 flex flex-col gap-1.5\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

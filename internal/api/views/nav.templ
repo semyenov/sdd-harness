@@ -343,8 +343,8 @@ func sidebarRepoSelectLabel(shell NavShell) string {
 
 templ SidebarRepoSwitcher(shell NavShell) {
 	if len(shell.RepoOptions) > 0 || strings.TrimSpace(shell.ActiveRepo) != "" {
-		<div class="px-2.5 py-2.5 border-b border-border/70 shrink-0 space-y-2" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
-			<form method="post" action="/ui/repo" hx-boost="false" data-auto-submit="true" class="m-0 space-y-1">
+		<div class="px-2.5 py-3 border-b border-border/70 shrink-0 flex flex-col gap-3" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
+			<form method="post" action="/ui/repo" hx-boost="false" data-auto-submit="true" class="m-0 flex flex-col gap-1.5">
 				if strings.TrimSpace(shell.CSRFToken) != "" {
 					<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
 				}
@@ -398,7 +398,7 @@ templ SidebarRepoSwitcher(shell NavShell) {
 				</div>
 			</form>
 			if ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) != "" {
-				<form method="post" action="/ui/repo" hx-boost="false" data-auto-submit="true" class="m-0 space-y-1">
+				<form method="post" action="/ui/repo" hx-boost="false" data-auto-submit="true" class="m-0 flex flex-col gap-1.5">
 					if strings.TrimSpace(shell.CSRFToken) != "" {
 						<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
 					}

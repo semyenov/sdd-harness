@@ -139,6 +139,23 @@ func sanitizeRepoReturnTo(raw string) string {
 	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") {
 		return defaultRepoReturn
 	}
+	switch {
+	case strings.HasPrefix(u.Path, "/proposals/"):
+		u.Path = "/proposals"
+		u.RawQuery = ""
+	case strings.HasPrefix(u.Path, "/tasks/"):
+		u.Path = "/tasks"
+		u.RawQuery = ""
+	case strings.HasPrefix(u.Path, "/specs/"):
+		u.Path = "/specs"
+		u.RawQuery = ""
+	case strings.HasPrefix(u.Path, "/adrs/"):
+		u.Path = "/adrs"
+		u.RawQuery = ""
+	case strings.HasPrefix(u.Path, "/pages/"), strings.HasPrefix(u.Path, "/reviews/"):
+		u.Path = "/inbox"
+		u.RawQuery = ""
+	}
 	q := u.Query()
 	if q.Has("repo") {
 		q.Del("repo")
