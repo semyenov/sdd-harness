@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
 	"github.com/charmbracelet/x/term"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
@@ -122,7 +123,7 @@ type actionDoneMsg struct {
 
 var agentCycle = []string{"pigo", "codex", "agy"}
 
-// Model реализует компактный inline terminal helper поверх Charm v2 (AltScreen=false).
+// Model реализует полноэкранный TUI-помощник поверх Charm v2 (AltScreen=true).
 type Model struct {
 	cfg      Config
 	workDir  string
@@ -130,6 +131,7 @@ type Model struct {
 	mode     helperMode
 	cursor   int
 	width    int
+	height   int
 	hasDark  bool
 	theme    Theme
 	busy     bool
@@ -209,6 +211,7 @@ func New(cfg Config) *Model {
 		agent:       agent,
 		mode:        modeMenu,
 		width:       88,
+		height:      24,
 		hasDark:     true,
 		theme:       theme,
 		busy:        true,
@@ -267,14 +270,36 @@ func (m *Model) effectiveSockPath() string {
 	return ctxpaths.DialSocketPath()
 }
 
-// RenderMarkdown форматирует Markdown через glamour/v2 под светлую или темную тему терминала.
-func RenderMarkdown(md string, width int, hasDark bool) string {
-	style := "light"
-	if hasDark {
-		style = "dark"
+func (m *Model) effectiveWidth() int {
+	if m.width > 0 {
+		return m.width
 	}
+	return 80
+}
+
+func (m *Model) effectiveHeight() int {
+	if m.height > 0 {
+		return m.height
+	}
+	return 24
+}
+
+// RenderMarkdown форматирует Markdown через glamour/v2 под светлую или темную тему терминала,
+// убирая сырые маркеры заголовков (## / ###) и перенося длинные строки по width.
+func RenderMarkdown(md string, width int, hasDark bool) string {
+	cfg := styles.LightStyleConfig
+	if hasDark {
+		cfg = styles.DarkStyleConfig
+	}
+	cfg.H1.Prefix = ""
+	cfg.H2.Prefix = ""
+	cfg.H3.Prefix = ""
+	cfg.H4.Prefix = ""
+	cfg.H5.Prefix = ""
+	cfg.H6.Prefix = ""
+
 	r, err := glamour.NewTermRenderer(
-		glamour.WithStandardStyle(style),
+		glamour.WithStyles(cfg),
 		glamour.WithWordWrap(max(40, width)),
 	)
 	if err != nil {

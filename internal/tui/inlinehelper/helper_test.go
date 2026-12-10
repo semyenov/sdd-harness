@@ -127,10 +127,10 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 		Client:          ctxclient.New(srv.URL, "dev-token"),
 	})
 
-	// 1. В состоянии загрузки виджет отдает AltScreen=false, ProgressBarIndeterminate и ProgramStateWorking.
+	// 1. В состоянии загрузки виджет отдает AltScreen=true, ProgressBarIndeterminate и ProgramStateWorking.
 	busyView := m.View()
-	if busyView.AltScreen {
-		t.Fatalf("expected AltScreen=false while busy")
+	if !busyView.AltScreen {
+		t.Fatalf("expected AltScreen=true while busy")
 	}
 	if busyView.ProgressBar == nil || busyView.ProgressBar.State != tea.ProgressBarIndeterminate {
 		t.Fatalf("expected ProgressBarIndeterminate while busy, got %+v", busyView.ProgressBar)
@@ -147,13 +147,13 @@ func TestInlineHelperNoAltScreenQuickActionsAndNativeHandoff(t *testing.T) {
 	}
 
 	v := m.View()
-	if v.AltScreen {
-		t.Fatalf("expected inline helper AltScreen=false, got true")
+	if !v.AltScreen {
+		t.Fatalf("expected full-screen AltScreen=true, got false")
 	}
 	if v.ProgramStatus == nil || v.ProgramStatus.State != tea.ProgramStateIdle {
 		t.Fatalf("expected ProgramStateIdle when waiting, got %+v", v.ProgramStatus)
 	}
-	if !strings.Contains(v.Content, "control-plane: OK") || !strings.Contains(v.Content, "Запустить агента [pigo]") || !strings.Contains(v.Content, "Снять блокировку аудита (1)") {
+	if !strings.Contains(v.Content, "Hub: OK") || !strings.Contains(v.Content, "Запустить агента [pigo]") || !strings.Contains(v.Content, "Снять блокировку аудита (1)") {
 		t.Fatalf("unexpected initial inline view:\n%s", v.Content)
 	}
 
@@ -618,7 +618,7 @@ func TestHeaderDiscoveryAgentsAndCheckpoints(t *testing.T) {
 		},
 	}
 	v := m.View()
-	for _, want := range []string{"discovery: требуется", "агентов: 2", "чекпоинтов: 2"} {
+	for _, want := range []string{"анализ репо: требуется", "агентов: 2", "чекпоинтов: 2"} {
 		if !strings.Contains(v.Content, want) {
 			t.Fatalf("expected %q in header:\n%s", want, v.Content)
 		}
@@ -626,7 +626,7 @@ func TestHeaderDiscoveryAgentsAndCheckpoints(t *testing.T) {
 
 	m.brief.DiscoveryState = &openspec.DiscoveryState{Status: openspec.DiscoveryStatusPartial}
 	v2 := m.View()
-	if !strings.Contains(v2.Content, "discovery: частично") {
+	if !strings.Contains(v2.Content, "анализ репо: частично") {
 		t.Fatalf("expected partial discovery indicator in header:\n%s", v2.Content)
 	}
 }
@@ -696,7 +696,7 @@ func TestGuidedRolloutStagesAndZeroNoiseWhenReady(t *testing.T) {
 		t.Fatalf("expected rolloutNeedDiscovery, got %v", got)
 	}
 	v3 := m.View().Content
-	for _, want := range []string{"Внедрение:", "[✓] Hub", "[✓] Init", "[→] Discovery", "Запустить Brownfield Discovery (ctx agent discover)"} {
+	for _, want := range []string{"Внедрение:", "[✓] Hub", "[✓] Init", "[→] Discovery", "Проанализировать репозиторий (ctx agent discover)"} {
 		if !strings.Contains(v3, want) {
 			t.Fatalf("stage 3 view missing %q:\n%s", want, v3)
 		}
@@ -735,5 +735,79 @@ func TestGuidedRolloutStagesAndZeroNoiseWhenReady(t *testing.T) {
 		if strings.HasPrefix(act.ID, "rollout_") {
 			t.Fatalf("expected no rollout menu actions when ready, got %+v", act)
 		}
+	}
+}
+
+func TestAltScreenDynamicHeightAndCleanMarkdown(t *testing.T) {
+	m := New(Config{WorkDir: t.TempDir()})
+	m.busy = false
+	m.brief = &ctxclient.BriefSummary{
+		Branch: "main",
+		Phase:  "spec",
+		ControlPlane: ctxclient.BriefControlPlaneSummary{
+			Reachable: true,
+		},
+	}
+
+	var bodyLines []string
+	bodyLines = append(bodyLines, "## Раздел архитектуры", "", "### Подраздел деталей", "")
+	for i := 1; i <= 30; i++ {
+		bodyLines = append(bodyLines, "Строка описания спецификации для проверки динамической высоты viewport и прокрутки.")
+	}
+	mdBody := strings.Join(bodyLines, "\n")
+
+	m.reviewItems = []reviewItem{
+		{
+			ID:      "p-12345678",
+			ShortID: "p-123456",
+			Kind:    "decision",
+			Title:   "Полноэкранный просмотр",
+			SHA:     "abcdef1234567890",
+			Body:    mdBody,
+		},
+	}
+
+	// 1. Ресайз до 120x42 в режиме меню: AltScreen=true, высота View ровно 42 строки.
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 42})
+	vMenu := m.View()
+	if !vMenu.AltScreen {
+		t.Fatalf("expected AltScreen=true")
+	}
+	if got := countRenderedLines(vMenu.Content); got != 42 {
+		t.Fatalf("expected menu view height 42, got %d", got)
+	}
+
+	// 2. Открываем modeApproveDetail и проверяем, что viewport растянулся на всю доступную высоту (> 25 строк).
+	m.mode = modeApproveDetail
+	m.selectedRev = &m.reviewItems[0]
+	m.refreshPreviewViewport()
+
+	if m.previewVP.Height() <= 25 {
+		t.Fatalf("expected dynamic preview viewport height > 25 on 42-line terminal, got %d", m.previewVP.Height())
+	}
+	vDetail := m.View()
+	if !vDetail.AltScreen {
+		t.Fatalf("expected AltScreen=true in detail view")
+	}
+	if got := countRenderedLines(vDetail.Content); got != 42 {
+		t.Fatalf("expected detail view height 42, got %d", got)
+	}
+
+	// 3. Ресайз до 100x28: viewport пересчитывается и View снова ровно 28 строк.
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	if got := countRenderedLines(m.View().Content); got != 28 {
+		t.Fatalf("expected detail view height 28 after resize, got %d", got)
+	}
+	if m.previewVP.Height() >= 25 || m.previewVP.Height() < 15 {
+		t.Fatalf("expected resized viewport height between 15 and 24, got %d", m.previewVP.Height())
+	}
+
+	// 4. Проверяем RenderMarkdown: нет сырых маркеров ## / ###, но текст заголовков сохранен.
+	rendered := RenderMarkdown("## Раздел архитектуры\n\n### Подраздел деталей\n\nОбычный текст.", 80, true)
+	if strings.Contains(rendered, "##") || strings.Contains(rendered, "###") {
+		t.Fatalf("expected RenderMarkdown to strip raw ## / ### markers, got:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "Раздел") || !strings.Contains(rendered, "Подраздел") {
+		t.Fatalf("expected RenderMarkdown to keep heading text, got:\n%s", rendered)
 	}
 }

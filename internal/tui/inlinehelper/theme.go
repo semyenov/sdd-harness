@@ -55,7 +55,7 @@ func kb(keys, desc string) key.Binding {
 func keyMapForMode(mode helperMode, agent string, canReject bool) modeKeyMap {
 	switch mode {
 	case modeWorktrees:
-		nav := kb("up/down", "выбор")
+		nav := kb("↑/↓", "выбор")
 		goKey := kb("enter", "запустить "+agent)
 		focus := kb("f", "фокус")
 		tab := kb("tab", "агент")
@@ -80,7 +80,7 @@ func keyMapForMode(mode helperMode, agent string, canReject bool) modeKeyMap {
 			full:  [][]key.Binding{{open, tab, back}},
 		}
 	case modeApproveList:
-		nav := kb("up/down", "выбор")
+		nav := kb("↑/↓", "выбор")
 		open := kb("enter", "просмотр")
 		approve := kb("a", "утвердить")
 		back := kb("esc", "назад")
@@ -96,7 +96,7 @@ func keyMapForMode(mode helperMode, agent string, canReject bool) modeKeyMap {
 			full:  [][]key.Binding{{nav, open, approve, back}},
 		}
 	case modeApproveDetail:
-		scroll := kb("up/down", "прокрутка")
+		scroll := kb("↑/↓", "прокрутка")
 		approve := kb("a", "утвердить")
 		back := kb("esc", "назад")
 		if canReject {
@@ -111,7 +111,7 @@ func keyMapForMode(mode helperMode, agent string, canReject bool) modeKeyMap {
 			full:  [][]key.Binding{{scroll, approve, back}},
 		}
 	case modeDone:
-		nav := kb("up/down", "выбор")
+		nav := kb("↑/↓", "выбор")
 		quick := kb("1-3", "быстро")
 		run := kb("enter", "выполнить")
 		back := kb("esc", "назад")
@@ -134,7 +134,7 @@ func keyMapForMode(mode helperMode, agent string, canReject bool) modeKeyMap {
 			full:  [][]key.Binding{{unlock, back}},
 		}
 	default:
-		nav := kb("up/down", "выбор")
+		nav := kb("↑/↓", "выбор")
 		quick := kb("1-9", "быстро")
 		run := kb("enter", "выполнить")
 		tab := kb("tab", "агент")

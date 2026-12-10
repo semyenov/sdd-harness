@@ -164,18 +164,17 @@ func (m *Model) refreshPreviewViewport() {
 	if m.selectedRev == nil {
 		return
 	}
-	w := max(40, m.width-4)
+	w := max(40, m.effectiveWidth()-4)
+	h := m.previewViewportHeight()
 	m.previewVP.SetWidth(w)
+	m.previewVP.SetHeight(h)
 	body := strings.TrimSpace(m.selectedRev.Body)
 	if body == "" {
-		m.previewVP.SetHeight(2)
 		m.previewVP.SetContent(m.theme.Muted.Render("(текст пуст или загружается...)"))
+		m.previewVP.SetYOffset(0)
 		return
 	}
 	rendered := RenderMarkdown(body, w, m.hasDark)
-	lines := strings.Split(strings.TrimRight(rendered, "\n"), "\n")
-	h := min(10, max(3, len(lines)))
-	m.previewVP.SetHeight(h)
 	m.previewVP.SetContent(strings.TrimRight(rendered, "\n"))
 	m.previewVP.SetYOffset(0)
 }
@@ -207,10 +206,10 @@ func (m *Model) updateApproveDetail(msg tea.KeyPressMsg, key string) (tea.Model,
 		m.previewVP.ScrollDown(1)
 		return m, nil
 	case "pgup":
-		m.previewVP.ScrollUp(5)
+		m.previewVP.ScrollUp(max(5, m.previewVP.Height()/2))
 		return m, nil
 	case "pgdown":
-		m.previewVP.ScrollDown(5)
+		m.previewVP.ScrollDown(max(5, m.previewVP.Height()/2))
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -301,7 +300,7 @@ func (m *Model) updateSearch(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		cl := m.cfg.Client
 		return m, m.startBusy(fmt.Sprintf("Поиск %q...", q), func() tea.Msg {
 			if cl == nil {
-				return actionDoneMsg{notice: "control-plane не настроен.", isErr: true}
+				return actionDoneMsg{notice: "Hub не настроен.", isErr: true}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

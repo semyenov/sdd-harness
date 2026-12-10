@@ -2,6 +2,7 @@ package inlinehelper
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 
@@ -11,8 +12,47 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
-// View рендерит компактный inline-виджет Charm v2 без захвата экрана (AltScreen=false),
-// с нативным курсором, прогрессом и статусом вкладки терминала.
+func countRenderedLines(s string) int {
+	if s == "" {
+		return 0
+	}
+	return strings.Count(strings.TrimSuffix(s, "\n"), "\n") + 1
+}
+
+func (m *Model) headerString() string {
+	var b strings.Builder
+	m.renderHeader(&b)
+	return b.String()
+}
+
+func (m *Model) footerString() string {
+	var b strings.Builder
+	m.renderFooter(&b)
+	return b.String()
+}
+
+func (m *Model) availBodyHeight(headerLines, footerLines int) int {
+	avail := m.effectiveHeight() - headerLines - footerLines
+	if avail < 3 {
+		avail = 3
+	}
+	return avail
+}
+
+func (m *Model) previewViewportHeight() int {
+	headerLines := countRenderedLines(m.headerString())
+	footerLines := countRenderedLines(m.footerString())
+	avail := m.availBodyHeight(headerLines, footerLines)
+	// В renderApproveDetail 3 строки шапки: заголовок, метаданные, URL.
+	h := avail - 3
+	if h < 3 {
+		h = 3
+	}
+	return h
+}
+
+// View рендерит полноэкранный TUI Charm v2 (AltScreen=true) с закрепленной шапкой сверху,
+// динамической основной областью на всю оставшуюся высоту и закрепленным футером внизу.
 func (m *Model) View() tea.View {
 	if m.quitting {
 		var out string
@@ -26,38 +66,63 @@ func (m *Model) View() tea.View {
 		return v
 	}
 
-	var b strings.Builder
-	m.renderHeader(&b)
+	header := m.headerString()
+	footer := m.footerString()
+	headerLines := countRenderedLines(header)
+	footerLines := countRenderedLines(footer)
+	availHeight := m.availBodyHeight(headerLines, footerLines)
 
+	var bodyBuf strings.Builder
 	var activeCursor *tea.Cursor
 	if m.busy {
-		b.WriteString("  " + m.spinner.View() + " " + m.theme.Warn.Render(m.busyText) + "\n")
+		bodyBuf.WriteString("  " + m.spinner.View() + " " + m.theme.Warn.Render(m.busyText) + "\n")
 	} else {
 		switch m.mode {
 		case modeMenu:
-			m.renderMenu(&b)
+			m.renderMenu(&bodyBuf)
 		case modeWorktrees:
-			m.renderWorktrees(&b)
+			m.renderWorktrees(&bodyBuf)
 		case modeStart:
-			activeCursor = m.renderStart(&b)
+			activeCursor = m.renderStart(&bodyBuf)
 		case modeStartDone:
-			m.renderStartDone(&b)
+			m.renderStartDone(&bodyBuf)
 		case modeApproveList:
-			m.renderApproveList(&b)
+			m.renderApproveList(&bodyBuf)
 		case modeApproveDetail:
-			m.renderApproveDetail(&b)
+			m.renderApproveDetail(&bodyBuf)
 		case modeDone:
-			m.renderDone(&b)
+			m.renderDone(&bodyBuf)
 		case modeSearch:
-			activeCursor = m.renderSearch(&b)
+			activeCursor = m.renderSearch(&bodyBuf)
 		case modeUnlock:
-			m.renderUnlock(&b)
+			m.renderUnlock(&bodyBuf)
 		}
 	}
 
-	m.renderFooter(&b)
-	v := tea.NewView(b.String())
-	v.AltScreen = false
+	if activeCursor != nil {
+		activeCursor.Position.Y += headerLines
+	}
+
+	rawBody := strings.TrimSuffix(bodyBuf.String(), "\n")
+	var bodyLines []string
+	if rawBody != "" {
+		bodyLines = strings.Split(rawBody, "\n")
+	}
+	if len(bodyLines) > availHeight {
+		bodyLines = bodyLines[:availHeight]
+	}
+	for len(bodyLines) < availHeight {
+		bodyLines = append(bodyLines, "")
+	}
+
+	var out strings.Builder
+	out.WriteString(header)
+	out.WriteString(strings.Join(bodyLines, "\n"))
+	out.WriteString("\n")
+	out.WriteString(strings.TrimSuffix(footer, "\n"))
+
+	v := tea.NewView(out.String())
+	v.AltScreen = true
 	v.Cursor = activeCursor
 	if m.busy {
 		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarIndeterminate, 0)
@@ -75,11 +140,15 @@ func (m *Model) renderHeader(b *strings.Builder) {
 		b.WriteString(fmt.Sprintf("%s  %s\n", m.theme.Brand.Render("ctx"), m.theme.Muted.Render(repoName)))
 		return
 	}
+	branch := m.brief.Branch
+	if branch == "DETACHED" || branch == "HEAD" {
+		branch = "detached"
+	}
 	parts := []string{
 		m.theme.Brand.Render("ctx"),
 		m.theme.Strong.Render(repoName),
-		m.brief.Branch,
-		"phase=" + m.brief.Phase,
+		branch,
+		"фаза: " + m.brief.Phase,
 	}
 	if active := m.activeChangeName(); active != "" {
 		changeTag := active
@@ -89,18 +158,18 @@ func (m *Model) renderHeader(b *strings.Builder) {
 				break
 			}
 		}
-		parts = append(parts, "change="+changeTag)
+		parts = append(parts, "задача: "+changeTag)
 	}
 	if m.brief.DirtyCount > 0 {
-		parts = append(parts, m.theme.Warn.Render(fmt.Sprintf("dirty=%d", m.brief.DirtyCount)))
+		parts = append(parts, m.theme.Warn.Render(fmt.Sprintf("изменений: %d", m.brief.DirtyCount)))
 	}
 	b.WriteString(strings.Join(parts, "  ") + "\n")
 
 	var sub []string
 	if m.brief.ControlPlane.Reachable {
-		sub = append(sub, m.theme.OK.Render("control-plane: OK"))
+		sub = append(sub, m.theme.OK.Render("Hub: OK"))
 	} else {
-		sub = append(sub, m.theme.Warn.Render("control-plane: offline"))
+		sub = append(sub, m.theme.Warn.Render("Hub: недоступен"))
 	}
 	if len(m.reviewItems) > 0 {
 		sub = append(sub, m.theme.Warn.Render(fmt.Sprintf("на утверждении: %d", len(m.reviewItems))))
@@ -108,9 +177,9 @@ func (m *Model) renderHeader(b *strings.Builder) {
 	if ds := m.brief.DiscoveryState; ds != nil {
 		switch ds.Status {
 		case openspec.DiscoveryStatusNeedsDiscovery:
-			sub = append(sub, m.theme.Warn.Render("discovery: требуется"))
+			sub = append(sub, m.theme.Warn.Render("анализ репо: требуется"))
 		case openspec.DiscoveryStatusPartial:
-			sub = append(sub, m.theme.Warn.Render("discovery: частично"))
+			sub = append(sub, m.theme.Warn.Render("анализ репо: частично"))
 		}
 	}
 	if len(m.brief.ActiveLeases) > 0 {
@@ -216,12 +285,12 @@ func (m *Model) renderWorktrees(b *strings.Builder) {
 				taskCol = fmt.Sprintf("%s (%d/%d)", wt.ChangeName, wt.DoneTasks, wt.TotalTasks)
 			}
 		}
-		stateParts := []string{"phase=" + wt.Phase}
+		stateParts := []string{"фаза: " + wt.Phase}
 		if wt.DirtyCount > 0 {
-			stateParts = append(stateParts, fmt.Sprintf("dirty=%d", wt.DirtyCount))
+			stateParts = append(stateParts, fmt.Sprintf("изменений: %d", wt.DirtyCount))
 		}
 		if wt.BehindMain > 0 {
-			stateParts = append(stateParts, fmt.Sprintf("behind=%d", wt.BehindMain))
+			stateParts = append(stateParts, fmt.Sprintf("отстаёт: %d", wt.BehindMain))
 		}
 		rows = append(rows, []string{mark, wt.Branch, taskCol, strings.Join(stateParts, ", ")})
 	}
@@ -296,7 +365,7 @@ func (m *Model) renderApproveList(b *strings.Builder) {
 		rows = append(rows, []string{
 			mark,
 			it.ShortID,
-			truncateRunes(it.Title, 44),
+			truncateRunes(it.Title, max(24, m.effectiveWidth()-44)),
 			fmt.Sprintf("[%s, sha=%s]", it.Kind, shortHex(it.SHA)),
 		})
 	}
@@ -330,7 +399,12 @@ func (m *Model) renderApproveDetail(b *strings.Builder) {
 		return
 	}
 	it := m.selectedRev
-	pct := int(m.previewVP.ScrollPercent() * 100)
+	pct := int(math.Round(m.previewVP.ScrollPercent() * 100))
+	if pct < 0 {
+		pct = 0
+	} else if pct > 100 {
+		pct = 100
+	}
 	b.WriteString(m.theme.Section.Render(fmt.Sprintf("%s (%s)", it.Title, it.ShortID)) + "\n")
 	b.WriteString(fmt.Sprintf("  Тип: %s | SHA-256: %s | %s\n",
 		it.Kind,
@@ -365,7 +439,7 @@ func (m *Model) renderSearch(b *strings.Builder) *tea.Cursor {
 	b.WriteString(searchPrefix + m.searchInput.View() + "\n")
 	for i, h := range m.searchHits {
 		b.WriteString(fmt.Sprintf("  %d. [%s] %s\n", i+1, h.Zone, m.theme.Strong.Render(h.Title)))
-		if snip := truncateRunes(strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " ")), max(40, m.width-8)); snip != "" {
+		if snip := truncateRunes(strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " ")), max(40, m.effectiveWidth()-8)); snip != "" {
 			b.WriteString("     " + m.theme.Muted.Render(snip) + "\n")
 		}
 	}
@@ -380,18 +454,25 @@ func (m *Model) renderSearch(b *strings.Builder) *tea.Cursor {
 func (m *Model) renderUnlock(b *strings.Builder) {
 	b.WriteString(m.theme.Section.Render(fmt.Sprintf("Неразрешенные маркеры аудита (%d):", len(m.unresolvedMarkers))) + "\n")
 	for _, mk := range m.unresolvedMarkers {
-		b.WriteString(fmt.Sprintf("  - %s  agent=%s  tool=%s  phase=%s\n",
+		b.WriteString(fmt.Sprintf("  - %s  агент: %s  инструмент: %s  фаза: %s\n",
 			shortID(mk.ActionID), mk.AgentKind, mk.ToolName, mk.Phase))
 	}
 	label := "Пояснение: "
 	if m.unlockNote != nil && strings.TrimSpace(m.unlockNote.Explanation) != "" {
 		label = "Пояснение агента: "
 	}
-	b.WriteString("  " + m.theme.Strong.Render(label) + truncateRunes(m.suggestedUnlockReason(), max(40, m.width-24)) + "\n")
+	b.WriteString("  " + m.theme.Strong.Render(label) + truncateRunes(m.suggestedUnlockReason(), max(40, m.effectiveWidth()-24)) + "\n")
 	b.WriteString("  " + m.theme.Cursor.Render("[Enter / u] Снять блокировку аудита") + "  " + m.theme.Muted.Render("[Esc] назад") + "\n")
 }
 
 func (m *Model) renderFooter(b *strings.Builder) {
+	if strings.TrimSpace(m.notice) != "" {
+		st := m.theme.OK
+		if m.noticeIsErr {
+			st = m.theme.Err
+		}
+		b.WriteString("  " + st.Render(truncateRunes(m.notice, max(40, m.effectiveWidth()-4))) + "\n")
+	}
 	canReject := false
 	if m.mode == modeApproveDetail && m.selectedRev != nil {
 		canReject = !m.selectedRev.IsSpec

@@ -20,10 +20,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Width > 0 {
 			m.width = msg.Width
 			m.help.SetWidth(msg.Width)
-			m.previewVP.SetWidth(max(40, msg.Width-4))
-			if m.mode == modeApproveDetail && m.selectedRev != nil {
-				m.refreshPreviewViewport()
-			}
+		}
+		if msg.Height > 0 {
+			m.height = msg.Height
+		}
+		m.previewVP.SetWidth(max(40, m.effectiveWidth()-4))
+		m.previewVP.SetHeight(m.previewViewportHeight())
+		if m.mode == modeApproveDetail && m.selectedRev != nil {
+			m.refreshPreviewViewport()
 		}
 		return m, nil
 
@@ -219,7 +223,7 @@ func (m *Model) menuActions() []menuAction {
 		case rolloutNeedDiscovery:
 			actions = append(actions, menuAction{
 				ID:    "rollout_discover",
-				Label: "Запустить Brownfield Discovery (ctx agent discover)",
+				Label: "Проанализировать репозиторий (ctx agent discover)",
 				Hint:  "структурный отчет репозитория",
 			})
 		}
@@ -250,7 +254,7 @@ func (m *Model) menuActions() []menuAction {
 		actions = append(actions, menuAction{
 			ID:    "approve",
 			Label: fmt.Sprintf("Утвердить / отклонить (%d)", len(m.reviewItems)),
-			Hint:  "ctx approve (Markdown, без SHA)",
+			Hint:  "ctx approve (просмотр и решение)",
 		})
 	}
 	if active := m.activeChangeName(); active != "" {
@@ -263,7 +267,7 @@ func (m *Model) menuActions() []menuAction {
 	actions = append(actions,
 		menuAction{ID: "doctor", Label: "Диагностика среды", Hint: "ctx doctor"},
 		menuAction{ID: "search", Label: "Поиск по материалам", Hint: "ctx search"},
-		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "ctx sync (control-plane + .ctx/)"},
+		menuAction{ID: "sync", Label: "Синхронизировать контекст", Hint: "ctx sync (Hub и .ctx/)"},
 	)
 	if len(actions) > 9 {
 		actions = actions[:9]
@@ -318,7 +322,7 @@ func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
 	case "rollout_init":
 		return m, m.startBusy("Инициализация репозитория (ctx init)...", m.initRepoCmd())
 	case "rollout_discover":
-		return m, m.startBusy("Сканирование репозитория (Brownfield Discovery)...", m.discoverRepoCmd())
+		return m, m.startBusy("Анализ репозитория...", m.discoverRepoCmd())
 	case "next":
 		return m.runNextStep()
 	case "launch":
@@ -354,7 +358,7 @@ func (m *Model) executeMenuAction(id string) (tea.Model, tea.Cmd) {
 		m.searchInput.SetValue("")
 		return m, m.searchInput.Focus()
 	case "sync":
-		return m, m.startBusy("Синхронизация control-plane и .ctx/...", m.syncCmd())
+		return m, m.startBusy("Синхронизация Hub и .ctx/...", m.syncCmd())
 	case "unlock":
 		m.mode = modeUnlock
 		m.cursor = 0
