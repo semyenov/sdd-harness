@@ -2,13 +2,14 @@
 
 > **Установка и портал:** https://semyenov.github.io/sdd-harness/ · **Релизы:** https://github.com/semyenov/sdd-harness/releases · **Внедрение в команде:** [docs/TEAM_ROLLOUT.md](docs/TEAM_ROLLOUT.md)
 
-Командная платформа **Spec-Driven Development (SDD)** для людей и параллельных ИИ-агентов (**agy**, **Codex**, **pi-go**) с общим контекстом, исполняемой C4-архитектурой и политиками безопасности. Написана целиком на **чистом Go (`go 1.26+`)** -- без Node.js, Bun, TypeScript и Python в собственных сервисах, UI и хуках.
+Командный harness для **Spec-Driven Development (SDD)**, в котором люди и параллельные ИИ-агенты (**agy**, **Codex**, **pi-go**) работают в одном репозитории без амнезии между сессиями, «информационного тумана» и гонок за файлами. Весь стек упакован в **два статических Go-бинарника (`ctx` + `ctx-serve`, `go 1.26+`)** — без Node.js, Bun, TypeScript и Python.
 
 ## Зачем CTX
 
-- **Спецификация до кода:** каждое изменение проходит `OpenSpec` -> `CHECKPOINT 1` -> реализацию -> адверсариальное ревью -> `CHECKPOINT 2` -> архивацию, без тихого дрейфа требований.
-- **Параллельные агенты без хаоса:** изолированные `git worktree`, почтовая адресация `From`/`To` (`<actor>@human` vs `<agent>@<worktree>`), подписки на треды (`task_subscriptions`), автоматическое пробуждение `CTX Daemon` и единая хронологическая лента чата.
-- **Один бинарник на разработчика:** клиент `ctx` (CLI + `ctx daemon` + `ctx hook <25ms` + Inline TUI + встроенный навык `ctx`) и сервер `ctx-serve` (Huma v2 REST API, SSR Web UI v2, MCP `/mcp`, PostgreSQL 17, OpenViking).
+- **Спецификация до кода, без подгонки тестов:** каждое изменение проходит `OpenSpec` -> `CHECKPOINT 1` (заморозка спеки по SHA-256) -> реализацию -> независимое ревью -> `CHECKPOINT 2` -> архивацию. Никакого тихого дрейфа требований и правок ассертов «лишь бы сборка позеленела».
+- **Исполняемый C4 вместо мёртвых диаграмм в Confluence:** границы C3-пакетов живут в `openspec/architecture.yaml` и проверяются механически (`ctx agent arch check`), а ворота `ctx hook` (`<25 ms`, fail-closed) ловят секреты и обход фаз без «синдрома кнопки „Да“».
+- **Параллельные агенты без хаоса:** каждая задача изолирована в своём `git worktree`, переписка идёт с адресацией `From`/`To` (`<actor>@human` vs `<agent>@<worktree>`), а `CTX Daemon` сам доставляет ответы человека всем подписанным агентам (`task_subscriptions`).
+- **Два статических Go-бинарника:** на ноутбук ставится один `ctx` (CLI, `ctx daemon`, `ctx hook <25 ms`, Inline TUI и встроенный навык `ctx`), на сервере команды крутится один `ctx-serve` (Huma v2 REST API, SSR Web UI v2, MCP `/mcp`, PostgreSQL 17, OpenViking).
 
 ---
 
@@ -76,8 +77,8 @@ ctx doctor --fix     # диагностика и автопочинка сред
 
 | Документ | О чём |
 | --- | --- |
-| [docs/why-ctx-and-concepts.md](docs/why-ctx-and-concepts.md) | Что мы построили в CTX, почему это работает и на какие инженерные статьи (2025–2026) опирается |
-| [docs/TEAM_ROLLOUT.md](docs/TEAM_ROLLOUT.md) | Глубокий blueprint внедрения в команде: топология, TLS/SSE, GitHub Releases, `/downloads`, роли и 4-недельный rollout |
+| [docs/why-ctx-and-concepts.md](docs/why-ctx-and-concepts.md) | Почему «просто чат с агентом» ломается в команде, на каких компромиссах собран CTX и на какие исследования (2025–2026) опирается |
+| [docs/TEAM_ROLLOUT.md](docs/TEAM_ROLLOUT.md) | План внедрения в команде: топология, TLS/SSE, GitHub Releases, `/downloads`, роли и 4-недельный rollout |
 | [docs/quickstart-and-demo.md](docs/quickstart-and-demo.md) | Локальный запуск стека `ctx-*` и первый сквозной цикл за 5 минут |
 | [docs/architecture.md](docs/architecture.md) | C4-архитектура, Web UI v2, схема PostgreSQL 17, `task_subscriptions` и OpenViking |
 | [docs/workflow-and-collaboration.md](docs/workflow-and-collaboration.md) | SDD-цикл, чекпоинты, почтовая адресация `From`/`To`, подписки и `/timeline` |
