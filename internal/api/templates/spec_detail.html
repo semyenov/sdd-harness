@@ -86,10 +86,10 @@
               {{if .CanOpenDecision}}
               <form method="POST" action="{{.OpenDecisionPath}}" class="m-0">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-                <button class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors w-full" type="submit"><span>Открыть согласование</span><span aria-hidden="true">&rarr;</span></button>
+                <button class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors" type="submit"><span>Открыть согласование</span><span aria-hidden="true">&rarr;</span></button>
               </form>
               {{end}}
-              <button type="button" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors w-full" data-copy-url="{{.CanonicalPath}}" data-tooltip="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+              <button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url="{{.CanonicalPath}}" data-tooltip="Скопировать ссылку на спецификацию"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
             </div>
           </div>
         </section>

@@ -353,7 +353,7 @@
             {{end}}
             {{if .ConflictSummary}}<div class="text-[11.5px] text-danger">Конфликт: {{.ConflictSummary}}</div>{{end}}
             {{if .WaitingPagePath}}
-            <a class="flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-[12px] font-medium text-accent-text no-underline transition-colors" href="{{.WaitingPagePath}}"><span>Ответить</span><span>&rarr;</span></a>
+            <a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="{{.WaitingPagePath}}"><span>Ответить</span><span>&rarr;</span></a>
             {{end}}
           </div>
           {{end}}
@@ -382,10 +382,10 @@
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             {{if .IsSubscribed}}
             <input type="hidden" name="action" value="unsubscribe">
-            <button type="submit" class="inline-flex items-center justify-center w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors">Отписаться</button>
+            <button type="submit" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors"><span>Отписаться</span><span aria-hidden="true">&times;</span></button>
             {{else}}
             <input type="hidden" name="action" value="subscribe">
-            <button type="submit" class="inline-flex items-center justify-center w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors">Подписаться</button>
+            <button type="submit" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors"><span>Подписаться</span><span aria-hidden="true">+</span></button>
             {{end}}
           </form>
           {{end}}
