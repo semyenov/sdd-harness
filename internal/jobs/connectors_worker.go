@@ -13,14 +13,18 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/notify"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/sources/achat"
+	"github.com/sdd-harness/sdd-harness/internal/sources/jira"
 	"github.com/sdd-harness/sdd-harness/internal/sources/owa"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
+
+const connectorKindJira contracts.ConnectorKind = "jira"
 
 // ConnectorRuntime holds server-side connector configs and safe operational counters.
 type ConnectorRuntime struct {
 	OWA   owa.ServerConfig
 	AChat achat.ServerConfig
+	Jira  jira.ServerConfig
 
 	mu             sync.Mutex
 	lastSyncAt     map[contracts.ConnectorKind]time.Time
@@ -39,6 +43,8 @@ func (r *ConnectorRuntime) Status(kind contracts.ConnectorKind, dispatcher *noti
 		st.Enabled = strings.TrimSpace(r.OWA.BaseURL) != ""
 	case contracts.ConnectorKindAChat:
 		st.Enabled = strings.TrimSpace(r.AChat.BaseURL) != ""
+	case connectorKindJira:
+		st.Enabled = strings.TrimSpace(r.Jira.BaseURL) != ""
 	}
 	r.mu.Lock()
 	if t, ok := r.lastSyncAt[kind]; ok && !t.IsZero() {
@@ -171,6 +177,22 @@ func RunConnectorTriggerIngest(
 			items = append(items, normalizedItem{
 				externalKey: it.ExternalKey,
 				title:       "[A-Chat] " + it.Title,
+				markdown:    it.Markdown,
+			})
+		}
+	case connectorKindJira:
+		fetched, err := jira.ServerTriggerIngest(ctx, rt.Jira, jira.ServerTrigger{
+			TargetIDs: trigger.TargetIDs,
+			MaxItems:  trigger.MaxItems,
+		})
+		if err != nil {
+			rt.recordRun(trigger.Kind, 0, "fetch_failed")
+			return nil, err
+		}
+		for _, it := range fetched {
+			items = append(items, normalizedItem{
+				externalKey: it.ExternalKey,
+				title:       "[Jira] " + it.TicketKey + ": " + it.Summary,
 				markdown:    it.Markdown,
 			})
 		}
