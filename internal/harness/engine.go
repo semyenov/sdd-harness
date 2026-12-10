@@ -480,110 +480,12 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		}
 	}
 	now := time.Now().UTC()
-	e.mu.Lock()
-	incomingHookSession := strings.TrimSpace(req.SessionID)
-	isOwnerEvent := req.Event == hookwire.EventSessionStart || req.Event == hookwire.EventBeforeTurn
-	ownerAgent, ownerSess, hasActiveOwner := hasActiveLocalOwnerLocked(sess, now)
-	matchesOwner := (ownerAgent == "" || (req.Agent != "" && strings.EqualFold(ownerAgent, string(req.Agent)))) &&
-		(ownerSess == "" || (incomingHookSession != "" && ownerSess == incomingHookSession))
-	leaseChanged := false
-	const preToolRenewThrottle = 15 * time.Second
-	prevActiveAt := sess.LastActiveAt
-	if isOwnerEvent && (!hasActiveOwner || matchesOwner) {
-		if req.Agent != "" {
-			sess.LastAgentKind = req.Agent
-		}
-		if incomingHookSession != "" {
-			sess.LastHookSessionID = incomingHookSession
-		}
-		sess.LeaseReleased = false
-		sess.LastActiveAt = now
-		leaseChanged = true
-	} else if matchesOwner {
-		sess.LastActiveAt = now
-	}
-	switch req.Event {
-	case hookwire.EventBeforeTurn:
-		if !hasActiveOwner || matchesOwner {
-			sess.IsBusy = true
-			sess.LeaseReleased = false
-			leaseChanged = true
-		}
-	case hookwire.EventPreTool:
-		if hasActiveOwner && matchesOwner && !sess.LeaseReleased {
-			if !sess.IsBusy || prevActiveAt.IsZero() || now.Sub(prevActiveAt) >= preToolRenewThrottle {
-				leaseChanged = true
-			}
-			sess.IsBusy = true
-		}
-	case hookwire.EventStop:
-		if matchesOwner {
-			sess.IsBusy = false
-			leaseChanged = true
-		}
-	}
-	if cleanPeerSID := contracts.SanitizeAgentSession(incomingHookSession); cleanPeerSID != "" {
-		isPresenceSession := sess.IsFallback || (sess.Phase == contracts.PhaseSpec && strings.TrimSpace(sess.SpecSlug) == "")
-		if !isPresenceSession {
-			if _, had := e.peerPresence[cleanPeerSID]; had {
-				delete(e.peerPresence, cleanPeerSID)
-				leaseChanged = true
-			}
-		} else if req.Agent != "" && isActiveWorktreeDir(sess.WorktreeRoot) {
-			branch := worktreeBranchForSession(sess)
-			repo := strings.TrimSpace(sess.RepoName)
-			if repo == "" {
-				repo = filepath.Base(sess.WorktreeRoot)
-			}
-			if branch != "" {
-				actor := strings.TrimSpace(sess.ActorID)
-				if isPlaceholderActorID(actor) && e.defaultActorID != "" {
-					actor = e.defaultActorID
-				}
-				prev, hadPrev := e.peerPresence[cleanPeerSID]
-				isBusy := prev.IsBusy
-				switch req.Event {
-				case hookwire.EventBeforeTurn, hookwire.EventPreTool:
-					isBusy = true
-				case hookwire.EventStop, hookwire.EventSessionStart:
-					isBusy = false
-				}
-				if !hadPrev && len(e.peerPresence) >= 128 {
-					var oldestSID string
-					var oldestAt time.Time
-					for sid, item := range e.peerPresence {
-						if oldestSID == "" || item.LastActiveAt.Before(oldestAt) {
-							oldestSID = sid
-							oldestAt = item.LastActiveAt
-						}
-					}
-					if oldestSID != "" {
-						delete(e.peerPresence, oldestSID)
-						delete(e.peerPendingNotices, oldestSID)
-					}
-				}
-				e.peerPresence[cleanPeerSID] = PeerPresence{
-					SessionID:    cleanPeerSID,
-					AgentKind:    req.Agent,
-					WorktreeRoot: sess.WorktreeRoot,
-					RepoName:     repo,
-					Branch:       branch,
-					ActorID:      actor,
-					LastActiveAt: now,
-					IsBusy:       isBusy,
-				}
-				if !hadPrev || prev.IsBusy != isBusy || prev.WorktreeRoot != sess.WorktreeRoot || prev.Branch != branch || now.Sub(prev.LastActiveAt) >= preToolRenewThrottle {
-					leaseChanged = true
-				}
-			}
-		}
-	}
-	sessID := sess.SessionID
-	sessActorID := sess.ActorID
-	sessPhase = sess.Phase
-	sessWorktreeRoot = sess.WorktreeRoot
-	e.mu.Unlock()
-	if e.cb.OnLeaseDirty != nil && leaseChanged {
+	activity := e.updateSessionActivityAndPresence(sess, req, now)
+	sessID := activity.sessionID
+	sessActorID := activity.actorID
+	sessPhase = activity.phase
+	sessWorktreeRoot = activity.worktreeRoot
+	if e.cb.OnLeaseDirty != nil && activity.leaseChanged {
 		e.cb.OnLeaseDirty()
 	}
 	spool := e.cb.AuditSpool

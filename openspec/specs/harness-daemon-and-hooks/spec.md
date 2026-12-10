@@ -270,3 +270,12 @@ The `internal/harness` policy engine SHALL separate core evaluation (`policy.go`
 - **GIVEN** the decomposed `policy.go`, `policy_shell.go`, and `policy_paths.go` in `internal/harness/`
 - **WHEN** `go test -race ./internal/harness/...` is executed
 - **THEN** all policy, fail-closed, shell allowlist, and C3 scope tests pass with zero regressions.
+
+### Requirement: Modular Harness Session Activity and Peer Presence Tracking
+
+`internal/harness` SHALL isolate session ownership, busy-state transitions, and `peerPresence` LRU tracking into `engine_presence.go` while preserving identical concurrency safety and lease-dirty notifications.
+
+#### Scenario: All existing harness engine and lease tests pass under -race
+- **GIVEN** `Engine.Handle` delegating activity and presence updates to `engine_presence.go`
+- **WHEN** `go test -race ./internal/harness/...` is executed
+- **THEN** all engine, lease, peer presence, and race tests pass with zero regressions.
