@@ -3,6 +3,11 @@
     if (!window.Alpine) return;
     window.Alpine.data("sidebarNav", () => ({
       open: false,
+      init() {
+        if (this.$el && this.$el.dataset && this.$el.dataset.initialOpen === "true") {
+          this.open = true;
+        }
+      },
       toggle() { this.open = !this.open; },
       close() { this.open = false; },
       sidebarClass() { return this.open ? "is-open" : ""; },

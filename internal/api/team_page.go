@@ -207,7 +207,7 @@ func handlePostTeamRotateTokenHTML(w http.ResponseWriter, req *http.Request, dep
 		OneTimeToken:       rawToken,
 		OneTimeActorID:     updated.ID,
 		OneTimeActorName:   updated.Name,
-		OneTimeActionLabel: "Токен ротирован",
+		OneTimeActionLabel: "Токен перевыпущен",
 		SelfRotated:        updated.ID == res.Actor.ID,
 	})
 }
