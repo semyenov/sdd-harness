@@ -2,7 +2,6 @@ package ctxclient
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,7 +13,6 @@ import (
 
 	sddharness "github.com/sdd-harness/sdd-harness"
 	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
-	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 // SetupOptions задает параметры автономной настройки рабочей станции разработчика (ctx setup).
@@ -360,130 +358,4 @@ WantedBy=default.target
 	default:
 		return "", nil
 	}
-}
-
-// InitRepoOptions задает параметры инициализации переносимых хуков в репозитории (ctx init).
-type InitRepoOptions struct {
-	RepoDir   string
-	WithArch  bool
-	LocalOnly bool
-	Force     bool
-}
-
-// InitRepoResult описывает созданные/обновленные файлы в репозитории.
-type InitRepoResult struct {
-	AgyHooksPath   string                   `json:"agy_hooks_path"`
-	CodexHooksPath string                   `json:"codex_hooks_path"`
-	ExcludePath    string                   `json:"exclude_path,omitempty"`
-	ArchPath       string                   `json:"arch_path,omitempty"`
-	DiscoveryState *openspec.DiscoveryState `json:"discovery_state,omitempty"`
-}
-
-// InitRepoHooks записывает переносимые .agents/hooks.json и .codex/hooks.json
-// с командой `ctx hook --agent=<dialect> --event=<event>` без личных путей домашнего каталога.
-func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, error) {
-	dir := strings.TrimSpace(opts.RepoDir)
-	if dir == "" {
-		dir = "."
-	}
-	absDir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	agyPath := filepath.Join(absDir, ".agents", "hooks.json")
-	codexPath := filepath.Join(absDir, ".codex", "hooks.json")
-
-	agyHookEntry := func(event string, timeout int) map[string]any {
-		return map[string]any{
-			"matcher": "*",
-			"hooks": []map[string]any{{
-				"type":    "command",
-				"command": fmt.Sprintf("ctx hook --agent=agy --event=%s", event),
-				"timeout": timeout,
-			}},
-		}
-	}
-	agyDoc := map[string]any{
-		"sdd-harness": map[string]any{
-			"enabled":       true,
-			"SessionStart":  []any{agyHookEntry("session_start", 15)},
-			"PreInvocation": []any{agyHookEntry("before_turn", 15)},
-			"PreToolUse":    []any{agyHookEntry("pre_tool", 15)},
-			"PostToolUse":   []any{agyHookEntry("post_tool", 15)},
-			"Stop":          []any{agyHookEntry("stop", 120)},
-		},
-	}
-
-	codexHookEntry := func(event string, timeout int) map[string]any {
-		return map[string]any{
-			"matcher": "*",
-			"hooks": []map[string]any{{
-				"type":    "command",
-				"command": fmt.Sprintf("ctx hook --agent=codex --event=%s", event),
-				"timeout": timeout,
-			}},
-		}
-	}
-	codexDoc := map[string]any{
-		"hooks": map[string]any{
-			"SessionStart":     []any{codexHookEntry("session_start", 15)},
-			"UserPromptSubmit": []any{codexHookEntry("before_turn", 15)},
-			"PreToolUse":       []any{codexHookEntry("pre_tool", 15)},
-			"PostToolUse":      []any{codexHookEntry("post_tool", 15)},
-			"Stop":             []any{codexHookEntry("stop", 120)},
-		},
-	}
-
-	writeJSON := func(p string, doc any) error {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return err
-		}
-		raw, err := json.MarshalIndent(doc, "", "  ")
-		if err != nil {
-			return err
-		}
-		raw = append(raw, '\n')
-		return os.WriteFile(p, raw, 0o644)
-	}
-	if err := writeJSON(agyPath, agyDoc); err != nil {
-		return nil, fmt.Errorf("запись %s: %w", agyPath, err)
-	}
-	if err := writeJSON(codexPath, codexDoc); err != nil {
-		return nil, fmt.Errorf("запись %s: %w", codexPath, err)
-	}
-
-	res := &InitRepoResult{
-		AgyHooksPath:   agyPath,
-		CodexHooksPath: codexPath,
-	}
-	if opts.LocalOnly {
-		if exPath, err := ensureGitInfoExclude(absDir, []string{".agents/hooks.json", ".codex/hooks.json"}); err == nil {
-			res.ExcludePath = exPath
-		}
-	}
-	if opts.WithArch {
-		archFull := filepath.Join(absDir, openspec.ArchitectureManifestRelPath)
-		if _, statErr := os.Stat(archFull); opts.Force || os.IsNotExist(statErr) {
-			m, err := openspec.GenerateArchitectureManifest(ctx, absDir)
-			if err != nil {
-				return nil, err
-			}
-			raw, err := openspec.MarshalArchitectureYAML(m)
-			if err != nil {
-				return nil, err
-			}
-			if err := os.MkdirAll(filepath.Dir(archFull), 0o755); err != nil {
-				return nil, err
-			}
-			if err := os.WriteFile(archFull, raw, 0o644); err != nil {
-				return nil, err
-			}
-			res.ArchPath = archFull
-		}
-	}
-	if st, stErr := openspec.InspectDiscoveryState(absDir); stErr == nil {
-		res.DiscoveryState = st
-	}
-	return res, nil
 }
