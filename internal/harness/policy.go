@@ -48,6 +48,56 @@ type ToolCheckInput struct {
 	Taint                 *SessionTaintState
 	RequireSessionLease   bool
 	HasSessionLease       bool
+	SpecSHA256            string
+	Mode                  string
+	EnforceSDDGate        bool
+}
+
+const (
+	StatusSDDGateRequired       = "sdd_gate_required"
+	ProductionWriteDeniedReason = "production write under cmd/ or internal/ denied by fail-closed SDD gate: start a tracked session via `ctx agent start` and obtain CHECKPOINT 1 approval (phase=implement with valid SpecSHA256), or use oneshot mode"
+)
+
+// EvaluateProductionWriteGuard блокирует запись в production-код (cmd/, internal/, кроме *_test.go)
+// в SDD-репозиториях (при EnforceSDDGate или наличии openspec/config.yaml в WorktreeRoot),
+// если сессия не находится в режиме oneshot и не привязана к phase=implement с валидным SpecSHA256.
+func EvaluateProductionWriteGuard(in ToolCheckInput, relPath string, isWrite bool) (hookwire.Response, bool) {
+	if !isWrite || relPath == "" {
+		return hookwire.Response{}, false
+	}
+	if !in.EnforceSDDGate && !hasOpenSpecConfig(in.WorktreeRoot) {
+		return hookwire.Response{}, false
+	}
+	norm := strings.TrimPrefix(filepath.ToSlash(relPath), "./")
+	if !isProductionCodePath(norm) {
+		return hookwire.Response{}, false
+	}
+	if strings.EqualFold(strings.TrimSpace(in.Mode), "oneshot") {
+		return hookwire.Response{}, false
+	}
+	if in.Phase == contracts.PhaseImplement && strings.TrimSpace(in.SpecSHA256) != "" {
+		return hookwire.Response{}, false
+	}
+	return hookwire.Response{
+		Decision: hookwire.DecisionDeny,
+		Status:   StatusSDDGateRequired,
+		Reason:   ProductionWriteDeniedReason,
+	}, true
+}
+
+func hasOpenSpecConfig(worktreeRoot string) bool {
+	if strings.TrimSpace(worktreeRoot) == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(worktreeRoot, "openspec", "config.yaml"))
+	return err == nil && !info.IsDir()
+}
+
+func isProductionCodePath(relPath string) bool {
+	if !(strings.HasPrefix(relPath, "cmd/") || strings.HasPrefix(relPath, "internal/")) {
+		return false
+	}
+	return !strings.HasSuffix(relPath, "_test.go")
 }
 
 var (
@@ -196,6 +246,9 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 			relPath = filepath.ToSlash(resolvedRel)
 			if isWrite {
 				if resp, blocked := checkProtectedPathWrite("", relPath, in.AllowArchitectureEdit); blocked {
+					return resp
+				}
+				if resp, blocked := EvaluateProductionWriteGuard(in, relPath, isWrite); blocked {
 					return resp
 				}
 				allowedWritePaths := in.AllowedWritePaths

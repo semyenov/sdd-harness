@@ -191,11 +191,12 @@ func (c *AgentTaskDoneCmd) Run(cli *CLI) error {
 }
 
 type AgentSpecCmd struct {
-	List     AgentSpecListCmd `cmd:"" help:"Компактный список спецификаций в CTX Hub"`
-	Get      SpecGetCmd       `cmd:"" help:"Прочитать спецификацию из CTX Hub по slug"`
-	Validate SpecValidateCmd  `cmd:"" help:"Строго проверить локальные файлы openspec/"`
-	Repin    SpecRepinCmd     `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить SHA-256"`
-	Archive  SpecArchiveCmd   `cmd:"" help:"Проверить и архивировать изменение OpenSpec"`
+	List     AgentSpecListCmd  `cmd:"" help:"Компактный список спецификаций в CTX Hub"`
+	Get      SpecGetCmd        `cmd:"" help:"Прочитать спецификацию из CTX Hub по slug"`
+	Validate SpecValidateCmd   `cmd:"" help:"Строго проверить локальные файлы openspec/"`
+	Audit    AgentSpecAuditCmd `cmd:"" help:"Аудит каноничности каталогов в openspec/specs/"`
+	Repin    SpecRepinCmd      `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить SHA-256"`
+	Archive  SpecArchiveCmd    `cmd:"" help:"Проверить и архивировать изменение OpenSpec"`
 }
 
 type AgentSpecListCmd struct {

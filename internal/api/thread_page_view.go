@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -580,5 +581,208 @@ func buildTaskThreadRenderView(view threadPageView) threadPageRenderView {
 			HandoffPath:     handoffPath,
 			HasConflict:     hasConflict,
 		}),
+	}
+}
+
+func buildTaskThreadTemplData(view threadPageView) views.ThreadPageData {
+	rv := buildTaskThreadRenderView(view)
+
+	steps := make([]views.ThreadPipelineStep, 0, len(rv.PipelineSteps))
+	for _, s := range rv.PipelineSteps {
+		steps = append(steps, views.ThreadPipelineStep{
+			Key:       s.Key,
+			Label:     s.Label,
+			State:     s.State,
+			IsDone:    s.IsDone,
+			IsCurrent: s.IsCurrent,
+		})
+	}
+
+	var nextAction *views.ThreadNextAction
+	if rv.NextAction != nil {
+		nextAction = &views.ThreadNextAction{
+			Kind:  rv.NextAction.Kind,
+			Label: rv.NextAction.Label,
+			Href:  rv.NextAction.Href,
+			Tone:  rv.NextAction.Tone,
+		}
+	}
+
+	activeAgents := make([]views.ThreadActiveAgent, 0, len(rv.ActiveAgents))
+	for _, ag := range rv.ActiveAgents {
+		activeAgents = append(activeAgents, views.ThreadActiveAgent{
+			ActorName:         ag.ActorName,
+			StateLabel:        ag.StateLabel,
+			IsWaiting:         ag.IsWaiting,
+			PhaseLabel:        ag.PhaseLabel,
+			TaskProgress:      ag.TaskProgress,
+			Branch:            ag.Branch,
+			WorktreeKey:       ag.WorktreeKey,
+			HeartbeatAt:       ag.HeartbeatAt,
+			HeartbeatRelative: ag.HeartbeatRelative,
+			ActivitySummary:   ag.ActivitySummary,
+			ConflictSummary:   ag.ConflictSummary,
+			WaitingPagePath:   ag.WaitingPagePath,
+		})
+	}
+
+	handoffs := make([]views.ThreadHandoff, 0, len(rv.Handoffs))
+	for _, h := range rv.Handoffs {
+		handoffs = append(handoffs, views.ThreadHandoff{
+			ID:             h.ID,
+			Status:         h.Status,
+			StatusLabel:    h.StatusLabel,
+			FromActorID:    h.FromActorID,
+			FromName:       h.FromName,
+			FromBadge:      h.FromBadge,
+			ToActorID:      h.ToActorID,
+			ToName:         h.ToName,
+			Capability:     h.Capability,
+			WorktreeKey:    h.WorktreeKey,
+			TransferLease:  h.TransferLease,
+			Summary:        h.Summary,
+			ContextRefs:    h.ContextRefs,
+			ResolutionNote: h.ResolutionNote,
+			AcceptedByName: h.AcceptedByName,
+			ResolvedByName: h.ResolvedByName,
+			CanAccept:      h.CanAccept,
+			CanComplete:    h.CanComplete,
+			CanDecline:     h.CanDecline,
+			CreatedAt:      h.CreatedAt,
+		})
+	}
+
+	timeline := make([]views.ThreadTimelineEntry, 0, len(rv.Timeline))
+	for _, entry := range rv.Timeline {
+		te := views.ThreadTimelineEntry{Kind: entry.Kind}
+		if entry.Page != nil {
+			p := entry.Page
+			te.Page = &views.ThreadTaskPage{
+				ID:              p.ID,
+				Title:           p.Title,
+				Subtitle:        p.Subtitle,
+				GateLevel:       p.GateLevel,
+				GateLabel:       p.GateLabel,
+				IsL3:            p.IsL3,
+				Path:            p.Path,
+				CreatedByName:   p.CreatedByName,
+				CreatedByBadge:  p.CreatedByBadge,
+				RecipientName:   p.RecipientName,
+				AudienceLabel:   p.AudienceLabel,
+				IsRestricted:    p.IsRestricted,
+				RefLabel:        p.RefLabel,
+				VersionRef:      p.VersionRef,
+				LatestVersion:   p.LatestVersion,
+				StaleVersion:    p.StaleVersion,
+				StatusLabel:     p.StatusLabel,
+				IsAnswered:      p.IsAnswered,
+				IsClosed:        p.IsClosed,
+				OpenByDefault:   p.OpenByDefault,
+				ResponseSummary: p.ResponseSummary,
+				ResponseComment: p.ResponseComment,
+				ResponseTime:    p.ResponseTime,
+				CreatedAt:       p.CreatedAt,
+			}
+		}
+		if entry.Message != nil {
+			m := entry.Message
+			te.Message = &views.ThreadMessage{
+				ID:               m.ID,
+				ShortID:          m.ShortID,
+				ParentID:         m.ParentID,
+				Depth:            m.Depth,
+				AuthorActorID:    m.AuthorActorID,
+				AuthorName:       m.AuthorName,
+				AuthorKind:       m.AuthorKind,
+				AuthorKindLabel:  m.AuthorKindLabel,
+				FromAddress:      m.FromAddress,
+				ToAddress:        m.ToAddress,
+				RecipientKind:    m.RecipientKind,
+				RecipientActorID: m.RecipientActorID,
+				RecipientName:    m.RecipientName,
+				AudienceLabel:    m.AudienceLabel,
+				IsRestricted:     m.IsRestricted,
+				Kind:             m.Kind,
+				KindLabel:        m.KindLabel,
+				RefLabel:         m.RefLabel,
+				VersionRef:       m.VersionRef,
+				LatestVersion:    m.LatestVersion,
+				StaleVersion:     m.StaleVersion,
+				ActionPagePath:   m.ActionPagePath,
+				DecisionID:       m.DecisionID,
+				BodyHTML:         string(m.BodyHTML),
+				QuoteText:        m.QuoteText,
+				ReplyExcerpt:     m.ReplyExcerpt,
+				CreatedAt:        m.CreatedAt,
+				IsCompactL0:      m.IsCompactL0,
+				RepeatCount:      m.RepeatCount,
+			}
+		}
+		timeline = append(timeline, te)
+	}
+
+	recipientOptions := make([]views.ThreadRecipientOption, 0, len(rv.RecipientOptions))
+	for _, opt := range rv.RecipientOptions {
+		recipientOptions = append(recipientOptions, views.ThreadRecipientOption{
+			ID:    opt.ID,
+			Label: opt.Label,
+		})
+	}
+
+	contextItems := make([]views.ThreadContextItem, 0, len(rv.TaskContextItems))
+	for _, item := range rv.TaskContextItems {
+		contextItems = append(contextItems, views.ThreadContextItem{
+			Title:      item.Title,
+			VikingURI:  item.VikingURI,
+			ShortSHA:   item.ShortSHA,
+			FullSHA:    item.FullSHA,
+			AbstractL0: item.AbstractL0,
+			URLPath:    item.URLPath,
+		})
+	}
+
+	subs := make([]views.ThreadSubscription, 0, len(rv.Subscriptions))
+	for _, s := range rv.Subscriptions {
+		subs = append(subs, views.ThreadSubscription{
+			SubscriberAddress: s.SubscriberAddress,
+			SubscriberKind:    s.SubscriberKind,
+		})
+	}
+
+	return views.ThreadPageData{
+		Shell:                 toViewNavShell(rv.Shell),
+		TOC:                   rv.TOC,
+		TaskID:                rv.TaskID,
+		TaskLabel:             rv.TaskLabel,
+		TaskTitle:             rv.TaskTitle,
+		TaskDescriptionHTML:   string(rv.TaskDescriptionHTML),
+		TaskStatusLabel:       rv.TaskStatusLabel,
+		TaskCreatedByName:     rv.TaskCreatedByName,
+		TaskAssigneeName:      rv.TaskAssigneeName,
+		LatestVersion:         rv.LatestVersion,
+		ReviewPath:            rv.ReviewPath,
+		AudienceLabel:         rv.AudienceLabel,
+		PipelineSteps:         steps,
+		NextAction:            nextAction,
+		ActiveAgents:          activeAgents,
+		View:                  rv.View,
+		ViewAllURL:            rv.ViewAllURL,
+		ViewDocsURL:           rv.ViewDocsURL,
+		ViewMessagesURL:       rv.ViewMessagesURL,
+		DocsCount:             rv.DocsCount,
+		MessagesCount:         rv.MessagesCount,
+		TaskPagesCount:        len(rv.TaskPages),
+		Handoffs:              handoffs,
+		Timeline:              timeline,
+		RecipientOptions:      recipientOptions,
+		CurrentActorID:        rv.CurrentActorID,
+		CanReply:              rv.CanReply,
+		CSRFToken:             rv.CSRFToken,
+		ErrorMessage:          rv.ErrorMessage,
+		TaskContextItems:      contextItems,
+		SourceProposalID:      rv.SourceProposalID,
+		Subscriptions:         subs,
+		IsSubscribed:          rv.IsSubscribed,
+		CanToggleSubscription: rv.CanToggleSubscription,
 	}
 }

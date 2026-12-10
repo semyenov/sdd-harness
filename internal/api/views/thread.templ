@@ -1,0 +1,1039 @@
+package views
+
+import (
+	"strconv"
+	"unicode/utf8"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/card"
+	"github.com/sdd-harness/sdd-harness/internal/web"
+)
+
+// ThreadPipelineStep describes a task lifecycle stage in the thread header.
+type ThreadPipelineStep struct {
+	Key       string
+	Label     string
+	State     string
+	IsDone    bool
+	IsCurrent bool
+}
+
+// ThreadNextAction describes the primary next action banner on /tasks/{id}.
+type ThreadNextAction struct {
+	Kind  string
+	Label string
+	Href  string
+	Tone  string
+}
+
+// ThreadContextItem describes a linked spec or pinned context resource.
+type ThreadContextItem struct {
+	Title      string
+	VikingURI  string
+	ShortSHA   string
+	FullSHA    string
+	AbstractL0 string
+	URLPath    string
+}
+
+// ThreadHandoff describes a task handoff card on /tasks/{id}.
+type ThreadHandoff struct {
+	ID             string
+	Status         string
+	StatusLabel    string
+	FromActorID    string
+	FromName       string
+	FromBadge      string
+	ToActorID      string
+	ToName         string
+	Capability     string
+	WorktreeKey    string
+	TransferLease  bool
+	Summary        string
+	ContextRefs    []string
+	ResolutionNote string
+	AcceptedByName string
+	ResolvedByName string
+	CanAccept      bool
+	CanComplete    bool
+	CanDecline     bool
+	CreatedAt      string
+}
+
+// ThreadTaskPage describes an action page checkpoint in the task timeline.
+type ThreadTaskPage struct {
+	ID              string
+	Title           string
+	Subtitle        string
+	GateLevel       string
+	GateLabel       string
+	IsL3            bool
+	Path            string
+	CreatedByName   string
+	CreatedByBadge  string
+	RecipientName   string
+	AudienceLabel   string
+	IsRestricted    bool
+	RefLabel        string
+	VersionRef      string
+	LatestVersion   string
+	StaleVersion    bool
+	StatusLabel     string
+	IsAnswered      bool
+	IsClosed        bool
+	OpenByDefault   bool
+	ResponseSummary string
+	ResponseComment string
+	ResponseTime    string
+	CreatedAt       string
+}
+
+// ThreadMessage describes a message entry in the task timeline.
+type ThreadMessage struct {
+	ID               string
+	ShortID          string
+	ParentID         string
+	Depth            int
+	AuthorActorID    string
+	AuthorName       string
+	AuthorKind       string
+	AuthorKindLabel  string
+	FromAddress      string
+	ToAddress        string
+	RecipientKind    string
+	RecipientActorID string
+	RecipientName    string
+	AudienceLabel    string
+	IsRestricted     bool
+	Kind             string
+	KindLabel        string
+	RefLabel         string
+	VersionRef       string
+	LatestVersion    string
+	StaleVersion     bool
+	ActionPagePath   string
+	DecisionID       string
+	BodyHTML         string
+	QuoteText        string
+	ReplyExcerpt     string
+	CreatedAt        string
+	IsCompactL0      bool
+	RepeatCount      int
+}
+
+// ThreadTimelineEntry is either a checkpoint page or a thread message.
+type ThreadTimelineEntry struct {
+	Kind    string
+	Page    *ThreadTaskPage
+	Message *ThreadMessage
+}
+
+// ThreadRecipientOption describes an option in the reply recipient selector.
+type ThreadRecipientOption struct {
+	ID    string
+	Label string
+}
+
+// ThreadActiveAgent describes an active agent lease in the task sidebar.
+type ThreadActiveAgent struct {
+	ActorName         string
+	StateLabel        string
+	IsWaiting         bool
+	PhaseLabel        string
+	TaskProgress      string
+	Branch            string
+	WorktreeKey       string
+	HeartbeatAt       string
+	HeartbeatRelative string
+	ActivitySummary   string
+	ConflictSummary   string
+	WaitingPagePath   string
+}
+
+// ThreadSubscription describes a subscriber entry in the task sidebar.
+type ThreadSubscription struct {
+	SubscriberAddress string
+	SubscriberKind    string
+}
+
+// ThreadPageData holds all typed view data for GET /tasks/{id}.
+type ThreadPageData struct {
+	Shell                 NavShell
+	TOC                   []web.TOCHeading
+	TaskID                string
+	TaskLabel             string
+	TaskTitle             string
+	TaskDescriptionHTML   string
+	TaskStatusLabel       string
+	TaskCreatedByName     string
+	TaskAssigneeName      string
+	LatestVersion         string
+	ReviewPath            string
+	AudienceLabel         string
+	PipelineSteps         []ThreadPipelineStep
+	NextAction            *ThreadNextAction
+	ActiveAgents          []ThreadActiveAgent
+	View                  string
+	ViewAllURL            string
+	ViewDocsURL           string
+	ViewMessagesURL       string
+	DocsCount             int
+	MessagesCount         int
+	TaskPagesCount        int
+	Handoffs              []ThreadHandoff
+	Timeline              []ThreadTimelineEntry
+	RecipientOptions      []ThreadRecipientOption
+	CurrentActorID        string
+	CanReply              bool
+	CSRFToken             string
+	ErrorMessage          string
+	TaskContextItems      []ThreadContextItem
+	SourceProposalID      string
+	Subscriptions         []ThreadSubscription
+	IsSubscribed          bool
+	CanToggleSubscription bool
+}
+
+func threadTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors font-semibold bg-card border border-border text-text-strong"
+	}
+	return "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] no-underline transition-colors font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border"
+}
+
+func threadNextActionBorderClass(tone string) string {
+	switch tone {
+	case "warn":
+		return "border-warn-border"
+	case "error":
+		return "border-danger-border"
+	case "ok":
+		return "border-ok-border"
+	default:
+		return "border-border"
+	}
+}
+
+func threadNextActionDotClass(tone string) string {
+	switch tone {
+	case "ok":
+		return "bg-ok-dot"
+	case "warn":
+		return "bg-warn-dot"
+	case "error":
+		return "bg-danger"
+	default:
+		return "bg-accent"
+	}
+}
+
+func threadHandoffStatusBadgeClass(status string) string {
+	switch status {
+	case "accepted":
+		return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-ok-bg text-ok-text border-ok-border"
+	case "open":
+		return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-warn-bg text-warn-text border-warn-border"
+	default:
+		return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"
+	}
+}
+
+func threadExecutorBadgeClass(isAgent bool) string {
+	if isAgent {
+		return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-accent-soft text-accent border-accent-border"
+	}
+	return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"
+}
+
+func threadGateAvatarClass(p ThreadTaskPage) string {
+	if p.IsL3 {
+		return "bg-danger-bg text-danger border-danger-border"
+	}
+	switch p.GateLevel {
+	case "L2":
+		return "bg-warn-bg text-warn-text border-warn-border"
+	case "L1":
+		return "bg-accent-soft text-accent border-accent-border"
+	default:
+		return "bg-surface text-muted border-border"
+	}
+}
+
+func threadMessageIndentClass(depth int) string {
+	switch {
+	case depth == 1:
+		return " pl-10"
+	case depth == 2:
+		return " pl-16"
+	case depth > 2:
+		return " pl-20"
+	default:
+		return ""
+	}
+}
+
+func threadAuthorAvatarVariant(kind string) string {
+	switch kind {
+	case "agent":
+		return "agent"
+	case "system":
+		return "system"
+	default:
+		return "human"
+	}
+}
+
+func threadAuthorAvatarClass(kind string) string {
+	switch kind {
+	case "agent":
+		return "bg-accent-soft text-accent border-accent-border"
+	case "system":
+		return "bg-surface text-muted border-border"
+	default:
+		return "bg-surface text-text-strong border-border"
+	}
+}
+
+func threadAuthorInitial(kind, name string) string {
+	switch kind {
+	case "agent":
+		return "AI"
+	case "system":
+		return "L0"
+	default:
+		if r, _ := utf8.DecodeRuneInString(name); r != utf8.RuneError && r != 0 {
+			return string(r)
+		}
+		return "?"
+	}
+}
+
+func threadMessageKindBadgeClass(kind string) string {
+	switch kind {
+	case "question", "handoff":
+		return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-accent-soft text-accent border-accent-border"
+	case "decision_note":
+		return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-ok-bg text-ok-text border-ok-border"
+	default:
+		return "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"
+	}
+}
+
+func threadTaskStatusTextClass(label string) string {
+	switch label {
+	case "Завершена":
+		return "text-ok-text"
+	case "На ревью":
+		return "text-warn-text"
+	default:
+		return "text-text-strong"
+	}
+}
+
+func threadTaskStatusDotClass(label string) string {
+	switch label {
+	case "Завершена":
+		return "bg-ok-dot"
+	case "На ревью":
+		return "bg-warn-dot"
+	default:
+		return "bg-muted"
+	}
+}
+
+func threadBranchOrWorktree(ag ThreadActiveAgent) string {
+	if ag.Branch != "" {
+		return ag.Branch
+	}
+	return ag.WorktreeKey
+}
+
+templ ThreadPage(data ThreadPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     data.TaskLabel + " · " + data.TaskTitle + " — CTX",
+		ActiveNav: "tasks",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
+			<div class="min-w-0">
+				<header class="sr-only">
+					<div class="flex flex-wrap items-center gap-2.5">
+						<h1 class="text-[22px] sm:text-[24px] font-bold tracking-tight text-text-strong leading-tight m-0">{ data.TaskTitle }</h1>
+					</div>
+					<div class="sr-only">
+						<a href="/tasks">Все задачи</a>
+						if data.TaskStatusLabel != "" {
+							<span>{ data.TaskStatusLabel }</span>
+						}
+						if data.View == "docs" {
+							<a href={ templ.URL(data.ViewMessagesURL + "#task-messages") }>К переписке ({ strconv.Itoa(data.MessagesCount) })</a>
+						} else {
+							<a href="#task-messages">К переписке ({ strconv.Itoa(data.MessagesCount) })</a>
+						}
+					</div>
+				</header>
+
+				<div id="task-live-region" data-task-id={ data.TaskID } data-view={ data.View }>
+					<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+						<nav id="task-view-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр ленты задачи" hx-boost="true" hx-target="#task-live-region" hx-select="#task-live-region" hx-swap="outerHTML" hx-push-url="true">
+							if data.View == "all" {
+								<a class={ threadTabClass(true) } href={ templ.URL(data.ViewAllURL) } aria-current="page">Все</a>
+							} else {
+								<a class={ threadTabClass(false) } href={ templ.URL(data.ViewAllURL) }>Все</a>
+							}
+							if data.View == "docs" {
+								<a class={ threadTabClass(true) } href={ templ.URL(data.ViewDocsURL) } aria-current="page">
+									Документы и решения
+									<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.DocsCount) }</span>
+								</a>
+							} else {
+								<a class={ threadTabClass(false) } href={ templ.URL(data.ViewDocsURL) }>
+									Документы и решения
+									<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.DocsCount) }</span>
+								</a>
+							}
+							if data.View == "messages" {
+								<a class={ threadTabClass(true) } href={ templ.URL(data.ViewMessagesURL) } aria-current="page">
+									Переписка
+									<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.MessagesCount) }</span>
+								</a>
+							} else {
+								<a class={ threadTabClass(false) } href={ templ.URL(data.ViewMessagesURL) }>
+									Переписка
+									<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface text-muted">{ strconv.Itoa(data.MessagesCount) }</span>
+								</a>
+							}
+						</nav>
+					</div>
+
+					<div id="task-status-header" class={ templ.KV("sr-only", data.NextAction == nil), templ.KV("mb-4", data.NextAction != nil) }>
+						if len(data.PipelineSteps) > 0 {
+							<ol class="sr-only" aria-label="Этапы жизненного цикла задачи">
+								for _, step := range data.PipelineSteps {
+									if step.IsCurrent {
+										<li aria-current="step">{ step.Label }</li>
+									} else {
+										<li>{ step.Label }</li>
+									}
+								}
+							</ol>
+						}
+						if data.NextAction != nil {
+							@card.Card(card.Props{
+								ID:    "task-next-action",
+								Class: "flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-[13px] shadow-none " + threadNextActionBorderClass(data.NextAction.Tone),
+								Attributes: templ.Attributes{
+									"data-next-action-kind": data.NextAction.Kind,
+								},
+							}) {
+								<div class="flex items-center gap-2 min-w-0">
+									<span class={ "w-2 h-2 rounded-full shrink-0 " + threadNextActionDotClass(data.NextAction.Tone) } aria-hidden="true"></span>
+									<span class="text-muted">Что дальше:</span>
+									<strong class="font-semibold text-text-strong truncate">{ data.NextAction.Label }</strong>
+								</div>
+								@button.Button(button.Props{
+									Href:    data.NextAction.Href,
+									Variant: button.VariantDefault,
+									Size:    button.SizeSm,
+									Class:   "h-auto px-3 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-semibold no-underline shrink-0",
+								}) {
+									Открыть @templ.Raw("&rarr;")
+								}
+							}
+						}
+					</div>
+
+					@TOCMobile(data.TOC)
+
+					<section class="mb-5">
+						if data.TaskDescriptionHTML != "" {
+							<div class="ctx-body mb-0">@templ.Raw(data.TaskDescriptionHTML)</div>
+						} else {
+							<div class="text-[13.5px] text-muted">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
+						}
+					</section>
+
+					if len(data.TaskContextItems) > 0 {
+						<div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mb-4">
+							<button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+								<span>Связанный контекст ({ strconv.Itoa(len(data.TaskContextItems)) })</span>
+								<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+							</button>
+							<ul x-show="open" x-cloak class="list-none m-0 mt-2.5 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+								for _, item := range data.TaskContextItems {
+									<li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+										<div class="min-w-0 space-y-0.5">
+											if item.URLPath != "" {
+												<a href={ templ.URL(item.URLPath) } class="text-text-strong hover:text-accent no-underline"><strong>{ item.Title }</strong></a>
+											} else {
+												<strong class="text-text-strong">{ item.Title }</strong>
+											}
+											if item.AbstractL0 != "" {
+												<div class="text-[12.5px] text-muted">{ item.AbstractL0 }</div>
+											}
+											if item.VikingURI != "" {
+												<div class="truncate"><code>{ item.VikingURI }</code></div>
+											}
+										</div>
+										<div class="shrink-0">
+											if item.ShortSHA != "" {
+												<button type="button" class="ctx-copyable" data-copy-text={ item.ShortSHA } data-tooltip="Нажмите, чтобы скопировать SHA-256">{ item.ShortSHA }</button>
+											}
+										</div>
+									</li>
+								}
+							</ul>
+						</div>
+					}
+
+					if data.View != "messages" {
+						if data.ReviewPath != "" {
+							<div class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4">
+								По задаче ожидается формальное решение:
+								<a href={ templ.URL(data.ReviewPath) } class="underline font-semibold text-inherit"><strong>открыть страницу согласования</strong></a>.
+								Сообщения в треде не меняют статус согласования.
+							</div>
+						}
+
+						if len(data.Handoffs) > 0 {
+							<section class="mb-6" id="task-handoffs">
+								<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Передачи задачи</h2>
+								<div class="space-y-3">
+									for _, h := range data.Handoffs {
+										<article id={ "handoff-" + h.ID } class="rounded-xl border border-border bg-card px-4 py-3.5 space-y-2.5">
+											<div class="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-muted">
+												<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+													@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: threadHandoffStatusBadgeClass(h.Status)}) {
+														{ h.StatusLabel }
+													}
+													<span>От: <strong class="text-text-strong">{ h.FromName }</strong></span>
+													if h.FromBadge != "" {
+														@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: threadExecutorBadgeClass(h.FromBadge == "Агент")}) {
+															{ h.FromBadge }
+														}
+													}
+													<span>→ <strong class="text-text-strong">{ h.ToName }</strong></span>
+													if h.Capability != "" {
+														@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"}) {
+															{ h.Capability }
+														}
+													}
+													if h.WorktreeKey != "" {
+														<button type="button" class="ctx-copyable" data-copy-text={ h.WorktreeKey } data-tooltip="Скопировать">{ h.WorktreeKey }</button>
+													}
+													if h.TransferLease {
+														@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"}) {
+															перенос аренды
+														}
+													}
+												</div>
+												<span class="text-[12px] text-muted whitespace-nowrap">{ h.CreatedAt }</span>
+											</div>
+											<div class="text-[13.5px] text-text-strong">{ h.Summary }</div>
+											if len(h.ContextRefs) > 0 {
+												<div class="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+													<span>Ссылки:</span>
+													for _, ref := range h.ContextRefs {
+														<code>{ ref }</code>
+													}
+												</div>
+											}
+											if h.ResolutionNote != "" {
+												<div class="text-[12.5px] text-muted">Комментарий: { h.ResolutionNote }</div>
+											}
+											if h.CanAccept || h.CanComplete || h.CanDecline {
+												<div class="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+													if h.CanAccept {
+														<form method="POST" action={ templ.SafeURL("/handoffs/" + h.ID + "/accept") } class="inline m-0">
+															<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+															@button.Button(button.Props{
+																Type:    button.TypeSubmit,
+																Variant: button.VariantDefault,
+																Size:    button.SizeSm,
+																Class:   "h-auto px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text",
+															}) {
+																Принять передачу
+															}
+														</form>
+													}
+													if h.CanComplete {
+														<form method="POST" action={ templ.SafeURL("/handoffs/" + h.ID + "/complete") } class="inline m-0">
+															<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+															@button.Button(button.Props{
+																Type:    button.TypeSubmit,
+																Variant: button.VariantDefault,
+																Size:    button.SizeSm,
+																Class:   "h-auto px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text",
+															}) {
+																Завершить
+															}
+														</form>
+													}
+													if h.CanDecline {
+														<form method="POST" action={ templ.SafeURL("/handoffs/" + h.ID + "/decline") } class="inline m-0">
+															<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+															@button.Button(button.Props{
+																Type:    button.TypeSubmit,
+																Variant: button.VariantOutline,
+																Size:    button.SizeSm,
+																Class:   "h-auto px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border-border",
+															}) {
+																Отклонить
+															}
+														</form>
+													}
+												</div>
+											}
+										</article>
+									}
+								</div>
+							</section>
+						}
+					}
+
+					<section class="mb-6" id="task-messages">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">
+							if data.View == "docs" {
+								Документы и решения
+							} else if data.View == "messages" {
+								Переписка по задаче
+							} else {
+								Лента задачи
+							}
+						</h2>
+						if len(data.Timeline) == 0 {
+							if data.View == "docs" {
+								if data.ReviewPath == "" && len(data.Handoffs) == 0 {
+									<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">
+										Документов, передач и зафиксированных решений по задаче пока нет.
+										<a href={ templ.URL(data.ViewAllURL) } class="text-accent hover:underline">Показать всю ленту</a>
+									</div>
+								}
+							} else if data.View == "messages" {
+								<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">
+									Отдельных писем в переписке пока нет.
+									if data.CanReply {
+										Вы можете задать вопрос участнику или оставить заметку ниже.
+									}
+								</div>
+							} else {
+								<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">
+									В ленте задачи пока нет сообщений и документов.
+									if data.CanReply {
+										Вы можете задать вопрос участнику или оставить заметку ниже.
+									}
+								</div>
+							}
+						} else {
+							<div class="space-y-4">
+								for _, entry := range data.Timeline {
+									if entry.Kind == "checkpoint" && entry.Page != nil {
+										@threadCheckpointArticle(*entry.Page)
+									} else if entry.Message != nil {
+										@threadMessageArticle(*entry.Message, data.CanReply)
+									}
+								}
+							</div>
+						}
+					</section>
+				</div>
+
+				if data.CanReply {
+					<section class="mt-6" id="reply-box">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Написать в тред задачи</h2>
+						if data.ErrorMessage != "" {
+							<div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">{ data.ErrorMessage }</div>
+						}
+						<form class="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]" method="POST" action={ templ.SafeURL("/tasks/" + data.TaskID + "/reply") } data-thread-composer data-task-id={ data.TaskID } data-current-actor={ data.CurrentActorID }>
+							<input type="hidden" name="_csrf" value={ data.CSRFToken }/>
+							<input type="hidden" id="reply-parent-id" name="parent_id" value=""/>
+							<div id="reply-parent-banner" class="flex items-center justify-between gap-2 px-4 py-2 border-b border-border bg-accent-soft/50 text-[12.5px] text-text ctx-is-hidden">
+								<span id="reply-parent-text" class="truncate"></span>
+								@button.Button(button.Props{
+									ID:      "reply-parent-clear",
+									Type:    button.TypeButton,
+									Variant: button.VariantOutline,
+									Size:    button.SizeSm,
+									Class:   "h-auto px-2 py-1 rounded text-[11.5px] font-medium bg-card hover:bg-surface text-text-strong border-border shrink-0",
+								}) {
+									Отменить
+								}
+							</div>
+							<div class="p-3.5">
+								<textarea id="reply-body" class="w-full bg-transparent border-0 outline-none resize-y text-[14px] text-text-strong placeholder:text-muted leading-relaxed" name="body_markdown" rows="4" required placeholder="Напишите сообщение, вопрос или поручение (Markdown, Ctrl+Enter для отправки)..."></textarea>
+							</div>
+							<div class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-surface/50 border-t border-border rounded-b-xl">
+								<div class="flex flex-wrap items-center gap-2">
+									<div class="relative inline-block" x-data="shadcnSelect" data-initial-value="team@all" data-initial-label="Всей команде (team@all)" x-on:click.outside="close" x-on:keydown.escape.window="close">
+										<input id="reply-recipient" type="hidden" name="recipient_actor_id" value="team@all" x-bind:value="selected" data-shadcn-select-input="true"/>
+										<button type="button" class="h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Кому" x-bind:aria-expanded="open">
+											<span class="truncate" x-text="selectedLabel">Всей команде (team@all)</span>
+											<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+										</button>
+										<div x-show="open" x-cloak class="absolute left-0 bottom-full mb-1 min-w-[220px] rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Кому">
+											<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value="team@all" data-option-label="Всей команде (team@all)" x-on:click="choose"><span>Всей команде (team@all)</span></button>
+											for _, opt := range data.RecipientOptions {
+												<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface flex items-center justify-between gap-2 cursor-pointer transition-colors" role="option" data-option-value={ opt.ID } data-option-label={ opt.Label } x-on:click="choose"><span>{ opt.Label }</span></button>
+											}
+										</div>
+									</div>
+									<label class="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] font-medium text-text-strong hover:border-border-strong cursor-pointer select-none transition-colors" data-tooltip="Отправить как вопрос/поручение с уведомлением адресату">
+										<input id="reply-kind" type="checkbox" role="switch" name="kind" value="question" checked class="sr-only peer"/>
+										<input type="hidden" name="kind" value="reply"/>
+										<span aria-hidden="true" class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-border transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent-soft after:content-[''] after:block after:h-3 after:w-3 after:translate-x-0.5 after:rounded-full after:bg-card after:shadow-xs after:transition-transform peer-checked:after:translate-x-3.5"></span>
+										<span>Уведомить</span>
+									</label>
+								</div>
+								@button.Button(button.Props{
+									Type:    button.TypeSubmit,
+									Variant: button.VariantDefault,
+									Size:    button.SizeSm,
+									Class:   "h-8 px-3 rounded-md text-[12.5px] font-semibold bg-accent hover:bg-accent-hover text-accent-text",
+								}) {
+									Отправить
+								}
+							</div>
+							<span id="reply-delivery-hint" class="sr-only">Сообщение сохранится в треде задачи и отправит уведомление адресату.</span>
+						</form>
+					</section>
+				}
+			</div>
+
+			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения о задаче">
+				@card.Card(card.Props{Class: "p-4 border-border shadow-none"}) {
+					<div class="pb-2.5 mb-2.5 border-b border-border">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Сводка задачи</h2>
+					</div>
+					<div>
+						<dl class="m-0 space-y-2 text-[12.5px]">
+							if data.TaskLabel != "" {
+								<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ключ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text={ data.TaskLabel } data-tooltip="Скопировать">{ data.TaskLabel }</button></dd></div>
+							}
+							if data.TaskStatusLabel != "" {
+								<div class="flex items-center justify-between gap-3">
+									<dt class="text-muted shrink-0">Статус</dt>
+									<dd class="m-0 text-right min-w-0 break-words">
+										<span class={ "inline-flex items-center gap-1.5 font-medium " + threadTaskStatusTextClass(data.TaskStatusLabel) }>
+											<span class={ "w-1.5 h-1.5 rounded-full shrink-0 " + threadTaskStatusDotClass(data.TaskStatusLabel) } aria-hidden="true"></span>
+											{ data.TaskStatusLabel }
+										</span>
+									</dd>
+								</div>
+							}
+							if data.LatestVersion != "" {
+								<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Версия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text={ data.LatestVersion } data-tooltip="Скопировать">{ data.LatestVersion }</button></dd></div>
+							}
+							if data.AudienceLabel != "" {
+								<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Доступ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.AudienceLabel }</dd></div>
+							}
+							if data.TaskCreatedByName != "" {
+								<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.TaskCreatedByName }</dd></div>
+							}
+							if data.TaskAssigneeName != "" {
+								<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Исполнитель</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.TaskAssigneeName }</dd></div>
+							}
+							<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Документов</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{ strconv.Itoa(data.TaskPagesCount) }</dd></div>
+							<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Сообщений</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{ strconv.Itoa(data.MessagesCount) }</dd></div>
+						</dl>
+						<div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
+							if data.ReviewPath != "" {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href={ templ.URL(data.ReviewPath) }><span>Согласование</span><span>→</span></a>
+							}
+							if data.SourceProposalID != "" {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL("/proposals/" + data.SourceProposalID) }><span>Исходное предложение</span><span>→</span></a>
+							}
+							<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL("/inbox?scope=all&task_id=" + data.TaskID) }><span>Вся лента задачи</span><span>→</span></a>
+							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ "/tasks/" + data.TaskID } data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+						</div>
+					</div>
+				}
+
+				if len(data.ActiveAgents) > 0 {
+					<section id="task-active-agent" class="rounded-lg border border-border bg-card p-4 space-y-3" aria-label="Активный агент">
+						<div class="pb-2.5 border-b border-border flex items-center justify-between gap-2">
+							<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Активные агенты</h2>
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "min-w-[20px] h-5 px-1 normal-nums rounded-full text-[11px] font-semibold leading-none bg-ok-bg text-ok-text border-ok-border"}) {
+								{ strconv.Itoa(len(data.ActiveAgents)) }
+							}
+						</div>
+						for _, ag := range data.ActiveAgents {
+							<div class={ "space-y-2.5 text-[12.5px]", templ.KV("p-2.5 rounded-lg bg-warn-bg/30 border border-warn-border", ag.IsWaiting) }>
+								<div class="flex items-center justify-between gap-2">
+									<strong class="text-text-strong truncate">{ ag.ActorName }</strong>
+									<span class={ "inline-flex items-center gap-1 text-[11.5px] font-medium shrink-0", templ.KV("text-warn-text", ag.IsWaiting), templ.KV("text-ok-text", !ag.IsWaiting) }>
+										<span class={ "w-1.5 h-1.5 rounded-full", templ.KV("bg-warn-dot", ag.IsWaiting), templ.KV("bg-ok-dot animate-pulse", !ag.IsWaiting) } aria-hidden="true"></span>
+										<span>{ ag.StateLabel }</span>
+									</span>
+								</div>
+								<dl class="m-0 space-y-1.5 text-[12px]">
+									if ag.PhaseLabel != "" {
+										<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Фаза</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{ ag.PhaseLabel }</dd></div>
+									}
+									if ag.TaskProgress != "" {
+										<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Прогресс</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words font-mono">{ ag.TaskProgress }</dd></div>
+									}
+									if ag.Branch != "" || ag.WorktreeKey != "" {
+										<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ветка</dt><dd class="m-0 text-text-strong text-right min-w-0"><button type="button" class="ctx-copyable" data-copy-text={ threadBranchOrWorktree(ag) } data-tooltip="Скопировать">{ threadBranchOrWorktree(ag) }</button></dd></div>
+									}
+									<div class="flex items-baseline justify-between gap-3">
+										<dt class="text-muted shrink-0">Активность</dt>
+										<dd class="m-0 text-muted text-right min-w-0" title={ ag.HeartbeatAt }>
+											if ag.HeartbeatRelative != "" {
+												{ ag.HeartbeatRelative }
+											} else {
+												{ ag.HeartbeatAt }
+											}
+										</dd>
+									</div>
+								</dl>
+								if ag.ActivitySummary != "" {
+									<div class="rounded-md bg-surface/60 border border-border/60 px-2.5 py-1.5 text-[11.5px] font-mono text-muted truncate" title={ ag.ActivitySummary }>$ { ag.ActivitySummary }</div>
+								}
+								if ag.ConflictSummary != "" {
+									<div class="text-[11.5px] text-danger">Конфликт: { ag.ConflictSummary }</div>
+								}
+								if ag.WaitingPagePath != "" {
+									<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href={ templ.URL(ag.WaitingPagePath) }><span>Ответить</span><span>@templ.Raw("&rarr;")</span></a>
+								}
+							</div>
+						}
+					</section>
+				}
+
+				<section id="task-subscriptions" class="rounded-lg border border-border bg-card p-4 space-y-3" aria-label="Подписчики">
+					<div class="pb-2.5 border-b border-border flex items-center justify-between gap-2">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Подписчики</h2>
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "min-w-[20px] h-5 px-1 normal-nums rounded-full text-[11px] font-semibold leading-none bg-surface text-muted border-border"}) {
+							{ strconv.Itoa(len(data.Subscriptions)) }
+						}
+					</div>
+					if len(data.Subscriptions) > 0 {
+						<ul class="m-0 p-0 list-none space-y-2 text-[12px]">
+							for _, sub := range data.Subscriptions {
+								<li class="flex items-center justify-between gap-2 min-w-0">
+									<span class="font-mono text-[11.5px] text-text truncate" title={ sub.SubscriberAddress }>{ sub.SubscriberAddress }</span>
+									@badge.Badge(badge.Props{
+										Variant: badge.VariantOutline,
+										Class:   "px-1.5 py-0.5 rounded-full text-[10.5px] font-medium shrink-0 " + map[bool]string{true: "bg-accent-soft text-accent border-accent-border", false: "bg-surface text-muted border-border"}[sub.SubscriberKind == "agent"],
+									}) {
+										if sub.SubscriberKind == "agent" {
+											Агент
+										} else {
+											Участник
+										}
+									}
+								</li>
+							}
+						</ul>
+					} else {
+						<p class="m-0 text-[12px] text-muted">Пока нет подписчиков.</p>
+					}
+					if data.CanToggleSubscription {
+						<form method="post" action={ templ.SafeURL("/tasks/" + data.TaskID + "/subscription") } class="mt-3 pt-3 border-t border-border m-0">
+							<input type="hidden" name="_csrf" value={ data.CSRFToken }/>
+							if data.IsSubscribed {
+								<input type="hidden" name="action" value="unsubscribe"/>
+								@button.Button(button.Props{
+									Type:      button.TypeSubmit,
+									Variant:   button.VariantOutline,
+									FullWidth: true,
+									Class:     "justify-between h-8 px-3 rounded-md border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong",
+								}) {
+									<span>Отписаться</span><span aria-hidden="true">×</span>
+								}
+							} else {
+								<input type="hidden" name="action" value="subscribe"/>
+								@button.Button(button.Props{
+									Type:      button.TypeSubmit,
+									Variant:   button.VariantDefault,
+									FullWidth: true,
+									Class:     "justify-between h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text",
+								}) {
+									<span>Подписаться</span><span aria-hidden="true">+</span>
+								}
+							}
+						</form>
+					}
+				</section>
+
+				@TOCDesktop(data.TOC)
+			</aside>
+		</div>
+	}
+}
+
+templ threadCheckpointArticle(p ThreadTaskPage) {
+	<article id={ "page-" + p.ID } class="flex items-start gap-3" data-timeline-kind="checkpoint" data-page-id={ p.ID }>
+		<div class={ "w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[10.5px] font-semibold select-none mt-0.5 border " + threadGateAvatarClass(p) } aria-hidden="true">{ p.GateLevel }</div>
+		<div class="flex-1 min-w-0">
+			<div class="flex items-center justify-between gap-2 mb-1 text-[12.5px]">
+				<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+					if p.CreatedByName != "" {
+						<strong class="text-text-strong font-semibold">{ p.CreatedByName }</strong>
+					}
+					if p.CreatedByBadge != "" {
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: threadExecutorBadgeClass(p.CreatedByBadge == "Агент")}) {
+							{ p.CreatedByBadge }
+						}
+					}
+					if p.RecipientName != "" {
+						<span class="text-muted">→ <strong class="text-text">{ p.RecipientName }</strong></span>
+					}
+					if p.RefLabel != "" {
+						<code>{ p.RefLabel }</code>
+					}
+					if p.StaleVersion {
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-warn-bg text-warn-text border-warn-border"}) {
+							Устарело: { p.LatestVersion }
+						}
+					}
+					if p.IsRestricted {
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"}) {
+							{ p.AudienceLabel }
+						}
+					}
+				</div>
+				<a href={ templ.URL("#page-" + p.ID) } class="text-muted hover:text-text-strong no-underline text-[11.5px] shrink-0 whitespace-nowrap" title="Постоянная ссылка">{ p.CreatedAt }</a>
+			</div>
+			<div class={ "rounded-2xl rounded-tl-sm border px-4 py-3 flex flex-wrap items-center justify-between gap-3", templ.KV("border-warn-border bg-warn-bg/15", !p.IsAnswered && !p.IsClosed), templ.KV("border-border bg-card", p.IsAnswered || p.IsClosed) }>
+				<div class="min-w-0 flex-1 space-y-1">
+					<div class="flex flex-wrap items-center gap-2">
+						<a href={ templ.URL(p.Path) } class="text-[14px] font-semibold text-text-strong hover:text-accent no-underline leading-snug">{ p.Title }</a>
+						<span class={ "inline-flex items-center gap-1.5 text-[12px] font-medium shrink-0", templ.KV("text-ok-text", p.IsAnswered), templ.KV("text-muted", !p.IsAnswered && p.IsClosed), templ.KV("text-warn-text", !p.IsAnswered && !p.IsClosed) }>
+							<span class={ "w-2 h-2 rounded-full shrink-0", templ.KV("bg-ok-dot", p.IsAnswered), templ.KV("bg-muted/60", !p.IsAnswered && p.IsClosed), templ.KV("bg-warn-dot", !p.IsAnswered && !p.IsClosed) } aria-hidden="true"></span>
+							{ p.StatusLabel }
+						</span>
+					</div>
+					if p.Subtitle != "" {
+						<div class="text-[12.5px] text-muted truncate">{ p.Subtitle }</div>
+					}
+					if p.IsAnswered || p.IsClosed {
+						<div class="text-[12.5px] text-muted truncate">
+							<strong class="font-semibold text-text">{ p.ResponseSummary }</strong>
+							if p.ResponseTime != "" {
+								<span class="opacity-75"> · { p.ResponseTime }</span>
+							}
+						</div>
+					}
+				</div>
+				if !p.IsAnswered && !p.IsClosed {
+					@button.Button(button.Props{
+						Href:    p.Path,
+						Variant: button.VariantDefault,
+						Size:    button.SizeSm,
+						Class:   "h-auto px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline shrink-0",
+					}) {
+						Открыть @templ.Raw("&rarr;")
+					}
+				} else {
+					@button.Button(button.Props{
+						Href:    p.Path,
+						Variant: button.VariantOutline,
+						Size:    button.SizeSm,
+						Class:   "h-auto px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border-border no-underline shrink-0",
+					}) {
+						Открыть @templ.Raw("&rarr;")
+					}
+				}
+			</div>
+		</div>
+	</article>
+}
+
+templ threadMessageArticle(m ThreadMessage, canReply bool) {
+	if m.IsCompactL0 {
+		<article id={ "msg-" + m.ID } class="flex items-start gap-3" data-timeline-kind="message">
+			<div class={ "w-8 h-8 rounded-full border shrink-0 inline-flex items-center justify-center text-[11.5px] font-semibold select-none mt-0.5 " + map[bool]string{true: "bg-accent-soft text-accent border-accent-border", false: "bg-surface text-muted border-border"}[m.AuthorKind == "agent"] } data-avatar-variant={ map[bool]string{true: "agent", false: "system"}[m.AuthorKind == "agent"] } aria-hidden="true">
+				if m.AuthorKind == "agent" {
+					AI
+				} else {
+					L0
+				}
+			</div>
+			<div class="flex-1 min-w-0">
+				<div class="flex items-center justify-between gap-2 mb-1 text-[12px] text-muted">
+					<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+						<strong class="text-text font-semibold">{ m.AuthorName }</strong>
+						if m.FromAddress != "" {
+							<code class="text-[11px] font-mono text-muted">{ m.FromAddress }</code>
+						}
+						if m.AuthorKindLabel != "" {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: threadExecutorBadgeClass(m.AuthorKind == "agent")}) {
+								{ m.AuthorKindLabel }
+							}
+						}
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"}) {
+							L0 · Инфо
+						}
+						if m.RepeatCount > 1 {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"}) {
+								@templ.Raw("&times;" + strconv.Itoa(m.RepeatCount))
+							}
+						}
+					</div>
+					<a href={ templ.URL("#msg-" + m.ID) } class="text-muted hover:text-text-strong no-underline text-[11.5px] shrink-0 whitespace-nowrap" title="Постоянная ссылка">{ m.CreatedAt }</a>
+				</div>
+				<div class="rounded-xl rounded-tl-sm border border-border/70 bg-surface/40 px-3.5 py-2 text-[13px] text-muted">
+					<div class="ctx-body mb-0">@templ.Raw(m.BodyHTML)</div>
+				</div>
+			</div>
+		</article>
+	} else {
+		<article id={ "msg-" + m.ID } class={ "group flex items-start gap-3" + threadMessageIndentClass(m.Depth) } data-timeline-kind="message">
+			<div class={ "w-8 h-8 rounded-full border shrink-0 inline-flex items-center justify-center text-[11.5px] font-semibold select-none mt-0.5 " + threadAuthorAvatarClass(m.AuthorKind) } data-avatar-variant={ threadAuthorAvatarVariant(m.AuthorKind) } aria-hidden="true">{ threadAuthorInitial(m.AuthorKind, m.AuthorName) }</div>
+			<div class="flex-1 min-w-0">
+				<div class="flex items-center justify-between gap-2 mb-1">
+					<div class="flex flex-wrap items-center gap-1.5 min-w-0 text-[12.5px]">
+						<strong class="text-text-strong font-semibold">{ m.AuthorName }</strong>
+						if m.FromAddress != "" {
+							<code class="text-[11.5px] text-muted">{ m.FromAddress }</code>
+						}
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: threadExecutorBadgeClass(m.AuthorKind == "agent")}) {
+							{ m.AuthorKindLabel }
+						}
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: threadMessageKindBadgeClass(m.Kind)}) {
+							{ m.KindLabel }
+						}
+						if m.ToAddress != "" && m.ToAddress != "team@all" {
+							<span class="text-muted">→ <strong class="text-text">{ m.ToAddress }</strong></span>
+						} else if m.RecipientName != "" {
+							<span class="text-muted">→ <strong class="text-text">{ m.RecipientName }</strong></span>
+						} else if m.ToAddress == "team@all" {
+							<span class="text-muted">→ Всей команде</span>
+						}
+						if m.RefLabel != "" {
+							<code>{ m.RefLabel }</code>
+						}
+						if m.StaleVersion {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-warn-bg text-warn-text border-warn-border"}) {
+								Устарело: { m.LatestVersion }
+							}
+						}
+						if m.IsRestricted {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "rounded-full px-2 py-0.5 text-[11.5px] font-medium bg-surface text-muted border-border"}) {
+								{ m.AudienceLabel }
+							}
+						}
+					</div>
+					<div class="flex items-center gap-1.5 shrink-0 text-[11.5px] text-muted">
+						<a href={ templ.URL("#msg-" + m.ID) } class="text-muted hover:text-text-strong no-underline whitespace-nowrap" title="Постоянная ссылка">{ m.CreatedAt }</a>
+						if m.ActionPagePath != "" {
+							<a href={ templ.URL(m.ActionPagePath) } class="font-medium text-accent hover:underline whitespace-nowrap">Документ</a>
+						}
+						if canReply && m.AuthorKind != "system" {
+							<div class="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+								<button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="reply" data-parent={ m.ID } data-author={ m.AuthorActorID } data-from-address={ m.FromAddress } data-author-name={ m.AuthorName } data-excerpt={ m.ReplyExcerpt }>Ответить</button>
+								<button type="button" class="px-1.5 py-0.5 rounded text-[11.5px] text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" data-reply-action="quote" data-parent={ m.ID } data-quote={ m.QuoteText } data-author={ m.AuthorActorID } data-from-address={ m.FromAddress } data-author-name={ m.AuthorName } data-excerpt={ m.ReplyExcerpt }>Цитировать</button>
+							</div>
+						}
+					</div>
+				</div>
+				<div class="rounded-2xl rounded-tl-sm border border-border bg-card px-4 py-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]">
+					<div class="ctx-body mb-0">@templ.Raw(m.BodyHTML)</div>
+				</div>
+			</div>
+		</article>
+	}
+}
