@@ -374,9 +374,12 @@ type ADR struct {
 	SourceMaterialId *string            `json:"source_material_id,omitempty"`
 	SourcePath       string             `json:"source_path"`
 	Status           string             `json:"status"`
+	SupersededBy     *string            `json:"superseded_by,omitempty"`
 	TicketKey        *string            `json:"ticket_key,omitempty"`
 	Title            string             `json:"title"`
 	UpdatedAt        time.Time          `json:"updated_at"`
+	ValidFrom        *time.Time         `json:"valid_from,omitempty"`
+	ValidUntil       *time.Time         `json:"valid_until,omitempty"`
 }
 
 // ADREvidenceRef defines model for ADREvidenceRef.
@@ -423,8 +426,11 @@ type ADRUpsertInput struct {
 	SourceMaterialId *string            `json:"source_material_id,omitempty"`
 	SourcePath       string             `json:"source_path"`
 	Status           string             `json:"status"`
+	SupersededBy     *string            `json:"superseded_by,omitempty"`
 	TicketKey        *string            `json:"ticket_key,omitempty"`
 	Title            string             `json:"title"`
+	ValidFrom        *time.Time         `json:"valid_from,omitempty"`
+	ValidUntil       *time.Time         `json:"valid_until,omitempty"`
 }
 
 // AcceptTaskHandoffResult defines model for AcceptTaskHandoffResult.

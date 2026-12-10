@@ -25,15 +25,15 @@ const (
 
 // ClientConfig задает параметры подключения и устойчивости адаптера OpenViking.
 type ClientConfig struct {
-	BaseURL          string
-	APIKey           string
-	Account          string
-	User             string
-	ActorPeerID      string
-	HealthTimeout    time.Duration
-	ReadTimeout      time.Duration
-	WriteTimeout     time.Duration
-	WaitTimeout      time.Duration
+	BaseURL           string
+	APIKey            string
+	Account           string
+	User              string
+	ActorPeerID       string
+	HealthTimeout     time.Duration
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	WaitTimeout       time.Duration
 	RetryBaseDelay    time.Duration
 	BreakerThreshold  int
 	BreakerCooldown   time.Duration
@@ -104,16 +104,16 @@ func NewClientWithConfig(cfg ClientConfig) *Client {
 	}
 
 	c := &Client{
-		baseURL:        baseURL,
-		apiKey:         apiKey,
-		account:        account,
-		user:           user,
-		actorPeerID:    actorPeerID,
-		http:           &http.Client{Timeout: writeTimeout},
-		healthTimeout:  healthTimeout,
-		readTimeout:    readTimeout,
-		writeTimeout:   writeTimeout,
-		waitTimeout:    waitTimeout,
+		baseURL:           baseURL,
+		apiKey:            apiKey,
+		account:           account,
+		user:              user,
+		actorPeerID:       actorPeerID,
+		http:              &http.Client{Timeout: writeTimeout},
+		healthTimeout:     healthTimeout,
+		readTimeout:       readTimeout,
+		writeTimeout:      writeTimeout,
+		waitTimeout:       waitTimeout,
 		retryBaseDelay:    retryBase,
 		breaker:           newCircuitBreaker(cfg.BreakerThreshold, cfg.BreakerCooldown),
 		fallback:          NewBM25Index(),

@@ -95,6 +95,9 @@
           "status": {
             "type": "string"
           },
+          "superseded_by": {
+            "type": "string"
+          },
           "ticket_key": {
             "type": "string"
           },
@@ -102,6 +105,14 @@
             "type": "string"
           },
           "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "valid_until": {
             "format": "date-time",
             "type": "string"
           }
@@ -260,10 +271,21 @@
           "status": {
             "type": "string"
           },
+          "superseded_by": {
+            "type": "string"
+          },
           "ticket_key": {
             "type": "string"
           },
           "title": {
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date-time",
             "type": "string"
           }
         },
