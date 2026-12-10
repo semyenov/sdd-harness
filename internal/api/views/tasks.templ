@@ -3,6 +3,10 @@ package views
 import (
 	"strconv"
 	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/card"
 )
 
 // TaskOverviewItem describes a single task card on /tasks.
@@ -180,13 +184,13 @@ templ TasksViewSwitch(data TasksPageData) {
 func waveNodeBadgeClass(tone string) string {
 	switch tone {
 	case "danger":
-		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border"
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-danger-bg text-danger border-danger-border"
 	case "warn":
-		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border"
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-warn-bg text-warn-text border-warn-border"
 	case "ok":
-		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-ok-bg text-ok-text border border-ok-border"
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-ok-bg text-ok-text border-ok-border"
 	default:
-		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border"
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-muted border-border"
 	}
 }
 
@@ -212,79 +216,110 @@ templ TasksWaveGraphSection(data TasksPageData) {
 				</div>
 			}
 			if data.WaveGraphSVG != "" {
-				<section class="rounded-xl border border-border bg-card p-4 overflow-x-auto" aria-label="Диаграмма волн и зависимостей">
+				@card.Card(card.Props{
+					Class: "rounded-xl border-border p-4 overflow-x-auto",
+					Attributes: templ.Attributes{
+						"aria-label": "Диаграмма волн и зависимостей",
+					},
+				}) {
 					@templ.Raw(data.WaveGraphSVG)
-				</section>
+				}
 			}
 			if len(data.WaveOverlaps) > 0 {
-				<section class="rounded-xl border border-danger-border bg-card overflow-hidden" aria-label="Пересечения owned_paths">
-					<div class="px-4 py-2.5 bg-danger-bg/50 border-b border-danger-border flex items-center justify-between">
+				@card.Card(card.Props{
+					Class: "rounded-xl border-danger-border overflow-hidden",
+					Attributes: templ.Attributes{
+						"aria-label": "Пересечения owned_paths",
+					},
+				}) {
+					@card.Header(card.HeaderProps{Class: "px-4 py-2.5 pb-2.5 bg-danger-bg/50 border-b border-danger-border flex-row items-center justify-between space-y-0"}) {
 						<h2 class="text-[13.5px] font-semibold text-danger m-0">Пересечения owned_paths</h2>
 						<span class="text-[12px] text-danger font-medium">{ strconv.Itoa(len(data.WaveOverlaps)) }</span>
-					</div>
-					<ul class="list-none m-0 p-0 divide-y divide-border">
-						for _, ov := range data.WaveOverlaps {
-							<li class="px-4 py-2.5 text-[12.5px] flex flex-wrap items-center gap-2">
-								<strong class="font-semibold text-text-strong">{ ov.ChangeA }</strong>
-								<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-danger-bg/60 text-danger">{ ov.PathA }</code>
-								<span class="text-muted" aria-hidden="true">&harr;</span>
-								<strong class="font-semibold text-text-strong">{ ov.ChangeB }</strong>
-								<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-danger-bg/60 text-danger">{ ov.PathB }</code>
-							</li>
-						}
-					</ul>
-				</section>
+					}
+					@card.Content(card.ContentProps{Class: "p-0"}) {
+						<ul class="list-none m-0 p-0 divide-y divide-border">
+							for _, ov := range data.WaveOverlaps {
+								<li class="px-4 py-2.5 text-[12.5px] flex flex-wrap items-center gap-2">
+									<strong class="font-semibold text-text-strong">{ ov.ChangeA }</strong>
+									<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-danger-bg/60 text-danger">{ ov.PathA }</code>
+									<span class="text-muted" aria-hidden="true">&harr;</span>
+									<strong class="font-semibold text-text-strong">{ ov.ChangeB }</strong>
+									<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-danger-bg/60 text-danger">{ ov.PathB }</code>
+								</li>
+							}
+						</ul>
+					}
+				}
 			}
 			if len(data.WaveCycles) > 0 {
-				<section class="rounded-xl border border-danger-border bg-card overflow-hidden" aria-label="Циклы зависимостей">
-					<div class="px-4 py-2.5 bg-danger-bg/50 border-b border-danger-border">
+				@card.Card(card.Props{
+					Class: "rounded-xl border-danger-border overflow-hidden",
+					Attributes: templ.Attributes{
+						"aria-label": "Циклы зависимостей",
+					},
+				}) {
+					@card.Header(card.HeaderProps{Class: "px-4 py-2.5 pb-2.5 bg-danger-bg/50 border-b border-danger-border space-y-0"}) {
 						<h2 class="text-[13.5px] font-semibold text-danger m-0">Циклы зависимостей</h2>
-					</div>
+					}
+					@card.Content(card.ContentProps{Class: "p-0"}) {
+						<ul class="list-none m-0 p-0 divide-y divide-border">
+							for _, cyc := range data.WaveCycles {
+								<li class="px-4 py-2.5 text-[12.5px]">
+									<code class="text-[12px] text-danger">{ cyc }</code>
+								</li>
+							}
+						</ul>
+					}
+				}
+			}
+			@card.Card(card.Props{
+				Class: "rounded-xl border-border overflow-hidden",
+				Attributes: templ.Attributes{
+					"aria-label": "Узлы волн",
+				},
+			}) {
+				@card.Header(card.HeaderProps{Class: "px-4 py-2.5 pb-2.5 bg-surface/40 border-b border-border flex-row items-center justify-between space-y-0"}) {
+					<h2 class="text-[13.5px] font-semibold text-text-strong m-0">Активные изменения OpenSpec</h2>
+					<span class="text-[12px] text-muted">{ strconv.Itoa(len(data.WaveNodes)) }</span>
+				}
+				@card.Content(card.ContentProps{Class: "p-0"}) {
 					<ul class="list-none m-0 p-0 divide-y divide-border">
-						for _, cyc := range data.WaveCycles {
-							<li class="px-4 py-2.5 text-[12.5px]">
-								<code class="text-[12px] text-danger">{ cyc }</code>
+						for _, node := range data.WaveNodes {
+							<li class="px-4 py-3 flex flex-col gap-1.5 text-[12.5px]">
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="text-[11px] font-semibold uppercase tracking-wide text-muted">{ "Волна " + strconv.Itoa(node.Wave) }</span>
+										<strong class="text-[13.5px] font-semibold text-text-strong">{ node.Change }</strong>
+										@badge.Badge(badge.Props{
+											Variant: badge.VariantOutline,
+											Class:   waveNodeBadgeClass(node.Tone),
+										}) {
+											{ node.Status }
+										}
+									</div>
+									if len(node.BlockedBy) > 0 {
+										<span class="text-[12px] text-muted">{ "Заблокировано: " + strings.Join(node.BlockedBy, ", ") }</span>
+									}
+								</div>
+								if len(node.OwnedPaths) > 0 {
+									<div class="flex flex-wrap items-center gap-1.5">
+										<span class="text-[11.5px] text-muted">owned_paths:</span>
+										for _, p := range node.OwnedPaths {
+											<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-surface border border-border">{ p }</code>
+										}
+									</div>
+								}
+								if len(node.MissingDependencies) > 0 {
+									<div class="text-[12px] text-danger">{ "Отсутствующие зависимости: " + strings.Join(node.MissingDependencies, ", ") }</div>
+								}
+								if node.ParseError != "" {
+									<div class="text-[12px] text-danger">{ "Ошибка разбора frontmatter: " + node.ParseError }</div>
+								}
 							</li>
 						}
 					</ul>
-				</section>
+				}
 			}
-			<section class="rounded-xl border border-border bg-card overflow-hidden" aria-label="Узлы волн">
-				<div class="px-4 py-2.5 bg-surface/40 border-b border-border flex items-center justify-between">
-					<h2 class="text-[13.5px] font-semibold text-text-strong m-0">Активные изменения OpenSpec</h2>
-					<span class="text-[12px] text-muted">{ strconv.Itoa(len(data.WaveNodes)) }</span>
-				</div>
-				<ul class="list-none m-0 p-0 divide-y divide-border">
-					for _, node := range data.WaveNodes {
-						<li class="px-4 py-3 flex flex-col gap-1.5 text-[12.5px]">
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<div class="flex flex-wrap items-center gap-2">
-									<span class="text-[11px] font-semibold uppercase tracking-wide text-muted">{ "Волна " + strconv.Itoa(node.Wave) }</span>
-									<strong class="text-[13.5px] font-semibold text-text-strong">{ node.Change }</strong>
-									<span class={ waveNodeBadgeClass(node.Tone) }>{ node.Status }</span>
-								</div>
-								if len(node.BlockedBy) > 0 {
-									<span class="text-[12px] text-muted">{ "Заблокировано: " + strings.Join(node.BlockedBy, ", ") }</span>
-								}
-							</div>
-							if len(node.OwnedPaths) > 0 {
-								<div class="flex flex-wrap items-center gap-1.5">
-									<span class="text-[11.5px] text-muted">owned_paths:</span>
-									for _, p := range node.OwnedPaths {
-										<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-surface border border-border">{ p }</code>
-									}
-								</div>
-							}
-							if len(node.MissingDependencies) > 0 {
-								<div class="text-[12px] text-danger">{ "Отсутствующие зависимости: " + strings.Join(node.MissingDependencies, ", ") }</div>
-							}
-							if node.ParseError != "" {
-								<div class="text-[12px] text-danger">{ "Ошибка разбора frontmatter: " + node.ParseError }</div>
-							}
-						</li>
-					}
-				</ul>
-			</section>
 		}
 	</div>
 }
@@ -292,7 +327,20 @@ templ TasksWaveGraphSection(data TasksPageData) {
 templ TasksClearSearch(data TasksPageData) {
 	<span id="tasks-clear-search">
 		if data.HasQuery {
-			<a class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(data.ClearSearchURL) } hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">Сбросить</a>
+			@button.Button(button.Props{
+				Variant: button.VariantOutline,
+				Size:    button.SizeSm,
+				Href:    data.ClearSearchURL,
+				Class:   "h-8 px-2.5 border-border bg-surface text-[12px] text-text hover:border-border-strong no-underline shadow-none",
+				Attributes: templ.Attributes{
+					"hx-boost":  "true",
+					"hx-target": "#tasks-region",
+					"hx-select": "#tasks-region",
+					"hx-swap":   "outerHTML",
+				},
+			}) {
+				Сбросить
+			}
 		}
 	</span>
 }
@@ -303,74 +351,110 @@ templ TasksListSection(data TasksPageData) {
 			@EmptyState("tasks", data.EmptyTitle, data.EmptyBody, "") {
 				if data.EmptyActionLabel != "" {
 					<div class="mt-2">
-						<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href={ templ.URL(data.EmptyActionURL) } hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">{ data.EmptyActionLabel }</a>
+						@button.Button(button.Props{
+							Variant: button.VariantOutline,
+							Size:    button.SizeSm,
+							Href:    data.EmptyActionURL,
+							Class:   "h-auto px-3 py-1.5 rounded-lg border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline shadow-none",
+							Attributes: templ.Attributes{
+								"hx-boost":  "true",
+								"hx-target": "#tasks-region",
+								"hx-select": "#tasks-region",
+								"hx-swap":   "outerHTML",
+							},
+						}) {
+							{ data.EmptyActionLabel }
+						}
 					</div>
 				}
 			}
 		} else {
 			<ul class="list-none m-0 p-0 flex flex-col gap-3">
 				for _, item := range data.Items {
-					<li class={ taskRowClass(item) }>
-						<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
-							<div class="flex flex-wrap items-center gap-2 min-w-0">
-								<span class={ taskStatusDotClass(item) } data-tooltip={ "Статус: " + item.Status } aria-hidden="true"></span>
-								if item.TicketKey != "" {
-									<button type="button" class="ctx-copyable" data-copy-text={ item.TicketKey } data-tooltip="Скопировать ключ задачи">{ item.TicketKey }</button>
-								}
-								if data.Shell.ActiveRepo == "" && item.RepoID != "" {
-									<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-surface border border-border font-mono text-[10.5px] text-muted" data-repo-badge={ item.RepoID }>{ item.RepoID }</span>
-								}
-								if item.LatestVersion != "" {
-									<code class="text-[11.5px]">{ item.LatestVersion }</code>
-								}
-								if item.OpenPageCount > 0 {
-									<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border hover:border-warn-dot no-underline transition-colors" href={ templ.URL("/inbox?scope=all&task_id=" + item.ID) } data-tooltip="Открыть ожидающие согласования по задаче">{ "Открытых страниц: " + strconv.Itoa(item.OpenPageCount) }</a>
-								}
-								if item.ActiveAgentBadge != "" {
-									<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href="/agents" data-tooltip="Перейти к активному агенту">{ taskAgentBadgeText(item) }</a>
-								}
-							</div>
-							<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-								<span class={ taskStatusTextClass(item) }>{ item.Status }</span>
-								<time data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
-							</div>
-						</div>
-						<div class="px-4 py-3 flex flex-col gap-1.5">
-							<a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(item.ThreadPath) }>{ item.Title }</a>
-							if item.Description != "" {
-								<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Description }</p>
+					<li>
+						@card.Card(card.Props{Class: taskRowClass(item)}) {
+							@card.Header(card.HeaderProps{Class: "px-4 py-2 pb-2 bg-surface/40 border-b border-border flex-row items-center justify-between gap-3 space-y-0 text-[12px] text-muted"}) {
+								<div class="flex flex-wrap items-center gap-2 min-w-0">
+									<span class={ taskStatusDotClass(item) } data-tooltip={ "Статус: " + item.Status } aria-hidden="true"></span>
+									if item.TicketKey != "" {
+										<button type="button" class="ctx-copyable" data-copy-text={ item.TicketKey } data-tooltip="Скопировать ключ задачи">{ item.TicketKey }</button>
+									}
+									if data.Shell.ActiveRepo == "" && item.RepoID != "" {
+										@badge.Badge(badge.Props{
+											Variant: badge.VariantOutline,
+											Class:   "px-1.5 py-0.5 rounded bg-surface border-border font-mono text-[10.5px] text-muted",
+											Attributes: templ.Attributes{
+												"data-repo-badge": item.RepoID,
+											},
+										}) {
+											{ item.RepoID }
+										}
+									}
+									if item.LatestVersion != "" {
+										<code class="text-[11.5px]">{ item.LatestVersion }</code>
+									}
+									if item.OpenPageCount > 0 {
+										<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border hover:border-warn-dot no-underline transition-colors" href={ templ.URL("/inbox?scope=all&task_id=" + item.ID) } data-tooltip="Открыть ожидающие согласования по задаче">{ "Открытых страниц: " + strconv.Itoa(item.OpenPageCount) }</a>
+									}
+									if item.ActiveAgentBadge != "" {
+										<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href="/agents" data-tooltip="Перейти к активному агенту">{ taskAgentBadgeText(item) }</a>
+									}
+								</div>
+								<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+									<span class={ taskStatusTextClass(item) }>{ item.Status }</span>
+									<time data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
+								</div>
 							}
-							if item.ActiveAgentActivity != "" {
-								<div><code class="text-[11.5px]">{ item.ActiveAgentActivity }</code></div>
+							@card.Content(card.ContentProps{Class: "px-4 py-3 flex flex-col gap-1.5"}) {
+								<a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(item.ThreadPath) }>{ item.Title }</a>
+								if item.Description != "" {
+									<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Description }</p>
+								}
+								if item.ActiveAgentActivity != "" {
+									<div><code class="text-[11.5px]">{ item.ActiveAgentActivity }</code></div>
+								}
 							}
-						</div>
-						<div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
-							<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-								if item.CreatedByName != "" {
-									<span>Автор: <strong class="font-medium text-text">{ item.CreatedByName }</strong></span>
-								} else if item.CreatedBy != "" {
-									<span>Автор: <button type="button" class="ctx-copyable" data-copy-text={ item.CreatedBy } data-tooltip="Скопировать ID">{ item.CreatedBy }</button></span>
-								}
-								if item.AssigneeName != "" {
+							@card.Footer(card.FooterProps{Class: "px-4 py-2 pt-2 bg-surface/20 border-t border-border justify-between gap-3 text-[12px] text-muted"}) {
+								<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+									if item.CreatedByName != "" {
+										<span>Автор: <strong class="font-medium text-text">{ item.CreatedByName }</strong></span>
+									} else if item.CreatedBy != "" {
+										<span>Автор: <button type="button" class="ctx-copyable" data-copy-text={ item.CreatedBy } data-tooltip="Скопировать ID">{ item.CreatedBy }</button></span>
+									}
+									if item.AssigneeName != "" {
+										<span aria-hidden="true">·</span>
+										<span>Исполнитель: <strong class="font-medium text-text">{ item.AssigneeName }</strong></span>
+									} else if item.AssigneeActorID != "" {
+										<span aria-hidden="true">·</span>
+										<span>Исполнитель: <button type="button" class="ctx-copyable" data-copy-text={ item.AssigneeActorID } data-tooltip="Скопировать ID">{ item.AssigneeActorID }</button></span>
+									}
 									<span aria-hidden="true">·</span>
-									<span>Исполнитель: <strong class="font-medium text-text">{ item.AssigneeName }</strong></span>
-								} else if item.AssigneeActorID != "" {
+									<span>{ "Страниц: " + strconv.Itoa(item.TotalPageCount) }</span>
 									<span aria-hidden="true">·</span>
-									<span>Исполнитель: <button type="button" class="ctx-copyable" data-copy-text={ item.AssigneeActorID } data-tooltip="Скопировать ID">{ item.AssigneeActorID }</button></span>
-								}
-								<span aria-hidden="true">·</span>
-								<span>{ "Страниц: " + strconv.Itoa(item.TotalPageCount) }</span>
-								<span aria-hidden="true">·</span>
-								<span>{ "Сообщений: " + strconv.Itoa(item.MessageCount) }</span>
-							</div>
-							<div class="shrink-0 flex items-center gap-2">
-								<a class="text-[12px] text-muted hover:text-text-strong no-underline whitespace-nowrap" href={ templ.URL(item.ArchivePath) }>Лента</a>
-								<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium no-underline transition-colors" href={ templ.URL(item.ThreadPath) }>Тред</a>
-								if item.ReviewPath != "" {
-									<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline transition-colors" href={ templ.URL(item.ReviewPath) }><span>Согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
-								}
-							</div>
-						</div>
+									<span>{ "Сообщений: " + strconv.Itoa(item.MessageCount) }</span>
+								</div>
+								<div class="shrink-0 flex items-center gap-2">
+									<a class="text-[12px] text-muted hover:text-text-strong no-underline whitespace-nowrap" href={ templ.URL(item.ArchivePath) }>Лента</a>
+									@button.Button(button.Props{
+										Variant: button.VariantOutline,
+										Size:    button.SizeSm,
+										Href:    item.ThreadPath,
+										Class:   "h-auto px-2.5 py-1 rounded-md border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium no-underline shadow-none",
+									}) {
+										Тред
+									}
+									if item.ReviewPath != "" {
+										@button.Button(button.Props{
+											Size:  button.SizeSm,
+											Href:  item.ReviewPath,
+											Class: "h-auto px-2.5 py-1 gap-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline shadow-none",
+										}) {
+											<span>Согласование</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span>
+										}
+									}
+								</div>
+							}
+						}
 					</li>
 				}
 			</ul>

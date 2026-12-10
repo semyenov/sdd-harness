@@ -1,6 +1,12 @@
 package views
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/card"
+)
 
 // AgentNextAction describes the unified next operator action for an agent card on /agents.
 type AgentNextAction struct {
@@ -141,128 +147,200 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 					@EmptyState("agents", data.EmptyTitle, data.EmptyBody, "") {
 						if data.EmptyActionLabel != "" {
 							<div class="mt-2">
-								<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href={ templ.URL(data.EmptyActionURL) } hx-get={ data.EmptyActionURL } hx-target="#agents-list-wrap" hx-select="#agents-list-wrap" hx-select-oob="#agents-filter-tabs" hx-swap="outerHTML" hx-push-url="true">{ data.EmptyActionLabel }</a>
+								@button.Button(button.Props{
+									Variant: button.VariantOutline,
+									Size:    button.SizeSm,
+									Href:    data.EmptyActionURL,
+									Class:   "h-auto px-3 py-1.5 rounded-lg border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline shadow-none",
+									Attributes: templ.Attributes{
+										"hx-get":        data.EmptyActionURL,
+										"hx-target":     "#agents-list-wrap",
+										"hx-select":     "#agents-list-wrap",
+										"hx-select-oob": "#agents-filter-tabs",
+										"hx-swap":       "outerHTML",
+										"hx-push-url":   "true",
+									},
+								}) {
+									{ data.EmptyActionLabel }
+								}
 							</div>
 						}
 					}
 				} else {
 					<ul class="list-none m-0 p-0 flex flex-col gap-3">
 						for _, ag := range data.Agents {
-							<li class={ agentRowClass(ag) }>
-								<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
-									<div class="flex flex-wrap items-center gap-2 min-w-0">
-										<span class={ agentCardDotClass(ag) } data-tooltip={ ag.StateLabel } aria-hidden="true"></span>
-										if ag.TicketKey != "" {
-											<button type="button" class="ctx-copyable" data-copy-text={ ag.TicketKey } data-tooltip="Скопировать ключ задачи">{ ag.TicketKey }</button>
-										}
-										if ag.PhaseLabel != "" {
-											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ ag.PhaseLabel }</span>
-										}
-										if ag.Role != "" {
-											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-text-strong border border-border" data-agent-role={ ag.Role }>{ ag.Role }</span>
-										}
-										if ag.IsOrphanSubagent {
-											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-border" data-orphan-subagent="true">субагент · родитель завершен</span>
-										}
-										if ag.IsStaleHeartbeat && ag.IsWaiting {
-											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border">Связь не подтверждена</span>
-										}
-									</div>
-									<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-										@StatePill(agentStateTone(ag), "", ag.StateLabel)
-										<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt } data-tooltip={ "Последний сигнал: " + ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
-									</div>
-								</div>
-								<div class="px-4 py-3 flex flex-col gap-1.5">
-									if ag.TaskPath != "" || ag.TaskTitle != "" {
-										if ag.TaskPath != "" {
-											<a class="text-[15px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(ag.TaskPath) }>
-												if ag.TaskTitle != "" {
-													{ ag.TaskTitle }
-												} else {
-													Задача
+							<li>
+								@card.Card(card.Props{Class: agentRowClass(ag)}) {
+									@card.Header(card.HeaderProps{Class: "px-4 py-2 pb-2 bg-surface/40 border-b border-border flex-row items-center justify-between gap-3 space-y-0 text-[12px] text-muted"}) {
+										<div class="flex flex-wrap items-center gap-2 min-w-0">
+											<span class={ agentCardDotClass(ag) } data-tooltip={ ag.StateLabel } aria-hidden="true"></span>
+											if ag.TicketKey != "" {
+												<button type="button" class="ctx-copyable" data-copy-text={ ag.TicketKey } data-tooltip="Скопировать ключ задачи">{ ag.TicketKey }</button>
+											}
+											if ag.PhaseLabel != "" {
+												@badge.Badge(badge.Props{
+													Variant: badge.VariantOutline,
+													Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-muted border-border",
+												}) {
+													{ ag.PhaseLabel }
 												}
-											</a>
-										} else {
-											<span class="text-[15px] font-semibold text-text-strong">{ ag.TaskTitle }</span>
-										}
-									} else if ag.WorktreeKey != "" {
-										<span class="text-[15px] font-semibold text-text-strong font-mono">{ ag.WorktreeKey }</span>
-									}
-									if ag.ActivitySummary != "" {
-										<div><code class="text-[11.5px]">{ "$ " + ag.ActivitySummary }</code></div>
-									}
-									if ag.StatusNote != "" {
-										<div class="text-[12.5px] text-muted leading-relaxed line-clamp-2 max-w-3xl">{ ag.StatusNote }</div>
-									}
-									if ag.HasConflict {
-										<div class="px-2.5 py-1 rounded-md bg-danger-bg text-danger text-[12px]">
-											<strong>Конфликт файлов:</strong> { ag.ConflictSummary }
+											}
+											if ag.Role != "" {
+												@badge.Badge(badge.Props{
+													Variant: badge.VariantOutline,
+													Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-text-strong border-border",
+													Attributes: templ.Attributes{
+														"data-agent-role": ag.Role,
+													},
+												}) {
+													{ ag.Role }
+												}
+											}
+											if ag.IsOrphanSubagent {
+												@badge.Badge(badge.Props{
+													Variant: badge.VariantOutline,
+													Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-warn-bg text-warn-text border-border",
+													Attributes: templ.Attributes{
+														"data-orphan-subagent": "true",
+													},
+												}) {
+													субагент · родитель завершен
+												}
+											}
+											if ag.IsStaleHeartbeat && ag.IsWaiting {
+												@badge.Badge(badge.Props{
+													Variant: badge.VariantOutline,
+													Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-danger-bg text-danger border-danger-border",
+												}) {
+													Связь не подтверждена
+												}
+											}
+										</div>
+										<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+											@StatePill(agentStateTone(ag), "", ag.StateLabel)
+											<span class={ agentHeartbeatClass(ag) } title={ ag.HeartbeatAt } data-tooltip={ "Последний сигнал: " + ag.HeartbeatAt }>{ agentHeartbeatLabel(ag) }</span>
 										</div>
 									}
-									if na, ok := agentNextAction(extra, ag.WorktreeKey); ok {
-										<div class={ agentNextActionClass(na) } data-next-action-kind={ na.Kind }>
-											<span>Что дальше:</span>
-											{ " " }
-											<a class="font-semibold underline" href={ templ.URL(na.Href) }>{ na.Label }</a>
-										</div>
-									}
-								</div>
-								<div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
-									<div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-										<strong class="font-medium text-text">{ ag.ActorName }</strong>
-										<span aria-hidden="true">·</span>
-										<span>{ ag.AgentBadge }</span>
-										<span aria-hidden="true">·</span>
-										if ag.CopyWorktreeText != "" {
-											<button type="button" class="ctx-copyable" data-copy-text={ ag.CopyWorktreeText } data-tooltip="Скопировать ключ worktree">
-												if ag.WorktreeKey != "" {
-													{ ag.WorktreeKey }
-												} else {
-													{ ag.Branch }
-												}
-											</button>
+									@card.Content(card.ContentProps{Class: "px-4 py-3 flex flex-col gap-1.5"}) {
+										if ag.TaskPath != "" || ag.TaskTitle != "" {
+											if ag.TaskPath != "" {
+												<a class="text-[15px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(ag.TaskPath) }>
+													if ag.TaskTitle != "" {
+														{ ag.TaskTitle }
+													} else {
+														Задача
+													}
+												</a>
+											} else {
+												<span class="text-[15px] font-semibold text-text-strong">{ ag.TaskTitle }</span>
+											}
 										} else if ag.WorktreeKey != "" {
-											<button type="button" class="ctx-copyable" data-copy-text={ ag.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ ag.WorktreeKey }</button>
-										} else if ag.Branch != "" {
-											<button type="button" class="ctx-copyable" data-copy-text={ ag.Branch } data-tooltip="Скопировать ветку">{ ag.Branch }</button>
+											<span class="text-[15px] font-semibold text-text-strong font-mono">{ ag.WorktreeKey }</span>
 										}
-										if ag.TaskProgress != "" {
+										if ag.ActivitySummary != "" {
+											<div><code class="text-[11.5px]">{ "$ " + ag.ActivitySummary }</code></div>
+										}
+										if ag.StatusNote != "" {
+											<div class="text-[12.5px] text-muted leading-relaxed line-clamp-2 max-w-3xl">{ ag.StatusNote }</div>
+										}
+										if ag.HasConflict {
+											<div class="px-2.5 py-1 rounded-md bg-danger-bg text-danger text-[12px]">
+												<strong>Конфликт файлов:</strong> { ag.ConflictSummary }
+											</div>
+										}
+										if na, ok := agentNextAction(extra, ag.WorktreeKey); ok {
+											<div class={ agentNextActionClass(na) } data-next-action-kind={ na.Kind }>
+												<span>Что дальше:</span>
+												{ " " }
+												<a class="font-semibold underline" href={ templ.URL(na.Href) }>{ na.Label }</a>
+											</div>
+										}
+									}
+									@card.Footer(card.FooterProps{Class: "px-4 py-2 pt-2 bg-surface/20 border-t border-border justify-between gap-3 text-[12px] text-muted"}) {
+										<div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+											<strong class="font-medium text-text">{ ag.ActorName }</strong>
 											<span aria-hidden="true">·</span>
-											<span class="inline-flex items-center gap-1.5">
-												<span class="font-mono">{ ag.TaskProgress }</span>
-												if ag.HasTaskProgressBar {
-													<div class="w-16 h-1.5 rounded-full bg-surface overflow-hidden border border-border/50" role="progressbar" aria-valuenow={ strconv.Itoa(ag.TaskProgressDone) } aria-valuemin="0" aria-valuemax={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress } data-tooltip={ "Выполнено " + strconv.Itoa(ag.TaskProgressDone) + " из " + strconv.Itoa(ag.TaskProgressTotal) + " задач" }>
-														<div class={ agentProgressBarClass(ag) }></div>
-													</div>
+											<span>{ ag.AgentBadge }</span>
+											<span aria-hidden="true">·</span>
+											if ag.CopyWorktreeText != "" {
+												<button type="button" class="ctx-copyable" data-copy-text={ ag.CopyWorktreeText } data-tooltip="Скопировать ключ worktree">
+													if ag.WorktreeKey != "" {
+														{ ag.WorktreeKey }
+													} else {
+														{ ag.Branch }
+													}
+												</button>
+											} else if ag.WorktreeKey != "" {
+												<button type="button" class="ctx-copyable" data-copy-text={ ag.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ ag.WorktreeKey }</button>
+											} else if ag.Branch != "" {
+												<button type="button" class="ctx-copyable" data-copy-text={ ag.Branch } data-tooltip="Скопировать ветку">{ ag.Branch }</button>
+											}
+											if ag.TaskProgress != "" {
+												<span aria-hidden="true">·</span>
+												<span class="inline-flex items-center gap-1.5">
+													<span class="font-mono">{ ag.TaskProgress }</span>
+													if ag.HasTaskProgressBar {
+														<div class="w-16 h-1.5 rounded-full bg-surface overflow-hidden border border-border/50" role="progressbar" aria-valuenow={ strconv.Itoa(ag.TaskProgressDone) } aria-valuemin="0" aria-valuemax={ strconv.Itoa(ag.TaskProgressTotal) } aria-label={ "Прогресс задач: " + ag.TaskProgress } data-tooltip={ "Выполнено " + strconv.Itoa(ag.TaskProgressDone) + " из " + strconv.Itoa(ag.TaskProgressTotal) + " задач" }>
+															<div class={ agentProgressBarClass(ag) }></div>
+														</div>
+													}
+												</span>
+											}
+										</div>
+										<div class="shrink-0 flex items-center gap-2">
+											if ag.CanRelease {
+												<form method="POST" action="/leases/release" class="m-0 inline">
+													<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+													<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
+													<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+													@button.Button(button.Props{
+														Type:    button.TypeSubmit,
+														Variant: button.VariantOutline,
+														Size:    button.SizeSm,
+														Class:   "h-auto px-2.5 py-1 rounded-md border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[12px] font-medium shadow-none",
+														Attributes: templ.Attributes{
+															"data-tooltip": "Освободить блокировку worktree",
+														},
+													}) {
+														Освободить
+													}
+												</form>
+											}
+											if ag.TaskPath != "" {
+												@button.Button(button.Props{
+													Variant: button.VariantOutline,
+													Size:    button.SizeSm,
+													Href:    ag.TaskPath,
+													Class:   "h-auto px-2.5 py-1 rounded-md border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium no-underline shadow-none",
+												}) {
+													Тред
 												}
-											</span>
-										}
-									</div>
-									<div class="shrink-0 flex items-center gap-2">
-										if ag.CanRelease {
-											<form method="POST" action="/leases/release" class="m-0 inline">
-												<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
-												<input type="hidden" name="worktree_key" value={ ag.WorktreeKey }/>
-												<input type="hidden" name="return_to" value={ data.ReturnTo }/>
-												<button class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[12px] font-medium cursor-pointer transition-colors" type="submit" data-tooltip="Освободить блокировку worktree">Освободить</button>
-											</form>
-										}
-										if ag.TaskPath != "" {
-											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium no-underline transition-colors" href={ templ.URL(ag.TaskPath) }>Тред</a>
-										}
-										if ag.WaitingPagePath != "" {
-											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline transition-colors" href={ templ.URL(ag.WaitingPagePath) }><span>Ответить</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
-										} else if ag.IsWaiting {
-											<a class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline transition-colors" href="/inbox"><span>Входящие</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
-										}
-									</div>
-								</div>
-								if len(ag.Children) > 0 {
-									<div class="px-4 py-2.5 bg-surface/30 border-t border-border" data-subleases-for={ ag.WorktreeKey }>
-										<div class="text-[11px] font-semibold uppercase tracking-wide text-muted mb-2">Субагенты ({ strconv.Itoa(len(ag.Children)) })</div>
-										@agentSubleaseList(ag.Children, data, extra)
-									</div>
+											}
+											if ag.WaitingPagePath != "" {
+												@button.Button(button.Props{
+													Size:  button.SizeSm,
+													Href:  ag.WaitingPagePath,
+													Class: "h-auto px-2.5 py-1 gap-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline shadow-none",
+												}) {
+													<span>Ответить</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span>
+												}
+											} else if ag.IsWaiting {
+												@button.Button(button.Props{
+													Size:  button.SizeSm,
+													Href:  "/inbox",
+													Class: "h-auto px-2.5 py-1 gap-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-medium border border-transparent no-underline shadow-none",
+												}) {
+													<span>Входящие</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span>
+												}
+											}
+										</div>
+									}
+									if len(ag.Children) > 0 {
+										<div class="px-4 py-2.5 bg-surface/30 border-t border-border" data-subleases-for={ ag.WorktreeKey }>
+											<div class="text-[11px] font-semibold uppercase tracking-wide text-muted mb-2">Субагенты ({ strconv.Itoa(len(ag.Children)) })</div>
+											@agentSubleaseList(ag.Children, data, extra)
+										</div>
+									}
 								}
 							</li>
 						}
@@ -276,55 +354,83 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 templ agentSubleaseList(children []AgentCard, data AgentsPageData, extra AgentsPageExtra) {
 	<ul class="list-none m-0 pl-3 border-l-2 border-border flex flex-col gap-2">
 		for _, sub := range children {
-			<li class="rounded-lg border border-border bg-card px-3 py-2 flex flex-col gap-1.5" data-sublease-key={ sub.WorktreeKey }>
-				<div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-					<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-						<span class={ agentCardDotClass(sub) } data-tooltip={ sub.StateLabel } aria-hidden="true"></span>
-						if sub.Role != "" {
-							<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-surface text-text-strong border border-border" data-agent-role={ sub.Role }>{ sub.Role }</span>
-						}
-						if sub.PhaseLabel != "" {
-							<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ sub.PhaseLabel }</span>
-						}
-						<button type="button" class="ctx-copyable font-mono text-[11.5px]" data-copy-text={ sub.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ sub.WorktreeKey }</button>
+			<li data-sublease-key={ sub.WorktreeKey }>
+				@card.Card(card.Props{Class: "rounded-lg border-border px-3 py-2 flex flex-col gap-1.5 shadow-none"}) {
+					<div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+						<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+							<span class={ agentCardDotClass(sub) } data-tooltip={ sub.StateLabel } aria-hidden="true"></span>
+							if sub.Role != "" {
+								@badge.Badge(badge.Props{
+									Variant: badge.VariantOutline,
+									Class:   "rounded-full px-1.5 py-0.5 text-[11px] font-medium bg-surface text-text-strong border-border",
+									Attributes: templ.Attributes{
+										"data-agent-role": sub.Role,
+									},
+								}) {
+									{ sub.Role }
+								}
+							}
+							if sub.PhaseLabel != "" {
+								@badge.Badge(badge.Props{
+									Variant: badge.VariantOutline,
+									Class:   "rounded-full px-1.5 py-0.5 text-[11px] font-medium bg-surface text-muted border-border",
+								}) {
+									{ sub.PhaseLabel }
+								}
+							}
+							<button type="button" class="ctx-copyable font-mono text-[11.5px]" data-copy-text={ sub.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ sub.WorktreeKey }</button>
+						</div>
+						<div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+							@StatePill(agentStateTone(sub), "", sub.StateLabel)
+							<span class={ agentHeartbeatClass(sub) } title={ sub.HeartbeatAt }>{ agentHeartbeatLabel(sub) }</span>
+						</div>
 					</div>
-					<div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
-						@StatePill(agentStateTone(sub), "", sub.StateLabel)
-						<span class={ agentHeartbeatClass(sub) } title={ sub.HeartbeatAt }>{ agentHeartbeatLabel(sub) }</span>
+					if sub.ActivitySummary != "" {
+						<div><code class="text-[11.5px]">{ "$ " + sub.ActivitySummary }</code></div>
+					}
+					if sub.HasConflict {
+						<div class="px-2 py-1 rounded-md bg-danger-bg text-danger text-[11.5px]">
+							<strong>Конфликт файлов:</strong> { sub.ConflictSummary }
+						</div>
+					}
+					<div class="flex items-center justify-between gap-2 text-[11.5px] text-muted">
+						<div class="flex items-center gap-1.5 min-w-0">
+							<span>{ sub.ActorName }</span>
+							<span aria-hidden="true">·</span>
+							<span>{ sub.AgentBadge }</span>
+						</div>
+						<div class="flex items-center gap-1.5 shrink-0">
+							if sub.CanRelease {
+								<form method="POST" action="/leases/release" class="m-0 inline">
+									<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+									<input type="hidden" name="worktree_key" value={ sub.WorktreeKey }/>
+									<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+									@button.Button(button.Props{
+										Type:    button.TypeSubmit,
+										Variant: button.VariantOutline,
+										Size:    button.SizeSm,
+										Class:   "h-auto px-2 py-0.5 rounded border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[11.5px] font-medium shadow-none",
+									}) {
+										Освободить
+									}
+								</form>
+							}
+							if sub.WaitingPagePath != "" {
+								@button.Button(button.Props{
+									Size:  button.SizeSm,
+									Href:  sub.WaitingPagePath,
+									Class: "h-auto px-2 py-0.5 rounded bg-accent hover:bg-accent-hover text-accent-text text-[11.5px] font-medium no-underline shadow-none",
+								}) {
+									Ответить
+								}
+							}
+						</div>
 					</div>
-				</div>
-				if sub.ActivitySummary != "" {
-					<div><code class="text-[11.5px]">{ "$ " + sub.ActivitySummary }</code></div>
-				}
-				if sub.HasConflict {
-					<div class="px-2 py-1 rounded-md bg-danger-bg text-danger text-[11.5px]">
-						<strong>Конфликт файлов:</strong> { sub.ConflictSummary }
-					</div>
-				}
-				<div class="flex items-center justify-between gap-2 text-[11.5px] text-muted">
-					<div class="flex items-center gap-1.5 min-w-0">
-						<span>{ sub.ActorName }</span>
-						<span aria-hidden="true">·</span>
-						<span>{ sub.AgentBadge }</span>
-					</div>
-					<div class="flex items-center gap-1.5 shrink-0">
-						if sub.CanRelease {
-							<form method="POST" action="/leases/release" class="m-0 inline">
-								<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
-								<input type="hidden" name="worktree_key" value={ sub.WorktreeKey }/>
-								<input type="hidden" name="return_to" value={ data.ReturnTo }/>
-								<button class="inline-flex items-center justify-center px-2 py-0.5 rounded border border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[11.5px] font-medium cursor-pointer transition-colors" type="submit">Освободить</button>
-							</form>
-						}
-						if sub.WaitingPagePath != "" {
-							<a class="inline-flex items-center justify-center px-2 py-0.5 rounded bg-accent hover:bg-accent-hover text-accent-text text-[11.5px] font-medium no-underline transition-colors" href={ templ.URL(sub.WaitingPagePath) }>Ответить</a>
-						}
-					</div>
-				</div>
-				if len(sub.Children) > 0 {
-					<div class="mt-1">
-						@agentSubleaseList(sub.Children, data, extra)
-					</div>
+					if len(sub.Children) > 0 {
+						<div class="mt-1">
+							@agentSubleaseList(sub.Children, data, extra)
+						</div>
+					}
 				}
 			</li>
 		}
