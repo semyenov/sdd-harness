@@ -496,6 +496,7 @@ func TestStartAndFinishLifecycleL0PulseAndNoLog(t *testing.T) {
 	if err := runCLI([]string{
 		"--url", srv.URL, "--token", "tok",
 		"agent", "start", "beta-nolog",
+		"--why", "проверка флага --no-log",
 		"--repo", repo,
 		"--no-log",
 	}, nil, &out, &errOut); err != nil {

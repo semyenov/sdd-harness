@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,8 +125,12 @@ func (c *AgentProposeCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
+	propURL, _ := buildPageURL(client.BaseURL, "/proposals/"+url.PathEscape(rec.ID))
 	if c.JSON {
-		raw, err := json.MarshalIndent(rec, "", "  ")
+		raw, err := json.MarshalIndent(proposalCLIOutput{
+			ProposalRecord: rec,
+			URL:            propURL,
+		}, "", "  ")
 		if err != nil {
 			return err
 		}
@@ -134,10 +139,15 @@ func (c *AgentProposeCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Создано предложение %s (kind=%s, status=%s, sha256=%s): %s\n",
 		rec.ID, rec.Kind, rec.Status, shortHex(rec.BlobSHA256), rec.Title)
-	if propURL, err := buildPageURL(client.BaseURL, "/proposals"); err == nil && propURL != "" {
-		fmt.Fprintf(cli.stdout(), "Страница предложений: %s\n", propURL)
+	if propURL != "" {
+		fmt.Fprintf(cli.stdout(), "Ссылка: %s\n", propURL)
 	}
 	return nil
+}
+
+type proposalCLIOutput struct {
+	*store.ProposalRecord
+	URL string `json:"url,omitempty"`
 }
 
 const maxBodyFileBytes int64 = 512 << 10

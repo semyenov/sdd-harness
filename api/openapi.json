@@ -7519,6 +7519,44 @@
         "summary": "Submit a pending team decision, note, or spec_delta proposal"
       }
     },
+    "/api/v1/proposals/{id}": {
+      "get": {
+        "operationId": "get-proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a single team proposal by ID"
+      }
+    },
     "/api/v1/proposals/{id}/approve": {
       "post": {
         "operationId": "approve-proposal",

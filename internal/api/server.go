@@ -575,6 +575,24 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "get-proposal",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/proposals/{id}",
+		Summary:     "Get a single team proposal by ID",
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id"`
+	}) (*ProposalOutput, error) {
+		pr, err := deps.Repo.GetProposal(ctx, strings.TrimSpace(in.ID))
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, huma.Error404NotFound("proposal not found")
+		}
+		if err != nil {
+			return nil, huma.Error500InternalServerError("get proposal failed", err)
+		}
+		return &ProposalOutput{Body: *pr}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "approve-proposal",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/proposals/{id}/approve",
