@@ -17,6 +17,9 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+// DefaultAllowlist задает стандартный список разрешенных путей для индексации Git-источников.
+var DefaultAllowlist = []string{"AGENTS.md", "README.md", "docs/", "openspec/", "specs/"}
+
 // Config описывает зарегистрированный источник Git-репозитория.
 type Config struct {
 	RepoName  string   `json:"repo_name"`
@@ -67,7 +70,7 @@ func Sync(
 
 	allowlist := cfg.Allowlist
 	if len(allowlist) == 0 {
-		allowlist = []string{"AGENTS.md", "README.md", "docs/", "openspec/", "specs/"}
+		allowlist = append([]string(nil), DefaultAllowlist...)
 	}
 
 	var ignorer *ctxIgnoreMatcher

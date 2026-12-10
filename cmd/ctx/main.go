@@ -50,7 +50,7 @@ type CLI struct {
 	Setup       SetupCmd       `cmd:"" group:"Утверждение и поиск:" help:"Настроить рабочую станцию: профиль, встроенные skills, правила Codex и сервис ctx daemon"`
 	Init        InitCmd        `cmd:"" group:"Утверждение и поиск:" help:"Создать переносимые .agents/hooks.json и .codex/hooks.json в текущем репозитории"`
 	Upgrade     UpgradeCmd     `cmd:"" group:"Утверждение и поиск:" help:"Обновить бинарник ctx с fail-closed проверкой SHA-256"`
-	Repo        AgentRepoCmd   `cmd:"" group:"Утверждение и поиск:" help:"Реестр мульти-репозиториев и C4-граф зависимостей (sync, list, graph)"`
+	Repo        RepoCmd        `cmd:"" group:"Утверждение и поиск:" help:"Управление Git-источниками (add, list, sync) и C4-граф зависимостей (graph)"`
 	Source      SourceCmd      `cmd:"" group:"Утверждение и поиск:" help:"Локальные личные источники данных: почта OWA и А-Чат (sync, search, show, attach)"`
 	OV          OVCmd          `cmd:"" name:"ov" group:"Утверждение и поиск:" help:"Диагностика и переиндексация OpenViking (status, consistency, reindex)"`
 	OVAdmin     OVAdminCmd     `cmd:"" name:"ov-admin" group:"Утверждение и поиск:" help:"Операторское управление ACL и бэкапами .ovpack OpenViking"`

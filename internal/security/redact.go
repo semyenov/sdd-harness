@@ -82,15 +82,42 @@ func (s *Scanner) DetectSecrets(text string) []SecretFinding {
 
 // RedactPII заменяет российские персональные идентификаторы и контактные данные на стабильные заглушки.
 func RedactPII(text string) string {
-	out := reAccount20.ReplaceAllString(text, "[REDACTED:ACCOUNT]")
-	out = reCard16.ReplaceAllString(out, "[REDACTED:CARD]")
-	out = reSNILS.ReplaceAllString(out, "[REDACTED:SNILS]")
-	out = rePassport.ReplaceAllString(out, "[REDACTED:PASSPORT]")
-	out = reOGRN.ReplaceAllString(out, "[REDACTED:OGRN]")
-	out = reINN.ReplaceAllString(out, "[REDACTED:INN]")
-	out = reEmail.ReplaceAllString(out, "[REDACTED:EMAIL]")
-	out = rePhoneRU.ReplaceAllString(out, "[REDACTED:PHONE]")
+	out, _ := RedactPIIWithStats(text)
 	return out
+}
+
+// RedactPIIWithStats заменяет персональные идентификаторы и контактные данные на заглушки
+// и возвращает счетчики срабатываний по категориям PII без раскрытия исходных значений.
+func RedactPIIWithStats(text string) (string, map[string]int) {
+	type piiRule struct {
+		category    string
+		re          *regexp.Regexp
+		placeholder string
+	}
+	rules := []piiRule{
+		{category: "ACCOUNT", re: reAccount20, placeholder: "[REDACTED:ACCOUNT]"},
+		{category: "CARD", re: reCard16, placeholder: "[REDACTED:CARD]"},
+		{category: "SNILS", re: reSNILS, placeholder: "[REDACTED:SNILS]"},
+		{category: "PASSPORT", re: rePassport, placeholder: "[REDACTED:PASSPORT]"},
+		{category: "OGRN", re: reOGRN, placeholder: "[REDACTED:OGRN]"},
+		{category: "INN", re: reINN, placeholder: "[REDACTED:INN]"},
+		{category: "EMAIL", re: reEmail, placeholder: "[REDACTED:EMAIL]"},
+		{category: "PHONE", re: rePhoneRU, placeholder: "[REDACTED:PHONE]"},
+	}
+	out := text
+	stats := make(map[string]int)
+	for _, r := range rules {
+		matches := r.re.FindAllStringIndex(out, -1)
+		if len(matches) == 0 {
+			continue
+		}
+		stats[r.category] = len(matches)
+		out = r.re.ReplaceAllString(out, r.placeholder)
+	}
+	if len(stats) == 0 {
+		return out, nil
+	}
+	return out, stats
 }
 
 // SanitizeForIngestion обеспечивает fail-closed обнаружение секретов и маскирует PII.
