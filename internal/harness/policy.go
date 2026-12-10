@@ -33,13 +33,14 @@ type PolicyEngine struct {
 
 // ToolCheckInput описывает один вызов PreToolUse в контексте привязанной SDD-сессии.
 type ToolCheckInput struct {
-	Phase              contracts.SDDPhase
-	WorktreeRoot       string
-	PinnedSpecPath     string // путь относительно корня worktree, например openspec/specs/auth/spec.md
-	ToolName           string
-	ToolArgs           map[string]any
-	InMergeConflict    bool
-	MergeConflictPaths map[string]struct{}
+	Phase                 contracts.SDDPhase
+	WorktreeRoot          string
+	PinnedSpecPath        string // путь относительно корня worktree, например openspec/specs/auth/spec.md
+	ToolName              string
+	ToolArgs              map[string]any
+	InMergeConflict       bool
+	MergeConflictPaths    map[string]struct{}
+	AllowArchitectureEdit bool
 }
 
 var (
@@ -162,6 +163,11 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 
 	var relPath string
 	if rawPath != "" {
+		if isWrite {
+			if resp, blocked := checkProtectedPathWrite(rawPath, "", in.AllowArchitectureEdit); blocked {
+				return resp
+			}
+		}
 		resolvedRel, err := resolveInsideWorktree(in.WorktreeRoot, rawPath)
 		if err != nil {
 			if !isWrite && !isShell && isAllowedAgentMetadataRead(rawPath) {
@@ -174,6 +180,11 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 			}
 		} else {
 			relPath = filepath.ToSlash(resolvedRel)
+			if isWrite {
+				if resp, blocked := checkProtectedPathWrite("", relPath, in.AllowArchitectureEdit); blocked {
+					return resp
+				}
+			}
 			if isSensitiveFile(relPath) {
 				return hookwire.Response{
 					Decision: hookwire.DecisionDeny,
@@ -184,6 +195,12 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 	}
 
 	if isShell && cmdText != "" {
+		if resp, blocked := detectShellObfuscation(cmdText); blocked {
+			return resp
+		}
+		if resp, blocked := checkProtectedPathShellMutation(cmdText, in.AllowArchitectureEdit); blocked {
+			return resp
+		}
 		if reDestructiveCmd.MatchString(cmdText) {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
