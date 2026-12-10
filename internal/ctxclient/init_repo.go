@@ -329,30 +329,44 @@ func runInitArchStep(ctx context.Context, repoRoot string, skipArch, force, dryR
 	}, archFull, nil
 }
 
+func agyFlatHookEntry(command string, timeout int) map[string]any {
+	return map[string]any{
+		"type":    "command",
+		"command": command,
+		"timeout": timeout,
+	}
+}
+
+func agyGroupedHookEntry(matcher, command string, timeout int) map[string]any {
+	return map[string]any{
+		"matcher": matcher,
+		"hooks":   []map[string]any{agyFlatHookEntry(command, timeout)},
+	}
+}
+
+// buildAgyHooksConfig формирует конфигурацию .agents/hooks.json по официальной
+// спецификации Antigravity CLI: Grouped-формат (matcher + hooks) для PreToolUse и
+// PostToolUse, и Flat-формат (без matcher/hooks) для SessionStart, PreInvocation и Stop.
+func buildAgyHooksConfig(cmdForEvent func(event string) string) map[string]any {
+	return map[string]any{
+		"sdd-harness": map[string]any{
+			"enabled":       true,
+			"SessionStart":  []map[string]any{agyFlatHookEntry(cmdForEvent("session_start"), 15)},
+			"PreInvocation": []map[string]any{agyFlatHookEntry(cmdForEvent("before_turn"), 15)},
+			"PreToolUse":    []map[string]any{agyGroupedHookEntry("*", cmdForEvent("pre_tool"), 15)},
+			"PostToolUse":   []map[string]any{agyGroupedHookEntry("*", cmdForEvent("post_tool"), 15)},
+			"Stop":          []map[string]any{agyFlatHookEntry(cmdForEvent("stop"), 120)},
+		},
+	}
+}
+
 func runInitHooksStep(repoRoot string, localOnly, dryRun bool) (InitStepResult, string, error) {
 	agyPath := filepath.Join(repoRoot, ".agents", "hooks.json")
 	codexPath := filepath.Join(repoRoot, ".codex", "hooks.json")
 
-	agyHookEntry := func(event string, timeout int) map[string]any {
-		return map[string]any{
-			"matcher": "*",
-			"hooks": []map[string]any{{
-				"type":    "command",
-				"command": "ctx hook --agent=agy --event=" + event,
-				"timeout": timeout,
-			}},
-		}
-	}
-	agyDoc := map[string]any{
-		"sdd-harness": map[string]any{
-			"enabled":       true,
-			"SessionStart":  []any{agyHookEntry("session_start", 15)},
-			"PreInvocation": []any{agyHookEntry("before_turn", 15)},
-			"PreToolUse":    []any{agyHookEntry("pre_tool", 15)},
-			"PostToolUse":   []any{agyHookEntry("post_tool", 15)},
-			"Stop":          []any{agyHookEntry("stop", 120)},
-		},
-	}
+	agyDoc := buildAgyHooksConfig(func(event string) string {
+		return "ctx hook --agent=agy --event=" + event
+	})
 
 	codexHookEntry := func(event string, timeout int) map[string]any {
 		return map[string]any{

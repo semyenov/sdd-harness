@@ -3,6 +3,7 @@ package ctxclient
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -381,5 +382,227 @@ func TestInitRepoAgentsMDBootstrap(t *testing.T) {
 	afterExisting, _ := os.ReadFile(existingPath)
 	if string(afterExisting) != existingContent {
 		t.Fatalf("AGENTS.md with existing skills/ctx/SKILL.md mention must remain untouched")
+	}
+}
+
+func validateAgyHookHandler(event string, idx int, raw any) error {
+	h, ok := raw.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%s[%d]: handler must be JSON object", event, idx)
+	}
+	if _, hasMatcher := h["matcher"]; hasMatcher {
+		return fmt.Errorf("%s[%d]: flat handler must not have matcher wrapper", event, idx)
+	}
+	if _, hasHooks := h["hooks"]; hasHooks {
+		return fmt.Errorf("%s[%d]: flat handler must not have hooks wrapper", event, idx)
+	}
+	if typ, _ := h["type"].(string); typ != "command" {
+		return fmt.Errorf("%s[%d]: expected type=command, got %q", event, idx, typ)
+	}
+	if cmd, _ := h["command"].(string); strings.TrimSpace(cmd) == "" {
+		return fmt.Errorf("%s[%d]: command must be non-empty", event, idx)
+	}
+	timeout, ok := h["timeout"].(float64)
+	if !ok || timeout <= 0 {
+		return fmt.Errorf("%s[%d]: timeout must be positive number, got %v", event, idx, h["timeout"])
+	}
+	return nil
+}
+
+// validateAgyHooksSchema проверяет соответствие .agents/hooks.json официальной
+// спецификации Antigravity CLI (Grouped для PreToolUse/PostToolUse, Flat для
+// SessionStart/PreInvocation/PostInvocation/Stop).
+func validateAgyHooksSchema(raw []byte) error {
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("invalid JSON: %w", err)
+	}
+	hookCfg, ok := doc["sdd-harness"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("missing top-level sdd-harness object")
+	}
+	enabled, ok := hookCfg["enabled"].(bool)
+	if !ok || !enabled {
+		return fmt.Errorf("sdd-harness.enabled must be true")
+	}
+
+	groupedEvents := []string{"PreToolUse", "PostToolUse"}
+	for _, ev := range groupedEvents {
+		entries, ok := hookCfg[ev].([]any)
+		if !ok || len(entries) == 0 {
+			return fmt.Errorf("%s: must be non-empty array", ev)
+		}
+		for i, entry := range entries {
+			m, ok := entry.(map[string]any)
+			if !ok {
+				return fmt.Errorf("%s[%d]: grouped entry must be JSON object", ev, i)
+			}
+			matcher, _ := m["matcher"].(string)
+			if strings.TrimSpace(matcher) == "" {
+				return fmt.Errorf("%s[%d]: grouped entry must have non-empty matcher", ev, i)
+			}
+			hooks, ok := m["hooks"].([]any)
+			if !ok || len(hooks) == 0 {
+				return fmt.Errorf("%s[%d]: grouped entry must have non-empty hooks array", ev, i)
+			}
+			for j, h := range hooks {
+				if err := validateAgyHookHandler(fmt.Sprintf("%s[%d].hooks", ev, i), j, h); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	requiredFlatEvents := []string{"SessionStart", "PreInvocation", "Stop"}
+	for _, ev := range requiredFlatEvents {
+		entries, ok := hookCfg[ev].([]any)
+		if !ok || len(entries) == 0 {
+			return fmt.Errorf("%s: must be non-empty array", ev)
+		}
+		for i, entry := range entries {
+			if err := validateAgyHookHandler(ev, i, entry); err != nil {
+				return err
+			}
+		}
+	}
+
+	if postInv, present := hookCfg["PostInvocation"]; present {
+		entries, ok := postInv.([]any)
+		if !ok || len(entries) == 0 {
+			return fmt.Errorf("PostInvocation: must be non-empty array when present")
+		}
+		for i, entry := range entries {
+			if err := validateAgyHookHandler("PostInvocation", i, entry); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func TestInitRepoAgyHooksSchema(t *testing.T) {
+	repo := initOneCmdTestRepo(t, "main", true)
+
+	if _, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo}); err != nil {
+		t.Fatalf("InitRepoHooks: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(repo, ".agents", "hooks.json"))
+	if err != nil {
+		t.Fatalf("read .agents/hooks.json: %v", err)
+	}
+	if err := validateAgyHooksSchema(raw); err != nil {
+		t.Fatalf("generated .agents/hooks.json failed Antigravity CLI schema check: %v\n%s", err, string(raw))
+	}
+}
+
+func TestInitRepoMigratesLegacyAgyHooksSchema(t *testing.T) {
+	repo := initOneCmdTestRepo(t, "main", true)
+	agyPath := filepath.Join(repo, ".agents", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(agyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Устаревший невалидный формат: SessionStart/PreInvocation/Stop обернуты в matcher/hooks.
+	legacy := `{
+  "sdd-harness": {
+    "enabled": true,
+    "SessionStart": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook --agent=agy --event=session_start", "timeout": 15}]}],
+    "PreInvocation": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook --agent=agy --event=before_turn", "timeout": 15}]}],
+    "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook --agent=agy --event=pre_tool", "timeout": 15}]}],
+    "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook --agent=agy --event=post_tool", "timeout": 15}]}],
+    "Stop": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook --agent=agy --event=stop", "timeout": 120}]}]
+  }
+}
+`
+	if err := os.WriteFile(agyPath, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res1, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo})
+	if err != nil {
+		t.Fatalf("InitRepoHooks migration: %v", err)
+	}
+	if got := stepStatus(t, res1, "agent_hooks"); got != InitStepUpdated {
+		t.Fatalf("expected agent_hooks updated on legacy schema migration, got %s", got)
+	}
+	raw, err := os.ReadFile(agyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateAgyHooksSchema(raw); err != nil {
+		t.Fatalf("migrated .agents/hooks.json invalid: %v\n%s", err, string(raw))
+	}
+
+	res2, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo})
+	if err != nil {
+		t.Fatalf("second InitRepoHooks: %v", err)
+	}
+	if got := stepStatus(t, res2, "agent_hooks"); got != InitStepUnchanged {
+		t.Fatalf("expected agent_hooks unchanged after migration, got %s", got)
+	}
+}
+
+func TestValidateAgyHooksSchemaRejectsInvalidFormats(t *testing.T) {
+	cases := []struct {
+		name    string
+		payload string
+		wantErr string
+	}{
+		{
+			name: "wrapped SessionStart rejected",
+			payload: `{
+  "sdd-harness": {
+    "enabled": true,
+    "SessionStart": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook", "timeout": 15}]}],
+    "PreInvocation": [{"type": "command", "command": "ctx hook", "timeout": 15}],
+    "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook", "timeout": 15}]}],
+    "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook", "timeout": 15}]}],
+    "Stop": [{"type": "command", "command": "ctx hook", "timeout": 120}]
+  }
+}`,
+			wantErr: "SessionStart",
+		},
+		{
+			name: "wrapped PostInvocation rejected",
+			payload: `{
+  "sdd-harness": {
+    "enabled": true,
+    "SessionStart": [{"type": "command", "command": "ctx hook", "timeout": 15}],
+    "PreInvocation": [{"type": "command", "command": "ctx hook", "timeout": 15}],
+    "PostInvocation": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook", "timeout": 15}]}],
+    "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook", "timeout": 15}]}],
+    "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook", "timeout": 15}]}],
+    "Stop": [{"type": "command", "command": "ctx hook", "timeout": 120}]
+  }
+}`,
+			wantErr: "PostInvocation",
+		},
+		{
+			name: "flat PreToolUse rejected",
+			payload: `{
+  "sdd-harness": {
+    "enabled": true,
+    "SessionStart": [{"type": "command", "command": "ctx hook", "timeout": 15}],
+    "PreInvocation": [{"type": "command", "command": "ctx hook", "timeout": 15}],
+    "PreToolUse": [{"type": "command", "command": "ctx hook", "timeout": 15}],
+    "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "ctx hook", "timeout": 15}]}],
+    "Stop": [{"type": "command", "command": "ctx hook", "timeout": 120}]
+  }
+}`,
+			wantErr: "PreToolUse",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateAgyHooksSchema([]byte(tc.payload))
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+		})
 	}
 }
