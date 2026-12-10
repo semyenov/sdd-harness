@@ -16,23 +16,23 @@
     </header>
 
     {{if .OneTimeToken}}
-    <section id="one-time-token-banner" class="rounded-xl border border-warn-border bg-warn-bg px-4 py-3 text-[13px] text-warn-text mb-4 space-y-2" hx-history="false" role="alert">
+    <section id="one-time-token-banner" class="rounded-xl border border-warn-border bg-warn-bg px-4 py-3 text-[13px] text-warn-text mb-4 space-y-2.5" hx-history="false" role="alert">
       <div class="flex flex-wrap items-center gap-2">
-        <strong>{{.OneTimeActionLabel}}: {{.OneTimeActorName}}</strong>
-        <button type="button" class="tg-copyable" data-copy-text="{{.OneTimeActorID}}" data-tooltip="Скопировать ID">{{.OneTimeActorID}}</button>
+        <strong class="font-semibold">{{.OneTimeActionLabel}}: {{.OneTimeActorName}}</strong>
+        <button type="button" class="tg-copyable text-[11.5px]" data-copy-text="{{.OneTimeActorID}}" data-tooltip="Скопировать ID">{{.OneTimeActorID}}</button>
       </div>
-      <p class="m-0 text-[13px]">Токен показан ровно один раз и не хранится на сервере. Сохраните его сейчас -- после перезагрузки страницы он будет недоступен.</p>
+      <p class="m-0 text-[12.5px] leading-relaxed">Токен показан ровно один раз и не хранится на сервере. Сохраните его сейчас -- после перезагрузки страницы он будет недоступен.</p>
       {{if .SelfRotated}}
-      <p class="m-0 text-[13px]"><strong>Ваша текущая браузерная сессия отозвана.</strong> После сохранения токена войдите заново с новым токеном.</p>
+      <p class="m-0 text-[12.5px] leading-relaxed"><strong>Ваша текущая браузерная сессия отозвана.</strong> После сохранения токена войдите заново с новым токеном.</p>
       {{end}}
       <div class="flex flex-wrap items-center gap-2">
-        <code id="one-time-token-value" class="break-all">{{.OneTimeToken}}</code>
-        <button type="button" class="tg-copyable inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors" data-copy-text="{{.OneTimeToken}}" data-tooltip="Скопировать одноразовый токен">Копировать</button>
+        <code id="one-time-token-value" class="px-2 py-1 rounded-md bg-card/80 border border-warn-border/60 font-mono text-[12px] text-text-strong break-all">{{.OneTimeToken}}</code>
+        <button type="button" class="tg-copyable inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors" data-copy-text="{{.OneTimeToken}}" data-tooltip="Скопировать одноразовый токен">Копировать</button>
       </div>
       {{if .OnboardingCommand}}
       <div class="flex flex-wrap items-center gap-2">
-        <code id="one-time-onboarding-cmd" class="break-all">{{.OnboardingCommand}}</code>
-        <button type="button" class="tg-copyable inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors" data-copy-text="{{.OnboardingCommand}}" data-tooltip="Скопировать команду онбординга">Скопировать команду онбординга</button>
+        <code id="one-time-onboarding-cmd" class="px-2 py-1 rounded-md bg-card/80 border border-warn-border/60 font-mono text-[12px] text-text-strong break-all">{{.OnboardingCommand}}</code>
+        <button type="button" class="tg-copyable inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors" data-copy-text="{{.OnboardingCommand}}" data-tooltip="Скопировать команду онбординга">Скопировать команду онбординга</button>
       </div>
       {{end}}
     </section>
@@ -69,7 +69,7 @@
         {{end}}
       </nav>
       {{if .IsAdmin}}
-      <button type="button" x-on:click="toggle" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] font-semibold border border-transparent cursor-pointer transition-colors">+ Добавить участника</button>
+      <button type="button" x-on:click="toggle" class="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] font-medium border border-transparent cursor-pointer transition-colors">+ Добавить участника</button>
       {{end}}
     </div>
 
@@ -77,68 +77,74 @@
     <div {{if not .OpenCreateForm}}x-show="open" x-cloak {{end}}class="mb-4 rounded-xl border border-border bg-card p-4">
       <div class="flex items-center justify-between gap-2 mb-3">
         <div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Новый участник</div>
-        <button type="button" x-on:click="close" class="p-1 rounded text-muted hover:text-text-strong cursor-pointer" aria-label="Закрыть">✕</button>
+        <button type="button" x-on:click="close" class="w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" aria-label="Закрыть">✕</button>
       </div>
       <form method="POST" action="/team/actors" class="m-0 space-y-3" hx-boost="false">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-id">ID участника</label>
-                <input id="team-actor-id" class="w-full h-9 px-3 rounded-lg border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors" type="text" name="id" maxlength="64" required placeholder="dev-2">
-              </div>
-              <div>
-                <label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-name">Имя</label>
-                <input id="team-actor-name" class="w-full h-9 px-3 rounded-lg border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors" type="text" name="name" maxlength="120" required placeholder="Иван Петров">
-              </div>
-              <div>
-                <label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-role">Роль</label>
-                <div class="relative" x-data="shadcnSelect" data-initial-value="member" data-initial-label="Участник (member)" x-on:click.outside="close" x-on:keydown.escape.window="close">
-                  <input id="team-actor-role" type="hidden" name="role" value="member" x-bind:value="selected" data-shadcn-select-input="true">
-                  <button type="button" class="w-full h-9 px-3 rounded-lg border border-border bg-card text-[13px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Роль" x-bind:aria-expanded="open">
-                    <span class="truncate" x-text="selectedLabel">Участник (member)</span>
-                    <svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-                  </button>
-                  <div x-show="open" x-cloak class="absolute left-0 top-full mt-1 w-full rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Роль">
-                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="member" data-option-label="Участник (member)" x-on:click="choose">Участник (member)</button>
-                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="viewer" data-option-label="Наблюдатель (viewer)" x-on:click="choose">Наблюдатель (viewer)</button>
-                    <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="admin" data-option-label="Админ (admin)" x-on:click="choose">Админ (admin)</button>
-                  </div>
-                </div>
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-id">ID участника</label>
+            <input id="team-actor-id" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors" type="text" name="id" maxlength="64" required placeholder="dev-2">
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-name">Имя</label>
+            <input id="team-actor-name" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors" type="text" name="name" maxlength="120" required placeholder="Иван Петров">
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-role">Роль</label>
+            <div class="relative" x-data="shadcnSelect" data-initial-value="member" data-initial-label="Участник (member)" x-on:click.outside="close" x-on:keydown.escape.window="close">
+              <input id="team-actor-role" type="hidden" name="role" value="member" x-bind:value="selected" data-shadcn-select-input="true">
+              <button type="button" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Роль" x-bind:aria-expanded="open">
+                <span class="truncate" x-text="selectedLabel">Участник (member)</span>
+                <svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </button>
+              <div x-show="open" x-cloak class="absolute left-0 top-full mt-1 w-full rounded-md border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Роль">
+                <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="member" data-option-label="Участник (member)" x-on:click="choose">Участник (member)</button>
+                <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="viewer" data-option-label="Наблюдатель (viewer)" x-on:click="choose">Наблюдатель (viewer)</button>
+                <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="admin" data-option-label="Админ (admin)" x-on:click="choose">Админ (admin)</button>
               </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
-              <span class="text-[12px] text-muted">Одноразовый токен появится сразу после создания.</span>
-              <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] font-medium border border-transparent cursor-pointer transition-colors" type="submit">Создать и выдать токен</button>
-            </div>
-          </form>
+          </div>
         </div>
-      {{end}}
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
+          <span class="text-[12px] text-muted">Одноразовый токен появится сразу после создания.</span>
+          <button class="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] font-medium border border-transparent cursor-pointer transition-colors" type="submit">Создать и выдать токен</button>
+        </div>
+      </form>
+    </div>
+    {{end}}
     </div>
 
     {{if not .IsAdmin}}
-    <p class="text-[13px] text-muted mb-4">Режим просмотра. Управлять составом команды, ролями и токенами может администратор.</p>
+    <p class="text-[12.5px] text-muted mb-4">Режим просмотра. Управлять составом команды, ролями и токенами может администратор.</p>
     {{end}}
 
     <section aria-label="Участники команды">
       {{if not .Actors}}
-      <div class="rounded-xl border border-border bg-surface/60 px-4 py-3 text-[13px] text-text">Участники еще не зарегистрированы.</div>
+      <div class="py-16 px-6 text-center max-w-md mx-auto flex flex-col items-center justify-center gap-2">
+        <div class="w-10 h-10 rounded-xl bg-surface border border-border flex items-center justify-center text-muted mb-1" aria-hidden="true">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+        </div>
+        <h3 class="text-[14.5px] font-semibold text-text-strong m-0">Участники еще не зарегистрированы</h3>
+        <p class="text-[12.5px] text-muted m-0">Добавьте первого участника команды, чтобы выдать ему одноразовый токен доступа.</p>
+      </div>
       {{else}}
-      <div class="rounded-xl border border-border bg-card divide-y divide-border">
-        <div class="hidden sm:grid {{if .IsAdmin}}sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]{{else}}sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]{{end}} gap-3 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wider text-muted bg-surface/50 rounded-t-xl" aria-hidden="true">
+      <div class="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
+        <div class="hidden sm:grid {{if .IsAdmin}}sm:grid-cols-[minmax(0,1fr)_124px_124px_96px_104px]{{else}}sm:grid-cols-[minmax(0,1fr)_124px_124px_96px]{{end}} gap-3 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted bg-surface/40" aria-hidden="true">
           <div>Участник</div>
           <div>Роль</div>
           <div>Статус</div>
           <div>Добавлен</div>
-          {{if .IsAdmin}}<div class="text-right">Управление</div>{{end}}
+          {{if .IsAdmin}}<div class="text-right">Действия</div>{{end}}
         </div>
         {{range $a := .Actors}}
-        <div class="px-4 py-3 grid grid-cols-1 {{if $.IsAdmin}}sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]{{else}}sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]{{end}} gap-3 items-center hover:bg-surface/50 transition-colors{{if not $a.Active}} opacity-65{{end}}">
+        <div class="px-4 py-2.5 grid grid-cols-1 {{if $.IsAdmin}}sm:grid-cols-[minmax(0,1fr)_124px_124px_96px_104px]{{else}}sm:grid-cols-[minmax(0,1fr)_124px_124px_96px]{{end}} gap-2.5 sm:gap-3 items-center hover:bg-surface/45 transition-colors{{if not $a.Active}} opacity-65{{end}}">
           <div class="flex items-center gap-3 min-w-0">
             <span class="w-8 h-8 rounded-full border inline-flex items-center justify-center text-[11.5px] font-semibold shrink-0 select-none bg-surface text-text-strong border-border" data-avatar-variant="human" aria-hidden="true">{{$a.Initials}}</span>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
-                <span class="text-[13.5px] font-semibold text-text-strong truncate">{{$a.Name}}</span>
-                {{if $a.IsSelf}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border">Вы</span>{{end}}
+                <span class="text-[13px] font-semibold text-text-strong truncate">{{$a.Name}}</span>
+                {{if $a.IsSelf}}<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-accent-soft text-accent border border-accent-border">Вы</span>{{end}}
               </div>
               <div class="flex flex-wrap items-center gap-2 mt-0.5">
                 <button type="button" class="tg-copyable text-[11.5px]" data-copy-text="{{$a.ID}}" data-tooltip="Скопировать ID">{{$a.ID}}</button>
@@ -149,24 +155,24 @@
           </div>
 
           <div>
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border {{if eq $a.Role "admin"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}" data-role="{{$a.Role}}">{{$a.RoleLabel}}</span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border {{if eq $a.Role "admin"}}bg-accent-soft text-accent border-accent-border{{else if eq $a.Role "member"}}bg-surface text-text border-border{{else}}bg-surface/60 text-muted border-border/70{{end}}" data-role="{{$a.Role}}">{{$a.RoleLabel}}</span>
           </div>
 
           <div>
             {{if $a.Active}}
-            <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok-text"><span class="w-2 h-2 rounded-full bg-ok-dot" aria-hidden="true"></span>Активен</span>
+            <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok-text"><span class="w-2 h-2 rounded-full bg-ok-dot shrink-0" aria-hidden="true"></span>Активен</span>
             {{else}}
-            <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-danger"><span class="w-2 h-2 rounded-full bg-danger" aria-hidden="true"></span>Деактивирован</span>
+            <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-danger"><span class="w-2 h-2 rounded-full bg-danger shrink-0" aria-hidden="true"></span>Деактивирован</span>
             {{end}}
           </div>
 
-          <div class="text-[12.5px] text-muted"{{if $a.CreatedAt}} title="{{$a.CreatedAt}}"{{end}}>
+          <div class="text-[12px] text-muted tabular-nums whitespace-nowrap"{{if $a.CreatedAt}} title="{{$a.CreatedAt}}"{{end}}>
             {{if $a.CreatedDate}}{{$a.CreatedDate}}{{else}}-{{end}}
           </div>
 
           {{if $.IsAdmin}}
           <div class="sm:text-right" x-data="sidebarNav">
-            <button type="button" x-on:click="toggle" class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px] font-medium cursor-pointer transition-colors">Управлять</button>
+            <button type="button" x-on:click="toggle" class="inline-flex items-center justify-center h-8 px-3 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors">Управлять</button>
             <div x-show="open" x-cloak class="fixed inset-0 z-50 flex justify-end text-left" role="dialog" aria-modal="true" aria-label="Управление участником {{$a.Name}}">
               <div class="fixed inset-0 bg-black/45 backdrop-blur-[1px]" x-on:click="close" aria-hidden="true"></div>
               <div class="relative z-10 w-full max-w-sm bg-card border-l border-border h-full shadow-2xl flex flex-col">
@@ -175,11 +181,11 @@
                     <div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Управление участником</div>
                     <div class="text-[15px] font-semibold text-text-strong truncate mt-0.5">{{$a.Name}}</div>
                   </div>
-                  <button type="button" x-on:click="close" class="w-7 h-7 inline-flex items-center justify-center rounded-md border border-border bg-card hover:bg-surface text-muted hover:text-text-strong cursor-pointer transition-colors" aria-label="Закрыть">✕</button>
+                  <button type="button" x-on:click="close" class="w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" aria-label="Закрыть">✕</button>
                 </div>
 
                 <div class="flex-1 overflow-y-auto p-5 space-y-5">
-                  <div class="rounded-lg border border-border bg-surface/50 p-3 space-y-1.5 text-[12.5px]">
+                  <div class="space-y-2 text-[12.5px]">
                     <div class="flex items-center justify-between gap-2">
                       <span class="text-muted">ID</span>
                       <button type="button" class="tg-copyable text-[12px]" data-copy-text="{{$a.ID}}" data-tooltip="Скопировать ID">{{$a.ID}}</button>
@@ -187,30 +193,30 @@
                     <div class="flex items-center justify-between gap-2">
                       <span class="text-muted">Статус</span>
                       {{if $a.Active}}
-                      <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok-text"><span class="w-2 h-2 rounded-full bg-ok-dot" aria-hidden="true"></span>Активен</span>
+                      <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok-text"><span class="w-2 h-2 rounded-full bg-ok-dot shrink-0" aria-hidden="true"></span>Активен</span>
                       {{else}}
-                      <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-danger"><span class="w-2 h-2 rounded-full bg-danger" aria-hidden="true"></span>Деактивирован</span>
+                      <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-danger"><span class="w-2 h-2 rounded-full bg-danger shrink-0" aria-hidden="true"></span>Деактивирован</span>
                       {{end}}
                     </div>
                   </div>
 
-                  <form method="POST" action="{{$a.RoleAction}}" class="m-0 space-y-2" hx-boost="false">
+                  <form method="POST" action="{{$a.RoleAction}}" class="m-0 pt-4 border-t border-border space-y-2" hx-boost="false">
                     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                     <label class="block text-[11px] font-semibold uppercase tracking-[0.07em] text-muted" for="role-{{$a.ID}}">Роль в команде</label>
                     <div class="flex items-center gap-2">
                       <div class="relative flex-1" x-data="shadcnSelect" data-initial-value="{{$a.Role}}" data-initial-label="{{$a.RoleLabel}}" x-on:click.outside="close" x-on:keydown.escape.window="close">
                         <input id="role-{{$a.ID}}" type="hidden" name="role" value="{{$a.Role}}" x-bind:value="selected" data-shadcn-select-input="true">
-                        <button type="button" class="w-full h-9 px-3 rounded-lg border border-border bg-card text-[13px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Роль для {{$a.ID}}" x-bind:aria-expanded="open">
+                        <button type="button" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Роль для {{$a.ID}}" x-bind:aria-expanded="open">
                           <span class="truncate" x-text="selectedLabel">{{$a.RoleLabel}}</span>
                           <svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
                         </button>
-                        <div x-show="open" x-cloak class="absolute left-0 top-full mt-1 w-full rounded-lg border border-border bg-card shadow-md py-1 z-50" role="listbox" aria-label="Роль для {{$a.ID}}">
+                        <div x-show="open" x-cloak class="absolute left-0 top-full mt-1 w-full rounded-md border border-border bg-card shadow-md py-1 z-50" role="listbox" aria-label="Роль для {{$a.ID}}">
                           <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="admin" data-option-label="Админ" x-on:click="choose">Админ</button>
                           <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="member" data-option-label="Участник" x-on:click="choose">Участник</button>
                           <button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="viewer" data-option-label="Наблюдатель" x-on:click="choose">Наблюдатель</button>
                         </div>
                       </div>
-                      <button class="inline-flex items-center justify-center gap-1 px-3 h-9 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors shrink-0" type="submit">Сохранить</button>
+                      <button class="inline-flex items-center justify-center h-8 px-3 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors shrink-0" type="submit">Сохранить</button>
                     </div>
                   </form>
 
@@ -218,22 +224,22 @@
                     <div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Доступ и токен</div>
                     <form method="POST" action="{{$a.RotateAction}}" class="m-0" hx-boost="false">
                       <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                      <button class="w-full text-left px-3 py-2 rounded-lg border border-border bg-card hover:bg-surface text-[13px] text-text-strong font-medium cursor-pointer transition-colors" type="submit">Перевыпустить токен</button>
+                      <button class="w-full inline-flex items-center justify-start h-8 px-3 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-[12.5px] text-text-strong font-medium cursor-pointer transition-colors" type="submit">Перевыпустить токен</button>
                     </form>
 
                     {{if $a.Active}}
                     <form method="POST" action="{{$a.DeactAction}}" class="m-0" hx-boost="false">
                       <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                       {{if $a.IsLastActiveAdmin}}
-                      <button class="w-full text-left px-3 py-2 rounded-lg border border-danger-border/50 bg-danger-bg/30 text-[13px] text-danger opacity-50 cursor-not-allowed" type="submit" disabled title="Нельзя деактивировать последнего активного администратора">Деактивировать (последний админ)</button>
+                      <button class="w-full inline-flex items-center justify-start h-8 px-3 rounded-md border border-danger-border/50 bg-danger-bg/30 text-[12.5px] text-danger opacity-50 cursor-not-allowed" type="submit" disabled title="Нельзя деактивировать последнего активного администратора">Деактивировать (последний админ)</button>
                       {{else}}
-                      <button class="w-full text-left px-3 py-2 rounded-lg border border-danger-border bg-danger-bg/40 hover:bg-danger-bg text-[13px] text-danger font-medium cursor-pointer transition-colors" type="submit">Деактивировать участника</button>
+                      <button class="w-full inline-flex items-center justify-start h-8 px-3 rounded-md border border-danger-border bg-danger-bg/40 hover:bg-danger-bg text-[12.5px] text-danger font-medium cursor-pointer transition-colors" type="submit">Деактивировать участника</button>
                       {{end}}
                     </form>
                     {{else}}
                     <form method="POST" action="{{$a.ActivateAction}}" class="m-0" hx-boost="false">
                       <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                      <button class="w-full text-left px-3 py-2 rounded-lg border border-ok-border bg-ok-bg/40 hover:bg-ok-bg text-[13px] text-ok-text font-medium cursor-pointer transition-colors" type="submit">Активировать участника</button>
+                      <button class="w-full inline-flex items-center justify-start h-8 px-3 rounded-md border border-ok-border bg-ok-bg/40 hover:bg-ok-bg text-[12.5px] text-ok-text font-medium cursor-pointer transition-colors" type="submit">Активировать участника</button>
                     </form>
                     {{end}}
                   </div>
