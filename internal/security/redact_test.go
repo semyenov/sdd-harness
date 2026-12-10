@@ -49,3 +49,33 @@ func TestExtractMarkdownTOC(t *testing.T) {
 		t.Errorf("unexpected second entry: %+v", toc[1])
 	}
 }
+
+func TestRedactPIIWithStats(t *testing.T) {
+	raw := "Контакты: a@example.com, b@example.org, тел +7 (999) 123-45-67, ИНН 7707083893, СНИЛС 123-456-789 01"
+	cleaned, stats := RedactPIIWithStats(raw)
+	if stats["EMAIL"] != 2 {
+		t.Fatalf("expected EMAIL=2, got %+v", stats)
+	}
+	if stats["PHONE"] != 1 {
+		t.Fatalf("expected PHONE=1, got %+v", stats)
+	}
+	if stats["INN"] != 1 {
+		t.Fatalf("expected INN=1, got %+v", stats)
+	}
+	if stats["SNILS"] != 1 {
+		t.Fatalf("expected SNILS=1, got %+v", stats)
+	}
+	for _, leak := range []string{"a@example.com", "b@example.org", "123-45-67", "7707083893", "123-456-789 01"} {
+		if strings.Contains(cleaned, leak) {
+			t.Fatalf("raw PII leaked in cleaned text: %q", leak)
+		}
+	}
+
+	plain, emptyStats := RedactPIIWithStats("Обычный технический документ без персональных данных.")
+	if plain != "Обычный технический документ без персональных данных." {
+		t.Fatalf("unexpected plain modification: %q", plain)
+	}
+	if len(emptyStats) != 0 {
+		t.Fatalf("expected empty stats, got %+v", emptyStats)
+	}
+}
