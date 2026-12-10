@@ -19,12 +19,6 @@ import (
 
 func initFinishTestRepo(t *testing.T) string {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
-	t.Setenv("GIT_AUTHOR_NAME", "Tester")
-	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "Tester")
-	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
 
 	repo := t.TempDir()
 	runFinishGit(t, repo, "init", "-b", "main")
@@ -61,6 +55,7 @@ func startFinishFeature(t *testing.T, repo, slug string) string {
 }
 
 func TestFinishChangeFromReviewArchiveCommitMergeCleanup(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	wt := startFinishFeature(t, repo, "review-flow")
 
@@ -121,6 +116,7 @@ func TestFinishChangeFromReviewArchiveCommitMergeCleanup(t *testing.T) {
 }
 
 func TestFinishChangeRecoveryAfterArchiveInSpecPhaseAndIdempotentMerge(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	wt := startFinishFeature(t, repo, "archived-recovery")
 
@@ -199,6 +195,7 @@ func TestFinishChangeRecoveryAfterArchiveInSpecPhaseAndIdempotentMerge(t *testin
 }
 
 func TestFinishChangeExplicitPathsCommitOnlyRequestedFiles(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	wt := startFinishFeature(t, repo, "explicit-paths")
 
@@ -287,6 +284,7 @@ func TestFinishChangeExplicitPathsCommitOnlyRequestedFiles(t *testing.T) {
 }
 
 func TestFinishChangeSafetyRejectionsFailClosedBeforeArchive(t *testing.T) {
+	t.Parallel()
 	t.Run("spec phase active change forbids commit", func(t *testing.T) {
 		repo := initFinishTestRepo(t)
 		wt := startFinishFeature(t, repo, "spec-block")
@@ -417,6 +415,7 @@ func TestFinishChangeSafetyRejectionsFailClosedBeforeArchive(t *testing.T) {
 }
 
 func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
+	t.Parallel()
 	t.Run("historical archive slug and partial suffix cannot bypass spec phase", func(t *testing.T) {
 		repo := initFinishTestRepo(t)
 		// Добавляем исторический архив в main до ответвления новой фичи.
@@ -773,6 +772,7 @@ func TestFinishChangeReviewHardeningEdgeCases(t *testing.T) {
 }
 
 func TestFinishChangeVerifiedSnapshotFullFlow(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	wt := startFinishFeature(t, repo, "verified-flow")
 
@@ -841,6 +841,7 @@ func TestFinishChangeVerifiedSnapshotFullFlow(t *testing.T) {
 }
 
 func TestFinishChangeRejectsPostReviewMutationsAndPreservesUserChanges(t *testing.T) {
+	t.Parallel()
 	setupReviewed := func(t *testing.T, slug string) (string, string, *ctxclient.ReviewSnapshot) {
 		t.Helper()
 		repo := initFinishTestRepo(t)
@@ -1020,6 +1021,7 @@ func TestFinishChangeRejectsPostReviewMutationsAndPreservesUserChanges(t *testin
 }
 
 func TestFinishChangeGitHookFailureRollsBackIndexAndRetriesCleanly(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	wt := startFinishFeature(t, repo, "hook-retry")
 
@@ -1104,6 +1106,7 @@ func TestFinishChangeGitHookFailureRollsBackIndexAndRetriesCleanly(t *testing.T)
 }
 
 func TestFinishChangeMergeConflictAcrossTwoAdjacentBranchesPreservesCleanMain(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	if err := os.WriteFile(filepath.Join(repo, "shared.go"), []byte("package main\n\nconst value = \"base\"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -1226,6 +1229,7 @@ func TestFinishChangeMergeConflictAcrossTwoAdjacentBranchesPreservesCleanMain(t 
 }
 
 func TestFinishChangeAlreadyMergedResumeSyncAndCleanupWithoutSecondCommit(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	wt := startFinishFeature(t, repo, "resume-sync")
 
@@ -1341,6 +1345,7 @@ func TestFinishChangeAlreadyMergedResumeSyncAndCleanupWithoutSecondCommit(t *tes
 }
 
 func TestFinishChangeAdversarialReviewRegressions(t *testing.T) {
+	t.Parallel()
 	t.Run("historical archive slug cannot authorize --merge without --commit", func(t *testing.T) {
 		repo := initFinishTestRepo(t)
 		histDir := filepath.Join(repo, "openspec", "changes", "archive", "2026-12-01-old-hist")
@@ -1686,6 +1691,7 @@ func TestStartFeatureWaveFrontmatterAndCrossWorktreeBriefAndAuditMarkers(t *test
 }
 
 func TestFinishChangeMergeSemanticOpenSpec3Way(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	baseSpecPath := filepath.Join(repo, "openspec", "specs", "tui-cli", "spec.md")
 	if err := os.MkdirAll(filepath.Dir(baseSpecPath), 0o755); err != nil {
@@ -1865,6 +1871,7 @@ The system SHALL return conflicting v3.
 }
 
 func TestMergeSyncWorktreeLifecycleAndGuards(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	if err := os.MkdirAll(filepath.Join(repo, "internal"), 0o755); err != nil {
 		t.Fatal(err)

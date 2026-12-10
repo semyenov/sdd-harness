@@ -56,6 +56,7 @@ func setupControlPlane(t *testing.T) (*httptest.Server, *store.MemoryStore) {
 }
 
 func TestHTTPClientAllEndpoints(t *testing.T) {
+	t.Parallel()
 	ts, repo := setupControlPlane(t)
 	ctx := context.Background()
 	admin := ctxclient.New(ts.URL, "tok-admin")
@@ -149,6 +150,7 @@ func TestHTTPClientAllEndpoints(t *testing.T) {
 }
 
 func TestSSEReconnectWithLastEventID(t *testing.T) {
+	t.Parallel()
 	var attempts atomic.Int32
 	var seenLastID string
 	var mu sync.Mutex
@@ -228,6 +230,7 @@ func TestSSEReconnectWithLastEventID(t *testing.T) {
 }
 
 func TestSSEReplayGapBoundaryAndTerminalAuthError(t *testing.T) {
+	t.Parallel()
 	// 1. 409 replay_gap с boundary=50 и epoch=e2 переводит клиента на Last-Event-ID=50 и Stream-Epoch=e2.
 	var mu sync.Mutex
 	var calls int
@@ -304,8 +307,6 @@ func TestSSEReplayGapBoundaryAndTerminalAuthError(t *testing.T) {
 
 func initTempGitRepo(t *testing.T) string {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
 	dir := t.TempDir()
 	run := func(args ...string) {
 		cmd := exec.Command("git", args...)
@@ -332,6 +333,7 @@ func initTempGitRepo(t *testing.T) string {
 }
 
 func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repoDir := initTempGitRepo(t)
 	wtParent := filepath.Join(t.TempDir(), "worktrees")
@@ -426,11 +428,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 		t.Fatalf("expected ErrMainWorktree, got %v", err)
 	}
 
-	// Коммит с явным окружением автора для временного репозитория.
-	t.Setenv("GIT_AUTHOR_NAME", "Tester")
-	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "Tester")
-	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
+	// Коммит использует git-окружение автора из TestMain.
 	sha, err := ctxclient.GitCommit(ctx, res.TargetDir, true, nil, "add demo change")
 	if err != nil || len(sha) < 7 {
 		t.Fatalf("GitCommit failed: sha=%q err=%v", sha, err)
@@ -491,6 +489,7 @@ func TestGitWorktreeOpenSpecAndAgentCommand(t *testing.T) {
 }
 
 func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *testing.T) {
+	t.Parallel()
 	repoDir := initTempGitRepo(t)
 	if _, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "fix-tui", "fix-tui", "Fix TUI", "Improve operator UX"); err != nil {
 		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
@@ -537,6 +536,7 @@ func TestUpdateWorktreePhaseBindsNamedLocalOpenSpecWithoutOverwritingHubSpec(t *
 }
 
 func TestBuildAgentCommandReconcilesStaleImplementSession(t *testing.T) {
+	t.Parallel()
 	// Случай 1: устаревшая сессия implement с валидным локальным OpenSpec автоматически привязывает SHA спецификации.
 	repoWithSpec := initTempGitRepo(t)
 	if _, err := ctxclient.ScaffoldOpenSpecChange(repoWithSpec, "task-ctx", "task-ctx", "Task Context", "Test"); err != nil {
@@ -594,6 +594,7 @@ func TestBuildAgentCommandReconcilesStaleImplementSession(t *testing.T) {
 }
 
 func TestScaffoldOpenSpecChangeInfersUnambiguousExistingCapability(t *testing.T) {
+	t.Parallel()
 	repoDir := initTempGitRepo(t)
 	for _, capName := range []string{"docker-runtime-and-proxy", "operator-tui", "tui-cli"} {
 		if err := os.MkdirAll(filepath.Join(repoDir, "openspec", "specs", capName), 0o755); err != nil {
@@ -621,6 +622,7 @@ func TestScaffoldOpenSpecChangeInfersUnambiguousExistingCapability(t *testing.T)
 }
 
 func TestUpdateWorktreePhaseRebindsArchivedSpecAndHandlesAmbiguity(t *testing.T) {
+	t.Parallel()
 	repoDir := initTempGitRepo(t)
 	if err := os.MkdirAll(filepath.Join(repoDir, "openspec", "changes", "archive", "2026-12-04-old-spec"), 0o755); err != nil {
 		t.Fatal(err)
@@ -683,6 +685,7 @@ func TestUpdateWorktreePhaseRebindsArchivedSpecAndHandlesAmbiguity(t *testing.T)
 }
 
 func TestClearArchivedSpecBindingAndPreserveMaterials(t *testing.T) {
+	t.Parallel()
 	repoDir := initTempGitRepo(t)
 	if _, err := ctxclient.ScaffoldOpenSpecChange(repoDir, "demo-spec", "demo-spec", "Demo Spec", "Test"); err != nil {
 		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
@@ -741,6 +744,7 @@ func TestClearArchivedSpecBindingAndPreserveMaterials(t *testing.T) {
 }
 
 func TestHelperHarnessSocketListener(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("SDD_TEST_HELPER_SOCKET") != "1" {
 		return
 	}
@@ -770,6 +774,7 @@ func TestHelperHarnessSocketListener(t *testing.T) {
 }
 
 func TestBuildAgentCommandRestartsStaleHarnessSocket(t *testing.T) {
+	t.Parallel()
 	repoDir := initTempGitRepo(t)
 	sockDir, err := os.MkdirTemp("/tmp", "sdd-sock-*")
 	if err != nil {
@@ -807,6 +812,7 @@ func TestBuildAgentCommandRestartsStaleHarnessSocket(t *testing.T) {
 }
 
 func TestWriteWorktreeMCPPreservesExistingCredentials(t *testing.T) {
+	t.Parallel()
 	repoDir := initTempGitRepo(t)
 	if err := ctxclient.WriteWorktreeMCP(repoDir, "pigo", "http://127.0.0.1:8799", "tok-cp", "http://127.0.0.1:1933", "tok-ov"); err != nil {
 		t.Fatalf("initial WriteWorktreeMCP(pigo): %v", err)

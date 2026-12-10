@@ -14,6 +14,7 @@ import (
 )
 
 func TestSyncWorktreeLeaseState(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// Create .ctx/session.json with phase=review
 	if err := SaveSessionBinding(dir, harness.SessionBinding{

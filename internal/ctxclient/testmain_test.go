@@ -36,6 +36,12 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("CONTROL_PLANE_URL", isolatedTestControlPlaneURL)
 	_ = os.Setenv("SDD_CONTROL_PLANE_URL", isolatedTestControlPlaneURL)
+	_ = os.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	_ = os.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	_ = os.Setenv("GIT_AUTHOR_NAME", "Tester")
+	_ = os.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
+	_ = os.Setenv("GIT_COMMITTER_NAME", "Tester")
+	_ = os.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
 	os.Exit(m.Run())
 }
 

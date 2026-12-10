@@ -22,6 +22,7 @@ import (
 )
 
 func TestResolveWorktreeTaskIDPriority(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// Маркер .git чтобы поиск не уходил выше временного каталога.
 	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
@@ -72,6 +73,7 @@ func TestResolveWorktreeTaskIDPriority(t *testing.T) {
 }
 
 func TestPostLiveStatusNoteAndBestEffortFailOpen(t *testing.T) {
+	t.Parallel()
 	taskID := uuid.NewString()
 	msgID := uuid.NewString()
 
@@ -177,6 +179,7 @@ func TestPostLiveStatusNoteAndBestEffortFailOpen(t *testing.T) {
 }
 
 func TestFormatChecksStatusNoteMetadataOnly(t *testing.T) {
+	t.Parallel()
 	results := []contracts.CheckResult{
 		{Name: "go vet", Passed: true, ExitCode: 0, DurationMS: 42, Output: "SECRET_TOKEN=sk-should-never-appear"},
 		{Name: "go `test`", Passed: false, ExitCode: 1, DurationMS: 158, Output: "FAIL: user@example.com raw stderr dump"},
@@ -200,6 +203,7 @@ func TestFormatChecksStatusNoteMetadataOnly(t *testing.T) {
 }
 
 func TestFormatChecksStatusNoteAlwaysShowsFailuresPastLimit(t *testing.T) {
+	t.Parallel()
 	results := make([]contracts.CheckResult, 13)
 	for i := 0; i < 12; i++ {
 		results[i] = contracts.CheckResult{
@@ -241,6 +245,7 @@ func TestFormatChecksStatusNoteAlwaysShowsFailuresPastLimit(t *testing.T) {
 }
 
 func TestNormalizeLifecycleIdempotencyKeyUTF8Boundary(t *testing.T) {
+	t.Parallel()
 	// 80 кириллических рун = 160 байт (>128 байт), срез по байтовому смещению 111 попадает в середину руны.
 	cyrillicKey := "веха:" + strings.Repeat("Ж", 80)
 	got := normalizeLifecycleIdempotencyKey(cyrillicKey)
@@ -260,6 +265,7 @@ func TestNormalizeLifecycleIdempotencyKeyUTF8Boundary(t *testing.T) {
 }
 
 func TestStartFeatureHumanDoesNotSendAgentSessionHeaderAndScopesKeyByTaskID(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	runGit := func(args ...string) {
 		t.Helper()

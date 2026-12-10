@@ -25,6 +25,7 @@ func runGitTestCmd(t *testing.T, dir string, args ...string) string {
 }
 
 func TestAcquireRepoMergeLockAcrossWorktreesAndConcurrentFinish(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	mainDir := filepath.Join(root, "repo")

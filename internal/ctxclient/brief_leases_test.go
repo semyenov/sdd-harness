@@ -12,6 +12,7 @@ import (
 )
 
 func TestGitMergeTreeAndBriefPairwiseConflictRadarAndLeases(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := t.TempDir()
 

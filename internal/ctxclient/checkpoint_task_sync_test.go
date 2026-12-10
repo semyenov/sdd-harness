@@ -14,6 +14,7 @@ import (
 )
 
 func TestExtractTaskSummaryFromProposal(t *testing.T) {
+	t.Parallel()
 	raw := strings.Join([]string{
 		"---",
 		"wave: 1",
@@ -49,6 +50,7 @@ func TestExtractTaskSummaryFromProposal(t *testing.T) {
 }
 
 func TestSyncTaskSummaryFromProposalBestEffort(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	changeSlug := "demo-change"
 	propDir := filepath.Join(dir, "openspec", "changes", changeSlug)

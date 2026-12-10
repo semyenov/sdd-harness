@@ -88,6 +88,7 @@ func writeValidOpenSpecChange(t *testing.T, repoDir, slug string, extraSpecs map
 }
 
 func TestBuildCheckpointDocumentPlanAndReviewUntruncated(t *testing.T) {
+	t.Parallel()
 	repoDir := initIsolatedGitRepo(t)
 	extraSpec := "# Capability Delta: action-pages\n\n## ADDED Requirements\n\n### Requirement: Extra\nThe system SHALL include alpha spec first.\n\n#### Scenario: Alpha\n- **GIVEN** alpha\n- **WHEN** built\n- **THEN** ordered\n\nEND_ALPHA_SPEC\n"
 	proposal, design, tasks, primarySpec := writeValidOpenSpecChange(t, repoDir, "demo-change", map[string]string{
@@ -205,6 +206,7 @@ func TestBuildCheckpointDocumentPlanAndReviewUntruncated(t *testing.T) {
 }
 
 func TestBuildReviewDiffReportMatchesCleanReviewDiffSnapshot(t *testing.T) {
+	t.Parallel()
 	repoDir := initIsolatedGitRepo(t)
 	ctx := context.Background()
 
@@ -273,6 +275,7 @@ func TestBuildReviewDiffReportMatchesCleanReviewDiffSnapshot(t *testing.T) {
 }
 
 func TestPublishCheckpointPostsToAPIAndPreservesProxyPrefix(t *testing.T) {
+	t.Parallel()
 	repoDir := initIsolatedGitRepo(t)
 	writeValidOpenSpecChange(t, repoDir, "pub-demo", nil)
 
@@ -326,6 +329,7 @@ func TestPublishCheckpointPostsToAPIAndPreservesProxyPrefix(t *testing.T) {
 }
 
 func TestBuildCheckpointDocumentValidationErrors(t *testing.T) {
+	t.Parallel()
 	repoDir := initIsolatedGitRepo(t)
 	writeValidOpenSpecChange(t, repoDir, "err-demo", nil)
 	ctx := context.Background()
@@ -349,6 +353,7 @@ func TestBuildCheckpointDocumentValidationErrors(t *testing.T) {
 }
 
 func TestCheckpointRegressionFixes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("task_id isolation on --change other and invalid task_id rejected", func(t *testing.T) {
@@ -527,6 +532,7 @@ func TestCheckpointRegressionFixes(t *testing.T) {
 }
 
 func TestBuildReviewDiffReportSecurityAndRenames(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repoDir := initIsolatedGitRepo(t)
 

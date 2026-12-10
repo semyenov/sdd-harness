@@ -14,6 +14,7 @@ import (
 )
 
 func TestBuildBriefSurfacesPeerTaskIDAndTouchedFilesAndMergeSyncClearsSnapshot(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	wt := startFinishFeature(t, repo, "demo")
 
@@ -100,6 +101,7 @@ func TestBuildBriefSurfacesPeerTaskIDAndTouchedFilesAndMergeSyncClearsSnapshot(t
 }
 
 func TestMergeSyncWorktreeConflictSwitchesReviewToImplementAndClearsSnapshot(t *testing.T) {
+	t.Parallel()
 	repo := initFinishTestRepo(t)
 	if err := os.WriteFile(filepath.Join(repo, "shared.go"), []byte("package main\nconst ver = \"base\"\n"), 0o644); err != nil {
 		t.Fatal(err)

@@ -71,6 +71,7 @@ func writeWaveProposalChange(t *testing.T, repoDir, slug string, wave int, depen
 }
 
 func TestStartWaveBatchLimitsAndOverlapsAndStatus(t *testing.T) {
+	t.Parallel()
 	repoDir := initIsolatedGitRepo(t)
 	writeWaveProposalChange(t, repoDir, "wave-a", 1, nil, []string{"pkg/a/"})
 	writeWaveProposalChange(t, repoDir, "wave-b", 1, nil, []string{"pkg/b/"})
@@ -182,8 +183,7 @@ func TestStartWaveBatchLimitsAndOverlapsAndStatus(t *testing.T) {
 }
 
 func TestMergeWaveBatchSequentialAndFailClosed(t *testing.T) {
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Parallel()
 
 	repoDir := initIsolatedGitRepo(t)
 	ctx := context.Background()

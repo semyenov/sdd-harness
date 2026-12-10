@@ -12,6 +12,7 @@ import (
 )
 
 func TestRemoveWorktreeCleansLeftoverCtxDir(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := t.TempDir()
 	run := func(dir string, args ...string) {

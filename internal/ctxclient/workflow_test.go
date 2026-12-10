@@ -25,6 +25,7 @@ func hasCyrillic(s string) bool {
 }
 
 func TestResolveActiveChangePriority(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dirA := filepath.Join(root, "openspec", "changes", "add-bubbletea-tui")
 	dirB := filepath.Join(root, "openspec", "changes", "next")
@@ -94,6 +95,7 @@ func TestResolveActiveChangePriority(t *testing.T) {
 }
 
 func TestComputeNextStepAllBranches(t *testing.T) {
+	t.Parallel()
 	// Подготавливаем изменение-шаблон и заполненное изменение.
 	repo := t.TempDir()
 	scaffoldDir, err := ctxclient.ScaffoldOpenSpecChange(repo, "alpha", "alpha", "Alpha Feature", "Test scaffold")
@@ -204,6 +206,7 @@ func TestComputeNextStepAllBranches(t *testing.T) {
 }
 
 func TestStartFeatureCreatesWorktreeAndValidOpenSpec(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repoDir := initTempGitRepo(t)
 	if err := os.MkdirAll(filepath.Join(repoDir, "openspec"), 0o755); err != nil {
@@ -275,6 +278,7 @@ func TestStartFeatureCreatesWorktreeAndValidOpenSpec(t *testing.T) {
 }
 
 func TestScaffoldIncludesBoundariesAndAmendmentLogs(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	changeDir, err := ctxclient.ScaffoldOpenSpecChange(repo, "amend-demo", "amend-demo", "Amend Demo", "Test boundaries and logs")
 	if err != nil {
