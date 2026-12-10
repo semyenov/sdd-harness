@@ -114,7 +114,30 @@
 
 ---
 
-## 5. Что делать дальше
+## 5. Диалектика: компромиссы, на которых построен CTX
+
+Ни один инженерный подход не бесплатен. CTX построен как синтез из пяти реальных противоречий, с которыми сталкиваются команды при работе с ИИ-агентами:
+
+| Противоречие | Крайности (что ломается) | Синтез в CTX |
+| :--- | :--- | :--- |
+| **Мультиагентность vs один агент** | Один агент упирается в окно контекста; наивный «рой» писателей множит конфликты и сжигает в ~15x больше токенов. | Одиночный агент по умолчанию; параллельные воркеры только для независимых доменов, в отдельных `git worktree` с жёстким `Bounded Worker Brief`. |
+| **Больше контекста vs чистота внимания** | Без контекста агент галлюцинирует; раздутые `AGENTS.md` и шумный RAG ухудшают точность (`Context Rot`) и увеличивают цену. | Компактный `AGENTS.md` (`<= 150` строк), актуальный скан `ctx agent discover` и точечный JIT `ctx agent pack --limit 6`. |
+| **Автономность vs контроль человека** | Полная автономность ведёт к необратимым ошибкам; подтверждение каждого шага убивает внимание (`Approval Fatigue`). | Рутина (`L0`) идёт автономно под механическими воротами (`ctx hook <25 ms`, `arch check`), человек подключается только на развилках (`L1–L3`). |
+| **Спецификация vs скорость** | Без спеки код расползается; тяжёлый процесс превращает мелкий багфикс в waterfall. | Двухзонный OpenSpec для фич (заморозка контракта по SHA-256) и быстрый маршрут `One-Shot` для тривиальных правок. |
+| **Один бинарник Go vs экосистема JS/Python** | Python/JS богаче в ML-библиотеках, но тянут `venv`/`node_modules`, медленный старт и трение с ИБ. | Разделение слоёв: интеллект остаётся в LLM и агентах, а локальный harness (`ctx`, `<25 ms`) и `ctx-serve` — два статических Go-бинарника без зависимостей. |
+
+### Почитать подробнее (включая критику)
+
+- Walden Yan, Cognition (2025): [Don't Build Multi-Agents](https://cognition.ai/blog/dont-build-multi-agents)
+- Gloaguen et al., ETH Zurich (2026): [Evaluating AGENTS.md: Are Repository-Level Context Files Helpful for Coding Agents?](https://arxiv.org/abs/2602.11988)
+- Chroma Research (2025): [Context Rot: How Increasing Input Tokens Impacts LLM Performance](https://research.trychroma.com/context-rot)
+- UC Berkeley (2025): [Why Do Multi-Agent LLM Systems Fail? (MAST)](https://arxiv.org/abs/2503.13657)
+- Anthropic Research (2025): [Measuring AI agent autonomy in practice](https://www.anthropic.com/research/measuring-agent-autonomy)
+- OpenAI (2025): [How we monitor internal coding agents for misalignment](https://openai.com/index/how-we-monitor-internal-coding-agents-misalignment/)
+
+---
+
+## 6. Что делать дальше
 
 - **Развернуть в команде:** [Внедрение в команде](./TEAM_ROLLOUT.md).
 - **Попробовать локально за 5 минут:** [Quickstart и демо](./quickstart-and-demo.md).
