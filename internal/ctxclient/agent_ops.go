@@ -553,10 +553,9 @@ func CleanReviewDiff(ctx context.Context, worktreeDir, baseRef string) (string, 
 	absDir := canonicalPath(dir)
 	base := strings.TrimSpace(baseRef)
 	if base == "" {
-		for _, candidate := range []string{"main", "master"} {
-			if out, _, err := runGit(ctx, absDir, "merge-base", "HEAD", candidate); err == nil && strings.TrimSpace(out) != "" {
+		if resolved, rErr := ResolveBaseBranch(ctx, absDir, ""); rErr == nil && resolved != "" {
+			if out, _, err := runGit(ctx, absDir, "merge-base", "HEAD", resolved); err == nil && strings.TrimSpace(out) != "" {
 				base = strings.TrimSpace(out)
-				break
 			}
 		}
 		if base == "" {
@@ -710,12 +709,14 @@ func resolveTaskChange(absDir, changeName string) (*OpenSpecChangeInfo, error) {
 }
 
 func countCommitsBehindMain(ctx context.Context, wtPath string) int {
-	for _, ref := range []string{"main", "master"} {
-		out, _, err := runGit(ctx, wtPath, "rev-list", "--count", "HEAD.."+ref)
-		if err == nil {
-			if n, parseErr := strconv.Atoi(strings.TrimSpace(out)); parseErr == nil {
-				return n
-			}
+	ref, err := ResolveBaseBranch(ctx, wtPath, "")
+	if err != nil || ref == "" {
+		return 0
+	}
+	out, _, err := runGit(ctx, wtPath, "rev-list", "--count", "HEAD.."+ref)
+	if err == nil {
+		if n, parseErr := strconv.Atoi(strings.TrimSpace(out)); parseErr == nil {
+			return n
 		}
 	}
 	return 0

@@ -441,6 +441,9 @@ func detectGitOrigin(ctx context.Context, dir string) string {
 }
 
 func detectDefaultBranch(ctx context.Context, dir string) string {
+	if cfg, err := LoadConfig(dir); err == nil && cfg != nil && cfg.BaseBranch != "" {
+		return cfg.BaseBranch
+	}
 	cmd := exec.CommandContext(ctx, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
 	cmd.Dir = dir
 	if out, err := cmd.Output(); err == nil {
@@ -448,6 +451,13 @@ func detectDefaultBranch(ctx context.Context, dir string) string {
 		s = strings.TrimPrefix(s, "origin/")
 		if s != "" {
 			return s
+		}
+	}
+	for _, candidate := range []string{"develop", "main", "master"} {
+		c := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--quiet", candidate)
+		c.Dir = dir
+		if err := c.Run(); err == nil {
+			return candidate
 		}
 	}
 	cmd = exec.CommandContext(ctx, "git", "rev-parse", "--abbrev-ref", "HEAD")

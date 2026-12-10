@@ -70,6 +70,11 @@ func Sync(
 		allowlist = []string{"AGENTS.md", "README.md", "docs/", "openspec/", "specs/"}
 	}
 
+	var ignorer *ctxIgnoreMatcher
+	if rawIgnore, iErr := gitOut(ctx, cfg.LocalPath, "show", fmt.Sprintf("%s:.ctxignore", commitSHA)); iErr == nil {
+		ignorer = parseCtxIgnore(rawIgnore)
+	}
+
 	rawRels := strings.Split(treeOut, "\n")
 	baselineSlugs := make(map[string]bool)
 	for _, r := range rawRels {
@@ -92,6 +97,9 @@ func Sync(
 			continue
 		}
 		if !matchesAllowlist(rel, allowlist) {
+			continue
+		}
+		if ignorer != nil && ignorer.Match(rel) {
 			continue
 		}
 

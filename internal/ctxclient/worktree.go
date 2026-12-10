@@ -789,8 +789,14 @@ func deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch string) string {
 	if s := strings.TrimSpace(specTitle); s != "" && !strings.EqualFold(s, specSlug) {
 		parts = append(parts, s)
 	}
-	if b := strings.TrimSpace(branch); b != "" && b != "main" && b != "master" && b != "HEAD" {
-		parts = append(parts, strings.NewReplacer("/", " ", "-", " ", "_", " ").Replace(b))
+	if b := strings.TrimSpace(branch); b != "" && b != "main" && b != "master" && b != "develop" && b != "HEAD" {
+		isCfgBase := false
+		if cfg, err := openspec.LoadConfig(worktreeRoot); err == nil && cfg != nil && cfg.BaseBranch != "" && b == cfg.BaseBranch {
+			isCfgBase = true
+		}
+		if !isCfgBase {
+			parts = append(parts, strings.NewReplacer("/", " ", "-", " ", "_", " ").Replace(b))
+		}
 	}
 	// Извлекаем заголовок / первые строки из активного openspec/changes/*/proposal.md, если он есть.
 	changesDir := filepath.Join(worktreeRoot, "openspec", "changes")
