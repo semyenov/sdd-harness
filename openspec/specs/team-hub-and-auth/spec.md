@@ -40,7 +40,7 @@
 
 #### Scenario: Fail-closed ACL до чтения БД и защита от спуфинга `X-OpenViking-*`
 - **GIVEN** неавторизованный клиент, активный `member` `dev-1` с поддельным заголовком `X-OpenViking-Role: admin` и более 200 новых `restricted`-событий другого актора в `audit_events`
-- **WHEN** неавторизованный клиент открывает `/team` или `/p/{id}`, `dev-1` вызывает `GET /api/v1/audit?limit=10` и поиск в OpenViking, а также выполняется `ListAuditEvents` с `EnforceACL=true` и пустым `ViewerActorID`
+- **WHEN** неавторизованный клиент открывает `/team` или `/pages/{id}`, `dev-1` вызывает `GET /api/v1/audit?limit=10` и поиск в OpenViking, а также выполняется `ListAuditEvents` с `EnforceACL=true` и пустым `ViewerActorID`
 - **THEN** SSR-маршруты возвращают форму входа без чтения таблиц, `GET /api/v1/audit` фильтрует чужие `restricted`-записи до `LIMIT`, пустой `ViewerActorID` скрывает все `restricted`-записи, а в OpenViking передаются только серверные `X-OpenViking-User: dev-1` и `X-OpenViking-Role: user`
 
 ### Requirement: Браузерные HttpOnly cookie-сессии с защитой от CSRF и Bearer API-аутентификация

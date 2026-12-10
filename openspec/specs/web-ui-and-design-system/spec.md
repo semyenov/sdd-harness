@@ -14,7 +14,7 @@
 
 #### Scenario: Markdown-документ экранирует XSS, подсвечивает код и строит безопасное оглавление .tg-toc
 - **GIVEN** спецификация с заголовками `h1`/`h2`/`h3`, повторяющимися названиями секций, встроенным `<script>alert(1)</script>`, блоком кода `go` и блоком кода размером свыше 64 KB
-- **WHEN** авторизованный пользователь открывает `/s/{slug}`
+- **WHEN** авторизованный пользователь открывает `/specs/{slug}`
 - **THEN** сырой `<script>alert(1)</script>` не попадает в HTML, небольшой блок `go` рендерится в `<pre class="chroma"><code>` с кнопкой `data-copy-code`, блок свыше 64 KB пропускает токенизацию Chroma, а `.tg-toc` включает только `h2`/`h3` с уникальными якорями `#sec-...`.
 
 ### Requirement: Палитра Warm Stone/Terracotta, режимы Light/Dark и Soft-UI инварианты
@@ -46,13 +46,13 @@
 - **WHEN** владелец lease и другой участник открывают `/agents`, а пользователь открывает `/inbox`
 - **THEN** на `/agents` для владельца кнопка `Освободить` (`.tg-btn-ghost-danger`) расположена левее `Тред задачи` и крайней правой кнопки `Ответить`, а для другого участника кнопка `Освободить` отсутствует; на `/inbox` форма `.tg-quick-actions` рендерится внутри `.tg-ucard-foot-actions` перед основной кнопкой действия.
 
-### Requirement: Структурированные детальные страницы (/t/{id}, /p/{id}, /r/{id}, /s/{slug}) и управление командой (/team)
-Детальные страницы `/t/{id}`, `/p/{id}`, `/r/{id}` и `/s/{slug}` MUST использовать двухколоночный макет `.tg-split` с липким сайдбаром `.tg-aside` (`top: 56px`), в котором карточки `.tg-aside-card` имеют рамку `1px solid var(--border)`, `box-shadow: none` и разделены на `.tg-aside-head` (фон `--surface`) и `.tg-aside-body`. На `/t/{id}` блок активного агента (`#task-active-agent`) и карточки документов (`.tg-doc-card.tg-ucard`) MUST использовать пояса `.tg-ucard`, а сообщения треда (`.tg-msg`) -- структурированные `.tg-msg-head`, `.tg-msg-body` и `.tg-msg-foot`. На `/p/{id}` и `/r/{id}` многораздельные документы SHALL переключаться через `.tg-doc-tabs`, варианты выбора рендериться карточками `label.tg-option`/`.tg-opt`, полные SHA-256 и канонические ссылки копироваться кликом через `.tg-copyable`, а после записи ответа на `/p/{id}` в HTML MUST отсутствовать элементы `<form>`. На `/s/{slug}` и `/specs` MUST отображаться паспорт спецификации (`.tg-aside-card.tg-spec-passport`) и компактная матрица мейнтейнеров capability (`.tg-maint-table`) с CSRF-защищенными формами назначения и снятия. На `/team` таблица участников `.tg-team-table` SHALL дополняться для администратора панелью создания `.tg-team-add-panel.tg-ucard` с `32px` полями `.tg-team-input` и одноразовым баннером токена (`hx-history="false"`), скрытым от не-администраторов.
+### Requirement: Структурированные детальные страницы (/tasks/{id}, /pages/{id}, /reviews/{id}, /specs/{slug}) и управление командой (/team)
+Детальные страницы `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}` и `/specs/{slug}` MUST использовать двухколоночный макет `.tg-split` с липким сайдбаром `.tg-aside` (`top: 56px`), в котором карточки `.tg-aside-card` имеют рамку `1px solid var(--border)`, `box-shadow: none` и разделены на `.tg-aside-head` (фон `--surface`) и `.tg-aside-body`. На `/tasks/{id}` блок активного агента (`#task-active-agent`) и карточки документов (`.tg-doc-card.tg-ucard`) MUST использовать пояса `.tg-ucard`, а сообщения треда (`.tg-msg`) -- структурированные `.tg-msg-head`, `.tg-msg-body` и `.tg-msg-foot`. На `/pages/{id}` и `/reviews/{id}` многораздельные документы SHALL переключаться через `.tg-doc-tabs`, варианты выбора рендериться карточками `label.tg-option`/`.tg-opt`, полные SHA-256 и канонические ссылки копироваться кликом через `.tg-copyable`, а после записи ответа на `/pages/{id}` в HTML MUST отсутствовать элементы `<form>`. На `/specs/{slug}` и `/specs` MUST отображаться паспорт спецификации (`.tg-aside-card.tg-spec-passport`) и компактная матрица мейнтейнеров capability (`.tg-maint-table`) с CSRF-защищенными формами назначения и снятия. На `/team` таблица участников `.tg-team-table` SHALL дополняться для администратора панелью создания `.tg-team-add-panel.tg-ucard` с `32px` полями `.tg-team-input` и одноразовым баннером токена (`hx-history="false"`), скрытым от не-администраторов.
 
 #### Scenario: Детальные страницы и /team рендерят структурированный сайдбар, .tg-ucard блоки и соблюдают ACL
 - **GIVEN** задача с активным агентом, страницей действия, сообщением в треде, утвержденная спецификация и две сессии (администратор и обычный участник)
-- **WHEN** пользователи открывают `/t/{id}`, `/p/{id}`, `/r/{id}`, `/s/{slug}` и `/team`
-- **THEN** `/t/{id}` рендерит `#task-active-agent` и `.tg-doc-card` через `.tg-ucard-head`/`.tg-ucard-body`/`.tg-ucard-foot` и `.tg-msg-head`/`.tg-msg-body`, все четыре детальные страницы рендерят `.tg-aside-head` и `.tg-aside-body`, на `/team` администратор видит `.tg-team-add-panel.tg-ucard` с `csrf_token`, обычный участник видит `Режим просмотра` без админ-формы, и ни одна страница не содержит `style=""`.
+- **WHEN** пользователи открывают `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/specs/{slug}` и `/team`
+- **THEN** `/tasks/{id}` рендерит `#task-active-agent` и `.tg-doc-card` через `.tg-ucard-head`/`.tg-ucard-body`/`.tg-ucard-foot` и `.tg-msg-head`/`.tg-msg-body`, все четыре детальные страницы рендерят `.tg-aside-head` и `.tg-aside-body`, на `/team` администратор видит `.tg-team-add-panel.tg-ucard` с `csrf_token`, обычный участник видит `Режим просмотра` без админ-формы, и ни одна страница не содержит `style=""`.
 
 ### Requirement: Триаж входящих (/inbox) и SQL-фильтрация задач (/tasks) с HTMX-партиалами
 Страница `/inbox` MUST поддерживать вкладки области (`mine`, `waiting`, `all`), субфильтр уровня гейта (`L3`, `L2`, `L1`, `L0`), поиск `q`, фильтр `task_id` и двухзонный триаж: верхнюю зону `#inbox-action-zone` ("Требуют действия сейчас") с быстрыми ответами `.tg-quick-actions` в футере карточки и нижнюю зону `#inbox-background-zone` ("Фон и архив") в компактном приглушенном стиле (`data-ucard="compact-muted"`). Страница `/tasks` MUST рендериться через `a-h/templ` (`internal/api/views/tasks.templ`) и выполнять фильтрацию по статусу (`all`, `active`, `in_review`, `done`) и поисковому запросу `q` на уровне хранилища (`ListTasks`) до формирования карточек, объединяя ACL-видимые счетчики страниц действий и статус активного агента. При запросах HTMX (`HX-Request: true`, `HX-Target: #tasks-list-wrap`) `/tasks` SHALL возвращать компактный HTML-партиал (`TasksListPartial`) с OOB-обновлением `#tasks-tabs` и `#tasks-clear-search`, сохраняя полную работоспособность стандартных HTML-форм (`GET`/`POST`) без JavaScript.
@@ -71,7 +71,7 @@
 - **THEN** HTML содержит `<dialog id="tg-cmdk">`, `#tg-sse-toast`, `data-stream-epoch` и `data-stream-cursor`; `/api/v1/ui/search` возвращает JSON с `Cache-Control: no-store` и соблюдением ACL; `ui_enhance.js` содержит карту переходов `g` (`i/t/a/p/s/r/e/m`), обработчики `j`/`k` и заголовок `Recovery-Version: recovery.v1`; `styles.css` содержит `@media (max-width: 640px)` с горизонтальной прокруткой `.tg-topnav-links`.
 
 ### Requirement: Bounded TOC scroll inside sticky detail aside
-The desktop Table of Contents (`TOCDesktop`) inside the sticky right aside of detail pages (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) MUST scroll its heading list internally within a bounded max-height so the bottom border and last heading of the TOC card are never clipped by the viewport edge.
+The desktop Table of Contents (`TOCDesktop`) inside the sticky right aside of detail pages (`/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}`) MUST scroll its heading list internally within a bounded max-height so the bottom border and last heading of the TOC card are never clipped by the viewport edge.
 
 #### Scenario: Long document TOC renders with internal scroll container
 - GIVEN an authenticated user opens a detail page with a multi-heading Table of Contents
@@ -95,7 +95,7 @@ The CTX Hub Web UI MUST provide a single floating tooltip layer (`#tg-tooltip`) 
 - THEN header controls, sidebar actions, and C4 zoom controls MUST include `data-tooltip` attributes and `ui_enhance.js` MUST support `data-tooltip-kbd` rendering and `data-placement` flipping without inline event handlers.
 
 ### Requirement: Unified Proposal Detail Page
-CTX Hub MUST serve an authenticated 2-column detail page at `GET /proposals/{id}` matching `/t/{id}` and `/s/{slug}` with full rendered Markdown content, table of contents, and a right-hand Passport card displaying status, kind, author, SHA-256, and approval controls.
+CTX Hub MUST serve an authenticated 2-column detail page at `GET /proposals/{id}` matching `/tasks/{id}` and `/specs/{slug}` with full rendered Markdown content, table of contents, and a right-hand Passport card displaying status, kind, author, SHA-256, and approval controls.
 
 #### Scenario: Authenticated user opens a proposal detail page
 - GIVEN an existing proposal in CTX Hub
@@ -103,10 +103,10 @@ CTX Hub MUST serve an authenticated 2-column detail page at `GET /proposals/{id}
 - THEN CTX Hub MUST return HTTP 200 HTML containing the proposal title, rendered Markdown body, Passport sidebar metadata, and breadcrumb navigation back to `/proposals`.
 
 ### Requirement: Uniform Tasks and Proposals List and Detail Chrome
-`/tasks`, `/proposals`, `/t/{id}`, and `/proposals/{id}` MUST share uniform `h-8` filter tab heights, centered zero-states without `border-dashed`, single top-bar breadcrumbs, and consistent right-sidebar passport dividers and copy-link actions.
+`/tasks`, `/proposals`, `/tasks/{id}`, and `/proposals/{id}` MUST share uniform `h-8` filter tab heights, centered zero-states without `border-dashed`, single top-bar breadcrumbs, and consistent right-sidebar passport dividers and copy-link actions.
 
 #### Scenario: Tasks and proposals render uniform chrome
-- GIVEN an authenticated user opens `/tasks`, `/proposals`, `/t/{id}`, or `/proposals/{id}`
+- GIVEN an authenticated user opens `/tasks`, `/proposals`, `/tasks/{id}`, or `/proposals/{id}`
 - WHEN the SSR HTML is rendered
 - THEN filter tabs MUST use `h-8`, empty states MUST use the centered zero-state without `border-dashed`, and detail sidebars MUST include the `Скопировать ссылку` action.
 

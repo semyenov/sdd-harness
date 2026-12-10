@@ -7,7 +7,7 @@ All 14 Web UI pages MUST be rendered via typed Go `templ` components in `interna
 
 #### Scenario: Все страницы рендерятся через templ и используют Tailwind + Alpine CSP
 - GIVEN сервер `ctx-serve` запущен
-- WHEN пользователь запрашивает любую из 14 страниц Web UI (`/login`, `/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`, `/p/{id}`, `/r/{id}`, `/t/{id}`, `/s/{slug}`)
+- WHEN пользователь запрашивает любую из 14 страниц Web UI (`/login`, `/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`, `/pages/{id}`, `/reviews/{id}`, `/tasks/{id}`, `/specs/{slug}`)
 - THEN сервер возвращает HTTP 200 с HTML, отрендеренным через `templ`, с подключенными `/assets/styles.<hash>.css`, `/assets/htmx.<hash>.js`, `/assets/alpine.<hash>.js` и `/assets/ui_enhance.<hash>.js` без нарушения CSP
 
 ### Requirement: Фиксированный левый Sidebar, fixed container и плотные списки в стиле GitHub
