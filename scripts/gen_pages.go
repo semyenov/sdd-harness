@@ -25,7 +25,7 @@ type docSpec struct {
 }
 
 var docsList = []docSpec{
-	{Src: "docs/why-ctx-and-concepts.md", Slug: "why-ctx", Title: "Философия и концепты", Desc: "Что мы построили, почему это работает и на какие практики индустрии опирается", Icon: `<path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/><path d="M9 21h6"/>`},
+	{Src: "docs/why-ctx-and-concepts.md", Slug: "why-ctx", Title: "Философия и концепты", Desc: "Отказы агентной разработки, гарантии CTX, C4 и диалектика", Icon: `<path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/><path d="M9 21h6"/>`},
 	{Src: "docs/TEAM_ROLLOUT.md", Slug: "team-rollout", Title: "Внедрение в команде", Desc: "Топология, TLS/SSE, GitHub Releases, роли и 4-недельный rollout", Icon: `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`},
 	{Src: "docs/quickstart-and-demo.md", Slug: "quickstart", Title: "Локальный запуск", Desc: "Поднятие стека ctx-* и первый цикл за 5 минут", Icon: `<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>`},
 	{Src: "docs/architecture.md", Slug: "architecture", Title: "Архитектура", Desc: "C4, Web UI v2 (templ + Tailwind v4), PG 17, OpenViking", Icon: `<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>`},
@@ -33,7 +33,7 @@ var docsList = []docSpec{
 	{Src: "docs/context-and-knowledge.md", Slug: "context", Title: "Контекст и память", Desc: "Brownfield Discovery (BMAD), JIT pack, векторный поиск Cmd+K", Icon: `<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>`},
 	{Src: "docs/security-and-resilience.md", Slug: "security", Title: "Безопасность", Desc: "Fail-closed секреты, строгий CSP, --token-stdin, checksums", Icon: `<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>`},
 	{Src: "docs/walkthrough.md", Slug: "walkthrough", Title: "Пример задачи", Desc: "Сквозной разбор от ctx agent start до финализации", Icon: `<path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>`},
-	{Src: "docs/ctx-team-presentation.md", Slug: "presentation", Title: "Презентация", Desc: "Слайды для знакомства команды с CTX v0.2.0", Icon: `<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>`},
+	{Src: "docs/ctx-team-presentation.md", Slug: "presentation", Title: "Презентация", Desc: "Обзорные слайды по архитектуре и процессу CTX v0.2.0", Icon: `<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>`},
 }
 
 type pageData struct {
@@ -285,23 +285,67 @@ const sharedCSS = `
       border-radius: 0 8px 8px 0;
       color: var(--muted);
     }
+    .docs-section { margin-top: 28px; }
+    .docs-section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .docs-section-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-strong); letter-spacing: -0.01em; }
+    .docs-section-head span { font-size: 12px; color: var(--muted); }
     .docs-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 10px;
-      margin-top: 8px;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
     }
     .doc-link {
-      display: block;
-      padding: 12px 14px;
-      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px;
+      border-radius: 12px;
       border: 1px solid var(--border);
-      background: var(--surface);
+      background: var(--card);
       color: var(--text);
+      text-decoration: none;
+      transition: border-color 0.15s, background 0.15s, transform 0.15s;
     }
-    .doc-link:hover { border-color: var(--accent); text-decoration: none; }
-    .doc-link strong { display: block; font-size: 13.5px; margin-bottom: 2px; }
-    .doc-link span { display: block; font-size: 12px; color: var(--muted); }
+    .doc-link:hover {
+      border-color: var(--accent);
+      background: var(--surface);
+      text-decoration: none;
+      transform: translateY(-1px);
+    }
+    .doc-link-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .doc-ico {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: rgba(196, 113, 74, 0.12);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .doc-ico svg { width: 16px; height: 16px; }
+    .doc-arrow {
+      font-size: 13px;
+      color: var(--muted);
+      opacity: 0.45;
+      transition: opacity 0.15s, transform 0.15s, color 0.15s;
+    }
+    .doc-link:hover .doc-arrow {
+      opacity: 1;
+      color: var(--accent);
+      transform: translateX(2px);
+    }
+    .doc-link strong { display: block; font-size: 14px; font-weight: 600; color: var(--text-strong); margin-bottom: 4px; }
+    .doc-link span { display: block; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 `
 
 const sidebarHTML = `
@@ -678,13 +722,22 @@ ctx agent discover --dir .</code></pre>
         </div>
       </section>
 
-      <section class="card">
-        <h2>Документация</h2>
+      <section class="docs-section">
+        <div class="docs-section-head">
+          <h2>Документация</h2>
+          <span>9 разделов</span>
+        </div>
         <div class="docs-grid">
           {{range .Docs}}
           <a class="doc-link" href="./docs/{{.Slug}}.html">
-            <div class="doc-link-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{{.Icon}}</svg><strong>{{.Title}}</strong></div>
-            <span>{{.Desc}}</span>
+            <div class="doc-link-top">
+              <div class="doc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{{.Icon}}</svg></div>
+              <span class="doc-arrow">&rarr;</span>
+            </div>
+            <div>
+              <strong>{{.Title}}</strong>
+              <span>{{.Desc}}</span>
+            </div>
           </a>
           {{end}}
         </div>
