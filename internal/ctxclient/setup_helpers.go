@@ -14,10 +14,8 @@ import (
 )
 
 const (
-	codexMCPBeginMarker       = "# BEGIN ctx-mcp"
-	codexMCPEndMarker         = "# END ctx-mcp"
-	legacyCodexMCPBeginMarker = "# BEGIN sdd-harness-mcp"
-	legacyCodexMCPEndMarker   = "# END sdd-harness-mcp"
+	codexMCPBeginMarker = "# BEGIN ctx-mcp"
+	codexMCPEndMarker   = "# END ctx-mcp"
 )
 
 func configureMCPClients(homeDir, baseURL, token string) (string, string, error) {
@@ -56,7 +54,7 @@ func configureMCPClients(homeDir, baseURL, token string) (string, string, error)
 		return "", "", err
 	}
 
-	// 2. codex: ~/.codex/config.toml (idempotent managed block; migrates legacy sdd-harness-mcp block)
+	// 2. codex: ~/.codex/config.toml (idempotent managed block)
 	codexPath := filepath.Join(homeDir, ".codex", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(codexPath), 0o755); err != nil {
 		return "", "", err
@@ -72,11 +70,7 @@ func configureMCPClients(homeDir, baseURL, token string) (string, string, error)
 		`bearer_token_env_var = "CONTROL_PLANE_TOKEN"`,
 		codexMCPEndMarker,
 	}, "\n")
-	if strings.Contains(existing, legacyCodexMCPBeginMarker) && !strings.Contains(existing, codexMCPBeginMarker) {
-		existing = upsertManagedBlock(existing, legacyCodexMCPBeginMarker, legacyCodexMCPEndMarker, block)
-	} else {
-		existing = upsertManagedBlock(existing, codexMCPBeginMarker, codexMCPEndMarker, block)
-	}
+	existing = upsertManagedBlock(existing, codexMCPBeginMarker, codexMCPEndMarker, block)
 	if err := os.WriteFile(codexPath, []byte(existing), 0o600); err != nil {
 		return "", "", err
 	}

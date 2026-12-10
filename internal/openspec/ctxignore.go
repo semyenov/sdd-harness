@@ -75,6 +75,11 @@ func ParseCtxIgnore(content string) *CtxIgnore {
 	return ci
 }
 
+// HasRules возвращает true, если матчер содержит хотя бы одно правило.
+func (c *CtxIgnore) HasRules() bool {
+	return c != nil && len(c.rules) > 0
+}
+
 // Match возвращает true, если относительный путь rel должен быть исключен.
 func (c *CtxIgnore) Match(rel string, isDir bool) bool {
 	if c == nil || len(c.rules) == 0 {

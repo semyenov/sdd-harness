@@ -46,22 +46,9 @@ type Store struct {
 	scanner *security.Scanner
 }
 
-// DefaultStateDir возвращает каталог локального архива ($SDD_SOURCES_STATE_DIR > ~/.ctx/sources),
-// сохраняя read-fallback на legacy ~/.local/state/sdd-harness/sources, если новый каталог еще не создан.
+// DefaultStateDir возвращает каталог локального архива ($SDD_SOURCES_STATE_DIR > ~/.ctx/sources).
 func DefaultStateDir() string {
-	if env := strings.TrimSpace(os.Getenv("SDD_SOURCES_STATE_DIR")); env != "" {
-		return env
-	}
-	canonical := ctxpaths.SourcesDir()
-	if _, err := os.Stat(canonical); err == nil {
-		return canonical
-	}
-	if legacy := ctxpaths.LegacySourcesDir(); legacy != "" {
-		if _, err := os.Stat(legacy); err == nil {
-			return legacy
-		}
-	}
-	return canonical
+	return ctxpaths.SourcesDir()
 }
 
 // Open создает или открывает локальное хранилище с fail-closed сканером секретов.

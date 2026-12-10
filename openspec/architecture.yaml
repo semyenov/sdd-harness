@@ -121,6 +121,7 @@ components:
     allowed_imports:
       - contracts
       - ctxpaths
+      - openspec
       - openviking
       - security
       - store

@@ -149,26 +149,8 @@ func loadUserConfigKoanf(repoDir string) (*koanf.Koanf, error) {
 		return k, err
 	}
 	var warnErr error
-	loaded, err := loadConfigFileInto(k, path)
-	if err != nil {
+	if _, err := loadConfigFileInto(k, path); err != nil {
 		warnErr = err
-	}
-	// Прозрачный read-fallback со старых путей (~/.config/sdd-harness/config.json),
-	// если $SDD_CONFIG_PATH не задан явно и новый ~/.ctx/config.yaml еще не создан.
-	if !loaded && warnErr == nil && strings.TrimSpace(os.Getenv("SDD_CONFIG_PATH")) == "" {
-		for _, legacy := range ctxpaths.LegacyConfigPaths() {
-			if legacy == path {
-				continue
-			}
-			ok, legErr := loadConfigFileInto(k, legacy)
-			if legErr != nil {
-				warnErr = legErr
-				break
-			}
-			if ok {
-				break
-			}
-		}
 	}
 	// Опциональный проектный оверрайд <repo>/.ctx/config.yaml (если отличается от глобального).
 	if rd := strings.TrimSpace(repoDir); rd != "" {

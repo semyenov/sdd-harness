@@ -201,19 +201,8 @@ func TestUpgradeBinarySHA256Verification(t *testing.T) {
 
 func TestSetupConfiguresMCPPreservingExisting(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(home, ".config", "sdd-harness", "credentials.json"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(home, ".config", "ctx", "credentials.json"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-
-	// Create legacy sdd-harness skill & rules to verify cleanup on setup.
-	legacySkillDir := filepath.Join(home, ".codex", "skills", "sdd-harness")
-	if err := os.MkdirAll(legacySkillDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	legacyRules := filepath.Join(home, ".codex", "rules", "sdd-harness.rules")
-	if err := os.MkdirAll(filepath.Dir(legacyRules), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.WriteFile(legacyRules, []byte("# legacy\n"), 0o644)
 
 	agyMCP := filepath.Join(home, ".gemini", "config", "mcp_config.json")
 	if err := os.MkdirAll(filepath.Dir(agyMCP), 0o755); err != nil {
@@ -233,12 +222,6 @@ func TestSetupConfiguresMCPPreservingExisting(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("SetupWorkstation: %v", err)
-	}
-	if _, err := os.Stat(legacySkillDir); !os.IsNotExist(err) {
-		t.Fatalf("expected legacy skills/sdd-harness to be cleaned up")
-	}
-	if _, err := os.Stat(legacyRules); !os.IsNotExist(err) {
-		t.Fatalf("expected legacy sdd-harness.rules to be cleaned up")
 	}
 	if !strings.HasSuffix(res.CodexRulesPath, filepath.Join(".codex", "rules", "ctx.rules")) {
 		t.Fatalf("expected ctx.rules path, got %q", res.CodexRulesPath)

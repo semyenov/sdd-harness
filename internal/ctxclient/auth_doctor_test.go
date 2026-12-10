@@ -492,7 +492,7 @@ func TestCredentialsHardeningSymlinksControlsAndDanglingActive(t *testing.T) {
 	}
 
 	// 2. SaveCredentials и LoadCredentials отклоняют симлинк вместо файла credentials.json.
-	safeDir := filepath.Join(baseDir, "sdd-harness")
+	safeDir := filepath.Join(baseDir, "ctx")
 	if err := os.MkdirAll(safeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -515,16 +515,16 @@ func TestCredentialsHardeningSymlinksControlsAndDanglingActive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 3. Существующий каталог sdd-harness с 0755 приводится к 0700 при SaveCredentials.
+	// 3. Существующий каталог ctx с 0755 приводится к 0700 при SaveCredentials.
 	if err := ctxclient.SaveCredentials(&ctxclient.CredentialsStore{Profiles: map[string]ctxclient.AuthProfile{}}); err != nil {
-		t.Fatalf("SaveCredentials into existing sdd-harness dir: %v", err)
+		t.Fatalf("SaveCredentials into existing ctx dir: %v", err)
 	}
 	dInfo, err := os.Stat(safeDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if dInfo.Mode().Perm() != 0o700 {
-		t.Fatalf("expected existing sdd-harness dir tightened to 0700, got %04o", dInfo.Mode().Perm())
+		t.Fatalf("expected existing ctx dir tightened to 0700, got %04o", dInfo.Mode().Perm())
 	}
 
 	// 4. LoadCredentials отклоняет не-обычный файл (каталог вместо credentials.json).

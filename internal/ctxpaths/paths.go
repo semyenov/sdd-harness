@@ -16,8 +16,6 @@ const (
 	DockerSocketPath = "/run/harness/harnessd.sock"
 	// DockerStateDir is the default daemon state directory inside the agent-host container.
 	DockerStateDir = "/run/harness"
-	// LegacyHostSocketPath is the pre-unification host socket path used as a dial fallback.
-	LegacyHostSocketPath = "/tmp/sdd-harnessd.sock"
 	// MaxUnixSocketPathLen leaves safety headroom under the macOS 104-byte sockaddr_un.sun_path limit.
 	MaxUnixSocketPathLen = 100
 )
@@ -51,21 +49,6 @@ func ConfigPath() (string, error) {
 	return filepath.Join(home, "config.yaml"), nil
 }
 
-// LegacyConfigPaths returns ordered legacy fallback paths for reading pre-migration user configs.
-func LegacyConfigPaths() []string {
-	var out []string
-	if home, err := HomeDir(); err == nil && home != "" {
-		out = append(out, filepath.Join(home, "config.json"))
-	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		out = append(out, filepath.Join(xdg, "sdd-harness", "config.json"))
-	}
-	if userHome, err := os.UserHomeDir(); err == nil && userHome != "" {
-		out = append(out, filepath.Join(userHome, ".config", "sdd-harness", "config.json"))
-	}
-	return dedupePaths(out)
-}
-
 // CredentialsPath returns the canonical credentials path with priority:
 //  1. $SDD_CREDENTIALS_PATH
 //  2. $CTX_HOME/credentials.json
@@ -86,21 +69,6 @@ func CredentialsPath() (string, error) {
 		return "", fmt.Errorf("resolve user home dir: %w", err)
 	}
 	return filepath.Join(userHome, ".config", "ctx", "credentials.json"), nil
-}
-
-// LegacyCredentialsPaths returns ordered legacy fallback paths for reading pre-migration credentials.
-func LegacyCredentialsPaths() []string {
-	var out []string
-	if userHome, err := os.UserHomeDir(); err == nil && userHome != "" {
-		out = append(out, filepath.Join(userHome, ".ctx", "credentials.json"))
-	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		out = append(out, filepath.Join(filepath.Clean(xdg), "sdd-harness", "credentials.json"))
-	}
-	if userHome, err := os.UserHomeDir(); err == nil && userHome != "" {
-		out = append(out, filepath.Join(userHome, ".config", "sdd-harness", "credentials.json"))
-	}
-	return dedupePaths(out)
 }
 
 // StateDir returns the persistent daemon state directory (audit_spool, sse_cursor.json, recovery_snapshot.json):
@@ -138,23 +106,8 @@ func DaemonSocketPath() string {
 }
 
 // DialSocketPath returns the Unix socket path for ctx hook / CLI clients to connect to.
-// If $SDD_HARNESS_SOCK is unset and the canonical socket does not exist yet while the legacy
-// /tmp/sdd-harnessd.sock is present, it falls back to the legacy socket to avoid split-brain during upgrades.
 func DialSocketPath() string {
-	if raw := strings.TrimSpace(os.Getenv("SDD_HARNESS_SOCK")); raw != "" {
-		return filepath.Clean(raw)
-	}
-	if _, err := os.Stat(DockerSocketPath); err == nil {
-		return DockerSocketPath
-	}
-	primary := DaemonSocketPath()
-	if _, err := os.Stat(primary); err == nil {
-		return primary
-	}
-	if _, err := os.Stat(LegacyHostSocketPath); err == nil {
-		return LegacyHostSocketPath
-	}
-	return primary
+	return DaemonSocketPath()
 }
 
 // DaemonLogPath returns the canonical rotating daemon log path: ~/.ctx/daemon.log.
@@ -171,7 +124,7 @@ func DaemonLogPathFor(userHome string) string {
 }
 
 // SourcesDir returns the canonical local personal sources archive directory:
-// $SDD_SOURCES_STATE_DIR > ~/.ctx/sources (with read-fallback to legacy ~/.local/state/sdd-harness/sources).
+// $SDD_SOURCES_STATE_DIR > ~/.ctx/sources.
 func SourcesDir() string {
 	if raw := strings.TrimSpace(os.Getenv("SDD_SOURCES_STATE_DIR")); raw != "" {
 		return filepath.Clean(raw)
@@ -180,14 +133,6 @@ func SourcesDir() string {
 		return filepath.Join(home, "sources")
 	}
 	return filepath.Join(os.TempDir(), "ctx-sources-"+strconv.Itoa(os.Getuid()))
-}
-
-// LegacySourcesDir returns the pre-migration personal sources directory (~/.local/state/sdd-harness/sources).
-func LegacySourcesDir() string {
-	if userHome, err := os.UserHomeDir(); err == nil && userHome != "" {
-		return filepath.Join(userHome, ".local", "state", "sdd-harness", "sources")
-	}
-	return ""
 }
 
 // OWACookiesPath returns the OWA cookie jar path: $OWA_COOKIES_PATH > ~/.ctx/owa-cookies.txt.
@@ -201,27 +146,13 @@ func OWACookiesPath() string {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("ctx-owa-cookies-%d.txt", os.Getuid()))
 }
 
-// IsManagedHomeDir reports whether dir is a canonical CTX or legacy sdd-harness private directory
+// IsManagedHomeDir reports whether dir is a canonical CTX private directory
 // whose mode should be enforced to 0700.
 func IsManagedHomeDir(dir string) bool {
 	base := filepath.Base(filepath.Clean(dir))
-	return base == ".ctx" || base == "ctx" || base == "sdd-harness" || base == "state" || base == "sources"
+	return base == ".ctx" || base == "ctx" || base == "state" || base == "sources"
 }
 
 func shortTempSocketPath() string {
 	return filepath.Join("/tmp", fmt.Sprintf("ctx-%d.sock", os.Getuid()))
-}
-
-func dedupePaths(in []string) []string {
-	seen := make(map[string]bool, len(in))
-	out := make([]string, 0, len(in))
-	for _, p := range in {
-		clean := filepath.Clean(strings.TrimSpace(p))
-		if clean == "" || clean == "." || seen[clean] {
-			continue
-		}
-		seen[clean] = true
-		out = append(out, clean)
-	}
-	return out
 }

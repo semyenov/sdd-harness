@@ -64,14 +64,6 @@ func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string
 		filepath.Join(homeDir, ".codex", "skills", "ctx"),
 		filepath.Join(homeDir, ".pi-go", "skills", "ctx"),
 	}
-	legacyTargets := []string{
-		filepath.Join(homeDir, ".gemini", "config", "skills", "sdd-harness"),
-		filepath.Join(homeDir, ".codex", "skills", "sdd-harness"),
-		filepath.Join(homeDir, ".pi-go", "skills", "sdd-harness"),
-	}
-	for _, old := range legacyTargets {
-		_ = os.RemoveAll(old)
-	}
 	entries, err := fs.ReadDir(sub, ".")
 	if err != nil {
 		return "", nil, "", err
@@ -108,7 +100,6 @@ func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string
 	if err := os.MkdirAll(filepath.Dir(rulesPath), 0o755); err != nil {
 		return "", nil, "", err
 	}
-	_ = os.Remove(filepath.Join(homeDir, ".codex", "rules", "sdd-harness.rules"))
 	rulesContent := strings.Join([]string{
 		"# Managed by ctx setup: allow non-interactive ctx agent commands without confirmation",
 		`prefix_rule(pattern=["ctx", "agent"], decision="allow")`,
@@ -294,8 +285,6 @@ func writeDaemonServiceFile(homeDir, goos, ctxBin string) (string, error) {
 		if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 			return "", err
 		}
-		_ = os.Remove(filepath.Join(agentsDir, "io.sdd-harness.harnessd.plist"))
-		_ = os.Remove(filepath.Join(agentsDir, "io.sdd-harness.ctx-daemon.plist"))
 		var envBlock strings.Builder
 		envBlock.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
 		fmt.Fprintf(&envBlock, "    <key>PATH</key><string>%s</string>\n", xmlEscape(pathEnv))

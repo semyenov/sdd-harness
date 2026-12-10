@@ -93,10 +93,7 @@ func DryRun(ctx context.Context, scanner *security.Scanner, cfg Config) (*DryRun
 		allowlist = append([]string(nil), DefaultAllowlist...)
 	}
 
-	var ignorer *ctxIgnoreMatcher
-	if rawIgnore, iErr := gitOut(ctx, absPath, "show", commitSHA+":.ctxignore"); iErr == nil {
-		ignorer = parseCtxIgnore(rawIgnore)
-	}
+	ignorer := loadCtxIgnoreFromCommit(ctx, absPath, commitSHA)
 
 	rawRels := strings.Split(treeOut, "\n")
 	baselineSlugs := make(map[string]bool)
@@ -113,7 +110,7 @@ func DryRun(ctx context.Context, scanner *security.Scanner, cfg Config) (*DryRun
 		Branch:              ref,
 		CommitSHA:           commitSHA,
 		Allowlist:           append([]string(nil), allowlist...),
-		CtxIgnoreActive:     ignorer != nil && len(ignorer.rules) > 0,
+		CtxIgnoreActive:     ignorer.HasRules(),
 		Included:            []DryRunIncludedFile{},
 		ExcludedByAllowlist: []string{},
 		ExcludedByCtxIgnore: []string{},
@@ -132,7 +129,7 @@ func DryRun(ctx context.Context, scanner *security.Scanner, cfg Config) (*DryRun
 			report.Summary.ExcludedAllowlistCount++
 			continue
 		}
-		if ignorer != nil && ignorer.Match(rel) {
+		if ignorer != nil && ignorer.Match(rel, false) {
 			report.ExcludedByCtxIgnore = append(report.ExcludedByCtxIgnore, rel)
 			report.Summary.ExcludedCtxIgnoreCount++
 			continue

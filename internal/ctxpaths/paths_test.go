@@ -91,7 +91,7 @@ func TestExplicitEnvOverridesTakePrecedence(t *testing.T) {
 	}
 }
 
-func TestCredentialsPathPrecedenceAndLegacyFallbacks(t *testing.T) {
+func TestCredentialsPathPrecedence(t *testing.T) {
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
 	t.Setenv("SDD_CREDENTIALS_PATH", "")
@@ -103,14 +103,6 @@ func TestCredentialsPathPrecedenceAndLegacyFallbacks(t *testing.T) {
 	wantDefault := filepath.Join(fakeHome, ".config", "ctx", "credentials.json")
 	if err != nil || got != wantDefault {
 		t.Fatalf("default CredentialsPath: got %q err=%v, want %q", got, err, wantDefault)
-	}
-
-	// Legacy fallbacks include ~/.ctx/credentials.json and ~/.config/sdd-harness/credentials.json
-	legacy := LegacyCredentialsPaths()
-	wantCtxLegacy := filepath.Join(fakeHome, ".ctx", "credentials.json")
-	wantSddLegacy := filepath.Join(fakeHome, ".config", "sdd-harness", "credentials.json")
-	if len(legacy) < 2 || legacy[0] != wantCtxLegacy || legacy[1] != wantSddLegacy {
-		t.Fatalf("LegacyCredentialsPaths: got %v, want [%q %q]", legacy, wantCtxLegacy, wantSddLegacy)
 	}
 
 	// XDG_CONFIG_HOME overrides default ~/.config
