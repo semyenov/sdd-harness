@@ -500,12 +500,37 @@ type DoctorCmd struct {
 }
 
 func (c *DoctorCmd) Run(cli *CLI) error {
+	sockPath := defaultHookSock(c.Sock)
+	stateDir := defaultStateDir(c.StateDir)
+	baseURL := cli.effectiveURL()
 	if c.Fix {
 		if _, _, _, err := ctxclient.InstallEmbeddedSkills("", false); err == nil && !c.JSON {
 			fmt.Fprintln(cli.stdout(), "[FIX]  встроенный навык ctx и правила Codex обновлены")
 		}
 		if removed, err := ctxclient.CleanStaleGitLocks(c.Dir, 10*time.Minute); err == nil && len(removed) > 0 && !c.JSON {
 			fmt.Fprintf(cli.stdout(), "[FIX]  удалены зависшие 0-байтные index.lock: %d\n", len(removed))
+		}
+		tok, _ := ctxclient.ResolveTokenWithSource(baseURL, strings.TrimSpace(cli.Token), c.Dir)
+		restartRes, restartErr := ctxclient.RestartHarnessDaemon(context.Background(), ctxclient.DaemonRestartOptions{
+			SockPath:        sockPath,
+			StateDir:        stateDir,
+			ControlPlaneURL: baseURL,
+			Token:           tok,
+			ExpectedVersion: Version,
+			UseServiceMgr:   true,
+		})
+		if !c.JSON {
+			if restartErr != nil {
+				fmt.Fprintf(cli.stdout(), "[WARN] не удалось перезапустить ctx daemon: %v\n", restartErr)
+			} else if restartRes != nil && restartRes.Restarted {
+				ver := ""
+				pid := 0
+				if restartRes.Health != nil {
+					ver = restartRes.Health.Version
+					pid = restartRes.Health.PID
+				}
+				fmt.Fprintf(cli.stdout(), "[FIX]  ctx daemon перезапущен (%s, method=%s, v=%s, pid=%d)\n", restartRes.Reason, restartRes.Method, ver, pid)
+			}
 		}
 	}
 	execKind := cli.executorKind
@@ -514,11 +539,13 @@ func (c *DoctorCmd) Run(cli *CLI) error {
 	}
 	report := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
 		Dir:           c.Dir,
-		BaseURL:       cli.effectiveURL(),
+		BaseURL:       baseURL,
 		ExplicitToken: strings.TrimSpace(cli.Token),
 		ExecutorKind:  execKind,
-		SockPath:      defaultHookSock(c.Sock),
-		StateDir:      defaultStateDir(c.StateDir),
+		SockPath:      sockPath,
+		StateDir:      stateDir,
+		CLIVersion:    Version,
+		HooksDryRunFn: runHooksDryRunWithAdapters,
 	})
 	if c.JSON {
 		raw, err := json.MarshalIndent(report, "", "  ")

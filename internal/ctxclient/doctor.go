@@ -34,6 +34,8 @@ type DoctorOptions struct {
 	SockPath       string
 	StateDir       string
 	ExecutablePath string
+	CLIVersion     string
+	HooksDryRunFn  func(ctx context.Context, sockPath, dir string) []HookDryRunResult
 }
 
 // DoctorCheck описывает результат одной независимой проверки среды.
@@ -118,14 +120,18 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 		}
 	}
 
-	// 3. harnessd: доступность локального Unix-сокета.
-	report.Checks = append(report.Checks, checkHarnessDaemon(sockPath))
+	// 3. harnessd: доступность локального Unix-сокета и health RPC.
+	daemonCheck := checkHarnessDaemon(ctx, sockPath, opts.CLIVersion)
+	report.Checks = append(report.Checks, daemonCheck)
 
 	// 4. binaries: свежесть бинарника относительно последнего коммита HEAD.
 	report.Checks = append(report.Checks, checkBinaryFreshness(ctx, dir, exePath))
 
 	// 5. hooks: наличие локальных конфигураций хуков в worktree.
 	report.Checks = append(report.Checks, checkWorktreeHooks(ctx, dir))
+
+	// 5b. hooks_ipc: dry-run проверка хуков agy, codex и pigo через Unix-сокет с замером латентности (<25ms).
+	report.Checks = append(report.Checks, checkHooksDryRun(ctx, sockPath, dir, opts.HooksDryRunFn))
 
 	// 6. audit_spool: незакрытые маркеры блокировки и очередь событий (строго read-only).
 	report.Checks = append(report.Checks, checkAuditSpool(stateDir))
@@ -324,19 +330,98 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 	}, source, actor
 }
 
-func checkHarnessDaemon(sockPath string) DoctorCheck {
-	if IsHarnessDaemonReachable(sockPath) {
+func checkHarnessDaemon(ctx context.Context, sockPath, cliVersion string) DoctorCheck {
+	h, err := QueryDaemonHealth(ctx, sockPath)
+	if err != nil {
+		if IsHarnessDaemonReachable(sockPath) {
+			return DoctorCheck{
+				Name:    "harnessd",
+				Status:  DoctorStatusWarn,
+				Summary: fmt.Sprintf("сокет %s доступен, но health RPC не отвечает (%v)", sockPath, err),
+				Hint:    "выполните ctx doctor --fix для перезапуска ctx daemon",
+			}
+		}
 		return DoctorCheck{
 			Name:    "harnessd",
-			Status:  DoctorStatusOK,
-			Summary: fmt.Sprintf("сокет %s доступен", sockPath),
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("сокет %s недоступен", sockPath),
+			Hint:    "выполните ctx doctor --fix (или ctx go) для запуска ctx daemon",
+		}
+	}
+
+	summary := fmt.Sprintf(
+		"v=%s pid=%d uptime=%s sse=%s(seq=%d) spool_markers=%d wake=%d/%d (%s)",
+		h.Version,
+		h.PID,
+		FormatDurationCompact(h.UptimeSeconds),
+		h.SSE.State,
+		h.SSE.LastEventSeq,
+		h.AuditSpool.ActiveMarkers,
+		h.Wake.Succeeded,
+		h.Wake.Attempted,
+		sockPath,
+	)
+
+	if DaemonVersionsMismatch(h.Version, cliVersion) {
+		return DoctorCheck{
+			Name:    "harnessd",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("расхождение версий (daemon=%s, cli=%s); %s", h.Version, strings.TrimSpace(cliVersion), summary),
+			Hint:    "выполните ctx doctor --fix для перезапуска ctx daemon с новой версией",
+		}
+	}
+
+	return DoctorCheck{
+		Name:    "harnessd",
+		Status:  DoctorStatusOK,
+		Summary: summary,
+	}
+}
+
+func checkHooksDryRun(ctx context.Context, sockPath, dir string, probeFn func(context.Context, string, string) []HookDryRunResult) DoctorCheck {
+	if !IsHarnessDaemonReachable(sockPath) {
+		return DoctorCheck{
+			Name:    "hooks_ipc",
+			Status:  DoctorStatusWarn,
+			Summary: "пропущено (ctx daemon недоступен)",
+			Hint:    "выполните ctx doctor --fix для запуска ctx daemon и повторной проверки хуков",
+		}
+	}
+	if probeFn == nil {
+		probeFn = RunHooksDryRun
+	}
+	results := probeFn(ctx, sockPath, dir)
+	parts := make([]string, 0, len(results))
+	var failed []string
+	var slow []string
+	for _, r := range results {
+		parts = append(parts, fmt.Sprintf("%s=%.1fms", r.Agent, r.LatencyMs))
+		if !r.OK {
+			failed = append(failed, fmt.Sprintf("%s (%s)", r.Agent, r.Error))
+		} else if r.OverBudget {
+			slow = append(slow, fmt.Sprintf("%s=%.1fms", r.Agent, r.LatencyMs))
+		}
+	}
+	if len(failed) > 0 {
+		return DoctorCheck{
+			Name:    "hooks_ipc",
+			Status:  DoctorStatusFail,
+			Summary: fmt.Sprintf("ошибка dry-run хуков: %s", strings.Join(failed, "; ")),
+			Hint:    "проверьте совместимость адаптеров и выполните ctx doctor --fix",
+		}
+	}
+	if len(slow) > 0 {
+		return DoctorCheck{
+			Name:    "hooks_ipc",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("превышен бюджет <25ms (%s); все: %s", strings.Join(slow, ", "), strings.Join(parts, ", ")),
+			Hint:    "проверьте нагрузку хоста или перезапустите ctx daemon через ctx doctor --fix",
 		}
 	}
 	return DoctorCheck{
-		Name:    "harnessd",
-		Status:  DoctorStatusWarn,
-		Summary: fmt.Sprintf("сокет %s недоступен", sockPath),
-		Hint:    "harnessd запускается автоматически при ctx go",
+		Name:    "hooks_ipc",
+		Status:  DoctorStatusOK,
+		Summary: fmt.Sprintf("dry-run OK (<25ms): %s", strings.Join(parts, ", ")),
 	}
 }
 

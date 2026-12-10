@@ -303,6 +303,24 @@ func TestRunDoctorChecksAndNoSecretLeakage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				buf := make([]byte, 4096)
+				n, _ := c.Read(buf)
+				if strings.Contains(string(buf[:n]), `"health"`) {
+					_, _ = c.Write([]byte(`{"decision":"allow","status":"ok","health":{"version":"dev","pid":1,"started_at":"2026-01-01T00:00:00Z","uptime_seconds":1,"sse":{"state":"disabled","connected":false},"audit_spool":{"active_markers":0,"pending_events":0,"blocked":false},"wake":{}}}` + "\n"))
+				} else {
+					_, _ = c.Write([]byte(`{"decision":"allow","status":"dry_run_ok"}` + "\n"))
+				}
+			}(conn)
+		}
+	}()
 
 	// Искусственный "устаревший" бинарник (mtime на час раньше HEAD).
 	fakeBin := filepath.Join(t.TempDir(), "ctx")

@@ -129,6 +129,12 @@ type WakeRouter struct {
 	lastWake *expirable.LRU[string, time.Time]
 	sem      chan struct{}
 	wg       sync.WaitGroup
+
+	attempted  int64
+	succeeded  int64
+	failed     int64
+	skipped    int64
+	lastWakeAt time.Time
 }
 
 // NewWakeRouter создает маршрутизатор пробуждения с дефолтными guardrails (rate-limit 3s, timeout 5s, max 4 parallel).
@@ -213,6 +219,9 @@ func (r *WakeRouter) Dispatch(targets []WakeTarget, sig WakeSignal) {
 		select {
 		case r.sem <- struct{}{}:
 		default:
+			r.mu.Lock()
+			r.skipped++
+			r.mu.Unlock()
 			if r.logger != nil {
 				r.logger.Warn("wake dispatch skipped: worker pool saturated", "driver", driver.Name(), "event_kind", sig.EventKind, "entity_id", sig.EntityID)
 			}
@@ -221,8 +230,14 @@ func (r *WakeRouter) Dispatch(targets []WakeTarget, sig WakeSignal) {
 		key := target.key()
 		if !r.allowDispatch(key, sig.EventSeq, now) {
 			<-r.sem
+			r.mu.Lock()
+			r.skipped++
+			r.mu.Unlock()
 			continue
 		}
+		r.mu.Lock()
+		r.attempted++
+		r.mu.Unlock()
 		r.wg.Add(1)
 		go func(d WakeDriver, tgt WakeTarget, s WakeSignal) {
 			defer func() {
@@ -236,11 +251,18 @@ func (r *WakeRouter) Dispatch(targets []WakeTarget, sig WakeSignal) {
 			ctx, cancel := context.WithTimeout(baseCtx, timeout)
 			defer cancel()
 			if err := d.Wake(ctx, tgt, s); err != nil {
+				r.mu.Lock()
+				r.failed++
+				r.mu.Unlock()
 				if r.logger != nil {
 					r.logger.Warn("wake driver failed", "driver", d.Name(), "event_kind", s.EventKind, "entity_id", s.EntityID, "err", err)
 				}
 				return
 			}
+			r.mu.Lock()
+			r.succeeded++
+			r.lastWakeAt = r.nowFn()
+			r.mu.Unlock()
 			if r.logger != nil {
 				r.logger.Info("wake signal delivered", "driver", d.Name(), "event_kind", s.EventKind, "entity_id", s.EntityID, "event_seq", s.EventSeq)
 			}
@@ -254,6 +276,25 @@ func (r *WakeRouter) Wait() {
 		return
 	}
 	r.wg.Wait()
+}
+
+// Stats возвращает потокобезопасный снимок статистики доставки wake/уведомлений.
+func (r *WakeRouter) Stats() hookwire.WakeHealth {
+	if r == nil {
+		return hookwire.WakeHealth{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := hookwire.WakeHealth{
+		Attempted: r.attempted,
+		Succeeded: r.succeeded,
+		Failed:    r.failed,
+		Skipped:   r.skipped,
+	}
+	if !r.lastWakeAt.IsZero() {
+		out.LastWakeAt = r.lastWakeAt.UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
 func (r *WakeRouter) matchDriver(target WakeTarget) WakeDriver {

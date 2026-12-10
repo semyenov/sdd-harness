@@ -33,22 +33,28 @@ type DaemonConfig struct {
 	ActorID         string
 	ProducerID      string
 	StateDir        string
+	Version         string
 	Wake            WakeConfig
 }
 
 // Daemon запускает локальный сервер хуков на Unix-сокете, подписчик SSE и надежный загрузчик аудита.
 type Daemon struct {
-	cfg         DaemonConfig
-	engine      *Engine
-	spool       *AuditSpool
-	wakeRouter  *WakeRouter
-	leaseWakeCh chan struct{}
-	http        *http.Client
-	logger      *slog.Logger
-	ln          net.Listener
-	mu          sync.Mutex
-	lastSeq     int64
-	cursor      CursorCheckpoint
+	cfg                DaemonConfig
+	engine             *Engine
+	spool              *AuditSpool
+	wakeRouter         *WakeRouter
+	leaseWakeCh        chan struct{}
+	http               *http.Client
+	logger             *slog.Logger
+	ln                 net.Listener
+	mu                 sync.Mutex
+	startedAt          time.Time
+	lastSeq            int64
+	cursor             CursorCheckpoint
+	sseState           string
+	sseConnected       bool
+	sseLastConnectedAt time.Time
+	sseLastError       string
 
 	// Хуки инъекции сбоев для детерминированных тестов восстановления и падений.
 	beforeEffectFail          func(contracts.Event) error
@@ -75,6 +81,10 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 		return nil, fmt.Errorf("open audit spool: %w", err)
 	}
 
+	sseInitialState := "disabled"
+	if strings.TrimSpace(cfg.ControlPlaneURL) != "" {
+		sseInitialState = "reconnecting"
+	}
 	d := &Daemon{
 		cfg:         cfg,
 		spool:       spool,
@@ -86,8 +96,10 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 				return http.ErrUseLastResponse
 			},
 		},
-		logger:   logger,
-		notifier: NewDesktopNotifier(),
+		logger:    logger,
+		startedAt: time.Now().UTC(),
+		sseState:  sseInitialState,
+		notifier:  NewDesktopNotifier(),
 	}
 	if cp, err := d.LoadCursorCheckpoint(); err == nil {
 		d.cursor = cp
@@ -152,6 +164,98 @@ func (d *Daemon) ConsumeSSEOnce(ctx context.Context, streamURL string) error {
 
 // Engine возвращает базовый детерминированный движок хуков.
 func (d *Daemon) Engine() *Engine { return d.engine }
+
+// HealthStatus возвращает потокобезопасный read-only снимок состояния демона для health RPC.
+func (d *Daemon) HealthStatus() *hookwire.HealthStatus {
+	now := time.Now().UTC()
+
+	d.mu.Lock()
+	startedAt := d.startedAt
+	version := strings.TrimSpace(d.cfg.Version)
+	sseState := d.sseState
+	sseConnected := d.sseConnected
+	sseLastConn := d.sseLastConnectedAt
+	sseLastErr := d.sseLastError
+	lastSeq := d.cursor.Cursor
+	if d.lastSeq > lastSeq {
+		lastSeq = d.lastSeq
+	}
+	wr := d.wakeRouter
+	stateDir := d.cfg.StateDir
+	d.mu.Unlock()
+
+	if version == "" {
+		version = "dev"
+	}
+	if startedAt.IsZero() {
+		startedAt = now
+	}
+	uptime := int64(now.Sub(startedAt).Seconds())
+	if uptime < 0 {
+		uptime = 0
+	}
+
+	sseHealth := hookwire.SSEHealth{
+		State:        sseState,
+		Connected:    sseConnected,
+		LastEventSeq: lastSeq,
+		LastError:    sseLastErr,
+	}
+	if !sseLastConn.IsZero() {
+		sseHealth.LastConnectedAt = sseLastConn.UTC().Format(time.RFC3339)
+	}
+
+	activeMarkers := countAuditSpoolMarkers(stateDir)
+	pendingEvents := 0
+	if d.spool != nil {
+		pendingEvents = d.spool.PendingCount()
+	}
+
+	return &hookwire.HealthStatus{
+		Version:       version,
+		PID:           os.Getpid(),
+		StartedAt:     startedAt.UTC().Format(time.RFC3339),
+		UptimeSeconds: uptime,
+		SSE:           sseHealth,
+		AuditSpool: hookwire.AuditSpoolHealth{
+			ActiveMarkers: activeMarkers,
+			PendingEvents: pendingEvents,
+			Blocked:       activeMarkers > 0,
+		},
+		Wake: wr.Stats(),
+	}
+}
+
+func countAuditSpoolMarkers(stateDir string) int {
+	if strings.TrimSpace(stateDir) == "" {
+		return 0
+	}
+	entries, err := os.ReadDir(filepath.Join(stateDir, "audit_spool", "markers"))
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, ent := range entries {
+		if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".json") {
+			count++
+		}
+	}
+	return count
+}
+
+func sanitizeHealthError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := strings.TrimSpace(err.Error())
+	if idx := strings.Index(msg, "?"); idx >= 0 {
+		msg = msg[:idx]
+	}
+	if len(msg) > 160 {
+		msg = msg[:160]
+	}
+	return msg
+}
 
 func (d *Daemon) hubClient() (*hubclient.HubClient, error) {
 	return hubclient.New(d.cfg.ControlPlaneURL, d.cfg.Token, d.http)
@@ -264,6 +368,26 @@ func (d *Daemon) handleConn(ctx context.Context, conn net.Conn) {
 		return
 	}
 
+	if req.Event == hookwire.EventHealth {
+		resp := hookwire.Response{
+			Decision: hookwire.DecisionAllow,
+			Status:   "ok",
+			Health:   d.HealthStatus(),
+		}
+		encoded, _ := json.Marshal(resp)
+		_, _ = conn.Write(append(encoded, '\n'))
+		return
+	}
+	if req.DryRun {
+		resp := hookwire.Response{
+			Decision: hookwire.DecisionAllow,
+			Status:   "dry_run_ok",
+		}
+		encoded, _ := json.Marshal(resp)
+		_, _ = conn.Write(append(encoded, '\n'))
+		return
+	}
+
 	resp := d.engine.Handle(ctx, req)
 	encoded, _ := json.Marshal(resp)
 	_, _ = conn.Write(append(encoded, '\n'))
@@ -312,8 +436,19 @@ func (d *Daemon) sseLoop(ctx context.Context) {
 		}
 		err := d.consumeSSEOnce(ctx, base+"/api/v1/events")
 		if ctx.Err() != nil {
+			d.mu.Lock()
+			d.sseConnected = false
+			d.sseState = "reconnecting"
+			d.mu.Unlock()
 			return
 		}
+		d.mu.Lock()
+		d.sseConnected = false
+		d.sseState = "reconnecting"
+		if err != nil {
+			d.sseLastError = sanitizeHealthError(err)
+		}
+		d.mu.Unlock()
 		if err == nil {
 			bo.Reset()
 		}
@@ -382,6 +517,13 @@ func (d *Daemon) consumeSSEOnce(ctx context.Context, streamURL string) error {
 	if streamEpoch == "" || replayBoundary == "" {
 		return errors.New("incompatible server: missing Stream-Epoch or Replay-Boundary header")
 	}
+
+	d.mu.Lock()
+	d.sseConnected = true
+	d.sseState = "connected"
+	d.sseLastConnectedAt = time.Now().UTC()
+	d.sseLastError = ""
+	d.mu.Unlock()
 
 	readCfg := &sse.ReadConfig{MaxEventSize: 2 << 20}
 	for ev, err := range sse.Read(resp.Body, readCfg) {
