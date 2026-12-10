@@ -96,8 +96,8 @@ templ TOCMobile(items []web.TOCHeading) {
 
 templ TOCDesktop(items []web.TOCHeading) {
 	if len(items) > 0 {
-		<nav class="hidden lg:block pt-4 border-t border-border" aria-label="Оглавление">
-			<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mb-2.5 m-0">Оглавление</h2>
+		<nav class="hidden lg:block rounded-lg border border-border bg-card p-4" aria-label="Оглавление">
+			<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted pb-2.5 mb-2.5 border-b border-border m-0">Оглавление</h2>
 			<ul class="list-none m-0 p-0 space-y-1 text-[12.5px] max-h-[42vh] overflow-y-auto pr-1">
 				for _, it := range items {
 					<li class={ tocIndentClass(it.Level) }><a href={ templ.URL("#" + it.ID) } class="block py-0.5 text-muted hover:text-text-strong no-underline truncate">{ it.Text }</a></li>
