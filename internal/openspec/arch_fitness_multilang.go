@@ -92,6 +92,12 @@ func checkMultilangC3Boundaries(
 		}
 	}
 
+	root, openErr := os.OpenRoot(repoRoot)
+	if openErr != nil {
+		return nil, nil, 0, nil, fmt.Errorf("open repo root %s: %w", repoRoot, openErr)
+	}
+	defer root.Close()
+
 	walkErr := filepath.WalkDir(repoRoot, func(absPath string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -101,7 +107,7 @@ func checkMultilangC3Boundaries(
 		}
 		relPath, relErr := filepath.Rel(repoRoot, absPath)
 		if relErr != nil {
-			return nil
+			return nil //nolint:nilerr // best-effort: skip entries outside repoRoot
 		}
 		relSlash := filepath.ToSlash(relPath)
 
@@ -131,11 +137,11 @@ func checkMultilangC3Boundaries(
 
 		info, statErr := d.Info()
 		if statErr != nil || info.IsDir() || info.Size() == 0 || info.Size() > maxASTFileBytes {
-			return nil
+			return nil //nolint:nilerr // best-effort: skip unreadable or oversized files
 		}
-		src, readErr := os.ReadFile(absPath)
+		src, readErr := root.ReadFile(relPath)
 		if readErr != nil || len(src) == 0 || len(src) > maxASTFileBytes {
-			return nil
+			return nil //nolint:nilerr // best-effort: skip unreadable, symlink-escaped, or oversized files
 		}
 
 		// Agent Legibility: count lines.

@@ -218,14 +218,14 @@ description: Author, structure, and validate OpenSpec changes before coding in s
 4. Keep production code untouched while worktree phase is ` + "`spec`" + `; switch to ` + "`implement`" + ` only after the spec is validated and approved.
 `,
 		`---
-name: sdd-harness-verification
+name: ctx-verification
 description: Run deterministic Stop-gate checks, avoid secret/PII leaks, and record verifiable admissions.
 ---
 # SDD Harness Verification Rules
 
 1. Never place credentials, tokens, private keys, or unredacted Russian PII (INN, OGRN, SNILS, passport, phone) in code, tests, docs, or proposals.
 2. Keep ` + "`cmd/harness-hook`" + `, ` + "`internal/hookwire`" + `, and ` + "`internal/adapters/*`" + ` strictly Go standard-library only.
-3. Before finishing an implementation task, run every command in ` + "`.harness/checks.json`" + ` (` + "`go vet ./...`" + `, ` + "`go test -race ./...`" + `).
+3. Before finishing an implementation task, run every command in ` + "`.ctx/checks.json`" + ` (` + "`go vet ./...`" + `, ` + "`go test -race ./...`" + `).
 4. Record deterministic admissions bound to ` + "`(spec_id, spec_sha256, commit_sha)`" + ` so reviewers can audit verification evidence.
 `,
 		`---

@@ -206,7 +206,7 @@ func checkPostgresBackup(health *HealthStatus) (DoctorCheck, bool) {
 	case "ok":
 		summary := "резервные копии PostgreSQL актуальны"
 		if health.LastBackupAt != nil {
-			summary = fmt.Sprintf("последний бэкап PostgreSQL: %s", health.LastBackupAt.UTC().Format(time.RFC3339))
+			summary = "последний бэкап PostgreSQL: " + health.LastBackupAt.UTC().Format(time.RFC3339)
 		}
 		return DoctorCheck{
 			Name:    "postgres_backup",
@@ -228,7 +228,7 @@ func checkPostgresBackup(health *HealthStatus) (DoctorCheck, bool) {
 		return DoctorCheck{
 			Name:    "postgres_backup",
 			Status:  DoctorStatusWarn,
-			Summary: fmt.Sprintf("статус бэкапа PostgreSQL: %s", health.BackupStatus),
+			Summary: "статус бэкапа PostgreSQL: " + health.BackupStatus,
 			Hint:    "проверьте BACKUP_DIR в ctx-serve и выполните `ctx backup create`",
 		}, true
 	}

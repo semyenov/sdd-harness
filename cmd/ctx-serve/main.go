@@ -34,26 +34,26 @@ const (
 )
 
 type config struct {
-	WorkflowReviewerKeys    map[string]string `env:"WORKFLOW_REVIEWER_KEYS"`
-	ListenAddr              string            `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
-	DatabaseURL             string            `env:"DATABASE_URL,required"`
-	DBMaxConns              int32             `env:"DB_MAX_CONNS" envDefault:"32"`
-	DBMinConns              int32             `env:"DB_MIN_CONNS" envDefault:"4"`
-	OpenVikingURL           string            `env:"OPENVIKING_URL"`
-	OpenVikingAPIKey        string            `env:"OPENVIKING_API_KEY"`
-	OpenVikingAccount       string            `env:"OPENVIKING_ACCOUNT" envDefault:"default"`
-	OpenVikingUser          string            `env:"OPENVIKING_USER" envDefault:"control-plane"`
-	OpenVikingActorPeerID   string            `env:"OPENVIKING_ACTOR_PEER_ID"`
-	SyncInterval            time.Duration     `env:"SYNC_INTERVAL" envDefault:"2m"`
-	WebSessionTTL           time.Duration     `env:"WEB_SESSION_TTL" envDefault:"12h"`
-	SecureCookies           bool              `env:"WEB_SECURE_COOKIES" envDefault:"false"`
-	BootstrapActors         string            `env:"BOOTSTRAP_ACTORS"`          // JSON-массив: [{"id","name","role","token"}]
-	BootstrapSources        string            `env:"BOOTSTRAP_SOURCES"`         // JSON-массив: [{"name","kind","config"}]
-	BootstrapAuditProducers string            `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON-массив: [{"producer_id","actor_id","active"}]
-	DownloadsDir            string            `env:"CTX_DOWNLOADS_DIR"`                  // Каталог релизных бинарников для /downloads и /install.sh
-	BackupDir                  string            `env:"BACKUP_DIR"`                         // Каталог автоматических бэкапов PostgreSQL (пусто = отключено)
-	BackupInterval             time.Duration     `env:"BACKUP_INTERVAL" envDefault:"24h"`   // Интервал автоматических бэкапов
-	BackupKeepLast             int               `env:"BACKUP_KEEP_LAST" envDefault:"7"`    // Минимум последних бэкапов для хранения
+	WorkflowReviewerKeys       map[string]string `env:"WORKFLOW_REVIEWER_KEYS"`
+	ListenAddr                 string            `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
+	DatabaseURL                string            `env:"DATABASE_URL,required"`
+	DBMaxConns                 int32             `env:"DB_MAX_CONNS" envDefault:"32"`
+	DBMinConns                 int32             `env:"DB_MIN_CONNS" envDefault:"4"`
+	OpenVikingURL              string            `env:"OPENVIKING_URL"`
+	OpenVikingAPIKey           string            `env:"OPENVIKING_API_KEY"`
+	OpenVikingAccount          string            `env:"OPENVIKING_ACCOUNT" envDefault:"default"`
+	OpenVikingUser             string            `env:"OPENVIKING_USER" envDefault:"control-plane"`
+	OpenVikingActorPeerID      string            `env:"OPENVIKING_ACTOR_PEER_ID"`
+	SyncInterval               time.Duration     `env:"SYNC_INTERVAL" envDefault:"2m"`
+	WebSessionTTL              time.Duration     `env:"WEB_SESSION_TTL" envDefault:"12h"`
+	SecureCookies              bool              `env:"WEB_SECURE_COOKIES" envDefault:"false"`
+	BootstrapActors            string            `env:"BOOTSTRAP_ACTORS"`                 // JSON-массив: [{"id","name","role","token"}]
+	BootstrapSources           string            `env:"BOOTSTRAP_SOURCES"`                // JSON-массив: [{"name","kind","config"}]
+	BootstrapAuditProducers    string            `env:"BOOTSTRAP_AUDIT_PRODUCERS"`        // JSON-массив: [{"producer_id","actor_id","active"}]
+	DownloadsDir               string            `env:"CTX_DOWNLOADS_DIR"`                // Каталог релизных бинарников для /downloads и /install.sh
+	BackupDir                  string            `env:"BACKUP_DIR"`                       // Каталог автоматических бэкапов PostgreSQL (пусто = отключено)
+	BackupInterval             time.Duration     `env:"BACKUP_INTERVAL" envDefault:"24h"` // Интервал автоматических бэкапов
+	BackupKeepLast             int               `env:"BACKUP_KEEP_LAST" envDefault:"7"`  // Минимум последних бэкапов для хранения
 	BackupRetentionDays        int               `env:"BACKUP_RETENTION_DAYS" envDefault:"30"`
 	OpenVikingWatchdogInterval time.Duration     `env:"OPENVIKING_WATCHDOG_INTERVAL" envDefault:"5m"`
 	OpenVikingWatchdogCooldown time.Duration     `env:"OPENVIKING_WATCHDOG_COOLDOWN" envDefault:"2m"`
@@ -221,8 +221,8 @@ func main() {
 		},
 		WavePlanProvider: api.AnalyzeLocalWavePlan,
 		Version:          Version,
-		WebSessionTTL: cfg.WebSessionTTL,
-		SecureCookies: cfg.SecureCookies,
+		WebSessionTTL:    cfg.WebSessionTTL,
+		SecureCookies:    cfg.SecureCookies,
 	})
 	registerDistributionRoutes(router, cfg.DownloadsDir)
 

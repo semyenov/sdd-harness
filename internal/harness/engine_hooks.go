@@ -181,7 +181,7 @@ func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookw
 	if err != nil {
 		return hookwire.Response{
 			Decision: hookwire.DecisionContinue,
-			Reason:   fmt.Sprintf("invalid .harness/checks.json: %v", err),
+			Reason:   fmt.Sprintf("invalid .ctx/checks.json: %v", err),
 		}
 	}
 	maxRetries := sess.MaxStopRetries

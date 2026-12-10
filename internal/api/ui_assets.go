@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 
@@ -39,7 +40,7 @@ func buildUIEnhanceJS(fsys fs.ReadFileFS) ([]byte, error) {
 		}
 	}
 	if buf.Len() == 0 {
-		return nil, fmt.Errorf("assembled ui_enhance bundle is empty")
+		return nil, errors.New("assembled ui_enhance bundle is empty")
 	}
 	return buf.Bytes(), nil
 }

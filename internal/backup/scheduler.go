@@ -150,10 +150,7 @@ func (m *Manager) Status() StatusSnapshot {
 		return snap
 	}
 	now := defaultNow(m.cfg.Now)
-	staleThreshold := m.cfg.Interval + m.cfg.Interval/2
-	if staleThreshold < 2*time.Hour {
-		staleThreshold = 2 * time.Hour
-	}
+	staleThreshold := max(m.cfg.Interval+m.cfg.Interval/2, 2*time.Hour)
 	if now.Sub(*lastAt) > staleThreshold {
 		snap.Status = "stale"
 		return snap

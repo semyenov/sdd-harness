@@ -62,7 +62,7 @@ type CLI struct {
 	// Служебные и legacy-команды (скрыты из ctx --help, полностью рабочие для скриптов и оператора).
 	Brief    BriefCmd    `cmd:"" hidden:"" help:"Показать единый read-only брифинг: worktree, задачи, .context/ и состояние CTX Hub"`
 	Pack     PackCmd     `cmd:"" hidden:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking) для задачи"`
-	Check    CheckCmd    `cmd:"" hidden:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
+	Check    CheckCmd    `cmd:"" hidden:"" help:"Выполнить детерминированные проверки верификации из .ctx/checks.json"`
 	Spec     SpecCmd     `cmd:"" hidden:"" help:"Просмотр, валидация, переприкрепление, архивирование и подтверждение спецификаций OpenSpec"`
 	Proposal ProposalCmd `cmd:"" hidden:"" help:"Просмотр, создание, подтверждение и отклонение командных предложений"`
 	Worktree WorktreeCmd `cmd:"" hidden:"" help:"Управление git worktree с привязкой к SDD и каталогом .context/"`

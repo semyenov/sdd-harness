@@ -305,7 +305,7 @@ func ComputeNextStep(in NextStepInput) NextStep {
 	if !in.ChecksPassed {
 		return NextStep{
 			ID:         NextStepRunChecks,
-			Title:      "Запустить проверки .harness/checks.json",
+			Title:      "Запустить проверки .ctx/checks.json",
 			Reason:     "Проверьте реализацию перед коммитом или архивированием",
 			Phase:      phase,
 			ChangeName: active.Name,

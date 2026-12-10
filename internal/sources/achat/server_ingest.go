@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -91,7 +92,7 @@ func ServerTriggerIngest(ctx context.Context, cfg ServerConfig, trigger ServerTr
 		}
 		chatID, threadID, _ := strings.Cut(target, ":")
 		q := url.Values{}
-		q.Set("limit", fmt.Sprintf("%d", limit-len(out)))
+		q.Set("limit", strconv.Itoa(limit-len(out)))
 		if threadID != "" {
 			q.Set("thread_id", threadID)
 		}

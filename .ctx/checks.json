@@ -7,6 +7,11 @@
       "timeout_seconds": 60
     },
     {
+      "name": "golangci-lint",
+      "command": ["go", "run", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest", "run", "./..."],
+      "timeout_seconds": 120
+    },
+    {
       "name": "go-test",
       "command": ["go", "test", "./..."],
       "timeout_seconds": 120

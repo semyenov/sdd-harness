@@ -356,9 +356,9 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 	astCollector := newSymbolCollector()
 	ignorer := LoadCtxIgnore(absDir)
 
-	// Explicitly check .harness/checks.json without walking .harness/.
-	if isRegularFile(filepath.Join(absDir, ".harness", "checks.json")) {
-		ciSet[".harness/checks.json"] = true
+	// Explicitly check .ctx/checks.json without walking .ctx/.
+	if isRegularFile(filepath.Join(absDir, ".ctx", "checks.json")) {
+		ciSet[".ctx/checks.json"] = true
 	}
 
 	err = filepath.WalkDir(absDir, func(path string, d fs.DirEntry, walkErr error) error {

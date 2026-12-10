@@ -307,7 +307,7 @@ func List(dir string) ([]BackupEntry, error) {
 		entry.DumpPath = filepath.Join(dir, m.DumpFile)
 		if _, statErr := os.Stat(entry.DumpPath); statErr != nil {
 			entry.Valid = false
-			entry.Error = fmt.Sprintf("missing dump file %s", m.DumpFile)
+			entry.Error = "missing dump file " + m.DumpFile
 		} else {
 			entry.Valid = true
 		}
@@ -476,14 +476,8 @@ func Prune(dir string, policy PrunePolicy) (*PruneResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	keepLast := policy.KeepLast
-	if keepLast < 0 {
-		keepLast = 0
-	}
-	retentionDays := policy.RetentionDays
-	if retentionDays < 0 {
-		retentionDays = 0
-	}
+	keepLast := max(policy.KeepLast, 0)
+	retentionDays := max(policy.RetentionDays, 0)
 	now := defaultNow(policy.Now)
 	cutoff := now.Add(-time.Duration(retentionDays) * 24 * time.Hour)
 
