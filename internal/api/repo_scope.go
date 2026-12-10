@@ -131,16 +131,22 @@ func handlePostUIRepo(w http.ResponseWriter, req *http.Request, deps Dependencie
 
 // repoScopeResolver caches task-to-repository links for the duration of a single HTTP request.
 type repoScopeResolver struct {
-	ctx       context.Context
-	repo      store.Repository
-	taskRepos map[string][]string
+	ctx        context.Context
+	repo       store.Repository
+	taskRepos  map[string][]string
+	knownRepos []store.RepositoryRecord
 }
 
 func newRepoScopeResolver(ctx context.Context, repo store.Repository) *repoScopeResolver {
+	var known []store.RepositoryRecord
+	if repo != nil {
+		known, _ = repo.ListRepositories(ctx)
+	}
 	return &repoScopeResolver{
-		ctx:       ctx,
-		repo:      repo,
-		taskRepos: make(map[string][]string),
+		ctx:        ctx,
+		repo:       repo,
+		taskRepos:  make(map[string][]string),
+		knownRepos: known,
 	}
 }
 
@@ -214,7 +220,22 @@ func (r *repoScopeResolver) ProposalRepo(p store.ProposalRecord) string {
 	if rid := r.PrimaryTaskRepo(p.TaskUUID); rid != "" {
 		return rid
 	}
-	return extractRepoFromPath(p.SpecID, p.Title)
+	if rid := extractRepoFromPath(p.SpecID, p.Title); rid != "" {
+		return rid
+	}
+	lowerTitle := strings.ToLower(p.Title)
+	for _, repo := range r.knownRepos {
+		if repo.RepoID == "" {
+			continue
+		}
+		if strings.Contains(lowerTitle, strings.ToLower(repo.RepoID)) {
+			return normalizeRepoFilter(repo.RepoID)
+		}
+		if _, short, ok := strings.Cut(repo.RepoID, "/"); ok && len(short) >= 4 && strings.Contains(lowerTitle, strings.ToLower(short)) {
+			return normalizeRepoFilter(repo.RepoID)
+		}
+	}
+	return ""
 }
 
 func (r *repoScopeResolver) MatchesProposal(p store.ProposalRecord, activeRepo string) bool {
