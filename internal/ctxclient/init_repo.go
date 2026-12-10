@@ -624,6 +624,9 @@ func runInitRegisterStep(ctx context.Context, opts InitRepoOptions, repoRoot, so
 		return InitStepResult{}, fmt.Errorf("регистрация Git-источника в CTX Hub: %w", err)
 	}
 	res.SourceRegistered = true
+	if _, statErr := os.Stat(filepath.Join(repoRoot, "openspec", "architecture.yaml")); statErr == nil {
+		_, _ = SyncRepoManifest(ctx, opts.Client, repoRoot)
+	}
 	res.SourceID = src.ID
 	res.SourceName = src.Name
 	return InitStepResult{
