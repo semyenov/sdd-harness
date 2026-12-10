@@ -354,6 +354,11 @@ func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts
 		args = append(args, filter.SpecID)
 		argIdx++
 	}
+	if repoID := strings.TrimSpace(filter.RepoID); repoID != "" {
+		where = append(where, fmt.Sprintf("EXISTS (SELECT 1 FROM task_repositories tr WHERE tr.task_id = t.id AND tr.repo_id = $%d)", argIdx))
+		args = append(args, repoID)
+		argIdx++
+	}
 	if cs := strings.TrimSpace(filter.ChangeSlug); cs != "" {
 		where = append(where, fmt.Sprintf("t.change_slug = $%d", argIdx))
 		args = append(args, cs)

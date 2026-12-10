@@ -214,6 +214,18 @@ func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contrac
 		if filter.SpecID != "" && t.SpecID != filter.SpecID {
 			continue
 		}
+		if repoID := strings.TrimSpace(filter.RepoID); repoID != "" {
+			matched := false
+			for _, link := range m.taskRepos[t.ID] {
+				if link.RepoID == repoID {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
 		if cs := strings.TrimSpace(filter.ChangeSlug); cs != "" && t.ChangeSlug != cs {
 			continue
 		}

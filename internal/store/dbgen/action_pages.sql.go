@@ -53,7 +53,7 @@ SET status = $2,
     close_reason = $4,
     closed_at = $5
 WHERE id = $1 AND status = 'open'
-RETURNING id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at
+RETURNING id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at, search_vec
 `
 
 type CloseActionPageParams struct {
@@ -109,12 +109,13 @@ func (q *Queries) CloseActionPage(ctx context.Context, arg CloseActionPageParams
 		&i.ClosedBy,
 		&i.CloseReason,
 		&i.ClosedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }
 
 const findOpenActionPageByDedup = `-- name: FindOpenActionPageByDedup :one
-SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at
+SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at, search_vec
 FROM action_pages
 WHERE status = 'open'
   AND kind <> 'signoff'
@@ -182,12 +183,13 @@ func (q *Queries) FindOpenActionPageByDedup(ctx context.Context, arg FindOpenAct
 		&i.ClosedBy,
 		&i.CloseReason,
 		&i.ClosedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }
 
 const findOpenActionPageByTarget = `-- name: FindOpenActionPageByTarget :one
-SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at
+SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at, search_vec
 FROM action_pages
 WHERE status = 'open'
   AND kind = $1
@@ -239,12 +241,13 @@ func (q *Queries) FindOpenActionPageByTarget(ctx context.Context, arg FindOpenAc
 		&i.ClosedBy,
 		&i.CloseReason,
 		&i.ClosedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }
 
 const getActionPageByID = `-- name: GetActionPageByID :one
-SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at
+SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at, search_vec
 FROM action_pages
 WHERE id = $1
 `
@@ -288,12 +291,13 @@ func (q *Queries) GetActionPageByID(ctx context.Context, id uuid.UUID) (ActionPa
 		&i.ClosedBy,
 		&i.CloseReason,
 		&i.ClosedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }
 
 const getActionPageByIDForUpdate = `-- name: GetActionPageByIDForUpdate :one
-SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at
+SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at, search_vec
 FROM action_pages
 WHERE id = $1
 FOR UPDATE
@@ -338,12 +342,13 @@ func (q *Queries) GetActionPageByIDForUpdate(ctx context.Context, id uuid.UUID) 
 		&i.ClosedBy,
 		&i.CloseReason,
 		&i.ClosedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }
 
 const getActionPageByIdempotency = `-- name: GetActionPageByIdempotency :one
-SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at
+SELECT id, repo_name, idempotency_key, task_id, created_by, created_by_kind, created_by_agent, created_by_session, recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id, kind, gate_level, target_id, target_sha256, target_revision, title, subtitle, body_markdown, mode, options_json, sources_json, allow_comment, content_sha256, status, response_json, annotations_json, created_at, responded_at, closed_by, close_reason, closed_at, search_vec
 FROM action_pages
 WHERE created_by = $1 AND idempotency_key = $2
 `
@@ -392,28 +397,30 @@ func (q *Queries) GetActionPageByIdempotency(ctx context.Context, arg GetActionP
 		&i.ClosedBy,
 		&i.CloseReason,
 		&i.ClosedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }
 
 const insertActionPage = `-- name: InsertActionPage :exec
 INSERT INTO action_pages (
-    id, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, task_id, created_by,
+    id, repo_name, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, task_id, created_by,
     created_by_kind, created_by_agent, created_by_session,
     recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id,
     title, subtitle, body_markdown,
     mode, options_json, sources_json, allow_comment, content_sha256, status, created_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9,
-    $10, $11, $12,
-    $13, $14, $15, $16, $17, $18,
-    $19, $20, $21,
-    $22, $23, $24, $25, $26, $27, $28
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+    $11, $12, $13,
+    $14, $15, $16, $17, $18, $19,
+    $20, $21, $22,
+    $23, $24, $25, $26, $27, $28, $29
 )
 `
 
 type InsertActionPageParams struct {
 	ID               uuid.UUID       `json:"id"`
+	RepoName         string          `json:"repo_name"`
 	IdempotencyKey   string          `json:"idempotency_key"`
 	Kind             string          `json:"kind"`
 	GateLevel        string          `json:"gate_level"`
@@ -446,6 +453,7 @@ type InsertActionPageParams struct {
 func (q *Queries) InsertActionPage(ctx context.Context, arg InsertActionPageParams) error {
 	_, err := q.db.Exec(ctx, insertActionPage,
 		arg.ID,
+		arg.RepoName,
 		arg.IdempotencyKey,
 		arg.Kind,
 		arg.GateLevel,

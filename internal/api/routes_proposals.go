@@ -17,6 +17,7 @@ type CreateProposalInput struct {
 	Body struct {
 		TaskUUID string                 `json:"task_uuid,omitempty" format:"uuid"`
 		SpecID   string                 `json:"spec_id,omitempty"`
+		RepoID   string                 `json:"repo_id,omitempty"`
 		Kind     contracts.ProposalKind `json:"kind" default:"note"`
 		Title    string                 `json:"title" minLength:"1"`
 		Body     string                 `json:"body" minLength:"1"`
@@ -29,6 +30,7 @@ type ProposalOutput struct {
 
 type ListProposalsInput struct {
 	Status string `query:"status"`
+	Repo   string `query:"repo"`
 }
 
 type ListProposalsOutput struct {
@@ -80,7 +82,11 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if exec.Kind == contracts.ExecutorAgent {
 			propAgent = exec.AgentKind
 		}
-		pr, err := deps.Repo.CreateProposal(store.WithProposalExecutor(ctx, exec.Kind, propAgent, exec.SessionID), in.Body.SpecID, a.ID, kind, title, sanitized, in.Body.TaskUUID)
+		repoName, err := resolveProposalRepoName(ctx, deps.Repo, in.Body.RepoID, in.Body.SpecID, in.Body.TaskUUID)
+		if err != nil {
+			return nil, err
+		}
+		pr, err := deps.Repo.CreateProposalForRepo(store.WithProposalExecutor(ctx, exec.Kind, propAgent, exec.SessionID), repoName, in.Body.SpecID, a.ID, kind, title, sanitized, in.Body.TaskUUID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, huma.Error404NotFound("referenced task or spec not found")
 		}
@@ -115,7 +121,10 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/proposals",
 		Summary:     "List team proposals",
 	}, func(ctx context.Context, in *ListProposalsInput) (*ListProposalsOutput, error) {
-		items, err := deps.Repo.ListProposals(ctx, contracts.ProposalStatus(in.Status))
+		items, err := deps.Repo.ListProposalsFiltered(ctx, store.ProposalFilter{
+			Status:   contracts.ProposalStatus(strings.TrimSpace(in.Status)),
+			RepoName: strings.TrimSpace(in.Repo),
+		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list proposals failed", err)
 		}

@@ -385,6 +385,7 @@ type ActionPage struct {
 	Options          *[]ActionPageOption `json:"options"`
 	ParentMessageId  *string             `json:"parent_message_id,omitempty"`
 	RecipientActorId *string             `json:"recipient_actor_id,omitempty"`
+	RepoName         *string             `json:"repo_name,omitempty"`
 	RequirementRef   *string             `json:"requirement_ref,omitempty"`
 	RespondedAt      *time.Time          `json:"responded_at,omitempty"`
 	Response         *ActionPageResponse `json:"response,omitempty"`
@@ -694,6 +695,7 @@ type CreateActionPageInputBody struct {
 	Options          *[]ActionPageOption                 `json:"options"`
 	ParentMessageId  *string                             `json:"parent_message_id,omitempty"`
 	RecipientActorId *string                             `json:"recipient_actor_id,omitempty"`
+	RepoId           *string                             `json:"repo_id,omitempty"`
 	RequirementRef   *string                             `json:"requirement_ref,omitempty"`
 	Sources          *[]SourceReference                  `json:"sources"`
 	Subtitle         *string                             `json:"subtitle,omitempty"`
@@ -749,6 +751,7 @@ type CreateProposalInputBody struct {
 	Schema   *string             `json:"$schema,omitempty"`
 	Body     string              `json:"body"`
 	Kind     string              `json:"kind"`
+	RepoId   *string             `json:"repo_id,omitempty"`
 	SpecId   *string             `json:"spec_id,omitempty"`
 	TaskUuid *openapi_types.UUID `json:"task_uuid,omitempty"`
 	Title    string              `json:"title"`
@@ -780,6 +783,8 @@ type CreateTaskRequestInputBody struct {
 	Description     *string   `json:"description,omitempty"`
 	Phase           *string   `json:"phase,omitempty"`
 	PinnedUris      *[]string `json:"pinned_uris"`
+	RepoId          *string   `json:"repo_id,omitempty"`
+	RepoIds         *[]string `json:"repo_ids"`
 	SpecId          *string   `json:"spec_id,omitempty"`
 	Status          *string   `json:"status,omitempty"`
 	TicketKey       *string   `json:"ticket_key,omitempty"`
@@ -1530,6 +1535,7 @@ type ProposalRecord struct {
 	Kind                string     `json:"kind"`
 	PublishedMaterialId *string    `json:"published_material_id,omitempty"`
 	Reason              *string    `json:"reason,omitempty"`
+	RepoName            *string    `json:"repo_name,omitempty"`
 	ReviewedAt          *time.Time `json:"reviewed_at,omitempty"`
 	ReviewedBy          *string    `json:"reviewed_by,omitempty"`
 	SpecId              *string    `json:"spec_id,omitempty"`
@@ -2422,6 +2428,7 @@ type OpenvikingStatusParams struct {
 
 // ListActionPagesParams defines parameters for ListActionPages.
 type ListActionPagesParams struct {
+	Repo      *string `form:"repo,omitempty" json:"repo,omitempty"`
 	TaskId    *string `form:"task_id,omitempty" json:"task_id,omitempty"`
 	Status    *string `form:"status,omitempty" json:"status,omitempty"`
 	GateLevel *string `form:"gate_level,omitempty" json:"gate_level,omitempty"`
@@ -2431,6 +2438,7 @@ type ListActionPagesParams struct {
 // ListProposalsParams defines parameters for ListProposals.
 type ListProposalsParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
+	Repo   *string `form:"repo,omitempty" json:"repo,omitempty"`
 }
 
 // SearchContextParams defines parameters for SearchContext.
@@ -2452,6 +2460,7 @@ type ListTasksParams struct {
 	Phase      *string `form:"phase,omitempty" json:"phase,omitempty"`
 	Assignee   *string `form:"assignee,omitempty" json:"assignee,omitempty"`
 	SpecId     *string `form:"spec_id,omitempty" json:"spec_id,omitempty"`
+	Repo       *string `form:"repo,omitempty" json:"repo,omitempty"`
 	ChangeSlug *string `form:"change_slug,omitempty" json:"change_slug,omitempty"`
 	Q          *string `form:"q,omitempty" json:"q,omitempty"`
 	Limit      *int64  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -8094,6 +8103,18 @@ func NewListActionPagesRequest(server string, params *ListActionPagesParams) (*h
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.TaskId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "task_id", *params.TaskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -8437,6 +8458,18 @@ func NewListProposalsRequest(server string, params *ListProposalsParams) (*http.
 		if params.Status != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -9191,6 +9224,18 @@ func NewListTasksRequest(server string, params *ListTasksParams) (*http.Request,
 		if params.SpecId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "spec_id", *params.SpecId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

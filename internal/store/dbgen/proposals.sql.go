@@ -60,7 +60,7 @@ func (q *Queries) BeginPublication(ctx context.Context, arg BeginPublicationPara
 }
 
 const getProposal = `-- name: GetProposal :one
-SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.repo_name, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
        b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
 FROM proposals pr
 JOIN blobs b ON b.sha256 = pr.blob_sha256
@@ -71,6 +71,7 @@ type GetProposalRow struct {
 	RejectionReason     string     `json:"rejection_reason"`
 	TaskUuid            string     `json:"task_uuid"`
 	ID                  string     `json:"id"`
+	RepoName            string     `json:"repo_name"`
 	SpecID              *string    `json:"spec_id"`
 	AuthorActorID       string     `json:"author_actor_id"`
 	AuthorKind          string     `json:"author_kind"`
@@ -93,6 +94,7 @@ func (q *Queries) GetProposal(ctx context.Context, id string) (GetProposalRow, e
 		&i.RejectionReason,
 		&i.TaskUuid,
 		&i.ID,
+		&i.RepoName,
 		&i.SpecID,
 		&i.AuthorActorID,
 		&i.AuthorKind,
@@ -111,13 +113,14 @@ func (q *Queries) GetProposal(ctx context.Context, id string) (GetProposalRow, e
 }
 
 const insertProposal = `-- name: InsertProposal :exec
-INSERT INTO proposals (task_uuid, id, spec_id, author_actor_id, author_kind, author_agent, kind, title, blob_sha256, status)
-VALUES (NULLIF($1::text, '')::uuid, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')
+INSERT INTO proposals (task_uuid, id, repo_name, spec_id, author_actor_id, author_kind, author_agent, kind, title, blob_sha256, status)
+VALUES (NULLIF($1::text, '')::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending')
 `
 
 type InsertProposalParams struct {
 	TaskUuid      string  `json:"task_uuid"`
 	ID            string  `json:"id"`
+	RepoName      string  `json:"repo_name"`
 	SpecID        *string `json:"spec_id"`
 	AuthorActorID string  `json:"author_actor_id"`
 	AuthorKind    string  `json:"author_kind"`
@@ -131,6 +134,7 @@ func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) 
 	_, err := q.db.Exec(ctx, insertProposal,
 		arg.TaskUuid,
 		arg.ID,
+		arg.RepoName,
 		arg.SpecID,
 		arg.AuthorActorID,
 		arg.AuthorKind,
@@ -143,18 +147,25 @@ func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) 
 }
 
 const listProposals = `-- name: ListProposals :many
-SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
+SELECT pr.rejection_reason, COALESCE(pr.task_uuid::text, '')::text AS task_uuid, pr.id, pr.repo_name, pr.spec_id, pr.author_actor_id, pr.author_kind, pr.author_agent, pr.kind, pr.title, pr.blob_sha256,
        b.body_text, pr.status, pr.reviewed_by, pr.reviewed_at, pr.published_material_id, pr.created_at
 FROM proposals pr
 JOIN blobs b ON b.sha256 = pr.blob_sha256
-WHERE ($1 = '' OR pr.status = $1)
+WHERE ($1::text = '' OR pr.status = $1::text)
+  AND ($2::text = '' OR pr.repo_name = $2::text)
 ORDER BY pr.created_at DESC
 `
+
+type ListProposalsParams struct {
+	Status   string `json:"status"`
+	RepoName string `json:"repo_name"`
+}
 
 type ListProposalsRow struct {
 	RejectionReason     string     `json:"rejection_reason"`
 	TaskUuid            string     `json:"task_uuid"`
 	ID                  string     `json:"id"`
+	RepoName            string     `json:"repo_name"`
 	SpecID              *string    `json:"spec_id"`
 	AuthorActorID       string     `json:"author_actor_id"`
 	AuthorKind          string     `json:"author_kind"`
@@ -170,8 +181,8 @@ type ListProposalsRow struct {
 	CreatedAt           time.Time  `json:"created_at"`
 }
 
-func (q *Queries) ListProposals(ctx context.Context, dollar_1 interface{}) ([]ListProposalsRow, error) {
-	rows, err := q.db.Query(ctx, listProposals, dollar_1)
+func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([]ListProposalsRow, error) {
+	rows, err := q.db.Query(ctx, listProposals, arg.Status, arg.RepoName)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +194,7 @@ func (q *Queries) ListProposals(ctx context.Context, dollar_1 interface{}) ([]Li
 			&i.RejectionReason,
 			&i.TaskUuid,
 			&i.ID,
+			&i.RepoName,
 			&i.SpecID,
 			&i.AuthorActorID,
 			&i.AuthorKind,

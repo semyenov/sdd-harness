@@ -105,6 +105,7 @@ CREATE TABLE proposals (
 
 CREATE INDEX idx_proposals_repo_name ON proposals (repo_name, created_at DESC);
 CREATE INDEX idx_proposals_status_created ON proposals (status, created_at DESC);
+CREATE INDEX idx_proposals_repo_status_created ON proposals (repo_name, status, created_at DESC);
 
 CREATE TABLE admissions (
     id TEXT PRIMARY KEY,
@@ -305,6 +306,8 @@ CREATE INDEX idx_action_pages_gate_status
     ON action_pages (gate_level, status, created_at DESC);
 CREATE INDEX idx_action_pages_repo_name
     ON action_pages (repo_name, created_at DESC);
+CREATE INDEX idx_action_pages_repo_status_created
+    ON action_pages (repo_name, status, created_at DESC);
 CREATE INDEX idx_action_pages_parent_msg
     ON action_pages (parent_message_id)
     WHERE parent_message_id IS NOT NULL;

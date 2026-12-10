@@ -422,11 +422,16 @@ func (m *MemoryStore) ApproveSpec(ctx context.Context, slug, expectedSHA256 stri
 }
 
 func (m *MemoryStore) CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {
+	return m.CreateProposalForRepo(ctx, "", specID, authorID, kind, title, body, taskUUID...)
+}
+
+func (m *MemoryStore) CreateProposalForRepo(ctx context.Context, repoName, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	authorKind, authorAgent := ProposalExecutorFromContext(ctx)
 	rec := ProposalRecord{
 		ID:            uuid.NewString(),
+		RepoName:      strings.TrimSpace(repoName),
 		SpecID:        specID,
 		AuthorActorID: authorID,
 		AuthorKind:    authorKind,
@@ -462,12 +467,20 @@ func (m *MemoryStore) GetProposal(_ context.Context, id string) (*ProposalRecord
 	return &cp, nil
 }
 
-func (m *MemoryStore) ListProposals(_ context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error) {
+func (m *MemoryStore) ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error) {
+	return m.ListProposalsFiltered(ctx, ProposalFilter{Status: status})
+}
+
+func (m *MemoryStore) ListProposalsFiltered(_ context.Context, filter ProposalFilter) ([]ProposalRecord, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	repo := strings.TrimSpace(filter.RepoName)
 	out := make([]ProposalRecord, 0)
 	for _, rec := range m.proposals {
-		if status != "" && rec.Status != status {
+		if filter.Status != "" && rec.Status != filter.Status {
+			continue
+		}
+		if repo != "" && rec.RepoName != repo {
 			continue
 		}
 		out = append(out, rec)

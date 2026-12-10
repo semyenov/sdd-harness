@@ -108,6 +108,9 @@
           "recipient_actor_id": {
             "type": "string"
           },
+          "repo_name": {
+            "type": "string"
+          },
           "requirement_ref": {
             "type": "string"
           },
@@ -1059,6 +1062,9 @@
           "recipient_actor_id": {
             "type": "string"
           },
+          "repo_id": {
+            "type": "string"
+          },
           "requirement_ref": {
             "maxLength": 64,
             "type": "string"
@@ -1182,6 +1188,9 @@
             "default": "note",
             "type": "string"
           },
+          "repo_id": {
+            "type": "string"
+          },
           "spec_id": {
             "type": "string"
           },
@@ -1270,6 +1279,16 @@
             "type": "string"
           },
           "pinned_uris": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "repo_ids": {
             "items": {
               "type": "string"
             },
@@ -3200,6 +3219,9 @@
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "repo_name": {
             "type": "string"
           },
           "reviewed_at": {
@@ -7792,6 +7814,14 @@
           {
             "explode": false,
             "in": "query",
+            "name": "repo",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
             "name": "task_id",
             "schema": {
               "type": "string"
@@ -8119,6 +8149,14 @@
             "explode": false,
             "in": "query",
             "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "repo",
             "schema": {
               "type": "string"
             }
@@ -8816,6 +8854,14 @@
             "explode": false,
             "in": "query",
             "name": "spec_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "repo",
             "schema": {
               "type": "string"
             }

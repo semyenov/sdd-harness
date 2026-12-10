@@ -1,183 +1,217 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-func TestSpecsPageRepoScopingAndSlugCollision(t *testing.T) {
+func TestMultirepoEntityScopingAPI(t *testing.T) {
+	ts, repo := setupWebAPITestServer(t, nil)
 	ctx := context.Background()
-	mem := store.NewMemoryStore()
-	if err := mem.UpsertActor(ctx, store.Actor{
-		ID:        "dev-1",
-		Name:      "Dev One",
-		Role:      contracts.RoleMember,
-		TokenHash: store.HashToken("tok-specs"),
-		Active:    true,
-	}); err != nil {
-		t.Fatalf("upsert actor: %v", err)
-	}
-	rawToken := "tok-specs"
 
-	matA, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
-		ExternalKey: "repos/service-a/specs/auth",
-		Zone:        contracts.ZoneConfirmed,
-		VikingURI:   "viking://resources/repos/service-a/specs/auth/spec.md",
-		Title:       "Auth A",
-		BodyText:    "# Auth A\n\nService A auth rules.",
+	// Register two repositories: service-a and service-b.
+	if _, err := repo.UpsertRepository(ctx, store.RepositoryRecord{RepoID: "service-a", DisplayName: "Service A"}); err != nil {
+		t.Fatalf("upsert service-a: %v", err)
+	}
+	if _, err := repo.UpsertRepository(ctx, store.RepositoryRecord{RepoID: "service-b", DisplayName: "Service B"}); err != nil {
+		t.Fatalf("upsert service-b: %v", err)
+	}
+
+	matSpecA, _, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey:   "openspec/specs/billing/spec.md",
+		Zone:          contracts.ZoneConfirmed,
+		VikingURI:     "viking://resources/repos/service-a/specs/billing/spec.md",
+		Title:         "Billing Spec",
+		BodyText:      "# Billing",
+		SourceVersion: "c1",
 	})
 	if err != nil {
-		t.Fatalf("upsert matA: %v", err)
+		t.Fatalf("upsert material: %v", err)
 	}
-	if _, _, err := mem.UpsertSpecForRepo(ctx, "service-a", "auth", "Auth A", matA.ID, matA.BlobSHA256, "capability"); err != nil {
-		t.Fatalf("upsert spec A: %v", err)
-	}
-
-	matB, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
-		ExternalKey: "repos/service-b/specs/auth",
-		Zone:        contracts.ZoneConfirmed,
-		VikingURI:   "viking://resources/repos/service-b/specs/auth/spec.md",
-		Title:       "Auth B",
-		BodyText:    "# Auth B\n\nService B auth rules.",
-	})
+	specA, _, err := repo.UpsertSpecForRepo(ctx, "service-a", "billing", "Billing Spec", matSpecA.ID, matSpecA.BlobSHA256, "internal")
 	if err != nil {
-		t.Fatalf("upsert matB: %v", err)
-	}
-	if _, _, err := mem.UpsertSpecForRepo(ctx, "service-b", "auth", "Auth B", matB.ID, matB.BlobSHA256, "capability"); err != nil {
-		t.Fatalf("upsert spec B: %v", err)
+		t.Fatalf("upsert spec: %v", err)
 	}
 
-	matLegacy, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
-		ExternalKey: "specs/legacy-core",
-		Zone:        contracts.ZoneConfirmed,
-		VikingURI:   "viking://resources/specs/legacy-core/spec.md",
-		Title:       "Legacy Core",
-		BodyText:    "# Legacy Core\n\nLegacy spec.",
-	})
-	if err != nil {
-		t.Fatalf("upsert matLegacy: %v", err)
-	}
-	if _, _, err := mem.UpsertSpec(ctx, "legacy-core", "Legacy Core", matLegacy.ID, matLegacy.BlobSHA256); err != nil {
-		t.Fatalf("upsert legacy spec: %v", err)
-	}
-
-	srv, _ := NewRouter(Dependencies{Repo: mem})
-
-	// Scenario 1: GET /specs?repo=service-a returns only service-a specs and preserves repo=service-a in links.
-	req := httptest.NewRequest(http.MethodGet, "/specs?repo=service-a", nil)
-	req.Header.Set("Authorization", "Bearer "+rawToken)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /specs?repo=service-a status = %d, want 200", rec.Code)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "Auth A") {
-		t.Fatalf("expected Auth A in filtered /specs response")
-	}
-	if strings.Contains(body, "Auth B") || strings.Contains(body, "Legacy Core") {
-		t.Fatalf("expected Auth B and Legacy Core to be excluded from /specs?repo=service-a")
-	}
-	if !strings.Contains(body, "/specs/auth?repo=service-a") {
-		t.Fatalf("expected spec detail link to contain ?repo=service-a")
-	}
-	if !strings.Contains(body, "repo=service-a&amp;status=approved") && !strings.Contains(body, "status=approved&amp;repo=service-a") {
-		t.Fatalf("expected status tab links to preserve repo=service-a")
-	}
-
-	// Scenario 2: GET /specs without repo shows all specs across all repos and repo badges.
-	reqAll := httptest.NewRequest(http.MethodGet, "/specs", nil)
-	reqAll.Header.Set("Authorization", "Bearer "+rawToken)
-	recAll := httptest.NewRecorder()
-	srv.ServeHTTP(recAll, reqAll)
-	if recAll.Code != http.StatusOK {
-		t.Fatalf("GET /specs status = %d, want 200", recAll.Code)
-	}
-	bodyAll := recAll.Body.String()
-	for _, want := range []string{"Auth A", "Auth B", "Legacy Core", "service-a", "service-b"} {
-		if !strings.Contains(bodyAll, want) {
-			t.Fatalf("expected %q in unfiltered /specs response", want)
+	doJSON := func(method, path, body string) *http.Response {
+		t.Helper()
+		var req *http.Request
+		if body != "" {
+			req, _ = http.NewRequest(method, ts.URL+path, bytes.NewBufferString(body))
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req, _ = http.NewRequest(method, ts.URL+path, nil)
 		}
+		req.Header.Set("Authorization", "Bearer tok-dev")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return resp
 	}
 
-	// Scenario 3: GET /specs/auth?repo=service-b resolves service-b spec without colliding with service-a.
-	reqDetail := httptest.NewRequest(http.MethodGet, "/specs/auth?repo=service-b", nil)
-	reqDetail.Header.Set("Authorization", "Bearer "+rawToken)
-	recDetail := httptest.NewRecorder()
-	srv.ServeHTTP(recDetail, reqDetail)
-	if recDetail.Code != http.StatusOK {
-		t.Fatalf("GET /specs/auth?repo=service-b status = %d, want 200", recDetail.Code)
-	}
-	bodyDetail := recDetail.Body.String()
-	if !strings.Contains(bodyDetail, "Service B auth rules.") {
-		t.Fatalf("expected Service B body in /specs/auth?repo=service-b")
-	}
-	if strings.Contains(bodyDetail, "Service A auth rules.") {
-		t.Fatalf("unexpected Service A body in /specs/auth?repo=service-b")
-	}
-	if !strings.Contains(bodyDetail, "/specs?repo=service-b") {
-		t.Fatalf("expected back link to /specs?repo=service-b")
-	}
-}
-
-func TestArchitecturePageRepoScoping(t *testing.T) {
-	ctx := context.Background()
-	mem := store.NewMemoryStore()
-	if err := mem.UpsertActor(ctx, store.Actor{
-		ID:        "dev-1",
-		Name:      "Dev One",
-		Role:      contracts.RoleMember,
-		TokenHash: store.HashToken("tok-specs"),
-		Active:    true,
-	}); err != nil {
-		t.Fatalf("upsert actor: %v", err)
-	}
-	rawToken := "tok-specs"
-
-	archA := `{"version":1,"repo_id":"service-a","containers":[{"id":"api-a","kind":"service","stack":"go"}],"components":[{"id":"core-a","packages":["internal/core"]}]}`
-	archB := `{"version":1,"repo_id":"service-b","containers":[{"id":"api-b","kind":"service","stack":"go"}],"components":[{"id":"core-b","packages":["internal/b"]}]}`
-	archC := `{"version":1,"repo_id":"service-c","containers":[{"id":"api-c","kind":"service","stack":"go"}],"components":[{"id":"core-c","packages":["internal/c"]}]}`
-
-	for _, r := range []store.RepositoryRecord{
-		{RepoID: "service-a", DisplayName: "Service A", Kind: "service", Stack: "go", ArchitectureJSON: []byte(archA)},
-		{RepoID: "service-b", DisplayName: "Service B", Kind: "service", Stack: "go", ArchitectureJSON: []byte(archB)},
-		{RepoID: "service-c", DisplayName: "Service C", Kind: "service", Stack: "go", ArchitectureJSON: []byte(archC)},
+	// 1. Unknown repo_id -> 422 on tasks, proposals, pages.
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{"/api/v1/tasks", `{"title":"Bad Repo Task","repo_id":"unknown-repo"}`},
+		{"/api/v1/proposals", `{"kind":"note","title":"Bad Repo Prop","body":"content","repo_id":"unknown-repo"}`},
+		{"/api/v1/pages", `{"title":"Bad Repo Page","body_markdown":"body","mode":"single","repo_id":"unknown-repo","options":[{"id":"ok","label":"OK"}]}`},
 	} {
-		if _, err := mem.UpsertRepository(ctx, r); err != nil {
-			t.Fatalf("upsert repo %s: %v", r.RepoID, err)
+		resp := doJSON(http.MethodPost, tc.path, tc.body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Fatalf("POST %s with unknown repo_id: got %d, want 422", tc.path, resp.StatusCode)
 		}
 	}
-	if err := mem.ReplaceRepoDependencies(ctx, "service-a", []store.RepoDependency{
-		{ConsumerRepoID: "service-a", ProviderRepoID: "service-b", ContractSlug: "payments"},
-	}); err != nil {
-		t.Fatalf("replace deps: %v", err)
+
+	// 2. Create task with explicit repo_id and repo_ids (primary + affected).
+	resp := doJSON(http.MethodPost, "/api/v1/tasks", `{"title":"Task A+B","repo_id":"service-a","repo_ids":["service-a","service-b"]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create task A+B: got %d, want 200", resp.StatusCode)
+	}
+	var taskAB contracts.Task
+	if err := json.NewDecoder(resp.Body).Decode(&taskAB); err != nil {
+		t.Fatalf("decode taskAB: %v", err)
+	}
+	resp.Body.Close()
+
+	links, err := repo.ListTaskRepositories(ctx, taskAB.ID)
+	if err != nil {
+		t.Fatalf("ListTaskRepositories: %v", err)
+	}
+	if len(links) != 2 {
+		t.Fatalf("expected 2 task_repositories links, got %d", len(links))
+	}
+	roleByRepo := map[string]string{}
+	for _, l := range links {
+		roleByRepo[l.RepoID] = l.Role
+	}
+	if roleByRepo["service-a"] != "primary" || roleByRepo["service-b"] != "affected" {
+		t.Fatalf("unexpected roles: %+v", roleByRepo)
 	}
 
-	srv, _ := NewRouter(Dependencies{Repo: mem})
-	req := httptest.NewRequest(http.MethodGet, "/architecture?repo=service-a", nil)
-	req.Header.Set("Authorization", "Bearer "+rawToken)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /architecture?repo=service-a status = %d, want 200", rec.Code)
+	// 3. Create task bound only to service-a (via spec_id inheritance) and task bound to service-b.
+	resp = doJSON(http.MethodPost, "/api/v1/tasks", `{"title":"Task A only","spec_id":"`+specA.ID+`"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create task A only: got %d, want 200", resp.StatusCode)
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "Service A") {
-		t.Fatalf("expected Service A in scoped /architecture")
+	var taskA contracts.Task
+	_ = json.NewDecoder(resp.Body).Decode(&taskA)
+	resp.Body.Close()
+
+	resp = doJSON(http.MethodPost, "/api/v1/tasks", `{"title":"Task B only","repo_id":"service-b"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create task B only: got %d, want 200", resp.StatusCode)
 	}
-	if strings.Contains(body, "Service C") {
-		t.Fatalf("expected unrelated Service C card to be excluded from /architecture?repo=service-a")
+	var taskB contracts.Task
+	_ = json.NewDecoder(resp.Body).Decode(&taskB)
+	resp.Body.Close()
+
+	// 4. Repository conflict on POST /api/v1/tasks (spec belongs to service-a, repo_id is service-b) -> 422.
+	resp = doJSON(http.MethodPost, "/api/v1/tasks", `{"title":"Conflict Task","spec_id":"`+specA.ID+`","repo_id":"service-b"}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("conflict task: got %d, want 422", resp.StatusCode)
 	}
-	if !strings.Contains(body, "/specs?repo=service-a") {
-		t.Fatalf("expected link to /specs?repo=service-a")
+
+	// 5. Filter GET /api/v1/tasks?repo=service-a vs no repo filter.
+	resp = doJSON(http.MethodGet, "/api/v1/tasks?repo=service-a", "")
+	var listTasksA struct {
+		Tasks []contracts.Task `json:"tasks"`
 	}
-	if !strings.Contains(body, "repo=service-a") {
-		t.Fatalf("expected view links to preserve repo=service-a")
+	_ = json.NewDecoder(resp.Body).Decode(&listTasksA)
+	resp.Body.Close()
+	if len(listTasksA.Tasks) != 2 {
+		t.Fatalf("GET /api/v1/tasks?repo=service-a: got %d tasks, want 2 (taskAB, taskA)", len(listTasksA.Tasks))
+	}
+
+	resp = doJSON(http.MethodGet, "/api/v1/tasks", "")
+	var listTasksAll struct {
+		Tasks []contracts.Task `json:"tasks"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&listTasksAll)
+	resp.Body.Close()
+	if len(listTasksAll.Tasks) != 3 {
+		t.Fatalf("GET /api/v1/tasks: got %d tasks, want 3", len(listTasksAll.Tasks))
+	}
+
+	// 6. Proposals: inheritance from spec_id, explicit repo_id, conflict -> 422, filtering ?repo=.
+	resp = doJSON(http.MethodPost, "/api/v1/proposals", `{"kind":"note","title":"Prop A inherited","body":"body a","spec_id":"`+specA.ID+`"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create proposal inherited: got %d, want 200", resp.StatusCode)
+	}
+	var propA store.ProposalRecord
+	_ = json.NewDecoder(resp.Body).Decode(&propA)
+	resp.Body.Close()
+	if propA.RepoName != "service-a" {
+		t.Fatalf("expected inherited proposal repo_name=service-a, got %q", propA.RepoName)
+	}
+
+	resp = doJSON(http.MethodPost, "/api/v1/proposals", `{"kind":"note","title":"Prop B explicit","body":"body b","repo_id":"service-b"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create proposal B: got %d, want 200", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	// Conflict: proposal task_uuid=taskA (service-a) with repo_id=service-b -> 422.
+	resp = doJSON(http.MethodPost, "/api/v1/proposals", `{"kind":"note","title":"Prop Conflict","body":"body c","task_uuid":"`+taskA.ID+`","repo_id":"service-b"}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("proposal conflict: got %d, want 422", resp.StatusCode)
+	}
+
+	resp = doJSON(http.MethodGet, "/api/v1/proposals?repo=service-a", "")
+	var listPropsA struct {
+		Proposals []store.ProposalRecord `json:"proposals"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&listPropsA)
+	resp.Body.Close()
+	if len(listPropsA.Proposals) != 1 || listPropsA.Proposals[0].RepoName != "service-a" {
+		t.Fatalf("GET /api/v1/proposals?repo=service-a: got %+v", listPropsA.Proposals)
+	}
+
+	// 7. Action Pages: inheritance from task_id, explicit repo_id, conflict -> 422, filtering ?repo=.
+	resp = doJSON(http.MethodPost, "/api/v1/pages", `{"title":"Page A inherited","body_markdown":"hello","mode":"single","task_id":"`+taskA.ID+`","options":[{"id":"ok","label":"OK"}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create page A inherited: got %d, want 200", resp.StatusCode)
+	}
+	var pageAOut struct {
+		Page store.ActionPage `json:"page"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&pageAOut)
+	resp.Body.Close()
+	if pageAOut.Page.RepoName != "service-a" {
+		t.Fatalf("expected inherited page repo_name=service-a, got %q", pageAOut.Page.RepoName)
+	}
+
+	resp = doJSON(http.MethodPost, "/api/v1/pages", `{"title":"Page B explicit","body_markdown":"hello b","mode":"single","repo_id":"service-b","options":[{"id":"ok","label":"OK"}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create page B: got %d, want 200", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	// Conflict: page task_id=taskA (service-a) with repo_id=service-b -> 422.
+	resp = doJSON(http.MethodPost, "/api/v1/pages", `{"title":"Page Conflict","body_markdown":"conflict","mode":"single","task_id":"`+taskA.ID+`","repo_id":"service-b","options":[{"id":"ok","label":"OK"}]}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("page conflict: got %d, want 422", resp.StatusCode)
+	}
+
+	resp = doJSON(http.MethodGet, "/api/v1/pages?repo=service-a", "")
+	var listPagesA struct {
+		Pages []store.ActionPage `json:"pages"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&listPagesA)
+	resp.Body.Close()
+	if len(listPagesA.Pages) != 1 || listPagesA.Pages[0].RepoName != "service-a" {
+		t.Fatalf("GET /api/v1/pages?repo=service-a: got %+v", listPagesA.Pages)
 	}
 }

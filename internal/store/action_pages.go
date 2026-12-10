@@ -150,6 +150,7 @@ type ActionPageResponse struct {
 // ActionPage описывает неизменяемую одноразовую страницу действия в стиле telegra.ph.
 type ActionPage struct {
 	ID               string              `json:"id"`
+	RepoName         string              `json:"repo_name,omitempty"`
 	IdempotencyKey   string              `json:"idempotency_key,omitempty"`
 	Kind             string              `json:"kind,omitempty"`
 	GateLevel        string              `json:"gate_level,omitempty"`
@@ -186,6 +187,7 @@ type ActionPage struct {
 
 // ActionPageFilter задает параметры списка страниц действий.
 type ActionPageFilter struct {
+	RepoName         string
 	TaskID           string
 	TaskIDs          []string
 	RecipientActorID string
@@ -201,6 +203,7 @@ type ActionPageFilter struct {
 }
 
 type canonicalActionPageSnapshot struct {
+	RepoName         string             `json:"repo_name,omitempty"`
 	Kind             string             `json:"kind,omitempty"`
 	GateLevel        string             `json:"gate_level,omitempty"`
 	TargetID         string             `json:"target_id,omitempty"`
@@ -232,6 +235,7 @@ func (p *ActionPage) Normalize() error {
 		}
 		p.ID = parsed.String()
 	}
+	p.RepoName = strings.TrimSpace(p.RepoName)
 	p.IdempotencyKey = strings.TrimSpace(p.IdempotencyKey)
 	p.Kind = strings.TrimSpace(p.Kind)
 	if p.Kind == "" {
@@ -318,6 +322,7 @@ func (p ActionPage) ComputeContentSHA256() string {
 		gate = ""
 	}
 	snap := canonicalActionPageSnapshot{
+		RepoName:         strings.TrimSpace(p.RepoName),
 		Kind:             kind,
 		GateLevel:        gate,
 		TargetID:         strings.TrimSpace(p.TargetID),

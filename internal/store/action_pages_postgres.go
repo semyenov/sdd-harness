@@ -124,6 +124,7 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 
 	err = s.q.InsertActionPage(ctx, dbgen.InsertActionPageParams{
 		ID:               pageUUID,
+		RepoName:         page.RepoName,
 		IdempotencyKey:   page.IdempotencyKey,
 		Kind:             page.Kind,
 		GateLevel:        page.GateLevel,
@@ -284,6 +285,10 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 	}
 	var conds []string
 	var args []any
+	if repo := strings.TrimSpace(filter.RepoName); repo != "" {
+		args = append(args, repo)
+		conds = append(conds, fmt.Sprintf("repo_name = $%d", len(args)))
+	}
 	if taskID := strings.TrimSpace(filter.TaskID); taskID != "" {
 		parsed, err := uuid.Parse(taskID)
 		if err != nil {
@@ -549,6 +554,7 @@ func (s *PGStore) CloseActionPage(ctx context.Context, id, actorID, reason strin
 func actionPageFromDB(row dbgen.ActionPage) (ActionPage, error) {
 	p := ActionPage{
 		ID:               row.ID.String(),
+		RepoName:         row.RepoName,
 		IdempotencyKey:   row.IdempotencyKey,
 		Kind:             row.Kind,
 		GateLevel:        row.GateLevel,
@@ -628,7 +634,7 @@ func finalizeActionPageJSON(p ActionPage, optionsRaw, sourcesRaw, responseRaw, a
 }
 
 const actionPageSelectColumns = `
-	SELECT id::text, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
+	SELECT id::text, repo_name, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, COALESCE(task_id::text, ''), created_by,
 	       created_by_kind, created_by_agent, created_by_session,
 	       COALESCE(recipient_actor_id, ''), audience, requirement_ref, version_ref, capability, COALESCE(parent_message_id::text, ''),
 	       title, subtitle, body_markdown, mode, options_json, sources_json,
@@ -648,7 +654,7 @@ func scanActionPage(row actionPageScanner) (ActionPage, error) {
 		annotationsRaw []byte
 	)
 	err := row.Scan(
-		&p.ID, &p.IdempotencyKey, &p.Kind, &p.GateLevel, &p.TargetID, &p.TargetSHA256, &p.TargetRevision, &p.TaskID, &p.CreatedBy,
+		&p.ID, &p.RepoName, &p.IdempotencyKey, &p.Kind, &p.GateLevel, &p.TargetID, &p.TargetSHA256, &p.TargetRevision, &p.TaskID, &p.CreatedBy,
 		&p.CreatedByKind, &p.CreatedByAgent, &p.CreatedBySession,
 		&p.RecipientActorID, &p.Audience, &p.RequirementRef, &p.VersionRef, &p.Capability, &p.ParentMessageID,
 		&p.Title, &p.Subtitle, &p.BodyMarkdown, &p.Mode, &optionsRaw, &sourcesRaw,
