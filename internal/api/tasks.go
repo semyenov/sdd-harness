@@ -75,6 +75,7 @@ type PatchTaskInput struct {
 		SpecID           *string                    `json:"spec_id,omitempty"`
 		PinnedURIs       *[]string                  `json:"pinned_uris,omitempty"`
 		ExecutionReport  *contracts.ExecutionReport `json:"execution_report,omitempty"`
+		Force            bool                       `json:"force,omitempty"`
 	}
 }
 
@@ -297,6 +298,29 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
 			cleanURIs = &validated
+		}
+
+		if in.Body.Status != nil && *in.Body.Status == contracts.TaskStatusDone {
+			current, err := deps.Repo.GetTask(ctx, in.ID)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, huma.Error404NotFound("task not found")
+			}
+			if err != nil {
+				return nil, huma.Error500InternalServerError("get task failed", err)
+			}
+			if current.Status != contracts.TaskStatusDone && !(in.Body.Force && actor.Role == contracts.RoleAdmin) {
+				approvedPages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+					TaskID: current.ID,
+					Status: store.ActionPageStatusAnswered,
+					Limit:  1,
+				})
+				if err != nil {
+					return nil, huma.Error500InternalServerError("list action pages failed", err)
+				}
+				if len(approvedPages) == 0 {
+					return nil, huma.Error409Conflict("Нельзя перевести задачу в done без утверждённого CHECKPOINT 2 (/pages/{id}). Опубликуйте checkpoint --stage review и дождитесь утверждения.")
+				}
+			}
 		}
 
 		updated, err := deps.Repo.UpdateTask(ctx, in.ID, store.UpdateTaskInput{

@@ -2639,6 +2639,9 @@
             "minimum": 1,
             "type": "integer"
           },
+          "force": {
+            "type": "boolean"
+          },
           "phase": {
             "type": "string"
           },

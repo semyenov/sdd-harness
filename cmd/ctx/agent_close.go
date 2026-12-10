@@ -21,6 +21,7 @@ type AgentCloseCmd struct {
 	Summary string `required:"" help:"Краткое описание выполненной работы"`
 	Checks  string `help:"Список пройденных проверок через запятую (например, 'go test -race,arch check')"`
 	Repo    string `default:"." help:"Путь к git-репозиторию"`
+	Force   bool   `help:"Принудительно перевести задачу в done без утверждённого CHECKPOINT 2 (только для admin)"`
 	JSON    bool   `help:"Вывести ответ задачи в формате JSON"`
 }
 
@@ -48,6 +49,9 @@ func (c *AgentCloseCmd) Run(cli *CLI) error {
 			FilesChanged: filesChanged,
 			ChecksPassed: checks,
 		},
+	}
+	if c.Force {
+		payload["force"] = true
 	}
 
 	raw, err := client.DoJSON(ctx, http.MethodPatch, "/api/v1/tasks/"+url.PathEscape(task.ID), payload)

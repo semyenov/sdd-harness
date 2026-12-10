@@ -1315,6 +1315,7 @@ type PatchTaskInputBody struct {
 	Description      *string          `json:"description,omitempty"`
 	ExecutionReport  *ExecutionReport `json:"execution_report,omitempty"`
 	ExpectedRevision int64            `json:"expected_revision"`
+	Force            *bool            `json:"force,omitempty"`
 	Phase            *string          `json:"phase,omitempty"`
 	PinnedUris       *[]string        `json:"pinned_uris,omitempty"`
 	SpecId           *string          `json:"spec_id,omitempty"`

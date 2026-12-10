@@ -278,7 +278,25 @@ func TestCLIAgentStartAutoBindsTaskIDAndReusesInPageMailAndPhase(t *testing.T) {
 		t.Fatalf("unexpected offline binding: %+v err=%v", offBinding, err)
 	}
 
-	// 10. `FinishChange --merge --no-sync` переводит привязанную серверную задачу в status=done.
+	// 10. `FinishChange --merge --no-sync` переводит привязанную серверную задачу в status=done (после утверждённого CHECKPOINT 2).
+	cpPage, _, err := st.CreateActionPage(ctx, store.ActionPage{
+		Kind:         store.ActionPageKindCheckpoint,
+		TaskID:       binding.TaskID,
+		CreatedBy:    "dev-1",
+		Title:        "CHECKPOINT 2: demo-bind",
+		BodyMarkdown: "Review ready",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateActionPage for finish: %v", err)
+	}
+	if _, err := st.RecordActionPageResponse(ctx, cpPage.ID, cpPage.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "dev-1",
+		SelectedIDs: []string{"A"},
+	}); err != nil {
+		t.Fatalf("RecordActionPageResponse for finish: %v", err)
+	}
 	cl := ctxclient.New(srv.URL, "dev1-tok")
 	stdout.Reset()
 	stderr.Reset()

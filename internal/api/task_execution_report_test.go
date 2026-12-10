@@ -69,6 +69,26 @@ func TestPatchTaskDonePublishesExecutionReportMessage(t *testing.T) {
 		t.Fatalf("expected 0 messages on in_review, got %d", len(msgs))
 	}
 
+	// Create and approve CHECKPOINT 2 action page so the acceptance gate allows transition to done.
+	cpPage, _, err := repo.CreateActionPage(context.Background(), store.ActionPage{
+		Kind:         store.ActionPageKindCheckpoint,
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Title:        "CHECKPOINT 2: Review",
+		BodyMarkdown: "Ready for review",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateActionPage: %v", err)
+	}
+	if _, err := repo.RecordActionPageResponse(context.Background(), cpPage.ID, cpPage.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "dev-1",
+		SelectedIDs: []string{"A"},
+	}); err != nil {
+		t.Fatalf("RecordActionPageResponse: %v", err)
+	}
+
 	// 2. Transition to done with execution_report MUST post a status_note to team@all.
 	var updatedTask contracts.Task
 	if err := json.Unmarshal(rec1.Body.Bytes(), &updatedTask); err != nil {
@@ -111,5 +131,123 @@ func TestPatchTaskDonePublishesExecutionReportMessage(t *testing.T) {
 		if !strings.Contains(msg.BodyMarkdown, want) {
 			t.Fatalf("expected report body to contain %q, got:\n%s", want, msg.BodyMarkdown)
 		}
+	}
+}
+
+func TestPatchTaskDoneAcceptanceCheckpointGate(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "dev-1",
+		Name:      "Developer 1",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("dev-token"),
+		Active:    true,
+	})
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "admin-1",
+		Name:      "Admin 1",
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken("admin-token"),
+		Active:    true,
+	})
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	router, _ := NewRouter(Dependencies{
+		Repo:    repo,
+		Scanner: scanner,
+	})
+
+	patchTask := func(taskID, token string, body map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPatch, "/api/v1/tasks/"+taskID, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Task 1: member without approved checkpoint -> 409; member with force: true -> 409; member with approved checkpoint -> 200.
+	task1, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Gate Test Task 1",
+		Status:          contracts.TaskStatusInReview,
+		Phase:           contracts.PhaseReview,
+		CreatedBy:       "dev-1",
+		AssigneeActorID: "dev-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask 1: %v", err)
+	}
+
+	rec := patchTask(task1.ID, "dev-token", map[string]any{
+		"expected_revision": task1.Revision,
+		"status":            contracts.TaskStatusDone,
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 without approved checkpoint, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "CHECKPOINT 2") {
+		t.Fatalf("expected Russian CHECKPOINT 2 message, got %s", rec.Body.String())
+	}
+
+	recForceMember := patchTask(task1.ID, "dev-token", map[string]any{
+		"expected_revision": task1.Revision,
+		"status":            contracts.TaskStatusDone,
+		"force":             true,
+	})
+	if recForceMember.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for non-admin force=true, got %d body=%s", recForceMember.Code, recForceMember.Body.String())
+	}
+
+	cpPage, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		Kind:         store.ActionPageKindCheckpoint,
+		TaskID:       task1.ID,
+		CreatedBy:    "dev-1",
+		Title:        "CHECKPOINT 2",
+		BodyMarkdown: "Review ready",
+		Mode:         store.ActionPageModeSingle,
+		Options:      []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateActionPage: %v", err)
+	}
+	if _, err := repo.RecordActionPageResponse(ctx, cpPage.ID, cpPage.ContentSHA256, store.ActionPageResponse{
+		ActorID:     "admin-1",
+		SelectedIDs: []string{"A"},
+	}); err != nil {
+		t.Fatalf("RecordActionPageResponse: %v", err)
+	}
+
+	recApproved := patchTask(task1.ID, "dev-token", map[string]any{
+		"expected_revision": task1.Revision,
+		"status":            contracts.TaskStatusDone,
+	})
+	if recApproved.Code != http.StatusOK {
+		t.Fatalf("expected 200 with approved checkpoint, got %d body=%s", recApproved.Code, recApproved.Body.String())
+	}
+
+	// Task 2: admin with force: true -> 200 even without approved checkpoint.
+	task2, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		Title:           "Gate Test Task 2",
+		Status:          contracts.TaskStatusInReview,
+		Phase:           contracts.PhaseReview,
+		CreatedBy:       "dev-1",
+		AssigneeActorID: "dev-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask 2: %v", err)
+	}
+	recForceAdmin := patchTask(task2.ID, "admin-token", map[string]any{
+		"expected_revision": task2.Revision,
+		"status":            contracts.TaskStatusDone,
+		"force":             true,
+	})
+	if recForceAdmin.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin force=true, got %d body=%s", recForceAdmin.Code, recForceAdmin.Body.String())
 	}
 }
