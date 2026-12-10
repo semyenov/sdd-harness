@@ -1830,6 +1830,7 @@ type ResolveProjectTaskInputBody struct {
 	// Example: https://example.com/schemas/ResolveProjectTaskInputBody.json
 	Schema  *string             `json:"$schema,omitempty"`
 	LocalId *openapi_types.UUID `json:"local_id,omitempty"`
+	RepoId  *string             `json:"repo_id,omitempty"`
 	Title   string              `json:"title"`
 }
 
