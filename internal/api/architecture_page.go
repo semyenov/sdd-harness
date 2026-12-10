@@ -53,10 +53,35 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			}
 		}
 
+		scopedRepoIDs := map[string]bool{}
+		if requestedRepo != "" {
+			scopedRepoIDs[requestedRepo] = true
+			for _, d := range allDepsByRepo[requestedRepo] {
+				if p := strings.TrimSpace(d.ProviderRepoID); p != "" {
+					scopedRepoIDs[p] = true
+				}
+			}
+			for _, u := range usedByMap[requestedRepo] {
+				if c := strings.TrimSpace(u.ProviderRepoID); c != "" {
+					scopedRepoIDs[c] = true
+				}
+			}
+		}
+
+		repoOptions := make([]views.ArchRepoOption, 0, len(allRepos))
 		for _, repo := range allRepos {
 			if repo.Stack != "" {
 				stackCounts[strings.ToLower(repo.Stack)]++
 			}
+			label := repo.DisplayName
+			if label == "" {
+				label = repo.RepoID
+			}
+			repoOptions = append(repoOptions, views.ArchRepoOption{
+				RepoID: repo.RepoID,
+				Label:  label,
+				URL:    "/architecture?repo=" + url.QueryEscape(repo.RepoID),
+			})
 			depsList := allDepsByRepo[repo.RepoID]
 			repoDrifted := 0
 			var depViews []views.ArchRepoDep
@@ -77,6 +102,9 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 					Drifted:        d.Drifted,
 				})
 			}
+			if requestedRepo != "" && !scopedRepoIDs[repo.RepoID] {
+				continue
+			}
 			if stackFilter != "" && strings.ToLower(repo.Stack) != stackFilter {
 				continue
 			}
@@ -84,7 +112,15 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 				continue
 			}
 			filteredNodes = append(filteredNodes, repo)
-			filteredEdges = append(filteredEdges, depsList...)
+			if requestedRepo == "" {
+				filteredEdges = append(filteredEdges, depsList...)
+			} else {
+				for _, d := range depsList {
+					if scopedRepoIDs[d.ConsumerRepoID] && scopedRepoIDs[d.ProviderRepoID] {
+						filteredEdges = append(filteredEdges, d)
+					}
+				}
+			}
 			shaShort := repo.ArchitectureSHA256
 			if len(shaShort) > 12 {
 				shaShort = shaShort[:12]
@@ -201,12 +237,23 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			return "/architecture?" + q.Encode()
 		}
 
+		sort.Slice(repoOptions, func(i, j int) bool {
+			return repoOptions[i].RepoID < repoOptions[j].RepoID
+		})
+		specsURL := "/specs"
+		if requestedRepo != "" {
+			specsURL = "/specs?repo=" + url.QueryEscape(requestedRepo)
+		}
+
 		w.Header().Set("Content-Security-Policy", actionPageCSP)
 		w.Header().Set("Cache-Control", "no-store")
 		renderTempl(w, ctx, http.StatusOK, views.ArchitecturePage(views.ArchitecturePageData{
 			Shell:            toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res)),
 			ActorID:          res.Actor.ID,
 			ActorName:        actorName,
+			RepoFilter:       requestedRepo,
+			RepoOptions:      repoOptions,
+			SpecsURL:         specsURL,
 			StackFilter:      stackFilter,
 			DriftedOnly:      driftedOnly,
 			TotalRepos:       len(allRepos),

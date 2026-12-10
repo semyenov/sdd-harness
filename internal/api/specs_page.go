@@ -56,12 +56,33 @@ func matchesSpecStatusFilter(status contracts.SpecStatus, filter string) bool {
 	}
 }
 
-func buildSpecsURL(status, query string) string {
-	return buildListFilterURL("/specs", status, query)
+func buildSpecsURL(status, query, repo string) string {
+	q := url.Values{}
+	if status != "" && status != "all" {
+		q.Set("status", status)
+	}
+	if strings.TrimSpace(query) != "" {
+		q.Set("q", strings.TrimSpace(query))
+	}
+	if strings.TrimSpace(repo) != "" {
+		q.Set("repo", strings.TrimSpace(repo))
+	}
+	if encoded := q.Encode(); encoded != "" {
+		return "/specs?" + encoded
+	}
+	return "/specs"
 }
 
-func buildSpecsEmptyState(totalCount int, status, query, clearSearchURL string) (title, body, actionLabel, actionURL string) {
-	if totalCount == 0 && status == "all" && query == "" {
+func buildSpecDetailURL(slug, repo string) string {
+	base := "/specs/" + url.PathEscape(slug)
+	if r := strings.TrimSpace(repo); r != "" {
+		return base + "?repo=" + url.QueryEscape(r)
+	}
+	return base
+}
+
+func buildSpecsEmptyState(totalCount int, status, query, repo, clearSearchURL string) (title, body, actionLabel, actionURL string) {
+	if totalCount == 0 && status == "all" && query == "" && repo == "" {
 		return "Спецификации еще не синхронизированы.", "", "", ""
 	}
 	if query != "" {
@@ -70,11 +91,11 @@ func buildSpecsEmptyState(totalCount int, status, query, clearSearchURL string) 
 			"Сбросить поиск",
 			clearSearchURL
 	}
-	if status != "all" {
+	if status != "all" || repo != "" {
 		return "Ничего не найдено",
 			"В выбранной категории спецификаций пока нет.",
 			"Показать все спецификации",
-			buildSpecsURL("all", "")
+			buildSpecsURL("all", "", "")
 	}
 	return "Спецификации еще не синхронизированы.", "", "", ""
 }
@@ -88,15 +109,54 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	statusFilter := normalizeSpecStatusFilter(req.URL.Query().Get("status"))
 	query := strings.TrimSpace(req.URL.Query().Get("q"))
+	repoFilter := strings.TrimSpace(req.URL.Query().Get("repo"))
 	needle := strings.ToLower(query)
 
-	specs, err := deps.Repo.ListSpecs(req.Context())
+	allSpecs, err := deps.Repo.ListAllSpecs(req.Context())
 	if err != nil {
 		http.Error(w, "failed to list specs", http.StatusInternalServerError)
 		return
 	}
+	repoCounts := make(map[string]int)
+	for _, s := range allSpecs {
+		if rn := strings.TrimSpace(s.RepoName); rn != "" {
+			repoCounts[rn]++
+		}
+	}
+	if registeredRepos, rErr := deps.Repo.ListRepositories(req.Context()); rErr == nil {
+		for _, rr := range registeredRepos {
+			if rn := strings.TrimSpace(rr.RepoID); rn != "" {
+				if _, exists := repoCounts[rn]; !exists {
+					repoCounts[rn] = 0
+				}
+			}
+		}
+	}
+	repoTabs := make([]views.SpecRepoTab, 0, len(repoCounts))
+	for name, cnt := range repoCounts {
+		repoTabs = append(repoTabs, views.SpecRepoTab{
+			Name:  name,
+			Count: cnt,
+			URL:   buildSpecsURL(statusFilter, query, name),
+		})
+	}
+	sort.Slice(repoTabs, func(i, j int) bool {
+		return repoTabs[i].Name < repoTabs[j].Name
+	})
+
+	specs := allSpecs
+	if repoFilter != "" {
+		specs, err = deps.Repo.ListSpecsByRepo(req.Context(), repoFilter)
+		if err != nil {
+			http.Error(w, "failed to list specs", http.StatusInternalServerError)
+			return
+		}
+	}
 	sort.Slice(specs, func(i, j int) bool {
-		return specs[i].Slug < specs[j].Slug
+		if specs[i].Slug != specs[j].Slug {
+			return specs[i].Slug < specs[j].Slug
+		}
+		return specs[i].RepoName < specs[j].RepoName
 	})
 	actorNames := loadActorNames(req.Context(), deps.Repo)
 	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
@@ -172,6 +232,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		maint := maintByCap[s.Slug]
 		items = append(items, views.SpecOverviewItem{
 			Slug:              s.Slug,
+			RepoName:          s.RepoName,
 			Title:             title,
 			Excerpt:           excerpt,
 			RequirementCount:  reqCount,
@@ -184,7 +245,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ApprovedBy:        approvedBy,
 			MaintainerActorID: maint.ReviewerActorID,
 			MaintainerName:    maint.ReviewerName,
-			URLPath:           "/specs/" + url.PathEscape(s.Slug),
+			URLPath:           buildSpecDetailURL(s.Slug, s.RepoName),
 			UpdatedAt:         s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
@@ -217,8 +278,8 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
-	clearSearchURL := buildSpecsURL(statusFilter, "")
-	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildSpecsEmptyState(len(specs), statusFilter, query, clearSearchURL)
+	clearSearchURL := buildSpecsURL(statusFilter, "", repoFilter)
+	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildSpecsEmptyState(len(specs), statusFilter, query, repoFilter, clearSearchURL)
 	pageData := views.SpecsPageData{
 		Shell:            toViewNavShell(buildNavShellForAuth(req.Context(), deps.Repo, res)),
 		ActorID:          res.Actor.ID,
@@ -228,10 +289,14 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		Status:           statusFilter,
 		Query:            query,
 		HasQuery:         query != "",
-		AllURL:           buildSpecsURL("all", query),
-		ApprovedURL:      buildSpecsURL("approved", query),
-		DraftURL:         buildSpecsURL("draft", query),
-		SupersededURL:    buildSpecsURL("superseded", query),
+		RepoFilter:       repoFilter,
+		Repos:            repoTabs,
+		AllReposURL:      buildSpecsURL(statusFilter, query, ""),
+		AllReposCount:    len(allSpecs),
+		AllURL:           buildSpecsURL("all", query, repoFilter),
+		ApprovedURL:      buildSpecsURL("approved", query, repoFilter),
+		DraftURL:         buildSpecsURL("draft", query, repoFilter),
+		SupersededURL:    buildSpecsURL("superseded", query, repoFilter),
 		AllCount:         allCount,
 		ApprovedCount:    approvedCount,
 		DraftCount:       draftCount,
@@ -385,22 +450,43 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор спецификации.")
 		return
 	}
-	spec, err := deps.Repo.GetSpecBySlug(req.Context(), slug)
+	repoFilter := strings.TrimSpace(req.URL.Query().Get("repo"))
+	var spec *store.SpecRecord
+	if repoFilter != "" {
+		spec, err = deps.Repo.GetSpecByRepoSlug(req.Context(), repoFilter, slug)
+	} else {
+		spec, err = deps.Repo.GetSpecBySlug(req.Context(), slug)
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			if specs, lErr := deps.Repo.ListSpecs(req.Context()); lErr == nil {
-				for _, item := range specs {
-					if item.ID == slug && strings.TrimSpace(item.Slug) != "" {
-						http.Redirect(w, req, "/specs/"+url.PathEscape(item.Slug), http.StatusFound)
-						return
+			if repoFilter == "" {
+				if specs, lErr := deps.Repo.ListAllSpecs(req.Context()); lErr == nil {
+					var slugMatches []store.SpecRecord
+					for _, item := range specs {
+						if item.ID == slug && strings.TrimSpace(item.Slug) != "" {
+							http.Redirect(w, req, buildSpecDetailURL(item.Slug, item.RepoName), http.StatusFound)
+							return
+						}
+						if item.Slug == slug {
+							slugMatches = append(slugMatches, item)
+						}
+					}
+					if len(slugMatches) == 1 {
+						if found, fErr := deps.Repo.GetSpecByRepoSlug(req.Context(), slugMatches[0].RepoName, slugMatches[0].Slug); fErr == nil {
+							spec = found
+							err = nil
+						}
 					}
 				}
 			}
-			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+			if err != nil {
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+				return
+			}
+		} else {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 			return
 		}
-		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-		return
 	}
 	bodyText := spec.BodyText
 	// Если спецификация привязана к материалу, всегда проверяем ExposureActive и зону confirmed/team,
@@ -479,6 +565,8 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		Shell:            toViewNavShell(shell),
 		TOC:              toc,
 		Slug:             spec.Slug,
+		RepoName:         spec.RepoName,
+		BackToSpecsURL:   buildSpecsURL("all", "", spec.RepoName),
 		Title:            title,
 		Status:           string(spec.Status),
 		StatusLabel:      specStatusLabel(spec.Status),
@@ -493,7 +581,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		OverviewHTML:     string(overviewHTML),
 		RelatedDecisions: relatedDecisions,
 		CanOpenDecision:  canOpenDecision,
-		CanonicalPath:    "/specs/" + url.PathEscape(spec.Slug),
+		CanonicalPath:    buildSpecDetailURL(spec.Slug, spec.RepoName),
 		OpenDecisionPath: "/specs/" + url.PathEscape(spec.Slug) + "/open-decision",
 		CSRFToken:        csrf,
 	}, uiAssets.viewPaths()))

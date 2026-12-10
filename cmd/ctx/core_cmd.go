@@ -518,6 +518,7 @@ func (c *SearchCmd) Run(cli *CLI) error {
 
 type PackCmd struct {
 	Query       string   `arg:"" help:"Поисковый запрос задачи для сборки гибридного пакета контекста"`
+	Repo        string   `name:"repo" help:"Ограничить сборку контекста указанным репозиторием (repo_name)"`
 	Spec        string   `help:"Необязательный slug спецификации для приоритетного включения"`
 	Tier        string   `default:"auto" help:"Уровень детализации: auto, l0, l1 или l2"`
 	TargetURI   []string `name:"target-uri" help:"Фильтр поддерева viking://resources/ (можно повторять)"`
@@ -532,6 +533,7 @@ type PackCmd struct {
 func (c *PackCmd) Run(cli *CLI) error {
 	incRel := !c.NoRelations
 	pack, err := cli.client().BuildContextPack(context.Background(), contextpack.Request{
+		RepoName:         c.Repo,
 		Query:            c.Query,
 		SpecSlug:         c.Spec,
 		Tier:             c.Tier,

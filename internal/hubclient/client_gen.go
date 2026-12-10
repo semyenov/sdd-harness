@@ -1547,6 +1547,7 @@ type Request struct {
 	MaxBytes             *int64    `json:"max_bytes,omitempty"`
 	PinnedUris           *[]string `json:"pinned_uris"`
 	Query                *string   `json:"query,omitempty"`
+	RepoName             *string   `json:"repo_name,omitempty"`
 	ScoreThreshold       *float64  `json:"score_threshold,omitempty"`
 	SpecSlug             *string   `json:"spec_slug,omitempty"`
 	TargetUris           *[]string `json:"target_uris"`
@@ -2253,6 +2254,8 @@ type ListProposalsParams struct {
 // SearchContextParams defines parameters for SearchContext.
 type SearchContextParams struct {
 	Q              string   `form:"q" json:"q"`
+	RepoName       *string  `form:"repo_name,omitempty" json:"repo_name,omitempty"`
+	Repo           *string  `form:"repo,omitempty" json:"repo,omitempty"`
 	Zone           *string  `form:"zone,omitempty" json:"zone,omitempty"`
 	Source         *string  `form:"source,omitempty" json:"source,omitempty"`
 	Mode           *string  `form:"mode,omitempty" json:"mode,omitempty"`
@@ -8236,6 +8239,30 @@ func NewSearchContextRequest(server string, params *SearchContextParams) (*http.
 			for _, qp := range strings.Split(queryFrag, "&") {
 				rawQueryFragments = append(rawQueryFragments, qp)
 			}
+		}
+
+		if params.RepoName != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo_name", *params.RepoName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
 		}
 
 		if params.Zone != nil {

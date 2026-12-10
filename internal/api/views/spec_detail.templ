@@ -19,6 +19,8 @@ type SpecDetailPageData struct {
 	Shell            NavShell
 	TOC              []web.TOCHeading
 	Slug             string
+	RepoName         string
+	BackToSpecsURL   string
 	Title            string
 	Status           string
 	StatusLabel      string
@@ -77,7 +79,15 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 			<article class="min-w-0">
 				<header class="sr-only">
 					<div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted mb-2">
-						<a href="/specs" class="text-muted hover:text-text-strong no-underline font-medium">&larr; Все спецификации</a>
+						if data.BackToSpecsURL != "" {
+							<a href={ templ.URL(data.BackToSpecsURL) } class="text-muted hover:text-text-strong no-underline font-medium">&larr; Все спецификации</a>
+						} else {
+							<a href="/specs" class="text-muted hover:text-text-strong no-underline font-medium">&larr; Все спецификации</a>
+						}
+						if data.RepoName != "" {
+							<span class="text-muted/60 select-none">·</span>
+							<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-medium bg-surface text-text-strong border border-border">{ data.RepoName }</span>
+						}
 						<span class="text-muted/60 select-none">·</span>
 						<span class={ specDetailStatusTextClass(data.Status) }>
 							<span class={ specDetailStatusDotClass(data.Status) } aria-hidden="true"></span>

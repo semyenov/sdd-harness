@@ -32,6 +32,7 @@ const (
 // Request задает входные параметры для гибридной сборки контекста задачи.
 type Request struct {
 	TaskID               string   `json:"task_id,omitempty"`
+	RepoName             string   `json:"repo_name,omitempty"`
 	Query                string   `json:"query,omitempty"`
 	SpecSlug             string   `json:"spec_slug,omitempty"`
 	PinnedURIs           []string `json:"pinned_uris,omitempty"`
@@ -108,6 +109,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		TierCounts: make(map[string]int),
 	}
 
+	repoName := strings.TrimSpace(req.RepoName)
 	var taskPinnedMaterials []store.PinnedMaterial
 	var combinedPinnedURIs []string
 	if taskID := strings.TrimSpace(req.TaskID); taskID != "" {
@@ -130,7 +132,17 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 
 	var specURI string
 	if slug := strings.TrimSpace(req.SpecSlug); slug != "" {
-		if sp, err := repo.GetSpecBySlug(ctx, slug); err == nil {
+		var sp *store.SpecRecord
+		var spErr error
+		if repoName != "" {
+			sp, spErr = repo.GetSpecByRepoSlug(ctx, repoName, slug)
+			if spErr != nil {
+				sp, spErr = repo.GetSpecBySlug(ctx, slug)
+			}
+		} else {
+			sp, spErr = repo.GetSpecBySlug(ctx, slug)
+		}
+		if spErr == nil && sp != nil {
 			out.Spec = sp
 			if sp.SourceMaterialID != "" {
 				if sm, err := repo.GetMaterial(ctx, sp.SourceMaterialID); err == nil {
@@ -145,11 +157,20 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 	if err != nil {
 		return nil, err
 	}
+	allByURI := make(map[string]store.MaterialRecord, len(activeMats))
+	allByID := make(map[string]store.MaterialRecord, len(activeMats))
 	byURI := make(map[string]store.MaterialRecord, len(activeMats))
 	byID := make(map[string]store.MaterialRecord, len(activeMats))
 	byDir := make(map[string][]store.MaterialRecord)
 	var teamDecisions []store.MaterialRecord
 	for _, m := range activeMats {
+		if prev, ok := allByURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
+			allByURI[m.VikingURI] = m
+		}
+		allByID[m.ID] = m
+		if !materialMatchesRepo(m, repoName) {
+			continue
+		}
 		if prev, ok := byURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
 			byURI[m.VikingURI] = m
 		}
@@ -217,7 +238,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 
 	// 1. Закрепленные материалы задачи (с защитой точной закрепленной ревизии) и закрепленные URI.
 	for _, pin := range taskPinnedMaterials {
-		if m, ok := byID[pin.ID]; ok {
+		if m, ok := allByID[pin.ID]; ok {
 			pinned := m
 			historicalPin := pin.SHA != "" && pin.SHA != m.BlobSHA256
 			if pin.Body != "" {
@@ -242,7 +263,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		if u == "" {
 			continue
 		}
-		if m, ok := byURI[u]; ok {
+		if m, ok := allByURI[u]; ok {
 			if tryAdd(m, "pinned", 100.0, tierMode, true, false) {
 				relationAnchors = append(relationAnchors, m.VikingURI)
 			}
@@ -250,7 +271,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 		prefix := strings.TrimRight(u, "/") + "/"
 		var matched []store.MaterialRecord
-		for _, m := range byURI {
+		for _, m := range allByURI {
 			if strings.HasPrefix(m.VikingURI, prefix) {
 				matched = append(matched, m)
 			}
@@ -438,7 +459,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 	}
 
 	// 5. Компактный C4 L1 обзор архитектуры из реестра репозиториев store с учетом бюджета MaxBytes.
-	if archOverview := buildC4L1ArchitectureOverview(ctx, repo); archOverview != "" {
+	if archOverview := buildC4L1ArchitectureOverview(ctx, repo, repoName); archOverview != "" {
 		remaining := maxBytes - out.TotalBytes
 		if remaining >= 64 {
 			if len(archOverview) > remaining {
@@ -757,7 +778,49 @@ type archComponentL1DTO struct {
 	StdlibOnly     bool     `json:"stdlib_only"`
 }
 
-func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository) string {
+// materialRepoName возвращает имя репозитория, которому принадлежит материал,
+// или "" для общих/нескоупированных материалов.
+func materialRepoName(m store.MaterialRecord) string {
+	if m.Provenance != nil {
+		for _, key := range []string{"repo_name", "repo_id"} {
+			if raw, ok := m.Provenance[key]; ok {
+				if s, ok := raw.(string); ok {
+					if trimmed := strings.TrimSpace(s); trimmed != "" {
+						return trimmed
+					}
+				}
+			}
+		}
+	}
+	const repoPrefix = "viking://resources/repos/"
+	if strings.HasPrefix(m.VikingURI, repoPrefix) {
+		rest := strings.TrimPrefix(m.VikingURI, repoPrefix)
+		if idx := strings.IndexByte(rest, '/'); idx > 0 {
+			return strings.TrimSpace(rest[:idx])
+		}
+		if trimmed := strings.TrimSpace(rest); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+// materialMatchesRepo проверяет, допустим ли материал в скоупе указанного repoName.
+// При пустом repoName допускаются все материалы; при заданном repoName допускаются
+// материалы этого репозитория и общие материалы без привязки к чужому репозиторию.
+func materialMatchesRepo(m store.MaterialRecord, repoName string) bool {
+	want := strings.TrimSpace(repoName)
+	if want == "" {
+		return true
+	}
+	owner := materialRepoName(m)
+	if owner == "" {
+		return true
+	}
+	return strings.EqualFold(owner, want)
+}
+
+func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, repoName string) string {
 	if repo == nil {
 		return ""
 	}
@@ -770,18 +833,54 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository) s
 		return strings.ToLower(strings.TrimSpace(sortedRepos[i].RepoID)) < strings.ToLower(strings.TrimSpace(sortedRepos[j].RepoID))
 	})
 
+	scopedRepo := strings.TrimSpace(repoName)
+	neighborRepos := make(map[string]bool)
+	if scopedRepo != "" {
+		for _, rec := range sortedRepos {
+			rid := strings.TrimSpace(rec.RepoID)
+			if rid == "" {
+				continue
+			}
+			deps, _ := repo.ListRepoDependencies(ctx, rid)
+			if strings.EqualFold(rid, scopedRepo) {
+				for _, d := range deps {
+					if p := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)); p != "" {
+						neighborRepos[p] = true
+					}
+				}
+			} else {
+				for _, d := range deps {
+					if strings.EqualFold(strings.TrimSpace(d.ProviderRepoID), scopedRepo) {
+						neighborRepos[strings.ToLower(rid)] = true
+						break
+					}
+				}
+			}
+		}
+	}
+
 	var b strings.Builder
 	b.WriteString("C4 L1 Architecture:")
+	wroteAny := false
 	for _, rec := range sortedRepos {
 		repoID := strings.TrimSpace(rec.RepoID)
 		if repoID == "" {
 			continue
 		}
+		isTarget := scopedRepo == "" || strings.EqualFold(repoID, scopedRepo)
+		isNeighbor := scopedRepo != "" && !isTarget && neighborRepos[strings.ToLower(repoID)]
+		if scopedRepo != "" && !isTarget && !isNeighbor {
+			continue
+		}
+		wroteAny = true
 		meta := formatArchKindStack(rec.Kind, rec.Stack)
 		if meta != "" {
 			fmt.Fprintf(&b, "\nRepo: %s (%s)", repoID, meta)
 		} else {
 			fmt.Fprintf(&b, "\nRepo: %s", repoID)
+		}
+		if isNeighbor {
+			continue
 		}
 
 		var manifest archManifestL1DTO
@@ -850,6 +949,9 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository) s
 				}
 			}
 		}
+	}
+	if !wroteAny {
+		return ""
 	}
 	return b.String()
 }

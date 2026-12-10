@@ -77,6 +77,18 @@ func (s *PGStore) GetSpecByRepoSlug(ctx context.Context, repoName, slug string) 
 	return &rec, nil
 }
 
+func (s *PGStore) ListAllSpecs(ctx context.Context) ([]SpecRecord, error) {
+	rows, err := s.q.ListSpecs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SpecRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, specRecordFromDB(row))
+	}
+	return out, nil
+}
+
 func (s *PGStore) ListSpecsByRepo(ctx context.Context, repoName string) ([]SpecRecord, error) {
 	rows, err := s.q.ListSpecsByRepo(ctx, strings.TrimSpace(repoName))
 	if err != nil {

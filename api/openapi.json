@@ -3327,6 +3327,9 @@
           "query": {
             "type": "string"
           },
+          "repo_name": {
+            "type": "string"
+          },
           "score_threshold": {
             "format": "double",
             "type": "number"
@@ -7766,6 +7769,22 @@
             "in": "query",
             "name": "q",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "repo_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "repo",
             "schema": {
               "type": "string"
             }
