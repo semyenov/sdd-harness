@@ -1,23 +1,21 @@
 # Внедрение CTX в команде
 
-- **Зачем:** убрать амнезию между сессиями, «информационный туман», «синдром кнопки „Да“» и гонки за файлами, когда в одном репозитории работают 3–10 инженеров и параллельные ИИ-агенты.
-- **Порог входа:** на сервере команды поднимается **один статический Go-бинарник `ctx-serve`**, на ноутбуке разработчика — **один статический Go-бинарник `ctx`**. Никакого Docker, Go, Python, Node.js и локальной БД у разработчиков.
-- **Базовые концепции:** [Философия и концепты CTX](./why-ctx-and-concepts.md).
+Внедрять агентную дисциплину «с понедельника приказом сверху» бесполезно — команда просто начнёт её обходить. CTX сделан так, чтобы входить мягко: **один статический Go-бинарник `ctx-serve`** на сервере команды и **один `ctx`** на ноутбуке разработчика (без Docker, Python, Node.js и локальной БД).
 
-## 1. Топология
+---
 
-На сервере команды крутится один `ctx-serve` (`CTX Hub`), а на ноутбуках разработчиков — один статический Go-бинарник `ctx` (CLI, `ctx daemon` и хуки `<25 ms`).
+## 1. Как это устроено физически
 
 ```mermaid
 flowchart LR
-    subgraph Dev["Машина разработчика (macOS / Linux)"]
+    subgraph Dev["Ноутбук разработчика (macOS / Linux / Windows)"]
         IDE["agy / codex / pi-go"] --> Hook["ctx hook (<25ms)"]
-        Hook --> Daemon["ctx daemon (launchd/systemd)"]
+        Hook --> Daemon["ctx daemon (launchd / systemd)"]
         CLI["ctx / ctx agent"] --> Daemon
     end
 
     subgraph Hub["Командный контур (HTTPS + Internal Net)"]
-        LB["Reverse Proxy (TLS / OIDC / IP ACL)"] --> Serve["ctx-serve (:8080)"]
+        LB["Ingress / Nginx (TLS + SSE)"] --> Serve["ctx-serve (:8080)"]
         Serve --> PG["ctx-postgres (PG 17 + River)"]
         Serve --> OV["ctx-openviking (:1933)"]
         OV --> Proxy["ctx-llm-proxy (:4000)"]
@@ -29,140 +27,97 @@ flowchart LR
     IDE -.->|"Web UI (Cookie + CSRF)"| LB
 ```
 
-### Жёсткие правила контура
-- **PostgreSQL 17 — источник истины.** `ctx-openviking` — перестраиваемый поисковый индекс; сбой RocksDB не теряет ни спеки, ни треды.
-- **Два статических Go-бинарника.** На ноутбуке — один `ctx` (CLI, `ctx daemon`, ворота `ctx hook <25 ms`, TUI и встроенный навык `.agents/skills/ctx`); на сервере команды — один `ctx-serve`. Никаких `venv`, `node_modules` и локального Docker.
-- **Исполняемый C4 вместо мёртвых диаграмм в Confluence.** Границы C3-компонентов живут в `openspec/architecture.yaml` и проверяются детерминированно через `ctx agent arch check`, а не «на честном слове» в промпте.
-- **Fail-closed безопасность.** Секреты и PII рубятся механически до отправки в `OpenViking` и `llm-proxy`; токены идут через `--token-stdin` и не светятся в `ps` или `history`.
+**Три жёстких правила контура:**
+- **PostgreSQL 17 — единственный источник истины.** `ctx-openviking` — перестраиваемый поисковый индекс; даже полный сброс RocksDB не теряет ни спеки, ни треды, ни историю решений.
+- **Исполняемый C4 вместо мёртвых диаграмм в Confluence.** Карта C1/C2/C3 живёт в `openspec/architecture.yaml` и проверяется механически через `ctx agent arch check`.
+- **Fail-closed безопасность.** Секреты и PII рубятся до отправки в `OpenViking` и `llm-proxy`; токены передаются через `--token-stdin` и не светятся в `ps` или истории shell.
 
 ---
 
-## 2. Фаза 0: Инфраструктура (DevOps / Тимлид, 1-2 часа)
+## 2. Сервер команды за 30 минут (DevOps / Тимлид)
 
-### 2.1. Сеть, TLS и прокси
-1. Выделить внутренний DNS: `https://ctx.<company>.internal`.
-2. Настроить TLS на корпоративном Ingress / Nginx / Caddy:
-   - Для SSE (`/api/v1/events/stream`) отключить буферизацию (`proxy_buffering off;`, `X-Accel-Buffering: no;`) и задать `proxy_read_timeout 3600s;`, иначе `ctx daemon` и Web UI будут рвать соединение.
-   - Ограничить доступ по VPN / IP ACL.
-   - Пробрасывать `X-Forwarded-Proto: https` и `X-Forwarded-Host` для корректных ссылок в `/install.sh` и `/team`.
+### 2.1. Сеть и обратный прокси
+Выделите внутренний домен `https://ctx.<company>.internal` за корпоративным Nginx / Caddy / Ingress и проверьте три вещи:
+1. **SSE без буферизации** на `/api/v1/events/stream`: `proxy_buffering off;`, `X-Accel-Buffering: no;`, `proxy_read_timeout 3600s;` — иначе `ctx daemon` и Web UI будут рвать живую ленту.
+2. **Заголовки прокси:** `X-Forwarded-Proto: https` и `X-Forwarded-Host` (нужны для корректных ссылок в `/install.sh` и `/team`).
+3. **Периметр:** доступ только по VPN / корпоративному IP ACL; секреты (`CONTROL_PLANE_BOOTSTRAP_TOKEN`, `POSTGRES_PASSWORD`, `LLM_API_KEY`) в Vault / Docker Secrets; ежедневный `pg_dump` + мониторинг `GET /healthz` и `GET /api/v1/health`.
 
-### 2.2. Доставка бинарников
+### 2.2. Как раздавать бинарник `ctx` разработчикам
 
-Поддерживаются два канала для `ctx-{darwin,linux}-{arm64,amd64}`, `checksums.txt` и `install.sh`:
+| Сценарий | Канал доставки | Команда для разработчика |
+| :--- | :--- | :--- |
+| **Есть доступ к GitHub** | GitHub Releases (`v0.2.1+`) | `curl -fsSL https://semyenov.github.io/sdd-harness/install.sh \| sh` |
+| **Windows (PowerShell)** | GitHub Releases | `irm https://semyenov.github.io/sdd-harness/install.ps1 \| iex` |
+| **Закрытый контур (air-gapped)** | Self-hosted `ctx-serve` (`/downloads`) | `curl -fsSL https://ctx.company.internal/install.sh \| sh` |
 
-#### Канал A: GitHub Releases (быстрый старт и распределённые команды)
-1. По тегу `v*` (например, `git push origin v0.2.0`) workflow `.github/workflows/release.yml`:
-   - кросс-компилирует `ctx` и `ctx-serve` под `darwin/{arm64,amd64}` и `linux/{amd64,arm64}` с `-ldflags="-s -w -X main.Version=${GITHUB_REF_NAME}"`;
-   - формирует `checksums.txt` (`sha256sum`);
-   - публикует `scripts/install.sh` и бинарники в GitHub Release.
-2. Установка на стороне разработчика:
-   ```bash
-   curl -fsSL https://github.com/<owner>/sdd-harness/releases/latest/download/install.sh | sh
-   ```
-   Для конкретной версии: `CTX_VERSION=v0.2.0 curl -fsSL .../install.sh | sh`.
-3. Для приватных репозиториев: передать `GITHUB_TOKEN` или скачать через `gh release download v0.2.0`.
-
-#### Канал B: Self-Hosted `/downloads` (закрытый контур без интернета)
-`cmd/ctx-serve/downloads.go` раздаёт `/install.sh`, `/downloads/{file}` и `checksums.txt`:
-1. Поместить `ctx-*` и `checksums.txt` в `CTX_DOWNLOADS_DIR=/var/lib/ctx/downloads` (зеркало из GitHub Releases или сборка в локальном CI).
-2. Клиенты ставят и обновляют `ctx` напрямую с `https://ctx.company.internal/install.sh` и через `ctx upgrade`.
-
-### 2.3. Секреты, бэкапы и мониторинг
-- Хранить `CONTROL_PLANE_BOOTSTRAP_TOKEN`, `POSTGRES_PASSWORD`, `LLM_API_KEY`, `CONFLUENCE_PAT` в Vault / Docker Secrets (не в git).
-- Настроить ежедневный `pg_dump` для `ctx-postgres` (RPO <= 24h; при необходимости WAL-архивация).
-- Мониторить `GET /healthz` и `GET /api/v1/health` (проверяет PG и OpenViking).
+Для закрытого контура достаточно положить `ctx-*` и `checksums.txt` в `CTX_DOWNLOADS_DIR=/var/lib/ctx/downloads` — `ctx-serve` сам раздаст `/install.sh`, бинарники и контрольные суммы, а `ctx upgrade` будет обновлять клиентов внутри сети.
 
 ---
 
-## 3. Фаза 1: Роли и выдача токенов (`/team`)
+## 3. Роли и онбординг разработчика за 60 секунд
 
-| Роль | Права | Владелец |
-|---|---|---|
-| `admin` | Управление `/team`, утверждение `L2/L3` чекпоинтов, `spec approve`, `proposal approve/reject`, настройка источников | Тимлид / Архитектор |
-| `reviewer` | Утверждение `CHECKPOINT 1/2`, ревью спецификаций и предложений, ответы на вопросы | Старшие разработчики / Мейнтейнеры |
-| `developer` | Задачи, worktree, `ctx agent`, публикация предложений, переписка | Разработчики |
+| Роль | Что может | Кому выдавать |
+| :--- | :--- | :--- |
+| `admin` | Управление `/team`, утверждение `L2/L3`, `spec approve`, настройка внешних источников | Тимлид / Архитектор |
+| `reviewer` | Утверждение `CHECKPOINT 1/2`, ревью спек и `/proposals`, ответы агентам | Старшие инженеры / Мейнтейнеры |
+| `developer` | Задачи, `git worktree`, `ctx agent`, публикация предложений, переписка | Вся команда |
 
-### Выдача и отзыв доступа
-В `/team` (`internal/api/team_page.go:322`) генерируется одноразовая команда подключения:
+В `/team` тимлид нажимает «Создать участника» — интерфейс выдаёт одноразовую команду (токен показывается один раз и идёт через `stdin`):
+
 ```bash
 curl -fsSL https://ctx.company.internal/install.sh | sh && \
   printf '%s\n' '<ONE_TIME_TOKEN>' | ~/.local/bin/ctx setup --url https://ctx.company.internal --token-stdin
+ctx doctor --fix
 ```
-- Токен передаётся через `stdin`, не попадает в `ps aux` и показывается в `/team` один раз.
-- Отзыв токена в `/team` сразу блокирует Web UI cookie, `ctx daemon` и агентские сессии.
+
+Что происходит автоматически:
+- скачивается `ctx` с проверкой `SHA-256` в `~/.local/bin/ctx`;
+- рабочая сессия сохраняется в `~/.config/ctx/credentials.json` (`0600`), runtime и сокет демона — в `~/.ctx/`;
+- поднимается фоновый `ctx daemon` (`launchd` на macOS, `systemd --user` на Linux);
+- подключается встроенный навык `ctx` и MCP-сервер для `agy`, `Codex` и `pi-go`.
+
+Отзыв токена в `/team` мгновенно обрубает Web UI cookie, `ctx daemon` и все агентские сессии.
 
 ---
 
-## 4. Фаза 2: Онбординг разработчика (3 минуты)
+## 4. Первичное подключение репозитория (Brownfield, один раз)
 
-1. **Установка и привязка (команда из `/team`):**
-   - скачивает `ctx` и проверяет SHA-256 по `checksums.txt`;
-   - устанавливает `~/.local/bin/ctx` и симлинки `harnessd`, `harness-hook`;
-   - регистрирует `ctx daemon` (`launchd` на macOS, `systemd --user` на Linux);
-   - подключает навык `ctx` в `~/.gemini/config/skills/ctx`, `~/.codex/skills/ctx`, `~/.pi-go/skills/ctx`;
-   - создаёт профиль `~/.ctx/config.yaml`.
-2. **Проверка окружения:**
-   ```bash
-   ctx doctor
-   ```
-   Проверяет доступность `CTX Hub`, токен, сокет `ctx daemon`, `git` и отсутствие конфликтующих legacy-алиасов MCP.
-3. **Вход в Web UI:**
-   - открыть `https://ctx.company.internal/inbox` и ввести токен (сохраняется в `httpOnly` cookie);
-   - при желании включить Desktop Push.
+Выполняется один раз тимлидом или мейнтейнером, чтобы агенты стартовали по живой карте кода, а не вслепую:
+
+```bash
+ctx init --arch
+ctx agent discover --dir .
+```
+
+Go-сканер `ctx agent discover` без LLM снимает стек, модули, БД/миграции, тесты и CI, после чего агент собирает:
+- исполняемую C4-модель в `openspec/architecture.yaml`;
+- компактный `AGENTS.md` (`<= 150` строк — только жёсткие правила и нестандартные команды, без «информационного тумана»);
+- базовые спеки ключевых модулей на `CHECKPOINT`.
 
 ---
 
-## 5. Фаза 3: Подключение репозиториев (Brownfield Onboarding)
+## 5. Плавный rollout за 4 недели (без сопротивления команды)
 
-Выполняется **один раз на репозиторий** тимлидом или мейнтейнером — чтобы агенты стартовали не вслепую и не по мёртвым диаграммам в Confluence, а по живой карте кода:
-
-1. В корне репозитория:
-   ```bash
-   ctx init
-   ```
-   Создаёт хуки `.agents/hooks.json`, `.codex/hooks.json` и выводит `discovery_state`.
-2. Для существующего репозитория (`discovery_state == needs_discovery`):
-   - запустить `agy` / `codex` / `pi-go` в репозитории;
-   - `ctx agent brief` переведёт агента на `step-00-brownfield-discover.md`;
-   - агент выполнит read-only `ctx agent discover --dir .` и подготовит:
-     1. черновик `openspec/architecture.yaml` (исполняемая C4-модель: контейнеры, компоненты и C3-границы),
-     2. компактный `AGENTS.md` (<= 150 строк: команды проверок, жёсткие правила, legacy-ловушки — без «информационного тумана»),
-     3. sharded baseline-спеки в `openspec/specs/`;
-   - опубликует результат на `CHECKPOINT` (`/pages/{id}`) — ревью по смыслу, без «синдрома кнопки „Да“»;
-   - после утверждения -- коммит в `main` и `ctx repo sync` (обновляет `/architecture`, индексирует спеки в `CTX Hub` и `OpenViking`).
-3. Остальным разработчикам достаточно выполнить `git pull` -- хуки, `AGENTS.md` и `openspec/` уже в репозитории.
+| Неделя | Фокус | Что включаем | Критерий успеха |
+| :--- | :--- | :--- | :--- |
+| **Неделя 1. Тихий пилот** | 1 репозиторий, 2–3 инженера | `ctx setup`, `ctx init --arch`, `ctx agent discover`, режим `One-Shot` на обычных задачах | `ctx doctor` зелёный у пилотной группы; агенты перестали переспрашивать базовый стек |
+| **Неделя 2. Контракт на сложном** | Фичи на 2+ модуля | `Full SDD` (`CHECKPOINT 1` с SHA-256), ревью в `/inbox` и `/proposals` | Ни одного «уплывшего» плана; тимлид ревьюит смысл, а не опечатки |
+| **Неделя 3. Параллелизм** | Вся команда | Изоляция в `git worktree`, адресация `From/To`, подписки `task_subscriptions`, `/timeline` | 3–5 задач идут одновременно без перезаписи чужих файлов и ручного пересказа |
+| **Неделя 4. Механические ворота** | CI и внешние знания | `ctx agent arch check` и `ctx agent spec validate` в CI; триггерный сбор решений из Confluence / OWA / А-Чат в `/proposals` | Архитектура держится проверками, а не промптами; смена модели не обнуляет память |
 
 ---
 
-## 6. Фаза 4: Поэтапный rollout (4 недели)
+## 6. Чего НЕ делать в первую неделю (антипаттерны)
 
-| Неделя | Этап | Критерий готовности |
-|---|---|---|
-| **Неделя 1** | **Пилот (1-2 человека, 1 репо)** | Поднят `CTX Hub`, выполнен `ctx init` + `step-00-brownfield-discover.md`, закрыты 2-3 задачи через Full SDD, проверены `ctx daemon` и уведомления. |
-| **Неделя 2** | **Ядро команды (3-5 человек)** | Команда подключена через `/team` -> `install.sh`, проверены параллельные worktree (`agent-mail-addressing`, `task_subscriptions`), назначены `maintainers`. |
-| **Неделя 3** | **Корпоративные источники** | Настроена синхронизация Git-репозиториев и (при необходимости) Confluence в `OpenViking`, проверен векторный поиск (`Cmd+K`). |
-| **Неделя 4** | **Стандарт команды** | `ctx agent arch check` (исполняемый C4 из `openspec/architecture.yaml`) и `ctx agent spec validate` добавлены в CI (GitHub Actions / GitLab CI) как обязательные механические ворота на PR. |
+- **Не гоняйте `Full SDD` на правки в 5–15 строк.** Для мелких фиксов есть `One-Shot` — иначе команда возненавидит «бумажную волокиту» в первый же день.
+- **Не заливайте весь Confluence или чаты сырьём в `OpenViking`.** Это гарантированный «информационный туман» и риск утечки PII. Пропускайте внешние знания только через `/proposals` и утверждение человеком.
+- **Не раздувайте `AGENTS.md`.** Всё, что длиннее 150 строк, модель начинает игнорировать; структуру кода держите в `openspec/architecture.yaml`, а детали подтягивайте точечно через `ctx agent pack`.
+- **Не выдавайте локальным агентам прямые токены от внешних систем (Confluence, OWA, А-Чат).** Все интеграции должны жить в `ctx-serve` за маскированием PII и аудитом.
 
 ---
 
-## 7. Обновление версий
+## 7. Дальше
 
-1. При новом релизе (например, `v0.2.0` -> `v0.3.0`):
-   - CI собирает `ctx-*` и `checksums.txt`, обновляет `CTX_DOWNLOADS_DIR` и образ `ctx-serve`;
-   - `ctx-serve` при старте применяет миграции PostgreSQL 17 (`goose`).
-2. Разработчики обновляют клиент одной командой:
-   ```bash
-   ctx upgrade
-   ```
-   Команда скачивает бинарник с `<CONTROL_PLANE_URL>/downloads`, проверяет SHA-256 и перезапускает `ctx daemon`.
-
----
-
-## 8. Пробелы, которые нужно закрыть до массового rollout
-
-По аудиту кодовой базы `v0.2.0`:
-
-1. **Самовосстановление `ctx-openviking` (`1c91f3e9`):** после `SIGKILL` RocksDB может оставить stale lock или битый индекс; нужен Auto-Heal Watchdog и асинхронная публикация в OpenViking через River, чтобы не блокировать утверждение предложений.
-2. **Самовосстановление `ctx daemon` и `ctx doctor --fix` (`3ff95eb9`):** автоматический перезапуск/починка демона одной командой без ручной работы с `launchctl`.
-3. **Автосборка `dist/` для `/downloads`:** добавить `make release-downloads VERSION=v0.2.0` для кросс-компиляции `darwin/{arm64,amd64}`, `linux/{amd64,arm64}` и генерации `checksums.txt` в `CTX_DOWNLOADS_DIR`.
-4. **Контроль версии клиента на сервере:** отдавать `X-Ctx-Min-Version` или предупреждать в `ctx agent brief` при сильном отставании `ctx` от `ctx-serve`.
+- [Локальный запуск](./quickstart-and-demo.md) — поднять стек локально и прогнать 5-актное демо за 10 минут.
+- [Философия и концепты](./why-ctx-and-concepts.md) — зачем всё это нужно и на каких компромиссах собрано.
+- [Безопасность](./security-and-resilience.md) — модель угроз, fail-closed ворота и аудит.
