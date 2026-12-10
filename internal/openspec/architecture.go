@@ -52,6 +52,7 @@ var (
 // идентичность репозитория для мульти-репозиторной работы команды.
 type ArchitectureManifest struct {
 	SchemaVersion string           `yaml:"schema_version" json:"schema_version"`
+	ProjectID     string           `yaml:"project_id,omitempty" json:"project_id,omitempty"`
 	RepoID        string           `yaml:"repo_id" json:"repo_id"`
 	DisplayName   string           `yaml:"display_name,omitempty" json:"display_name,omitempty"`
 	Kind          string           `yaml:"kind" json:"kind"`

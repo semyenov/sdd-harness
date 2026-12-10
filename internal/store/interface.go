@@ -381,6 +381,18 @@ type EventStreamStore interface {
 }
 
 // Repository определяет все операции персистентности, необходимые control-plane.
+// ADRStore manages first-class Architecture Decision Records and their directed links.
+type ADRStore interface {
+	UpsertADR(ctx context.Context, in contracts.ADRUpsertInput) (*contracts.ADR, bool, error)
+	GetADR(ctx context.Context, id string) (*contracts.ADR, error)
+	GetADRBySource(ctx context.Context, projectID, repoName, sourcePath string) (*contracts.ADR, error)
+	ListADRs(ctx context.Context, filter contracts.ADRFilter) ([]contracts.ADR, error)
+	ApproveADR(ctx context.Context, id string) (*contracts.ADR, error)
+	CreateADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (*contracts.ADRLink, error)
+	DeleteADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (bool, error)
+	ListADRLinks(ctx context.Context, adrID string) (outgoing []contracts.ADRLink, incoming []contracts.ADRLink, err error)
+}
+
 type Repository interface {
 	Ping(ctx context.Context) error
 	ActorStore
@@ -393,6 +405,7 @@ type Repository interface {
 	ReliabilityStore
 	EventStreamStore
 	RepositoryRegistryStore
+	ADRStore
 }
 
 // Compile-time проверки соответствия реализаций всем ролевым интерфейсам и композитному Repository.
@@ -407,6 +420,7 @@ var (
 	_ ReliabilityStore        = (*PGStore)(nil)
 	_ EventStreamStore        = (*PGStore)(nil)
 	_ RepositoryRegistryStore = (*PGStore)(nil)
+	_ ADRStore                = (*PGStore)(nil)
 	_ Repository              = (*PGStore)(nil)
 
 	_ ActorStore              = (*MemoryStore)(nil)
@@ -419,6 +433,7 @@ var (
 	_ ReliabilityStore        = (*MemoryStore)(nil)
 	_ EventStreamStore        = (*MemoryStore)(nil)
 	_ RepositoryRegistryStore = (*MemoryStore)(nil)
+	_ ADRStore                = (*MemoryStore)(nil)
 	_ Repository              = (*MemoryStore)(nil)
 )
 

@@ -65,6 +65,9 @@ type MemoryStore struct {
 	repoDeps              map[string][]RepoDependency
 	taskRepos             map[string][]TaskRepositoryLink
 	taskSubscriptions     map[string]map[string]TaskSubscription
+	adrs                  map[string]contracts.ADR
+	adrBySource           map[string]string
+	adrLinks              map[string]contracts.ADRLink
 }
 
 // NewMemoryStore создает пустой MemoryStore.
@@ -98,6 +101,9 @@ func NewMemoryStore() *MemoryStore {
 		agentLeases:           make(map[string]AgentLease),
 		taskHandoffs:          make(map[string]TaskHandoff),
 		taskHandoffIdem:       make(map[string]string),
+		adrs:                  make(map[string]contracts.ADR),
+		adrBySource:           make(map[string]string),
+		adrLinks:              make(map[string]contracts.ADRLink),
 		repositories:          make(map[string]RepositoryRecord),
 		repoDeps:              make(map[string][]RepoDependency),
 		taskRepos:             make(map[string][]TaskRepositoryLink),

@@ -215,6 +215,8 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerContextPackRoutes(humaAPI, deps)
 	registerOwnershipRoutes(humaAPI, deps)
 	registerProposalRoutes(humaAPI, deps)
+	registerADRRoutes(humaAPI, deps)
+	registerADRUIRoutes(r, deps)
 	registerSourceRoutes(humaAPI, deps)
 	registerConnectorRoutes(humaAPI, deps)
 	registerOpenVikingOpsRoutes(humaAPI, deps)

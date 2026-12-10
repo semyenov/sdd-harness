@@ -349,6 +349,84 @@ func (e TriggerConnectorIngestParamsKind) Valid() bool {
 	}
 }
 
+// ADR defines model for ADR.
+type ADR struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/ADR.json
+	Schema           *string            `json:"$schema,omitempty"`
+	AdrNumber        *int64             `json:"adr_number,omitempty"`
+	AffectsC4        *[]string          `json:"affects_c4"`
+	ApprovedSha256   string             `json:"approved_sha256"`
+	BodyMd           string             `json:"body_md"`
+	CreatedAt        time.Time          `json:"created_at"`
+	CurrentSha256    string             `json:"current_sha256"`
+	DiagramRefs      *[]string          `json:"diagram_refs"`
+	EvidenceRefs     *[]ADREvidenceRef  `json:"evidence_refs"`
+	Id               string             `json:"id"`
+	IncomingLinks    *[]ADRLink         `json:"incoming_links"`
+	OutgoingLinks    *[]ADRLink         `json:"outgoing_links"`
+	ParseWarnings    *[]ADRParseWarning `json:"parse_warnings"`
+	ProjectId        string             `json:"project_id"`
+	RepoName         string             `json:"repo_name"`
+	Revision         int64              `json:"revision"`
+	Scope            string             `json:"scope"`
+	SourceMaterialId *string            `json:"source_material_id,omitempty"`
+	SourcePath       string             `json:"source_path"`
+	Status           string             `json:"status"`
+	TicketKey        *string            `json:"ticket_key,omitempty"`
+	Title            string             `json:"title"`
+	UpdatedAt        time.Time          `json:"updated_at"`
+}
+
+// ADREvidenceRef defines model for ADREvidenceRef.
+type ADREvidenceRef struct {
+	Kind  string  `json:"kind"`
+	Ref   string  `json:"ref"`
+	Title *string `json:"title,omitempty"`
+}
+
+// ADRLink defines model for ADRLink.
+type ADRLink struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/ADRLink.json
+	Schema    *string   `json:"$schema,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	FromAdrId string    `json:"from_adr_id"`
+	Kind      string    `json:"kind"`
+	ToAdrId   string    `json:"to_adr_id"`
+}
+
+// ADRParseWarning defines model for ADRParseWarning.
+type ADRParseWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// ADRUpsertInput defines model for ADRUpsertInput.
+type ADRUpsertInput struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/ADRUpsertInput.json
+	Schema           *string            `json:"$schema,omitempty"`
+	AdrNumber        *int64             `json:"adr_number,omitempty"`
+	AffectsC4        *[]string          `json:"affects_c4"`
+	BodyMd           string             `json:"body_md"`
+	CurrentSha256    *string            `json:"current_sha256,omitempty"`
+	DiagramRefs      *[]string          `json:"diagram_refs"`
+	EvidenceRefs     *[]ADREvidenceRef  `json:"evidence_refs"`
+	ParseWarnings    *[]ADRParseWarning `json:"parse_warnings"`
+	ProjectId        string             `json:"project_id"`
+	RepoName         string             `json:"repo_name"`
+	Scope            string             `json:"scope"`
+	SourceMaterialId *string            `json:"source_material_id,omitempty"`
+	SourcePath       string             `json:"source_path"`
+	Status           string             `json:"status"`
+	TicketKey        *string            `json:"ticket_key,omitempty"`
+	Title            string             `json:"title"`
+}
+
 // AcceptTaskHandoffResult defines model for AcceptTaskHandoffResult.
 type AcceptTaskHandoffResult struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -678,6 +756,16 @@ type ConsistencyReport struct {
 	Uri        string            `json:"uri"`
 }
 
+// CreateADRLinkInputBody defines model for CreateADRLinkInputBody.
+type CreateADRLinkInputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/CreateADRLinkInputBody.json
+	Schema  *string `json:"$schema,omitempty"`
+	Kind    string  `json:"kind"`
+	ToAdrId string  `json:"to_adr_id"`
+}
+
 // CreateActionPageInputBody defines model for CreateActionPageInputBody.
 type CreateActionPageInputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -831,6 +919,15 @@ type DecisionPreviewOutputBody struct {
 	Reviewer          string  `json:"reviewer"`
 	ReviewerPublicKey *string `json:"reviewer_public_key,omitempty"`
 	Text              string  `json:"text"`
+}
+
+// DeleteADRLinkOutputBody defines model for DeleteADRLinkOutputBody.
+type DeleteADRLinkOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/DeleteADRLinkOutputBody.json
+	Schema  *string `json:"$schema,omitempty"`
+	Deleted bool    `json:"deleted"`
 }
 
 // DeleteMaintainerOutputBody defines model for DeleteMaintainerOutputBody.
@@ -1047,6 +1144,15 @@ type LeaseTakeoverInputBody struct {
 // LeaseTakeoverInputBodyState defines model for LeaseTakeoverInputBody.State.
 type LeaseTakeoverInputBodyState string
 
+// ListADRsOutputBody defines model for ListADRsOutputBody.
+type ListADRsOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/ListADRsOutputBody.json
+	Schema *string `json:"$schema,omitempty"`
+	Items  *[]ADR  `json:"items"`
+}
+
 // ListActionPagesOutputBody defines model for ListActionPagesOutputBody.
 type ListActionPagesOutputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -1212,6 +1318,7 @@ type MaterialItem struct {
 	Tier          *string  `json:"tier,omitempty"`
 	Title         string   `json:"title"`
 	Truncated     *bool    `json:"truncated,omitempty"`
+	TrustLevel    *string  `json:"trust_level,omitempty"`
 	VikingUri     string   `json:"viking_uri"`
 	Zone          string   `json:"zone"`
 }
@@ -1687,6 +1794,7 @@ type Request struct {
 	Limit                *int64    `json:"limit,omitempty"`
 	MaxBytes             *int64    `json:"max_bytes,omitempty"`
 	PinnedUris           *[]string `json:"pinned_uris"`
+	ProjectId            *string   `json:"project_id,omitempty"`
 	Query                *string   `json:"query,omitempty"`
 	RepoName             *string   `json:"repo_name,omitempty"`
 	ScoreThreshold       *float64  `json:"score_threshold,omitempty"`
@@ -2320,6 +2428,39 @@ type ListAdmissionsParams struct {
 	Limit  *int64  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListAdrsParams defines parameters for ListAdrs.
+type ListAdrsParams struct {
+	// ProjectId Project identifier (required for project-scoped isolation)
+	ProjectId *string `form:"project_id,omitempty" json:"project_id,omitempty"`
+
+	// Scope Filter by ADR scope: service or platform
+	Scope *string `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// RepoName Filter by repository name
+	RepoName *string `form:"repo_name,omitempty" json:"repo_name,omitempty"`
+
+	// Status Filter by ADR status
+	Status *string `form:"status,omitempty" json:"status,omitempty"`
+
+	// TicketKey Filter by task/ticket key
+	TicketKey *string `form:"ticket_key,omitempty" json:"ticket_key,omitempty"`
+
+	// C4Ref Filter by affected C4 element ref
+	C4Ref *string `form:"c4_ref,omitempty" json:"c4_ref,omitempty"`
+
+	// Q Full-text substring filter
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Limit Maximum number of results
+	Limit *int64 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// DeleteAdrLinkParams defines parameters for DeleteAdrLink.
+type DeleteAdrLinkParams struct {
+	ToAdrId *string `form:"to_adr_id,omitempty" json:"to_adr_id,omitempty"`
+	Kind    *string `form:"kind,omitempty" json:"kind,omitempty"`
+}
+
 // ListAuditEventsParams defines parameters for ListAuditEvents.
 type ListAuditEventsParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
@@ -2513,6 +2654,12 @@ type UpdateActorRoleJSONRequestBody = UpdateActorRoleInputBody
 
 // RecordAdmissionJSONRequestBody defines body for RecordAdmission for application/json ContentType.
 type RecordAdmissionJSONRequestBody = Admission
+
+// CreateOrUpsertAdrJSONRequestBody defines body for CreateOrUpsertAdr for application/json ContentType.
+type CreateOrUpsertAdrJSONRequestBody = ADRUpsertInput
+
+// CreateAdrLinkJSONRequestBody defines body for CreateAdrLink for application/json ContentType.
+type CreateAdrLinkJSONRequestBody = CreateADRLinkInputBody
 
 // CreateWebSessionJSONRequestBody defines body for CreateWebSession for application/json ContentType.
 type CreateWebSessionJSONRequestBody = CreateWebSessionInputBody
@@ -2765,6 +2912,54 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v1/admissions (the `RecordAdmission` operationId).
 	RecordAdmission(ctx context.Context, body RecordAdmissionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAdrs List Architecture Decision Records
+	//
+	// Corresponds with GET /api/v1/adrs (the `ListAdrs` operationId).
+	ListAdrs(ctx context.Context, params *ListAdrsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateOrUpsertAdrWithBody Create or idempotently upsert an ADR
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+	CreateOrUpsertAdrWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateOrUpsertAdr Create or idempotently upsert an ADR
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+	CreateOrUpsertAdr(ctx context.Context, body CreateOrUpsertAdrJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAdr Get a single ADR with its links
+	//
+	// Corresponds with GET /api/v1/adrs/{id} (the `GetAdr` operationId).
+	GetAdr(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ApproveAdr Approve the current SHA-256 of an ADR
+	//
+	// Corresponds with POST /api/v1/adrs/{id}/approve (the `ApproveAdr` operationId).
+	ApproveAdr(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAdrLink Delete a directed link between two ADRs
+	//
+	// Corresponds with DELETE /api/v1/adrs/{id}/links (the `DeleteAdrLink` operationId).
+	DeleteAdrLink(ctx context.Context, id string, params *DeleteAdrLinkParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAdrLinkWithBody Create a directed link between two ADRs
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+	CreateAdrLinkWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAdrLink Create a directed link between two ADRs
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+	CreateAdrLink(ctx context.Context, id string, body CreateAdrLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetArchitectureGraph Return unified C1/C2 repository dependency graph and Mermaid diagram
 	//
@@ -3667,6 +3862,134 @@ func (c *Client) RecordAdmissionWithBody(ctx context.Context, contentType string
 // Corresponds with POST /api/v1/admissions (the `RecordAdmission` operationId).
 func (c *Client) RecordAdmission(ctx context.Context, body RecordAdmissionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRecordAdmissionRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListAdrs List Architecture Decision Records
+//
+// Corresponds with GET /api/v1/adrs (the `ListAdrs` operationId).
+func (c *Client) ListAdrs(ctx context.Context, params *ListAdrsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAdrsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateOrUpsertAdrWithBody Create or idempotently upsert an ADR
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+func (c *Client) CreateOrUpsertAdrWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOrUpsertAdrRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateOrUpsertAdr Create or idempotently upsert an ADR
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+func (c *Client) CreateOrUpsertAdr(ctx context.Context, body CreateOrUpsertAdrJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOrUpsertAdrRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAdr Get a single ADR with its links
+//
+// Corresponds with GET /api/v1/adrs/{id} (the `GetAdr` operationId).
+func (c *Client) GetAdr(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAdrRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ApproveAdr Approve the current SHA-256 of an ADR
+//
+// Corresponds with POST /api/v1/adrs/{id}/approve (the `ApproveAdr` operationId).
+func (c *Client) ApproveAdr(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApproveAdrRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteAdrLink Delete a directed link between two ADRs
+//
+// Corresponds with DELETE /api/v1/adrs/{id}/links (the `DeleteAdrLink` operationId).
+func (c *Client) DeleteAdrLink(ctx context.Context, id string, params *DeleteAdrLinkParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAdrLinkRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAdrLinkWithBody Create a directed link between two ADRs
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+func (c *Client) CreateAdrLinkWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAdrLinkRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAdrLink Create a directed link between two ADRs
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+func (c *Client) CreateAdrLink(ctx context.Context, id string, body CreateAdrLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAdrLinkRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5990,6 +6313,372 @@ func NewRecordAdmissionRequestWithBody(server string, contentType string, body i
 	}
 
 	operationPath := "/api/v1/admissions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListAdrsRequest constructs an http.Request for the ListAdrs method
+func NewListAdrsRequest(server string, params *ListAdrsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/adrs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.ProjectId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project_id", *params.ProjectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Scope != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "scope", *params.Scope, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.RepoName != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo_name", *params.RepoName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.TicketKey != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "ticket_key", *params.TicketKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.C4Ref != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "c4_ref", *params.C4Ref, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateOrUpsertAdrRequest calls the generic CreateOrUpsertAdr builder with application/json body
+func NewCreateOrUpsertAdrRequest(server string, body CreateOrUpsertAdrJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateOrUpsertAdrRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateOrUpsertAdrRequestWithBody constructs an http.Request for the CreateOrUpsertAdr method, with any body, and a specified content type
+func NewCreateOrUpsertAdrRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/adrs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetAdrRequest constructs an http.Request for the GetAdr method
+func NewGetAdrRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/adrs/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewApproveAdrRequest constructs an http.Request for the ApproveAdr method
+func NewApproveAdrRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/adrs/" + pathParam0 + "/approve"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteAdrLinkRequest constructs an http.Request for the DeleteAdrLink method
+func NewDeleteAdrLinkRequest(server string, id string, params *DeleteAdrLinkParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/adrs/" + pathParam0 + "/links"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.ToAdrId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "to_adr_id", *params.ToAdrId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Kind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "kind", *params.Kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAdrLinkRequest calls the generic CreateAdrLink builder with application/json body
+func NewCreateAdrLinkRequest(server string, id string, body CreateAdrLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAdrLinkRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCreateAdrLinkRequestWithBody constructs an http.Request for the CreateAdrLink method, with any body, and a specified content type
+func NewCreateAdrLinkRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/adrs/" + pathParam0 + "/links"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10395,6 +11084,62 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/admissions (the `RecordAdmission` operationId).
 	RecordAdmissionWithResponse(ctx context.Context, body RecordAdmissionJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordAdmissionResponse, error)
 
+	// ListAdrsWithResponse List Architecture Decision Records
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/adrs (the `ListAdrs` operationId).
+	ListAdrsWithResponse(ctx context.Context, params *ListAdrsParams, reqEditors ...RequestEditorFn) (*ListAdrsResponse, error)
+
+	// CreateOrUpsertAdrWithBodyWithResponse Create or idempotently upsert an ADR
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+	CreateOrUpsertAdrWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOrUpsertAdrResponse, error)
+
+	// CreateOrUpsertAdrWithResponse Create or idempotently upsert an ADR
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+	CreateOrUpsertAdrWithResponse(ctx context.Context, body CreateOrUpsertAdrJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateOrUpsertAdrResponse, error)
+
+	// GetAdrWithResponse Get a single ADR with its links
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/adrs/{id} (the `GetAdr` operationId).
+	GetAdrWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetAdrResponse, error)
+
+	// ApproveAdrWithResponse Approve the current SHA-256 of an ADR
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/adrs/{id}/approve (the `ApproveAdr` operationId).
+	ApproveAdrWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ApproveAdrResponse, error)
+
+	// DeleteAdrLinkWithResponse Delete a directed link between two ADRs
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/adrs/{id}/links (the `DeleteAdrLink` operationId).
+	DeleteAdrLinkWithResponse(ctx context.Context, id string, params *DeleteAdrLinkParams, reqEditors ...RequestEditorFn) (*DeleteAdrLinkResponse, error)
+
+	// CreateAdrLinkWithBodyWithResponse Create a directed link between two ADRs
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+	CreateAdrLinkWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAdrLinkResponse, error)
+
+	// CreateAdrLinkWithResponse Create a directed link between two ADRs
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+	CreateAdrLinkWithResponse(ctx context.Context, id string, body CreateAdrLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAdrLinkResponse, error)
+
 	// GetArchitectureGraphWithResponse Return unified C1/C2 repository dependency graph and Mermaid diagram
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -11661,6 +12406,294 @@ func (r RecordAdmissionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RecordAdmissionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListAdrsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ListADRsOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAdrsResponse) GetJSON200() *ListADRsOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListAdrsResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAdrsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAdrsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAdrsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAdrsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateOrUpsertAdrResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ADR
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateOrUpsertAdrResponse) GetJSON200() *ADR {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateOrUpsertAdrResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateOrUpsertAdrResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateOrUpsertAdrResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateOrUpsertAdrResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateOrUpsertAdrResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAdrResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ADR
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAdrResponse) GetJSON200() *ADR {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetAdrResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAdrResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAdrResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAdrResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAdrResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ApproveAdrResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ADR
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ApproveAdrResponse) GetJSON200() *ADR {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ApproveAdrResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ApproveAdrResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ApproveAdrResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ApproveAdrResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ApproveAdrResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteAdrLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DeleteADRLinkOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteAdrLinkResponse) GetJSON200() *DeleteADRLinkOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteAdrLinkResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteAdrLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAdrLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAdrLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteAdrLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateAdrLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ADRLink
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateAdrLinkResponse) GetJSON200() *ADRLink {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateAdrLinkResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateAdrLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAdrLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAdrLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateAdrLinkResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16062,6 +17095,110 @@ func (c *ClientWithResponses) RecordAdmissionWithResponse(ctx context.Context, b
 	return ParseRecordAdmissionResponse(rsp)
 }
 
+// ListAdrsWithResponse List Architecture Decision Records
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/adrs (the `ListAdrs` operationId).
+func (c *ClientWithResponses) ListAdrsWithResponse(ctx context.Context, params *ListAdrsParams, reqEditors ...RequestEditorFn) (*ListAdrsResponse, error) {
+	rsp, err := c.ListAdrs(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAdrsResponse(rsp)
+}
+
+// CreateOrUpsertAdrWithBodyWithResponse Create or idempotently upsert an ADR
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+func (c *ClientWithResponses) CreateOrUpsertAdrWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOrUpsertAdrResponse, error) {
+	rsp, err := c.CreateOrUpsertAdrWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOrUpsertAdrResponse(rsp)
+}
+
+// CreateOrUpsertAdrWithResponse Create or idempotently upsert an ADR
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/adrs (the `CreateOrUpsertAdr` operationId).
+func (c *ClientWithResponses) CreateOrUpsertAdrWithResponse(ctx context.Context, body CreateOrUpsertAdrJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateOrUpsertAdrResponse, error) {
+	rsp, err := c.CreateOrUpsertAdr(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOrUpsertAdrResponse(rsp)
+}
+
+// GetAdrWithResponse Get a single ADR with its links
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/adrs/{id} (the `GetAdr` operationId).
+func (c *ClientWithResponses) GetAdrWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetAdrResponse, error) {
+	rsp, err := c.GetAdr(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAdrResponse(rsp)
+}
+
+// ApproveAdrWithResponse Approve the current SHA-256 of an ADR
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/adrs/{id}/approve (the `ApproveAdr` operationId).
+func (c *ClientWithResponses) ApproveAdrWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ApproveAdrResponse, error) {
+	rsp, err := c.ApproveAdr(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApproveAdrResponse(rsp)
+}
+
+// DeleteAdrLinkWithResponse Delete a directed link between two ADRs
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/adrs/{id}/links (the `DeleteAdrLink` operationId).
+func (c *ClientWithResponses) DeleteAdrLinkWithResponse(ctx context.Context, id string, params *DeleteAdrLinkParams, reqEditors ...RequestEditorFn) (*DeleteAdrLinkResponse, error) {
+	rsp, err := c.DeleteAdrLink(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAdrLinkResponse(rsp)
+}
+
+// CreateAdrLinkWithBodyWithResponse Create a directed link between two ADRs
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+func (c *ClientWithResponses) CreateAdrLinkWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAdrLinkResponse, error) {
+	rsp, err := c.CreateAdrLinkWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAdrLinkResponse(rsp)
+}
+
+// CreateAdrLinkWithResponse Create a directed link between two ADRs
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/adrs/{id}/links (the `CreateAdrLink` operationId).
+func (c *ClientWithResponses) CreateAdrLinkWithResponse(ctx context.Context, id string, body CreateAdrLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAdrLinkResponse, error) {
+	rsp, err := c.CreateAdrLink(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAdrLinkResponse(rsp)
+}
+
 // GetArchitectureGraphWithResponse Return unified C1/C2 repository dependency graph and Mermaid diagram
 //
 // Returns a wrapper object for the known response body format(s).
@@ -17982,6 +19119,204 @@ func ParseRecordAdmissionResponse(rsp *http.Response) (*RecordAdmissionResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Admission
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAdrsResponse parses an HTTP response from a ListAdrsWithResponse call
+func ParseListAdrsResponse(rsp *http.Response) (*ListAdrsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAdrsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ListADRsOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateOrUpsertAdrResponse parses an HTTP response from a CreateOrUpsertAdrWithResponse call
+func ParseCreateOrUpsertAdrResponse(rsp *http.Response) (*CreateOrUpsertAdrResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateOrUpsertAdrResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ADR
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAdrResponse parses an HTTP response from a GetAdrWithResponse call
+func ParseGetAdrResponse(rsp *http.Response) (*GetAdrResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAdrResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ADR
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseApproveAdrResponse parses an HTTP response from a ApproveAdrWithResponse call
+func ParseApproveAdrResponse(rsp *http.Response) (*ApproveAdrResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ApproveAdrResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ADR
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAdrLinkResponse parses an HTTP response from a DeleteAdrLinkWithResponse call
+func ParseDeleteAdrLinkResponse(rsp *http.Response) (*DeleteAdrLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAdrLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeleteADRLinkOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAdrLinkResponse parses an HTTP response from a CreateAdrLinkWithResponse call
+func ParseCreateAdrLinkResponse(rsp *http.Response) (*CreateAdrLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAdrLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ADRLink
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
