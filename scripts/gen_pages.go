@@ -635,11 +635,12 @@ const indexPageTmpl = `<!doctype html>
       <div class="hero">
         <div class="hero-pills">
           <span class="hero-pill">v0.2.0</span>
-          <span class="hero-pill">Pure Go · Zero Node.js</span>
+          <span class="hero-pill">1 клиентский + 1 серверный бинарник</span>
+          <span class="hero-pill">Pure Go · Zero Node.js / Python</span>
           <span class="hero-pill">agy · Codex · pi-go</span>
         </div>
         <h1>CTX — Spec-Driven Control Plane</h1>
-        <p>Командная платформа для людей и параллельных ИИ-агентов: спецификации до кода, изолированные worktrees, почтовая адресация и единый Web UI.</p>
+        <p>Вся платформа — это <strong>один бинарник <code>ctx</code></strong> на ноутбуке разработчика (CLI, демон, хуки, TUI и навык) и <strong>один бинарник <code>ctx-serve</code></strong> на сервере команды (Web UI, API, MCP и раздача обновлений). Без Node.js, Python, Docker и боли с зависимостями на рабочих машинах.</p>
         <div class="hero-cta">
           <a class="btn-primary" href="./docs/why-ctx.html">Философия и концепты &rarr;</a>
           <a class="btn-secondary" href="./docs/team-rollout.html">Внедрение в команде</a>
