@@ -45,7 +45,7 @@ type pageData struct {
 }
 
 var mdLinkRe = regexp.MustCompile(`href="(\./)?([A-Za-z0-9._-]+\.md)(#[^"]*)?"`)
-var navLineRe = regexp.MustCompile(`(?s)^\s*<p>(<strong>)?Навигация:(</strong>)?.*?</p>\s*`)
+var navLineRe = regexp.MustCompile(`(?s)<p>(<strong>)?Навигация:(</strong>)?.*?</p>\s*(<hr\s*/?>\s*)?`)
 
 func main() {
 	outDir := flag.String("out", "_site", "output directory for GitHub Pages")
