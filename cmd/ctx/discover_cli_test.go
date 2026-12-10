@@ -100,8 +100,8 @@ func TestCLI_DiscoverInitAndBriefBrownfield(t *testing.T) {
 	if !strings.Contains(initText, "ctx agent discover") || !strings.Contains(initText, "step-00-brownfield-discover.md") {
 		t.Fatalf("expected discovery hint in ctx init output:\n%s", initText)
 	}
-	if _, statErr := os.Stat(filepath.Join(repo, "AGENTS.md")); !os.IsNotExist(statErr) {
-		t.Fatalf("ctx init must not create AGENTS.md")
+	if agentsRaw, readErr := os.ReadFile(filepath.Join(repo, "AGENTS.md")); readErr != nil || !strings.Contains(string(agentsRaw), "## Старт интерактивной сессии") {
+		t.Fatalf("ctx init should bootstrap AGENTS.md with interactive session start block, got err=%v", readErr)
 	}
 	if entries, readErr := os.ReadDir(filepath.Join(repo, "openspec", "specs")); readErr != nil || len(entries) != 0 {
 		t.Fatalf("ctx init should create empty openspec/specs directory, got err=%v len=%d", readErr, len(entries))
@@ -120,6 +120,7 @@ func TestCLI_DiscoverInitAndBriefBrownfield(t *testing.T) {
 	}
 
 	// 3. ctx agent brief --json routes needs_discovery to step-00-brownfield-discover.md
+	_ = os.Remove(filepath.Join(repo, "AGENTS.md"))
 	briefJSON, _, err := runCLICmdForTest(t, "agent", "brief", "--dir", repo, "--json")
 	if err != nil {
 		t.Fatalf("ctx agent brief --json: %v", err)

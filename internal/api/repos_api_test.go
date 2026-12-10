@@ -75,6 +75,25 @@ func TestRepoRegisterListAndArchitectureGraphDrift(t *testing.T) {
 		t.Fatalf("expected drifted_count=1, got %d", regRes.DriftedCount)
 	}
 
+	// Verify SSE/event publication on repository registration.
+	events, err := repo.ListEventsSince(ctx, 0, 50)
+	if err != nil {
+		t.Fatalf("ListEventsSince: %v", err)
+	}
+	foundRepoEvent := false
+	for _, ev := range events {
+		if ev.Kind == contracts.EventContextUpdated && ev.EntityID == "riskint/ri-adapter" {
+			foundRepoEvent = true
+			if gotRepoID, _ := ev.Payload["repo_id"].(string); gotRepoID != "riskint/ri-adapter" {
+				t.Fatalf("expected event payload repo_id=riskint/ri-adapter, got %+v", ev.Payload)
+			}
+			break
+		}
+	}
+	if !foundRepoEvent {
+		t.Fatalf("expected EventContextUpdated for riskint/ri-adapter after POST /api/v1/repos/register, got %+v", events)
+	}
+
 	// GET /api/v1/repos
 	listReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/repos", nil)
 	listReq.Header.Set("Authorization", "Bearer tok-dev")

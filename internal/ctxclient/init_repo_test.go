@@ -71,6 +71,9 @@ func TestInitRepoOneCommandBootstrapAndIdempotency(t *testing.T) {
 	if stepStatus(t, res1, "gitignore_hygiene") != InitStepCreated {
 		t.Fatalf("expected gitignore_hygiene created, got %s", stepStatus(t, res1, "gitignore_hygiene"))
 	}
+	if stepStatus(t, res1, "agents_md_bootstrap") != InitStepCreated {
+		t.Fatalf("expected agents_md_bootstrap created, got %s", stepStatus(t, res1, "agents_md_bootstrap"))
+	}
 	if res1.Brownfield == nil {
 		t.Fatalf("expected BrownfieldReport in result")
 	}
@@ -104,7 +107,7 @@ func TestInitRepoOneCommandBootstrapAndIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second InitRepoHooks: %v", err)
 	}
-	for _, name := range []string{"openspec_config", "architecture_c4", "agent_hooks", "gitignore_hygiene"} {
+	for _, name := range []string{"openspec_config", "architecture_c4", "agent_hooks", "gitignore_hygiene", "agents_md_bootstrap"} {
 		if got := stepStatus(t, res2, name); got != InitStepUnchanged {
 			t.Fatalf("second run step %s expected unchanged, got %s", name, got)
 		}
@@ -223,7 +226,7 @@ func TestInitRepoDryRunDoesNotWriteFiles(t *testing.T) {
 	if !res.DryRun {
 		t.Fatalf("expected DryRun=true")
 	}
-	for _, name := range []string{"openspec_config", "architecture_c4", "agent_hooks", "gitignore_hygiene", "hub_register"} {
+	for _, name := range []string{"openspec_config", "architecture_c4", "agent_hooks", "gitignore_hygiene", "agents_md_bootstrap", "hub_register"} {
 		if got := stepStatus(t, res, name); got != InitStepPlanned {
 			t.Fatalf("dry-run step %s expected planned, got %s", name, got)
 		}
@@ -231,7 +234,7 @@ func TestInitRepoDryRunDoesNotWriteFiles(t *testing.T) {
 	if res.IndexPreview == nil || res.Brownfield == nil {
 		t.Fatalf("expected IndexPreview and Brownfield in dry-run")
 	}
-	for _, rel := range []string{"openspec/config.yaml", "openspec/architecture.yaml", ".agents/hooks.json", ".codex/hooks.json", ".gitignore"} {
+	for _, rel := range []string{"openspec/config.yaml", "openspec/architecture.yaml", ".agents/hooks.json", ".codex/hooks.json", ".gitignore", "AGENTS.md"} {
 		if _, err := os.Stat(filepath.Join(repo, rel)); !os.IsNotExist(err) {
 			t.Fatalf("dry-run must not create %s", rel)
 		}
@@ -305,5 +308,78 @@ func TestInitRepoRegisterAndFailClosedSecrets(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), secretValue) {
 		t.Fatalf("error must NEVER leak raw secret value")
+	}
+}
+
+func TestInitRepoAgentsMDBootstrap(t *testing.T) {
+	// 1. Существующий AGENTS.md без упоминания скилла -> блок добавляется в начало.
+	repo := initOneCmdTestRepo(t, "main", true)
+	agentsPath := filepath.Join(repo, "AGENTS.md")
+	orig := "# Правила проекта\n\nСобственные правила.\n"
+	if err := os.WriteFile(agentsPath, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dryRes, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo, DryRun: true})
+	if err != nil {
+		t.Fatalf("dry-run InitRepoHooks: %v", err)
+	}
+	if got := stepStatus(t, dryRes, "agents_md_bootstrap"); got != InitStepPlanned {
+		t.Fatalf("expected agents_md_bootstrap planned in dry-run, got %s", got)
+	}
+	afterDry, _ := os.ReadFile(agentsPath)
+	if string(afterDry) != orig {
+		t.Fatalf("dry-run must not modify AGENTS.md, got:\n%s", string(afterDry))
+	}
+
+	res1, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo})
+	if err != nil {
+		t.Fatalf("InitRepoHooks: %v", err)
+	}
+	if got := stepStatus(t, res1, "agents_md_bootstrap"); got != InitStepUpdated {
+		t.Fatalf("expected agents_md_bootstrap updated, got %s", got)
+	}
+	updatedRaw, err := os.ReadFile(agentsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := string(updatedRaw)
+	if !strings.HasPrefix(updated, "## Старт интерактивной сессии\n\n") {
+		t.Fatalf("expected bootstrap block at start of AGENTS.md, got:\n%s", updated)
+	}
+	if !strings.Contains(updated, orig) {
+		t.Fatalf("expected original AGENTS.md content preserved, got:\n%s", updated)
+	}
+
+	// Повторный запуск -> unchanged, содержимое не дублируется.
+	res2, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo})
+	if err != nil {
+		t.Fatalf("second InitRepoHooks: %v", err)
+	}
+	if got := stepStatus(t, res2, "agents_md_bootstrap"); got != InitStepUnchanged {
+		t.Fatalf("expected agents_md_bootstrap unchanged on second run, got %s", got)
+	}
+	afterSecond, _ := os.ReadFile(agentsPath)
+	if string(afterSecond) != updated {
+		t.Fatalf("second run must not modify AGENTS.md")
+	}
+
+	// 2. Существующий AGENTS.md с упоминанием skills/ctx/SKILL.md -> unchanged.
+	repoExisting := initOneCmdTestRepo(t, "main", true)
+	existingPath := filepath.Join(repoExisting, "AGENTS.md")
+	existingContent := "# Custom\n\nПрочитайте `.agents/skills/ctx/SKILL.md`.\n"
+	if err := os.WriteFile(existingPath, []byte(existingContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resExisting, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repoExisting})
+	if err != nil {
+		t.Fatalf("InitRepoHooks on repo with existing SKILL.md mention: %v", err)
+	}
+	if got := stepStatus(t, resExisting, "agents_md_bootstrap"); got != InitStepUnchanged {
+		t.Fatalf("expected agents_md_bootstrap unchanged when skills/ctx/SKILL.md already mentioned, got %s", got)
+	}
+	afterExisting, _ := os.ReadFile(existingPath)
+	if string(afterExisting) != existingContent {
+		t.Fatalf("AGENTS.md with existing skills/ctx/SKILL.md mention must remain untouched")
 	}
 }
