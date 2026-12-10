@@ -105,6 +105,8 @@
 
 Изоляция задач в `git worktree`, единая адресация `From/To`, подписки `task_subscriptions`, авто-создание задач из утверждённых предложений и Web UI v2 (`/tasks`, `/proposals`, `/specs`, `/timeline`, гибридный поиск `Cmd+K`).
 
+- **Внешний контур (OWA и А-Чат):** read-only сбор контекста по триггеру через `ctx-serve` (PII-маскирование + fail-closed скан -> `/proposals` -> `OpenViking`, без сырого дампа и без прямых токенов у локальных агентов) плюс outbound-уведомления `L1-L3` в А-Чат и формальные `L3`-согласования/дайджесты в OWA.
+
 - Anthropic Engineering (2025): [How we built our multi-agent research system](https://www.anthropic.com/engineering/built-multi-agent-research-system)
 - Cursor Blog (2025): [Introducing Cursor 2.0 and Composer](https://cursor.com/blog/2-0)
 

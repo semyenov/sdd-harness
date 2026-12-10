@@ -34,6 +34,10 @@ flowchart LR
 4. **Step 3 (Implement) и Step 4 (Adversarial Review):** агент переводит worktree в `phase=implement`, выполняет пункты `tasks.md`, прогоняет `ctx agent check` и исполняемый C4 (`ctx agent arch check`), проводит внутреннее ревью (раздел 3) и снимает `ReviewSnapshot` через `ctx agent diff --sha-only`.
 5. **CHECKPOINT 2 и Step 5 (Finish & Sync):** агент публикует `ctx agent checkpoint create --stage review --dir . --change <slug>`. После `[A] Принять и слить` на `/pages/{id}` выполняется `ctx agent finish <slug> --dir . --snapshot <sha> --commit "<msg>" --merge --cleanup`: проверяются `SpecSHA256` и `ReviewSnapshot`, изменение архивируется, ветка коммитится и сливается, worktree удаляется, OpenViking синхронизируется.
 
+![Web UI: очередь предложений /proposals](./assets/ui-proposals.png)
+
+![Web UI: доска и список задач /tasks](./assets/ui-tasks.png)
+
 ### Матрица выбора маршрута (`Full SDD` vs `One-Shot`)
 
 Чтобы не превращать мелкий фикс в бумажную волокиту, CTX разделяет полноценный SDD и быстрый локальный проход:
@@ -121,6 +125,10 @@ atomically record a single immutable human response.
 ## 4. Внутренняя почта задач (`task_messages`), адресация и единая лента чата
 
 Вся асинхронная переписка между людьми и агентами привязана к UUID задачи и хранится в PostgreSQL (`task_messages`). На `/tasks/{id}` сообщения, решения и карточки чекпоинтов (`/pages/{id}`) сведены в одну хронологическую ленту; кросс-проектная активность доступна в `/timeline`.
+
+![Web UI: входящие обращения и чекпоинты /inbox](./assets/ui-inbox.png)
+
+![Web UI: кросс-проектная лента событий /timeline](./assets/ui-timeline.png)
 
 ### Почтовая адресация `From`/`To` и подписки `task_subscriptions`
 

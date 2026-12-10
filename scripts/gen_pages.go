@@ -130,6 +130,24 @@ func main() {
 			fatal(err)
 		}
 	}
+	if entries, err := os.ReadDir("docs/assets"); err == nil {
+		assetsOut := filepath.Join(*outDir, "docs", "assets")
+		if err := os.MkdirAll(assetsOut, 0o755); err != nil {
+			fatal(err)
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join("docs/assets", e.Name()))
+			if err != nil {
+				fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(assetsOut, e.Name()), b, 0o644); err != nil {
+				fatal(err)
+			}
+		}
+	}
 	if err := os.WriteFile(filepath.Join(*outDir, ".nojekyll"), nil, 0o644); err != nil {
 		fatal(err)
 	}
@@ -284,6 +302,14 @@ const sharedCSS = `
       background: var(--surface);
       border-radius: 0 8px 8px 0;
       color: var(--muted);
+    }
+    .prose img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin: 14px 0;
+      display: block;
     }
     .docs-section { margin-top: 28px; }
     .docs-section-head {
