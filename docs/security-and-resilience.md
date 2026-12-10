@@ -71,7 +71,7 @@ flowchart LR
 - **Токены акторов:** 256-битный CSPRNG в формате `"sdd_" + 64 hex`; в PostgreSQL (`actors.token_hash`) сохраняется только SHA-256 хэш токена.
 - **Веб-сессия:** cookie `sdd_session` (`HttpOnly`, `SameSite=Lax`, `Secure` при HTTPS, TTL `12h`) + `csrf_token`, проверяемый сравнением за константное время.
 - **Безопасный онбординг (`--token-stdin`):** команды `ctx auth login` и `ctx setup` поддерживают передачу Bearer-токена через `--token-stdin` (лимит `64 KiB`), чтобы токен не попадал в историю shell и список процессов (`ps`).
-- **Локальный файл `credentials.json`:** `~/.config/sdd-harness/credentials.json` (`0700` каталог / `0600` файл), атомарная запись через временный файл + `fsync`, отказ при обнаружении симлинка (`os.Lstat`), отправка токена строго по совпадению origin. Fallback на `.env` разрешен строго для loopback-адресов (`127.0.0.1` / `localhost`).
+- **Локальный файл `credentials.json`:** `~/.ctx/credentials.json` (`0700` каталог / `0600` файл), атомарная запись через временный файл + `fsync`, отказ при обнаружении симлинка (`os.Lstat`), отправка токена строго по совпадению origin. Fallback на `.env` разрешен строго для loopback-адресов (`127.0.0.1` / `localhost`).
 - **Очистка окружения дочерних процессов:** при пробуждении сессии агента `WakeRouter` строит окружение через `sanitizedChildEnv`, удаляя все переменные по шаблонам `*_TOKEN`, `*_SECRET`, `*_API_KEY`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_PAT` и `AUTHORIZATION`.
 
 ### Сравнение механизмов подписи: `/pages/{id}` против `/reviews/{id}`
