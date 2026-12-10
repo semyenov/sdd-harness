@@ -507,13 +507,12 @@ const docPageTmpl = `<!doctype html>
       const computeFit = () => {
         const svg = stage.querySelector('svg');
         if (!svg) return 1;
-        const vb = svg.viewBox && svg.viewBox.baseVal;
-        const w = (vb && vb.width) ? vb.width : svg.getBoundingClientRect().width;
-        const h = (vb && vb.height) ? vb.height : svg.getBoundingClientRect().height;
+        const w = parseFloat(svg.getAttribute('width')) || 0;
+        const h = parseFloat(svg.getAttribute('height')) || 0;
         if (!w || !h) return 1;
         const sw = Math.max(200, stage.clientWidth - 48);
         const sh = Math.max(200, stage.clientHeight - 48);
-        return Math.min(sw / w, sh / h, 1.4);
+        return Math.min(sw / w, sh / h, 2.0);
       };
       document.querySelectorAll('.mermaid').forEach((el) => {
         el.addEventListener('click', () => {
@@ -522,6 +521,13 @@ const docPageTmpl = `<!doctype html>
           stage.innerHTML = '';
           const clone = svg.cloneNode(true);
           clone.removeAttribute('style');
+          const vb = svg.viewBox && svg.viewBox.baseVal;
+          const natW = (vb && vb.width > 0) ? vb.width : svg.getBoundingClientRect().width;
+          const natH = (vb && vb.height > 0) ? vb.height : svg.getBoundingClientRect().height;
+          if (natW > 0 && natH > 0) {
+            clone.setAttribute('width', String(natW));
+            clone.setAttribute('height', String(natH));
+          }
           stage.appendChild(clone);
           modal.classList.add('open');
           fitScale = computeFit();
