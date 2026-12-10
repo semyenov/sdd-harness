@@ -33,7 +33,7 @@ var docsList = []docSpec{
 	{Src: "docs/context-and-knowledge.md", Slug: "context", Title: "Контекст и память", Desc: "Brownfield Discovery (BMAD), JIT pack, векторный поиск Cmd+K", Icon: `<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>`},
 	{Src: "docs/security-and-resilience.md", Slug: "security", Title: "Безопасность", Desc: "Fail-closed секреты, строгий CSP, --token-stdin, checksums", Icon: `<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>`},
 	{Src: "docs/walkthrough.md", Slug: "walkthrough", Title: "Пример задачи", Desc: "Сквозной разбор от ctx agent start до финализации", Icon: `<path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>`},
-	{Src: "docs/ctx-team-presentation.md", Slug: "presentation", Title: "Презентация", Desc: "Обзорные слайды по архитектуре и процессу CTX v0.3.0", Icon: `<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>`},
+	{Src: "docs/ctx-team-presentation.md", Slug: "presentation", Title: "Презентация", Desc: "Обзорные слайды по архитектуре и процессу CTX v0.4.0", Icon: `<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>`},
 }
 
 type pageData struct {
@@ -376,7 +376,7 @@ const sharedCSS = `
 
 const sidebarHTML = `
     <aside>
-      <a class="brand" href="{{.RootPrefix}}index.html">CTX <span>v0.3.0</span></a>
+      <a class="brand" href="{{.RootPrefix}}index.html">CTX <span>v0.4.0</span></a>
       <nav>
         <a href="{{.RootPrefix}}index.html"{{if eq .ActiveSlug "home"}} class="active"{{end}}><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg><span>Обзор и установка</span></a>
         <div class="nav-sep"></div>
@@ -716,7 +716,7 @@ const indexPageTmpl = `<!doctype html>
     <main>
       <div class="hero">
         <div class="hero-pills">
-          <span class="hero-pill">v0.3.0</span>
+          <span class="hero-pill">v0.4.0</span>
           <span class="hero-pill">1 клиентский + 1 серверный бинарник</span>
           <span class="hero-pill">Pure Go · Zero Node.js / Python</span>
           <span class="hero-pill">agy · Codex · pi-go</span>
