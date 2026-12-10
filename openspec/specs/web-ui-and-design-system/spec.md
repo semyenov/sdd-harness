@@ -588,3 +588,12 @@ When an action page (`/pages/{id}`) contains multiple OpenSpec documents (`len(D
 - **GIVEN** an action page with `proposal.md`, `design.md`, `tasks.md`, and `spec.md` sections
 - **WHEN** `/pages/{id}` is rendered
 - **THEN** the HTML contains a top `[data-doc-tabs]` bar above `.ctx-body` with a `[data-doc-tab]` button for every section and a `data-doc-tab="all"` button.
+
+### Requirement: Modular UI Global Search Handler
+
+`internal/api/ui_search.go` SHALL separate route registration (`registerUISearchRoutes`), parameter normalization (`normalizeUISearchParams`), and top-priority inbox resolution (`resolveNextInboxSearchItem`) while preserving identical `/api/v1/ui/search` behavior.
+
+#### Scenario: Existing UI search and Cmd+K tests pass unchanged
+- **GIVEN** the decomposed handlers in `internal/api/ui_search.go`
+- **WHEN** `go test -race ./internal/api -run Search` is executed
+- **THEN** all UI search, ACL, repo-scoping, and semantic search tests pass with zero regressions.
