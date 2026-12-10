@@ -7,7 +7,7 @@
 ## Зачем CTX
 
 - **Спецификация до кода, без подгонки тестов:** каждое изменение проходит `OpenSpec` -> `CHECKPOINT 1` (заморозка спеки по SHA-256) -> реализацию -> независимое ревью -> `CHECKPOINT 2` -> архивацию. Никакого тихого дрейфа требований и правок ассертов «лишь бы сборка позеленела».
-- **Исполняемый C4 вместо мёртвых диаграмм в Confluence:** границы C3-пакетов живут в `openspec/architecture.yaml` и проверяются механически (`ctx agent arch check`), а ворота `ctx hook` (`<25 ms`, fail-closed) ловят секреты и обход фаз без «синдрома кнопки „Да“».
+- **Исполняемый C4 вместо мёртвых диаграмм в Confluence:** границы C3-пакетов живут в `openspec/architecture.yaml`, а `ctx agent arch check` проверяет их механически; ворота `ctx hook` (`<25 ms`, fail-closed) ловят секреты и обход фаз без «синдрома кнопки „Да“».
 - **Параллельные агенты без хаоса:** каждая задача изолирована в своём `git worktree`, переписка идёт с адресацией `From`/`To` (`<actor>@human` vs `<agent>@<worktree>`), а `CTX Daemon` сам доставляет ответы человека всем подписанным агентам (`task_subscriptions`).
 - **Два статических Go-бинарника:** на ноутбук ставится один `ctx` (CLI, `ctx daemon`, `ctx hook <25 ms`, Inline TUI и встроенный навык `ctx`), на сервере команды крутится один `ctx-serve` (Huma v2 REST API, SSR Web UI v2, MCP `/mcp`, PostgreSQL 17, OpenViking).
 
@@ -49,7 +49,7 @@ ctx init                  # переносимые хуки (.agents/hooks.json,
 ctx agent discover --dir . # read-only скан стека, модулей, БД, тестов и CI
 ```
 
-Если репозиторий ещё без базового контекста, при первом запуске агента `ctx agent brief` автоматически направит его на `step-00-brownfield-discover.md` для подготовки `openspec/architecture.yaml`, компактного `AGENTS.md` и baseline-спеков через `CHECKPOINT`.
+Если репозиторий ещё без базового контекста, при первом запуске агента `ctx agent brief` автоматически направит его на `step-00-brownfield-discover.md`, чтобы подготовить `openspec/architecture.yaml`, компактный `AGENTS.md` и baseline-спеки через `CHECKPOINT`.
 
 ### Обновление и диагностика
 

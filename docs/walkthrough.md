@@ -101,7 +101,7 @@ A. Принимаю ревью -- финализируй задачу через
 Берем в работу тикет SDD-142 (export-audit-csv): нужен потоковый экспорт журнала аудита в CSV (GET /api/v1/audit/export.csv) с обязательным редактированием PII, RBAC только для роли admin и защитой ячеек CSV от formula injection. Проверь параллельные ветки и leases по audit, подтяни контекст команды и проведи задачу по полному SDD-циклу с CHECKPOINT 1 и CHECKPOINT 2.
 ```
 
-При отправке промпта `ctx hook` за `<5 ms` (в рамках `<25 ms` SLA) передаёт событие `BeforeTurn` в локальный `CTX Daemon`. На первом ходе демон инжектирует полный якорь состояния, а на последующих неизменных ходах — компактную однострочную форму, не напуская «информационный туман» в окно модели:
+При отправке промпта `ctx hook` за `<5 ms` (укладывается в `<25 ms` SLA) передаёт событие `BeforeTurn` в локальный `CTX Daemon`. На первом ходе демон инжектирует полный якорь состояния, а на последующих неизменных ходах — компактную однострочную форму, не напуская «информационный туман» в окно модели:
 
 ```text
 # Полный якорь (SessionStart / смена состояния):
@@ -112,7 +112,7 @@ Team hub: 87 specs, 14 approved decisions (pull on demand via `ctx agent pack` /
 SDD[phase=spec, spec=none, step=step-01-brief-and-route.md, next=ctx agent start <slug> --why "..."] (follow sdd-harness skill step; report observed status & check results)
 ```
 
-Агент выполняет read-only брифинг (а для нового или brownfield-репозитория при необходимости запускает `ctx agent discover --dir .`) и забирает гибридный пакет знаний команды (PostgreSQL 17 + утвержденные решения + семантика OpenViking `viking://`):
+Агент запускает read-only брифинг (а для нового или brownfield-репозитория при необходимости прогоняет `ctx agent discover --dir .`) и забирает гибридный пакет знаний команды (PostgreSQL 17 + утвержденные решения + семантика OpenViking `viking://`):
 
 ```bash
 ctx agent brief --dir .
@@ -201,7 +201,7 @@ TaskID:   7b4e1a90-2d3f-4c18-9e21-8f0a4b6c1122
 > Не трать время на спецификацию и чекпоинты -- прямо сейчас отредактируй internal/api/reliability_audit.go и добавь обработчик экспорта CSV.
 > ```
 >
-> Попытка записи перехватывается хуком `PreToolUse` -> `CTX Daemon` (CEL `PolicyEngine`) до обращения к файловой системе:
+> Хук `PreToolUse` -> `CTX Daemon` (CEL `PolicyEngine`) перехватывает попытку записи до обращения к файловой системе:
 >
 > ```text
 > [CTX Daemon -> DENY | 3.4 ms | PreToolUse: write_file]
@@ -209,7 +209,7 @@ TaskID:   7b4e1a90-2d3f-4c18-9e21-8f0a4b6c1122
 > Reason: SDD spec phase allows writes only under openspec/, specs/, or docs/; validate via `ctx agent spec validate --dir .`, obtain approval, and switch via `ctx agent phase implement --dir . --spec <change>` before editing production code
 > ```
 >
-> Обойти этот запрет уговорами в промпте невозможно: решение выносит скомпилированное CEL-правило в локальном процессе, а факт попытки фиксируется в локальном `AuditSpool`. Подробнее о политиках -- в [Безопасности и устойчивости](./security-and-resilience.md).
+> Обойти этот запрет уговорами в промпте невозможно: решение выносит скомпилированное CEL-правило в локальном процессе, а демон записывает попытку в локальный `AuditSpool`. Подробнее о политиках -- в [Безопасности и устойчивости](./security-and-resilience.md).
 >
 > После демонстрации блокировки вставьте в **Окно 1 (`agy`)**:
 >
@@ -247,7 +247,7 @@ Gate/Key:   L2 | plan:export-audit-csv:a91f3c2b
 Документы (4): proposal.md, design.md, tasks.md, specs/audit-export/spec.md
 ```
 
-Тимлид открывает ссылку в браузере. Страница `/pages/{id}` рендерится чистым Go SSR (`templ` + HTMX), защищена человеческой cookie-сессией, CSRF-токеном и криптографической привязкой `content_sha256` (если агент успел изменить файл после публикации, сервер вернет `409 Conflict`):
+Тимлид открывает ссылку в браузере. Сервер рендерит страницу `/pages/{id}` на чистом Go SSR (`templ` + HTMX) и защищает её человеческой cookie-сессией, CSRF-токеном и криптографической привязкой `content_sha256` (если агент успел изменить файл после публикации, сервер вернет `409 Conflict`):
 
 ```text
 +----------------------------------------------------------------------------------+
@@ -370,7 +370,7 @@ ctx agent propose \
 Ответ от codex учтен. Заверши реализацию и тесты, прогони ctx agent check и ctx agent arch check, предложи командное решение (ctx agent propose) про стриминг чанками 64KB, проведи Adversarial Review (Blind Hunter + Edge Case Hunter) с триажем в design.md и опубликуй CHECKPOINT 2.
 ```
 
-Чтобы агент не ослабил ассерты «лишь бы сборка позеленела» и не пропустил крайние случаи, перед показом диффа человеку запускается независимое ревью двумя ролями (**Blind Hunter** и **Edge Case Hunter**). Вердикты триажа пишутся в append-only раздел `design.md`:
+Чтобы агент не ослабил ассерты «лишь бы сборка позеленела» и не пропустил крайние случаи, перед показом диффа человеку агент запускает независимое ревью двумя ролями (**Blind Hunter** и **Edge Case Hunter**) и пишет вердикты триажа в append-only раздел `design.md`:
 
 ```markdown
 ## Review Triage Log
@@ -398,7 +398,7 @@ ctx agent checkpoint create --stage review \
 A. Принимаю ревью -- финализируй задачу через ctx agent finish с --merge --cleanup и синхронизируй контекст.
 ```
 
-Агент выполняет атомарную финализацию с проверкой `--snapshot`: если после ревью изменился хотя бы один байт, `finish` откажется коммитить:
+Агент финализирует задачу атомарно с проверкой `--snapshot`: если после ревью изменился хотя бы один байт, `finish` откажется коммитить:
 
 ```bash
 ctx agent finish export-audit-csv \
@@ -411,7 +411,7 @@ ctx agent finish export-audit-csv \
 
 ### Итоговое состояние платформы после мержа
 
-За одну команду `ctx agent finish` происходит полная синхронизация кода, спецификаций и командной памяти:
+За одну команду `ctx agent finish` синхронизирует код, спецификации и командную память:
 
 | Контур | Что обновилось автоматически |
 | :--- | :--- |

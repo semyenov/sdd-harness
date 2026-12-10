@@ -29,8 +29,8 @@ flowchart LR
 
 **Три жёстких правила контура:**
 - **PostgreSQL 17 — единственный источник истины.** `ctx-openviking` — перестраиваемый поисковый индекс; даже полный сброс RocksDB не теряет ни спеки, ни треды, ни историю решений.
-- **Исполняемый C4 вместо мёртвых диаграмм в Confluence.** Карта C1/C2/C3 живёт в `openspec/architecture.yaml` и проверяется механически через `ctx agent arch check`.
-- **Fail-closed безопасность.** Секреты и PII рубятся до отправки в `OpenViking` и `llm-proxy`; токены передаются через `--token-stdin` и не светятся в `ps` или истории shell.
+- **Исполняемый C4 вместо мёртвых диаграмм в Confluence.** Карта C1/C2/C3 живёт в `openspec/architecture.yaml`, а `ctx agent arch check` проверяет её механически.
+- **Fail-closed безопасность.** Ворота рубят секреты и PII до отправки в `OpenViking` и `llm-proxy`; CLI читает токены через `--token-stdin`, поэтому они не светятся в `ps` или истории shell.
 
 ---
 
@@ -70,11 +70,11 @@ curl -fsSL https://ctx.company.internal/install.sh | sh && \
 ctx doctor --fix
 ```
 
-Что происходит автоматически:
-- скачивается `ctx` с проверкой `SHA-256` в `~/.local/bin/ctx`;
-- рабочая сессия сохраняется в `~/.config/ctx/credentials.json` (`0600`), runtime и сокет демона — в `~/.ctx/`;
-- поднимается фоновый `ctx daemon` (`launchd` на macOS, `systemd --user` на Linux);
-- подключается встроенный навык `ctx` и MCP-сервер для `agy`, `Codex` и `pi-go`.
+Что делает скрипт автоматически:
+- скачивает `ctx` с проверкой `SHA-256` в `~/.local/bin/ctx`;
+- сохраняет рабочую сессию в `~/.config/ctx/credentials.json` (`0600`), а runtime и сокет демона — в `~/.ctx/`;
+- поднимает фоновый `ctx daemon` (`launchd` на macOS, `systemd --user` на Linux);
+- подключает встроенный навык `ctx` и MCP-сервер для `agy`, `Codex` и `pi-go`.
 
 Отзыв токена в `/team` мгновенно обрубает Web UI cookie, `ctx daemon` и все агентские сессии.
 
@@ -82,7 +82,7 @@ ctx doctor --fix
 
 ## 4. Первичное подключение репозитория (Brownfield, один раз)
 
-Выполняется один раз тимлидом или мейнтейнером, чтобы агенты стартовали по живой карте кода, а не вслепую:
+Тимлид или мейнтейнер запускает это один раз, чтобы агенты стартовали по живой карте кода, а не вслепую:
 
 ```bash
 ctx init --arch

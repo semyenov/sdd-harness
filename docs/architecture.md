@@ -71,18 +71,18 @@ flowchart LR
    ```
 2. **Серверный Web UI v2 (Go SSR + `templ` + `templUI` + Tailwind CSS v4 + HTMX + `idiomorph` + SSE):**
    - Канонические SSR-маршруты (`/inbox`, `/tasks`, `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/proposals`, `/proposals/{id}`, `/specs`, `/specs/{slug}`, `/timeline`, `/agents`, `/architecture`, `/events`, `/team` и др.), `14` POST-действий и кастомные HTML-страницы ошибок (`404`, `403`, `500`).
-   - Весь стек остается на чистом Go без Node.js: шаблоны и компоненты `templUI` компилируются в Go-код через `a-h/templ`, стили собираются на Tailwind CSS v4 с 5-цветной семантической палитрой, Markdown рендерится на сервере через `goldmark v1.8.7`.
-   - Интерактивность обеспечена HTMX, `idiomorph` (мягкий DOM-морфинг по SSE без сброса несохраненных черновиков в формах) и локальным `svg-pan-zoom` для навигации по C4-схемам.
-   - Применяется жесткий набор HTTP-заголовков безопасности и CSP (точные директивы приведены в [Безопасность](./security-and-resilience.md)).
+   - Весь стек остается на чистом Go без Node.js: `a-h/templ` компилирует шаблоны и компоненты `templUI` в Go-код, Tailwind CSS v4 собирает стили с 5-цветной семантической палитрой, а `goldmark v1.8.7` рендерит Markdown на сервере.
+   - За интерактивность отвечают HTMX, `idiomorph` (мягкий DOM-морфинг по SSE без сброса несохраненных черновиков в формах) и локальный `svg-pan-zoom` для навигации по C4-схемам.
+   - Сервер выставляет жесткий набор HTTP-заголовков безопасности и CSP (точные директивы — в [Безопасность](./security-and-resilience.md)).
 
    ![Web UI v2: исполняемая C4-карта /architecture](./assets/ui-architecture.png)
 
    ![Web UI v2: каталог утверждённых спецификаций /specs](./assets/ui-specs.png)
 3. **Транзакционные фоновые воркеры (`River`):**
-   - Очередь `river v0.51.2` работает прямо в PostgreSQL 17. Постановка задач индексации Git/Confluence и публикации утвержденных документов в OpenViking выполняется в той же ACID-транзакции, что и обновление доменных таблиц (`proposals`, `materials`, `publication_intents`).
-   - Типобезопасные SQL-запросы генерируются `sqlc v1.30.0`, схема эволюционирует через `25` миграций `goose/v3 v3.30.2`.
+   - Очередь `river v0.51.2` работает прямо в PostgreSQL 17. Сервер ставит задачи индексации Git/Confluence и публикации утвержденных документов в OpenViking в той же ACID-транзакции, в которой обновляет доменные таблицы (`proposals`, `materials`, `publication_intents`).
+   - Типобезопасные SQL-запросы генерирует `sqlc v1.30.0`, а схему развивают `25` миграций `goose/v3 v3.30.2`.
 4. **Streamable HTTP MCP (`/mcp`) и раздача дистрибутива:**
-   - Встроенный MCP-сервер (`go-sdk v1.9.0`) предоставляет строго `5` read/propose-инструментов; мутирующие governance-операции через MCP намеренно отсутствуют:
+   - Встроенный MCP-сервер (`go-sdk v1.9.0`) отдаёт строго `5` read/propose-инструментов; мутирующие governance-операции через MCP намеренно отсутствуют:
 
    | MCP-инструмент | Класс | Назначение |
    |---|---|---|
@@ -194,7 +194,7 @@ erDiagram
 
 - **C1/C2 (система и контейнеры -> `AGENTS.md` / `L0`):** `3` внешних актора (`developer`, `team-admin`, `ai-agent`), `6` внешних систем (`postgres-17`, `openviking`, `confluence-dc`, `git-remotes`, `exchange-owa`, `achat-express`) и `4` контейнера (`ctx-hub`, `ctx`, `ctx-daemon`, `ctx-hook`) дают компактную карту верхнего уровня (`<= 150` строк в `AGENTS.md`, ~100 токенов в `L0`).
 - **C3 (компоненты -> `openspec/architecture.yaml` + `ctx agent arch check`):** `21` компонент покрывает все `30` Go-пакетов репозитория (`0` нарушений), включая `3` строго изолированных `stdlib_only: true` компонента (`hookwire`, `adapters`, `embed` — `6` пакетов). Нарушение `allowed_imports` валит проверку локально и в CI.
-- **C4 (код -> JIT `L2` через `ctx agent pack`):** конкретные файлы и функции подгружаются точечно только для затрагиваемых C3-компонентов, не заливая окно модели лишним кодом.
+- **C4 (код -> JIT `L2` через `ctx agent pack`):** `ctx agent pack` точечно подгружает конкретные файлы и функции только для нужных C3-компонентов, не заливая окно модели лишним кодом.
 
 Фрагмент реального манифеста `openspec/architecture.yaml`:
 
@@ -232,7 +232,7 @@ components:
     stdlib_only: true
 ```
 
-Проверка выполняется локально и в CI командой `ctx agent arch check`:
+Локально и в CI проверку запускает команда `ctx agent arch check`:
 
 ```text
 Архитектура: openspec/architecture.yaml (repo_id=semyenov/sdd-harness, stack=go)

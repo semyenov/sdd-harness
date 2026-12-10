@@ -523,6 +523,7 @@ const docPageTmpl = `<!doctype html>
       mermaid.initialize({
         startOnLoad: false,
         theme: 'base',
+        flowchart: { htmlLabels: false, padding: 16 },
         themeVariables: isDark ? {
           darkMode: true,
           background: '#1f1c19',
@@ -598,11 +599,16 @@ const docPageTmpl = `<!doctype html>
             clone.setAttribute('width', String(natW));
             clone.setAttribute('height', String(natH));
           }
+          clone.style.flexShrink = '0';
+          clone.style.maxWidth = 'none';
+          clone.style.maxHeight = 'none';
           stage.appendChild(clone);
           modal.classList.add('open');
-          fitScale = computeFit();
-          scale = fitScale; tx = 0; ty = 0;
-          applyTransform();
+          requestAnimationFrame(() => {
+            fitScale = computeFit();
+            scale = fitScale; tx = 0; ty = 0;
+            applyTransform();
+          });
         });
       });
       stage.addEventListener('mousedown', (e) => {
@@ -626,7 +632,7 @@ const docPageTmpl = `<!doctype html>
       }, { passive: false });
       document.getElementById('mm-in').onclick = () => { scale = Math.min(4, scale + 0.25); applyTransform(); };
       document.getElementById('mm-out').onclick = () => { scale = Math.max(0.3, scale - 0.25); applyTransform(); };
-      document.getElementById('mm-reset').onclick = () => { scale = fitScale; tx = 0; ty = 0; applyTransform(); };
+      document.getElementById('mm-reset').onclick = () => { fitScale = computeFit(); scale = fitScale; tx = 0; ty = 0; applyTransform(); };
       const close = () => modal.classList.remove('open');
       document.getElementById('mm-close').onclick = close;
       modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
