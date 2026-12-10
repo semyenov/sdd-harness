@@ -73,7 +73,7 @@ func TestWebUIVisualAuditPolish(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /agents status=%d", code)
 	}
-	if !strings.Contains(agentsBody, `data-tooltip="Скопировать worktree_key"`) || !strings.Contains(agentsBody, `class="tg-copyable"`) {
+	if !strings.Contains(agentsBody, `data-tooltip="Скопировать ключ worktree"`) || !strings.Contains(agentsBody, `class="tg-copyable"`) {
 		t.Fatalf("GET /agents missing compact layout or copy tooltip")
 	}
 

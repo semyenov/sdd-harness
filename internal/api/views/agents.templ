@@ -209,7 +209,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										<span>{ ag.AgentBadge }</span>
 										<span aria-hidden="true">·</span>
 										if ag.CopyWorktreeText != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.CopyWorktreeText } data-tooltip="Скопировать worktree_key">
+											<button type="button" class="tg-copyable" data-copy-text={ ag.CopyWorktreeText } data-tooltip="Скопировать ключ worktree">
 												if ag.WorktreeKey != "" {
 													{ ag.WorktreeKey }
 												} else {
@@ -217,7 +217,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 												}
 											</button>
 										} else if ag.WorktreeKey != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.WorktreeKey } data-tooltip="Скопировать worktree_key">{ ag.WorktreeKey }</button>
+											<button type="button" class="tg-copyable" data-copy-text={ ag.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ ag.WorktreeKey }</button>
 										} else if ag.Branch != "" {
 											<button type="button" class="tg-copyable" data-copy-text={ ag.Branch } data-tooltip="Скопировать ветку">{ ag.Branch }</button>
 										}

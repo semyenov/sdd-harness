@@ -48,7 +48,7 @@ func (c *InitCmd) Run(cli *CLI) error {
 		if len(res.DiscoveryState.MissingArtifacts) > 0 {
 			fmt.Fprintf(cli.stdout(), "  Отсутствуют артефакты: %s\n", strings.Join(res.DiscoveryState.MissingArtifacts, ", "))
 		}
-		fmt.Fprintln(cli.stdout(), "  Рекомендуется выполнить `ctx agent discover --dir .` и пройти шаг `step-00-brownfield-discover.md` для подготовки базового контекста.")
+		fmt.Fprintln(cli.stdout(), "  Дальше: выполните `ctx agent discover --dir .` и пройдите шаг `step-00-brownfield-discover.md`, чтобы собрать базовый контекст.")
 	}
 	return nil
 }

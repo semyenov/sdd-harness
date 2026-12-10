@@ -132,7 +132,7 @@ func errorPageCard(data ErrorPageData, showBrand bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div class=\"text-left\"><div class=\"text-[15px] font-bold tracking-tight text-text-strong leading-none\">CTX</div><div class=\"text-[11px] text-muted mt-0.5\">Spec-Driven Control Plane</div></div></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div class=\"text-left\"><div class=\"text-[15px] font-bold tracking-tight text-text-strong leading-none\">CTX</div><div class=\"text-[11px] text-muted mt-0.5\">CTX Hub</div></div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

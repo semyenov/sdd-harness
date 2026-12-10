@@ -60,7 +60,7 @@
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <input type="hidden" name="blob_sha256" value="{{.FullSHA}}">
                 <input type="hidden" name="return_to" value="{{.CanonicalPath}}">
-                <input type="text" name="reason" placeholder="Причина отклонения (опционально)" aria-label="Причина отклонения" class="w-full h-8 px-2.5 rounded-md border border-border bg-bg text-[12px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent">
+                <input type="text" name="reason" placeholder="Причина отклонения (необязательно)" aria-label="Причина отклонения" class="w-full h-8 px-2.5 rounded-md border border-border bg-bg text-[12px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent">
                 <button class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-danger-border bg-bg hover:bg-danger-bg text-[12.5px] font-medium text-danger cursor-pointer transition-colors" type="submit"><span>Отклонить</span><span aria-hidden="true">&times;</span></button>
               </form>
               <div class="border-t border-border my-1"></div>

@@ -799,7 +799,7 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 	for _, want := range []string{
 		`Исправление ReferenceError (fix-cmdk-open-reference-error)`,
 		`aria-valuenow="2" aria-valuemin="0" aria-valuemax="3"`,
-		`data-tooltip="Скопировать worktree_key"`,
+		`data-tooltip="Скопировать ключ worktree"`,
 		`Тред`,
 		`Освободить`,
 	} {

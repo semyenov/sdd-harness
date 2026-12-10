@@ -93,7 +93,7 @@
       </button>
       <div x-show="open" x-cloak class="px-4 pb-4 pt-3 border-t border-border">
       <div class="flex items-center justify-between gap-2 mb-3 text-[12px] text-muted">
-        <span>Назначение мейнтейнеров по возможностям (capabilities).</span>
+        <span>Назначение ответственных за разделы спецификаций.</span>
         <a class="font-medium text-link hover:underline no-underline whitespace-nowrap" href="/team">Состав команды &rarr;</a>
       </div>
       {{if not .CapabilityRows}}
@@ -148,7 +148,7 @@
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
           <div>
-            <label class="block text-[12px] font-medium text-muted mb-1" for="maint-capability">Другая возможность (capability)</label>
+            <label class="block text-[12px] font-medium text-muted mb-1" for="maint-capability">Другой раздел</label>
             <input id="maint-capability" class="w-full h-9 px-3 rounded-lg border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors m-0" type="text" name="capability" list="maint-capabilities-list" maxlength="128" required placeholder="например action-pages">
             <datalist id="maint-capabilities-list">
               {{range .CapabilityRows}}

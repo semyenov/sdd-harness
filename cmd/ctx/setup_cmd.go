@@ -54,7 +54,7 @@ func (c *SetupCmd) Run(cli *CLI) error {
 		fmt.Fprintln(cli.stdout(), string(raw))
 		return nil
 	}
-	fmt.Fprintf(cli.stdout(), "Навык sdd-harness установлен (sha=%s) в %d каталогов.\n", shortHex(res.SkillSHA256), len(res.SkillDirs))
+	fmt.Fprintf(cli.stdout(), "Навык CTX установлен (sha=%s) в %d каталогов.\n", shortHex(res.SkillSHA256), len(res.SkillDirs))
 	fmt.Fprintf(cli.stdout(), "Правила Codex: %s\n", res.CodexRulesPath)
 	if res.AgyMCPPath != "" {
 		fmt.Fprintf(cli.stdout(), "MCP (agy):     %s\n", res.AgyMCPPath)

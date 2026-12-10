@@ -107,7 +107,7 @@
               </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
-              <span class="text-[12px] text-muted">Одноразовый токен будет показан сразу после создания.</span>
+              <span class="text-[12px] text-muted">Одноразовый токен появится сразу после создания.</span>
               <button class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] font-medium border border-transparent cursor-pointer transition-colors" type="submit">Создать и выдать токен</button>
             </div>
           </form>
@@ -218,7 +218,7 @@
                     <div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Доступ и токен</div>
                     <form method="POST" action="{{$a.RotateAction}}" class="m-0" hx-boost="false">
                       <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                      <button class="w-full text-left px-3 py-2 rounded-lg border border-border bg-card hover:bg-surface text-[13px] text-text-strong font-medium cursor-pointer transition-colors" type="submit">Ротировать одноразовый токен</button>
+                      <button class="w-full text-left px-3 py-2 rounded-lg border border-border bg-card hover:bg-surface text-[13px] text-text-strong font-medium cursor-pointer transition-colors" type="submit">Перевыпустить токен</button>
                     </form>
 
                     {{if $a.Active}}

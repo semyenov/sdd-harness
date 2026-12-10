@@ -527,7 +527,7 @@ func (c *DoctorCmd) Run(cli *CLI) error {
 		}
 		fmt.Fprintln(cli.stdout(), string(raw))
 	} else {
-		fmt.Fprintf(cli.stdout(), "CTX Hub: %s\n", report.BaseURL)
+		fmt.Fprintf(cli.stdout(), "CTX Hub:       %s\n", report.BaseURL)
 		fmt.Fprintf(cli.stdout(), "Токен:         %s\n", report.TokenSource)
 		fmt.Fprintf(cli.stdout(), "Исполнитель:   %s\n", report.ExecutorKind)
 		if report.Actor != nil {

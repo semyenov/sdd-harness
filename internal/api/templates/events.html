@@ -28,7 +28,7 @@
         <form class="tg-search-bar flex items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
           {{if ne .Category "all"}}<input type="hidden" name="category" value="{{.Category}}">{{end}}
           <div class="hidden">
-            <input type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, summary или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
+            <input type="search" name="q" value="{{.Query}}" aria-label="Поиск по событиям" placeholder="Фильтр по типу, описанию или ID (/)" hx-get="/events" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
             <button type="submit">Найти</button>
           </div>
           <span id="events-clear-search">{{if .HasQuery}}<a class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href="{{.ClearSearchURL}}" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>{{end}}</span>

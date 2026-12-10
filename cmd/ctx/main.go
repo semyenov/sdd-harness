@@ -34,7 +34,7 @@ type CLI struct {
 	Done   DoneCmd   `cmd:"" aliases:"finish" group:"Повседневные команды:" help:"Завершить фичу: архивация, валидация, при -m слияние в main и очистка"`
 	Inbox  InboxCmd  `cmd:"" group:"Повседневные команды:" help:"Показать единый ящик входящих вопросов (/p), согласований (/r) и тредов (/t)"`
 	Open   OpenCmd   `cmd:"" group:"Повседневные команды:" help:"Открыть раздел Go SSR Web UI в браузере (inbox, tasks, specs, proposals, events)"`
-	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (CTX Hub + локальный .context/)"`
+	Sync   SyncCmd   `cmd:"" group:"Повседневные команды:" help:"Синхронизировать общий контекст (CTX Hub + локальный .ctx/)"`
 	Wave   WaveCmd   `cmd:"" group:"Повседневные команды:" help:"Планирование и оркестрация параллельных волн OpenSpec (plan, status, up, merge)"`
 
 	// Утверждение и поиск (человек).
@@ -290,7 +290,7 @@ func (c *HelperCmd) Run(cli *CLI) error {
 	return nil
 }
 
-const conciseUsage = `ctx - CLI разработчика sdd-harness
+const conciseUsage = `ctx - CLI разработчика CTX
 
 Быстрый старт:
   ctx                                  Открыть inline-помощник в терминале (без захвата экрана)
@@ -338,7 +338,7 @@ func runCLI(args []string, in *os.File, out, errOut io.Writer) error {
 	var exitCode int
 	parser, err := kong.New(&cli,
 		kong.Name("ctx"),
-		kong.Description("CLI разработчика sdd-harness"),
+		kong.Description("CLI разработчика CTX"),
 		kong.ConfigureHelp(kong.HelpOptions{
 			Compact:             true,
 			NoExpandSubcommands: true,

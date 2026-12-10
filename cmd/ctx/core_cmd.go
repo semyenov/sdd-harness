@@ -157,7 +157,7 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "Локальные материалы .ctx/materials/ (%d): %s\n", len(summary.Materials), strings.Join(summary.Materials, ", "))
 	}
 	if summary.ControlPlane.Reachable {
-		fmt.Fprintf(cli.stdout(), "CTX Hub: OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
+		fmt.Fprintf(cli.stdout(), "CTX Hub:   OK (%s, postgres=%v, openviking=%v)\n", summary.ControlPlane.URL, summary.ControlPlane.PostgresOK, summary.ControlPlane.OpenVikingOK)
 		if summary.ControlPlane.PendingProposals > 0 {
 			fmt.Fprintf(cli.stdout(), "На утверждении: %d предл. (выполните ctx approve)\n", summary.ControlPlane.PendingProposals)
 		}
@@ -165,7 +165,7 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			fmt.Fprintf(cli.stdout(), "Входящие:       %d открытых (выполните ctx inbox или откройте %s/inbox)\n", summary.ControlPlane.OpenInboxCount, strings.TrimRight(summary.ControlPlane.URL, "/"))
 		}
 	} else {
-		fmt.Fprintf(cli.stdout(), "CTX Hub: недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)
+		fmt.Fprintf(cli.stdout(), "CTX Hub:   недоступен (%s: %s)\n", summary.ControlPlane.URL, summary.ControlPlane.Error)
 	}
 	fmt.Fprintf(cli.stdout(), "Шаг навыка: %s\n", summary.SkillStep)
 	fmt.Fprintf(cli.stdout(), "Следующий:  %s (%s) -> %s\n", summary.NextStep.Title, summary.NextStep.ID, summary.NextStep.CLICommand)
@@ -434,7 +434,7 @@ func (c *NextCmd) Run(cli *CLI) error {
 		return nil
 
 	default:
-		fmt.Fprintf(cli.stdout(), "Действие требует ручного выполнения; запустите: %s\n", step.CLICommand)
+		fmt.Fprintf(cli.stdout(), "Этот шаг нужно выполнить вручную; запустите: %s\n", step.CLICommand)
 		return nil
 	}
 }

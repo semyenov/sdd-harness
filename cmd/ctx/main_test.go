@@ -80,7 +80,7 @@ func TestCLINoArgsNonTTYPrintsConciseUsageAndUnifiedDefaultPort(t *testing.T) {
 	}
 	out := stdout.String()
 	for _, want := range []string{
-		"CLI разработчика sdd-harness",
+		"CLI разработчика CTX",
 		"Быстрый старт:",
 		"ctx go [agy|codex|pigo]",
 		"ctx start <slug>",
@@ -119,7 +119,7 @@ func TestCLIHelpShowsRussianDescriptionsWithEnglishSubcommands(t *testing.T) {
 	}
 	out := stdout.String()
 	for _, want := range []string{
-		"CLI разработчика sdd-harness",
+		"CLI разработчика CTX",
 		"Повседневные команды:",
 		"Утверждение и поиск:",
 		"Для ИИ-агентов:",
