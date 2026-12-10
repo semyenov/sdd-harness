@@ -49,6 +49,8 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.RequestID)
+	crossOriginProtection := http.NewCrossOriginProtection()
+	r.Use(crossOriginProtection.Handler)
 	serverVersion := firstNonEmpty(deps.Version, "0.1.0")
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

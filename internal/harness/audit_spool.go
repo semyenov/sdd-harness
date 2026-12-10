@@ -155,11 +155,19 @@ func (s *AuditSpool) ScanUnresolvedMarkers() {
 		s.globalReason = "audit marker storage unreadable at startup; fail-closed until storage is restored and reconciled"
 		return
 	}
+	markersRoot, err := os.OpenRoot(s.markersDir)
+	if err != nil {
+		s.globalBlocked = true
+		s.globalBlockedAt = now
+		s.globalReason = "audit marker storage unreadable at startup; fail-closed until storage is restored and reconciled"
+		return
+	}
+	defer markersRoot.Close()
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		raw, err := markersRoot.ReadFile(ent.Name())
 		if err != nil {
 			s.globalBlocked = true
 			s.globalBlockedAt = now
@@ -234,12 +242,17 @@ func (s *AuditSpool) MatchPendingMarker(sessionID, toolCallID, toolName string) 
 	if err != nil {
 		return ""
 	}
+	markersRoot, err := os.OpenRoot(s.markersDir)
+	if err != nil {
+		return ""
+	}
+	defer markersRoot.Close()
 	var candidates []PendingActionMarker
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		raw, err := markersRoot.ReadFile(ent.Name())
 		if err != nil {
 			continue
 		}
@@ -291,12 +304,17 @@ func (s *AuditSpool) MatchPendingMarkerInSubtree(worktreeRoot, toolCallID, toolN
 	if err != nil {
 		return "", ""
 	}
+	markersRoot, err := os.OpenRoot(s.markersDir)
+	if err != nil {
+		return "", ""
+	}
+	defer markersRoot.Close()
 	var candidates []PendingActionMarker
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		raw, err := markersRoot.ReadFile(ent.Name())
 		if err != nil {
 			continue
 		}
@@ -348,8 +366,7 @@ func (s *AuditSpool) WritePendingMarker(m PendingActionMarker) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(s.markersDir, m.ActionID+".json")
-	if err := writeFileDurable(path, append(raw, '\n'), 0o600); err != nil {
+	if err := writeFileDurableInDir(s.markersDir, m.ActionID+".json", append(raw, '\n'), 0o600); err != nil {
 		return fmt.Errorf("persist pre-action audit marker: %w", err)
 	}
 	return nil
@@ -409,7 +426,7 @@ func (s *AuditSpool) enqueueLocked(ev contracts.AuditEvent) (*SpooledAuditRecord
 		return nil, err
 	}
 	filename := fmt.Sprintf("%020d_%s.json", rec.EnqueuedAt.UnixNano(), rec.EventID)
-	if err := writeFileDurable(filepath.Join(s.eventsDir, filename), append(raw, '\n'), 0o600); err != nil {
+	if err := writeFileDurableInDir(s.eventsDir, filename, append(raw, '\n'), 0o600); err != nil {
 		return nil, fmt.Errorf("persist audit spool record: %w", err)
 	}
 	return rec, nil
@@ -432,8 +449,7 @@ func (s *AuditSpool) ResolvePendingMarker(actionID string, finalEvent contracts.
 		return nil, err
 	}
 	if actionID != "" {
-		markerPath := filepath.Join(s.markersDir, actionID+".json")
-		if rmErr := os.Remove(markerPath); rmErr != nil && !os.IsNotExist(rmErr) {
+		if rmErr := removeFileInDir(s.markersDir, actionID+".json"); rmErr != nil && !os.IsNotExist(rmErr) {
 			return rec, rmErr
 		}
 		syncDir(s.markersDir)
@@ -473,20 +489,24 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 	if err != nil {
 		return err
 	}
+	markersRoot, err := os.OpenRoot(s.markersDir)
+	if err != nil {
+		return err
+	}
+	defer markersRoot.Close()
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
 			continue
 		}
-		p := filepath.Join(s.markersDir, ent.Name())
-		raw, err := os.ReadFile(p)
+		raw, err := markersRoot.ReadFile(ent.Name())
 		if err != nil {
 			continue
 		}
 		var m PendingActionMarker
 		if sessionID == "" {
-			_ = os.Remove(p)
+			_ = markersRoot.Remove(ent.Name())
 		} else if json.Unmarshal(raw, &m) == nil && m.SessionID == sessionID {
-			_ = os.Remove(p)
+			_ = markersRoot.Remove(ent.Name())
 		}
 	}
 	syncDir(s.markersDir)
@@ -647,6 +667,11 @@ func (s *AuditSpool) hasUnresolvedMarkersLocked(sessionID string) bool {
 	if err != nil {
 		return true
 	}
+	markersRoot, err := os.OpenRoot(s.markersDir)
+	if err != nil {
+		return true
+	}
+	defer markersRoot.Close()
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
 			continue
@@ -654,7 +679,7 @@ func (s *AuditSpool) hasUnresolvedMarkersLocked(sessionID string) bool {
 		if sessionID == "" {
 			return true
 		}
-		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		raw, err := markersRoot.ReadFile(ent.Name())
 		if err != nil {
 			return true
 		}
@@ -694,12 +719,17 @@ func (s *AuditSpool) UnresolvedMarkers() ([]PendingActionMarker, error) {
 	if err != nil {
 		return nil, err
 	}
+	markersRoot, err := os.OpenRoot(s.markersDir)
+	if err != nil {
+		return nil, err
+	}
+	defer markersRoot.Close()
 	var out []PendingActionMarker
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(s.markersDir, ent.Name()))
+		raw, err := markersRoot.ReadFile(ent.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -746,22 +776,30 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 		files = files[:maxBatch]
 	}
 
+	eventsRoot, err := os.OpenRoot(s.eventsDir)
+	if err != nil {
+		s.mu.Unlock()
+		return 0, err
+	}
 	var records []SpooledAuditRecord
 	var selectedFiles []string
 	for _, name := range files {
-		raw, err := os.ReadFile(filepath.Join(s.eventsDir, name))
+		raw, err := eventsRoot.ReadFile(name)
 		if err != nil {
+			_ = eventsRoot.Close()
 			s.mu.Unlock()
 			return 0, err
 		}
 		var rec SpooledAuditRecord
 		if err := json.Unmarshal(raw, &rec); err != nil {
+			_ = eventsRoot.Close()
 			s.mu.Unlock()
 			return 0, fmt.Errorf("corrupt spool record %s: %w", name, err)
 		}
 		records = append(records, rec)
 		selectedFiles = append(selectedFiles, name)
 	}
+	_ = eventsRoot.Close()
 	producerID := s.producerID
 	s.mu.Unlock()
 
@@ -807,12 +845,67 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 
 	// Удалять подтвержденные файлы из буфера только после точного полного совпадения.
 	s.mu.Lock()
-	for _, name := range selectedFiles {
-		_ = os.Remove(filepath.Join(s.eventsDir, name))
+	if rmRoot, err := os.OpenRoot(s.eventsDir); err == nil {
+		for _, name := range selectedFiles {
+			_ = rmRoot.Remove(name)
+		}
+		_ = rmRoot.Close()
 	}
 	syncDir(s.eventsDir)
 	s.mu.Unlock()
 	return len(selectedFiles), nil
+}
+
+func writeFileDurableInDir(dir, name string, data []byte, perm os.FileMode) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	tmpName := ".tmp-" + uuid.NewString()
+	tmp, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = root.Remove(tmpName)
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		cleanup()
+		return err
+	}
+	if n, err := tmp.Write(data); err != nil || n != len(data) {
+		cleanup()
+		if err != nil {
+			return err
+		}
+		return io.ErrShortWrite
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = root.Remove(tmpName)
+		return err
+	}
+	if err := root.Rename(tmpName, name); err != nil {
+		_ = root.Remove(tmpName)
+		return err
+	}
+	syncDir(dir)
+	return nil
+}
+
+func removeFileInDir(dir, name string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Remove(name)
 }
 
 func writeFileDurable(path string, data []byte, perm os.FileMode) error {
