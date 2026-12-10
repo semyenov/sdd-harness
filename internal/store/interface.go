@@ -102,7 +102,6 @@ type ProposalRecord struct {
 	RepoName            string                   `json:"repo_name,omitempty"`
 	ProjectID           string                   `json:"project_id,omitempty"`
 	ID                  string                   `json:"id"`
-	RepoName            string                   `json:"repo_name,omitempty"`
 	SpecID              string                   `json:"spec_id,omitempty"`
 	AuthorActorID       string                   `json:"author_actor_id"`
 	AuthorKind          string                   `json:"author_kind,omitempty"`
