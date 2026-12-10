@@ -261,3 +261,12 @@ The harness daemon MUST support an explicit local mode (`DaemonConfig.LocalMode 
 - **GIVEN** JSON-документ `.agents/hooks.json`, в котором `SessionStart` (или `PreInvocation`, `PostInvocation`, `Stop`) содержит обертку `matcher`/`hooks`, либо `PreToolUse` (или `PostToolUse`) записан в Flat-формате без `matcher`/`hooks`
 - **WHEN** документ проверяется валидатором схемы Antigravity CLI `hooks.json`
 - **THEN** валидация завершается ошибкой с указанием имени некорректного события
+
+### Requirement: Modular Harness Policy Organization
+
+The `internal/harness` policy engine SHALL separate core evaluation (`policy.go`), shell read-only allowlist/tokenization (`policy_shell.go`), and path/tool classification (`policy_paths.go`) while preserving identical fail-closed policy decisions.
+
+#### Scenario: All existing harness policy and fail-closed tests pass unchanged
+- **GIVEN** the decomposed `policy.go`, `policy_shell.go`, and `policy_paths.go` in `internal/harness/`
+- **WHEN** `go test -race ./internal/harness/...` is executed
+- **THEN** all policy, fail-closed, shell allowlist, and C3 scope tests pass with zero regressions.
