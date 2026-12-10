@@ -12,25 +12,62 @@ import (
 const (
 	maxASTPackagesInReport  = 25
 	maxASTSymbolsPerPackage = 15
+	maxASTImportsPerPackage = 25
+	maxASTFileBytes         = 512 * 1024
 )
 
-// SymbolEntry describes an exported Go symbol extracted via go/ast.
+// SymbolEntry describes an exported/public symbol extracted via AST analysis.
 type SymbolEntry struct {
 	Name string `json:"name"`
-	Kind string `json:"kind"` // interface | struct | type | func
+	Kind string `json:"kind"` // interface | trait | struct | class | enum | type | func
 }
 
-// PackageSymbolIndex summarizes exported Go symbols for a package directory.
+// PackageSymbolIndex summarizes public symbols and imports for a package/module directory.
 type PackageSymbolIndex struct {
-	Package string        `json:"package"`
-	Dir     string        `json:"dir"`
-	Symbols []SymbolEntry `json:"symbols"`
+	Package  string        `json:"package"`
+	Dir      string        `json:"dir"`
+	Language string        `json:"language,omitempty"`
+	Symbols  []SymbolEntry `json:"symbols"`
+	Imports  []string      `json:"imports,omitempty"`
 }
 
 type pkgSymbolAccumulator struct {
-	pkgName string
-	dir     string
-	seen    map[string]SymbolEntry
+	pkgName  string
+	dir      string
+	language string
+	seen     map[string]SymbolEntry
+	imports  map[string]bool
+}
+
+type symbolCollector struct {
+	goAST *goASTCollector
+	ts    *treeSitterCollector
+}
+
+func newSymbolCollector() *symbolCollector {
+	return &symbolCollector{
+		goAST: newGoASTCollector(),
+		ts:    newTreeSitterCollector(),
+	}
+}
+
+func (c *symbolCollector) collectFile(absPath, relPath, lang string) {
+	if lang == "go" {
+		c.goAST.collectFile(absPath, relPath)
+		return
+	}
+	c.ts.collectFile(absPath, relPath, lang)
+}
+
+func (c *symbolCollector) build() []PackageSymbolIndex {
+	all := make([]*pkgSymbolAccumulator, 0, len(c.goAST.pkgs)+len(c.ts.pkgs))
+	for _, acc := range c.goAST.pkgs {
+		all = append(all, acc)
+	}
+	for _, acc := range c.ts.pkgs {
+		all = append(all, acc)
+	}
+	return buildPackageSymbolIndices(all)
 }
 
 func newGoASTCollector() *goASTCollector {
@@ -61,11 +98,23 @@ func (c *goASTCollector) collectFile(absPath, relPath string) {
 	acc, ok := c.pkgs[dir]
 	if !ok {
 		acc = &pkgSymbolAccumulator{
-			pkgName: pkgName,
-			dir:     dir,
-			seen:    make(map[string]SymbolEntry),
+			pkgName:  pkgName,
+			dir:      dir,
+			language: "go",
+			seen:     make(map[string]SymbolEntry),
+			imports:  make(map[string]bool),
 		}
 		c.pkgs[dir] = acc
+	}
+
+	for _, imp := range file.Imports {
+		if imp == nil || imp.Path == nil {
+			continue
+		}
+		p := strings.Trim(strings.TrimSpace(imp.Path.Value), `"`)
+		if p != "" {
+			acc.imports[p] = true
+		}
 	}
 
 	for _, decl := range file.Decls {
@@ -99,11 +148,11 @@ func (c *goASTCollector) collectFile(absPath, relPath string) {
 
 func symbolKindPriority(kind string) int {
 	switch kind {
-	case "interface":
+	case "interface", "trait":
 		return 0
-	case "struct":
+	case "struct", "class":
 		return 1
-	case "type":
+	case "enum", "type":
 		return 2
 	case "func":
 		return 3
@@ -112,12 +161,12 @@ func symbolKindPriority(kind string) int {
 	}
 }
 
-func (c *goASTCollector) build() []PackageSymbolIndex {
-	if len(c.pkgs) == 0 {
+func buildPackageSymbolIndices(accs []*pkgSymbolAccumulator) []PackageSymbolIndex {
+	if len(accs) == 0 {
 		return nil
 	}
-	out := make([]PackageSymbolIndex, 0, len(c.pkgs))
-	for _, acc := range c.pkgs {
+	out := make([]PackageSymbolIndex, 0, len(accs))
+	for _, acc := range accs {
 		if len(acc.seen) == 0 {
 			continue
 		}
@@ -135,10 +184,23 @@ func (c *goASTCollector) build() []PackageSymbolIndex {
 		if len(syms) > maxASTSymbolsPerPackage {
 			syms = syms[:maxASTSymbolsPerPackage]
 		}
+		var imps []string
+		if len(acc.imports) > 0 {
+			imps = make([]string, 0, len(acc.imports))
+			for imp := range acc.imports {
+				imps = append(imps, imp)
+			}
+			sort.Strings(imps)
+			if len(imps) > maxASTImportsPerPackage {
+				imps = imps[:maxASTImportsPerPackage]
+			}
+		}
 		out = append(out, PackageSymbolIndex{
-			Package: acc.pkgName,
-			Dir:     acc.dir,
-			Symbols: syms,
+			Package:  acc.pkgName,
+			Dir:      acc.dir,
+			Language: acc.language,
+			Symbols:  syms,
+			Imports:  imps,
 		})
 	}
 	if len(out) == 0 {
@@ -148,7 +210,10 @@ func (c *goASTCollector) build() []PackageSymbolIndex {
 		if len(out[i].Symbols) != len(out[j].Symbols) {
 			return len(out[i].Symbols) > len(out[j].Symbols)
 		}
-		return out[i].Dir < out[j].Dir
+		if out[i].Dir != out[j].Dir {
+			return out[i].Dir < out[j].Dir
+		}
+		return out[i].Language < out[j].Language
 	})
 	if len(out) > maxASTPackagesInReport {
 		out = out[:maxASTPackagesInReport]

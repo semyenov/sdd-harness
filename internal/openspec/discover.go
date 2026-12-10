@@ -352,7 +352,7 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 	integrationSet := make(map[string]bool)
 	cmdSet := make(map[string]bool)
 	testFiles := 0
-	astCollector := newGoASTCollector()
+	astCollector := newSymbolCollector()
 	ignorer := LoadCtxIgnore(absDir)
 
 	// Explicitly check .harness/checks.json without walking .harness/.
@@ -432,9 +432,9 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 		}
 		if lang, ok := languageByExt[ext]; ok {
 			langCounts[lang]++
-		}
-		if ext == ".go" {
-			astCollector.collectFile(path, rel)
+			if !isTestFilename(name) {
+				astCollector.collectFile(path, rel, lang)
+			}
 		}
 		if isTestFilename(name) {
 			testFiles++
@@ -655,13 +655,28 @@ func FormatDiscoverMarkdown(rep *DiscoverReport) string {
 		fmt.Fprintf(&sb, "- %s\n", strings.Join(rep.Integrations, ", "))
 	}
 	if len(rep.SymbolGraph) > 0 {
-		sb.WriteString("\n## Go AST Symbol Graph\n")
+		hasNonGo := false
+		for _, pkg := range rep.SymbolGraph {
+			if pkg.Language != "" && pkg.Language != "go" {
+				hasNonGo = true
+				break
+			}
+		}
+		if hasNonGo {
+			sb.WriteString("\n## AST Symbol Graph\n")
+		} else {
+			sb.WriteString("\n## Go AST Symbol Graph\n")
+		}
 		for _, pkg := range rep.SymbolGraph {
 			parts := make([]string, 0, len(pkg.Symbols))
 			for _, sym := range pkg.Symbols {
 				parts = append(parts, fmt.Sprintf("%s (%s)", sym.Name, sym.Kind))
 			}
-			fmt.Fprintf(&sb, "- `%s` (pkg `%s`): %s\n", pkg.Dir, pkg.Package, strings.Join(parts, ", "))
+			if hasNonGo && pkg.Language != "" {
+				fmt.Fprintf(&sb, "- `%s` (%s, pkg `%s`): %s\n", pkg.Dir, pkg.Language, pkg.Package, strings.Join(parts, ", "))
+			} else {
+				fmt.Fprintf(&sb, "- `%s` (pkg `%s`): %s\n", pkg.Dir, pkg.Package, strings.Join(parts, ", "))
+			}
 		}
 	}
 	return sb.String()
