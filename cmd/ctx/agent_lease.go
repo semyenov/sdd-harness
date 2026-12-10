@@ -19,6 +19,7 @@ import (
 
 type AgentLeaseCmd struct {
 	List     AgentLeaseListCmd     `cmd:"" default:"withargs" help:"Показать активные владения worktree (leases) агентов"`
+	Register AgentLeaseRegisterCmd `cmd:"" help:"Зарегистрировать lease субагента в CTX Hub и создать .ctx/session.json"`
 	Takeover AgentLeaseTakeoverCmd `cmd:"" help:"Явно перехватить lease worktree на текущую сессию"`
 	Release  AgentLeaseReleaseCmd  `cmd:"" help:"Освободить lease worktree"`
 }
@@ -68,6 +69,110 @@ func (c *AgentLeaseListCmd) Run(cli *CLI) error {
 		}
 		fmt.Fprintln(cli.stdout(), line)
 	}
+	return nil
+}
+
+type AgentLeaseRegisterCmd struct {
+	Task      string `name:"task" help:"Идентификатор или ключ задачи (например, SDD-28 или UUID)"`
+	Role      string `name:"role" default:"worker" help:"Роль субагента (например, worker, reviewer, explorer)"`
+	Dir       string `default:"." help:"Каталог worktree для регистрации lease"`
+	Key       string `help:"Явный worktree_key (если пусто, вычисляется по каталогу и ветке)"`
+	SessionID string `name:"session-id" help:"Явный session_id агента"`
+	Phase     string `default:"implement" help:"SDD-фаза сессии (spec, implement, review)"`
+	JSON      bool   `name:"json" help:"Вывести результат в JSON"`
+}
+
+func (c *AgentLeaseRegisterCmd) Run(cli *CLI) error {
+	ctx := context.Background()
+	worktreeKey, repoName, branch, rootDir, sess := resolveWorktreeLeaseCoords(ctx, c.Dir, c.Key)
+	if worktreeKey == "" {
+		return fmt.Errorf("не удалось определить worktree_key для %s", c.Dir)
+	}
+	client := cli.clientForDir(rootDir)
+	sessionID := resolveRealAgentSessionID(c.SessionID)
+	if sessionID == "" && sess != nil {
+		sessionID = contracts.SanitizeAgentSession(sess.AgentConversationID)
+	}
+	if sessionID == "" {
+		sessionID = contracts.SanitizeAgentSession(fmt.Sprintf("subagent-%s-%d", strings.ReplaceAll(worktreeKey, "/", "-"), time.Now().UTC().UnixNano()))
+	}
+	role := strings.TrimSpace(c.Role)
+	if role == "" {
+		role = "worker"
+	}
+	agentKind := contracts.SanitizeAgentKind(firstNonEmptyStr(client.AgentKind, os.Getenv("SDD_AGENT_KIND"), role, "agent"))
+	phase := contracts.SDDPhase(strings.TrimSpace(c.Phase))
+	if !contracts.IsValidSDDPhase(phase) {
+		if sess != nil && contracts.IsValidSDDPhase(sess.Phase) {
+			phase = sess.Phase
+		} else {
+			phase = contracts.PhaseImplement
+		}
+	}
+	taskID := strings.TrimSpace(c.Task)
+	if taskID == "" && sess != nil {
+		taskID = strings.TrimSpace(sess.TaskID)
+	}
+	activitySummary := fmt.Sprintf("subagent:%s registered", role)
+	payload := map[string]any{
+		"worktree_key":     worktreeKey,
+		"task_id":          taskID,
+		"repo_name":        repoName,
+		"branch":           branch,
+		"agent_kind":       agentKind,
+		"session_id":       sessionID,
+		"phase":            string(phase),
+		"state":            store.AgentLeaseStateWorking,
+		"activity_summary": activitySummary,
+	}
+	if _, err := client.DoJSON(ctx, "POST", "/api/v1/leases/heartbeat", payload); err != nil {
+		return err
+	}
+
+	binding := harness.SessionBinding{
+		WorktreeRoot: rootDir,
+		RepoName:     repoName,
+		Branch:       branch,
+		Phase:        phase,
+		TaskID:       taskID,
+	}
+	if sess != nil {
+		binding = *sess
+		if binding.WorktreeRoot == "" {
+			binding.WorktreeRoot = rootDir
+		}
+		if repoName != "" {
+			binding.RepoName = repoName
+		}
+		if branch != "" {
+			binding.Branch = branch
+		}
+		if taskID != "" {
+			binding.TaskID = taskID
+		}
+		binding.Phase = phase
+	}
+	binding.AgentConversationID = sessionID
+	binding.AgentConversationOwner = agentKind
+	binding.LeaseReleasedAt = ""
+	if rootDir != "" {
+		if err := ctxclient.SaveSessionBinding(rootDir, binding); err != nil {
+			return err
+		}
+	}
+
+	if c.JSON {
+		out, _ := json.MarshalIndent(map[string]any{
+			"session_id":   sessionID,
+			"worktree_key": worktreeKey,
+			"task_id":      taskID,
+			"role":         role,
+			"state":        store.AgentLeaseStateWorking,
+		}, "", "  ")
+		fmt.Fprintln(cli.stdout(), string(out))
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Lease зарегистрирован: session_id=%s worktree_key=%s (role=%s, state=%s)\n", sessionID, worktreeKey, role, store.AgentLeaseStateWorking)
 	return nil
 }
 

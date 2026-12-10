@@ -34,7 +34,7 @@ type AgentCmd struct {
 	Close       AgentCloseCmd       `cmd:"" help:"Закрыть задачу в CTX Hub (status=done) с механическим отчетом об исполнении по git-коммиту"`
 	MergeSync   AgentMergeSyncCmd   `cmd:"" name:"merge-sync" help:"Безопасно слить main в feat/* worktree с автослиянием OpenSpec и режимами --continue/--abort"`
 	Sync        AgentSyncCmd        `cmd:"" help:"Синхронизировать общий контекст (CTX Hub + OpenViking) и локальный .ctx/"`
-	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, takeover, release)"`
+	Lease       AgentLeaseCmd       `cmd:"" help:"Управление владениями worktree (list, register, takeover, release)"`
 	Handoff     AgentHandoffCmd     `cmd:"" help:"Передача задач между участниками и агентами (create, list, accept, complete, decline)"`
 	Maintainers AgentMaintainersCmd `cmd:"" help:"Read-only просмотр и маршрутизация мейнтейнеров возможностей (list, resolve)"`
 	Audit       AgentAuditCmd       `cmd:"" help:"Статус маркеров аудита CTX Daemon и черновик пояснения (explain) для оператора"`

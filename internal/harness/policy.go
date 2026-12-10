@@ -44,6 +44,8 @@ type ToolCheckInput struct {
 	AllowedWritePaths     []string
 	FreezeContracts       bool
 	Taint                 *SessionTaintState
+	RequireSessionLease   bool
+	HasSessionLease       bool
 }
 
 var (
@@ -164,6 +166,9 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 
 	toolLower := strings.ToLower(strings.TrimSpace(in.ToolName))
 	isWrite := isWriteTool(toolLower)
+	if resp, blocked := EvaluateSessionLeaseGuard(in, isWrite); blocked {
+		return resp
+	}
 	isShell := isShellTool(toolLower)
 	cmdText := extractCommand(in.ToolArgs)
 	rawPath := extractPath(in.ToolArgs)

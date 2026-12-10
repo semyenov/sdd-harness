@@ -308,3 +308,99 @@ func TestAgentLeaseTakeoverNoSyntheticCLISession(t *testing.T) {
 		t.Fatalf("expected .ctx/session.json updated to agy-real-conv-42, got %+v", reloaded)
 	}
 }
+
+func TestAgentLeaseRegisterAndRelease(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CTX_HOME", t.TempDir())
+	t.Setenv("SDD_SESSION_ID", "")
+	t.Setenv("AGY_CONVERSATION_ID", "")
+	t.Setenv("CODEX_SESSION_ID", "")
+	t.Setenv("PI_SESSION_ID", "")
+
+	var gotHeartbeat map[string]any
+	var gotRelease map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/leases/heartbeat":
+			if r.Method != http.MethodPost {
+				t.Errorf("expected POST heartbeat, got %s", r.Method)
+			}
+			_ = json.NewDecoder(r.Body).Decode(&gotHeartbeat)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case "/api/v1/leases/release":
+			if r.Method != http.MethodPost {
+				t.Errorf("expected POST release, got %s", r.Method)
+			}
+			_ = json.NewDecoder(r.Body).Decode(&gotRelease)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	workDir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{
+		"--url", srv.URL,
+		"--token", "test-token",
+		"agent", "lease", "register",
+		"--task", "SDD-28",
+		"--role", "worker",
+		"--dir", workDir,
+		"--session-id", "subagent-test-1",
+	}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("agent lease register failed: %v (stderr=%s)", err, stderr.String())
+	}
+	if gotHeartbeat == nil {
+		t.Fatalf("expected heartbeat request to be sent")
+	}
+	if gotHeartbeat["state"] != "working" {
+		t.Fatalf("expected state=working, got %v", gotHeartbeat["state"])
+	}
+	if gotHeartbeat["task_id"] != "SDD-28" {
+		t.Fatalf("expected task_id=SDD-28, got %v", gotHeartbeat["task_id"])
+	}
+	if gotHeartbeat["session_id"] != "subagent-test-1" {
+		t.Fatalf("expected session_id=subagent-test-1, got %v", gotHeartbeat["session_id"])
+	}
+	if !strings.Contains(stdout.String(), "subagent-test-1") {
+		t.Fatalf("expected output to contain session_id, got %q", stdout.String())
+	}
+
+	binding, err := ctxclient.LoadSessionBinding(workDir)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding after register: %v", err)
+	}
+	if binding.AgentConversationID != "subagent-test-1" {
+		t.Fatalf("expected saved session_id=subagent-test-1, got %q", binding.AgentConversationID)
+	}
+	if binding.TaskID != "SDD-28" {
+		t.Fatalf("expected saved task_id=SDD-28, got %q", binding.TaskID)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{
+		"--url", srv.URL,
+		"--token", "test-token",
+		"agent", "lease", "release",
+		"--dir", workDir,
+	}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("agent lease release failed: %v (stderr=%s)", err, stderr.String())
+	}
+	if gotRelease == nil {
+		t.Fatalf("expected release request to be sent")
+	}
+	if gotRelease["worktree_key"] != gotHeartbeat["worktree_key"] {
+		t.Fatalf("expected release worktree_key=%v, got %v", gotHeartbeat["worktree_key"], gotRelease["worktree_key"])
+	}
+	bindingAfter, err := ctxclient.LoadSessionBinding(workDir)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding after release: %v", err)
+	}
+	if bindingAfter.AgentConversationID != "" {
+		t.Fatalf("expected AgentConversationID cleared after release, got %q", bindingAfter.AgentConversationID)
+	}
+}
