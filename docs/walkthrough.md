@@ -419,7 +419,7 @@ ctx agent finish export-audit-csv \
 | `CTX Hub` Web UI | Новая карточка появилась в `/specs` и `/specs/audit-export`, карточка задачи и журнал событий доступны в `/tasks/{id}` и `/timeline`, решение зафиксировано в `/proposals`, актуальная C4-карта видна на `/architecture` |
 | Остальные агенты команды | На ближайшем `BeforeTurn` параллельные сессии (включая `codex`) получают тихую дельту: `Team hub updated: specs=[audit-export (rev=1)]; approved decisions=[CSV exports must stream with 64KB flush chunks] -- pull details via ctx agent spec get / ctx agent proposal list.` |
 
-### Финальная проверка памяти команды (живой "вау-момент" в другом чате)
+### Финальная проверка общей памяти в другом чате
 
 Чтобы наглядно доказать аудитории, что знания после мержа попали в общую память и доступны любому другому агенту команды, вставьте финальное сообщение в **Окно 2 (`codex`)** или в новый чистый чат:
 
