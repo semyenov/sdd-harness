@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 // AgentCloseCmd closes a CTX Hub task with a mechanical execution report derived from git.
@@ -21,6 +24,7 @@ type AgentCloseCmd struct {
 	Summary string `required:"" help:"Краткое описание выполненной работы"`
 	Checks  string `help:"Список пройденных проверок через запятую (например, 'go test -race,arch check')"`
 	Repo    string `default:"." help:"Путь к git-репозиторию"`
+	Change  string `help:"Slug OpenSpec-изменения для автоматического promote в openspec/specs/ и архивации"`
 	Force   bool   `help:"Принудительно перевести задачу в done без утверждённого CHECKPOINT 2 (только для admin)"`
 	JSON    bool   `help:"Вывести ответ задачи в формате JSON"`
 }
@@ -32,6 +36,23 @@ func (c *AgentCloseCmd) Run(cli *CLI) error {
 	commitSHA, filesChanged, err := collectGitCommitReport(ctx, c.Repo, c.Commit)
 	if err != nil {
 		return err
+	}
+
+	if changeSlug := strings.TrimSpace(c.Change); changeSlug != "" {
+		changeDir := filepath.Join(c.Repo, "openspec", "changes", changeSlug)
+		if info, err := os.Stat(changeDir); err != nil || !info.IsDir() {
+			return fmt.Errorf("openspec change %q not found at %s", changeSlug, changeDir)
+		}
+		if _, err := openspec.ArchiveChange(c.Repo, changeSlug); err != nil {
+			return fmt.Errorf("archive openspec change %q: %w", changeSlug, err)
+		}
+		if issues := openspec.ValidateAllActive(c.Repo); len(issues) > 0 {
+			msgs := make([]string, 0, len(issues))
+			for _, is := range issues {
+				msgs = append(msgs, is.String())
+			}
+			return fmt.Errorf("openspec validation failed after archive:\n%s", strings.Join(msgs, "\n"))
+		}
 	}
 
 	task, err := resolveTaskForClose(ctx, client, c.Task)

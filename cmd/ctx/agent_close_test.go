@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
 func TestAgentCloseCmd_CollectsCommitFilesAndPatchesTask(t *testing.T) {
@@ -119,5 +121,139 @@ func TestAgentCloseCmd_CollectsCommitFilesAndPatchesTask(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "Task closed:") {
 		t.Fatalf("expected confirmation output, got %q", stdout.String())
+	}
+}
+
+func TestAgentCloseCmd_WithChangePromotesAndArchivesOpenSpec(t *testing.T) {
+	t.Setenv("CTX_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	repoDir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	if err := os.WriteFile(filepath.Join(repoDir, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatalf("write a.go: %v", err)
+	}
+	runGit("add", "a.go")
+	runGit("commit", "-m", "initial")
+
+	// Existing baseline spec to verify merge without duplicating H1.
+	existingSpecDir := filepath.Join(repoDir, "openspec", "specs", "demo-cap")
+	if err := os.MkdirAll(existingSpecDir, 0o755); err != nil {
+		t.Fatalf("mkdir existing spec: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644); err != nil {
+		t.Fatalf("write openspec/config.yaml: %v", err)
+	}
+	existingSpec := "# demo-cap Specification\n\n## Requirements\n\n### Requirement: Existing feature\nThe system SHALL keep existing behavior.\n\n#### Scenario: Existing works\n- **GIVEN** existing state\n- **WHEN** invoked\n- **THEN** it works\n"
+	if err := os.WriteFile(filepath.Join(existingSpecDir, "spec.md"), []byte(existingSpec), 0o644); err != nil {
+		t.Fatalf("write existing spec: %v", err)
+	}
+
+	// Pre-create today's archive dir to verify -2 deduplication.
+	const slug = "demo-change"
+	today := time.Now().UTC().Format("2006-01-02")
+	preExistingArchive := filepath.Join(repoDir, "openspec", "changes", "archive", today+"-"+slug)
+	if err := os.MkdirAll(preExistingArchive, 0o755); err != nil {
+		t.Fatalf("mkdir pre-existing archive: %v", err)
+	}
+
+	changeDir := filepath.Join(repoDir, "openspec", "changes", slug)
+	deltaDir := filepath.Join(changeDir, "specs", "demo-cap")
+	if err := os.MkdirAll(deltaDir, 0o755); err != nil {
+		t.Fatalf("mkdir delta dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte("# Proposal\n\nDemo change.\n"), 0o644); err != nil {
+		t.Fatalf("write proposal: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "design.md"), []byte("# Design\n\nDemo design.\n"), 0o644); err != nil {
+		t.Fatalf("write design: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("# Tasks\n\n- [x] Done\n"), 0o644); err != nil {
+		t.Fatalf("write tasks: %v", err)
+	}
+	deltaSpec := "# demo-cap Delta\n\n## ADDED Requirements\n\n### Requirement: New feature\nThe system SHALL support new behavior.\n\n#### Scenario: New works\n- **GIVEN** new input\n- **WHEN** closed with --change\n- **THEN** spec is promoted\n"
+	if err := os.WriteFile(filepath.Join(deltaDir, "spec.md"), []byte(deltaSpec), 0o644); err != nil {
+		t.Fatalf("write delta spec: %v", err)
+	}
+
+	const taskID = "22222222-2222-2222-2222-222222222222"
+	patched := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tasks": []contracts.Task{{
+					ID:         taskID,
+					TicketKey:  "SDD-99",
+					ChangeSlug: slug,
+					Title:      "Demo change",
+					Status:     contracts.TaskStatusInProgress,
+					Revision:   1,
+				}},
+			})
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/tasks/"+taskID:
+			patched = true
+			_ = json.NewEncoder(w).Encode(contracts.Task{
+				ID:        taskID,
+				TicketKey: "SDD-99",
+				Status:    contracts.TaskStatusDone,
+				Revision:  2,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	var stdout bytes.Buffer
+	cli := &CLI{URL: srv.URL, Token: "test-token", out: &stdout}
+	cmd := &AgentCloseCmd{
+		Task:    "SDD-99",
+		Commit:  "HEAD",
+		Summary: "Promoted and archived demo-change",
+		Repo:    repoDir,
+		Change:  slug,
+	}
+	if err := cmd.Run(cli); err != nil {
+		t.Fatalf("AgentCloseCmd.Run with --change: %v", err)
+	}
+
+	if !patched {
+		t.Fatalf("expected PATCH /api/v1/tasks/%s to be called", taskID)
+	}
+	if _, err := os.Stat(changeDir); !os.IsNotExist(err) {
+		t.Fatalf("expected active change dir %s to be moved", changeDir)
+	}
+	dedupArchive := filepath.Join(repoDir, "openspec", "changes", "archive", today+"-"+slug+"-2")
+	if info, err := os.Stat(dedupArchive); err != nil || !info.IsDir() {
+		t.Fatalf("expected deduplicated archive dir %s, err=%v", dedupArchive, err)
+	}
+	promotedRaw, err := os.ReadFile(filepath.Join(existingSpecDir, "spec.md"))
+	if err != nil {
+		t.Fatalf("read promoted spec: %v", err)
+	}
+	promoted := string(promotedRaw)
+	if !strings.Contains(promoted, "### Requirement: Existing feature") || !strings.Contains(promoted, "### Requirement: New feature") {
+		t.Fatalf("expected both existing and new requirements in promoted spec:\n%s", promoted)
+	}
+	if strings.Count(promoted, "# demo-cap") != 1 {
+		t.Fatalf("expected single H1 heading in promoted spec:\n%s", promoted)
+	}
+	if issues := openspec.ValidateAllActive(repoDir); len(issues) > 0 {
+		t.Fatalf("expected ValidateAllActive to pass, got %v", issues)
 	}
 }

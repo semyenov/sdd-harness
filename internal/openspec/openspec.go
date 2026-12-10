@@ -322,7 +322,14 @@ func ArchiveChange(repoRoot, changeName string) (string, error) {
 	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
 		return "", err
 	}
-	dstArchive := filepath.Join(archiveDir, fmt.Sprintf("%s-%s", time.Now().UTC().Format("2006-01-02"), changeName))
+	baseName := fmt.Sprintf("%s-%s", time.Now().UTC().Format("2006-01-02"), changeName)
+	dstArchive := filepath.Join(archiveDir, baseName)
+	for suffix := 2; ; suffix++ {
+		if _, err := os.Stat(dstArchive); os.IsNotExist(err) {
+			break
+		}
+		dstArchive = filepath.Join(archiveDir, fmt.Sprintf("%s-%d", baseName, suffix))
+	}
 	if err := os.Rename(changeDir, dstArchive); err != nil {
 		return "", err
 	}
