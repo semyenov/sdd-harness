@@ -25,11 +25,13 @@ type TeamTaskCmd struct {
 	Ensure   TeamEnsureCmd        `cmd:"" help:"Создать или повторно открыть задачу с устойчивым UUID"`
 }
 type TeamMineCmd struct {
-	Project string `required:"" help:"Устойчивый ключ проекта"`
+	Project  string `required:"" help:"Устойчивый ключ проекта"`
+	Repo     string `name:"repo" help:"Явный идентификатор репозитория (по умолчанию определяется автоматически)"`
+	AllRepos bool   `name:"all-repos" help:"Отключить автоматическую фильтрацию по текущему репозиторию"`
 }
 
 func (c *TeamMineCmd) Run(cli *CLI) error {
-	raw, err := cli.client().DoJSON(context.Background(), "GET", "/api/v1/projects/"+url.PathEscape(c.Project)+"/assignments/mine", nil)
+	raw, err := cli.clientForDirWithRepo(".", c.Repo, c.AllRepos).DoJSON(context.Background(), "GET", "/api/v1/projects/"+url.PathEscape(c.Project)+"/assignments/mine", nil)
 	if err != nil {
 		return err
 	}
@@ -38,8 +40,10 @@ func (c *TeamMineCmd) Run(cli *CLI) error {
 }
 
 type TeamOpenCmd struct {
-	Project string `required:"" help:"Устойчивый ключ проекта"`
-	Ticket  string `required:"" help:"Ключ задачи в проекте"`
+	Project  string `required:"" help:"Устойчивый ключ проекта"`
+	Ticket   string `required:"" help:"Ключ задачи в проекте"`
+	Repo     string `name:"repo" help:"Явный идентификатор репозитория (по умолчанию определяется автоматически)"`
+	AllRepos bool   `name:"all-repos" help:"Отключить автоматическую фильтрацию по текущему репозиторию"`
 }
 
 func (c TeamOpenCmd) path() string {
@@ -47,7 +51,7 @@ func (c TeamOpenCmd) path() string {
 }
 func (c *TeamOpenCmd) Run(cli *CLI) error {
 	ctx := context.Background()
-	client := cli.client()
+	client := cli.clientForDirWithRepo(".", c.Repo, c.AllRepos)
 	data, err := client.DoJSON(ctx, "GET", c.path(), nil)
 	if err != nil {
 		return err
@@ -123,11 +127,18 @@ func (c *TeamEnsureCmd) Run(cli *CLI) error {
 			localID = id
 		}
 	}
+	targetDir := "."
+	if strings.TrimSpace(c.ChangeDir) != "" {
+		targetDir = c.ChangeDir
+	}
+	client := cli.clientForDirWithRepo(targetDir, c.Repo, c.AllRepos)
 	payload := map[string]string{"title": c.Title}
 	if localID != "" {
 		payload["local_id"] = localID
 	}
-	client := cli.client()
+	if client.RepoID != "" {
+		payload["repo_id"] = client.RepoID
+	}
 	raw, err := client.DoJSON(context.Background(), "PUT", c.path(), payload)
 	if ctxclient.IsStatus(err, 409) {
 		list, lookupErr := client.DoJSON(context.Background(), "GET", "/api/v1/tasks?q="+url.QueryEscape(c.Ticket), nil)

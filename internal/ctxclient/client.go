@@ -44,6 +44,7 @@ type Client struct {
 	ExecutorKind string
 	AgentKind    string
 	SessionID    string
+	RepoID       string
 	HTTP         *http.Client
 }
 
@@ -62,6 +63,9 @@ func (c *Client) applyIdentityHeaders(req *http.Request) {
 	}
 	if cleanSess := contracts.SanitizeAgentSession(c.SessionID); cleanSess != "" {
 		req.Header.Set("X-Agent-Session", cleanSess)
+	}
+	if repoID := SanitizeRepoID(c.RepoID); repoID != "" {
+		req.Header.Set(HeaderRepoID, repoID)
 	}
 }
 
@@ -145,6 +149,7 @@ type ActorInfo struct {
 type CreateProposalRequest struct {
 	TaskUUID string                 `json:"task_uuid,omitempty"`
 	SpecID   string                 `json:"spec_id,omitempty"`
+	RepoID   string                 `json:"repo_id,omitempty"`
 	Kind     contracts.ProposalKind `json:"kind"`
 	Title    string                 `json:"title"`
 	Body     string                 `json:"body"`
@@ -325,6 +330,7 @@ func (c *Client) Search(ctx context.Context, query, zone, source string, limit i
 
 type SearchParams struct {
 	Query          string
+	RepoName       string
 	Zone           string
 	Source         string
 	Mode           string
@@ -336,6 +342,9 @@ type SearchParams struct {
 func (c *Client) SearchWithOptions(ctx context.Context, p SearchParams) ([]store.SearchHit, error) {
 	q := url.Values{}
 	q.Set("q", p.Query)
+	if repoName := SanitizeRepoID(p.RepoName); repoName != "" {
+		q.Set("repo_name", repoName)
+	}
 	if p.Zone != "" && p.Zone != "all" {
 		q.Set("zone", p.Zone)
 	}

@@ -139,9 +139,16 @@ func (cli *CLI) effectiveURL() string {
 }
 
 func (cli *CLI) clientForDir(dir string) *ctxclient.Client {
+	return cli.clientForDirWithRepo(dir, "", false)
+}
+
+func (cli *CLI) clientForDirWithRepo(dir, explicitRepo string, allRepos bool) *ctxclient.Client {
 	u := cli.effectiveURL()
 	tok := ctxclient.ResolveLocalToken(u, strings.TrimSpace(cli.Token), dir)
 	c := ctxclient.New(u, tok)
+	if !allRepos {
+		c.RepoID = ctxclient.ResolveRepoID(dir, explicitRepo)
+	}
 	envAgent := strings.TrimSpace(os.Getenv("SDD_AGENT_KIND"))
 	if cli.executorKind == contracts.ExecutorAgent || envAgent != "" {
 		c.ExecutorKind = contracts.ExecutorAgent
