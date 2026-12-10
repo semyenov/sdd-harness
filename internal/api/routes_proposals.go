@@ -3,13 +3,12 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/service"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -61,21 +60,9 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/proposals",
 		Summary:     "Submit a pending team decision, note, or spec_delta proposal",
 	}, func(ctx context.Context, in *CreateProposalInput) (*ProposalOutput, error) {
-		a := actorFromCtx(ctx)
-		if deps.Scanner == nil {
-			return nil, huma.Error503ServiceUnavailable("secret scanner unavailable")
-		}
-		title, findTitle := deps.Scanner.SanitizeForIngestion(in.Body.Title)
-		if len(findTitle) > 0 {
-			return nil, huma.Error422UnprocessableEntity("secret detected in proposal title")
-		}
-		sanitized, findings := deps.Scanner.SanitizeForIngestion(in.Body.Body)
-		if len(findings) > 0 {
-			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("secret detected (%s); proposal rejected", findings[0].RuleID))
-		}
-		kind := in.Body.Kind
-		if kind == "" {
-			kind = contracts.ProposalNote
+		var actor store.Actor
+		if a := actorFromCtx(ctx); a != nil {
+			actor = *a
 		}
 		exec := executorFromCtx(ctx)
 		propAgent := ""
@@ -86,32 +73,35 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, err
 		}
-		pr, err := deps.Repo.CreateProposalForRepo(store.WithProposalExecutor(ctx, exec.Kind, propAgent, exec.SessionID), repoName, in.Body.SpecID, a.ID, kind, title, sanitized, in.Body.TaskUUID)
+		auditAgent, auditSession := auditAgentAndSession(ctx)
+		propCtx := store.WithProposalExecutor(ctx, exec.Kind, propAgent, exec.SessionID)
+		svc := service.NewProposalService(deps.Repo, deps.Repo, deps.Repo, deps.Scanner)
+		pr, err := svc.CreateProposal(propCtx, service.CreateProposalInput{
+			Actor:     actor,
+			RepoID:    repoName,
+			SpecID:    in.Body.SpecID,
+			TaskUUID:  in.Body.TaskUUID,
+			Kind:      in.Body.Kind,
+			Title:     in.Body.Title,
+			Body:      in.Body.Body,
+			AgentKind: auditAgent,
+			SessionID: auditSession,
+		})
+		if errors.Is(err, service.ErrScannerUnavailable) {
+			return nil, huma.Error503ServiceUnavailable("secret scanner unavailable")
+		}
+		if errors.Is(err, service.ErrForbidden) {
+			return nil, huma.Error403Forbidden(err.Error())
+		}
+		if errors.Is(err, service.ErrSecretDetected) || errors.Is(err, service.ErrInvalidInput) {
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, huma.Error404NotFound("referenced task or spec not found")
 		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("create proposal failed", err)
 		}
-		auditAgent, auditSession := auditAgentAndSession(ctx)
-		_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
-			OccurredAt: time.Now().UTC(),
-			ActorID:    a.ID,
-			AgentKind:  auditAgent,
-			SessionID:  auditSession,
-			Phase:      contracts.PhaseSpec,
-			HookEvent:  "proposal.created",
-			Decision:   "allow",
-			Audience:   store.AudienceTeam,
-			Reason:     "proposal_id=" + pr.ID,
-		}})
-		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
-			Kind:     contracts.EventProposalCreated,
-			EntityID: pr.ID,
-			SpecID:   pr.SpecID,
-			Summary:  fmt.Sprintf("Proposal %q submitted by %s", pr.Title, a.Name),
-			Payload:  map[string]any{"proposal_id": pr.ID, "sha256": pr.BlobSHA256},
-		})
 		return &ProposalOutput{Body: *pr}, nil
 	})
 
