@@ -135,6 +135,11 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 		capName = inferCapabilityFromExistingSpecs(repoRoot, slug)
 	}
 	if capName == "" {
+		if cfg, err := openspec.LoadConfig(repoRoot); err == nil && len(cfg.CanonicalCapabilities) > 0 {
+			capName = NormalizeSlug(cfg.CanonicalCapabilities[0])
+		}
+	}
+	if capName == "" {
 		capName = slug
 	}
 	title = strings.TrimSpace(title)

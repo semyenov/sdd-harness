@@ -88,6 +88,10 @@ func findNearestSessionRoot(dir string) string {
 		if HasSessionFile(cur) {
 			return cur
 		}
+		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
+			// Stop at git worktree boundary so isolated worktrees do not inherit an ancestor session (e.g. $HOME/.ctx).
+			return ""
+		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
 			break
