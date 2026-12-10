@@ -140,6 +140,19 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 			return nil, huma.Error500InternalServerError("list repo dependencies failed", err)
 		}
 
+		_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
+			Kind:     contracts.EventContextUpdated,
+			EntityID: stored.RepoID,
+			Summary:  fmt.Sprintf("Repository %q registered by %s", stored.RepoID, actor.ID),
+			Payload: map[string]any{
+				"repo_id":          stored.RepoID,
+				"kind":             stored.Kind,
+				"stack":            stored.Stack,
+				"dependency_count": len(savedDeps),
+				"drifted_count":    driftedCount,
+			},
+		})
+
 		out := &RegisterRepoOutput{}
 		out.Body.Repository = *stored
 		out.Body.Dependencies = savedDeps

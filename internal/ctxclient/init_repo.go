@@ -64,6 +64,7 @@ type InitRepoResult struct {
 	ExcludePath        string                   `json:"exclude_path,omitempty"`
 	ArchPath           string                   `json:"arch_path,omitempty"`
 	GitignorePath      string                   `json:"gitignore_path,omitempty"`
+	AgentsMDPath       string                   `json:"agents_md_path,omitempty"`
 	Steps              []InitStepResult         `json:"steps"`
 	IndexPreview       *gitsource.DryRunReport  `json:"index_preview,omitempty"`
 	SourceRegistered   bool                     `json:"source_registered,omitempty"`
@@ -106,7 +107,7 @@ func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, 
 		DryRun:         opts.DryRun,
 		AgyHooksPath:   filepath.Join(repoRoot, ".agents", "hooks.json"),
 		CodexHooksPath: filepath.Join(repoRoot, ".codex", "hooks.json"),
-		Steps:          make([]InitStepResult, 0, 7),
+		Steps:          make([]InitStepResult, 0, 8),
 	}
 
 	// 3. Bootstrap OpenSpec (openspec/config.yaml + specs/ + changes/).
@@ -143,6 +144,14 @@ func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, 
 		res.ExcludePath = giExcludePath
 	}
 	res.Steps = append(res.Steps, giStep)
+
+	// 6b. Идемпотентный bootstrap AGENTS.md с инструкцией старта интерактивной сессии.
+	agentsStep, agentsPath, err := runInitAgentsMDStep(repoRoot, opts.DryRun)
+	if err != nil {
+		return nil, err
+	}
+	res.AgentsMDPath = agentsPath
+	res.Steps = append(res.Steps, agentsStep)
 
 	// 7. Read-only предпросмотр индексации, секретов и PII (gitsource.DryRun).
 	previewStep, previewRep, err := runInitIndexPreviewStep(ctx, repoRoot, sourceName, opts.Allowlist)
@@ -541,6 +550,68 @@ func runInitGitignoreStep(repoRoot string, skipGitignore, localOnly, dryRun bool
 		Path:   giPath,
 		Detail: "добавлены правила: " + strings.Join(missing, ", "),
 	}, giPath, "", nil
+}
+
+const agentsMDBootstrapBlock = "## Старт интерактивной сессии\n\n" +
+	"На первом интерактивном ходе в этом репозитории или его worktree прочитайте скилл `ctx` (`SKILL.md`) и выполните его процедуру read-only брифинга перед тем, как переходить к запросу пользователя. Не ждите отдельного запроса статуса.\n"
+
+func runInitAgentsMDStep(repoRoot string, dryRun bool) (InitStepResult, string, error) {
+	agentsPath := filepath.Join(repoRoot, "AGENTS.md")
+	raw, err := os.ReadFile(agentsPath)
+	exists := err == nil
+	if err != nil && !os.IsNotExist(err) {
+		return InitStepResult{}, "", fmt.Errorf("чтение %s: %w", agentsPath, err)
+	}
+
+	existing := string(raw)
+	if exists && (strings.Contains(existing, "skills/ctx/SKILL.md") ||
+		strings.Contains(existing, "скилл `ctx` (`SKILL.md`)") ||
+		strings.Contains(existing, "## Старт интерактивной сессии")) {
+		return InitStepResult{
+			Name:   "agents_md_bootstrap",
+			Status: InitStepUnchanged,
+			Path:   agentsPath,
+			Detail: "AGENTS.md уже содержит инструкцию старта сессии",
+		}, agentsPath, nil
+	}
+
+	if dryRun {
+		detail := "создать AGENTS.md с инструкцией старта сессии"
+		if exists {
+			detail = "добавить инструкцию старта сессии в начало AGENTS.md"
+		}
+		return InitStepResult{
+			Name:   "agents_md_bootstrap",
+			Status: InitStepPlanned,
+			Path:   agentsPath,
+			Detail: detail,
+		}, agentsPath, nil
+	}
+
+	var nextContent string
+	trimmed := strings.TrimLeft(existing, "\n")
+	if trimmed == "" {
+		nextContent = agentsMDBootstrapBlock
+	} else {
+		nextContent = agentsMDBootstrapBlock + "\n" + trimmed
+	}
+
+	if err := os.WriteFile(agentsPath, []byte(nextContent), 0o644); err != nil {
+		return InitStepResult{}, "", fmt.Errorf("запись %s: %w", agentsPath, err)
+	}
+
+	status := InitStepCreated
+	detail := "создан AGENTS.md с инструкцией старта сессии"
+	if exists {
+		status = InitStepUpdated
+		detail = "инструкция старта сессии добавлена в начало AGENTS.md"
+	}
+	return InitStepResult{
+		Name:   "agents_md_bootstrap",
+		Status: status,
+		Path:   agentsPath,
+		Detail: detail,
+	}, agentsPath, nil
 }
 
 func runInitIndexPreviewStep(ctx context.Context, repoRoot, sourceName string, allowlist []string) (InitStepResult, *gitsource.DryRunReport, error) {
