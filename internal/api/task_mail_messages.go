@@ -14,32 +14,75 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+func validatePostTaskMessageInput(deps Dependencies, actor *store.Actor, in *PostTaskMessageInput) error {
+	if actor == nil || actor.Role == contracts.RoleViewer {
+		return huma.Error403Forbidden("viewer role cannot post task messages")
+	}
+	if deps.Scanner == nil {
+		return huma.Error503ServiceUnavailable("scanner unavailable")
+	}
+	var sizeBuf bytes.Buffer
+	enc := json.NewEncoder(&sizeBuf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(in.Body); err != nil || sizeBuf.Len() > maxActionPageBodyBytes {
+		return huma.Error422UnprocessableEntity("task message payload invalid or too large")
+	}
+	if !scanTextClean(deps.Scanner,
+		in.Body.IdempotencyKey,
+		in.Body.ToAddress,
+		in.Body.RecipientSessionID,
+		in.Body.RecipientWorktreeKey,
+		in.Body.RequirementRef,
+		in.Body.VersionRef,
+		in.Body.Capability,
+		in.Body.BodyMarkdown,
+	) {
+		return huma.Error422UnprocessableEntity("remove sensitive data or PII from message content")
+	}
+	return nil
+}
+
+func resolveParentTaskMessageContext(ctx context.Context, deps Dependencies, actor *store.Actor, taskID string, in *PostTaskMessageInput) (audience, reqRef, verRef, capability string, err error) {
+	audience = strings.TrimSpace(in.Body.Audience)
+	if audience == "" {
+		audience = store.AudienceTeam
+	}
+	reqRef = strings.TrimSpace(in.Body.RequirementRef)
+	verRef = strings.TrimSpace(in.Body.VersionRef)
+	capability = strings.TrimSpace(in.Body.Capability)
+	if parentID := strings.TrimSpace(in.Body.ParentID); parentID != "" {
+		parent, pErr := deps.Repo.GetTaskMessage(ctx, parentID)
+		if pErr != nil {
+			if errors.Is(pErr, store.ErrNotFound) {
+				return "", "", "", "", huma.Error404NotFound("parent message not found")
+			}
+			return "", "", "", "", huma.Error500InternalServerError("lookup parent message failed")
+		}
+		// Сначала проверяем ACL, затем принадлежность задаче, возвращая единый 404 (без existence oracle).
+		if !canAccessTaskMail(ctx, deps.Repo, actor, parent.Audience, parent.AuthorActorID, parent.RecipientActorID, parent.TaskID, actionPageActorIDs(ctx, deps.Repo, parent.ActionPageID)...) || parent.TaskID != taskID {
+			return "", "", "", "", huma.Error404NotFound("parent message not found")
+		}
+		if parent.Audience == store.AudienceRestricted {
+			audience = store.AudienceRestricted
+		}
+		if reqRef == "" {
+			reqRef = parent.RequirementRef
+		}
+		if verRef == "" {
+			verRef = parent.VersionRef
+		}
+		if capability == "" {
+			capability = parent.Capability
+		}
+	}
+	return audience, reqRef, verRef, capability, nil
+}
+
 func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTaskMessageInput) (*PostTaskMessageOutput, error) {
 	return func(ctx context.Context, in *PostTaskMessageInput) (*PostTaskMessageOutput, error) {
 		actor := actorFromCtx(ctx)
-		if actor == nil || actor.Role == contracts.RoleViewer {
-			return nil, huma.Error403Forbidden("viewer role cannot post task messages")
-		}
-		if deps.Scanner == nil {
-			return nil, huma.Error503ServiceUnavailable("scanner unavailable")
-		}
-		var sizeBuf bytes.Buffer
-		enc := json.NewEncoder(&sizeBuf)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(in.Body); err != nil || sizeBuf.Len() > maxActionPageBodyBytes {
-			return nil, huma.Error422UnprocessableEntity("task message payload invalid or too large")
-		}
-		if !scanTextClean(deps.Scanner,
-			in.Body.IdempotencyKey,
-			in.Body.ToAddress,
-			in.Body.RecipientSessionID,
-			in.Body.RecipientWorktreeKey,
-			in.Body.RequirementRef,
-			in.Body.VersionRef,
-			in.Body.Capability,
-			in.Body.BodyMarkdown,
-		) {
-			return nil, huma.Error422UnprocessableEntity("remove sensitive data or PII from message content")
+		if err := validatePostTaskMessageInput(deps, actor, in); err != nil {
+			return nil, err
 		}
 
 		task, err := deps.Repo.GetTask(ctx, in.ID)
@@ -50,37 +93,9 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 			return nil, huma.Error500InternalServerError("lookup task failed")
 		}
 
-		audience := strings.TrimSpace(in.Body.Audience)
-		if audience == "" {
-			audience = store.AudienceTeam
-		}
-		reqRef := strings.TrimSpace(in.Body.RequirementRef)
-		verRef := strings.TrimSpace(in.Body.VersionRef)
-		capability := strings.TrimSpace(in.Body.Capability)
-		if parentID := strings.TrimSpace(in.Body.ParentID); parentID != "" {
-			parent, err := deps.Repo.GetTaskMessage(ctx, parentID)
-			if err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					return nil, huma.Error404NotFound("parent message not found")
-				}
-				return nil, huma.Error500InternalServerError("lookup parent message failed")
-			}
-			// Сначала проверяем ACL, затем принадлежность задаче, возвращая единый 404 (без existence oracle).
-			if !canAccessTaskMail(ctx, deps.Repo, actor, parent.Audience, parent.AuthorActorID, parent.RecipientActorID, parent.TaskID, actionPageActorIDs(ctx, deps.Repo, parent.ActionPageID)...) || parent.TaskID != task.ID {
-				return nil, huma.Error404NotFound("parent message not found")
-			}
-			if parent.Audience == store.AudienceRestricted {
-				audience = store.AudienceRestricted
-			}
-			if reqRef == "" {
-				reqRef = parent.RequirementRef
-			}
-			if verRef == "" {
-				verRef = parent.VersionRef
-			}
-			if capability == "" {
-				capability = parent.Capability
-			}
+		audience, reqRef, verRef, capability, err := resolveParentTaskMessageContext(ctx, deps, actor, task.ID, in)
+		if err != nil {
+			return nil, err
 		}
 
 		recipient := strings.TrimSpace(in.Body.RecipientActorID)
