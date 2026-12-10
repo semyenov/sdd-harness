@@ -188,15 +188,20 @@ erDiagram
 
 ---
 
-## 5. Исполняемая C4-архитектура (`openspec/architecture.yaml`)
+## 5. Исполняемая C4-архитектура и живая документация (`openspec/architecture.yaml`)
 
-В CTX модель C4 — не мёртвая диаграмма в Confluence и не текстовый запрет в промпте, который модель забудет через десять ходов. Это исполняемый контракт в [`openspec/architecture.yaml`](../openspec/architecture.yaml), который одновременно ведёт навигацию контекста и механически проверяет граф импортов Go:
+В CTX модель C4 — не мёртвая диаграмма в Confluence и не текстовый запрет в промпте, который модель забудет через десять ходов. Это единая машиночитаемая модель (**Model-first, Views-derived**) в [`openspec/architecture.yaml`](../openspec/architecture.yaml), из которой выводятся и визуальные проекции, и контекст агентов, и механические проверки в CI:
 
-- **C1/C2 (система и контейнеры -> `AGENTS.md` / `L0`):** `3` внешних актора (`developer`, `team-admin`, `ai-agent`), `6` внешних систем (`postgres-17`, `openviking`, `confluence-dc`, `git-remotes`, `exchange-owa`, `achat-express`) и `4` контейнера (`ctx-hub`, `ctx`, `ctx-daemon`, `ctx-hook`) дают компактную карту верхнего уровня (`<= 150` строк в `AGENTS.md`, ~100 токенов в `L0`).
-- **C3 (компоненты -> `openspec/architecture.yaml` + `ctx agent arch check`):** `21` компонент покрывает все `30` Go-пакетов репозитория (`0` нарушений), включая `3` строго изолированных `stdlib_only: true` компонента (`hookwire`, `adapters`, `embed` — `6` пакетов). Нарушение `allowed_imports` валит проверку локально и в CI.
-- **C4 (код -> JIT `L2` через `ctx agent pack`):** `ctx agent pack` точечно подгружает конкретные файлы и функции только для нужных C3-компонентов, не заливая окно модели лишним кодом.
+- **Принцип «код — источник топологии, YAML — источник ограничений»:** фактическую карту пакетов, зависимостей и публичных символов снимает `ctx agent discover` (`go/ast` для Go + pure-Go `gotreesitter` для Java, TypeScript, Python, Kotlin и Rust). В `openspec/architecture.yaml` фиксируются реальные границы (`stdlib_only`, `allowed_imports` / слои, контракты `exposes` / `depends_on`), а не ручные счётчики, которые устаревают после каждого PR.
+- **Маппинг C4 -> иерархия OpenViking (`L0 / L1 / L2`):**
+  - **C1 (System Context -> `L0`):** акторы, внешние системы и роль репозитория (`AGENTS.md <= 150` строк, ~100 токенов).
+  - **C2 (Containers -> `L1`):** запускаемые узлы (`ctx-hub`, `ctx`, `ctx-daemon`, `ctx-hook`), протоколы связей и привязанные ADR (`decisions`).
+  - **C3 (Components -> `L1/L2`):** логические модули, пакеты и границы импортов (`ctx agent arch check` и write-scope в `ctx hook`).
+  - **C4 (Code -> JIT `L2`):** код никогда не рисуется вручную и не заливается сырым дампом в векторный индекс; `ctx agent pack --repo <name>` точечно подгружает нужные символы и файлы для целевых C3-компонентов.
+- **Двухуровневый гейт качества (Evolutionary Architecture):** детерминированные AST/import-проверки границ C3 жёстко блокируют сборку (`fail`, ноль ложных срабатываний), а семантические проверки дрейфа C1/C2 и соответствия ADR идут в отчёт ревью (`warn`).
+- **Живая документация (Diátaxis + arc42/MADR без дрейфа):** справочники (OpenAPI, CLI-флаги, C4-вьюхи) генерируются из модели и кода, поведенческие требования живут в `openspec/specs/`, решения «почему» — в `decisions` (ADR), а `docs/` держат объяснение концепции и маршрутизацию без дублирования хрупких цифр.
 
-Фрагмент реального манифеста `openspec/architecture.yaml`:
+Фрагмент манифеста `openspec/architecture.yaml`:
 
 ```yaml
 schema_version: v1
@@ -232,15 +237,7 @@ components:
     stdlib_only: true
 ```
 
-Локально и в CI проверку запускает команда `ctx agent arch check`:
-
-```text
-Архитектура: openspec/architecture.yaml (repo_id=semyenov/sdd-harness, stack=go)
-Манифест:    valid=true, sha=608cc772dfaa
-C3-границы:  status=passed, checked_packages=30, violations=0
-```
-
-После `ctx repo sync` серверная страница `/architecture` рендерит серверный SVG (без внешних CDN и без Node.js, с локальным `svg-pan-zoom` для масштабирования и панорамирования) в трех режимах: **`c2`** (контекст и контейнеры), **`c3`** (слоистый DAG компонентов с границами `allowed_imports`) и **`landscape`** (multi-repo карта зависимостей с автоматической подсветкой **`DRIFT`**, если провайдер обновил контракт, а потребитель еще ссылается на старый `pinned_sha256`).
+Локально и в CI проверку запускает команда `ctx agent arch check --dir .`, а после `ctx repo sync` серверная страница `/architecture` рендерит серверный SVG (без внешних CDN и без Node.js, с локальным `svg-pan-zoom`) в трёх режимах: **`c2`** (контекст и контейнеры), **`c3`** (слоистый DAG компонентов) и **`landscape`** (multi-repo карта зависимостей с автоматической подсветкой **`DRIFT`**, если провайдер обновил контракт, а потребитель ещё ссылается на старый `pinned_sha256`).
 
 ---
 
