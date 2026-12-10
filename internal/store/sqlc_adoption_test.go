@@ -142,7 +142,6 @@ func TestDBGenDomainMappers(t *testing.T) {
 		AuthorActorID:    "alice",
 		AuthorKind:       TaskMessageAuthorAgent,
 		RecipientActorID: &recipient,
-		ActionPageID:     &pageID,
 		HopCount:         2,
 		DelegationRootID: &rootID,
 		Kind:             TaskMessageKindConsult,
@@ -151,7 +150,7 @@ func TestDBGenDomainMappers(t *testing.T) {
 		CreatedAt:        now,
 	}
 	msg := taskMessageFromDB(msgRow)
-	if msg.ID != msgID.String() || msg.DelegationRootID != rootID.String() || msg.ActionPageID != pageID.String() || msg.Audience != AudienceTeam || msg.HopCount != 2 {
+	if msg.ID != msgID.String() || msg.DelegationRootID != rootID.String() || msg.Audience != AudienceTeam || msg.HopCount != 2 {
 		t.Fatalf("unexpected taskMessageFromDB result: %+v", msg)
 	}
 }

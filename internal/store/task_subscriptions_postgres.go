@@ -145,21 +145,5 @@ func (s *PGStore) LinkProposalTask(ctx context.Context, proposalID, taskID strin
 	if nProp == 0 {
 		return ErrConflict
 	}
-	nTask, err := qtx.LinkProposalTaskRow(ctx, dbgen.LinkProposalTaskRowParams{
-		ProposalID: &proposalID,
-		TaskID:     taskUUID,
-	})
-	if err != nil {
-		if isUniqueViolation(err) {
-			return ErrConflict
-		}
-		if isForeignKeyViolation(err) {
-			return fmt.Errorf("proposal or task not found: %w", ErrNotFound)
-		}
-		return err
-	}
-	if nTask == 0 {
-		return ErrConflict
-	}
 	return tx.Commit(ctx)
 }

@@ -32,6 +32,11 @@ UPDATE proposals
 SET task_uuid = $1::uuid
 WHERE id = $2
   AND (task_uuid IS NULL OR task_uuid = $1::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM proposals p2
+      WHERE p2.task_uuid = $1::uuid
+        AND p2.id <> $2
+  )
 `
 
 type LinkProposalTaskProposalParams struct {
@@ -41,27 +46,6 @@ type LinkProposalTaskProposalParams struct {
 
 func (q *Queries) LinkProposalTaskProposal(ctx context.Context, arg LinkProposalTaskProposalParams) (int64, error) {
 	result, err := q.db.Exec(ctx, linkProposalTaskProposal, arg.TaskID, arg.ProposalID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const linkProposalTaskRow = `-- name: LinkProposalTaskRow :execrows
-UPDATE tasks
-SET source_proposal_id = $1,
-    updated_at = NOW()
-WHERE id = $2::uuid
-  AND (source_proposal_id IS NULL OR source_proposal_id = $1)
-`
-
-type LinkProposalTaskRowParams struct {
-	ProposalID *string   `json:"proposal_id"`
-	TaskID     uuid.UUID `json:"task_id"`
-}
-
-func (q *Queries) LinkProposalTaskRow(ctx context.Context, arg LinkProposalTaskRowParams) (int64, error) {
-	result, err := q.db.Exec(ctx, linkProposalTaskRow, arg.ProposalID, arg.TaskID)
 	if err != nil {
 		return 0, err
 	}

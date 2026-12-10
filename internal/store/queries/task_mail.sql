@@ -4,7 +4,7 @@ INSERT INTO task_messages (
     author_actor_id, author_kind, author_agent, author_session,
     from_address, to_address, recipient_kind,
     recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind,
-    requirement_ref, version_ref, capability, action_page_id,
+    requirement_ref, version_ref, capability,
     hop_count, delegation_root_id,
     decision_id, body_markdown, content_sha256, created_at
 ) VALUES (
@@ -12,9 +12,9 @@ INSERT INTO task_messages (
     $5, $6, $7, $8,
     $9, $10, $11,
     $12, $13, $14, $15, $16,
-    $17, $18, $19, $20,
-    $21, $22,
-    $23, $24, $25, $26
+    $17, $18, $19,
+    $20, $21,
+    $22, $23, $24, $25
 );
 
 -- name: GetTaskMessageByID :one
@@ -33,9 +33,9 @@ FROM task_messages
 WHERE id = $1;
 
 -- name: SetTaskMessageActionPage :execrows
-UPDATE task_messages
-SET action_page_id = $2
-WHERE id = $1;
+UPDATE action_pages
+SET parent_message_id = $1
+WHERE id = $2;
 
 -- name: ListTaskMessageTurnAncestors :many
 WITH RECURSIVE anc AS (

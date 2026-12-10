@@ -19,7 +19,14 @@ const taskMessageSelectColumns = `
 	       author_actor_id, author_kind, author_agent, author_session,
 	       from_address, to_address, recipient_kind,
 	       COALESCE(recipient_actor_id, ''), recipient_session_id, recipient_worktree_key, audience, kind,
-	       requirement_ref, version_ref, capability, COALESCE(action_page_id::text, ''),
+	       requirement_ref, version_ref, capability,
+	       COALESCE((
+	           SELECT ap.id::text
+	           FROM action_pages ap
+	           WHERE ap.parent_message_id = task_messages.id
+	           ORDER BY ap.created_at DESC, ap.id ASC
+	           LIMIT 1
+	       ), ''),
 	       hop_count, COALESCE(delegation_root_id::text, ''),
 	       decision_id, body_markdown, content_sha256, created_at
 	FROM task_messages`
@@ -79,9 +86,6 @@ func taskMessageFromDB(row dbgen.TaskMessage) TaskMessage {
 	if row.RecipientActorID != nil {
 		m.RecipientActorID = *row.RecipientActorID
 	}
-	if row.ActionPageID != nil {
-		m.ActionPageID = row.ActionPageID.String()
-	}
 	if row.DelegationRootID != nil {
 		m.DelegationRootID = row.DelegationRootID.String()
 	}
@@ -135,7 +139,7 @@ func insertTaskMessageTx(ctx context.Context, qtx *dbgen.Queries, msg TaskMessag
 		r := msg.RecipientActorID
 		recipientPtr = &r
 	}
-	return qtx.InsertTaskMessage(ctx, dbgen.InsertTaskMessageParams{
+	if err := qtx.InsertTaskMessage(ctx, dbgen.InsertTaskMessageParams{
 		ID:                   msgUUID,
 		TaskID:               taskUUID,
 		ParentID:             parentUUID,
@@ -155,14 +159,28 @@ func insertTaskMessageTx(ctx context.Context, qtx *dbgen.Queries, msg TaskMessag
 		RequirementRef:       msg.RequirementRef,
 		VersionRef:           msg.VersionRef,
 		Capability:           msg.Capability,
-		ActionPageID:         actionPageUUID,
 		HopCount:             int32(msg.HopCount),
 		DelegationRootID:     delegationRootUUID,
 		DecisionID:           msg.DecisionID,
 		BodyMarkdown:         msg.BodyMarkdown,
 		ContentSha256:        msg.ContentSHA256,
 		CreatedAt:            msg.CreatedAt,
-	})
+	}); err != nil {
+		return err
+	}
+	if actionPageUUID != nil {
+		affected, err := qtx.SetTaskMessageActionPage(ctx, dbgen.SetTaskMessageActionPageParams{
+			ParentMessageID: &msgUUID,
+			ID:              *actionPageUUID,
+		})
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			return ErrNotFound
+		}
+	}
+	return nil
 }
 
 func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *contracts.Event) (TaskMessage, bool, error) {
@@ -449,7 +467,23 @@ func (s *PGStore) getTaskMessageByIdempotency(ctx context.Context, authorID, key
 		}
 		return TaskMessage{}, err
 	}
-	return taskMessageFromDB(row), nil
+	m := taskMessageFromDB(row)
+	m.ActionPageID = s.loadMessageActionPageID(ctx, row.ID)
+	return m, nil
+}
+
+func (s *PGStore) loadMessageActionPageID(ctx context.Context, msgID uuid.UUID) string {
+	var pageID string
+	if err := s.pool.QueryRow(ctx, `
+		SELECT id::text
+		FROM action_pages
+		WHERE parent_message_id = $1
+		ORDER BY created_at DESC, id ASC
+		LIMIT 1
+	`, msgID).Scan(&pageID); err == nil {
+		return pageID
+	}
+	return ""
 }
 
 func (s *PGStore) SetTaskMessageActionPage(ctx context.Context, messageID, actionPageID string) error {
@@ -462,8 +496,8 @@ func (s *PGStore) SetTaskMessageActionPage(ctx context.Context, messageID, actio
 		return ErrTaskMessageInput
 	}
 	affected, err := s.q.SetTaskMessageActionPage(ctx, dbgen.SetTaskMessageActionPageParams{
-		ID:           parsedMsg,
-		ActionPageID: &parsedPage,
+		ParentMessageID: &parsedMsg,
+		ID:              parsedPage,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -490,7 +524,9 @@ func (s *PGStore) GetTaskMessage(ctx context.Context, id string) (TaskMessage, e
 		}
 		return TaskMessage{}, err
 	}
-	return taskMessageFromDB(row), nil
+	m := taskMessageFromDB(row)
+	m.ActionPageID = s.loadMessageActionPageID(ctx, row.ID)
+	return m, nil
 }
 
 // ListTaskMessages осознанно остается на параметризованном pgx:

@@ -128,10 +128,6 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 	if uris == nil {
 		uris = []string{}
 	}
-	urisJSON, err := json.Marshal(uris)
-	if err != nil {
-		return nil, err
-	}
 	now := s.nowUTC()
 	ticketKey := strings.TrimSpace(in.TicketKey)
 	if ticketKey == "" {
@@ -147,10 +143,10 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO tasks (
 			id, ticket_key, change_slug, title, description, status, phase,
-			assignee_actor_id, created_by, spec_id, source_proposal_id, pinned_uris_json,
+			assignee_actor_id, created_by, spec_id,
 			revision, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, $13)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $11)
 	`,
 		taskUUID,
 		ticketKey,
@@ -162,8 +158,6 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		nullableText(in.AssigneeActorID),
 		in.CreatedBy,
 		nullableText(in.SpecID),
-		nullableText(in.SourceProposalID),
-		urisJSON,
 		now,
 	)
 	if err != nil {
@@ -174,6 +168,24 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 			return nil, fmt.Errorf("referenced actor or spec: %w", ErrNotFound)
 		}
 		return nil, err
+	}
+	if sourceProposalID := strings.TrimSpace(in.SourceProposalID); sourceProposalID != "" {
+		if err := s.LinkProposalTask(ctx, sourceProposalID, taskUUID.String()); err != nil {
+			_, _ = s.pool.Exec(ctx, `DELETE FROM tasks WHERE id = $1`, taskUUID)
+			return nil, err
+		}
+	}
+	if len(uris) > 0 {
+		if _, err := s.pool.Exec(ctx, `
+			INSERT INTO task_material_pins (task_id, material_id, version_id)
+			SELECT DISTINCT $1::uuid, m.id, m.current_version_id
+			FROM materials m
+			WHERE m.viking_uri = ANY($2::text[])
+			  AND m.current_version_id IS NOT NULL
+			ON CONFLICT (task_id, material_id) DO NOTHING
+		`, taskUUID, uris); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.ensureHumanTaskSubscription(ctx, s.q, taskUUID, in.CreatedBy); err != nil {
 		return nil, err
@@ -217,8 +229,20 @@ const taskSelectBase = `
 		t.created_by,
 		COALESCE(t.spec_id, ''),
 		COALESCE(sp.slug, ''),
-		COALESCE(t.source_proposal_id, ''),
-		t.pinned_uris_json,
+		COALESCE((
+			SELECT p.id
+			FROM proposals p
+			WHERE p.task_uuid = t.id
+			ORDER BY p.created_at DESC, p.id ASC
+			LIMIT 1
+		), ''),
+		COALESCE((
+			SELECT jsonb_agg(m.viking_uri ORDER BY m.viking_uri ASC)
+			FROM task_material_pins tp
+			JOIN materials m ON m.id = tp.material_id
+			WHERE tp.task_id = t.id
+			  AND m.viking_uri <> ''
+		), '[]'::jsonb),
 		(
 			SELECT COUNT(*)
 			FROM task_material_pins tp
@@ -398,13 +422,12 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 	var curRevision int64
 	var curProjectKey, curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase string
 	var curAssignee, curSpec sql.NullString
-	var curURIsRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT project_key, ticket_key, change_slug, title, description, status, phase, assignee_actor_id, spec_id, pinned_uris_json, revision
+		SELECT project_key, ticket_key, change_slug, title, description, status, phase, assignee_actor_id, spec_id, revision
 		FROM tasks
 		WHERE id = $1
 		FOR UPDATE
-	`, taskUUID).Scan(&curProjectKey, &curTicket, &curChangeSlug, &curTitle, &curDesc, &curStatus, &curPhase, &curAssignee, &curSpec, &curURIsRaw, &curRevision)
+	`, taskUUID).Scan(&curProjectKey, &curTicket, &curChangeSlug, &curTitle, &curDesc, &curStatus, &curPhase, &curAssignee, &curSpec, &curRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -456,18 +479,6 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 		v := curSpec.String
 		specPtr = &v
 	}
-	urisRaw := curURIsRaw
-	if in.PinnedURIs != nil {
-		uris := *in.PinnedURIs
-		if uris == nil {
-			uris = []string{}
-		}
-		urisRaw, err = json.Marshal(uris)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	now := s.nowUTC()
 	_, err = tx.Exec(ctx, `
 		UPDATE tasks
@@ -479,16 +490,33 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 		    phase = $7,
 		    assignee_actor_id = $8,
 		    spec_id = $9,
-		    pinned_uris_json = $10,
 		    revision = revision + 1,
-		    updated_at = $11
+		    updated_at = $10
 		WHERE id = $1
-	`, taskUUID, curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase, assigneePtr, specPtr, urisRaw, now)
+	`, taskUUID, curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase, assigneePtr, specPtr, now)
 	if err != nil {
 		if isForeignKeyViolation(err) {
 			return nil, fmt.Errorf("referenced actor or spec: %w", ErrNotFound)
 		}
 		return nil, err
+	}
+	if in.PinnedURIs != nil {
+		uris := *in.PinnedURIs
+		if _, err := tx.Exec(ctx, `DELETE FROM task_material_pins WHERE task_id = $1`, taskUUID); err != nil {
+			return nil, err
+		}
+		if len(uris) > 0 {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO task_material_pins (task_id, material_id, version_id)
+				SELECT DISTINCT $1::uuid, m.id, m.current_version_id
+				FROM materials m
+				WHERE m.viking_uri = ANY($2::text[])
+				  AND m.current_version_id IS NOT NULL
+				ON CONFLICT (task_id, material_id) DO NOTHING
+			`, taskUUID, uris); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if assigneePtr != nil && *assigneePtr != "" {
 		if err := s.ensureHumanTaskSubscription(ctx, s.q.WithTx(tx), taskUUID, *assigneePtr); err != nil {

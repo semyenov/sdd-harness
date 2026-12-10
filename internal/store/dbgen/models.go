@@ -328,10 +328,8 @@ type Task struct {
 	Phase            string          `json:"phase"`
 	AssigneeActorID  *string         `json:"assignee_actor_id"`
 	CreatedBy        string          `json:"created_by"`
-	SpecID           *string         `json:"spec_id"`
-	SourceProposalID *string         `json:"source_proposal_id"`
-	PinnedUrisJson   json.RawMessage `json:"pinned_uris_json"`
-	Revision         int64           `json:"revision"`
+	SpecID          *string   `json:"spec_id"`
+	Revision        int64     `json:"revision"`
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`
 }
@@ -387,7 +385,6 @@ type TaskMessage struct {
 	RequirementRef       string     `json:"requirement_ref"`
 	VersionRef           string     `json:"version_ref"`
 	Capability           string     `json:"capability"`
-	ActionPageID         *uuid.UUID `json:"action_page_id"`
 	HopCount             int32      `json:"hop_count"`
 	DelegationRootID     *uuid.UUID `json:"delegation_root_id"`
 	DecisionID           string     `json:"decision_id"`

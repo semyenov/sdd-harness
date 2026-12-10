@@ -189,8 +189,6 @@ CREATE TABLE tasks (
     assignee_actor_id TEXT REFERENCES actors(id),
     created_by TEXT NOT NULL REFERENCES actors(id),
     spec_id TEXT REFERENCES specs(id),
-    source_proposal_id TEXT REFERENCES proposals(id) ON DELETE SET NULL,
-    pinned_uris_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     revision BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -202,7 +200,6 @@ CREATE INDEX idx_tasks_spec ON tasks (spec_id) WHERE spec_id IS NOT NULL;
 CREATE INDEX idx_tasks_ticket_lower ON tasks (LOWER(ticket_key)) WHERE ticket_key <> '';
 CREATE INDEX idx_tasks_change_slug ON tasks (change_slug) WHERE change_slug <> '';
 CREATE UNIQUE INDEX uq_tasks_project_ticket_key ON tasks (project_key, ticket_key) WHERE ticket_key <> '';
-CREATE UNIQUE INDEX uq_tasks_source_proposal_id ON tasks (source_proposal_id) WHERE source_proposal_id IS NOT NULL;
 ALTER TABLE task_material_pins
     ADD CONSTRAINT fk_task_material_pins_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE;
 ALTER TABLE proposals
@@ -334,7 +331,6 @@ CREATE TABLE task_messages (
     requirement_ref TEXT NOT NULL DEFAULT '',
     version_ref TEXT NOT NULL DEFAULT '',
     capability TEXT NOT NULL DEFAULT '',
-    action_page_id UUID NULL REFERENCES action_pages(id) ON DELETE SET NULL,
     hop_count INTEGER NOT NULL DEFAULT 0 CHECK (hop_count >= 0 AND hop_count <= 2),
     delegation_root_id UUID NULL REFERENCES task_messages(id) ON DELETE SET NULL,
     decision_id TEXT NOT NULL DEFAULT '',

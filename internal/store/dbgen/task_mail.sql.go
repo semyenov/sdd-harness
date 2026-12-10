@@ -91,7 +91,7 @@ func (q *Queries) GetCapabilityMaintainer(ctx context.Context, capability string
 }
 
 const getTaskMessageByID = `-- name: GetTaskMessageByID :one
-SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, action_page_id, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at
+SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at
 FROM task_messages
 WHERE id = $1
 `
@@ -119,7 +119,6 @@ func (q *Queries) GetTaskMessageByID(ctx context.Context, id uuid.UUID) (TaskMes
 		&i.RequirementRef,
 		&i.VersionRef,
 		&i.Capability,
-		&i.ActionPageID,
 		&i.HopCount,
 		&i.DelegationRootID,
 		&i.DecisionID,
@@ -131,7 +130,7 @@ func (q *Queries) GetTaskMessageByID(ctx context.Context, id uuid.UUID) (TaskMes
 }
 
 const getTaskMessageByIdempotency = `-- name: GetTaskMessageByIdempotency :one
-SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, action_page_id, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at
+SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at
 FROM task_messages
 WHERE author_actor_id = $1 AND idempotency_key = $2
 `
@@ -164,7 +163,6 @@ func (q *Queries) GetTaskMessageByIdempotency(ctx context.Context, arg GetTaskMe
 		&i.RequirementRef,
 		&i.VersionRef,
 		&i.Capability,
-		&i.ActionPageID,
 		&i.HopCount,
 		&i.DelegationRootID,
 		&i.DecisionID,
@@ -254,7 +252,7 @@ INSERT INTO task_messages (
     author_actor_id, author_kind, author_agent, author_session,
     from_address, to_address, recipient_kind,
     recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind,
-    requirement_ref, version_ref, capability, action_page_id,
+    requirement_ref, version_ref, capability,
     hop_count, delegation_root_id,
     decision_id, body_markdown, content_sha256, created_at
 ) VALUES (
@@ -262,9 +260,9 @@ INSERT INTO task_messages (
     $5, $6, $7, $8,
     $9, $10, $11,
     $12, $13, $14, $15, $16,
-    $17, $18, $19, $20,
-    $21, $22,
-    $23, $24, $25, $26
+    $17, $18, $19,
+    $20, $21,
+    $22, $23, $24, $25
 )
 `
 
@@ -288,7 +286,6 @@ type InsertTaskMessageParams struct {
 	RequirementRef       string     `json:"requirement_ref"`
 	VersionRef           string     `json:"version_ref"`
 	Capability           string     `json:"capability"`
-	ActionPageID         *uuid.UUID `json:"action_page_id"`
 	HopCount             int32      `json:"hop_count"`
 	DelegationRootID     *uuid.UUID `json:"delegation_root_id"`
 	DecisionID           string     `json:"decision_id"`
@@ -318,7 +315,6 @@ func (q *Queries) InsertTaskMessage(ctx context.Context, arg InsertTaskMessagePa
 		arg.RequirementRef,
 		arg.VersionRef,
 		arg.Capability,
-		arg.ActionPageID,
 		arg.HopCount,
 		arg.DelegationRootID,
 		arg.DecisionID,
@@ -461,18 +457,18 @@ func (q *Queries) ListTaskMessageTurnAncestors(ctx context.Context, id uuid.UUID
 }
 
 const setTaskMessageActionPage = `-- name: SetTaskMessageActionPage :execrows
-UPDATE task_messages
-SET action_page_id = $2
-WHERE id = $1
+UPDATE action_pages
+SET parent_message_id = $1
+WHERE id = $2
 `
 
 type SetTaskMessageActionPageParams struct {
-	ID           uuid.UUID  `json:"id"`
-	ActionPageID *uuid.UUID `json:"action_page_id"`
+	ParentMessageID *uuid.UUID `json:"parent_message_id"`
+	ID              uuid.UUID  `json:"id"`
 }
 
 func (q *Queries) SetTaskMessageActionPage(ctx context.Context, arg SetTaskMessageActionPageParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setTaskMessageActionPage, arg.ID, arg.ActionPageID)
+	result, err := q.db.Exec(ctx, setTaskMessageActionPage, arg.ParentMessageID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
