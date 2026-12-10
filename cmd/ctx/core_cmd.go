@@ -485,6 +485,8 @@ func (c *SyncCmd) Run(cli *CLI) error {
 
 type SearchCmd struct {
 	Query     string  `arg:"" help:"Поисковый запрос (точный ID или термины на русском/английском)"`
+	Repo      string  `name:"repo" help:"Ограничить поиск указанным репозиторием (repo_id)"`
+	AllRepos  bool    `name:"all-repos" help:"Отключить автоматическую фильтрацию по текущему репозиторию"`
 	Zone      string  `help:"Фильтр по зоне: confirmed или team"`
 	Mode      string  `default:"hybrid" help:"Режим поиска: hybrid, fts или semantic"`
 	TargetURI string  `name:"target-uri" help:"Необязательный префикс поддерева viking://resources/"`
@@ -494,8 +496,10 @@ type SearchCmd struct {
 }
 
 func (c *SearchCmd) Run(cli *CLI) error {
-	hits, err := cli.client().SearchWithOptions(context.Background(), ctxclient.SearchParams{
+	cl := cli.clientForDirWithRepo(".", c.Repo, c.AllRepos)
+	hits, err := cl.SearchWithOptions(context.Background(), ctxclient.SearchParams{
 		Query:          c.Query,
+		RepoName:       cl.RepoID,
 		Zone:           c.Zone,
 		Mode:           c.Mode,
 		TargetURI:      c.TargetURI,
@@ -520,6 +524,7 @@ func (c *SearchCmd) Run(cli *CLI) error {
 type PackCmd struct {
 	Query       string   `arg:"" help:"Поисковый запрос задачи для сборки гибридного пакета контекста"`
 	Repo        string   `name:"repo" help:"Ограничить сборку контекста указанным репозиторием (repo_name)"`
+	AllRepos    bool     `name:"all-repos" help:"Отключить автоматическую фильтрацию по текущему репозиторию"`
 	Spec        string   `help:"Необязательный slug спецификации для приоритетного включения"`
 	Tier        string   `default:"auto" help:"Уровень детализации: auto, l0, l1 или l2"`
 	TargetURI   []string `name:"target-uri" help:"Фильтр поддерева viking://resources/ (можно повторять)"`
@@ -533,8 +538,9 @@ type PackCmd struct {
 
 func (c *PackCmd) Run(cli *CLI) error {
 	incRel := !c.NoRelations
-	pack, err := cli.client().BuildContextPack(context.Background(), contextpack.Request{
-		RepoName:         c.Repo,
+	cl := cli.clientForDirWithRepo(".", c.Repo, c.AllRepos)
+	pack, err := cl.BuildContextPack(context.Background(), contextpack.Request{
+		RepoName:         cl.RepoID,
 		Query:            c.Query,
 		SpecSlug:         c.Spec,
 		Tier:             c.Tier,
