@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/api"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -280,4 +281,46 @@ func TestApproveProposalSanitizesSecretAndPIIInPublisherErrorLog(t *testing.T) {
 			t.Fatalf("slog output leaked PII email from publisher error: %s", logged)
 		}
 	})
+}
+
+type blockingIndexerOV struct {
+	stubOVPublisher
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingIndexerOV) EnsureDirectoryIndex(ctx context.Context, dirURI, abstract string) error {
+	b.once.Do(func() { close(b.started) })
+	select {
+	case <-b.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestApproveProposalDoesNotBlockOnDirectoryOverviewIndexing(t *testing.T) {
+	ov := &blockingIndexerOV{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	t.Cleanup(func() { close(ov.release) })
+
+	ts, _, pr := setupProposalPublishTest(t, ov)
+
+	start := time.Now()
+	resp, body := callApproveProposal(t, ts.URL, pr.ID, pr.BlobSHA256)
+	elapsed := time.Since(start)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, body)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("approve blocked on directory overview indexing: elapsed=%v", elapsed)
+	}
+	select {
+	case <-ov.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected background PublishDirectoryOverviews to start")
+	}
 }

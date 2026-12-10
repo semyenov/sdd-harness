@@ -273,14 +273,19 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 	})
 
 	if deps.OV != nil {
-		if teamMats, lErr := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneTeam}); lErr == nil {
+		if teamMats, lErr := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneTeam}); lErr == nil && len(teamMats) > 0 {
 			entries := make([]openviking.DirectoryEntry, 0, len(teamMats))
 			for _, m := range teamMats {
 				entries = append(entries, openviking.DirectoryEntry{
 					URI: m.VikingURI, Title: m.Title, Zone: string(m.Zone), SourceVersion: m.SourceVersion,
 				})
 			}
-			_ = openviking.PublishDirectoryOverviews(ctx, deps.OV, entries)
+			ov := deps.OV
+			go func() {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_ = openviking.PublishDirectoryOverviews(bgCtx, ov, entries)
+			}()
 		}
 	}
 	auditAgent, auditSession := auditAgentAndSession(ctx)
