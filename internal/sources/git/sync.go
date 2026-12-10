@@ -40,6 +40,13 @@ type SyncSummary struct {
 	UpdatedSpecs       int
 	BlockedSecret      int
 	OwnershipConflicts int
+	RevokedMaterials   int
+	SupersededSpecs    int
+	ClosedActionPages  int
+}
+
+type specSuperseder interface {
+	SupersedeSpecForRepo(ctx context.Context, repoName, slug string) (*store.SpecRecord, bool, error)
 }
 
 // Sync читает файлы из allowlist на точном commit_sha целевой ветки,
@@ -82,11 +89,38 @@ func Sync(
 	specRepoName := resolveRepoIDFromCommit(ctx, cfg.LocalPath, commitSHA)
 
 	rawRels := strings.Split(treeOut, "\n")
+	presentPaths := make(map[string]bool, len(rawRels))
 	baselineSlugs := make(map[string]bool)
 	for _, r := range rawRels {
 		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		presentPaths[r] = true
 		if slug := detectBaselineSpecSlug(r); slug != "" {
 			baselineSlugs[slug] = true
+		}
+	}
+	activeSpecSlugs := make(map[string]bool)
+	for r := range presentPaths {
+		if slug := detectActiveSpecSlug(r, baselineSlugs); slug != "" {
+			activeSpecSlugs[slug] = true
+		}
+	}
+
+	var sourceActiveMaterials []store.MaterialRecord
+	activeByExternalKey := make(map[string]store.MaterialRecord)
+	keyPrefix := fmt.Sprintf("git:%s:", cfg.RepoName)
+	if allActive, listErr := repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed}); listErr == nil {
+		for _, m := range allActive {
+			if m.SourceID != sourceID {
+				continue
+			}
+			if !strings.HasPrefix(m.ExternalKey, keyPrefix) {
+				continue
+			}
+			sourceActiveMaterials = append(sourceActiveMaterials, m)
+			activeByExternalKey[m.ExternalKey] = m
 		}
 	}
 
@@ -165,7 +199,10 @@ func Sync(
 		}
 
 		sha := store.HashBytes([]byte(sanitized))
-		tKey := fmt.Sprintf("git:%s:%s:%s", sourceID, matInput.ExternalKey, sha)
+		tKey := fmt.Sprintf("git:%s:%s:%s:%s", sourceID, matInput.ExternalKey, sha, commitSHA)
+		if existing, isActive := activeByExternalKey[matInput.ExternalKey]; isActive && existing.BlobSHA256 == sha && existing.SourceVersion != "" {
+			tKey = fmt.Sprintf("git:%s:%s:%s:%s", sourceID, matInput.ExternalKey, sha, existing.SourceVersion)
+		}
 		ingestIn := store.AtomicIngestInput{
 			TransitionKey: tKey,
 			Material:      matInput,
@@ -245,6 +282,9 @@ func Sync(
 			}); lErr == nil {
 				closeReason := fmt.Sprintf("Заменено новой ревизией спецификации (rev %d)", res.Spec.Revision)
 				for _, ep := range existingPages {
+					if !actionPageMatchesRepo(ep, specRepoName, cfg.RepoName) {
+						continue
+					}
 					if ep.TargetRevision != res.Spec.Revision || ep.TargetSHA256 != res.Spec.CurrentSHA256 {
 						_, _, _ = repo.CloseActionPage(ctx, ep.ID, "system", closeReason)
 					}
@@ -297,6 +337,8 @@ func Sync(
 			}
 		}
 	}
+
+	reconcileDeletedGitMaterials(ctx, repo, cfg.RepoName, specRepoName, sourceActiveMaterials, presentPaths, activeSpecSlugs, summary)
 
 	if ov != nil && len(syncedEntries) > 0 {
 		_ = openviking.PublishDirectoryOverviews(ctx, ov, syncedEntries)
@@ -408,4 +450,106 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %v: %w (%s)", args, err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
+}
+
+func reconcileDeletedGitMaterials(
+	ctx context.Context,
+	repo store.Repository,
+	cfgRepoName string,
+	specRepoName string,
+	sourceActiveMaterials []store.MaterialRecord,
+	presentPaths map[string]bool,
+	activeSpecSlugs map[string]bool,
+	summary *SyncSummary,
+) {
+	if len(sourceActiveMaterials) == 0 {
+		return
+	}
+	effectiveRepo := strings.TrimSpace(specRepoName)
+	if effectiveRepo == "" {
+		effectiveRepo = strings.TrimSpace(cfgRepoName)
+	}
+	reconciledSlugs := make(map[string]bool)
+	for _, m := range sourceActiveMaterials {
+		rel := materialRelativePath(m, cfgRepoName)
+		if rel == "" || presentPaths[rel] {
+			continue
+		}
+		if err := repo.RevokeMaterial(ctx, m.ID); err != nil {
+			continue
+		}
+		summary.RevokedMaterials++
+
+		specSlug := detectRemovedSpecSlug(rel)
+		if specSlug == "" || activeSpecSlugs[specSlug] || reconciledSlugs[specSlug] {
+			continue
+		}
+		reconciledSlugs[specSlug] = true
+
+		if superseder, ok := repo.(specSuperseder); ok {
+			if _, changed, err := superseder.SupersedeSpecForRepo(ctx, effectiveRepo, specSlug); err == nil && changed {
+				summary.SupersededSpecs++
+			}
+		}
+
+		if existingPages, lErr := repo.ListActionPages(ctx, store.ActionPageFilter{
+			Kind:     store.ActionPageKindSpecApprove,
+			TargetID: specSlug,
+			Status:   store.ActionPageStatusOpen,
+			Limit:    20,
+		}); lErr == nil {
+			const closeReason = "Файл спецификации удалён из Git"
+			for _, ep := range existingPages {
+				if !actionPageMatchesRepo(ep, specRepoName, cfgRepoName) {
+					continue
+				}
+				if _, closed, cErr := repo.CloseActionPage(ctx, ep.ID, "system", closeReason); cErr == nil && closed {
+					summary.ClosedActionPages++
+				}
+			}
+		}
+	}
+}
+
+func materialRelativePath(m store.MaterialRecord, cfgRepoName string) string {
+	if m.Provenance != nil {
+		if p, ok := m.Provenance["path"].(string); ok && strings.TrimSpace(p) != "" {
+			return strings.TrimSpace(p)
+		}
+	}
+	prefix := fmt.Sprintf("git:%s:", cfgRepoName)
+	if after, ok := strings.CutPrefix(m.ExternalKey, prefix); ok {
+		return strings.TrimSpace(after)
+	}
+	return ""
+}
+
+func detectRemovedSpecSlug(rel string) string {
+	if strings.HasPrefix(rel, "openspec/changes/archive/") {
+		return ""
+	}
+	if slug := detectBaselineSpecSlug(rel); slug != "" {
+		return slug
+	}
+	parts := strings.Split(rel, "/")
+	for i := 0; i+2 < len(parts); i++ {
+		if parts[i] == "specs" && parts[i+2] == "spec.md" {
+			return parts[i+1]
+		}
+	}
+	return ""
+}
+
+func actionPageMatchesRepo(ep store.ActionPage, specRepoName, cfgRepoName string) bool {
+	pageRepo := strings.ToLower(strings.TrimSpace(ep.RepoName))
+	if pageRepo == "" {
+		return true
+	}
+	if s := strings.ToLower(strings.TrimSpace(specRepoName)); s != "" && pageRepo == s {
+		return true
+	}
+	if c := strings.ToLower(strings.TrimSpace(cfgRepoName)); c != "" && pageRepo == c {
+		return true
+	}
+	return false
 }
