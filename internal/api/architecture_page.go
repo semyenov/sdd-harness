@@ -55,15 +55,25 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 
 		scopedRepoIDs := map[string]bool{}
 		if requestedRepo != "" {
-			scopedRepoIDs[requestedRepo] = true
-			for _, d := range allDepsByRepo[requestedRepo] {
-				if p := strings.TrimSpace(d.ProviderRepoID); p != "" {
-					scopedRepoIDs[p] = true
+			scope := parseActiveScope(requestedRepo)
+			if scope.Kind == "project" {
+				repoResolver := newRepoScopeResolver(ctx, deps.Repo)
+				for _, repo := range allRepos {
+					if repoResolver.repoMatchesProject(repo.RepoID, scope.Value) {
+						scopedRepoIDs[repo.RepoID] = true
+					}
 				}
-			}
-			for _, u := range usedByMap[requestedRepo] {
-				if c := strings.TrimSpace(u.ProviderRepoID); c != "" {
-					scopedRepoIDs[c] = true
+			} else {
+				scopedRepoIDs[requestedRepo] = true
+				for _, d := range allDepsByRepo[requestedRepo] {
+					if p := strings.TrimSpace(d.ProviderRepoID); p != "" {
+						scopedRepoIDs[p] = true
+					}
+				}
+				for _, u := range usedByMap[requestedRepo] {
+					if c := strings.TrimSpace(u.ProviderRepoID); c != "" {
+						scopedRepoIDs[c] = true
+					}
 				}
 			}
 		}
