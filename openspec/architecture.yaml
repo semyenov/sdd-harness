@@ -124,12 +124,21 @@ components:
       - openviking
       - security
       - store
+  - id: notify
+    description: Outbound L1-L3 notification dispatcher for A-Chat and Exchange OWA
+    packages:
+      - internal/notify
+    allowed_imports:
+      - contracts
+      - security
+      - store
   - id: jobs
     description: River background sync and reconciliation workers
     packages:
       - internal/jobs
     allowed_imports:
       - contracts
+      - notify
       - openviking
       - security
       - sources
@@ -155,6 +164,7 @@ components:
       - contracts
       - jobs
       - mcp
+      - notify
       - openviking
       - security
       - store
@@ -214,6 +224,7 @@ components:
       - backup
       - contracts
       - jobs
+      - notify
       - openviking
       - security
       - store

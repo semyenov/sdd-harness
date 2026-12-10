@@ -313,6 +313,21 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				FilePath:   "/pages/" + created.ID,
 				FileSHA256: created.ContentSHA256,
 			}})
+			if created.GateLevel != "" && created.GateLevel != "L0" {
+				ev := contracts.NotificationEvent{
+					GateLevel:      created.GateLevel,
+					EntityID:       created.ID,
+					Title:          created.Title,
+					Summary:        created.Title,
+					WebURL:         "/pages/" + created.ID,
+					IdempotencyKey: "page:" + created.GateLevel + ":" + created.ID + ":" + created.ContentSHA256,
+				}
+				if deps.NotifyEnqueuer != nil {
+					_ = deps.NotifyEnqueuer(ctx, ev)
+				} else if deps.NotifyDispatcher != nil {
+					_ = deps.NotifyDispatcher.Dispatch(ctx, ev)
+				}
+			}
 			evPayload := map[string]any{
 				"audience":           created.Audience,
 				"created_by":         created.CreatedBy,
