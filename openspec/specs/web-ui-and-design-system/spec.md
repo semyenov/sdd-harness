@@ -5,17 +5,12 @@
 ## Requirements
 
 ### Requirement: Чистый Go SSR, строгий CSP и встроенные статические ассеты
-Веб-интерфейс CTX Hub MUST рендериться на чистом Go (`html/template` и `a-h/templ`) с локально встроенным HTMX (`allowEval=false`, `selfRequestsOnly=true`) и встроенными ассетами `styles.css` и `ui_enhance.js` через `internal/web.AssetRegistry`, без сред выполнения Node.js, Bun, TypeScript или Python. Статические ассеты SHALL раздаваться по content-hashed маршрутам `/assets/<name>.<hash12>.<ext>` с заголовками `ETag`, `Cache-Control: public, max-age=31536000, immutable`, `X-Content-Type-Options: nosniff` и поддержкой `304 Not Modified`. Все HTML-страницы MUST возвращать `Cache-Control: no-store` и строгий заголовок `Content-Security-Policy` (`default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), не содержать inline-атрибутов `style=""`, внешних URL (`http://`/`https://`), `<img>` и `data:image/`, а неавторизованным запросам отдавать изолированную форму входа (`#login-form`) строго до чтения данных из БД. Серверный рендеринг Markdown (`goldmark` + `Chroma`) MUST экранировать сырой HTML, формировать дедуплицированное оглавление `.tg-toc` только из заголовков `h2`/`h3` и пропускать подсветку блоков кода размером свыше 64 KB.
+Веб-интерфейс CTX Hub MUST рендериться на чистом Go исключительно через типобезопасные `a-h/templ` компоненты (`internal/api/views/`) без использования `html/template` для HTML-страниц, с локально встроенным HTMX (`allowEval=false`, `selfRequestsOnly=true`) и встроенными ассетами `styles.css` и `ui_enhance.js` через `internal/web.AssetRegistry`, без сред выполнения Node.js, Bun, TypeScript или Python. Каталог `internal/api/templates/` MUST NOT содержать legacy-файлов `*.html` и SHALL использоваться только для встроенных статических CSS/JS ассетов. Статические ассеты SHALL раздаваться по content-hashed маршрутам `/assets/<name>.<hash12>.<ext>` с заголовками `ETag`, `Cache-Control: public, max-age=31536000, immutable`, `X-Content-Type-Options: nosniff` и поддержкой `304 Not Modified`. Все HTML-страницы MUST возвращать `Cache-Control: no-store` и строгий заголовок `Content-Security-Policy` (`default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), не содержать inline-атрибутов `style=""`, внешних URL (`http://`/`https://`), `<img>` и `data:image/`, а неавторизованным запросам отдавать изолированную форму входа (`#login-form`) строго до чтения данных из БД.
 
-#### Scenario: Авторизованный и неавторизованный SSR-ответ соблюдает CSP, кэширование и изоляцию входа
-- **GIVEN** запущенный `ctx-serve` со встроенными ассетами и закрытой спецификацией `/s/split-spec`
-- **WHEN** неавторизованный клиент запрашивает `GET /s/split-spec`, а затем авторизованный клиент загружает `/s/split-spec` и content-hashed `/assets/styles.<hash>.css` с повторным запросом по `If-None-Match`
-- **THEN** неавторизованный ответ возвращает `200 OK`, строгий `Content-Security-Policy`, `Cache-Control: no-store` и только `#login-form` без данных спецификации, счетчиков и SSE-атрибутов; авторизованный ответ не содержит `style=""` и внешних ресурсов; ассет отвечает `Cache-Control: public, max-age=31536000, immutable` и `304 Not Modified` при совпадении `ETag`.
-
-#### Scenario: Markdown-документ экранирует XSS, подсвечивает код и строит безопасное оглавление .tg-toc
-- **GIVEN** спецификация с заголовками `h1`/`h2`/`h3`, повторяющимися названиями секций, встроенным `<script>alert(1)</script>`, блоком кода `go` и блоком кода размером свыше 64 KB
-- **WHEN** авторизованный пользователь открывает `/specs/{slug}`
-- **THEN** сырой `<script>alert(1)</script>` не попадает в HTML, небольшой блок `go` рендерится в `<pre class="chroma"><code>` с кнопкой `data-copy-code`, блок свыше 64 KB пропускает токенизацию Chroma, а `.tg-toc` включает только `h2`/`h3` с уникальными якорями `#sec-...`.
+#### Scenario: Встроенная файловая система templates не содержит legacy HTML-шаблонов
+- **GIVEN** собранный пакет `internal/api` со встроенной `templateFS`
+- **WHEN** выполняется проверка файлов в `internal/api/templates/`
+- **THEN** в `internal/api/templates/` отсутствует хотя бы один файл с расширением `.html` (`action_page.html`, `review_page.html`, `inbox.html`, `thread.html` удалены), а статические ассеты (`styles.css`, `ui/*.js`, vendored JS) остаются доступными через `AssetRegistry`.
 
 ### Requirement: Палитра Warm Stone/Terracotta, режимы Light/Dark и Soft-UI инварианты
 Таблица стилей `internal/api/templates/styles.css` MUST определять теплую палитру Stone/Terracotta через CSS-токены для светлой темы (`--bg: #f9f9f8`, `--card: #ffffff`, `--surface: #f1f0ef`, `--accent: #b5522d`) и темной темы (`--bg: #161615`, `--card: #1e1e1c`, `--surface: #262623`, `--accent: #e08a64`), поддерживая переключение `system`/`light`/`dark` через `data-theme` и стартовый `themeBootScript`. Дизайн-система MUST соблюдать Soft-UI инварианты: плоские карточки без тени в состоянии покоя (`box-shadow: none`), нулевое количество направленных левых акцентных полос `border-left` (за исключением `solid transparent`), явный индикатор клавиатурного фокуса `:focus-visible` через `--ring` и единую 4px/8px шкалу вертикального ритма (`--space-1`..`--space-8`).
@@ -543,3 +538,44 @@ The `/team` page MUST remain global across all repositories regardless of the `c
 - **WHEN** a user has cookie `ctx_repo=service-a` and requests `GET /team`
 - **THEN** `/team` displays all team members globally without repository filtering
 - **AND** the left sidebar still renders the repository switcher reflecting `service-a`.
+
+### Requirement: Templ SSR для страниц действия (/pages/{id}) и согласования (/reviews/{id})
+Страницы `/pages/{id}` (включая повторный рендер при ошибке валидации `POST /pages/{id}/respond`) и `/reviews/{id}` MUST рендериться типобезопасными `templ`-компонентами `views.ActionPage` (`internal/api/views/action_page.templ`) и `views.ReviewPage` (`internal/api/views/review_page.templ`), обернутыми в `views.BaseLayout`, с 100% функциональным паритетом относительно удаленных `action_page.html` и `review_page.html`.
+
+Страница `/pages/{id}` MUST сохранять двухколоночный макет, `data-annotatable="true"` для открытых комментируемых страниц, баннер устаревшей версии (`data-latest-action-page`), многораздельные вкладки документа (`[data-doc-tabs]`, `#tab-all`) или оглавление (`TOCMobile`/`TOCDesktop`), список источников (`#sources-section`), секцию решения (`#decision-section`) для всех состояний (`open` с CSRF/SHA-256/L3/структурированными замечаниями `x-data="sidebarNav"`, `answered` с `#decision-receipt` без `<form>`, `closed`, read-only), скрытый `[data-action-dock]` и липкий правый `<aside>` с `h-8` действиями и копированием канонической ссылки (`data-copy-url`).
+
+Страница `/reviews/{id}` MUST сохранять двухколоночный макет, `article.ctx-main-col`, дифф требований (`#req-{idx}`, `data-ann-req`), открытые вопросы и источники спецификации, блок поручения/сдачи, секцию подписи `#sign-section` (`#key-reg-box`, `#sign-error`, `#sign-receipt`, `#ann-box` с `x-data="sidebarNav"`, `#confirm-btn`), сворачиваемый снимок `RawSnapshotText`, скрытый `[data-action-dock]`, липкий правый `<aside>` (`#browser-key-row`, `#browser-key-copy`) и клиентскую подпись WebCrypto Ed25519 без небезопасной подстановки строк в тело `<script>`.
+
+#### Scenario: Открытая страница действия /pages/{id} рендерится через templ с формой ответа и замечаниями
+- **GIVEN** авторизованный пользователь и открытая страница действия уровня `L3` с разрешенными комментариями и несколькими разделами документа
+- **WHEN** пользователь запрашивает `GET /pages/{id}`
+- **THEN** ответ возвращает `200 OK`, строгий CSP и `Cache-Control: no-store`, рендерит `views.ActionPage` внутри `views.BaseLayout` с `data-annotatable="true"`, вкладками `[data-doc-tabs]`, формой `POST /pages/{id}/respond` с `_csrf`, `page_sha256`, чекбоксом `confirm_l3`, блоком замечаний `data-ann-rows` и правым сайдбаром без inline-атрибутов `style=""`.
+
+#### Scenario: Отвеченная или недоступная страница /pages/{id} не содержит форму ответа и соблюдает ACL
+- **GIVEN** уже отвеченная страница действия и закрытая страница, адресованная другому пользователю
+- **WHEN** авторизованный пользователь открывает отвеченную страницу `GET /pages/{id}`, а затем запрашивает чужую ограниченную страницу или отправляет `POST /pages/{id}/respond` с устаревшим `page_sha256`
+- **THEN** отвеченная страница рендерит `#decision-receipt` и не содержит ни одного элемента `<form>`; чужая ограниченная страница возвращает `404 Not Found`; отправка с устаревшим `page_sha256` перерендеривает `views.ActionPage` со статусом ошибки и блоком `#err-stale_sha`.
+
+#### Scenario: Страница согласования /reviews/{id} рендерится через templ с WebCrypto-подписью и диффом требований
+- **GIVEN** авторизованный администратор с cookie-сессией и активное pending-согласование задачи с валидным 64-символьным `snapshot`
+- **WHEN** администратор запрашивает `GET /reviews/{id}?snapshot=<sha256>`
+- **THEN** ответ возвращает `200 OK`, рендерит `views.ReviewPage` внутри `views.BaseLayout` с `data-annotatable="true"`, карточками требований `data-ann-req`, секцией `#sign-section`, `#confirm-btn`, `#ann-box`, `#browser-key-row` и параметрами подписи, переданными через безопасные `data-*` атрибуты без inline `style=""`.
+
+#### Scenario: Некорректный или устаревший snapshot на /reviews/{id} рендерит ошибку без формы подписи
+- **GIVEN** авторизованный пользователь и задача с активным workflow
+- **WHEN** пользователь запрашивает `GET /reviews/{id}?snapshot=invalid` или `GET /reviews/{id}?snapshot=<stale_sha256>`
+- **THEN** при невалидном `snapshot` возвращается `400 Bad Request` с `role="alert"`, при устаревшем `snapshot` возвращается `200 OK` с сообщением об изменении версии, и в обоих случаях секция `#sign-section` и кнопка `#confirm-btn` отсутствуют в HTML.
+
+### Requirement: Inbox Preview SSR via templ
+
+The Web UI inbox preview pane SHALL be rendered exclusively with `templ` (`internal/api/views/inbox.templ`) and MUST NOT use `html/template` template parsing (`template.New` / `template.Must`) in `internal/api/`.
+
+#### Scenario: Inbox preview renders action page with triage controls via templ
+- **GIVEN** an open action page with options, CSRF token, and `page_sha256`
+- **WHEN** the inbox preview pane is rendered via `views.InboxPreview`
+- **THEN** the rendered HTML contains `data-preview-content`, `data-preview-type`, `data-preview-id`, hidden `_csrf` and `page_sha256` inputs, and `data-triage-action` attributes matching the option styles.
+
+#### Scenario: No legacy html/template parsing remains in internal/api
+- **GIVEN** the `internal/api/` package source files
+- **WHEN** inspected for `html/template` template compilation (`template.New` or `template.Must`)
+- **THEN** zero occurrences exist in production Go files under `internal/api/`.

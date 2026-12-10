@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -519,43 +518,6 @@ func buildInboxEmptyState(scope, taskLabel string, invalidTaskFilter bool, query
 	}
 }
 
-type inboxPreviewOption struct {
-	ID           string
-	Label        string
-	Description  string
-	Style        string
-	TriageAction string
-}
-
-type inboxPreviewMessage struct {
-	Author    string
-	Kind      string
-	Body      string
-	CreatedAt string
-}
-
-type inboxPreviewView struct {
-	ItemType     string
-	ID           string
-	Title        string
-	Subtitle     string
-	GateLevel    string
-	GateLabel    string
-	StatusLabel  string
-	FullURL      string
-	ReturnTo     string
-	CSRFToken    string
-	BodyHTML     template.HTML
-	CanRespond   bool
-	RespondURL   string
-	PageSHA256   string
-	Options      []inboxPreviewOption
-	CanReply     bool
-	ReplyURL     string
-	Messages     []inboxPreviewMessage
-	ResponseText string
-}
-
 func triageActionForOption(idx int, optID, style string) string {
 	lowerID := strings.ToLower(strings.TrimSpace(optID))
 	lowerStyle := strings.ToLower(strings.TrimSpace(style))
@@ -572,61 +534,6 @@ func triageActionForOption(idx int, optID, style string) string {
 		return ""
 	}
 }
-
-var inboxPreviewTmpl = template.Must(template.New("inbox_preview").Parse(`<div data-preview-content data-preview-type="{{.ItemType}}" data-preview-id="{{.ID}}" class="flex flex-col gap-4">
-  <div class="flex flex-wrap items-center gap-2 text-[12px] text-muted">
-    {{if .GateLabel}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-border bg-surface text-text">{{.GateLabel}}</span>{{end}}
-    {{if .StatusLabel}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-border bg-card text-text-strong">{{.StatusLabel}}</span>{{end}}
-    {{if .Subtitle}}<span>{{.Subtitle}}</span>{{end}}
-  </div>
-  {{if .BodyHTML}}
-  <div class="ctx-doc-body text-[13.5px] leading-relaxed text-text overflow-x-auto">{{.BodyHTML}}</div>
-  {{end}}
-  {{if .Messages}}
-  <div class="flex flex-col gap-2.5">
-    {{range .Messages}}
-    <div class="rounded-lg border border-border bg-surface/40 px-3 py-2 text-[13px]">
-      <div class="flex items-center justify-between gap-2 text-[11.5px] text-muted mb-1">
-        <strong class="font-medium text-text-strong">{{.Author}}</strong>
-        <span>{{.CreatedAt}}</span>
-      </div>
-      <div class="whitespace-pre-wrap text-text">{{.Body}}</div>
-    </div>
-    {{end}}
-  </div>
-  {{end}}
-  {{if .ResponseText}}
-  <div class="rounded-lg border border-border bg-surface/50 px-3 py-2 text-[12.5px] text-muted">{{.ResponseText}}</div>
-  {{end}}
-  {{if .CanRespond}}
-  <form class="flex flex-col gap-3 pt-3 border-t border-border" method="POST" action="{{.RespondURL}}" hx-post="{{.RespondURL}}" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
-    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-    <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
-    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
-    <label class="flex flex-col gap-1 text-[12px] font-medium text-muted">
-      <span>Комментарий (опционально)</span>
-      <textarea name="comment" rows="2" class="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] text-text-strong" placeholder="Добавьте пояснение к решению..."></textarea>
-    </label>
-    <div class="flex flex-wrap items-center gap-2">
-      {{range .Options}}
-      <button type="submit" name="option_id" value="{{.ID}}"{{if .TriageAction}} data-triage-action="{{.TriageAction}}"{{end}} class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-accent-text border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}">{{.Label}}</button>
-      {{end}}
-    </div>
-  </form>
-  {{end}}
-  {{if .CanReply}}
-  <form class="flex flex-col gap-2.5 pt-3 border-t border-border" method="POST" action="{{.ReplyURL}}">
-    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-    <label class="flex flex-col gap-1 text-[12px] font-medium text-muted">
-      <span>Быстрый ответ в тред</span>
-      <textarea name="body" rows="2" required data-triage-action="revise" class="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] text-text-strong" placeholder="Напишите ответ..."></textarea>
-    </label>
-    <div class="flex items-center justify-end gap-2">
-      <button type="submit" data-triage-action="approve" class="inline-flex items-center justify-center px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text border border-transparent cursor-pointer">Отправить</button>
-    </div>
-  </form>
-  {{end}}
-</div>`))
 
 func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
@@ -653,7 +560,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 		csrfToken = res.Session.CSRFToken
 	}
 
-	var view inboxPreviewView
+	var view views.InboxPreviewProps
 	view.ItemType = itemType
 	view.ID = id
 	view.ReturnTo = returnTo
@@ -686,7 +593,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 		view.Title = page.Title
 		view.GateLevel = gateLevel
 		view.GateLabel = gateLevelLabel(gateLevel)
-		view.BodyHTML = bodyHTML
+		view.BodyHTML = string(bodyHTML)
 		view.FullURL = appendDecisionReturnTo("/pages/"+id, returnTo)
 		switch page.Status {
 		case store.ActionPageStatusAnswered:
@@ -704,7 +611,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 				view.RespondURL = "/pages/" + id + "/respond"
 				view.PageSHA256 = page.ContentSHA256
 				for i, opt := range page.Options {
-					view.Options = append(view.Options, inboxPreviewOption{
+					view.Options = append(view.Options, views.InboxPreviewOption{
 						ID:           opt.ID,
 						Label:        opt.Label,
 						Description:  opt.Description,
@@ -734,7 +641,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 		if strings.TrimSpace(task.Description) != "" {
 			bodyHTML, _, rErr := web.RenderEditorialDocument(task.Description, make(map[string]bool), task.Title)
 			if rErr == nil {
-				view.BodyHTML = bodyHTML
+				view.BodyHTML = string(bodyHTML)
 			}
 		}
 
@@ -778,7 +685,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 				if author == "" {
 					author = m.AuthorActorID
 				}
-				view.Messages = append(view.Messages, inboxPreviewMessage{
+				view.Messages = append(view.Messages, views.InboxPreviewMessage{
 					Author:    author,
 					Kind:      m.Kind,
 					Body:      m.BodyMarkdown,
@@ -798,6 +705,6 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 
 	w.Header().Set("Cache-Control", "no-store")
 	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return inboxPreviewTmpl.Execute(buf, view)
+		return views.InboxPreview(view).Render(req.Context(), buf)
 	})
 }

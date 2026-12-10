@@ -2,181 +2,64 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/service"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 // InboxViewer описывает почтовую идентичность вызывающего при построении /inbox (human vs agent).
-type InboxViewer struct {
-	ActorID     string
-	Kind        string // human | agent
-	AgentKind   string
-	SessionID   string
-	WorktreeKey string
-	Address     string
-}
+type InboxViewer = service.InboxViewer
 
 func resolveInboxViewer(ctx context.Context, repo store.Repository, actor *store.Actor) InboxViewer {
-	v := InboxViewer{
-		ActorID: actor.ID,
-		Kind:    contracts.MailRecipientHuman,
-		Address: contracts.FormatHumanMailAddress(actor.ID),
-	}
 	exec := executorFromCtx(ctx)
-	if authModeFromCtx(ctx) == "cookie" || exec.ExplicitHuman {
-		return v
-	}
-	if exec.Kind == contracts.ExecutorAgent || exec.SessionID != "" {
-		v.Kind = contracts.MailRecipientAgent
-		v.AgentKind = exec.AgentKind
-		v.SessionID = exec.SessionID
-		if v.SessionID != "" && repo != nil {
-			if leases, err := repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 200}); err == nil {
-				for _, l := range leases {
-					if strings.TrimSpace(l.SessionID) == v.SessionID {
-						v.WorktreeKey = contracts.SanitizeWorktreeKey(l.WorktreeKey)
-						if v.AgentKind == "" {
-							v.AgentKind = contracts.SanitizeAgentKind(l.AgentKind)
-						}
-						break
-					}
-				}
-			}
-		}
-		v.Address = contracts.FormatAgentMailAddress(v.AgentKind, v.WorktreeKey, actor.ID)
-	}
-	return v
+	return service.NewInboxService(repo).ResolveViewer(ctx, actor, authModeFromCtx(ctx), service.InboxExecutor{
+		Kind:          exec.Kind,
+		AgentKind:     exec.AgentKind,
+		SessionID:     exec.SessionID,
+		ExplicitHuman: exec.ExplicitHuman,
+	})
 }
 
 func matchesGateFilter(itemGate, gateFilter string) bool {
-	switch gateFilter {
-	case "":
-		return true
-	case store.GateLevelL0:
-		return strings.EqualFold(strings.TrimSpace(itemGate), store.GateLevelL0)
-	case store.GateLevelL1:
-		return gatePriorityRank(itemGate) >= 1
-	case store.GateLevelL2:
-		return gatePriorityRank(itemGate) >= 2
-	case store.GateLevelL3:
-		return gatePriorityRank(itemGate) >= 3
-	default:
-		return strings.EqualFold(strings.TrimSpace(itemGate), gateFilter)
-	}
+	return service.MatchesGateFilter(itemGate, gateFilter)
 }
 
 func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.Actor, scope, gateFilter, filterTaskID, query string, limit int) ([]InboxItem, error) {
-	if actor == nil || !actor.Active {
+	exec := executorFromCtx(ctx)
+	ic, tasks, err := service.NewInboxService(repo).PrepareContext(ctx, actor, authModeFromCtx(ctx), service.InboxExecutor{
+		Kind:          exec.Kind,
+		AgentKind:     exec.AgentKind,
+		SessionID:     exec.SessionID,
+		ExplicitHuman: exec.ExplicitHuman,
+	}, service.InboxQuery{
+		Scope:        scope,
+		GateFilter:   gateFilter,
+		FilterTaskID: filterTaskID,
+		Query:        query,
+		Limit:        limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if ic == nil {
 		return []InboxItem{}, nil
 	}
-	if filterTaskID != "" {
-		parsed, err := uuid.Parse(filterTaskID)
-		if err != nil {
-			return []InboxItem{}, nil //nolint:nilerr // invalid task_id filter matches no inbox items
-		}
-		filterTaskID = parsed.String()
-	}
-	query = strings.TrimSpace(query)
+	filterTaskID = ic.Query.FilterTaskID
+	query = ic.Query.Query
 	qLower := strings.ToLower(query)
-	if limit <= 0 {
-		limit = 100
-	}
-	if limit > 200 {
-		limit = 200
-	}
-	isAdmin := actor.Role == contracts.RoleAdmin
-	viewer := resolveInboxViewer(ctx, repo, actor)
-	agentContextTaskIDs := make(map[string]bool)
-	if viewer.Kind == contracts.MailRecipientAgent && repo != nil {
-		if viewer.Address != "" {
-			if subIDs, err := repo.ListSubscribedTaskIDs(ctx, viewer.Address); err == nil {
-				for _, tid := range subIDs {
-					agentContextTaskIDs[tid] = true
-				}
-			}
-		}
-		if viewer.SessionID != "" || viewer.WorktreeKey != "" {
-			if leases, err := repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 200}); err == nil {
-				for _, l := range leases {
-					if l.TaskID == "" {
-						continue
-					}
-					if (viewer.SessionID != "" && l.SessionID == viewer.SessionID) ||
-						(viewer.WorktreeKey != "" && l.WorktreeKey == viewer.WorktreeKey) {
-						agentContextTaskIDs[l.TaskID] = true
-					}
-				}
-			}
-		}
-	}
-
-	// 1. Загружаем задачи и пакетно workflows (без N+1 ReadWorkflow).
-	var tasks []contracts.Task
-	var err error
-	if filterTaskID != "" {
-		if t, gErr := repo.GetTask(ctx, filterTaskID); gErr == nil && t != nil {
-			tasks = []contracts.Task{*t}
-		} else if gErr != nil && !errors.Is(gErr, store.ErrNotFound) {
-			return nil, gErr
-		}
-	} else {
-		tasks, err = repo.ListTasks(ctx, store.TaskFilter{Limit: 200})
-		if err != nil {
-			return nil, err
-		}
-		if query != "" {
-			if qTasks, qErr := repo.ListTasks(ctx, store.TaskFilter{Query: query, Limit: 200}); qErr == nil && len(qTasks) > 0 {
-				seenTask := make(map[string]struct{}, len(tasks))
-				for i := range tasks {
-					seenTask[tasks[i].ID] = struct{}{}
-				}
-				for _, qt := range qTasks {
-					if _, dup := seenTask[qt.ID]; !dup {
-						seenTask[qt.ID] = struct{}{}
-						tasks = append(tasks, qt)
-					}
-				}
-			}
-		}
-	}
-	taskCache := make(map[string]*contracts.Task, len(tasks))
-	taskIDs := make([]string, 0, len(tasks))
-	for i := range tasks {
-		t := tasks[i]
-		taskCache[t.ID] = &t
-		taskIDs = append(taskIDs, t.ID)
-	}
-	wfCache, wfErr := repo.ListWorkflows(ctx, taskIDs)
-	if wfErr != nil || wfCache == nil {
-		wfCache = make(map[string]store.Workflow)
-	}
+	limit = ic.Query.Limit
+	isAdmin := ic.IsAdmin
+	viewer := ic.Viewer
+	agentContextTaskIDs := ic.AgentContextTaskIDs
 	getTask := func(id string) *contracts.Task {
-		if id == "" {
-			return nil
-		}
-		if t, ok := taskCache[id]; ok {
-			return t
-		}
-		t, _ := repo.GetTask(ctx, id)
-		taskCache[id] = t
-		return t
+		return ic.Tasks.GetTask(ctx, id)
 	}
 	getWorkflow := func(id string) store.Workflow {
-		if id == "" {
-			return store.Workflow{}
-		}
-		if wf, ok := wfCache[id]; ok {
-			return wf
-		}
-		wf, _ := repo.ReadWorkflow(ctx, id)
-		wfCache[id] = wf
-		return wf
+		return ic.Tasks.GetWorkflow(ctx, id)
 	}
 
 	var items []InboxItem
@@ -286,7 +169,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	if matchesGateFilter(store.GateLevelL2, gateFilter) {
 		for i := range tasks {
 			t := tasks[i]
-			wf := wfCache[t.ID]
+			wf := getWorkflow(t.ID)
 			if wf.Pending == nil {
 				continue
 			}

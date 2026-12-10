@@ -813,3 +813,121 @@ templ InboxPage(data InboxPageData, assets AssetPaths) {
 		</dialog>
 	}
 }
+
+type InboxPreviewOption struct {
+	ID           string
+	Label        string
+	Description  string
+	Style        string
+	TriageAction string
+}
+
+type InboxPreviewMessage struct {
+	Author    string
+	Kind      string
+	Body      string
+	CreatedAt string
+}
+
+type InboxPreviewProps struct {
+	ItemType     string
+	ID           string
+	Title        string
+	Subtitle     string
+	GateLevel    string
+	GateLabel    string
+	StatusLabel  string
+	FullURL      string
+	ReturnTo     string
+	CSRFToken    string
+	BodyHTML     string
+	CanRespond   bool
+	RespondURL   string
+	PageSHA256   string
+	Options      []InboxPreviewOption
+	CanReply     bool
+	ReplyURL     string
+	Messages     []InboxPreviewMessage
+	ResponseText string
+}
+
+func inboxPreviewOptionButtonClass(style string) string {
+	base := "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium cursor-pointer transition-colors "
+	switch style {
+	case "primary":
+		return base + "bg-accent hover:bg-accent-hover text-accent-text border border-transparent"
+	case "danger":
+		return base + "bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border"
+	default:
+		return base + "border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong"
+	}
+}
+
+templ InboxPreview(props InboxPreviewProps) {
+	<div data-preview-content data-preview-type={ props.ItemType } data-preview-id={ props.ID } class="flex flex-col gap-4">
+		<div class="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+			if props.GateLabel != "" {
+				<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-border bg-surface text-text">{ props.GateLabel }</span>
+			}
+			if props.StatusLabel != "" {
+				<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-border bg-card text-text-strong">{ props.StatusLabel }</span>
+			}
+			if props.Subtitle != "" {
+				<span>{ props.Subtitle }</span>
+			}
+		</div>
+		if props.BodyHTML != "" {
+			<div class="ctx-doc-body text-[13.5px] leading-relaxed text-text overflow-x-auto">
+				@templ.Raw(props.BodyHTML)
+			</div>
+		}
+		if len(props.Messages) > 0 {
+			<div class="flex flex-col gap-2.5">
+				for _, msg := range props.Messages {
+					<div class="rounded-lg border border-border bg-surface/40 px-3 py-2 text-[13px]">
+						<div class="flex items-center justify-between gap-2 text-[11.5px] text-muted mb-1">
+							<strong class="font-medium text-text-strong">{ msg.Author }</strong>
+							<span>{ msg.CreatedAt }</span>
+						</div>
+						<div class="whitespace-pre-wrap text-text">{ msg.Body }</div>
+					</div>
+				}
+			</div>
+		}
+		if props.ResponseText != "" {
+			<div class="rounded-lg border border-border bg-surface/50 px-3 py-2 text-[12.5px] text-muted">{ props.ResponseText }</div>
+		}
+		if props.CanRespond {
+			<form class="flex flex-col gap-3 pt-3 border-t border-border" method="POST" action={ templ.SafeURL(props.RespondURL) } hx-post={ props.RespondURL } hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+				<input type="hidden" name="_csrf" value={ props.CSRFToken }/>
+				<input type="hidden" name="page_sha256" value={ props.PageSHA256 }/>
+				<input type="hidden" name="return_to" value={ props.ReturnTo }/>
+				<label class="flex flex-col gap-1 text-[12px] font-medium text-muted">
+					<span>Комментарий (опционально)</span>
+					<textarea name="comment" rows="2" class="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] text-text-strong" placeholder="Добавьте пояснение к решению..."></textarea>
+				</label>
+				<div class="flex flex-wrap items-center gap-2">
+					for _, opt := range props.Options {
+						if opt.TriageAction != "" {
+							<button type="submit" name="option_id" value={ opt.ID } data-triage-action={ opt.TriageAction } class={ inboxPreviewOptionButtonClass(opt.Style) }>{ opt.Label }</button>
+						} else {
+							<button type="submit" name="option_id" value={ opt.ID } class={ inboxPreviewOptionButtonClass(opt.Style) }>{ opt.Label }</button>
+						}
+					}
+				</div>
+			</form>
+		}
+		if props.CanReply {
+			<form class="flex flex-col gap-2.5 pt-3 border-t border-border" method="POST" action={ templ.SafeURL(props.ReplyURL) }>
+				<input type="hidden" name="_csrf" value={ props.CSRFToken }/>
+				<label class="flex flex-col gap-1 text-[12px] font-medium text-muted">
+					<span>Быстрый ответ в тред</span>
+					<textarea name="body" rows="2" required data-triage-action="revise" class="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] text-text-strong" placeholder="Напишите ответ..."></textarea>
+				</label>
+				<div class="flex items-center justify-end gap-2">
+					<button type="submit" data-triage-action="approve" class="inline-flex items-center justify-center px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text border border-transparent cursor-pointer">Отправить</button>
+				</div>
+			</form>
+		}
+	</div>
+}

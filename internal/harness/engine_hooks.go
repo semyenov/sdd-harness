@@ -43,6 +43,7 @@ func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookw
 		ToolArgs:           req.ToolArgs,
 		InMergeConflict:    inMergeConflict,
 		MergeConflictPaths: mergeConflictPaths,
+		SpecSHA256:         sess.SpecSHA256,
 	})
 	if resp.Decision != hookwire.DecisionAllow {
 		return resp
