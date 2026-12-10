@@ -107,6 +107,8 @@ func sidebarShortcut(key string) string {
 		return "g p"
 	case "specs":
 		return "g s"
+	case "adrs":
+		return "g d"
 	case "agents":
 		return "g a"
 	case "timeline":
@@ -435,6 +437,7 @@ templ TopNav(active string, shell NavShell) {
 					@SidebarLink("tg-nav-proposals", "/proposals", active, "proposals", "Предложения", "g p", countAttr(shell.ProposalsCount))
 				}
 				@SidebarLink("", "/specs", active, "specs", "Спецификации", "g s", nil)
+				@SidebarLink("", "/adrs", active, "adrs", "Решения (ADR)", "g d", nil)
 				if shell.AgentsCount > 0 {
 					@SidebarLink("tg-nav-agents", "/agents", active, "agents", "Агенты", "", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))) {
 						<span class="inline-flex items-center gap-1 inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center text-[11px] font-semibold leading-none rounded-full bg-ok-bg text-ok-text border border-ok-border/60">

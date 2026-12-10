@@ -1,0 +1,258 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+)
+
+// ADRListItem describes a single ADR card on /adrs.
+type ADRListItem struct {
+	ID          string
+	ADRNumber   string
+	Title       string
+	ProjectID   string
+	Scope       string
+	RepoName    string
+	TicketKey   string
+	Status      string
+	StatusLabel string
+	SourcePath  string
+	Unapproved  bool
+	URLPath     string
+	UpdatedAt   string
+}
+
+// ADRsPageData holds typed view data for GET /adrs.
+type ADRsPageData struct {
+	Shell         NavShell
+	ScopeFilter   string
+	StatusFilter  string
+	Query         string
+	AllCount      int
+	AcceptedCount int
+	DraftCount    int
+	Items         []ADRListItem
+}
+
+// ADREvidenceView holds a single external evidence link for /adrs/{id}.
+type ADREvidenceView struct {
+	Kind string
+	Ref  string
+}
+
+// ADRWarningView holds a single parser warning for /adrs/{id}.
+type ADRWarningView struct {
+	Code    string
+	Message string
+}
+
+// ADRLinkView holds a directed link between ADRs for /adrs/{id}.
+type ADRLinkView struct {
+	Kind     string
+	TargetID string
+	URLPath  string
+}
+
+// ADRDetailPageData holds typed view data for GET /adrs/{id}.
+type ADRDetailPageData struct {
+	Shell         NavShell
+	ID            string
+	ADRNumber     string
+	Title         string
+	ProjectID     string
+	Scope         string
+	RepoName      string
+	TicketKey     string
+	Status        string
+	StatusLabel   string
+	SourcePath    string
+	Unapproved    bool
+	AffectsC4     []string
+	DiagramRefs   []string
+	EvidenceRefs  []ADREvidenceView
+	ParseWarnings []ADRWarningView
+	OutgoingLinks []ADRLinkView
+	IncomingLinks []ADRLinkView
+	BodyHTML      string
+	BodyRaw       string
+}
+
+func adrStatusBadgeClass(status string) string {
+	switch status {
+	case "accepted", "amended":
+		return "gap-1.5 rounded-full text-[11px] bg-ok-bg text-ok-text border-ok-border"
+	case "draft", "proposed":
+		return "gap-1.5 rounded-full text-[11px] bg-warn-bg text-warn-text border-warn-border"
+	default:
+		return "gap-1.5 rounded-full text-[11px] bg-surface text-muted border-border"
+	}
+}
+
+templ ADRsPage(data ADRsPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Решения (ADR) — CTX",
+		ActiveNav: "adrs",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<header class="sr-only">
+			<h1>Решения (ADR)</h1>
+		</header>
+		<div id="adrs-region">
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+				<nav class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр по статусу ADR" hx-boost="true">
+					<a class={ specTabClass(data.StatusFilter == "" || data.StatusFilter == "all") } href="/adrs">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
+					<a class={ specTabClass(data.StatusFilter == "accepted") } href="/adrs?status=accepted">Принятые <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AcceptedCount) }</span></a>
+					<a class={ specTabClass(data.StatusFilter == "draft") } href="/adrs?status=draft">Черновики <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.DraftCount) }</span></a>
+				</nav>
+				<nav class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр по уровню ADR" hx-boost="true">
+					<a class={ specTabClass(data.ScopeFilter == "") } href="/adrs">Все уровни</a>
+					<a class={ specTabClass(data.ScopeFilter == "platform") } href="/adrs?scope=platform">Платформенные</a>
+					<a class={ specTabClass(data.ScopeFilter == "service") } href="/adrs?scope=service">Сервисные</a>
+				</nav>
+			</div>
+			if len(data.Items) == 0 {
+				@EmptyState("specs", "Решения (ADR) не найдены", "Синхронизируйте репозиторий с ADR или создайте решение через API / MCP.", "")
+			} else {
+				<ul class="list-none m-0 p-0 flex flex-col gap-3">
+					for _, item := range data.Items {
+						<li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col">
+							<div class="px-4 py-2 bg-surface/40 border-b border-border/80 flex items-center justify-between gap-3 text-[12px] text-muted">
+								<div class="flex flex-wrap items-center gap-2 min-w-0">
+									if item.ADRNumber != "" {
+										<span class="font-mono text-[11px] font-semibold text-text-strong">ADR-{ item.ADRNumber }</span>
+									}
+									<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-medium bg-surface text-text-strong border border-border">{ item.ProjectID }</span>
+									<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] bg-surface text-muted border border-border">{ item.Scope }</span>
+									if item.RepoName != "" {
+										<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] bg-surface text-muted border border-border">{ item.RepoName }</span>
+									}
+									if item.TicketKey != "" {
+										<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] bg-accent-soft text-accent border border-accent-border/40">{ item.TicketKey }</span>
+									}
+									if item.Unapproved {
+										<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] bg-warn-bg text-warn-text border border-warn-border">unapproved</span>
+									}
+								</div>
+								@badge.Badge(badge.Props{Class: adrStatusBadgeClass(item.Status)}) {
+									{ item.StatusLabel }
+								}
+							</div>
+							<a href={ templ.URL(item.URLPath) } class="block px-4 py-3 no-underline hover:bg-surface/30 transition-colors">
+								<div class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent transition-colors">{ item.Title }</div>
+								if item.SourcePath != "" {
+									<div class="mt-1 text-[12px] font-mono text-muted truncate">{ item.SourcePath }</div>
+								}
+							</a>
+						</li>
+					}
+				</ul>
+			}
+		</div>
+	}
+}
+
+templ ADRDetailPage(data ADRDetailPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     data.Title + " — ADR — CTX",
+		ActiveNav: "adrs",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div class="mb-4">
+			<a href="/adrs" class="inline-flex items-center gap-1.5 text-[12.5px] text-muted hover:text-text-strong no-underline">← Все решения (ADR)</a>
+		</div>
+		<article class="rounded-xl border border-border bg-card overflow-hidden">
+			<div class="px-5 py-4 border-b border-border bg-surface/40 flex flex-wrap items-start justify-between gap-3">
+				<div class="min-w-0">
+					<h1 class="text-[20px] font-bold text-text-strong m-0 leading-snug">{ data.Title }</h1>
+					<div class="mt-2 flex flex-wrap items-center gap-2 text-[12px] font-mono text-muted">
+						<span>project: { data.ProjectID }</span>
+						<span>·</span>
+						<span>scope: { data.Scope }</span>
+						if data.RepoName != "" {
+							<span>·</span>
+							<span>repo: { data.RepoName }</span>
+						}
+						if data.TicketKey != "" {
+							<span>·</span>
+							<span>ticket: { data.TicketKey }</span>
+						}
+						if data.SourcePath != "" {
+							<span>·</span>
+							<span>{ data.SourcePath }</span>
+						}
+					</div>
+				</div>
+				@badge.Badge(badge.Props{Class: adrStatusBadgeClass(data.Status)}) {
+					{ data.StatusLabel }
+				}
+			</div>
+			if len(data.AffectsC4) > 0 || len(data.DiagramRefs) > 0 || len(data.EvidenceRefs) > 0 || len(data.ParseWarnings) > 0 || len(data.OutgoingLinks) > 0 || len(data.IncomingLinks) > 0 {
+				<div class="px-5 py-3 border-b border-border bg-surface/20 grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+					if len(data.AffectsC4) > 0 {
+						<div>
+							<div class="font-semibold text-text-strong mb-1">Affects C4</div>
+							<div class="flex flex-wrap gap-1.5">
+								for _, ref := range data.AffectsC4 {
+									<span class="px-2 py-0.5 rounded-md font-mono text-[11px] bg-surface border border-border text-text">{ ref }</span>
+								}
+							</div>
+						</div>
+					}
+					if len(data.DiagramRefs) > 0 {
+						<div>
+							<div class="font-semibold text-text-strong mb-1">Диаграммы</div>
+							<div class="flex flex-wrap gap-1.5">
+								for _, ref := range data.DiagramRefs {
+									<span class="px-2 py-0.5 rounded-md font-mono text-[11px] bg-surface border border-border text-text">{ ref }</span>
+								}
+							</div>
+						</div>
+					}
+					if len(data.EvidenceRefs) > 0 {
+						<div>
+							<div class="font-semibold text-text-strong mb-1">Доказательства (Evidence)</div>
+							<ul class="m-0 pl-4 text-muted">
+								for _, e := range data.EvidenceRefs {
+									<li><span class="font-mono text-text-strong">{ e.Kind }</span>: { e.Ref }</li>
+								}
+							</ul>
+						</div>
+					}
+					if len(data.OutgoingLinks) > 0 || len(data.IncomingLinks) > 0 {
+						<div>
+							<div class="font-semibold text-text-strong mb-1">Связи ADR</div>
+							<ul class="m-0 pl-4 text-muted">
+								for _, l := range data.OutgoingLinks {
+									<li>{ l.Kind } → <a href={ templ.URL(l.URLPath) } class="text-accent hover:underline font-mono">{ l.TargetID }</a></li>
+								}
+								for _, l := range data.IncomingLinks {
+									<li><a href={ templ.URL(l.URLPath) } class="text-accent hover:underline font-mono">{ l.TargetID }</a> → { l.Kind }</li>
+								}
+							</ul>
+						</div>
+					}
+					if len(data.ParseWarnings) > 0 {
+						<div class="md:col-span-2">
+							<div class="font-semibold text-warn-text mb-1">Предупреждения парсера</div>
+							<ul class="m-0 pl-4 text-warn-text">
+								for _, pw := range data.ParseWarnings {
+									<li><span class="font-mono">{ pw.Code }</span>: { pw.Message }</li>
+								}
+							</ul>
+						</div>
+					}
+				</div>
+			}
+			<div class="px-5 py-4 prose prose-sm max-w-none text-text">
+				if data.BodyHTML != "" {
+					@templ.Raw(data.BodyHTML)
+				} else {
+					<pre class="whitespace-pre-wrap font-mono text-[12.5px] text-text m-0">{ data.BodyRaw }</pre>
+				}
+			</div>
+		</article>
+	}
+}

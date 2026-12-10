@@ -2,19 +2,48 @@ package api
 
 import (
 	"errors"
-	"fmt"
-	"html"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+func formatADRNumber(n *int) string {
+	if n == nil || *n <= 0 {
+		return ""
+	}
+	return strconv.Itoa(*n)
+}
+
+func adrStatusLabel(status contracts.ADRStatus) string {
+	switch status {
+	case contracts.ADRStatusAccepted:
+		return "Принят"
+	case contracts.ADRStatusAmended:
+		return "Дополнен"
+	case contracts.ADRStatusProposed:
+		return "Предложен"
+	case contracts.ADRStatusDraft:
+		return "Черновик"
+	case contracts.ADRStatusSuperseded:
+		return "Заменён"
+	case contracts.ADRStatusDeprecated:
+		return "Устарел"
+	case contracts.ADRStatusRejected:
+		return "Отклонён"
+	default:
+		return string(status)
+	}
+}
+
 func registerADRUIRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/adrs", func(w http.ResponseWriter, req *http.Request) {
-		if res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req); err != nil || res == nil || res.Actor == nil {
+		res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+		if err != nil || res == nil || res.Actor == nil {
 			renderLoginPage(w, req.Context())
 			return
 		}
@@ -28,44 +57,60 @@ func registerADRUIRoutes(r chi.Router, deps Dependencies) {
 			C4Ref:     strings.TrimSpace(q.Get("c4_ref")),
 			Query:     strings.TrimSpace(q.Get("q")),
 		}
+		if filter.ProjectID == "" && filter.RepoName == "" {
+			scope := parseActiveScope(resolveActiveRepo(req))
+			switch scope.Kind {
+			case "project":
+				filter.ProjectID = scope.Value
+			case "repo":
+				filter.RepoName = scope.Value
+			}
+		}
 		items, err := deps.Repo.ListADRs(req.Context(), filter)
 		if err != nil {
 			http.Error(w, "failed to load ADRs", http.StatusInternalServerError)
 			return
 		}
-		var b strings.Builder
-		b.WriteString("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Решения (ADR) — CTX</title></head><body>")
-		b.WriteString("<main><h1>Решения (ADR)</h1>")
-		b.WriteString("<p>Навигация: <code>g d</code></p>")
-		if len(items) == 0 {
-			b.WriteString("<p>ADR не найдены.</p>")
-		} else {
-			b.WriteString("<ul>")
-			for _, a := range items {
-				drift := ""
-				if a.CurrentSHA256 != "" && a.ApprovedSHA256 != a.CurrentSHA256 {
-					drift = " [unapproved]"
-				}
-				fmt.Fprintf(&b,
-					`<li><a href="/adrs/%s">%s</a> <span>[%s]</span> <span>(%s / %s)</span>%s</li>`,
-					html.EscapeString(a.ID),
-					html.EscapeString(a.Title),
-					html.EscapeString(string(a.Status)),
-					html.EscapeString(a.ProjectID),
-					html.EscapeString(string(a.Scope)),
-					html.EscapeString(drift),
-				)
+		viewItems := make([]views.ADRListItem, 0, len(items))
+		acceptedCount, draftCount := 0, 0
+		for _, a := range items {
+			switch a.Status {
+			case contracts.ADRStatusAccepted, contracts.ADRStatusAmended:
+				acceptedCount++
+			case contracts.ADRStatusDraft, contracts.ADRStatusProposed:
+				draftCount++
 			}
-			b.WriteString("</ul>")
+			viewItems = append(viewItems, views.ADRListItem{
+				ID:          a.ID,
+				ADRNumber:   formatADRNumber(a.ADRNumber),
+				Title:       a.Title,
+				ProjectID:   a.ProjectID,
+				Scope:       string(a.Scope),
+				RepoName:    a.RepoName,
+				TicketKey:   a.TicketKey,
+				Status:      string(a.Status),
+				StatusLabel: adrStatusLabel(a.Status),
+				SourcePath:  a.SourcePath,
+				Unapproved:  a.CurrentSHA256 != "" && a.ApprovedSHA256 != a.CurrentSHA256,
+				URLPath:     "/adrs/" + a.ID,
+			})
 		}
-		b.WriteString("</main></body></html>")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(b.String()))
+		pageData := views.ADRsPageData{
+			Shell:         toViewNavShell(buildNavShellForRequest(req.Context(), deps.Repo, res, req)),
+			ScopeFilter:   string(filter.Scope),
+			StatusFilter:  string(filter.Status),
+			Query:         filter.Query,
+			AllCount:      len(viewItems),
+			AcceptedCount: acceptedCount,
+			DraftCount:    draftCount,
+			Items:         viewItems,
+		}
+		renderTempl(w, req.Context(), http.StatusOK, views.ADRsPage(pageData, uiAssets.viewPaths()))
 	})
 
 	r.Get("/adrs/{id}", func(w http.ResponseWriter, req *http.Request) {
-		if res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req); err != nil || res == nil || res.Actor == nil {
+		res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+		if err != nil || res == nil || res.Actor == nil {
 			renderLoginPage(w, req.Context())
 			return
 		}
@@ -79,52 +124,43 @@ func registerADRUIRoutes(r chi.Router, deps Dependencies) {
 			http.Error(w, "failed to load ADR", http.StatusInternalServerError)
 			return
 		}
-		var b strings.Builder
-		b.WriteString("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>")
-		b.WriteString(html.EscapeString(rec.Title))
-		b.WriteString(" — ADR — CTX</title></head><body><main>")
-		fmt.Fprintf(&b, "<h1>%s</h1>", html.EscapeString(rec.Title))
-		fmt.Fprintf(&b, "<p>Project: %s | Scope: %s | Status: %s | Repo: %s | Path: %s</p>",
-			html.EscapeString(rec.ProjectID),
-			html.EscapeString(string(rec.Scope)),
-			html.EscapeString(string(rec.Status)),
-			html.EscapeString(rec.RepoName),
-			html.EscapeString(rec.SourcePath),
-		)
-		if len(rec.AffectsC4) > 0 {
-			fmt.Fprintf(&b, "<section><h2>Affects C4</h2><p>%s</p></section>", html.EscapeString(strings.Join(rec.AffectsC4, ", ")))
+		ev := make([]views.ADREvidenceView, 0, len(rec.EvidenceRefs))
+		for _, e := range rec.EvidenceRefs {
+			ev = append(ev, views.ADREvidenceView{Kind: e.Kind, Ref: e.Ref})
 		}
-		if len(rec.DiagramRefs) > 0 {
-			fmt.Fprintf(&b, "<section><h2>Diagrams</h2><p>%s</p></section>", html.EscapeString(strings.Join(rec.DiagramRefs, ", ")))
+		warns := make([]views.ADRWarningView, 0, len(rec.ParseWarnings))
+		for _, pw := range rec.ParseWarnings {
+			warns = append(warns, views.ADRWarningView{Code: pw.Code, Message: pw.Message})
 		}
-		if len(rec.EvidenceRefs) > 0 {
-			b.WriteString("<section><h2>Evidence</h2><ul>")
-			for _, e := range rec.EvidenceRefs {
-				fmt.Fprintf(&b, "<li>%s: %s</li>", html.EscapeString(e.Kind), html.EscapeString(e.Ref))
-			}
-			b.WriteString("</ul></section>")
+		outLinks := make([]views.ADRLinkView, 0, len(rec.OutgoingLinks))
+		for _, l := range rec.OutgoingLinks {
+			outLinks = append(outLinks, views.ADRLinkView{Kind: string(l.Kind), TargetID: l.ToADRID, URLPath: "/adrs/" + l.ToADRID})
 		}
-		if len(rec.ParseWarnings) > 0 {
-			b.WriteString("<section><h2>Parse Warnings</h2><ul>")
-			for _, pw := range rec.ParseWarnings {
-				fmt.Fprintf(&b, "<li>%s: %s</li>", html.EscapeString(pw.Code), html.EscapeString(pw.Message))
-			}
-			b.WriteString("</ul></section>")
+		inLinks := make([]views.ADRLinkView, 0, len(rec.IncomingLinks))
+		for _, l := range rec.IncomingLinks {
+			inLinks = append(inLinks, views.ADRLinkView{Kind: string(l.Kind), TargetID: l.FromADRID, URLPath: "/adrs/" + l.FromADRID})
 		}
-		if len(rec.OutgoingLinks) > 0 || len(rec.IncomingLinks) > 0 {
-			b.WriteString("<section><h2>Links</h2><ul>")
-			for _, l := range rec.OutgoingLinks {
-				fmt.Fprintf(&b, `<li>%s -> <a href="/adrs/%s">%s</a></li>`, html.EscapeString(string(l.Kind)), html.EscapeString(l.ToADRID), html.EscapeString(l.ToADRID))
-			}
-			for _, l := range rec.IncomingLinks {
-				fmt.Fprintf(&b, `<li><a href="/adrs/%s">%s</a> -> %s</li>`, html.EscapeString(l.FromADRID), html.EscapeString(l.FromADRID), html.EscapeString(string(l.Kind)))
-			}
-			b.WriteString("</ul></section>")
+		detail := views.ADRDetailPageData{
+			Shell:         toViewNavShell(buildNavShellForRequest(req.Context(), deps.Repo, res, req)),
+			ID:            rec.ID,
+			ADRNumber:     formatADRNumber(rec.ADRNumber),
+			Title:         rec.Title,
+			ProjectID:     rec.ProjectID,
+			Scope:         string(rec.Scope),
+			RepoName:      rec.RepoName,
+			TicketKey:     rec.TicketKey,
+			Status:        string(rec.Status),
+			StatusLabel:   adrStatusLabel(rec.Status),
+			SourcePath:    rec.SourcePath,
+			Unapproved:    rec.CurrentSHA256 != "" && rec.ApprovedSHA256 != rec.CurrentSHA256,
+			AffectsC4:     rec.AffectsC4,
+			DiagramRefs:   rec.DiagramRefs,
+			EvidenceRefs:  ev,
+			ParseWarnings: warns,
+			OutgoingLinks: outLinks,
+			IncomingLinks: inLinks,
+			BodyRaw:       rec.BodyMD,
 		}
-		fmt.Fprintf(&b, "<article><pre>%s</pre></article>", html.EscapeString(rec.BodyMD))
-		b.WriteString("</main></body></html>")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(b.String()))
+		renderTempl(w, req.Context(), http.StatusOK, views.ADRDetailPage(detail, uiAssets.viewPaths()))
 	})
 }
