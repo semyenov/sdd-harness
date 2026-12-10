@@ -173,25 +173,9 @@ func LoadCredentials() (*CredentialsStore, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			if strings.TrimSpace(os.Getenv("SDD_CREDENTIALS_PATH")) == "" && strings.TrimSpace(os.Getenv("CTX_HOME")) == "" {
-				for _, legacy := range ctxpaths.LegacyCredentialsPaths() {
-					if legacy == path {
-						continue
-					}
-					if legInfo, legErr := os.Lstat(legacy); legErr == nil {
-						path = legacy
-						info = legInfo
-						err = nil
-						break
-					}
-				}
-			}
-			if err != nil {
-				return &CredentialsStore{Profiles: map[string]AuthProfile{}}, nil //nolint:nilerr // missing credentials file returns an empty store
-			}
-		} else {
-			return nil, fmt.Errorf("stat credentials %s: %w", path, err)
+			return &CredentialsStore{Profiles: map[string]AuthProfile{}}, nil
 		}
+		return nil, fmt.Errorf("stat credentials %s: %w", path, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("credentials file %s must not be a symlink", path)

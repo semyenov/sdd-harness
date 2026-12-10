@@ -76,8 +76,6 @@ func reloadDaemonServiceBestEffort(servicePath string) {
 	switch runtime.GOOS {
 	case "darwin":
 		uid := fmt.Sprintf("gui/%d", os.Getuid())
-		_ = exec.CommandContext(context.Background(), "launchctl", "bootout", uid+"/io.sdd-harness.harnessd").Run()
-		_ = exec.CommandContext(context.Background(), "launchctl", "bootout", uid+"/io.sdd-harness.ctx-daemon").Run()
 		_ = exec.CommandContext(context.Background(), "launchctl", "bootout", uid+"/io.ctx.daemon").Run()
 		_ = exec.CommandContext(context.Background(), "launchctl", "bootstrap", uid, servicePath).Run()
 	case "linux":

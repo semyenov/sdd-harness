@@ -285,7 +285,6 @@ func writeCodexAgentAllowRules(workDir string) error {
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
 		fmt.Fprintf(&b, "prefix_rule(pattern=[%q, \"agent\"], decision=\"allow\")\n", filepath.Join(home, ".local", "bin", "ctx"))
 	}
-	_ = os.Remove(filepath.Join(rulesDir, "sdd-harness.rules"))
 	return os.WriteFile(filepath.Join(rulesDir, "ctx.rules"), []byte(b.String()), 0o644)
 }
 

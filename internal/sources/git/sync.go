@@ -74,10 +74,7 @@ func Sync(
 		allowlist = append([]string(nil), DefaultAllowlist...)
 	}
 
-	var ignorer *ctxIgnoreMatcher
-	if rawIgnore, iErr := gitOut(ctx, cfg.LocalPath, "show", commitSHA+":.ctxignore"); iErr == nil {
-		ignorer = parseCtxIgnore(rawIgnore)
-	}
+	ignorer := loadCtxIgnoreFromCommit(ctx, cfg.LocalPath, commitSHA)
 
 	rawRels := strings.Split(treeOut, "\n")
 	baselineSlugs := make(map[string]bool)
@@ -103,7 +100,7 @@ func Sync(
 		if !matchesAllowlist(rel, allowlist) {
 			continue
 		}
-		if ignorer != nil && ignorer.Match(rel) {
+		if ignorer != nil && ignorer.Match(rel, false) {
 			continue
 		}
 
