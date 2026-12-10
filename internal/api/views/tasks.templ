@@ -9,6 +9,7 @@ import (
 type TaskOverviewItem struct {
 	ID                  string
 	TicketKey           string
+	RepoID              string
 	Title               string
 	Description         string
 	Status              string
@@ -315,6 +316,9 @@ templ TasksListSection(data TasksPageData) {
 								<span class={ taskStatusDotClass(item) } data-tooltip={ "Статус: " + item.Status } aria-hidden="true"></span>
 								if item.TicketKey != "" {
 									<button type="button" class="tg-copyable" data-copy-text={ item.TicketKey } data-tooltip="Скопировать ключ задачи">{ item.TicketKey }</button>
+								}
+								if data.Shell.ActiveRepo == "" && item.RepoID != "" {
+									<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-surface border border-border font-mono text-[10.5px] text-muted" data-repo-badge={ item.RepoID }>{ item.RepoID }</span>
 								}
 								if item.LatestVersion != "" {
 									<code class="text-[11.5px]">{ item.LatestVersion }</code>

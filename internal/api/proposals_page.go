@@ -138,6 +138,17 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
+	activeRepo := resolveActiveRepo(req)
+	repoResolver := newRepoScopeResolver(ctx, deps.Repo)
+	if activeRepo != "" {
+		scoped := make([]store.ProposalRecord, 0, len(proposals))
+		for _, pr := range proposals {
+			if repoResolver.MatchesProposal(pr, activeRepo) {
+				scoped = append(scoped, pr)
+			}
+		}
+		proposals = scoped
+	}
 	pendingCount := 0
 	for _, pr := range proposals {
 		if pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing {
@@ -235,7 +246,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	clearSearchURL := buildProposalsURL(statusFilter, "")
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildProposalsEmptyState(len(proposals), statusFilter, query, clearSearchURL)
 	pageData := views.ProposalsPageData{
-		Shell:            toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{ProposalsCount: &pendingCount})),
+		Shell:            toViewNavShell(buildNavShellForRequest(ctx, deps.Repo, res, req, navShellOpts{ProposalsCount: &pendingCount})),
 		ActorID:          res.Actor.ID,
 		ActorName:        actorName,
 		CanOpen:          res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role != contracts.RoleViewer,
@@ -337,7 +348,7 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 
 	shortID := pr.ID[:min(8, len(pr.ID))]
 	statusLabel := proposalStatusLabelAt(pr.Status, pr.CreatedAt, time.Now().UTC())
-	shell := buildNavShellForAuth(ctx, deps.Repo, res)
+	shell := buildNavShellForRequest(ctx, deps.Repo, res, req)
 	shell.BreadcrumbTitle = shortID
 	shell.BreadcrumbSubtitle = pr.Title
 	shell.BreadcrumbStatus = statusLabel

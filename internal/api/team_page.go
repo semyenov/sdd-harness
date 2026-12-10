@@ -283,7 +283,7 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 	}
 
 	renderTempl(w, ctx, status, views.TeamPage(views.TeamPageData{
-		Shell:              toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res)),
+		Shell:              toViewNavShell(buildNavShellForRequest(ctx, deps.Repo, res, req)),
 		ActorID:            res.Actor.ID,
 		ActorName:          actorName,
 		IsAdmin:            isAdmin,

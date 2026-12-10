@@ -109,7 +109,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	statusFilter := normalizeSpecStatusFilter(req.URL.Query().Get("status"))
 	query := strings.TrimSpace(req.URL.Query().Get("q"))
-	repoFilter := strings.TrimSpace(req.URL.Query().Get("repo"))
+	repoFilter := resolveActiveRepo(req)
 	needle := strings.ToLower(query)
 
 	allSpecs, err := deps.Repo.ListAllSpecs(req.Context())
@@ -281,7 +281,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	clearSearchURL := buildSpecsURL(statusFilter, "", repoFilter)
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildSpecsEmptyState(len(specs), statusFilter, query, repoFilter, clearSearchURL)
 	pageData := views.SpecsPageData{
-		Shell:            toViewNavShell(buildNavShellForAuth(req.Context(), deps.Repo, res)),
+		Shell:            toViewNavShell(buildNavShellForRequest(req.Context(), deps.Repo, res, req)),
 		ActorID:          res.Actor.ID,
 		ActorName:        actorName,
 		IsAdmin:          isAdmin,
@@ -450,7 +450,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор спецификации.")
 		return
 	}
-	repoFilter := strings.TrimSpace(req.URL.Query().Get("repo"))
+	repoFilter := resolveActiveRepo(req)
 	var spec *store.SpecRecord
 	if repoFilter != "" {
 		spec, err = deps.Repo.GetSpecByRepoSlug(req.Context(), repoFilter, slug)
@@ -552,7 +552,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		csrf = res.Session.CSRFToken
 	}
 	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
-	shell := buildNavShellForAuth(req.Context(), deps.Repo, res)
+	shell := buildNavShellForRequest(req.Context(), deps.Repo, res, req)
 	shell.BreadcrumbTitle = spec.Slug
 	shell.BreadcrumbSubtitle = title
 	shell.BreadcrumbStatus = specStatusLabel(spec.Status)

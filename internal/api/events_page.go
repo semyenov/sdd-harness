@@ -161,6 +161,8 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		rawEvents = rawEvents[:eventsScanWindow]
 	}
 
+	activeRepo := resolveActiveRepo(req)
+	repoResolver := newRepoScopeResolver(ctx, deps.Repo)
 	items := make([]views.EventFeedItem, 0, min(len(rawEvents), eventsPageLimit))
 	var allCount, mailCount, tasksCount, specsCount, systemCount int
 	scanned := 0
@@ -172,6 +174,9 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		scanned = i + 1
 		lastScannedSeq = ev.Seq
 		if !canActorSeeEvent(ctx, deps.Repo, res.Actor, ev) {
+			continue
+		}
+		if !repoResolver.MatchesStreamEvent(ev, activeRepo) {
 			continue
 		}
 		evCat, label, dotCls, targetPath, targetLabel := classifyEventView(ev)
@@ -264,7 +269,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
-	shell := buildNavShellForAuth(ctx, deps.Repo, res)
+	shell := buildNavShellForRequest(ctx, deps.Repo, res, req)
 	renderTempl(w, ctx, http.StatusOK, views.EventsPage(views.EventsPageData{
 		Shell:          toViewNavShell(shell),
 		ActorID:        res.Actor.ID,

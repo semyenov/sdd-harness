@@ -299,6 +299,32 @@ templ SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Att
 	</a>
 }
 
+templ SidebarRepoSwitcher(shell NavShell) {
+	if len(shell.RepoOptions) > 0 || strings.TrimSpace(shell.ActiveRepo) != "" {
+		<div class="px-2.5 py-2 border-b border-border/70 shrink-0" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
+			<form method="post" action="/ui/repo" hx-boost="false" class="m-0">
+				if strings.TrimSpace(shell.CSRFToken) != "" {
+					<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
+				}
+				<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
+				<label for="tg-repo-select" class="sr-only">Репозиторий</label>
+				<select
+					id="tg-repo-select"
+					name="repo"
+					aria-label="Репозиторий"
+					onchange="this.form.submit()"
+					class="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-[12.5px] font-medium text-text-strong focus:outline-none focus:ring-2 focus:ring-accent-soft cursor-pointer"
+				>
+					<option value="" selected?={ strings.TrimSpace(shell.ActiveRepo) == "" }>Все репозитории</option>
+					for _, opt := range shell.RepoOptions {
+						<option value={ opt.RepoID } selected?={ strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID) }>{ opt.DisplayName }</option>
+					}
+				</select>
+			</form>
+		</div>
+	}
+}
+
 templ SidebarSectionLabel(title string) {
 	<div class="pt-3 first:pt-1 pb-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted/80 select-none">{ title }</div>
 }
@@ -345,6 +371,8 @@ templ TopNav(active string, shell NavShell) {
 				</a>
 				<button type="button" x-on:click="close" class="lg:hidden p-1 rounded text-muted hover:text-text-strong cursor-pointer" aria-label="Закрыть меню">✕</button>
 			</div>
+
+			@SidebarRepoSwitcher(shell)
 
 			<nav class="flex-1 overflow-y-auto px-2.5 py-2 space-y-0.5" aria-label="Разделы" hx-boost="true">
 				@SidebarSectionLabel("Работа")

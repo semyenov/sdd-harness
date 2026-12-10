@@ -22,6 +22,9 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, req, "/inbox", http.StatusFound)
 	})
+	r.Post("/ui/repo", func(w http.ResponseWriter, req *http.Request) {
+		handlePostUIRepo(w, req, deps)
+	})
 	r.Get("/inbox", func(w http.ResponseWriter, req *http.Request) {
 		handleGetInboxHTML(w, req, deps)
 	})
@@ -61,6 +64,7 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 type inboxItemRenderView struct {
 	inboxItemView
 	AttentionReason string
+	RepoID          string
 }
 
 type inboxPageRenderView struct {
@@ -177,6 +181,17 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if err != nil {
 		http.Error(w, "failed to load inbox", http.StatusInternalServerError)
 		return
+	}
+	activeRepo := resolveActiveRepo(req)
+	repoResolver := newRepoScopeResolver(req.Context(), deps.Repo)
+	if activeRepo != "" {
+		filteredItems := make([]InboxItem, 0, len(items))
+		for _, it := range items {
+			if repoResolver.MatchesInboxItem(it, activeRepo) {
+				filteredItems = append(filteredItems, it)
+			}
+		}
+		items = filteredItems
 	}
 
 	clearSearchURL := buildInboxURL(scope, gate, filterTaskID, "")
@@ -329,6 +344,7 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				ActionLabel:      actionLabel,
 			},
 			AttentionReason: resolveInboxAttentionReason(it, res.Actor.ID, actorNames),
+			RepoID:          repoResolver.InboxItemRepo(it),
 		}
 		viewItems = append(viewItems, itemView)
 		if twoZoneMode {
@@ -354,36 +370,48 @@ func handleGetInboxHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if nonL0Gate == store.GateLevelL0 {
 		nonL0Gate = ""
 	}
+	filterInboxCount := func(list []InboxItem) int {
+		if activeRepo == "" {
+			return len(list)
+		}
+		n := 0
+		for _, it := range list {
+			if repoResolver.MatchesInboxItem(it, activeRepo) {
+				n++
+			}
+		}
+		return n
+	}
 	var mineCount, waitingCount, allCount int
 	switch scope {
 	case "mine":
 		mineCount = len(items)
 		if wItems, wErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "waiting", nonL0Gate, rawFilterTaskID, query, 100); wErr == nil {
-			waitingCount = len(wItems)
+			waitingCount = filterInboxCount(wItems)
 		}
 		if aItems, aErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "all", gate, rawFilterTaskID, query, 100); aErr == nil {
-			allCount = len(aItems)
+			allCount = filterInboxCount(aItems)
 		}
 	case "waiting":
 		waitingCount = len(items)
 		if mItems, mErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "mine", nonL0Gate, rawFilterTaskID, query, 100); mErr == nil {
-			mineCount = len(mItems)
+			mineCount = filterInboxCount(mItems)
 		}
 		if aItems, aErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "all", gate, rawFilterTaskID, query, 100); aErr == nil {
-			allCount = len(aItems)
+			allCount = filterInboxCount(aItems)
 		}
 	default:
 		allCount = len(items)
 		if mItems, mErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "mine", nonL0Gate, rawFilterTaskID, query, 100); mErr == nil {
-			mineCount = len(mItems)
+			mineCount = filterInboxCount(mItems)
 		}
 		if wItems, wErr := buildUnifiedInbox(req.Context(), deps.Repo, res.Actor, "waiting", nonL0Gate, rawFilterTaskID, query, 100); wErr == nil {
-			waitingCount = len(wItems)
+			waitingCount = filterInboxCount(wItems)
 		}
 	}
 	view := inboxPageRenderView{
 		inboxPageView: inboxPageView{
-			Shell:                buildNavShellForAuth(req.Context(), deps.Repo, res, shellOpts...),
+			Shell:                buildNavShellForRequest(req.Context(), deps.Repo, res, req, shellOpts...),
 			ActorID:              res.Actor.ID,
 			ActorName:            actorName,
 			CSRFToken:            csrfToken,

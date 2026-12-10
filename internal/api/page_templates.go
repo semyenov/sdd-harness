@@ -67,6 +67,9 @@ type navShellView struct {
 	ActorID            string
 	ActorName          string
 	CSRFToken          string
+	ActiveRepo         string
+	RepoOptions        []views.RepoOption
+	CurrentPath        string
 	InboxCount         int
 	ProposalsCount     int
 	AgentsCount        int
@@ -85,6 +88,24 @@ type navShellOpts struct {
 	AgentsCount    *int
 	AgentsState    *string
 	CSRFToken      string
+	ActiveRepo     string
+	CurrentPath    string
+}
+
+func buildNavShellForRequest(ctx context.Context, repo store.Repository, res *authResult, req *http.Request, opts ...navShellOpts) navShellView {
+	var opt navShellOpts
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	if req != nil {
+		if opt.ActiveRepo == "" {
+			opt.ActiveRepo = resolveActiveRepo(req)
+		}
+		if opt.CurrentPath == "" {
+			opt.CurrentPath = currentRequestPath(req)
+		}
+	}
+	return buildNavShellForAuth(ctx, repo, res, opt)
 }
 
 func buildNavShellForAuth(ctx context.Context, repo store.Repository, res *authResult, opts ...navShellOpts) navShellView {
@@ -117,25 +138,69 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 		shell.ActorName = actor.ID
 	}
 	shell.CSRFToken = strings.TrimSpace(opt.CSRFToken)
+	shell.ActiveRepo = normalizeRepoFilter(opt.ActiveRepo)
+	shell.CurrentPath = strings.TrimSpace(opt.CurrentPath)
+	if shell.CurrentPath == "" {
+		shell.CurrentPath = defaultRepoReturn
+	}
+	if repos, err := repo.ListRepositories(ctx); err == nil && len(repos) > 0 {
+		shell.RepoOptions = make([]views.RepoOption, 0, len(repos))
+		for _, rr := range repos {
+			rid := normalizeRepoFilter(rr.RepoID)
+			if rid == "" {
+				continue
+			}
+			shell.RepoOptions = append(shell.RepoOptions, views.RepoOption{
+				RepoID:      rid,
+				DisplayName: rid,
+			})
+		}
+	}
+	resolver := newRepoScopeResolver(ctx, repo)
 	if opt.InboxCount != nil {
 		shell.InboxCount = *opt.InboxCount
 	} else if mine, err := buildUnifiedInbox(ctx, repo, actor, "mine", "", "", "", 100); err == nil {
-		shell.InboxCount = len(mine)
+		if shell.ActiveRepo == "" {
+			shell.InboxCount = len(mine)
+		} else {
+			for _, it := range mine {
+				if resolver.MatchesInboxItem(it, shell.ActiveRepo) {
+					shell.InboxCount++
+				}
+			}
+		}
 	}
 	if opt.ProposalsCount != nil {
 		shell.ProposalsCount = *opt.ProposalsCount
 	} else {
 		if pending, err := repo.ListProposals(ctx, contracts.ProposalPending); err == nil {
-			shell.ProposalsCount += len(pending)
+			for _, p := range pending {
+				if resolver.MatchesProposal(p, shell.ActiveRepo) {
+					shell.ProposalsCount++
+				}
+			}
 		}
 		if publishing, err := repo.ListProposals(ctx, contracts.ProposalPublishing); err == nil {
-			shell.ProposalsCount += len(publishing)
+			for _, p := range publishing {
+				if resolver.MatchesProposal(p, shell.ActiveRepo) {
+					shell.ProposalsCount++
+				}
+			}
 		}
 	}
 	if opt.AgentsCount != nil && opt.AgentsState != nil {
 		shell.AgentsCount = *opt.AgentsCount
 		shell.AgentsState = strings.TrimSpace(*opt.AgentsState)
 	} else if leases, err := repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 50}); err == nil {
+		if shell.ActiveRepo != "" {
+			filtered := make([]store.AgentLease, 0, len(leases))
+			for _, l := range leases {
+				if resolver.MatchesLease(l, shell.ActiveRepo) {
+					filtered = append(filtered, l)
+				}
+			}
+			leases = filtered
+		}
 		shell.AgentsCount, shell.AgentsState = summarizeAgentsNavStateFromLeases(leases)
 	}
 	if rel, ok := repo.(store.ReliabilityRepository); ok {
@@ -152,6 +217,9 @@ func toViewNavShell(shell navShellView) views.NavShell {
 		ActorID:            shell.ActorID,
 		ActorName:          shell.ActorName,
 		CSRFToken:          shell.CSRFToken,
+		ActiveRepo:         shell.ActiveRepo,
+		RepoOptions:        shell.RepoOptions,
+		CurrentPath:        shell.CurrentPath,
 		InboxCount:         shell.InboxCount,
 		ProposalsCount:     shell.ProposalsCount,
 		AgentsCount:        shell.AgentsCount,
