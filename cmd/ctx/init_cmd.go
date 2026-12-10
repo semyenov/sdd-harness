@@ -75,7 +75,7 @@ func (c *InitCmd) Run(cli *CLI) error {
 			res.Brownfield.Counts.OK, res.Brownfield.Counts.Warn, res.Brownfield.Counts.Fail)
 		for _, ch := range res.Brownfield.Checks {
 			if ch.Status != ctxclient.DoctorStatusOK {
-				fmt.Fprintf(cli.stdout(), "  [%s] %s: %s\n", strings.ToUpper(string(ch.Status)), ch.Name, ch.Summary)
+				fmt.Fprintf(cli.stdout(), "  [%s] %s: %s\n", strings.ToUpper(ch.Status), ch.Name, ch.Summary)
 			}
 		}
 	}
