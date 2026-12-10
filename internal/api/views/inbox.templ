@@ -1,0 +1,815 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/card"
+)
+
+// InboxQuickOption describes a single L1 quick-response option on an inbox card.
+type InboxQuickOption struct {
+	ID          string
+	Label       string
+	Description string
+	Style       string
+}
+
+// InboxItem describes a single rendered card on /inbox.
+type InboxItem struct {
+	ID               string
+	TypeLabel        string
+	ItemType         string
+	GateLevel        string
+	GateLabel        string
+	IsL3             bool
+	StatusLabel      string
+	IsAnswered       bool
+	IsClosed         bool
+	CanQuickRespond  bool
+	PageSHA256       string
+	QuickOptions     []InboxQuickOption
+	ResponseSummary  string
+	TaskLabel        string
+	Title            string
+	Subtitle         string
+	URLPath          string
+	AuthorActorID    string
+	AuthorName       string
+	AuthorBadge      string
+	RecipientActorID string
+	RecipientName    string
+	AudienceLabel    string
+	IsRestricted     bool
+	RefLabel         string
+	LatestVersion    string
+	StaleVersion     bool
+	MessageCount     int
+	UpdatedAt        string
+	NeedsAction      bool
+	WaitingDuration  string
+	ActionLabel      string
+	AttentionReason  string
+	RepoID           string
+}
+
+// InboxPageData holds all typed view data for GET /inbox.
+type InboxPageData struct {
+	Shell                NavShell
+	ActorID              string
+	ActorName            string
+	CSRFToken            string
+	ActiveSelectionLabel string
+	Scope                string
+	Gate                 string
+	Query                string
+	HasQuery             bool
+	FilterTaskID         string
+	FilterTaskLabel      string
+	CurrentURL           string
+	MineURL              string
+	WaitingURL           string
+	AllURL               string
+	MineCount            int
+	WaitingCount         int
+	AllCount             int
+	GateAllURL           string
+	GateL3URL            string
+	GateL2URL            string
+	GateL1URL            string
+	GateL0URL            string
+	ClearSearchURL       string
+	ClearTaskURL         string
+	EmptyTitle           string
+	EmptyBody            string
+	EmptyActionLabel     string
+	EmptyActionURL       string
+	TwoZoneMode          bool
+	ActionItems          []InboxItem
+	BackgroundItems      []InboxItem
+	Items                []InboxItem
+}
+
+func inboxScopeTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
+	}
+	return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors no-underline"
+}
+
+func inboxGateChipClass(active bool) string {
+	if active {
+		return "inline-flex items-center justify-center h-7 px-2.5 rounded-md text-[12px] no-underline transition-colors font-semibold bg-card text-text-strong shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+	}
+	return "inline-flex items-center justify-center h-7 px-2.5 rounded-md text-[12px] no-underline transition-colors font-medium text-muted hover:text-text-strong"
+}
+
+func inboxCardClass(highlightL3 bool) string {
+	base := "rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col"
+	if highlightL3 {
+		return base + " bg-danger-bg/25"
+	}
+	return base
+}
+
+func inboxActionDotClass(item InboxItem) string {
+	switch {
+	case item.IsL3:
+		return "w-2 h-2 rounded-full shrink-0 bg-danger"
+	case item.GateLevel == "L2":
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+	case item.GateLevel == "L1":
+		return "w-2 h-2 rounded-full shrink-0 bg-accent"
+	default:
+		return "w-2 h-2 rounded-full shrink-0 bg-muted/50"
+	}
+}
+
+func inboxBackgroundDotClass(item InboxItem) string {
+	switch {
+	case item.IsAnswered:
+		return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
+	case item.IsClosed:
+		return "w-2 h-2 rounded-full shrink-0 bg-muted/50"
+	case item.IsL3:
+		return "w-2 h-2 rounded-full shrink-0 bg-danger"
+	case item.GateLevel == "L2":
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+	case item.GateLevel == "L1":
+		return "w-2 h-2 rounded-full shrink-0 bg-accent"
+	default:
+		return "w-2 h-2 rounded-full shrink-0 bg-muted/50"
+	}
+}
+
+func inboxFlatDotClass(item InboxItem) string {
+	switch {
+	case item.IsAnswered:
+		return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
+	case item.IsClosed:
+		return "w-2 h-2 rounded-full shrink-0 bg-muted/50"
+	case item.IsL3:
+		return "w-2 h-2 rounded-full shrink-0 bg-danger"
+	case item.GateLevel == "L2":
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+	case item.StaleVersion:
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+	case item.GateLevel == "L1":
+		return "w-2 h-2 rounded-full shrink-0 bg-accent"
+	default:
+		return "w-2 h-2 rounded-full shrink-0 bg-muted/50"
+	}
+}
+
+func inboxGateBadgeClass(item InboxItem) string {
+	switch {
+	case item.IsL3:
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-danger-bg text-danger border-danger-border"
+	case item.GateLevel == "L2":
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-warn-bg text-warn-text border-warn-border"
+	case item.GateLevel == "L1":
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-accent-soft text-accent border-accent-border"
+	default:
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-muted border-border"
+	}
+}
+
+func inboxGateTooltip(item InboxItem) string {
+	switch {
+	case item.IsL3:
+		return "L3 — Критическое изменение, строгий гейт"
+	case item.GateLevel == "L2":
+		return "L2 — Требуется утверждение ревьюера"
+	case item.GateLevel == "L1":
+		return "L1 — Уведомление команды, без блокировки"
+	default:
+		return "L0 — Автоматически, без подтверждения"
+	}
+}
+
+func inboxStatusTextClass(item InboxItem) string {
+	switch {
+	case item.IsAnswered:
+		return "inline-flex items-center gap-1 text-[11.5px] font-medium text-ok-text"
+	case item.IsClosed:
+		return "inline-flex items-center gap-1 text-[11.5px] font-medium text-muted"
+	case item.IsL3:
+		return "inline-flex items-center gap-1 text-[11.5px] font-medium text-danger"
+	default:
+		return "inline-flex items-center gap-1 text-[11.5px] font-medium text-warn-text"
+	}
+}
+
+func inboxAuthorBadgeClass(label string) string {
+	if label == "Агент" {
+		return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-accent-soft text-accent border-accent-border"
+	}
+	return "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-muted border-border"
+}
+
+func inboxQuickOptionClass(style string) string {
+	switch style {
+	case "primary":
+		return "h-auto gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium bg-accent hover:bg-accent-hover text-accent-text border border-transparent shadow-none"
+	case "danger":
+		return "h-auto gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border shadow-none"
+	default:
+		return "h-auto gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong shadow-none"
+	}
+}
+
+func inboxQuickOptionTriageAction(idx int, opt InboxQuickOption) string {
+	if opt.Style == "primary" || opt.ID == "approve" || idx == 0 {
+		return "approve"
+	}
+	if opt.Style == "danger" || opt.ID == "revise" || opt.ID == "reject" || idx == 1 {
+		return "revise"
+	}
+	return ""
+}
+
+func inboxZoneHeaderClass(hasOtherZone bool) string {
+	if !hasOtherZone {
+		return "sr-only flex items-center justify-between mb-2"
+	}
+	return "flex items-center justify-between mb-2"
+}
+
+func inboxActionLabelText(label string) string {
+	if label != "" {
+		return label
+	}
+	return "Открыть"
+}
+
+func inboxFlatOpenLinkClass(item InboxItem) string {
+	if item.IsAnswered || item.IsClosed {
+		return "inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-accent no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap"
+	}
+	return "inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap"
+}
+
+templ inboxQuickRespondForm(data InboxPageData, item InboxItem) {
+	if item.CanQuickRespond {
+		<form
+			class="flex items-center gap-1.5 m-0"
+			method="POST"
+			action={ templ.URL("/pages/" + item.ID + "/respond") }
+			hx-post={ "/pages/" + item.ID + "/respond" }
+			hx-target="#inbox-region"
+			hx-select="#inbox-region"
+			hx-swap="outerHTML"
+		>
+			<input type="hidden" name="_csrf" value={ data.CSRFToken }/>
+			<input type="hidden" name="page_sha256" value={ item.PageSHA256 }/>
+			<input type="hidden" name="return_to" value={ data.CurrentURL }/>
+			for i, opt := range item.QuickOptions {
+				@button.Button(button.Props{
+					Type:  button.TypeSubmit,
+					Size:  button.SizeSm,
+					Class: inboxQuickOptionClass(opt.Style),
+					Attributes: templ.Attributes{
+						"name":               "option_id",
+						"value":              opt.ID,
+						"data-triage-action": inboxQuickOptionTriageAction(i, opt),
+					},
+				}) {
+					{ opt.Label }
+				}
+			}
+		</form>
+	}
+}
+
+templ inboxPreviewButton() {
+	@button.Button(button.Props{
+		Type:    button.TypeButton,
+		Variant: button.VariantOutline,
+		Size:    button.SizeSm,
+		Class:   "h-auto gap-1 px-2 py-1 rounded-md border-border bg-surface hover:bg-card hover:border-border-strong text-[11.5px] font-medium text-muted hover:text-text-strong whitespace-nowrap shadow-none",
+		Attributes: templ.Attributes{
+			"data-inbox-preview-trigger": true,
+			"data-tooltip":               "Сплит-превью (p)",
+		},
+	}) {
+		Превью
+	}
+}
+
+templ inboxActionCard(data InboxPageData, item InboxItem) {
+	<li
+		class="group"
+		data-inbox-item
+		data-inbox-id={ item.ItemType + ":" + item.ID }
+		data-inbox-type={ item.ItemType }
+		data-inbox-item-id={ item.ID }
+		data-inbox-url={ item.URLPath }
+		data-inbox-title={ item.Title }
+	>
+		@card.Card(card.Props{Class: inboxCardClass(item.IsL3 && !item.IsAnswered && !item.IsClosed)}) {
+			@card.Header(card.HeaderProps{Class: "px-4 py-2 pb-2 bg-surface/40 border-b border-border flex-row items-center justify-between gap-3 space-y-0 text-[12px] text-muted"}) {
+				<div class="flex flex-wrap items-center gap-2 min-w-0">
+					<span class={ inboxActionDotClass(item) } aria-hidden="true"></span>
+					<span>{ item.TypeLabel }</span>
+					if item.TaskLabel != "" {
+						<button type="button" class="ctx-copyable" data-copy-text={ item.TaskLabel } data-tooltip="Скопировать ключ задачи">{ item.TaskLabel }</button>
+					}
+					if data.Shell.ActiveRepo == "" && item.RepoID != "" {
+						@badge.Badge(badge.Props{
+							Variant:    badge.VariantOutline,
+							Class:      "px-1.5 py-0.5 rounded bg-surface border-border font-mono text-[10.5px] text-muted",
+							Attributes: templ.Attributes{"data-repo-badge": item.RepoID},
+						}) {
+							{ item.RepoID }
+						}
+					}
+					if item.GateLabel != "" {
+						@badge.Badge(badge.Props{
+							Variant:    badge.VariantOutline,
+							Class:      inboxGateBadgeClass(item),
+							Attributes: templ.Attributes{"data-tooltip": inboxGateTooltip(item)},
+						}) {
+							{ item.GateLabel }
+						}
+					}
+					if item.StaleVersion {
+						@badge.Badge(badge.Props{
+							Variant: badge.VariantOutline,
+							Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-warn-bg text-warn-text border-warn-border",
+						}) {
+							Устарело: { item.LatestVersion }
+						}
+					}
+				</div>
+				<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+					if item.WaitingDuration != "" {
+						<span class="font-medium text-warn-text" title={ item.UpdatedAt }>Ждет { item.WaitingDuration }</span>
+					} else {
+						<time data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
+					}
+				</div>
+			}
+			@card.Content(card.ContentProps{Class: "px-4 py-3 flex flex-col gap-1.5"}) {
+				<a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(item.URLPath) }>{ item.Title }</a>
+				if item.Subtitle != "" {
+					<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Subtitle }</p>
+				}
+				if item.AttentionReason != "" {
+					<div class="text-[12px] text-muted" data-attention-reason>{ item.AttentionReason }</div>
+				}
+			}
+			@card.Footer(card.FooterProps{Class: "px-4 py-2 pt-2 bg-surface/20 border-t border-border items-center justify-between gap-3 text-[12px] text-muted"}) {
+				<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+					if item.AuthorName != "" {
+						<span class="font-medium text-text">{ item.AuthorName }</span>
+						if item.AuthorBadge != "" {
+							@badge.Badge(badge.Props{
+								Variant: badge.VariantOutline,
+								Class:   inboxAuthorBadgeClass(item.AuthorBadge),
+							}) {
+								{ item.AuthorBadge }
+							}
+						}
+					}
+					if item.RecipientName != "" {
+						<span>&rarr; { item.RecipientName }</span>
+					}
+					if item.MessageCount > 0 {
+						if item.AuthorName != "" || item.RecipientName != "" {
+							<span>·</span>
+						}
+						<span title="Реплик">Реплик: <strong class="font-medium text-text">{ strconv.Itoa(item.MessageCount) }</strong></span>
+					}
+					if item.AudienceLabel != "" {
+						<span>·</span>
+						<span>{ item.AudienceLabel }</span>
+					}
+				</div>
+				<div class="flex items-center gap-2 shrink-0">
+					@inboxQuickRespondForm(data, item)
+					@inboxPreviewButton()
+					<a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href={ templ.URL(item.URLPath) }>
+						<span>{ inboxActionLabelText(item.ActionLabel) }</span>
+						<span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span>
+					</a>
+				</div>
+			}
+		}
+	</li>
+}
+
+templ inboxBackgroundCard(data InboxPageData, item InboxItem) {
+	<li
+		class="group"
+		data-ucard="compact-muted"
+		data-inbox-item
+		data-inbox-id={ item.ItemType + ":" + item.ID }
+		data-inbox-type={ item.ItemType }
+		data-inbox-item-id={ item.ID }
+		data-inbox-url={ item.URLPath }
+		data-inbox-title={ item.Title }
+	>
+		@card.Card(card.Props{Class: inboxCardClass(false)}) {
+			@card.Header(card.HeaderProps{Class: "px-4 py-2 pb-2 bg-surface/40 border-b border-border flex-row items-center justify-between gap-3 space-y-0 text-[12px] text-muted"}) {
+				<div class="flex flex-wrap items-center gap-2 min-w-0">
+					<span class={ inboxBackgroundDotClass(item) } aria-hidden="true"></span>
+					<span>{ item.TypeLabel }</span>
+					if item.TaskLabel != "" {
+						<button type="button" class="ctx-copyable" data-copy-text={ item.TaskLabel } data-tooltip="Скопировать ключ задачи">{ item.TaskLabel }</button>
+					}
+					if data.Shell.ActiveRepo == "" && item.RepoID != "" {
+						@badge.Badge(badge.Props{
+							Variant:    badge.VariantOutline,
+							Class:      "px-1.5 py-0.5 rounded bg-surface border-border font-mono text-[10.5px] text-muted",
+							Attributes: templ.Attributes{"data-repo-badge": item.RepoID},
+						}) {
+							{ item.RepoID }
+						}
+					}
+					if item.RefLabel != "" {
+						<code>{ item.RefLabel }</code>
+					}
+					if item.GateLabel != "" {
+						@badge.Badge(badge.Props{
+							Variant:    badge.VariantOutline,
+							Class:      "rounded-full px-2 py-0.5 text-[11px] font-medium bg-surface text-muted border-border",
+							Attributes: templ.Attributes{"data-tooltip": inboxGateTooltip(item)},
+						}) {
+							{ item.GateLabel }
+						}
+					}
+					if item.StaleVersion {
+						@badge.Badge(badge.Props{
+							Variant: badge.VariantOutline,
+							Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-warn-bg text-warn-text border-warn-border",
+						}) {
+							Устарело: уже есть { item.LatestVersion }
+						}
+					}
+				</div>
+				<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+					if item.StatusLabel != "" {
+						<span class={ inboxStatusTextClass(item) }>{ item.StatusLabel }</span>
+					}
+					<time data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
+				</div>
+			}
+			@card.Content(card.ContentProps{Class: "px-4 py-3 flex flex-col gap-1.5"}) {
+				<a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(item.URLPath) }>{ item.Title }</a>
+				if item.AttentionReason != "" {
+					<div class="text-[12px] text-muted" data-attention-reason>{ item.AttentionReason }</div>
+				}
+				if item.Subtitle != "" {
+					<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Subtitle }</p>
+				}
+				if item.ResponseSummary != "" {
+					<div class="text-[12.5px] text-muted">{ item.ResponseSummary }</div>
+				}
+			}
+			@card.Footer(card.FooterProps{Class: "px-4 py-2 pt-2 bg-surface/20 border-t border-border items-center justify-between gap-3 text-[12px] text-muted"}) {
+				<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+					if item.AuthorName != "" {
+						<span class="font-medium text-text">{ item.AuthorName }</span>
+						if item.AuthorBadge != "" {
+							@badge.Badge(badge.Props{
+								Variant: badge.VariantOutline,
+								Class:   inboxAuthorBadgeClass(item.AuthorBadge),
+							}) {
+								{ item.AuthorBadge }
+							}
+						}
+					} else if item.AuthorActorID != "" {
+						<button type="button" class="ctx-copyable" data-copy-text={ item.AuthorActorID } data-tooltip="Скопировать ID">{ item.AuthorActorID }</button>
+					}
+					if item.RecipientName != "" {
+						<span>&rarr; { item.RecipientName }</span>
+					} else if item.RecipientActorID != "" {
+						<span>&rarr; <button type="button" class="ctx-copyable" data-copy-text={ item.RecipientActorID } data-tooltip="Скопировать ID">{ item.RecipientActorID }</button></span>
+					}
+					if item.AudienceLabel != "" {
+						<span>·</span>
+						<span>{ item.AudienceLabel }</span>
+					}
+					if item.MessageCount > 0 {
+						<span>·</span>
+						<span title="Реплик">Реплик: <strong class="font-medium text-text">{ strconv.Itoa(item.MessageCount) }</strong></span>
+					}
+				</div>
+				<div class="flex items-center gap-2 shrink-0">
+					@inboxPreviewButton()
+					<a class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-accent no-underline whitespace-nowrap" href={ templ.URL(item.URLPath) }>
+						<span>Открыть</span>
+						<span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span>
+					</a>
+				</div>
+			}
+		}
+	</li>
+}
+
+templ inboxFlatCard(data InboxPageData, item InboxItem) {
+	<li
+		class="group"
+		data-inbox-item
+		data-inbox-id={ item.ItemType + ":" + item.ID }
+		data-inbox-type={ item.ItemType }
+		data-inbox-item-id={ item.ID }
+		data-inbox-url={ item.URLPath }
+		data-inbox-title={ item.Title }
+	>
+		@card.Card(card.Props{Class: inboxCardClass(item.IsL3 && !item.IsAnswered && !item.IsClosed)}) {
+			@card.Header(card.HeaderProps{Class: "px-4 py-2 pb-2 bg-surface/40 border-b border-border flex-row items-center justify-between gap-3 space-y-0 text-[12px] text-muted"}) {
+				<div class="flex flex-wrap items-center gap-2 min-w-0">
+					<span class={ inboxFlatDotClass(item) } aria-hidden="true"></span>
+					<span>{ item.TypeLabel }</span>
+					if item.TaskLabel != "" {
+						<button type="button" class="ctx-copyable" data-copy-text={ item.TaskLabel } data-tooltip="Скопировать ключ задачи">{ item.TaskLabel }</button>
+					}
+					if data.Shell.ActiveRepo == "" && item.RepoID != "" {
+						@badge.Badge(badge.Props{
+							Variant:    badge.VariantOutline,
+							Class:      "px-1.5 py-0.5 rounded bg-surface border-border font-mono text-[10.5px] text-muted",
+							Attributes: templ.Attributes{"data-repo-badge": item.RepoID},
+						}) {
+							{ item.RepoID }
+						}
+					}
+					if item.RefLabel != "" {
+						<code>{ item.RefLabel }</code>
+					}
+					if item.GateLabel != "" {
+						@badge.Badge(badge.Props{
+							Variant:    badge.VariantOutline,
+							Class:      inboxGateBadgeClass(item),
+							Attributes: templ.Attributes{"data-tooltip": inboxGateTooltip(item)},
+						}) {
+							{ item.GateLabel }
+						}
+					}
+					if item.StaleVersion {
+						@badge.Badge(badge.Props{
+							Variant: badge.VariantOutline,
+							Class:   "rounded-full px-2 py-0.5 text-[11px] font-medium bg-warn-bg text-warn-text border-warn-border",
+						}) {
+							Устарело: уже есть { item.LatestVersion }
+						}
+					}
+				</div>
+				<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+					if item.StatusLabel != "" {
+						<span class={ inboxStatusTextClass(item) }>{ item.StatusLabel }</span>
+					}
+					<time data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
+				</div>
+			}
+			@card.Content(card.ContentProps{Class: "px-4 py-3 flex flex-col gap-1.5"}) {
+				<a class="text-[14.5px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(item.URLPath) }>{ item.Title }</a>
+				if item.AttentionReason != "" {
+					<div class="text-[12px] text-muted" data-attention-reason>{ item.AttentionReason }</div>
+				}
+				if item.Subtitle != "" {
+					<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Subtitle }</p>
+				}
+				if item.ResponseSummary != "" {
+					<div class="text-[12.5px] text-muted">{ item.ResponseSummary }</div>
+				}
+			}
+			@card.Footer(card.FooterProps{Class: "px-4 py-2 pt-2 bg-surface/20 border-t border-border items-center justify-between gap-3 text-[12px] text-muted"}) {
+				<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+					if item.AuthorName != "" {
+						<span class="font-medium text-text">{ item.AuthorName }</span>
+						if item.AuthorBadge != "" {
+							@badge.Badge(badge.Props{
+								Variant: badge.VariantOutline,
+								Class:   inboxAuthorBadgeClass(item.AuthorBadge),
+							}) {
+								{ item.AuthorBadge }
+							}
+						}
+					} else if item.AuthorActorID != "" {
+						<button type="button" class="ctx-copyable" data-copy-text={ item.AuthorActorID } data-tooltip="Скопировать ID">{ item.AuthorActorID }</button>
+					}
+					if item.RecipientName != "" {
+						<span>&rarr; { item.RecipientName }</span>
+					} else if item.RecipientActorID != "" {
+						<span>&rarr; <button type="button" class="ctx-copyable" data-copy-text={ item.RecipientActorID } data-tooltip="Скопировать ID">{ item.RecipientActorID }</button></span>
+					}
+					if item.AudienceLabel != "" {
+						<span>·</span>
+						<span>{ item.AudienceLabel }</span>
+					}
+					if item.MessageCount > 0 {
+						<span>·</span>
+						<span title="Реплик">Реплик: <strong class="font-medium text-text">{ strconv.Itoa(item.MessageCount) }</strong></span>
+					}
+				</div>
+				<div class="flex items-center gap-2 shrink-0">
+					@inboxQuickRespondForm(data, item)
+					@inboxPreviewButton()
+					<a class={ inboxFlatOpenLinkClass(item) } href={ templ.URL(item.URLPath) }>
+						<span>Открыть</span>
+						<span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span>
+					</a>
+				</div>
+			}
+		}
+	</li>
+}
+
+templ InboxPage(data InboxPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Входящие — CTX",
+		ActiveNav: "inbox",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<header class="sr-only">
+			<div>
+				<span id="inbox-selection-kicker">{ data.ActiveSelectionLabel }</span>
+			</div>
+			<h1>Входящие</h1>
+			<p>Единая лента вопросов, формальных согласований, отчетов и тредов переписки.</p>
+		</header>
+		<div id="inbox-region">
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+				<nav id="inbox-scope-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Разделы почты" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">
+					<a class={ inboxScopeTabClass(data.Scope == "all") } href={ templ.URL(data.AllURL) } data-tooltip="Вся почта, включая закрытые и архивные запросы">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
+					<a class={ inboxScopeTabClass(data.Scope == "mine") } href={ templ.URL(data.MineURL) } data-tooltip="Запросы и согласования, требующие вашего ответа">Для меня <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.MineCount) }</span></a>
+					<a class={ inboxScopeTabClass(data.Scope == "waiting") } href={ templ.URL(data.WaitingURL) } data-tooltip="Отправленные вами запросы в ожидании ответа">Жду ответа <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.WaitingCount) }</span></a>
+				</nav>
+				<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/inbox" role="search" hx-get="/inbox" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
+					<input type="hidden" name="scope" value={ data.Scope }/>
+					if data.FilterTaskID != "" {
+						<input type="hidden" name="task_id" value={ data.FilterTaskID }/>
+					}
+					<nav id="inbox-gate-chips" class="inline-flex items-center p-0.5 rounded-lg border border-border bg-surface/60 h-8 shrink-0" aria-label="Фильтр по уровню гейта" hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">
+						<a class={ inboxGateChipClass(data.Gate == "" || data.Gate == "L0") } href={ templ.URL(data.GateAllURL) } data-tooltip="Все уровни (L0–L3)">Все</a>
+						<a class={ inboxGateChipClass(data.Gate == "L1") } href={ templ.URL(data.GateL1URL) } data-tooltip="L1 · Уточнение">L1+</a>
+						<a class={ inboxGateChipClass(data.Gate == "L2") } href={ templ.URL(data.GateL2URL) } data-tooltip="L2 · Чекпоинт">L2+</a>
+						<a class={ inboxGateChipClass(data.Gate == "L3") } href={ templ.URL(data.GateL3URL) } data-tooltip="L3 · Эскалация">L3</a>
+					</nav>
+					<div class="hidden">
+						<input type="search" name="q" value={ data.Query } aria-label="Поиск по почте" placeholder="Поиск (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true"/>
+						<button type="submit">Найти</button>
+					</div>
+					<span id="inbox-clear-search">
+						if data.HasQuery {
+							@button.Button(button.Props{
+								Variant: button.VariantOutline,
+								Size:    button.SizeSm,
+								Href:    data.ClearSearchURL,
+								Class:   "h-8 px-2.5 border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline shadow-none",
+								Attributes: templ.Attributes{
+									"hx-boost":      "true",
+									"hx-target":     "#inbox-region",
+									"hx-select":     "#inbox-region",
+									"hx-select-oob": "#inbox-selection-kicker",
+									"hx-swap":       "outerHTML",
+								},
+							}) {
+								Сбросить
+							}
+						}
+					</span>
+					@button.Button(button.Props{
+						Type:    button.TypeButton,
+						Variant: button.VariantOutline,
+						Size:    button.SizeIcon,
+						Class:   "w-8 h-8 rounded-md border-border bg-surface text-[12px] font-semibold text-muted hover:text-text-strong hover:border-border-strong shadow-none",
+						Attributes: templ.Attributes{
+							"data-inbox-help-trigger": true,
+							"aria-label":              "Горячие клавиши (?)",
+							"data-tooltip":            "Горячие клавиши (?)",
+						},
+					}) {
+						?
+					}
+				</form>
+			</div>
+			<div id="inbox-task-filter">
+				if data.FilterTaskID != "" {
+					<div class="flex flex-wrap items-center gap-2 mb-3 text-[12.5px]">
+						<a class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border hover:bg-accent/15 no-underline transition-colors" href={ templ.URL("/tasks/" + data.FilterTaskID) }>Фильтр по задаче: { data.FilterTaskLabel } &rarr;</a>
+						<a class="text-accent hover:text-accent-hover no-underline" href={ templ.URL(data.ClearTaskURL) } hx-boost="true" hx-target="#inbox-region" hx-select="#inbox-region" hx-select-oob="#inbox-selection-kicker" hx-swap="outerHTML">Сбросить фильтр задачи</a>
+					</div>
+				}
+			</div>
+			<div id="inbox-triage-layout" class="inbox-triage-layout" data-split-open="false" data-current-url={ data.CurrentURL }>
+				<div id="inbox-list-wrap" class="inbox-triage-list">
+					if len(data.Items) == 0 {
+						@EmptyState("inbox", data.EmptyTitle, data.EmptyBody, "") {
+							if data.Shell.ProposalsCount > 0 || data.Shell.AgentsCount > 0 {
+								<div class="text-[12.5px] text-muted mt-1">
+									Сейчас в системе:
+									if data.Shell.ProposalsCount > 0 {
+										<a class="text-link hover:underline" href="/proposals?status=pending">Ожидающих предложений: { strconv.Itoa(data.Shell.ProposalsCount) }</a>
+									}
+									if data.Shell.ProposalsCount > 0 && data.Shell.AgentsCount > 0 {
+										<span> · </span>
+									}
+									if data.Shell.AgentsCount > 0 {
+										<a class="text-link hover:underline" href="/agents">Активных агентов: { strconv.Itoa(data.Shell.AgentsCount) }</a>
+									}
+								</div>
+							}
+							if data.EmptyActionLabel != "" {
+								<div class="mt-2">
+									@button.Button(button.Props{
+										Variant: button.VariantOutline,
+										Size:    button.SizeSm,
+										Href:    data.EmptyActionURL,
+										Class:   "h-8 px-3 rounded-md border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline shadow-none",
+										Attributes: templ.Attributes{
+											"hx-boost":      "true",
+											"hx-target":     "#inbox-region",
+											"hx-select":     "#inbox-region",
+											"hx-select-oob": "#inbox-selection-kicker",
+											"hx-swap":       "outerHTML",
+										},
+									}) {
+										{ data.EmptyActionLabel }
+									}
+								</div>
+							}
+						}
+					} else if data.TwoZoneMode {
+						if len(data.ActionItems) > 0 {
+							<section id="inbox-action-zone" class="mb-7" aria-label="Требуют действия сейчас">
+								<div class={ inboxZoneHeaderClass(len(data.BackgroundItems) > 0) }>
+									<div class="flex items-center gap-2">
+										<h2 class="text-[12px] font-semibold uppercase tracking-wider text-muted m-0">Требуют действия сейчас</h2>
+										@badge.Badge(badge.Props{
+											Variant: badge.VariantOutline,
+											Class:   "px-1.5 py-0.5 rounded-full bg-warn-bg text-warn-text border-warn-border text-[11px] font-semibold",
+										}) {
+											{ strconv.Itoa(len(data.ActionItems)) }
+										}
+									</div>
+								</div>
+								<ul class="list-none m-0 p-0 flex flex-col gap-3">
+									for _, item := range data.ActionItems {
+										@inboxActionCard(data, item)
+									}
+								</ul>
+							</section>
+						}
+						if len(data.BackgroundItems) > 0 {
+							<section id="inbox-background-zone" class="mb-7" aria-label="Фон и архив">
+								<div class={ inboxZoneHeaderClass(len(data.ActionItems) > 0) }>
+									<div class="flex items-center gap-2">
+										<h2 class="text-[12px] font-semibold uppercase tracking-wider text-muted m-0">Фон и архив</h2>
+										@badge.Badge(badge.Props{
+											Variant: badge.VariantOutline,
+											Class:   "min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted border-border",
+										}) {
+											{ strconv.Itoa(len(data.BackgroundItems)) }
+										}
+									</div>
+								</div>
+								<ul class="list-none m-0 p-0 flex flex-col gap-3">
+									for _, item := range data.BackgroundItems {
+										@inboxBackgroundCard(data, item)
+									}
+								</ul>
+							</section>
+						}
+					} else {
+						<ul class="list-none m-0 p-0 flex flex-col gap-3">
+							for _, item := range data.Items {
+								@inboxFlatCard(data, item)
+							}
+						</ul>
+					}
+				</div>
+				<aside id="inbox-split-preview" class="inbox-split-preview" aria-label="Предпросмотр элемента" hidden>
+					<div class="inbox-split-preview__header">
+						<div class="min-w-0 flex-1">
+							<h2 id="inbox-preview-title" class="text-[14px] font-semibold text-text-strong m-0 truncate">Предпросмотр</h2>
+						</div>
+						<div class="flex items-center gap-2 shrink-0">
+							<a id="inbox-preview-full-link" class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline whitespace-nowrap" href="/inbox">Открыть полностью &rarr;</a>
+							<button type="button" id="inbox-preview-close" class="inline-flex items-center justify-center w-7 h-7 rounded-md border border-border bg-surface text-muted hover:text-text-strong cursor-pointer" aria-label="Закрыть предпросмотр (p / Escape)">&times;</button>
+						</div>
+					</div>
+					<div id="inbox-preview-body" class="inbox-split-preview__body"></div>
+				</aside>
+			</div>
+		</div>
+		<dialog id="inbox-kbd-help" class="inbox-kbd-help" aria-labelledby="inbox-kbd-help-title">
+			<div class="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-border">
+				<h2 id="inbox-kbd-help-title" class="text-[15px] font-semibold text-text-strong m-0">Горячие клавиши /inbox</h2>
+				<button type="button" data-inbox-help-close class="inline-flex items-center justify-center w-7 h-7 rounded-md border border-border bg-surface text-muted hover:text-text-strong cursor-pointer" aria-label="Закрыть">&times;</button>
+			</div>
+			<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px] m-0">
+				<dt><kbd class="ctx-kbd">j</kbd> / <kbd class="ctx-kbd">k</kbd></dt><dd class="m-0 text-muted">Следующая / предыдущая карточка</dd>
+				<dt><kbd class="ctx-kbd">Enter</kbd></dt><dd class="m-0 text-muted">Открыть выбранную карточку</dd>
+				<dt><kbd class="ctx-kbd">p</kbd></dt><dd class="m-0 text-muted">Открыть или закрыть сплит-превью</dd>
+				<dt><kbd class="ctx-kbd">a</kbd></dt><dd class="m-0 text-muted">Фокус на основное решение (Approve)</dd>
+				<dt><kbd class="ctx-kbd">r</kbd></dt><dd class="m-0 text-muted">Фокус на правки / отклонение / ответ</dd>
+				<dt><kbd class="ctx-kbd">?</kbd></dt><dd class="m-0 text-muted">Показать или скрыть эту шпаргалку</dd>
+				<dt><kbd class="ctx-kbd">Escape</kbd></dt><dd class="m-0 text-muted">Закрыть шпаргалку, превью или снять выделение</dd>
+			</dl>
+		</dialog>
+	}
+}
