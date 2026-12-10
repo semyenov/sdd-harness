@@ -211,9 +211,9 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			}
 			switch diagramView {
 			case "c2":
-				diagramTitle = fmt.Sprintf("Система и контейнеры (C1/C2) — %s", focusName)
+				diagramTitle = "Система и контейнеры (C1/C2) — " + focusName
 			case "c3":
-				diagramTitle = fmt.Sprintf("Компоненты и зависимости (C3) — %s", focusName)
+				diagramTitle = "Компоненты и зависимости (C3) — " + focusName
 			}
 		}
 

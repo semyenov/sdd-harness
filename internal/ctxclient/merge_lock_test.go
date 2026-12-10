@@ -85,7 +85,7 @@ func TestAcquireRepoMergeLockAcrossWorktreesAndConcurrentFinish(t *testing.T) {
 	var active atomic.Int32
 	var maxConcurrent atomic.Int32
 	var wg sync.WaitGroup
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()

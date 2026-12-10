@@ -132,7 +132,8 @@ func runHook(agent, event, sockPath, cwd string, timeout time.Duration, stdin io
 }
 
 func callDaemonSock(sockPath string, req hookwire.Request, timeout time.Duration) (hookwire.Response, error) {
-	conn, err := net.DialTimeout("unix", sockPath, 2*time.Second)
+	d := net.Dialer{Timeout: 2 * time.Second}
+	conn, err := d.DialContext(context.Background(), "unix", sockPath)
 	if err != nil {
 		return hookwire.Response{}, err
 	}
@@ -174,7 +175,8 @@ func tryAutoStartDaemonForHook(sockPath string) bool {
 	}
 	deadline := time.Now().Add(hookAutostartWait)
 	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("unix", sockPath, 25*time.Millisecond)
+		d := net.Dialer{Timeout: 25 * time.Millisecond}
+		conn, err := d.DialContext(context.Background(), "unix", sockPath)
 		if err == nil {
 			_ = conn.Close()
 			return true
@@ -199,7 +201,7 @@ func defaultStartHookDaemon(sockPath string) error {
 	if filepath.Base(exe) != "harnessd" {
 		args = []string{"daemon", "run", "--sock", sockPath}
 	}
-	cmd := exec.Command(exe, args...)
+	cmd := exec.CommandContext(context.Background(), exe, args...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = append(os.Environ(),

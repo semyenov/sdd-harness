@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -211,7 +212,7 @@ func countBaselineSpecs(rootDir string) int {
 	count := 0
 	_ = filepath.WalkDir(specsDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entry during best-effort spec count
 		}
 		if !d.IsDir() && d.Name() == "spec.md" {
 			count++
@@ -223,11 +224,11 @@ func countBaselineSpecs(rootDir string) int {
 
 func detectHasCode(rootDir string) bool {
 	found := false
-	errFound := fmt.Errorf("found")
+	errFound := errors.New("found")
 	ignorer := LoadCtxIgnore(rootDir)
 	_ = filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entry during best-effort code detection
 		}
 		if path == rootDir {
 			return nil
@@ -235,7 +236,7 @@ func detectHasCode(rootDir string) bool {
 		name := d.Name()
 		rel, rErr := filepath.Rel(rootDir, path)
 		if rErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip non-relative path during code detection
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
@@ -362,7 +363,7 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 
 	err = filepath.WalkDir(absDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entry during best-effort discovery walk
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -373,7 +374,7 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 		name := d.Name()
 		rel, rErr := filepath.Rel(absDir, path)
 		if rErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip non-relative path during discovery walk
 		}
 		rel = filepath.ToSlash(rel)
 

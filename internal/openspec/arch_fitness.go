@@ -73,7 +73,7 @@ func CheckArchitecture(ctx context.Context, repoRoot string) (*ArchitectureCheck
 			Rule:    "manifest_error",
 			Message: err.Error(),
 		}}
-		return rep, nil
+		return rep, nil //nolint:nilerr // manifest failure is reported in ArchitectureReport.Violations
 	}
 	sha, err := CanonicalArchitectureSHA256(m)
 	if err != nil {
@@ -107,7 +107,7 @@ func CheckArchitecture(ctx context.Context, repoRoot string) (*ArchitectureCheck
 			Message: err.Error(),
 		}}
 		sortArchitectureWarnings(rep.Warnings)
-		return rep, nil
+		return rep, nil //nolint:nilerr // go list failure is reported in ArchitectureReport.Violations
 	}
 	rep.CheckedPackages = checked
 	rep.Violations = violations

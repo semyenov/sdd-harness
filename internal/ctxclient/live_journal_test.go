@@ -205,7 +205,7 @@ func TestFormatChecksStatusNoteMetadataOnly(t *testing.T) {
 func TestFormatChecksStatusNoteAlwaysShowsFailuresPastLimit(t *testing.T) {
 	t.Parallel()
 	results := make([]contracts.CheckResult, 13)
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		results[i] = contracts.CheckResult{
 			Name:       fmt.Sprintf("check-%02d", i+1),
 			Passed:     true,
@@ -229,7 +229,7 @@ func TestFormatChecksStatusNoteAlwaysShowsFailuresPastLimit(t *testing.T) {
 
 	// Если упало больше maxChecksListedInNote (например 14 из 15), все 14 падений должны попасть в сводку.
 	manyFail := make([]contracts.CheckResult, 15)
-	for i := 0; i < 14; i++ {
+	for i := range 14 {
 		manyFail[i] = contracts.CheckResult{
 			Name:       fmt.Sprintf("fail-%02d", i+1),
 			Passed:     false,

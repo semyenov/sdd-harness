@@ -50,7 +50,7 @@ func Sync(
 	cfg Config,
 ) (*SyncSummary, error) {
 	if cfg.LocalPath == "" {
-		return nil, fmt.Errorf("git source local_path is required")
+		return nil, errors.New("git source local_path is required")
 	}
 	ref := cfg.Branch
 	if ref == "" {
@@ -75,7 +75,7 @@ func Sync(
 	}
 
 	var ignorer *ctxIgnoreMatcher
-	if rawIgnore, iErr := gitOut(ctx, cfg.LocalPath, "show", fmt.Sprintf("%s:.ctxignore", commitSHA)); iErr == nil {
+	if rawIgnore, iErr := gitOut(ctx, cfg.LocalPath, "show", commitSHA+":.ctxignore"); iErr == nil {
 		ignorer = parseCtxIgnore(rawIgnore)
 	}
 
@@ -115,7 +115,7 @@ func Sync(
 		if scanner == nil {
 			summary.BlockedSecret++
 			_ = repo.RecordSourceSyncResult(ctx, sourceID, "secret scanner unavailable")
-			return summary, fmt.Errorf("secret scanner unavailable")
+			return summary, errors.New("secret scanner unavailable")
 		}
 		sanitized, findings := scanner.SanitizeForIngestion(rawBody)
 		if len(findings) > 0 {

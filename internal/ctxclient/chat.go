@@ -1,6 +1,7 @@
 package ctxclient
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -140,7 +141,7 @@ func BuildAgentCommand(opts AgentLaunchOptions) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(prep.agentBin)
+	cmd := exec.CommandContext(context.Background(), prep.agentBin)
 	cmd.Dir = prep.workDir
 	cmd.Env = prep.env
 	return cmd, nil
@@ -152,7 +153,8 @@ func IsHarnessDaemonReachable(sockPath string) bool {
 	if sockPath == "" {
 		return false
 	}
-	conn, err := net.DialTimeout("unix", sockPath, 200*time.Millisecond)
+	d := net.Dialer{Timeout: 200 * time.Millisecond}
+	conn, err := d.DialContext(context.Background(), "unix", sockPath)
 	if err != nil {
 		return false
 	}
@@ -168,7 +170,7 @@ func EnsureHarnessDaemon(daemonBin, sockPath, cpURL, token string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(daemonBin)
+	cmd := exec.CommandContext(context.Background(), daemonBin)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = append(os.Environ(),

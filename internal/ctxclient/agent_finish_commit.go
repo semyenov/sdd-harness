@@ -192,7 +192,7 @@ func gitStagedMatchingPaths(ctx context.Context, absDir string, commitSpecs []st
 	}
 	var actual []string
 	seen := make(map[string]struct{})
-	for _, p := range strings.Split(out, "\x00") {
+	for p := range strings.SplitSeq(out, "\x00") {
 		if p == "" {
 			continue
 		}
@@ -322,11 +322,11 @@ func snapshotOpenSpecSpecsHashes(absDir string) map[string]string {
 	hashes := make(map[string]string)
 	_ = filepath.WalkDir(specsRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entries during best-effort hash snapshot
 		}
 		rel, relErr := filepath.Rel(absDir, path)
 		if relErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip non-relative paths during best-effort hash snapshot
 		}
 		if sum, hErr := hashFileSHA256(path); hErr == nil {
 			hashes[filepath.ToSlash(rel)] = sum
@@ -423,7 +423,7 @@ func gitCommittedFiles(ctx context.Context, absDir, sha string) ([]string, error
 		return nil, fmt.Errorf("git diff-tree: %w: %s", err, strings.TrimSpace(stderr))
 	}
 	var files []string
-	for _, item := range strings.Split(out, "\x00") {
+	for item := range strings.SplitSeq(out, "\x00") {
 		if item != "" {
 			files = append(files, filepath.ToSlash(item))
 		}

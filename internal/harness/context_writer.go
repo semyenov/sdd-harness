@@ -3,6 +3,7 @@ package harness
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -116,7 +117,7 @@ func ExtractMarkdownTOC(markdown string) []contracts.TOCEntry {
 // и регистрирует .ctx/ в .git/info/exclude, чтобы git status оставался чистым.
 func MaterializeContext(in BriefInput) (*BriefResult, error) {
 	if in.WorktreeRoot == "" {
-		return nil, fmt.Errorf("worktree root is required")
+		return nil, errors.New("worktree root is required")
 	}
 	if err := EnsureGitExclude(in.WorktreeRoot, StateDirName+"/"); err != nil {
 		return nil, fmt.Errorf("ensure git exclude: %w", err)

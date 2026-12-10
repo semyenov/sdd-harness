@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -123,7 +124,7 @@ func (m *MemoryStore) ListSubscribedTaskIDs(_ context.Context, subscriberAddress
 func (m *MemoryStore) LinkProposalTask(_ context.Context, proposalID, taskID string) error {
 	proposalID = strings.TrimSpace(proposalID)
 	if proposalID == "" {
-		return fmt.Errorf("proposal_id is required")
+		return errors.New("proposal_id is required")
 	}
 	taskUUID, err := uuid.Parse(strings.TrimSpace(taskID))
 	if err != nil {

@@ -160,8 +160,7 @@ func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
 	health, err := cl.Health(hCtx)
 	if err != nil {
 		errText := SanitizeNetworkError(err)
-		var apiErr *APIError
-		if errors.As(err, &apiErr) {
+		if apiErr, ok := errors.AsType[*APIError](err); ok {
 			errText = fmt.Sprintf("HTTP %d", apiErr.StatusCode)
 		}
 		return DoctorCheck{
@@ -183,14 +182,14 @@ func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
 		return DoctorCheck{
 			Name:    "control_plane",
 			Status:  DoctorStatusWarn,
-			Summary: fmt.Sprintf("%s доступен (postgres=true, openviking=false)", safeURL),
+			Summary: safeURL + " доступен (postgres=true, openviking=false)",
 			Hint:    "проверьте сервис OpenViking; семантический поиск временно недоступен",
 		}
 	}
 	return DoctorCheck{
 		Name:    "control_plane",
 		Status:  DoctorStatusOK,
-		Summary: fmt.Sprintf("%s доступен (postgres=true, openviking=true)", safeURL),
+		Summary: safeURL + " доступен (postgres=true, openviking=true)",
 	}
 }
 
@@ -206,8 +205,7 @@ func checkOpenVikingObserver(ctx context.Context, baseURL, token, execKind strin
 	cl.HTTP = &http.Client{Timeout: 3 * time.Second}
 	st, err := cl.OpenVikingStatus(oCtx, false, 0)
 	if err != nil {
-		var apiErr *APIError
-		if errors.As(err, &apiErr) {
+		if apiErr, ok := errors.AsType[*APIError](err); ok {
 			if apiErr.StatusCode == http.StatusNotFound {
 				// Обратная совместимость со старыми серверами control-plane без /api/v1/openviking/status.
 				return DoctorCheck{}, false
@@ -222,7 +220,7 @@ func checkOpenVikingObserver(ctx context.Context, baseURL, token, execKind strin
 		return DoctorCheck{
 			Name:    "openviking_observer",
 			Status:  DoctorStatusWarn,
-			Summary: fmt.Sprintf("не удалось получить статус наблюдателя OpenViking: %s", SanitizeNetworkError(err)),
+			Summary: "не удалось получить статус наблюдателя OpenViking: " + SanitizeNetworkError(err),
 			Hint:    "проверьте доступность OpenViking и выполните `ctx ov status`",
 		}, true
 	}
@@ -282,8 +280,7 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 		if credsErr != nil {
 			credsSuffix = fmt.Sprintf("; ошибка credentials.json: %v", credsErr)
 		}
-		var apiErr *APIError
-		if errors.As(err, &apiErr) {
+		if apiErr, ok := errors.AsType[*APIError](err); ok {
 			if apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden {
 				return DoctorCheck{
 					Name:    "auth",
@@ -406,7 +403,7 @@ func checkHooksDryRun(ctx context.Context, sockPath, dir string, probeFn func(co
 		return DoctorCheck{
 			Name:    "hooks_ipc",
 			Status:  DoctorStatusFail,
-			Summary: fmt.Sprintf("ошибка dry-run хуков: %s", strings.Join(failed, "; ")),
+			Summary: "ошибка dry-run хуков: " + strings.Join(failed, "; "),
 			Hint:    "проверьте совместимость адаптеров и выполните ctx doctor --fix",
 		}
 	}
@@ -421,7 +418,7 @@ func checkHooksDryRun(ctx context.Context, sockPath, dir string, probeFn func(co
 	return DoctorCheck{
 		Name:    "hooks_ipc",
 		Status:  DoctorStatusOK,
-		Summary: fmt.Sprintf("dry-run OK (<25ms): %s", strings.Join(parts, ", ")),
+		Summary: "dry-run OK (<25ms): " + strings.Join(parts, ", "),
 	}
 }
 
@@ -544,7 +541,7 @@ func checkWorktreeHooks(ctx context.Context, dir string) DoctorCheck {
 		return DoctorCheck{
 			Name:    "hooks",
 			Status:  DoctorStatusWarn,
-			Summary: fmt.Sprintf("конфигурации хуков (agy/codex/pigo) не найдены в %s", root),
+			Summary: "конфигурации хуков (agy/codex/pigo) не найдены в " + root,
 			Hint:    "выполните ctx go, чтобы настроить локальные хуки агента",
 		}
 	}
@@ -612,7 +609,7 @@ func checkAuditSpool(stateDir string) DoctorCheck {
 				return DoctorCheck{
 					Name:    "audit_spool",
 					Status:  DoctorStatusFail,
-					Summary: fmt.Sprintf("поврежденный маркер audit_spool %s", ent.Name()),
+					Summary: "поврежденный маркер audit_spool " + ent.Name(),
 					Hint:    "выполните ctx unlock",
 				}
 			}

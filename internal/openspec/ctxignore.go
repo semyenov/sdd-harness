@@ -121,7 +121,7 @@ func matchPatternWithAnchoring(pattern, target string, anchored bool) bool {
 	}
 	// Незакрепленный шаблон без '/' проверяется против каждого сегмента (базового имени).
 	if !strings.Contains(pattern, "/") {
-		for _, seg := range strings.Split(target, "/") {
+		for seg := range strings.SplitSeq(target, "/") {
 			if ok, err := path.Match(pattern, seg); err == nil && ok {
 				return true
 			}

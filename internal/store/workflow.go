@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -223,7 +224,7 @@ func (w *Workflow) apply(actor string, c WorkflowCommand, human bool) error {
 		if c.Result == "" || c.Check == "" {
 			return ErrWorkflowInput
 		}
-		sub := Submission{ID: fmt.Sprint(w.Revision + 1), AssignmentID: a.ID, Actor: actor, Criterion: a.Criterion, Version: a.Version, Coverage: a.Coverage, Result: c.Result, Check: c.Check}
+		sub := Submission{ID: strconv.FormatInt(w.Revision+1, 10), AssignmentID: a.ID, Actor: actor, Criterion: a.Criterion, Version: a.Version, Coverage: a.Coverage, Result: c.Result, Check: c.Check}
 		if w.Submissions == nil {
 			w.Submissions = make(map[string]Submission)
 		}

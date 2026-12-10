@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -123,7 +124,7 @@ func collectGitCommitReport(ctx context.Context, repoDir, commitRef string) (str
 func resolveTaskForClose(ctx context.Context, client *ctxclient.Client, query string) (*contracts.Task, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
-		return nil, fmt.Errorf("task identifier is required")
+		return nil, errors.New("task identifier is required")
 	}
 	if _, err := uuid.Parse(q); err == nil {
 		raw, err := client.DoJSON(ctx, http.MethodGet, "/api/v1/tasks/"+url.PathEscape(q), nil)

@@ -105,8 +105,7 @@ func RunChecks(ctx context.Context, worktreeRoot string, plan *contracts.ChecksP
 			passed := true
 			if err != nil {
 				passed = false
-				var exitErr *exec.ExitError
-				if errors.As(err, &exitErr) {
+				if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 					exitCode = exitErr.ExitCode()
 				} else {
 					exitCode = 1

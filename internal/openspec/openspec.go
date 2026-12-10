@@ -111,7 +111,7 @@ func ValidateAllActive(repoRoot string) []Issue {
 		for _, cyc := range plan.Cycles {
 			issues = append(issues, Issue{
 				Path:    "openspec/changes",
-				Message: fmt.Sprintf("cyclic wave depends_on detected: %s", strings.Join(cyc, " -> ")),
+				Message: "cyclic wave depends_on detected: " + strings.Join(cyc, " -> "),
 			})
 		}
 	}
@@ -390,7 +390,7 @@ func NormalizeAllBaselines(repoRoot string) ([]string, error) {
 }
 
 func mergeDeltaIntoBaseline(existing, delta, capName string) string {
-	heading := fmt.Sprintf("# Capability: %s", capName)
+	heading := "# Capability: " + capName
 	hasHeading := false
 	var preamble []string
 	var reqs []reqBlock

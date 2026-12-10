@@ -26,7 +26,7 @@ func gitUnmergedPaths(ctx context.Context, repoDir string) ([]string, error) {
 	}
 	var paths []string
 	seen := make(map[string]struct{})
-	for _, item := range strings.Split(out, "\x00") {
+	for item := range strings.SplitSeq(out, "\x00") {
 		p := strings.TrimPrefix(filepath.ToSlash(item), "./")
 		if p == "" {
 			continue

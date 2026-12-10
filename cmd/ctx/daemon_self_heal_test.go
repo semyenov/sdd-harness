@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -39,8 +38,7 @@ func TestDaemonStatusCommandHealthRPC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go func() { _ = d.Start(ctx) }()
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -80,8 +78,7 @@ func TestHookAutoStartSuccessWithin500ms(t *testing.T) {
 	sockPath := filepath.Join(shortTestSockDir(t), "d.sock")
 	stateDir := filepath.Join(tmpDir, "state")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	var attempts atomic.Int32
 	origStart := startHookDaemonFn

@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
+
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/store"
-	"net/url"
 )
 
 type TeamWorkflowReadCmd struct {
@@ -53,7 +55,7 @@ func (c *TeamWorkflowWriteCmd) Run(cli *CLI) error {
 	switch command.Action {
 	case "draft", "assign", "submit", "request", "cancel":
 	default:
-		return fmt.Errorf("это действие недоступно агенту")
+		return errors.New("это действие недоступно агенту")
 	}
 	raw, err := cli.client().DoJSON(context.Background(), "POST", path, command)
 	if err != nil {

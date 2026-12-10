@@ -96,8 +96,7 @@ func SanitizeNetworkError(err error) string {
 	if err == nil {
 		return ""
 	}
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		return fmt.Sprintf("%s %q: %v", urlErr.Op, RedactURL(urlErr.URL), urlErr.Err)
 	}
 	return err.Error()
@@ -112,8 +111,7 @@ func NormalizeOriginURL(raw string) (string, error) {
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			return "", fmt.Errorf("invalid control-plane URL %q: %w", RedactURL(trimmed), urlErr.Err)
 		}
 		return "", fmt.Errorf("invalid control-plane URL %q", RedactURL(trimmed))
@@ -189,7 +187,7 @@ func LoadCredentials() (*CredentialsStore, error) {
 				}
 			}
 			if err != nil {
-				return &CredentialsStore{Profiles: map[string]AuthProfile{}}, nil
+				return &CredentialsStore{Profiles: map[string]AuthProfile{}}, nil //nolint:nilerr // missing credentials file returns an empty store
 			}
 		} else {
 			return nil, fmt.Errorf("stat credentials %s: %w", path, err)

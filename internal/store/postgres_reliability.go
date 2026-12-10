@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -361,9 +362,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		}
 	}
 	evPayload := make(map[string]any, len(in.EventPayload)+1)
-	for k, v := range in.EventPayload {
-		evPayload[k] = v
-	}
+	maps.Copy(evPayload, in.EventPayload)
 	if _, exists := evPayload["material_id"]; !exists {
 		evPayload["material_id"] = matID
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ func TestHandoffsMaintainersConsultAndDraftAnswerMemory(t *testing.T) {
 
 func runHandoffAndDelegationSuite(t *testing.T, ctx context.Context, repo Repository) {
 	t.Helper()
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	dev1 := "dev1-" + suffix
 	dev2 := "dev2-" + suffix
 	dev3 := "dev3-" + suffix
@@ -367,7 +368,7 @@ func runHandoffAndDelegationSuite(t *testing.T, ctx context.Context, repo Reposi
 	}
 
 	// Consult hourly quota (10/hr): dev1 already sent 1 consult to dev2; 9 more succeed, 11th fails.
-	for i := 0; i < DefaultAgentConsultHourlyQuota-1; i++ {
+	for i := range DefaultAgentConsultHourlyQuota - 1 {
 		if _, _, err := repo.PostTaskMessage(ctx, TaskMessage{
 			TaskID:           task.ID,
 			AuthorActorID:    dev1,

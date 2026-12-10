@@ -307,7 +307,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 		cx := boundaryX + boundaryPX
 		fmt.Fprintf(&b, `<g class="tg-svg-group">`)
 		tag := strings.Join(nonEmptyStrings(c.Kind, c.Stack), " · ")
-		tooltip := fmt.Sprintf("Контейнер %s", c.ID)
+		tooltip := "Контейнер " + c.ID
 		if tag != "" {
 			tooltip += " (" + tag + ")"
 		}

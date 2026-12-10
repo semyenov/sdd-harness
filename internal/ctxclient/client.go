@@ -476,7 +476,7 @@ func (c *Client) SyncTaskStage(ctx context.Context, taskID string, phase contrac
 		return nil
 	}
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		cur, err := c.GetTask(ctx, taskID)
 		if err != nil {
 			return err

@@ -98,7 +98,7 @@ func ListOpenSpecChanges(repoRoot string) ([]OpenSpecChangeInfo, error) {
 		}
 		_ = filepath.WalkDir(cDir, func(path string, d os.DirEntry, walkErr error) error {
 			if walkErr != nil || d.IsDir() {
-				return nil
+				return nil //nolint:nilerr // skip unreadable entries while listing change files
 			}
 			if rel, err := filepath.Rel(cDir, path); err == nil {
 				info.Files = append(info.Files, filepath.ToSlash(rel))
@@ -252,8 +252,8 @@ func ParseTasks(content string) []TaskItem {
 	section := ""
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "## ") {
-			section = strings.TrimSpace(strings.TrimPrefix(trimmed, "## "))
+		if after, ok := strings.CutPrefix(trimmed, "## "); ok {
+			section = strings.TrimSpace(after)
 			continue
 		}
 		if m := reTaskLine.FindStringSubmatch(line); m != nil {
@@ -379,7 +379,7 @@ func inferCapabilityFromExistingSpecs(repoRoot, slug string) string {
 		"change": true, "impl": true, "implement": true, "task": true,
 	}
 	var slugTokens []string
-	for _, tok := range strings.Split(slug, "-") {
+	for tok := range strings.SplitSeq(slug, "-") {
 		if len(tok) >= 3 && !stopWords[tok] {
 			slugTokens = append(slugTokens, tok)
 		}
@@ -390,7 +390,7 @@ func inferCapabilityFromExistingSpecs(repoRoot, slug string) string {
 	var matches []string
 	for _, c := range caps {
 		capTokens := map[string]bool{}
-		for _, ct := range strings.Split(c, "-") {
+		for ct := range strings.SplitSeq(c, "-") {
 			capTokens[ct] = true
 		}
 		for _, st := range slugTokens {

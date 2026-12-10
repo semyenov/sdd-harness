@@ -56,7 +56,7 @@ type Client struct {
 // NewClient инициализирует клиент Confluence DC с опциональным корпоративным набором CA-сертификатов.
 func NewClient(cfg Config) (*Client, error) {
 	if strings.TrimSpace(cfg.BaseURL) == "" {
-		return nil, fmt.Errorf("confluence base_url is required")
+		return nil, errors.New("confluence base_url is required")
 	}
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 
@@ -263,7 +263,7 @@ func Sync(
 		if scanner == nil {
 			summary.BlockedSecret++
 			_ = repo.RecordSourceSyncResult(ctx, sourceID, "secret scanner unavailable")
-			return summary, fmt.Errorf("secret scanner unavailable")
+			return summary, errors.New("secret scanner unavailable")
 		}
 		sanitized, findings := scanner.SanitizeForIngestion(fullMD)
 		if len(findings) > 0 {

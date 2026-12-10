@@ -93,8 +93,7 @@ func (s *PGStore) CreateTaskHandoff(ctx context.Context, h TaskHandoff) (TaskHan
 		h.ResolutionNote, msgID, h.IdempotencyKey, h.CreatedAt, h.UpdatedAt,
 	)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 			if pgErr.Code == "23505" && h.IdempotencyKey != "" {
 				existing, lookupErr := s.getTaskHandoffByIdempotency(ctx, h.TaskID, h.FromActorID, h.IdempotencyKey)
 				if lookupErr == nil {

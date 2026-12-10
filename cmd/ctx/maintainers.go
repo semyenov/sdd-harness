@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -73,7 +74,7 @@ func (c *MaintainersSetCmd) Run(cli *CLI) error {
 	capName := strings.TrimSpace(c.Capability)
 	reviewer := strings.TrimSpace(c.Reviewer)
 	if capName == "" || reviewer == "" {
-		return fmt.Errorf("укажите capability и --reviewer")
+		return errors.New("укажите capability и --reviewer")
 	}
 	raw, err := cli.client().DoJSON(context.Background(), "PUT", "/api/v1/maintainers/"+url.PathEscape(capName), map[string]any{
 		"reviewer_actor_id": reviewer,
@@ -97,7 +98,7 @@ type MaintainersRemoveCmd struct {
 func (c *MaintainersRemoveCmd) Run(cli *CLI) error {
 	capName := strings.TrimSpace(c.Capability)
 	if capName == "" {
-		return fmt.Errorf("укажите capability")
+		return errors.New("укажите capability")
 	}
 	raw, err := cli.client().DoJSON(context.Background(), "DELETE", "/api/v1/maintainers/"+url.PathEscape(capName), nil)
 	if err != nil {

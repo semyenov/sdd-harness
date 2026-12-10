@@ -144,7 +144,7 @@ func wasArchivedInCurrentWorktreeOrBranch(ctx context.Context, absDir, change st
 		if err != nil || out == "" {
 			return false
 		}
-		for _, p := range strings.Split(out, "\x00") {
+		for p := range strings.SplitSeq(out, "\x00") {
 			if p != "" && matchesArchive(p) {
 				return true
 			}
@@ -162,7 +162,7 @@ func wasArchivedInCurrentWorktreeOrBranch(ctx context.Context, absDir, change st
 	}
 	// 1. Сам коммит HEAD ветки (включая merge-коммиты с -m) добавил/обновил этот архив.
 	if out, _, err := runGit(ctx, absDir, "diff-tree", "-m", "--no-commit-id", "--name-only", "-r", "--root", "-z", "HEAD", "--", "openspec/changes/archive"); err == nil && out != "" {
-		for _, p := range strings.Split(out, "\x00") {
+		for p := range strings.SplitSeq(out, "\x00") {
 			if p != "" && matchesArchive(p) {
 				return true
 			}
@@ -171,7 +171,7 @@ func wasArchivedInCurrentWorktreeOrBranch(ctx context.Context, absDir, change st
 	// 2. Если HEAD — merge-коммит разрешения конфликта (например git merge main), проверяем дельту HEAD^2..HEAD.
 	if _, _, err := runGit(ctx, absDir, "rev-parse", "--verify", "--quiet", "HEAD^2"); err == nil {
 		if out, _, diffErr := runGit(ctx, absDir, "diff", "--name-only", "-z", "HEAD^2..HEAD", "--", "openspec/changes/archive"); diffErr == nil && out != "" {
-			for _, p := range strings.Split(out, "\x00") {
+			for p := range strings.SplitSeq(out, "\x00") {
 				if p != "" && matchesArchive(p) {
 					return true
 				}
@@ -184,7 +184,7 @@ func wasArchivedInCurrentWorktreeOrBranch(ctx context.Context, absDir, change st
 	}
 	// 4. HEAD является вторым родителем merge-коммита в main/master (без ограничения по глубине истории).
 	if out, _, err := runGit(ctx, absDir, "log", "--merges", "--ancestry-path", "--format=%H %P", headSHA+".."+baseRef); err == nil && out != "" {
-		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) < 3 {
 				continue
@@ -197,7 +197,7 @@ func wasArchivedInCurrentWorktreeOrBranch(ctx context.Context, absDir, change st
 			if diffErr != nil || diffOut == "" {
 				continue
 			}
-			for _, p := range strings.Split(diffOut, "\x00") {
+			for p := range strings.SplitSeq(diffOut, "\x00") {
 				if p != "" && matchesArchive(p) {
 					return true
 				}
@@ -240,7 +240,7 @@ func isHarnessArtifactPath(relSlash string) bool {
 	if p == "" {
 		return false
 	}
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == ".git" {
 			return true
 		}

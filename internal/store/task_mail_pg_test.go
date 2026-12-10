@@ -117,7 +117,7 @@ func TestTaskMailPostgresMigrationIdempotencyQuotaAndTxRollback(t *testing.T) {
 
 	// 3. G4: неадресная квота агента + идемпотентный повтор на 20-м сообщении не возвращает ложный ErrRateLimited.
 	var key20 string
-	for i := 0; i < DefaultAgentMailHourlyQuota; i++ {
+	for i := range DefaultAgentMailHourlyQuota {
 		k := fmt.Sprintf("pg-unaddr-%s-%d", suffix, i)
 		if i == DefaultAgentMailHourlyQuota-1 {
 			key20 = k
@@ -275,7 +275,7 @@ func TestWave3PostgresDecisionDedupSQLACLSearchAndBatchWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateActionPage mine: %v", err)
 	}
-	for i := 0; i < 205; i++ {
+	for i := range 205 {
 		if _, _, err := pg.CreateActionPage(ctx, ActionPage{
 			CreatedBy:        adminID,
 			RecipientActorID: dev2ID,

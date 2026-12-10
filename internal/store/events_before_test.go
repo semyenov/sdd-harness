@@ -12,7 +12,7 @@ func TestMemoryStoreListEventsBefore(t *testing.T) {
 	st := NewMemoryStore()
 
 	var seqs []int64
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		ev, err := st.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventSpecUpdated,
 			EntityID: "e",

@@ -793,8 +793,8 @@ func materialRepoName(m store.MaterialRecord) string {
 		}
 	}
 	const repoPrefix = "viking://resources/repos/"
-	if strings.HasPrefix(m.VikingURI, repoPrefix) {
-		rest := strings.TrimPrefix(m.VikingURI, repoPrefix)
+	if after, ok := strings.CutPrefix(m.VikingURI, repoPrefix); ok {
+		rest := after
 		if idx := strings.IndexByte(rest, '/'); idx > 0 {
 			return strings.TrimSpace(rest[:idx])
 		}

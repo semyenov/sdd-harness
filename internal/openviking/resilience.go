@@ -131,8 +131,7 @@ func isPathBusyErr(err error) bool {
 	if err == nil {
 		return false
 	}
-	var apiErr *ovsdk.Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*ovsdk.Error](err); ok {
 		if apiErr.StatusCode == http.StatusConflict {
 			if strings.EqualFold(strings.TrimSpace(apiErr.Code), "CONFLICT") {
 				return true
@@ -166,8 +165,7 @@ func shouldRecordBreakerFailure(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
-	var apiErr *ovsdk.Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*ovsdk.Error](err); ok {
 		return apiErr.StatusCode >= 500 || apiErr.StatusCode == http.StatusTooManyRequests
 	}
 	return true
@@ -177,8 +175,7 @@ func wrapSanitizedError(op, uri string, err error) error {
 	if err == nil {
 		return nil
 	}
-	var apiErr *ovsdk.Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*ovsdk.Error](err); ok {
 		code := sanitizeErrorToken(apiErr.Code)
 		switch {
 		case isPathBusyErr(err):

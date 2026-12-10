@@ -14,7 +14,7 @@ func TestRecoveryLeaseHashedPageSecretAndPersistentHandoffPin(t *testing.T) {
 	st := NewMemoryStore()
 	_ = st.UpsertActor(ctx, Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: HashToken("tok-1"), Active: true})
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, _ = st.AppendEvent(ctx, contracts.Event{Kind: contracts.EventContextUpdated, EntityID: "e", Summary: "ev"})
 	}
 

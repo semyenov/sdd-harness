@@ -153,8 +153,7 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		CreatedAt:        page.CreatedAt,
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 			if pgErr.Code == "23505" {
 				if page.IdempotencyKey != "" {
 					existing, lookupErr := s.GetActionPageByIdempotency(ctx, page.CreatedBy, page.IdempotencyKey)

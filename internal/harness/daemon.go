@@ -176,10 +176,7 @@ func (d *Daemon) HealthStatus() *hookwire.HealthStatus {
 	sseConnected := d.sseConnected
 	sseLastConn := d.sseLastConnectedAt
 	sseLastErr := d.sseLastError
-	lastSeq := d.cursor.Cursor
-	if d.lastSeq > lastSeq {
-		lastSeq = d.lastSeq
-	}
+	lastSeq := max(d.lastSeq, d.cursor.Cursor)
 	wr := d.wakeRouter
 	stateDir := d.cfg.StateDir
 	d.mu.Unlock()
@@ -190,10 +187,7 @@ func (d *Daemon) HealthStatus() *hookwire.HealthStatus {
 	if startedAt.IsZero() {
 		startedAt = now
 	}
-	uptime := int64(now.Sub(startedAt).Seconds())
-	if uptime < 0 {
-		uptime = 0
-	}
+	uptime := max(int64(now.Sub(startedAt).Seconds()), 0)
 
 	sseHealth := hookwire.SSEHealth{
 		State:        sseState,
@@ -306,7 +300,8 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	_ = os.Remove(d.cfg.SocketPath)
 
-	ln, err := net.Listen("unix", d.cfg.SocketPath)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "unix", d.cfg.SocketPath)
 	if err != nil {
 		return fmt.Errorf("listen unix %s: %w", d.cfg.SocketPath, err)
 	}

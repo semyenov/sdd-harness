@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os/signal"
@@ -57,10 +58,10 @@ func renderProposalWaitOutcome(cli *CLI, client *ctxclient.Client, rec *store.Pr
 func (c *AgentProposalWaitCmd) Run(cli *CLI) error {
 	id := strings.TrimSpace(c.ID)
 	if id == "" {
-		return fmt.Errorf("идентификатор предложения не должен быть пустым")
+		return errors.New("идентификатор предложения не должен быть пустым")
 	}
 	if c.Timeout < 0 {
-		return fmt.Errorf("флаг --timeout не может быть отрицательным")
+		return errors.New("флаг --timeout не может быть отрицательным")
 	}
 
 	client := cli.client()

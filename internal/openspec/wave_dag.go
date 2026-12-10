@@ -1,11 +1,13 @@
 package openspec
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,7 +70,7 @@ func ParseProposalWaveMetadata(markdown string) (WaveMetadata, bool, error) {
 		}
 	}
 	if endIdx < 0 {
-		return WaveMetadata{}, true, fmt.Errorf("unterminated YAML frontmatter in proposal.md (missing closing ---)")
+		return WaveMetadata{}, true, errors.New("unterminated YAML frontmatter in proposal.md (missing closing ---)")
 	}
 	fmLines := allLines[1:endIdx]
 	var meta WaveMetadata
@@ -174,7 +176,7 @@ func parseFrontmatterScalar(raw string) string {
 func parseFrontmatterInlineList(raw string) ([]string, error) {
 	s := stripYAMLInlineComment(strings.TrimSpace(raw))
 	if !strings.HasPrefix(s, "[") || !strings.HasSuffix(s, "]") {
-		return nil, fmt.Errorf("expected inline list [...] or block list")
+		return nil, errors.New("expected inline list [...] or block list")
 	}
 	inner := strings.TrimSpace(s[1 : len(s)-1])
 	if inner == "" {
@@ -185,7 +187,7 @@ func parseFrontmatterInlineList(raw string) ([]string, error) {
 	for _, p := range parts {
 		v := parseFrontmatterScalar(p)
 		if v == "" {
-			return nil, fmt.Errorf("empty entry in inline list")
+			return nil, errors.New("empty entry in inline list")
 		}
 		out = append(out, v)
 	}
@@ -476,8 +478,8 @@ func detectWaveCycles(nodes []string, adj map[string][]string) [][]string {
 			switch state[v] {
 			case visiting:
 				idx := -1
-				for i := len(stack) - 1; i >= 0; i-- {
-					if stack[i] == v {
+				for i, s := range slices.Backward(stack) {
+					if s == v {
 						idx = i
 						break
 					}

@@ -94,7 +94,7 @@ func matchAnchored(pattern, target string, anchored bool) bool {
 		return true
 	}
 	if !strings.Contains(pattern, "/") {
-		for _, seg := range strings.Split(target, "/") {
+		for seg := range strings.SplitSeq(target, "/") {
 			if ok, err := path.Match(pattern, seg); err == nil && ok {
 				return true
 			}

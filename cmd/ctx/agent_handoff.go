@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -35,17 +36,17 @@ type AgentHandoffCreateCmd struct {
 func (c *AgentHandoffCreateCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
 		return fmt.Errorf("некорректный --task: %w", err)
 	}
 	if strings.TrimSpace(c.Summary) == "" {
-		return fmt.Errorf("укажите непустой --summary")
+		return errors.New("укажите непустой --summary")
 	}
 	if c.TransferLease && strings.TrimSpace(c.WorktreeKey) == "" {
-		return fmt.Errorf("флаг --transfer-lease требует явного указания --worktree")
+		return errors.New("флаг --transfer-lease требует явного указания --worktree")
 	}
 	payload := map[string]any{
 		"to_actor_id":     strings.TrimSpace(c.To),

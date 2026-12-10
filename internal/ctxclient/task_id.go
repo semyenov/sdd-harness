@@ -2,11 +2,11 @@ package ctxclient
 
 import (
 	"errors"
-	"fmt"
-	"github.com/google/uuid"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // SharedTaskID читает версионируемый идентификатор происхождения задачи, создавая его только при явном действии совместной работы.
@@ -41,7 +41,7 @@ func SharedTaskID(dir string, create bool) (string, error) {
 	id := strings.TrimSpace(string(raw))
 	parsed, err := uuid.Parse(id)
 	if err != nil || parsed.String() != id {
-		return "", fmt.Errorf("invalid shared task identity")
+		return "", errors.New("invalid shared task identity")
 	}
 	return id, nil
 }

@@ -78,7 +78,7 @@ func (c *TeamEnsureCmd) Run(cli *CLI) error {
 	if localID != "" {
 		id, err := uuid.Parse(localID)
 		if err != nil || id.String() != localID {
-			return fmt.Errorf("некорректный UUID существующей задачи")
+			return errors.New("некорректный UUID существующей задачи")
 		}
 		raw, err := cli.client().DoJSON(context.Background(), "GET", "/api/v1/tasks/"+localID, nil)
 		if err != nil {
@@ -93,7 +93,7 @@ func (c *TeamEnsureCmd) Run(cli *CLI) error {
 			return err
 		}
 		if !strings.EqualFold(task.Task.Ticket, c.Ticket) {
-			return fmt.Errorf("UUID относится к другому тикету")
+			return errors.New("UUID относится к другому тикету")
 		}
 	}
 	if c.ChangeDir != "" {
@@ -103,14 +103,14 @@ func (c *TeamEnsureCmd) Run(cli *CLI) error {
 		}
 		parent := filepath.Dir(dir)
 		if filepath.Base(parent) != "changes" || filepath.Base(filepath.Dir(parent)) != "openspec" {
-			return fmt.Errorf("ожидается каталог openspec/changes/<изменение>")
+			return errors.New("ожидается каталог openspec/changes/<изменение>")
 		}
 		info, err := os.Stat(dir)
 		if err != nil {
 			return err
 		}
 		if !info.IsDir() {
-			return fmt.Errorf("путь изменения должен быть каталогом")
+			return errors.New("путь изменения должен быть каталогом")
 		}
 		id, err := ctxclient.SharedTaskID(c.ChangeDir, false)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -118,7 +118,7 @@ func (c *TeamEnsureCmd) Run(cli *CLI) error {
 		}
 		if id != "" {
 			if localID != "" && localID != id {
-				return fmt.Errorf("выбранный UUID расходится с локальной привязкой")
+				return errors.New("выбранный UUID расходится с локальной привязкой")
 			}
 			localID = id
 		}

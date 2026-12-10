@@ -3,7 +3,7 @@ package ctxclient
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -54,7 +54,7 @@ type ArchitectureGraphResponse struct {
 // SyncRepoManifest загружает openspec/architecture.yaml из repoDir и регистрирует его в ctx-serve.
 func SyncRepoManifest(ctx context.Context, cl *Client, repoDir string) (*RegisterRepoResponse, error) {
 	if cl == nil {
-		return nil, fmt.Errorf("control-plane client is nil")
+		return nil, errors.New("control-plane client is nil")
 	}
 	m, err := openspec.LoadArchitecture(repoDir)
 	if err != nil {

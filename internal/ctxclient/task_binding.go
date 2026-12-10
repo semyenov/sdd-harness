@@ -1,7 +1,7 @@
 package ctxclient
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -11,7 +11,7 @@ import (
 // BindSharedTaskID installs a server-issued identity without replacing a concurrent or legacy binding.
 func BindSharedTaskID(dir, id string) error {
 	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
-		return fmt.Errorf("invalid shared task identity")
+		return errors.New("invalid shared task identity")
 	}
 	file, err := os.CreateTemp(dir, ".task-id-")
 	if err != nil {
@@ -33,7 +33,7 @@ func BindSharedTaskID(dir, id string) error {
 		return err
 	}
 	if actual != id {
-		return fmt.Errorf("local task identity conflicts with project binding")
+		return errors.New("local task identity conflicts with project binding")
 	}
 	return nil
 }

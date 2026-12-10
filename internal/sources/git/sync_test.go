@@ -2,7 +2,7 @@ package gitsource
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +21,7 @@ type testPublisher struct {
 func (*testPublisher) Health(context.Context) error { return nil }
 func (p *testPublisher) PutResource(_ context.Context, uri, title, body string, _ map[string]any) error {
 	if p.fail {
-		return fmt.Errorf("publisher unavailable")
+		return errors.New("publisher unavailable")
 	}
 	p.writes[uri] = body
 	return nil

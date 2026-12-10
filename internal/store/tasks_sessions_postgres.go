@@ -199,7 +199,7 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 }
 
 func (s *PGStore) nextAutoTicketKey(ctx context.Context) (string, error) {
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		var n int64
 		if err := s.pool.QueryRow(ctx, `SELECT nextval('task_ticket_seq')`).Scan(&n); err != nil {
 			return "", err

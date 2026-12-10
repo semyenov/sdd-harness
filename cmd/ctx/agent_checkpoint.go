@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/signal"
 	"strings"
@@ -59,7 +60,7 @@ func (c *AgentCheckpointCreateCmd) Run(cli *CLI) error {
 		return fmt.Errorf("некорректный --audience %q: допустимы team или restricted", c.Audience)
 	}
 	if c.Timeout < 0 {
-		return fmt.Errorf("флаг --timeout не может быть отрицательным")
+		return errors.New("флаг --timeout не может быть отрицательным")
 	}
 
 	taskID := ""
@@ -174,7 +175,7 @@ func waitActionPageWithClient(client *ctxclient.Client, pageID string, timeout t
 		return actionPageEnvelope{}, fmt.Errorf("некорректный UUID страницы: %w", err)
 	}
 	if timeout < 0 {
-		return actionPageEnvelope{}, fmt.Errorf("флаг --timeout не может быть отрицательным")
+		return actionPageEnvelope{}, errors.New("флаг --timeout не может быть отрицательным")
 	}
 
 	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -313,7 +314,7 @@ func runAgentDiff(cli *CLI, c *AgentDiffCmd) error {
 		modeCount++
 	}
 	if modeCount > 1 {
-		return fmt.Errorf("флаги --stat, --sha-only и --json взаимоисключающие; укажите не более одного")
+		return errors.New("флаги --stat, --sha-only и --json взаимоисключающие; укажите не более одного")
 	}
 
 	if modeCount == 0 {

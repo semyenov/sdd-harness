@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os/signal"
@@ -53,7 +54,7 @@ func (c *AgentMailSendCmd) Run(cli *CLI) error {
 	}
 	rawTaskID = resolvedTaskID
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
@@ -96,7 +97,7 @@ func (c *AgentMailReplyCmd) Run(cli *CLI) error {
 	}
 	rawTaskID = resolvedTaskID
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
@@ -211,7 +212,7 @@ type AgentMailDraftAnswerCmd struct {
 func (c *AgentMailDraftAnswerCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
@@ -276,7 +277,7 @@ type AgentMailSubscribeCmd struct {
 func (c *AgentMailSubscribeCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
@@ -302,7 +303,7 @@ type AgentMailUnsubscribeCmd struct {
 func (c *AgentMailUnsubscribeCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
@@ -463,7 +464,7 @@ func fetchTaskThreadEnvelope(ctx context.Context, client *ctxclient.Client, task
 func (c *AgentMailThreadCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
@@ -486,7 +487,7 @@ type AgentMailWaitCmd struct {
 func (c *AgentMailWaitCmd) Run(cli *CLI) error {
 	rawTaskID := resolveWorktreeTaskID(c.TaskID, c.Dir)
 	if rawTaskID == "" {
-		return fmt.Errorf("не указан --task-id и не найден task_id в .ctx/session.json")
+		return errors.New("не указан --task-id и не найден task_id в .ctx/session.json")
 	}
 	taskID, err := uuid.Parse(rawTaskID)
 	if err != nil {
@@ -501,7 +502,7 @@ func (c *AgentMailWaitCmd) Run(cli *CLI) error {
 		parentID = parsedParent.String()
 	}
 	if c.Timeout < 0 {
-		return fmt.Errorf("флаг --timeout не может быть отрицательным")
+		return errors.New("флаг --timeout не может быть отрицательным")
 	}
 
 	client := cli.clientForDir(c.Dir)

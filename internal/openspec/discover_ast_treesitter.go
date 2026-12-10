@@ -3,6 +3,7 @@ package openspec
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -529,10 +530,8 @@ func firstChildTextByTypes(n *gotreesitter.Node, lang *gotreesitter.Language, sr
 			continue
 		}
 		t := ch.Type(lang)
-		for _, want := range types {
-			if t == want {
-				return nodeTextTrimmed(ch, src)
-			}
+		if slices.Contains(types, t) {
+			return nodeTextTrimmed(ch, src)
 		}
 	}
 	return ""

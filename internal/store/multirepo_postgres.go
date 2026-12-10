@@ -368,7 +368,7 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 func (s *PGStore) ListTaskRepositories(ctx context.Context, taskID string) ([]TaskRepositoryLink, error) {
 	parsedTaskID, err := uuid.Parse(strings.TrimSpace(taskID))
 	if err != nil {
-		return []TaskRepositoryLink{}, nil
+		return []TaskRepositoryLink{}, nil //nolint:nilerr // non-UUID task ID has no repository links
 	}
 	rows, err := s.q.ListTaskRepositories(ctx, parsedTaskID)
 	if err != nil {
