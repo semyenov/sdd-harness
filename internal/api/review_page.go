@@ -63,7 +63,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	if task.TicketKey != "" {
 		title = task.TicketKey + " · " + title
 	}
-	shell := buildNavShellForAuth(req.Context(), deps.Repo, res)
+	shell := buildNavShellForRequest(req.Context(), deps.Repo, res, req)
 	shell.BreadcrumbTitle = taskDisplayLabel(task)
 	if shell.BreadcrumbTitle == "" {
 		shell.BreadcrumbTitle = shortSHA(id)

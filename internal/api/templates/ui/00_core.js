@@ -40,6 +40,10 @@
           input.value = val;
           if (changed) {
             input.dispatchEvent(new Event("change", { bubbles: true }));
+            const form = this.$el.closest('form[data-auto-submit="true"]');
+            if (form) {
+              form.submit();
+            }
           }
         }
       },

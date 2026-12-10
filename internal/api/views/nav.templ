@@ -343,13 +343,13 @@ func sidebarRepoSelectLabel(shell NavShell) string {
 
 templ SidebarRepoSwitcher(shell NavShell) {
 	if len(shell.RepoOptions) > 0 || strings.TrimSpace(shell.ActiveRepo) != "" {
-		<div class="px-2.5 py-2 border-b border-border/70 shrink-0 space-y-1.5" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
-			<form method="post" action="/ui/repo" hx-boost="false" class="m-0" onchange="this.submit()">
+		<div class="px-2.5 py-2.5 border-b border-border/70 shrink-0 space-y-2" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
+			<form method="post" action="/ui/repo" hx-boost="false" data-auto-submit="true" class="m-0 space-y-1">
 				if strings.TrimSpace(shell.CSRFToken) != "" {
 					<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
 				}
 				<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
-				<label for="ctx-project-select" class="sr-only">Проект</label>
+				<label for="ctx-project-select" class="block px-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-muted/80 select-none">Проект</label>
 				<div class="relative w-full" x-data="shadcnSelect" data-initial-value={ sidebarProjectSelectValue(shell) } data-initial-label={ sidebarProjectSelectLabel(shell) } x-on:click.outside="close" x-on:keydown.escape.window="close">
 					<input type="hidden" name="repo" value={ sidebarProjectSelectValue(shell) } x-bind:value="selected" data-shadcn-select-input="true"/>
 					<button
@@ -361,7 +361,10 @@ templ SidebarRepoSwitcher(shell NavShell) {
 						aria-label="Проект"
 						x-bind:aria-expanded="open"
 					>
-						<span class="truncate" x-text="selectedLabel">{ sidebarProjectSelectLabel(shell) }</span>
+						<span class="inline-flex items-center gap-1.5 min-w-0">
+							<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>
+							<span class="truncate" x-text="selectedLabel">{ sidebarProjectSelectLabel(shell) }</span>
+						</span>
 						<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
 					</button>
 					<div x-show="open" x-cloak class="absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Проект">
@@ -395,12 +398,12 @@ templ SidebarRepoSwitcher(shell NavShell) {
 				</div>
 			</form>
 			if ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) != "" {
-				<form method="post" action="/ui/repo" hx-boost="false" class="m-0" onchange="this.submit()">
+				<form method="post" action="/ui/repo" hx-boost="false" data-auto-submit="true" class="m-0 space-y-1">
 					if strings.TrimSpace(shell.CSRFToken) != "" {
 						<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
 					}
 					<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
-					<label for="ctx-repo-select" class="sr-only">Репозиторий</label>
+					<label for="ctx-repo-select" class="block px-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-muted/80 select-none">Репозиторий</label>
 					<div class="relative w-full" x-data="shadcnSelect" data-initial-value={ sidebarRepoSelectValue(shell) } data-initial-label={ sidebarRepoSelectLabel(shell) } x-on:click.outside="close" x-on:keydown.escape.window="close">
 						<input type="hidden" name="repo" value={ sidebarRepoSelectValue(shell) } x-bind:value="selected" data-shadcn-select-input="true"/>
 						<button
@@ -412,7 +415,10 @@ templ SidebarRepoSwitcher(shell NavShell) {
 							aria-label="Репозиторий"
 							x-bind:aria-expanded="open"
 						>
-							<span class="truncate" x-text="selectedLabel">{ sidebarRepoSelectLabel(shell) }</span>
+							<span class="inline-flex items-center gap-1.5 min-w-0">
+								<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>
+								<span class="truncate" x-text="selectedLabel">{ sidebarRepoSelectLabel(shell) }</span>
+							</span>
 							<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
 						</button>
 						<div x-show="open" x-cloak class="absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Репозиторий">

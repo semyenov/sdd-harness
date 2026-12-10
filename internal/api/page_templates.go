@@ -138,6 +138,9 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 		shell.ActorName = actor.ID
 	}
 	shell.CSRFToken = strings.TrimSpace(opt.CSRFToken)
+	if opt.ActiveRepo == "" {
+		opt.ActiveRepo = activeRepoFromCtx(ctx)
+	}
 	shell.ActiveRepo = normalizeRepoFilter(opt.ActiveRepo)
 	shell.CurrentPath = strings.TrimSpace(opt.CurrentPath)
 	if shell.CurrentPath == "" {

@@ -249,14 +249,6 @@ templ SpecsPage(data SpecsPageData, assets AssetPaths) {
 			<p>Актуальные спецификации проекта.</p>
 		</header>
 		<div id="specs-region">
-			if len(data.Repos) > 0 {
-				<nav id="specs-repo-tabs" class="flex flex-wrap items-center gap-1 mb-3" aria-label="Фильтр по репозиторию" hx-boost="true" hx-target="#specs-region" hx-select="#specs-region" hx-swap="outerHTML">
-					<a class={ specTabClass(data.RepoFilter == "") } href={ templ.URL(data.AllReposURL) }>Все репозитории <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllReposCount) }</span></a>
-					for _, r := range data.Repos {
-						<a class={ specTabClass(data.RepoFilter == r.Name) } href={ templ.URL(r.URL) }>{ r.Name } <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(r.Count) }</span></a>
-					}
-				</nav>
-			}
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
 				@SpecsTabs(data)
 				<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/specs" role="search" hx-get="/specs" hx-target="#specs-list-wrap" hx-select="#specs-list-wrap" hx-select-oob="#specs-tabs,#specs-clear-search" hx-swap="outerHTML" hx-push-url="true">

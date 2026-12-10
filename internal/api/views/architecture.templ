@@ -131,14 +131,6 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 			<p>Репозитории, межсервисные зависимости и актуальность контрактов.</p>
 		</header>
 		<div id="architecture-region">
-			if len(data.RepoOptions) > 1 {
-				<nav class="inline-flex flex-wrap items-center gap-1 mb-3" aria-label="Фильтр по репозиторию" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
-					<a class={ archTabClass(data.RepoFilter == "") } href="/architecture">Все репозитории</a>
-					for _, ro := range data.RepoOptions {
-						<a class={ archTabClass(data.RepoFilter == ro.RepoID) } href={ templ.SafeURL(ro.URL) }>{ ro.RepoID }</a>
-					}
-				</nav>
-			}
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
 				<nav class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр архитектуры" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
 					<a class={ archTabClass(data.StackFilter == "" && !data.DriftedOnly) } href="/architecture">

@@ -327,3 +327,92 @@ func TestGlobalRepoSwitcherCookieAndPriority(t *testing.T) {
 		t.Fatalf("expected /team sidebar to still render repo switcher reflecting service-a")
 	}
 }
+
+func TestWorkspaceSwitcherPersistenceAcrossPages(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	rawToken := "switcher-persist-token"
+	if err := mem.UpsertActor(ctx, store.Actor{
+		ID:        "dev-persist",
+		Name:      "Persist Dev",
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken(rawToken),
+		Active:    true,
+	}); err != nil {
+		t.Fatalf("UpsertActor: %v", err)
+	}
+	for _, r := range []struct {
+		id, proj string
+	}{
+		{"org-a/repo-1", "org-a"},
+		{"org-a/repo-2", "org-a"},
+		{"org-b/repo-3", "org-b"},
+	} {
+		if _, err := mem.UpsertRepository(ctx, store.RepositoryRecord{
+			RepoID:        r.id,
+			ProjectID:     r.proj,
+			DisplayName:   r.id,
+			DefaultBranch: "main",
+			Kind:          "service",
+			Stack:         "go",
+		}); err != nil {
+			t.Fatalf("UpsertRepository(%s): %v", r.id, err)
+		}
+	}
+	srv, _ := NewRouter(Dependencies{Repo: mem})
+
+	pages := []string{"/tasks", "/proposals", "/specs", "/adrs", "/architecture"}
+	scopes := []string{"project:org-a", "org-a/repo-1"}
+
+	for _, scope := range scopes {
+		form := url.Values{}
+		form.Set("repo", scope)
+		form.Set("return_to", "/tasks")
+		reqPost := httptest.NewRequest(http.MethodPost, "/ui/repo", strings.NewReader(form.Encode()))
+		reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		reqPost.Header.Set("Authorization", "Bearer "+rawToken)
+		recPost := httptest.NewRecorder()
+		srv.ServeHTTP(recPost, reqPost)
+
+		if recPost.Code != http.StatusSeeOther {
+			t.Fatalf("POST /ui/repo (%s) status = %d, want 303", scope, recPost.Code)
+		}
+		var repoCookie *http.Cookie
+		for _, c := range recPost.Result().Cookies() {
+			if c.Name == RepoCookieName {
+				repoCookie = c
+				break
+			}
+		}
+		if repoCookie == nil || repoCookie.Value != scope || repoCookie.Path != "/" {
+			t.Fatalf("POST /ui/repo (%s) unexpected cookie: %+v", scope, repoCookie)
+		}
+
+		for _, path := range pages {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("Authorization", "Bearer "+rawToken)
+			req.AddCookie(repoCookie)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s with scope %s status = %d, want 200", path, scope, rec.Code)
+			}
+			body := rec.Body.String()
+			wantAttr := `data-active-repo="` + scope + `"`
+			if !strings.Contains(body, wantAttr) {
+				t.Fatalf("GET %s with scope %s missing %s in sidebar", path, scope, wantAttr)
+			}
+			if !strings.Contains(body, `data-auto-submit="true"`) {
+				t.Fatalf("GET %s missing data-auto-submit=\"true\" on sidebar switcher form", path)
+			}
+			if path == "/specs" && strings.Contains(body, `id="specs-repo-tabs"`) {
+				t.Fatalf("GET /specs should not render duplicate horizontal repo tabs")
+			}
+			if path == "/architecture" && strings.Contains(body, `aria-label="Фильтр по репозиторию"`) {
+				t.Fatalf("GET /architecture should not render duplicate horizontal repo tabs")
+			}
+		}
+	}
+}
