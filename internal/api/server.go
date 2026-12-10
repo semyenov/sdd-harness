@@ -170,6 +170,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		}
 		hCtx := huma.WithValue(ctx, actorCtxKey{}, res.Actor)
 		hCtx = huma.WithValue(hCtx, authModeCtxKey{}, res.AuthMode)
+		hCtx = huma.WithValue(hCtx, activeRepoCtxKey{}, resolveActiveRepoFromHuma(ctx))
 		hCtx = huma.WithContext(hCtx, openviking.WithActorIdentity(hCtx.Context(), "default", res.Actor.ID, "user"))
 		if res.Session != nil {
 			hCtx = huma.WithValue(hCtx, sessionCtxKey{}, res.Session)

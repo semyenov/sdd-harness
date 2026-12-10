@@ -28,6 +28,7 @@ type UISearchInput struct {
 	Query string `query:"q" doc:"Поисковый запрос для глобальной палитры Cmd+K"`
 	Limit int    `query:"limit" doc:"Максимум элементов в каждой категории (1..10, по умолчанию 5)"`
 	Mode  string `query:"mode" doc:"Режим поиска: all (по умолчанию), exact или semantic"`
+	Repo  string `query:"repo" doc:"Фильтр активного репозитория или проекта (org/repo или project:<ns>)"`
 }
 
 // UISearchItem представляет компактный элемент результата для палитры Cmd+K.
@@ -125,10 +126,33 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 			},
 		}
 
-		// Вычисляем самый приоритетный открытый элемент входящих (L3 -> L2 -> L1) с учетом ACL.
-		inboxItems, err := buildUnifiedInbox(ctx, deps.Repo, actor, "mine", "", "", "", 1)
+		activeScope := activeRepoFromCtx(ctx)
+		if strings.TrimSpace(in.Repo) != "" {
+			activeScope = normalizeRepoFilter(in.Repo)
+		}
+		var scopeResolver *repoScopeResolver
+		if activeScope != "" {
+			scopeResolver = newRepoScopeResolver(ctx, deps.Repo)
+		}
+
+		// Вычисляем самый приоритетный открытый элемент входящих (L3 -> L2 -> L1) с учетом ACL и активного scope.
+		inboxLimit := 1
+		if scopeResolver != nil {
+			inboxLimit = 100
+		}
+		inboxItems, err := buildUnifiedInbox(ctx, deps.Repo, actor, "mine", "", "", "", inboxLimit)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("failed to load inbox")
+		}
+		if scopeResolver != nil {
+			filtered := make([]InboxItem, 0, 1)
+			for _, it := range inboxItems {
+				if scopeResolver.MatchesInboxItem(it, activeScope) {
+					filtered = append(filtered, it)
+					break
+				}
+			}
+			inboxItems = filtered
 		}
 		if len(inboxItems) > 0 {
 			first := inboxItems[0]
@@ -270,6 +294,9 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 				if len(pageItems) >= limit {
 					break
 				}
+				if scopeResolver != nil && !scopeResolver.MatchesActionPage(p, activeScope) {
+					continue
+				}
 				if !matchesLiteralQuery(needle, p.Title, p.ID, p.RequirementRef, p.VersionRef, p.TaskID, p.Kind) {
 					continue
 				}
@@ -314,6 +341,9 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 			for _, t := range tasks {
 				if len(taskItems) >= limit {
 					break
+				}
+				if scopeResolver != nil && !scopeResolver.MatchesTask(t.ID, activeScope) {
+					continue
 				}
 				if !matchesLiteralQuery(needle, t.TicketKey, t.Title, t.Description, t.ID, t.ChangeSlug) {
 					continue
@@ -365,6 +395,9 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 			for _, s := range specs {
 				if len(specItems) >= limit {
 					break
+				}
+				if scopeResolver != nil && !scopeResolver.MatchesSpec(s, activeScope) {
+					continue
 				}
 				title := strings.TrimSpace(s.Title)
 				if title == "" {
@@ -425,6 +458,9 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 				if len(proposalItems) >= limit {
 					break
 				}
+				if scopeResolver != nil && !scopeResolver.MatchesProposal(pr, activeScope) {
+					continue
+				}
 				kindLabel := proposalKindLabel(pr.Kind)
 				if !matchesLiteralQuery(needle, pr.Title, pr.BodyText, string(pr.Kind), kindLabel, pr.BlobSHA256, pr.ID) {
 					continue
@@ -468,6 +504,18 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 			}
 		}
 		if len(semanticHits) > 0 {
+			if scopeResolver != nil {
+				filteredHits := make([]openviking.SemanticHit, 0, len(semanticHits))
+				for _, hit := range semanticHits {
+					if scopeResolver.MatchesURI(hit.URI, activeScope) {
+						filteredHits = append(filteredHits, hit)
+					}
+				}
+				semanticHits = filteredHits
+			}
+			if len(semanticHits) == 0 {
+				return out, nil
+			}
 			if activeMats == nil {
 				if mats, err := deps.Repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam}); err == nil {
 					activeMats = mats

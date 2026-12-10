@@ -58,7 +58,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	if returnTo != "" {
 		inboxPath = returnTo
 	}
-	queue := resolveDecisionQueue(req.Context(), deps.Repo, res.Actor, "review", id, returnTo)
+	queue := resolveDecisionQueue(req.Context(), deps.Repo, res.Actor, "review", id, returnTo, resolveActiveRepo(req))
 	title := strings.TrimSpace(task.Title)
 	if task.TicketKey != "" {
 		title = task.TicketKey + " · " + title

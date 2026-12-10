@@ -3196,10 +3196,16 @@
           "kind": {
             "type": "string"
           },
+          "project_id": {
+            "type": "string"
+          },
           "published_material_id": {
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "repo_name": {
             "type": "string"
           },
           "reviewed_at": {
@@ -3614,6 +3620,9 @@
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "project_id": {
             "type": "string"
           },
           "remote_urls": {
@@ -9608,6 +9617,16 @@
               "format": "int64",
               "type": "integer"
             }
+          },
+          {
+            "description": "Фильтр активного репозитория или проекта (org/repo или project:\u003cns\u003e)",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "description": "Фильтр активного репозитория или проекта (org/repo или project:\u003cns\u003e)",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9756,6 +9775,16 @@
             "name": "mode",
             "schema": {
               "description": "Режим поиска: all (по умолчанию), exact или semantic",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Фильтр активного репозитория или проекта (org/repo или project:\u003cns\u003e)",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "description": "Фильтр активного репозитория или проекта (org/repo или project:\u003cns\u003e)",
               "type": "string"
             }
           }

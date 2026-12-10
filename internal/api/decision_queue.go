@@ -28,8 +28,8 @@ func appendDecisionReturnTo(path, returnTo string) string {
 }
 
 // resolveDecisionQueue вычисляет следующий открытый элемент решений в очереди mine
-// для текущего пользователя с соблюдением audience ACL (team/restricted) и пробросом return_to.
-func resolveDecisionQueue(ctx context.Context, repo store.Repository, actor *store.Actor, currentItemType, currentID, returnTo string) decisionQueueInfo {
+// для текущего пользователя с соблюдением audience ACL (team/restricted), активного scope и пробросом return_to.
+func resolveDecisionQueue(ctx context.Context, repo store.Repository, actor *store.Actor, currentItemType, currentID, returnTo string, activeRepoOpt ...string) decisionQueueInfo {
 	if actor == nil || !actor.Active || actor.Role == contracts.RoleViewer {
 		return decisionQueueInfo{}
 	}
@@ -37,10 +37,21 @@ func resolveDecisionQueue(ctx context.Context, repo store.Repository, actor *sto
 	if err != nil || len(items) == 0 {
 		return decisionQueueInfo{}
 	}
+	activeScope := ""
+	if len(activeRepoOpt) > 0 {
+		activeScope = normalizeRepoFilter(activeRepoOpt[0])
+	}
+	var scopeResolver *repoScopeResolver
+	if activeScope != "" {
+		scopeResolver = newRepoScopeResolver(ctx, repo)
+	}
 	safeReturn := safeInboxReturnPath(returnTo)
 	var actionable []InboxItem
 	for _, it := range items {
 		if it.ItemType == currentItemType && it.ID == currentID {
+			continue
+		}
+		if scopeResolver != nil && !scopeResolver.MatchesInboxItem(it, activeScope) {
 			continue
 		}
 		switch it.ItemType {

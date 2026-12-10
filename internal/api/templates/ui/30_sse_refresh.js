@@ -280,6 +280,22 @@
     let cursor = parseInt(mainEl.getAttribute("data-stream-cursor") || "0", 10);
     if (Number.isNaN(cursor) || cursor < 0) cursor = 0;
 
+    function resolveActiveScope() {
+      let raw = "";
+      try {
+        const params = new URLSearchParams(window.location.search || "");
+        if (params.has("repo")) {
+          raw = (params.get("repo") || "").trim().toLowerCase();
+          return raw === "all" ? "" : raw;
+        }
+      } catch (_) {}
+      raw = (mainEl.getAttribute("data-active-scope") || "").trim().toLowerCase();
+      return raw === "all" ? "" : raw;
+    }
+
+    const activeScope = resolveActiveScope();
+    const scopeKey = activeScope || "all";
+
     let backoffMs = 2000;
     let streamHalted = false;
     let epochMismatch = false;
@@ -288,7 +304,7 @@
     let retryTimer = null;
     let streamRunning = false;
 
-    const bc = typeof BroadcastChannel === "function" ? new BroadcastChannel("sdd-sse-v1") : null;
+    const bc = typeof BroadcastChannel === "function" ? new BroadcastChannel("sdd-sse-v1:" + scopeKey) : null;
 
     function abortStream() {
       if (retryTimer) {
@@ -330,7 +346,7 @@
       const eventKind = info && info.kind ? String(info.kind).trim() : "";
       const isSilent = Boolean(info && info.silent);
       if (!fromBroadcast && bc) {
-        try { bc.postMessage({ type: "update", epoch: epoch, cursor: cursor, label: label, href: href, taskID: eventTaskID, kind: eventKind, silent: isSilent }); } catch (_) {}
+        try { bc.postMessage({ type: "update", scope: scopeKey, epoch: epoch, cursor: cursor, label: label, href: href, taskID: eventTaskID, kind: eventKind, silent: isSilent }); } catch (_) {}
       }
       if (typeof window.__sddOnSSENotification === "function") {
         try { window.__sddOnSSENotification({ label: label, href: href, taskID: eventTaskID, kind: eventKind, silent: isSilent }); } catch (_) {}
@@ -389,6 +405,7 @@
       bc.addEventListener("message", (ev) => {
         const msg = ev.data;
         if (!msg || msg.type !== "update") return;
+        if (msg.scope && msg.scope !== scopeKey) return;
         const info = { label: msg.label, href: msg.href, taskID: msg.taskID, kind: msg.kind, silent: Boolean(msg.silent) };
         if (msg.epoch && epoch && msg.epoch !== epoch) {
           epochMismatch = true;
@@ -406,7 +423,8 @@
       streamRunning = true;
       activeCtrl = new AbortController();
       try {
-        const res = await fetch("/api/v1/events", {
+        const eventsURL = activeScope ? ("/api/v1/events?repo=" + encodeURIComponent(activeScope)) : "/api/v1/events";
+        const res = await fetch(eventsURL, {
           method: "GET",
           credentials: "same-origin",
           headers: {
@@ -491,7 +509,7 @@
     function startAsLeader() {
       if (paused || streamHalted || !epoch || streamRunning) return;
       if (navigator.locks && typeof navigator.locks.request === "function") {
-        navigator.locks.request("sdd-sse-stream", { ifAvailable: true }, async (lock) => {
+        navigator.locks.request("sdd-sse-stream:" + scopeKey, { ifAvailable: true }, async (lock) => {
           if (!lock) {
             // Another visible tab already holds the single browser SSE stream.
             if (!paused && !streamHalted) scheduleStart(8000);

@@ -59,8 +59,9 @@ func (s *uiNotificationReadStore) MarkRead(actorID string, itemIDs ...string) {
 
 // UINotificationsInput описывает параметры запроса GET /api/v1/ui/notifications.
 type UINotificationsInput struct {
-	Unread bool `query:"unread" default:"true" doc:"Показывать только непрочитанные уведомления (по умолчанию true)"`
-	Limit  int  `query:"limit" default:"20" doc:"Максимум элементов в ответе (1..50, по умолчанию 20)"`
+	Unread bool   `query:"unread" default:"true" doc:"Показывать только непрочитанные уведомления (по умолчанию true)"`
+	Limit  int    `query:"limit" default:"20" doc:"Максимум элементов в ответе (1..50, по умолчанию 20)"`
+	Repo   string `query:"repo" doc:"Фильтр активного репозитория или проекта (org/repo или project:<ns>)"`
 }
 
 // UINotificationItem представляет один элемент в центре уведомлений в шапке.
@@ -129,6 +130,7 @@ func buildUINotifications(
 	readStore *uiNotificationReadStore,
 	unreadOnly bool,
 	limit int,
+	activeScopeOpt ...string,
 ) (UINotificationsBody, error) {
 	if limit <= 0 {
 		limit = 20
@@ -140,10 +142,21 @@ func buildUINotifications(
 	if err != nil {
 		return UINotificationsBody{}, err
 	}
+	activeScope := ""
+	if len(activeScopeOpt) > 0 {
+		activeScope = normalizeRepoFilter(activeScopeOpt[0])
+	}
+	var scopeResolver *repoScopeResolver
+	if activeScope != "" {
+		scopeResolver = newRepoScopeResolver(ctx, repo)
+	}
 	out := UINotificationsBody{
 		Items: make([]UINotificationItem, 0, min(limit, len(inboxItems))),
 	}
 	for _, it := range inboxItems {
+		if scopeResolver != nil && !scopeResolver.MatchesInboxItem(it, activeScope) {
+			continue
+		}
 		tier, ok := normalizeNotificationTier(it.GateLevel)
 		if !ok {
 			continue
@@ -197,7 +210,11 @@ func registerUINotificationRoutes(api huma.API, deps Dependencies, readStore *ui
 		if actor == nil || !actor.Active {
 			return nil, huma.Error401Unauthorized("unauthorized")
 		}
-		body, err := buildUINotifications(ctx, deps.Repo, actor, readStore, in.Unread, in.Limit)
+		activeScope := activeRepoFromCtx(ctx)
+		if strings.TrimSpace(in.Repo) != "" {
+			activeScope = normalizeRepoFilter(in.Repo)
+		}
+		body, err := buildUINotifications(ctx, deps.Repo, actor, readStore, in.Unread, in.Limit, activeScope)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("failed to load notifications")
 		}
@@ -218,7 +235,7 @@ func registerUINotificationRoutes(api huma.API, deps Dependencies, readStore *ui
 			return nil, huma.Error401Unauthorized("unauthorized")
 		}
 		readStore.MarkRead(actor.ID, in.ID)
-		body, err := buildUINotifications(ctx, deps.Repo, actor, readStore, true, 1)
+		body, err := buildUINotifications(ctx, deps.Repo, actor, readStore, true, 1, activeRepoFromCtx(ctx))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("failed to compute unread count")
 		}
@@ -245,8 +262,16 @@ func registerUINotificationRoutes(api huma.API, deps Dependencies, readStore *ui
 		if err != nil {
 			return nil, huma.Error500InternalServerError("failed to load notifications")
 		}
+		activeScope := activeRepoFromCtx(ctx)
+		var scopeResolver *repoScopeResolver
+		if activeScope != "" {
+			scopeResolver = newRepoScopeResolver(ctx, deps.Repo)
+		}
 		ids := make([]string, 0, len(inboxItems))
 		for _, it := range inboxItems {
+			if scopeResolver != nil && !scopeResolver.MatchesInboxItem(it, activeScope) {
+				continue
+			}
 			if _, ok := normalizeNotificationTier(it.GateLevel); ok {
 				ids = append(ids, it.ID)
 			}
