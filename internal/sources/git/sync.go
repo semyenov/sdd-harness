@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sdd-harness/sdd-harness/internal/adrparser"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
@@ -24,6 +25,7 @@ var DefaultAllowlist = []string{"AGENTS.md", "README.md", "docs/", "openspec/", 
 
 // Config описывает зарегистрированный источник Git-репозитория.
 type Config struct {
+	ProjectID string   `json:"project_id,omitempty"`
 	RepoName  string   `json:"repo_name"`
 	LocalPath string   `json:"local_path"`
 	Branch    string   `json:"branch"`
@@ -34,6 +36,7 @@ type Config struct {
 type SyncSummary struct {
 	CommitSHA          string
 	SyncedFiles        int
+	SyncedADRs         int
 	UpdatedSpecs       int
 	BlockedSecret      int
 	OwnershipConflicts int
@@ -196,6 +199,42 @@ func Sync(
 			return nil, err
 		}
 		summary.SyncedFiles++
+		if isADRPath(rel) {
+			if adrStore, ok := repo.(store.ADRStore); ok {
+				parsed := adrparser.ParseBytes(rel, []byte(sanitized), adrparser.Config{})
+				projectID := strings.TrimSpace(cfg.ProjectID)
+				if projectID == "" {
+					projectID = "default"
+				}
+				adrRepoName := specRepoName
+				if adrRepoName == "" {
+					adrRepoName = cfg.RepoName
+				}
+				var sourceMatID string
+				if res.Material != nil {
+					sourceMatID = res.Material.ID
+				}
+				if _, _, adrErr := adrStore.UpsertADR(ctx, contracts.ADRUpsertInput{
+					ProjectID:        projectID,
+					Scope:            parsed.Scope,
+					RepoName:         adrRepoName,
+					SourcePath:       parsed.SourcePath,
+					ADRNumber:        parsed.ADRNumber,
+					TicketKey:        parsed.TicketKey,
+					Title:            parsed.Title,
+					Status:           parsed.Status,
+					BodyMD:           parsed.BodyMD,
+					AffectsC4:        parsed.AffectsC4,
+					EvidenceRefs:     parsed.EvidenceRefs,
+					DiagramRefs:      parsed.DiagramRefs,
+					ParseWarnings:    parsed.ParseWarnings,
+					SourceMaterialID: sourceMatID,
+					CurrentSHA256:    parsed.SHA256,
+				}); adrErr == nil {
+					summary.SyncedADRs++
+				}
+			}
+		}
 		if res.Spec != nil && !res.Deduplicated {
 			summary.UpdatedSpecs++
 			if existingPages, lErr := repo.ListActionPages(ctx, store.ActionPageFilter{
@@ -269,6 +308,20 @@ func Sync(
 	}
 	_ = repo.RecordSourceSyncResult(ctx, sourceID, "")
 	return summary, nil
+}
+
+func isADRPath(rel string) bool {
+	norm := strings.ToLower(strings.Trim(strings.ReplaceAll(rel, "\\", "/"), "/"))
+	if !strings.HasSuffix(norm, ".md") {
+		return false
+	}
+	parts := strings.Split(norm, "/")
+	for i := 0; i < len(parts)-1; i++ {
+		if parts[i] == "adr" {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesAllowlist(rel string, allowlist []string) bool {

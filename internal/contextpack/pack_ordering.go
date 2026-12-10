@@ -282,9 +282,38 @@ func truncateUTF8(s string, maxBytes int) string {
 	return s[:limit]
 }
 
+func classifyTrustLevel(m store.MaterialRecord, reason string) string {
+	uriLower := strings.ToLower(strings.TrimSpace(m.VikingURI))
+	keyLower := strings.ToLower(strings.TrimSpace(m.ExternalKey))
+
+	if strings.Contains(keyLower, ":openspec/specs/") ||
+		strings.Contains(uriLower, "/specs/") ||
+		strings.Contains(uriLower, "/platform/") ||
+		strings.Contains(uriLower, "/adr/") {
+		return "canonical"
+	}
+
+	if strings.Contains(uriLower, "/external/") || strings.HasPrefix(keyLower, "external:") {
+		return "external_evidence"
+	}
+	if m.Provenance != nil {
+		if rawKind, ok := m.Provenance["kind"]; ok {
+			if kind, ok := rawKind.(string); ok {
+				switch strings.ToLower(strings.TrimSpace(kind)) {
+				case "confluence", "jira", "owa", "achat", "external":
+					return "external_evidence"
+				}
+			}
+		}
+	}
+
+	_ = reason
+	return "task_evidence"
+}
+
 func materialRepoName(m store.MaterialRecord) string {
 	if m.Provenance != nil {
-		for _, key := range []string{"repo_name", "repo_id"} {
+		for _, key := range []string{"repo_name", "repo_id", "repo"} {
 			if raw, ok := m.Provenance[key]; ok {
 				if s, ok := raw.(string); ok {
 					if trimmed := strings.TrimSpace(s); trimmed != "" {
@@ -294,17 +323,25 @@ func materialRepoName(m store.MaterialRecord) string {
 			}
 		}
 	}
-	const repoPrefix = "viking://resources/repos/"
-	if after, ok := strings.CutPrefix(m.VikingURI, repoPrefix); ok {
-		rest := after
-		if idx := strings.IndexByte(rest, '/'); idx > 0 {
-			return strings.TrimSpace(rest[:idx])
-		}
-		if trimmed := strings.TrimSpace(rest); trimmed != "" {
-			return trimmed
+	return openviking.ExtractRepoFromPath(m.VikingURI)
+}
+
+func materialMatchesProject(m store.MaterialRecord, projectID string) bool {
+	want := strings.TrimSpace(projectID)
+	if want == "" {
+		return true
+	}
+	if m.Provenance != nil {
+		if raw, ok := m.Provenance["project_id"]; ok {
+			if s, ok := raw.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					return strings.EqualFold(trimmed, want)
+				}
+			}
 		}
 	}
-	return ""
+	prefix := strings.ToLower(openviking.ProjectPrefixURI(want))
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(m.VikingURI)), prefix)
 }
 
 // materialMatchesRepo проверяет, допустим ли материал в скоупе указанного repoName.
