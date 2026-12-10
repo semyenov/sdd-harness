@@ -203,7 +203,13 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 		PagePath:      resp.PagePath,
 		PageURL:       pageURL,
 	}
-	return json.NewEncoder(cli.stdout()).Encode(out)
+	if err := json.NewEncoder(cli.stdout()).Encode(out); err != nil {
+		return err
+	}
+	if strings.TrimSpace(resp.Page.ID) != "" {
+		fmt.Fprintf(cli.stderr(), "Next: ctx agent page wait --id %s --timeout 2h\n", resp.Page.ID)
+	}
+	return nil
 }
 
 type AgentPageGetCmd struct {

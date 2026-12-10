@@ -45,6 +45,13 @@ func registerAuditV1Route(r chi.Router, deps Dependencies) {
 			})
 		}
 
+		if _, gErr := rel.GetAuditProducer(req.Context(), parsed.ProducerID); errors.Is(gErr, store.ErrNotFound) {
+			if pErr := rel.ProvisionAuditProducer(req.Context(), parsed.ProducerID, actor.ID, true); pErr != nil && !errors.Is(pErr, store.ErrConflict) {
+				writeJSONError(w, http.StatusForbidden, "producer provisioning failed for actor")
+				return
+			}
+		}
+
 		acks, err := rel.InsertAuditV1Batch(req.Context(), parsed.ProducerID, actor.ID, items)
 		if err != nil {
 			switch {

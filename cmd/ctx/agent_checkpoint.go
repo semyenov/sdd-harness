@@ -113,6 +113,9 @@ func (c *AgentCheckpointCreateCmd) Run(cli *CLI) error {
 			fmt.Fprintf(cli.stdout(), "Snapshot:   %s\n", res.SnapshotSHA256)
 		}
 		fmt.Fprintf(cli.stdout(), "Документы (%d): %s\n", len(res.IncludedFiles), strings.Join(res.IncludedFiles, ", "))
+		if strings.TrimSpace(res.ID) != "" {
+			fmt.Fprintf(cli.stdout(), "Next:       ctx agent page wait --id %s --timeout 2h\n", res.ID)
+		}
 		return nil
 	}
 

@@ -44,6 +44,7 @@ type Request struct {
 	ToolName           string         `json:"tool_name,omitempty"`
 	ToolCallID         string         `json:"tool_call_id,omitempty"`
 	ToolArgs           map[string]any `json:"tool_args,omitempty"`
+	ToolOutput         string         `json:"tool_output,omitempty"`
 	ToolError          string         `json:"tool_error,omitempty"`
 	ContinuationActive bool           `json:"continuation_active,omitempty"`
 	TerminationReason  string         `json:"termination_reason,omitempty"`

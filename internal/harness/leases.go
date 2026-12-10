@@ -154,6 +154,9 @@ func worktreeBranchForSession(s *SessionBinding) string {
 	if s.SpecSlug != "" {
 		return "feat/" + s.SpecSlug
 	}
+	if b := readGitBranchFast(s.WorktreeRoot); b != "" {
+		return b
+	}
 	return ""
 }
 

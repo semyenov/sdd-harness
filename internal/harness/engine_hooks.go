@@ -102,7 +102,50 @@ func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req h
 	if isMutatingToolCall(req.ToolName, req.ToolArgs) {
 		e.recordAgentDirtySnapshot(ctx, sess)
 	}
+	if hint := buildPageWaitHint(req); hint != "" {
+		return hookwire.Response{
+			Decision:      hookwire.DecisionAllow,
+			InjectContext: hint,
+		}, "", ""
+	}
 	return hookwire.Response{Decision: hookwire.DecisionAllow}, "", ""
+}
+
+var pageUUIDPattern = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
+func buildPageWaitHint(req hookwire.Request) string {
+	cmd := strings.TrimSpace(extractCommand(req.ToolArgs))
+	if cmd == "" {
+		return ""
+	}
+	lowerCmd := strings.ToLower(cmd)
+	isPageCreate := strings.Contains(lowerCmd, "agent page create") || strings.Contains(lowerCmd, "agent checkpoint create")
+	if !isPageCreate {
+		return ""
+	}
+	if strings.Contains(lowerCmd, "--wait") {
+		return ""
+	}
+	output := strings.TrimSpace(req.ToolOutput)
+	if output == "" && req.ToolArgs != nil {
+		for _, k := range []string{"output", "stdout", "tool_output", "result"} {
+			if s, ok := req.ToolArgs[k].(string); ok && strings.TrimSpace(s) != "" {
+				output = strings.TrimSpace(s)
+				break
+			}
+		}
+	}
+	if output == "" {
+		return ""
+	}
+	match := pageUUIDPattern.FindString(output)
+	if match == "" {
+		return ""
+	}
+	if _, err := uuid.Parse(match); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("Next: ctx agent page wait --id %s --timeout 2h", strings.ToLower(match))
 }
 
 func isOpenSpecManagedWorkspace(worktreeRoot, specSlug string) bool {

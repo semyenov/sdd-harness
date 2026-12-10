@@ -486,6 +486,8 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	matchesOwner := (ownerAgent == "" || (req.Agent != "" && strings.EqualFold(ownerAgent, string(req.Agent)))) &&
 		(ownerSess == "" || (incomingHookSession != "" && ownerSess == incomingHookSession))
 	leaseChanged := false
+	const preToolRenewThrottle = 15 * time.Second
+	prevActiveAt := sess.LastActiveAt
 	if isOwnerEvent && (!hasActiveOwner || matchesOwner) {
 		if req.Agent != "" {
 			sess.LastAgentKind = req.Agent
@@ -507,7 +509,10 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			leaseChanged = true
 		}
 	case hookwire.EventPreTool:
-		if matchesOwner {
+		if hasActiveOwner && matchesOwner && !sess.LeaseReleased {
+			if !sess.IsBusy || prevActiveAt.IsZero() || now.Sub(prevActiveAt) >= preToolRenewThrottle {
+				leaseChanged = true
+			}
 			sess.IsBusy = true
 		}
 	case hookwire.EventStop:
@@ -517,8 +522,8 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		}
 	}
 	if cleanPeerSID := contracts.SanitizeAgentSession(incomingHookSession); cleanPeerSID != "" {
-		isMainPresenceSession := !sess.IsFallback && sess.Phase == contracts.PhaseSpec && strings.TrimSpace(sess.SpecSlug) == ""
-		if !isMainPresenceSession {
+		isPresenceSession := sess.IsFallback || (sess.Phase == contracts.PhaseSpec && strings.TrimSpace(sess.SpecSlug) == "")
+		if !isPresenceSession {
 			if _, had := e.peerPresence[cleanPeerSID]; had {
 				delete(e.peerPresence, cleanPeerSID)
 				leaseChanged = true
@@ -566,7 +571,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 					LastActiveAt: now,
 					IsBusy:       isBusy,
 				}
-				if !hadPrev || prev.IsBusy != isBusy || prev.WorktreeRoot != sess.WorktreeRoot || prev.Branch != branch {
+				if !hadPrev || prev.IsBusy != isBusy || prev.WorktreeRoot != sess.WorktreeRoot || prev.Branch != branch || now.Sub(prev.LastActiveAt) >= preToolRenewThrottle {
 					leaseChanged = true
 				}
 			}

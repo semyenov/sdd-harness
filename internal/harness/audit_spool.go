@@ -837,7 +837,11 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 		return 0, fmt.Errorf("audit.v1 upload failed: %w", err)
 	}
 	if statusCode != http.StatusOK {
-		return 0, fmt.Errorf("audit.v1 batch rejected with HTTP %d", statusCode)
+		detail := extractSanitizedAuditErrorDetail(respBytes)
+		if detail != "" {
+			return 0, fmt.Errorf("audit.v1 batch rejected with HTTP %d (producer_id=%s, detail=%q)", statusCode, producerID, detail)
+		}
+		return 0, fmt.Errorf("audit.v1 batch rejected with HTTP %d (producer_id=%s)", statusCode, producerID)
 	}
 	if err := contracts.ValidateAuditV1Ack(respBytes, producerID, batchID, expectedAck); err != nil {
 		return 0, fmt.Errorf("invalid audit.v1 acknowledgement (retaining batch): %w", err)
@@ -951,4 +955,29 @@ func syncDir(dir string) {
 		_ = f.Sync()
 		_ = f.Close()
 	}
+}
+
+func extractSanitizedAuditErrorDetail(respBytes []byte) string {
+	if len(respBytes) == 0 {
+		return ""
+	}
+	var payload struct {
+		Detail string `json:"detail"`
+		Title  string `json:"title"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(respBytes, &payload); err != nil {
+		return ""
+	}
+	msg := strings.TrimSpace(payload.Detail)
+	if msg == "" {
+		msg = strings.TrimSpace(payload.Error)
+	}
+	if msg == "" {
+		msg = strings.TrimSpace(payload.Title)
+	}
+	if len(msg) > 200 {
+		msg = msg[:200]
+	}
+	return msg
 }
