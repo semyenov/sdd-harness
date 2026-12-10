@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -38,9 +38,7 @@ func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return threadPageTmpl.Execute(buf, buildTaskThreadRenderView(view))
-	})
+	renderTempl(w, req.Context(), http.StatusOK, views.ThreadPage(buildTaskThreadTemplData(view), uiAssets.viewPaths()))
 }
 
 func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
@@ -82,9 +80,7 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 			renderErrorPage(w, req, deps, status, msg)
 			return
 		}
-		renderHTML(w, status, func(buf *bytes.Buffer) error {
-			return threadPageTmpl.Execute(buf, buildTaskThreadRenderView(view))
-		})
+		renderTempl(w, req.Context(), status, views.ThreadPage(buildTaskThreadTemplData(view), uiAssets.viewPaths()))
 	}
 
 	body := strings.TrimSpace(req.PostForm.Get("body_markdown"))
