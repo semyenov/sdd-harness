@@ -55,6 +55,7 @@ type Client struct {
 	waitTimeout    time.Duration
 	retryBaseDelay time.Duration
 	breaker        *circuitBreaker
+	fallback       *BM25Index
 }
 
 // NewClient создает адаптер OpenViking с настройками по умолчанию.
@@ -113,6 +114,7 @@ func NewClientWithConfig(cfg ClientConfig) *Client {
 		waitTimeout:    waitTimeout,
 		retryBaseDelay: retryBase,
 		breaker:        newCircuitBreaker(cfg.BreakerThreshold, cfg.BreakerCooldown),
+		fallback:       NewBM25Index(),
 	}
 	if baseURL != "" {
 		extraHeaders := map[string]string{
@@ -221,6 +223,14 @@ func (c *Client) PutResource(ctx context.Context, vikingURI, title, markdown str
 		})
 		return struct{}{}, callErr
 	})
+	if err == nil && c.fallback != nil {
+		c.fallback.Upsert(BM25Document{
+			URI:      vikingURI,
+			Title:    strings.TrimSpace(title),
+			Abstract: summarizeForBM25(markdown),
+			Tags:     tags,
+		})
+	}
 	return err
 }
 
@@ -257,12 +267,36 @@ func (c *Client) Rm(ctx context.Context, vikingURI string, recursive bool) error
 		}
 		return struct{}{}, callErr
 	})
+	if err == nil && c.fallback != nil {
+		if recursive {
+			c.fallback.DeletePrefix(vikingURI)
+		} else {
+			c.fallback.Delete(vikingURI)
+		}
+	}
 	return err
 }
 
-// Find выполняет семантический векторный поиск под viking://resources/ с защитой circuit breaker.
+// Find выполняет семантический векторный поиск под viking://resources/ с защитой circuit breaker
+// и автоматическим degraded BM25 fallback при недоступности OpenViking.
 func (c *Client) Find(ctx context.Context, query string, limit int) ([]SemanticHit, error) {
 	return c.FindScoped(ctx, query, FindOptions{Limit: limit})
+}
+
+// SeedFallback предзаполняет локальный BM25 fallback индекс кэшированными L0/L1 материалами.
+func (c *Client) SeedFallback(docs ...BM25Document) {
+	if c == nil || c.fallback == nil {
+		return
+	}
+	c.fallback.UpsertBatch(docs)
+}
+
+// FallbackIndex возвращает локальный pure-Go BM25 индекс клиента.
+func (c *Client) FallbackIndex() *BM25Index {
+	if c == nil {
+		return nil
+	}
+	return c.fallback
 }
 
 // Abstract возвращает уровень L0 для ресурса под viking://resources/.

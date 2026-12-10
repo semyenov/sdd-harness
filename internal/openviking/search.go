@@ -75,10 +75,17 @@ func (c *Client) FindScoped(ctx context.Context, query string, opts FindOptions)
 	res, err := doSDKCall(c, ctx, "find", resourceURIPrefix, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (*ovsdk.FindResult, error) {
 		return sdk.Find(opCtx, strings.TrimSpace(query), sdkOpts)
 	})
-	if err != nil || res == nil {
+	if err != nil {
+		if isFallbackEligibleErr(err) && c.fallback != nil && c.fallback.Len() > 0 {
+			return c.fallback.Search(query, opts), nil
+		}
 		return nil, err
 	}
+	if res == nil {
+		return nil, nil
+	}
 	hits := make([]SemanticHit, 0, len(res.Resources))
+	var cacheDocs []BM25Document
 	for _, r := range res.Resources {
 		hits = append(hits, SemanticHit{
 			URI:      r.URI,
@@ -87,6 +94,17 @@ func (c *Client) FindScoped(ctx context.Context, query string, opts FindOptions)
 			Overview: r.Overview,
 			Level:    r.Level,
 		})
+		if r.URI != "" {
+			cacheDocs = append(cacheDocs, BM25Document{
+				URI:      r.URI,
+				Abstract: r.Abstract,
+				Overview: r.Overview,
+				Level:    r.Level,
+			})
+		}
+	}
+	if c.fallback != nil && len(cacheDocs) > 0 {
+		c.fallback.UpsertBatch(cacheDocs)
 	}
 	return hits, nil
 }

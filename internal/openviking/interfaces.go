@@ -8,13 +8,15 @@ type Publisher interface {
 	PutResource(ctx context.Context, vikingURI, title, markdown string, meta map[string]any) error
 }
 
-// SemanticHit представляет один ранжированный ресурс, возвращенный семантическим поиском OpenViking.
+// SemanticHit представляет один ранжированный ресурс, возвращенный семантическим поиском OpenViking
+// или локальным degraded BM25 fallback при недоступности OpenViking.
 type SemanticHit struct {
 	URI      string  `json:"uri"`
 	Score    float64 `json:"score"`
 	Abstract string  `json:"abstract,omitempty"`
 	Overview string  `json:"overview,omitempty"`
 	Level    int     `json:"level,omitempty"`
+	Degraded bool    `json:"degraded,omitempty"`
 }
 
 // Searcher -- опциональная возможность OpenViking для семантического векторного поиска.
