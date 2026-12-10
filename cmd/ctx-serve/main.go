@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/cenkalti/backoff/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/api"
+	"github.com/sdd-harness/sdd-harness/internal/backup"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
@@ -48,7 +50,11 @@ type config struct {
 	BootstrapActors         string            `env:"BOOTSTRAP_ACTORS"`          // JSON-массив: [{"id","name","role","token"}]
 	BootstrapSources        string            `env:"BOOTSTRAP_SOURCES"`         // JSON-массив: [{"name","kind","config"}]
 	BootstrapAuditProducers string            `env:"BOOTSTRAP_AUDIT_PRODUCERS"` // JSON-массив: [{"producer_id","actor_id","active"}]
-	DownloadsDir            string            `env:"CTX_DOWNLOADS_DIR"`         // Каталог релизных бинарников для /downloads и /install.sh
+	DownloadsDir            string            `env:"CTX_DOWNLOADS_DIR"`                  // Каталог релизных бинарников для /downloads и /install.sh
+	BackupDir               string            `env:"BACKUP_DIR"`                         // Каталог автоматических бэкапов PostgreSQL (пусто = отключено)
+	BackupInterval          time.Duration     `env:"BACKUP_INTERVAL" envDefault:"24h"`   // Интервал автоматических бэкапов
+	BackupKeepLast          int               `env:"BACKUP_KEEP_LAST" envDefault:"7"`    // Минимум последних бэкапов для хранения
+	BackupRetentionDays     int               `env:"BACKUP_RETENTION_DAYS" envDefault:"30"`
 }
 
 type bootstrapAuditProducer struct {
@@ -155,10 +161,28 @@ func main() {
 		_ = riverClient.Stop(shutCtx)
 	}()
 
+	var backupMgr *backup.Manager
+	if strings.TrimSpace(cfg.BackupDir) != "" {
+		backupMgr = backup.NewManager(backup.ManagerConfig{
+			DSN:           cfg.DatabaseURL,
+			Dir:           strings.TrimSpace(cfg.BackupDir),
+			Interval:      cfg.BackupInterval,
+			KeepLast:      cfg.BackupKeepLast,
+			RetentionDays: cfg.BackupRetentionDays,
+			SchemaVersionFn: func(c context.Context) (int64, error) {
+				return store.CurrentSchemaVersion(c, pool)
+			},
+			Logger: logger,
+		})
+		go backupMgr.Start(ctx)
+		logger.Info("postgres backup scheduler started", "dir", strings.TrimSpace(cfg.BackupDir), "interval", cfg.BackupInterval.String())
+	}
+
 	router, _ := api.NewRouter(api.Dependencies{
 		WorkflowReviewerKeys: cfg.WorkflowReviewerKeys,
 		Repo:                 pgStore,
 		OV:                   ovClient,
+		Backups:              backupMgr,
 		Scanner:              scanner,
 		Enqueue: func(c context.Context, sourceName string) error {
 			_, err := riverClient.Insert(c, jobs.SyncSourceArgs{SourceName: sourceName}, nil)

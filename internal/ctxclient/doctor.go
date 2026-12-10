@@ -102,8 +102,13 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	}
 
 	// 1. control_plane: GET /health (таймаут 3s).
-	cpCheck := checkControlPlaneHealth(ctx, baseURL)
+	cpCheck, health := checkControlPlaneHealthWithStatus(ctx, baseURL)
 	report.Checks = append(report.Checks, cpCheck)
+
+	// 1b. postgres_backup: read-only проверка свежести бэкапов PostgreSQL (если включены на ctx-serve).
+	if backupCheck, ok := checkPostgresBackup(health); ok {
+		report.Checks = append(report.Checks, backupCheck)
+	}
 
 	// 2. auth: ResolveTokenWithSource + GET /api/v1/me (без вывода сырого токена).
 	authCheck, tokSource, actor := checkControlPlaneAuth(ctx, baseURL, opts.ExplicitToken, dir, execKind)
@@ -150,7 +155,7 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	return report
 }
 
-func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
+func checkControlPlaneHealthWithStatus(ctx context.Context, baseURL string) (DoctorCheck, *HealthStatus) {
 	hCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
@@ -169,7 +174,7 @@ func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
 			Status:  DoctorStatusFail,
 			Summary: fmt.Sprintf("CTX Hub недоступен (%s): %s", safeURL, errText),
 			Hint:    "проверьте CONTROL_PLANE_URL или запустите локальный стек (make up-cp)",
-		}
+		}, nil
 	}
 	if !health.PostgresOK {
 		return DoctorCheck{
@@ -177,7 +182,7 @@ func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
 			Status:  DoctorStatusFail,
 			Summary: fmt.Sprintf("%s отвечает, но postgres=false (openviking=%v)", safeURL, health.OpenVikingOK),
 			Hint:    "проверьте состояние PostgreSQL в docker compose (make up-cp)",
-		}
+		}, health
 	}
 	if !health.OpenVikingOK {
 		return DoctorCheck{
@@ -185,12 +190,48 @@ func checkControlPlaneHealth(ctx context.Context, baseURL string) DoctorCheck {
 			Status:  DoctorStatusWarn,
 			Summary: fmt.Sprintf("%s доступен (postgres=true, openviking=false)", safeURL),
 			Hint:    "проверьте сервис OpenViking; семантический поиск временно недоступен",
-		}
+		}, health
 	}
 	return DoctorCheck{
 		Name:    "control_plane",
 		Status:  DoctorStatusOK,
 		Summary: fmt.Sprintf("%s доступен (postgres=true, openviking=true)", safeURL),
+	}, health
+}
+
+func checkPostgresBackup(health *HealthStatus) (DoctorCheck, bool) {
+	if health == nil || !health.BackupEnabled {
+		return DoctorCheck{}, false
+	}
+	switch health.BackupStatus {
+	case "ok":
+		summary := "резервные копии PostgreSQL актуальны"
+		if health.LastBackupAt != nil {
+			summary = fmt.Sprintf("последний бэкап PostgreSQL: %s", health.LastBackupAt.UTC().Format(time.RFC3339))
+		}
+		return DoctorCheck{
+			Name:    "postgres_backup",
+			Status:  DoctorStatusOK,
+			Summary: summary,
+		}, true
+	case "stale":
+		summary := "последний бэкап PostgreSQL устарел"
+		if health.LastBackupAt != nil {
+			summary = fmt.Sprintf("бэкап PostgreSQL устарел (последний: %s)", health.LastBackupAt.UTC().Format(time.RFC3339))
+		}
+		return DoctorCheck{
+			Name:    "postgres_backup",
+			Status:  DoctorStatusWarn,
+			Summary: summary,
+			Hint:    "проверьте логи ctx-serve и выполните `ctx backup create`",
+		}, true
+	default:
+		return DoctorCheck{
+			Name:    "postgres_backup",
+			Status:  DoctorStatusWarn,
+			Summary: fmt.Sprintf("статус бэкапа PostgreSQL: %s", health.BackupStatus),
+			Hint:    "проверьте BACKUP_DIR в ctx-serve и выполните `ctx backup create`",
+		}, true
 	}
 }
 

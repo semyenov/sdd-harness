@@ -642,6 +642,106 @@
         ],
         "type": "object"
       },
+      "BackupCreateOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/BackupCreateOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/Manifest"
+          },
+          "manifest_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest",
+          "manifest_path"
+        ],
+        "type": "object"
+      },
+      "BackupEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "dump_path": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/Manifest"
+          },
+          "manifest_path": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manifest_path",
+          "dump_path",
+          "valid"
+        ],
+        "type": "object"
+      },
+      "BackupListOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/BackupListOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/BackupEntry"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusSnapshot"
+          }
+        },
+        "required": [
+          "status",
+          "backups"
+        ],
+        "type": "object"
+      },
+      "BackupPruneInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/BackupPruneInputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "keep_last": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "retention_days": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "CapabilityMaintainer": {
         "additionalProperties": false,
         "properties": {
@@ -1397,6 +1497,19 @@
             "readOnly": true,
             "type": "string"
           },
+          "backup_enabled": {
+            "type": "boolean"
+          },
+          "backup_status": {
+            "type": "string"
+          },
+          "last_backup_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_backup_sha256": {
+            "type": "string"
+          },
           "openviking_ok": {
             "type": "boolean"
           },
@@ -2051,6 +2164,53 @@
           "capability",
           "reviewer_actor_id",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "Manifest": {
+        "additionalProperties": false,
+        "properties": {
+          "backup_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "dump_file": {
+            "type": "string"
+          },
+          "format_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pg_dump_version": {
+            "type": "string"
+          },
+          "schema_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format_version",
+          "backup_id",
+          "created_at",
+          "database",
+          "schema_version",
+          "dump_file",
+          "size_bytes",
+          "sha256"
         ],
         "type": "object"
       },
@@ -2949,6 +3109,41 @@
         ],
         "type": "object"
       },
+      "PruneResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/PruneResult.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "deleted": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "kept",
+          "deleted"
+        ],
+        "type": "object"
+      },
       "PublicActor": {
         "additionalProperties": false,
         "properties": {
@@ -3734,6 +3929,32 @@
           "status",
           "revision",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "StatusSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "backup_enabled": {
+            "type": "boolean"
+          },
+          "backup_status": {
+            "type": "string"
+          },
+          "last_backup_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_backup_sha256": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "backup_enabled",
+          "backup_status"
         ],
         "type": "object"
       },
@@ -5690,6 +5911,98 @@
           }
         },
         "summary": "Exchange an actor token for an HttpOnly browser session cookie and CSRF token"
+      }
+    },
+    "/api/v1/backups": {
+      "get": {
+        "operationId": "list-postgres-backups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupListOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List PostgreSQL backups managed by ctx-serve (admin only)"
+      },
+      "post": {
+        "operationId": "create-postgres-backup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCreateOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Trigger an immediate PostgreSQL backup on ctx-serve (admin only)"
+      }
+    },
+    "/api/v1/backups/prune": {
+      "post": {
+        "operationId": "prune-postgres-backups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupPruneInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PruneResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Prune expired PostgreSQL backups on ctx-serve (admin only)"
       }
     },
     "/api/v1/context/ownership": {

@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/sdd-harness/sdd-harness/internal/backup"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
@@ -32,6 +33,7 @@ type Dependencies struct {
 	WorkflowReviewerKeys map[string]string // Reviewer ID to base64 Ed25519 public key of the trusted chat client.
 	Repo                 store.Repository
 	OV                   openviking.Publisher
+	Backups              *backup.Manager
 	Scanner              *security.Scanner
 	Enqueue              SyncEnqueuer
 	Version              string
@@ -90,11 +92,19 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		if !pgOK || !ovOK {
 			status = "degraded"
 		}
-		return &HealthOutput{Body: HealthBody{
+		body := HealthBody{
 			Status:       status,
 			PostgresOK:   pgOK,
 			OpenVikingOK: ovOK,
-		}}, nil
+		}
+		if deps.Backups != nil {
+			st := deps.Backups.Status()
+			body.BackupEnabled = st.Enabled
+			body.BackupStatus = st.Status
+			body.LastBackupAt = st.LastBackupAt
+			body.LastBackupSHA256 = st.LastBackupSHA256
+		}
+		return &HealthOutput{Body: body}, nil
 	})
 
 	// Middleware аутентификации, CSRF и RBAC для операций Huma под /api/.
@@ -193,6 +203,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerSourceRoutes(humaAPI, deps)
 	registerOpenVikingOpsRoutes(humaAPI, deps)
 	registerOpenVikingACLBackupRoutes(humaAPI, deps)
+	registerBackupRoutes(humaAPI, deps)
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
 	registerAuditV1Route(r, deps)
 	registerRecoveryAndSSERoutes(r, deps, sseHub)
@@ -252,9 +263,13 @@ func ActorFromContext(ctx context.Context) *store.Actor {
 // --- DTO и маршруты ---
 
 type HealthBody struct {
-	Status       string `json:"status"`
-	PostgresOK   bool   `json:"postgres_ok"`
-	OpenVikingOK bool   `json:"openviking_ok"`
+	Status           string     `json:"status"`
+	PostgresOK       bool       `json:"postgres_ok"`
+	OpenVikingOK     bool       `json:"openviking_ok"`
+	BackupEnabled    bool       `json:"backup_enabled,omitempty"`
+	BackupStatus     string     `json:"backup_status,omitempty"`
+	LastBackupAt     *time.Time `json:"last_backup_at,omitempty"`
+	LastBackupSHA256 string     `json:"last_backup_sha256,omitempty"`
 }
 
 type HealthOutput struct {
