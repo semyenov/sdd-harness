@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/sdd-harness/sdd-harness/internal/web"
 )
 
 func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
@@ -21,6 +24,9 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	})
 	r.Get("/inbox", func(w http.ResponseWriter, req *http.Request) {
 		handleGetInboxHTML(w, req, deps)
+	})
+	r.Get("/inbox/preview", func(w http.ResponseWriter, req *http.Request) {
+		handleGetInboxPreviewHTML(w, req, deps)
 	})
 	r.Get("/tasks", func(w http.ResponseWriter, req *http.Request) {
 		handleGetTasksHTML(w, req, deps)
@@ -501,4 +507,287 @@ func buildInboxEmptyState(scope, taskLabel string, invalidTaskFilter bool, query
 			"Открыть всю почту",
 			"/inbox?scope=all"
 	}
+}
+
+type inboxPreviewOption struct {
+	ID           string
+	Label        string
+	Description  string
+	Style        string
+	TriageAction string
+}
+
+type inboxPreviewMessage struct {
+	Author    string
+	Kind      string
+	Body      string
+	CreatedAt string
+}
+
+type inboxPreviewView struct {
+	ItemType     string
+	ID           string
+	Title        string
+	Subtitle     string
+	GateLevel    string
+	GateLabel    string
+	StatusLabel  string
+	FullURL      string
+	ReturnTo     string
+	CSRFToken    string
+	BodyHTML     template.HTML
+	CanRespond   bool
+	RespondURL   string
+	PageSHA256   string
+	Options      []inboxPreviewOption
+	CanReply     bool
+	ReplyURL     string
+	Messages     []inboxPreviewMessage
+	ResponseText string
+}
+
+func triageActionForOption(idx int, optID, style string) string {
+	lowerID := strings.ToLower(strings.TrimSpace(optID))
+	lowerStyle := strings.ToLower(strings.TrimSpace(style))
+	switch {
+	case lowerID == "approve" || lowerID == "accept" || lowerID == "confirm" || lowerID == "yes" || lowerStyle == "primary":
+		return "approve"
+	case lowerID == "revise" || lowerID == "reject" || lowerID == "decline" || lowerID == "changes" || lowerID == "no" || lowerStyle == "danger":
+		return "revise"
+	case idx == 0:
+		return "approve"
+	case idx == 1:
+		return "revise"
+	default:
+		return ""
+	}
+}
+
+var inboxPreviewTmpl = template.Must(template.New("inbox_preview").Parse(`<div data-preview-content data-preview-type="{{.ItemType}}" data-preview-id="{{.ID}}" class="flex flex-col gap-4">
+  <div class="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+    {{if .GateLabel}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-border bg-surface text-text">{{.GateLabel}}</span>{{end}}
+    {{if .StatusLabel}}<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-border bg-card text-text-strong">{{.StatusLabel}}</span>{{end}}
+    {{if .Subtitle}}<span>{{.Subtitle}}</span>{{end}}
+  </div>
+  {{if .BodyHTML}}
+  <div class="tg-doc-body text-[13.5px] leading-relaxed text-text overflow-x-auto">{{.BodyHTML}}</div>
+  {{end}}
+  {{if .Messages}}
+  <div class="flex flex-col gap-2.5">
+    {{range .Messages}}
+    <div class="rounded-lg border border-border bg-surface/40 px-3 py-2 text-[13px]">
+      <div class="flex items-center justify-between gap-2 text-[11.5px] text-muted mb-1">
+        <strong class="font-medium text-text-strong">{{.Author}}</strong>
+        <span>{{.CreatedAt}}</span>
+      </div>
+      <div class="whitespace-pre-wrap text-text">{{.Body}}</div>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+  {{if .ResponseText}}
+  <div class="rounded-lg border border-border bg-surface/50 px-3 py-2 text-[12.5px] text-muted">{{.ResponseText}}</div>
+  {{end}}
+  {{if .CanRespond}}
+  <form class="flex flex-col gap-3 pt-3 border-t border-border" method="POST" action="{{.RespondURL}}" hx-post="{{.RespondURL}}" hx-target="#inbox-region" hx-select="#inbox-region" hx-swap="outerHTML">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="page_sha256" value="{{.PageSHA256}}">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    <label class="flex flex-col gap-1 text-[12px] font-medium text-muted">
+      <span>Комментарий (опционально)</span>
+      <textarea name="comment" rows="2" class="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] text-text-strong" placeholder="Добавьте пояснение к решению..."></textarea>
+    </label>
+    <div class="flex flex-wrap items-center gap-2">
+      {{range .Options}}
+      <button type="submit" name="option_id" value="{{.ID}}"{{if .TriageAction}} data-triage-action="{{.TriageAction}}"{{end}} class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium cursor-pointer transition-colors {{if eq .Style "primary"}}bg-accent hover:bg-accent-hover text-accent-text border border-transparent{{else if eq .Style "danger"}}bg-danger-bg hover:bg-danger/20 text-danger border border-danger-border{{else}}border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong{{end}}">{{.Label}}</button>
+      {{end}}
+    </div>
+  </form>
+  {{end}}
+  {{if .CanReply}}
+  <form class="flex flex-col gap-2.5 pt-3 border-t border-border" method="POST" action="{{.ReplyURL}}">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <label class="flex flex-col gap-1 text-[12px] font-medium text-muted">
+      <span>Быстрый ответ в тред</span>
+      <textarea name="body" rows="2" required data-triage-action="revise" class="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] text-text-strong" placeholder="Напишите ответ..."></textarea>
+    </label>
+    <div class="flex items-center justify-end gap-2">
+      <button type="submit" data-triage-action="approve" class="inline-flex items-center justify-center px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text border border-transparent cursor-pointer">Отправить</button>
+    </div>
+  </form>
+  {{end}}
+</div>`))
+
+func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	itemType := strings.TrimSpace(req.URL.Query().Get("item_type"))
+	rawID := strings.TrimSpace(req.URL.Query().Get("id"))
+	parsedID, err := uuid.Parse(rawID)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	id := parsedID.String()
+
+	returnTo := safeInboxReturnPath(req.URL.Query().Get("return_to"))
+	if returnTo == "" {
+		returnTo = "/inbox"
+	}
+	csrfToken := ""
+	if res.Session != nil {
+		csrfToken = res.Session.CSRFToken
+	}
+
+	var view inboxPreviewView
+	view.ItemType = itemType
+	view.ID = id
+	view.ReturnTo = returnTo
+	view.CSRFToken = csrfToken
+
+	switch itemType {
+	case "action_page":
+		page, err := deps.Repo.GetActionPage(req.Context(), id)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, "failed to load preview", http.StatusInternalServerError)
+			return
+		}
+		if !canAccessTaskMail(req.Context(), deps.Repo, res.Actor, page.Audience, page.CreatedBy, page.RecipientActorID, page.TaskID) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		bodyHTML, _, err := web.RenderEditorialDocument(page.BodyMarkdown, make(map[string]bool), page.Title)
+		if err != nil {
+			http.Error(w, "failed to render preview", http.StatusInternalServerError)
+			return
+		}
+		gateLevel := page.GateLevel
+		if gateLevel == "" {
+			gateLevel = store.GateLevelL2
+		}
+		view.Title = page.Title
+		view.GateLevel = gateLevel
+		view.GateLabel = gateLevelLabel(gateLevel)
+		view.BodyHTML = bodyHTML
+		view.FullURL = appendDecisionReturnTo("/pages/"+id, returnTo)
+		switch page.Status {
+		case store.ActionPageStatusAnswered:
+			view.StatusLabel = "Отвечен"
+		case store.ActionPageStatusClosed:
+			view.StatusLabel = "Закрыт"
+		default:
+			view.StatusLabel = "Открыт"
+			isGov := page.Kind == store.ActionPageKindProposalApprove || page.Kind == store.ActionPageKindSpecApprove
+			canAct := res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer &&
+				(!isGov || res.Actor.Role == contracts.RoleAdmin) &&
+				(page.RecipientActorID == "" || page.RecipientActorID == res.Actor.ID || res.Actor.Role == contracts.RoleAdmin)
+			if canAct && len(page.Options) > 0 {
+				view.CanRespond = true
+				view.RespondURL = "/pages/" + id + "/respond"
+				view.PageSHA256 = page.ContentSHA256
+				for i, opt := range page.Options {
+					view.Options = append(view.Options, inboxPreviewOption{
+						ID:           opt.ID,
+						Label:        opt.Label,
+						Description:  opt.Description,
+						Style:        opt.Style,
+						TriageAction: triageActionForOption(i, opt.ID, opt.Style),
+					})
+				}
+			}
+		}
+
+	case "review":
+		task, err := deps.Repo.GetTask(req.Context(), id)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, "failed to load preview", http.StatusInternalServerError)
+			return
+		}
+		view.Title = task.Title
+		if task.TicketKey != "" {
+			view.Subtitle = task.TicketKey
+		}
+		view.StatusLabel = "Согласование"
+		view.FullURL = appendDecisionReturnTo("/reviews/"+id, returnTo)
+		if strings.TrimSpace(task.Description) != "" {
+			bodyHTML, _, rErr := web.RenderEditorialDocument(task.Description, make(map[string]bool), task.Title)
+			if rErr == nil {
+				view.BodyHTML = bodyHTML
+			}
+		}
+
+	case "handoff", "thread":
+		taskID := id
+		task, err := deps.Repo.GetTask(req.Context(), taskID)
+		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				http.Error(w, "failed to load preview", http.StatusInternalServerError)
+				return
+			}
+			msg, mErr := deps.Repo.GetTaskMessage(req.Context(), id)
+			if mErr != nil {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			if !canAccessTaskMail(req.Context(), deps.Repo, res.Actor, msg.Audience, msg.AuthorActorID, msg.RecipientActorID, msg.TaskID) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			taskID = msg.TaskID
+			task, err = deps.Repo.GetTask(req.Context(), taskID)
+			if err != nil {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+		}
+		view.Title = task.Title
+		if task.TicketKey != "" {
+			view.Subtitle = task.TicketKey
+		}
+		view.StatusLabel = string(task.Status)
+		view.FullURL = "/tasks/" + taskID
+		actorNames := loadActorNames(req.Context(), deps.Repo)
+		if msgs, mErr := deps.Repo.ListTaskMessages(req.Context(), store.TaskMessageFilter{TaskID: taskID, Limit: 10}); mErr == nil {
+			for _, m := range msgs {
+				if !canAccessTaskMail(req.Context(), deps.Repo, res.Actor, m.Audience, m.AuthorActorID, m.RecipientActorID, m.TaskID) {
+					continue
+				}
+				author := resolveActorName(actorNames, m.AuthorActorID)
+				if author == "" {
+					author = m.AuthorActorID
+				}
+				view.Messages = append(view.Messages, inboxPreviewMessage{
+					Author:    author,
+					Kind:      m.Kind,
+					Body:      m.BodyMarkdown,
+					CreatedAt: m.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+				})
+			}
+		}
+		if res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer {
+			view.CanReply = true
+			view.ReplyURL = "/tasks/" + taskID + "/reply"
+		}
+
+	default:
+		http.Error(w, "unsupported item_type", http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
+		return inboxPreviewTmpl.Execute(buf, view)
+	})
 }
