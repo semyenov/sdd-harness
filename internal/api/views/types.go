@@ -98,6 +98,53 @@ func GroupRepoOptions(opts []RepoOption) []RepoGroup {
 	return groups
 }
 
+// ActiveProjectID extracts the active project namespace from activeRepo ("project:<ns>" or "<org>/<repo>").
+func ActiveProjectID(activeRepo string, opts []RepoOption) string {
+	raw := strings.TrimSpace(activeRepo)
+	if raw == "" {
+		return ""
+	}
+	if ns, ok := strings.CutPrefix(strings.ToLower(raw), "project:"); ok {
+		return strings.TrimSpace(ns)
+	}
+	for _, opt := range opts {
+		if strings.EqualFold(strings.TrimSpace(opt.RepoID), raw) {
+			if pid := strings.ToLower(strings.TrimSpace(opt.ProjectID)); pid != "" {
+				return pid
+			}
+			break
+		}
+	}
+	if idx := strings.Index(raw, "/"); idx > 0 {
+		return strings.ToLower(strings.TrimSpace(raw[:idx]))
+	}
+	return "default"
+}
+
+// ReposForProject returns all RepoOptions belonging to the given projectID.
+func ReposForProject(projectID string, opts []RepoOption) []RepoOption {
+	pid := strings.ToLower(strings.TrimSpace(projectID))
+	if pid == "" {
+		return nil
+	}
+	for _, grp := range GroupRepoOptions(opts) {
+		if grp.ProjectID == pid {
+			return grp.Repos
+		}
+	}
+	return nil
+}
+
+// ShortRepoName strips the "<projectID>/" prefix when displaying a repo inside its project.
+func ShortRepoName(repoID, projectID string) string {
+	r := strings.TrimSpace(repoID)
+	p := strings.ToLower(strings.TrimSpace(projectID))
+	if p != "" && strings.HasPrefix(strings.ToLower(r), p+"/") {
+		return r[len(p)+1:]
+	}
+	return r
+}
+
 // NavShell carries authenticated navigation bar state and SSE stream metadata.
 type NavShell struct {
 	ActorID            string

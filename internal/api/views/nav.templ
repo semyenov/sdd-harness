@@ -311,66 +311,94 @@ templ SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Att
 
 templ SidebarRepoSwitcher(shell NavShell) {
 	if len(shell.RepoOptions) > 0 || strings.TrimSpace(shell.ActiveRepo) != "" {
-		<div class="px-2.5 py-2 border-b border-border/70 shrink-0" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
+		<div class="px-2.5 py-2 border-b border-border/70 shrink-0 space-y-1.5" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
 			<form method="post" action="/ui/repo" hx-boost="false" class="m-0" onchange="this.submit()">
 				if strings.TrimSpace(shell.CSRFToken) != "" {
 					<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
 				}
 				<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
-				<label for="tg-repo-select" class="sr-only">Репозиторий</label>
+				<label for="tg-project-select" class="sr-only">Проект</label>
 				@selectbox.SelectBox() {
 					@selectbox.Trigger(selectbox.TriggerProps{
-						ID:    "tg-repo-select",
+						ID:    "tg-project-select",
 						Name:  "repo",
 						Class: "h-8 px-2.5 py-1 text-[12.5px] font-medium rounded-lg border-border bg-card text-text-strong hover:bg-card/80 cursor-pointer",
 					}) {
 						@selectbox.Value(selectbox.ValueProps{
-							Placeholder: "Все репозитории",
+							Placeholder: "Все проекты",
 							Class:       "text-[12.5px] text-text-strong",
 						})
 					}
 					@selectbox.Content(selectbox.ContentProps{
-						NoSearch:          len(shell.RepoOptions) < 6,
-						SearchPlaceholder: "Поиск репозитория...",
+						NoSearch:          true,
 						Class:             "bg-card border-border text-text-strong",
 					}) {
 						@selectbox.Group() {
 							@selectbox.Item(selectbox.ItemProps{
 								Value:    "",
-								Selected: strings.TrimSpace(shell.ActiveRepo) == "",
+								Selected: ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == "",
 								Class:    "text-[12.5px] cursor-pointer",
 							}) {
-								Все репозитории
+								Все проекты
 							}
-						}
-						for _, grp := range GroupRepoOptions(shell.RepoOptions) {
-							@selectbox.Group() {
-								@selectbox.Label(selectbox.LabelProps{
-									Class: "text-[11px] uppercase tracking-wider text-text-muted px-2 pt-2 pb-1",
-								}) {
-									{ grp.ProjectID }
-								}
+							for _, grp := range GroupRepoOptions(shell.RepoOptions) {
 								@selectbox.Item(selectbox.ItemProps{
 									Value:    "project:" + grp.ProjectID,
-									Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), "project:"+grp.ProjectID),
+									Selected: ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == grp.ProjectID,
 									Class:    "text-[12.5px] font-medium cursor-pointer",
 								}) {
-									{ "Проект: " + grp.ProjectID }
-								}
-								for _, opt := range grp.Repos {
-									@selectbox.Item(selectbox.ItemProps{
-										Value:    opt.RepoID,
-										Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID),
-										Class:    "text-[12.5px] pl-5 cursor-pointer",
-									}) {
-										{ opt.DisplayName }
-									}
+									{ grp.ProjectID }
 								}
 							}
 						}
 					}
 				}
 			</form>
+			if ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) != "" {
+				<form method="post" action="/ui/repo" hx-boost="false" class="m-0" onchange="this.submit()">
+					if strings.TrimSpace(shell.CSRFToken) != "" {
+						<input type="hidden" name="csrf_token" value={ strings.TrimSpace(shell.CSRFToken) }/>
+					}
+					<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
+					<label for="tg-repo-select" class="sr-only">Репозиторий</label>
+					@selectbox.SelectBox() {
+						@selectbox.Trigger(selectbox.TriggerProps{
+							ID:    "tg-repo-select",
+							Name:  "repo",
+							Class: "h-8 px-2.5 py-1 text-[12px] font-normal rounded-lg border-border/80 bg-surface/70 text-text hover:bg-card cursor-pointer",
+						}) {
+							@selectbox.Value(selectbox.ValueProps{
+								Placeholder: "Все репозитории проекта",
+								Class:       "text-[12px] text-text",
+							})
+						}
+						@selectbox.Content(selectbox.ContentProps{
+							NoSearch:          len(ReposForProject(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions), shell.RepoOptions)) < 6,
+							SearchPlaceholder: "Поиск репозитория...",
+							Class:             "bg-card border-border text-text-strong",
+						}) {
+							@selectbox.Group() {
+								@selectbox.Item(selectbox.ItemProps{
+									Value:    "project:" + ActiveProjectID(shell.ActiveRepo, shell.RepoOptions),
+									Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), "project:"+ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)),
+									Class:    "text-[12px] cursor-pointer",
+								}) {
+									Все репозитории проекта
+								}
+								for _, opt := range ReposForProject(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions), shell.RepoOptions) {
+									@selectbox.Item(selectbox.ItemProps{
+										Value:    opt.RepoID,
+										Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID),
+										Class:    "text-[12px] font-mono cursor-pointer",
+									}) {
+										{ ShortRepoName(opt.RepoID, ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)) }
+									}
+								}
+							}
+						}
+					}
+				</form>
+			}
 			@selectbox.Script()
 		</div>
 	}

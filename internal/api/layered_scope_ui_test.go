@@ -49,9 +49,12 @@ func TestSidebarRepoSwitcherGroupsByProjectID(t *testing.T) {
 		t.Fatalf("render SidebarRepoSwitcher: %v", err)
 	}
 	html := buf.String()
-	for _, want := range []string{"project:payments", "project:platform", "acme/payments-api", "acme/core-gateway"} {
+	for _, want := range []string{"project:payments", "project:platform", "acme/payments-api"} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("expected rendered SidebarRepoSwitcher to contain %q", want)
 		}
+	}
+	if strings.Contains(html, "acme/core-gateway") {
+		t.Fatalf("expected repo from another project (acme/core-gateway) to be excluded when project:payments is active")
 	}
 }
