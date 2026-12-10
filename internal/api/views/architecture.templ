@@ -40,11 +40,21 @@ type ArchC3Component struct {
 	StdlibOnly     bool
 }
 
+// ArchRepoOption describes a repository filter pill on /architecture.
+type ArchRepoOption struct {
+	RepoID string
+	Label  string
+	URL    string
+}
+
 // ArchitecturePageData holds all typed view data for GET /architecture.
 type ArchitecturePageData struct {
 	Shell            NavShell
 	ActorID          string
 	ActorName        string
+	RepoFilter       string
+	RepoOptions      []ArchRepoOption
+	SpecsURL         string
 	StackFilter      string
 	DriftedOnly      bool
 	TotalRepos       int
@@ -121,6 +131,14 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 			<p>Репозитории, межсервисные зависимости и актуальность контрактов.</p>
 		</header>
 		<div id="architecture-region">
+			if len(data.RepoOptions) > 1 {
+				<nav class="inline-flex flex-wrap items-center gap-1 mb-3" aria-label="Фильтр по репозиторию" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
+					<a class={ archTabClass(data.RepoFilter == "") } href="/architecture">Все репозитории</a>
+					for _, ro := range data.RepoOptions {
+						<a class={ archTabClass(data.RepoFilter == ro.RepoID) } href={ templ.SafeURL(ro.URL) }>{ ro.RepoID }</a>
+					}
+				</nav>
+			}
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
 				<nav class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр архитектуры" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
 					<a class={ archTabClass(data.StackFilter == "" && !data.DriftedOnly) } href="/architecture">
@@ -135,7 +153,11 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 						</a>
 					}
 				</nav>
-				<a class="inline-flex items-center gap-1 text-[12.5px] font-medium text-link hover:underline no-underline whitespace-nowrap" href="/specs">Все спецификации &rarr;</a>
+				if data.SpecsURL != "" {
+					<a class="inline-flex items-center gap-1 text-[12.5px] font-medium text-link hover:underline no-underline whitespace-nowrap" href={ templ.SafeURL(data.SpecsURL) }>Все спецификации &rarr;</a>
+				} else {
+					<a class="inline-flex items-center gap-1 text-[12.5px] font-medium text-link hover:underline no-underline whitespace-nowrap" href="/specs">Все спецификации &rarr;</a>
+				}
 			</div>
 			if len(data.Repos) == 0 {
 				<div class="rounded-xl border border-dashed border-border-strong bg-card/70 px-6 py-10 text-center flex flex-col items-center justify-center gap-2">
@@ -234,7 +256,7 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 									<ul class="list-none m-0 p-0 space-y-1 text-[12.5px]">
 										for _, dep := range repo.Dependencies {
 											<li class="flex flex-wrap items-center gap-1.5">
-												<span class="text-muted">Зависит от</span> <code>{ dep.ProviderRepoID }</code> <span class="text-muted">·</span> <a class="font-medium text-link hover:underline no-underline" href={ templ.SafeURL("/specs/" + dep.ContractSlug) }>{ dep.ContractSlug }</a>
+												<span class="text-muted">Зависит от</span> <code>{ dep.ProviderRepoID }</code> <span class="text-muted">·</span> <a class="font-medium text-link hover:underline no-underline" href={ templ.SafeURL("/specs/" + dep.ContractSlug + "?repo=" + dep.ProviderRepoID) }>{ dep.ContractSlug }</a>
 												if dep.Drifted {
 													<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border">Контракт устарел</span>
 												}
@@ -262,7 +284,7 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 									}
 								</div>
 								<div class="shrink-0 flex items-center gap-3">
-									<a class="text-[12px] text-muted hover:text-link hover:underline no-underline whitespace-nowrap" href={ templ.SafeURL("/specs?q=" + repo.RepoID) }>Спецификации</a>
+									<a class="text-[12px] text-muted hover:text-link hover:underline no-underline whitespace-nowrap" href={ templ.SafeURL("/specs?repo=" + repo.RepoID) }>Спецификации</a>
 									<a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href={ templ.SafeURL("/architecture?repo=" + repo.RepoID) }><span>Фокус C2/C3</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
 								</div>
 							</div>

@@ -264,6 +264,7 @@ type SpecProposalStore interface {
 	UpsertSpec(ctx context.Context, slug, title, materialID, sha256Hex string) (*SpecRecord, bool, error)
 	GetSpecBySlug(ctx context.Context, slug string) (*SpecRecord, error)
 	ListSpecs(ctx context.Context) ([]SpecRecord, error)
+	ListAllSpecs(ctx context.Context) ([]SpecRecord, error)
 	ApproveSpec(ctx context.Context, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error)
 	UpsertSpecForRepo(ctx context.Context, repoName, slug, title, materialID, sha256Hex, specKind string) (*SpecRecord, bool, error)
 	GetSpecByRepoSlug(ctx context.Context, repoName, slug string) (*SpecRecord, error)

@@ -76,6 +76,25 @@ func (m *MemoryStore) GetSpecByRepoSlug(_ context.Context, repoName, slug string
 	return &cp, nil
 }
 
+func (m *MemoryStore) ListAllSpecs(_ context.Context) ([]SpecRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]SpecRecord, 0, len(m.specs))
+	for _, rec := range m.specs {
+		out = append(out, rec)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+			return out[i].UpdatedAt.After(out[j].UpdatedAt)
+		}
+		if out[i].RepoName != out[j].RepoName {
+			return out[i].RepoName < out[j].RepoName
+		}
+		return out[i].Slug < out[j].Slug
+	})
+	return out, nil
+}
+
 func (m *MemoryStore) ListSpecsByRepo(_ context.Context, repoName string) ([]SpecRecord, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

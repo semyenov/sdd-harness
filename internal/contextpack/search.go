@@ -15,6 +15,7 @@ import (
 // SearchOptions задает параметры гибридного поиска (FTS + OpenViking semantic с RRF и post-filtering).
 type SearchOptions struct {
 	Query          string
+	RepoName       string
 	Zone           contracts.ContextZone
 	SourceKind     string
 	Mode           string // hybrid | fts | semantic
@@ -58,7 +59,11 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 	byID := make(map[string]store.MaterialRecord, len(activeMats))
 	byURI := make(map[string]store.MaterialRecord, len(activeMats))
 	byDir := make(map[string][]store.MaterialRecord)
+	repoName := strings.TrimSpace(opts.RepoName)
 	for _, m := range activeMats {
+		if !materialMatchesRepo(m, repoName) {
+			continue
+		}
 		byID[m.ID] = m
 		if prev, ok := byURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
 			byURI[m.VikingURI] = m

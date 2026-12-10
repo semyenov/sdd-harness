@@ -367,6 +367,8 @@ func registerSpecRoutes(api huma.API, deps Dependencies) {
 
 type SearchInput struct {
 	Q              string  `query:"q" required:"true"`
+	RepoName       string  `query:"repo_name"`
+	Repo           string  `query:"repo"`
 	Zone           string  `query:"zone"`
 	Source         string  `query:"source"`
 	Mode           string  `query:"mode" default:"hybrid"`
@@ -419,8 +421,13 @@ func registerSearchRoutes(api huma.API, deps Dependencies) {
 		Path:        "/api/v1/search",
 		Summary:     "Search active confirmed and team materials",
 	}, func(ctx context.Context, in *SearchInput) (*SearchOutput, error) {
+		repoName := strings.TrimSpace(in.RepoName)
+		if repoName == "" {
+			repoName = strings.TrimSpace(in.Repo)
+		}
 		hits, _, err := contextpack.HybridSearch(ctx, deps.Repo, deps.OV, contextpack.SearchOptions{
 			Query:          in.Q,
+			RepoName:       repoName,
 			Zone:           contracts.ContextZone(in.Zone),
 			SourceKind:     in.Source,
 			Mode:           in.Mode,

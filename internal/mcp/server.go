@@ -47,6 +47,7 @@ type getSpecOut struct {
 
 type searchIn struct {
 	Query          string  `json:"query" jsonschema:"Search query (exact ticket ID or Russian/English terms)"`
+	RepoName       string  `json:"repo_name,omitempty" jsonschema:"Optional repository name filter (repo_name)"`
 	Zone           string  `json:"zone,omitempty" jsonschema:"Optional context zone filter: confirmed or team"`
 	Mode           string  `json:"mode,omitempty" jsonschema:"Search mode: hybrid (default), fts, or semantic"`
 	TargetURI      string  `json:"target_uri,omitempty" jsonschema:"Optional viking://resources/ subtree prefix filter"`
@@ -118,6 +119,7 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		}
 		hits, _, err := contextpack.HybridSearch(ctx, repo, ov, contextpack.SearchOptions{
 			Query:          in.Query,
+			RepoName:       in.RepoName,
 			Zone:           contracts.ContextZone(in.Zone),
 			Mode:           in.Mode,
 			TargetURI:      in.TargetURI,
