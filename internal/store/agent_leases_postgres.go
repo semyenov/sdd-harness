@@ -14,7 +14,8 @@ import (
 )
 
 const agentLeaseSelectColumns = `
-	SELECT worktree_key, COALESCE(task_id::text, ''), repo_name, branch,
+	SELECT worktree_key, parent_worktree_key, parent_session_id, role,
+	       COALESCE(task_id::text, ''), repo_name, branch,
 	       actor_id, agent_kind, session_id, phase, state,
 	       COALESCE(waiting_page_id::text, ''), conflict_summary,
 	       activity_summary, task_progress,
@@ -27,7 +28,8 @@ func scanAgentLease(row actionPageScanner) (AgentLease, error) {
 		phase string
 	)
 	err := row.Scan(
-		&l.WorktreeKey, &l.TaskID, &l.RepoName, &l.Branch,
+		&l.WorktreeKey, &l.ParentWorktreeKey, &l.ParentSessionID, &l.Role,
+		&l.TaskID, &l.RepoName, &l.Branch,
 		&l.ActorID, &l.AgentKind, &l.SessionID, &phase, &l.State,
 		&l.WaitingPageID, &l.ConflictSummary,
 		&l.ActivitySummary, &l.TaskProgress,
@@ -101,16 +103,54 @@ func (s *PGStore) AcquireOrHeartbeatAgentLease(ctx context.Context, lease AgentL
 		return AgentLease{}, sErr
 	}
 
+	if lease.ParentWorktreeKey != "" {
+		cur := lease.ParentWorktreeKey
+		for depth := 0; depth < 16 && cur != ""; depth++ {
+			if cur == lease.WorktreeKey {
+				return AgentLease{}, ErrLeaseInput
+			}
+			var nextParent string
+			qErr := tx.QueryRow(ctx, `
+				SELECT parent_worktree_key
+				FROM agent_leases
+				WHERE worktree_key = $1 AND state <> $2 AND expires_at > $3
+			`, cur, AgentLeaseStateReleased, now).Scan(&nextParent)
+			if qErr != nil {
+				if errors.Is(qErr, pgx.ErrNoRows) {
+					break
+				}
+				return AgentLease{}, qErr
+			}
+			cur = nextParent
+		}
+	}
+
 	// Атомарный INSERT ... ON CONFLICT DO UPDATE с предикатом владения/RBAC исключает гонки phantom-insert и TOCTOU.
 	row := tx.QueryRow(ctx, `
 		INSERT INTO agent_leases (
-			worktree_key, task_id, repo_name, branch,
+			worktree_key, parent_worktree_key, parent_session_id, role,
+			task_id, repo_name, branch,
 			actor_id, agent_kind, session_id, phase, state,
 			waiting_page_id, conflict_summary, activity_summary, task_progress,
 			heartbeat_at, expires_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		ON CONFLICT (worktree_key) DO UPDATE SET
-			task_id = COALESCE(EXCLUDED.task_id, CASE WHEN $17 THEN NULL ELSE agent_leases.task_id END),
+			parent_worktree_key = CASE
+				WHEN EXCLUDED.parent_worktree_key <> '' THEN EXCLUDED.parent_worktree_key
+				WHEN NOT $20 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.parent_worktree_key
+				ELSE ''
+			END,
+			parent_session_id = CASE
+				WHEN EXCLUDED.parent_session_id <> '' THEN EXCLUDED.parent_session_id
+				WHEN NOT $20 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.parent_session_id
+				ELSE ''
+			END,
+			role = CASE
+				WHEN EXCLUDED.role <> '' THEN EXCLUDED.role
+				WHEN NOT $20 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.role
+				ELSE ''
+			END,
+			task_id = COALESCE(EXCLUDED.task_id, CASE WHEN $20 THEN NULL ELSE agent_leases.task_id END),
 			repo_name = CASE WHEN EXCLUDED.repo_name <> '' THEN EXCLUDED.repo_name ELSE agent_leases.repo_name END,
 			branch = CASE WHEN EXCLUDED.branch <> '' THEN EXCLUDED.branch ELSE agent_leases.branch END,
 			actor_id = EXCLUDED.actor_id,
@@ -120,37 +160,39 @@ func (s *PGStore) AcquireOrHeartbeatAgentLease(ctx context.Context, lease AgentL
 			state = EXCLUDED.state,
 			waiting_page_id = CASE
 				WHEN EXCLUDED.waiting_page_id IS NOT NULL THEN EXCLUDED.waiting_page_id
-				WHEN NOT $17 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.waiting_page_id
+				WHEN NOT $20 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.waiting_page_id
 				ELSE NULL
 			END,
 			conflict_summary = CASE
 				WHEN EXCLUDED.conflict_summary <> '' THEN EXCLUDED.conflict_summary
-				WHEN NOT $17 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.conflict_summary
+				WHEN NOT $20 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.conflict_summary
 				ELSE ''
 			END,
 			activity_summary = CASE
 				WHEN EXCLUDED.activity_summary <> '' THEN EXCLUDED.activity_summary
-				WHEN NOT $17 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.activity_summary
+				WHEN NOT $20 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.activity_summary
 				ELSE ''
 			END,
 			task_progress = CASE
 				WHEN EXCLUDED.task_progress <> '' THEN EXCLUDED.task_progress
-				WHEN NOT $17 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.task_progress
+				WHEN NOT $20 AND agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id AND agent_leases.state <> 'released' THEN agent_leases.task_progress
 				ELSE ''
 			END,
 			heartbeat_at = EXCLUDED.heartbeat_at,
 			expires_at = EXCLUDED.expires_at,
 			updated_at = EXCLUDED.updated_at
 		WHERE agent_leases.state = 'released'
-		   OR agent_leases.expires_at <= $14
+		   OR agent_leases.expires_at <= $17
 		   OR (agent_leases.actor_id = EXCLUDED.actor_id AND agent_leases.session_id = EXCLUDED.session_id)
-		   OR ($17 AND ($18 OR agent_leases.actor_id = EXCLUDED.actor_id))
-		RETURNING worktree_key, COALESCE(task_id::text, ''), repo_name, branch,
+		   OR ($20 AND ($21 OR agent_leases.actor_id = EXCLUDED.actor_id))
+		RETURNING worktree_key, parent_worktree_key, parent_session_id, role,
+		          COALESCE(task_id::text, ''), repo_name, branch,
 		          actor_id, agent_kind, session_id, phase, state,
 		          COALESCE(waiting_page_id::text, ''), conflict_summary,
 		          activity_summary, task_progress,
 		          heartbeat_at, expires_at, updated_at`,
-		lease.WorktreeKey, taskID, lease.RepoName, lease.Branch,
+		lease.WorktreeKey, lease.ParentWorktreeKey, lease.ParentSessionID, lease.Role,
+		taskID, lease.RepoName, lease.Branch,
 		lease.ActorID, lease.AgentKind, lease.SessionID, string(lease.Phase), lease.State,
 		waitingPageID, lease.ConflictSummary, lease.ActivitySummary, lease.TaskProgress,
 		lease.HeartbeatAt, lease.ExpiresAt, lease.UpdatedAt,
@@ -203,7 +245,8 @@ func (s *PGStore) ReleaseAgentLease(ctx context.Context, worktreeKey string, cal
 		UPDATE agent_leases
 		SET state = $2, waiting_page_id = NULL, activity_summary = '', task_progress = '', expires_at = LEAST(expires_at, $3), updated_at = $3
 		WHERE worktree_key = $1 AND ($5 OR actor_id = $4)
-		RETURNING worktree_key, COALESCE(task_id::text, ''), repo_name, branch,
+		RETURNING worktree_key, parent_worktree_key, parent_session_id, role,
+		          COALESCE(task_id::text, ''), repo_name, branch,
 		          actor_id, agent_kind, session_id, phase, state,
 		          COALESCE(waiting_page_id::text, ''), conflict_summary,
 		          activity_summary, task_progress,
@@ -283,6 +326,14 @@ func (s *PGStore) ListAgentLeases(ctx context.Context, filter AgentLeaseFilter) 
 	if actorID := strings.TrimSpace(filter.ActorID); actorID != "" {
 		args = append(args, actorID)
 		conds = append(conds, fmt.Sprintf("actor_id = $%d", len(args)))
+	}
+	if strings.TrimSpace(filter.ParentWorktreeKey) != "" {
+		parentKey := contracts.SanitizeWorktreeKey(filter.ParentWorktreeKey)
+		if parentKey == "" {
+			return []AgentLease{}, nil
+		}
+		args = append(args, parentKey)
+		conds = append(conds, fmt.Sprintf("parent_worktree_key = $%d", len(args)))
 	}
 	query := agentLeaseSelectColumns
 	if len(conds) > 0 {

@@ -361,10 +361,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "parent_session_id": {
+            "type": "string"
+          },
+          "parent_worktree_key": {
+            "type": "string"
+          },
           "phase": {
             "type": "string"
           },
           "repo_name": {
+            "type": "string"
+          },
+          "role": {
             "type": "string"
           },
           "session_id": {
@@ -1645,11 +1654,23 @@
             "maxLength": 300,
             "type": "string"
           },
+          "parent_session_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "parent_worktree_key": {
+            "maxLength": 180,
+            "type": "string"
+          },
           "phase": {
             "type": "string"
           },
           "repo_name": {
             "maxLength": 128,
+            "type": "string"
+          },
+          "role": {
+            "maxLength": 32,
             "type": "string"
           },
           "session_id": {
@@ -1756,6 +1777,14 @@
             "maxLength": 300,
             "type": "string"
           },
+          "parent_session_id": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "parent_worktree_key": {
+            "maxLength": 180,
+            "type": "string"
+          },
           "phase": {
             "type": "string"
           },
@@ -1765,6 +1794,10 @@
           },
           "repo_name": {
             "maxLength": 128,
+            "type": "string"
+          },
+          "role": {
+            "maxLength": 32,
             "type": "string"
           },
           "session_id": {
@@ -6508,6 +6541,14 @@
             "explode": false,
             "in": "query",
             "name": "actor_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "parent_worktree_key",
             "schema": {
               "type": "string"
             }

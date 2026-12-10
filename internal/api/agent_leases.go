@@ -16,38 +16,44 @@ import (
 
 type LeaseHeartbeatInput struct {
 	Body struct {
-		WorktreeKey     string             `json:"worktree_key" minLength:"1" maxLength:"180"`
-		TaskID          string             `json:"task_id,omitempty"`
-		RepoName        string             `json:"repo_name,omitempty" maxLength:"128"`
-		Branch          string             `json:"branch,omitempty" maxLength:"128"`
-		AgentKind       string             `json:"agent_kind,omitempty" maxLength:"32"`
-		SessionID       string             `json:"session_id,omitempty" maxLength:"128"`
-		Phase           contracts.SDDPhase `json:"phase,omitempty"`
-		State           string             `json:"state,omitempty" enum:",working,waiting_human,idle"`
-		WaitingPageID   string             `json:"waiting_page_id,omitempty"`
-		ConflictSummary string             `json:"conflict_summary,omitempty" maxLength:"300"`
-		ActivitySummary string             `json:"activity_summary,omitempty" maxLength:"160"`
-		TaskProgress    string             `json:"task_progress,omitempty" maxLength:"32"`
-		TTLSeconds      int                `json:"ttl_seconds,omitempty"`
+		WorktreeKey       string             `json:"worktree_key" minLength:"1" maxLength:"180"`
+		ParentWorktreeKey string             `json:"parent_worktree_key,omitempty" maxLength:"180"`
+		ParentSessionID   string             `json:"parent_session_id,omitempty" maxLength:"128"`
+		Role              string             `json:"role,omitempty" maxLength:"32"`
+		TaskID            string             `json:"task_id,omitempty"`
+		RepoName          string             `json:"repo_name,omitempty" maxLength:"128"`
+		Branch            string             `json:"branch,omitempty" maxLength:"128"`
+		AgentKind         string             `json:"agent_kind,omitempty" maxLength:"32"`
+		SessionID         string             `json:"session_id,omitempty" maxLength:"128"`
+		Phase             contracts.SDDPhase `json:"phase,omitempty"`
+		State             string             `json:"state,omitempty" enum:",working,waiting_human,idle"`
+		WaitingPageID     string             `json:"waiting_page_id,omitempty"`
+		ConflictSummary   string             `json:"conflict_summary,omitempty" maxLength:"300"`
+		ActivitySummary   string             `json:"activity_summary,omitempty" maxLength:"160"`
+		TaskProgress      string             `json:"task_progress,omitempty" maxLength:"32"`
+		TTLSeconds        int                `json:"ttl_seconds,omitempty"`
 	}
 }
 
 type LeaseTakeoverInput struct {
 	Body struct {
-		WorktreeKey     string             `json:"worktree_key" minLength:"1" maxLength:"180"`
-		TaskID          string             `json:"task_id,omitempty"`
-		RepoName        string             `json:"repo_name,omitempty" maxLength:"128"`
-		Branch          string             `json:"branch,omitempty" maxLength:"128"`
-		AgentKind       string             `json:"agent_kind,omitempty" maxLength:"32"`
-		SessionID       string             `json:"session_id,omitempty" maxLength:"128"`
-		Phase           contracts.SDDPhase `json:"phase,omitempty"`
-		State           string             `json:"state,omitempty" enum:",working,waiting_human,idle"`
-		WaitingPageID   string             `json:"waiting_page_id,omitempty"`
-		ConflictSummary string             `json:"conflict_summary,omitempty" maxLength:"300"`
-		ActivitySummary string             `json:"activity_summary,omitempty" maxLength:"160"`
-		TaskProgress    string             `json:"task_progress,omitempty" maxLength:"32"`
-		Reason          string             `json:"reason,omitempty" maxLength:"240"`
-		TTLSeconds      int                `json:"ttl_seconds,omitempty"`
+		WorktreeKey       string             `json:"worktree_key" minLength:"1" maxLength:"180"`
+		ParentWorktreeKey string             `json:"parent_worktree_key,omitempty" maxLength:"180"`
+		ParentSessionID   string             `json:"parent_session_id,omitempty" maxLength:"128"`
+		Role              string             `json:"role,omitempty" maxLength:"32"`
+		TaskID            string             `json:"task_id,omitempty"`
+		RepoName          string             `json:"repo_name,omitempty" maxLength:"128"`
+		Branch            string             `json:"branch,omitempty" maxLength:"128"`
+		AgentKind         string             `json:"agent_kind,omitempty" maxLength:"32"`
+		SessionID         string             `json:"session_id,omitempty" maxLength:"128"`
+		Phase             contracts.SDDPhase `json:"phase,omitempty"`
+		State             string             `json:"state,omitempty" enum:",working,waiting_human,idle"`
+		WaitingPageID     string             `json:"waiting_page_id,omitempty"`
+		ConflictSummary   string             `json:"conflict_summary,omitempty" maxLength:"300"`
+		ActivitySummary   string             `json:"activity_summary,omitempty" maxLength:"160"`
+		TaskProgress      string             `json:"task_progress,omitempty" maxLength:"32"`
+		Reason            string             `json:"reason,omitempty" maxLength:"240"`
+		TTLSeconds        int                `json:"ttl_seconds,omitempty"`
 	}
 }
 
@@ -64,10 +70,11 @@ type LeaseOutput struct {
 }
 
 type ListLeasesInput struct {
-	ActiveOnly string `query:"active_only"`
-	TaskID     string `query:"task_id"`
-	ActorID    string `query:"actor_id"`
-	Limit      int    `query:"limit"`
+	ActiveOnly        string `query:"active_only"`
+	TaskID            string `query:"task_id"`
+	ActorID           string `query:"actor_id"`
+	ParentWorktreeKey string `query:"parent_worktree_key"`
+	Limit             int    `query:"limit"`
 }
 
 type ListLeasesOutput struct {
@@ -126,7 +133,7 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			return nil, huma.Error403Forbidden("viewer role cannot hold worktree leases")
 		}
 		normActivity := store.NormalizeLeaseActivitySummary(in.Body.ActivitySummary)
-		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.ConflictSummary, in.Body.ActivitySummary, normActivity, in.Body.TaskProgress); err != nil {
+		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.Role, in.Body.ConflictSummary, in.Body.ActivitySummary, normActivity, in.Body.TaskProgress); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(in.Body.WaitingPageID) != "" {
@@ -152,19 +159,22 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 		ttl := time.Duration(in.Body.TTLSeconds) * time.Second
 		lease := store.AgentLease{
-			WorktreeKey:     in.Body.WorktreeKey,
-			TaskID:          in.Body.TaskID,
-			RepoName:        in.Body.RepoName,
-			Branch:          in.Body.Branch,
-			ActorID:         actor.ID,
-			AgentKind:       agentKind,
-			SessionID:       sessionID,
-			Phase:           in.Body.Phase,
-			State:           in.Body.State,
-			WaitingPageID:   in.Body.WaitingPageID,
-			ConflictSummary: in.Body.ConflictSummary,
-			ActivitySummary: in.Body.ActivitySummary,
-			TaskProgress:    in.Body.TaskProgress,
+			WorktreeKey:       in.Body.WorktreeKey,
+			ParentWorktreeKey: in.Body.ParentWorktreeKey,
+			ParentSessionID:   in.Body.ParentSessionID,
+			Role:              in.Body.Role,
+			TaskID:            in.Body.TaskID,
+			RepoName:          in.Body.RepoName,
+			Branch:            in.Body.Branch,
+			ActorID:           actor.ID,
+			AgentKind:         agentKind,
+			SessionID:         sessionID,
+			Phase:             in.Body.Phase,
+			State:             in.Body.State,
+			WaitingPageID:     in.Body.WaitingPageID,
+			ConflictSummary:   in.Body.ConflictSummary,
+			ActivitySummary:   in.Body.ActivitySummary,
+			TaskProgress:      in.Body.TaskProgress,
 		}
 		stored, err := deps.Repo.AcquireOrHeartbeatAgentLease(ctx, lease, ttl, false, actor.Role == contracts.RoleAdmin)
 		if err != nil {
@@ -205,7 +215,7 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			return nil, huma.Error422UnprocessableEntity("invalid worktree_key")
 		}
 		normActivity := store.NormalizeLeaseActivitySummary(in.Body.ActivitySummary)
-		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.ConflictSummary, in.Body.ActivitySummary, normActivity, in.Body.TaskProgress, in.Body.Reason); err != nil {
+		if err := scanLeaseTextFields(deps, in.Body.RepoName, in.Body.Branch, in.Body.Role, in.Body.ConflictSummary, in.Body.ActivitySummary, normActivity, in.Body.TaskProgress, in.Body.Reason); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(in.Body.WaitingPageID) != "" {
@@ -231,19 +241,22 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 		ttl := time.Duration(in.Body.TTLSeconds) * time.Second
 		lease := store.AgentLease{
-			WorktreeKey:     key,
-			TaskID:          in.Body.TaskID,
-			RepoName:        in.Body.RepoName,
-			Branch:          in.Body.Branch,
-			ActorID:         actor.ID,
-			AgentKind:       agentKind,
-			SessionID:       sessionID,
-			Phase:           in.Body.Phase,
-			State:           in.Body.State,
-			WaitingPageID:   in.Body.WaitingPageID,
-			ConflictSummary: in.Body.ConflictSummary,
-			ActivitySummary: in.Body.ActivitySummary,
-			TaskProgress:    in.Body.TaskProgress,
+			WorktreeKey:       key,
+			ParentWorktreeKey: in.Body.ParentWorktreeKey,
+			ParentSessionID:   in.Body.ParentSessionID,
+			Role:              in.Body.Role,
+			TaskID:            in.Body.TaskID,
+			RepoName:          in.Body.RepoName,
+			Branch:            in.Body.Branch,
+			ActorID:           actor.ID,
+			AgentKind:         agentKind,
+			SessionID:         sessionID,
+			Phase:             in.Body.Phase,
+			State:             in.Body.State,
+			WaitingPageID:     in.Body.WaitingPageID,
+			ConflictSummary:   in.Body.ConflictSummary,
+			ActivitySummary:   in.Body.ActivitySummary,
+			TaskProgress:      in.Body.TaskProgress,
 		}
 		stored, err := deps.Repo.AcquireOrHeartbeatAgentLease(ctx, lease, ttl, true, actor.Role == contracts.RoleAdmin)
 		if err != nil {
@@ -276,14 +289,17 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			EntityID: stored.WorktreeKey,
 			Summary:  fmt.Sprintf("Lease %s taken over by %s", stored.WorktreeKey, actor.ID),
 			Payload: map[string]any{
-				"worktree_key": stored.WorktreeKey,
-				"task_id":      stored.TaskID,
-				"actor_id":     stored.ActorID,
-				"agent_kind":   stored.AgentKind,
-				"session_id":   stored.SessionID,
-				"phase":        string(stored.Phase),
-				"state":        stored.State,
-				"action":       "takeover",
+				"worktree_key":        stored.WorktreeKey,
+				"parent_worktree_key": stored.ParentWorktreeKey,
+				"parent_session_id":   stored.ParentSessionID,
+				"role":                stored.Role,
+				"task_id":             stored.TaskID,
+				"actor_id":            stored.ActorID,
+				"agent_kind":          stored.AgentKind,
+				"session_id":          stored.SessionID,
+				"phase":               string(stored.Phase),
+				"state":               stored.State,
+				"action":              "takeover",
 			},
 		})
 		out := &LeaseOutput{}
@@ -316,10 +332,11 @@ func registerAgentLeaseRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		actor := actorFromCtx(ctx)
 		activeOnly := !strings.EqualFold(strings.TrimSpace(in.ActiveOnly), "false")
 		leases, err := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{
-			ActiveOnly: activeOnly,
-			TaskID:     in.TaskID,
-			ActorID:    in.ActorID,
-			Limit:      in.Limit,
+			ActiveOnly:        activeOnly,
+			TaskID:            in.TaskID,
+			ActorID:           in.ActorID,
+			ParentWorktreeKey: in.ParentWorktreeKey,
+			Limit:             in.Limit,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list leases failed", err)
@@ -425,14 +442,17 @@ func releaseAgentLeaseCore(ctx context.Context, deps Dependencies, actor *store.
 		EntityID: released.WorktreeKey,
 		Summary:  fmt.Sprintf("Lease %s released by %s", released.WorktreeKey, actor.ID),
 		Payload: map[string]any{
-			"worktree_key": released.WorktreeKey,
-			"task_id":      released.TaskID,
-			"actor_id":     released.ActorID,
-			"agent_kind":   released.AgentKind,
-			"session_id":   released.SessionID,
-			"phase":        string(released.Phase),
-			"state":        released.State,
-			"action":       "released",
+			"worktree_key":        released.WorktreeKey,
+			"parent_worktree_key": released.ParentWorktreeKey,
+			"parent_session_id":   released.ParentSessionID,
+			"role":                released.Role,
+			"task_id":             released.TaskID,
+			"actor_id":            released.ActorID,
+			"agent_kind":          released.AgentKind,
+			"session_id":          released.SessionID,
+			"phase":               string(released.Phase),
+			"state":               released.State,
+			"action":              "released",
 		},
 	})
 	return released, http.StatusOK, ""
@@ -636,6 +656,9 @@ func buildActiveAgentLeaseViewsFromLeases(
 		}
 		v := activeAgentLeaseView{
 			WorktreeKey:       l.WorktreeKey,
+			ParentWorktreeKey: l.ParentWorktreeKey,
+			ParentSessionID:   l.ParentSessionID,
+			Role:              l.Role,
 			Branch:            branch,
 			ActorName:         resolveActorName(actorNames, l.ActorID),
 			AgentBadge:        formatExecutorBadge(contracts.ExecutorAgent, l.AgentKind),

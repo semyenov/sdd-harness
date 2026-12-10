@@ -440,22 +440,25 @@ type Admission struct {
 
 // AgentLease defines model for AgentLease.
 type AgentLease struct {
-	ActivitySummary *string   `json:"activity_summary,omitempty"`
-	ActorId         string    `json:"actor_id"`
-	AgentKind       *string   `json:"agent_kind,omitempty"`
-	Branch          *string   `json:"branch,omitempty"`
-	ConflictSummary *string   `json:"conflict_summary,omitempty"`
-	ExpiresAt       time.Time `json:"expires_at"`
-	HeartbeatAt     time.Time `json:"heartbeat_at"`
-	Phase           string    `json:"phase"`
-	RepoName        *string   `json:"repo_name,omitempty"`
-	SessionId       string    `json:"session_id"`
-	State           string    `json:"state"`
-	TaskId          *string   `json:"task_id,omitempty"`
-	TaskProgress    *string   `json:"task_progress,omitempty"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	WaitingPageId   *string   `json:"waiting_page_id,omitempty"`
-	WorktreeKey     string    `json:"worktree_key"`
+	ActivitySummary   *string   `json:"activity_summary,omitempty"`
+	ActorId           string    `json:"actor_id"`
+	AgentKind         *string   `json:"agent_kind,omitempty"`
+	Branch            *string   `json:"branch,omitempty"`
+	ConflictSummary   *string   `json:"conflict_summary,omitempty"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	HeartbeatAt       time.Time `json:"heartbeat_at"`
+	ParentSessionId   *string   `json:"parent_session_id,omitempty"`
+	ParentWorktreeKey *string   `json:"parent_worktree_key,omitempty"`
+	Phase             string    `json:"phase"`
+	RepoName          *string   `json:"repo_name,omitempty"`
+	Role              *string   `json:"role,omitempty"`
+	SessionId         string    `json:"session_id"`
+	State             string    `json:"state"`
+	TaskId            *string   `json:"task_id,omitempty"`
+	TaskProgress      *string   `json:"task_progress,omitempty"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	WaitingPageId     *string   `json:"waiting_page_id,omitempty"`
+	WorktreeKey       string    `json:"worktree_key"`
 }
 
 // ApplyDecisionInputBody defines model for ApplyDecisionInputBody.
@@ -923,20 +926,23 @@ type LeaseHeartbeatInputBody struct {
 	// Schema A URL to the JSON Schema for this object.
 	//
 	// Example: https://example.com/schemas/LeaseHeartbeatInputBody.json
-	Schema          *string                       `json:"$schema,omitempty"`
-	ActivitySummary *string                       `json:"activity_summary,omitempty"`
-	AgentKind       *string                       `json:"agent_kind,omitempty"`
-	Branch          *string                       `json:"branch,omitempty"`
-	ConflictSummary *string                       `json:"conflict_summary,omitempty"`
-	Phase           *string                       `json:"phase,omitempty"`
-	RepoName        *string                       `json:"repo_name,omitempty"`
-	SessionId       *string                       `json:"session_id,omitempty"`
-	State           *LeaseHeartbeatInputBodyState `json:"state,omitempty"`
-	TaskId          *string                       `json:"task_id,omitempty"`
-	TaskProgress    *string                       `json:"task_progress,omitempty"`
-	TtlSeconds      *int64                        `json:"ttl_seconds,omitempty"`
-	WaitingPageId   *string                       `json:"waiting_page_id,omitempty"`
-	WorktreeKey     string                        `json:"worktree_key"`
+	Schema            *string                       `json:"$schema,omitempty"`
+	ActivitySummary   *string                       `json:"activity_summary,omitempty"`
+	AgentKind         *string                       `json:"agent_kind,omitempty"`
+	Branch            *string                       `json:"branch,omitempty"`
+	ConflictSummary   *string                       `json:"conflict_summary,omitempty"`
+	ParentSessionId   *string                       `json:"parent_session_id,omitempty"`
+	ParentWorktreeKey *string                       `json:"parent_worktree_key,omitempty"`
+	Phase             *string                       `json:"phase,omitempty"`
+	RepoName          *string                       `json:"repo_name,omitempty"`
+	Role              *string                       `json:"role,omitempty"`
+	SessionId         *string                       `json:"session_id,omitempty"`
+	State             *LeaseHeartbeatInputBodyState `json:"state,omitempty"`
+	TaskId            *string                       `json:"task_id,omitempty"`
+	TaskProgress      *string                       `json:"task_progress,omitempty"`
+	TtlSeconds        *int64                        `json:"ttl_seconds,omitempty"`
+	WaitingPageId     *string                       `json:"waiting_page_id,omitempty"`
+	WorktreeKey       string                        `json:"worktree_key"`
 }
 
 // LeaseHeartbeatInputBodyState defines model for LeaseHeartbeatInputBody.State.
@@ -965,21 +971,24 @@ type LeaseTakeoverInputBody struct {
 	// Schema A URL to the JSON Schema for this object.
 	//
 	// Example: https://example.com/schemas/LeaseTakeoverInputBody.json
-	Schema          *string                      `json:"$schema,omitempty"`
-	ActivitySummary *string                      `json:"activity_summary,omitempty"`
-	AgentKind       *string                      `json:"agent_kind,omitempty"`
-	Branch          *string                      `json:"branch,omitempty"`
-	ConflictSummary *string                      `json:"conflict_summary,omitempty"`
-	Phase           *string                      `json:"phase,omitempty"`
-	Reason          *string                      `json:"reason,omitempty"`
-	RepoName        *string                      `json:"repo_name,omitempty"`
-	SessionId       *string                      `json:"session_id,omitempty"`
-	State           *LeaseTakeoverInputBodyState `json:"state,omitempty"`
-	TaskId          *string                      `json:"task_id,omitempty"`
-	TaskProgress    *string                      `json:"task_progress,omitempty"`
-	TtlSeconds      *int64                       `json:"ttl_seconds,omitempty"`
-	WaitingPageId   *string                      `json:"waiting_page_id,omitempty"`
-	WorktreeKey     string                       `json:"worktree_key"`
+	Schema            *string                      `json:"$schema,omitempty"`
+	ActivitySummary   *string                      `json:"activity_summary,omitempty"`
+	AgentKind         *string                      `json:"agent_kind,omitempty"`
+	Branch            *string                      `json:"branch,omitempty"`
+	ConflictSummary   *string                      `json:"conflict_summary,omitempty"`
+	ParentSessionId   *string                      `json:"parent_session_id,omitempty"`
+	ParentWorktreeKey *string                      `json:"parent_worktree_key,omitempty"`
+	Phase             *string                      `json:"phase,omitempty"`
+	Reason            *string                      `json:"reason,omitempty"`
+	RepoName          *string                      `json:"repo_name,omitempty"`
+	Role              *string                      `json:"role,omitempty"`
+	SessionId         *string                      `json:"session_id,omitempty"`
+	State             *LeaseTakeoverInputBodyState `json:"state,omitempty"`
+	TaskId            *string                      `json:"task_id,omitempty"`
+	TaskProgress      *string                      `json:"task_progress,omitempty"`
+	TtlSeconds        *int64                       `json:"ttl_seconds,omitempty"`
+	WaitingPageId     *string                      `json:"waiting_page_id,omitempty"`
+	WorktreeKey       string                       `json:"worktree_key"`
 }
 
 // LeaseTakeoverInputBodyState defines model for LeaseTakeoverInputBody.State.
@@ -2269,10 +2278,11 @@ type GetInboxParams struct {
 
 // ListAgentLeasesParams defines parameters for ListAgentLeases.
 type ListAgentLeasesParams struct {
-	ActiveOnly *string `form:"active_only,omitempty" json:"active_only,omitempty"`
-	TaskId     *string `form:"task_id,omitempty" json:"task_id,omitempty"`
-	ActorId    *string `form:"actor_id,omitempty" json:"actor_id,omitempty"`
-	Limit      *int64  `form:"limit,omitempty" json:"limit,omitempty"`
+	ActiveOnly        *string `form:"active_only,omitempty" json:"active_only,omitempty"`
+	TaskId            *string `form:"task_id,omitempty" json:"task_id,omitempty"`
+	ActorId           *string `form:"actor_id,omitempty" json:"actor_id,omitempty"`
+	ParentWorktreeKey *string `form:"parent_worktree_key,omitempty" json:"parent_worktree_key,omitempty"`
+	Limit             *int64  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ResolveCapabilityMaintainerParams defines parameters for ResolveCapabilityMaintainer.
@@ -6809,6 +6819,18 @@ func NewListAgentLeasesRequest(server string, params *ListAgentLeasesParams) (*h
 		if params.ActorId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "actor_id", *params.ActorId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ParentWorktreeKey != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "parent_worktree_key", *params.ParentWorktreeKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

@@ -158,6 +158,12 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										if ag.PhaseLabel != "" {
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ ag.PhaseLabel }</span>
 										}
+										if ag.Role != "" {
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-text-strong border border-border" data-agent-role={ ag.Role }>{ ag.Role }</span>
+										}
+										if ag.IsOrphanSubagent {
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-border" data-orphan-subagent="true">субагент · родитель завершен</span>
+										}
 										if ag.IsStaleHeartbeat && ag.IsWaiting {
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border">Связь не подтверждена</span>
 										}
@@ -252,6 +258,12 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										}
 									</div>
 								</div>
+								if len(ag.Children) > 0 {
+									<div class="px-4 py-2.5 bg-surface/30 border-t border-border" data-subleases-for={ ag.WorktreeKey }>
+										<div class="text-[11px] font-semibold uppercase tracking-wide text-muted mb-2">Субагенты ({ strconv.Itoa(len(ag.Children)) })</div>
+										@agentSubleaseList(ag.Children, data, extra)
+									</div>
+								}
 							</li>
 						}
 					</ul>
@@ -259,4 +271,62 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 			</div>
 		</div>
 	}
+}
+
+templ agentSubleaseList(children []AgentCard, data AgentsPageData, extra AgentsPageExtra) {
+	<ul class="list-none m-0 pl-3 border-l-2 border-border flex flex-col gap-2">
+		for _, sub := range children {
+			<li class="rounded-lg border border-border bg-card px-3 py-2 flex flex-col gap-1.5" data-sublease-key={ sub.WorktreeKey }>
+				<div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+					<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+						<span class={ agentCardDotClass(sub) } data-tooltip={ sub.StateLabel } aria-hidden="true"></span>
+						if sub.Role != "" {
+							<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-surface text-text-strong border border-border" data-agent-role={ sub.Role }>{ sub.Role }</span>
+						}
+						if sub.PhaseLabel != "" {
+							<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ sub.PhaseLabel }</span>
+						}
+						<button type="button" class="tg-copyable font-mono text-[11.5px]" data-copy-text={ sub.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ sub.WorktreeKey }</button>
+					</div>
+					<div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+						@StatePill(agentStateTone(sub), "", sub.StateLabel)
+						<span class={ agentHeartbeatClass(sub) } title={ sub.HeartbeatAt }>{ agentHeartbeatLabel(sub) }</span>
+					</div>
+				</div>
+				if sub.ActivitySummary != "" {
+					<div><code class="text-[11.5px]">{ "$ " + sub.ActivitySummary }</code></div>
+				}
+				if sub.HasConflict {
+					<div class="px-2 py-1 rounded-md bg-danger-bg text-danger text-[11.5px]">
+						<strong>Конфликт файлов:</strong> { sub.ConflictSummary }
+					</div>
+				}
+				<div class="flex items-center justify-between gap-2 text-[11.5px] text-muted">
+					<div class="flex items-center gap-1.5 min-w-0">
+						<span>{ sub.ActorName }</span>
+						<span aria-hidden="true">·</span>
+						<span>{ sub.AgentBadge }</span>
+					</div>
+					<div class="flex items-center gap-1.5 shrink-0">
+						if sub.CanRelease {
+							<form method="POST" action="/leases/release" class="m-0 inline">
+								<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+								<input type="hidden" name="worktree_key" value={ sub.WorktreeKey }/>
+								<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+								<button class="inline-flex items-center justify-center px-2 py-0.5 rounded border border-border bg-card hover:bg-danger-bg hover:border-danger-border text-danger text-[11.5px] font-medium cursor-pointer transition-colors" type="submit">Освободить</button>
+							</form>
+						}
+						if sub.WaitingPagePath != "" {
+							<a class="inline-flex items-center justify-center px-2 py-0.5 rounded bg-accent hover:bg-accent-hover text-accent-text text-[11.5px] font-medium no-underline transition-colors" href={ templ.URL(sub.WaitingPagePath) }>Ответить</a>
+						}
+					</div>
+				</div>
+				if len(sub.Children) > 0 {
+					<div class="mt-1">
+						@agentSubleaseList(sub.Children, data, extra)
+					</div>
+				}
+			</li>
+		}
+	</ul>
 }
