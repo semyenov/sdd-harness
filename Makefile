@@ -46,14 +46,17 @@ agent: agent-status
 	fi
 	@agent="$${SDD_AGENT:-agy}"; case "$${agent##*/}" in agy) set -- --dangerously-skip-permissions ;; esac; exec "$$agent" "$$@"
 
-check: test spec-validate
+check: lint test spec-validate
 
 lint:
-	@command -v $(GOLANGCI_LINT) >/dev/null 2>&1 || { \
+	@if command -v $(GOLANGCI_LINT) >/dev/null 2>&1; then \
+		$(GOLANGCI_LINT) run ./...; \
+	elif [ "$(GOLANGCI_LINT)" = "golangci-lint" ]; then \
+		$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run ./...; \
+	else \
 		echo 'golangci-lint not found in PATH. Install golangci-lint v2: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest' >&2; \
 		exit 1; \
-	}
-	$(GOLANGCI_LINT) run ./...
+	fi
 	@if command -v $(GOVULNCHECK) >/dev/null 2>&1; then \
 		$(GOVULNCHECK) ./...; \
 	else \

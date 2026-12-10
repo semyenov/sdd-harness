@@ -54,9 +54,9 @@ func InspectGit(ctx context.Context, dir string) (*GitSnapshot, error) {
 	}, nil
 }
 
-// LoadChecksPlan читает .harness/checks.json из worktree. Возвращает nil, nil при отсутствии файла.
+// LoadChecksPlan читает .ctx/checks.json из worktree. Возвращает nil, nil при отсутствии файла.
 func LoadChecksPlan(worktreeRoot string) (*contracts.ChecksPlan, error) {
-	p := filepath.Join(worktreeRoot, ".harness", "checks.json")
+	p := filepath.Join(worktreeRoot, ".ctx", "checks.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {

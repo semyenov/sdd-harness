@@ -174,7 +174,7 @@ func (c *BriefCmd) Run(cli *CLI) error {
 }
 
 type CheckCmd struct {
-	Dir   string `default:"." help:"Каталог worktree для запуска проверок .harness/checks.json"`
+	Dir   string `default:"." help:"Каталог worktree для запуска проверок .ctx/checks.json"`
 	NoLog bool   `name:"no-log" help:"Не публиковать автоматическую L0-заметку с итогами проверок"`
 	JSON  bool   `name:"json" help:"Вывести результаты проверок в формате JSON"`
 }
@@ -227,7 +227,7 @@ func (c *CheckCmd) Run(cli *CLI) error {
 		fmt.Fprintln(cli.stdout(), string(raw))
 	} else {
 		if len(results) == 0 {
-			fmt.Fprintln(cli.stdout(), "Файл .harness/checks.json не задает шагов проверки (проверки пройдены).")
+			fmt.Fprintln(cli.stdout(), "Файл .ctx/checks.json не задает шагов проверки (проверки пройдены).")
 		}
 		for _, r := range results {
 			status := "PASS"

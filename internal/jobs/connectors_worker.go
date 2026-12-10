@@ -153,7 +153,7 @@ func RunConnectorTriggerIngest(
 		for _, it := range fetched {
 			items = append(items, normalizedItem{
 				externalKey: it.ExternalKey,
-				title:       fmt.Sprintf("[OWA] %s", it.Subject),
+				title:       "[OWA] " + it.Subject,
 				markdown:    it.Markdown,
 			})
 		}
@@ -170,7 +170,7 @@ func RunConnectorTriggerIngest(
 		for _, it := range fetched {
 			items = append(items, normalizedItem{
 				externalKey: it.ExternalKey,
-				title:       fmt.Sprintf("[A-Chat] %s", it.Title),
+				title:       "[A-Chat] " + it.Title,
 				markdown:    it.Markdown,
 			})
 		}

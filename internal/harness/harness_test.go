@@ -312,7 +312,7 @@ func TestMaterializeContextPreservesExistingMaterials(t *testing.T) {
 
 func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 	root := initTempGitRepo(t)
-	if err := os.MkdirAll(filepath.Join(root, ".harness"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".ctx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -350,7 +350,7 @@ func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 		Steps:          []contracts.CheckStep{{Name: "fail-step", Command: []string{"sh", "-c", "echo boom >&2; exit 1"}}},
 	}
 	rawPlan, _ := json.Marshal(failPlan)
-	if err := os.WriteFile(filepath.Join(root, ".harness", "checks.json"), rawPlan, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".ctx", "checks.json"), rawPlan, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -371,7 +371,7 @@ func TestStopGateCircuitBreakerAndAdmission(t *testing.T) {
 		Steps:          []contracts.CheckStep{{Name: "ok-step", Command: []string{"sh", "-c", "echo ok"}}},
 	}
 	rawPlan, _ = json.Marshal(passPlan)
-	if err := os.WriteFile(filepath.Join(root, ".harness", "checks.json"), rawPlan, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".ctx", "checks.json"), rawPlan, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Новый ход сбрасывает счетчик повторных попыток остановки.

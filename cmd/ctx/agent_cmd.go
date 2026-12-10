@@ -29,7 +29,7 @@ type AgentCmd struct {
 	Pack        PackCmd             `cmd:"" help:"Собрать гибридный пакет контекста (PostgreSQL + решения + OpenViking)"`
 	Search      SearchCmd           `cmd:"" help:"Компактный поиск по подтвержденным и командным материалам"`
 	Proposal    AgentProposalCmd    `cmd:"" help:"Просмотр и создание командных предложений (note, decision, spec_delta)"`
-	Check       CheckCmd            `cmd:"" help:"Выполнить детерминированные проверки верификации из .harness/checks.json"`
+	Check       CheckCmd            `cmd:"" help:"Выполнить детерминированные проверки верификации из .ctx/checks.json"`
 	Diff        AgentDiffCmd        `cmd:"" help:"Показать чистый read-only diff для ревью (без служебных каталогов агента)"`
 	Finish      AgentFinishCmd      `cmd:"" help:"Финализировать изменение: проверка drift, архивация, валидация, опционально merge/sync/cleanup"`
 	Close       AgentCloseCmd       `cmd:"" help:"Закрыть задачу в CTX Hub (status=done) с механическим отчетом об исполнении по git-коммиту"`

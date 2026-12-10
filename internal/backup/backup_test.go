@@ -199,7 +199,7 @@ func TestPrunePolicy(t *testing.T) {
 	}
 
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		ts := base.Add(time.Duration(i) * 24 * time.Hour)
 		if _, _, err := Create(context.Background(), CreateOptions{
 			DSN:           dsn,

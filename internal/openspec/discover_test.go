@@ -110,7 +110,7 @@ func TestDiscoverRepository_FullScanAndSecretExclusion(t *testing.T) {
 	writeDiscoverTestFile(t, dir, "internal/store/migrations/001.sql", "CREATE TABLE t (id int);\n")
 	writeDiscoverTestFile(t, dir, "Makefile", "test:\n\tgo test ./...\ncheck:\n\tgo vet ./...\n")
 	writeDiscoverTestFile(t, dir, ".github/workflows/ci.yml", "name: CI\n")
-	writeDiscoverTestFile(t, dir, ".harness/checks.json", "{}\n")
+	writeDiscoverTestFile(t, dir, ".ctx/checks.json", "{}\n")
 
 	// Secret files and ignored dirs that MUST NOT be read or leaked.
 	secretToken := "SUPER_SECRET_TOKEN_DO_NOT_LEAK_987654"
@@ -144,7 +144,7 @@ func TestDiscoverRepository_FullScanAndSecretExclusion(t *testing.T) {
 	if !slices.Contains(rep1.DatabaseMigrations, "internal/store/migrations") {
 		t.Fatalf("expected migration dir internal/store/migrations, got %v", rep1.DatabaseMigrations)
 	}
-	if !slices.Contains(rep1.CIConfigs, ".github/workflows/ci.yml") || !slices.Contains(rep1.CIConfigs, ".harness/checks.json") {
+	if !slices.Contains(rep1.CIConfigs, ".github/workflows/ci.yml") || !slices.Contains(rep1.CIConfigs, ".ctx/checks.json") {
 		t.Fatalf("expected CI configs, got %v", rep1.CIConfigs)
 	}
 	if !slices.Contains(rep1.Tests.Commands, "make test") || !slices.Contains(rep1.Tests.Commands, "go test ./...") {

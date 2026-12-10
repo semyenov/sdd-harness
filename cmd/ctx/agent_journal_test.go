@@ -271,11 +271,11 @@ func TestAgentCheckAndPhaseLifecycleL0PulseAndNoLog(t *testing.T) {
 	wt := t.TempDir()
 	initTestGitWorktree(t, wt)
 
-	if err := os.MkdirAll(filepath.Join(wt, ".harness"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wt, ".ctx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	checksJSON := `{"steps":[{"name":"echo-ok","command":["sh","-c","echo SECRET_LEAK_TOKEN_12345"]}]}`
-	if err := os.WriteFile(filepath.Join(wt, ".harness", "checks.json"), []byte(checksJSON), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(wt, ".ctx", "checks.json"), []byte(checksJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := ctxclient.SaveSessionBinding(wt, harness.SessionBinding{

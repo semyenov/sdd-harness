@@ -95,7 +95,7 @@ func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byt
 	case hookwire.DecisionDeny, hookwire.DecisionContinue:
 		reason := resp.Reason
 		if reason == "" {
-			reason = "blocked by sdd-harness policy"
+			reason = "blocked by ctx policy"
 		}
 		return nil, reason, 2
 	case hookwire.DecisionAuditUnavailable:

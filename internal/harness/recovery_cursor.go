@@ -50,16 +50,8 @@ func sanitizeNoticeToken(s string, maxRunes int) string {
 	return notice.SanitizeToken(s, maxRunes)
 }
 
-func sanitizeSafeIdentifier(s string, maxRunes int) string {
-	return notice.SanitizeSafeIdentifier(s, maxRunes)
-}
-
 func extractEventStringSlice(ev contracts.Event, key string) []string {
 	return notice.ExtractEventStringSlice(ev, key)
-}
-
-func extractEventInt(ev contracts.Event, key string, fallback int) int {
-	return notice.ExtractEventInt(ev, key, fallback)
 }
 
 func formatActionPageNotice(ev contracts.Event) string {

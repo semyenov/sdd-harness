@@ -295,14 +295,14 @@ type Event struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
-// CheckStep определяет одну детерминированную команду проверки в .harness/checks.json.
+// CheckStep определяет одну детерминированную команду проверки в .ctx/checks.json.
 type CheckStep struct {
 	Name           string   `json:"name"`
 	Command        []string `json:"command"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
 }
 
-// ChecksPlan загружается из .harness/checks.json внутри репозитория.
+// ChecksPlan загружается из .ctx/checks.json внутри репозитория.
 type ChecksPlan struct {
 	MaxStopRetries int         `json:"max_stop_retries,omitempty"`
 	Steps          []CheckStep `json:"steps"`

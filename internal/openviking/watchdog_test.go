@@ -85,7 +85,7 @@ func (f *fakeWatchdogOV) Tree(_ context.Context, _ string) ([]TreeEntry, error) 
 	return f.treeEntries, nil
 }
 func (f *fakeWatchdogOV) Grep(_ context.Context, _, _ string) ([]GrepMatch, error) { return nil, nil }
-func (f *fakeWatchdogOV) Glob(_ context.Context, _, _ string) ([]string, error)   { return nil, nil }
+func (f *fakeWatchdogOV) Glob(_ context.Context, _, _ string) ([]string, error)    { return nil, nil }
 
 func (f *fakeWatchdogOV) CheckConsistency(_ context.Context, uri string) (*ConsistencyReport, error) {
 	f.mu.Lock()

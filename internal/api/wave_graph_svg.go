@@ -303,7 +303,7 @@ func renderWaveGraphSVG(report openspec.WavePlanReport) string {
 func AnalyzeLocalWavePlan(ctx context.Context) (openspec.WavePlanReport, error) {
 	cwd, err := os.Getwd()
 	if err != nil || strings.TrimSpace(cwd) == "" {
-		return openspec.WavePlanReport{}, nil
+		return openspec.WavePlanReport{}, nil //nolint:nilerr // best-effort: return empty wave plan when cwd is unavailable
 	}
 	roots := []string{cwd}
 	cmd := exec.CommandContext(ctx, "git", "worktree", "list", "--porcelain")

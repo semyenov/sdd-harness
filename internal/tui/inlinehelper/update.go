@@ -422,7 +422,7 @@ func (m *Model) runNextStep() (tea.Model, tea.Cmd) {
 		})
 	case ctxclient.NextStepRunChecks:
 		workDir := m.workDir
-		return m, m.startBusy("Запуск проверок .harness/checks.json...", func() tea.Msg {
+		return m, m.startBusy("Запуск проверок .ctx/checks.json...", func() tea.Msg {
 			plan, err := harness.LoadChecksPlan(workDir)
 			if err != nil {
 				return actionDoneMsg{notice: err.Error(), isErr: true}
@@ -440,7 +440,7 @@ func (m *Model) runNextStep() (tea.Model, tea.Cmd) {
 				return actionDoneMsg{notice: "Проверки верификации не пройдены.", detail: lines, isErr: true, refresh: true}
 			}
 			if len(lines) == 0 {
-				return actionDoneMsg{notice: "Проверки пройдены (.harness/checks.json пуст).", refresh: true}
+				return actionDoneMsg{notice: "Проверки пройдены (.ctx/checks.json пуст).", refresh: true}
 			}
 			return actionDoneMsg{notice: "Все проверки пройдены.", detail: lines, refresh: true}
 		})

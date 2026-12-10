@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strconv"
@@ -44,7 +45,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 // CurrentSchemaVersion возвращает максимальный примененный version_id из таблицы goose_db_version.
 func CurrentSchemaVersion(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	if pool == nil {
-		return 0, fmt.Errorf("postgres pool is nil")
+		return 0, errors.New("postgres pool is nil")
 	}
 	var ver int64
 	if err := pool.QueryRow(ctx, `SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied = true`).Scan(&ver); err != nil {

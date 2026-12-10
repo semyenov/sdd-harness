@@ -542,10 +542,10 @@ func TestCLISingleAgentInterfaceBriefPackSpecGetProposalCreateAndCheck(t *testin
 	}); err != nil {
 		t.Fatalf("SaveSessionBinding: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(repo, ".harness"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".ctx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, ".harness", "checks.json"), []byte(`{"steps":[{"name":"echo-ok","command":["sh","-c","echo ok"]}]}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, ".ctx", "checks.json"), []byte(`{"steps":[{"name":"echo-ok","command":["sh","-c","echo ok"]}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

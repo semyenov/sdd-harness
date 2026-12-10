@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,7 +112,7 @@ func ServerTriggerIngest(ctx context.Context, cfg ServerConfig, trigger ServerTr
 	} else {
 		q := url.Values{}
 		q.Set("since", trigger.Since.UTC().Format(time.RFC3339))
-		q.Set("limit", fmt.Sprintf("%d", limit))
+		q.Set("limit", strconv.Itoa(limit))
 		u := fmt.Sprintf("%s/api/v1/messages?%s", baseURL, q.Encode())
 		body, err := doServerGet(ctx, client, cfg, u)
 		if err != nil {
@@ -148,7 +149,7 @@ func ServerTriggerIngest(ctx context.Context, cfg ServerConfig, trigger ServerTr
 		fullMD := fmt.Sprintf("# %s\n\n- Source: OWA\n- Message ID: %s\n- From: %s\n- Received: %s\n\n%s\n",
 			subject, m.ID, strings.TrimSpace(m.From), recAt.UTC().Format(time.RFC3339), mdBody)
 		out = append(out, IngestItem{
-			ExternalKey: fmt.Sprintf("owa:%s", m.ID),
+			ExternalKey: "owa:" + m.ID,
 			MessageID:   m.ID,
 			ThreadID:    m.ThreadID,
 			Subject:     subject,

@@ -22,7 +22,7 @@
 - `ctx agent phase <spec|implement|review> --dir <wt> [--spec <slug>]` -- переключить фазу.
 - `ctx agent task list [--dir <wt>]` / `ctx agent task done <N> [--dir <wt>]` -- чек-лист `tasks.md`.
 - `ctx agent spec repin [<slug>] --dir <wt>` -- переприкрепить SHA-256 после согласованной правки спека.
-- `ctx agent check --dir <wt> [--json]` -- проверки `.harness/checks.json` (L0-сводка fail-open, `--no-log` отключает).
+- `ctx agent check --dir <wt> [--json]` -- проверки `.ctx/checks.json` (L0-сводка fail-open, `--no-log` отключает).
 - `ctx agent arch check --dir <wt>` -- проверка C4-манифеста `openspec/architecture.yaml` и C3-границ пакетов (включая `stdlib_only`).
 - `ctx agent diff [--dir <wt>] [--base <ref>]` -- read-only diff и `# Review snapshot: <sha>`.
 - `ctx agent log "<текст>" [--dir <wt>]` (алиас `note`) -- короткая содержательная L0-заметка в тред задачи (что сделано, какие тесты пройдены, риски; без сырых логов/секретов). Обязательно оставляйте 1 запись по итогам реализации/ревью.

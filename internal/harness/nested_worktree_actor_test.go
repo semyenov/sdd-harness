@@ -75,7 +75,7 @@ func TestEngineAutoResolvesSingleActiveNestedWorktree(t *testing.T) {
 		t.Fatalf("expected guidance for nested worktree alpha (implement), got:\n%s", resp.InjectContext)
 	}
 
-	// Stop на корне с единственным активным implement worktree запускает проверки из wt1/.harness/checks.json.
+	// Stop на корне с единственным активным implement worktree запускает проверки из wt1/.ctx/checks.json.
 	wt1Git := initTempGitRepo(t)
 	_ = os.RemoveAll(wt1)
 	if err := os.Symlink(wt1Git, wt1); err != nil {
@@ -90,10 +90,10 @@ func TestEngineAutoResolvesSingleActiveNestedWorktree(t *testing.T) {
 		SpecSHA256:   "abcdef1234567890",
 		SpecApproved: true,
 	})
-	if err := os.MkdirAll(filepath.Join(wt1Git, ".harness"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wt1Git, ".ctx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(wt1Git, ".harness", "checks.json"), []byte(`{"steps":[{"name":"fail-check","command":["false"],"timeout_seconds":5}]}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(wt1Git, ".ctx", "checks.json"), []byte(`{"steps":[{"name":"fail-check","command":["false"],"timeout_seconds":5}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	respStop := eng.Handle(context.Background(), hookwire.Request{

@@ -86,7 +86,7 @@ type proposeNoteOut struct {
 // Агенты могут читать утвержденный контекст и подавать предложения, но НИКОГДА не публикуют напрямую в общие ресурсы.
 func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *security.Scanner) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{
-		Name:    "sdd-harness-control-plane",
+		Name:    "ctx-hub",
 		Version: "0.1.0",
 	}, nil)
 

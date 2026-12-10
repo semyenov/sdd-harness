@@ -137,7 +137,7 @@ func FormatResponse(ev hookwire.EventKind, resp hookwire.Response) (stdout []byt
 		if resp.Decision == hookwire.DecisionDeny {
 			msg := resp.Reason
 			if msg == "" {
-				msg = "blocked by sdd-harness policy"
+				msg = "blocked by ctx policy"
 			}
 			payload["terminationBehavior"] = "terminate"
 			payload["injectSteps"] = []map[string]any{

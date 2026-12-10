@@ -24,21 +24,21 @@ func TestConnectorRoutes_RBACAndSafeStatus(t *testing.T) {
 	}
 
 	if err := repo.UpsertActor(context.Background(), store.Actor{
-		ID:          "dev-user",
-		Name:        "Dev User",
-		Role:        contracts.RoleMember,
-		TokenHash:   store.HashToken("dev-token-123"),
-		Active:      true,
+		ID:        "dev-user",
+		Name:      "Dev User",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("dev-token-123"),
+		Active:    true,
 	}); err != nil {
 		t.Fatalf("UpsertActor dev: %v", err)
 	}
 
 	if err := repo.UpsertActor(context.Background(), store.Actor{
-		ID:          "admin-user",
-		Name:        "Admin",
-		Role:        contracts.RoleAdmin,
-		TokenHash:   store.HashToken("maint-token-456"),
-		Active:      true,
+		ID:        "admin-user",
+		Name:      "Admin",
+		Role:      contracts.RoleAdmin,
+		TokenHash: store.HashToken("maint-token-456"),
+		Active:    true,
 	}); err != nil {
 		t.Fatalf("UpsertActor admin: %v", err)
 	}
