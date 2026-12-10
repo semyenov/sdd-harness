@@ -10,20 +10,20 @@ import (
 func TestUnifyWebUIPagesTemplates(t *testing.T) {
 	t.Parallel()
 
-	tplDir := "templates"
+	viewsDir := "views"
 
 	t.Run("list pages have CTX title and ctx-kicker inside ctx-page-head", func(t *testing.T) {
 		listPages := []string{
-			"inbox.html",
+			"inbox.templ",
 		}
 		for _, name := range listPages {
-			raw, err := os.ReadFile(filepath.Join(tplDir, name))
+			raw, err := os.ReadFile(filepath.Join(viewsDir, name))
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
 			body := string(raw)
-			if !strings.Contains(body, "— CTX</title>") {
-				t.Errorf("%s: expected <title> ending with '— CTX'", name)
+			if !strings.Contains(body, "— CTX") {
+				t.Errorf("%s: expected title ending with '— CTX'", name)
 			}
 			if !strings.Contains(body, `<header`) {
 				t.Errorf("%s: expected <header>", name)
@@ -36,18 +36,18 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 
 	t.Run("detail pages have CTX title, ctx-detail-head, inbox nav and zero inline styles", func(t *testing.T) {
 		detailPages := []string{
-			"action_page.html",
-			"review_page.html",
-			"thread.html",
+			"action_page.templ",
+			"review_page.templ",
+			"thread.templ",
 		}
 		for _, name := range detailPages {
-			raw, err := os.ReadFile(filepath.Join(tplDir, name))
+			raw, err := os.ReadFile(filepath.Join(viewsDir, name))
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
 			body := string(raw)
-			if !strings.Contains(body, "— CTX</title>") {
-				t.Errorf("%s: expected <title> ending with '— CTX'", name)
+			if !strings.Contains(body, "— CTX") {
+				t.Errorf("%s: expected title ending with '— CTX'", name)
 			}
 			if !strings.Contains(body, `<header`) {
 				t.Errorf("%s: expected <header>", name)
@@ -57,14 +57,14 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 			}
 		}
 
-		for _, name := range []string{"action_page.html", "review_page.html"} {
-			raw, err := os.ReadFile(filepath.Join(tplDir, name))
+		for _, name := range []string{"action_page.templ", "review_page.templ"} {
+			raw, err := os.ReadFile(filepath.Join(viewsDir, name))
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
 			body := string(raw)
-			if !strings.Contains(body, `{{topNavShell "inbox" .Shell}}`) {
-				t.Errorf("%s: expected topNavShell \"inbox\"", name)
+			if !strings.Contains(body, `ActiveNav: "inbox"`) {
+				t.Errorf("%s: expected ActiveNav \"inbox\"", name)
 			}
 			if strings.Contains(body, "Почта</a>") {
 				t.Errorf("%s: back-link must say Входящие instead of Почта", name)
@@ -76,13 +76,13 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 	})
 
 	t.Run("unified filters, empty states, tab counters, banner classes and time[data-utc]", func(t *testing.T) {
-		for _, name := range []string{"inbox.html"} {
-			raw, err := os.ReadFile(filepath.Join(tplDir, name))
+		for _, name := range []string{"inbox.templ"} {
+			raw, err := os.ReadFile(filepath.Join(viewsDir, name))
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
 			body := string(raw)
-			if !strings.Contains(body, `data-utc="`) {
+			if !strings.Contains(body, `data-utc=`) {
 				t.Errorf("%s: expected time with data-utc=...", name)
 			}
 			if strings.Contains(body, "Очистить поиск") || strings.Contains(body, "Сбросить поиск") {
@@ -98,20 +98,20 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 			t.Errorf("views/architecture.templ: expected targeted HTMX swap on #architecture-region")
 		}
 
-		threadRaw, err := os.ReadFile(filepath.Join(tplDir, "thread.html"))
+		threadRaw, err := os.ReadFile(filepath.Join(viewsDir, "thread.templ"))
 		if err != nil {
-			t.Fatalf("read thread.html: %v", err)
+			t.Fatalf("read views/thread.templ: %v", err)
 		}
-		if !strings.Contains(string(threadRaw), `>{{.DocsCount}}</span>`) {
-			t.Errorf("thread.html: expected DocsCount badge in task view tabs")
+		if !strings.Contains(string(threadRaw), `DocsCount`) {
+			t.Errorf("views/thread.templ: expected DocsCount badge in task view tabs")
 		}
 
-		reviewRaw, err := os.ReadFile(filepath.Join(tplDir, "review_page.html"))
+		reviewRaw, err := os.ReadFile(filepath.Join(viewsDir, "review_page.templ"))
 		if err != nil {
-			t.Fatalf("read review_page.html: %v", err)
+			t.Fatalf("read views/review_page.templ: %v", err)
 		}
 		if !strings.Contains(string(reviewRaw), `В этой версии вопросы не записаны.`) {
-			t.Errorf("review_page.html: expected empty questions message")
+			t.Errorf("views/review_page.templ: expected empty questions message")
 		}
 
 		for _, path := range []string{

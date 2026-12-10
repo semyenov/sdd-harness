@@ -1,0 +1,731 @@
+package views
+
+import (
+	"strconv"
+)
+
+// ReviewReqDiff represents a single requirement diff entry on GET /reviews/{id}.
+type ReviewReqDiff struct {
+	Key        string
+	Text       string
+	Status     string
+	StatusKind string
+	Editorial  bool
+	Prev       string
+}
+
+// ReviewQuestion represents an open question entry on GET /reviews/{id}.
+type ReviewQuestion struct {
+	Text         string
+	Requirements string
+	StatusText   string
+}
+
+// ReviewSource represents a source material reference on GET /reviews/{id}.
+type ReviewSource struct {
+	MaterialID string
+	Version    string
+	Status     string
+}
+
+// ReviewPageData holds all typed view data for GET /reviews/{id}.
+type ReviewPageData struct {
+	Shell               NavShell
+	TaskID              string
+	Snapshot            string
+	Title               string
+	Description         string
+	StatusBadge         string
+	ReturnTo            string
+	InboxPath           string
+	NextQueueURL        string
+	NextQueueTitle      string
+	NextQueueRemaining  int
+	Revision            int64
+	ActionLabel         string
+	EffectText          string
+	VersionSHA          string
+	ReviewerID          string
+	ReviewerName        string
+	ReviewerPublicKey   string
+	CanSign             bool
+	CSRFToken           string
+	ClosedReceipt       string
+	ClosedNotice        string
+	RecordedAnnotations []ReviewAnnotation
+	ErrorMessage        string
+	Requirements        []ReviewReqDiff
+	Questions           []ReviewQuestion
+	Sources             []ReviewSource
+	HasSpec             bool
+	SubmissionID        string
+	SubmissionActor     string
+	SubmissionCoverage  string
+	AssignmentID        string
+	AssignmentAssignee  string
+	AssignmentReqs      string
+	AssignmentOutcome   string
+	AssignmentCrit      string
+	SubmissionResult    string
+	SubmissionCheck     string
+	ReturnReason        string
+	RawSnapshotText     string
+}
+
+func reviewArticleAttrs(canSign bool) templ.Attributes {
+	attrs := templ.Attributes{}
+	if canSign {
+		attrs["data-annotatable"] = "true"
+	}
+	return attrs
+}
+
+func reviewHeaderStatusTextClass(data ReviewPageData) string {
+	base := "inline-flex items-center gap-1.5 text-[12.5px] font-medium "
+	switch {
+	case data.ErrorMessage != "":
+		return base + "text-danger"
+	case data.ClosedReceipt != "":
+		return base + "text-ok-text"
+	case data.CanSign:
+		return base + "text-warn-text"
+	default:
+		return base + "text-accent-text"
+	}
+}
+
+func reviewHeaderStatusDotClass(data ReviewPageData) string {
+	base := "w-2 h-2 rounded-full shrink-0 "
+	switch {
+	case data.ErrorMessage != "":
+		return base + "bg-danger"
+	case data.ClosedReceipt != "":
+		return base + "bg-ok-dot"
+	case data.CanSign:
+		return base + "bg-warn-dot"
+	default:
+		return base + "bg-accent"
+	}
+}
+
+func reviewReqCardClass(kind string) string {
+	base := "rounded-lg border border-border bg-card p-4 space-y-2"
+	switch kind {
+	case "added":
+		return base + " border-l-3 border-l-ok-dot"
+	case "removed":
+		return base + " border-l-3 border-l-danger"
+	case "changed":
+		return base + " border-l-3 border-l-warn-dot"
+	default:
+		return base
+	}
+}
+
+func reviewReqBadgeClass(kind string) string {
+	base := "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border "
+	switch kind {
+	case "added":
+		return base + "bg-ok-bg text-ok-text border-ok-border"
+	case "removed":
+		return base + "bg-danger-bg text-danger border-danger-border"
+	case "changed":
+		return base + "bg-warn-bg text-warn-text border-warn-border"
+	default:
+		return base + "bg-surface text-muted border-border"
+	}
+}
+
+func reviewDockAttrs(data ReviewPageData) templ.Attributes {
+	attrs := templ.Attributes{
+		"data-action-dock":          "",
+		"data-dock-target":          "#sign-section",
+		"data-next-queue-url":       data.NextQueueURL,
+		"data-next-queue-remaining": strconv.Itoa(data.NextQueueRemaining),
+		"data-next-queue-title":     data.NextQueueTitle,
+	}
+	if data.CanSign {
+		attrs["data-dock-live-ann"] = "true"
+	}
+	return attrs
+}
+
+func reviewShortSnapshot(snapshot string) string {
+	if len(snapshot) > 12 {
+		return snapshot[:12]
+	}
+	return snapshot
+}
+
+const reviewSignScriptHTML = `<script>
+    (function() {
+      const cfg = document.getElementById("sign-section");
+      if (!cfg) return;
+      const taskID = cfg.getAttribute("data-sign-task-id") || "";
+      const snapshot = cfg.getAttribute("data-sign-snapshot") || "";
+      const actorID = cfg.getAttribute("data-sign-actor-id") || "";
+      const expectedPub = cfg.getAttribute("data-sign-expected-pub") || "";
+      const csrfToken = cfg.getAttribute("data-sign-csrf") || "";
+      const utf8 = new TextEncoder();
+
+      const btn = document.getElementById("confirm-btn");
+      const regBox = document.getElementById("key-reg-box");
+      const errBox = document.getElementById("sign-error");
+      const receiptBox = document.getElementById("sign-receipt");
+
+      function asBase64(bytes) {
+        return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+      }
+      async function reviewerKey(actor) {
+        const db = await new Promise((resolve, reject) => {
+          const req = indexedDB.open("sdd-reviewer-keys", 1);
+          req.onupgradeneeded = () => req.result.createObjectStore("keys");
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        try {
+          const existing = await new Promise((resolve, reject) => {
+            const req = db.transaction("keys").objectStore("keys").get(actor);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          if (existing) return existing;
+          const candidate = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction("keys", "readwrite");
+            const st = tx.objectStore("keys");
+            const req = st.get(actor);
+            let pair = candidate;
+            req.onsuccess = () => {
+              if (req.result) pair = req.result;
+              else st.add(candidate, actor);
+            };
+            tx.oncomplete = () => resolve(pair);
+            tx.onabort = () => reject(tx.error || new Error("Не удалось сохранить ключ браузера"));
+          });
+        } finally {
+          db.close();
+        }
+      }
+
+      let activePrivateKey = null;
+      (async () => {
+        try {
+          const pair = await reviewerKey(actorID);
+          const pub = asBase64(await crypto.subtle.exportKey("raw", pair.publicKey));
+          const keyRow = document.getElementById("browser-key-row");
+          const keyCopyBtn = document.getElementById("browser-key-copy");
+          if (keyCopyBtn) {
+            keyCopyBtn.setAttribute("data-copy-text", pub);
+            keyCopyBtn.textContent = pub.length > 12 ? pub.slice(0, 12) + "..." : pub;
+          }
+          if (keyRow) {
+            keyRow.classList.remove("ctx-is-hidden");
+            keyRow.style.display = "";
+          }
+          if (pub !== expectedPub) {
+            btn.style.display = "none";
+            regBox.textContent = "";
+            const msgSpan = document.createElement("span");
+            msgSpan.textContent = "Для первого подтверждения администратор должен привязать открытый ключ этого браузера к учетной записи " + actorID + ". Открытый ключ: ";
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "ctx-copyable";
+            copyBtn.setAttribute("data-copy-text", pub);
+            copyBtn.setAttribute("data-tooltip", "Скопировать");
+            copyBtn.title = "Нажмите, чтобы скопировать открытый ключ Ed25519";
+            copyBtn.textContent = pub;
+            regBox.appendChild(msgSpan);
+            regBox.appendChild(copyBtn);
+            regBox.style.display = "block";
+            return;
+          }
+          activePrivateKey = pair.privateKey;
+          btn.textContent = "Подтвердить показанное решение";
+          btn.disabled = false;
+        } catch (e) {
+          btn.style.display = "none";
+          errBox.textContent = e instanceof Error ? e.message : "Ошибка инициализации ключа браузера.";
+          errBox.style.display = "block";
+        }
+      })();
+
+      async function sha256Hex(text) {
+        const digest = await crypto.subtle.digest("SHA-256", utf8.encode(text));
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
+      }
+
+      btn.addEventListener("click", async () => {
+        if (!activePrivateKey) return;
+        errBox.style.display = "none";
+        const annRows = Array.from(document.querySelectorAll("#ann-box .ctx-ann-row"));
+        const annotations = [];
+        for (const row of annRows) {
+          const annFile = (row.querySelector('[data-ann-field="file_path"]')?.value || "").trim();
+          const annLines = (row.querySelector('[data-ann-field="line_range"]')?.value || "").trim();
+          const annReq = (row.querySelector('[data-ann-field="requirement_ref"]')?.value || "").trim();
+          const annComment = (row.querySelector('[data-ann-field="comment"]')?.value || "").trim();
+          if (!annFile && !annLines && !annReq && !annComment) {
+            continue;
+          }
+          if (!annComment) {
+            errBox.textContent = "Заполните текст замечания или очистите поля файла/строк/требования.";
+            errBox.style.display = "block";
+            return;
+          }
+          const annObj = {};
+          if (annFile) annObj.file_path = annFile;
+          if (annLines) annObj.line_range = annLines;
+          if (annReq) annObj.requirement_ref = annReq;
+          annObj.comment = annComment;
+          annotations.push(annObj);
+        }
+        btn.disabled = true;
+        try {
+          const payload = { snapshot };
+          let signText = ["sdd-harness/chat-confirmation/v1", taskID, snapshot].join("\n");
+          if (annotations.length > 0) {
+            payload.annotations = annotations;
+            const annSHA = await sha256Hex(JSON.stringify(payload.annotations));
+            signText = ["sdd-harness/chat-confirmation/v2", taskID, snapshot, annSHA].join("\n");
+          }
+          const sig = await crypto.subtle.sign("Ed25519", activePrivateKey, utf8.encode(signText));
+          payload.signature = asBase64(sig);
+          const res = await fetch("/api/v1/tasks/" + encodeURIComponent(taskID) + "/workflow/decision/confirm", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrfToken,
+            },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.detail || "Не удалось записать решение.");
+          }
+          btn.style.display = "none";
+          const annBox = document.getElementById("ann-box");
+          if (annBox) annBox.style.display = "none";
+          const mainCol = document.querySelector(".ctx-main-col[data-annotatable]");
+          if (mainCol) mainCol.removeAttribute("data-annotatable");
+          document.querySelectorAll(".ctx-inline-ann-controls").forEach((el) => el.remove());
+          receiptBox.textContent = "";
+          const msgDiv = document.createElement("div");
+          msgDiv.textContent = "Решение записано. Ревизия " + data.revision + ". Можно вернуться в чат.";
+          receiptBox.appendChild(msgDiv);
+
+          const rawNextURL = (receiptBox.getAttribute("data-next-queue-url") || "").trim();
+          const safeNextURL = rawNextURL.startsWith("/") && !rawNextURL.startsWith("//") ? rawNextURL : "";
+          const nextRemaining = parseInt(receiptBox.getAttribute("data-next-queue-remaining") || "0", 10) || 0;
+          const nextTitle = (receiptBox.getAttribute("data-next-queue-title") || "").trim();
+          const rawReturnTo = (receiptBox.getAttribute("data-return-to") || "").trim();
+          const safeReturnTo = rawReturnTo.startsWith("/inbox") && !rawReturnTo.startsWith("//") ? rawReturnTo : "";
+          const rawInboxPath = (receiptBox.getAttribute("data-inbox-path") || "/inbox").trim();
+          const safeInboxPath = rawInboxPath.startsWith("/inbox") && !rawInboxPath.startsWith("//") ? rawInboxPath : "/inbox";
+
+          const actionsRow = document.createElement("div");
+          actionsRow.className = "flex flex-wrap items-center gap-2 mt-3";
+          if (safeNextURL && nextRemaining > 0) {
+            const nextLink = document.createElement("a");
+            nextLink.className = "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors";
+            nextLink.setAttribute("href", safeNextURL);
+            if (nextTitle) nextLink.title = nextTitle;
+            nextLink.textContent = "Следующий запрос (" + nextRemaining + ") \u2192";
+            actionsRow.appendChild(nextLink);
+          }
+          if (safeReturnTo) {
+            const retLink = document.createElement("a");
+            retLink.className = "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors";
+            retLink.setAttribute("href", safeReturnTo);
+            retLink.textContent = "Вернуться к выборке";
+            actionsRow.appendChild(retLink);
+          } else if (!(safeNextURL && nextRemaining > 0)) {
+            const inboxLink = document.createElement("a");
+            inboxLink.className = "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors";
+            inboxLink.setAttribute("href", safeInboxPath);
+            inboxLink.textContent = "Во входящие";
+            actionsRow.appendChild(inboxLink);
+          }
+          receiptBox.appendChild(actionsRow);
+          receiptBox.style.display = "block";
+
+          const dock = document.querySelector("[data-action-dock]");
+          if (dock) {
+            dock.removeAttribute("data-dock-live-ann");
+            const stLabel = dock.querySelector("[data-dock-status-label]");
+            if (stLabel) stLabel.textContent = "Решение записано";
+            const annCnt = dock.querySelector("[data-dock-ann-count]");
+            if (annCnt) annCnt.textContent = String(annotations.length);
+            const annPill = dock.querySelector("[data-dock-ann-pill]");
+            if (annPill) annPill.hidden = annotations.length === 0;
+          }
+        } catch (e) {
+          errBox.textContent = e instanceof Error ? e.message : "Не удалось записать решение.";
+          errBox.style.display = "block";
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>`
+
+templ ReviewPage(data ReviewPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     data.Title + " — Согласование — CTX",
+		ActiveNav: "inbox",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
+			<article class="ctx-main-col min-w-0" { reviewArticleAttrs(data.CanSign)... }>
+				<header class="sr-only">
+					<div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted mb-2">
+						<a href={ templ.URL(data.InboxPath) } class="text-muted hover:text-text-strong no-underline font-medium">
+							←
+							if data.ReturnTo != "" {
+								Вернуться к выборке
+							} else {
+								Входящие
+							}
+						</a>
+						<span class="text-muted/60 select-none">·</span>
+						<span class={ reviewHeaderStatusTextClass(data) }>
+							<span class={ reviewHeaderStatusDotClass(data) } aria-hidden="true"></span>
+							{ data.StatusBadge }
+						</span>
+					</div>
+					<h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{ data.Title }</h1>
+				</header>
+				if data.Description != "" {
+					<p class="text-[14px] text-muted mt-0 mb-4 leading-relaxed">{ data.Description }</p>
+				}
+				if data.ErrorMessage != "" {
+					<div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">{ data.ErrorMessage }</div>
+				}
+				if data.ClosedReceipt != "" {
+					<div class="rounded-lg border border-ok-border bg-ok-bg text-ok-text px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="status">
+						<div>{ data.ClosedReceipt }</div>
+						if len(data.RecordedAnnotations) > 0 {
+							<div class="mt-2.5"><strong class="font-semibold">Структурированные замечания ({ strconv.Itoa(len(data.RecordedAnnotations)) }):</strong></div>
+							<ul class="list-none m-0 mt-2 p-0 space-y-1.5">
+								for _, ann := range data.RecordedAnnotations {
+									<li class="rounded-md border border-border bg-card/80 px-3 py-2 text-[13px] text-text-strong space-y-1">
+										<div class="flex flex-wrap items-center gap-1.5">
+											if ann.FilePath != "" {
+												if ann.LineRange != "" {
+													<code>{ ann.FilePath + ":" + ann.LineRange }</code>
+												} else {
+													<code>{ ann.FilePath }</code>
+												}
+											} else if ann.LineRange != "" {
+												<code>{ "строки " + ann.LineRange }</code>
+											}
+											if ann.RequirementRef != "" {
+												<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{ ann.RequirementRef }</span>
+											}
+										</div>
+										<div>{ ann.Comment }</div>
+									</li>
+								}
+							</ul>
+						}
+						<div class="flex flex-wrap items-center gap-2 mt-3">
+							if data.NextQueueRemaining > 0 {
+								<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) @templ.Raw("&rarr;")</a>
+							}
+							if data.ReturnTo != "" {
+								<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.ReturnTo) }>← Вернуться к выборке</a>
+							} else if data.NextQueueRemaining == 0 {
+								<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.InboxPath) }>← Во входящие</a>
+							}
+						</div>
+					</div>
+				}
+				if data.ClosedNotice != "" {
+					<div class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4">{ data.ClosedNotice }</div>
+				}
+				if data.ActionLabel != "" {
+					<section>
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3" id="sec-review-subject">Предмет решения: { data.ActionLabel }</h2>
+						if data.EffectText != "" {
+							<p class="text-[13.5px] text-muted mt-0 mb-3">{ data.EffectText }</p>
+						}
+						if len(data.Requirements) > 0 {
+							<ul class="list-none m-0 p-0 space-y-2.5">
+								for idx, req := range data.Requirements {
+									<li id={ "req-" + strconv.Itoa(idx) } class={ reviewReqCardClass(req.StatusKind) } data-ann-req={ req.Key }>
+										<div class="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-text-strong">
+											<span class="font-mono">{ req.Key }</span>
+											<span class={ reviewReqBadgeClass(req.StatusKind) }>{ req.Status }</span>
+											if req.Editorial {
+												<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">редакторская правка</span>
+											}
+										</div>
+										if req.Prev != "" {
+											<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[13px]">
+												<div class="rounded-md border border-danger-border bg-danger-bg/40 p-2.5 space-y-1">
+													<span class="block text-[11px] font-semibold uppercase tracking-wider text-danger">Было</span>
+													<div class="text-text-strong">{ req.Prev }</div>
+												</div>
+												<div class="rounded-md border border-ok-border bg-ok-bg/60 p-2.5 space-y-1">
+													<span class="block text-[11px] font-semibold uppercase tracking-wider text-ok-text">Стало</span>
+													<div class="text-text-strong">{ req.Text }</div>
+												</div>
+											</div>
+										} else {
+											<div class="text-[13.5px] text-text-strong">{ req.Text }</div>
+										}
+									</li>
+								}
+							</ul>
+						}
+						if data.HasSpec {
+							<div class="mt-6">
+								<h3 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3" id="sec-review-questions">Открытые вопросы</h3>
+								if len(data.Questions) > 0 {
+									<ul class="list-none m-0 p-0 space-y-2">
+										for _, q := range data.Questions {
+											<li class="rounded-lg border border-border bg-card p-3.5 space-y-1">
+												<div class="text-[13.5px] text-text-strong">{ q.Text }</div>
+												<div class="text-[12px] text-muted">{ q.Requirements + " · " + q.StatusText }</div>
+											</li>
+										}
+									</ul>
+								} else {
+									<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">В этой версии вопросы не записаны.</div>
+								}
+							</div>
+							<div class="mt-6" id="sources-section">
+								<h3 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3" id="sec-review-sources">Основание решения (источники)</h3>
+								if len(data.Sources) > 0 {
+									<ul class="list-none m-0 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+										for _, src := range data.Sources {
+											<li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+												<button type="button" class="ctx-copyable" data-copy-text={ src.MaterialID } data-tooltip="Нажмите, чтобы скопировать ID источника">{ src.MaterialID }</button>
+												<div class="flex items-center gap-2">
+													<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{ src.Status }</span>
+													<button type="button" class="ctx-copyable" data-copy-text={ src.Version } data-tooltip="Нажмите, чтобы скопировать версию">{ src.Version }</button>
+												</div>
+											</li>
+										}
+									</ul>
+								} else {
+									<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">К этой версии не приложены источники. Происхождение правила не подтверждено.</div>
+								}
+							</div>
+						}
+						if data.AssignmentID != "" {
+							<div class="rounded-lg border border-border bg-card p-4 mt-3 space-y-1.5 text-[13.5px]">
+								<div class="text-[12.5px] font-semibold text-text-strong">
+									Поручение { data.AssignmentID }
+									if data.AssignmentAssignee != "" {
+										{ " · Исполнитель: " + data.AssignmentAssignee }
+									}
+									if data.SubmissionID != "" {
+										{ " · Сдача " + data.SubmissionID }
+									}
+								</div>
+								if data.AssignmentReqs != "" {
+									<div class="text-[12.5px] text-muted">Требования: { data.AssignmentReqs }</div>
+								}
+								if data.AssignmentOutcome != "" {
+									<div><strong class="font-semibold text-text-strong">Ожидаемый результат:</strong> { data.AssignmentOutcome }</div>
+								}
+								if data.AssignmentCrit != "" {
+									<div><strong class="font-semibold text-text-strong">Критерий приемки:</strong> { data.AssignmentCrit }</div>
+								}
+								if data.SubmissionResult != "" {
+									<div class="pt-1"><strong class="font-semibold text-text-strong">Сдано:</strong> { data.SubmissionResult }</div>
+								}
+								if data.SubmissionActor != "" {
+									<div class="text-[12.5px] text-muted">Автор сдачи: { data.SubmissionActor }</div>
+								}
+								if data.SubmissionCoverage != "" {
+									<div class="text-[12.5px] text-muted">Проверенные редакции: { data.SubmissionCoverage }</div>
+								}
+								if data.SubmissionCheck != "" {
+									<div class="pt-1"><strong class="font-semibold text-text-strong">Проверка:</strong> { data.SubmissionCheck }</div>
+								}
+								if data.ReturnReason != "" {
+									<div class="pt-1"><strong class="font-semibold text-text-strong">Причина возврата:</strong> { data.ReturnReason }</div>
+								}
+							</div>
+						}
+					</section>
+				}
+				if data.CanSign {
+					<section class="mt-6" id="sign-section" data-sign-task-id={ data.TaskID } data-sign-snapshot={ data.Snapshot } data-sign-actor-id={ data.ReviewerID } data-sign-expected-pub={ data.ReviewerPublicKey } data-sign-csrf={ data.CSRFToken }>
+						<div class="rounded-xl border border-border bg-card p-5 space-y-4">
+							<div id="key-reg-box" class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed ctx-is-hidden"></div>
+							<div id="sign-error" class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed ctx-is-hidden" role="alert"></div>
+							<div id="sign-receipt" class="rounded-lg border border-ok-border bg-ok-bg text-ok-text px-4 py-3 text-[13.5px] leading-relaxed ctx-is-hidden" role="status" data-next-queue-url={ data.NextQueueURL } data-next-queue-remaining={ strconv.Itoa(data.NextQueueRemaining) } data-next-queue-title={ data.NextQueueTitle } data-inbox-path={ data.InboxPath } data-return-to={ data.ReturnTo }></div>
+							<div id="ann-box" x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5">
+								<button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+									<span class="flex items-center gap-2">
+										Добавить структурированное замечание к решению (опционально)
+										<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border" data-ann-count hidden>0</span>
+									</span>
+									<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+								</button>
+								<div x-show="open" x-cloak>
+									<div class="mt-3 space-y-2.5" data-ann-rows data-ann-max="50">
+										<div class="ctx-ann-row space-y-2 p-2.5 rounded-md border border-border bg-surface/50">
+											<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+												<input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" data-ann-field="file_path" placeholder="Файл (например internal/api/server.go)"/>
+												<input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" data-ann-field="line_range" placeholder="Строки 10-20"/>
+												<input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" data-ann-field="requirement_ref" placeholder="Треб. R1"/>
+											</div>
+											<div class="flex items-center gap-2">
+												<input class="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" data-ann-field="comment" placeholder="Текст замечания"/>
+												<button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+											</div>
+										</div>
+									</div>
+									<div class="mt-2.5">
+										<button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors" data-ann-add>+ Добавить замечание</button>
+									</div>
+								</div>
+							</div>
+							<div>
+								<button id="confirm-btn" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[13.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed" type="button" disabled>Проверка ключа браузера...</button>
+							</div>
+						</div>
+					</section>
+				}
+				if data.RawSnapshotText != "" {
+					<div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mt-6">
+						<button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+							<span>Данные снимка версии</span>
+							<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+						</button>
+						<div x-show="open" x-cloak class="mt-3">
+							if data.VersionSHA != "" {
+								<p class="text-[12.5px] text-muted mt-0 mb-2">Версия: <button type="button" class="ctx-copyable" data-copy-text={ data.VersionSHA } data-tooltip="Скопировать">{ data.VersionSHA }</button></p>
+							}
+							<pre class="mb-0 overflow-x-auto text-[12px] leading-relaxed">{ data.RawSnapshotText }</pre>
+						</div>
+					</div>
+				}
+				if data.Snapshot != "" {
+					<footer class="mt-6 pt-4 border-t border-border flex flex-wrap items-center gap-2 text-[12px] text-muted">
+						<span>Снимок решения:</span>
+						if data.ErrorMessage == "" {
+							<button type="button" class="ctx-copyable" data-copy-text={ data.Snapshot } data-tooltip="Скопировать">{ data.Snapshot }</button>
+						} else {
+							<code>{ data.Snapshot }</code>
+						}
+					</footer>
+				}
+				<div class="hidden" { reviewDockAttrs(data)... }>
+					<div>
+						<span data-dock-status>
+							<span data-dock-dot aria-hidden="true"></span>
+							<span data-dock-status-label>{ data.StatusBadge }</span>
+						</span>
+						if !data.CanSign && len(data.RecordedAnnotations) == 0 {
+							<span data-dock-ann-pill hidden>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(len(data.RecordedAnnotations)) }</strong></span>
+						} else {
+							<span data-dock-ann-pill>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(len(data.RecordedAnnotations)) }</strong></span>
+						}
+					</div>
+					<div data-dock-actions>
+						if data.CanSign {
+							<a href="#sign-section" data-dock-jump>К подписи</a>
+							if data.NextQueueRemaining > 0 {
+								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>@templ.Raw("Пропустить &rarr;")</a>
+							}
+						} else {
+							if data.NextQueueRemaining > 0 {
+								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) →</a>
+							} else {
+								<a href={ templ.URL(data.InboxPath) }>
+									if data.ReturnTo != "" {
+										К выборке
+									} else {
+										Во входящие
+									}
+								</a>
+							}
+						}
+					</div>
+				</div>
+			</article>
+			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения о согласовании">
+				<section class="rounded-lg border border-border bg-card p-4">
+					<div class="pb-2.5 mb-3 border-b border-border">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Согласование</h2>
+					</div>
+					<div>
+						<dl class="m-0 space-y-2 text-[12.5px]">
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Статус</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.StatusBadge }</dd>
+							</div>
+							if data.Revision != 0 {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Ревизия</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ strconv.FormatInt(data.Revision, 10) }</dd>
+								</div>
+							}
+							if data.ReviewerName != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Принимающий</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.ReviewerName }</dd>
+								</div>
+							}
+							if data.VersionSHA != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Версия</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text={ data.VersionSHA } data-tooltip="Скопировать">{ data.VersionSHA }</button></dd>
+								</div>
+							}
+							if data.Snapshot != "" && data.ErrorMessage == "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Снимок</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text={ data.Snapshot } data-tooltip="Скопировать">{ reviewShortSnapshot(data.Snapshot) }</button></dd>
+								</div>
+							}
+							if data.CanSign {
+								<div class="flex items-baseline justify-between gap-3 ctx-is-hidden" id="browser-key-row">
+									<dt class="text-muted shrink-0">Ключ браузера</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" id="browser-key-copy" class="ctx-copyable" data-copy-text="" data-tooltip="Скопировать"></button></dd>
+								</div>
+							}
+						</dl>
+						<div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
+							if data.CanSign {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="#sign-section"><span>Подписать решение</span><span aria-hidden="true">↓</span></a>
+							}
+							if data.CanSign && data.NextQueueRemaining > 0 {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }><span>Пропустить</span><span aria-hidden="true">→</span></a>
+							}
+							if !data.CanSign && data.NextQueueRemaining > 0 {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href={ templ.URL(data.NextQueueURL) } data-tooltip={ data.NextQueueTitle }><span>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) })</span><span aria-hidden="true">→</span></a>
+							}
+							<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL("/tasks/" + data.TaskID) }><span>Тред задачи</span><span aria-hidden="true">→</span></a>
+							<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.InboxPath) }>
+								<span>
+									if data.ReturnTo != "" {
+										Вернуться к выборке
+									} else {
+										Входящие
+									}
+								</span>
+								<span aria-hidden="true">
+									if data.ReturnTo != "" {
+										←
+									} else {
+										→
+									}
+								</span>
+							</a>
+						</div>
+					</div>
+				</section>
+			</aside>
+		</div>
+		if data.CanSign {
+			@templ.Raw(reviewSignScriptHTML)
+		}
+	}
+}

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -134,9 +134,7 @@ func writeRespondError(w http.ResponseWriter, req *http.Request, deps Dependenci
 			sanitizeDraftForErrorRender(deps.Scanner, d)
 		}
 		if view, err := buildActionPageView(req.Context(), deps, *page, res, msg, d); err == nil {
-			renderHTML(w, status, func(buf *bytes.Buffer) error {
-				return actionPageTmpl.Execute(buf, view)
-			})
+			renderTempl(w, req.Context(), status, views.ActionPage(toViewActionPageData(view), uiAssets.viewPaths()))
 			return
 		}
 	}

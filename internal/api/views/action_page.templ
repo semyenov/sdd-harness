@@ -1,0 +1,814 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/web"
+)
+
+// ReviewAnnotation represents a structured review annotation on an action or review page.
+type ReviewAnnotation struct {
+	FilePath       string
+	LineRange      string
+	RequirementRef string
+	Comment        string
+}
+
+// ActionPageDocSection represents one tabbed section of a multi-document action page.
+type ActionPageDocSection struct {
+	ID       string
+	Label    string
+	BodyHTML string
+}
+
+// ActionPageSource represents a context source item attached to an action page.
+type ActionPageSource struct {
+	Title      string
+	URI        string
+	MaterialID string
+	ShortSHA   string
+	Status     string
+}
+
+// ActionPageOption represents a selectable decision option on an action page.
+type ActionPageOption struct {
+	ID          string
+	Label       string
+	Description string
+	Style       string
+	Selected    bool
+}
+
+// ActionPageData holds all typed view data for GET /pages/{id} and POST /pages/{id}/respond error renders.
+type ActionPageData struct {
+	Shell                         NavShell
+	TOC                           []web.TOCHeading
+	ID                            string
+	Title                         string
+	Subtitle                      string
+	GateLevel                     string
+	GateLabel                     string
+	IsL3                          bool
+	CreatedBy                     string
+	CreatedByName                 string
+	CreatedByBadge                string
+	RecipientActorID              string
+	RecipientName                 string
+	AudienceLabel                 string
+	IsRestricted                  bool
+	RefLabel                      string
+	VersionRef                    string
+	LatestVersion                 string
+	StaleVersion                  bool
+	InboxPath                     string
+	ReturnTo                      string
+	ThreadPath                    string
+	ReviewPath                    string
+	SpecPath                      string
+	ParentSummary                 string
+	ParentPath                    string
+	CreatedAt                     string
+	TaskLabel                     string
+	BodyHTML                      string
+	DocIntroHTML                  string
+	DocSections                   []ActionPageDocSection
+	NextQueueURL                  string
+	NextQueueTitle                string
+	NextQueueRemaining            int
+	InitialAnnCount               int
+	Mode                          string
+	Options                       []ActionPageOption
+	Sources                       []ActionPageSource
+	AllowComment                  bool
+	ContentSHA256                 string
+	ShortSHA                      string
+	Status                        string
+	CSRFToken                     string
+	CanRespond                    bool
+	ReadOnlyReason                string
+	SelectedLabels                []string
+	ResponseActor                 string
+	ResponseComment               string
+	ResponseAnnotations           []ReviewAnnotation
+	ResponseTime                  string
+	ResponseSHA                   string
+	ClosedBy                      string
+	ClosedByName                  string
+	CloseReason                   string
+	ClosedAt                      string
+	ErrorMessage                  string
+	ErrorField                    string
+	IsStaleSHA                    bool
+	DraftConfirmL3                bool
+	DraftComment                  string
+	DraftAnnotationFilePath       string
+	DraftAnnotationLineRange      string
+	DraftAnnotationRequirementRef string
+	DraftAnnotationComment        string
+	DraftAnnotationsOpen          bool
+	LatestOpenPagePath            string
+	LatestOpenPageTitle           string
+}
+
+func actionPageStatusLabel(status string) string {
+	switch status {
+	case "answered":
+		return "Ответ записан"
+	case "closed":
+		return "Закрыт"
+	default:
+		return "Ожидает решения"
+	}
+}
+
+func actionPageSummaryStatusLabel(status string) string {
+	switch status {
+	case "answered":
+		return "Отвечен"
+	case "closed":
+		return "Закрыт"
+	default:
+		return "Открыт"
+	}
+}
+
+func actionPageDecisionHeading(status string) string {
+	switch status {
+	case "answered":
+		return "Итог решения"
+	case "closed":
+		return "Статус запроса"
+	default:
+		return "Ваш выбор"
+	}
+}
+
+func actionPageSummaryStatusTextClass(status string) string {
+	switch status {
+	case "answered":
+		return "inline-flex items-center gap-1.5 font-medium text-ok-text"
+	case "closed":
+		return "inline-flex items-center gap-1.5 font-medium text-muted"
+	default:
+		return "inline-flex items-center gap-1.5 font-medium text-warn-text"
+	}
+}
+
+func actionPageSummaryStatusDotClass(status string) string {
+	switch status {
+	case "answered":
+		return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
+	case "closed":
+		return "w-2 h-2 rounded-full shrink-0 bg-muted/60"
+	default:
+		return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+	}
+}
+
+func actionPageAuthorBadgeClass(badge string) string {
+	if badge == "Агент" {
+		return "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-accent-soft text-accent border-accent-border"
+	}
+	return "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-surface text-muted border-border"
+}
+
+func actionPageOptionBtnClass(style string) string {
+	base := "inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[13.5px] font-medium cursor-pointer transition-colors "
+	switch style {
+	case "danger":
+		return base + "bg-danger hover:bg-danger/90 text-white"
+	case "secondary":
+		return base + "bg-card hover:bg-surface text-text-strong border border-border"
+	default:
+		return base + "bg-accent hover:bg-accent-hover text-accent-text"
+	}
+}
+
+func actionPageFirstRune(s string) string {
+	if s == "" {
+		return "?"
+	}
+	for _, r := range s {
+		return string(r)
+	}
+	return "?"
+}
+
+func actionPageIsAnnotatable(data ActionPageData) bool {
+	return data.Status == "open" && data.CanRespond && data.AllowComment
+}
+
+func actionPageArticleAttrs(data ActionPageData) templ.Attributes {
+	attrs := templ.Attributes{}
+	if actionPageIsAnnotatable(data) {
+		attrs["data-annotatable"] = "true"
+	}
+	return attrs
+}
+
+func actionPageDockAttrs(data ActionPageData) templ.Attributes {
+	attrs := templ.Attributes{
+		"data-action-dock": "",
+		"data-dock-target": "#decision-section",
+	}
+	if actionPageIsAnnotatable(data) {
+		attrs["data-dock-live-ann"] = "true"
+	}
+	return attrs
+}
+
+func actionPageClosedNextBtnClass(hasLatestOpen bool) string {
+	base := "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium no-underline transition-colors "
+	if hasLatestOpen {
+		return base + "bg-card hover:bg-surface text-text-strong border border-border"
+	}
+	return base + "bg-accent hover:bg-accent-hover text-accent-text"
+}
+
+func actionPageConfirmL3Attrs(data ActionPageData) templ.Attributes {
+	attrs := templ.Attributes{
+		"type":     "checkbox",
+		"name":     "confirm_l3",
+		"value":    "true",
+		"required": true,
+	}
+	if data.DraftConfirmL3 {
+		attrs["checked"] = true
+	}
+	if data.ErrorField == "confirm_l3" {
+		attrs["aria-invalid"] = "true"
+		attrs["aria-describedby"] = "err-confirm_l3"
+		attrs["autofocus"] = true
+	}
+	return attrs
+}
+
+func actionPageCommentAttrs(data ActionPageData, placeholder string) templ.Attributes {
+	attrs := templ.Attributes{
+		"name":        "comment",
+		"rows":        "3",
+		"placeholder": placeholder,
+	}
+	if data.ErrorField == "comment" {
+		attrs["aria-invalid"] = "true"
+		attrs["aria-describedby"] = "err-comment"
+		attrs["autofocus"] = true
+	}
+	return attrs
+}
+
+func actionPageAnnFileAttrs(data ActionPageData) templ.Attributes {
+	attrs := templ.Attributes{
+		"type":           "text",
+		"name":           "annotation_file_path",
+		"data-ann-field": "file_path",
+		"value":          data.DraftAnnotationFilePath,
+		"placeholder":    "Файл (например internal/api/server.go)",
+	}
+	if data.ErrorField == "annotations" {
+		attrs["aria-invalid"] = "true"
+		attrs["aria-describedby"] = "err-annotations"
+		attrs["autofocus"] = true
+	}
+	return attrs
+}
+
+func actionPageOptionInputType(mode string) string {
+	if mode == "multi" {
+		return "checkbox"
+	}
+	return "radio"
+}
+
+func actionPageConfirmBtnAttrs(data ActionPageData, opt ActionPageOption, idx int) templ.Attributes {
+	attrs := templ.Attributes{
+		"type":  "submit",
+		"name":  "option_id",
+		"value": opt.ID,
+	}
+	if data.ErrorField == "options" && idx == 0 {
+		attrs["aria-invalid"] = "true"
+		attrs["aria-describedby"] = "err-options"
+		attrs["autofocus"] = true
+	}
+	return attrs
+}
+
+func actionPageOptionsGroupAttrs(data ActionPageData) templ.Attributes {
+	attrs := templ.Attributes{}
+	if data.ErrorField == "options" {
+		attrs["aria-invalid"] = "true"
+		attrs["aria-describedby"] = "err-options"
+	}
+	return attrs
+}
+
+templ actionPageAnnotationsBox(data ActionPageData) {
+	<div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5">
+		<button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+			<span class="flex items-center gap-2">
+				Добавить структурированное замечание к файлу/требованию (опционально)
+				<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border" data-ann-count hidden>0</span>
+			</span>
+			<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+		</button>
+		<div x-show="open" x-cloak>
+			<div class="mt-3 space-y-2.5" data-ann-rows data-ann-max="50">
+				<div class="ctx-ann-row space-y-2 p-2.5 rounded-md border border-border bg-surface/50">
+					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+						if data.ErrorField == "annotations" {
+							<input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_file_path" data-ann-field="file_path" value={ data.DraftAnnotationFilePath } placeholder="Файл (например internal/api/server.go)" aria-invalid="true" aria-describedby="err-annotations" autofocus/>
+						} else {
+							<input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_file_path" data-ann-field="file_path" value={ data.DraftAnnotationFilePath } placeholder="Файл (например internal/api/server.go)"/>
+						}
+						<input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_line_range" data-ann-field="line_range" value={ data.DraftAnnotationLineRange } placeholder="Строки 10-20"/>
+						<input class="w-full px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_requirement_ref" data-ann-field="requirement_ref" value={ data.DraftAnnotationRequirementRef } placeholder="Треб. R1"/>
+					</div>
+					<div class="flex items-center gap-2">
+						<input class="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent" type="text" name="annotation_comment" data-ann-field="comment" value={ data.DraftAnnotationComment } placeholder="Текст замечания"/>
+						<button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0" data-ann-remove aria-label="Удалить замечание">Удалить</button>
+					</div>
+				</div>
+			</div>
+			if data.ErrorField == "annotations" {
+				<div id="err-annotations" class="mt-2 text-[12.5px] font-medium text-danger" role="alert">{ data.ErrorMessage }</div>
+			}
+			<div class="mt-2.5">
+				<button type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors" data-ann-add>+ Добавить замечание</button>
+			</div>
+		</div>
+	</div>
+}
+
+templ ActionPage(data ActionPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     data.Title + " — CTX",
+		ActiveNav: "inbox",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
+			<article class="min-w-0" { actionPageArticleAttrs(data)... }>
+				<header class="mb-4">
+					<div class="sr-only">
+						<a href={ templ.URL(data.InboxPath) }>
+							←
+							if data.ReturnTo != "" {
+								Вернуться к выборке
+							} else {
+								Входящие
+							}
+						</a>
+						<span>{ actionPageStatusLabel(data.Status) }</span>
+						if data.GateLabel != "" {
+							<span>{ data.GateLabel }</span>
+						}
+					</div>
+					<h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{ data.Title }</h1>
+					if data.Subtitle != "" {
+						<p class="text-[13px] text-muted mt-1 mb-0 leading-relaxed">{ data.Subtitle }</p>
+					}
+				</header>
+				if data.StaleVersion {
+					<div class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="status">
+						<div>Запрос относится к версии <code>{ data.VersionRef }</code>, но уже существует более новая версия <code>{ data.LatestVersion }</code>.</div>
+						if data.LatestOpenPagePath != "" || data.SpecPath != "" {
+							<div class="flex flex-wrap items-center gap-2 mt-2.5">
+								if data.LatestOpenPagePath != "" {
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href={ templ.URL(data.LatestOpenPagePath) } title={ data.LatestOpenPageTitle } data-latest-action-page>Открыть актуальный запрос →</a>
+								}
+								if data.SpecPath != "" {
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.SpecPath) }>Открыть актуальную спецификацию →</a>
+								}
+							</div>
+						}
+					</div>
+				}
+				if data.ParentPath != "" {
+					<div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted mb-3">
+						<a href={ templ.URL(data.ParentPath) } class="text-muted hover:text-text-strong no-underline">В ответ на: { data.ParentSummary }</a>
+					</div>
+				}
+				@TOCMobile(data.TOC)
+				if len(data.DocSections) > 0 {
+					<div class="ctx-body rounded-xl border border-border bg-card p-5 sm:p-6">
+						for _, sec := range data.DocSections {
+							<section id={ "panel-" + sec.ID } data-doc-panel={ sec.ID } role="tabpanel" aria-labelledby={ "tab-" + sec.ID }>
+								@templ.Raw(sec.BodyHTML)
+							</section>
+						}
+					</div>
+				} else {
+					<div class="ctx-body rounded-xl border border-border bg-card p-5 sm:p-6">
+						@templ.Raw(data.BodyHTML)
+					</div>
+				}
+				if len(data.Sources) > 0 {
+					<section class="mt-6" id="sources-section">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Источники контекста</h2>
+						<ul class="list-none m-0 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+							for _, src := range data.Sources {
+								<li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+									<div class="min-w-0 space-y-0.5">
+										<strong class="text-text-strong">{ src.Title }</strong>
+										if src.URI != "" {
+											<div class="truncate"><code>{ src.URI }</code></div>
+										}
+									</div>
+									<div class="flex items-center gap-2 shrink-0">
+										<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{ src.Status }</span>
+										<button type="button" class="ctx-copyable" data-copy-text={ src.ShortSHA } data-tooltip="Нажмите, чтобы скопировать SHA-256">{ src.ShortSHA }</button>
+									</div>
+								</li>
+							}
+						</ul>
+					</section>
+				}
+				<section class="mt-6" id="decision-section">
+					<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">{ actionPageDecisionHeading(data.Status) }</h2>
+					if data.IsStaleSHA {
+						<div id="err-stale_sha" class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">
+							<div><strong class="font-semibold">Снимок страницы устарел.</strong> { data.ErrorMessage }</div>
+							<div class="mt-1.5 text-[12.5px]">
+								Актуальный статус: <strong>{ actionPageSummaryStatusLabel(data.Status) }</strong> · SHA-256: <button type="button" class="ctx-copyable" data-copy-text={ data.ContentSHA256 } data-tooltip="Скопировать">{ data.ShortSHA }</button>
+							</div>
+							if data.LatestOpenPagePath != "" {
+								<div class="mt-2.5">
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href={ templ.URL(data.LatestOpenPagePath) } title={ data.LatestOpenPageTitle } data-latest-action-page>Открыть актуальный запрос →</a>
+								</div>
+							}
+						</div>
+					} else if data.ErrorMessage != "" {
+						<div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">
+							<div>{ data.ErrorMessage }</div>
+							if data.LatestOpenPagePath != "" || data.SpecPath != "" {
+								<div class="flex flex-wrap items-center gap-2 mt-2.5">
+									if data.LatestOpenPagePath != "" {
+										<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href={ templ.URL(data.LatestOpenPagePath) } title={ data.LatestOpenPageTitle } data-latest-action-page>Открыть актуальный запрос →</a>
+									}
+									if data.SpecPath != "" {
+										<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.SpecPath) }>Открыть актуальную спецификацию →</a>
+									}
+								</div>
+							}
+						</div>
+					}
+					if data.Status == "answered" {
+						<div id="decision-receipt" class="mb-4 focus:outline-none" role="status" tabindex="-1" data-decision-receipt>
+							<div class="flex items-start gap-3">
+								<div class="w-7 h-7 rounded-full border bg-surface text-text-strong border-border text-[11px] font-semibold inline-flex items-center justify-center shrink-0 select-none mt-0.5" data-avatar-variant="human" aria-hidden="true">{ actionPageFirstRune(data.ResponseActor) }</div>
+								<div class="flex-1 min-w-0">
+									<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[12.5px]">
+										<div class="flex flex-wrap items-center gap-2 min-w-0">
+											<strong class="font-semibold text-text-strong">{ data.ResponseActor }</strong>
+											<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-ok-bg text-ok-text border-ok-border">
+												<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-ok-dot" aria-hidden="true"></span>
+												<span>Решение записано</span>
+											</span>
+										</div>
+										if data.ResponseTime != "" {
+											<span class="text-[11.5px] text-muted shrink-0 whitespace-nowrap">{ data.ResponseTime }</span>
+										}
+									</div>
+									<div class="rounded-xl border border-border bg-card px-4 py-3 text-[13.5px] text-text-strong leading-relaxed">
+										<div>
+											<strong class="font-semibold">Выбрано:</strong>
+											for i, lbl := range data.SelectedLabels {
+												if i > 0 {
+													{ ", " }
+												}
+												{ lbl }
+											}
+										</div>
+										if data.ResponseComment != "" {
+											<div class="mt-2 pt-2 border-t border-border/60 text-text">{ data.ResponseComment }</div>
+										}
+										if len(data.ResponseAnnotations) > 0 {
+											<div class="mt-2.5 pt-2.5 border-t border-border/60">
+												<div class="text-[12.5px] font-semibold text-muted">Структурированные замечания ({ strconv.Itoa(len(data.ResponseAnnotations)) })</div>
+												<ul class="list-none m-0 mt-2 p-0 space-y-1.5">
+													for _, ann := range data.ResponseAnnotations {
+														<li class="rounded-md border border-border bg-surface/40 px-3 py-2 text-[13px] text-text-strong space-y-1">
+															<div class="flex flex-wrap items-center gap-1.5">
+																if ann.FilePath != "" {
+																	if ann.LineRange != "" {
+																		<code>{ ann.FilePath + ":" + ann.LineRange }</code>
+																	} else {
+																		<code>{ ann.FilePath }</code>
+																	}
+																} else if ann.LineRange != "" {
+																	<code>{ "строки " + ann.LineRange }</code>
+																}
+																if ann.RequirementRef != "" {
+																	<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{ ann.RequirementRef }</span>
+																}
+															</div>
+															<div>{ ann.Comment }</div>
+														</li>
+													}
+												</ul>
+											</div>
+										}
+									</div>
+									<div class="flex flex-wrap items-center gap-2 mt-3">
+										if data.NextQueueRemaining > 0 {
+											<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle } data-next-queue-link>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) @templ.Raw("&rarr;")</a>
+										}
+										if data.ReturnTo != "" {
+											<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.ReturnTo) }>← Вернуться к выборке</a>
+										} else if data.NextQueueRemaining == 0 {
+											<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.InboxPath) }>← Во входящие</a>
+										}
+									</div>
+								</div>
+							</div>
+						</div>
+					} else if data.Status == "closed" {
+						<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="status">
+							<div><strong class="font-semibold text-text-strong">Запрос закрыт и больше не требует ответа.</strong></div>
+							if data.CloseReason != "" {
+								<div class="mt-1.5">Причина: { data.CloseReason }</div>
+							}
+							<div class="mt-2 text-[12.5px]">
+								if data.ClosedByName != "" {
+									Закрыл: { data.ClosedByName }
+								} else if data.ClosedBy != "" {
+									Закрыл: { data.ClosedBy }
+								}
+								if data.ClosedAt != "" {
+									{ " · " + data.ClosedAt }
+								}
+							</div>
+							<div class="flex flex-wrap items-center gap-2 mt-3">
+								if data.LatestOpenPagePath != "" {
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text no-underline transition-colors" href={ templ.URL(data.LatestOpenPagePath) } title={ data.LatestOpenPageTitle } data-latest-action-page>Открыть актуальный запрос →</a>
+								}
+								if data.NextQueueRemaining > 0 {
+									<a class={ actionPageClosedNextBtnClass(data.LatestOpenPagePath != "") } href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) →</a>
+								}
+								if data.SpecPath != "" {
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.SpecPath) }>Открыть актуальную спецификацию →</a>
+								}
+								if data.ReturnTo != "" {
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.ReturnTo) }>← Вернуться к выборке</a>
+								} else if data.NextQueueRemaining == 0 {
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border no-underline transition-colors" href={ templ.URL(data.InboxPath) }>← Во входящие</a>
+								}
+							</div>
+						</div>
+					} else if !data.CanRespond {
+						<div class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4">{ data.ReadOnlyReason }</div>
+					} else {
+						<form method="POST" action={ templ.URL("/pages/" + data.ID + "/respond") } class="rounded-xl border border-border bg-card p-5 space-y-4">
+							<input type="hidden" name="_csrf" value={ data.CSRFToken }/>
+							<input type="hidden" name="page_sha256" value={ data.ContentSHA256 }/>
+							if data.ReturnTo != "" {
+								<input type="hidden" name="inbox_return_to" value={ data.ReturnTo }/>
+							}
+							if data.IsL3 {
+								<div class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed space-y-2" role="alert">
+									<strong class="block font-semibold">Эскалация уровня L3 (высокий риск).</strong>
+									<label class="flex items-start gap-2 text-[13px] cursor-pointer">
+										if data.ErrorField == "confirm_l3" {
+											<input type="checkbox" class="mt-0.5 accent-danger" name="confirm_l3" value="true" required checked?={ data.DraftConfirmL3 } aria-invalid="true" aria-describedby="err-confirm_l3" autofocus/>
+										} else {
+											<input type="checkbox" class="mt-0.5 accent-danger" name="confirm_l3" value="true" required checked?={ data.DraftConfirmL3 }/>
+										}
+										<span>Я проверил последствия и подтверждаю решение L3</span>
+									</label>
+									if data.ErrorField == "confirm_l3" {
+										<div id="err-confirm_l3" class="text-[12.5px] font-medium text-danger" role="alert">{ data.ErrorMessage }</div>
+									}
+								</div>
+							}
+							if data.Mode == "confirm" {
+								if data.AllowComment {
+									<div class="space-y-3">
+										if data.ErrorField == "comment" {
+											<textarea class="w-full px-3 py-2 rounded-lg border border-border bg-bg text-[13.5px] text-text-strong placeholder:text-muted leading-relaxed resize-y focus:outline-none focus:border-accent" name="comment" rows="3" placeholder="Комментарий (необязательно)" aria-invalid="true" aria-describedby="err-comment" autofocus>{ data.DraftComment }</textarea>
+										} else {
+											<textarea class="w-full px-3 py-2 rounded-lg border border-border bg-bg text-[13.5px] text-text-strong placeholder:text-muted leading-relaxed resize-y focus:outline-none focus:border-accent" name="comment" rows="3" placeholder="Комментарий (необязательно)">{ data.DraftComment }</textarea>
+										}
+										if data.ErrorField == "comment" {
+											<div id="err-comment" class="text-[12.5px] font-medium text-danger" role="alert">{ data.ErrorMessage }</div>
+										}
+										@actionPageAnnotationsBox(data)
+									</div>
+								}
+								if data.ErrorField == "options" {
+									<div id="err-options" class="text-[12.5px] font-medium text-danger" role="alert">{ data.ErrorMessage }</div>
+								}
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+									for idx, opt := range data.Options {
+										<div class="rounded-lg border border-border bg-surface/40 p-3.5 flex flex-col justify-between gap-3">
+											<div>
+												<span class="block text-[13.5px] font-medium text-text-strong">{ opt.Label }</span>
+												if opt.Description != "" {
+													<span class="block text-[12.5px] text-muted mt-0.5">{ opt.Description }</span>
+												}
+											</div>
+											<button class={ actionPageOptionBtnClass(opt.Style) } { actionPageConfirmBtnAttrs(data, opt, idx)... }>{ opt.Label }</button>
+										</div>
+									}
+								</div>
+							} else {
+								<div class="flex flex-col gap-2.5" { actionPageOptionsGroupAttrs(data)... }>
+									for idx, opt := range data.Options {
+										<label class="flex items-start gap-3 p-3 rounded-lg border border-border bg-bg hover:border-border-strong cursor-pointer transition-colors has-[:checked]:border-accent has-[:checked]:bg-accent-soft/40">
+											if data.ErrorField == "options" && idx == 0 {
+												<input class="mt-0.5 accent-accent shrink-0" type={ actionPageOptionInputType(data.Mode) } name="option_id" value={ opt.ID } required?={ data.Mode == "single" } checked?={ opt.Selected } aria-invalid="true" aria-describedby="err-options" autofocus/>
+											} else {
+												<input class="mt-0.5 accent-accent shrink-0" type={ actionPageOptionInputType(data.Mode) } name="option_id" value={ opt.ID } required?={ data.Mode == "single" } checked?={ opt.Selected }/>
+											}
+											<span class="min-w-0">
+												<span class="block text-[13.5px] font-medium text-text-strong">{ opt.Label }</span>
+												if opt.Description != "" {
+													<span class="block text-[12.5px] text-muted mt-0.5">{ opt.Description }</span>
+												}
+											</span>
+										</label>
+									}
+								</div>
+								if data.ErrorField == "options" {
+									<div id="err-options" class="text-[12.5px] font-medium text-danger" role="alert">{ data.ErrorMessage }</div>
+								}
+								if data.AllowComment {
+									<div class="space-y-3">
+										if data.ErrorField == "comment" {
+											<textarea class="w-full px-3 py-2 rounded-lg border border-border bg-bg text-[13.5px] text-text-strong placeholder:text-muted leading-relaxed resize-y focus:outline-none focus:border-accent" name="comment" rows="3" placeholder="Комментарий (необязательно, Ctrl+Enter для отправки)" aria-invalid="true" aria-describedby="err-comment" autofocus>{ data.DraftComment }</textarea>
+										} else {
+											<textarea class="w-full px-3 py-2 rounded-lg border border-border bg-bg text-[13.5px] text-text-strong placeholder:text-muted leading-relaxed resize-y focus:outline-none focus:border-accent" name="comment" rows="3" placeholder="Комментарий (необязательно, Ctrl+Enter для отправки)">{ data.DraftComment }</textarea>
+										}
+										if data.ErrorField == "comment" {
+											<div id="err-comment" class="text-[12.5px] font-medium text-danger" role="alert">{ data.ErrorMessage }</div>
+										}
+										@actionPageAnnotationsBox(data)
+									</div>
+								}
+								<div>
+									<button class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-[13.5px] font-medium bg-accent hover:bg-accent-hover text-accent-text cursor-pointer transition-colors" type="submit">Подтвердить выбор</button>
+								</div>
+							}
+						</form>
+					}
+				</section>
+				<div class="hidden" { actionPageDockAttrs(data)... }>
+					<div>
+						<span>
+							<span aria-hidden="true"></span>
+							{ actionPageStatusLabel(data.Status) }
+						</span>
+						if data.GateLabel != "" {
+							<span>{ data.GateLabel }</span>
+						}
+						if !actionPageIsAnnotatable(data) && data.InitialAnnCount == 0 {
+							<span data-dock-ann-pill hidden>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(data.InitialAnnCount) }</strong></span>
+						} else {
+							<span data-dock-ann-pill>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(data.InitialAnnCount) }</strong></span>
+						}
+					</div>
+					<div>
+						if data.Status == "open" && data.CanRespond {
+							<a href="#decision-section" data-dock-jump>К выбору</a>
+							if data.NextQueueRemaining > 0 {
+								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>@templ.Raw("Пропустить &rarr;")</a>
+							}
+						} else {
+							if data.NextQueueRemaining > 0 {
+								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) →</a>
+							} else {
+								<a href={ templ.URL(data.InboxPath) }>
+									if data.ReturnTo != "" {
+										К выборке
+									} else {
+										Во входящие
+									}
+								</a>
+							}
+						}
+					</div>
+				</div>
+			</article>
+			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения о странице действия">
+				<section class="rounded-lg border border-border bg-card p-4">
+					<div class="pb-2.5 mb-3 border-b border-border">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Сводка запроса</h2>
+					</div>
+					<div>
+						<dl class="m-0 space-y-2 text-[12.5px]">
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Статус</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+									<span class={ actionPageSummaryStatusTextClass(data.Status) }>
+										<span class={ actionPageSummaryStatusDotClass(data.Status) } aria-hidden="true"></span>
+										{ actionPageSummaryStatusLabel(data.Status) }
+									</span>
+								</dd>
+							</div>
+							if data.GateLabel != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Уровень</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.GateLabel }</dd>
+								</div>
+							}
+							if data.TaskLabel != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Задача</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text={ data.TaskLabel } data-tooltip="Скопировать">{ data.TaskLabel }</button></dd>
+								</div>
+							}
+							if data.RefLabel != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Ссылка</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words"><code>{ data.RefLabel }</code></dd>
+								</div>
+							}
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Автор</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+									if data.CreatedByName != "" {
+										{ data.CreatedByName }
+									} else {
+										{ data.CreatedBy }
+									}
+									if data.CreatedByBadge != "" {
+										{ " " }
+										<span class={ actionPageAuthorBadgeClass(data.CreatedByBadge) }>{ data.CreatedByBadge }</span>
+									}
+								</dd>
+							</div>
+							if data.RecipientName != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Кому</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.RecipientName }</dd>
+								</div>
+							} else if data.RecipientActorID != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Кому</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.RecipientActorID }</dd>
+								</div>
+							}
+							if data.CreatedAt != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Создано</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.CreatedAt }</dd>
+								</div>
+							}
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Доступ</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.AudienceLabel }</dd>
+							</div>
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">SHA-256</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text={ data.ContentSHA256 } data-tooltip="Скопировать">{ data.ShortSHA }</button></dd>
+							</div>
+						</dl>
+						<div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
+							if data.Status == "open" && data.CanRespond {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href="#decision-section"><span>Перейти к выбору</span><span aria-hidden="true">↓</span></a>
+								if data.NextQueueRemaining > 0 {
+									<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }><span>Пропустить</span><span aria-hidden="true">→</span></a>
+								}
+							} else {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href="#decision-section"><span>К итогам решения</span><span aria-hidden="true">↓</span></a>
+								if data.NextQueueRemaining > 0 {
+									<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }><span>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) })</span><span aria-hidden="true">→</span></a>
+								}
+							}
+							if data.ReturnTo != "" {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.ReturnTo) }><span>Вернуться к выборке</span><span aria-hidden="true">←</span></a>
+							}
+							if data.SpecPath != "" {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.SpecPath) }><span>Актуальная спецификация</span><span aria-hidden="true">→</span></a>
+							}
+							if data.ThreadPath != "" {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.ThreadPath) }><span>Тред задачи</span><span aria-hidden="true">→</span></a>
+							}
+							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ "/pages/" + data.ID } title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+							if data.ReviewPath != "" {
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.ReviewPath) }><span>Согласование</span><span aria-hidden="true">→</span></a>
+							}
+						</div>
+					</div>
+				</section>
+				if len(data.DocSections) > 0 {
+					<nav class="rounded-lg border border-border bg-card p-4" aria-label="Документы пакета">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted pb-2.5 mb-2.5 border-b border-border m-0">Документы</h2>
+						<div class="flex flex-col gap-0.5" role="tablist" aria-label="Разделы документа" data-doc-tabs data-page-id={ data.ID }>
+							for idx, sec := range data.DocSections {
+								if idx == 0 {
+									<button type="button" id={ "tab-" + sec.ID } class="w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] font-medium text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-surface aria-selected:text-text-strong aria-selected:font-semibold truncate cursor-pointer transition-colors" role="tab" aria-selected="true" tabindex="0" aria-controls={ "panel-" + sec.ID } data-doc-tab={ sec.ID }>{ sec.Label }</button>
+								} else {
+									<button type="button" id={ "tab-" + sec.ID } class="w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] font-medium text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-surface aria-selected:text-text-strong aria-selected:font-semibold truncate cursor-pointer transition-colors" role="tab" aria-selected="false" tabindex="-1" aria-controls={ "panel-" + sec.ID } data-doc-tab={ sec.ID }>{ sec.Label }</button>
+								}
+							}
+							<button type="button" id="tab-all" class="w-full text-left px-2.5 py-1.5 mt-1 pt-2 border-t border-border/60 rounded-md text-[12px] font-medium text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-surface aria-selected:text-text-strong aria-selected:font-semibold truncate cursor-pointer transition-colors" role="tab" aria-selected="false" tabindex="-1" data-doc-tab="all">Показать все целиком</button>
+						</div>
+					</nav>
+				} else {
+					@TOCDesktop(data.TOC)
+				}
+			</aside>
+		</div>
+	}
+}

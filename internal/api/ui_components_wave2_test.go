@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -118,20 +119,20 @@ func TestTemplatesWave2AvatarSwitchAndCSP(t *testing.T) {
 	t.Parallel()
 
 	files := map[string][]string{
-		"templates/thread.html": {
+		"views/thread.templ": {
 			`data-avatar-variant=`,
 			`id="reply-kind" type="checkbox" role="switch"`,
 			`class="sr-only peer"`,
 			"peer-checked:bg-accent",
 		},
-		"templates/action_page.html": {
+		"views/action_page.templ": {
 			`data-avatar-variant="human"`,
 			"bg-surface text-text-strong border-border",
 		},
 	}
 
 	for path, needles := range files {
-		raw, err := templateFS.ReadFile(path)
+		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
 		}

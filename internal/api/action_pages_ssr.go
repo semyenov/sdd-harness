@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -57,9 +58,116 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return actionPageTmpl.Execute(buf, view)
-	})
+	renderTempl(w, req.Context(), http.StatusOK, views.ActionPage(toViewActionPageData(view), uiAssets.viewPaths()))
+}
+
+func toViewActionPageData(v actionPageRenderView) views.ActionPageData {
+	docSections := make([]views.ActionPageDocSection, 0, len(v.DocSections))
+	for _, s := range v.DocSections {
+		docSections = append(docSections, views.ActionPageDocSection{
+			ID:       s.ID,
+			Label:    s.Label,
+			BodyHTML: string(s.BodyHTML),
+		})
+	}
+	options := make([]views.ActionPageOption, 0, len(v.Options))
+	for _, o := range v.Options {
+		options = append(options, views.ActionPageOption{
+			ID:          o.ID,
+			Label:       o.Label,
+			Description: o.Description,
+			Style:       o.Style,
+			Selected:    o.Selected,
+		})
+	}
+	sources := make([]views.ActionPageSource, 0, len(v.Sources))
+	for _, s := range v.Sources {
+		sources = append(sources, views.ActionPageSource{
+			Title:      s.Title,
+			URI:        s.URI,
+			MaterialID: s.MaterialID,
+			ShortSHA:   s.ShortSHA,
+			Status:     s.Status,
+		})
+	}
+	annotations := make([]views.ReviewAnnotation, 0, len(v.ResponseAnnotations))
+	for _, a := range v.ResponseAnnotations {
+		annotations = append(annotations, views.ReviewAnnotation{
+			FilePath:       a.FilePath,
+			LineRange:      a.LineRange,
+			RequirementRef: a.RequirementRef,
+			Comment:        a.Comment,
+		})
+	}
+	return views.ActionPageData{
+		Shell:                         toViewNavShell(v.Shell),
+		TOC:                           v.TOC,
+		ID:                            v.ID,
+		Title:                         v.Title,
+		Subtitle:                      v.Subtitle,
+		GateLevel:                     v.GateLevel,
+		GateLabel:                     v.GateLabel,
+		IsL3:                          v.IsL3,
+		CreatedBy:                     v.CreatedBy,
+		CreatedByName:                 v.CreatedByName,
+		CreatedByBadge:                v.CreatedByBadge,
+		RecipientActorID:              v.RecipientActorID,
+		RecipientName:                 v.RecipientName,
+		AudienceLabel:                 v.AudienceLabel,
+		IsRestricted:                  v.IsRestricted,
+		RefLabel:                      v.RefLabel,
+		VersionRef:                    v.VersionRef,
+		LatestVersion:                 v.LatestVersion,
+		StaleVersion:                  v.StaleVersion,
+		InboxPath:                     v.InboxPath,
+		ReturnTo:                      v.ReturnTo,
+		ThreadPath:                    v.ThreadPath,
+		ReviewPath:                    v.ReviewPath,
+		SpecPath:                      v.SpecPath,
+		ParentSummary:                 v.ParentSummary,
+		ParentPath:                    v.ParentPath,
+		CreatedAt:                     v.CreatedAt,
+		TaskLabel:                     v.TaskLabel,
+		BodyHTML:                      string(v.BodyHTML),
+		DocIntroHTML:                  string(v.DocIntroHTML),
+		DocSections:                   docSections,
+		NextQueueURL:                  v.NextQueueURL,
+		NextQueueTitle:                v.NextQueueTitle,
+		NextQueueRemaining:            v.NextQueueRemaining,
+		InitialAnnCount:               v.InitialAnnCount,
+		Mode:                          v.Mode,
+		Options:                       options,
+		Sources:                       sources,
+		AllowComment:                  v.AllowComment,
+		ContentSHA256:                 v.ContentSHA256,
+		ShortSHA:                      v.ShortSHA,
+		Status:                        v.Status,
+		CSRFToken:                     v.CSRFToken,
+		CanRespond:                    v.CanRespond,
+		ReadOnlyReason:                v.ReadOnlyReason,
+		SelectedLabels:                v.SelectedLabels,
+		ResponseActor:                 v.ResponseActor,
+		ResponseComment:               v.ResponseComment,
+		ResponseAnnotations:           annotations,
+		ResponseTime:                  v.ResponseTime,
+		ResponseSHA:                   v.ResponseSHA,
+		ClosedBy:                      v.ClosedBy,
+		ClosedByName:                  v.ClosedByName,
+		CloseReason:                   v.CloseReason,
+		ClosedAt:                      v.ClosedAt,
+		ErrorMessage:                  v.ErrorMessage,
+		ErrorField:                    v.ErrorField,
+		IsStaleSHA:                    v.IsStaleSHA,
+		DraftConfirmL3:                v.DraftConfirmL3,
+		DraftComment:                  v.DraftComment,
+		DraftAnnotationFilePath:       v.DraftAnnotationFilePath,
+		DraftAnnotationLineRange:      v.DraftAnnotationLineRange,
+		DraftAnnotationRequirementRef: v.DraftAnnotationRequirementRef,
+		DraftAnnotationComment:        v.DraftAnnotationComment,
+		DraftAnnotationsOpen:          v.DraftAnnotationsOpen,
+		LatestOpenPagePath:            v.LatestOpenPagePath,
+		LatestOpenPageTitle:           v.LatestOpenPageTitle,
+	}
 }
 
 type actionPageRenderView struct {

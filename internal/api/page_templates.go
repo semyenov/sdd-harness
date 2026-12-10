@@ -18,36 +18,8 @@ import (
 var templateFS embed.FS
 
 var (
-	telegraphBaseCSS  = mustReadTemplateFile("templates/styles.css")
-	uiEnhanceJS       = string(mustBuildUIEnhanceJS(templateFS))
-	baseTemplateFuncs = template.FuncMap{
-		"baseCSSLink": func() template.HTML {
-			return template.HTML(`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`)
-		},
-		"themeBootScript": func() template.HTML {
-			return template.HTML(`<script>(function(){try{var t=localStorage.getItem("sdd_theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(_){}})();</script>`)
-		},
-		"topNav": func(active string) template.HTML {
-			return template.HTML(hubTopNavHTML(active, navShellView{}))
-		},
-		"topNavShell": func(active string, shell navShellView) template.HTML {
-			return template.HTML(hubTopNavHTML(active, shell))
-		},
-		"uiFooter": func() template.HTML {
-			return template.HTML(hubUIFooterHTML())
-		},
-		"tocMobile": func(items []tocHeadingView) template.HTML {
-			return template.HTML(renderTOCMobileHTML(items))
-		},
-		"tocDesktop": func(items []tocHeadingView) template.HTML {
-			return template.HTML(renderTOCDesktopHTML(items))
-		},
-	}
-
-	actionPageTmpl = mustParseEmbeddedTemplate("templates/action_page.html")
-	reviewPageTmpl = mustParseEmbeddedTemplate("templates/review_page.html")
-	inboxPageTmpl  = mustParseEmbeddedTemplate("templates/inbox.html")
-	threadPageTmpl = mustParseEmbeddedTemplate("templates/thread.html")
+	telegraphBaseCSS = mustReadTemplateFile("templates/styles.css")
+	uiEnhanceJS      = string(mustBuildUIEnhanceJS(templateFS))
 )
 
 func mustReadTemplateFile(name string) string {
@@ -56,11 +28,6 @@ func mustReadTemplateFile(name string) string {
 		panic("embed template read " + name + ": " + err.Error())
 	}
 	return string(raw)
-}
-
-func mustParseEmbeddedTemplate(name string) *template.Template {
-	raw := mustReadTemplateFile(name)
-	return template.Must(template.New(name).Funcs(baseTemplateFuncs).Parse(raw))
 }
 
 type navShellView struct {

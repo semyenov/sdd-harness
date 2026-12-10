@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -98,9 +98,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	if !reSnapshotSHA256.MatchString(snapshot) {
 		view.ErrorMessage = "Ссылка на решение неполная: ожидается 64-символьный SHA-256 снимка в параметре snapshot."
 		syncReviewBreadcrumb(&view)
-		renderHTML(w, http.StatusBadRequest, func(buf *bytes.Buffer) error {
-			return reviewPageTmpl.Execute(buf, view)
-		})
+		renderTempl(w, req.Context(), http.StatusBadRequest, views.ReviewPage(toViewReviewPageData(view), uiAssets.viewPaths()))
 		return
 	}
 
@@ -138,9 +136,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 				})
 			}
 			syncReviewBreadcrumb(&view)
-			renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-				return reviewPageTmpl.Execute(buf, view)
-			})
+			renderTempl(w, req.Context(), http.StatusOK, views.ReviewPage(toViewReviewPageData(view), uiAssets.viewPaths()))
 			return
 		}
 	}
@@ -165,17 +161,13 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 				raw, _ := json.MarshalIndent(spec, "", "  ")
 				view.RawSnapshotText = string(raw)
 				syncReviewBreadcrumb(&view)
-				renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-					return reviewPageTmpl.Execute(buf, view)
-				})
+				renderTempl(w, req.Context(), http.StatusOK, views.ReviewPage(toViewReviewPageData(view), uiAssets.viewPaths()))
 				return
 			}
 		}
 		view.ErrorMessage = "Запрос закрыт. Решение для этой ссылки не зарегистрировано."
 		syncReviewBreadcrumb(&view)
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return reviewPageTmpl.Execute(buf, view)
-		})
+		renderTempl(w, req.Context(), http.StatusOK, views.ReviewPage(toViewReviewPageData(view), uiAssets.viewPaths()))
 		return
 	}
 
@@ -184,9 +176,7 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	if actualSHA != snapshot {
 		view.ErrorMessage = "Версия изменилась. Попросите агента открыть актуальное решение."
 		syncReviewBreadcrumb(&view)
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return reviewPageTmpl.Execute(buf, view)
-		})
+		renderTempl(w, req.Context(), http.StatusOK, views.ReviewPage(toViewReviewPageData(view), uiAssets.viewPaths()))
 		return
 	}
 
@@ -206,9 +196,88 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	}
 
 	syncReviewBreadcrumb(&view)
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return reviewPageTmpl.Execute(buf, view)
-	})
+	renderTempl(w, req.Context(), http.StatusOK, views.ReviewPage(toViewReviewPageData(view), uiAssets.viewPaths()))
+}
+
+func toViewReviewPageData(v reviewPageView) views.ReviewPageData {
+	annotations := make([]views.ReviewAnnotation, 0, len(v.RecordedAnnotations))
+	for _, a := range v.RecordedAnnotations {
+		annotations = append(annotations, views.ReviewAnnotation{
+			FilePath:       a.FilePath,
+			LineRange:      a.LineRange,
+			RequirementRef: a.RequirementRef,
+			Comment:        a.Comment,
+		})
+	}
+	reqs := make([]views.ReviewReqDiff, 0, len(v.Requirements))
+	for _, r := range v.Requirements {
+		reqs = append(reqs, views.ReviewReqDiff{
+			Key:        r.Key,
+			Text:       r.Text,
+			Status:     r.Status,
+			StatusKind: r.StatusKind,
+			Editorial:  r.Editorial,
+			Prev:       r.Prev,
+		})
+	}
+	questions := make([]views.ReviewQuestion, 0, len(v.Questions))
+	for _, q := range v.Questions {
+		questions = append(questions, views.ReviewQuestion{
+			Text:         q.Text,
+			Requirements: q.Requirements,
+			StatusText:   q.StatusText,
+		})
+	}
+	sources := make([]views.ReviewSource, 0, len(v.Sources))
+	for _, s := range v.Sources {
+		sources = append(sources, views.ReviewSource{
+			MaterialID: s.MaterialID,
+			Version:    s.Version,
+			Status:     s.Status,
+		})
+	}
+	return views.ReviewPageData{
+		Shell:               toViewNavShell(v.Shell),
+		TaskID:              v.TaskID,
+		Snapshot:            v.Snapshot,
+		Title:               v.Title,
+		Description:         v.Description,
+		StatusBadge:         v.StatusBadge,
+		ReturnTo:            v.ReturnTo,
+		InboxPath:           v.InboxPath,
+		NextQueueURL:        v.NextQueueURL,
+		NextQueueTitle:      v.NextQueueTitle,
+		NextQueueRemaining:  v.NextQueueRemaining,
+		Revision:            v.Revision,
+		ActionLabel:         v.ActionLabel,
+		EffectText:          v.EffectText,
+		VersionSHA:          v.VersionSHA,
+		ReviewerID:          v.ReviewerID,
+		ReviewerName:        v.ReviewerName,
+		ReviewerPublicKey:   v.ReviewerPublicKey,
+		CanSign:             v.CanSign,
+		CSRFToken:           v.CSRFToken,
+		ClosedReceipt:       v.ClosedReceipt,
+		ClosedNotice:        v.ClosedNotice,
+		RecordedAnnotations: annotations,
+		ErrorMessage:        v.ErrorMessage,
+		Requirements:        reqs,
+		Questions:           questions,
+		Sources:             sources,
+		HasSpec:             v.HasSpec,
+		SubmissionID:        v.SubmissionID,
+		SubmissionActor:     v.SubmissionActor,
+		SubmissionCoverage:  v.SubmissionCoverage,
+		AssignmentID:        v.AssignmentID,
+		AssignmentAssignee:  v.AssignmentAssignee,
+		AssignmentReqs:      v.AssignmentReqs,
+		AssignmentOutcome:   v.AssignmentOutcome,
+		AssignmentCrit:      v.AssignmentCrit,
+		SubmissionResult:    v.SubmissionResult,
+		SubmissionCheck:     v.SubmissionCheck,
+		ReturnReason:        v.ReturnReason,
+		RawSnapshotText:     v.RawSnapshotText,
+	}
 }
 
 func syncReviewBreadcrumb(view *reviewPageView) {
