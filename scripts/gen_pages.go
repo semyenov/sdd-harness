@@ -566,33 +566,113 @@ const indexPageTmpl = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}}</title>
-  <style>` + sharedCSS + `</style>
+  <style>` + sharedCSS + `
+    .hero { margin-bottom: 28px; }
+    .hero-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .hero-pill {
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .hero h1 { margin: 0 0 10px; font-size: 32px; letter-spacing: -0.025em; color: var(--text-strong); line-height: 1.15; }
+    .hero p { margin: 0 0 20px; color: var(--muted); font-size: 15.5px; max-width: 660px; }
+    .hero-cta { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn-primary, .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { opacity: 0.92; text-decoration: none; }
+    .btn-secondary { background: var(--card); color: var(--text-strong); border: 1px solid var(--border); font-weight: 500; }
+    .btn-secondary:hover { border-color: var(--muted); text-decoration: none; }
+    .install-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .install-head h2 { margin: 0; font-size: 15px; color: var(--text-strong); }
+    .os-tabs { display: inline-flex; gap: 4px; background: var(--surface); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+    .os-tab {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .os-tab.active { background: var(--card); color: var(--text-strong); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+    .code-wrap { position: relative; }
+    .code-wrap pre { padding-right: 92px; margin: 0; }
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--text-strong); border-color: var(--muted); }
+    .step-label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
+  </style>
 </head>
 <body>
   <div class="layout">` + sidebarHTML + `
     <main>
-      <h1 style="margin:0 0 8px;font-size:28px;letter-spacing:-0.02em;">CTX (sdd-harness)</h1>
-      <p style="margin:0 0 24px;color:var(--muted);font-size:15px;">Командная платформа Spec-Driven Development для людей и параллельных ИИ-агентов (agy, Codex, pi-go) на чистом Go.</p>
+      <div class="hero">
+        <div class="hero-pills">
+          <span class="hero-pill">v0.2.0</span>
+          <span class="hero-pill">Pure Go · Zero Node.js</span>
+          <span class="hero-pill">agy · Codex · pi-go</span>
+        </div>
+        <h1>CTX — Spec-Driven Control Plane</h1>
+        <p>Командная платформа для людей и параллельных ИИ-агентов: спецификации до кода, изолированные worktrees, почтовая адресация и единый Web UI.</p>
+        <div class="hero-cta">
+          <a class="btn-primary" href="./docs/why-ctx.html">Философия и концепты &rarr;</a>
+          <a class="btn-secondary" href="./docs/team-rollout.html">Внедрение в команде</a>
+        </div>
+      </div>
 
       <section class="card">
-        <h2>1. Установка CLI (macOS и Linux)</h2>
-        <pre><code>curl -fsSL https://semyenov.github.io/sdd-harness/install.sh | sh</code></pre>
-      </section>
-
-      <section class="card">
-        <h2>Установка на Windows (PowerShell)</h2>
-        <pre><code>irm https://semyenov.github.io/sdd-harness/install.ps1 | iex</code></pre>
-      </section>
-
-      <section class="card">
-        <h2>2. Подключение к командному Hub и brownfield-репозиторию</h2>
-        <pre><code>printf '%s\n' '&lt;TOKEN&gt;' | ctx setup --url https://ctx.company.internal --token-stdin
+        <div class="install-head">
+          <h2>Быстрая установка</h2>
+          <div class="os-tabs" role="tablist">
+            <button type="button" class="os-tab active" data-os="unix">macOS / Linux</button>
+            <button type="button" class="os-tab" data-os="win">Windows (PowerShell)</button>
+          </div>
+        </div>
+        <div class="code-wrap" data-panel="unix">
+          <pre><code id="cmd-unix">curl -fsSL https://semyenov.github.io/sdd-harness/install.sh | sh</code></pre>
+          <button type="button" class="copy-btn" data-copy="cmd-unix">Копировать</button>
+        </div>
+        <div class="code-wrap" data-panel="win" style="display:none">
+          <pre><code id="cmd-win">irm https://semyenov.github.io/sdd-harness/install.ps1 | iex</code></pre>
+          <button type="button" class="copy-btn" data-copy="cmd-win">Копировать</button>
+        </div>
+        <div class="step-label">Подключение к командному Hub и brownfield-репозиторию</div>
+        <div class="code-wrap">
+          <pre><code id="cmd-setup">printf '%s\n' '&lt;TOKEN&gt;' | ctx setup --url https://ctx.company.internal --token-stdin
 ctx init
 ctx agent discover --dir .</code></pre>
+          <button type="button" class="copy-btn" data-copy="cmd-setup">Копировать</button>
+        </div>
       </section>
 
       <section class="card">
-        <h2>Полная документация</h2>
+        <h2>Документация</h2>
         <div class="docs-grid">
           {{range .Docs}}
           <a class="doc-link" href="./docs/{{.Slug}}.html">
@@ -604,5 +684,26 @@ ctx agent discover --dir .</code></pre>
       </section>
     </main>
   </div>
+  <script>
+    document.querySelectorAll('.os-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const os = btn.dataset.os;
+        document.querySelectorAll('.os-tab').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('[data-panel]').forEach((p) => { p.style.display = p.dataset.panel === os ? '' : 'none'; });
+      });
+    });
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const el = document.getElementById(btn.dataset.copy);
+        if (!el) return;
+        try {
+          await navigator.clipboard.writeText(el.textContent);
+          const prev = btn.textContent;
+          btn.textContent = 'Скопировано';
+          setTimeout(() => { btn.textContent = prev; }, 1500);
+        } catch (_) {}
+      });
+    });
+  </script>
 </body>
 </html>`
