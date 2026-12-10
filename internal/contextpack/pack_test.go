@@ -96,11 +96,13 @@ func TestAssembleMergesPinnedTeamFTSAndSemanticWithBudget(t *testing.T) {
 			Reason: material.Reason,
 		})
 	}
+	// U-shaped ordering places top-1 (pinned) at start, top-2 (team_decision) at end,
+	// and lower-priority items (fts, semantic) in the middle.
 	want := []materialSummary{
 		{Title: "Pinned Architecture Guide", URI: "viking://resources/git/docs/pinned.md", Reason: "pinned"},
-		{Title: "ADR-01 Use Go 1.26", URI: "viking://resources/team/decisions/adr-01.md", Reason: "team_decision"},
 		{Title: "RISKINT-168 BKI Contract", URI: "viking://resources/git/analytics/RISKINT-168.md", Reason: "fts"},
 		{Title: "Credit Bureau Retry Policy", URI: "viking://resources/git/ri/semantic.md", Reason: "semantic"},
+		{Title: "ADR-01 Use Go 1.26", URI: "viking://resources/team/decisions/adr-01.md", Reason: "team_decision"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("assembled materials (-want +got):\n%s", diff)
@@ -494,5 +496,37 @@ func TestScopedSearcherForwardingInAssembleAndHybridSearch(t *testing.T) {
 		if h.VikingURI == revokedMat.VikingURI {
 			t.Fatalf("revoked material leaked into HybridSearch result")
 		}
+	}
+}
+
+func TestOrderUShaped(t *testing.T) {
+	items := []contextpack.MaterialItem{
+		{MaterialID: "l0-summary", Reason: "fts", Tier: "l0", Score: 0.02},
+		{MaterialID: "top1-pinned", Reason: "pinned", Tier: "l2", Score: 100.0},
+		{MaterialID: "mid-related", Reason: "related", Tier: "l1", Score: 30.0},
+		{MaterialID: "top2-team", Reason: "team_decision", Tier: "l2", Score: 50.0},
+		{MaterialID: "fts-l1", Reason: "fts", Tier: "l1", Score: 0.03},
+	}
+
+	got := contextpack.OrderUShaped(items)
+	if len(got) != len(items) {
+		t.Fatalf("expected %d items, got %d", len(items), len(got))
+	}
+	// Ranked order: [top1-pinned, top2-team, fts-l1, mid-related, l0-summary]
+	// U-shaped:     [top1-pinned, fts-l1, l0-summary, mid-related, top2-team]
+	wantOrder := []string{"top1-pinned", "fts-l1", "l0-summary", "mid-related", "top2-team"}
+	for i, wantID := range wantOrder {
+		if got[i].MaterialID != wantID {
+			t.Fatalf("pos %d: want %s, got %s (full=%+v)", i, wantID, got[i].MaterialID, got)
+		}
+	}
+
+	// Small slices (0, 1, 2) preserve order without dropping items.
+	if empty := contextpack.OrderUShaped(nil); len(empty) != 0 {
+		t.Fatalf("expected empty slice, got %+v", empty)
+	}
+	two := contextpack.OrderUShaped(items[:2])
+	if len(two) != 2 || two[0].MaterialID != items[0].MaterialID || two[1].MaterialID != items[1].MaterialID {
+		t.Fatalf("expected 2-element slice preserved, got %+v", two)
 	}
 }

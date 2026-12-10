@@ -449,10 +449,96 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
+	if len(out.Materials) > 2 {
+		out.Materials = OrderUShaped(out.Materials)
+	}
+
 	if len(out.TierCounts) == 0 {
 		out.TierCounts = nil
 	}
 	return out, nil
+}
+
+// OrderUShaped reorders context pack materials into a U-shaped relevance curve
+// to mitigate the "Lost in the Middle" effect: top-ranked artifacts (e.g. pinned
+// specs, team decisions, top-1/top-2 hits) are placed at the start and very end,
+// while lower-priority items (such as L0 summaries) are placed in the middle.
+func OrderUShaped(items []MaterialItem) []MaterialItem {
+	n := len(items)
+	if n == 0 {
+		return nil
+	}
+	ranked := make([]MaterialItem, n)
+	copy(ranked, items)
+	if n <= 2 {
+		return ranked
+	}
+
+	sort.SliceStable(ranked, func(i, j int) bool {
+		pi, pj := uShapePriority(ranked[i]), uShapePriority(ranked[j])
+		if pi != pj {
+			return pi > pj
+		}
+		if ranked[i].Score != ranked[j].Score {
+			return ranked[i].Score > ranked[j].Score
+		}
+		return false
+	})
+
+	out := make([]MaterialItem, n)
+	left, right := 0, n-1
+	for i, item := range ranked {
+		if i%2 == 0 {
+			out[left] = item
+			left++
+		} else {
+			out[right] = item
+			right--
+		}
+	}
+	return out
+}
+
+func uShapePriority(item MaterialItem) int {
+	tierW := 0
+	switch strings.ToLower(strings.TrimSpace(item.Tier)) {
+	case "l2":
+		tierW = 3
+	case "l1":
+		tierW = 2
+	case "l0":
+		tierW = 1
+	}
+
+	reason := strings.ToLower(strings.TrimSpace(item.Reason))
+	if reason == "pinned" {
+		return 40 + tierW
+	}
+	if tierW == 1 {
+		// Lower-priority L0 summaries are grouped at the bottom of the ranked list
+		// so they land in the middle of the U-shaped output.
+		switch reason {
+		case "team_decision":
+			return 13
+		case "hybrid", "fts", "semantic":
+			return 12
+		case "related":
+			return 11
+		default:
+			return 10
+		}
+	}
+
+	switch reason {
+	case "team_decision":
+		return 30 + tierW
+	case "hybrid", "fts", "semantic":
+		return 20 + tierW
+	case "related":
+		return 15 + tierW
+	default:
+		return tierW
+	}
 }
 
 func normalizeTier(raw string) string {

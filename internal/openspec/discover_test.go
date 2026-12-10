@@ -174,3 +174,98 @@ func TestDiscoverRepository_FullScanAndSecretExclusion(t *testing.T) {
 		t.Fatalf("unexpected markdown output:\n%s", md)
 	}
 }
+
+func TestDiscoverRepository_GoASTSymbolGraph(t *testing.T) {
+	dir := t.TempDir()
+	writeDiscoverTestFile(t, dir, "go.mod", "module example.com/astdemo\n\ngo 1.26\n")
+	writeDiscoverTestFile(t, dir, "internal/billing/service.go", `package billing
+
+type Store interface {
+	Save() error
+}
+
+type Invoice struct {
+	ID string
+}
+
+type Currency string
+
+type unexportedHelper struct{}
+
+func NewInvoice(id string) Invoice { return Invoice{ID: id} }
+
+func (i Invoice) MethodIgnoredAsTopLevel() {}
+
+func privateFunc() {}
+`)
+	writeDiscoverTestFile(t, dir, "internal/billing/service_test.go", `package billing
+
+type TestOnlyExported struct{}
+func TestSomething() {}
+`)
+	// Broken Go file must be skipped safely.
+	writeDiscoverTestFile(t, dir, "internal/broken/bad.go", "package broken\nfunc (\n")
+
+	rep, err := DiscoverRepository(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("DiscoverRepository: %v", err)
+	}
+	if len(rep.SymbolGraph) != 1 {
+		t.Fatalf("expected 1 package in SymbolGraph, got %+v", rep.SymbolGraph)
+	}
+	pkg := rep.SymbolGraph[0]
+	if pkg.Dir != "internal/billing" || pkg.Package != "billing" {
+		t.Fatalf("unexpected package entry: %+v", pkg)
+	}
+	want := []SymbolEntry{
+		{Name: "Store", Kind: "interface"},
+		{Name: "Invoice", Kind: "struct"},
+		{Name: "Currency", Kind: "type"},
+		{Name: "NewInvoice", Kind: "func"},
+	}
+	if len(pkg.Symbols) != len(want) {
+		t.Fatalf("expected %d symbols %+v, got %+v", len(want), want, pkg.Symbols)
+	}
+	for i := range want {
+		if pkg.Symbols[i] != want[i] {
+			t.Fatalf("symbol[%d]: want %+v, got %+v", i, want[i], pkg.Symbols[i])
+		}
+	}
+	md := FormatDiscoverMarkdown(rep)
+	if !strings.Contains(md, "## Go AST Symbol Graph") || !strings.Contains(md, "Store (interface)") {
+		t.Fatalf("expected symbol graph section in markdown:\n%s", md)
+	}
+}
+
+func TestDiscoverRepository_GoASTSymbolGraphLimits(t *testing.T) {
+	dir := t.TempDir()
+	writeDiscoverTestFile(t, dir, "go.mod", "module example.com/astlimits\n\ngo 1.26\n")
+
+	// 30 packages (> maxASTPackagesInReport=25), one with 20 symbols (> maxASTSymbolsPerPackage=15).
+	for i := 0; i < 30; i++ {
+		pkgDir := filepath.Join("internal", "pkg"+string(rune('a'+i/10))+string(rune('0'+i%10)))
+		var sb strings.Builder
+		sb.WriteString("package p\n")
+		sb.WriteString("type ExportedIface interface{}\n")
+		if i == 0 {
+			for j := 0; j < 20; j++ {
+				sb.WriteString("func ExportedFunc" + string(rune('A'+j)) + "() {}\n")
+			}
+		}
+		writeDiscoverTestFile(t, dir, filepath.Join(pkgDir, "code.go"), sb.String())
+	}
+
+	rep, err := DiscoverRepository(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("DiscoverRepository: %v", err)
+	}
+	if len(rep.SymbolGraph) != maxASTPackagesInReport {
+		t.Fatalf("expected %d packages (capped), got %d", maxASTPackagesInReport, len(rep.SymbolGraph))
+	}
+	if len(rep.SymbolGraph[0].Symbols) != maxASTSymbolsPerPackage {
+		t.Fatalf("expected %d symbols (capped), got %d", maxASTSymbolsPerPackage, len(rep.SymbolGraph[0].Symbols))
+	}
+	if rep.SymbolGraph[0].Symbols[0].Kind != "interface" {
+		t.Fatalf("expected interface prioritized first, got %+v", rep.SymbolGraph[0].Symbols[0])
+	}
+}

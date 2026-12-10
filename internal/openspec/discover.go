@@ -62,8 +62,9 @@ type DiscoverReport struct {
 	Modules            []ModuleSummary `json:"modules,omitempty"`
 	DatabaseMigrations []string        `json:"database_migrations,omitempty"`
 	Tests              TestSummary     `json:"tests"`
-	CIConfigs          []string        `json:"ci_configs,omitempty"`
-	Integrations       []string        `json:"integrations,omitempty"`
+	CIConfigs          []string             `json:"ci_configs,omitempty"`
+	Integrations       []string             `json:"integrations,omitempty"`
+	SymbolGraph        []PackageSymbolIndex `json:"symbol_graph,omitempty"`
 }
 
 var discoveryIgnoredDirs = map[string]bool{
@@ -339,6 +340,7 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 	integrationSet := make(map[string]bool)
 	cmdSet := make(map[string]bool)
 	testFiles := 0
+	astCollector := newGoASTCollector()
 
 	// Explicitly check .harness/checks.json without walking .harness/.
 	if isRegularFile(filepath.Join(absDir, ".harness", "checks.json")) {
@@ -412,6 +414,9 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 		if lang, ok := languageByExt[ext]; ok {
 			langCounts[lang]++
 		}
+		if ext == ".go" {
+			astCollector.collectFile(path, rel)
+		}
 		if isTestFilename(name) {
 			testFiles++
 		}
@@ -473,6 +478,7 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 		},
 		CIConfigs:    sortedKeys(ciSet),
 		Integrations: sortedKeys(integrationSet),
+		SymbolGraph:  astCollector.build(),
 	}, nil
 }
 
@@ -628,6 +634,16 @@ func FormatDiscoverMarkdown(rep *DiscoverReport) string {
 	if len(rep.Integrations) > 0 {
 		sb.WriteString("\n## Integrations\n")
 		fmt.Fprintf(&sb, "- %s\n", strings.Join(rep.Integrations, ", "))
+	}
+	if len(rep.SymbolGraph) > 0 {
+		sb.WriteString("\n## Go AST Symbol Graph\n")
+		for _, pkg := range rep.SymbolGraph {
+			parts := make([]string, 0, len(pkg.Symbols))
+			for _, sym := range pkg.Symbols {
+				parts = append(parts, fmt.Sprintf("%s (%s)", sym.Name, sym.Kind))
+			}
+			fmt.Fprintf(&sb, "- `%s` (pkg `%s`): %s\n", pkg.Dir, pkg.Package, strings.Join(parts, ", "))
+		}
 	}
 	return sb.String()
 }
