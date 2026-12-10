@@ -18,6 +18,10 @@ import (
 )
 
 type actorContextKey struct{}
+type repoIDContextKey struct{}
+
+// HeaderRepoID -- HTTP-заголовок для передачи идентификатора репозитория в MCP.
+const HeaderRepoID = "X-CTX-Repo-ID"
 
 // WithActor прикрепляет аутентифицированного актора к контексту запроса для вызовов MCP-инструментов.
 func WithActor(ctx context.Context, actor *store.Actor) context.Context {
@@ -31,13 +35,89 @@ func actorFromContext(ctx context.Context) *store.Actor {
 	return nil
 }
 
+// WithRepoID прикрепляет идентификатор репозитория к контексту запроса MCP.
+func WithRepoID(ctx context.Context, repoID string) context.Context {
+	clean := sanitizeRepoID(repoID)
+	if clean == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, repoIDContextKey{}, clean)
+}
+
+func repoIDFromContext(ctx context.Context) string {
+	if id, ok := ctx.Value(repoIDContextKey{}).(string); ok {
+		return sanitizeRepoID(id)
+	}
+	return ""
+}
+
+func sanitizeRepoID(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func effectiveRepoID(ctx context.Context, candidates ...string) string {
+	for _, c := range candidates {
+		if id := sanitizeRepoID(c); id != "" {
+			return id
+		}
+	}
+	return repoIDFromContext(ctx)
+}
+
+func decisionMatchesRepo(m store.MaterialRecord, repoID string) bool {
+	want := sanitizeRepoID(repoID)
+	if want == "" {
+		return true
+	}
+	owner := ""
+	if m.Provenance != nil {
+		for _, key := range []string{"repo_id", "repo_name"} {
+			if raw, ok := m.Provenance[key]; ok {
+				if s, ok := raw.(string); ok {
+					if trimmed := sanitizeRepoID(s); trimmed != "" {
+						owner = trimmed
+						break
+					}
+				}
+			}
+		}
+	}
+	if owner == "" {
+		if after, ok := strings.CutPrefix(m.VikingURI, "viking://resources/repos/"); ok {
+			if idx := strings.IndexByte(after, '/'); idx > 0 {
+				owner = sanitizeRepoID(after[:idx])
+			} else {
+				owner = sanitizeRepoID(after)
+			}
+		}
+	}
+	if owner == "" {
+		return false
+	}
+	return strings.EqualFold(owner, want)
+}
+
 type getSpecIn struct {
-	Slug string `json:"slug" jsonschema:"OpenSpec capability slug"`
+	Slug   string `json:"slug" jsonschema:"OpenSpec capability slug"`
+	RepoID string `json:"repo_id,omitempty" jsonschema:"Optional repository identifier (falls back to X-CTX-Repo-ID header)"`
 }
 
 type getSpecOut struct {
 	ID             string `json:"id"`
 	Slug           string `json:"slug"`
+	RepoName       string `json:"repo_name,omitempty"`
 	Title          string `json:"title"`
 	Status         string `json:"status"`
 	CurrentSHA256  string `json:"current_sha256"`
@@ -48,6 +128,7 @@ type getSpecOut struct {
 
 type searchIn struct {
 	Query          string  `json:"query" jsonschema:"Search query (exact ticket ID or Russian/English terms)"`
+	RepoID         string  `json:"repo_id,omitempty" jsonschema:"Optional repository identifier (falls back to X-CTX-Repo-ID header)"`
 	RepoName       string  `json:"repo_name,omitempty" jsonschema:"Optional repository name filter (repo_name)"`
 	Zone           string  `json:"zone,omitempty" jsonschema:"Optional context zone filter: confirmed or team"`
 	Mode           string  `json:"mode,omitempty" jsonschema:"Search mode: hybrid (default), fts, or semantic"`
@@ -61,15 +142,22 @@ type searchOut struct {
 }
 
 type listDecisionsIn struct {
-	Limit int `json:"limit,omitempty" jsonschema:"Max decisions to return"`
+	RepoID string `json:"repo_id,omitempty" jsonschema:"Optional repository identifier (falls back to X-CTX-Repo-ID header)"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"Max decisions to return"`
 }
 
 type listDecisionsOut struct {
 	Decisions []store.MaterialRecord `json:"decisions"`
 }
 
+type getContextPackIn struct {
+	contextpack.Request
+	RepoID string `json:"repo_id,omitempty" jsonschema:"Optional repository identifier (falls back to X-CTX-Repo-ID header)"`
+}
+
 type proposeNoteIn struct {
 	SpecID string `json:"spec_id,omitempty" jsonschema:"Optional spec ID this note relates to"`
+	RepoID string `json:"repo_id,omitempty" jsonschema:"Optional repository identifier (falls back to X-CTX-Repo-ID header)"`
 	Kind   string `json:"kind,omitempty" jsonschema:"Proposal kind: decision, note, or spec_delta"`
 	Title  string `json:"title" jsonschema:"Concise title for the proposed team note"`
 	Body   string `json:"body" jsonschema:"Markdown body of the proposal"`
@@ -77,6 +165,7 @@ type proposeNoteIn struct {
 
 type proposeNoteOut struct {
 	ProposalID string `json:"proposal_id"`
+	RepoID     string `json:"repo_id,omitempty"`
 	Status     string `json:"status"`
 	BlobSHA256 string `json:"blob_sha256"`
 	Message    string `json:"message"`
@@ -94,13 +183,24 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		Name:        "sdd_get_spec",
 		Description: "Fetch a canonical OpenSpec specification, approval status, SHA-256, and Markdown body by slug.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getSpecIn) (*mcp.CallToolResult, getSpecOut, error) {
-		sp, err := repo.GetSpecBySlug(ctx, strings.TrimSpace(in.Slug))
+		slug := strings.TrimSpace(in.Slug)
+		repoID := effectiveRepoID(ctx, in.RepoID)
+		var (
+			sp  *store.SpecRecord
+			err error
+		)
+		if repoID != "" {
+			sp, err = repo.GetSpecByRepoSlug(ctx, repoID, slug)
+		} else {
+			sp, err = repo.GetSpecBySlug(ctx, slug)
+		}
 		if err != nil {
 			return nil, getSpecOut{}, err
 		}
 		return nil, getSpecOut{
 			ID:             sp.ID,
 			Slug:           sp.Slug,
+			RepoName:       sp.RepoName,
 			Title:          sp.Title,
 			Status:         string(sp.Status),
 			CurrentSHA256:  sp.CurrentSHA256,
@@ -120,7 +220,7 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		}
 		hits, _, err := contextpack.HybridSearch(ctx, repo, ov, contextpack.SearchOptions{
 			Query:          in.Query,
-			RepoName:       in.RepoName,
+			RepoName:       effectiveRepoID(ctx, in.RepoID, in.RepoName),
 			Zone:           contracts.ContextZone(in.Zone),
 			Mode:           in.Mode,
 			TargetURI:      in.TargetURI,
@@ -141,6 +241,15 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		if err != nil {
 			return nil, listDecisionsOut{}, err
 		}
+		if repoID := effectiveRepoID(ctx, in.RepoID); repoID != "" {
+			filtered := make([]store.MaterialRecord, 0, len(mats))
+			for _, m := range mats {
+				if decisionMatchesRepo(m, repoID) {
+					filtered = append(filtered, m)
+				}
+			}
+			mats = filtered
+		}
 		if in.Limit > 0 && len(mats) > in.Limit {
 			mats = mats[:in.Limit]
 		}
@@ -150,8 +259,10 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_context_pack",
 		Description: "Assemble a budgeted hybrid context pack for a task (pinned URIs, team decisions, Postgres FTS, and OpenViking semantic search).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in contextpack.Request) (*mcp.CallToolResult, contextpack.Response, error) {
-		pack, err := contextpack.Assemble(ctx, repo, ov, in)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getContextPackIn) (*mcp.CallToolResult, contextpack.Response, error) {
+		req := in.Request
+		req.RepoName = effectiveRepoID(ctx, in.RepoID, req.RepoName)
+		pack, err := contextpack.Assemble(ctx, repo, ov, req)
 		if err != nil {
 			return nil, contextpack.Response{}, err
 		}
@@ -207,6 +318,11 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		if err != nil {
 			return nil, proposeNoteOut{}, err
 		}
+		repoID := effectiveRepoID(ctx, in.RepoID)
+		reason := "proposal_id=" + pr.ID
+		if repoID != "" {
+			reason += " repo_id=" + repoID
+		}
 		_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
 			OccurredAt: time.Now().UTC(),
 			ActorID:    actor.ID,
@@ -216,24 +332,36 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 			HookEvent:  "proposal.created",
 			Decision:   "allow",
 			Audience:   store.AudienceTeam,
-			Reason:     "proposal_id=" + pr.ID,
+			Reason:     reason,
 		}})
+		payload := map[string]any{"proposal_id": pr.ID, "sha256": pr.BlobSHA256}
+		if repoID != "" {
+			payload["repo_id"] = repoID
+		}
 		_, _ = repo.AppendEvent(ctx, contracts.Event{
 			Kind:     contracts.EventProposalCreated,
 			EntityID: pr.ID,
 			SpecID:   pr.SpecID,
 			Summary:  fmt.Sprintf("Proposal %q submitted by %s", pr.Title, actor.Name),
-			Payload:  map[string]any{"proposal_id": pr.ID, "sha256": pr.BlobSHA256},
+			Payload:  payload,
 		})
 		return nil, proposeNoteOut{
 			ProposalID: pr.ID,
+			RepoID:     repoID,
 			Status:     string(pr.Status),
 			BlobSHA256: pr.BlobSHA256,
 			Message:    "Proposal stored as pending; requires admin SHA-256 approval before publishing to viking://resources/team/.",
 		}, nil
 	})
 
-	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
+	streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if headerRepo := sanitizeRepoID(r.Header.Get(HeaderRepoID)); headerRepo != "" && repoIDFromContext(r.Context()) == "" {
+			r = r.WithContext(WithRepoID(r.Context(), headerRepo))
+		}
+		streamHandler.ServeHTTP(w, r)
+	})
 }

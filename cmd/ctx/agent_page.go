@@ -40,6 +40,8 @@ type AgentPageCreateCmd struct {
 	Option     []string `help:"Вариант выбора в формате id:label[:description[:style]] (можно повторять)"`
 	TaskID     string   `name:"task-id" help:"Необязательный UUID командной задачи (если пусто, берется из .ctx/session.json)"`
 	Dir        string   `default:"." help:"Каталог worktree для авто-подхвата task_id из .ctx/session.json"`
+	Repo       string   `name:"repo" help:"Явный идентификатор репозитория (по умолчанию определяется автоматически)"`
+	AllRepos   bool     `name:"all-repos" help:"Не привязывать запрос к текущему репозиторию"`
 	To         string   `help:"Необязательный ID адресата"`
 	Ref        string   `help:"Необязательный идентификатор требования (например R3)"`
 	Version    string   `help:"Необязательная версия спецификации/задачи (например v1)"`
@@ -170,7 +172,7 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 		payload.Mode = store.ActionPageModeSingle
 	}
 
-	client := cli.clientForDir(c.Dir)
+	client := cli.clientForDirWithRepo(c.Dir, c.Repo, c.AllRepos)
 	raw, err := client.DoJSON(context.Background(), "POST", "/api/v1/pages", payload)
 	if err != nil {
 		return err

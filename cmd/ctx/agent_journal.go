@@ -83,6 +83,8 @@ type AgentProposeCmd struct {
 	Body     string `help:"Содержимое предложения (Markdown)"`
 	BodyFile string `name:"body-file" help:"Путь к файлу с Markdown-содержимым предложения"`
 	Dir      string `default:"." help:"Каталог worktree для автоподхвата task_id и SessionID"`
+	Repo     string `name:"repo" help:"Явный идентификатор репозитория (по умолчанию определяется автоматически)"`
+	AllRepos bool   `name:"all-repos" help:"Не привязывать запрос к текущему репозиторию"`
 	TaskID   string `name:"task-id" aliases:"task" help:"UUID связанной командной задачи (если пусто, берется из .ctx/session.json)"`
 	SpecID   string `name:"spec-id" help:"Опциональный идентификатор связанной спецификации"`
 	JSON     bool   `name:"json" help:"Вывести созданное предложение в формате JSON"`
@@ -115,10 +117,11 @@ func (c *AgentProposeCmd) Run(cli *CLI) error {
 		taskID = parsed.String()
 	}
 
-	client := cli.clientForDir(c.Dir)
+	client := cli.clientForDirWithRepo(c.Dir, c.Repo, c.AllRepos)
 	rec, err := client.CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
 		TaskUUID: taskID,
 		SpecID:   strings.TrimSpace(c.SpecID),
+		RepoID:   client.RepoID,
 		Kind:     contracts.ProposalKind(kind),
 		Title:    title,
 		Body:     body,

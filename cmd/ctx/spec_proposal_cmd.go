@@ -176,6 +176,8 @@ func (c *ProposalListCmd) Run(cli *CLI) error {
 
 type ProposalCreateCmd struct {
 	Dir      string `default:"." help:"Каталог worktree для автоподхвата task_id и SessionID"`
+	Repo     string `name:"repo" help:"Явный идентификатор репозитория (по умолчанию определяется автоматически)"`
+	AllRepos bool   `name:"all-repos" help:"Не привязывать запрос к текущему репозиторию"`
 	TaskUUID string `name:"task-uuid" help:"UUID связанной командной задачи (если пусто, берется из .ctx/session.json)"`
 	Kind     string `default:"note" enum:"note,decision,spec_delta" help:"Тип предложения: note, decision или spec_delta"`
 	Title    string `required:"" help:"Краткий заголовок предложения"`
@@ -202,10 +204,11 @@ func (c *ProposalCreateCmd) Run(cli *CLI) error {
 		}
 		taskUUID = parsed.String()
 	}
-	client := cli.clientForDir(c.Dir)
+	client := cli.clientForDirWithRepo(c.Dir, c.Repo, c.AllRepos)
 	rec, err := client.CreateProposal(context.Background(), ctxclient.CreateProposalRequest{
 		TaskUUID: taskUUID,
 		SpecID:   strings.TrimSpace(c.SpecID),
+		RepoID:   client.RepoID,
 		Kind:     contracts.ProposalKind(c.Kind),
 		Title:    title,
 		Body:     body,

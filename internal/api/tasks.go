@@ -19,6 +19,7 @@ type ListTasksInput struct {
 	Phase      string `query:"phase"`
 	Assignee   string `query:"assignee"`
 	SpecID     string `query:"spec_id"`
+	Repo       string `query:"repo"`
 	ChangeSlug string `query:"change_slug"`
 	Q          string `query:"q"`
 	Limit      int    `query:"limit" default:"100"`
@@ -40,6 +41,8 @@ type CreateTaskRequestInput struct {
 		Phase           contracts.SDDPhase   `json:"phase,omitempty"`
 		AssigneeActorID string               `json:"assignee_actor_id,omitempty"`
 		SpecID          string               `json:"spec_id,omitempty"`
+		RepoID          string               `json:"repo_id,omitempty"`
+		RepoIDs         []string             `json:"repo_ids,omitempty"`
 		PinnedURIs      []string             `json:"pinned_uris,omitempty"`
 	}
 }
@@ -116,6 +119,7 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		filter := store.TaskFilter{
 			AssigneeActorID: strings.TrimSpace(in.Assignee),
 			SpecID:          strings.TrimSpace(in.SpecID),
+			RepoID:          strings.TrimSpace(in.Repo),
 			ChangeSlug:      strings.TrimSpace(in.ChangeSlug),
 			Query:           strings.TrimSpace(in.Q),
 			Limit:           limit,
@@ -170,6 +174,10 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
+		repoLinks, err := resolveTaskRepositoriesOnCreate(ctx, deps.Repo, in.Body.RepoID, in.Body.RepoIDs, in.Body.SpecID)
+		if err != nil {
+			return nil, err
+		}
 
 		created, err := deps.Repo.CreateTask(ctx, store.CreateTaskInput{
 			TicketKey:       strings.TrimSpace(in.Body.TicketKey),
@@ -191,6 +199,12 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("create task failed", err)
+		}
+
+		if len(repoLinks) > 0 {
+			if err := deps.Repo.SetTaskRepositories(ctx, created.ID, repoLinks); err != nil {
+				return nil, huma.Error500InternalServerError("bind task repositories failed", err)
+			}
 		}
 
 		autoSubscribeTaskCreators(ctx, deps.Repo, actor, created)

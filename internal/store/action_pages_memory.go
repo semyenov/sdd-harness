@@ -160,6 +160,7 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 			return []ActionPage{}, nil
 		}
 	}
+	repo := strings.TrimSpace(filter.RepoName)
 	recipient := strings.TrimSpace(filter.RecipientActorID)
 	status := strings.TrimSpace(filter.Status)
 	kind := strings.TrimSpace(filter.Kind)
@@ -173,6 +174,9 @@ func (m *MemoryStore) ListActionPages(_ context.Context, filter ActionPageFilter
 
 	out := make([]ActionPage, 0, len(m.actionPages))
 	for _, p := range m.actionPages {
+		if repo != "" && p.RepoName != repo {
+			continue
+		}
 		if taskID != "" && p.TaskID != taskID {
 			continue
 		}

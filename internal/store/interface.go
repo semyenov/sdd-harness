@@ -99,7 +99,10 @@ type SpecRecord struct {
 type ProposalRecord struct {
 	Reason              string                   `json:"reason,omitempty"`
 	TaskUUID            string                   `json:"task_uuid,omitempty"`
+	RepoName            string                   `json:"repo_name,omitempty"`
+	ProjectID           string                   `json:"project_id,omitempty"`
 	ID                  string                   `json:"id"`
+	RepoName            string                   `json:"repo_name,omitempty"`
 	SpecID              string                   `json:"spec_id,omitempty"`
 	AuthorActorID       string                   `json:"author_actor_id"`
 	AuthorKind          string                   `json:"author_kind,omitempty"`
@@ -183,6 +186,12 @@ type AuditFilter struct {
 	Limit         int
 }
 
+// ProposalFilter фильтрует список командных предложений.
+type ProposalFilter struct {
+	Status   contracts.ProposalStatus
+	RepoName string
+}
+
 // TaskFilter фильтрует список командных задач.
 type TaskFilter struct {
 	Status          contracts.TaskStatus
@@ -190,6 +199,7 @@ type TaskFilter struct {
 	Phase           contracts.SDDPhase
 	AssigneeActorID string
 	SpecID          string
+	RepoID          string
 	ChangeSlug      string
 	Query           string
 	Limit           int
@@ -272,8 +282,10 @@ type SpecProposalStore interface {
 	ApproveSpecForRepo(ctx context.Context, repoName, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error)
 
 	CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error)
+	CreateProposalForRepo(ctx context.Context, repoName, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error)
 	GetProposal(ctx context.Context, id string) (*ProposalRecord, error)
 	ListProposals(ctx context.Context, status contracts.ProposalStatus) ([]ProposalRecord, error)
+	ListProposalsFiltered(ctx context.Context, filter ProposalFilter) ([]ProposalRecord, error)
 	BeginPublication(ctx context.Context, id, sha, reviewer string) (*ProposalRecord, error)
 	ApproveProposal(ctx context.Context, id, expectedSHA256, reviewerID, publishedMaterialID string) (*ProposalRecord, error)
 	RejectProposal(ctx context.Context, id, expectedSHA256, reviewerID string, reason ...string) (*ProposalRecord, error)

@@ -30,8 +30,8 @@ func (q *Queries) DeleteTaskSubscription(ctx context.Context, arg DeleteTaskSubs
 const linkProposalTaskProposal = `-- name: LinkProposalTaskProposal :execrows
 UPDATE proposals
 SET task_uuid = $1::uuid
-WHERE id = $2
-  AND (task_uuid IS NULL OR task_uuid = $1::uuid)
+WHERE proposals.id = $2
+  AND (proposals.task_uuid IS NULL OR proposals.task_uuid = $1::uuid)
   AND NOT EXISTS (
       SELECT 1 FROM proposals p2
       WHERE p2.task_uuid = $1::uuid

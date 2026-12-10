@@ -91,7 +91,7 @@ func (q *Queries) GetCapabilityMaintainer(ctx context.Context, capability string
 }
 
 const getTaskMessageByID = `-- name: GetTaskMessageByID :one
-SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at
+SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at, search_vec
 FROM task_messages
 WHERE id = $1
 `
@@ -125,12 +125,13 @@ func (q *Queries) GetTaskMessageByID(ctx context.Context, id uuid.UUID) (TaskMes
 		&i.BodyMarkdown,
 		&i.ContentSha256,
 		&i.CreatedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }
 
 const getTaskMessageByIdempotency = `-- name: GetTaskMessageByIdempotency :one
-SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at
+SELECT id, task_id, parent_id, idempotency_key, author_actor_id, author_kind, author_agent, author_session, from_address, to_address, recipient_kind, recipient_actor_id, recipient_session_id, recipient_worktree_key, audience, kind, requirement_ref, version_ref, capability, hop_count, delegation_root_id, decision_id, body_markdown, content_sha256, created_at, search_vec
 FROM task_messages
 WHERE author_actor_id = $1 AND idempotency_key = $2
 `
@@ -169,6 +170,7 @@ func (q *Queries) GetTaskMessageByIdempotency(ctx context.Context, arg GetTaskMe
 		&i.BodyMarkdown,
 		&i.ContentSha256,
 		&i.CreatedAt,
+		&i.SearchVec,
 	)
 	return i, err
 }

@@ -1,16 +1,16 @@
 -- name: InsertActionPage :exec
 INSERT INTO action_pages (
-    id, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, task_id, created_by,
+    id, repo_name, idempotency_key, kind, gate_level, target_id, target_sha256, target_revision, task_id, created_by,
     created_by_kind, created_by_agent, created_by_session,
     recipient_actor_id, audience, requirement_ref, version_ref, capability, parent_message_id,
     title, subtitle, body_markdown,
     mode, options_json, sources_json, allow_comment, content_sha256, status, created_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9,
-    $10, $11, $12,
-    $13, $14, $15, $16, $17, $18,
-    $19, $20, $21,
-    $22, $23, $24, $25, $26, $27, $28
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+    $11, $12, $13,
+    $14, $15, $16, $17, $18, $19,
+    $20, $21, $22,
+    $23, $24, $25, $26, $27, $28, $29
 );
 
 -- name: GetActionPageByID :one
