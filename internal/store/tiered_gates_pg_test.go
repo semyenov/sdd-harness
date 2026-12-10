@@ -2,33 +2,18 @@ package store
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func TestPostgresTieredGatesAnnotationsAndDownMigration(t *testing.T) {
-	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("SDD_TEST_POSTGRES_DSN not set")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
-	}
-	defer pool.Close()
-
-	if err := RunMigrations(ctx, pool); err != nil {
-		t.Fatalf("RunMigrations: %v", err)
-	}
-	pg := NewPGStore(pool)
+	pg, pool := openIsolatedPostgresStoreWithPool(t)
 
 	suffix := uuid.NewString()[:8]
 	actorID := "w3-dev-" + suffix

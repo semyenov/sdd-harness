@@ -81,3 +81,97 @@
 - **GIVEN** конфигурация `deploy/docker/docker-compose.yml` для сервисов `agent-host`, `control-plane`, `openviking` и `llm-proxy`
 - **WHEN** проверяются сети и переменные окружения `agent-host` и `openviking`
 - **THEN** `openviking` подключен только к `cp-internal` без `sdd-net`, `agent-host` не имеет `OPENVIKING_API_KEY` и мастер-ключей LLM-провайдеров и работает с контекстом исключительно через `control-plane:8080`
+
+### Requirement: MCP proposal submission delegates to ProposalService
+The MCP `sdd_propose_note` tool handler SHALL delegate proposal validation, RBAC enforcement, fail-closed secret scanning, PII redaction, persistence, audit logging, and event publication to `internal/service.ProposalService` while preserving MCP response fields and executor context.
+
+#### Scenario: MCP proposal submission succeeds via ProposalService
+- **WHEN** an authenticated member invokes `sdd_propose_note` with a valid title, body, and optional `repo_id`
+- **THEN** `ProposalService.CreateProposal` validates, redacts PII, persists the pending proposal, records an audit event, and appends a `proposal.created` event
+- **AND** the MCP tool returns the proposal ID, repo ID, pending status, and SHA-256 digest
+
+#### Scenario: MCP proposal submission rejects secrets fail-closed via ProposalService
+- **WHEN** an authenticated member invokes `sdd_propose_note` with a secret in title or body, or with a nil scanner
+- **THEN** `ProposalService.CreateProposal` rejects the request fail-closed and no proposal is persisted
+
+### Requirement: Project task ensure endpoint accepts optional repo_id
+`PUT /api/v1/projects/{project}/tickets/{ticket}` SHALL accept an optional `repo_id` string in its JSON request body without failing schema validation.
+
+#### Scenario: Team task ensure request includes repo_id in body
+- **WHEN** a client sends `PUT /api/v1/projects/{project}/tickets/{ticket}` with `title` and `repo_id` in the JSON body
+- **THEN** the API accepts the request with HTTP 200 and returns the resolved task identity instead of HTTP 422
+
+### Requirement: Proposal creation via HTTP API delegates to ProposalService
+`POST /api/v1/proposals` SHALL delegate proposal validation, fail-closed secret scanning, PII redaction, persistence, audit logging, and event publication to `service.ProposalService.CreateProposal`, while preserving repository scoping resolution and HTTP status code contracts.
+
+#### Scenario: Developer submits a valid proposal via HTTP
+- **WHEN** an authenticated non-viewer actor sends `POST /api/v1/proposals` with valid title, body, and repository/spec/task scope
+- **THEN** the handler resolves the repository scope via `resolveProposalRepoName` and delegates creation to `service.ProposalService.CreateProposal`
+- **AND** returns HTTP 200 with the created `ProposalRecord`
+
+#### Scenario: Proposal containing a secret is rejected fail-closed
+- **WHEN** an actor sends `POST /api/v1/proposals` with a secret in the title or body
+- **THEN** `ProposalService.CreateProposal` returns `service.ErrSecretDetected`
+- **AND** the HTTP handler responds with HTTP 422 Unprocessable Entity
+
+#### Scenario: Unauthorized actor or unavailable scanner is rejected
+- **WHEN** a viewer actor sends `POST /api/v1/proposals` or the secret scanner is unavailable
+- **THEN** `ProposalService.CreateProposal` returns `service.ErrForbidden` (mapped to HTTP 403) or `service.ErrScannerUnavailable` (mapped to HTTP 503)
+
+### Requirement: Single-Connection PG LISTEN/NOTIFY Fan-Out Broker
+`PGStore.SubscribeEvents(ctx)` SHALL multiplex PostgreSQL `LISTEN sdd_events` notifications through a single dedicated connection per `PGStore` instead of acquiring a `pgxpool` connection per subscriber. The broker SHALL start lazily on the first subscriber, reconnect with exponential backoff on connection failure, deliver notifications without blocking on slow subscribers, unsubscribe on context cancellation, and shut down cleanly on `PGStore.Close()`.
+
+#### Scenario: Multiple subscribers share one fan-out broker
+- **WHEN** multiple callers invoke `SubscribeEvents(ctx)` on the same `PGStore`
+- **THEN** all active subscribers receive broadcast event sequence numbers through their buffered channels without acquiring additional `pgxpool` connections
+
+#### Scenario: Slow subscriber does not block fast subscribers
+- **WHEN** one subscriber's buffered channel is full and a new notification arrives
+- **THEN** the broker drops the notification for the full subscriber and delivers it to other subscribers without blocking
+
+#### Scenario: Context cancellation unsubscribes and closes channel
+- **WHEN** a subscriber's context is cancelled or its cancel function is invoked
+- **THEN** the subscriber is removed from the broker and its channel is closed
+
+#### Scenario: Broker close shuts down listener and subscribers
+- **WHEN** `PGStore.Close()` is called
+- **THEN** the background listener stops and all active subscriber channels are closed
+
+### Requirement: Incremental Publication Reconciliation
+`ReconcileAuthoritativeProjections` SHALL operate incrementally by default, skipping owned URIs that are already `confirmed` and unchanged, while supporting an optional full sweep mode (`ReconcileOptions{FullSweep: true}`) for full convergence.
+
+#### Scenario: Incremental reconciliation skips confirmed unchanged URIs
+- **WHEN** `ReconcileAuthoritativeProjections` runs and an owned URI is already `confirmed` with matching revision
+- **THEN** `PutResource` is not called for that URI and `summary.Skipped` is incremented
+
+#### Scenario: Full sweep re-publishes confirmed URIs
+- **WHEN** `ReconcileAuthoritativeProjectionsWithOptions` runs with `FullSweep: true`
+- **THEN** confirmed URIs are re-published to converge delayed remote writes
+
+### Requirement: River Worker Error Cause Preservation
+`SyncSourceWorker.Work` and `ReconcilePublicationsWorker.Work` SHALL preserve the underlying error cause in the returned error chain (`errors.Is`/`errors.As`) while keeping emitted error messages sanitized.
+
+#### Scenario: Worker preserves error cause for inspection
+- **WHEN** `SyncSourceWorker.Work` or `ReconcilePublicationsWorker.Work` fails
+- **THEN** the returned error wraps the underlying cause so `errors.Is` matches the root error while `Error()` does not leak raw credentials
+
+### Requirement: Доменный сервисный слой `internal/service` для создания предложений
+Пакет `internal/service` SHALL предоставлять `ProposalService`, принимающий узкие зависимости (`store.SpecProposalStore`, `store.EventStreamStore`, интерфейс записи аудита и `*security.Scanner`) без зависимости от полного `store.Repository`. Метод `ProposalService.CreateProposal` MUST обеспечивать единую доменную логику создания предложений: запрещать роль `viewer` (RBAC), выполнять fail-closed сканирование секретов и маскирование PII через `SanitizeForIngestion`, валидировать `ProposalKind` (`decision`, `note`, `spec_delta`, по умолчанию `note`), сохранять `repo_id` через `CreateProposalForRepo`, записывать `AuditEvent` (`proposal.created`) и публиковать событие `proposal_created` через `AppendEvent`. Компонент `service` SHALL быть зарегистрирован в `openspec/architecture.yaml` с разрешенным импортом из `api` и `mcp`.
+
+#### Scenario: Создание предложения через `ProposalService` с маскированием PII, `repo_id`, аудитом и событием
+- **GIVEN** `ProposalService` инициализирован с узкими интерфейсами хранилища и рабочим `security.Scanner`
+- **WHEN** актор с ролью `member` вызывает `CreateProposal` с `repo_id = "org/app"`, пустым `Kind` и текстом, содержащим email-адрес
+- **THEN** предложение сохраняется с `kind = "note"`, `repo_name = "org/app"` и замаскированным `[REDACTED:EMAIL]`, записывается `AuditEvent` с `HookEvent = "proposal.created"` и публикуется `contracts.EventProposalCreated`
+
+#### Scenario: Отказ `ProposalService` для `viewer`, секретов и невалидного `ProposalKind`
+- **GIVEN** `ProposalService` с `security.Scanner`
+- **WHEN** `CreateProposal` вызывается актором с ролью `viewer`, или с секретом в заголовке/теле, или с неподдерживаемым `ProposalKind`
+- **THEN** вызов завершается соответствующей доменной ошибкой (`ErrForbidden`, `ErrSecretDetected`, `ErrInvalidInput`) без создания записи в хранилище
+
+### Requirement: Периодические River-воркеры watchdog и backup для многорепличного `ctx-serve`
+Пакет `internal/jobs` SHALL предоставлять River-воркеры `WatchdogPeriodicWorker` и `BackupPeriodicWorker` с аргументами `WatchdogPeriodicArgs` и `BackupPeriodicArgs`, реализующими `river.JobArgs` и уникальность `UniqueOpts`, а также конструкторы `river.NewPeriodicJob` (`NewWatchdogPeriodicJob`, `NewBackupPeriodicJob`) для безопасного исполнения периодических проверок OpenViking watchdog и резервного копирования PostgreSQL при запуске более одной реплики `ctx-serve`.
+
+#### Scenario: Регистрация и выполнение `WatchdogPeriodicWorker` и `BackupPeriodicWorker`
+- **GIVEN** `WatchdogPeriodicWorker` и `BackupPeriodicWorker` сконфигурированы с функциями выполнения `Run` и зарегистрированы в `river.Workers`
+- **WHEN** выполняются `Work(ctx, job)` для обоих воркеров и создаются периодические задачи через `NewWatchdogPeriodicJob` и `NewBackupPeriodicJob`
+- **THEN** оба воркера вызывают свои `Run`-обработчики и возвращают ошибку при отсутствии `Run`, а аргументы задач имеют непустые `Kind()` и дедупликацию `UniqueOpts.ByPeriod > 0`

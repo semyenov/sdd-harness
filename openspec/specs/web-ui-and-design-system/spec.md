@@ -250,3 +250,296 @@ The `/proposals` list and `/proposals/{id}` detail page SHALL support direct nav
 - **GIVEN** встроенный скрипт `internal/api/templates/ui_enhance.js`
 - **WHEN** пользователь открывает палитру `Cmd+K` с пустым запросом или вводит ключевые слова на русском/английском языке
 - **THEN** отображается группа «Действия» с командами «Сменить тему (светлая / тёмная / система)», «Открыть Таймлайн» (`/timeline`), «Открыть Входящие» (`/inbox`) и «Открыть Предложения» (`/proposals`).
+
+### Requirement: Universal ActiveScope resolution for org/repo and project:<namespace>
+
+`resolveActiveRepo` and `repoScopeResolver` MUST resolve the active operational scope using the priority order `?repo=` query parameter > `ctx_repo` cookie > empty (unscoped), supporting both repository scopes (`<org>/<repo>` or `<repo>`) and project namespace scopes (`project:<namespace>`) without hardcoding any specific repository or project names.
+
+#### Scenario: Explicit query parameter overrides ctx_repo cookie
+- **GIVEN** an HTTP request with cookie `ctx_repo=org-a/repo-a` and query parameter `?repo=org-b/repo-b`
+- **WHEN** the active scope is resolved
+- **THEN** the active scope is `org-b/repo-b`
+
+#### Scenario: Project namespace scope matches repositories belonging to that project
+- **GIVEN** repositories `org-a/repo-a` (with `project_id: alpha`) and `org-b/repo-b` (with `project_id: beta`)
+- **WHEN** the active scope is `project:alpha`
+- **THEN** entities belonging to `org-a/repo-a` or `project_id: alpha` match the active scope, and entities belonging to `org-b/repo-b` or `project_id: beta` do not match
+
+#### Scenario: Explicit all scope disables filtering
+- **GIVEN** an HTTP request with cookie `ctx_repo=org-a/repo-a` and query parameter `?repo=all`
+- **WHEN** the active scope is resolved
+- **THEN** the active scope is empty and entities from all repositories and projects match
+
+### Requirement: Scope-filtered SSE stream on GET /api/v1/events
+
+`GET /api/v1/events` MUST filter emitted SSE events by the caller's active `ctx_repo` / `?repo=` scope (supporting `<org>/<repo>` and `project:<namespace>`). When a scope is active, events belonging to another repository or project MUST NOT be emitted to the stream, while the server cursor MUST still advance past skipped events without breaking `recovery.v1` epoch or retention boundary checks. When no scope is set, all ACL-permitted events MUST continue to be emitted.
+
+#### Scenario: Scoped SSE stream excludes events from another repository
+- **GIVEN** events exist for `org-a/repo-a` and `org-b/repo-b`
+- **WHEN** a client requests `GET /api/v1/events?once=true&repo=org-a/repo-a` (or sends cookie `ctx_repo=org-a/repo-a`)
+- **THEN** the SSE stream emits only events matching `org-a/repo-a` and omits events from `org-b/repo-b`
+
+#### Scenario: Scoped SSE stream supports project namespace filtering
+- **GIVEN** events exist for `project:alpha` (`org-a/repo-a`) and `project:beta` (`org-b/repo-b`)
+- **WHEN** a client requests `GET /api/v1/events?once=true&repo=project:alpha`
+- **THEN** the SSE stream emits only events matching `project:alpha` and omits events from `project:beta`
+
+#### Scenario: Unscoped SSE stream preserves unfiltered behavior for daemons
+- **GIVEN** events exist for `org-a/repo-a` and `org-b/repo-b`
+- **WHEN** a client requests `GET /api/v1/events?once=true` without `?repo=` or `ctx_repo`
+- **THEN** the SSE stream emits ACL-permitted events from both repositories
+
+### Requirement: Scope-isolated BroadcastChannel and SSE refresh in 30_sse_refresh.js
+
+`internal/api/templates/ui/30_sse_refresh.js` MUST bind its SSE subscription URL, Web Lock name, and `BroadcastChannel` channel/payload to the active scope (`org/repo`, `project:<namespace>`, or `all`) so that events from another repository or project never trigger soft-refreshes, counter updates, or toast notifications in a tab scoped to a different repository or project.
+
+#### Scenario: BroadcastChannel isolates tabs with different active scopes
+- **GIVEN** Tab A is rendered with active scope `org-a/repo-a` and Tab B is rendered with active scope `org-b/repo-b`
+- **WHEN** an SSE event arrives in Tab B for `org-b/repo-b` and is broadcast on its `BroadcastChannel`
+- **THEN** Tab A does not receive or process the broadcast and does not trigger a soft-refresh or toast
+
+#### Scenario: SSE client propagates active scope to /api/v1/events
+- **GIVEN** a page rendered with active scope `project:alpha`
+- **WHEN** `30_sse_refresh.js` opens the SSE connection
+- **THEN** the request URL includes `repo=project%3Aalpha` (in addition to cursor parameters)
+
+### Requirement: Scope-aware UI global search on GET /api/v1/ui/search
+
+`GET /api/v1/ui/search` (Cmd+K) MUST respect the active `ctx_repo` / `?repo=` scope (supporting `<org>/<repo>` and `project:<namespace>`) for `next_inbox_item` and all returned search groups, in addition to existing actor ACL enforcement.
+
+#### Scenario: Cmd+K search returns only items in active repository scope
+- **GIVEN** tasks and proposals matching query `"deploy"` exist in both `org-a/repo-a` and `org-b/repo-b`
+- **WHEN** an authenticated actor calls `GET /api/v1/ui/search?q=deploy` with cookie `ctx_repo=org-a/repo-a` (or `?repo=org-a/repo-a`)
+- **THEN** `next_inbox_item` and every group in the response contain only items belonging to `org-a/repo-a`
+
+#### Scenario: Cmd+K search respects project namespace scope
+- **GIVEN** tasks matching query `"audit"` exist in `project:alpha` and `project:beta`
+- **WHEN** an authenticated actor calls `GET /api/v1/ui/search?q=audit&repo=project:alpha`
+- **THEN** the response contains only items belonging to `project:alpha`
+
+### Requirement: Scope-aware UI notifications on GET /api/v1/ui/notifications
+
+`GET /api/v1/ui/notifications` and `POST /api/v1/ui/notifications/read-all` MUST respect the active `ctx_repo` / `?repo=` scope so that notification items and `unread_count` reflect only the active repository or project.
+
+#### Scenario: Notification list and unread count are filtered by active scope
+- **GIVEN** an actor has 1 unread notification in `org-a/repo-a` and 2 unread notifications in `org-b/repo-b`
+- **WHEN** the actor calls `GET /api/v1/ui/notifications` with cookie `ctx_repo=org-a/repo-a`
+- **THEN** `unread_count` is `1` and `items` contains only the notification from `org-a/repo-a`
+
+### Requirement: Scope-aware decision queue in resolveDecisionQueue
+
+`resolveDecisionQueue` (used by `/pages/{id}` and `/reviews/{id}`) MUST respect the active `ctx_repo` / `?repo=` scope so that `NextURL`, `NextTitle`, and `Remaining` only include actionable decisions from the active repository or project.
+
+#### Scenario: Decision queue on /pages/{id} skips decisions from other repositories
+- **GIVEN** an actor has open action pages in `org-a/repo-a` (`page-a1`, `page-a2`) and in `org-b/repo-b` (`page-b1`)
+- **WHEN** `resolveDecisionQueue` is evaluated while viewing `page-a1` with active scope `org-a/repo-a`
+- **THEN** `Remaining` is `1` and `NextURL` points to `page-a2`, excluding `page-b1`
+
+#### Scenario: Decision queue on /reviews/{id} respects project namespace scope
+- **GIVEN** an admin has pending reviews in `project:alpha` and `project:beta`
+- **WHEN** `resolveDecisionQueue` is evaluated with active scope `project:alpha`
+- **THEN** only pending reviews and open action pages in `project:alpha` are counted and linked
+
+### Requirement: Accurate org/repo extraction in extractRepoFromPath
+
+`extractRepoFromPath` MUST preserve two-segment `<org>/<repo>` identifiers when parsing `repos/<org>/<repo>/...` paths instead of truncating at the first slash after `repos/`.
+
+#### Scenario: Two-segment org/repo path is preserved
+- **GIVEN** a canonical path `viking://resources/repos/org-a/repo-a/specs/auth/spec.md`
+- **WHEN** `extractRepoFromPath` is called
+- **THEN** it returns `org-a/repo-a`
+
+#### Scenario: Single-segment repo path continues to work
+- **GIVEN** a canonical path `viking://resources/repos/solo-repo/specs/auth/spec.md`
+- **WHEN** `extractRepoFromPath` is called
+- **THEN** it returns `solo-repo`
+
+### Requirement: Explicit proposal attribution without title substring matching
+
+`ProposalRepo` MUST NOT perform substring matching against `ProposalRecord.Title`. Proposal scope attribution MUST use explicit task-to-repository links, explicit `repo_name` / `project_id` metadata, or canonical `SpecID` path extraction.
+
+#### Scenario: Proposal title mentioning another repo does not misattribute scope
+- **GIVEN** known repositories `org-a/repo-a` and `org-b/repo-b`, and a proposal with `repo_name: "org-a/repo-a"` (or linked to a task in `org-a/repo-a`) whose title is `"Sync contract with repo-b"`
+- **WHEN** `ProposalRepo` and `MatchesProposal` are evaluated
+- **THEN** the proposal is attributed to `org-a/repo-a` and does NOT match `org-b/repo-b`
+
+#### Scenario: Unlinked proposal without explicit repo_name/project_id or canonical SpecID is not matched by title substring
+- **GIVEN** a known repository `org-b/repo-b` and a proposal with empty `TaskUUID`, empty `repo_name`, empty `project_id`, non-repo `SpecID`, and title `"Notes about repo-b"`
+- **WHEN** `ProposalRepo` is called
+- **THEN** it returns `""` and `MatchesProposal` returns `false` for active scope `org-b/repo-b`
+
+### Requirement: Unified Activity Hub Navigation and In-Page Tabs
+`TopNav` in `internal/api/views/nav.templ` SHALL consolidate `/timeline` and `/events` into a single sidebar navigation link labeled "Активность" pointing to `/timeline` (highlighted for both `active == "timeline"` and `active == "events"`), and SHALL NOT render a separate `/events` sidebar link. Both `/timeline` (`TimelinePage`) and `/events` (`EventsPage`) SHALL remain accessible and SHALL render a unified in-page tab switcher with "Вехи и решения" (`/timeline`) and "Аудит-лог" (`/events`).
+
+#### Scenario: Sidebar renders single Activity link and both pages render Activity Hub tabs
+- **GIVEN** an authenticated user
+- **WHEN** the user requests `GET /timeline` and `GET /events`
+- **THEN** both responses return `200 OK`, the sidebar contains a single "Активность" link to `/timeline` (active on both pages) without a separate `/events` sidebar item, and both pages render the Activity Hub tab switcher containing "Вехи и решения" (`/timeline`) and "Аудит-лог" (`/events`).
+
+### Requirement: Unused templUI Component and Script Removal
+`internal/api/views/ui/` SHALL retain only `templUI` component packages that are imported by the application (`badge`, `button`, `card`, `icon`, `input`) and SHALL NOT keep dead, unimported `templUI` packages or their unused JS assets in `internal/api/templates/ui/`.
+
+#### Scenario: Only used templUI packages and active JS assets remain
+- **GIVEN** the cleaned-up repository
+- **WHEN** `go build ./...` and `go test -race ./internal/api/...` are executed
+- **THEN** the build and tests succeed cleanly, `internal/api/views/ui/` contains only the used component packages (`badge`, `button`, `card`, `icon`, `input`), and `internal/api/templates/ui/` preserves `00_core.js`..`99_boot.js` and `input*.js` without dead component scripts.
+
+### Requirement: Typed Templ Rendering for /inbox
+`GET /inbox` SHALL be rendered via `views.InboxPage` in `internal/api/views/inbox.templ` on top of `BaseLayout` and `views/ui` primitives (`card`, `badge`, `button`), preserving all triage DOM IDs, `data-*` attributes, two-zone layout (`#inbox-action-zone` and `#inbox-background-zone`), quick-respond forms, split preview aside (`#inbox-split-preview`), keyboard help dialog (`#inbox-kbd-help`), HTMX partial swap attributes, and SSE stream attributes (`data-stream-epoch`, `data-stream-cursor`, `data-active-scope`).
+
+#### Scenario: Authenticated user loads /inbox rendered by templ
+- **GIVEN** an authenticated user with inbox items across action and background zones
+- **WHEN** the user requests `GET /inbox`
+- **THEN** the response returns `200 OK` rendered by `views.InboxPage` within `BaseLayout`, containing `#inbox-region`, `#inbox-scope-tabs`, `#inbox-gate-chips`, `#inbox-triage-layout`, `#inbox-split-preview`, `#inbox-kbd-help`, and all `data-inbox-*`, HTMX, and SSE attributes expected by existing triage and repo-isolation tests.
+
+### Requirement: Typed Templ Rendering for /tasks/{id}
+`GET /tasks/{id}` (and validation error re-renders on `POST /tasks/{id}/reply`) SHALL be rendered via `views.ThreadPage` in `internal/api/views/thread.templ` on top of `BaseLayout` and `views/ui` primitives (`card`, `badge`, `button`), preserving all task thread DOM IDs (`#task-live-region`, `#task-view-tabs`, `#task-status-header`, `#task-next-action`, `#task-handoffs`, `#task-messages`, `#reply-box`, `#task-active-agent`, `#task-subscriptions`), `data-*` attributes, tab switching with HTMX partial swap attributes, reply/handoff/subscription forms, and SSE stream attributes (`data-stream-epoch`, `data-stream-cursor`, `data-active-scope`).
+
+#### Scenario: Authenticated user loads /tasks/{id} rendered by templ
+- **GIVEN** an authenticated user viewing an accessible task with timeline items, handoffs, active agents, and subscriptions
+- **WHEN** the user requests `GET /tasks/{id}`
+- **THEN** the response returns `200 OK` rendered by `views.ThreadPage` within `BaseLayout`, containing `#task-live-region`, `#task-view-tabs`, `#task-status-header`, `#task-messages`, `#reply-box`, `#task-subscriptions`, and all `data-*`, HTMX, and SSE attributes expected by existing thread and workspace tests.
+
+### Requirement: Semantic templUI Token Bridge
+`internal/api/ui/input.css` SHALL define shadcn/`templUI` semantic color tokens in `@theme` mapped to the CTX palette variables (`--color-primary`, `--color-primary-foreground`, `--color-secondary`, `--color-secondary-foreground`, `--color-muted`, `--color-muted-foreground`, `--color-destructive`, `--color-destructive-foreground`, `--color-popover`, `--color-popover-foreground`, `--color-background`, `--color-foreground`, `--color-input`, `--color-ring`), and `internal/api/templates/styles.css` SHALL be rebuilt from `input.css`.
+
+#### Scenario: Stylesheet exposes templUI semantic tokens
+- **WHEN** `internal/api/ui/input.css` is compiled with Tailwind v4 CLI into `internal/api/templates/styles.css`
+- **THEN** `@theme` contains all required semantic token bridge mappings and the compiled CSS builds cleanly without errors.
+
+### Requirement: Consolidated ContentHeader Navigation
+`ContentHeader` in `internal/api/views/nav.templ` SHALL NOT render duplicate "Входящие: N" or "Агенты: N" pills or a manual page-reload `<a href="">` button, relying on the persistent left sidebar for counters and SSE for live updates.
+
+#### Scenario: ContentHeader omits duplicate pills and manual refresh
+- **WHEN** a Web UI page is rendered with non-zero `InboxCount` and `AgentsCount`
+- **THEN** `ContentHeader` renders the breadcrumb, command palette trigger, theme switcher, and notification center, and does NOT render "Входящие: N", "Агенты: N", or `<a href="" ... aria-label="Обновить страницу">`.
+
+### Requirement: Idiomorph Soft Refresh and Visible Sidebar Counter Sync
+`internal/api/templates/ui/30_sse_refresh.js` SHALL perform SSE soft list refreshes using `swap: "morph:outerHTML"`, and `syncNavCountersFromHTML` SHALL synchronize both `data-count` attributes and the visible counter badge content inside sidebar navigation links.
+
+#### Scenario: SSE soft refresh uses Idiomorph morph swap
+- **WHEN** `softRefreshList` issues an `htmx.ajax` GET request
+- **THEN** it specifies `swap: "morph:outerHTML"`.
+
+#### Scenario: Sidebar counter badge text updates on SSE refresh
+- **WHEN** `syncNavCountersFromHTML` receives refreshed HTML with an updated count for `ctx-nav-inbox`, `ctx-nav-proposals`, or `ctx-nav-agents`
+- **THEN** both the `data-count` attribute and the visible badge element inside the sidebar link are updated to reflect the new count.
+
+### Requirement: Templ SSR for proposal detail, spec detail, and architecture pages
+The web UI MUST render `/proposals/{id}`, `/specs/{slug}`, and `/architecture` using type-safe `templ` components in `internal/api/views/` wrapped in `BaseLayout`, without legacy `html/template` files.
+
+#### Scenario: Proposal detail page renders via templ
+- **WHEN** an authenticated user requests `GET /proposals/{id}`
+- **THEN** the response is rendered by `views.ProposalDetailPage` with the unified right inspector card (`rounded-lg border border-border bg-card p-4`), `h-8` action buttons, CSRF hidden inputs on mutation forms, and desktop/mobile TOC.
+
+#### Scenario: Spec detail page renders via templ
+- **WHEN** an authenticated user requests `GET /specs/{slug}`
+- **THEN** the response is rendered by `views.SpecDetailPage` with the unified right inspector card (`rounded-lg border border-border bg-card p-4`), `h-8` action buttons, CSRF hidden input on the open-decision form, and Alpine CSP collapsible summary (`x-data="sidebarNav"`).
+
+#### Scenario: Architecture page renders via templ
+- **WHEN** an authenticated user requests `GET /architecture`
+- **THEN** the response is rendered by `views.ArchitecturePage` with `#architecture-region` targeted HTMX swaps, C1/C2/C3/Landscape diagram switcher, SVG zoom controls, and Alpine CSP collapsible sections (`x-data="sidebarNav"`).
+
+### Requirement: Новый стек Web UI без Node.js (Go templ + Tailwind CSS v4 standalone + HTMX + Alpine.js CSP)
+All 14 Web UI pages MUST be rendered via typed Go `templ` components in `internal/api/views/`, styled with Tailwind CSS v4 compiled via the standalone CLI into `internal/api/templates/styles.css`, and enhanced with vendored HTMX and CSP-safe Alpine.js (`alpine.csp.min.js`) without introducing Node.js, npm, Bun, TypeScript, or relaxing CSP `script-src`.
+
+#### Scenario: Все страницы рендерятся через templ и используют Tailwind + Alpine CSP
+- GIVEN сервер `ctx-serve` запущен
+- WHEN пользователь запрашивает любую из 14 страниц Web UI (`/login`, `/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`, `/pages/{id}`, `/reviews/{id}`, `/tasks/{id}`, `/specs/{slug}`)
+- THEN сервер возвращает HTTP 200 с HTML, отрендеренным через `templ`, с подключенными `/assets/styles.<hash>.css`, `/assets/htmx.<hash>.js`, `/assets/alpine.<hash>.js` и `/assets/ui_enhance.<hash>.js` без нарушения CSP
+
+### Requirement: Фиксированный левый Sidebar, fixed container и плотные списки в стиле GitHub
+Authenticated Web UI pages MUST render a fixed left sidebar (`w-60` on desktop, slide-over drawer on mobile) showing all 8 navigation sections directly with right-aligned counters, a `⌘K`/`Ctrl+K` trigger, and bottom user/theme controls, paired with a centered fixed-width content container (`max-w-5xl`) and dense bordered list rows.
+
+#### Scenario: Sidebar отображает все 8 разделов, а контент ограничен fixed container
+- GIVEN авторизованный пользователь открывает любую списковую страницу (`/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`)
+- WHEN страница рендерится
+- THEN в левом sidebar присутствуют прямые ссылки на все 8 разделов без выпадающего меню «Еще», а основной контент обернут в фиксированный контейнер `max-w-5xl`
+
+### Requirement: Header Notification Center for Unread L1/L2/L3 Items
+The CTX Hub top navigation bar MUST display a notification bell with an unread count badge and a dropdown listing unread L1, L2, and L3 items with direct navigation and mark-as-read actions.
+
+#### Scenario: Viewing and clearing unread notifications from the header
+- **GIVEN** an authenticated user has 2 unread L1/L2 notifications
+- **WHEN** the user opens any CTX Hub page and clicks the header notification bell
+- **THEN** the badge displays `2` and the dropdown lists both items with their tier (`L1`/`L2`) and target link
+- **AND** marking an item as read decrements the badge to `1` without a full page reload.
+
+### Requirement: Optional Browser Desktop Push When Tab Is Backgrounded
+The Notification Center MUST provide an opt-in Desktop Push toggle using the browser `Notification API` that dispatches OS notifications for new L1/L2 items only when permission is granted and the tab is in the background.
+
+#### Scenario: Background tab receives L1 notification
+- **GIVEN** the user has enabled Desktop Push and granted browser `Notification` permission
+- **AND** the CTX Hub browser tab is in the background (`document.hidden === true`)
+- **WHEN** a new L1 notification event arrives over SSE
+- **THEN** the client displays a browser desktop notification with the item title and navigates to the item URL when clicked.
+
+### Requirement: Визуальная иерархия хедера TopNav
+The TopNav header in `internal/api/templates/styles.css` MUST separate the brand mark from navigation links, render secondary header triggers (`.tg-nav-more-btn`, `.tg-prefs-btn`) in a borderless ghost style so they do not compete with the active section or search trigger, and display `⌘K` on macOS via `ui_enhance.js`.
+
+#### Scenario: Хедер использует легкую иерархию и ⌘K на macOS
+- GIVEN загружены `styles.css` и `ui_enhance.js`
+- WHEN проверяются стили хедера и скрипт
+- THEN `.tg-nav-more-btn` и `.tg-prefs-btn` используют прозрачную рамку в состоянии покоя, а `ui_enhance.js` заменяет `Ctrl+K` на `⌘K` на macOS
+
+### Requirement: Читаемость и отсутствие обрезания в палитре команд Cmd+K
+The command palette `#tg-cmdk` MUST prevent right-edge clipping of `.tg-cmdk-meta` and MUST highlight `.tg-cmdk-item.is-active` with a clean background (`var(--accent-soft)`) instead of a curved directional left inset shadow.
+
+#### Scenario: Палитра команд не обрезает метаданные и подсвечивает активный пункт фоном
+- GIVEN загружен `styles.css`
+- WHEN проверяются правила `.tg-cmdk`, `.tg-cmdk-item.is-active` и `.tg-cmdk-meta`
+- THEN `.tg-cmdk-item.is-active` использует `background: var(--accent-soft)` без `inset 2px 0 0`, а `.tg-cmdk-meta` имеет `flex-shrink: 0` и `text-overflow: ellipsis`
+
+### Requirement: Sidebar Repository Switcher and Cookie Persistence
+Web UI MUST render a global repository switcher in the left navigation sidebar and persist the selected repository in the `ctx_repo` cookie via `POST /ui/repo`.
+
+#### Scenario: Switching to a specific repository sets ctx_repo cookie
+- **WHEN** an authenticated user submits `POST /ui/repo` with `repo=service-a` and `return_to=/tasks`
+- **THEN** the server responds with `303 See Other` redirecting to `/tasks`
+- **AND** sets the `ctx_repo` cookie to `service-a` with `Path=/`, `HttpOnly=false`, and `SameSite=Lax`.
+
+#### Scenario: Switching to All Repositories clears ctx_repo cookie
+- **WHEN** an authenticated user submits `POST /ui/repo` with empty `repo` (or `repo=all`) and `return_to=/tasks?repo=service-a`
+- **THEN** the server responds with `303 See Other` redirecting to `/tasks` without the stale `repo` query parameter
+- **AND** clears the `ctx_repo` cookie (`Max-Age=0` / expired).
+
+#### Scenario: Open redirect protection on return_to
+- **WHEN** an authenticated user submits `POST /ui/repo` with an external `return_to=https://evil.example/phish`
+- **THEN** the server ignores the external URL and redirects to `/inbox`.
+
+### Requirement: Repository Resolution Priority
+All repository-scoped Web UI pages MUST resolve the active repository with explicit URL query parameter `?repo=` taking precedence over the `ctx_repo` cookie.
+
+#### Scenario: Explicit URL query parameter overrides ctx_repo cookie
+- **WHEN** a user has cookie `ctx_repo=service-a` and requests `GET /specs?repo=service-b`
+- **THEN** the page filters data for `service-b` rather than `service-a`.
+
+#### Scenario: Cookie ctx_repo applies when URL has no repo parameter
+- **WHEN** a user has cookie `ctx_repo=service-a` and requests `GET /tasks` without `?repo=`
+- **THEN** the page filters data for `service-a`
+- **AND** the sidebar switcher shows `service-a` as selected.
+
+### Requirement: Cross-Cutting Page Isolation and Navigation Counters
+When an active repository is resolved, all working pages and sidebar/header counters MUST be scoped to that repository.
+
+#### Scenario: Inbox page and sidebar counter reflect active repository
+- **WHEN** a user has cookie `ctx_repo=service-a` and there are pending inbox items in both `service-a` and `service-b`
+- **THEN** `GET /inbox` displays only items belonging to `service-a`
+- **AND** the `Входящие` badge count in the sidebar reflects only `service-a` items.
+
+#### Scenario: Working pages filter content by active repository
+- **WHEN** a user has cookie `ctx_repo=service-a`
+- **THEN** `GET /tasks`, `GET /proposals`, `GET /specs`, `GET /agents`, `GET /architecture`, `GET /timeline`, and `GET /events` display only entities scoped to `service-a`.
+
+#### Scenario: All Repositories mode displays compact repository badges
+- **WHEN** a user has no `ctx_repo` cookie (or `All Repositories` mode is active) and requests a working page containing items from `service-a` and `service-b`
+- **THEN** items from both repositories are displayed
+- **AND** each repository-bound item displays a compact repository badge identifying its `repo_id`.
+
+### Requirement: Global Team Page Exclusion
+The `/team` page MUST remain global across all repositories regardless of the `ctx_repo` cookie.
+
+#### Scenario: Team page is not filtered by ctx_repo
+- **WHEN** a user has cookie `ctx_repo=service-a` and requests `GET /team`
+- **THEN** `/team` displays all team members globally without repository filtering
+- **AND** the left sidebar still renders the repository switcher reflecting `service-a`.

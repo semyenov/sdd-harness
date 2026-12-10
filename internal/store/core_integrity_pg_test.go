@@ -3,31 +3,16 @@ package store
 import (
 	"context"
 	"encoding/hex"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func TestPGStoreRecoveryLeaseHashHandoffPinAndUpsertSpecReset(t *testing.T) {
-	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("SDD_TEST_POSTGRES_DSN not set")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
-	}
-	defer pool.Close()
-
-	if err := RunMigrations(ctx, pool); err != nil {
-		t.Fatalf("RunMigrations: %v", err)
-	}
-	pg := NewPGStore(pool)
+	pg, pool := openIsolatedPostgresStoreWithPool(t)
 	suffix := uuid.NewString()[:8]
 	actorID := "pg-int-" + suffix
 	if err := pg.UpsertActor(ctx, Actor{ID: actorID, Name: "PG Int", Role: contracts.RoleMember, TokenHash: HashToken("tok-" + suffix), Active: true}); err != nil {

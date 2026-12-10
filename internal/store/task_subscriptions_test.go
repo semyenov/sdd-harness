@@ -8,13 +8,13 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
-func TestMemoryStoreTaskSubscriptionsAndLinkProposalTask(t *testing.T) {
+func TestPGStoreTaskSubscriptionsAndLinkProposalTask(t *testing.T) {
 	ctx := context.Background()
-	st := NewMemoryStore()
-	if err := st.UpsertActor(ctx, Actor{ID: "admin", Name: "Admin", Role: contracts.RoleAdmin, Active: true}); err != nil {
+	st := openIsolatedPostgresStore(t)
+	if err := st.UpsertActor(ctx, Actor{ID: "admin", Name: "Admin", Role: contracts.RoleAdmin, TokenHash: HashToken("sub-admin-tok"), Active: true}); err != nil {
 		t.Fatalf("upsert admin: %v", err)
 	}
-	if err := st.UpsertActor(ctx, Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, Active: true}); err != nil {
+	if err := st.UpsertActor(ctx, Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: HashToken("sub-dev1-tok"), Active: true}); err != nil {
 		t.Fatalf("upsert dev-1: %v", err)
 	}
 

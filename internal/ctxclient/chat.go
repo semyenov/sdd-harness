@@ -210,16 +210,7 @@ func WriteWorktreeHooks(workDir, agent, hookBin, sockPath string) error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		cfg := map[string]any{
-			"sdd-harness": map[string]any{
-				"enabled":       true,
-				"SessionStart":  []map[string]any{{"type": "command", "command": hookCmd("session_start"), "timeout": 15}},
-				"PreInvocation": []map[string]any{{"type": "command", "command": hookCmd("before_turn"), "timeout": 15}},
-				"PreToolUse":    []map[string]any{{"matcher": "*", "hooks": []map[string]any{{"type": "command", "command": hookCmd("pre_tool"), "timeout": 15}}}},
-				"PostToolUse":   []map[string]any{{"matcher": "*", "hooks": []map[string]any{{"type": "command", "command": hookCmd("post_tool"), "timeout": 15}}}},
-				"Stop":          []map[string]any{{"type": "command", "command": hookCmd("stop"), "timeout": 120}},
-			},
-		}
+		cfg := buildAgyHooksConfig(hookCmd)
 		raw, _ := json.MarshalIndent(cfg, "", "  ")
 		return os.WriteFile(filepath.Join(dir, "hooks.json"), append(raw, '\n'), 0o644)
 

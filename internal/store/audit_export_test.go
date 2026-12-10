@@ -1,4 +1,4 @@
-package store_test
+package store
 
 import (
 	"context"
@@ -7,11 +7,10 @@ import (
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
-	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-func TestMemoryStore_ListAuditEventsPage_CursorAndFilters(t *testing.T) {
-	repo := store.NewMemoryStore()
+func TestPGStore_ListAuditEventsPage_CursorAndFilters(t *testing.T) {
+	repo := openIsolatedPostgresStore(t)
 	ctx := context.Background()
 
 	base := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
@@ -28,8 +27,8 @@ func TestMemoryStore_ListAuditEventsPage_CursorAndFilters(t *testing.T) {
 	}
 
 	// Paginate with limit 2 and collect all 5 items in (occurred_at DESC, id DESC) order.
-	var collected []store.AuditEventPageItem
-	filter := store.AuditExportFilter{Limit: 2}
+	var collected []AuditEventPageItem
+	filter := AuditExportFilter{Limit: 2}
 	for {
 		page, err := repo.ListAuditEventsPage(ctx, filter)
 		if err != nil {
@@ -61,7 +60,7 @@ func TestMemoryStore_ListAuditEventsPage_CursorAndFilters(t *testing.T) {
 	// Filter by session_id, decision, from, to.
 	fromTS := base.Add(2 * time.Second)
 	toTS := base.Add(3 * time.Second)
-	filtered, err := repo.ListAuditEventsPage(ctx, store.AuditExportFilter{
+	filtered, err := repo.ListAuditEventsPage(ctx, AuditExportFilter{
 		SessionID: "s1",
 		Decision:  "DENY",
 		From:      &fromTS,
@@ -93,7 +92,7 @@ func TestMemoryStore_ListAuditEventsPage_CursorAndFilters(t *testing.T) {
 		t.Fatalf("InsertAuditEvents bulk: %v", err)
 	}
 	total := 0
-	bulkFilter := store.AuditExportFilter{SessionID: "bulk-s", Limit: 500}
+	bulkFilter := AuditExportFilter{SessionID: "bulk-s", Limit: 500}
 	batches := 0
 	for {
 		page, err := repo.ListAuditEventsPage(ctx, bulkFilter)

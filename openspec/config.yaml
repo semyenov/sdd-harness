@@ -12,13 +12,6 @@ canonical_capabilities:
   - c4-architecture-and-multirepo
   - security-and-audit
   - openspec-governance
-  # Grandfathered in-flight capabilities present before taxonomy enforcement (remove after archive):
-  - adr-management
-  - auto-repo-id-cli-mcp
-  - harness-auto-lease
-  - layered-context-graph
-  - multirepo-entity-scoping
-  - ui-sse-repo-isolation
 
 context: |
   Проект: CTX (sdd-harness -- Shared Team Context + Spec-Driven Development Harness с локальными хуками)
