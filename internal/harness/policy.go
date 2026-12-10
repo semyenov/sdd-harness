@@ -41,6 +41,8 @@ type ToolCheckInput struct {
 	InMergeConflict       bool
 	MergeConflictPaths    map[string]struct{}
 	AllowArchitectureEdit bool
+	AllowedWritePaths     []string
+	FreezeContracts       bool
 }
 
 var (
@@ -182,6 +184,9 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 			relPath = filepath.ToSlash(resolvedRel)
 			if isWrite {
 				if resp, blocked := checkProtectedPathWrite("", relPath, in.AllowArchitectureEdit); blocked {
+					return resp
+				}
+				if resp, blocked := checkC3WriteScope(relPath, in.AllowedWritePaths, in.FreezeContracts); blocked {
 					return resp
 				}
 			}
