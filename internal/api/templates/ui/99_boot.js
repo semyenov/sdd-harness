@@ -1,0 +1,14 @@
+  document.body.addEventListener("htmx:afterSwap", initArchPanZoom);
+  document.body.addEventListener("htmx:afterSwap", initCodeCopyButtons);
+  document.body.addEventListener("htmx:afterSwap", initNotificationCenter);
+  initTooltips();
+  initCodeCopyButtons();
+  initArchPanZoom();
+  initDocTabs();
+  initTocScrollspy();
+  initThreadComposer();
+  initInlineAnnotations();
+  initActionDock();
+  initDecisionReceiptFocus();
+  initNotificationCenter();
+})();

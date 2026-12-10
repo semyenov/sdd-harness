@@ -10,11 +10,7 @@ import (
 func TestCmdkOpenAndMobileTOCHiddenOnDesktop(t *testing.T) {
 	t.Parallel()
 
-	jsRaw, err := os.ReadFile(filepath.Join("templates", "ui_enhance.js"))
-	if err != nil {
-		t.Fatalf("read ui_enhance.js: %v", err)
-	}
-	js := string(jsRaw)
+	js := uiEnhanceJS
 	if !strings.Contains(js, "const { cmdk, cmdkInput, cmdkList } = getCmdkEls();") {
 		t.Errorf("openCmdk() must destructure cmdkList from getCmdkEls() to avoid ReferenceError")
 	}
