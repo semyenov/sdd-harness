@@ -178,7 +178,9 @@ func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookw
 			}
 			var sb strings.Builder
 			for _, is := range issues {
-				sb.WriteString("- " + is.String() + "\n")
+				sb.WriteString("- ")
+				sb.WriteString(is.String())
+				sb.WriteByte('\n')
 			}
 			if retries > maxRetries {
 				return hookwire.Response{

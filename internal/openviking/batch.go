@@ -78,7 +78,20 @@ func (c *Client) EnsureDirectoryIndex(ctx context.Context, dirURI, fallbackAbstr
 			Wait: &waitFalse,
 		})
 	})
+	if isDirectoryIndexBusyConflict(err) {
+		return nil
+	}
 	return err
+}
+
+func isDirectoryIndexBusyConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "409") ||
+		strings.Contains(msg, "resourcebusyerror") ||
+		strings.Contains(msg, "conflict")
 }
 
 func formatResourceContent(title, markdown string) string {
