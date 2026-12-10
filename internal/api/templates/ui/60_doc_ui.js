@@ -87,7 +87,7 @@
     if (!tabsEl) return;
     const container = tabsEl.closest(".ctx-body-tabbed") || document;
     const panels = Array.from(container.querySelectorAll("[data-doc-panel]"));
-    const buttons = Array.from(tabsEl.querySelectorAll("[data-doc-tab]"));
+    const buttons = Array.from(container.querySelectorAll("[data-doc-tabs] [data-doc-tab]"));
     if (!panels.length || !buttons.length) return;
 
     let resolved = tabID;

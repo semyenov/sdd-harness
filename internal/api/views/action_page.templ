@@ -391,6 +391,16 @@ templ ActionPage(data ActionPageData, assets AssetPaths) {
 				}
 				@TOCMobile(data.TOC)
 				if len(data.DocSections) > 0 {
+					<div class="flex flex-wrap items-center gap-1.5 mb-3" role="tablist" aria-label="Фильтр документов пакета" data-doc-tabs data-page-id={ data.ID }>
+						for idx, sec := range data.DocSections {
+							if idx == 0 {
+								<button type="button" class="px-2.5 py-1 rounded-md text-[12px] font-medium border border-border bg-card text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-accent aria-selected:text-accent-text aria-selected:border-transparent cursor-pointer transition-colors" role="tab" aria-selected="true" tabindex="0" aria-controls={ "panel-" + sec.ID } data-doc-tab={ sec.ID }>{ sec.Label }</button>
+							} else {
+								<button type="button" class="px-2.5 py-1 rounded-md text-[12px] font-medium border border-border bg-card text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-accent aria-selected:text-accent-text aria-selected:border-transparent cursor-pointer transition-colors" role="tab" aria-selected="false" tabindex="-1" aria-controls={ "panel-" + sec.ID } data-doc-tab={ sec.ID }>{ sec.Label }</button>
+							}
+						}
+						<button type="button" class="px-2.5 py-1 rounded-md text-[12px] font-medium border border-border bg-card text-muted hover:text-text-strong hover:bg-surface aria-selected:bg-accent aria-selected:text-accent-text aria-selected:border-transparent cursor-pointer transition-colors" role="tab" aria-selected="false" tabindex="-1" data-doc-tab="all">Все</button>
+					</div>
 					<div class="ctx-body rounded-xl border border-border bg-card p-5 sm:p-6">
 						for _, sec := range data.DocSections {
 							<section id={ "panel-" + sec.ID } data-doc-panel={ sec.ID } role="tabpanel" aria-labelledby={ "tab-" + sec.ID }>
