@@ -104,6 +104,7 @@ CREATE TABLE proposals (
 );
 
 CREATE INDEX idx_proposals_repo_name ON proposals (repo_name, created_at DESC);
+CREATE INDEX idx_proposals_status_created ON proposals (status, created_at DESC);
 
 CREATE TABLE admissions (
     id TEXT PRIMARY KEY,
@@ -134,6 +135,9 @@ CREATE TABLE events (
 CREATE UNIQUE INDEX idx_events_transition_key
     ON events (transition_key)
     WHERE transition_key IS NOT NULL;
+CREATE INDEX idx_events_spec_id
+    ON events (spec_id)
+    WHERE spec_id <> '';
 
 CREATE TABLE audit_events (
     id BIGSERIAL PRIMARY KEY,
@@ -256,7 +260,13 @@ CREATE TABLE action_pages (
     responded_at TIMESTAMPTZ NULL,
     closed_by TEXT NULL REFERENCES actors(id) ON DELETE SET NULL,
     close_reason TEXT NOT NULL DEFAULT '',
-    closed_at TIMESTAMPTZ NULL
+    closed_at TIMESTAMPTZ NULL,
+    search_vec TSVECTOR GENERATED ALWAYS AS (
+        setweight(to_tsvector('simple', COALESCE(title, '')), 'A') ||
+        setweight(to_tsvector('simple', COALESCE(subtitle, '')), 'B') ||
+        setweight(to_tsvector('simple', COALESCE(requirement_ref, '')), 'B') ||
+        setweight(to_tsvector('simple', COALESCE(body_markdown, '')), 'C')
+    ) STORED
 );
 
 CREATE UNIQUE INDEX idx_action_pages_idempotency
@@ -280,6 +290,11 @@ CREATE INDEX idx_action_pages_gate_status
     ON action_pages (gate_level, status, created_at DESC);
 CREATE INDEX idx_action_pages_repo_name
     ON action_pages (repo_name, created_at DESC);
+CREATE INDEX idx_action_pages_parent_msg
+    ON action_pages (parent_message_id)
+    WHERE parent_message_id IS NOT NULL;
+CREATE INDEX idx_action_pages_search_vec
+    ON action_pages USING GIN (search_vec);
 
 CREATE TABLE task_messages (
     id UUID PRIMARY KEY,
@@ -307,7 +322,11 @@ CREATE TABLE task_messages (
     decision_id TEXT NOT NULL DEFAULT '',
     body_markdown TEXT NOT NULL,
     content_sha256 TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    search_vec TSVECTOR GENERATED ALWAYS AS (
+        setweight(to_tsvector('simple', COALESCE(requirement_ref, '')), 'A') ||
+        setweight(to_tsvector('simple', COALESCE(body_markdown, '')), 'B')
+    ) STORED
 );
 
 CREATE UNIQUE INDEX idx_task_messages_idempotency
@@ -329,6 +348,8 @@ CREATE INDEX idx_task_messages_delegation_root
 CREATE INDEX idx_task_messages_recipient_session
     ON task_messages (recipient_session_id, created_at DESC)
     WHERE recipient_session_id <> '';
+CREATE INDEX idx_task_messages_search_vec
+    ON task_messages USING GIN (search_vec);
 
 ALTER TABLE action_pages
     ADD CONSTRAINT fk_action_pages_parent_message FOREIGN KEY (parent_message_id) REFERENCES task_messages(id) ON DELETE SET NULL;
@@ -556,7 +577,7 @@ CREATE TABLE task_subscriptions (
     actor_id           TEXT        NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
     session_id         TEXT        NOT NULL DEFAULT '',
     worktree_key       TEXT        NOT NULL DEFAULT '',
-    source             TEXT        NOT NULL DEFAULT 'auto' CHECK (source IN ('auto', 'manual')),
+    source             TEXT        NOT NULL DEFAULT 'auto' CHECK (source IN ('auto', 'manual', 'acl_backfill')),
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (task_id, subscriber_address)
 );

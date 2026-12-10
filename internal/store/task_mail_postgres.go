@@ -542,16 +542,18 @@ func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter
 		conds = append(conds, fmt.Sprintf("kind = $%d", len(args)))
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
-		args = append(args, strings.ToLower(q))
+		args = append(args, q, strings.ToLower(q))
+		qRaw := len(args) - 1
 		qi := len(args)
 		conds = append(conds, fmt.Sprintf(`(
-			STRPOS(LOWER(body_markdown), $%d) > 0
+			(plainto_tsquery('simple', $%d) <> ''::tsquery AND search_vec @@ plainto_tsquery('simple', $%d))
+			OR STRPOS(LOWER(body_markdown), $%d) > 0
 			OR STRPOS(LOWER(requirement_ref), $%d) > 0
 			OR EXISTS (
 				SELECT 1 FROM tasks t WHERE t.id = task_messages.task_id
 				  AND (STRPOS(LOWER(t.ticket_key), $%d) > 0 OR STRPOS(LOWER(t.title), $%d) > 0)
 			)
-		)`, qi, qi, qi, qi))
+		)`, qRaw, qRaw, qi, qi, qi, qi))
 	}
 	viewerID := strings.TrimSpace(filter.ViewerActorID)
 	if filter.EnforceACL && viewerID == "" && !filter.ViewerIsAdmin {
@@ -565,7 +567,7 @@ func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter
 			OR author_actor_id = $%d
 			OR recipient_actor_id = $%d
 			OR EXISTS (
-				SELECT 1 FROM tasks t WHERE t.id = task_messages.task_id AND (t.created_by = $%d OR t.assignee_actor_id = $%d)
+				SELECT 1 FROM task_subscriptions ts WHERE ts.task_id = task_messages.task_id AND ts.actor_id = $%d
 			)
 			OR EXISTS (
 				SELECT 1 FROM task_workflows w WHERE w.task_id = task_messages.task_id AND (
@@ -576,10 +578,7 @@ func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter
 					)
 				)
 			)
-			OR (action_page_id IS NOT NULL AND EXISTS (
-				SELECT 1 FROM action_pages ap WHERE ap.id = task_messages.action_page_id AND (ap.created_by = $%d OR ap.recipient_actor_id = $%d)
-			))
-		)`, v, v, v, v, v, v, v, v))
+		)`, v, v, v, v, v))
 	}
 	query := taskMessageSelectColumns
 	if len(conds) > 0 {

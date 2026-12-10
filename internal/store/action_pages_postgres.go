@@ -185,6 +185,16 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		}
 		return ActionPage{}, false, err
 	}
+	if taskUUID != nil {
+		if err := s.ensureHumanTaskSubscription(ctx, s.q, *taskUUID, page.CreatedBy); err != nil {
+			return ActionPage{}, false, err
+		}
+		if recipientPtr != nil && *recipientPtr != "" && *recipientPtr != page.CreatedBy {
+			if err := s.ensureHumanTaskSubscription(ctx, s.q, *taskUUID, *recipientPtr); err != nil {
+				return ActionPage{}, false, err
+			}
+		}
+	}
 	stored, err := s.GetActionPage(ctx, page.ID)
 	if err != nil {
 		return ActionPage{}, false, err
@@ -317,10 +327,12 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 		conds = append(conds, fmt.Sprintf("target_id = $%d", len(args)))
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
-		args = append(args, strings.ToLower(q))
+		args = append(args, q, strings.ToLower(q))
+		qRaw := len(args) - 1
 		qi := len(args)
 		conds = append(conds, fmt.Sprintf(`(
-			STRPOS(LOWER(title), $%d) > 0
+			(plainto_tsquery('simple', $%d) <> ''::tsquery AND search_vec @@ plainto_tsquery('simple', $%d))
+			OR STRPOS(LOWER(title), $%d) > 0
 			OR STRPOS(LOWER(subtitle), $%d) > 0
 			OR STRPOS(LOWER(body_markdown), $%d) > 0
 			OR STRPOS(LOWER(requirement_ref), $%d) > 0
@@ -329,7 +341,7 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 				SELECT 1 FROM tasks t WHERE t.id = action_pages.task_id
 				  AND (STRPOS(LOWER(t.ticket_key), $%d) > 0 OR STRPOS(LOWER(t.title), $%d) > 0)
 			))
-		)`, qi, qi, qi, qi, qi, qi, qi))
+		)`, qRaw, qRaw, qi, qi, qi, qi, qi, qi, qi))
 	}
 	viewerID := strings.TrimSpace(filter.ViewerActorID)
 	if filter.EnforceACL && viewerID == "" && !filter.ViewerIsAdmin {
@@ -343,7 +355,7 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 			OR created_by = $%d
 			OR recipient_actor_id = $%d
 			OR (task_id IS NOT NULL AND EXISTS (
-				SELECT 1 FROM tasks t WHERE t.id = action_pages.task_id AND (t.created_by = $%d OR t.assignee_actor_id = $%d)
+				SELECT 1 FROM task_subscriptions ts WHERE ts.task_id = action_pages.task_id AND ts.actor_id = $%d
 			))
 			OR (task_id IS NOT NULL AND EXISTS (
 				SELECT 1 FROM task_workflows w WHERE w.task_id = action_pages.task_id AND (
@@ -354,7 +366,7 @@ func (s *PGStore) ListActionPages(ctx context.Context, filter ActionPageFilter) 
 					)
 				)
 			))
-		)`, v, v, v, v, v, v))
+		)`, v, v, v, v, v))
 	}
 	query := actionPageSelectColumns
 	if len(conds) > 0 {

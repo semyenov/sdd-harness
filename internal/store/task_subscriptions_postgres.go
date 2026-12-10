@@ -10,6 +10,23 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store/dbgen"
 )
 
+func (s *PGStore) ensureHumanTaskSubscription(ctx context.Context, q *dbgen.Queries, taskUUID uuid.UUID, actorID string) error {
+	actorID = strings.TrimSpace(actorID)
+	if actorID == "" {
+		return nil
+	}
+	_, err := q.UpsertTaskSubscription(ctx, dbgen.UpsertTaskSubscriptionParams{
+		TaskID:            taskUUID,
+		SubscriberAddress: actorID + "@human",
+		SubscriberKind:    contracts.MailRecipientHuman,
+		ActorID:           actorID,
+		SessionID:         "",
+		WorktreeKey:       "",
+		Source:            TaskSubscriptionSourceAuto,
+	})
+	return err
+}
+
 func (s *PGStore) UpsertTaskSubscription(ctx context.Context, in TaskSubscriptionInput) (*TaskSubscription, error) {
 	taskUUID, norm, err := normalizeTaskSubscriptionInput(in)
 	if err != nil {

@@ -175,6 +175,14 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		}
 		return nil, err
 	}
+	if err := s.ensureHumanTaskSubscription(ctx, s.q, taskUUID, in.CreatedBy); err != nil {
+		return nil, err
+	}
+	if assignee := strings.TrimSpace(in.AssigneeActorID); assignee != "" && assignee != strings.TrimSpace(in.CreatedBy) {
+		if err := s.ensureHumanTaskSubscription(ctx, s.q, taskUUID, assignee); err != nil {
+			return nil, err
+		}
+	}
 	return s.GetTask(ctx, taskUUID.String())
 }
 
@@ -486,6 +494,11 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 			return nil, fmt.Errorf("referenced actor or spec: %w", ErrNotFound)
 		}
 		return nil, err
+	}
+	if assigneePtr != nil && *assigneePtr != "" {
+		if err := s.ensureHumanTaskSubscription(ctx, s.q.WithTx(tx), taskUUID, *assigneePtr); err != nil {
+			return nil, err
+		}
 	}
 	if curStatus == string(contracts.TaskStatusDone) || curStatus == string(contracts.TaskStatusArchived) {
 		rows, rErr := tx.Query(ctx, `
