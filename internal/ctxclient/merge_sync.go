@@ -64,7 +64,7 @@ func MergeSyncWorktree(ctx context.Context, opts MergeSyncOptions) (*MergeSyncRe
 	if branch == "" || branch == "HEAD" || branch == "DETACHED" {
 		return nil, fmt.Errorf("merge-sync запрещен в detached HEAD (%s)", absDir)
 	}
-	if branch == "main" || branch == "master" {
+	if isProtectedBaseBranch(ctx, absDir, branch) {
 		return nil, fmt.Errorf("merge-sync запрещен в основной ветке %q (%s); запускайте команду только в связанном worktree ветки фичи", branch, absDir)
 	}
 
@@ -286,18 +286,7 @@ func refreshMergeSyncBriefBestEffort(absDir string) {
 }
 
 func resolveMergeSyncBaseRef(ctx context.Context, absDir, explicit string) (string, error) {
-	if ref := strings.TrimSpace(explicit); ref != "" {
-		if _, stderr, err := runGit(ctx, absDir, "rev-parse", "--verify", "--quiet", ref); err != nil {
-			return "", fmt.Errorf("базовая ссылка %q не найдена: %w: %s", ref, err, strings.TrimSpace(stderr))
-		}
-		return ref, nil
-	}
-	for _, candidate := range []string{"main", "master"} {
-		if _, _, err := runGit(ctx, absDir, "rev-parse", "--verify", "--quiet", candidate); err == nil {
-			return candidate, nil
-		}
-	}
-	return "", errors.New("не удалось автоматически определить базовую ветку (main или master); укажите --base <ref>")
+	return ResolveBaseBranch(ctx, absDir, explicit)
 }
 
 func collectUnmergedSyncPaths(ctx context.Context, absDir string) ([]string, error) {

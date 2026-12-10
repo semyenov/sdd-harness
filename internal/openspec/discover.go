@@ -224,6 +224,7 @@ func countBaselineSpecs(rootDir string) int {
 func detectHasCode(rootDir string) bool {
 	found := false
 	errFound := fmt.Errorf("found")
+	ignorer := LoadCtxIgnore(rootDir)
 	_ = filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -232,13 +233,24 @@ func detectHasCode(rootDir string) bool {
 			return nil
 		}
 		name := d.Name()
+		rel, rErr := filepath.Rel(rootDir, path)
+		if rErr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			if discoveryIgnoredDirs[name] || discoveryMetaDirs[name] {
+				return filepath.SkipDir
+			}
+			if ignorer.Match(rel, true) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if isSecretFilename(name) {
+			return nil
+		}
+		if ignorer.Match(rel, false) {
 			return nil
 		}
 		if isBuildManifestName(name) {
@@ -341,6 +353,7 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 	cmdSet := make(map[string]bool)
 	testFiles := 0
 	astCollector := newGoASTCollector()
+	ignorer := LoadCtxIgnore(absDir)
 
 	// Explicitly check .harness/checks.json without walking .harness/.
 	if isRegularFile(filepath.Join(absDir, ".harness", "checks.json")) {
@@ -368,6 +381,9 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 			if discoveryIgnoredDirs[name] || discoveryMetaDirs[name] {
 				return filepath.SkipDir
 			}
+			if ignorer.Match(rel, true) {
+				return filepath.SkipDir
+			}
 			lowerName := strings.ToLower(name)
 			if lowerName == "migrations" || lowerName == "migration" {
 				migrationSet[rel] = true
@@ -376,6 +392,9 @@ func DiscoverRepository(ctx context.Context, rootDir string) (*DiscoverReport, e
 		}
 
 		if isSecretFilename(name) {
+			return nil
+		}
+		if ignorer.Match(rel, false) {
 			return nil
 		}
 
