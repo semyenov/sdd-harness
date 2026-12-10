@@ -742,11 +742,18 @@ func truncateUTF8(s string, maxBytes int) string {
 	return s[:limit]
 }
 
+type archC1L1DTO struct {
+	System          string   `json:"system"`
+	ExternalActors  []string `json:"external_actors"`
+	ExternalSystems []string `json:"external_systems"`
+}
+
 type archManifestL1DTO struct {
 	RepoID      string               `json:"repo_id"`
 	DisplayName string               `json:"display_name"`
 	Kind        string               `json:"kind"`
 	Stack       string               `json:"stack"`
+	C1          archC1L1DTO          `json:"c1"`
 	Containers  []archContainerL1DTO `json:"containers"`
 	Components  []archComponentL1DTO `json:"components"`
 	Exposes     []archExposeL1DTO    `json:"exposes"`
@@ -754,11 +761,12 @@ type archManifestL1DTO struct {
 }
 
 type archContainerL1DTO struct {
-	ID        string            `json:"id"`
-	Kind      string            `json:"kind"`
-	Stack     string            `json:"stack"`
-	Exposes   []archExposeL1DTO `json:"exposes"`
-	DependsOn []archPinL1DTO    `json:"depends_on"`
+	ID          string            `json:"id"`
+	Kind        string            `json:"kind"`
+	Stack       string            `json:"stack"`
+	Description string            `json:"description"`
+	Exposes     []archExposeL1DTO `json:"exposes"`
+	DependsOn   []archPinL1DTO    `json:"depends_on"`
 }
 
 type archExposeL1DTO struct {
@@ -773,6 +781,7 @@ type archPinL1DTO struct {
 
 type archComponentL1DTO struct {
 	ID             string   `json:"id"`
+	Description    string   `json:"description"`
 	Packages       []string `json:"packages"`
 	AllowedImports []string `json:"allowed_imports"`
 	StdlibOnly     bool     `json:"stdlib_only"`
@@ -896,6 +905,9 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, r
 		}
 
 		if hasManifest {
+			if c1Line := formatArchC1Context(manifest.C1); c1Line != "" {
+				fmt.Fprintf(&b, "\n%s", c1Line)
+			}
 			if repoExposes := formatArchExposes(manifest.Exposes); len(repoExposes) > 0 {
 				fmt.Fprintf(&b, "\nExposes: [%s]", strings.Join(repoExposes, ", "))
 			}
@@ -922,6 +934,9 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, r
 					if pins := formatArchPins(c2.DependsOn, driftMap); len(pins) > 0 {
 						fmt.Fprintf(&b, " depends_on=[%s]", strings.Join(pins, ", "))
 					}
+					if desc := strings.TrimSpace(c2.Description); desc != "" {
+						fmt.Fprintf(&b, " -- %s", desc)
+					}
 				}
 			}
 		}
@@ -947,6 +962,9 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, r
 				if c3.StdlibOnly {
 					b.WriteString(" stdlib_only")
 				}
+				if desc := strings.TrimSpace(c3.Description); desc != "" {
+					fmt.Fprintf(&b, " -- %s", desc)
+				}
 			}
 		}
 	}
@@ -954,6 +972,23 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, r
 		return ""
 	}
 	return b.String()
+}
+
+func formatArchC1Context(c1 archC1L1DTO) string {
+	var parts []string
+	if sys := strings.TrimSpace(c1.System); sys != "" {
+		parts = append(parts, "system="+sys)
+	}
+	if actors := sortedUniqueArchStrings(c1.ExternalActors); len(actors) > 0 {
+		parts = append(parts, fmt.Sprintf("actors=[%s]", strings.Join(actors, ", ")))
+	}
+	if ext := sortedUniqueArchStrings(c1.ExternalSystems); len(ext) > 0 {
+		parts = append(parts, fmt.Sprintf("external_systems=[%s]", strings.Join(ext, ", ")))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "C1 Context: " + strings.Join(parts, " ")
 }
 
 func formatArchKindStack(kind, stack string) string {

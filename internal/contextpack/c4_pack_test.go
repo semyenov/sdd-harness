@@ -146,3 +146,94 @@ func TestAssembleRespectsMaxBytesBudgetForC4L1Overview(t *testing.T) {
 		t.Fatalf("expected truncated ArchitectureOverview for small budget, got:\n%s", pack.ArchitectureOverview)
 	}
 }
+
+func TestAssembleIncludesC1ContextAndDescriptions(t *testing.T) {
+	repo := store.NewMemoryStore()
+	ctx := context.Background()
+
+	archJSON := json.RawMessage(`{
+		"schema_version": "v1",
+		"repo_id": "org/ctx-platform",
+		"kind": "platform",
+		"stack": "go",
+		"c1": {
+			"system": "CTX",
+			"external_actors": ["team-admin", "developer"],
+			"external_systems": ["openviking", "postgres-17"]
+		},
+		"containers": [
+			{
+				"id": "ctx-hub",
+				"kind": "service",
+				"stack": "go",
+				"description": "HTTP/Huma OpenAPI 3.1 server"
+			}
+		],
+		"components": [
+			{
+				"id": "contextpack",
+				"description": "Hybrid context pack builder",
+				"packages": ["internal/contextpack"],
+				"allowed_imports": ["contracts", "store"]
+			}
+		]
+	}`)
+	if _, err := repo.UpsertRepository(ctx, store.RepositoryRecord{
+		RepoID:           "org/ctx-platform",
+		DefaultBranch:    "main",
+		Kind:             "platform",
+		Stack:            "go",
+		ArchitectureJSON: archJSON,
+	}); err != nil {
+		t.Fatalf("UpsertRepository: %v", err)
+	}
+
+	pack, err := contextpack.Assemble(ctx, repo, nil, contextpack.Request{
+		RepoName: "org/ctx-platform",
+		MaxBytes: 8192,
+	})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	for _, want := range []string{
+		"C1 Context: system=CTX actors=[developer, team-admin] external_systems=[openviking, postgres-17]",
+		"- ctx-hub (service/go) -- HTTP/Huma OpenAPI 3.1 server",
+		"- contextpack: pkgs=[internal/contextpack] allowed=[contracts, store] -- Hybrid context pack builder",
+	} {
+		if !strings.Contains(pack.ArchitectureOverview, want) {
+			t.Errorf("ArchitectureOverview missing %q\ngot:\n%s", want, pack.ArchitectureOverview)
+		}
+	}
+}
+
+func TestAssembleOmitsEmptyC1Context(t *testing.T) {
+	repo := store.NewMemoryStore()
+	ctx := context.Background()
+
+	archJSON := json.RawMessage(`{
+		"schema_version": "v1",
+		"repo_id": "org/minimal",
+		"kind": "service",
+		"stack": "go"
+	}`)
+	if _, err := repo.UpsertRepository(ctx, store.RepositoryRecord{
+		RepoID:           "org/minimal",
+		DefaultBranch:    "main",
+		Kind:             "service",
+		Stack:            "go",
+		ArchitectureJSON: archJSON,
+	}); err != nil {
+		t.Fatalf("UpsertRepository: %v", err)
+	}
+
+	pack, err := contextpack.Assemble(ctx, repo, nil, contextpack.Request{
+		RepoName: "org/minimal",
+		MaxBytes: 8192,
+	})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	if strings.Contains(pack.ArchitectureOverview, "C1 Context:") {
+		t.Fatalf("expected no C1 Context line when c1 is empty, got:\n%s", pack.ArchitectureOverview)
+	}
+}

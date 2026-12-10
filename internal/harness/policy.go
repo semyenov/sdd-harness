@@ -198,7 +198,13 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 				if resp, blocked := checkProtectedPathWrite("", relPath, in.AllowArchitectureEdit); blocked {
 					return resp
 				}
-				if resp, blocked := checkC3WriteScope(relPath, in.AllowedWritePaths, in.FreezeContracts); blocked {
+				allowedWritePaths := in.AllowedWritePaths
+				if len(allowedWritePaths) == 0 && in.Phase == contracts.PhaseImplement && in.WorktreeRoot != "" && in.PinnedSpecPath != "" {
+					if resolved, err := ResolveC3WriteScope(in.WorktreeRoot, in.PinnedSpecPath, nil); err == nil && len(resolved) > 0 {
+						allowedWritePaths = resolved
+					}
+				}
+				if resp, blocked := checkC3WriteScope(relPath, allowedWritePaths, in.FreezeContracts); blocked {
 					return resp
 				}
 			}

@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -213,5 +215,114 @@ func TestC3WriteScope_AllowsReadsOutsideAllowedPaths(t *testing.T) {
 		if resp.Decision != hookwire.DecisionAllow {
 			t.Fatalf("expected read_file %q to be allowed, got %+v", relPath, resp)
 		}
+	}
+}
+
+func TestC3WriteScope_EllipsisPatternSupport(t *testing.T) {
+	eng, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	root := t.TempDir()
+
+	allowResp := eng.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		WorktreeRoot:      root,
+		ToolName:          "write_file",
+		ToolArgs:          map[string]any{"path": "internal/harness/sub/file.go"},
+		AllowedWritePaths: []string{"internal/harness/..."},
+	})
+	if allowResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected internal/harness/sub/file.go to be allowed, got %+v", allowResp)
+	}
+
+	denyResp := eng.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		WorktreeRoot:      root,
+		ToolName:          "write_file",
+		ToolArgs:          map[string]any{"path": "internal/harness2/file.go"},
+		AllowedWritePaths: []string{"internal/harness/..."},
+	})
+	if denyResp.Decision != hookwire.DecisionDeny || denyResp.Status != StatusC3WriteScopeViolation {
+		t.Fatalf("expected internal/harness2/file.go to be denied with %s, got %+v", StatusC3WriteScopeViolation, denyResp)
+	}
+}
+
+func TestC3WriteScope_AutoResolveFromArchitectureManifest(t *testing.T) {
+	eng, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	root := t.TempDir()
+	archPath := filepath.Join(root, "openspec", "architecture.yaml")
+	if err := os.MkdirAll(filepath.Dir(archPath), 0o755); err != nil {
+		t.Fatalf("mkdir openspec: %v", err)
+	}
+	manifestYAML := `schema_version: v1
+repo_id: org/demo
+kind: platform
+stack: go
+containers:
+  - id: ctx-daemon
+    kind: service
+    stack: go
+components:
+  - id: harness
+    container_id: ctx-daemon
+    packages:
+      - internal/harness/...
+    specs:
+      - c3-write-scope
+`
+	if err := os.WriteFile(archPath, []byte(manifestYAML), 0o600); err != nil {
+		t.Fatalf("write architecture.yaml: %v", err)
+	}
+
+	// Auto-resolved write scope allows internal/harness/policy.go.
+	allowResp := eng.Evaluate(ToolCheckInput{
+		Phase:          contracts.PhaseImplement,
+		WorktreeRoot:   root,
+		PinnedSpecPath: "openspec/specs/c3-write-scope/spec.md",
+		ToolName:       "write_file",
+		ToolArgs:       map[string]any{"path": "internal/harness/policy.go"},
+	})
+	if allowResp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected auto-resolved write to internal/harness/policy.go to be allowed, got %+v", allowResp)
+	}
+
+	// Auto-resolved write scope denies internal/store/db.go.
+	denyResp := eng.Evaluate(ToolCheckInput{
+		Phase:          contracts.PhaseImplement,
+		WorktreeRoot:   root,
+		PinnedSpecPath: "openspec/specs/c3-write-scope/spec.md",
+		ToolName:       "write_file",
+		ToolArgs:       map[string]any{"path": "internal/store/db.go"},
+	})
+	if denyResp.Decision != hookwire.DecisionDeny || denyResp.Status != StatusC3WriteScopeViolation {
+		t.Fatalf("expected auto-resolved write to internal/store/db.go to be denied, got %+v", denyResp)
+	}
+
+	// Explicit AllowedWritePaths takes precedence over auto-resolved scope.
+	explicitAllow := eng.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		WorktreeRoot:      root,
+		PinnedSpecPath:    "openspec/specs/c3-write-scope/spec.md",
+		ToolName:          "write_file",
+		ToolArgs:          map[string]any{"path": "internal/contextpack/pack.go"},
+		AllowedWritePaths: []string{"internal/contextpack/..."},
+	})
+	if explicitAllow.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected explicit AllowedWritePaths to allow internal/contextpack/pack.go, got %+v", explicitAllow)
+	}
+	explicitDeny := eng.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		WorktreeRoot:      root,
+		PinnedSpecPath:    "openspec/specs/c3-write-scope/spec.md",
+		ToolName:          "write_file",
+		ToolArgs:          map[string]any{"path": "internal/harness/policy.go"},
+		AllowedWritePaths: []string{"internal/contextpack/..."},
+	})
+	if explicitDeny.Decision != hookwire.DecisionDeny || explicitDeny.Status != StatusC3WriteScopeViolation {
+		t.Fatalf("expected explicit AllowedWritePaths to deny internal/harness/policy.go, got %+v", explicitDeny)
 	}
 }

@@ -42,6 +42,7 @@ var (
 		"jvm":    true,
 		"ts":     true,
 		"python": true,
+		"rust":   true,
 		"infra":  true,
 		"docs":   true,
 	}
@@ -108,8 +109,10 @@ type ContractPin struct {
 // C3Component описывает внутренний компонент (группу пакетов) и его допустимые зависимости.
 type C3Component struct {
 	ID             string   `yaml:"id" json:"id"`
+	ContainerID    string   `yaml:"container_id,omitempty" json:"container_id,omitempty"`
 	Description    string   `yaml:"description,omitempty" json:"description,omitempty"`
 	Packages       []string `yaml:"packages" json:"packages"`
+	Specs          []string `yaml:"specs,omitempty" json:"specs,omitempty"`
 	AllowedImports []string `yaml:"allowed_imports,omitempty" json:"allowed_imports,omitempty"`
 	StdlibOnly     bool     `yaml:"stdlib_only,omitempty" json:"stdlib_only,omitempty"`
 }
@@ -185,6 +188,22 @@ func normalizeManifest(m *ArchitectureManifest) {
 		}
 		sort.Strings(clean)
 		m.RemoteURLs = clean
+	}
+	for i := range m.Components {
+		m.Components[i].ContainerID = strings.TrimSpace(m.Components[i].ContainerID)
+		if len(m.Components[i].Specs) > 0 {
+			seen := make(map[string]bool, len(m.Components[i].Specs))
+			clean := make([]string, 0, len(m.Components[i].Specs))
+			for _, sp := range m.Components[i].Specs {
+				s := strings.TrimSpace(sp)
+				if s != "" && !seen[s] {
+					seen[s] = true
+					clean = append(clean, s)
+				}
+			}
+			sort.Strings(clean)
+			m.Components[i].Specs = clean
+		}
 	}
 	if m.Fitness != nil {
 		m.Fitness.OrphanMode = strings.ToLower(strings.TrimSpace(m.Fitness.OrphanMode))
@@ -265,6 +284,20 @@ func ValidateArchitecture(m *ArchitectureManifest) error {
 		if len(c3.Packages) == 0 {
 			return fmt.Errorf("component %q must declare at least one package pattern", id)
 		}
+		if cid := strings.TrimSpace(c3.ContainerID); cid != "" {
+			if !seenContainers[cid] {
+				return fmt.Errorf("component %q references unknown container_id %q", id, cid)
+			}
+		}
+		for _, sp := range c3.Specs {
+			s := strings.TrimSpace(sp)
+			if s == "" {
+				continue
+			}
+			if strings.ContainsAny(s, " \t\r\n") || strings.Contains(s, "..") {
+				return fmt.Errorf("component %q has invalid spec slug %q", id, sp)
+			}
+		}
 	}
 	if m.Fitness != nil {
 		switch m.Fitness.OrphanMode {
@@ -293,7 +326,13 @@ func CanonicalArchitectureSHA256(m *ArchitectureManifest) (string, error) {
 	cp := *m
 	cp.RemoteURLs = append([]string(nil), m.RemoteURLs...)
 	cp.Containers = append([]C2Container(nil), m.Containers...)
-	cp.Components = append([]C3Component(nil), m.Components...)
+	cp.Components = make([]C3Component, len(m.Components))
+	for i, c3 := range m.Components {
+		c3.Packages = append([]string(nil), c3.Packages...)
+		c3.Specs = append([]string(nil), c3.Specs...)
+		c3.AllowedImports = append([]string(nil), c3.AllowedImports...)
+		cp.Components[i] = c3
+	}
 	cp.Exposes = append([]ContractExpose(nil), m.Exposes...)
 	cp.DependsOn = append([]ContractPin(nil), m.DependsOn...)
 	normalizeManifest(&cp)
@@ -484,6 +523,8 @@ func detectRepoStack(dir string) string {
 		return "ts"
 	case exists("pyproject.toml") || exists("requirements.txt"):
 		return "python"
+	case exists("Cargo.toml"):
+		return "rust"
 	case exists("Chart.yaml") || exists("values.yaml"):
 		return "infra"
 	default:
