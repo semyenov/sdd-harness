@@ -207,11 +207,11 @@ func TestProposalsFastTriageDirectClickAndInlineDecisions(t *testing.T) {
 
 	// Extract CSRF token from detailHTML.
 	const csrfPrefix = `name="csrf_token" value="`
-	idx := strings.Index(detailHTML, csrfPrefix)
-	if idx < 0 {
+	_, after, ok := strings.Cut(detailHTML, csrfPrefix)
+	if !ok {
 		t.Fatalf("csrf_token input not found in detailHTML")
 	}
-	rest := detailHTML[idx+len(csrfPrefix):]
+	rest := after
 	endIdx := strings.Index(rest, `"`)
 	if endIdx <= 0 {
 		t.Fatalf("csrf_token value malformed")

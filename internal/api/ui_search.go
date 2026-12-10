@@ -183,9 +183,7 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 						semanticWarning = "semantic search unavailable"
 					}
 				} else {
-					semanticWG.Add(1)
-					go func() {
-						defer semanticWG.Done()
+					semanticWG.Go(func() {
 						ovCtx, cancel := context.WithTimeout(ctx, uiSearchSemanticTimeout)
 						defer cancel()
 						var hits []openviking.SemanticHit
@@ -208,7 +206,7 @@ func registerUISearchRoutes(api huma.API, deps Dependencies) {
 							return
 						}
 						semanticHits = hits
-					}()
+					})
 				}
 			}
 		}
@@ -555,10 +553,7 @@ func buildSemanticSearchItems(
 
 		meta := "Семантика"
 		if hit.Score > 0 {
-			pct := int(hit.Score*100 + 0.5)
-			if pct > 100 {
-				pct = 100
-			}
+			pct := min(int(hit.Score*100+0.5), 100)
 			if pct > 0 {
 				meta = fmt.Sprintf("Семантика / %d%%", pct)
 			}

@@ -112,7 +112,7 @@ func collectGitCommitReport(ctx context.Context, repoDir, commitRef string) (str
 		return "", nil, fmt.Errorf("git diff-tree %s: %w", sha, err)
 	}
 	var files []string
-	for _, line := range strings.Split(string(diffOut), "\n") {
+	for line := range strings.SplitSeq(string(diffOut), "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			files = append(files, trimmed)
 		}

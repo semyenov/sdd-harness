@@ -82,7 +82,7 @@ func TestFitnessAgentLegibilityASTLineBudget(t *testing.T) {
 
 	var big strings.Builder
 	big.WriteString("package a\n\n")
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		fmt.Fprintf(&big, "func fn%d() int { return %d }\n", i, i)
 	}
 	writeTestFile(t, dir, "internal/a/big.go", big.String())
@@ -148,7 +148,7 @@ stack: docs
 	t.Run("exceeds_lines_and_tokens", func(t *testing.T) {
 		dir := t.TempDir()
 		var content strings.Builder
-		for i := 0; i < 160; i++ {
+		for range 160 {
 			content.WriteString("Rule line with enough characters to exceed the token budget easily.\n")
 		}
 		writeTestFile(t, dir, "AGENTS.md", content.String())

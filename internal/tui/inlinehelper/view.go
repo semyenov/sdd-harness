@@ -32,10 +32,7 @@ func (m *Model) footerString() string {
 }
 
 func (m *Model) availBodyHeight(headerLines, footerLines int) int {
-	avail := m.effectiveHeight() - headerLines - footerLines
-	if avail < 3 {
-		avail = 3
-	}
+	avail := max(m.effectiveHeight()-headerLines-footerLines, 3)
 	return avail
 }
 
@@ -44,10 +41,7 @@ func (m *Model) previewViewportHeight() int {
 	footerLines := countRenderedLines(m.footerString())
 	avail := m.availBodyHeight(headerLines, footerLines)
 	// В renderApproveDetail 3 строки шапки: заголовок, метаданные, URL.
-	h := avail - 3
-	if h < 3 {
-		h = 3
-	}
+	h := max(avail-3, 3)
 	return h
 }
 

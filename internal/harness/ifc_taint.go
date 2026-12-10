@@ -2,6 +2,7 @@ package harness
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/hookwire"
@@ -55,10 +56,8 @@ func (s *SessionTaintState) ApplyTag(tag TaintTag) {
 	if src == "" {
 		return
 	}
-	for _, existing := range s.Sources {
-		if existing == src {
-			return
-		}
+	if slices.Contains(s.Sources, src) {
+		return
 	}
 	s.Sources = append(s.Sources, src)
 }

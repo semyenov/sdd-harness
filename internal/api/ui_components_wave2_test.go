@@ -51,7 +51,6 @@ func TestAvatarVariantsAndCSP(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var buf bytes.Buffer
@@ -119,10 +118,6 @@ func TestTemplatesWave2AvatarSwitchAndCSP(t *testing.T) {
 	t.Parallel()
 
 	files := map[string][]string{
-		"templates/team.html": {
-			`data-avatar-variant="human"`,
-			"bg-surface text-text-strong border-border",
-		},
 		"templates/thread.html": {
 			`data-avatar-variant=`,
 			`id="reply-kind" type="checkbox" role="switch"`,

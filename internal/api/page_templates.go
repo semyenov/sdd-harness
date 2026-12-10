@@ -50,7 +50,6 @@ var (
 	threadPageTmpl         = mustParseEmbeddedTemplate("templates/thread.html")
 	specDetailPageTmpl     = mustParseEmbeddedTemplate("templates/spec_detail.html")
 	proposalDetailPageTmpl = mustParseEmbeddedTemplate("templates/proposal_detail.html")
-	teamPageTmpl       = mustParseEmbeddedTemplate("templates/team.html")
 )
 
 func mustReadTemplateFile(name string) string {

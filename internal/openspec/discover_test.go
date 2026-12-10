@@ -242,13 +242,13 @@ func TestDiscoverRepository_GoASTSymbolGraphLimits(t *testing.T) {
 	writeDiscoverTestFile(t, dir, "go.mod", "module example.com/astlimits\n\ngo 1.26\n")
 
 	// 30 packages (> maxASTPackagesInReport=25), one with 20 symbols (> maxASTSymbolsPerPackage=15).
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		pkgDir := filepath.Join("internal", "pkg"+string(rune('a'+i/10))+string(rune('0'+i%10)))
 		var sb strings.Builder
 		sb.WriteString("package p\n")
 		sb.WriteString("type ExportedIface interface{}\n")
 		if i == 0 {
-			for j := 0; j < 20; j++ {
+			for j := range 20 {
 				sb.WriteString("func ExportedFunc" + string(rune('A'+j)) + "() {}\n")
 			}
 		}

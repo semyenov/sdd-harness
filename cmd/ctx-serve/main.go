@@ -272,6 +272,8 @@ func buildPoolConfig(databaseURL string, maxConns, minConns int32) (*pgxpool.Con
 	}
 	poolCfg.MaxConns = maxConns
 	poolCfg.MinConns = minConns
+	poolCfg.MaxConnLifetime = 30 * time.Minute
+	poolCfg.MaxConnLifetimeJitter = 5 * time.Minute
 	poolCfg.MaxConnIdleTime = 5 * time.Minute
 	poolCfg.HealthCheckPeriod = 30 * time.Second
 	return poolCfg, nil

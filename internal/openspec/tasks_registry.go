@@ -99,7 +99,7 @@ func GenerateTaskRegistryFromSpecs(changeDir string) (*TaskRegistry, error) {
 		_, _ = hasher.Write([]byte(normalized))
 		_, _ = hasher.Write([]byte{0})
 
-		for _, line := range strings.Split(normalized, "\n") {
+		for line := range strings.SplitSeq(normalized, "\n") {
 			m := reScenario.FindStringSubmatch(strings.TrimSpace(line))
 			if m == nil {
 				continue

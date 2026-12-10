@@ -362,7 +362,7 @@ func detectDuplicateBlocks(files []fileNormalized, windowSize int) ([]DuplicateB
 		}
 		for start := 0; start <= len(f.lines)-windowSize; start++ {
 			h := sha256.New()
-			for k := 0; k < windowSize; k++ {
+			for k := range windowSize {
 				_, _ = h.Write([]byte(f.lines[start+k].text))
 				_, _ = h.Write([]byte{'\n'})
 			}
@@ -394,7 +394,7 @@ func detectDuplicateBlocks(files []fileNormalized, windowSize int) ([]DuplicateB
 		locs := make([]DuplicateLocation, 0, len(filtered))
 		for _, occ := range filtered {
 			locs = append(locs, occ.loc)
-			for k := 0; k < windowSize; k++ {
+			for k := range windowSize {
 				dupMarked[occ.fileIdx][occ.windowIdx+k] = true
 			}
 		}

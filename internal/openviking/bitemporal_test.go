@@ -138,10 +138,10 @@ func TestTemporalStore_ConcurrentAccess(t *testing.T) {
 	wg.Add(workers * 3)
 
 	// Writers upserting records.
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		go func(id int) {
 			defer wg.Done()
-			for i := 0; i < iters; i++ {
+			for i := range iters {
 				uri := fmt.Sprintf("viking://resources/mem/%d-%d", id, i)
 				store.Upsert(TemporalRecord{
 					URI:       uri,
@@ -154,10 +154,10 @@ func TestTemporalStore_ConcurrentAccess(t *testing.T) {
 	}
 
 	// Writers superseding records.
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		go func(id int) {
 			defer wg.Done()
-			for i := 0; i < iters; i++ {
+			for i := range iters {
 				oldURI := fmt.Sprintf("viking://resources/mem/%d-%d", id, i)
 				newURI := fmt.Sprintf("viking://resources/mem/%d-%d-v2", id, i)
 				_ = store.Supersede(oldURI, newURI, base.Add(time.Duration(i+1)*time.Minute))
@@ -166,10 +166,10 @@ func TestTemporalStore_ConcurrentAccess(t *testing.T) {
 	}
 
 	// Readers querying point-in-time snapshots and mutating returned slices/pointers.
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		go func(id int) {
 			defer wg.Done()
-			for i := 0; i < iters; i++ {
+			for i := range iters {
 				res := store.ActiveAt(base.Add(time.Duration(i) * time.Minute))
 				for idx := range res {
 					if res[idx].ValidUntil != nil {

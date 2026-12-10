@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -178,6 +179,7 @@ func NewRiverClient(pool *pgxpool.Pool, repo store.Repository, ov openviking.Pub
 	river.AddWorker(workers, &ReconcilePublicationsWorker{Repo: repo, OV: ov, Scanner: scanner})
 
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Logger: slog.Default(),
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: 4},
 		},

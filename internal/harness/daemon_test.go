@@ -56,8 +56,7 @@ func TestTwoDevelopersLiveSSEDriftPropagation(t *testing.T) {
 	defer ts.Close()
 
 	// Cancel SSE client before defer ts.Close() (LIFO) to avoid httptest.Server shutdown deadlock.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	worktree := initTempGitRepo(t)
 	// Использовать короткий каталог в /tmp, чтобы путь Unix-сокета укладывался в лимит sun_path 104 байта в macOS.

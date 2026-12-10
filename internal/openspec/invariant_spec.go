@@ -320,10 +320,7 @@ func matchInvariantToFunc(inv SpecInvariant, fns []discoveredPropertyFn) (discov
 
 	// 3. Token overlap between invariant title and function suffix.
 	if len(titleTokens) > 0 {
-		required := (len(titleTokens) + 1) / 2
-		if required < 1 {
-			required = 1
-		}
+		required := max((len(titleTokens)+1)/2, 1)
 		bestScore := 0
 		var bestFn discoveredPropertyFn
 		for _, fn := range fns {

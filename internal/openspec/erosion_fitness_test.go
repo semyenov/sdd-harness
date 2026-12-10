@@ -23,7 +23,7 @@ func writeErosionTestFile(t *testing.T, root, relPath, content string) {
 func makeFunctionBody(name string, bodyLines int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "func %s(x int) int {\n", name)
-	for i := 0; i < bodyLines; i++ {
+	for i := range bodyLines {
 		fmt.Fprintf(&b, "\tx += %d\n", i+1)
 	}
 	b.WriteString("\treturn x\n}\n")
