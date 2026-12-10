@@ -114,3 +114,83 @@ func TestRepoRegisterListAndArchitectureGraphDrift(t *testing.T) {
 		t.Fatalf("unexpected mermaid output:\n%s", graph.Mermaid)
 	}
 }
+
+func TestRepoRegisterSyncsSpecsAndBlocksSecrets(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	_ = repo.UpsertActor(ctx, store.Actor{
+		ID:        "dev-1",
+		Name:      "Dev One",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("tok-dev"),
+		Active:    true,
+	})
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// 1. Valid spec with PII should be redacted, stored under repo_id, and approved.
+	payload := `{
+		"repo_id": "MyOrg/Demo-Repo",
+		"display_name": "Demo Repo",
+		"specs": [
+			{
+				"slug": "auth-flow",
+				"title": "Auth Flow",
+				"markdown": "# Auth Flow\n\nContact: ivan.petrov@example.com\n"
+			}
+		]
+	}`
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/repos/register", bytes.NewBufferString(payload))
+	req.Header.Set("Authorization", "Bearer tok-dev")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	sp, err := repo.GetSpecByRepoSlug(ctx, "myorg/demo-repo", "auth-flow")
+	if err != nil {
+		t.Fatalf("GetSpecByRepoSlug: %v", err)
+	}
+	if sp.RepoName != "myorg/demo-repo" {
+		t.Fatalf("expected repo_name=myorg/demo-repo, got %q", sp.RepoName)
+	}
+	if sp.Status != contracts.SpecApproved {
+		t.Fatalf("expected status=approved, got %q", sp.Status)
+	}
+	if strings.Contains(sp.BodyText, "ivan.petrov@example.com") {
+		t.Fatalf("expected PII to be redacted in spec body, got: %q", sp.BodyText)
+	}
+
+	// 2. Spec with secret must fail-closed with 422.
+	secretPayload := `{
+		"repo_id": "MyOrg/Demo-Repo",
+		"specs": [
+			{
+				"slug": "bad-spec",
+				"title": "Bad Spec",
+				"markdown": "token = ghp_123456789012345678901234567890123456"
+			}
+		]
+	}`
+	req2, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/repos/register", bytes.NewBufferString(secretPayload))
+	req2.Header.Set("Authorization", "Bearer tok-dev")
+	req2.Header.Set("Content-Type", "application/json")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for secret in spec, got %d", resp2.StatusCode)
+	}
+}

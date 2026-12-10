@@ -3398,6 +3398,13 @@
             "minLength": 1,
             "type": "string"
           },
+          "specs": {
+            "items": {
+              "$ref": "#/components/schemas/RepoSpecInput"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "stack": {
             "maxLength": 32,
             "type": "string"
@@ -3545,6 +3552,29 @@
         "required": [
           "provider_repo_id",
           "contract_slug"
+        ],
+        "type": "object"
+      },
+      "RepoSpecInput": {
+        "additionalProperties": false,
+        "properties": {
+          "markdown": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "slug": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 256,
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "markdown"
         ],
         "type": "object"
       },

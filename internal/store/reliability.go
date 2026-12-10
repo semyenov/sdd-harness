@@ -80,6 +80,7 @@ type URIOwnershipConflict struct {
 type AtomicIngestInput struct {
 	TransitionKey string
 	Material      UpsertMaterialInput
+	SpecRepoName  string // опционально: repo_id для multi-repo привязки спецификации
 	SpecSlug      string // опционально: если не пусто, атомарно обновляет таблицу specs
 	SpecTitle     string
 	EventKind     contracts.EventKind

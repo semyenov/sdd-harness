@@ -106,7 +106,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 			mat, _ := s.GetMaterial(ctx, intent.MaterialID)
 			var sp *SpecRecord
 			if in.SpecSlug != "" {
-				sp, _ = s.GetSpecBySlug(ctx, in.SpecSlug)
+				sp, _ = s.GetSpecByRepoSlug(ctx, strings.TrimSpace(in.SpecRepoName), in.SpecSlug)
 			}
 			var ev *contracts.Event
 			var evRec contracts.Event
@@ -239,17 +239,19 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 
 	// Опциональное обновление ревизии спецификации в той же транзакции.
 	var specPtr *SpecRecord
+	specRepoName := strings.TrimSpace(in.SpecRepoName)
 	if strings.TrimSpace(in.SpecSlug) != "" {
 		var sp SpecRecord
 		var approvedSHA, approvedBy *string
 		var approvedAt *time.Time
 		spErr := tx.QueryRow(ctx, `
 			SELECT id, slug, title, current_sha256, status, approved_sha256, approved_by, approved_at, revision, updated_at
-			FROM specs WHERE slug = $1 FOR UPDATE
-		`, in.SpecSlug).Scan(&sp.ID, &sp.Slug, &sp.Title, &sp.CurrentSHA256, &sp.Status, &approvedSHA, &approvedBy, &approvedAt, &sp.Revision, &sp.UpdatedAt)
+			FROM specs WHERE repo_name = $1 AND slug = $2 FOR UPDATE
+		`, specRepoName, in.SpecSlug).Scan(&sp.ID, &sp.Slug, &sp.Title, &sp.CurrentSHA256, &sp.Status, &approvedSHA, &approvedBy, &approvedAt, &sp.Revision, &sp.UpdatedAt)
 		if errors.Is(spErr, pgx.ErrNoRows) {
 			sp = SpecRecord{
 				ID:               uuid.NewString(),
+				RepoName:         specRepoName,
 				Slug:             in.SpecSlug,
 				Title:            in.SpecTitle,
 				SourceMaterialID: matID,
@@ -260,14 +262,15 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 				BodyText:         in.Material.BodyText,
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO specs (id, slug, title, source_material_id, current_sha256, status, revision)
-				VALUES ($1, $2, $3, $4, $5, 'draft', 1)
-			`, sp.ID, sp.Slug, sp.Title, matID, sha); err != nil {
+				INSERT INTO specs (id, repo_name, slug, title, source_material_id, current_sha256, status, revision)
+				VALUES ($1, $2, $3, $4, $5, $6, 'draft', 1)
+			`, sp.ID, sp.RepoName, sp.Slug, sp.Title, matID, sha); err != nil {
 				return nil, err
 			}
 		} else if spErr != nil {
 			return nil, spErr
 		} else {
+			sp.RepoName = specRepoName
 			sp.Title = in.SpecTitle
 			sp.SourceMaterialID = matID
 			sp.BodyText = in.Material.BodyText
