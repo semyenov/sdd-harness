@@ -31,6 +31,19 @@
   --color-warn-border: var(--warn-border);
   --color-warn-text: var(--warn-text);
   --color-warn-dot: var(--warn-dot);
+  --color-background: var(--bg);
+  --color-foreground: var(--text-strong);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-text);
+  --color-secondary: var(--surface);
+  --color-secondary-foreground: var(--text-strong);
+  --color-muted-foreground: var(--muted);
+  --color-destructive: var(--danger);
+  --color-destructive-foreground: #ffffff;
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--text);
+  --color-input: var(--border-strong);
+  --color-ring: var(--accent);
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }

@@ -70,6 +70,8 @@
             curEl.removeAttribute("data-agents-state");
           }
         }
+        const importedNavChildren = Array.from(nextEl.childNodes).map((node) => document.importNode(node, true));
+        curEl.replaceChildren(...importedNavChildren);
       });
       const nextAgentTabs = doc.getElementById("agents-filter-tabs");
       const curAgentTabs = document.getElementById("agents-filter-tabs");
@@ -183,7 +185,7 @@
     Promise.resolve(window.htmx.ajax("GET", url, {
       target: targetSelector,
       select: targetSelector,
-      swap: "outerHTML"
+      swap: "morph:outerHTML"
     })).catch(() => {}).finally(() => {
       softRefreshPending = false;
       softRefreshFocusKey = null;

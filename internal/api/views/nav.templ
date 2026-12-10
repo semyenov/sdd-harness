@@ -179,18 +179,6 @@ templ ContentHeader(active string, shell NavShell) {
 				</div>
 			</div>
 			<div class="flex items-center gap-2 shrink-0">
-				if shell.InboxCount > 0 && active != "inbox" {
-					<a href="/inbox" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent-soft border border-accent-border/60 text-accent text-[11.5px] font-medium no-underline hover:opacity-90 transition-opacity" data-tooltip="Открыть входящие" data-tooltip-kbd="g i" data-tooltip-pos="bottom">
-						@StatusDot("accent", false)
-						<span>Входящие: { strconv.Itoa(shell.InboxCount) }</span>
-					</a>
-				}
-				if shell.AgentsCount > 0 && active != "agents" {
-					<a href="/agents" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ok-bg border border-ok-border/60 text-ok-text text-[11.5px] font-medium no-underline hover:opacity-90 transition-opacity" data-tooltip="Активные агенты" data-tooltip-kbd="g a" data-tooltip-pos="bottom">
-						@StatusDot("ok", true)
-						<span>Агенты: { strconv.Itoa(shell.AgentsCount) }</span>
-					</a>
-				}
 				<button type="button" data-open-cmdk class="ctx-cmdk-trigger inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-card text-muted text-[12.5px] hover:border-border-strong hover:text-text-strong transition-all cursor-pointer" aria-label="Быстрый переход" data-tooltip="Поиск и переход" data-tooltip-kbd="Ctrl+K" data-tooltip-pos="bottom">
 					@IconSearch("w-3.5 h-3.5 shrink-0")
 					<span class="hidden sm:inline">Поиск и переход</span>
@@ -275,9 +263,6 @@ templ ContentHeader(active string, shell NavShell) {
 						</div>
 					</div>
 				</div>
-				<a href="" class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong no-underline transition-colors" aria-label="Обновить страницу" data-tooltip="Обновить страницу" data-tooltip-pos="bottom">
-					<svg class="w-3.5 h-3.5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
-				</a>
 			</div>
 		</div>
 	</header>
