@@ -120,6 +120,10 @@ services:
       WORKFLOW_REVIEWER_KEYS: "${WORKFLOW_REVIEWER_KEYS:-}"
       BOOTSTRAP_SOURCES: ${BOOTSTRAP_SOURCES:-[{"name":"sdd-harness","kind":"git","config":{"repo_name":"sdd-harness","local_path":"/var/lib/sdd/repos/sdd-harness","branch":"main","allowlist":["AGENTS.md","README.md","docs/","openspec/"]}}]}
       CTX_DOWNLOADS_DIR: /var/lib/ctx-downloads
+      BACKUP_DIR: ${BACKUP_DIR:-/var/lib/sdd/backups}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL:-24h}
+      BACKUP_KEEP_LAST: ${BACKUP_KEEP_LAST:-7}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
     ports:
       - "127.0.0.1:${CONTROL_PLANE_PORT:-8080}:8080"
     volumes:
@@ -127,6 +131,7 @@ services:
       - git_mirrors:/var/lib/sdd/repos/extra:ro
       - ${CORPORATE_CA_DIR:-./certs}:/etc/sdd/certs:ro
       - ../../dist/latest:/var/lib/ctx-downloads:ro
+      - postgres_backups:/var/lib/sdd/backups
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
       interval: 10s
@@ -178,6 +183,7 @@ services:
 
 volumes:
   postgres_data:
+  postgres_backups:
   bifrost_data:
   openviking_data:
   worktrees_data:

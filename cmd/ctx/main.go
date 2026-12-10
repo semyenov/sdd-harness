@@ -54,6 +54,7 @@ type CLI struct {
 	Source      SourceCmd      `cmd:"" group:"Утверждение и поиск:" help:"Локальные личные источники данных: почта OWA и А-Чат (sync, search, show, attach)"`
 	OV          OVCmd          `cmd:"" name:"ov" group:"Утверждение и поиск:" help:"Диагностика и переиндексация OpenViking (status, consistency, reindex)"`
 	OVAdmin     OVAdminCmd     `cmd:"" name:"ov-admin" group:"Утверждение и поиск:" help:"Операторское управление ACL и бэкапами .ovpack OpenViking"`
+	Backup      BackupCmd      `cmd:"" group:"Утверждение и поиск:" help:"Резервное копирование, верификация, ротация и восстановление PostgreSQL"`
 
 	// Выделенный неинтерактивный интерфейс для ИИ-агентов.
 	Agent AgentCmd `cmd:"" group:"Для ИИ-агентов:" help:"Единый неинтерактивный интерфейс команд для ИИ-агентов (ctx agent ...)"`

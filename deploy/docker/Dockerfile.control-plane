@@ -14,9 +14,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ctx-serve ./cmd/ctx-serve
 
 FROM alpine:3.21
-RUN apk add --no-cache git ca-certificates wget && \
+RUN apk add --no-cache git ca-certificates wget postgresql17-client && \
     git config --system --add safe.directory '*' && \
-    adduser -D -u 10001 sdd
+    adduser -D -u 10001 sdd && \
+    mkdir -p /var/lib/sdd/backups && \
+    chown sdd:sdd /var/lib/sdd/backups
 COPY --from=builder /out/ctx-serve /usr/local/bin/ctx-serve
 
 USER sdd

@@ -534,6 +534,46 @@ type AuditEvent struct {
 	ToolName      *string   `json:"tool_name,omitempty"`
 }
 
+// BackupCreateOutputBody defines model for BackupCreateOutputBody.
+type BackupCreateOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/BackupCreateOutputBody.json
+	Schema       *string  `json:"$schema,omitempty"`
+	Manifest     Manifest `json:"manifest"`
+	ManifestPath string   `json:"manifest_path"`
+}
+
+// BackupEntry defines model for BackupEntry.
+type BackupEntry struct {
+	DumpPath     string    `json:"dump_path"`
+	Error        *string   `json:"error,omitempty"`
+	Manifest     *Manifest `json:"manifest,omitempty"`
+	ManifestPath string    `json:"manifest_path"`
+	Valid        bool      `json:"valid"`
+}
+
+// BackupListOutputBody defines model for BackupListOutputBody.
+type BackupListOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/BackupListOutputBody.json
+	Schema  *string        `json:"$schema,omitempty"`
+	Backups *[]BackupEntry `json:"backups"`
+	Status  StatusSnapshot `json:"status"`
+}
+
+// BackupPruneInputBody defines model for BackupPruneInputBody.
+type BackupPruneInputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/BackupPruneInputBody.json
+	Schema        *string `json:"$schema,omitempty"`
+	DryRun        *bool   `json:"dry_run,omitempty"`
+	KeepLast      *int64  `json:"keep_last,omitempty"`
+	RetentionDays *int64  `json:"retention_days,omitempty"`
+}
+
 // CapabilityMaintainer defines model for CapabilityMaintainer.
 type CapabilityMaintainer struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -839,10 +879,14 @@ type HealthBody struct {
 	// Schema A URL to the JSON Schema for this object.
 	//
 	// Example: https://example.com/schemas/HealthBody.json
-	Schema       *string `json:"$schema,omitempty"`
-	OpenvikingOk bool    `json:"openviking_ok"`
-	PostgresOk   bool    `json:"postgres_ok"`
-	Status       string  `json:"status"`
+	Schema           *string    `json:"$schema,omitempty"`
+	BackupEnabled    *bool      `json:"backup_enabled,omitempty"`
+	BackupStatus     *string    `json:"backup_status,omitempty"`
+	LastBackupAt     *time.Time `json:"last_backup_at,omitempty"`
+	LastBackupSha256 *string    `json:"last_backup_sha256,omitempty"`
+	OpenvikingOk     bool       `json:"openviking_ok"`
+	PostgresOk       bool       `json:"postgres_ok"`
+	Status           string     `json:"status"`
 }
 
 // InboxItem defines model for InboxItem.
@@ -1078,6 +1122,19 @@ type MaintainerEntry struct {
 	ReviewerName    *string   `json:"reviewer_name,omitempty"`
 	ReviewerRole    *string   `json:"reviewer_role,omitempty"`
 	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// Manifest defines model for Manifest.
+type Manifest struct {
+	BackupId      string    `json:"backup_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	Database      string    `json:"database"`
+	DumpFile      string    `json:"dump_file"`
+	FormatVersion int64     `json:"format_version"`
+	PgDumpVersion *string   `json:"pg_dump_version,omitempty"`
+	SchemaVersion int64     `json:"schema_version"`
+	Sha256        string    `json:"sha256"`
+	SizeBytes     int64     `json:"size_bytes"`
 }
 
 // MaterialItem defines model for MaterialItem.
@@ -1424,6 +1481,17 @@ type ProposalRecord struct {
 	Title               string     `json:"title"`
 }
 
+// PruneResult defines model for PruneResult.
+type PruneResult struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/PruneResult.json
+	Schema  *string   `json:"$schema,omitempty"`
+	Deleted *[]string `json:"deleted"`
+	DryRun  bool      `json:"dry_run"`
+	Kept    *[]string `json:"kept"`
+}
+
 // PublicActor defines model for PublicActor.
 type PublicActor struct {
 	Active bool   `json:"active"`
@@ -1687,6 +1755,15 @@ type SpecRecord struct {
 	Status           string     `json:"status"`
 	Title            string     `json:"title"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// StatusSnapshot defines model for StatusSnapshot.
+type StatusSnapshot struct {
+	BackupEnabled    bool       `json:"backup_enabled"`
+	BackupStatus     string     `json:"backup_status"`
+	LastBackupAt     *time.Time `json:"last_backup_at,omitempty"`
+	LastBackupSha256 *string    `json:"last_backup_sha256,omitempty"`
+	LastError        *string    `json:"last_error,omitempty"`
 }
 
 // Submission defines model for Submission.
@@ -2318,6 +2395,9 @@ type RecordAdmissionJSONRequestBody = Admission
 // CreateWebSessionJSONRequestBody defines body for CreateWebSession for application/json ContentType.
 type CreateWebSessionJSONRequestBody = CreateWebSessionInputBody
 
+// PrunePostgresBackupsJSONRequestBody defines body for PrunePostgresBackups for application/json ContentType.
+type PrunePostgresBackupsJSONRequestBody = BackupPruneInputBody
+
 // TransferUriOwnershipJSONRequestBody defines body for TransferUriOwnership for application/json ContentType.
 type TransferUriOwnershipJSONRequestBody = OwnershipTransferInputBody
 
@@ -2594,6 +2674,30 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v1/auth/session (the `CreateWebSession` operationId).
 	CreateWebSession(ctx context.Context, params *CreateWebSessionParams, body CreateWebSessionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListPostgresBackups List PostgreSQL backups managed by ctx-serve (admin only)
+	//
+	// Corresponds with GET /api/v1/backups (the `ListPostgresBackups` operationId).
+	ListPostgresBackups(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreatePostgresBackup Trigger an immediate PostgreSQL backup on ctx-serve (admin only)
+	//
+	// Corresponds with POST /api/v1/backups (the `CreatePostgresBackup` operationId).
+	CreatePostgresBackup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PrunePostgresBackupsWithBody Prune expired PostgreSQL backups on ctx-serve (admin only)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+	PrunePostgresBackupsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PrunePostgresBackups Prune expired PostgreSQL backups on ctx-serve (admin only)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+	PrunePostgresBackups(ctx context.Context, body PrunePostgresBackupsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUriOwnership List canonical URI ownership and sanitized publication status
 	//
@@ -3513,6 +3617,70 @@ func (c *Client) CreateWebSessionWithBody(ctx context.Context, params *CreateWeb
 // Corresponds with POST /api/v1/auth/session (the `CreateWebSession` operationId).
 func (c *Client) CreateWebSession(ctx context.Context, params *CreateWebSessionParams, body CreateWebSessionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateWebSessionRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListPostgresBackups List PostgreSQL backups managed by ctx-serve (admin only)
+//
+// Corresponds with GET /api/v1/backups (the `ListPostgresBackups` operationId).
+func (c *Client) ListPostgresBackups(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPostgresBackupsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreatePostgresBackup Trigger an immediate PostgreSQL backup on ctx-serve (admin only)
+//
+// Corresponds with POST /api/v1/backups (the `CreatePostgresBackup` operationId).
+func (c *Client) CreatePostgresBackup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreatePostgresBackupRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrunePostgresBackupsWithBody Prune expired PostgreSQL backups on ctx-serve (admin only)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+func (c *Client) PrunePostgresBackupsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrunePostgresBackupsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrunePostgresBackups Prune expired PostgreSQL backups on ctx-serve (admin only)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+func (c *Client) PrunePostgresBackups(ctx context.Context, body PrunePostgresBackupsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrunePostgresBackupsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5936,6 +6104,100 @@ func NewCreateWebSessionRequestWithBody(server string, params *CreateWebSessionP
 		}
 
 	}
+
+	return req, nil
+}
+
+// NewListPostgresBackupsRequest constructs an http.Request for the ListPostgresBackups method
+func NewListPostgresBackupsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/backups"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreatePostgresBackupRequest constructs an http.Request for the CreatePostgresBackup method
+func NewCreatePostgresBackupRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/backups"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrunePostgresBackupsRequest calls the generic PrunePostgresBackups builder with application/json body
+func NewPrunePostgresBackupsRequest(server string, body PrunePostgresBackupsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPrunePostgresBackupsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPrunePostgresBackupsRequestWithBody constructs an http.Request for the PrunePostgresBackups method, with any body, and a specified content type
+func NewPrunePostgresBackupsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/backups/prune"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -9836,6 +10098,34 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/auth/session (the `CreateWebSession` operationId).
 	CreateWebSessionWithResponse(ctx context.Context, params *CreateWebSessionParams, body CreateWebSessionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWebSessionResponse, error)
 
+	// ListPostgresBackupsWithResponse List PostgreSQL backups managed by ctx-serve (admin only)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/backups (the `ListPostgresBackups` operationId).
+	ListPostgresBackupsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListPostgresBackupsResponse, error)
+
+	// CreatePostgresBackupWithResponse Trigger an immediate PostgreSQL backup on ctx-serve (admin only)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/backups (the `CreatePostgresBackup` operationId).
+	CreatePostgresBackupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreatePostgresBackupResponse, error)
+
+	// PrunePostgresBackupsWithBodyWithResponse Prune expired PostgreSQL backups on ctx-serve (admin only)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+	PrunePostgresBackupsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrunePostgresBackupsResponse, error)
+
+	// PrunePostgresBackupsWithResponse Prune expired PostgreSQL backups on ctx-serve (admin only)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+	PrunePostgresBackupsWithResponse(ctx context.Context, body PrunePostgresBackupsJSONRequestBody, reqEditors ...RequestEditorFn) (*PrunePostgresBackupsResponse, error)
+
 	// ListUriOwnershipWithResponse List canonical URI ownership and sanitized publication status
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -11258,6 +11548,150 @@ func (r CreateWebSessionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CreateWebSessionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListPostgresBackupsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *BackupListOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListPostgresBackupsResponse) GetJSON200() *BackupListOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListPostgresBackupsResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListPostgresBackupsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPostgresBackupsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPostgresBackupsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListPostgresBackupsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreatePostgresBackupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *BackupCreateOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreatePostgresBackupResponse) GetJSON200() *BackupCreateOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreatePostgresBackupResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreatePostgresBackupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreatePostgresBackupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreatePostgresBackupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreatePostgresBackupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrunePostgresBackupsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PruneResult
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrunePostgresBackupsResponse) GetJSON200() *PruneResult {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PrunePostgresBackupsResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PrunePostgresBackupsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrunePostgresBackupsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrunePostgresBackupsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrunePostgresBackupsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -15250,6 +15684,58 @@ func (c *ClientWithResponses) CreateWebSessionWithResponse(ctx context.Context, 
 	return ParseCreateWebSessionResponse(rsp)
 }
 
+// ListPostgresBackupsWithResponse List PostgreSQL backups managed by ctx-serve (admin only)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/backups (the `ListPostgresBackups` operationId).
+func (c *ClientWithResponses) ListPostgresBackupsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListPostgresBackupsResponse, error) {
+	rsp, err := c.ListPostgresBackups(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListPostgresBackupsResponse(rsp)
+}
+
+// CreatePostgresBackupWithResponse Trigger an immediate PostgreSQL backup on ctx-serve (admin only)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/backups (the `CreatePostgresBackup` operationId).
+func (c *ClientWithResponses) CreatePostgresBackupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreatePostgresBackupResponse, error) {
+	rsp, err := c.CreatePostgresBackup(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreatePostgresBackupResponse(rsp)
+}
+
+// PrunePostgresBackupsWithBodyWithResponse Prune expired PostgreSQL backups on ctx-serve (admin only)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+func (c *ClientWithResponses) PrunePostgresBackupsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrunePostgresBackupsResponse, error) {
+	rsp, err := c.PrunePostgresBackupsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrunePostgresBackupsResponse(rsp)
+}
+
+// PrunePostgresBackupsWithResponse Prune expired PostgreSQL backups on ctx-serve (admin only)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/backups/prune (the `PrunePostgresBackups` operationId).
+func (c *ClientWithResponses) PrunePostgresBackupsWithResponse(ctx context.Context, body PrunePostgresBackupsJSONRequestBody, reqEditors ...RequestEditorFn) (*PrunePostgresBackupsResponse, error) {
+	rsp, err := c.PrunePostgresBackups(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrunePostgresBackupsResponse(rsp)
+}
+
 // ListUriOwnershipWithResponse List canonical URI ownership and sanitized publication status
 //
 // Returns a wrapper object for the known response body format(s).
@@ -17200,6 +17686,105 @@ func ParseCreateWebSessionResponse(rsp *http.Response) (*CreateWebSessionRespons
 			headers.SetCookie = &value
 		}
 		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListPostgresBackupsResponse parses an HTTP response from a ListPostgresBackupsWithResponse call
+func ParseListPostgresBackupsResponse(rsp *http.Response) (*ListPostgresBackupsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListPostgresBackupsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BackupListOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreatePostgresBackupResponse parses an HTTP response from a CreatePostgresBackupWithResponse call
+func ParseCreatePostgresBackupResponse(rsp *http.Response) (*CreatePostgresBackupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreatePostgresBackupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BackupCreateOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrunePostgresBackupsResponse parses an HTTP response from a PrunePostgresBackupsWithResponse call
+func ParsePrunePostgresBackupsResponse(rsp *http.Response) (*PrunePostgresBackupsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrunePostgresBackupsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PruneResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
 	}
 
 	return response, nil

@@ -125,9 +125,13 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, body any) ([]b
 
 // HealthStatus отражает ответ GET /health.
 type HealthStatus struct {
-	Status       string `json:"status"`
-	PostgresOK   bool   `json:"postgres_ok"`
-	OpenVikingOK bool   `json:"openviking_ok"`
+	Status           string     `json:"status"`
+	PostgresOK       bool       `json:"postgres_ok"`
+	OpenVikingOK     bool       `json:"openviking_ok"`
+	BackupEnabled    bool       `json:"backup_enabled,omitempty"`
+	BackupStatus     string     `json:"backup_status,omitempty"`
+	LastBackupAt     *time.Time `json:"last_backup_at,omitempty"`
+	LastBackupSHA256 string     `json:"last_backup_sha256,omitempty"`
 }
 
 // ActorInfo отражает ответ GET /api/v1/me.

@@ -100,6 +100,12 @@ components:
       - internal/store/...
     allowed_imports:
       - contracts
+  - id: backup
+    description: PostgreSQL 17 backup, SHA-256 verification, rotation and disaster-recovery restore
+    packages:
+      - internal/backup
+    allowed_imports:
+      - store
   - id: contextpack
     description: Hybrid context pack builder (Postgres + OpenViking)
     packages:
@@ -144,6 +150,7 @@ components:
       - internal/api
       - internal/api/views/...
     allowed_imports:
+      - backup
       - contextpack
       - contracts
       - jobs
@@ -174,6 +181,7 @@ components:
     packages:
       - internal/ctxclient
     allowed_imports:
+      - backup
       - contextpack
       - contracts
       - ctxpaths
@@ -203,6 +211,7 @@ components:
       - cmd/ctx-serve
     allowed_imports:
       - api
+      - backup
       - contracts
       - jobs
       - openviking
@@ -214,6 +223,7 @@ components:
       - cmd/ctx
     allowed_imports:
       - adapters
+      - backup
       - contextpack
       - contracts
       - ctxclient
