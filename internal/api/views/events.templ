@@ -1,0 +1,238 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/input"
+)
+
+// EventFeedItem represents a single row in the /events log.
+type EventFeedItem struct {
+	Seq         int64
+	Kind        string
+	KindLabel   string
+	Category    string
+	DotClass    string
+	Summary     string
+	EntityID    string
+	SpecID      string
+	Revision    int64
+	TargetPath  string
+	TargetLabel string
+	CreatedAt   string
+}
+
+// EventsPageData holds SSR view data for GET /events.
+type EventsPageData struct {
+	Shell          NavShell
+	ActorID        string
+	ActorName      string
+	Category       string
+	Query          string
+	HasQuery       bool
+	BeforeID       int64
+	ScannedCount   int
+	ShownCount     int
+	WindowLimit    int
+	WindowSummary  string
+	EmptyTitle     string
+	EmptyBody      string
+	HasOlder       bool
+	OlderURL       string
+	LatestURL      string
+	AllURL         string
+	MailURL        string
+	TasksURL       string
+	SpecsURL       string
+	SystemURL      string
+	AllCount       int
+	MailCount      int
+	TasksCount     int
+	SpecsCount     int
+	SystemCount    int
+	ClearSearchURL string
+	Items          []EventFeedItem
+}
+
+func eventsTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
+	}
+	return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors no-underline"
+}
+
+func eventsDotColor(dotClass string) string {
+	switch dotClass {
+	case "tg-dot-ok":
+		return "bg-ok-dot"
+	case "tg-dot-warn":
+		return "bg-warn-dot"
+	case "tg-dot-danger":
+		return "bg-danger"
+	case "tg-dot-muted":
+		return "bg-muted"
+	default:
+		return "bg-accent"
+	}
+}
+
+func eventSpecLabel(revision int64) string {
+	if revision > 0 {
+		return "r" + strconv.FormatInt(revision, 10)
+	}
+	return "spec"
+}
+
+templ EventsPage(d EventsPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "События — CTX",
+		ActiveNav: "events",
+		Shell:     &d.Shell,
+		Assets:    assets,
+	}) {
+		<header class="sr-only">
+			<h1>Лента событий</h1>
+			<p>Журнал событий в реальном времени с учетом прав доступа.</p>
+		</header>
+
+		<div id="events-region">
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+				<nav id="events-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
+					<a class={ eventsTabClass(d.Category == "all") } href={ templ.URL(d.AllURL) } data-tooltip="Все события журнала">
+						Все
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.AllCount) }</span>
+					</a>
+					<a class={ eventsTabClass(d.Category == "mail") } href={ templ.URL(d.MailURL) } data-tooltip="Запросы, ответы и согласования">
+						Почта и решения
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.MailCount) }</span>
+					</a>
+					<a class={ eventsTabClass(d.Category == "tasks") } href={ templ.URL(d.TasksURL) } data-tooltip="Изменения задач и тредов">
+						Задачи
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.TasksCount) }</span>
+					</a>
+					<a class={ eventsTabClass(d.Category == "specs") } href={ templ.URL(d.SpecsURL) } data-tooltip="Публикация спецификаций и предложений">
+						Спецификации и предложения
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.SpecsCount) }</span>
+					</a>
+					<a class={ eventsTabClass(d.Category == "system") } href={ templ.URL(d.SystemURL) } data-tooltip="Системные события и аудит">
+						Система
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.SystemCount) }</span>
+					</a>
+				</nav>
+
+				<form class="tg-search-bar flex items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
+					if d.Category != "all" {
+						<input type="hidden" name="category" value={ d.Category }/>
+					}
+					<div class="hidden">
+						@input.Input(input.Props{
+							ID:          "events-search-input",
+							Type:        input.TypeSearch,
+							Name:        "q",
+							Value:       d.Query,
+							Placeholder: "Фильтр по типу, описанию или ID (/)",
+							Attributes: templ.Attributes{
+								"aria-label":    "Поиск по событиям",
+								"hx-get":        "/events",
+								"hx-include":    "closest form",
+								"hx-trigger":    "input changed delay:250ms, search",
+								"hx-target":     "#events-list-wrap",
+								"hx-select":     "#events-list-wrap",
+								"hx-select-oob": "#events-tabs,#events-clear-search",
+								"hx-swap":       "outerHTML",
+								"hx-push-url":   "true",
+							},
+						})
+						<button type="submit">Найти</button>
+					</div>
+					<span id="events-clear-search">
+						if d.HasQuery {
+							<a class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(d.ClearSearchURL) } hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>
+						}
+					</span>
+				</form>
+			</div>
+
+			<div id="events-list-wrap">
+				<div class="flex items-center justify-between gap-2 text-[12px] text-muted mb-2.5">
+					<span>{ d.WindowSummary }</span>
+					if d.BeforeID > 0 {
+						<a class="font-medium text-accent hover:text-accent-hover no-underline" href={ templ.URL(d.LatestURL) }>&larr; К новым событиям</a>
+					}
+				</div>
+
+				if len(d.Items) == 0 {
+					@EmptyState("events", d.EmptyTitle, d.EmptyBody, "") {
+						if d.HasOlder || d.HasQuery {
+							<div class="flex items-center justify-center gap-2 mt-2">
+								if d.HasOlder {
+									<a class="inline-flex items-center justify-center h-8 px-3 rounded-md border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href={ templ.URL(d.OlderURL) }>Ранее &rarr;</a>
+								}
+								if d.HasQuery {
+									<a class="inline-flex items-center justify-center h-8 px-3 rounded-md border border-border bg-surface text-[12.5px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(d.ClearSearchURL) } hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">Сбросить</a>
+								}
+							</div>
+						}
+					}
+				} else {
+					<ul class="list-none m-0 p-0 rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
+						for _, item := range d.Items {
+							<li class="group px-4 py-2.5 flex flex-wrap sm:grid sm:grid-cols-[52px_188px_minmax(0,1fr)_96px_84px_24px] items-center gap-2 sm:gap-3 hover:bg-surface/45 transition-colors">
+								<span class="font-mono text-[11.5px] tabular-nums text-muted/80 whitespace-nowrap" data-tooltip="Порядковый номер события">#{ strconv.FormatInt(item.Seq, 10) }</span>
+								<div class="flex items-center gap-2 min-w-0">
+									<span class={ "w-2 h-2 rounded-full shrink-0 " + eventsDotColor(item.DotClass) } aria-hidden="true"></span>
+									@badge.Badge(badge.Props{
+										Variant: badge.VariantOutline,
+										Class:   "px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface text-muted border-border truncate max-w-full",
+										Attributes: templ.Attributes{
+											"data-tooltip": item.Kind,
+										},
+									}) {
+										{ item.KindLabel }
+									}
+									<span class="sr-only">{ item.Kind }</span>
+								</div>
+								<div class="flex items-center gap-2 min-w-0 w-full sm:w-auto">
+									if item.TargetPath != "" {
+										<a class="text-[13px] font-medium text-text-strong group-hover:text-accent no-underline truncate transition-colors" href={ templ.URL(item.TargetPath) } data-tooltip={ item.Summary }>{ item.Summary }</a>
+									} else {
+										<span class="text-[13px] font-medium text-text-strong truncate" data-tooltip={ item.Summary }>{ item.Summary }</span>
+									}
+									if item.SpecID != "" {
+										<a class="hidden lg:inline-flex shrink-0 text-link hover:underline font-mono text-[11px] no-underline" href={ templ.URL("/specs/" + item.SpecID) } data-tooltip={ "Открыть спецификацию " + item.SpecID }>{ eventSpecLabel(item.Revision) }</a>
+									}
+								</div>
+								<div class="flex items-center sm:justify-end min-w-0">
+									if item.EntityID != "" {
+										<button type="button" class="tg-copyable block w-[92px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]" data-copy-text={ item.EntityID } data-tooltip="Скопировать ID">{ item.EntityID }</button>
+									}
+								</div>
+								<time class="text-[11.5px] text-muted tabular-nums whitespace-nowrap sm:text-right" data-utc={ item.CreatedAt } data-tooltip={ item.CreatedAt }>{ item.CreatedAt }</time>
+								<div class="flex items-center justify-end">
+									if item.TargetPath != "" {
+										<a class="inline-flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-accent hover:bg-surface no-underline transition-colors" href={ templ.URL(item.TargetPath) } data-tooltip={ item.TargetLabel } aria-label={ item.TargetLabel }>&rarr;</a>
+									}
+								</div>
+							</li>
+						}
+					</ul>
+					if d.HasOlder || d.BeforeID > 0 {
+						<div class="flex items-center justify-between gap-2 mt-4">
+							<div>
+								if d.BeforeID > 0 {
+									<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(d.LatestURL) }>&larr; К новым событиям</a>
+								}
+							</div>
+							<div>
+								if d.HasOlder {
+									<a class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium no-underline transition-colors" href={ templ.URL(d.OlderURL) }>Ранее &rarr;</a>
+								}
+							</div>
+						</div>
+					}
+				}
+			</div>
+		</div>
+	}
+}

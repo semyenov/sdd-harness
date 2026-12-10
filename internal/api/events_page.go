@@ -1,13 +1,13 @@
 package api
 
 import (
-	"bytes"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
@@ -15,52 +15,6 @@ const (
 	eventsScanWindow = 400
 	eventsPageLimit  = 120
 )
-
-type eventFeedItemView struct {
-	Seq         int64
-	Kind        string
-	KindLabel   string
-	Category    string
-	DotClass    string
-	Summary     string
-	EntityID    string
-	SpecID      string
-	Revision    int64
-	TargetPath  string
-	TargetLabel string
-	CreatedAt   string
-}
-
-type eventsPageView struct {
-	Shell          navShellView
-	ActorID        string
-	ActorName      string
-	Category       string
-	Query          string
-	HasQuery       bool
-	BeforeID       int64
-	ScannedCount   int
-	ShownCount     int
-	WindowLimit    int
-	WindowSummary  string
-	EmptyTitle     string
-	EmptyBody      string
-	HasOlder       bool
-	OlderURL       string
-	LatestURL      string
-	AllURL         string
-	MailURL        string
-	TasksURL       string
-	SpecsURL       string
-	SystemURL      string
-	AllCount       int
-	MailCount      int
-	TasksCount     int
-	SpecsCount     int
-	SystemCount    int
-	ClearSearchURL string
-	Items          []eventFeedItemView
-}
 
 func normalizeEventCategory(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -207,7 +161,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		rawEvents = rawEvents[:eventsScanWindow]
 	}
 
-	items := make([]eventFeedItemView, 0, min(len(rawEvents), eventsPageLimit))
+	items := make([]views.EventFeedItem, 0, min(len(rawEvents), eventsPageLimit))
 	var allCount, mailCount, tasksCount, specsCount, systemCount int
 	scanned := 0
 	var lastScannedSeq int64
@@ -251,7 +205,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		if category != "all" && evCat != category {
 			continue
 		}
-		items = append(items, eventFeedItemView{
+		items = append(items, views.EventFeedItem{
 			Seq:         ev.Seq,
 			Kind:        string(ev.Kind),
 			KindLabel:   label,
@@ -310,36 +264,35 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	if actorName == "" {
 		actorName = res.Actor.ID
 	}
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return eventsPageTmpl.Execute(buf, eventsPageView{
-			Shell:          buildNavShellForAuth(ctx, deps.Repo, res),
-			ActorID:        res.Actor.ID,
-			ActorName:      actorName,
-			Category:       category,
-			Query:          query,
-			HasQuery:       query != "",
-			BeforeID:       beforeID,
-			ScannedCount:   scanned,
-			ShownCount:     len(items),
-			WindowLimit:    eventsScanWindow,
-			WindowSummary:  windowSummary,
-			EmptyTitle:     emptyTitle,
-			EmptyBody:      emptyBody,
-			HasOlder:       hasOlder,
-			OlderURL:       olderURL,
-			LatestURL:      latestURL,
-			AllURL:         buildEventsURL("all", query, 0),
-			MailURL:        buildEventsURL("mail", query, 0),
-			TasksURL:       buildEventsURL("tasks", query, 0),
-			SpecsURL:       buildEventsURL("specs", query, 0),
-			SystemURL:      buildEventsURL("system", query, 0),
-			AllCount:       allCount,
-			MailCount:      mailCount,
-			TasksCount:     tasksCount,
-			SpecsCount:     specsCount,
-			SystemCount:    systemCount,
-			ClearSearchURL: buildEventsURL(category, "", 0),
-			Items:          items,
-		})
-	})
+	shell := buildNavShellForAuth(ctx, deps.Repo, res)
+	renderTempl(w, ctx, http.StatusOK, views.EventsPage(views.EventsPageData{
+		Shell:          toViewNavShell(shell),
+		ActorID:        res.Actor.ID,
+		ActorName:      actorName,
+		Category:       category,
+		Query:          query,
+		HasQuery:       query != "",
+		BeforeID:       beforeID,
+		ScannedCount:   scanned,
+		ShownCount:     len(items),
+		WindowLimit:    eventsScanWindow,
+		WindowSummary:  windowSummary,
+		EmptyTitle:     emptyTitle,
+		EmptyBody:      emptyBody,
+		HasOlder:       hasOlder,
+		OlderURL:       olderURL,
+		LatestURL:      latestURL,
+		AllURL:         buildEventsURL("all", query, 0),
+		MailURL:        buildEventsURL("mail", query, 0),
+		TasksURL:       buildEventsURL("tasks", query, 0),
+		SpecsURL:       buildEventsURL("specs", query, 0),
+		SystemURL:      buildEventsURL("system", query, 0),
+		AllCount:       allCount,
+		MailCount:      mailCount,
+		TasksCount:     tasksCount,
+		SpecsCount:     specsCount,
+		SystemCount:    systemCount,
+		ClearSearchURL: buildEventsURL(category, "", 0),
+		Items:          items,
+	}, uiAssets.viewPaths()))
 }

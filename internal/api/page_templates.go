@@ -51,7 +51,6 @@ var (
 	specsPageTmpl      = mustParseEmbeddedTemplate("templates/specs.html")
 	specDetailPageTmpl     = mustParseEmbeddedTemplate("templates/spec_detail.html")
 	proposalDetailPageTmpl = mustParseEmbeddedTemplate("templates/proposal_detail.html")
-	eventsPageTmpl     = mustParseEmbeddedTemplate("templates/events.html")
 	teamPageTmpl       = mustParseEmbeddedTemplate("templates/team.html")
 )
 
