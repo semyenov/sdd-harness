@@ -1513,6 +1513,9 @@
           "openviking_ok": {
             "type": "boolean"
           },
+          "openviking_watchdog": {
+            "$ref": "#/components/schemas/WatchdogStatus"
+          },
           "postgres_ok": {
             "type": "boolean"
           },
@@ -4944,6 +4947,52 @@
           "name",
           "kind",
           "config"
+        ],
+        "type": "object"
+      },
+      "WatchdogStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_materials": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "expected_materials": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "indexed_materials": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_check_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "last_heal_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "missing_materials": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "state",
+          "expected_materials",
+          "indexed_materials",
+          "missing_materials"
         ],
         "type": "object"
       },
