@@ -1,6 +1,6 @@
 # Шаг 0: Brownfield Context Discovery (первичный сбор контекста)
 
-**Цель:** быстро и детерминированно собрать базовый контекст существующего (brownfield) репозитория после `ctx init`, подготовить черновики `openspec/architecture.yaml`, компактного `AGENTS.md` и sharded baseline-спеков в `openspec/specs/`, провалидировать их и утвердить через `CHECKPOINT` до синхронизации в `CTX Hub` и `OpenViking`.
+**Цель:** быстро и детерминированно собрать базовый контекст существующего (brownfield) репозитория после `ctx init`, проверить готовность через `ctx doctor --brownfield`, подготовить черновики `openspec/architecture.yaml`, компактного `AGENTS.md` и sharded baseline-спеков в `openspec/specs/`, провалидировать их и утвердить через `CHECKPOINT` до синхронизации в `CTX Hub` и `OpenViking`.
 
 ## Правила
 
@@ -8,17 +8,29 @@
 - **НИКОГДА** не читайте и не включайте в артефакты содержимое `.env*`, `credentials.json`, `.ctx/session.json`, `*.pem`, `*.key`, токены или учетные данные.
 - **НИКОГДА** не отправляйте черновики в `CTX Hub` или `OpenViking` (`ctx agent sync`) до явного утверждения человеком на `CHECKPOINT`.
 
-## 1. Детерминированное read-only сканирование
+## 1. Инициализация, диагностика и read-only сканирование
 
-Выполните один read-only вызов:
+Если репозиторий еще не подключен к CTX, человек-оператор выполняет:
+
+```bash
+ctx init
+ctx doctor --brownfield
+```
+
+Проверьте конфигурацию репозитория:
+- `base_branch` (`develop` или `main`) -- базовая ветка для worktree и diff;
+- `.ctxignore` -- исключения для индексации и сканирования (генераты, vendor, бинарники, секреты);
+- при работе с мультирепозиторным хабом: `ctx repo add`, `ctx repo list`, `ctx repo sync --dry-run` (проверка синхронизации без записи).
+
+Затем выполните один read-only вызов сканера:
 
 ```bash
 ctx agent discover --dir .
 ```
 
-Из отчета зафиксируйте:
+Сканер использует многоязычный парсер `gotreesitter` (Go, Java, TypeScript, Python, Kotlin, Rust). Из отчета зафиксируйте:
 - статус `DiscoveryState` (`needs_discovery` / `partial`) и список `missing_artifacts`;
-- языки и манифесты сборки;
+- языки, символы/графы модулей и манифесты сборки;
 - точки входа (`Entrypoints`) и верхнеуровневые модули (`Modules`);
 - БД/миграции, тесты и команды верификации, CI-конфиги и внешние интеграции.
 
@@ -26,7 +38,7 @@ ctx agent discover --dir .
 
 Прочитайте только минимальный набор файлов для понимания реальной архитектуры (не более 5-10 файлов):
 - существующий `README.md` / ключевую документацию (если есть);
-- основные манифесты (`go.mod`, `package.json`, `Makefile`, `Dockerfile` и т.п.);
+- основные манифесты (`go.mod`, `package.json`, `pom.xml`, `pyproject.toml`, `Cargo.toml`, `Makefile`, `Dockerfile` и т.п.);
 - 1-3 ключевые точки входа и основные конфиги.
 
 Если в репозитории есть неясные архитектурные границы или критичные бизнес-ограничения, не додумывайте -- отметьте их как открытые вопросы на `CHECKPOINT`.
@@ -37,11 +49,11 @@ ctx agent discover --dir .
 
 1. **`openspec/architecture.yaml` (C4-манифест):**
    - опишите `c1` (система, внешние акторы, внешние системы), `containers` и `components` с явными `packages` и `allowed_imports`;
-   - проверьте валидность и C3-границы:
+   - проверьте валидность и C3-границы (при необходимости экспортируйте диаграмму через `ctx arch export --format structurizr|mermaid`):
      ```bash
      ctx agent arch check --dir <wt>
      ```
-2. **Компактный micro-block `AGENTS.md`:**
+2. **Компактный `AGENTS.md` (<= 150 строк / <= 1500 токенов):**
    - включайте **только** нетривиальные инварианты архитектуры и стека, точные команды сборки/тестов/верификации, рантайм-ловушки и границы безопасности;
    - избегайте воды, очевидных описаний директорий и дублирования `README.md`.
 3. **Sharded baseline-спеки в `openspec/specs/<capability>/spec.md`:**
@@ -56,7 +68,8 @@ ctx agent discover --dir .
 
 До любой синхронизации в `CTX Hub` и `OpenViking`:
 
-1. При доступном `CTX Hub` опубликуйте черновики на утверждение через `ctx agent checkpoint create` (или `ctx agent page create --input ...`) и запустите фоновый `ctx agent page wait --id <uuid> --timeout 2h` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`).
+1. При доступном `CTX Hub` опубликуйте черновики на утверждение через `ctx agent checkpoint create` (или `ctx agent page create --task-id <uuid> --body-file <file> --option approve:Утвердить:Утвердить и синхронизировать:primary`) и сразу запустите фоновый `ctx agent page wait --id <uuid> --timeout 2h` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`).
+   - Для многострочного Markdown всегда используйте `--body-file` или одинарные кавычки `'...'` / `<<'EOF'` (никогда бэктики внутри `"..."` в shell), и не ставьте запятые внутри `--option`.
 2. Кратко покажите человеку итоги `ctx agent discover`, список подготовленных артефактов (`openspec/architecture.yaml`, `AGENTS.md`, `openspec/specs/*`), результаты `ctx agent arch check` и `ctx agent spec validate`, а также открытые вопросы (если есть).
 3. **ОСТАНОВИТЕСЬ (HALT)** и дождитесь явного утверждения (`[A] Утвердить и синхронизировать` | `[E] Внести правки`).
 
