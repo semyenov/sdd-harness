@@ -193,3 +193,12 @@ CLI-команды `ctx pack`, `ctx search`, `ctx agent propose`, `ctx agent pag
 - **GIVEN** git-worktree с активным изменением OpenSpec
 - **WHEN** выполняется `ctx agent finish <change> --auto-snapshot --snapshot deadbeef`, а затем `ctx agent finish <change> --auto-snapshot --commit "msg"`
 - **THEN** первый вызов завершается ошибкой взаимоисключимости флагов до модификации репозитория, а второй детерминированно вычисляет снимок ревью и успешно финализирует изменение с заполнением `snapshot_sha`
+
+### Requirement: Modular FinishChange Preflight Validation
+
+`internal/ctxclient` SHALL encapsulate `FinishChange` preflight validation (`prepareFinishPreflight`) in `agent_ops_preflight.go` while preserving identical fail-closed checks for spec drift, merge conflicts, staged entries, and review snapshots.
+
+#### Scenario: All existing ctxclient finish tests pass unchanged
+- **GIVEN** `FinishChange` delegating preflight validation to `prepareFinishPreflight`
+- **WHEN** `go test -race ./internal/ctxclient/...` is executed
+- **THEN** all finish, snapshot, merge, and archive tests pass with zero regressions.
