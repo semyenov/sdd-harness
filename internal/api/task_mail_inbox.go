@@ -206,19 +206,35 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			return nil, err
 		}
 		for _, p := range pages {
+			aud := p.Audience
+			if aud == "" {
+				aud = store.AudienceTeam
+			}
+			gateLvl := p.GateLevel
+			if gateLvl == "" {
+				gateLvl = store.GateLevelL2
+			}
+			if !matchesGateFilter(gateLvl, gateFilter) {
+				continue
+			}
 			if p.Kind == store.ActionPageKindProposalApprove || p.Kind == store.ActionPageKindSpecApprove {
 				if !matchesDecisionPageInboxScope(scope, actor.ID, isAdmin, p.CreatedBy) {
 					continue
 				}
 			} else if !matchesInboxScope(scope, actor.ID, p.CreatedBy, p.RecipientActorID) {
-				continue
+				isAgentTeamCheckpointForHuman := scope == "mine" &&
+					viewer.Kind == contracts.MailRecipientHuman &&
+					p.Status == store.ActionPageStatusOpen &&
+					p.CreatedByKind == contracts.ExecutorAgent &&
+					p.RecipientActorID == "" &&
+					aud == store.AudienceTeam &&
+					gatePriorityRank(gateLvl) >= 1
+				if !isAgentTeamCheckpointForHuman {
+					continue
+				}
 			}
 			task := getTask(p.TaskID)
 			latestVer := latestWorkflowVersion(getWorkflow(p.TaskID))
-			aud := p.Audience
-			if aud == "" {
-				aud = store.AudienceTeam
-			}
 			updatedAt := p.CreatedAt
 			respSummary := ""
 			if p.Status == store.ActionPageStatusAnswered && p.Response != nil {
@@ -235,13 +251,6 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 			kind := p.Kind
 			if kind == "" || kind == store.ActionPageKindQuestion {
 				kind = p.Mode
-			}
-			gateLvl := p.GateLevel
-			if gateLvl == "" {
-				gateLvl = store.GateLevelL2
-			}
-			if !matchesGateFilter(gateLvl, gateFilter) {
-				continue
 			}
 			items = append(items, InboxItem{
 				ItemType:         "action_page",

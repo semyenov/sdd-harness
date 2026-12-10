@@ -1168,3 +1168,91 @@ func TestInboxCumulativeGateFilter(t *testing.T) {
 		})
 	}
 }
+
+func TestInboxAgentTeamCheckpointAppearsInHumanMineAndBadge(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	actor := store.Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: store.HashToken("dev1-tok"), Active: true}
+	_ = repo.UpsertActor(ctx, actor)
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// 1. Agent-created open team checkpoint (L2) under dev-1's actor ID -> MUST appear in mine & InboxCount.
+	if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		CreatedByKind:    contracts.ExecutorAgent,
+		CreatedByAgent:   "codex",
+		RecipientActorID: "",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		Title:            "AgentTeamCheckpointL2",
+		BodyMarkdown:     "Need human decision",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Approve"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Human-created open team checkpoint (L2) by dev-1 -> MUST NOT appear in dev-1's mine or InboxCount.
+	if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		CreatedByKind:    contracts.ExecutorHuman,
+		RecipientActorID: "",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL2,
+		Title:            "HumanSelfCheckpointL2",
+		BodyMarkdown:     "Written by human",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "OK"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Agent-created open team checkpoint (L1) -> MUST also appear in mine & InboxCount.
+	if _, _, err := repo.CreateActionPage(ctx, store.ActionPage{
+		CreatedBy:        "dev-1",
+		CreatedByKind:    contracts.ExecutorAgent,
+		CreatedByAgent:   "codex",
+		RecipientActorID: "",
+		Audience:         store.AudienceTeam,
+		GateLevel:        store.GateLevelL1,
+		Title:            "AgentTeamCheckpointL1",
+		BodyMarkdown:     "Need quick input",
+		Mode:             store.ActionPageModeSingle,
+		Options:          []store.ActionPageOption{{ID: "A", Label: "Ack"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify buildNavShell computes InboxCount == 2 for human viewer (L2 + L1 agent checkpoints).
+	shell := buildNavShell(ctx, repo, &actor)
+	if shell.InboxCount != 2 {
+		t.Fatalf("expected InboxCount=2, got %d", shell.InboxCount)
+	}
+
+	// Verify SSR /inbox?scope=mine includes AgentTeamCheckpointL2 and AgentTeamCheckpointL1,
+	// excludes HumanSelfCheckpointL2, and renders the sidebar badge with count 2.
+	cookies := editorialLoginCookie(t, ts, "dev1-tok")
+	code, _, html := editorialGetHTML(t, ts, "/inbox?scope=mine", cookies)
+	if code != http.StatusOK {
+		t.Fatalf("GET /inbox?scope=mine status=%d", code)
+	}
+	if !strings.Contains(html, "AgentTeamCheckpointL2") {
+		t.Fatalf("expected AgentTeamCheckpointL2 in /inbox?scope=mine")
+	}
+	if !strings.Contains(html, "AgentTeamCheckpointL1") {
+		t.Fatalf("expected AgentTeamCheckpointL1 in /inbox?scope=mine")
+	}
+	if strings.Contains(html, "HumanSelfCheckpointL2") {
+		t.Fatalf("HumanSelfCheckpointL2 must not appear in /inbox?scope=mine")
+	}
+	if !strings.Contains(html, `data-initial-unread="2"`) {
+		t.Fatalf("expected sidebar/notif unread badge count 2 in /inbox?scope=mine")
+	}
+}
