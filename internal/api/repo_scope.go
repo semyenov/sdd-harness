@@ -206,7 +206,7 @@ type repoScopeResolver struct {
 }
 
 func extractRepoProjectID(rec store.RepositoryRecord) string {
-	if p := strings.ToLower(strings.TrimSpace(rec.ProjectID)); p != "" {
+	if p := strings.ToLower(strings.TrimSpace(rec.ProjectID)); p != "" && p != "default" {
 		return p
 	}
 	if len(rec.ArchitectureJSON) > 0 {
@@ -215,15 +215,18 @@ func extractRepoProjectID(rec store.RepositoryRecord) string {
 			Project   string `json:"project"`
 		}
 		if err := json.Unmarshal(rec.ArchitectureJSON, &meta); err == nil {
-			if p := strings.ToLower(strings.TrimSpace(meta.ProjectID)); p != "" {
+			if p := strings.ToLower(strings.TrimSpace(meta.ProjectID)); p != "" && p != "default" {
 				return p
 			}
-			if p := strings.ToLower(strings.TrimSpace(meta.Project)); p != "" {
+			if p := strings.ToLower(strings.TrimSpace(meta.Project)); p != "" && p != "default" {
 				return p
 			}
 		}
 	}
-	return ""
+	if idx := strings.Index(strings.TrimSpace(rec.RepoID), "/"); idx > 0 {
+		return strings.ToLower(strings.TrimSpace(rec.RepoID[:idx]))
+	}
+	return strings.ToLower(strings.TrimSpace(rec.ProjectID))
 }
 
 func newRepoScopeResolver(ctx context.Context, repo store.Repository) *repoScopeResolver {
@@ -259,7 +262,13 @@ func (r *repoScopeResolver) repoMatchesProject(repoID, projectNS string) bool {
 	if rid == "" || ns == "" {
 		return false
 	}
-	return r.repoProjects[rid] == ns
+	if p, ok := r.repoProjects[rid]; ok && p == ns {
+		return true
+	}
+	if idx := strings.Index(rid, "/"); idx > 0 && rid[:idx] == ns {
+		return true
+	}
+	return false
 }
 
 func (r *repoScopeResolver) matchesScopeValues(repoID, projectID, activeScope string) bool {
