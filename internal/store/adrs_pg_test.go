@@ -2,28 +2,14 @@ package store
 
 import (
 	"context"
-	"os"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func TestPGStore_ADRs_ProjectIsolationAndIdempotentUpsert(t *testing.T) {
-	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("SDD_TEST_POSTGRES_DSN is not set")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
-	}
-	defer pool.Close()
-	if err := RunMigrations(ctx, pool); err != nil {
-		t.Fatalf("RunMigrations: %v", err)
-	}
-	pg := NewPGStore(pool)
+	pg := openIsolatedPostgresStore(t)
 
 	// 1. Platform ADRs in different projects must be isolated
 	adrA, inserted, err := pg.UpsertADR(ctx, contracts.ADRUpsertInput{

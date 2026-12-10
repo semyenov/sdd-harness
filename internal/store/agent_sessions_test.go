@@ -3,18 +3,16 @@ package store
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func TestAgentSessionsLifecycleAndLeaseSync(t *testing.T) {
 	ctx := context.Background()
-	st := NewMemoryStore()
+	st := openIsolatedPostgresStore(t)
 	if err := st.UpsertActor(ctx, Actor{
 		ID:        "alice",
 		Name:      "Alice",
@@ -97,22 +95,8 @@ func TestAgentSessionsLifecycleAndLeaseSync(t *testing.T) {
 }
 
 func TestPGStoreAgentSessionsAndFKIntegrity(t *testing.T) {
-	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("SDD_TEST_POSTGRES_DSN not set")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
-	}
-	defer pool.Close()
-
-	if err := RunMigrations(ctx, pool); err != nil {
-		t.Fatalf("RunMigrations: %v", err)
-	}
-
-	pg := NewPGStore(pool)
+	pg, pool := openIsolatedPostgresStoreWithPool(t)
 	suffix := uuid.NewString()[:8]
 	actorID := "pg-w2-" + suffix
 	sessID := "sess-w2-" + suffix

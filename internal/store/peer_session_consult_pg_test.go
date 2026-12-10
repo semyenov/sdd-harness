@@ -3,30 +3,15 @@ package store
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 func TestPeerSessionConsultPostgresMigrationAndAntiPingPong(t *testing.T) {
-	dsn := os.Getenv("SDD_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("SDD_TEST_POSTGRES_DSN not set")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
-	}
-	defer pool.Close()
-
-	if err := RunMigrations(ctx, pool); err != nil {
-		t.Fatalf("RunMigrations: %v", err)
-	}
-	pg := NewPGStore(pool)
+	pg := openIsolatedPostgresStore(t)
 
 	suffix := uuid.NewString()[:8]
 	dev1 := "pg-peer-dev1-" + suffix

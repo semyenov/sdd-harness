@@ -7,9 +7,9 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
-func TestMemoryStoreListEventsBefore(t *testing.T) {
+func TestPGStoreListEventsBefore(t *testing.T) {
 	ctx := context.Background()
-	st := NewMemoryStore()
+	st := openIsolatedPostgresStore(t)
 
 	var seqs []int64
 	for i := range 6 {
