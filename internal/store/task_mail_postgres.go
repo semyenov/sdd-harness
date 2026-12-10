@@ -494,8 +494,8 @@ func (s *PGStore) GetTaskMessage(ctx context.Context, id string) (TaskMessage, e
 }
 
 // ListTaskMessages осознанно остается на параметризованном pgx:
-// запрос динамически собирает опциональные фильтры, STRPOS-поиск по task_messages/tasks
-// и условный ACL-подзапрос по tasks/task_workflows/action_pages/jsonb_each.
+// запрос динамически собирает опциональные фильтры, FTS/STRPOS-поиск по task_messages/tasks
+// и условный ACL-подзапрос по task_subscriptions/task_assignments.
 func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter) ([]TaskMessage, error) {
 	limit := filter.Limit
 	if limit <= 0 {
@@ -570,13 +570,9 @@ func (s *PGStore) ListTaskMessages(ctx context.Context, filter TaskMessageFilter
 				SELECT 1 FROM task_subscriptions ts WHERE ts.task_id = task_messages.task_id AND ts.actor_id = $%d
 			)
 			OR EXISTS (
-				SELECT 1 FROM task_workflows w WHERE w.task_id = task_messages.task_id AND (
-					w.record->'pending'->>'reviewer' = $%d
-					OR EXISTS (
-						SELECT 1 FROM jsonb_each(COALESCE(NULLIF(w.record->'assignments', 'null'::jsonb), '{}'::jsonb)) a
-						WHERE a.value->>'assignee' = $%d
-					)
-				)
+				SELECT 1 FROM task_assignments ta
+				WHERE ta.task_id = task_messages.task_id
+				  AND (ta.assignee_actor_id = $%d OR ta.reviewer_actor_id = $%d)
 			)
 		)`, v, v, v, v, v))
 	}

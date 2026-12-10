@@ -179,6 +179,7 @@ CREATE SEQUENCE task_ticket_seq START 1;
 
 CREATE TABLE tasks (
     id UUID PRIMARY KEY,
+    project_key TEXT NOT NULL DEFAULT '',
     ticket_key TEXT NOT NULL DEFAULT '',
     change_slug TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL,
@@ -200,6 +201,7 @@ CREATE INDEX idx_tasks_assignee ON tasks (assignee_actor_id) WHERE assignee_acto
 CREATE INDEX idx_tasks_spec ON tasks (spec_id) WHERE spec_id IS NOT NULL;
 CREATE INDEX idx_tasks_ticket_lower ON tasks (LOWER(ticket_key)) WHERE ticket_key <> '';
 CREATE INDEX idx_tasks_change_slug ON tasks (change_slug) WHERE change_slug <> '';
+CREATE UNIQUE INDEX uq_tasks_project_ticket_key ON tasks (project_key, ticket_key) WHERE ticket_key <> '';
 CREATE UNIQUE INDEX uq_tasks_source_proposal_id ON tasks (source_proposal_id) WHERE source_proposal_id IS NOT NULL;
 ALTER TABLE task_material_pins
     ADD CONSTRAINT fk_task_material_pins_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE;
@@ -224,6 +226,22 @@ CREATE TABLE task_workflows (
     task_id UUID PRIMARY KEY REFERENCES tasks(id),
     record JSONB NOT NULL
 );
+
+CREATE TABLE task_assignments (
+    task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    requirement_ref TEXT NOT NULL,
+    assignee_actor_id TEXT NOT NULL DEFAULT '',
+    reviewer_actor_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    coverage_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (task_id, requirement_ref)
+);
+
+CREATE INDEX idx_task_assignments_assignee
+    ON task_assignments (assignee_actor_id, status);
+CREATE INDEX idx_task_assignments_reviewer
+    ON task_assignments (reviewer_actor_id, status);
 
 CREATE TABLE action_pages (
     id UUID PRIMARY KEY,
@@ -360,13 +378,6 @@ CREATE TABLE capability_maintainers (
     reviewer_actor_id TEXT NOT NULL REFERENCES actors(id),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (repo_name, capability)
-);
-
-CREATE TABLE project_task_keys (
-    project_key TEXT NOT NULL,
-    ticket_key TEXT NOT NULL,
-    task_id UUID NOT NULL UNIQUE REFERENCES tasks(id),
-    PRIMARY KEY (project_key, ticket_key)
 );
 
 CREATE TABLE uri_ownership (

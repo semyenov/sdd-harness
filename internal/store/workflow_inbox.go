@@ -40,12 +40,15 @@ func (m *MemoryStore) MyProjectAssignments(ctx context.Context, project, actor s
 	return out, nil
 }
 func (s *PGStore) MyProjectAssignments(ctx context.Context, project, actor string) ([]ProjectAssignment, error) {
-	rows, err := s.pool.Query(ctx, `SELECT p.task_id::text,p.ticket_key,a.value FROM project_task_keys p
- JOIN task_workflows w ON w.task_id=p.task_id
- CROSS JOIN LATERAL jsonb_each(NULLIF(w.record->'assignments','null'::jsonb)) a
- WHERE p.project_key=lower($1) AND a.value->>'assignee'=$2
- AND a.value->>'status'<>'withdrawn' AND (a.value->>'status'<>'accepted' OR NOT (a.value ? 'coverage'))
- ORDER BY p.ticket_key,a.key`, project, actor)
+	rows, err := s.pool.Query(ctx, `SELECT t.id::text, t.ticket_key, w.record->'assignments'->ta.requirement_ref
+ FROM task_assignments ta
+ JOIN tasks t ON t.id = ta.task_id
+ JOIN task_workflows w ON w.task_id = ta.task_id
+ WHERE t.project_key = lower($1)
+   AND ta.assignee_actor_id = $2
+   AND ta.status <> 'withdrawn'
+   AND (ta.status <> 'accepted' OR ta.coverage_json = '{}'::jsonb)
+ ORDER BY t.ticket_key, ta.requirement_ref`, project, actor)
 	if err != nil {
 		return nil, err
 	}

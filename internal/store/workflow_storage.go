@@ -178,5 +178,77 @@ func (s *PGStore) WriteWorkflow(ctx context.Context, id, actor string, c Workflo
 	if err != nil {
 		return WorkflowReceipt{}, err
 	}
+	if err = syncTaskAssignmentsTx(ctx, tx, id, next); err != nil {
+		return WorkflowReceipt{}, err
+	}
 	return receipt, tx.Commit(ctx)
+}
+
+func syncTaskAssignmentsTx(ctx context.Context, tx pgx.Tx, taskID string, raw []byte) error {
+	var w Workflow
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &w); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM task_assignments WHERE task_id = $1", taskID); err != nil {
+		return err
+	}
+	subscribers := make(map[string]struct{})
+	pendingReviewer := ""
+	pendingAssignment := ""
+	if w.Pending != nil {
+		pendingReviewer = strings.TrimSpace(w.Pending.Reviewer)
+		pendingAssignment = strings.TrimSpace(w.Pending.Assignment)
+		if pendingReviewer != "" {
+			subscribers[pendingReviewer] = struct{}{}
+		}
+	}
+	for reqRef, a := range w.Assignments {
+		assignee := strings.TrimSpace(a.Assignee)
+		if assignee != "" {
+			subscribers[assignee] = struct{}{}
+		}
+		reviewer := ""
+		if pendingReviewer != "" && (pendingAssignment == "" || pendingAssignment == reqRef) {
+			reviewer = pendingReviewer
+		}
+		status := strings.TrimSpace(a.Status)
+		if status == "" {
+			status = "pending"
+		}
+		coverageJSON := []byte("{}")
+		if len(a.Coverage) > 0 {
+			b, err := json.Marshal(a.Coverage)
+			if err != nil {
+				return err
+			}
+			coverageJSON = b
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO task_assignments (
+				task_id, requirement_ref, assignee_actor_id, reviewer_actor_id, status, coverage_json, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, now())
+			ON CONFLICT (task_id, requirement_ref) DO UPDATE SET
+				assignee_actor_id = EXCLUDED.assignee_actor_id,
+				reviewer_actor_id = EXCLUDED.reviewer_actor_id,
+				status = EXCLUDED.status,
+				coverage_json = EXCLUDED.coverage_json,
+				updated_at = now()
+		`, taskID, reqRef, assignee, reviewer, status, coverageJSON); err != nil {
+			return err
+		}
+	}
+	for actorID := range subscribers {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO task_subscriptions (task_id, subscriber_address, subscriber_kind, actor_id, source)
+			SELECT $1, a.id || '@human', 'human', a.id, 'auto'
+			FROM actors a
+			WHERE a.id = $2
+			ON CONFLICT (task_id, subscriber_address) DO NOTHING
+		`, taskID, actorID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

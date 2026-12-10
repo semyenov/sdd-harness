@@ -75,7 +75,7 @@ func (m *MemoryStore) ResolveProjectTask(_ context.Context, k ProjectTaskKey, ti
 func (s *PGStore) LookupProjectTask(ctx context.Context, k ProjectTaskKey) (string, error) {
 	k = k.normalized()
 	var id string
-	err := s.pool.QueryRow(ctx, "SELECT task_id::text FROM project_task_keys WHERE project_key=$1 AND ticket_key=$2", k.Project, k.Ticket).Scan(&id)
+	err := s.pool.QueryRow(ctx, "SELECT id::text FROM tasks WHERE project_key=$1 AND ticket_key=$2", k.Project, k.Ticket).Scan(&id)
 	if err != nil {
 		return "", missing(err)
 	}
@@ -94,7 +94,7 @@ func (s *PGStore) ResolveProjectTask(ctx context.Context, k ProjectTaskKey, titl
 		return "", err
 	}
 	var id string
-	err = tx.QueryRow(ctx, "SELECT task_id::text FROM project_task_keys WHERE project_key=$1 AND ticket_key=$2", k.Project, k.Ticket).Scan(&id)
+	err = tx.QueryRow(ctx, "SELECT id::text FROM tasks WHERE project_key=$1 AND ticket_key=$2", k.Project, k.Ticket).Scan(&id)
 	if err == nil {
 		if localID != "" && localID != id {
 			return "", ErrConflict
@@ -107,8 +107,7 @@ func (s *PGStore) ResolveProjectTask(ctx context.Context, k ProjectTaskKey, titl
 	if localID == "" {
 		var unbound bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks t
-			WHERE upper(t.ticket_key)=$1 AND NOT EXISTS
-			(SELECT 1 FROM project_task_keys p WHERE p.task_id=t.id))`, k.Ticket).Scan(&unbound)
+			WHERE upper(t.ticket_key)=$1 AND t.project_key='')`, k.Ticket).Scan(&unbound)
 		if err != nil {
 			return "", err
 		}
@@ -117,22 +116,30 @@ func (s *PGStore) ResolveProjectTask(ctx context.Context, k ProjectTaskKey, titl
 		}
 		localID = uuid.NewString()
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO tasks(id,ticket_key,title,created_by) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING", localID, k.Ticket, title, actor)
+	_, err = tx.Exec(ctx, "INSERT INTO tasks(id,project_key,ticket_key,title,created_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING", localID, k.Project, k.Ticket, title, actor)
 	if err != nil {
-		return "", err
-	}
-	var ticket string
-	if err = tx.QueryRow(ctx, "SELECT ticket_key FROM tasks WHERE id=$1 FOR UPDATE", localID).Scan(&ticket); err != nil {
-		return "", err
-	}
-	if !strings.EqualFold(ticket, k.Ticket) {
-		return "", ErrConflict
-	}
-	if _, err = tx.Exec(ctx, "INSERT INTO project_task_keys(project_key,ticket_key,task_id) VALUES($1,$2,$3)", k.Project, k.Ticket, localID); err != nil {
 		if isUniqueViolation(err) {
 			return "", ErrConflict
 		}
 		return "", err
+	}
+	var curProject, ticket string
+	if err = tx.QueryRow(ctx, "SELECT project_key, ticket_key FROM tasks WHERE id=$1 FOR UPDATE", localID).Scan(&curProject, &ticket); err != nil {
+		return "", err
+	}
+	if curProject != "" && curProject != k.Project {
+		return "", ErrConflict
+	}
+	if !strings.EqualFold(ticket, k.Ticket) {
+		return "", ErrConflict
+	}
+	if curProject == "" || ticket != k.Ticket {
+		if _, err = tx.Exec(ctx, "UPDATE tasks SET project_key=$1, ticket_key=$2 WHERE id=$3", k.Project, k.Ticket, localID); err != nil {
+			if isUniqueViolation(err) {
+				return "", ErrConflict
+			}
+			return "", err
+		}
 	}
 	return localID, tx.Commit(ctx)
 }

@@ -396,15 +396,15 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var curRevision int64
-	var curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase string
+	var curProjectKey, curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase string
 	var curAssignee, curSpec sql.NullString
 	var curURIsRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT ticket_key, change_slug, title, description, status, phase, assignee_actor_id, spec_id, pinned_uris_json, revision
+		SELECT project_key, ticket_key, change_slug, title, description, status, phase, assignee_actor_id, spec_id, pinned_uris_json, revision
 		FROM tasks
 		WHERE id = $1
 		FOR UPDATE
-	`, taskUUID).Scan(&curTicket, &curChangeSlug, &curTitle, &curDesc, &curStatus, &curPhase, &curAssignee, &curSpec, &curURIsRaw, &curRevision)
+	`, taskUUID).Scan(&curProjectKey, &curTicket, &curChangeSlug, &curTitle, &curDesc, &curStatus, &curPhase, &curAssignee, &curSpec, &curURIsRaw, &curRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -416,16 +416,11 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 	}
 
 	if in.TicketKey != nil {
-		var inconsistent bool
-		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_task_keys WHERE task_id=$1 AND ticket_key<>$2)",
-			taskUUID, strings.ToUpper(strings.TrimSpace(*in.TicketKey))).Scan(&inconsistent)
-		if err != nil {
-			return nil, err
-		}
-		if inconsistent {
+		nextTicket := strings.TrimSpace(*in.TicketKey)
+		if curProjectKey != "" && !strings.EqualFold(curTicket, nextTicket) {
 			return nil, ErrConflict
 		}
-		curTicket = strings.TrimSpace(*in.TicketKey)
+		curTicket = nextTicket
 	}
 	if in.ChangeSlug != nil {
 		curChangeSlug = strings.TrimSpace(*in.ChangeSlug)
