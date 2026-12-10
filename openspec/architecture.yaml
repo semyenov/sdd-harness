@@ -165,6 +165,7 @@ components:
       - jobs
       - mcp
       - notify
+      - openspec
       - openviking
       - security
       - store

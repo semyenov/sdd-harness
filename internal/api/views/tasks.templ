@@ -31,13 +31,45 @@ type TaskOverviewItem struct {
 	UpdatedAt           string
 }
 
+// WaveNodeView describes a single OpenSpec wave node in /tasks?view=waves.
+type WaveNodeView struct {
+	Change              string
+	Wave                int
+	Status              string
+	Tone                string // "ok", "warn", "danger", "muted"
+	OwnedPaths          []string
+	DependsOn           []string
+	BlockedBy           []string
+	MissingDependencies []string
+	ParseError          string
+	HasConflict         bool
+}
+
+// WaveOverlapView describes a single owned_paths conflict between two parallel waves.
+type WaveOverlapView struct {
+	ChangeA string
+	ChangeB string
+	PathA   string
+	PathB   string
+}
+
 // TasksPageData holds all typed view data for GET /tasks.
 type TasksPageData struct {
-	Shell            NavShell
-	ActorID          string
-	ActorName        string
-	CSRFToken        string
-	Status           string
+	Shell             NavShell
+	ActorID           string
+	ActorName         string
+	CSRFToken         string
+	View              string
+	ListViewURL       string
+	WavesViewURL      string
+	WaveCount         int
+	WaveConflictCount int
+	WaveIssueCount    int
+	WaveGraphSVG      string
+	WaveNodes         []WaveNodeView
+	WaveOverlaps      []WaveOverlapView
+	WaveCycles        []string
+	Status            string
 	Query            string
 	HasQuery         bool
 	AllURL           string
@@ -127,6 +159,133 @@ templ TasksTabs(data TasksPageData) {
 		<a class={ taskTabClass(data.Status == "in_review") } href={ templ.URL(data.InReviewURL) } data-tooltip="Задачи на ревью">На ревью <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.InReviewCount) }</span></a>
 		<a class={ taskTabClass(data.Status == "done") } href={ templ.URL(data.DoneURL) } data-tooltip="Завершенные задачи">Завершенные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.DoneCount) }</span></a>
 	</nav>
+}
+
+templ TasksViewSwitch(data TasksPageData) {
+	<nav id="tasks-view-switch" class="inline-flex items-center gap-1" aria-label="Режим отображения задач" hx-boost="true" hx-target="#tasks-region" hx-select="#tasks-region" hx-swap="outerHTML">
+		<a class={ taskTabClass(data.View != "waves") } href={ templ.URL(data.ListViewURL) }>Список</a>
+		<a class={ taskTabClass(data.View == "waves") } href={ templ.URL(data.WavesViewURL) }>
+			<span>Граф волн</span>
+			if data.WaveCount > 0 {
+				<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.WaveCount) }</span>
+			}
+			if data.WaveConflictCount > 0 || data.WaveIssueCount > 0 {
+				<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-danger-bg text-danger border border-danger-border" data-tooltip="Обнаружены конфликты owned_paths или ошибки зависимостей">{ strconv.Itoa(data.WaveConflictCount + data.WaveIssueCount) }</span>
+			}
+		</a>
+	</nav>
+}
+
+func waveNodeBadgeClass(tone string) string {
+	switch tone {
+	case "danger":
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border"
+	case "warn":
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border"
+	case "ok":
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-ok-bg text-ok-text border border-ok-border"
+	default:
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border"
+	}
+}
+
+templ TasksWaveGraphSection(data TasksPageData) {
+	<div id="tasks-waves-wrap" class="flex flex-col gap-4">
+		if len(data.WaveNodes) == 0 {
+			@EmptyState("tasks", "Активных волн OpenSpec не найдено", "Добавьте YAML frontmatter с полями wave, owned_paths и depends_on в openspec/changes/<slug>/proposal.md, чтобы построить граф волн.", "")
+		} else {
+			if len(data.WaveOverlaps) > 0 || len(data.WaveCycles) > 0 || data.WaveIssueCount > 0 {
+				<div class="rounded-xl border border-danger-border bg-danger-bg/60 px-4 py-3 text-[13px] text-danger flex flex-wrap items-center justify-between gap-2" role="alert">
+					<strong class="font-semibold">Обнаружены проблемы в графе волн</strong>
+					<div class="flex flex-wrap items-center gap-3 text-[12px]">
+						if len(data.WaveOverlaps) > 0 {
+							<span>{ "Пересечений owned_paths: " + strconv.Itoa(len(data.WaveOverlaps)) }</span>
+						}
+						if len(data.WaveCycles) > 0 {
+							<span>{ "Циклов зависимостей: " + strconv.Itoa(len(data.WaveCycles)) }</span>
+						}
+						if data.WaveIssueCount > 0 {
+							<span>{ "Ошибок узлов: " + strconv.Itoa(data.WaveIssueCount) }</span>
+						}
+					</div>
+				</div>
+			}
+			if data.WaveGraphSVG != "" {
+				<section class="rounded-xl border border-border bg-card p-4 overflow-x-auto" aria-label="Диаграмма волн и зависимостей">
+					@templ.Raw(data.WaveGraphSVG)
+				</section>
+			}
+			if len(data.WaveOverlaps) > 0 {
+				<section class="rounded-xl border border-danger-border bg-card overflow-hidden" aria-label="Пересечения owned_paths">
+					<div class="px-4 py-2.5 bg-danger-bg/50 border-b border-danger-border flex items-center justify-between">
+						<h2 class="text-[13.5px] font-semibold text-danger m-0">Пересечения owned_paths</h2>
+						<span class="text-[12px] text-danger font-medium">{ strconv.Itoa(len(data.WaveOverlaps)) }</span>
+					</div>
+					<ul class="list-none m-0 p-0 divide-y divide-border">
+						for _, ov := range data.WaveOverlaps {
+							<li class="px-4 py-2.5 text-[12.5px] flex flex-wrap items-center gap-2">
+								<strong class="font-semibold text-text-strong">{ ov.ChangeA }</strong>
+								<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-danger-bg/60 text-danger">{ ov.PathA }</code>
+								<span class="text-muted" aria-hidden="true">&harr;</span>
+								<strong class="font-semibold text-text-strong">{ ov.ChangeB }</strong>
+								<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-danger-bg/60 text-danger">{ ov.PathB }</code>
+							</li>
+						}
+					</ul>
+				</section>
+			}
+			if len(data.WaveCycles) > 0 {
+				<section class="rounded-xl border border-danger-border bg-card overflow-hidden" aria-label="Циклы зависимостей">
+					<div class="px-4 py-2.5 bg-danger-bg/50 border-b border-danger-border">
+						<h2 class="text-[13.5px] font-semibold text-danger m-0">Циклы зависимостей</h2>
+					</div>
+					<ul class="list-none m-0 p-0 divide-y divide-border">
+						for _, cyc := range data.WaveCycles {
+							<li class="px-4 py-2.5 text-[12.5px]">
+								<code class="text-[12px] text-danger">{ cyc }</code>
+							</li>
+						}
+					</ul>
+				</section>
+			}
+			<section class="rounded-xl border border-border bg-card overflow-hidden" aria-label="Узлы волн">
+				<div class="px-4 py-2.5 bg-surface/40 border-b border-border flex items-center justify-between">
+					<h2 class="text-[13.5px] font-semibold text-text-strong m-0">Активные изменения OpenSpec</h2>
+					<span class="text-[12px] text-muted">{ strconv.Itoa(len(data.WaveNodes)) }</span>
+				</div>
+				<ul class="list-none m-0 p-0 divide-y divide-border">
+					for _, node := range data.WaveNodes {
+						<li class="px-4 py-3 flex flex-col gap-1.5 text-[12.5px]">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<div class="flex flex-wrap items-center gap-2">
+									<span class="text-[11px] font-semibold uppercase tracking-wide text-muted">{ "Волна " + strconv.Itoa(node.Wave) }</span>
+									<strong class="text-[13.5px] font-semibold text-text-strong">{ node.Change }</strong>
+									<span class={ waveNodeBadgeClass(node.Tone) }>{ node.Status }</span>
+								</div>
+								if len(node.BlockedBy) > 0 {
+									<span class="text-[12px] text-muted">{ "Заблокировано: " + strings.Join(node.BlockedBy, ", ") }</span>
+								}
+							</div>
+							if len(node.OwnedPaths) > 0 {
+								<div class="flex flex-wrap items-center gap-1.5">
+									<span class="text-[11.5px] text-muted">owned_paths:</span>
+									for _, p := range node.OwnedPaths {
+										<code class="text-[11.5px] px-1.5 py-0.5 rounded bg-surface border border-border">{ p }</code>
+									}
+								</div>
+							}
+							if len(node.MissingDependencies) > 0 {
+								<div class="text-[12px] text-danger">{ "Отсутствующие зависимости: " + strings.Join(node.MissingDependencies, ", ") }</div>
+							}
+							if node.ParseError != "" {
+								<div class="text-[12px] text-danger">{ "Ошибка разбора frontmatter: " + node.ParseError }</div>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
+	</div>
 }
 
 templ TasksClearSearch(data TasksPageData) {
@@ -234,19 +393,30 @@ templ TasksPage(data TasksPageData, assets AssetPaths) {
 		</header>
 		<div id="tasks-region">
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
-				@TasksTabs(data)
-				<form class="tg-search-bar flex items-center gap-2" method="GET" action="/tasks" role="search" hx-get="/tasks" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true">
-					if data.Status != "all" {
-						<input type="hidden" name="status" value={ data.Status }/>
+				<div class="flex flex-wrap items-center gap-3">
+					@TasksViewSwitch(data)
+					if data.View != "waves" {
+						@TasksTabs(data)
 					}
-					<div class="hidden">
-						<input type="search" name="q" value={ data.Query } aria-label="Поиск по задачам" placeholder="Поиск (/)" hx-get="/tasks" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true"/>
-						<button type="submit">Найти</button>
-					</div>
-					@TasksClearSearch(data)
-				</form>
+				</div>
+				if data.View != "waves" {
+					<form class="tg-search-bar flex items-center gap-2" method="GET" action="/tasks" role="search" hx-get="/tasks" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true">
+						if data.Status != "all" {
+							<input type="hidden" name="status" value={ data.Status }/>
+						}
+						<div class="hidden">
+							<input type="search" name="q" value={ data.Query } aria-label="Поиск по задачам" placeholder="Поиск (/)" hx-get="/tasks" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true"/>
+							<button type="submit">Найти</button>
+						</div>
+						@TasksClearSearch(data)
+					</form>
+				}
 			</div>
-			@TasksListSection(data)
+			if data.View == "waves" {
+				@TasksWaveGraphSection(data)
+			} else {
+				@TasksListSection(data)
+			}
 		</div>
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/jobs"
 	sddmcp "github.com/sdd-harness/sdd-harness/internal/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/notify"
+	"github.com/sdd-harness/sdd-harness/internal/openspec"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -47,6 +48,7 @@ type Dependencies struct {
 	ConnectorIngestEnqueuer func(ctx context.Context, trigger contracts.ConnectorIngestTrigger) (string, error)
 	NotifyDispatcher        *notify.Dispatcher
 	NotifyEnqueuer          func(ctx context.Context, ev contracts.NotificationEvent) error
+	WavePlanProvider        func(ctx context.Context) (openspec.WavePlanReport, error)
 	Version                 string
 	RecoveryPageSize     int
 	RecoveryLeaseTTL     time.Duration

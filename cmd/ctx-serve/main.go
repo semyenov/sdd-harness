@@ -219,7 +219,8 @@ func main() {
 			_, err := riverClient.Insert(c, jobs.SyncSourceArgs{SourceName: sourceName}, nil)
 			return err
 		},
-		Version:       Version,
+		WavePlanProvider: api.AnalyzeLocalWavePlan,
+		Version:          Version,
 		WebSessionTTL: cfg.WebSessionTTL,
 		SecureCookies: cfg.SecureCookies,
 	})
