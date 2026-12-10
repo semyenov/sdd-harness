@@ -31,30 +31,34 @@ var (
 
 // AgentLease отражает владение и живой статус сессии агента на логическом worktree_key.
 type AgentLease struct {
-	WorktreeKey     string             `json:"worktree_key"`
-	TaskID          string             `json:"task_id,omitempty"`
-	RepoName        string             `json:"repo_name,omitempty"`
-	Branch          string             `json:"branch,omitempty"`
-	ActorID         string             `json:"actor_id"`
-	AgentKind       string             `json:"agent_kind,omitempty"`
-	SessionID       string             `json:"session_id"`
-	Phase           contracts.SDDPhase `json:"phase"`
-	State           string             `json:"state"`
-	WaitingPageID   string             `json:"waiting_page_id,omitempty"`
-	ConflictSummary string             `json:"conflict_summary,omitempty"`
-	ActivitySummary string             `json:"activity_summary,omitempty"`
-	TaskProgress    string             `json:"task_progress,omitempty"`
-	HeartbeatAt     time.Time          `json:"heartbeat_at"`
-	ExpiresAt       time.Time          `json:"expires_at"`
-	UpdatedAt       time.Time          `json:"updated_at"`
+	WorktreeKey       string             `json:"worktree_key"`
+	ParentWorktreeKey string             `json:"parent_worktree_key,omitempty"`
+	ParentSessionID   string             `json:"parent_session_id,omitempty"`
+	Role              string             `json:"role,omitempty"`
+	TaskID            string             `json:"task_id,omitempty"`
+	RepoName          string             `json:"repo_name,omitempty"`
+	Branch            string             `json:"branch,omitempty"`
+	ActorID           string             `json:"actor_id"`
+	AgentKind         string             `json:"agent_kind,omitempty"`
+	SessionID         string             `json:"session_id"`
+	Phase             contracts.SDDPhase `json:"phase"`
+	State             string             `json:"state"`
+	WaitingPageID     string             `json:"waiting_page_id,omitempty"`
+	ConflictSummary   string             `json:"conflict_summary,omitempty"`
+	ActivitySummary   string             `json:"activity_summary,omitempty"`
+	TaskProgress      string             `json:"task_progress,omitempty"`
+	HeartbeatAt       time.Time          `json:"heartbeat_at"`
+	ExpiresAt         time.Time          `json:"expires_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
 }
 
 // AgentLeaseFilter фильтрует список agent_leases.
 type AgentLeaseFilter struct {
-	ActiveOnly bool
-	TaskID     string
-	ActorID    string
-	Limit      int
+	ActiveOnly        bool
+	TaskID            string
+	ActorID           string
+	ParentWorktreeKey string
+	Limit             int
 }
 
 // AgentLeaseRepository определяет операции владения worktree для PGStore и MemoryStore.
@@ -91,6 +95,26 @@ func (l AgentLease) IsActive(now time.Time) bool {
 func (l *AgentLease) Normalize() error {
 	l.WorktreeKey = contracts.SanitizeWorktreeKey(l.WorktreeKey)
 	if l.WorktreeKey == "" {
+		return ErrLeaseInput
+	}
+	if strings.TrimSpace(l.ParentWorktreeKey) != "" {
+		l.ParentWorktreeKey = contracts.SanitizeWorktreeKey(l.ParentWorktreeKey)
+		if l.ParentWorktreeKey == "" || l.ParentWorktreeKey == l.WorktreeKey {
+			return ErrLeaseInput
+		}
+	} else {
+		l.ParentWorktreeKey = ""
+	}
+	if strings.TrimSpace(l.ParentSessionID) != "" {
+		l.ParentSessionID = contracts.SanitizeAgentSession(l.ParentSessionID)
+		if l.ParentSessionID == "" {
+			return ErrLeaseInput
+		}
+	} else {
+		l.ParentSessionID = ""
+	}
+	l.Role = strings.ToLower(strings.TrimSpace(l.Role))
+	if l.Role != "" && !isValidLeaseRole(l.Role) {
 		return ErrLeaseInput
 	}
 	l.ActorID = strings.TrimSpace(l.ActorID)
@@ -198,6 +222,21 @@ func isValidLeaseTaskProgress(s string) bool {
 	total, err := strconv.Atoi(parts[1])
 	if err != nil || total <= 0 || done > total {
 		return false
+	}
+	return true
+}
+
+func isValidLeaseRole(s string) bool {
+	if s == "" || utf8.RuneCountInString(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isLower := c >= 'a' && c <= 'z'
+		isDigit := c >= '0' && c <= '9'
+		if !isLower && !isDigit && c != '-' && c != '_' {
+			return false
+		}
 	}
 	return true
 }

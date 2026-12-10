@@ -55,31 +55,88 @@ func (c *AgentLeaseListCmd) Run(cli *CLI) error {
 		return nil
 	}
 	fmt.Fprintf(cli.stdout(), "Активные агенты / leases (%d):\n", len(resp.Leases))
-	for _, l := range resp.Leases {
-		agent := l.AgentKind
-		if agent == "" {
-			agent = "agent"
-		}
-		line := fmt.Sprintf("  - %s [%s/%s, phase=%s, state=%s, session=%s]", l.WorktreeKey, l.ActorID, agent, l.Phase, l.State, l.SessionID)
-		if l.WaitingPageID != "" {
-			line += " -> /pages/" + l.WaitingPageID
-		}
-		if l.ConflictSummary != "" {
-			line += " | КОНФЛИКТ: " + l.ConflictSummary
-		}
-		fmt.Fprintln(cli.stdout(), line)
-	}
+	printAgentLeaseTree(cli.stdout(), resp.Leases)
 	return nil
 }
 
+func formatAgentLeaseLine(l store.AgentLease, orphanParent string) string {
+	agent := l.AgentKind
+	if agent == "" {
+		agent = "agent"
+	}
+	rolePart := ""
+	if strings.TrimSpace(l.Role) != "" {
+		rolePart = ", role=" + l.Role
+	}
+	line := fmt.Sprintf("%s [%s/%s%s, phase=%s, state=%s, session=%s]", l.WorktreeKey, l.ActorID, agent, rolePart, l.Phase, l.State, l.SessionID)
+	if orphanParent != "" {
+		line += fmt.Sprintf(" (parent=%s, неактивен)", orphanParent)
+	}
+	if l.WaitingPageID != "" {
+		line += " -> /pages/" + l.WaitingPageID
+	}
+	if l.ConflictSummary != "" {
+		line += " | КОНФЛИКТ: " + l.ConflictSummary
+	}
+	return line
+}
+
+func printAgentLeaseTree(w interface{ Write([]byte) (int, error) }, leases []store.AgentLease) {
+	byKey := make(map[string]store.AgentLease, len(leases))
+	children := make(map[string][]store.AgentLease)
+	for _, l := range leases {
+		byKey[l.WorktreeKey] = l
+	}
+	roots := make([]store.AgentLease, 0, len(leases))
+	for _, l := range leases {
+		if l.ParentWorktreeKey != "" {
+			if _, ok := byKey[l.ParentWorktreeKey]; ok {
+				children[l.ParentWorktreeKey] = append(children[l.ParentWorktreeKey], l)
+				continue
+			}
+		}
+		roots = append(roots, l)
+	}
+	visited := make(map[string]bool, len(leases))
+	var walk func(l store.AgentLease, depth int, orphanParent string)
+	walk = func(l store.AgentLease, depth int, orphanParent string) {
+		if visited[l.WorktreeKey] || depth > 16 {
+			return
+		}
+		visited[l.WorktreeKey] = true
+		prefix := "  - "
+		if depth > 0 {
+			prefix = strings.Repeat("  ", depth+1) + "|- "
+		}
+		fmt.Fprintln(w, prefix+formatAgentLeaseLine(l, orphanParent))
+		for _, ch := range children[l.WorktreeKey] {
+			walk(ch, depth+1, "")
+		}
+	}
+	for _, r := range roots {
+		orphanParent := ""
+		if r.ParentWorktreeKey != "" {
+			orphanParent = r.ParentWorktreeKey
+		}
+		walk(r, 0, orphanParent)
+	}
+	for _, l := range leases {
+		if !visited[l.WorktreeKey] {
+			walk(l, 0, l.ParentWorktreeKey)
+		}
+	}
+}
+
 type AgentLeaseRegisterCmd struct {
-	Task      string `name:"task" help:"Идентификатор или ключ задачи (например, SDD-28 или UUID)"`
-	Role      string `name:"role" default:"worker" help:"Роль субагента (например, worker, reviewer, explorer)"`
-	Dir       string `default:"." help:"Каталог worktree для регистрации lease"`
-	Key       string `help:"Явный worktree_key (если пусто, вычисляется по каталогу и ветке)"`
-	SessionID string `name:"session-id" help:"Явный session_id агента"`
-	Phase     string `default:"implement" help:"SDD-фаза сессии (spec, implement, review)"`
-	JSON      bool   `name:"json" help:"Вывести результат в JSON"`
+	Task          string `name:"task" help:"Идентификатор или ключ задачи (например, SDD-28 или UUID)"`
+	Role          string `name:"role" default:"worker" help:"Роль субагента (например, worker, reviewer, explorer)"`
+	Dir           string `default:"." help:"Каталог worktree для регистрации lease"`
+	Key           string `help:"Явный worktree_key (если пусто, вычисляется по каталогу и ветке)"`
+	ParentKey     string `name:"parent-key" help:"Явный worktree_key родительской сессии (или SDD_PARENT_WORKTREE_KEY)"`
+	ParentSession string `name:"parent-session" help:"Явный session_id родительской сессии (или SDD_PARENT_SESSION_ID)"`
+	SessionID     string `name:"session-id" help:"Явный session_id агента"`
+	Phase         string `default:"implement" help:"SDD-фаза сессии (spec, implement, review)"`
+	JSON          bool   `name:"json" help:"Вывести результат в JSON"`
 }
 
 func (c *AgentLeaseRegisterCmd) Run(cli *CLI) error {
@@ -118,6 +175,8 @@ func (c *AgentLeaseRegisterCmd) Run(cli *CLI) error {
 			taskID = strings.TrimSpace(resolved.ID)
 		}
 	}
+	parentKey := contracts.SanitizeWorktreeKey(firstNonEmptyStr(c.ParentKey, os.Getenv("SDD_PARENT_WORKTREE_KEY")))
+	parentSession := contracts.SanitizeAgentSession(firstNonEmptyStr(c.ParentSession, os.Getenv("SDD_PARENT_SESSION_ID")))
 	activitySummary := fmt.Sprintf("subagent:%s registered", role)
 	payload := map[string]any{
 		"worktree_key":     worktreeKey,
@@ -126,9 +185,16 @@ func (c *AgentLeaseRegisterCmd) Run(cli *CLI) error {
 		"branch":           branch,
 		"agent_kind":       agentKind,
 		"session_id":       sessionID,
+		"role":             strings.ToLower(role),
 		"phase":            string(phase),
 		"state":            store.AgentLeaseStateWorking,
 		"activity_summary": activitySummary,
+	}
+	if parentKey != "" {
+		payload["parent_worktree_key"] = parentKey
+	}
+	if parentSession != "" {
+		payload["parent_session_id"] = parentSession
 	}
 	if _, err := client.DoJSON(ctx, "POST", "/api/v1/leases/heartbeat", payload); err != nil {
 		return err
@@ -167,13 +233,20 @@ func (c *AgentLeaseRegisterCmd) Run(cli *CLI) error {
 	}
 
 	if c.JSON {
-		out, _ := json.MarshalIndent(map[string]any{
+		resp := map[string]any{
 			"session_id":   sessionID,
 			"worktree_key": worktreeKey,
 			"task_id":      taskID,
-			"role":         role,
+			"role":         strings.ToLower(role),
 			"state":        store.AgentLeaseStateWorking,
-		}, "", "  ")
+		}
+		if parentKey != "" {
+			resp["parent_worktree_key"] = parentKey
+		}
+		if parentSession != "" {
+			resp["parent_session_id"] = parentSession
+		}
+		out, _ := json.MarshalIndent(resp, "", "  ")
 		fmt.Fprintln(cli.stdout(), string(out))
 		return nil
 	}

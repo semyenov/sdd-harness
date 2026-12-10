@@ -408,6 +408,9 @@ type inboxItemView struct {
 
 type activeAgentLeaseView struct {
 	WorktreeKey       string
+	ParentWorktreeKey string
+	ParentSessionID   string
+	Role              string
 	Branch            string
 	ActorName         string
 	AgentBadge        string

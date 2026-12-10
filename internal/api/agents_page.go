@@ -24,6 +24,142 @@ type agentCardView struct {
 	IsStaleHeartbeat   bool
 	CopyWorktreeText   string
 	NextAction         *nextActionView
+	IsOrphanSubagent   bool
+	Children           []agentCardView
+}
+
+func matchesAgentFilter(card agentCardView, filter string) bool {
+	switch filter {
+	case "waiting":
+		return card.IsWaiting
+	case "working":
+		return !card.IsWaiting && !card.IsStaleHeartbeat
+	case "stale":
+		return card.IsStaleHeartbeat
+	case "conflicts":
+		return card.HasConflict
+	default:
+		return true
+	}
+}
+
+func buildAgentDelegationTree(cards []agentCardView) []agentCardView {
+	if len(cards) == 0 {
+		return nil
+	}
+	byKey := make(map[string]agentCardView, len(cards))
+	for _, c := range cards {
+		byKey[c.WorktreeKey] = c
+	}
+	childKeys := make(map[string][]string)
+	rootKeys := make([]string, 0, len(cards))
+	for _, c := range cards {
+		if c.ParentWorktreeKey != "" && c.ParentWorktreeKey != c.WorktreeKey {
+			if _, ok := byKey[c.ParentWorktreeKey]; ok {
+				childKeys[c.ParentWorktreeKey] = append(childKeys[c.ParentWorktreeKey], c.WorktreeKey)
+				continue
+			}
+			c.IsOrphanSubagent = true
+			byKey[c.WorktreeKey] = c
+		}
+		rootKeys = append(rootKeys, c.WorktreeKey)
+	}
+	visited := make(map[string]bool, len(cards))
+	var assemble func(key string, depth int) (agentCardView, bool)
+	assemble = func(key string, depth int) (agentCardView, bool) {
+		if visited[key] || depth > 16 {
+			return agentCardView{}, false
+		}
+		c, ok := byKey[key]
+		if !ok {
+			return agentCardView{}, false
+		}
+		visited[key] = true
+		if kids := childKeys[key]; len(kids) > 0 {
+			c.Children = make([]agentCardView, 0, len(kids))
+			for _, ck := range kids {
+				if childNode, ok := assemble(ck, depth+1); ok {
+					c.Children = append(c.Children, childNode)
+				}
+			}
+		}
+		return c, true
+	}
+	roots := make([]agentCardView, 0, len(rootKeys))
+	for _, rk := range rootKeys {
+		if node, ok := assemble(rk, 0); ok {
+			roots = append(roots, node)
+		}
+	}
+	for _, c := range cards {
+		if !visited[c.WorktreeKey] {
+			if node, ok := assemble(c.WorktreeKey, 0); ok {
+				roots = append(roots, node)
+			}
+		}
+	}
+	return roots
+}
+
+func filterAgentDelegationTree(nodes []agentCardView, filter string) []agentCardView {
+	if filter == "all" {
+		return nodes
+	}
+	out := make([]agentCardView, 0, len(nodes))
+	for _, n := range nodes {
+		filteredChildren := filterAgentDelegationTree(n.Children, filter)
+		if matchesAgentFilter(n, filter) || len(filteredChildren) > 0 {
+			n.Children = filteredChildren
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func toViewAgentCard(card agentCardView, nextActions map[string]views.AgentNextAction) views.AgentCard {
+	if card.NextAction != nil {
+		nextActions[card.WorktreeKey] = views.AgentNextAction{
+			Kind:  card.NextAction.Kind,
+			Tone:  card.NextAction.Tone,
+			Label: card.NextAction.Label,
+			Href:  card.NextAction.Href,
+		}
+	}
+	children := make([]views.AgentCard, 0, len(card.Children))
+	for _, ch := range card.Children {
+		children = append(children, toViewAgentCard(ch, nextActions))
+	}
+	return views.AgentCard{
+		WorktreeKey:        card.WorktreeKey,
+		ParentWorktreeKey:  card.ParentWorktreeKey,
+		ParentSessionID:    card.ParentSessionID,
+		Role:               card.Role,
+		IsOrphanSubagent:   card.IsOrphanSubagent,
+		Children:           children,
+		Branch:             card.Branch,
+		ActorName:          card.ActorName,
+		AgentBadge:         card.AgentBadge,
+		PhaseLabel:         card.PhaseLabel,
+		StateLabel:         card.StateLabel,
+		IsWaiting:          card.IsWaiting,
+		WaitingPagePath:    card.WaitingPagePath,
+		TaskPath:           card.TaskPath,
+		TaskTitle:          stripMarkdownSnippetNoise(card.TaskTitle),
+		TicketKey:          card.TicketKey,
+		ActivitySummary:    card.ActivitySummary,
+		TaskProgress:       card.TaskProgress,
+		StatusNote:         card.StatusNote,
+		ConflictSummary:    card.ConflictSummary,
+		HeartbeatAt:        card.HeartbeatAt,
+		HeartbeatRelative:  card.HeartbeatRelative,
+		CanRelease:         card.CanRelease,
+		HasTaskProgressBar: card.HasTaskProgressBar,
+		TaskProgressDone:   card.TaskProgressDone,
+		TaskProgressTotal:  card.TaskProgressTotal,
+		HasConflict:        card.HasConflict,
+		IsStaleHeartbeat:   card.IsStaleHeartbeat,
+		CopyWorktreeText:   card.CopyWorktreeText,
+	}
 }
 
 func normalizeAgentsFilter(raw string) string {
@@ -238,28 +374,8 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		}
 	}
 
-	filtered := make([]agentCardView, 0, len(allCards))
-	for _, card := range allCards {
-		switch filter {
-		case "waiting":
-			if !card.IsWaiting {
-				continue
-			}
-		case "working":
-			if card.IsWaiting || card.IsStaleHeartbeat {
-				continue
-			}
-		case "stale":
-			if !card.IsStaleHeartbeat {
-				continue
-			}
-		case "conflicts":
-			if !card.HasConflict {
-				continue
-			}
-		}
-		filtered = append(filtered, card)
-	}
+	treeRoots := buildAgentDelegationTree(allCards)
+	filtered := filterAgentDelegationTree(treeRoots, filter)
 
 	csrfToken := ""
 	if res.Session != nil {
@@ -274,40 +390,7 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	viewCards := make([]views.AgentCard, 0, len(filtered))
 	nextActions := make(map[string]views.AgentNextAction)
 	for _, card := range filtered {
-		if card.NextAction != nil {
-			nextActions[card.WorktreeKey] = views.AgentNextAction{
-				Kind:  card.NextAction.Kind,
-				Tone:  card.NextAction.Tone,
-				Label: card.NextAction.Label,
-				Href:  card.NextAction.Href,
-			}
-		}
-		viewCards = append(viewCards, views.AgentCard{
-			WorktreeKey:        card.WorktreeKey,
-			Branch:             card.Branch,
-			ActorName:          card.ActorName,
-			AgentBadge:         card.AgentBadge,
-			PhaseLabel:         card.PhaseLabel,
-			StateLabel:         card.StateLabel,
-			IsWaiting:          card.IsWaiting,
-			WaitingPagePath:    card.WaitingPagePath,
-			TaskPath:           card.TaskPath,
-			TaskTitle:          stripMarkdownSnippetNoise(card.TaskTitle),
-			TicketKey:          card.TicketKey,
-			ActivitySummary:    card.ActivitySummary,
-			TaskProgress:       card.TaskProgress,
-			StatusNote:         card.StatusNote,
-			ConflictSummary:    card.ConflictSummary,
-			HeartbeatAt:        card.HeartbeatAt,
-			HeartbeatRelative:  card.HeartbeatRelative,
-			CanRelease:         card.CanRelease,
-			HasTaskProgressBar: card.HasTaskProgressBar,
-			TaskProgressDone:   card.TaskProgressDone,
-			TaskProgressTotal:  card.TaskProgressTotal,
-			HasConflict:        card.HasConflict,
-			IsStaleHeartbeat:   card.IsStaleHeartbeat,
-			CopyWorktreeText:   card.CopyWorktreeText,
-		})
+		viewCards = append(viewCards, toViewAgentCard(card, nextActions))
 	}
 	shell := buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{
 		AgentsCount: &agentsCount,

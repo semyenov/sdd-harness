@@ -80,6 +80,11 @@ type LayoutConfig struct {
 // AgentCard describes a single active agent lease card on /agents.
 type AgentCard struct {
 	WorktreeKey        string
+	ParentWorktreeKey  string
+	ParentSessionID    string
+	Role               string
+	IsOrphanSubagent   bool
+	Children           []AgentCard
 	Branch             string
 	ActorName          string
 	AgentBadge         string

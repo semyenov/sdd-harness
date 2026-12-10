@@ -63,6 +63,15 @@ func (m *MemoryStore) AcquireOrHeartbeatAgentLease(_ context.Context, lease Agen
 				lease.TaskID = existing.TaskID
 			}
 			if sameOwner && existing.State != AgentLeaseStateReleased {
+				if lease.ParentWorktreeKey == "" {
+					lease.ParentWorktreeKey = existing.ParentWorktreeKey
+				}
+				if lease.ParentSessionID == "" {
+					lease.ParentSessionID = existing.ParentSessionID
+				}
+				if lease.Role == "" {
+					lease.Role = existing.Role
+				}
 				if lease.WaitingPageID == "" {
 					lease.WaitingPageID = existing.WaitingPageID
 				}
@@ -76,6 +85,20 @@ func (m *MemoryStore) AcquireOrHeartbeatAgentLease(_ context.Context, lease Agen
 					lease.TaskProgress = existing.TaskProgress
 				}
 			}
+		}
+	}
+
+	if lease.ParentWorktreeKey != "" {
+		cur := lease.ParentWorktreeKey
+		for depth := 0; depth < 16 && cur != ""; depth++ {
+			if cur == lease.WorktreeKey {
+				return AgentLease{}, ErrLeaseInput
+			}
+			parent, ok := m.agentLeases[cur]
+			if !ok || !parent.IsActive(now) {
+				break
+			}
+			cur = parent.ParentWorktreeKey
 		}
 	}
 
@@ -187,6 +210,10 @@ func (m *MemoryStore) ListAgentLeases(_ context.Context, filter AgentLeaseFilter
 		taskID = parsed.String()
 	}
 	actorID := strings.TrimSpace(filter.ActorID)
+	parentKey := contracts.SanitizeWorktreeKey(filter.ParentWorktreeKey)
+	if strings.TrimSpace(filter.ParentWorktreeKey) != "" && parentKey == "" {
+		return []AgentLease{}, nil
+	}
 
 	out := make([]AgentLease, 0, len(m.agentLeases))
 	for _, l := range m.agentLeases {
@@ -197,6 +224,9 @@ func (m *MemoryStore) ListAgentLeases(_ context.Context, filter AgentLeaseFilter
 			continue
 		}
 		if actorID != "" && l.ActorID != actorID {
+			continue
+		}
+		if parentKey != "" && l.ParentWorktreeKey != parentKey {
 			continue
 		}
 		out = append(out, l)
