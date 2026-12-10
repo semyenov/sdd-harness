@@ -166,6 +166,9 @@ func mainStreamAttrs(shell NavShell, disableHistory bool) templ.Attributes {
 		"data-stream-epoch":  shell.StreamEpoch,
 		"data-stream-cursor": strconv.FormatInt(shell.StreamCursor, 10),
 	}
+	if scope := strings.TrimSpace(shell.ActiveRepo); scope != "" {
+		attrs["data-active-scope"] = scope
+	}
 	if disableHistory {
 		attrs["hx-history"] = "false"
 	}

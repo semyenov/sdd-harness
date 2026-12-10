@@ -11,6 +11,7 @@ import (
 // RepositoryRecord представляет зарегистрированный репозиторий и его снимок C4-архитектуры.
 type RepositoryRecord struct {
 	RepoID             string          `json:"repo_id"`
+	ProjectID          string          `json:"project_id,omitempty"`
 	DisplayName        string          `json:"display_name,omitempty"`
 	DefaultBranch      string          `json:"default_branch"`
 	Kind               string          `json:"kind"`

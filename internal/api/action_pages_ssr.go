@@ -52,7 +52,7 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 	if returnTo != "" {
 		draft = &actionPageDraft{ReturnTo: returnTo}
 	}
-	view, err := buildActionPageView(req.Context(), deps, page, res, "", draft)
+	view, err := buildActionPageView(withActiveRepo(req.Context(), resolveActiveRepo(req)), deps, page, res, "", draft)
 	if err != nil {
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
@@ -98,7 +98,7 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	if res != nil {
 		actor = res.Actor
 	}
-	queue := resolveDecisionQueue(ctx, deps.Repo, actor, "action_page", page.ID, returnTo)
+	queue := resolveDecisionQueue(ctx, deps.Repo, actor, "action_page", page.ID, returnTo, activeRepoFromCtx(ctx))
 	view := actionPageView{
 		Shell:              buildNavShellForAuth(ctx, deps.Repo, res),
 		TOC:                toc,

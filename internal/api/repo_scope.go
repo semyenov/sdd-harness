@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -18,6 +20,71 @@ const (
 	repoCookieMaxAge  = 30 * 24 * 3600
 	defaultRepoReturn = "/inbox"
 )
+
+type activeRepoCtxKey struct{}
+
+// ActiveScope represents a normalized operational scope:
+//   - Kind == "" (all repositories/projects)
+//   - Kind == "repo" (e.g. "org/repo" or "repo")
+//   - Kind == "project" (e.g. "project:alpha" -> Value == "alpha")
+type ActiveScope struct {
+	Raw   string
+	Kind  string
+	Value string
+}
+
+func parseActiveScope(raw string) ActiveScope {
+	norm := normalizeRepoFilter(raw)
+	if norm == "" {
+		return ActiveScope{}
+	}
+	if ns, ok := strings.CutPrefix(norm, "project:"); ok {
+		ns = strings.TrimSpace(ns)
+		if ns == "" {
+			return ActiveScope{}
+		}
+		return ActiveScope{
+			Raw:   "project:" + ns,
+			Kind:  "project",
+			Value: ns,
+		}
+	}
+	return ActiveScope{
+		Raw:   norm,
+		Kind:  "repo",
+		Value: norm,
+	}
+}
+
+func withActiveRepo(ctx context.Context, activeRepo string) context.Context {
+	return context.WithValue(ctx, activeRepoCtxKey{}, normalizeRepoFilter(activeRepo))
+}
+
+func activeRepoFromCtx(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	v, _ := ctx.Value(activeRepoCtxKey{}).(string)
+	return normalizeRepoFilter(v)
+}
+
+func resolveActiveRepoFromHuma(hCtx huma.Context) string {
+	if hCtx == nil {
+		return ""
+	}
+	u := hCtx.URL()
+	q := u.Query()
+	if q.Has("repo") {
+		return normalizeRepoFilter(q.Get("repo"))
+	}
+	if rawCookie := hCtx.Header("Cookie"); rawCookie != "" {
+		req := &http.Request{Header: http.Header{"Cookie": []string{rawCookie}}}
+		if c, err := req.Cookie(RepoCookieName); err == nil && c != nil {
+			return normalizeRepoFilter(c.Value)
+		}
+	}
+	return ""
+}
 
 func normalizeRepoFilter(raw string) string {
 	v := strings.ToLower(strings.TrimSpace(raw))
@@ -131,10 +198,32 @@ func handlePostUIRepo(w http.ResponseWriter, req *http.Request, deps Dependencie
 
 // repoScopeResolver caches task-to-repository links for the duration of a single HTTP request.
 type repoScopeResolver struct {
-	ctx        context.Context
-	repo       store.Repository
-	taskRepos  map[string][]string
-	knownRepos []store.RepositoryRecord
+	ctx          context.Context
+	repo         store.Repository
+	taskRepos    map[string][]string
+	knownRepos   []store.RepositoryRecord
+	repoProjects map[string]string
+}
+
+func extractRepoProjectID(rec store.RepositoryRecord) string {
+	if p := strings.ToLower(strings.TrimSpace(rec.ProjectID)); p != "" {
+		return p
+	}
+	if len(rec.ArchitectureJSON) > 0 {
+		var meta struct {
+			ProjectID string `json:"project_id"`
+			Project   string `json:"project"`
+		}
+		if err := json.Unmarshal(rec.ArchitectureJSON, &meta); err == nil {
+			if p := strings.ToLower(strings.TrimSpace(meta.ProjectID)); p != "" {
+				return p
+			}
+			if p := strings.ToLower(strings.TrimSpace(meta.Project)); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
 }
 
 func newRepoScopeResolver(ctx context.Context, repo store.Repository) *repoScopeResolver {
@@ -142,12 +231,49 @@ func newRepoScopeResolver(ctx context.Context, repo store.Repository) *repoScope
 	if repo != nil {
 		known, _ = repo.ListRepositories(ctx)
 	}
-	return &repoScopeResolver{
-		ctx:        ctx,
-		repo:       repo,
-		taskRepos:  make(map[string][]string),
-		knownRepos: known,
+	projects := make(map[string]string, len(known))
+	for _, rec := range known {
+		rid := normalizeRepoFilter(rec.RepoID)
+		if rid == "" {
+			continue
+		}
+		if pid := extractRepoProjectID(rec); pid != "" {
+			projects[rid] = pid
+		}
 	}
+	return &repoScopeResolver{
+		ctx:          ctx,
+		repo:         repo,
+		taskRepos:    make(map[string][]string),
+		knownRepos:   known,
+		repoProjects: projects,
+	}
+}
+
+func (r *repoScopeResolver) repoMatchesProject(repoID, projectNS string) bool {
+	if r == nil || repoID == "" || projectNS == "" {
+		return false
+	}
+	rid := normalizeRepoFilter(repoID)
+	ns := strings.ToLower(strings.TrimSpace(projectNS))
+	if rid == "" || ns == "" {
+		return false
+	}
+	return r.repoProjects[rid] == ns
+}
+
+func (r *repoScopeResolver) matchesScopeValues(repoID, projectID, activeScope string) bool {
+	scope := parseActiveScope(activeScope)
+	if scope.Kind == "" {
+		return true
+	}
+	if scope.Kind == "project" {
+		if strings.ToLower(strings.TrimSpace(projectID)) == scope.Value {
+			return true
+		}
+		return r.repoMatchesProject(repoID, scope.Value)
+	}
+	return normalizeRepoFilter(repoID) == scope.Value
 }
 
 func (r *repoScopeResolver) TaskRepos(taskID string) []string {
@@ -190,114 +316,223 @@ func (r *repoScopeResolver) PrimaryTaskRepo(taskID string) string {
 }
 
 func (r *repoScopeResolver) MatchesTask(taskID, activeRepo string) bool {
-	if activeRepo == "" {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
 		return true
 	}
-	return slices.Contains(r.TaskRepos(taskID), activeRepo)
+	repos := r.TaskRepos(taskID)
+	if scope.Kind == "project" {
+		for _, rid := range repos {
+			if r.repoMatchesProject(rid, scope.Value) {
+				return true
+			}
+		}
+		return false
+	}
+	return slices.Contains(repos, scope.Value)
 }
 
-// extractRepoFromPath extracts <repo_id> from strings containing "repos/<repo_id>/".
+func isReservedRepoSubdir(seg string) bool {
+	switch strings.ToLower(strings.TrimSpace(seg)) {
+	case "specs", "proposals", "tasks", "changes", "archive", "docs", "contracts", "reviews", "pages", "events", "timeline":
+		return true
+	default:
+		return false
+	}
+}
+
+// extractRepoFromPath extracts <org>/<repo> or <repo> from strings containing "repos/<repo_id>/".
 func extractRepoFromPath(candidates ...string) string {
+	return extractRepoFromPathWithKnown(nil, candidates...)
+}
+
+func extractRepoFromPathWithKnown(known []store.RepositoryRecord, candidates ...string) string {
 	for _, raw := range candidates {
 		s := strings.TrimSpace(raw)
 		if s == "" {
 			continue
 		}
 		lower := strings.ToLower(s)
-		if _, rest, ok := strings.Cut(lower, "repos/"); ok {
-			if before, _, hasSlash := strings.Cut(rest, "/"); hasSlash && before != "" {
-				return normalizeRepoFilter(before)
+		_, rest, ok := strings.Cut(lower, "repos/")
+		if !ok || rest == "" {
+			continue
+		}
+		rest = strings.TrimLeft(rest, "/")
+		if rest == "" {
+			continue
+		}
+		// 1. Prefer longest prefix match against known registered repositories at a segment boundary.
+		bestKnown := ""
+		for _, rec := range known {
+			rid := normalizeRepoFilter(rec.RepoID)
+			if rid == "" {
+				continue
 			}
-			if rest != "" {
-				return normalizeRepoFilter(rest)
+			if rest == rid || strings.HasPrefix(rest, rid+"/") {
+				if len(rid) > len(bestKnown) {
+					bestKnown = rid
+				}
 			}
 		}
+		if bestKnown != "" {
+			return bestKnown
+		}
+		// 2. Fallback: preserve two-segment <org>/<repo> unless second segment is a reserved sub-directory.
+		segs := strings.Split(rest, "/")
+		if len(segs) == 0 || segs[0] == "" {
+			continue
+		}
+		if len(segs) >= 2 && segs[1] != "" && !isReservedRepoSubdir(segs[1]) {
+			return normalizeRepoFilter(segs[0] + "/" + segs[1])
+		}
+		return normalizeRepoFilter(segs[0])
 	}
 	return ""
 }
 
+func (r *repoScopeResolver) extractRepo(candidates ...string) string {
+	if r == nil {
+		return extractRepoFromPath(candidates...)
+	}
+	return extractRepoFromPathWithKnown(r.knownRepos, candidates...)
+}
+
+// ProposalRepo attributes a proposal strictly via task-repo links, explicit RepoName, or canonical SpecID path.
+// It never performs substring matching against ProposalRecord.Title.
 func (r *repoScopeResolver) ProposalRepo(p store.ProposalRecord) string {
 	if rid := r.PrimaryTaskRepo(p.TaskUUID); rid != "" {
 		return rid
 	}
-	if rid := extractRepoFromPath(p.SpecID, p.Title); rid != "" {
+	if rid := normalizeRepoFilter(p.RepoName); rid != "" {
 		return rid
 	}
-	lowerTitle := strings.ToLower(p.Title)
-	for _, repo := range r.knownRepos {
-		if repo.RepoID == "" {
-			continue
-		}
-		if strings.Contains(lowerTitle, strings.ToLower(repo.RepoID)) {
-			return normalizeRepoFilter(repo.RepoID)
-		}
-		if _, short, ok := strings.Cut(repo.RepoID, "/"); ok && len(short) >= 4 && strings.Contains(lowerTitle, strings.ToLower(short)) {
-			return normalizeRepoFilter(repo.RepoID)
-		}
+	if rid := r.extractRepo(p.SpecID); rid != "" {
+		return rid
 	}
 	return ""
 }
 
 func (r *repoScopeResolver) MatchesProposal(p store.ProposalRecord, activeRepo string) bool {
-	if activeRepo == "" {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
 		return true
 	}
 	if p.TaskUUID != "" && len(r.TaskRepos(p.TaskUUID)) > 0 {
 		return r.MatchesTask(p.TaskUUID, activeRepo)
 	}
-	return r.ProposalRepo(p) == activeRepo
+	return r.matchesScopeValues(r.ProposalRepo(p), p.ProjectID, activeRepo)
 }
 
 func (r *repoScopeResolver) LeaseRepo(l store.AgentLease) string {
 	if rid := r.PrimaryTaskRepo(l.TaskID); rid != "" {
 		return rid
 	}
-	return extractRepoFromPath(l.WorktreeKey, l.Branch)
+	return r.extractRepo(l.WorktreeKey, l.Branch)
 }
 
 func (r *repoScopeResolver) MatchesLease(l store.AgentLease, activeRepo string) bool {
-	if activeRepo == "" {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
 		return true
 	}
-	if r.MatchesTask(l.TaskID, activeRepo) && len(r.TaskRepos(l.TaskID)) > 0 {
+	if len(r.TaskRepos(l.TaskID)) > 0 && r.MatchesTask(l.TaskID, activeRepo) {
 		return true
 	}
-	if rid := extractRepoFromPath(l.WorktreeKey, l.Branch); rid == activeRepo {
-		return true
-	}
-	return false
+	rid := r.extractRepo(l.WorktreeKey, l.Branch)
+	return r.matchesScopeValues(rid, "", activeRepo)
 }
 
 func (r *repoScopeResolver) InboxItemRepo(it InboxItem) string {
 	if rid := r.PrimaryTaskRepo(it.TaskID); rid != "" {
 		return rid
 	}
-	return extractRepoFromPath(it.URLPath, it.Title, it.Subtitle)
+	return r.extractRepo(it.URLPath, it.Title, it.Subtitle)
 }
 
 func (r *repoScopeResolver) MatchesInboxItem(it InboxItem, activeRepo string) bool {
-	if activeRepo == "" {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
 		return true
 	}
 	if it.TaskID != "" && len(r.TaskRepos(it.TaskID)) > 0 {
 		return r.MatchesTask(it.TaskID, activeRepo)
 	}
-	return extractRepoFromPath(it.URLPath, it.Title, it.Subtitle) == activeRepo
+	rid := r.extractRepo(it.URLPath, it.Title, it.Subtitle)
+	return r.matchesScopeValues(rid, "", activeRepo)
+}
+
+func (r *repoScopeResolver) MatchesActionPage(p store.ActionPage, activeRepo string) bool {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
+		return true
+	}
+	if p.TaskID != "" && len(r.TaskRepos(p.TaskID)) > 0 {
+		return r.MatchesTask(p.TaskID, activeRepo)
+	}
+	rid := r.extractRepo(p.TargetID, p.Title)
+	return r.matchesScopeValues(rid, "", activeRepo)
+}
+
+func (r *repoScopeResolver) MatchesSpec(s store.SpecRecord, activeRepo string) bool {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
+		return true
+	}
+	rid := r.extractRepo(s.Slug)
+	return r.matchesScopeValues(rid, "", activeRepo)
+}
+
+func (r *repoScopeResolver) MatchesURI(uri, activeRepo string) bool {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
+		return true
+	}
+	rid := r.extractRepo(uri)
+	return r.matchesScopeValues(rid, "", activeRepo)
+}
+
+func eventPayloadString(payload map[string]any, keys ...string) string {
+	if len(payload) == 0 {
+		return ""
+	}
+	for _, k := range keys {
+		if raw, ok := payload[k]; ok {
+			if s, ok := raw.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (r *repoScopeResolver) StreamEventRepo(ev contracts.Event) string {
 	if rid := r.PrimaryTaskRepo(ev.EntityID); rid != "" {
 		return rid
 	}
-	return extractRepoFromPath(ev.EntityID, ev.SpecID, ev.Summary)
+	if tid := eventPayloadString(ev.Payload, "task_id", "task_uuid"); tid != "" {
+		if rid := r.PrimaryTaskRepo(tid); rid != "" {
+			return rid
+		}
+	}
+	if rid := normalizeRepoFilter(eventPayloadString(ev.Payload, "repo_name", "repo_id")); rid != "" {
+		return rid
+	}
+	return r.extractRepo(ev.EntityID, ev.SpecID, ev.Summary)
 }
 
 func (r *repoScopeResolver) MatchesStreamEvent(ev contracts.Event, activeRepo string) bool {
-	if activeRepo == "" {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
 		return true
 	}
 	if len(r.TaskRepos(ev.EntityID)) > 0 {
 		return r.MatchesTask(ev.EntityID, activeRepo)
 	}
-	return r.StreamEventRepo(ev) == activeRepo
+	if tid := eventPayloadString(ev.Payload, "task_id", "task_uuid"); tid != "" && len(r.TaskRepos(tid)) > 0 {
+		return r.MatchesTask(tid, activeRepo)
+	}
+	projectID := eventPayloadString(ev.Payload, "project_id")
+	return r.matchesScopeValues(r.StreamEventRepo(ev), projectID, activeRepo)
 }

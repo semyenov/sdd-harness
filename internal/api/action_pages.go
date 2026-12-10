@@ -35,6 +35,7 @@ type CreateActionPageInput struct {
 	Body struct {
 		IdempotencyKey   string                   `json:"idempotency_key,omitempty" maxLength:"128"`
 		TaskID           string                   `json:"task_id,omitempty"`
+		RepoID           string                   `json:"repo_id,omitempty"`
 		RecipientActorID string                   `json:"recipient_actor_id,omitempty"`
 		Audience         string                   `json:"audience,omitempty" enum:",team,restricted"`
 		RequirementRef   string                   `json:"requirement_ref,omitempty" maxLength:"64"`
@@ -75,6 +76,7 @@ type CloseActionPageInput struct {
 }
 
 type ListActionPagesInput struct {
+	Repo      string `query:"repo"`
 	TaskID    string `query:"task_id"`
 	Status    string `query:"status"`
 	GateLevel string `query:"gate_level"`
@@ -181,7 +183,12 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			createdByAgent = exec.AgentKind
 			createdBySession = exec.SessionID
 		}
+		repoName, err := resolveActionPageRepoName(ctx, deps.Repo, in.Body.RepoID, in.Body.TaskID)
+		if err != nil {
+			return nil, err
+		}
 		page := store.ActionPage{
+			RepoName:         repoName,
 			IdempotencyKey:   in.Body.IdempotencyKey,
 			Kind:             reqKind,
 			GateLevel:        strings.ToUpper(strings.TrimSpace(in.Body.GateLevel)),
@@ -387,6 +394,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			return nil, huma.Error401Unauthorized("unauthorized")
 		}
 		pages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
+			RepoName:      strings.TrimSpace(in.Repo),
 			TaskID:        strings.TrimSpace(in.TaskID),
 			Status:        strings.TrimSpace(in.Status),
 			GateLevel:     strings.ToUpper(strings.TrimSpace(in.GateLevel)),

@@ -47,6 +47,7 @@ type ActionPage struct {
 	ClosedBy         *string         `json:"closed_by"`
 	CloseReason      string          `json:"close_reason"`
 	ClosedAt         *time.Time      `json:"closed_at"`
+	SearchVec        interface{}     `json:"search_vec"`
 }
 
 type Actor struct {
@@ -187,12 +188,6 @@ type MaterialVersion struct {
 	CreatedAt      time.Time       `json:"created_at"`
 }
 
-type ProjectTaskKey struct {
-	ProjectKey string    `json:"project_key"`
-	TicketKey  string    `json:"ticket_key"`
-	TaskID     uuid.UUID `json:"task_id"`
-}
-
 type Proposal struct {
 	ID                  string     `json:"id"`
 	RepoName            string     `json:"repo_name"`
@@ -319,19 +314,30 @@ type StreamState struct {
 }
 
 type Task struct {
-	ID               uuid.UUID       `json:"id"`
-	TicketKey        string          `json:"ticket_key"`
-	ChangeSlug       string          `json:"change_slug"`
-	Title            string          `json:"title"`
-	Description      string          `json:"description"`
-	Status           string          `json:"status"`
-	Phase            string          `json:"phase"`
-	AssigneeActorID  *string         `json:"assignee_actor_id"`
-	CreatedBy        string          `json:"created_by"`
+	ID              uuid.UUID `json:"id"`
+	ProjectKey      string    `json:"project_key"`
+	TicketKey       string    `json:"ticket_key"`
+	ChangeSlug      string    `json:"change_slug"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	Status          string    `json:"status"`
+	Phase           string    `json:"phase"`
+	AssigneeActorID *string   `json:"assignee_actor_id"`
+	CreatedBy       string    `json:"created_by"`
 	SpecID          *string   `json:"spec_id"`
 	Revision        int64     `json:"revision"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type TaskAssignment struct {
+	TaskID          uuid.UUID       `json:"task_id"`
+	RequirementRef  string          `json:"requirement_ref"`
+	AssigneeActorID string          `json:"assignee_actor_id"`
+	ReviewerActorID string          `json:"reviewer_actor_id"`
+	Status          string          `json:"status"`
+	CoverageJson    json.RawMessage `json:"coverage_json"`
+	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
 type TaskHandoff struct {
@@ -366,31 +372,32 @@ type TaskMaterialPin struct {
 }
 
 type TaskMessage struct {
-	ID                   uuid.UUID  `json:"id"`
-	TaskID               uuid.UUID  `json:"task_id"`
-	ParentID             *uuid.UUID `json:"parent_id"`
-	IdempotencyKey       string     `json:"idempotency_key"`
-	AuthorActorID        string     `json:"author_actor_id"`
-	AuthorKind           string     `json:"author_kind"`
-	AuthorAgent          string     `json:"author_agent"`
-	AuthorSession        string     `json:"author_session"`
-	FromAddress          string     `json:"from_address"`
-	ToAddress            string     `json:"to_address"`
-	RecipientKind        string     `json:"recipient_kind"`
-	RecipientActorID     *string    `json:"recipient_actor_id"`
-	RecipientSessionID   string     `json:"recipient_session_id"`
-	RecipientWorktreeKey string     `json:"recipient_worktree_key"`
-	Audience             string     `json:"audience"`
-	Kind                 string     `json:"kind"`
-	RequirementRef       string     `json:"requirement_ref"`
-	VersionRef           string     `json:"version_ref"`
-	Capability           string     `json:"capability"`
-	HopCount             int32      `json:"hop_count"`
-	DelegationRootID     *uuid.UUID `json:"delegation_root_id"`
-	DecisionID           string     `json:"decision_id"`
-	BodyMarkdown         string     `json:"body_markdown"`
-	ContentSha256        string     `json:"content_sha256"`
-	CreatedAt            time.Time  `json:"created_at"`
+	ID                   uuid.UUID   `json:"id"`
+	TaskID               uuid.UUID   `json:"task_id"`
+	ParentID             *uuid.UUID  `json:"parent_id"`
+	IdempotencyKey       string      `json:"idempotency_key"`
+	AuthorActorID        string      `json:"author_actor_id"`
+	AuthorKind           string      `json:"author_kind"`
+	AuthorAgent          string      `json:"author_agent"`
+	AuthorSession        string      `json:"author_session"`
+	FromAddress          string      `json:"from_address"`
+	ToAddress            string      `json:"to_address"`
+	RecipientKind        string      `json:"recipient_kind"`
+	RecipientActorID     *string     `json:"recipient_actor_id"`
+	RecipientSessionID   string      `json:"recipient_session_id"`
+	RecipientWorktreeKey string      `json:"recipient_worktree_key"`
+	Audience             string      `json:"audience"`
+	Kind                 string      `json:"kind"`
+	RequirementRef       string      `json:"requirement_ref"`
+	VersionRef           string      `json:"version_ref"`
+	Capability           string      `json:"capability"`
+	HopCount             int32       `json:"hop_count"`
+	DelegationRootID     *uuid.UUID  `json:"delegation_root_id"`
+	DecisionID           string      `json:"decision_id"`
+	BodyMarkdown         string      `json:"body_markdown"`
+	ContentSha256        string      `json:"content_sha256"`
+	CreatedAt            time.Time   `json:"created_at"`
+	SearchVec            interface{} `json:"search_vec"`
 }
 
 type TaskRepository struct {

@@ -42,8 +42,8 @@ ORDER BY created_at DESC;
 -- name: LinkProposalTaskProposal :execrows
 UPDATE proposals
 SET task_uuid = sqlc.arg(task_id)::uuid
-WHERE id = sqlc.arg(proposal_id)
-  AND (task_uuid IS NULL OR task_uuid = sqlc.arg(task_id)::uuid)
+WHERE proposals.id = sqlc.arg(proposal_id)
+  AND (proposals.task_uuid IS NULL OR proposals.task_uuid = sqlc.arg(task_id)::uuid)
   AND NOT EXISTS (
       SELECT 1 FROM proposals p2
       WHERE p2.task_uuid = sqlc.arg(task_id)::uuid
