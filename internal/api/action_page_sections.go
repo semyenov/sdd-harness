@@ -330,35 +330,6 @@ func stripProposalFrontmatterForDisplay(markdown string) (template.HTML, string)
 	return renderProposalMetaStripHTML(meta), strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
-// stripAllProposalFrontmatterMarkdown удаляет fenced/raw YAML frontmatter в многодокументном Markdown (например, в треде задачи).
-func stripAllProposalFrontmatterMarkdown(markdown string) string {
-	normalized := strings.ReplaceAll(markdown, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	out := make([]string, 0, len(lines))
-	for i := 0; i < len(lines); {
-		trimmed := strings.TrimSpace(lines[i])
-		lower := strings.ToLower(trimmed)
-		if lower == "```yaml" || lower == "```yml" {
-			j := i + 1
-			for j < len(lines) && strings.TrimSpace(lines[j]) != "```" {
-				j++
-			}
-			if j < len(lines) {
-				inner := lines[i+1 : j]
-				if len(inner) >= 2 && strings.TrimSpace(inner[0]) == "---" && strings.TrimSpace(inner[len(inner)-1]) == "---" {
-					if _, ok := parseProposalFrontmatterLines(inner[1 : len(inner)-1]); ok {
-						i = j + 1
-						continue
-					}
-				}
-			}
-		}
-		out = append(out, lines[i])
-		i++
-	}
-	return strings.Join(out, "\n")
-}
-
 func parseProposalFrontmatterLines(lines []string) (proposalFrontmatterSummary, bool) {
 	var meta proposalFrontmatterSummary
 	var currentList string

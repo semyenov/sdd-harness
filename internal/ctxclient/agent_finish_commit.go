@@ -299,7 +299,7 @@ func rollbackStagedPaths(ctx context.Context, absDir string, newlyStaged []strin
 func formatCommitFailureWithRollback(ctx context.Context, absDir string, newlyStaged []string, commitErr error, stdout, stderr string) error {
 	rbErr := rollbackStagedPaths(ctx, absDir, newlyStaged)
 	if rbErr != nil {
-		return fmt.Errorf("git commit (ВНИМАНИЕ: откат индекса не удался: %v; правки рабочего дерева сохранены): %w: %s", rbErr, commitErr, combineGitOutput(stdout, stderr))
+		return fmt.Errorf("git commit (ВНИМАНИЕ: откат индекса не удался: %w; правки рабочего дерева сохранены): %w: %s", rbErr, commitErr, combineGitOutput(stdout, stderr))
 	}
 	return fmt.Errorf("git commit (индекс очищен от добавленных командой путей, правки сохранены): %w: %s", commitErr, combineGitOutput(stdout, stderr))
 }

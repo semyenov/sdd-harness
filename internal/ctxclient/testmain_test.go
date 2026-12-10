@@ -16,7 +16,6 @@ func TestMain(m *testing.M) {
 		_ = os.Setenv("HOME", tmpHome)
 		_ = os.Setenv("CTX_HOME", tmpHome+"/.ctx")
 		_ = os.Setenv("XDG_CONFIG_HOME", tmpHome)
-		defer os.RemoveAll(tmpHome)
 	}
 	for _, k := range []string{
 		"SDD_CONFIG_PATH",
@@ -42,7 +41,11 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("GIT_AUTHOR_EMAIL", "tester@example.com")
 	_ = os.Setenv("GIT_COMMITTER_NAME", "Tester")
 	_ = os.Setenv("GIT_COMMITTER_EMAIL", "tester@example.com")
-	os.Exit(m.Run())
+	code := m.Run()
+	if tmpHome != "" {
+		_ = os.RemoveAll(tmpHome)
+	}
+	os.Exit(code)
 }
 
 func TestEnvironmentIsolatedFromLiveControlPlane(t *testing.T) {

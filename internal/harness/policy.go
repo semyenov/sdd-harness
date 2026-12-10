@@ -330,12 +330,12 @@ func resolvePathWithMissingLeaf(p string) (string, error) {
 	cur := p
 	var suffix []string
 	for {
-		real, err := filepath.EvalSymlinks(cur)
+		resolved, err := filepath.EvalSymlinks(cur)
 		if err == nil {
 			for i := len(suffix) - 1; i >= 0; i-- {
-				real = filepath.Join(real, suffix[i])
+				resolved = filepath.Join(resolved, suffix[i])
 			}
-			return real, nil
+			return resolved, nil
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {

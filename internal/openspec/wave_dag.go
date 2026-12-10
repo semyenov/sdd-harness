@@ -304,8 +304,8 @@ func AnalyzeActiveWavesAcrossRoots(roots []string) (WavePlanReport, error) {
 		if err != nil {
 			abs = filepath.Clean(raw)
 		}
-		if real, err := filepath.EvalSymlinks(abs); err == nil {
-			abs = real
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = resolved
 		}
 		if _, dup := seenRoots[abs]; dup {
 			continue

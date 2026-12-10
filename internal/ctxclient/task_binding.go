@@ -17,7 +17,7 @@ func BindSharedTaskID(dir, id string) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func() { _ = os.Remove(file.Name()) }()
 	if _, err = file.WriteString(id + "\n"); err != nil {
 		file.Close()
 		return err

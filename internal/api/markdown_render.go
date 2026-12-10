@@ -23,10 +23,6 @@ func renderEditorialMarkdownWithSeen(src string, seenIDs map[string]bool) (templ
 	return web.RenderEditorialMarkdownWithSeen(src, seenIDs)
 }
 
-func uniqueHeadingID(label string, seen map[string]bool) string {
-	return web.UniqueHeadingID(label, seen)
-}
-
 func stripMarkdownSnippetNoise(src string) string {
 	return web.StripMarkdownSnippetNoise(src)
 }

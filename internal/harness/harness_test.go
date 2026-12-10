@@ -397,10 +397,10 @@ func TestCancelledCheckStopsChildProcess(t *testing.T) {
 	started := time.Now()
 	plan := &contracts.ChecksPlan{Steps: []contracts.CheckStep{{Name: "long wait", Command: []string{"sh", "-c", "sleep 30 & wait"}}}}
 	if _, passed := harness.RunChecks(ctx, t.TempDir(), plan); passed {
-		t.Fatal("cancelled check passed")
+		t.Fatal("canceled check passed")
 	}
 	if elapsed := time.Since(started); elapsed > 3*time.Second {
-		t.Fatalf("cancelled check kept the worker waiting for %v", elapsed)
+		t.Fatalf("canceled check kept the worker waiting for %v", elapsed)
 	}
 }
 

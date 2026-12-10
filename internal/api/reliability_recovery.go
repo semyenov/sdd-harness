@@ -403,7 +403,6 @@ func registerRecoveryAndSSERoutes(r chi.Router, deps Dependencies, sseHub *sseAc
 		// проверки выявят переполнение обрезки и явно отключат медленного читателя.
 		if releasePin != nil {
 			releasePin()
-			releasePin = nil
 		}
 
 		heartbeat := time.NewTicker(25 * time.Second)

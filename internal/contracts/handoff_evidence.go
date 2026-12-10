@@ -21,10 +21,10 @@ const (
 
 // Sentinel errors returned by ValidateTypedHandoff.
 var (
-	ErrInvalidHandoffPayload = errors.New("invalid typed handoff payload")
-	ErrMissingEvidence       = errors.New("typed handoff requires at least one evidence ref")
-	ErrInvalidEvidenceRef    = errors.New("invalid evidence ref")
-	ErrHandoffCycle          = errors.New("handoff cycle detected")
+	ErrInvalidHandoffPayload  = errors.New("invalid typed handoff payload")
+	ErrMissingEvidence        = errors.New("typed handoff requires at least one evidence ref")
+	ErrInvalidEvidenceRef     = errors.New("invalid evidence ref")
+	ErrHandoffCycle           = errors.New("handoff cycle detected")
 	ErrHandoffMaxHopsExceeded = errors.New("handoff max hops exceeded")
 )
 
@@ -99,7 +99,7 @@ func ValidateTypedHandoff(p TypedHandoffPayload, maxHops int) error {
 	}
 	for i, ev := range p.Evidence {
 		if err := validateEvidenceRef(ev); err != nil {
-			return fmt.Errorf("%w (index %d): %v", ErrInvalidEvidenceRef, i, err)
+			return fmt.Errorf("%w (index %d): %w", ErrInvalidEvidenceRef, i, err)
 		}
 	}
 
@@ -120,7 +120,7 @@ func validateEvidenceRef(ev EvidenceRef) error {
 			return fmt.Errorf("sha256 must be 64 hex characters, got %d", len(sha))
 		}
 		if _, err := hex.DecodeString(sha); err != nil {
-			return fmt.Errorf("sha256 is not valid hex: %v", err)
+			return fmt.Errorf("sha256 is not valid hex: %w", err)
 		}
 	}
 	return nil

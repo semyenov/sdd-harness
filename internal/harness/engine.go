@@ -234,7 +234,8 @@ func appendPeerNoticeLocked(m map[string][]string, sid, notice string) {
 	if slices.Contains(m[sid], notice) {
 		return
 	}
-	list := append(m[sid], notice)
+	list := m[sid]
+	list = append(list, notice)
 	if len(list) > 10 {
 		list = list[len(list)-10:]
 	}

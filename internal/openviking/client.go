@@ -441,11 +441,8 @@ func (c *Client) WaitProcessed(ctx context.Context) (*WaitResult, error) {
 	if c.baseURL == "" || c.sdk == nil {
 		return &WaitResult{}, nil
 	}
-	sec := c.waitTimeout.Seconds()
 	raw, err := doSDKCall(c, ctx, "wait_processed", c.baseURL, c.waitTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
-		return sdk.WaitProcessed(opCtx, &ovsdk.WaitProcessedOptions{
-			Timeout: &sec,
-		})
+		return sdk.WaitProcessed(opCtx, nil)
 	})
 	if err != nil {
 		return nil, err

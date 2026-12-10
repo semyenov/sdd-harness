@@ -384,7 +384,6 @@ func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts
 	if filter.Offset > 0 {
 		query += fmt.Sprintf(" OFFSET $%d", argIdx)
 		args = append(args, filter.Offset)
-		argIdx++
 	}
 
 	rows, err := s.pool.Query(ctx, query, args...)

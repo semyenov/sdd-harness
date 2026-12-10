@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	RuleOversightProtectedPath      = "oversight_protected_path"
-	RuleOversightObfuscationBase64  = "oversight_obfuscation_base64_pipe"
-	RuleOversightObfuscationEval    = "oversight_obfuscation_eval_subst"
-	RuleOversightObfuscationPython  = "oversight_obfuscation_python_exec"
+	RuleOversightProtectedPath     = "oversight_protected_path"
+	RuleOversightObfuscationBase64 = "oversight_obfuscation_base64_pipe"
+	RuleOversightObfuscationEval   = "oversight_obfuscation_eval_subst"
+	RuleOversightObfuscationPython = "oversight_obfuscation_python_exec"
 )
 
 // checkProtectedPathWrite deterministically blocks unauthorized write/delete operations

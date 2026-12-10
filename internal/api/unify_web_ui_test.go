@@ -10,7 +10,7 @@ import (
 func TestUnifyWebUIPagesTemplates(t *testing.T) {
 	t.Parallel()
 
-	tplDir := filepath.Join("templates")
+	tplDir := "templates"
 
 	t.Run("list pages have CTX title and tg-kicker inside tg-page-head", func(t *testing.T) {
 		listPages := []string{

@@ -53,13 +53,13 @@ type AssetPaths struct {
 
 // NavShell carries authenticated navigation bar state and SSE stream metadata.
 type NavShell struct {
-	ActorID        string
-	ActorName      string
-	CSRFToken      string
-	InboxCount     int
-	ProposalsCount int
-	AgentsCount    int
-	AgentsState    string
+	ActorID            string
+	ActorName          string
+	CSRFToken          string
+	InboxCount         int
+	ProposalsCount     int
+	AgentsCount        int
+	AgentsState        string
 	StreamEpoch        string
 	StreamCursor       int64
 	BreadcrumbTitle    string
@@ -128,24 +128,6 @@ type AgentsPageData struct {
 	Agents           []AgentCard
 }
 
-func navLinkAttrs(active, name string, count int) templ.Attributes {
-	attrs := templ.Attributes{}
-	if active == name {
-		attrs["class"] = "active"
-	}
-	if count > 0 {
-		attrs["data-count"] = strconv.Itoa(count)
-	}
-	return attrs
-}
-
-func activeClassAttr(isActive bool) templ.Attributes {
-	if !isActive {
-		return templ.Attributes{}
-	}
-	return templ.Attributes{"class": "active"}
-}
-
 func agentsStateAttr(count int, state string) templ.Attributes {
 	if count <= 0 {
 		return templ.Attributes{}
@@ -155,15 +137,6 @@ func agentsStateAttr(count int, state string) templ.Attributes {
 		return templ.Attributes{}
 	}
 	return templ.Attributes{"data-agents-state": st}
-}
-
-func moreBtnClass(active string) string {
-	switch active {
-	case "proposals", "architecture", "events", "team":
-		return "tg-nav-more-btn active"
-	default:
-		return "tg-nav-more-btn"
-	}
 }
 
 func countAttr(count int) templ.Attributes {
@@ -189,48 +162,6 @@ func actorDisplayLabel(name string) string {
 		return s
 	}
 	return "Настройки"
-}
-
-func agentTabClass(active bool) string {
-	if active {
-		return "tg-tab active"
-	}
-	return "tg-tab "
-}
-
-func agentCardClass(c AgentCard) string {
-	var b strings.Builder
-	b.WriteString("tg-agent-card")
-	if c.HasConflict {
-		b.WriteString(" is-conflict")
-	}
-	if c.IsWaiting {
-		b.WriteString(" is-waiting")
-	}
-	if c.IsStaleHeartbeat {
-		b.WriteString(" is-stale")
-	}
-	return b.String()
-}
-
-func agentDotClass(c AgentCard) string {
-	if c.HasConflict {
-		return "tg-dot tg-dot-danger"
-	}
-	if c.IsWaiting {
-		return "tg-dot tg-dot-warn"
-	}
-	return "tg-dot tg-dot-accent tg-dot-pulse"
-}
-
-func agentStatusClass(c AgentCard) string {
-	if c.HasConflict {
-		return "tg-status-inline danger"
-	}
-	if c.IsWaiting {
-		return "tg-status-inline warn"
-	}
-	return "tg-status-inline accent"
 }
 
 func agentHeartbeatClass(c AgentCard) string {

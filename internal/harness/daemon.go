@@ -354,7 +354,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 }
 
 func (d *Daemon) handleConn(ctx context.Context, conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
@@ -795,9 +795,4 @@ func (d *Daemon) loadLastSeq() int64 {
 	}
 	v, _ := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 	return v
-}
-
-func (d *Daemon) saveLastSeq(seq int64) {
-	_ = os.MkdirAll(d.cfg.StateDir, 0o700)
-	_ = os.WriteFile(d.seqPath(), []byte(strconv.FormatInt(seq, 10)+"\n"), 0o600)
 }

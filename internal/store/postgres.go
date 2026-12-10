@@ -904,29 +904,6 @@ func materialRecord(id string, sourceID *string, externalKey, zone, exposure, vi
 	return rec
 }
 
-func specRecord(id, slug, title string, materialID *string, sha, status string, approvedSHA, approvedBy *string, approvedAt *time.Time, revision int64, updated time.Time) *SpecRecord {
-	rec := &SpecRecord{
-		ID:            id,
-		Slug:          slug,
-		Title:         title,
-		CurrentSHA256: sha,
-		Status:        contracts.SpecStatus(status),
-		ApprovedAt:    approvedAt,
-		Revision:      revision,
-		UpdatedAt:     updated,
-	}
-	if materialID != nil {
-		rec.SourceMaterialID = *materialID
-	}
-	if approvedSHA != nil {
-		rec.ApprovedSHA256 = *approvedSHA
-	}
-	if approvedBy != nil {
-		rec.ApprovedBy = *approvedBy
-	}
-	return rec
-}
-
 func proposalRecord(reason, taskUUID, id string, specID *string, author, authorKind, authorAgent, kind, title, sha, body, status string, reviewedBy *string, reviewedAt *time.Time, publishedID *string, created time.Time) *ProposalRecord {
 	p := &ProposalRecord{
 		Reason:        reason,

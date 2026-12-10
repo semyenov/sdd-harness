@@ -55,8 +55,8 @@ func addOverlapWorktree(t *testing.T, repo, dirName, branch, slug, taskID, owner
 		t.Fatal(err)
 	}
 	runOverlapGit(t, repo, "worktree", "add", "-b", branch, wt, "main")
-	if real, err := filepath.EvalSymlinks(wt); err == nil {
-		wt = real
+	if resolved, err := filepath.EvalSymlinks(wt); err == nil {
+		wt = resolved
 	}
 	if err := os.MkdirAll(filepath.Join(wt, ".ctx"), 0o755); err != nil {
 		t.Fatal(err)

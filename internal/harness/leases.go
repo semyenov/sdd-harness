@@ -529,7 +529,7 @@ func (d *Daemon) syncLeasesOnce(ctx context.Context) {
 			Branch:      new(strings.TrimSpace(p.Branch)),
 			AgentKind:   new(agentKind),
 			SessionId:   new(p.SessionID),
-			Phase:       hubclient.Ptr(string(contracts.PhaseSpec)),
+			Phase:       new(string(contracts.PhaseSpec)),
 			State:       &hbState,
 		}
 		hbCtx, hbCancel := context.WithTimeout(ctx, 2*time.Second)

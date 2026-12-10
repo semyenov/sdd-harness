@@ -13,46 +13,6 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
-type teamActorRowView struct {
-	ID                string
-	Name              string
-	Initials          string
-	Role              string
-	RoleLabel         string
-	Active            bool
-	CreatedAt         string
-	CreatedDate       string
-	IsSelf            bool
-	IsLastActiveAdmin bool
-	RoleAction        string
-	DeactAction       string
-	ActivateAction    string
-	RotateAction      string
-}
-
-type teamPageView struct {
-	Shell              navShellView
-	ActorID            string
-	ActorName          string
-	IsAdmin            bool
-	CSRFToken          string
-	Filter             string
-	AllCount           int
-	ActiveCount        int
-	InactiveCount      int
-	AdminCount         int
-	OpenCreateForm     bool
-	OneTimeToken       string
-	OneTimeActorID     string
-	OneTimeActorName   string
-	OneTimeActionLabel string
-	OnboardingCommand  string
-	SelfRotated        bool
-	ErrorMessage       string
-	NoticeMessage      string
-	Actors             []teamActorRowView
-}
-
 type teamPageFlash struct {
 	OpenCreateForm     bool
 	OneTimeToken       string

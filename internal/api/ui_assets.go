@@ -16,14 +16,14 @@ type staticAsset struct {
 }
 
 type uiAssetRegistry struct {
-	registry  *web.AssetRegistry
-	styles    staticAsset
+	registry   *web.AssetRegistry
+	styles     staticAsset
 	htmx       staticAsset
 	idiomorph  staticAsset
 	svgPanZoom staticAsset
 	alpine     staticAsset
-	uiEnhance staticAsset
-	byFile    map[string]staticAsset
+	uiEnhance  staticAsset
+	byFile     map[string]staticAsset
 }
 
 var uiAssets = buildUIAssetRegistry()

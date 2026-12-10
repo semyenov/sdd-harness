@@ -106,11 +106,11 @@ func DiagnoseTrajectory(events []TrajectoryEvent) TrajectoryDiagnosis {
 	}
 
 	var (
-		hasEdit             bool
-		lastEditEventID     string
-		lastEditTarget      string
-		verifiedAfterEdit   bool
-		unresolvedErrors    []activeError
+		hasEdit           bool
+		lastEditEventID   string
+		lastEditTarget    string
+		verifiedAfterEdit bool
+		unresolvedErrors  []activeError
 	)
 
 	for _, ev := range events {

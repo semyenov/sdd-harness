@@ -26,30 +26,6 @@ type agentCardView struct {
 	NextAction         *nextActionView
 }
 
-type agentsPageView struct {
-	Shell            navShellView
-	ActorID          string
-	ActorName        string
-	CSRFToken        string
-	Filter           string
-	ReturnTo         string
-	AllCount         int
-	WaitingCount     int
-	WorkingCount     int
-	StaleCount       int
-	ConflictCount    int
-	AllURL           string
-	WaitingURL       string
-	WorkingURL       string
-	StaleURL         string
-	ConflictsURL     string
-	EmptyTitle       string
-	EmptyBody        string
-	EmptyActionLabel string
-	EmptyActionURL   string
-	Agents           []agentCardView
-}
-
 func normalizeAgentsFilter(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "waiting", "working", "stale", "conflicts":

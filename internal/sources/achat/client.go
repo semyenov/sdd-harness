@@ -157,7 +157,7 @@ func (c *Client) Since(ctx context.Context, since time.Time) (SyncResult, error)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	defer cdp.Close()
+	defer func() { _ = cdp.Close() }()
 
 	var storeFound bool
 	if err := cdp.eval(findStoreJS, nil, &storeFound); err != nil {
@@ -278,7 +278,7 @@ func dialCDP(ctx context.Context, wsURL string) (*cdpConn, error) {
 	statusLine, err := br.ReadString('\n')
 	if err != nil || !strings.Contains(statusLine, "101") {
 		_ = conn.Close()
-		return nil, fmt.Errorf("websocket handshake failed: %q %v", strings.TrimSpace(statusLine), err)
+		return nil, fmt.Errorf("websocket handshake failed: %q %w", strings.TrimSpace(statusLine), err)
 	}
 	for {
 		line, err := br.ReadString('\n')
@@ -306,7 +306,7 @@ func (c *cdpConn) writeTextFrame(payload []byte) error {
 	n := len(payload)
 	switch {
 	case n < 126:
-		header = append(header, byte(0x80|n))
+		header = append(header, 0x80|byte(n&0x7f))
 	case n < 65536:
 		header = append(header, 0x80|126)
 		var b [2]byte

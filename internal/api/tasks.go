@@ -64,13 +64,13 @@ type TaskDetailOutput struct {
 type PatchTaskInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Body struct {
-		ExpectedRevision int64                 `json:"expected_revision" minimum:"1"`
-		TicketKey        *string               `json:"ticket_key,omitempty"`
-		ChangeSlug       *string               `json:"change_slug,omitempty"`
-		Title            *string               `json:"title,omitempty"`
-		Description      *string               `json:"description,omitempty"`
-		Status           *contracts.TaskStatus `json:"status,omitempty"`
-		Phase            *contracts.SDDPhase   `json:"phase,omitempty"`
+		ExpectedRevision int64                      `json:"expected_revision" minimum:"1"`
+		TicketKey        *string                    `json:"ticket_key,omitempty"`
+		ChangeSlug       *string                    `json:"change_slug,omitempty"`
+		Title            *string                    `json:"title,omitempty"`
+		Description      *string                    `json:"description,omitempty"`
+		Status           *contracts.TaskStatus      `json:"status,omitempty"`
+		Phase            *contracts.SDDPhase        `json:"phase,omitempty"`
 		AssigneeActorID  *string                    `json:"assignee_actor_id,omitempty"`
 		SpecID           *string                    `json:"spec_id,omitempty"`
 		PinnedURIs       *[]string                  `json:"pinned_uris,omitempty"`

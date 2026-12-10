@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -148,7 +149,7 @@ func callDaemonSock(sockPath string, req hookwire.Request, timeout time.Duration
 	}
 
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return hookwire.Response{}, err
 	}
 	var resp hookwire.Response

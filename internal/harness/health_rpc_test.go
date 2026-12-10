@@ -18,8 +18,8 @@ type stubWakeDriver struct {
 	err error
 }
 
-func (s *stubWakeDriver) Name() string                      { return "stub" }
-func (s *stubWakeDriver) Supports(WakeTarget) bool          { return true }
+func (s *stubWakeDriver) Name() string             { return "stub" }
+func (s *stubWakeDriver) Supports(WakeTarget) bool { return true }
 func (s *stubWakeDriver) Wake(context.Context, WakeTarget, WakeSignal) error {
 	return s.err
 }

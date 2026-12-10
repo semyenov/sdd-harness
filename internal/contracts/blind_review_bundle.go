@@ -66,7 +66,7 @@ func BuildBlindReviewBundle(in BlindReviewInput) (BlindReviewBundle, error) {
 	} else if len(specSHA) != 64 {
 		return BlindReviewBundle{}, fmt.Errorf("%w: got length %d", ErrInvalidSpecSHA256, len(specSHA))
 	} else if _, err := hex.DecodeString(specSHA); err != nil {
-		return BlindReviewBundle{}, fmt.Errorf("%w: %v", ErrInvalidSpecSHA256, err)
+		return BlindReviewBundle{}, fmt.Errorf("%w: %w", ErrInvalidSpecSHA256, err)
 	}
 
 	var stripped []string
