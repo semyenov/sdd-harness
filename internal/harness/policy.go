@@ -43,6 +43,7 @@ type ToolCheckInput struct {
 	AllowArchitectureEdit bool
 	AllowedWritePaths     []string
 	FreezeContracts       bool
+	Taint                 *SessionTaintState
 }
 
 var (
@@ -157,6 +158,10 @@ func NewPolicyEngine(extraRules ...PolicyRule) (*PolicyEngine, error) {
 
 // Evaluate проверяет границы путей worktree, опасные шаблоны shell-команд и CEL-правила SDD.
 func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
+	if resp, blocked := EvaluateIFCCapabilityGate(in); blocked {
+		return resp
+	}
+
 	toolLower := strings.ToLower(strings.TrimSpace(in.ToolName))
 	isWrite := isWriteTool(toolLower)
 	isShell := isShellTool(toolLower)
