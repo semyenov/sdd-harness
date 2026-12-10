@@ -151,6 +151,15 @@ components:
       - security
       - sources
       - store
+  - id: service
+    description: Domain service layer encapsulating proposal workflows, RBAC, and fail-closed secret scanning
+    packages:
+      - internal/service
+      - internal/service/...
+    allowed_imports:
+      - contracts
+      - security
+      - store
   - id: mcp
     description: Streamable HTTP MCP server
     packages:
@@ -160,6 +169,7 @@ components:
       - contracts
       - openviking
       - security
+      - service
       - store
   - id: api
     description: Huma v2 REST API, auth middleware, SSE hub and SSR pages
@@ -176,6 +186,7 @@ components:
       - openspec
       - openviking
       - security
+      - service
       - store
       - web
   - id: harness

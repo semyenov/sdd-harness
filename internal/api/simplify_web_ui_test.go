@@ -50,7 +50,7 @@ func TestSimplifyWebUI_TopNavMoreMenuAndCmdK(t *testing.T) {
 		if !strings.Contains(body, `class="ctx-sidebar `) {
 			t.Fatalf("GET %s missing left sidebar", path)
 		}
-		for _, want := range []string{`href="/inbox"`, `href="/tasks"`, `href="/specs"`, `href="/agents"`, `href="/proposals"`, `href="/architecture"`, `href="/events"`, `href="/team"`} {
+		for _, want := range []string{`href="/inbox"`, `href="/tasks"`, `href="/specs"`, `href="/agents"`, `href="/proposals"`, `href="/timeline"`, `href="/architecture"`, `href="/team"`} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("GET %s sidebar nav missing %s", path, want)
 			}
