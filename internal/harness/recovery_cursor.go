@@ -84,6 +84,7 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 	}
 	switch ev.Kind {
 	case contracts.EventActionPageResponded:
+		pageDec := pageDecisionFromEvent(ev)
 		createdBy, _ := ev.Payload["created_by"].(string)
 		createdBy = strings.TrimSpace(createdBy)
 		createdBySession, _ := ev.Payload["created_by_session"].(string)
@@ -92,6 +93,7 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		recipient = strings.TrimSpace(recipient)
 		if createdBy == "" && recipient == "" {
 			d.engine.BroadcastNotice(ev.Seq, formatActionPageNotice(ev))
+			d.engine.RecordPageDecision("", pageDec)
 			d.dispatchWake(nil, "", "", ev)
 			return nil
 		}
@@ -103,11 +105,13 @@ func (d *Daemon) ApplyEventEffectsDurably(ctx context.Context, ev contracts.Even
 		// Всегда уведомляем создателя страницы (при наличии created_by_session -- строго его сессию, fallback по task_id).
 		if createdBy != "" {
 			d.engine.BroadcastNoticeForSession(ev.Seq, notice, taskID, createdBySession, createdBy)
+			d.engine.RecordPageDecisionForSession(pageDec, taskID, createdBySession, createdBy)
 			d.dispatchWake([]string{createdBy}, "", createdBySession, ev)
 		}
 		// Адресата уведомляем только если ответил кто-то другой (например admin) и он еще не уведомлен.
 		if recipient != "" && recipient != responder && recipient != createdBy {
 			d.engine.BroadcastNoticeForSession(ev.Seq, notice, taskID, "", recipient)
+			d.engine.RecordPageDecisionForSession(pageDec, taskID, "", recipient)
 			d.dispatchWake([]string{recipient}, "", "", ev)
 		}
 		return nil
