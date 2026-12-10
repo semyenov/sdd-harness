@@ -153,7 +153,7 @@ func TestTimelinePageSSRFilterLinksCSPAndNav(t *testing.T) {
 
 	for _, want := range []string{
 		`href="/timeline"`,
-		`>Таймлайн</span>`,
+		`>Активность</span>`,
 		`Таймлайн — CTX`,
 		`data-timeline-group="now"`,
 		`Сейчас`,

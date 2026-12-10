@@ -5,16 +5,23 @@ import (
 	"strings"
 )
 
+func sidebarKeyActive(active, key string) bool {
+	if active == key {
+		return true
+	}
+	return key == "timeline" && active == "events"
+}
+
 func sidebarLinkClass(active, key string) string {
 	base := "group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium no-underline transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-soft "
-	if active == key {
+	if sidebarKeyActive(active, key) {
 		return base + "bg-card border-border/80 shadow-xs text-text-strong font-semibold"
 	}
 	return base + "border-transparent text-muted hover:bg-card/70 hover:text-text-strong"
 }
 
 func sidebarIconClass(active, key string) string {
-	if active == key {
+	if sidebarKeyActive(active, key) {
 		return "w-4 h-4 shrink-0 text-accent"
 	}
 	return "w-4 h-4 shrink-0 text-muted group-hover:text-text-strong transition-colors"
@@ -34,12 +41,10 @@ func navSectionTitle(active string) string {
 		return "Решения (ADR)"
 	case "agents":
 		return "Агенты"
-	case "timeline":
-		return "Таймлайн"
+	case "timeline", "events":
+		return "Активность"
 	case "architecture":
 		return "Архитектура"
-	case "events":
-		return "События"
 	case "team":
 		return "Команда"
 	default:
@@ -521,11 +526,10 @@ templ TopNav(active string, shell NavShell) {
 				} else {
 					@SidebarLink("ctx-nav-agents", "/agents", active, "agents", "Агенты", "g a", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState)))
 				}
-				@SidebarLink("ctx-nav-timeline", "/timeline", active, "timeline", "Таймлайн", "g l", nil)
+				@SidebarLink("ctx-nav-timeline", "/timeline", active, "timeline", "Активность", "g l", nil)
 
 				@SidebarSectionLabel("Система")
 				@SidebarLink("", "/architecture", active, "architecture", "Архитектура", "g r", nil)
-				@SidebarLink("", "/events", active, "events", "События", "g e", nil)
 				@SidebarLink("", "/team", active, "team", "Команда", "g m", nil)
 			</nav>
 

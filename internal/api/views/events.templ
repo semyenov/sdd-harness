@@ -99,6 +99,9 @@ templ EventsPage(d EventsPageData, assets AssetPaths) {
 		</header>
 
 		<div id="events-region">
+			<div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+				@ActivityHubTabs("events")
+			</div>
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
 				<nav id="events-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Категории событий" hx-boost="true" hx-target="#events-region" hx-select="#events-region" hx-swap="outerHTML">
 					<a class={ eventsTabClass(d.Category == "all") } href={ templ.URL(d.AllURL) } data-tooltip="Все события журнала">

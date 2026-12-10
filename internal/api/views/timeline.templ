@@ -41,6 +41,32 @@ type TimelinePageData struct {
 	EmptyBody      string
 }
 
+func activityHubTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center h-7 px-3 rounded-md text-[12.5px] font-semibold bg-card text-text-strong shadow-xs border border-border/80 no-underline"
+	}
+	return "inline-flex items-center h-7 px-3 rounded-md text-[12.5px] font-medium text-muted hover:text-text-strong border border-transparent no-underline transition-colors"
+}
+
+templ ActivityHubTabs(active string) {
+	<nav id="activity-hub-tabs" class="inline-flex items-center gap-1 p-1 rounded-lg bg-surface/80 border border-border/80" aria-label="Разделы активности">
+		<a
+			href="/timeline"
+			class={ activityHubTabClass(active == "timeline") }
+			if active == "timeline" {
+				aria-current="page"
+			}
+		>Вехи и решения</a>
+		<a
+			href="/events"
+			class={ activityHubTabClass(active == "events") }
+			if active == "events" {
+				aria-current="page"
+			}
+		>Аудит-лог</a>
+	</nav>
+}
+
 func timelineTabClass(active bool) string {
 	if active {
 		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
@@ -73,6 +99,7 @@ templ TimelinePage(d TimelinePageData, assets AssetPaths) {
 		<div class="space-y-4">
 			<h1 class="sr-only">Таймлайн</h1>
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px]">
+				@ActivityHubTabs("timeline")
 				<div id="timeline-mode-tabs" class="inline-flex flex-wrap items-center gap-1" role="tablist" aria-label="Режим таймлайна">
 					<a
 						href={ templ.URL(d.ImportantURL) }

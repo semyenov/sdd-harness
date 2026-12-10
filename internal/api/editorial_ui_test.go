@@ -586,7 +586,8 @@ func TestEditorialEventsPageAuthACLCategoryAndSearch(t *testing.T) {
 	}
 	for _, want := range []string{
 		`href="/events"`,
-		`>События</span>`,
+		`>Активность</span>`,
+		`>Аудит-лог</a>`,
 		"Обновлена спецификация action-pages",
 		"/specs/action-pages",
 		"Приватный ответ admin-1",
@@ -3263,8 +3264,8 @@ func TestTopNavSingleRowDesktopAndResponsiveLayout(t *testing.T) {
 			`>Предложения</span>`,
 			`href="/specs"`,
 			`>Спецификации</span>`,
-			`href="/events"`,
-			`>События</span>`,
+			`id="ctx-nav-timeline" href="/timeline"`,
+			`>Активность</span>`,
 			`href="/team"`,
 			`>Команда</span>`,
 			escapedLongName,
