@@ -4150,6 +4150,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "repo_id": {
+            "maxLength": 255,
+            "type": "string"
+          },
           "title": {
             "maxLength": 500,
             "minLength": 1,

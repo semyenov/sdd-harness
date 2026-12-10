@@ -63,6 +63,7 @@ type SessionBinding struct {
 	LastHubProposals       map[string]string  `json:"-"`
 	LastHubSummary         string             `json:"-"`
 	PendingNotices         []string           `json:"-"`
+	PendingPageDecisions   []PageDecision     `json:"-"`
 	AgentWrittenHashes     map[string]string  `json:"-"`
 	ObservedFileHashes     map[string]string  `json:"-"`
 	AgentWriteSeqs         map[string]uint64  `json:"-"`
@@ -649,6 +650,13 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		resp = e.handleStop(ctx, sess, req)
 	default:
 		resp = hookwire.Response{Decision: hookwire.DecisionAllow}
+	}
+
+	switch req.Event {
+	case hookwire.EventSessionStart, hookwire.EventBeforeTurn, hookwire.EventPreTool, hookwire.EventPostTool, hookwire.EventStop:
+		if decCtx := e.drainPageDecisionContext(sess); decCtx != "" {
+			resp.InjectContext = appendInjectContext(resp.InjectContext, decCtx)
+		}
 	}
 
 	e.mu.Lock()

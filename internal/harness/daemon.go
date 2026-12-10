@@ -34,7 +34,15 @@ type DaemonConfig struct {
 	ProducerID      string
 	StateDir        string
 	Version         string
+	LocalMode       bool
+	Mode            string
 	Wake            WakeConfig
+}
+
+// IsLocalMode возвращает true, если демон запущен в штатном локальном режиме
+// без подключения к CTX Hub (LocalMode == true или Mode == "local").
+func (c DaemonConfig) IsLocalMode() bool {
+	return c.LocalMode || strings.EqualFold(strings.TrimSpace(c.Mode), "local")
 }
 
 // Daemon запускает локальный сервер хуков на Unix-сокете, подписчик SSE и надежный загрузчик аудита.
@@ -82,7 +90,7 @@ func NewDaemon(cfg DaemonConfig, logger *slog.Logger) (*Daemon, error) {
 	}
 
 	sseInitialState := "disabled"
-	if strings.TrimSpace(cfg.ControlPlaneURL) != "" {
+	if !cfg.IsLocalMode() && strings.TrimSpace(cfg.ControlPlaneURL) != "" {
 		sseInitialState = "reconnecting"
 	}
 	d := &Daemon{
@@ -258,7 +266,7 @@ func (d *Daemon) hubClient() (*hubclient.HubClient, error) {
 // ResolveActorFromControlPlane запрашивает реальный actor_id по токену (GET /api/v1/me)
 // и пробрасывает его в Engine, чтобы целевые SSE-уведомления совпадали с актором control-plane.
 func (d *Daemon) ResolveActorFromControlPlane(ctx context.Context) string {
-	if strings.TrimSpace(d.cfg.Token) == "" {
+	if d.cfg.IsLocalMode() || strings.TrimSpace(d.cfg.Token) == "" {
 		return ""
 	}
 	hc, err := d.hubClient()
@@ -318,17 +326,23 @@ func (d *Daemon) Start(ctx context.Context) error {
 		wr.SetBaseContext(ctx)
 	}
 
-	go d.auditLoop(ctx)
-	if strings.TrimSpace(d.cfg.ControlPlaneURL) != "" {
-		go d.sseLoop(ctx)
-		go d.leaseLoop(ctx)
+	if !d.cfg.IsLocalMode() {
+		go d.auditLoop(ctx)
+		if strings.TrimSpace(d.cfg.ControlPlaneURL) != "" {
+			go d.sseLoop(ctx)
+			go d.leaseLoop(ctx)
+		}
 	}
 	go func() {
 		<-ctx.Done()
 		_ = ln.Close()
 	}()
 
-	d.logger.Info("harnessd listening", "socket", d.cfg.SocketPath, "control_plane", d.cfg.ControlPlaneURL)
+	if d.cfg.IsLocalMode() {
+		d.logger.Info("harnessd listening", "socket", d.cfg.SocketPath, "mode", "local")
+	} else {
+		d.logger.Info("harnessd listening", "socket", d.cfg.SocketPath, "control_plane", d.cfg.ControlPlaneURL)
+	}
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -572,7 +586,7 @@ func (d *Daemon) auditLoop(ctx context.Context) {
 }
 
 func (d *Daemon) postAdmission(ctx context.Context, adm contracts.Admission) error {
-	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
+	if d.cfg.IsLocalMode() || strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
 		return nil
 	}
 	hc, err := d.hubClient()
@@ -620,7 +634,7 @@ func (d *Daemon) postAdmission(ctx context.Context, adm contracts.Admission) err
 }
 
 func (d *Daemon) lookupContextHints(ctx context.Context, query string) ([]ContextHint, error) {
-	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" || strings.TrimSpace(query) == "" {
+	if d.cfg.IsLocalMode() || strings.TrimSpace(d.cfg.ControlPlaneURL) == "" || strings.TrimSpace(query) == "" {
 		return nil, nil
 	}
 	hc, err := d.hubClient()
@@ -654,7 +668,7 @@ func (d *Daemon) lookupContextHints(ctx context.Context, query string) ([]Contex
 // checkHubUpdates выполняет легкий опрос метаданных control-plane (без эмбеддингов Ollama)
 // для обнаружения новых утвержденных решений и обновленных спецификаций на BeforeTurn.
 func (d *Daemon) checkHubUpdates(ctx context.Context, _ SessionBinding) (*HubSnapshot, error) {
-	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
+	if d.cfg.IsLocalMode() || strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
 		return nil, nil
 	}
 	hc, err := d.hubClient()
@@ -699,7 +713,7 @@ func (d *Daemon) checkHubUpdates(ctx context.Context, _ SessionBinding) (*HubSna
 }
 
 func (d *Daemon) fetchContextPack(ctx context.Context, sess SessionBinding) ([]ContextMaterial, error) {
-	if strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
+	if d.cfg.IsLocalMode() || strings.TrimSpace(d.cfg.ControlPlaneURL) == "" {
 		return nil, nil
 	}
 	query := buildContextPackQuery(sess)

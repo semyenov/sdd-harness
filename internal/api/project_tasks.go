@@ -24,6 +24,7 @@ type ResolveProjectTaskInput struct {
 	Body struct {
 		Title   string `json:"title" minLength:"1" maxLength:"500"`
 		LocalID string `json:"local_id,omitempty" format:"uuid"`
+		RepoID  string `json:"repo_id,omitempty" maxLength:"255"`
 	}
 }
 type ProjectTaskIdentity struct {

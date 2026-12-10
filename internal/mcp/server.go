@@ -4,16 +4,15 @@ package sddmcp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sdd-harness/sdd-harness/internal/contextpack"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
+	"github.com/sdd-harness/sdd-harness/internal/service"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -173,6 +172,7 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		Name:    "ctx-hub",
 		Version: "0.1.0",
 	}, nil)
+	proposalSvc := service.NewProposalService(repo, repo, repo, scanner)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_spec",
@@ -334,34 +334,6 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		if actor == nil {
 			return nil, proposeNoteOut{}, errors.New("unauthorized")
 		}
-		if actor.Role == contracts.RoleViewer {
-			return nil, proposeNoteOut{}, errors.New("viewer role cannot create proposals")
-		}
-		if scanner == nil {
-			return nil, proposeNoteOut{}, errors.New("secret scanner unavailable; proposal rejected fail-closed")
-		}
-		rawTitle := strings.TrimSpace(in.Title)
-		rawBody := strings.TrimSpace(in.Body)
-		if rawTitle == "" || rawBody == "" {
-			return nil, proposeNoteOut{}, errors.New("title and body are required")
-		}
-		sanitizedTitle, titleFindings := scanner.SanitizeForIngestion(rawTitle)
-		if len(titleFindings) > 0 {
-			return nil, proposeNoteOut{}, fmt.Errorf("secret detected in title (%s); proposal rejected fail-closed", titleFindings[0].RuleID)
-		}
-		sanitized, findings := scanner.SanitizeForIngestion(rawBody)
-		if len(findings) > 0 {
-			return nil, proposeNoteOut{}, fmt.Errorf("secret detected (%s); proposal rejected fail-closed", findings[0].RuleID)
-		}
-		kind := contracts.ProposalKind(strings.TrimSpace(in.Kind))
-		if kind == "" {
-			kind = contracts.ProposalNote
-		}
-		switch kind {
-		case contracts.ProposalDecision, contracts.ProposalNote, contracts.ProposalSpecDelta:
-		default:
-			return nil, proposeNoteOut{}, fmt.Errorf("unsupported proposal kind %q", kind)
-		}
 		execKind, execAgent := store.ProposalExecutorFromContext(ctx)
 		execSession := store.ProposalExecutorSessionFromContext(ctx)
 		if execKind != contracts.ExecutorAgent || strings.TrimSpace(execAgent) == "" {
@@ -372,36 +344,19 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 			ctx = store.WithProposalExecutor(ctx, execKind, execAgent, execSession)
 		}
 		repoID := effectiveRepoID(ctx, in.RepoID)
-		pr, err := repo.CreateProposalForRepo(ctx, repoID, in.SpecID, actor.ID, kind, sanitizedTitle, sanitized)
+		pr, err := proposalSvc.CreateProposal(ctx, service.CreateProposalInput{
+			Actor:     *actor,
+			RepoID:    repoID,
+			SpecID:    in.SpecID,
+			Kind:      contracts.ProposalKind(in.Kind),
+			Title:     in.Title,
+			Body:      in.Body,
+			AgentKind: execAgent,
+			SessionID: execSession,
+		})
 		if err != nil {
 			return nil, proposeNoteOut{}, err
 		}
-		reason := "proposal_id=" + pr.ID
-		if repoID != "" {
-			reason += " repo_id=" + repoID
-		}
-		_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
-			OccurredAt: time.Now().UTC(),
-			ActorID:    actor.ID,
-			AgentKind:  execAgent,
-			SessionID:  execSession,
-			Phase:      contracts.PhaseSpec,
-			HookEvent:  "proposal.created",
-			Decision:   "allow",
-			Audience:   store.AudienceTeam,
-			Reason:     reason,
-		}})
-		payload := map[string]any{"proposal_id": pr.ID, "sha256": pr.BlobSHA256}
-		if repoID != "" {
-			payload["repo_id"] = repoID
-		}
-		_, _ = repo.AppendEvent(ctx, contracts.Event{
-			Kind:     contracts.EventProposalCreated,
-			EntityID: pr.ID,
-			SpecID:   pr.SpecID,
-			Summary:  fmt.Sprintf("Proposal %q submitted by %s", pr.Title, actor.Name),
-			Payload:  payload,
-		})
 		return nil, proposeNoteOut{
 			ProposalID: pr.ID,
 			RepoID:     repoID,
