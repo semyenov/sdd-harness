@@ -113,6 +113,11 @@ func (c *AgentLeaseRegisterCmd) Run(cli *CLI) error {
 	if taskID == "" && sess != nil {
 		taskID = strings.TrimSpace(sess.TaskID)
 	}
+	if taskID != "" {
+		if resolved, err := resolveTaskForClose(ctx, client, taskID); err == nil && resolved != nil && strings.TrimSpace(resolved.ID) != "" {
+			taskID = strings.TrimSpace(resolved.ID)
+		}
+	}
 	activitySummary := fmt.Sprintf("subagent:%s registered", role)
 	payload := map[string]any{
 		"worktree_key":     worktreeKey,
