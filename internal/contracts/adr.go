@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -143,13 +144,13 @@ type ADRUpsertInput struct {
 // Validate checks required fields and enum constraints on ADRUpsertInput.
 func (in *ADRUpsertInput) Validate() error {
 	if strings.TrimSpace(in.ProjectID) == "" {
-		return fmt.Errorf("project_id is required")
+		return errors.New("project_id is required")
 	}
 	if !ValidADRScope(in.Scope) {
 		return fmt.Errorf("invalid scope %q", in.Scope)
 	}
 	if strings.TrimSpace(in.Title) == "" {
-		return fmt.Errorf("title is required")
+		return errors.New("title is required")
 	}
 	if !ValidADRStatus(in.Status) {
 		return fmt.Errorf("invalid status %q", in.Status)

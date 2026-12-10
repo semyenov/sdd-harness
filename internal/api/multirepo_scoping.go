@@ -18,7 +18,7 @@ func validateRegisteredRepo(ctx context.Context, repo store.Repository, repoID s
 	}
 	if _, err := repo.GetRepository(ctx, id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return huma.Error422UnprocessableEntity(fmt.Sprintf("unknown repository: %s", id))
+			return huma.Error422UnprocessableEntity("unknown repository: " + id)
 		}
 		return huma.Error500InternalServerError("lookup repository failed", err)
 	}

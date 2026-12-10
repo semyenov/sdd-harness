@@ -125,8 +125,7 @@ func matchGlobPath(pattern, target string) bool {
 	if pat == "" {
 		return false
 	}
-	if strings.HasSuffix(pat, "/**") {
-		prefix := strings.TrimSuffix(pat, "/**")
+	if prefix, ok := strings.CutSuffix(pat, "/**"); ok {
 		return target == prefix || strings.HasPrefix(target, prefix+"/")
 	}
 	if strings.Contains(pat, "**") {

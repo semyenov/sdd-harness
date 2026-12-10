@@ -1793,6 +1793,8 @@ type Request struct {
 	IncludeTeamDecisions *bool     `json:"include_team_decisions,omitempty"`
 	Limit                *int64    `json:"limit,omitempty"`
 	MaxBytes             *int64    `json:"max_bytes,omitempty"`
+	PathScopes           *[]string `json:"path_scopes"`
+	Phase                *string   `json:"phase,omitempty"`
 	PinnedUris           *[]string `json:"pinned_uris"`
 	ProjectId            *string   `json:"project_id,omitempty"`
 	Query                *string   `json:"query,omitempty"`
@@ -1831,6 +1833,7 @@ type Response struct {
 	//
 	// Example: https://example.com/schemas/Response.json
 	Schema               *string           `json:"$schema,omitempty"`
+	Adrs                 *[]ADR            `json:"adrs"`
 	ArchitectureOverview *string           `json:"architecture_overview,omitempty"`
 	Materials            *[]MaterialItem   `json:"materials"`
 	RelationsUsed        *bool             `json:"relations_used,omitempty"`

@@ -47,46 +47,46 @@ type ParsedADR struct {
 }
 
 var (
-	reHTMLTag     = regexp.MustCompile(`<[^>]+>`)
-	reTicketSeg   = regexp.MustCompile(`^[A-Z][A-Z0-9]+-[0-9]+$`)
-	reFileNum     = regexp.MustCompile(`(?i)^(?:adr[-_]?)?0*([0-9]+)(?:[-_.\s]|$)`)
-	reH1Line      = regexp.MustCompile(`(?m)^#\s+(.+?)\s*$`)
-	reH1Num       = regexp.MustCompile(`(?i)\b(?:adr[-_\s#]*)?0*([0-9]+)\b`)
-	reMDLink      = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
-	reKVBullet    = regexp.MustCompile(`(?i)^[-*]\s*\*{0,2}([^:*]+?)\*{0,2}\s*:\s*(.+)$`)
-	reKVPlain     = regexp.MustCompile(`(?i)^\*{0,2}(status|статус|scope|область|ticket|тикет|c4|affects_c4|title|название)\*{0,2}\s*:\s*(.+)$`)
-	reTableRow    = regexp.MustCompile(`^\|([^|]+)\|([^|]+)\|`)
-	reJiraKey     = regexp.MustCompile(`\b([A-Z][A-Z0-9]+-[0-9]+)\b`)
+	reHTMLTag   = regexp.MustCompile(`<[^>]+>`)
+	reTicketSeg = regexp.MustCompile(`^[A-Z][A-Z0-9]+-[0-9]+$`)
+	reFileNum   = regexp.MustCompile(`(?i)^(?:adr[-_]?)?0*([0-9]+)(?:[-_.\s]|$)`)
+	reH1Line    = regexp.MustCompile(`(?m)^#\s+(.+?)\s*$`)
+	reH1Num     = regexp.MustCompile(`(?i)\b(?:adr[-_\s#]*)?0*([0-9]+)\b`)
+	reMDLink    = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
+	reKVBullet  = regexp.MustCompile(`(?i)^[-*]\s*\*{0,2}([^:*]+?)\*{0,2}\s*:\s*(.+)$`)
+	reKVPlain   = regexp.MustCompile(`(?i)^\*{0,2}(status|статус|scope|область|ticket|тикет|c4|affects_c4|title|название)\*{0,2}\s*:\s*(.+)$`)
+	reTableRow  = regexp.MustCompile(`^\|([^|]+)\|([^|]+)\|`)
+	reJiraKey   = regexp.MustCompile(`\b([A-Z][A-Z0-9]+-[0-9]+)\b`)
 )
 
 var defaultStatusMap = map[string]contracts.ADRStatus{
-	"draft":                contracts.ADRStatusDraft,
-	"черновик":             contracts.ADRStatusDraft,
-	"в работе":             contracts.ADRStatusDraft,
-	"wip":                  contracts.ADRStatusDraft,
-	"proposed":             contracts.ADRStatusProposed,
-	"предложено":           contracts.ADRStatusProposed,
-	"на согласовании":      contracts.ADRStatusProposed,
-	"review":               contracts.ADRStatusProposed,
-	"rfc":                  contracts.ADRStatusProposed,
-	"accepted":             contracts.ADRStatusAccepted,
-	"принято":              contracts.ADRStatusAccepted,
-	"утверждено":           contracts.ADRStatusAccepted,
-	"approved":             contracts.ADRStatusAccepted,
-	"active":               contracts.ADRStatusAccepted,
-	"действует":            contracts.ADRStatusAccepted,
-	"amended":              contracts.ADRStatusAmended,
-	"изменено":             contracts.ADRStatusAmended,
-	"обновлено":            contracts.ADRStatusAmended,
-	"дополнено":            contracts.ADRStatusAmended,
-	"superseded":           contracts.ADRStatusSuperseded,
-	"заменено":             contracts.ADRStatusSuperseded,
-	"устарело (заменено)":  contracts.ADRStatusSuperseded,
-	"deprecated":           contracts.ADRStatusDeprecated,
-	"устарело":             contracts.ADRStatusDeprecated,
+	"draft":               contracts.ADRStatusDraft,
+	"черновик":            contracts.ADRStatusDraft,
+	"в работе":            contracts.ADRStatusDraft,
+	"wip":                 contracts.ADRStatusDraft,
+	"proposed":            contracts.ADRStatusProposed,
+	"предложено":          contracts.ADRStatusProposed,
+	"на согласовании":     contracts.ADRStatusProposed,
+	"review":              contracts.ADRStatusProposed,
+	"rfc":                 contracts.ADRStatusProposed,
+	"accepted":            contracts.ADRStatusAccepted,
+	"принято":             contracts.ADRStatusAccepted,
+	"утверждено":          contracts.ADRStatusAccepted,
+	"approved":            contracts.ADRStatusAccepted,
+	"active":              contracts.ADRStatusAccepted,
+	"действует":           contracts.ADRStatusAccepted,
+	"amended":             contracts.ADRStatusAmended,
+	"изменено":            contracts.ADRStatusAmended,
+	"обновлено":           contracts.ADRStatusAmended,
+	"дополнено":           contracts.ADRStatusAmended,
+	"superseded":          contracts.ADRStatusSuperseded,
+	"заменено":            contracts.ADRStatusSuperseded,
+	"устарело (заменено)": contracts.ADRStatusSuperseded,
+	"deprecated":          contracts.ADRStatusDeprecated,
+	"устарело":            contracts.ADRStatusDeprecated,
 	"выведено из эксплуатации": contracts.ADRStatusDeprecated,
-	"rejected":             contracts.ADRStatusRejected,
-	"отклонено":            contracts.ADRStatusRejected,
+	"rejected":  contracts.ADRStatusRejected,
+	"отклонено": contracts.ADRStatusRejected,
 }
 
 // Discover walks rootDir and returns slash-normalized relative paths matching cfg.Globs.
@@ -287,8 +287,7 @@ func parseFrontmatter(text string, cfg Config, res *ParsedADR) (bool, string, []
 
 func parseKeyValueMetadata(body string, cfg Config, res *ParsedADR) bool {
 	found := false
-	lines := strings.Split(body, "\n")
-	for _, rawLine := range lines {
+	for rawLine := range strings.SplitSeq(body, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue
@@ -341,7 +340,7 @@ func parseKeyValueMetadata(body string, cfg Config, res *ParsedADR) bool {
 			}
 		case "affects_c4", "c4":
 			found = true
-			for _, part := range strings.Split(vClean, ",") {
+			for part := range strings.SplitSeq(vClean, ",") {
 				if p := strings.TrimSpace(part); p != "" && !slices.Contains(res.AffectsC4, p) {
 					res.AffectsC4 = append(res.AffectsC4, p)
 				}

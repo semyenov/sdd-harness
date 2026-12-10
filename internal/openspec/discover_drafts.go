@@ -196,7 +196,7 @@ func buildComponentsFromSymbolGraph(graph []PackageSymbolIndex) []C3Component {
 		}
 		id := uniqueDraftID(dir, usedIDs)
 		dirToID[dir] = id
-		desc := fmt.Sprintf("Auto-discovered package %s", pkg.Package)
+		desc := "Auto-discovered package " + pkg.Package
 		if pkg.Language != "" {
 			desc = fmt.Sprintf("Auto-discovered %s package %s", pkg.Language, pkg.Package)
 		}
@@ -254,7 +254,7 @@ func buildComponentsFromModules(modules []ModuleSummary) []C3Component {
 		id := uniqueDraftID(dir, usedIDs)
 		components = append(components, C3Component{
 			ID:          id,
-			Description: fmt.Sprintf("Auto-discovered module %s", dir),
+			Description: "Auto-discovered module " + dir,
 			Packages:    []string{dir, dir + "/..."},
 		})
 	}

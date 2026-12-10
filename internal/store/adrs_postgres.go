@@ -27,16 +27,16 @@ func marshalJSONOrDefault(v any, def string) ([]byte, error) {
 
 func scanADRRow(row pgx.Row) (*contracts.ADR, error) {
 	var (
-		rec             contracts.ADR
-		scope           string
-		status          string
-		adrNum          *int
-		ticketKey       *string
-		sourceMatID     *string
-		affectsRaw      []byte
-		evidenceRaw     []byte
-		diagramRaw      []byte
-		warningsRaw     []byte
+		rec         contracts.ADR
+		scope       string
+		status      string
+		adrNum      *int
+		ticketKey   *string
+		sourceMatID *string
+		affectsRaw  []byte
+		evidenceRaw []byte
+		diagramRaw  []byte
+		warningsRaw []byte
 	)
 	err := row.Scan(
 		&rec.ID,
@@ -332,7 +332,7 @@ func (p *PGStore) CreateADRLink(ctx context.Context, fromID, toID string, kind c
 		return nil, fmt.Errorf("invalid adr link kind %q", kind)
 	}
 	if fromID == toID {
-		return nil, fmt.Errorf("self-link is not allowed")
+		return nil, errors.New("self-link is not allowed")
 	}
 	const q = `
 INSERT INTO adr_links (from_adr_id, to_adr_id, kind)

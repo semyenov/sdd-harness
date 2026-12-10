@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -209,7 +210,7 @@ func (m *MemoryStore) CreateADRLink(_ context.Context, fromID, toID string, kind
 		return nil, fmt.Errorf("invalid adr link kind %q", kind)
 	}
 	if fromID == toID {
-		return nil, fmt.Errorf("self-link is not allowed")
+		return nil, errors.New("self-link is not allowed")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -222,7 +223,7 @@ func (m *MemoryStore) CreateADRLink(_ context.Context, fromID, toID string, kind
 		return nil, ErrNotFound
 	}
 	if fromRec.ProjectID != toRec.ProjectID {
-		return nil, fmt.Errorf("cannot link ADRs across different projects")
+		return nil, errors.New("cannot link ADRs across different projects")
 	}
 	if m.adrLinks == nil {
 		m.adrLinks = make(map[string]contracts.ADRLink)

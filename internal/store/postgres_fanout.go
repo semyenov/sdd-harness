@@ -156,10 +156,7 @@ func (f *pgEventFanout) run(ctx context.Context) {
 	if backoff <= 0 {
 		backoff = defaultFanoutBackoffInitial
 	}
-	maxBackoff := f.backoffMax
-	if maxBackoff < backoff {
-		maxBackoff = backoff
-	}
+	maxBackoff := max(f.backoffMax, backoff)
 
 	for {
 		if ctx.Err() != nil {

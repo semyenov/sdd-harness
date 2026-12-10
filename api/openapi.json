@@ -4040,6 +4040,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "path_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "phase": {
+            "type": "string"
+          },
           "pinned_uris": {
             "items": {
               "type": "string"
@@ -4138,6 +4148,13 @@
             "format": "uri",
             "readOnly": true,
             "type": "string"
+          },
+          "adrs": {
+            "items": {
+              "$ref": "#/components/schemas/ADR"
+            },
+            "nullable": true,
+            "type": "array"
           },
           "architecture_overview": {
             "type": "string"

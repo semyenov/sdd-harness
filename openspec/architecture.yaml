@@ -125,6 +125,7 @@ components:
     packages:
       - internal/sources/...
     allowed_imports:
+      - adrparser
       - contracts
       - ctxpaths
       - openspec

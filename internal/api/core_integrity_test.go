@@ -200,8 +200,8 @@ func TestApprovedProposalRegistersURIOwnershipAndReconcilesWithOverviews(t *test
 	ov.mu.Lock()
 	ov.docs = make(map[string]string)
 	ov.mu.Unlock()
-	if _, err := jobs.ReconcileAuthoritativeProjections(ctx, repo, ov, scanner); err != nil {
-		t.Fatalf("ReconcileAuthoritativeProjections: %v", err)
+	if _, err := jobs.ReconcileAuthoritativeProjectionsWithOptions(ctx, repo, ov, scanner, jobs.ReconcileOptions{FullSweep: true}); err != nil {
+		t.Fatalf("ReconcileAuthoritativeProjectionsWithOptions: %v", err)
 	}
 	if ov.get(uri) != "Team decision body" {
 		t.Fatalf("expected reconciler to restore approved proposal %s, got %q", uri, ov.get(uri))
