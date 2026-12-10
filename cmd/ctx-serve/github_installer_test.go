@@ -110,11 +110,9 @@ func TestGitHubReleaseAndPagesConfiguration(t *testing.T) {
 			relPath: filepath.Join(".github", "workflows", "pages.yml"),
 			needles: []string{
 				"actions/configure-pages@v5",
+				"scripts/gen_pages.go",
 				"actions/upload-pages-artifact@v3",
 				"actions/deploy-pages@v4",
-				"docs/site/index.html",
-				"scripts/install.sh",
-				"scripts/install.ps1",
 			},
 		},
 		{
