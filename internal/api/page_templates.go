@@ -44,12 +44,10 @@ var (
 		},
 	}
 
-	actionPageTmpl     = mustParseEmbeddedTemplate("templates/action_page.html")
-	reviewPageTmpl     = mustParseEmbeddedTemplate("templates/review_page.html")
-	inboxPageTmpl      = mustParseEmbeddedTemplate("templates/inbox.html")
-	threadPageTmpl         = mustParseEmbeddedTemplate("templates/thread.html")
-	specDetailPageTmpl     = mustParseEmbeddedTemplate("templates/spec_detail.html")
-	proposalDetailPageTmpl = mustParseEmbeddedTemplate("templates/proposal_detail.html")
+	actionPageTmpl = mustParseEmbeddedTemplate("templates/action_page.html")
+	reviewPageTmpl = mustParseEmbeddedTemplate("templates/review_page.html")
+	inboxPageTmpl  = mustParseEmbeddedTemplate("templates/inbox.html")
+	threadPageTmpl = mustParseEmbeddedTemplate("templates/thread.html")
 )
 
 func mustReadTemplateFile(name string) string {
@@ -615,69 +613,4 @@ type taskContextItemView struct {
 	FullSHA    string
 	AbstractL0 string
 	URLPath    string
-}
-
-type relatedDecisionView struct {
-	Title      string
-	VikingURI  string
-	ShortSHA   string
-	AbstractL0 string
-}
-
-type specDetailPageView struct {
-	Shell            navShellView
-	TOC              []tocHeadingView
-	Slug             string
-	Title            string
-	Status           string
-	StatusLabel      string
-	Revision         int64
-	CurrentSHA256    string
-	ShortSHA         string
-	ApprovedBy       string
-	ApprovedSHA256   string
-	UpdatedAt        string
-	BodyHTML         template.HTML
-	AbstractL0       string
-	OverviewHTML     template.HTML
-	RelatedDecisions []relatedDecisionView
-	CanOpenDecision  bool
-	CanonicalPath    string
-	OpenDecisionPath string
-	CSRFToken        string
-}
-
-type proposalDetailPageView struct {
-	Shell            navShellView
-	TOC              []tocHeadingView
-	ID               string
-	ShortID          string
-	Title            string
-	Kind             string
-	KindLabel        string
-	Status           string
-	StatusLabel      string
-	IsPending        bool
-	IsRejected       bool
-	AuthorActorID    string
-	AuthorName       string
-	AuthorBadge      string
-	ReviewedBy       string
-	ReviewedByName   string
-	Reason           string
-	FullSHA          string
-	ShortSHA         string
-	TaskUUID         string
-	TaskLabel        string
-	TaskPath         string
-	CreatedAt        string
-	BodyHTML         template.HTML
-	DecisionPagePath string
-	OpenDecisionPath string
-	ApprovePath      string
-	RejectPath       string
-	CanonicalPath    string
-	CanOpen          bool
-	CanApprove       bool
-	CSRFToken        string
 }

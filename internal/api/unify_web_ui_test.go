@@ -15,7 +15,6 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 	t.Run("list pages have CTX title and tg-kicker inside tg-page-head", func(t *testing.T) {
 		listPages := []string{
 			"inbox.html",
-			"architecture.html",
 		}
 		for _, name := range listPages {
 			raw, err := os.ReadFile(filepath.Join(tplDir, name))
@@ -39,7 +38,6 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 		detailPages := []string{
 			"action_page.html",
 			"review_page.html",
-			"spec_detail.html",
 			"thread.html",
 		}
 		for _, name := range detailPages {
@@ -92,12 +90,12 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 			}
 		}
 
-		archRaw, err := os.ReadFile(filepath.Join(tplDir, "architecture.html"))
+		archRaw, err := os.ReadFile(filepath.Join("views", "architecture.templ"))
 		if err != nil {
-			t.Fatalf("read architecture.html: %v", err)
+			t.Fatalf("read views/architecture.templ: %v", err)
 		}
 		if !strings.Contains(string(archRaw), `id="architecture-region"`) || !strings.Contains(string(archRaw), `hx-target="#architecture-region"`) {
-			t.Errorf("architecture.html: expected targeted HTMX swap on #architecture-region")
+			t.Errorf("views/architecture.templ: expected targeted HTMX swap on #architecture-region")
 		}
 
 		threadRaw, err := os.ReadFile(filepath.Join(tplDir, "thread.html"))

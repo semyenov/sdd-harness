@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -441,14 +440,14 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		}
 	}
 	overviewHTML, _, _ := renderEditorialMarkdown(specOverviewL1)
-	var relatedDecisions []relatedDecisionView
+	var relatedDecisions []views.RelatedDecisionItem
 	if approvedProps, pErr := deps.Repo.ListProposals(req.Context(), contracts.ProposalApproved); pErr == nil {
 		for _, pr := range approvedProps {
 			if pr.SpecID != spec.ID {
 				continue
 			}
 			l0, _ := store.ExtractDeterministicTiers(pr.Title, pr.BodyText, nil)
-			relatedDecisions = append(relatedDecisions, relatedDecisionView{
+			relatedDecisions = append(relatedDecisions, views.RelatedDecisionItem{
 				Title:      pr.Title,
 				VikingURI:  "viking://resources/team/decisions/" + pr.ID + ".md",
 				ShortSHA:   shortSHA(pr.BlobSHA256),
@@ -476,30 +475,28 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 	} else {
 		shell.BreadcrumbTone = "warn"
 	}
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return specDetailPageTmpl.Execute(buf, specDetailPageView{
-			Shell:            shell,
-			TOC:              toc,
-			Slug:             spec.Slug,
-			Title:            title,
-			Status:           string(spec.Status),
-			StatusLabel:      specStatusLabel(spec.Status),
-			Revision:         spec.Revision,
-			CurrentSHA256:    spec.CurrentSHA256,
-			ShortSHA:         shortSHA(spec.CurrentSHA256),
-			ApprovedBy:       spec.ApprovedBy,
-			ApprovedSHA256:   spec.ApprovedSHA256,
-			UpdatedAt:        spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-			BodyHTML:         bodyHTML,
-			AbstractL0:       specAbstractL0,
-			OverviewHTML:     overviewHTML,
-			RelatedDecisions: relatedDecisions,
-			CanOpenDecision:  canOpenDecision,
-			CanonicalPath:    "/specs/" + url.PathEscape(spec.Slug),
-			OpenDecisionPath: "/specs/" + url.PathEscape(spec.Slug) + "/open-decision",
-			CSRFToken:        csrf,
-		})
-	})
+	renderTempl(w, req.Context(), http.StatusOK, views.SpecDetailPage(views.SpecDetailPageData{
+		Shell:            toViewNavShell(shell),
+		TOC:              toc,
+		Slug:             spec.Slug,
+		Title:            title,
+		Status:           string(spec.Status),
+		StatusLabel:      specStatusLabel(spec.Status),
+		Revision:         spec.Revision,
+		CurrentSHA256:    spec.CurrentSHA256,
+		ShortSHA:         shortSHA(spec.CurrentSHA256),
+		ApprovedBy:       spec.ApprovedBy,
+		ApprovedSHA256:   spec.ApprovedSHA256,
+		UpdatedAt:        spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		BodyHTML:         string(bodyHTML),
+		AbstractL0:       specAbstractL0,
+		OverviewHTML:     string(overviewHTML),
+		RelatedDecisions: relatedDecisions,
+		CanOpenDecision:  canOpenDecision,
+		CanonicalPath:    "/specs/" + url.PathEscape(spec.Slug),
+		OpenDecisionPath: "/specs/" + url.PathEscape(spec.Slug) + "/open-decision",
+		CSRFToken:        csrf,
+	}, uiAssets.viewPaths()))
 }
 
 // stripDuplicateLeadingH1 убирает первый содержательный Markdown-блок H1 при рендеринге /specs/{slug},

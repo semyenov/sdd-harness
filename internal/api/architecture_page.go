@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -10,65 +9,9 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
-
-var architecturePageTmpl = mustParseEmbeddedTemplate("templates/architecture.html")
-
-type archRepoDepView struct {
-	ProviderRepoID string
-	ContractSlug   string
-	PinnedShort    string
-	Drifted        bool
-}
-
-type archRepoCardView struct {
-	RepoID        string
-	DisplayName   string
-	DefaultBranch string
-	Kind          string
-	Stack         string
-	ArchSHAShort  string
-	Dependencies  []archRepoDepView
-	UsedBy        []archRepoDepView
-	DriftedCount  int
-}
-
-type archStackTabView struct {
-	Name  string
-	Count int
-}
-
-type archC3ComponentView struct {
-	ID             string
-	Description    string
-	Packages       []string
-	AllowedImports []string
-	StdlibOnly     bool
-}
-
-type architecturePageView struct {
-	Shell            navShellView
-	ActorID          string
-	ActorName        string
-	StackFilter      string
-	DriftedOnly      bool
-	TotalRepos       int
-	TotalEdges       int
-	DriftedEdges     int
-	Stacks           []archStackTabView
-	Repos            []archRepoCardView
-	Mermaid          string
-	DiagramView      string
-	DiagramTitle     string
-	DiagramSVG       template.HTML
-	HasC2View        bool
-	HasC3View        bool
-	C3Components     []archC3ComponentView
-	ViewC2URL        string
-	ViewC3URL        string
-	ViewLandscapeURL string
-}
 
 func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/architecture", func(w http.ResponseWriter, req *http.Request) {
@@ -92,8 +35,8 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		stackCounts := make(map[string]int)
 		var filteredNodes []store.RepositoryRecord
 		var filteredEdges []store.RepoDependency
-		var cards []archRepoCardView
-		usedByMap := make(map[string][]archRepoDepView)
+		var cards []views.ArchRepoCard
+		usedByMap := make(map[string][]views.ArchRepoDep)
 		totalEdges := 0
 		driftedEdges := 0
 
@@ -102,7 +45,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			depsList, _ := deps.Repo.ListRepoDependencies(ctx, repo.RepoID)
 			allDepsByRepo[repo.RepoID] = depsList
 			for _, d := range depsList {
-				usedByMap[d.ProviderRepoID] = append(usedByMap[d.ProviderRepoID], archRepoDepView{
+				usedByMap[d.ProviderRepoID] = append(usedByMap[d.ProviderRepoID], views.ArchRepoDep{
 					ProviderRepoID: repo.RepoID,
 					ContractSlug:   d.ContractSlug,
 					Drifted:        d.Drifted,
@@ -116,7 +59,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			}
 			depsList := allDepsByRepo[repo.RepoID]
 			repoDrifted := 0
-			var depViews []archRepoDepView
+			var depViews []views.ArchRepoDep
 			for _, d := range depsList {
 				totalEdges++
 				if d.Drifted {
@@ -127,7 +70,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 				if len(pinnedShort) > 12 {
 					pinnedShort = pinnedShort[:12]
 				}
-				depViews = append(depViews, archRepoDepView{
+				depViews = append(depViews, views.ArchRepoDep{
 					ProviderRepoID: d.ProviderRepoID,
 					ContractSlug:   d.ContractSlug,
 					PinnedShort:    pinnedShort,
@@ -150,7 +93,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			if displayName == "" {
 				displayName = repo.RepoID
 			}
-			cards = append(cards, archRepoCardView{
+			cards = append(cards, views.ArchRepoCard{
 				RepoID:        repo.RepoID,
 				DisplayName:   displayName,
 				DefaultBranch: repo.DefaultBranch,
@@ -163,9 +106,9 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			})
 		}
 
-		stacks := make([]archStackTabView, 0, len(stackCounts))
+		stacks := make([]views.ArchStackTab, 0, len(stackCounts))
 		for s, cnt := range stackCounts {
-			stacks = append(stacks, archStackTabView{Name: s, Count: cnt})
+			stacks = append(stacks, views.ArchStackTab{Name: s, Count: cnt})
 		}
 		sort.Slice(stacks, func(i, j int) bool {
 			return stacks[i].Name < stacks[j].Name
@@ -193,11 +136,11 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 
 		hasC2 := manifestHasC2(focusManifest)
 		hasC3 := manifestHasC3(focusManifest)
-		var c3Components []archC3ComponentView
+		var c3Components []views.ArchC3Component
 		if hasC3 {
-			c3Components = make([]archC3ComponentView, 0, len(focusManifest.Components))
+			c3Components = make([]views.ArchC3Component, 0, len(focusManifest.Components))
 			for _, comp := range focusManifest.Components {
-				c3Components = append(c3Components, archC3ComponentView{
+				c3Components = append(c3Components, views.ArchC3Component{
 					ID:             comp.ID,
 					Description:    comp.Description,
 					Packages:       comp.Packages,
@@ -260,30 +203,28 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 
 		w.Header().Set("Content-Security-Policy", actionPageCSP)
 		w.Header().Set("Cache-Control", "no-store")
-		renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-			return architecturePageTmpl.Execute(buf, architecturePageView{
-				Shell:            buildNavShellForAuth(ctx, deps.Repo, res),
-				ActorID:          res.Actor.ID,
-				ActorName:        actorName,
-				StackFilter:      stackFilter,
-				DriftedOnly:      driftedOnly,
-				TotalRepos:       len(allRepos),
-				TotalEdges:       totalEdges,
-				DriftedEdges:     driftedEdges,
-				Stacks:           stacks,
-				Repos:            cards,
-				Mermaid:          renderArchitecturePageMermaid(filteredNodes, filteredEdges),
-				DiagramView:      diagramView,
-				DiagramTitle:     diagramTitle,
-				DiagramSVG:       diagramSVG,
-				HasC2View:        hasC2,
-				HasC3View:        hasC3,
-				C3Components:     c3Components,
-				ViewC2URL:        buildViewURL("c2"),
-				ViewC3URL:        buildViewURL("c3"),
-				ViewLandscapeURL: buildViewURL("landscape"),
-			})
-		})
+		renderTempl(w, ctx, http.StatusOK, views.ArchitecturePage(views.ArchitecturePageData{
+			Shell:            toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res)),
+			ActorID:          res.Actor.ID,
+			ActorName:        actorName,
+			StackFilter:      stackFilter,
+			DriftedOnly:      driftedOnly,
+			TotalRepos:       len(allRepos),
+			TotalEdges:       totalEdges,
+			DriftedEdges:     driftedEdges,
+			Stacks:           stacks,
+			Repos:            cards,
+			Mermaid:          renderArchitecturePageMermaid(filteredNodes, filteredEdges),
+			DiagramView:      diagramView,
+			DiagramTitle:     diagramTitle,
+			DiagramSVG:       string(diagramSVG),
+			HasC2View:        hasC2,
+			HasC3View:        hasC3,
+			C3Components:     c3Components,
+			ViewC2URL:        buildViewURL("c2"),
+			ViewC3URL:        buildViewURL("c3"),
+			ViewLandscapeURL: buildViewURL("landscape"),
+		}, uiAssets.viewPaths()))
 	})
 }
 

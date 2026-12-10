@@ -1,0 +1,233 @@
+package views
+
+import (
+	"github.com/sdd-harness/sdd-harness/internal/web"
+)
+
+// ProposalDetailPageData holds all typed view data for GET /proposals/{id}.
+type ProposalDetailPageData struct {
+	Shell            NavShell
+	TOC              []web.TOCHeading
+	ID               string
+	ShortID          string
+	Title            string
+	Kind             string
+	KindLabel        string
+	Status           string
+	StatusLabel      string
+	IsPending        bool
+	IsRejected       bool
+	AuthorActorID    string
+	AuthorName       string
+	AuthorBadge      string
+	ReviewedBy       string
+	ReviewedByName   string
+	Reason           string
+	FullSHA          string
+	ShortSHA         string
+	TaskUUID         string
+	TaskLabel        string
+	TaskPath         string
+	CreatedAt        string
+	BodyHTML         string
+	DecisionPagePath string
+	OpenDecisionPath string
+	ApprovePath      string
+	RejectPath       string
+	CanonicalPath    string
+	CanOpen          bool
+	CanApprove       bool
+	CSRFToken        string
+}
+
+func proposalDetailStatusTextClass(status string, isPending, isRejected bool) string {
+	switch {
+	case status == "approved":
+		return "inline-flex items-center gap-1.5 font-medium text-ok-text"
+	case isPending:
+		return "inline-flex items-center gap-1.5 font-medium text-warn-text"
+	case isRejected:
+		return "inline-flex items-center gap-1.5 font-medium text-danger"
+	default:
+		return "inline-flex items-center gap-1.5 font-medium text-muted"
+	}
+}
+
+func proposalDetailStatusDotClass(status string, isPending, isRejected bool) string {
+	switch {
+	case status == "approved":
+		return "w-1.5 h-1.5 rounded-full shrink-0 bg-ok-dot"
+	case isPending:
+		return "w-1.5 h-1.5 rounded-full shrink-0 bg-warn-dot"
+	case isRejected:
+		return "w-1.5 h-1.5 rounded-full shrink-0 bg-danger"
+	default:
+		return "w-1.5 h-1.5 rounded-full shrink-0 bg-muted"
+	}
+}
+
+func proposalDetailAuthorBadgeClass(badge string) string {
+	if badge == "Агент" {
+		return "inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium border shrink-0 bg-accent-soft text-accent border-accent-border"
+	}
+	return "inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium border shrink-0 bg-surface text-muted border-border"
+}
+
+func proposalDetailDecisionLinkClass(isPending, canApprove bool) string {
+	if isPending && !canApprove {
+		return "flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-accent-text font-semibold text-[12.5px] no-underline transition-colors"
+	}
+	return "flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-text-strong font-medium text-[12.5px] no-underline transition-colors"
+}
+
+templ ProposalDetailPage(data ProposalDetailPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     data.Title + " — Предложение — CTX",
+		ActiveNav: "proposals",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full" data-proposal-layout="true">
+			<article class="min-w-0">
+				<header class="mb-4">
+					<h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{ data.Title }</h1>
+				</header>
+				@TOCMobile(data.TOC)
+				if data.IsRejected && data.Reason != "" {
+					<div class="rounded-lg border border-danger-border bg-danger-bg px-4 py-3 mb-4 text-[13px] text-text-strong">
+						<strong class="font-semibold text-danger">Причина отклонения:</strong> { data.Reason }
+					</div>
+				}
+				<section class="mb-5">
+					if data.BodyHTML != "" {
+						<div class="tg-body mb-0">
+							@templ.Raw(data.BodyHTML)
+						</div>
+					} else {
+						<div class="text-[13.5px] text-muted">Текст предложения пока пуст.</div>
+					}
+				</section>
+			</article>
+			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Паспорт и оглавление">
+				<section class="rounded-lg border border-border bg-card p-4">
+					<div class="pb-2.5 mb-3 border-b border-border">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Паспорт предложения</h2>
+					</div>
+					<div>
+						<dl class="m-0 space-y-2 text-[12.5px]">
+							<div class="flex items-center justify-between gap-3">
+								<dt class="text-muted shrink-0">Статус</dt>
+								<dd class="m-0 text-right min-w-0 break-words">
+									<span class={ proposalDetailStatusTextClass(data.Status, data.IsPending, data.IsRejected) }>
+										<span class={ proposalDetailStatusDotClass(data.Status, data.IsPending, data.IsRejected) } aria-hidden="true"></span>
+										{ data.StatusLabel }
+									</span>
+								</dd>
+							</div>
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Тип</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.KindLabel }</dd>
+							</div>
+							<div class="flex items-center justify-between gap-3">
+								<dt class="text-muted shrink-0">Автор</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words inline-flex items-center justify-end gap-1.5">
+									if data.AuthorName != "" {
+										{ data.AuthorName }
+									} else {
+										<button type="button" class="tg-copyable" data-copy-text={ data.AuthorActorID } data-tooltip="Скопировать ID">{ data.AuthorActorID }</button>
+									}
+									if data.AuthorBadge != "" {
+										<span class={ proposalDetailAuthorBadgeClass(data.AuthorBadge) }>{ data.AuthorBadge }</span>
+									}
+								</dd>
+							</div>
+							if data.ReviewedByName != "" || data.ReviewedBy != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Ревьюер</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										if data.ReviewedByName != "" {
+											{ data.ReviewedByName }
+										} else {
+											<button type="button" class="tg-copyable" data-copy-text={ data.ReviewedBy } data-tooltip="Скопировать ID">{ data.ReviewedBy }</button>
+										}
+									</dd>
+								</div>
+							}
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Создано</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+									<time data-utc={ data.CreatedAt } title={ data.CreatedAt }>{ data.CreatedAt }</time>
+								</dd>
+							</div>
+							if data.ShortSHA != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">SHA-256</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										<button type="button" class="tg-copyable" data-copy-text={ data.FullSHA } data-tooltip="Скопировать">{ data.ShortSHA }</button>
+									</dd>
+								</div>
+							}
+							if data.TaskPath != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Задача</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										<a href={ templ.SafeURL(data.TaskPath) } class="text-accent hover:text-accent-hover no-underline font-medium">{ data.TaskLabel }</a>
+									</dd>
+								</div>
+							}
+						</dl>
+						<div id="decision" class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
+							if data.IsPending && data.CanApprove && data.FullSHA != "" {
+								<form method="POST" action={ templ.SafeURL(data.ApprovePath) } class="m-0">
+									<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+									<input type="hidden" name="blob_sha256" value={ data.FullSHA }/>
+									<input type="hidden" name="return_to" value={ data.CanonicalPath }/>
+									<button class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors" type="submit">
+										<span>Утвердить</span>
+										<span aria-hidden="true">&#10003;</span>
+									</button>
+								</form>
+								<form method="POST" action={ templ.SafeURL(data.RejectPath) } class="m-0 flex flex-col gap-1.5">
+									<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+									<input type="hidden" name="blob_sha256" value={ data.FullSHA }/>
+									<input type="hidden" name="return_to" value={ data.CanonicalPath }/>
+									<input type="text" name="reason" placeholder="Причина отклонения (необязательно)" aria-label="Причина отклонения" class="w-full h-8 px-2.5 rounded-md border border-border bg-bg text-[12px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent"/>
+									<button class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-danger-border bg-bg hover:bg-danger-bg text-[12.5px] font-medium text-danger cursor-pointer transition-colors" type="submit">
+										<span>Отклонить</span>
+										<span aria-hidden="true">&times;</span>
+									</button>
+								</form>
+								<div class="border-t border-border my-1"></div>
+							}
+							if data.DecisionPagePath != "" {
+								<a href={ templ.SafeURL(data.DecisionPagePath) } class={ proposalDetailDecisionLinkClass(data.IsPending, data.CanApprove) }>
+									<span>
+										if data.IsPending {
+											Открыть согласование
+										} else {
+											Согласование
+										}
+									</span>
+									<span aria-hidden="true">&rarr;</span>
+								</a>
+							} else if data.IsPending && data.CanOpen && !data.CanApprove {
+								<form method="POST" action={ templ.SafeURL(data.OpenDecisionPath) } class="m-0">
+									<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+									<button class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors" type="submit">
+										<span>Открыть согласование</span>
+										<span aria-hidden="true">&rarr;</span>
+									</button>
+								</form>
+							}
+							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ data.CanonicalPath } data-tooltip="Скопировать ссылку на предложение">
+								<span data-copy-label>Скопировать ссылку</span>
+								<span aria-hidden="true">#</span>
+							</button>
+						</div>
+					</div>
+				</section>
+				@TOCDesktop(data.TOC)
+			</aside>
+		</div>
+	}
+}

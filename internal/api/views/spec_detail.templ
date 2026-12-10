@@ -1,0 +1,212 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/web"
+)
+
+// RelatedDecisionItem describes a related decision or source linked to a spec.
+type RelatedDecisionItem struct {
+	Title      string
+	VikingURI  string
+	ShortSHA   string
+	AbstractL0 string
+}
+
+// SpecDetailPageData holds all typed view data for GET /specs/{slug}.
+type SpecDetailPageData struct {
+	Shell            NavShell
+	TOC              []web.TOCHeading
+	Slug             string
+	Title            string
+	Status           string
+	StatusLabel      string
+	Revision         int64
+	CurrentSHA256    string
+	ShortSHA         string
+	ApprovedBy       string
+	ApprovedSHA256   string
+	UpdatedAt        string
+	BodyHTML         string
+	AbstractL0       string
+	OverviewHTML     string
+	RelatedDecisions []RelatedDecisionItem
+	CanOpenDecision  bool
+	CanonicalPath    string
+	OpenDecisionPath string
+	CSRFToken        string
+}
+
+func specDetailStatusTextClass(status string) string {
+	if status == "approved" {
+		return "inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ok-text"
+	}
+	return "inline-flex items-center gap-1.5 text-[12.5px] font-medium text-warn-text"
+}
+
+func specDetailPassportStatusClass(status string) string {
+	if status == "approved" {
+		return "inline-flex items-center gap-1.5 font-medium text-ok-text"
+	}
+	return "inline-flex items-center gap-1.5 font-medium text-warn-text"
+}
+
+func specDetailStatusDotClass(status string) string {
+	if status == "approved" {
+		return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
+	}
+	return "w-2 h-2 rounded-full shrink-0 bg-warn-dot"
+}
+
+func specDetailStatusDisplay(label, status string) string {
+	if label != "" {
+		return label
+	}
+	return status
+}
+
+templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     data.Title + " — Спецификация — CTX",
+		ActiveNav: "specs",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full" data-spec-layout="true">
+			<article class="min-w-0">
+				<header class="sr-only">
+					<div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted mb-2">
+						<a href="/specs" class="text-muted hover:text-text-strong no-underline font-medium">&larr; Все спецификации</a>
+						<span class="text-muted/60 select-none">·</span>
+						<span class={ specDetailStatusTextClass(data.Status) }>
+							<span class={ specDetailStatusDotClass(data.Status) } aria-hidden="true"></span>
+							{ specDetailStatusDisplay(data.StatusLabel, data.Status) }
+						</span>
+					</div>
+					<h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{ data.Title }</h1>
+				</header>
+				@TOCMobile(data.TOC)
+				if data.AbstractL0 != "" || data.OverviewHTML != "" {
+					<div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mb-4">
+						<button type="button" class="w-full cursor-pointer text-[13px] font-medium text-text-strong flex items-center justify-between gap-2 select-none text-left" x-on:click="toggle" :aria-expanded="open">
+							<span>Краткая выжимка</span>
+							<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+						</button>
+						<div x-show="open" x-cloak class="mt-2.5 space-y-2">
+							if data.AbstractL0 != "" {
+								<p class="m-0 text-[13px] text-muted"><strong class="text-text-strong">Кратко:</strong> { data.AbstractL0 }</p>
+							}
+							if data.OverviewHTML != "" {
+								<div class="tg-body text-[13px]">
+									@templ.Raw(data.OverviewHTML)
+								</div>
+							}
+						</div>
+					</div>
+				}
+				<div>
+					if data.BodyHTML != "" {
+						<div class="tg-body rounded-xl border border-border bg-card p-5 sm:p-6">
+							@templ.Raw(data.BodyHTML)
+						</div>
+					} else {
+						<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Текст спецификации пока пуст.</div>
+					}
+					if len(data.RelatedDecisions) > 0 {
+						<section class="mt-6">
+							<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Связанные решения и источники</h2>
+							<ul class="list-none m-0 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+								for _, d := range data.RelatedDecisions {
+									<li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+										<div class="min-w-0 space-y-0.5">
+											<strong class="text-text-strong">{ d.Title }</strong>
+											if d.AbstractL0 != "" {
+												<div class="text-[12.5px] text-muted">{ d.AbstractL0 }</div>
+											}
+											if d.VikingURI != "" {
+												<div class="truncate"><code>{ d.VikingURI }</code></div>
+											}
+										</div>
+										<div class="shrink-0">
+											if d.ShortSHA != "" {
+												<button type="button" class="tg-copyable" data-copy-text={ d.ShortSHA } data-tooltip="Нажмите, чтобы скопировать SHA-256">{ d.ShortSHA }</button>
+											}
+										</div>
+									</li>
+								}
+							</ul>
+						</section>
+					}
+					<footer class="mt-6 pt-4 border-t border-border flex flex-wrap items-center gap-2 text-[12px] text-muted">
+						<span>Ревизия { strconv.FormatInt(data.Revision, 10) } · { data.UpdatedAt }</span>
+					</footer>
+				</div>
+			</article>
+			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения и оглавление">
+				<section class="rounded-lg border border-border bg-card p-4">
+					<div class="pb-2.5 mb-3 border-b border-border">
+						<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Паспорт спецификации</h2>
+					</div>
+					<div>
+						<dl class="m-0 space-y-2 text-[12.5px]">
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Статус</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+									<span class={ specDetailPassportStatusClass(data.Status) }>
+										<span class={ specDetailStatusDotClass(data.Status) } aria-hidden="true"></span>
+										{ specDetailStatusDisplay(data.StatusLabel, data.Status) }
+									</span>
+								</dd>
+							</div>
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Slug</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+									<button type="button" class="tg-copyable" data-copy-text={ data.Slug } data-tooltip="Скопировать">{ data.Slug }</button>
+								</dd>
+							</div>
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Ревизия</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">rev { strconv.FormatInt(data.Revision, 10) }</dd>
+							</div>
+							if data.ApprovedBy != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Утвердил</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.ApprovedBy }</dd>
+								</div>
+							}
+							<div class="flex items-baseline justify-between gap-3">
+								<dt class="text-muted shrink-0">Обновлено</dt>
+								<dd class="m-0 text-text-strong text-right min-w-0 break-words">{ data.UpdatedAt }</dd>
+							</div>
+							if data.ShortSHA != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">SHA-256</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										<button type="button" class="tg-copyable" data-copy-text={ data.CurrentSHA256 } data-tooltip="Скопировать">{ data.ShortSHA }</button>
+									</dd>
+								</div>
+							}
+						</dl>
+						<div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
+							if data.CanOpenDecision {
+								<form method="POST" action={ templ.SafeURL(data.OpenDecisionPath) } class="m-0">
+									<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+									<button class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text cursor-pointer transition-colors" type="submit">
+										<span>Открыть согласование</span>
+										<span aria-hidden="true">&rarr;</span>
+									</button>
+								</form>
+							}
+							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ data.CanonicalPath } data-tooltip="Скопировать ссылку на спецификацию">
+								<span data-copy-label>Скопировать ссылку</span>
+								<span aria-hidden="true">#</span>
+							</button>
+						</div>
+					</div>
+				</section>
+				@TOCDesktop(data.TOC)
+			</aside>
+		</div>
+	}
+}

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -934,42 +933,40 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 	canApprove := res.AuthMode == "cookie" && res.Session != nil && res.Actor.Role == contracts.RoleAdmin
 	escapedID := url.PathEscape(pr.ID)
 
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return proposalDetailPageTmpl.Execute(buf, proposalDetailPageView{
-			Shell:            shell,
-			TOC:              toc,
-			ID:               pr.ID,
-			ShortID:          shortID,
-			Title:            pr.Title,
-			Kind:             string(pr.Kind),
-			KindLabel:        proposalKindLabel(pr.Kind),
-			Status:           string(pr.Status),
-			StatusLabel:      statusLabel,
-			IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
-			IsRejected:       pr.Status == contracts.ProposalRejected,
-			AuthorActorID:    pr.AuthorActorID,
-			AuthorName:       authorName,
-			AuthorBadge:      formatExecutorBadge(pr.AuthorKind, pr.AuthorAgent),
-			ReviewedBy:       pr.ReviewedBy,
-			ReviewedByName:   reviewedByName,
-			Reason:           strings.TrimSpace(pr.Reason),
-			FullSHA:          pr.BlobSHA256,
-			ShortSHA:         shortSHA(pr.BlobSHA256),
-			TaskUUID:         pr.TaskUUID,
-			TaskLabel:        taskLabel,
-			TaskPath:         taskPath,
-			CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-			BodyHTML:         bodyHTML,
-			DecisionPagePath: decisionPagePath,
-			OpenDecisionPath: "/proposals/" + escapedID + "/open-decision",
-			ApprovePath:      "/proposals/" + escapedID + "/approve",
-			RejectPath:       "/proposals/" + escapedID + "/reject",
-			CanonicalPath:    "/proposals/" + escapedID,
-			CanOpen:          canOpen,
-			CanApprove:       canApprove,
-			CSRFToken:        csrf,
-		})
-	})
+	renderTempl(w, req.Context(), http.StatusOK, views.ProposalDetailPage(views.ProposalDetailPageData{
+		Shell:            toViewNavShell(shell),
+		TOC:              toc,
+		ID:               pr.ID,
+		ShortID:          shortID,
+		Title:            pr.Title,
+		Kind:             string(pr.Kind),
+		KindLabel:        proposalKindLabel(pr.Kind),
+		Status:           string(pr.Status),
+		StatusLabel:      statusLabel,
+		IsPending:        pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing,
+		IsRejected:       pr.Status == contracts.ProposalRejected,
+		AuthorActorID:    pr.AuthorActorID,
+		AuthorName:       authorName,
+		AuthorBadge:      formatExecutorBadge(pr.AuthorKind, pr.AuthorAgent),
+		ReviewedBy:       pr.ReviewedBy,
+		ReviewedByName:   reviewedByName,
+		Reason:           strings.TrimSpace(pr.Reason),
+		FullSHA:          pr.BlobSHA256,
+		ShortSHA:         shortSHA(pr.BlobSHA256),
+		TaskUUID:         pr.TaskUUID,
+		TaskLabel:        taskLabel,
+		TaskPath:         taskPath,
+		CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		BodyHTML:         string(bodyHTML),
+		DecisionPagePath: decisionPagePath,
+		OpenDecisionPath: "/proposals/" + escapedID + "/open-decision",
+		ApprovePath:      "/proposals/" + escapedID + "/approve",
+		RejectPath:       "/proposals/" + escapedID + "/reject",
+		CanonicalPath:    "/proposals/" + escapedID,
+		CanOpen:          canOpen,
+		CanApprove:       canApprove,
+		CSRFToken:        csrf,
+	}, uiAssets.viewPaths()))
 }
 
 func handleOpenProposalDecisionHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
