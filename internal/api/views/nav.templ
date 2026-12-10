@@ -3,6 +3,8 @@ package views
 import (
 	"strconv"
 	"strings"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/selectbox"
 )
 
 func sidebarLinkClass(active, key string) string {
@@ -308,19 +310,47 @@ templ SidebarRepoSwitcher(shell NavShell) {
 				}
 				<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
 				<label for="tg-repo-select" class="sr-only">Репозиторий</label>
-				<select
-					id="tg-repo-select"
-					name="repo"
-					aria-label="Репозиторий"
-					onchange="this.form.submit()"
-					class="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-[12.5px] font-medium text-text-strong focus:outline-none focus:ring-2 focus:ring-accent-soft cursor-pointer"
-				>
-					<option value="" selected?={ strings.TrimSpace(shell.ActiveRepo) == "" }>Все репозитории</option>
-					for _, opt := range shell.RepoOptions {
-						<option value={ opt.RepoID } selected?={ strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID) }>{ opt.DisplayName }</option>
+				@selectbox.SelectBox() {
+					@selectbox.Trigger(selectbox.TriggerProps{
+						ID:    "tg-repo-select",
+						Name:  "repo",
+						Class: "h-8 px-2.5 py-1 text-[12.5px] font-medium rounded-lg border-border bg-card text-text-strong hover:bg-card/80 cursor-pointer",
+						Attributes: templ.Attributes{
+							"onchange": "this.form.submit()",
+						},
+					}) {
+						@selectbox.Value(selectbox.ValueProps{
+							Placeholder: "Все репозитории",
+							Class:       "text-[12.5px] text-text-strong",
+						})
 					}
-				</select>
+					@selectbox.Content(selectbox.ContentProps{
+						NoSearch:          len(shell.RepoOptions) < 6,
+						SearchPlaceholder: "Поиск репозитория...",
+						Class:             "bg-card border-border text-text-strong",
+					}) {
+						@selectbox.Group() {
+							@selectbox.Item(selectbox.ItemProps{
+								Value:    "",
+								Selected: strings.TrimSpace(shell.ActiveRepo) == "",
+								Class:    "text-[12.5px] cursor-pointer",
+							}) {
+								Все репозитории
+							}
+							for _, opt := range shell.RepoOptions {
+								@selectbox.Item(selectbox.ItemProps{
+									Value:    opt.RepoID,
+									Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID),
+									Class:    "text-[12.5px] cursor-pointer",
+								}) {
+									{ opt.DisplayName }
+								}
+							}
+						}
+					}
+				}
 			</form>
+			@selectbox.Script()
 		</div>
 	}
 }
