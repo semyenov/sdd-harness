@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -42,16 +42,33 @@ func (c *DaemonRunCmd) Run(_ *CLI) error {
 
 type DaemonStatusCmd struct {
 	Sock string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету демона"`
+	JSON bool   `name:"json" help:"Вывести состояние демона в формате JSON"`
 }
 
 func (c *DaemonStatusCmd) Run(cli *CLI) error {
 	sock := defaultHookSock(c.Sock)
-	conn, err := net.DialTimeout("unix", sock, 1*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	health, err := ctxclient.QueryDaemonHealth(ctx, sock)
 	if err != nil {
 		return fmt.Errorf("ctx daemon недоступен по сокету %s: %w", sock, err)
 	}
-	_ = conn.Close()
+	if c.JSON {
+		raw, err := json.MarshalIndent(health, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
 	fmt.Fprintf(cli.stdout(), "ctx daemon активен (%s)\n", sock)
+	fmt.Fprintf(cli.stdout(), "Версия:      %s (PID %d, аптайм %s)\n", health.Version, health.PID, ctxclient.FormatDurationCompact(health.UptimeSeconds))
+	fmt.Fprintf(cli.stdout(), "SSE:         %s (connected=%v, last_seq=%d)\n", health.SSE.State, health.SSE.Connected, health.SSE.LastEventSeq)
+	if health.SSE.LastError != "" {
+		fmt.Fprintf(cli.stdout(), "SSE ошибка:  %s\n", health.SSE.LastError)
+	}
+	fmt.Fprintf(cli.stdout(), "Audit spool: активных маркеров=%d, в очереди=%d, blocked=%v\n", health.AuditSpool.ActiveMarkers, health.AuditSpool.PendingEvents, health.AuditSpool.Blocked)
+	fmt.Fprintf(cli.stdout(), "Wake:        attempted=%d, succeeded=%d, failed=%d, skipped=%d\n", health.Wake.Attempted, health.Wake.Succeeded, health.Wake.Failed, health.Wake.Skipped)
 	return nil
 }
 
@@ -156,6 +173,7 @@ func runDaemonForeground() error {
 		ActorID:         cfg.ActorID,
 		ProducerID:      cfg.ProducerID,
 		StateDir:        cfg.StateDir,
+		Version:         Version,
 		Wake: harness.WakeConfig{
 			AgyURL:             cfg.WakeAgyURL,
 			AgyToken:           cfg.WakeAgyToken,
