@@ -1,6 +1,7 @@
 package views
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 
@@ -53,8 +54,48 @@ type AssetPaths struct {
 
 // RepoOption describes a selectable repository in the global sidebar switcher.
 type RepoOption struct {
+	ProjectID   string
 	RepoID      string
 	DisplayName string
+}
+
+// RepoGroup groups repositories by canonical project_id for SidebarRepoSwitcher.
+type RepoGroup struct {
+	ProjectID string
+	Repos     []RepoOption
+}
+
+// GroupRepoOptions groups flat RepoOptions by ProjectID (falling back to namespace of RepoID or "default").
+func GroupRepoOptions(opts []RepoOption) []RepoGroup {
+	if len(opts) == 0 {
+		return nil
+	}
+	byProj := make(map[string][]RepoOption)
+	var keys []string
+	for _, opt := range opts {
+		pid := strings.ToLower(strings.TrimSpace(opt.ProjectID))
+		if pid == "" {
+			if idx := strings.Index(strings.TrimSpace(opt.RepoID), "/"); idx > 0 {
+				pid = strings.ToLower(strings.TrimSpace(opt.RepoID[:idx]))
+			}
+		}
+		if pid == "" {
+			pid = "default"
+		}
+		if _, exists := byProj[pid]; !exists {
+			keys = append(keys, pid)
+		}
+		byProj[pid] = append(byProj[pid], opt)
+	}
+	sort.Strings(keys)
+	groups := make([]RepoGroup, 0, len(keys))
+	for _, k := range keys {
+		groups = append(groups, RepoGroup{
+			ProjectID: k,
+			Repos:     byProj[k],
+		})
+	}
+	return groups
 }
 
 // NavShell carries authenticated navigation bar state and SSE stream metadata.

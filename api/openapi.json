@@ -2395,6 +2395,9 @@
           "truncated": {
             "type": "boolean"
           },
+          "trust_level": {
+            "type": "string"
+          },
           "viking_uri": {
             "type": "string"
           },
@@ -3701,6 +3704,9 @@
             },
             "nullable": true,
             "type": "array"
+          },
+          "project_id": {
+            "type": "string"
           },
           "query": {
             "type": "string"

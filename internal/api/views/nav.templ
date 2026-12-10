@@ -334,13 +334,29 @@ templ SidebarRepoSwitcher(shell NavShell) {
 							}) {
 								Все репозитории
 							}
-							for _, opt := range shell.RepoOptions {
-								@selectbox.Item(selectbox.ItemProps{
-									Value:    opt.RepoID,
-									Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID),
-									Class:    "text-[12.5px] cursor-pointer",
+						}
+						for _, grp := range GroupRepoOptions(shell.RepoOptions) {
+							@selectbox.Group() {
+								@selectbox.Label(selectbox.LabelProps{
+									Class: "text-[11px] uppercase tracking-wider text-text-muted px-2 pt-2 pb-1",
 								}) {
-									{ opt.DisplayName }
+									{ grp.ProjectID }
+								}
+								@selectbox.Item(selectbox.ItemProps{
+									Value:    "project:" + grp.ProjectID,
+									Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), "project:"+grp.ProjectID),
+									Class:    "text-[12.5px] font-medium cursor-pointer",
+								}) {
+									{ "Проект: " + grp.ProjectID }
+								}
+								for _, opt := range grp.Repos {
+									@selectbox.Item(selectbox.ItemProps{
+										Value:    opt.RepoID,
+										Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID),
+										Class:    "text-[12.5px] pl-5 cursor-pointer",
+									}) {
+										{ opt.DisplayName }
+									}
 								}
 							}
 						}
