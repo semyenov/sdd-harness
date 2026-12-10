@@ -87,3 +87,251 @@
 - **GIVEN** сохранен снимок `ctx agent diff`, после чего в рабочем дереве модифицирован файл вне производных архива или добавлен чувствительный файл `.env`
 - **WHEN** вызывается `ctx agent finish <change> --commit "<msg>"`
 - **THEN** команда завершается ошибкой fail-closed до создания коммита и не включает запрещенные или непроверенные файлы в индекс Git
+
+### Requirement: Canonical Capability Taxonomy Validation
+When `openspec/config.yaml` defines a non-empty `canonical_capabilities` list, `openspec.ValidateChange` (`ctx agent spec validate`) SHALL reject any delta specification `openspec/changes/<slug>/specs/<cap>/spec.md` whose `<cap>` is not in `canonical_capabilities` and does not already exist in `openspec/specs/<cap>`, unless `openspec/changes/<slug>/proposal.md` explicitly declares `new_capability: true`.
+
+#### Scenario: Non-canonical new capability without opt-in fails validation
+- **GIVEN** `openspec/config.yaml` declares `canonical_capabilities: [ctx-cli-and-home, openspec-governance]`
+- **AND** `openspec/specs/ad-hoc-fix` does not exist
+- **AND** `openspec/changes/my-fix/proposal.md` does not declare `new_capability: true`
+- **WHEN** `ValidateChange` validates `openspec/changes/my-fix` containing `specs/ad-hoc-fix/spec.md`
+- **THEN** validation returns an issue reporting that `ad-hoc-fix` is not in `canonical_capabilities`
+
+#### Scenario: Non-canonical new capability with explicit opt-in passes validation
+- **GIVEN** `openspec/config.yaml` declares `canonical_capabilities: [ctx-cli-and-home, openspec-governance]`
+- **AND** `openspec/changes/new-domain/proposal.md` declares `new_capability: true`
+- **WHEN** `ValidateChange` validates `openspec/changes/new-domain` containing `specs/new-domain/spec.md`
+- **THEN** validation succeeds without a canonical capability error
+
+#### Scenario: Existing capability directory in openspec/specs remains backward compatible
+- **GIVEN** `openspec/config.yaml` declares `canonical_capabilities: [ctx-cli-and-home]`
+- **AND** `openspec/specs/legacy-cap` already exists
+- **WHEN** `ValidateChange` validates `openspec/changes/update-legacy` containing `specs/legacy-cap/spec.md`
+- **THEN** validation succeeds without requiring `new_capability: true`
+
+### Requirement: Deterministic Brownfield Draft Generation
+`ctx agent discover --generate-drafts` MUST deterministically generate draft `openspec/architecture.yaml` and `AGENTS.md` files from the `DiscoverRepository` report (languages, modules, AST symbol/import graph, and verification commands). Without `--force`, existing files MUST NOT be overwritten. The generated `openspec/architecture.yaml` MUST pass `ValidateArchitecture` and `CheckArchitecture` (`ctx agent arch check`).
+
+#### Scenario: Generate drafts on a brownfield repository without existing files
+- **GIVEN** a repository with Go source packages and no `openspec/architecture.yaml` or `AGENTS.md`
+- **WHEN** `ctx agent discover --dir <repo> --generate-drafts` is executed
+- **THEN** `openspec/architecture.yaml` and `AGENTS.md` are created deterministically
+- **AND** `CheckArchitecture` succeeds on the generated `openspec/architecture.yaml`
+
+#### Scenario: Existing files are preserved unless --force is specified
+- **GIVEN** a repository that already contains `openspec/architecture.yaml` and `AGENTS.md`
+- **WHEN** `ctx agent discover --dir <repo> --generate-drafts` is executed without `--force`
+- **THEN** neither file is modified and both are reported as skipped
+- **WHEN** `ctx agent discover --dir <repo> --generate-drafts --force` is executed
+- **THEN** both files are overwritten with freshly generated drafts
+
+### Requirement: Аудит каноничности каталогов openspec/specs/ (ctx agent spec audit)
+Функция `openspec.AuditSpecs(root string) (*SpecAuditReport, error)` SHALL читать список `canonical_capabilities` из `openspec/config.yaml`, сканировать каталоги в `openspec/specs/` в детерминированном порядке, классифицировать каждый каталог как `canonical` (присутствует в `canonical_capabilities`) или `non_canonical` (отсутствует в `canonical_capabilities`, кандидат на консолидацию) и подсчитывать количество блоков `### Requirement:` и `#### Scenario:` в `spec.md` с игнорированием заголовков внутри fenced code blocks. Команда `ctx agent spec audit [--dir .] [--json] [--strict]` MUST выводить структурированный отчет в формате JSON при флаге `--json` или в читаемом Markdown/текстовом формате по умолчанию, а при флаге `--strict` MUST завершаться с ошибкой (exit code 1), если обнаружен хотя бы один `non_canonical` каталог.
+
+#### Scenario: Классификация canonical и non_canonical каталогов с подсчетом требований и сценариев
+- **GIVEN** репозиторий с `openspec/config.yaml`, где в `canonical_capabilities` указан `openspec-governance`, и двумя каталогами в `openspec/specs/`: `openspec-governance` (2 требования, 3 сценария, включая пример внутри fenced code block) и `fix-legacy-bug` (1 требование, 1 сценарий)
+- **WHEN** вызывается `openspec.AuditSpecs(root)` или `ctx agent spec audit --dir <root> --json`
+- **THEN** `openspec-governance` классифицируется как `canonical` с `requirements=2` и `scenarios=3`, а `fix-legacy-bug` как `non_canonical` с `requirements=1` и `scenarios=1`
+- **AND** сводка отчета содержит `total=2`, `canonical=1`, `non_canonical=1`, `total_requirements=3`, `total_scenarios=4`
+
+#### Scenario: Строгий режим --strict завершается ошибкой при наличии non_canonical каталогов
+- **GIVEN** репозиторий с хотя бы одним `non_canonical` каталогом в `openspec/specs/`
+- **WHEN** выполняется `ctx agent spec audit --dir <root> --strict`
+- **THEN** команда выводит отчет и завершается с ненулевым кодом возврата
+- **AND** если все каталоги в `openspec/specs/` являются `canonical`, команда с `--strict` завершается успешно с кодом возврата 0
+
+### Requirement: Detect orphan production code changes without spec updates
+
+`DetectSpecDrift` SHALL inspect `changedFiles` and identify production code files under `cmd/` or `internal/` (excluding `*_test.go`) that were modified without any companion edit under `openspec/specs/` or `openspec/changes/`.
+
+#### Scenario: Production code edited without spec updates emits orphan_changes
+- GIVEN `changedFiles` contains `internal/openspec/spec_drift.go` and `cmd/ctx/main.go` and no files under `openspec/specs/` or `openspec/changes/`
+- WHEN `DetectSpecDrift` is called
+- THEN `Status` is `"orphan_changes"`
+- AND `OrphanCodeFiles` contains `cmd/ctx/main.go` and `internal/openspec/spec_drift.go` in sorted order
+
+#### Scenario: Production code edited alongside a spec change is clean
+- GIVEN `changedFiles` contains `internal/openspec/spec_drift.go` and `openspec/changes/spec-drift-and-rework-telemetry/specs/spec-drift/spec.md`
+- WHEN `DetectSpecDrift` is called
+- THEN `Status` is `"clean"`
+- AND `OrphanCodeFiles` is empty
+
+#### Scenario: Test-only and non-production edits are clean
+- GIVEN `changedFiles` contains only `internal/openspec/spec_drift_test.go` and `README.md`
+- WHEN `DetectSpecDrift` is called
+- THEN `Status` is `"clean"`
+- AND `OrphanCodeFiles` is empty
+
+### Requirement: Compute short-term rework churn across a commit window
+
+`ComputeShortTermChurn` SHALL aggregate file edits across `commitFiles`, compute `TotalEdits`, `UniqueFiles`, `ReworkRatio` (fraction of unique files edited at least twice), and return `HighChurnFiles` sorted lexicographically.
+
+#### Scenario: Repeated edits to the same files produce rework ratio and high-churn list
+- GIVEN a 3-commit window where `internal/a.go` is edited in 3 commits, `internal/b.go` in 2 commits, and `internal/c.go` and `internal/d.go` in 1 commit each
+- WHEN `ComputeShortTermChurn` is called
+- THEN `TotalEdits` is 7
+- AND `UniqueFiles` is 4
+- AND `ReworkRatio` is 0.5
+- AND `HighChurnFiles` is `["internal/a.go", "internal/b.go"]`
+
+#### Scenario: Empty commit window returns zero churn
+- GIVEN an empty `commitFiles` slice
+- WHEN `ComputeShortTermChurn` is called
+- THEN `TotalEdits` is 0
+- AND `UniqueFiles` is 0
+- AND `ReworkRatio` is 0
+- AND `HighChurnFiles` is empty
+
+### Requirement: Resolve changed Go files to sorted unique Go packages
+
+`ResolveChangedGoPackages` SHALL map repository-relative changed `.go` file paths to a sorted, deduplicated slice of Go package patterns (`./<dir>` or `.` for root Go files).
+
+#### Scenario: Multiple Go files across packages resolve to sorted unique package list
+- GIVEN changed files `internal/api/server.go`, `cmd/ctx/main.go`, and `internal/api/routes.go`
+- WHEN `ResolveChangedGoPackages` is called
+- THEN it returns `[]string{"./cmd/ctx", "./internal/api"}`
+
+#### Scenario: Leading dot-slash and duplicate paths are normalized
+- GIVEN changed files `./internal/openspec/diff_packages.go` and `internal/openspec/diff_packages_test.go`
+- WHEN `ResolveChangedGoPackages` is called
+- THEN it returns `[]string{"./internal/openspec"}`
+
+### Requirement: Escalate to full test run on dependency or contract changes
+
+`ResolveChangedGoPackages` SHALL return `[]string{"./..."}` whenever `go.mod`, `go.sum`, or any file under `internal/contracts/` is present in `changedFiles`.
+
+#### Scenario: Modifying go.mod triggers full package run
+- GIVEN changed files `internal/api/server.go` and `go.mod`
+- WHEN `ResolveChangedGoPackages` is called
+- THEN it returns `[]string{"./..."}`
+
+#### Scenario: Modifying go.sum triggers full package run
+- GIVEN changed files `go.sum`
+- WHEN `ResolveChangedGoPackages` is called
+- THEN it returns `[]string{"./..."}`
+
+#### Scenario: Modifying internal/contracts triggers full package run
+- GIVEN changed files `internal/contracts/types.go` and `docs/guide.md`
+- WHEN `ResolveChangedGoPackages` is called
+- THEN it returns `[]string{"./..."}`
+
+### Requirement: Ignore documentation-only changes
+
+`ResolveChangedGoPackages` SHALL ignore changes under `docs/`, `openspec/`, and `README.md`, returning an empty slice when no testable Go packages are affected.
+
+#### Scenario: Documentation-only edits return empty package list
+- GIVEN changed files `docs/architecture.md`, `README.md`, and `openspec/changes/diff-fast-verification/proposal.md`
+- WHEN `ResolveChangedGoPackages` is called
+- THEN it returns an empty slice `[]string{}`
+
+### Requirement: Block transition to done without an approved acceptance checkpoint
+
+When `PATCH /api/v1/tasks/{id}` requests `status: "done"` on a task whose current status is not `done`, and the request is not an admin `force: true` override, the server MUST check for at least one `action_page` linked to the task with status `answered`. If none exists, the server MUST reject the request with `409 Conflict`.
+
+#### Scenario: Transition to done without approved checkpoint returns 409 Conflict
+- **GIVEN** an existing task in status `in_review` with no answered `action_page`
+- **WHEN** a member calls `PATCH /api/v1/tasks/{id}` with `status: "done"`
+- **THEN** the server responds with `409 Conflict` and a Russian error message instructing to publish `checkpoint --stage review` and wait for approval
+
+#### Scenario: Transition to done with approved checkpoint succeeds with 200 OK
+- **GIVEN** an existing task in status `in_review` with an answered `action_page` linked to that task
+- **WHEN** a member calls `PATCH /api/v1/tasks/{id}` with `status: "done"`
+- **THEN** the server responds with `200 OK` and updates the task status to `done`
+
+### Requirement: Admin-only force override for transitioning to done
+
+`PATCH /api/v1/tasks/{id}` MUST accept an optional `force: true` field that bypasses the acceptance checkpoint gate ONLY when the authenticated actor has role `admin`.
+
+#### Scenario: Admin with force=true bypasses checkpoint gate
+- **GIVEN** an existing task in status `in_review` with no answered `action_page`
+- **WHEN** an `admin` actor calls `PATCH /api/v1/tasks/{id}` with `status: "done"` and `force: true`
+- **THEN** the server responds with `200 OK` and updates the task status to `done`
+
+#### Scenario: Non-admin with force=true is rejected with 409 Conflict
+- **GIVEN** an existing task in status `in_review` with no answered `action_page`
+- **WHEN** a non-admin (`member`) actor calls `PATCH /api/v1/tasks/{id}` with `status: "done"` and `force: true`
+- **THEN** the server responds with `409 Conflict`
+
+### Requirement: CLI ctx agent close supports --force flag
+
+`ctx agent close` MUST support a `--force` boolean flag that includes `force: true` in the `PATCH /api/v1/tasks/{id}` payload.
+
+#### Scenario: ctx agent close --force sends force=true in PATCH body
+- **GIVEN** a git repository with a commit and a CTX Hub task
+- **WHEN** `ctx agent close --task <id> --summary "Done" --force` is executed
+- **THEN** the CLI sends `PATCH /api/v1/tasks/{id}` with `force: true` in the JSON payload
+
+### Requirement: Blind review bundle strips executor notes and agent chain-of-thought
+
+`BuildBlindReviewBundle` MUST exclude `ExecutorNotes` and `AgentCoT` from the returned `BlindReviewBundle` and record `"executor_notes"` and/or `"agent_cot"` in `StrippedFields` whenever those inputs are non-empty.
+
+#### Scenario: Executor notes and agent CoT are stripped and recorded
+- **GIVEN** a `BlindReviewInput` with non-empty `SpecMarkdown`, `GitDiff`, `ExecutorNotes`, and `AgentCoT`
+- **WHEN** `BuildBlindReviewBundle(in)` is called
+- **THEN** it returns a `BlindReviewBundle` whose JSON serialization contains neither the `ExecutorNotes` nor `AgentCoT` content, and `StrippedFields` equals `["executor_notes", "agent_cot"]`
+
+#### Scenario: Clean input without executor notes or CoT has empty StrippedFields
+- **GIVEN** a `BlindReviewInput` with non-empty `SpecMarkdown` and `GitDiff`, and empty `ExecutorNotes` and `AgentCoT`
+- **WHEN** `BuildBlindReviewBundle(in)` is called
+- **THEN** it returns a `BlindReviewBundle` with an empty `StrippedFields` slice
+
+### Requirement: Blind review bundle requires non-empty spec and git diff
+
+`BuildBlindReviewBundle` MUST reject inputs with empty or whitespace-only `SpecMarkdown` (`ErrEmptySpecMarkdown`), empty or whitespace-only `GitDiff` (`ErrEmptyGitDiff`), or a malformed `SpecSHA256` (`ErrInvalidSpecSHA256`).
+
+#### Scenario: Empty SpecMarkdown is rejected
+- **GIVEN** a `BlindReviewInput` with empty or whitespace-only `SpecMarkdown` and non-empty `GitDiff`
+- **WHEN** `BuildBlindReviewBundle(in)` is called
+- **THEN** it returns an error wrapping `ErrEmptySpecMarkdown`
+
+#### Scenario: Empty GitDiff is rejected
+- **GIVEN** a `BlindReviewInput` with non-empty `SpecMarkdown` and empty or whitespace-only `GitDiff`
+- **WHEN** `BuildBlindReviewBundle(in)` is called
+- **THEN** it returns an error wrapping `ErrEmptyGitDiff`
+
+### Requirement: Blind review bundle produces a deterministic audit SHA-256
+
+`BuildBlindReviewBundle` MUST compute a deterministic 64-character lowercase hex `BundleSHA256` over the sanitized review payload (`SpecMarkdown`, `SpecSHA256`, `GitDiff`, and normalized `ChangedFiles`), independent of `ChangedFiles` input order or stripped `ExecutorNotes`/`AgentCoT` content.
+
+#### Scenario: Identical sanitized content produces identical BundleSHA256
+- **GIVEN** two `BlindReviewInput` values with identical `SpecMarkdown` and `GitDiff`, the same `ChangedFiles` in different orders, and different `ExecutorNotes` and `AgentCoT` values
+- **WHEN** `BuildBlindReviewBundle` is called on both inputs
+- **THEN** both returned `BlindReviewBundle` values have the exact same 64-character hex `BundleSHA256`
+
+### Requirement: Verified critical and high findings remain blocking
+
+`ApplyFixGuidedVerificationFilter` MUST mark `critical` and `high` findings as `verified` and count them in `BlockingCount` and `VerifiedCount` when `Verified` is `true` and `CounterfactualTest` is non-empty.
+
+#### Scenario: Verified critical finding with counterfactual test remains blocking
+- **GIVEN** a `ReviewFinding` from `Blind Hunter` with `Severity: "critical"`, `Verified: true`, and a non-empty `CounterfactualTest`
+- **WHEN** `ApplyFixGuidedVerificationFilter` is called
+- **THEN** the returned finding has `VerificationStatus` equal to `"verified"`, `BlockingCount` is `1`, `VerifiedCount` is `1`, and `DowngradedCount` is `0`
+
+#### Scenario: Verified high finding with counterfactual test remains blocking
+- **GIVEN** a `ReviewFinding` from `Edge Case Hunter` with `Severity: "high"`, `Verified: true`, and a non-empty `CounterfactualTest`
+- **WHEN** `ApplyFixGuidedVerificationFilter` is called
+- **THEN** the returned finding has `VerificationStatus` equal to `"verified"`, `BlockingCount` is `1`, `VerifiedCount` is `1`, and `DowngradedCount` is `0`
+
+### Requirement: Unverified critical and high findings are downgraded to advisory
+
+`ApplyFixGuidedVerificationFilter` MUST downgrade `critical` and `high` findings to `unverified_advisory` and increment `DowngradedCount` without incrementing `BlockingCount` whenever `Verified` is `false` or `CounterfactualTest` is empty or whitespace-only.
+
+#### Scenario: Unverified critical finding is downgraded
+- **GIVEN** a `ReviewFinding` with `Severity: "critical"`, `Verified: false`, and a non-empty `CounterfactualTest`
+- **WHEN** `ApplyFixGuidedVerificationFilter` is called
+- **THEN** the returned finding has `VerificationStatus` equal to `"unverified_advisory"`, `BlockingCount` is `0`, `VerifiedCount` is `0`, and `DowngradedCount` is `1`
+
+#### Scenario: High finding without counterfactual test is downgraded even if Verified is true
+- **GIVEN** a `ReviewFinding` with `Severity: "high"`, `Verified: true`, and an empty or whitespace-only `CounterfactualTest`
+- **WHEN** `ApplyFixGuidedVerificationFilter` is called
+- **THEN** the returned finding has `VerificationStatus` equal to `"unverified_advisory"`, `BlockingCount` is `0`, `VerifiedCount` is `0`, and `DowngradedCount` is `1`
+
+### Requirement: Medium and low findings pass through without verification requirement
+
+`ApplyFixGuidedVerificationFilter` MUST mark `medium` and `low` findings as `not_required` and MUST NOT count them as blocking, verified, or downgraded.
+
+#### Scenario: Medium and low findings receive not_required status
+- **GIVEN** `ReviewFinding` entries with `Severity: "medium"` and `Severity: "low"`
+- **WHEN** `ApplyFixGuidedVerificationFilter` is called
+- **THEN** both returned findings have `VerificationStatus` equal to `"not_required"`, and `BlockingCount`, `VerifiedCount`, and `DowngradedCount` are all `0`

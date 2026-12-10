@@ -76,3 +76,545 @@ CLI-команды `ctx repo sync`, `ctx repo list` и `ctx repo graph` (с по
 - **GIVEN** зарегистрированный репозиторий с `display_name`, содержащим `<script>alert(1)</script>`
 - **WHEN** авторизованный пользователь открывает `/architecture?view=landscape`
 - **THEN** ответ содержит экранированный текст `&lt;script&gt;alert(1)&lt;/script&gt;`, не содержит неэкранированного `<script>alert(1)</script>` и отдает строгий заголовок `Content-Security-Policy`.
+
+### Requirement: Персистентность repo_name, backfill-миграция и составные индексы для proposals и action_pages
+Хранилища `PGStore` и `MemoryStore` MUST сохранять и возвращать поле `repo_name` для записей `proposals` и `action_pages`. Миграция PostgreSQL MUST идемпотентно заполнять пустые значения `repo_name` из связанных `specs` и `task_repositories`, а также создавать составные индексы `(repo_name, status, created_at DESC)` на таблицах `proposals` и `action_pages`.
+
+#### Scenario: Сохранение и чтение repo_name в proposals и action_pages
+- **GIVEN** в реестре зарегистрирован репозиторий `service-a`
+- **WHEN** создается proposal с `repo_name = "service-a"` и action page с `repo_name = "service-a"`
+- **THEN** `GetProposal` и `ListProposalsFiltered` возвращают `RepoName == "service-a"`
+- **AND** `GetActionPage` и `ListActionPages` возвращают `RepoName == "service-a"`
+
+#### Scenario: Backfill-миграция заполняет пустые repo_name из specs и task_repositories
+- **GIVEN** в PostgreSQL существуют legacy-записи `proposals` с `repo_name = ''`, привязанные к спецификации репозитория `service-a` или к задаче с `task_repositories.repo_id = 'service-b'`, а также `action_pages` с `repo_name = ''`, привязанные к задаче репозитория `service-b`
+- **WHEN** применяется Goose-миграция `multirepo_entity_scoping`
+- **THEN** у proposal со ссылкой на спецификацию `repo_name` становится `'service-a'`
+- **AND** у proposal и action page со ссылкой только на задачу `repo_name` становится `'service-b'`
+- **AND** составные индексы `idx_proposals_repo_status_created` и `idx_action_pages_repo_status_created` присутствуют в схеме PostgreSQL
+
+### Requirement: Фильтрация списков tasks, proposals и action_pages по ?repo=
+Фильтры хранилища (`TaskFilter.RepoID`, `ProposalFilter.RepoName`, `ActionPageFilter.RepoName`) и HTTP-эндпоинты `GET /api/v1/tasks`, `GET /api/v1/proposals`, `GET /api/v1/pages` MUST поддерживать query-параметр `?repo=<repo_id>` с фильтрацией на уровне SQL/хранилища.
+
+#### Scenario: Фильтрация GET /api/v1/tasks?repo=<repo_id> через task_repositories
+- **GIVEN** в хранилище есть задача T1, привязанная к `service-a`, и задача T2, привязанная к `service-b`
+- **WHEN** клиент запрашивает `GET /api/v1/tasks?repo=service-a`
+- **THEN** ответ `200 OK` содержит задачу T1 и не содержит задачу T2
+
+#### Scenario: Фильтрация GET /api/v1/proposals?repo=<repo_id> и GET /api/v1/pages?repo=<repo_id>
+- **GIVEN** в хранилище есть proposals и action pages для `service-a` и `service-b`
+- **WHEN** клиент запрашивает `GET /api/v1/proposals?repo=service-a` и `GET /api/v1/pages?repo=service-a`
+- **THEN** оба ответа `200 OK` возвращают только записи с `repo_name == "service-a"`
+
+#### Scenario: Обратная совместимость при отсутствии ?repo=
+- **GIVEN** в хранилище есть сущности для нескольких репозиториев и legacy-сущности с пустым `repo_name`
+- **WHEN** клиент запрашивает `GET /api/v1/tasks`, `GET /api/v1/proposals` или `GET /api/v1/pages` без параметра `repo`
+- **THEN** фильтрация по репозиторию не применяется и возвращаются все доступные записи согласно остальным фильтрам
+
+### Requirement: Валидация и наследование репозитория при создании tasks, proposals и action_pages
+Эндпоинты `POST /api/v1/tasks`, `POST /api/v1/proposals` и `POST /api/v1/pages` MUST принимать явный `repo_id` (а `POST /api/v1/tasks` также `repo_ids`), проверять существование каждого `repo_id` в реестре `repositories`, автоматически наследовать репозиторий из связанных `spec_id`/`task_id` при отсутствии явного указания и возвращать `422 Unprocessable Entity` при неизвестном `repo_id` или конфликте репозиториев.
+
+#### Scenario: Создание задачи с явными repo_id и repo_ids
+- **GIVEN** в реестре зарегистрированы репозитории `service-a` и `service-b`
+- **WHEN** клиент отправляет `POST /api/v1/tasks` с `repo_id: "service-a"` и `repo_ids: ["service-a", "service-b"]`
+- **THEN** задача создается со статусом `200 OK`
+- **AND** в `task_repositories` сохраняется `service-a` с ролью `primary` и `service-b` с ролью `affected`
+
+#### Scenario: Наследование repo_name при создании proposal и action page из task_id или spec_id
+- **GIVEN** в реестре зарегистрирован `service-a`, существует спецификация S1 для `service-a` и задача T1, привязанная к `service-a`
+- **WHEN** клиент отправляет `POST /api/v1/proposals` с `spec_id: S1` без `repo_id` и `POST /api/v1/pages` с `task_id: T1` без `repo_id`
+- **THEN** созданный proposal получает `repo_name == "service-a"`
+- **AND** созданная action page получает `repo_name == "service-a"`
+
+#### Scenario: Отклонение с 422 при неизвестном repo_id
+- **GIVEN** репозиторий `unknown-repo` отсутствует в таблице `repositories`
+- **WHEN** клиент отправляет `POST /api/v1/tasks`, `POST /api/v1/proposals` или `POST /api/v1/pages` с `repo_id: "unknown-repo"`
+- **THEN** API возвращает `422 Unprocessable Entity` и сущность не создается
+
+#### Scenario: Отклонение с 422 при конфликте репозиториев между repo_id и spec_id/task_id
+- **GIVEN** в реестре зарегистрированы `service-a` и `service-b`, задача T1 привязана только к `service-a`, а спецификация S1 принадлежит `service-a`
+- **WHEN** клиент отправляет `POST /api/v1/tasks` с `spec_id: S1` и `repo_id: "service-b"`, либо `POST /api/v1/proposals` с `task_uuid: T1` и `repo_id: "service-b"`, либо `POST /api/v1/pages` с `task_id: T1` и `repo_id: "service-b"`
+- **THEN** API возвращает `422 Unprocessable Entity` с описанием конфликта репозиториев
+
+### Requirement: Паритет MemoryStore и PGStore (PostgreSQL 17)
+Поведение `MemoryStore` и `PGStore` MUST быть идентичным для всех операций сохранения, чтения и фильтрации `tasks`, `proposals` и `action_pages` по репозиторию и должно проверяться общим набором тестов паритета на PostgreSQL 17.
+
+#### Scenario: Одинаковые результаты фильтрации в MemoryStore и PGStore
+- **GIVEN** в `MemoryStore` и `PGStore` (PostgreSQL 17) загружен одинаковый набор репозиториев, задач, предложений и страниц действий
+- **WHEN** выполняются `ListTasks(TaskFilter{RepoID: "service-a"})`, `ListProposalsFiltered(ProposalFilter{RepoName: "service-a"})` и `ListActionPages(ActionPageFilter{RepoName: "service-a"})`
+- **THEN** оба хранилища возвращают совпадающие множества идентификаторов и заполненные поля `RepoName`
+
+### Requirement: Project-Scoped ADR Data Model and Idempotent Sync Key
+
+The system SHALL store ADRs in a dedicated `adrs` table and their directed relationships in an `adr_links` table in PostgreSQL 17, with mandatory non-empty `project_id` on both `repositories` and `adrs`.
+
+- `adrs` SHALL include: `project_id TEXT NOT NULL CHECK (project_id <> '')`, `scope` (`service` or `platform`), `repo_name`, `source_path`, optional `ticket_key`, `title`, `status` (`draft`, `proposed`, `accepted`, `amended`, `superseded`, `deprecated`, `rejected`), `body_md`, `affects_c4` (JSONB), `evidence_refs` (JSONB), `diagram_refs` (JSONB), `parse_warnings` (JSONB), `source_material_id`, `current_sha256`, `approved_sha256`, and `revision`.
+- `adrs` SHALL enforce `UNIQUE (project_id, repo_name, source_path)` as the idempotent upsert key for `repo_sync`.
+- `adr_links` SHALL store `(from_adr_id, to_adr_id, kind)` where `kind IN ('supersedes', 'parent', 'relates_to')` and `from_adr_id <> to_adr_id`.
+
+#### Scenario: Platform-scoped ADRs are isolated by project_id
+- **GIVEN** a `scope=platform` ADR exists in `project-a` and another `scope=platform` ADR exists in `project-b`
+- **WHEN** a client queries ADRs for `project_id=project-a`
+- **THEN** only the `project-a` platform ADR is returned and the `project-b` platform ADR is excluded
+
+#### Scenario: Empty project_id is rejected
+- **GIVEN** an attempt to insert an ADR or repository with an empty `project_id`
+- **WHEN** the database insert is executed
+- **THEN** the database rejects the write with a check constraint violation
+
+#### Scenario: Repo sync upserts idempotently on project_id, repo_name, and source_path
+- **GIVEN** an ADR synced from `(project_id='project-a', repo_name='service-one', source_path='docs/adr/0001-pg17.md')` with `revision=1` and `approved_sha256='abc'`
+- **WHEN** `repo_sync` runs again with identical content
+- **THEN** no duplicate row is created and `revision` remains `1`
+- **WHEN** `repo_sync` runs again with modified content (`current_sha256='def'`)
+- **THEN** the existing row is updated, `revision` increments to `2`, and `approved_sha256` remains `'abc'`
+
+#### Scenario: ADR links enforce allowed kinds and prevent self-links
+- **GIVEN** two ADRs `A` and `B` in the same project
+- **WHEN** a link `(A, B, 'supersedes')` is created
+- **THEN** the link is persisted and returned with `A` and `B`
+- **WHEN** a self-link `(A, A, 'relates_to')` or unknown kind is attempted
+- **THEN** the database rejects the write
+
+### Requirement: Universal Brownfield ADR Parser
+
+The system SHALL provide a pure-Go `internal/adrparser` package without hardcoded repository names, project names, or `repo_role` assumptions that discovers and parses brownfield ADR Markdown files using universal, configurable rules (for example, via `openspec/config.yaml`).
+
+- Discovery SHALL recursively match configurable glob patterns defaulting to `**/adr/**/*.md` and `**/ADR/**/*.md`, and SHALL extract optional `ticket_key` for task-local paths such as `<TICKET-KEY>/ADR/*.md`.
+- Parsing SHALL execute a 3-tier cascade: MADR YAML frontmatter -> Markdown key-value metadata (stripping inline HTML and normalizing Russian and English status names to canonical statuses) -> H1-only fallback.
+- When both filename and H1 heading contain an ADR number and they differ, the parser SHALL record a number drift warning in `parse_warnings`.
+- The parser SHALL extract relative `.puml` and `.mmd` references into `diagram_refs` and external references (chat, email, Jira, Confluence) into `evidence_refs`.
+
+#### Scenario: Parse MADR YAML frontmatter ADR
+- **GIVEN** a Markdown file with valid MADR YAML frontmatter specifying `status: accepted`, `affects_c4`, and relative `.mmd` diagram links
+- **WHEN** `internal/adrparser` parses the file
+- **THEN** it extracts canonical `status=accepted`, `affects_c4`, and `diagram_refs` with no fallback warnings
+
+#### Scenario: Parse Markdown key-value ADR with HTML tags and Russian status
+- **GIVEN** a Markdown file without YAML frontmatter containing `| Статус | <span class="badge">Принято</span> |` and a Jira link
+- **WHEN** `internal/adrparser` parses the file
+- **THEN** it strips HTML tags, normalizes `Принято` to `accepted`, and records the Jira link in `evidence_refs`
+
+#### Scenario: Parse H1-only ADR with filename vs H1 number drift
+- **GIVEN** a file named `PROJ-123/ADR/0005-cache.md` containing only `# ADR-0007: Redis Cache` and no metadata block
+- **WHEN** `internal/adrparser` parses the file
+- **THEN** it extracts `ticket_key='PROJ-123'`, `title='ADR-0007: Redis Cache'`, defaults `status='draft'`, and records a number drift warning (`5` vs `7`) in `parse_warnings`
+
+### Requirement: Huma v2 REST API for ADRs
+
+The system SHALL expose Huma v2 REST endpoints under `/api/v1/adrs` with OpenAPI 3.1 schema validation and strict `project_id` scoping.
+
+#### Scenario: List and filter ADRs via REST API
+- **GIVEN** ADRs exist across multiple projects, scopes, and statuses
+- **WHEN** a client sends `GET /api/v1/adrs?project_id=project-a&status=accepted`
+- **THEN** the API returns HTTP 200 with only `accepted` ADRs belonging to `project-a`
+
+#### Scenario: Retrieve ADR details with links and approve current SHA-256
+- **GIVEN** an ADR with outgoing `supersedes` link and unapproved `current_sha256`
+- **WHEN** a client sends `GET /api/v1/adrs/{id}`
+- **THEN** the response includes the ADR metadata, `parse_warnings`, `diagram_refs`, `evidence_refs`, and linked ADRs
+- **WHEN** a client sends `POST /api/v1/adrs/{id}/approve`
+- **THEN** `approved_sha256` is set to `current_sha256`
+
+### Requirement: SSR Web UI for ADRs and Architecture Integration
+
+The system SHALL render pure-Go SSR pages at `/adrs` and `/adrs/{id}`, provide the `g d` keyboard shortcut, and display active ADR badges on `/architecture`.
+
+#### Scenario: Browse ADRs and open detail view
+- **GIVEN** ADRs exist in the database
+- **WHEN** a user requests `GET /adrs`
+- **THEN** the server returns HTTP 200 with a filterable ADR list and registers the `g d` navigation shortcut
+- **WHEN** a user requests `GET /adrs/{id}`
+- **THEN** the server returns HTTP 200 displaying the ADR body, status, links, `diagram_refs`, `evidence_refs`, and `parse_warnings`
+
+#### Scenario: Active ADR badges appear on /architecture
+- **GIVEN** an `accepted` ADR whose `affects_c4` references C4 container `billing-api`
+- **WHEN** a user views `/architecture`
+- **THEN** the `billing-api` element displays an active ADR badge linking to `/adrs/{id}`
+
+### Requirement: MCP Read Tools and Harness Policy Whitelist
+
+The system SHALL expose `sdd_list_adrs` and `sdd_get_adr` MCP tools, whitelist both as read-only tools in `internal/harness/policy.go`, and retain `sdd_list_decisions` as a legacy tool.
+
+#### Scenario: Agent queries ADRs via MCP read-only tools
+- **GIVEN** an agent running under harness policy calls `sdd_list_adrs` or `sdd_get_adr`
+- **WHEN** `internal/harness/policy.go` evaluates the tool call
+- **THEN** both tools are permitted as read-only operations and return project-scoped ADR data
+- **AND** `sdd_list_decisions` remains registered and callable for backward compatibility
+
+### Requirement: No-orphan package coverage policy
+
+`CheckArchitecture` SHALL verify that every Go package under `cmd/` and `internal/` belongs to ровно одному C3-компоненту в `openspec/architecture.yaml`, respecting the configured `fitness.orphan_mode` (`error`, `warning`, or `off`, defaulting to `error`).
+
+#### Scenario: Orphan package reported as violation by default
+- GIVEN a Go repository with a package `internal/orphan` not matched by any C3 component in `openspec/architecture.yaml`
+- AND `fitness.orphan_mode` is not set
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `failed` and `Violations` contains an `uncovered_package` entry for `internal/orphan`
+
+#### Scenario: Orphan package reported as warning when configured
+- GIVEN a Go repository with a package `internal/orphan` not matched by any C3 component in `openspec/architecture.yaml`
+- AND `fitness.orphan_mode` is set to `warning`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `passed`
+- AND `Warnings` contains an `uncovered_package` entry for `internal/orphan`
+
+### Requirement: Agent Legibility Go AST file line budget
+
+`CheckArchitecture` SHALL deterministically count lines of `.go` files under `cmd/` and `internal/` using `go/parser` and `go/token`, and emit a `file_line_budget` warning when a file exceeds `fitness.max_file_lines` (default `1200`).
+
+#### Scenario: Oversized Go file emits file_line_budget warning
+- GIVEN a Go repository with a `.go` file under `internal/` whose AST line count exceeds `fitness.max_file_lines`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `Legibility.OversizedFiles` includes that file with its exact line count
+- AND `Warnings` contains a `file_line_budget` warning referencing the file path
+- AND `C3Status` remains `passed` when there are no C3 import violations
+
+### Requirement: AGENTS.md diet lint
+
+`CheckArchitecture` SHALL inspect `AGENTS.md` in the repository root and emit warnings when its line count exceeds `fitness.agents_md_max_lines` (default `150`) or its estimated token count exceeds `fitness.agents_md_max_tokens` (default `1500`).
+
+#### Scenario: Compact AGENTS.md passes diet lint without warnings
+- GIVEN a repository with `AGENTS.md` containing at most 150 lines and at most 1500 estimated tokens
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `AgentsMD.Present` is `true` and `AgentsMD.WithinBudget` is `true`
+- AND `Warnings` contains no `agents_md_line_budget` or `agents_md_token_budget` entries
+
+#### Scenario: Oversized AGENTS.md emits line and token budget warnings
+- GIVEN a repository with `AGENTS.md` exceeding the configured line and token budgets
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `AgentsMD.Present` is `true` and `AgentsMD.WithinBudget` is `false`
+- AND `Warnings` contains `agents_md_line_budget` and `agents_md_token_budget` warnings
+
+### Requirement: Совместимость при пустом AllowedWritePaths
+
+Система MUST не блокировать операции записи по правилу write-scope, если `AllowedWritePaths` не задан (пуст) и `FreezeContracts` равен `false`.
+
+#### Scenario: Запись разрешена при пустом AllowedWritePaths
+- GIVEN `PolicyEngine` в фазе `implement` с пустым `AllowedWritePaths` и `FreezeContracts: false`
+- WHEN агент вызывает `write_file` для `internal/harness/example.go`
+- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+
+### Requirement: Ограничение записи разрешёнными префиксами
+
+Когда `AllowedWritePaths` задан, система MUST разрешать запись и удаление только для файлов внутри указанных префиксов (с учётом границ сегментов пути) и блокировать остальные пути с `DecisionDeny`, статусом `c3_write_scope_violation` и понятной причиной на русском.
+
+#### Scenario: Запись внутри разрешённого префикса разрешена
+- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/"]`
+- WHEN агент вызывает `edit_file` для `internal/harness/c3_write_scope.go`
+- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+
+#### Scenario: Запись или удаление за пределами разрешённых префиксов запрещены
+- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness"]`
+- WHEN агент вызывает `write_file` для `internal/store/db.go` или `delete_file` для `internal/harness2/other.go`
+- THEN `PolicyEngine.Evaluate` возвращает `DecisionDeny` со статусом `c3_write_scope_violation` и причиной на русском языке
+
+### Requirement: Заморозка контрактов в openspec/specs
+
+Когда `FreezeContracts: true`, система MUST блокировать любую запись или удаление файлов внутри `openspec/specs/` со статусом `c3_write_scope_violation` и причиной на русском языке, даже если путь попадает в `AllowedWritePaths` или `AllowedWritePaths` пуст.
+
+#### Scenario: Запись в openspec/specs заблокирована при FreezeContracts
+- GIVEN `PolicyEngine` в фазе `spec` с `FreezeContracts: true` и `AllowedWritePaths: ["openspec/"]`
+- WHEN агент вызывает `write_file` для `openspec/specs/auth/spec.md`
+- THEN `PolicyEngine.Evaluate` возвращает `DecisionDeny` со статусом `c3_write_scope_violation` и причиной на русском языке
+
+### Requirement: Чтение вне AllowedWritePaths остаётся разрешённым
+
+Ограничение `AllowedWritePaths` и `FreezeContracts` MUST применяться только к операциям записи/удаления и не блокировать чтение файлов за пределами `AllowedWritePaths`.
+
+#### Scenario: Чтение файла вне AllowedWritePaths разрешено
+- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/"]` и `FreezeContracts: true`
+- WHEN агент вызывает `read_file` для `internal/store/db.go` или `openspec/specs/auth/spec.md`
+- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+
+### Requirement: Deterministic Structurizr DSL Export
+The system SHALL export a valid `ArchitectureManifest` into a deterministic Structurizr DSL workspace string covering C1 external actors and external systems, C2 containers, C3 components, `allowed_imports` and `depends_on` relationships, and `systemContext`/`container`/`component` views.
+
+#### Scenario: Export manifest to Structurizr DSL
+- **WHEN** `ExportArchitectureStructurizr` is called with a valid `ArchitectureManifest` containing C1 actors/systems, C2 containers, and C3 components
+- **THEN** it returns a valid Structurizr DSL workspace containing `workspace`, `model`, `person`, `softwareSystem`, `container`, `component`, relationship arrows (`->`), and `views` blocks
+
+#### Scenario: Structurizr DSL export is deterministic regardless of input ordering
+- **WHEN** `ExportArchitectureStructurizr` is called twice on equivalent manifests whose `external_actors`, `external_systems`, `containers`, `components`, and `allowed_imports` slices are in different orders
+- **THEN** both calls produce byte-for-byte identical output
+
+#### Scenario: Nil manifest returns an error
+- **WHEN** `ExportArchitectureStructurizr` is called with a `nil` manifest
+- **THEN** it returns a non-nil error
+
+### Requirement: Deterministic Mermaid C4 Export
+The system SHALL export a valid `ArchitectureManifest` into a deterministic Mermaid `C4Container` diagram string covering C1 external actors, C1 external systems, C2 containers inside a `System_Boundary`, and `Rel` edges.
+
+#### Scenario: Export manifest to Mermaid C4
+- **WHEN** `ExportArchitectureMermaid` is called with a valid `ArchitectureManifest`
+- **THEN** it returns a Mermaid `C4Container` diagram containing `Person`, `System_Ext`, `System_Boundary`, `Container`, and `Rel` directives with properly escaped labels
+
+#### Scenario: Mermaid C4 export is deterministic regardless of input ordering
+- **WHEN** `ExportArchitectureMermaid` is called twice on equivalent manifests with reordered slices
+- **THEN** both calls produce byte-for-byte identical output
+
+#### Scenario: Unsupported export format is rejected
+- **WHEN** `ExportArchitecture` is called with an unsupported format such as `graphviz`
+- **THEN** it returns a non-nil error naming the unsupported format
+
+### Requirement: C1/C2 Architecture Drift Detection
+The system SHALL detect C1/C2 drift between the repository filesystem and `openspec/architecture.yaml` by verifying actual `cmd/*` `package main` entrypoints and declared `exposes` contract slugs.
+
+#### Scenario: Clean repository passes C1/C2 drift check
+- **WHEN** every `cmd/<name>` directory containing `package main` is covered by a C2 container or C3 component package in `openspec/architecture.yaml` and every exposed `slug` has an existing `openspec/specs/<slug>/spec.md`
+- **THEN** `CheckC4Drift` returns `status: "passed"` with zero error findings
+
+#### Scenario: Undeclared cmd entrypoint triggers drift error
+- **WHEN** the repository contains a `cmd/new-tool/main.go` with `package main` that is not mapped to any C2 container or C3 component in `openspec/architecture.yaml`
+- **THEN** `CheckC4Drift` returns `status: "drift_detected"` with a finding having `rule: "undeclared_entrypoint"`, `severity: "error"`, and `subject: "cmd/new-tool"`
+
+#### Scenario: Missing exposed contract spec triggers drift error
+- **WHEN** `openspec/architecture.yaml` declares an exposed contract `slug: "billing-api"` (at repo or container level) and `openspec/specs/billing-api/spec.md` does not exist
+- **THEN** `CheckC4Drift` returns `status: "drift_detected"` with a finding having `rule: "missing_exposed_spec"`, `severity: "error"`, and `subject: "billing-api"`
+
+#### Scenario: Missing C1 system name emits warning without blocking
+- **WHEN** `openspec/architecture.yaml` declares containers but leaves `c1.system` empty, and all entrypoints and exposed specs are valid
+- **THEN** `CheckC4Drift` returns `status: "warning"` with a finding having `rule: "missing_c1_system"` and `severity: "warning"`
+
+### Requirement: CLI Export Command and CHECKPOINT 2 Drift Reporting
+The `ctx` CLI SHALL provide `ctx arch export --format structurizr|mermaid [--dir .] [--out <file>]` and SHALL surface C1/C2 drift findings in `arch check` so CHECKPOINT 2 blocks unaddressed C1/C2 drift.
+
+#### Scenario: Export to stdout via CLI
+- **WHEN** a user runs `ctx arch export --format mermaid --dir <repo>`
+- **THEN** the command writes the deterministic Mermaid C4 diagram to stdout and exits with code 0
+
+#### Scenario: Export to file via --out flag
+- **WHEN** a user runs `ctx arch export --format structurizr --dir <repo> --out <path>/arch.dsl`
+- **THEN** the command creates parent directories if needed, writes the Structurizr DSL to `<path>/arch.dsl`, and exits with code 0
+
+#### Scenario: Drift check fails on error-severity C1/C2 drift
+- **WHEN** `arch check` runs on a repository with an `undeclared_entrypoint` or `missing_exposed_spec` finding
+- **THEN** the output reports the C1/C2 drift findings and exits with a non-zero status code
+
+### Requirement: Preserve imports for symbol-less files in Tree-sitter collection
+
+`treeSitterCollector` SHALL retain extracted imports for supported non-Go source files even when the file declares zero public symbols (`len(syms) == 0`), so that entrypoint and glue files participate in C3 import boundary analysis.
+
+#### Scenario: Import-only file is retained for C3 boundary checking
+- GIVEN a TypeScript or Python repository containing a file with zero exported public symbols that imports from a forbidden C3 component
+- WHEN `CheckArchitecture` runs on the repository
+- THEN the file's imports are extracted and evaluated against `openspec/architecture.yaml`
+- AND `Violations` contains a `forbidden_import` entry for that package
+
+### Requirement: Multi-language C3 import boundary enforcement
+
+`CheckArchitecture` SHALL enforce C3 component import boundaries (`allowed_imports`) for repositories with `stack` set to `jvm`, `ts`, `python`, or `rust` using pure-Go `gotreesitter` parsing and language-specific intra-repository import resolution, returning `c3_status: passed` or `c3_status: failed` instead of `skipped_non_go`.
+
+#### Scenario: JVM (Java and Kotlin) forbidden cross-component import is detected
+- GIVEN a repository with `stack: jvm` and C3 components `api` (`src/main/java/com/acme/api/...`, `allowed_imports: [domain]`), `domain` (`src/main/java/com/acme/domain/...`), and `storage` (`src/main/java/com/acme/storage/...`)
+- AND a Java or Kotlin file in `src/main/java/com/acme/api` imports a class or package from `com.acme.storage`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `failed`
+- AND `Violations` contains a `forbidden_import` entry from `src/main/java/com/acme/api` to `src/main/java/com/acme/storage`
+
+#### Scenario: TypeScript/JavaScript relative import boundary check
+- GIVEN a repository with `stack: ts` and C3 components `ui` (`src/ui/...`, `allowed_imports: [shared]`), `shared` (`src/shared/...`), and `server` (`src/server/...`)
+- AND a file in `src/ui` imports `../server/db` while also importing an external package `react`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `failed`
+- AND `Violations` contains a `forbidden_import` entry from `src/ui` to `src/server`
+- AND the external `react` import does not produce a violation
+
+#### Scenario: Python relative and absolute import boundary check
+- GIVEN a repository with `stack: python` and C3 components `web` (`app/web/...`, `allowed_imports: [core]`), `core` (`app/core/...`), and `db` (`app/db/...`)
+- AND a file in `app/web` imports `from app.db import repo` or `from ..db import repo` while also importing stdlib `os`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `failed`
+- AND `Violations` contains a `forbidden_import` entry from `app/web` to `app/db`
+- AND stdlib `os` does not produce a violation
+
+#### Scenario: Rust crate and relative import boundary check
+- GIVEN a repository with `stack: rust` and C3 components `api` (`src/api/...`, `allowed_imports: [domain]`), `domain` (`src/domain/...`), and `store` (`src/store/...`)
+- AND a file in `src/api` contains `use crate::store::Repo;` or `use super::store::Repo;`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `failed`
+- AND `Violations` contains a `forbidden_import` entry from `src/api` to `src/store`
+
+#### Scenario: Allowed cross-component imports pass C3 check
+- GIVEN a repository with `stack` in `jvm`, `ts`, `python`, or `rust` where all intra-repository imports stay within each component's `allowed_imports`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `passed`
+- AND `Violations` is empty
+- AND `CheckedPackages` reflects the number of scanned language packages
+
+### Requirement: Multi-language orphan and overlapping component detection
+
+`CheckArchitecture` SHALL enforce `uncovered_package` and `overlapping_component` rules for `jvm`, `ts`, `python`, and `rust` repositories according to `fitness.orphan_mode` (`error`, `warning`, or `off`, defaulting to `error`).
+
+#### Scenario: Uncovered package in non-Go repository reported according to orphan_mode
+- GIVEN a `ts` repository with a source directory `src/orphan` not matched by any C3 component in `openspec/architecture.yaml`
+- WHEN `CheckArchitecture` runs with default `orphan_mode` (`error`)
+- THEN `C3Status` is `failed` and `Violations` contains an `uncovered_package` entry for `src/orphan`
+- WHEN `CheckArchitecture` runs with `fitness.orphan_mode: warning`
+- THEN `C3Status` is `passed` and `Warnings` contains an `uncovered_package` entry for `src/orphan`
+
+#### Scenario: Overlapping C3 components in non-Go repository are detected
+- GIVEN a `python` repository where directory `app/shared` matches two C3 components in `openspec/architecture.yaml`
+- WHEN `CheckArchitecture` runs with default `orphan_mode`
+- THEN `C3Status` is `failed`
+- AND `Violations` contains an `overlapping_component` entry for `app/shared`
+
+### Requirement: Multi-language file line budget and non-code stack fallback
+
+`CheckArchitecture` SHALL count lines of non-test source files for `jvm`, `ts`, `python`, and `rust` repositories against `fitness.max_file_lines` (default `1200`), emitting `file_line_budget` warnings without failing `C3Status`, and SHALL continue to return `c3_status: skipped_non_go` for non-code stacks (`infra`, `docs`).
+
+#### Scenario: Oversized non-Go source file emits file_line_budget warning
+- GIVEN a `ts` or `jvm` repository with a source file exceeding `fitness.max_file_lines` and no C3 import violations
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `Legibility.OversizedFiles` includes that file with its line count
+- AND `Warnings` contains a `file_line_budget` warning referencing the file path
+- AND `C3Status` is `passed`
+
+#### Scenario: Non-code stacks remain skipped_non_go
+- GIVEN a repository with `stack: docs` or `stack: infra` in `openspec/architecture.yaml`
+- WHEN `CheckArchitecture` runs on the repository
+- THEN `C3Status` is `skipped_non_go`
+
+### Requirement: Связка C3Component с C2Container и спецификациями OpenSpec
+
+Структура `C3Component` в `openspec/architecture.yaml` MUST поддерживать опциональные поля `container_id` (строка) и `specs` (список slug спецификаций OpenSpec). При валидации манифеста система MUST проверять, что непустой `container_id` ссылается на объявленный `C2Container.ID` того же манифеста, а `specs` нормализуются (обрезка пробелов, дедупликация) и не содержат пробелов или `..`.
+
+#### Scenario: Валидный манифест с container_id и specs проходит валидацию
+- GIVEN манифест `openspec/architecture.yaml` с контейнером `id: ctx-cli` и компонентом `id: harness` с `container_id: ctx-cli` и `specs: [c3-write-scope]`
+- WHEN вызывается `openspec.ParseArchitecture`
+- THEN манифест успешно парсится и валидируется без ошибок, а `C3Component.ContainerID` и `C3Component.Specs` сохраняются
+
+#### Scenario: Несуществующий container_id отклоняется при валидации
+- GIVEN манифест `openspec/architecture.yaml` с компонентом `id: harness`, у которого `container_id: missing-container`
+- WHEN вызывается `openspec.ValidateArchitecture`
+- THEN возвращается ошибка валидации, указывающая на неизвестный `container_id`
+
+#### Scenario: Обратная совместимость для манифестов без container_id и specs
+- GIVEN существующий манифест `openspec/architecture.yaml`, в котором у `C3Component` не заданы `container_id` и `specs`
+- WHEN вызывается `openspec.ParseArchitecture`
+- THEN валидация завершается успешно
+
+### Requirement: Поддержка стека rust в ArchitectureManifest
+
+`validStacks` в `internal/openspec/architecture.go` MUST включать значение `rust`, а `detectRepoStack` MUST определять стек `rust` при наличии файла `Cargo.toml` в корне репозитория.
+
+#### Scenario: Манифест со стеком rust проходит валидацию
+- GIVEN манифест `openspec/architecture.yaml` с `stack: rust` (или контейнер C2 с `stack: rust`)
+- WHEN вызывается `openspec.ParseArchitecture`
+- THEN валидация завершается успешно
+
+#### Scenario: Автодетекция стека rust по Cargo.toml
+- GIVEN директория репозитория с файлом `Cargo.toml` и без `go.mod`
+- WHEN вызывается `GenerateArchitectureManifest`
+- THEN сгенерированный манифест получает `Stack: "rust"`
+
+### Requirement: Поддержка шаблонов /... в C3 write-scope
+
+`normalizeScopePath` и `checkC3WriteScope` в `internal/harness/c3_write_scope.go` MUST поддерживать Go-шаблоны пакетов с суффиксом `/...` (например, `internal/harness/...`, `./internal/harness/...`) и шаблон `...`, трактуя `dir/...` как префикс `dir`, разрешающий запись в саму директорию и все ее поддиректории, но не в соседние директории с общим текстовым префиксом.
+
+#### Scenario: Шаблон с /... разрешает запись в поддиректории и блокирует соседние пакеты
+- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/..."]`
+- WHEN агент вызывает `write_file` для `internal/harness/sub/file.go` и `write_file` для `internal/harness2/file.go`
+- THEN запись в `internal/harness/sub/file.go` получает `DecisionAllow`, а запись в `internal/harness2/file.go` получает `DecisionDeny` со статусом `c3_write_scope_violation`
+
+### Requirement: Автоматическое заполнение AllowedWritePaths из C3Component.Packages
+
+`internal/harness` MUST предоставлять резолв `AllowedWritePaths` из `openspec/architecture.yaml` на основе `C3Component.Packages` для компонентов, сопоставленных по `PinnedSpecPath` (через `C3Component.Specs`) или явному списку ID компонентов. `PolicyEngine.Evaluate` в фазе `implement` MUST автоматически применять вычисленный C3 write-scope, если `AllowedWritePaths` не задан явно, и сохранять приоритет явно переданного `AllowedWritePaths`.
+
+#### Scenario: Автоматический C3 write-scope по PinnedSpecPath в фазе implement
+- GIVEN worktree с `openspec/architecture.yaml`, где компонент `harness` имеет `specs: ["c3-write-scope"]` и `packages: ["internal/harness/..."]`
+- WHEN `PolicyEngine.Evaluate` вызывается в фазе `implement` с `PinnedSpecPath: "openspec/specs/c3-write-scope/spec.md"` и пустым `AllowedWritePaths`
+- THEN запись в `internal/harness/policy.go` получает `DecisionAllow`, а запись в `internal/store/db.go` получает `DecisionDeny` со статусом `c3_write_scope_violation`
+
+#### Scenario: Явный AllowedWritePaths имеет приоритет над автоматическим резолвом
+- GIVEN worktree с `openspec/architecture.yaml`, где компонент `harness` покрывает `internal/harness/...`, и `ToolCheckInput` с явным `AllowedWritePaths: ["internal/contextpack/..."]`
+- WHEN агент вызывает `write_file` для `internal/contextpack/pack.go` и `internal/harness/policy.go`
+- THEN запись в `internal/contextpack/pack.go` разрешена, а в `internal/harness/policy.go` заблокирована со статусом `c3_write_scope_violation`
+
+#### Scenario: Обратная совместимость при отсутствии openspec/architecture.yaml
+- GIVEN worktree без файла `openspec/architecture.yaml` и `ToolCheckInput` с пустым `AllowedWritePaths` и `FreezeContracts: false`
+- WHEN агент вызывает `write_file` для `internal/store/db.go` в фазе `implement`
+- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+
+### Requirement: Включение контекста C1 и описаний C2/C3 в ContextPack ArchitectureOverview
+
+Функция `buildC4L1ArchitectureOverview` в `internal/contextpack/pack.go` MUST включать в `Response.ArchitectureOverview` детерминированную секцию `C1 Context` (`system`, `external_actors`, `external_systems`) при наличии хотя бы одного заполненного поля `c1` в `ArchitectureJSON`, а также включать `description` для C2-контейнеров и C3-компонентов при его наличии.
+
+#### Scenario: Вывод C1 Context и описаний C2/C3 в ArchitectureOverview
+- GIVEN репозиторий в store с `ArchitectureJSON`, содержащим `c1` (`system`, `external_actors`, `external_systems`), C2-контейнер с `description` и C3-компонент с `description`
+- WHEN вызывается `contextpack.Assemble` для этого репозитория
+- THEN `Response.ArchitectureOverview` содержит строку `C1 Context:` с отсортированными `actors` и `external_systems`, а также описания C2-контейнера и C3-компонента
+
+#### Scenario: Пустой C1 не добавляет лишнюю секцию
+- GIVEN репозиторий в store с `ArchitectureJSON`, в котором блок `c1` пуст
+- WHEN вызывается `contextpack.Assemble`
+- THEN `Response.ArchitectureOverview` не содержит строку `C1 Context:`
+
+### Requirement: Изоляция и фильтрация спецификаций по репозиторию на /specs и /specs/{slug}
+Веб-интерфейс `/specs` MUST поддерживать отображение спецификаций всех репозиториев и фильтрацию по query-параметру `repo`, а `/specs/{slug}` MUST разрешать спецификацию по паре `(repo_name, slug)` при наличии `repo`.
+
+#### Scenario: Фильтрация списка спецификаций по ?repo=<repo_name>
+- **GIVEN** в хранилище есть спецификации для репозиториев `service-a` и `service-b`
+- **WHEN** авторизованный пользователь запрашивает `GET /specs?repo=service-a`
+- **THEN** страница возвращает только спецификации с `repo_name == "service-a"`
+- **AND** ссылки вкладок статусов (`all`, `approved`, `draft`, `superseded`) и форма поиска сохраняют параметр `repo=service-a`
+- **AND** ссылка на каждую спецификацию содержит `?repo=service-a`
+
+#### Scenario: Отображение всех спецификаций без фильтра repo
+- **GIVEN** в хранилище есть спецификации для нескольких репозиториев и legacy-спецификации с пустым `repo_name`
+- **WHEN** авторизованный пользователь запрашивает `GET /specs` без параметра `repo`
+- **THEN** страница отображает спецификации всех репозиториев и элементы фильтрации по доступным репозиториям
+- **AND** на карточках спецификаций с непустым `repo_name` отображается имя репозитория
+
+#### Scenario: Разрешение коллизии одинаковых slug в разных репозиториях на /specs/{slug}
+- **GIVEN** в хранилище есть спецификация `auth` в репозитории `service-a` и спецификация `auth` в репозитории `service-b` с разным содержимым
+- **WHEN** авторизованный пользователь запрашивает `GET /specs/auth?repo=service-b`
+- **THEN** страница отображает содержимое спецификации `auth` именно из репозитория `service-b`
+- **AND** ссылка возврата к списку спецификаций ведет на `/specs?repo=service-b`
+
+### Requirement: Скоупинг и навигация по репозиторию на /architecture
+Веб-страница `/architecture` MUST поддерживать изоляцию и фокусировку представления по query-параметру `repo` с сохранением выбранного репозитория в навигационных ссылках.
+
+#### Scenario: Скоупинг /architecture по ?repo=<repo_id>
+- **GIVEN** в реестре зарегистрированы репозитории `service-a`, `service-b` (зависимость `service-a`) и несвязанный `service-c`
+- **WHEN** авторизованный пользователь запрашивает `GET /architecture?repo=service-a`
+- **THEN** фокус диаграммы и карточек устанавливается на `service-a`, а несвязанный `service-c` не смешивается с выбранным скоупом
+- **AND** ссылки переключения уровней диаграммы (`c2`, `c3`, `landscape`) сохраняют параметр `repo=service-a`
+- **AND** ссылка перехода к спецификациям ведет на `/specs?repo=service-a`
+
+### Requirement: Изоляция материалов и спецификаций по repo_name в contextpack
+`contextpack.Assemble` и `contextpack.HybridSearch` MUST поддерживать параметр `repo_name` и при его указании строго исключать материалы других репозиториев из результатов поиска, командных решений и 1-hop связей.
+
+#### Scenario: Исключение материалов чужих репозиториев при сборке ContextPack
+- **GIVEN** в хранилище есть активный материал репозитория `service-a` (`viking://resources/repos/service-a/docs/api.md`) и активный материал репозитория `service-b` (`viking://resources/repos/service-b/docs/api.md`), оба релевантные запросу `api`
+- **WHEN** вызывается `contextpack.Assemble` с `Query: "api"` и `RepoName: "service-a"`
+- **THEN** в `Response.Materials` попадает материал `service-a`
+- **AND** материал `service-b` отсутствует в `Response.Materials`
+
+#### Scenario: Разрешение repo-scoped спецификации в ContextPack
+- **GIVEN** в хранилище есть спецификации со slug `billing` в `service-a` и `service-b`
+- **WHEN** вызывается `contextpack.Assemble` с `SpecSlug: "billing"` и `RepoName: "service-b"`
+- **THEN** поле `Response.Spec` содержит спецификацию `billing` из репозитория `service-b`
+
+#### Scenario: Обратная совместимость при пустом repo_name
+- **GIVEN** в хранилище есть активные материалы нескольких репозиториев
+- **WHEN** вызывается `contextpack.Assemble` с пустым `RepoName: ""` и без `TaskID`
+- **THEN** фильтрация по репозиторию не применяется и возвращаются релевантные материалы согласно стандартному ранжированию
+
+### Requirement: Скоупинг C4-обзора архитектуры в contextpack по repo_name
+Функция формирования `ArchitectureOverview` в `contextpack.Assemble` MUST ограничивать детальное C2/C3-описание указанным `repo_name`, не включая внутренности несвязанных репозиториев.
+
+#### Scenario: C4-обзор включает детали только целевого репозитория и 1-hop зависимости
+- **GIVEN** зарегистрированы репозитории `service-a` (зависит от `service-b`), `service-b` и несвязанный `service-c`, каждый с C2-контейнерами и C3-компонентами
+- **WHEN** вызывается `contextpack.Assemble` с `RepoName: "service-a"`
+- **THEN** `Response.ArchitectureOverview` содержит C2-контейнеры и C3-компоненты `service-a`
+- **AND** `Response.ArchitectureOverview` содержит только краткую L1-связь на `service-b` без его C3-компонентов
+- **AND** `Response.ArchitectureOverview` не упоминает несвязанный репозиторий `service-c`
+
+### Requirement: Поддержка флага --repo в CLI ctx pack и параметрах API/MCP
+CLI `ctx pack`, HTTP API (`/api/v1/context/pack`, `/api/v1/context/search`) и MCP-инструменты (`sdd_get_context_pack`, `sdd_search_context`) MUST принимать параметр репозитория и передавать его в `contextpack`.
+
+#### Scenario: Передача --repo в CLI ctx pack
+- **GIVEN** пользователь запускает `ctx pack "auth flow" --repo service-a`
+- **WHEN** CLI формирует запрос к `BuildContextPack`
+- **THEN** поле `RepoName` в `contextpack.Request` равно `"service-a"`
