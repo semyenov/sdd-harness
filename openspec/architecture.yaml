@@ -183,6 +183,8 @@ components:
       - hubclient
       - openspec
       - openviking
+      - security
+      - sources
       - store
   - id: tui
     description: Interactive Bubble Tea inline helper

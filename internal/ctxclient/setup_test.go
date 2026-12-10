@@ -108,7 +108,7 @@ func TestSetupWorkstationServiceEnvAndCodexWake(t *testing.T) {
 }
 
 func TestInitRepoHooksPortable(t *testing.T) {
-	repo := t.TempDir()
+	repo := initOneCmdTestRepo(t, "main", true)
 	res, err := InitRepoHooks(context.Background(), InitRepoOptions{RepoDir: repo})
 	if err != nil {
 		t.Fatalf("InitRepoHooks: %v", err)
@@ -260,7 +260,7 @@ func TestSetupConfiguresMCPPreservingExisting(t *testing.T) {
 }
 
 func TestInitLocalExcludeAndCleanStaleGitLocks(t *testing.T) {
-	repo := t.TempDir()
+	repo := initOneCmdTestRepo(t, "main", true)
 	gitDir := filepath.Join(repo, ".git")
 	if err := os.MkdirAll(filepath.Join(gitDir, "worktrees", "wt-1"), 0o755); err != nil {
 		t.Fatal(err)

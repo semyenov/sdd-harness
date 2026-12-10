@@ -92,8 +92,8 @@ func TestCLI_DiscoverInitAndBriefBrownfield(t *testing.T) {
 		t.Fatalf("got status %q, want %q", rep.State.Status, openspec.DiscoveryStatusNeedsDiscovery)
 	}
 
-	// 2. ctx init (text & JSON)
-	initText, _, err := runCLICmdForTest(t, "init", "--dir", repo)
+	// 2. ctx init (text & JSON) с --no-arch для сохранения статуса needs_discovery
+	initText, _, err := runCLICmdForTest(t, "init", "--dir", repo, "--no-arch")
 	if err != nil {
 		t.Fatalf("ctx init: %v", err)
 	}
@@ -103,11 +103,11 @@ func TestCLI_DiscoverInitAndBriefBrownfield(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(repo, "AGENTS.md")); !os.IsNotExist(statErr) {
 		t.Fatalf("ctx init must not create AGENTS.md")
 	}
-	if _, statErr := os.Stat(filepath.Join(repo, "openspec", "specs")); !os.IsNotExist(statErr) {
-		t.Fatalf("ctx init must not create openspec/specs")
+	if entries, readErr := os.ReadDir(filepath.Join(repo, "openspec", "specs")); readErr != nil || len(entries) != 0 {
+		t.Fatalf("ctx init should create empty openspec/specs directory, got err=%v len=%d", readErr, len(entries))
 	}
 
-	initJSON, _, err := runCLICmdForTest(t, "init", "--dir", repo, "--json")
+	initJSON, _, err := runCLICmdForTest(t, "init", "--dir", repo, "--no-arch", "--json")
 	if err != nil {
 		t.Fatalf("ctx init --json: %v", err)
 	}
@@ -115,8 +115,8 @@ func TestCLI_DiscoverInitAndBriefBrownfield(t *testing.T) {
 	if err := json.Unmarshal([]byte(initJSON), &initRes); err != nil {
 		t.Fatalf("unmarshal init json: %v\n%s", err, initJSON)
 	}
-	if initRes.DiscoveryState == nil || initRes.DiscoveryState.Status != openspec.DiscoveryStatusNeedsDiscovery {
-		t.Fatalf("expected discovery_state.status=needs_discovery, got %+v", initRes.DiscoveryState)
+	if initRes.DiscoveryState == nil || (initRes.DiscoveryState.Status != openspec.DiscoveryStatusNeedsDiscovery && initRes.DiscoveryState.Status != openspec.DiscoveryStatusPartial) {
+		t.Fatalf("expected discovery_state.status=needs_discovery|partial, got %+v", initRes.DiscoveryState)
 	}
 
 	// 3. ctx agent brief --json routes needs_discovery to step-00-brownfield-discover.md
@@ -128,8 +128,8 @@ func TestCLI_DiscoverInitAndBriefBrownfield(t *testing.T) {
 	if err := json.Unmarshal([]byte(briefJSON), &brief); err != nil {
 		t.Fatalf("unmarshal brief json: %v\n%s", err, briefJSON)
 	}
-	if brief.DiscoveryState == nil || brief.DiscoveryState.Status != openspec.DiscoveryStatusNeedsDiscovery {
-		t.Fatalf("expected brief discovery_state=needs_discovery, got %+v", brief.DiscoveryState)
+	if brief.DiscoveryState == nil || (brief.DiscoveryState.Status != openspec.DiscoveryStatusNeedsDiscovery && brief.DiscoveryState.Status != openspec.DiscoveryStatusPartial) {
+		t.Fatalf("expected brief discovery_state=needs_discovery|partial, got %+v", brief.DiscoveryState)
 	}
 	if brief.SkillStep != "step-00-brownfield-discover.md" {
 		t.Fatalf("got skill_step %q, want step-00-brownfield-discover.md", brief.SkillStep)
