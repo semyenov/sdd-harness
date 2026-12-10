@@ -73,6 +73,8 @@ services:
     image: ghcr.io/volcengine/openviking:latest
     container_name: ctx-openviking
     restart: unless-stopped
+    stop_grace_period: 30s
+    entrypoint: ["/usr/local/bin/openviking-autoheal.sh"]
     depends_on:
       llm-proxy:
         condition: service_started
@@ -87,6 +89,7 @@ services:
     volumes:
       - openviking_data:/app/.openviking
       - ./openviking.conf.template:/app/.openviking/ov.conf:ro
+      - ./openviking-autoheal.sh:/usr/local/bin/openviking-autoheal.sh:ro
     healthcheck:
       test: ["CMD", "openviking-entrypoint", "--healthcheck"]
       interval: 15s
