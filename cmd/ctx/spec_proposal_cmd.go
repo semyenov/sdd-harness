@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -187,7 +188,7 @@ type ProposalCreateCmd struct {
 func (c *ProposalCreateCmd) Run(cli *CLI) error {
 	title := strings.TrimSpace(c.Title)
 	if title == "" {
-		return fmt.Errorf("заголовок предложения не должен быть пустым")
+		return errors.New("заголовок предложения не должен быть пустым")
 	}
 	body, err := resolveProposalBody(c.Body, c.BodyFile)
 	if err != nil {

@@ -3,6 +3,7 @@ package sddmcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -163,18 +164,18 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in proposeNoteIn) (*mcp.CallToolResult, proposeNoteOut, error) {
 		actor := actorFromContext(ctx)
 		if actor == nil {
-			return nil, proposeNoteOut{}, fmt.Errorf("unauthorized")
+			return nil, proposeNoteOut{}, errors.New("unauthorized")
 		}
 		if actor.Role == contracts.RoleViewer {
-			return nil, proposeNoteOut{}, fmt.Errorf("viewer role cannot create proposals")
+			return nil, proposeNoteOut{}, errors.New("viewer role cannot create proposals")
 		}
 		if scanner == nil {
-			return nil, proposeNoteOut{}, fmt.Errorf("secret scanner unavailable; proposal rejected fail-closed")
+			return nil, proposeNoteOut{}, errors.New("secret scanner unavailable; proposal rejected fail-closed")
 		}
 		rawTitle := strings.TrimSpace(in.Title)
 		rawBody := strings.TrimSpace(in.Body)
 		if rawTitle == "" || rawBody == "" {
-			return nil, proposeNoteOut{}, fmt.Errorf("title and body are required")
+			return nil, proposeNoteOut{}, errors.New("title and body are required")
 		}
 		sanitizedTitle, titleFindings := scanner.SanitizeForIngestion(rawTitle)
 		if len(titleFindings) > 0 {

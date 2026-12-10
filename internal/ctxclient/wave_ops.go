@@ -930,8 +930,8 @@ func inferWaveSlugFromWorktree(wt *WorktreeInfo) string {
 	}
 	b := strings.TrimSpace(wt.Branch)
 	for _, pref := range []string{"feat/", "fix/", "chore/"} {
-		if strings.HasPrefix(b, pref) {
-			if s := strings.TrimPrefix(b, pref); s != "" {
+		if after, ok := strings.CutPrefix(b, pref); ok {
+			if s := after; s != "" {
 				return s
 			}
 		}

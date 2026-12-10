@@ -125,7 +125,7 @@ func ListWorktrees(ctx context.Context, repoDir, sockPath string) ([]WorktreeInf
 		cur = nil
 	}
 
-	for _, rawLine := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
+	for rawLine := range strings.SplitSeq(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			flush()
@@ -809,10 +809,10 @@ func deriveTaskQuery(worktreeRoot, specSlug, specTitle, branch string) string {
 			if err != nil {
 				continue
 			}
-			for _, line := range strings.Split(string(raw), "\n") {
+			for line := range strings.SplitSeq(string(raw), "\n") {
 				line = strings.TrimSpace(line)
-				if strings.HasPrefix(line, "# ") {
-					parts = append(parts, strings.TrimSpace(strings.TrimPrefix(line, "# ")))
+				if after, ok := strings.CutPrefix(line, "# "); ok {
+					parts = append(parts, strings.TrimSpace(after))
 					break
 				}
 			}

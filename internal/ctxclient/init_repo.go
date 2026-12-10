@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -243,7 +244,7 @@ func runInitOpenSpecStep(repoRoot, baseBranch string, force, dryRun bool) (InitS
 			Name:   "openspec_config",
 			Status: InitStepPlanned,
 			Path:   cfgPath,
-			Detail: fmt.Sprintf("base_branch=%s", baseBranch),
+			Detail: "base_branch=" + baseBranch,
 		}, cfgPath, nil
 	}
 
@@ -263,7 +264,7 @@ func runInitOpenSpecStep(repoRoot, baseBranch string, force, dryRun bool) (InitS
 		Name:   "openspec_config",
 		Status: status,
 		Path:   cfgPath,
-		Detail: fmt.Sprintf("base_branch=%s", baseBranch),
+		Detail: "base_branch=" + baseBranch,
 	}, cfgPath, nil
 }
 
@@ -328,7 +329,7 @@ func runInitHooksStep(repoRoot string, localOnly, dryRun bool) (InitStepResult, 
 			"matcher": "*",
 			"hooks": []map[string]any{{
 				"type":    "command",
-				"command": fmt.Sprintf("ctx hook --agent=agy --event=%s", event),
+				"command": "ctx hook --agent=agy --event=" + event,
 				"timeout": timeout,
 			}},
 		}
@@ -349,7 +350,7 @@ func runInitHooksStep(repoRoot string, localOnly, dryRun bool) (InitStepResult, 
 			"matcher": "*",
 			"hooks": []map[string]any{{
 				"type":    "command",
-				"command": fmt.Sprintf("ctx hook --agent=codex --event=%s", event),
+				"command": "ctx hook --agent=codex --event=" + event,
 				"timeout": timeout,
 			}},
 		}
@@ -480,7 +481,7 @@ func runInitGitignoreStep(repoRoot string, skipGitignore, localOnly, dryRun bool
 
 	hasEnv := false
 	hasWorktrees := false
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "!") {
 			continue
@@ -544,6 +545,7 @@ func runInitGitignoreStep(repoRoot string, skipGitignore, localOnly, dryRun bool
 
 func runInitIndexPreviewStep(ctx context.Context, repoRoot, sourceName string, allowlist []string) (InitStepResult, *gitsource.DryRunReport, error) {
 	if _, _, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		//nolint:nilerr // unborn HEAD means repository has no commits yet, skip index preview
 		return InitStepResult{
 			Name:   "index_preview",
 			Status: InitStepSkipped,
@@ -599,7 +601,7 @@ func runInitRegisterStep(ctx context.Context, opts InitRepoOptions, repoRoot, so
 		return InitStepResult{}, fmt.Errorf("fail-closed: обнаружены секреты в файлах (%s); уберите секреты или добавьте пути в .ctxignore перед --register --sync-now", strings.Join(blockedPaths, ", "))
 	}
 	if opts.Client == nil {
-		return InitStepResult{}, fmt.Errorf("клиент CTX Hub недоступен для --register")
+		return InitStepResult{}, errors.New("клиент CTX Hub недоступен для --register")
 	}
 
 	cfgMap := map[string]any{

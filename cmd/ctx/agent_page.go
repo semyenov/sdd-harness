@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -82,7 +83,7 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 	hasFile := strings.TrimSpace(c.InputFile) != ""
 	hasJSON := strings.TrimSpace(c.Input) != ""
 	if hasFile && hasJSON {
-		return fmt.Errorf("нельзя одновременно задавать --input и --input-file")
+		return errors.New("нельзя одновременно задавать --input и --input-file")
 	}
 
 	var payload actionPageCreatePayload
@@ -342,7 +343,7 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 		return fmt.Errorf("некорректный UUID страницы: %w", err)
 	}
 	if c.Timeout < 0 {
-		return fmt.Errorf("флаг --timeout не может быть отрицательным")
+		return errors.New("флаг --timeout не может быть отрицательным")
 	}
 
 	client := cli.client()
@@ -520,7 +521,7 @@ type AgentPageListCmd struct {
 
 func (c *AgentPageListCmd) Run(cli *CLI) error {
 	if c.Limit < 0 {
-		return fmt.Errorf("флаг --limit не может быть отрицательным")
+		return errors.New("флаг --limit не может быть отрицательным")
 	}
 	q := url.Values{}
 	if taskID := strings.TrimSpace(c.TaskID); taskID != "" {
@@ -574,7 +575,7 @@ func (c *AgentPageListCmd) Run(cli *CLI) error {
 
 func parseOptionFlags(rawOpts []string) ([]store.ActionPageOption, error) {
 	if len(rawOpts) == 0 {
-		return nil, fmt.Errorf("укажите хотя бы один вариант --option id:label[:description[:style]] или используйте --input/--input-file")
+		return nil, errors.New("укажите хотя бы один вариант --option id:label[:description[:style]] или используйте --input/--input-file")
 	}
 	out := make([]store.ActionPageOption, 0, len(rawOpts))
 	for _, item := range rawOpts {

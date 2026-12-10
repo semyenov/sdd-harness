@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -90,7 +91,7 @@ type AgentProposeCmd struct {
 func (c *AgentProposeCmd) Run(cli *CLI) error {
 	title := strings.TrimSpace(c.Title)
 	if title == "" {
-		return fmt.Errorf("заголовок предложения не должен быть пустым")
+		return errors.New("заголовок предложения не должен быть пустым")
 	}
 	kind := strings.ToLower(strings.TrimSpace(c.Kind))
 	if kind == "" {
@@ -155,10 +156,10 @@ const maxBodyFileBytes int64 = 512 << 10
 func readBoundedBodyFile(rawPath string, maxBytes int64) (string, error) {
 	path := strings.TrimSpace(rawPath)
 	if path == "" {
-		return "", fmt.Errorf("путь --body-file не должен быть пустым")
+		return "", errors.New("путь --body-file не должен быть пустым")
 	}
 	if path == "-" {
-		return "", fmt.Errorf("--body-file \"-\" (чтение из stdin) не поддерживается; передайте путь к файлу или используйте --body")
+		return "", errors.New("--body-file \"-\" (чтение из stdin) не поддерживается; передайте путь к файлу или используйте --body")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -181,7 +182,7 @@ func readBoundedBodyFile(rawPath string, maxBytes int64) (string, error) {
 	}
 	text := strings.TrimSpace(string(raw))
 	if text == "" {
-		return "", fmt.Errorf("файл --body-file пуст")
+		return "", errors.New("файл --body-file пуст")
 	}
 	return text, nil
 }
@@ -201,10 +202,10 @@ func resolveJournalBody(positional, bodyFlag, bodyFile string) (string, error) {
 		count++
 	}
 	if count == 0 {
-		return "", fmt.Errorf("текст заметки обязателен: передайте аргумент, --body или --body-file")
+		return "", errors.New("текст заметки обязателен: передайте аргумент, --body или --body-file")
 	}
 	if count > 1 {
-		return "", fmt.Errorf("укажите только один источник текста: позиционный аргумент, --body или --body-file")
+		return "", errors.New("укажите только один источник текста: позиционный аргумент, --body или --body-file")
 	}
 	if hasFile {
 		return readBoundedBodyFile(bodyFile, maxBodyFileBytes)
@@ -219,10 +220,10 @@ func resolveProposalBody(bodyFlag, bodyFile string) (string, error) {
 	hasBody := strings.TrimSpace(bodyFlag) != ""
 	hasFile := strings.TrimSpace(bodyFile) != ""
 	if hasBody && hasFile {
-		return "", fmt.Errorf("нельзя одновременно задавать --body и --body-file")
+		return "", errors.New("нельзя одновременно задавать --body и --body-file")
 	}
 	if !hasBody && !hasFile {
-		return "", fmt.Errorf("содержимое предложения обязательно: укажите --body или --body-file")
+		return "", errors.New("содержимое предложения обязательно: укажите --body или --body-file")
 	}
 	if hasFile {
 		return readBoundedBodyFile(bodyFile, maxBodyFileBytes)

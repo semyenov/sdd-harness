@@ -273,13 +273,13 @@ func ValidateArchitecture(m *ArchitectureManifest) error {
 			return fmt.Errorf("unsupported fitness.orphan_mode %q (expected error, warning, or off)", m.Fitness.OrphanMode)
 		}
 		if m.Fitness.MaxFileLines < 0 {
-			return fmt.Errorf("fitness.max_file_lines must be >= 0")
+			return errors.New("fitness.max_file_lines must be >= 0")
 		}
 		if m.Fitness.AgentsMDMaxLines < 0 {
-			return fmt.Errorf("fitness.agents_md_max_lines must be >= 0")
+			return errors.New("fitness.agents_md_max_lines must be >= 0")
 		}
 		if m.Fitness.AgentsMDMaxTokens < 0 {
-			return fmt.Errorf("fitness.agents_md_max_tokens must be >= 0")
+			return errors.New("fitness.agents_md_max_tokens must be >= 0")
 		}
 	}
 	return nil

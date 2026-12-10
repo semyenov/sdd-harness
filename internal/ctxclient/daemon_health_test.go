@@ -165,8 +165,7 @@ func TestRestartHarnessDaemonUnavailableAndVersionMismatch(t *testing.T) {
 		sockPath := shortSockPath(t, "r.sock")
 		stateDir := filepath.Join(tmpDir, "state")
 
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
+		ctx := t.Context()
 
 		origStart := startDetachedDaemonFn
 		t.Cleanup(func() { startDetachedDaemonFn = origStart })

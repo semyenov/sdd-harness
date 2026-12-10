@@ -461,7 +461,7 @@ func handleGetTimelineHTML(w http.ResponseWriter, req *http.Request, deps Depend
 		}
 		summary := strings.TrimSpace(ev.Summary)
 		if summary == "" {
-			summary = fmt.Sprintf("Событие %s", string(ev.Kind))
+			summary = "Событие " + string(ev.Kind)
 		}
 		nodes = append(nodes, views.TimelineNode{
 			Seq:            ev.Seq,

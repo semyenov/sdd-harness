@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -283,9 +284,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 		}
 	}
 	evPayload := make(map[string]any, len(in.EventPayload)+1)
-	for k, v := range in.EventPayload {
-		evPayload[k] = v
-	}
+	maps.Copy(evPayload, in.EventPayload)
 	if _, exists := evPayload["material_id"]; !exists {
 		evPayload["material_id"] = mat.ID
 	}
@@ -614,10 +613,7 @@ func (m *MemoryStore) PruneEvents(_ context.Context, upToCursor int64) (StreamSt
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	target := upToCursor
-	if target > m.nextSeq {
-		target = m.nextSeq
-	}
+	target := min(upToCursor, m.nextSeq)
 	if minPin, ok := m.minProtectedCursorLocked(now); ok && target > minPin {
 		target = minPin
 	}

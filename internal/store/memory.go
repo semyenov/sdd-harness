@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -606,8 +607,8 @@ func (m *MemoryStore) ListEventsBefore(_ context.Context, beforeSeq int64, limit
 		limit = 200
 	}
 	out := make([]contracts.Event, 0)
-	for i := len(m.events) - 1; i >= 0; i-- {
-		ev := m.events[i]
+	for _, ev := range slices.Backward(m.events) {
+
 		if beforeSeq > 0 && ev.Seq >= beforeSeq {
 			continue
 		}
@@ -663,8 +664,8 @@ func (m *MemoryStore) ListAuditEvents(_ context.Context, filter AuditFilter) ([]
 	viewerID := strings.TrimSpace(filter.ViewerActorID)
 	enforceACL := filter.EnforceACL || viewerID != ""
 	out := make([]contracts.AuditEvent, 0)
-	for i := len(m.auditEvents) - 1; i >= 0; i-- {
-		ev := m.auditEvents[i]
+	for _, ev := range slices.Backward(m.auditEvents) {
+
 		ev.Audience = normalizeAuditAudience(ev.Audience)
 		if filter.SessionID != "" && ev.SessionID != filter.SessionID {
 			continue

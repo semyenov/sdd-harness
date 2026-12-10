@@ -31,9 +31,9 @@ func defaultOpenBrowserURL(targetURL string) error {
 	cleanURL := u.String()
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", cleanURL).Run()
+		return exec.CommandContext(context.Background(), "open", cleanURL).Run()
 	case "linux":
-		return exec.Command("xdg-open", cleanURL).Start()
+		return exec.CommandContext(context.Background(), "xdg-open", cleanURL).Start()
 	default:
 		return fmt.Errorf("автоматическое открытие браузера не поддерживается на %s (используйте --print-only)", runtime.GOOS)
 	}
@@ -134,8 +134,7 @@ func (c *AuthLoginCmd) Run(cli *CLI) error {
 		cl.HTTP = &http.Client{Timeout: 5 * time.Second}
 		me, err := cl.Me(verifyCtx)
 		if err != nil {
-			var apiErr *ctxclient.APIError
-			if errors.As(err, &apiErr) {
+			if apiErr, ok := errors.AsType[*ctxclient.APIError](err); ok {
 				return fmt.Errorf("проверка токена через GET /api/v1/me отклонена (HTTP %d)", apiErr.StatusCode)
 			}
 			return fmt.Errorf("не удалось проверить токен через GET /api/v1/me: %s", ctxclient.SanitizeNetworkError(err))
@@ -267,8 +266,7 @@ func (c *AuthWhoamiCmd) Run(cli *CLI) error {
 		cl.HTTP = &http.Client{Timeout: 5 * time.Second}
 		actor, err := cl.Me(meCtx)
 		if err != nil {
-			var apiErr *ctxclient.APIError
-			if errors.As(err, &apiErr) {
+			if apiErr, ok := errors.AsType[*ctxclient.APIError](err); ok {
 				out.Error = fmt.Sprintf("HTTP %d", apiErr.StatusCode)
 			} else {
 				out.Error = ctxclient.SanitizeNetworkError(err)

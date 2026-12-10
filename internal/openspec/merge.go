@@ -1,7 +1,7 @@
 package openspec
 
 import (
-	"fmt"
+	"errors"
 	"path"
 	"strings"
 )
@@ -80,7 +80,7 @@ func mergeThreeWayText(base, ours, theirs string) (string, bool) {
 func MergeBaselineSpec3Way(base, ours, theirs, capName string) (MergeSpecResult, error) {
 	capName = strings.TrimSpace(capName)
 	if capName == "" {
-		return MergeSpecResult{}, fmt.Errorf("capability name is required")
+		return MergeSpecResult{}, errors.New("capability name is required")
 	}
 
 	baseNorm := normalizeSpecBlock(base)
@@ -119,7 +119,7 @@ func MergeBaselineSpec3Way(base, ours, theirs, capName string) (MergeSpecResult,
 		conflicts = append(conflicts, "heading")
 	}
 	if mergedHeading == "" {
-		mergedHeading = fmt.Sprintf("# Capability: %s", capName)
+		mergedHeading = "# Capability: " + capName
 	}
 
 	mergedPreamble, ok := mergeThreeWayText(baseDoc.preamble, oursDoc.preamble, theirsDoc.preamble)
@@ -228,7 +228,7 @@ func MergeBaselineSpec3Way(base, ours, theirs, capName string) (MergeSpecResult,
 		return MergeSpecResult{
 			Merged:          merged,
 			Clean:           false,
-			Conflicts:       []string{fmt.Sprintf("openspec validation: %s", issues[0].Message)},
+			Conflicts:       []string{"openspec validation: " + issues[0].Message},
 			AddedFromOurs:   addedOurs,
 			AddedFromTheirs: addedTheirs,
 		}, nil

@@ -177,7 +177,7 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		evCat, label, dotCls, targetPath, targetLabel := classifyEventView(ev)
 		summary := strings.TrimSpace(ev.Summary)
 		if summary == "" {
-			summary = fmt.Sprintf("Событие %s", string(ev.Kind))
+			summary = "Событие " + string(ev.Kind)
 		}
 		if queryLower != "" {
 			haystack := strings.ToLower(strings.Join([]string{

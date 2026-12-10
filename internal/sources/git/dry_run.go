@@ -2,6 +2,7 @@ package gitsource
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -57,10 +58,10 @@ type DryRunReport struct {
 // и подсчитывает маскирование PII по категориям без записи в Postgres, OpenViking или audit_events.
 func DryRun(ctx context.Context, scanner *security.Scanner, cfg Config) (*DryRunReport, error) {
 	if strings.TrimSpace(cfg.LocalPath) == "" {
-		return nil, fmt.Errorf("git source local_path is required")
+		return nil, errors.New("git source local_path is required")
 	}
 	if scanner == nil {
-		return nil, fmt.Errorf("secret scanner unavailable")
+		return nil, errors.New("secret scanner unavailable")
 	}
 
 	absPath, err := filepath.Abs(cfg.LocalPath)
@@ -93,7 +94,7 @@ func DryRun(ctx context.Context, scanner *security.Scanner, cfg Config) (*DryRun
 	}
 
 	var ignorer *ctxIgnoreMatcher
-	if rawIgnore, iErr := gitOut(ctx, absPath, "show", fmt.Sprintf("%s:.ctxignore", commitSHA)); iErr == nil {
+	if rawIgnore, iErr := gitOut(ctx, absPath, "show", commitSHA+":.ctxignore"); iErr == nil {
 		ignorer = parseCtxIgnore(rawIgnore)
 	}
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -240,7 +241,7 @@ func (c *CheckCmd) Run(cli *CLI) error {
 		}
 	}
 	if !passed {
-		return fmt.Errorf("проверки верификации не пройдены")
+		return errors.New("проверки верификации не пройдены")
 	}
 	return nil
 }
@@ -418,7 +419,7 @@ func (c *NextCmd) Run(cli *CLI) error {
 			fmt.Fprintf(cli.stdout(), "[%s] %s (%d мс, exit=%d)\n", status, r.Name, r.DurationMS, r.ExitCode)
 		}
 		if !passed {
-			return fmt.Errorf("проверки верификации не пройдены")
+			return errors.New("проверки верификации не пройдены")
 		}
 		return nil
 

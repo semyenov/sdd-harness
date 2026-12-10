@@ -92,7 +92,7 @@ func TestAuditEventsPostgresMigration00013AndSQLACL(t *testing.T) {
 
 	fillers := make([]contracts.AuditEvent, 0, 205)
 	baseAt := time.Now().UTC().Add(-5 * time.Minute)
-	for i := 0; i < 205; i++ {
+	for i := range 205 {
 		fillers = append(fillers, contracts.AuditEvent{
 			OccurredAt: baseAt.Add(time.Duration(i) * time.Second),
 			ActorID:    dev2,

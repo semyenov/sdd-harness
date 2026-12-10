@@ -335,7 +335,7 @@ func collectContinueConflictCheckPaths(ctx context.Context, absDir string, unmer
 		add(p)
 	}
 	if stagedOut, _, err := runGit(ctx, absDir, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"); err == nil && stagedOut != "" {
-		for _, item := range strings.Split(stagedOut, "\x00") {
+		for item := range strings.SplitSeq(stagedOut, "\x00") {
 			if item != "" {
 				add(item)
 			}

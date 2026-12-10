@@ -124,7 +124,7 @@ func changeModTime(ch OpenSpecChangeInfo) time.Time {
 	}
 	_ = filepath.WalkDir(ch.Dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entries while computing latest mtime
 		}
 		if info, statErr := d.Info(); statErr == nil && info.ModTime().After(latest) {
 			latest = info.ModTime()
@@ -237,7 +237,7 @@ func ComputeNextStep(in NextStepInput) NextStep {
 			Reason:     active.Issues[0].String(),
 			Phase:      phase,
 			ChangeName: active.Name,
-			CLICommand: fmt.Sprintf("ctx spec validate --change %s", active.Name),
+			CLICommand: "ctx spec validate --change " + active.Name,
 		}
 	}
 
@@ -273,7 +273,7 @@ func ComputeNextStep(in NextStepInput) NextStep {
 			Reason:     fmt.Sprintf("Файлы openspec/changes/%s/specs/ изменены относительно закрепленного SHA-256; проверьте diff и подтвердите переприкрепление", active.Name),
 			Phase:      phase,
 			ChangeName: active.Name,
-			CLICommand: fmt.Sprintf("ctx spec repin %s", active.Name),
+			CLICommand: "ctx spec repin " + active.Name,
 		}
 	}
 
@@ -329,10 +329,10 @@ func ComputeNextStep(in NextStepInput) NextStep {
 	return NextStep{
 		ID:         NextStepArchiveChange,
 		Title:      "Архивировать завершенное изменение OpenSpec",
-		Reason:     fmt.Sprintf("Проверки пройдены и дерево git чистое для %s", active.Name),
+		Reason:     "Проверки пройдены и дерево git чистое для " + active.Name,
 		Phase:      phase,
 		ChangeName: active.Name,
-		CLICommand: fmt.Sprintf("ctx spec archive %s", active.Name),
+		CLICommand: "ctx spec archive " + active.Name,
 	}
 }
 
@@ -595,7 +595,7 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		}
 		for _, n := range wp.Waves {
 			if n.Change == slug && len(n.BlockedBy) > 0 {
-				overlapWarnings = append(overlapWarnings, fmt.Sprintf("зависимость blocked_by: %s", strings.Join(n.BlockedBy, ", ")))
+				overlapWarnings = append(overlapWarnings, "зависимость blocked_by: "+strings.Join(n.BlockedBy, ", "))
 			}
 		}
 	}

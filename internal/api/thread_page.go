@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -931,8 +932,8 @@ func buildTaskThreadRenderView(view threadPageView) threadPageRenderView {
 		}
 	}
 	if waitingPagePath == "" {
-		for i := len(view.TaskPages) - 1; i >= 0; i-- {
-			p := view.TaskPages[i]
+		for _, p := range slices.Backward(view.TaskPages) {
+
 			if !p.IsAnswered && !p.IsClosed && strings.TrimSpace(p.Path) != "" {
 				waitingPagePath = strings.TrimSpace(p.Path)
 				break

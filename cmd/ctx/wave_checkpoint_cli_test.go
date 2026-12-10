@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -257,7 +258,7 @@ func TestAgentCheckpointCreatePlanReviewAndWaitSSE(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		respondErrCh <- fmt.Errorf("timed out waiting for review checkpoint page to appear")
+		respondErrCh <- errors.New("timed out waiting for review checkpoint page to appear")
 	})
 
 	stdout.Reset()

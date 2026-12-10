@@ -78,7 +78,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 	if filterTaskID != "" {
 		parsed, err := uuid.Parse(filterTaskID)
 		if err != nil {
-			return []InboxItem{}, nil
+			return []InboxItem{}, nil //nolint:nilerr // invalid task_id filter matches no inbox items
 		}
 		filterTaskID = parsed.String()
 	}

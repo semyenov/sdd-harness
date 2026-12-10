@@ -3,7 +3,7 @@ package ctxclient
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
 
 	"github.com/sdd-harness/sdd-harness/internal/store"
@@ -21,7 +21,7 @@ type UpsertSourceRequest struct {
 // UpsertSource регистрирует или обновляет источник через POST /api/v1/sources.
 func (c *Client) UpsertSource(ctx context.Context, req UpsertSourceRequest) (*store.Source, error) {
 	if c == nil {
-		return nil, fmt.Errorf("control-plane client is nil")
+		return nil, errors.New("control-plane client is nil")
 	}
 	raw, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/sources", req)
 	if err != nil {

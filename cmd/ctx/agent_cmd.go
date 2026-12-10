@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -88,7 +89,7 @@ type AgentStartCmd struct {
 func (c *AgentStartCmd) Run(cli *CLI) error {
 	why := strings.TrimSpace(c.Why)
 	if why == "" {
-		return fmt.Errorf("флаг --why обязателен и не должен быть пустым")
+		return errors.New("флаг --why обязателен и не должен быть пустым")
 	}
 	cfg, _ := cli.resolvedConfig("", c.Dir)
 	res, err := ctxclient.StartFeature(context.Background(), cli.clientForDir(c.Repo), ctxclient.StartFeatureOptions{

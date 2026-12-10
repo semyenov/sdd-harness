@@ -52,7 +52,7 @@ func ResolveGitCommonDir(ctx context.Context, repoDir string) (string, error) {
 	}
 	raw := strings.TrimSpace(stdout)
 	if raw == "" {
-		return "", fmt.Errorf("git rev-parse --git-common-dir вернул пустой путь")
+		return "", errors.New("git rev-parse --git-common-dir вернул пустой путь")
 	}
 	if !filepath.IsAbs(raw) {
 		raw = filepath.Join(repoDir, raw)

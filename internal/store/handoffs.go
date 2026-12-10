@@ -144,7 +144,7 @@ func NormalizeHandoffContextRefs(refs []string) ([]string, error) {
 		} else if strings.Contains(ref, ":") {
 			return nil, ErrHandoffInput
 		}
-		for _, seg := range strings.Split(ref, "/") {
+		for seg := range strings.SplitSeq(ref, "/") {
 			if seg == ".." {
 				return nil, ErrHandoffInput
 			}

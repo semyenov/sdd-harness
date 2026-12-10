@@ -167,10 +167,7 @@ func (s *PGStore) PruneEvents(ctx context.Context, upToCursor int64) (StreamStat
 	if err != nil {
 		return st, err
 	}
-	target := upToCursor
-	if target > st.HighWatermark {
-		target = st.HighWatermark
-	}
+	target := min(upToCursor, st.HighWatermark)
 
 	now := s.now()
 	var minLeaseCursor *int64

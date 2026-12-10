@@ -8,11 +8,19 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - durationcheck
     - errorlint
+    - fatcontext
     - gocritic
     - gosec
     - misspell
+    - modernize
+    - nilerr
+    - noctx
+    - nolintlint
+    - perfsprint
     - revive
+    - rowserrcheck
     - sqlclosecheck
     - unconvert
   settings:
@@ -61,6 +69,9 @@ linters:
         - -QF1012
     misspell:
       locale: US
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     revive:
       rules:
         - name: blank-imports
@@ -94,6 +105,7 @@ linters:
           - errcheck
           - gosec
           - bodyclose
+          - noctx
       - path: "^internal/api/views/ui/icon/icon_data\\.go$"
         linters:
           - gosec

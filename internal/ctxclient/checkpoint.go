@@ -220,9 +220,9 @@ func BuildCheckpointDocument(ctx context.Context, opts CheckpointBuildOptions) (
 	title := strings.TrimSpace(opts.Title)
 	if title == "" {
 		if stage == CheckpointStagePlan {
-			title = fmt.Sprintf("CHECKPOINT 1 (План): %s", ch.Name)
+			title = "CHECKPOINT 1 (План): " + ch.Name
 		} else {
-			title = fmt.Sprintf("CHECKPOINT 2 (Обзор): %s", ch.Name)
+			title = "CHECKPOINT 2 (Обзор): " + ch.Name
 		}
 	}
 
@@ -749,8 +749,8 @@ func extractTaskSummaryFromProposal(rawMD, changeSlug string) (string, string) {
 			title = cleanProposalHeading(strings.TrimSpace(strings.TrimPrefix(trimmed, "# ")), changeSlug)
 			continue
 		}
-		if strings.HasPrefix(trimmed, "## ") {
-			h := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
+		if after, ok := strings.CutPrefix(trimmed, "## "); ok {
+			h := strings.ToLower(strings.TrimSpace(after))
 			switch {
 			case strings.HasPrefix(h, "why") || strings.HasPrefix(h, "зачем") || strings.HasPrefix(h, "проблема"):
 				section = "why"
@@ -795,15 +795,15 @@ func extractTaskSummaryFromProposal(rawMD, changeSlug string) (string, string) {
 func cleanProposalHeading(raw, changeSlug string) string {
 	s := strings.TrimSpace(raw)
 	for _, prefix := range []string{"Proposal:", "proposal:", "Предложение:"} {
-		if strings.HasPrefix(s, prefix) {
-			s = strings.TrimSpace(strings.TrimPrefix(s, prefix))
+		if after, ok := strings.CutPrefix(s, prefix); ok {
+			s = strings.TrimSpace(after)
 			break
 		}
 	}
 	if changeSlug != "" {
 		suffix := "(" + changeSlug + ")"
-		if strings.HasSuffix(s, suffix) {
-			s = strings.TrimSpace(strings.TrimSuffix(s, suffix))
+		if before, ok := strings.CutSuffix(s, suffix); ok {
+			s = strings.TrimSpace(before)
 		}
 	}
 	if isProposalPlaceholder(s) || strings.EqualFold(s, changeSlug) {

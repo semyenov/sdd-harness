@@ -76,12 +76,12 @@ func reloadDaemonServiceBestEffort(servicePath string) {
 	switch runtime.GOOS {
 	case "darwin":
 		uid := fmt.Sprintf("gui/%d", os.Getuid())
-		_ = exec.Command("launchctl", "bootout", uid+"/io.sdd-harness.harnessd").Run()
-		_ = exec.Command("launchctl", "bootout", uid+"/io.sdd-harness.ctx-daemon").Run()
-		_ = exec.Command("launchctl", "bootout", uid+"/io.ctx.daemon").Run()
-		_ = exec.Command("launchctl", "bootstrap", uid, servicePath).Run()
+		_ = exec.CommandContext(context.Background(), "launchctl", "bootout", uid+"/io.sdd-harness.harnessd").Run()
+		_ = exec.CommandContext(context.Background(), "launchctl", "bootout", uid+"/io.sdd-harness.ctx-daemon").Run()
+		_ = exec.CommandContext(context.Background(), "launchctl", "bootout", uid+"/io.ctx.daemon").Run()
+		_ = exec.CommandContext(context.Background(), "launchctl", "bootstrap", uid, servicePath).Run()
 	case "linux":
-		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
-		_ = exec.Command("systemctl", "--user", "enable", "--now", "ctx-daemon.service").Run()
+		_ = exec.CommandContext(context.Background(), "systemctl", "--user", "daemon-reload").Run()
+		_ = exec.CommandContext(context.Background(), "systemctl", "--user", "enable", "--now", "ctx-daemon.service").Run()
 	}
 }

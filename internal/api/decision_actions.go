@@ -493,7 +493,7 @@ func openSpecDecisionPage(ctx context.Context, deps Dependencies, actor *store.A
 	if specTitle == "" {
 		specTitle = sp.Slug
 	}
-	title := fmt.Sprintf("Утверждение спецификации: %s", specTitle)
+	title := "Утверждение спецификации: " + specTitle
 	subtitle := fmt.Sprintf("Spec %s · rev %d · sha256 %s", sp.Slug, sp.Revision, shortSHA(sp.CurrentSHA256))
 	body := fmt.Sprintf("## Спецификация `%s` (rev %d)\n\n- **SHA-256:** `%s`\n\n---\n\n%s", sp.Slug, sp.Revision, sp.CurrentSHA256, bodyText)
 	if !scanTextClean(deps.Scanner, title, subtitle, body) {

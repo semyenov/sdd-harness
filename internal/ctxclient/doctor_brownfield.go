@@ -116,7 +116,7 @@ func checkBrownfieldGitRepo(ctx context.Context, dir string) (DoctorCheck, strin
 		return DoctorCheck{
 			Name:    "git_repo",
 			Status:  DoctorStatusFail,
-			Summary: fmt.Sprintf("не удалось определить корень git-репозитория для %s", dir),
+			Summary: "не удалось определить корень git-репозитория для " + dir,
 			Hint:    "проверьте состояние .git или укажите корректный --dir",
 		}, ""
 	}
@@ -355,7 +355,7 @@ func checkBrownfieldHooks(repoRoot string) DoctorCheck {
 		return DoctorCheck{
 			Name:    "agent_hooks",
 			Status:  DoctorStatusWarn,
-			Summary: fmt.Sprintf("конфигурации хуков (agy/codex/pigo) не найдены в %s", repoRoot),
+			Summary: "конфигурации хуков (agy/codex/pigo) не найдены в " + repoRoot,
 			Hint:    "выполните ctx go, чтобы настроить локальные хуки агента",
 		}
 	}
@@ -421,7 +421,7 @@ func checkBrownfieldGitignoreHygiene(repoRoot string) DoctorCheck {
 
 	hasEnv := false
 	hasWorktrees := false
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "!") {
 			continue

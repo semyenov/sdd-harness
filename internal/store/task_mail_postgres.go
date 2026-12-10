@@ -403,8 +403,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 	}
 
 	if err := insertTaskMessageTx(ctx, qtx, msg); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 			if pgErr.Code == "23505" {
 				// Закрываем aborted-транзакцию до чтения из пула, чтобы избежать deadlock при MaxConns=1.
 				_ = tx.Rollback(ctx)

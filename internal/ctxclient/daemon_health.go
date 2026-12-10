@@ -276,7 +276,7 @@ func startDetachedDaemon(daemonBin, sockPath, stateDir, cpURL, token string) err
 	if base != "harnessd" {
 		args = []string{"daemon", "run", "--sock", sockPath, "--state-dir", stateDir}
 	}
-	cmd := exec.Command(daemonBin, args...)
+	cmd := exec.CommandContext(context.Background(), daemonBin, args...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = append(os.Environ(),
@@ -353,7 +353,7 @@ func RunHooksDryRun(ctx context.Context, sockPath, dir string) []HookDryRunResul
 		if err != nil {
 			res.Error = "ipc: " + err.Error()
 		} else if resp.Decision != "allow" {
-			res.Error = fmt.Sprintf("unexpected dry-run decision=%s", resp.Decision)
+			res.Error = "unexpected dry-run decision=" + resp.Decision
 		} else {
 			res.OK = true
 		}

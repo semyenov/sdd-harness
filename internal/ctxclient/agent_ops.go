@@ -657,8 +657,8 @@ func ResolveActiveChangeName(worktreeDir, explicitName string) (string, error) {
 	}
 	if branch, err := GitCurrentBranch(context.Background(), absDir); err == nil {
 		for _, prefix := range []string{"feat/", "fix/", "chore/"} {
-			if strings.HasPrefix(branch, prefix) {
-				slug := strings.TrimPrefix(branch, prefix)
+			if after, ok := strings.CutPrefix(branch, prefix); ok {
+				slug := after
 				if slug != "" && isArchivedLocalOpenSpec(absDir, slug) {
 					return slug, nil
 				}

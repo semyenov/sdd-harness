@@ -69,10 +69,10 @@ func (s *TemporalStore) Upsert(rec TemporalRecord) {
 // Supersede marks oldURI as valid until at (exclusive) and links it to newURI.
 func (s *TemporalStore) Supersede(oldURI, newURI string, at time.Time) error {
 	if strings.TrimSpace(oldURI) == "" {
-		return fmt.Errorf("openviking: supersede requires non-empty oldURI")
+		return errors.New("openviking: supersede requires non-empty oldURI")
 	}
 	if strings.TrimSpace(newURI) == "" {
-		return fmt.Errorf("openviking: supersede requires non-empty newURI")
+		return errors.New("openviking: supersede requires non-empty newURI")
 	}
 
 	s.mu.Lock()

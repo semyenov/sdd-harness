@@ -1,10 +1,12 @@
 package harness
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"cel.dev/cel-go/cel"
@@ -293,7 +295,7 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 // resolveInsideWorktree гарантирует, что target остается внутри root даже через симлинки и для еще не созданных файлов.
 func resolveInsideWorktree(root, target string) (string, error) {
 	if root == "" {
-		return "", fmt.Errorf("worktree root is empty")
+		return "", errors.New("worktree root is empty")
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -332,8 +334,8 @@ func resolvePathWithMissingLeaf(p string) (string, error) {
 	for {
 		resolved, err := filepath.EvalSymlinks(cur)
 		if err == nil {
-			for i := len(suffix) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, suffix[i])
+			for _, s := range slices.Backward(suffix) {
+				resolved = filepath.Join(resolved, s)
 			}
 			return resolved, nil
 		}

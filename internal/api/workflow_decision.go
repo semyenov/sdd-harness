@@ -133,7 +133,7 @@ func registerWorkflowDecisions(api huma.API, deps Dependencies) {
 			return nil, workflowError(store.ErrConflict)
 		}
 		d := w.Pending
-		c := store.WorkflowCommand{Key: fmt.Sprintf("decision/%s", pr.ID), Expected: w.Revision, Action: d.Action, SubmissionID: d.SubmissionID, AssignmentID: d.Assignment, Version: d.Version, Reason: d.Reason, Annotations: normAnns, DecisionID: pr.ID}
+		c := store.WorkflowCommand{Key: "decision/" + pr.ID, Expected: w.Revision, Action: d.Action, SubmissionID: d.SubmissionID, AssignmentID: d.Assignment, Version: d.Version, Reason: d.Reason, Annotations: normAnns, DecisionID: pr.ID}
 		receipt, err := deps.Repo.WriteWorkflow(ctx, in.ID, pr.ReviewedBy, c, true)
 		if err != nil {
 			return nil, workflowError(err)

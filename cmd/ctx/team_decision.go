@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 
@@ -27,7 +28,7 @@ func (c *TeamDecisionCmd) Run(cli *CLI) error {
 	var payload any
 	if c.Snapshot != "" {
 		if c.ReviewedProposal != "" || c.Signature == "" {
-			return fmt.Errorf("для снимка требуется только подпись клиента")
+			return errors.New("для снимка требуется только подпись клиента")
 		}
 		method = "POST"
 		path += "/confirm"
@@ -35,11 +36,11 @@ func (c *TeamDecisionCmd) Run(cli *CLI) error {
 	} else if c.ReviewedProposal != "" {
 		method = "POST"
 		if c.Signature == "" {
-			return fmt.Errorf("ожидается подтверждение от доверенного клиента")
+			return errors.New("ожидается подтверждение от доверенного клиента")
 		}
 		payload = map[string]string{"proposal": c.ReviewedProposal, "signature": c.Signature}
 	} else if c.Signature != "" {
-		return fmt.Errorf("для подписи нужен снимок или принятое решение")
+		return errors.New("для подписи нужен снимок или принятое решение")
 	}
 	client := cli.client()
 	raw, err := client.DoJSON(context.Background(), method, path, payload)
@@ -53,11 +54,11 @@ func (c *TeamDecisionCmd) Run(cli *CLI) error {
 		}
 		var shown string
 		if err := json.Unmarshal(preview["text"], &shown); err != nil || shown == "" {
-			return fmt.Errorf("реестр вернул пустой снимок решения")
+			return errors.New("реестр вернул пустой снимок решения")
 		}
 		base, err := url.Parse(client.BaseURL)
 		if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") {
-			return fmt.Errorf("некорректный адрес портала")
+			return errors.New("некорректный адрес портала")
 		}
 		id, err := uuid.Parse(c.ID)
 		if err != nil {

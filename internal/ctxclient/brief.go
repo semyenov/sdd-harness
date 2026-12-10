@@ -268,7 +268,7 @@ func (b *BriefSummary) FormatArchL0Text() string {
 	}
 	var sb strings.Builder
 	sb.WriteString("Architecture (C4 L0):\n")
-	for _, line := range strings.Split(strings.TrimSpace(b.ArchL0Summary), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(b.ArchL0Summary), "\n") {
 		sb.WriteString("  ")
 		sb.WriteString(line)
 		sb.WriteByte('\n')
@@ -395,11 +395,8 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 		}
 	}
 	const maxRadarWorktrees = 12
-	checkedCount := len(out)
-	if checkedCount > maxRadarWorktrees {
-		checkedCount = maxRadarWorktrees
-	}
-	for i := 0; i < checkedCount; i++ {
+	checkedCount := min(len(out), maxRadarWorktrees)
+	for i := range checkedCount {
 		b := out[i].Branch
 		if b == "" || b == "DETACHED" || b == "HEAD" {
 			continue
@@ -425,7 +422,7 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 			}
 		}
 	}
-	for i := 0; i < checkedCount; i++ {
+	for i := range checkedCount {
 		if out[i].Branch == "" || out[i].Branch == "DETACHED" || out[i].Branch == "HEAD" || out[i].Branch == baseBranch {
 			continue
 		}
@@ -485,7 +482,7 @@ func collectBriefTouchedFiles(ctx context.Context, wtPath, baseBranch string, li
 	}
 	if baseBranch != "" {
 		if diffOut, _, err := runGit(gitCtx, wtPath, "diff", "--name-only", "-z", baseBranch+"...HEAD"); err == nil && diffOut != "" {
-			for _, p := range strings.Split(diffOut, "\x00") {
+			for p := range strings.SplitSeq(diffOut, "\x00") {
 				if p != "" {
 					add(p)
 				}

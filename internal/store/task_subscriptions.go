@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ func normalizeTaskSubscriptionInput(in TaskSubscriptionInput) (uuid.UUID, TaskSu
 		actorID = parsed.Local
 	}
 	if actorID == "" {
-		return uuid.Nil, TaskSubscription{}, fmt.Errorf("actor_id is required")
+		return uuid.Nil, TaskSubscription{}, errors.New("actor_id is required")
 	}
 	source := strings.ToLower(strings.TrimSpace(in.Source))
 	if source != TaskSubscriptionSourceManual {

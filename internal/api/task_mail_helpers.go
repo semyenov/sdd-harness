@@ -134,8 +134,8 @@ func latestWorkflowVersion(wf store.Workflow) string {
 	if strings.TrimSpace(wf.Approved) != "" {
 		return strings.TrimSpace(wf.Approved)
 	}
-	for i := len(wf.Events) - 1; i >= 0; i-- {
-		if v := strings.TrimSpace(wf.Events[i].Version); v != "" {
+	for _, v := range slices.Backward(wf.Events) {
+		if v := strings.TrimSpace(v.Version); v != "" {
 			return v
 		}
 	}

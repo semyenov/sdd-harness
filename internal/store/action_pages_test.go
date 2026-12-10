@@ -76,9 +76,7 @@ func TestMemoryStoreActionPagesLifecycle(t *testing.T) {
 		conflicts int
 	)
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, recErr := st.RecordActionPageResponse(ctx, created.ID, created.ContentSHA256, ActionPageResponse{
 				ActorID:     "admin-1",
 				ActorName:   "Lead",
@@ -95,7 +93,7 @@ func TestMemoryStoreActionPagesLifecycle(t *testing.T) {
 			default:
 				t.Errorf("unexpected error in concurrent respond: %v", recErr)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if succeeded != 1 || conflicts != 7 {

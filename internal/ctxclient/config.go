@@ -34,7 +34,7 @@ type DaemonWakeConfig struct {
 // DaemonUserConfig хранит несекретные настройки локального CTX Daemon.
 type DaemonUserConfig struct {
 	DesktopNotify *bool            `json:"desktop_notify,omitempty" yaml:"desktop_notify,omitempty" koanf:"desktop_notify"`
-	Wake          DaemonWakeConfig `json:"wake,omitempty" yaml:"wake,omitempty" koanf:"wake"`
+	Wake          DaemonWakeConfig `json:"wake,omitzero" yaml:"wake,omitempty" koanf:"wake"`
 }
 
 // UserConfig хранит локальные UX- и daemon-настройки разработчика без секретов.
@@ -44,7 +44,7 @@ type UserConfig struct {
 	ControlPlaneURL   string           `json:"control_plane_url,omitempty" yaml:"control_plane_url,omitempty" koanf:"control_plane_url"`
 	WorktreeParentDir string           `json:"worktree_parent_dir,omitempty" yaml:"worktree_parent_dir,omitempty" koanf:"worktree_parent_dir"`
 	ActorID           string           `json:"actor_id,omitempty" yaml:"actor_id,omitempty" koanf:"actor_id"`
-	Daemon            DaemonUserConfig `json:"daemon,omitempty" yaml:"daemon,omitempty" koanf:"daemon"`
+	Daemon            DaemonUserConfig `json:"daemon,omitzero" yaml:"daemon,omitempty" koanf:"daemon"`
 }
 
 // DefaultUserConfig возвращает встроенные UX-настройки по умолчанию.
