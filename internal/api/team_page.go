@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
@@ -244,7 +244,7 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 		return actors[i].ID < actors[j].ID
 	})
 
-	rows := make([]teamActorRowView, 0, len(actors))
+	rows := make([]views.TeamActorRow, 0, len(actors))
 	activeCount := 0
 	inactiveCount := 0
 	adminCount := 0
@@ -284,7 +284,7 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 			createdDate = utc.Format("2006-01-02")
 		}
 		escapedID := url.PathEscape(a.ID)
-		rows = append(rows, teamActorRowView{
+		rows = append(rows, views.TeamActorRow{
 			ID:                a.ID,
 			Name:              name,
 			Initials:          teamActorInitials(name, a.ID),
@@ -322,30 +322,28 @@ func renderTeamPage(w http.ResponseWriter, req *http.Request, deps Dependencies,
 		onboardingCmd = "curl -fsSL " + origin + "/install.sh | sh && printf '%s\\n' '" + flash.OneTimeToken + "' | ~/.local/bin/ctx setup --url " + origin + " --token-stdin"
 	}
 
-	renderHTML(w, status, func(buf *bytes.Buffer) error {
-		return teamPageTmpl.Execute(buf, teamPageView{
-			Shell:              buildNavShellForAuth(ctx, deps.Repo, res),
-			ActorID:            res.Actor.ID,
-			ActorName:          actorName,
-			IsAdmin:            isAdmin,
-			CSRFToken:          csrf,
-			Filter:             filter,
-			AllCount:           len(actors),
-			ActiveCount:        activeCount,
-			InactiveCount:      inactiveCount,
-			AdminCount:         adminCount,
-			OpenCreateForm:     flash.OpenCreateForm,
-			OneTimeToken:       flash.OneTimeToken,
-			OneTimeActorID:     flash.OneTimeActorID,
-			OneTimeActorName:   flash.OneTimeActorName,
-			OneTimeActionLabel: flash.OneTimeActionLabel,
-			OnboardingCommand:  onboardingCmd,
-			SelfRotated:        flash.SelfRotated,
-			ErrorMessage:       flash.ErrorMessage,
-			NoticeMessage:      flash.NoticeMessage,
-			Actors:             rows,
-		})
-	})
+	renderTempl(w, ctx, status, views.TeamPage(views.TeamPageData{
+		Shell:              toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res)),
+		ActorID:            res.Actor.ID,
+		ActorName:          actorName,
+		IsAdmin:            isAdmin,
+		CSRFToken:          csrf,
+		Filter:             filter,
+		AllCount:           len(actors),
+		ActiveCount:        activeCount,
+		InactiveCount:      inactiveCount,
+		AdminCount:         adminCount,
+		OpenCreateForm:     flash.OpenCreateForm,
+		OneTimeToken:       flash.OneTimeToken,
+		OneTimeActorID:     flash.OneTimeActorID,
+		OneTimeActorName:   flash.OneTimeActorName,
+		OneTimeActionLabel: flash.OneTimeActionLabel,
+		OnboardingCommand:  onboardingCmd,
+		SelfRotated:        flash.SelfRotated,
+		ErrorMessage:       flash.ErrorMessage,
+		NoticeMessage:      flash.NoticeMessage,
+		Actors:             rows,
+	}, uiAssets.viewPaths()))
 }
 
 func teamRoleLabel(role contracts.Role) string {

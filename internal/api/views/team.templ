@@ -1,0 +1,510 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
+)
+
+// TeamActorRow represents a single team member row on /team.
+type TeamActorRow struct {
+	ID                string
+	Name              string
+	Initials          string
+	Role              string
+	RoleLabel         string
+	Active            bool
+	CreatedAt         string
+	CreatedDate       string
+	IsSelf            bool
+	IsLastActiveAdmin bool
+	RoleAction        string
+	DeactAction       string
+	ActivateAction    string
+	RotateAction      string
+}
+
+// TeamPageData holds SSR view data for GET/POST /team.
+type TeamPageData struct {
+	Shell              NavShell
+	ActorID            string
+	ActorName          string
+	IsAdmin            bool
+	CSRFToken          string
+	Filter             string
+	AllCount           int
+	ActiveCount        int
+	InactiveCount      int
+	AdminCount         int
+	OpenCreateForm     bool
+	OneTimeToken       string
+	OneTimeActorID     string
+	OneTimeActorName   string
+	OneTimeActionLabel string
+	OnboardingCommand  string
+	SelfRotated        bool
+	ErrorMessage       string
+	NoticeMessage      string
+	Actors             []TeamActorRow
+}
+
+func teamTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
+	}
+	return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors no-underline"
+}
+
+func teamGridColsClass(isAdmin bool) string {
+	if isAdmin {
+		return "sm:grid-cols-[minmax(0,1fr)_124px_124px_96px_104px]"
+	}
+	return "sm:grid-cols-[minmax(0,1fr)_124px_124px_96px]"
+}
+
+func teamRowClass(isAdmin, active bool) string {
+	base := "px-4 py-2.5 grid grid-cols-1 " + teamGridColsClass(isAdmin) + " gap-2.5 sm:gap-3 items-center hover:bg-surface/45 transition-colors"
+	if !active {
+		return base + " opacity-65"
+	}
+	return base
+}
+
+func teamRoleBadgeClass(role string) string {
+	switch role {
+	case "admin":
+		return "px-2 py-0.5 text-[11px] bg-accent-soft text-accent border-accent-border"
+	case "member":
+		return "px-2 py-0.5 text-[11px] bg-surface text-text border-border"
+	default:
+		return "px-2 py-0.5 text-[11px] bg-surface/60 text-muted border-border/70"
+	}
+}
+
+func teamCreateFormAttrs(openCreateForm bool) templ.Attributes {
+	if openCreateForm {
+		return templ.Attributes{}
+	}
+	return templ.Attributes{
+		"x-show":  "open",
+		"x-cloak": true,
+	}
+}
+
+templ TeamPage(d TeamPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:          "Команда — CTX",
+		ActiveNav:      "team",
+		Shell:          &d.Shell,
+		Assets:         assets,
+		DisableHistory: d.OneTimeToken != "",
+	}) {
+		<header class="sr-only">
+			<h1>Участники и доступ</h1>
+			<p>Справочник команды и управление ролями, активностью и одноразовыми токенами CTX Hub.</p>
+		</header>
+
+		if d.OneTimeToken != "" {
+			<div
+				id="one-time-token-banner"
+				x-data="sidebarNav"
+				data-initial-open="true"
+				x-show="open"
+				x-on:keydown.escape.window="close"
+				class="fixed inset-0 z-50 flex items-center justify-center p-4"
+				hx-history="false"
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="one-time-token-title"
+			>
+				<div class="fixed inset-0 bg-black/45 backdrop-blur-[1px]" x-on:click="close" aria-hidden="true"></div>
+				<div class="relative z-10 w-full max-w-lg rounded-xl border border-border bg-card shadow-2xl overflow-hidden">
+					<div class="flex items-start justify-between gap-3 px-5 py-4 border-b border-border">
+						<div class="min-w-0">
+							<div class="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-warn-text">
+								<span class="w-2 h-2 rounded-full bg-warn-dot shrink-0" aria-hidden="true"></span>
+								<span>Одноразовый токен</span>
+							</div>
+							<div class="flex flex-wrap items-center gap-2 mt-1">
+								<h2 id="one-time-token-title" class="text-[15px] font-semibold text-text-strong m-0">{ d.OneTimeActionLabel }: { d.OneTimeActorName }</h2>
+								<button type="button" class="tg-copyable text-[11.5px]" data-copy-text={ d.OneTimeActorID } data-tooltip="Скопировать ID">{ d.OneTimeActorID }</button>
+							</div>
+						</div>
+						<button type="button" x-on:click="close" class="w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors shrink-0" aria-label="Закрыть">✕</button>
+					</div>
+
+					<div class="p-5 space-y-4">
+						<p class="m-0 text-[12.5px] text-muted leading-relaxed">Токен показан ровно один раз и не хранится на сервере. Сохраните его сейчас -- после закрытия или перезагрузки страницы он будет недоступен.</p>
+						if d.SelfRotated {
+							<div class="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-[12.5px] text-warn-text leading-relaxed">
+								<strong>Ваша текущая браузерная сессия отозвана.</strong> После сохранения токена войдите заново с новым токеном.
+							</div>
+						}
+
+						<div class="space-y-1.5">
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Токен доступа</span>
+								@button.Button(button.Props{
+									Type:  button.TypeButton,
+									Size:  button.SizeSm,
+									Class: "tg-copyable h-8 px-3 bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] border border-transparent",
+									Attributes: templ.Attributes{
+										"data-copy-text": d.OneTimeToken,
+										"data-tooltip":   "Скопировать одноразовый токен",
+									},
+								}) {
+									Копировать токен
+								}
+							</div>
+							<div class="rounded-lg border border-border bg-surface/50 px-3 py-2">
+								<code id="one-time-token-value" class="font-mono text-[12px] text-text-strong break-all select-all">{ d.OneTimeToken }</code>
+							</div>
+						</div>
+
+						if d.OnboardingCommand != "" {
+							<div class="space-y-1.5">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Команда онбординга</span>
+									@button.Button(button.Props{
+										Type:    button.TypeButton,
+										Variant: button.VariantOutline,
+										Size:    button.SizeSm,
+										Class:   "tg-copyable h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px]",
+										Attributes: templ.Attributes{
+											"data-copy-text": d.OnboardingCommand,
+											"data-tooltip":   "Скопировать команду онбординга",
+										},
+									}) {
+										Копировать команду онбординга
+									}
+								</div>
+								<div class="rounded-lg border border-border bg-surface/50 px-3 py-2">
+									<code id="one-time-onboarding-cmd" class="font-mono text-[12px] text-text-strong break-all select-all">{ d.OnboardingCommand }</code>
+								</div>
+							</div>
+						}
+					</div>
+
+					<div class="flex items-center justify-end gap-2 px-5 py-3 border-t border-border bg-surface/30">
+						@button.Button(button.Props{
+							Type:    button.TypeButton,
+							Variant: button.VariantOutline,
+							Size:    button.SizeSm,
+							Class:   "h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px]",
+							Attributes: templ.Attributes{
+								"x-on:click": "close",
+							},
+						}) {
+							Закрыть
+						}
+					</div>
+				</div>
+			</div>
+		}
+
+		if d.ErrorMessage != "" {
+			<div class="rounded-xl border border-danger-border bg-danger-bg px-4 py-3 text-[13px] text-danger mb-4" role="alert">{ d.ErrorMessage }</div>
+		}
+
+		if d.NoticeMessage != "" {
+			<div class="rounded-xl border border-ok-border bg-ok-bg px-4 py-3 text-[13px] text-ok-text mb-4" role="status">{ d.NoticeMessage }</div>
+		}
+
+		<div x-data="sidebarNav">
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+				<nav class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр команды">
+					<a class={ teamTabClass(d.Filter == "all" || d.Filter == "") } href="/team">
+						<span>Все</span>
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.AllCount) }</span>
+					</a>
+					<a class={ teamTabClass(d.Filter == "active") } href="/team?filter=active">
+						<span>Активных</span>
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.ActiveCount) }</span>
+					</a>
+					<a class={ teamTabClass(d.Filter == "admin") } href="/team?filter=admin">
+						<span>Админов</span>
+						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.AdminCount) }</span>
+					</a>
+					if d.InactiveCount > 0 {
+						<a class={ teamTabClass(d.Filter == "inactive") } href="/team?filter=inactive">
+							<span>Деактивированных</span>
+							<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(d.InactiveCount) }</span>
+						</a>
+					}
+				</nav>
+				if d.IsAdmin {
+					@button.Button(button.Props{
+						Type:  button.TypeButton,
+						Size:  button.SizeSm,
+						Class: "h-8 px-3 gap-1.5 bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] border border-transparent",
+						Attributes: templ.Attributes{
+							"x-on:click": "toggle",
+						},
+					}) {
+						+ Добавить участника
+					}
+				}
+			</div>
+
+			if d.IsAdmin {
+				<div class="mb-4 rounded-xl border border-border bg-card p-4" { teamCreateFormAttrs(d.OpenCreateForm)... }>
+					<div class="flex items-center justify-between gap-2 mb-3">
+						<div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Новый участник</div>
+						<button type="button" x-on:click="close" class="w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" aria-label="Закрыть">✕</button>
+					</div>
+					<form method="POST" action="/team/actors" class="m-0 space-y-3" hx-boost="false">
+						<input type="hidden" name="csrf_token" value={ d.CSRFToken }/>
+						<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+							<div>
+								<label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-id">ID участника</label>
+								<input id="team-actor-id" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors" type="text" name="id" maxlength="64" required placeholder="dev-2"/>
+							</div>
+							<div>
+								<label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-name">Имя</label>
+								<input id="team-actor-name" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors" type="text" name="name" maxlength="120" required placeholder="Иван Петров"/>
+							</div>
+							<div>
+								<label class="block text-[12px] font-medium text-muted mb-1" for="team-actor-role">Роль</label>
+								<div class="relative" x-data="shadcnSelect" data-initial-value="member" data-initial-label="Участник (member)" x-on:click.outside="close" x-on:keydown.escape.window="close">
+									<input id="team-actor-role" type="hidden" name="role" value="member" x-bind:value="selected" data-shadcn-select-input="true"/>
+									<button type="button" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Роль" x-bind:aria-expanded="open">
+										<span class="truncate" x-text="selectedLabel">Участник (member)</span>
+										<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+									</button>
+									<div x-show="open" x-cloak class="absolute left-0 top-full mt-1 w-full rounded-md border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Роль">
+										<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="member" data-option-label="Участник (member)" x-on:click="choose">Участник (member)</button>
+										<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="viewer" data-option-label="Наблюдатель (viewer)" x-on:click="choose">Наблюдатель (viewer)</button>
+										<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="admin" data-option-label="Админ (admin)" x-on:click="choose">Админ (admin)</button>
+									</div>
+								</div>
+							</div>
+						</div>
+						<div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
+							<span class="text-[12px] text-muted">Одноразовый токен появится сразу после создания.</span>
+							@button.Button(button.Props{
+								Type:  button.TypeSubmit,
+								Size:  button.SizeSm,
+								Class: "h-8 px-3 gap-1.5 bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] border border-transparent",
+							}) {
+								Создать и выдать токен
+							}
+						</div>
+					</form>
+				</div>
+			}
+		</div>
+
+		if !d.IsAdmin {
+			<p class="text-[12.5px] text-muted mb-4">Режим просмотра. Управлять составом команды, ролями и токенами может администратор.</p>
+		}
+
+		<section aria-label="Участники команды">
+			if len(d.Actors) == 0 {
+				@EmptyState("team", "Участники еще не зарегистрированы", "Добавьте первого участника команды, чтобы выдать ему одноразовый токен доступа.", "")
+			} else {
+				<div class="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
+					<div class={ "hidden sm:grid " + teamGridColsClass(d.IsAdmin) + " gap-3 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted bg-surface/40" } aria-hidden="true">
+						<div>Участник</div>
+						<div>Роль</div>
+						<div>Статус</div>
+						<div>Добавлен</div>
+						if d.IsAdmin {
+							<div class="text-right">Действия</div>
+						}
+					</div>
+					for _, a := range d.Actors {
+						<div class={ teamRowClass(d.IsAdmin, a.Active) }>
+							<div class="flex items-center gap-3 min-w-0">
+								<span class="w-8 h-8 rounded-full border inline-flex items-center justify-center text-[11.5px] font-semibold shrink-0 select-none bg-surface text-text-strong border-border" data-avatar-variant="human" aria-hidden="true">{ a.Initials }</span>
+								<div class="min-w-0">
+									<div class="flex items-center gap-1.5 min-w-0">
+										<span class="text-[13px] font-semibold text-text-strong truncate">{ a.Name }</span>
+										if a.IsSelf {
+											@badge.Badge(badge.Props{
+												Variant: badge.VariantOutline,
+												Class:   "px-1.5 py-0.5 text-[11px] bg-accent-soft text-accent border-accent-border",
+											}) {
+												Вы
+											}
+										}
+									</div>
+									<div class="flex flex-wrap items-center gap-2 mt-0.5">
+										<button type="button" class="tg-copyable text-[11.5px]" data-copy-text={ a.ID } data-tooltip="Скопировать ID">{ a.ID }</button>
+										<a class="text-[11.5px] text-muted hover:text-link hover:underline no-underline" href={ templ.URL("/events?q=" + a.ID) } data-tooltip="События участника">События</a>
+										<a class="text-[11.5px] text-muted hover:text-link hover:underline no-underline" href={ templ.URL("/tasks?q=" + a.Name) } data-tooltip="Задачи участника">Задачи</a>
+									</div>
+								</div>
+							</div>
+
+							<div>
+								@badge.Badge(badge.Props{
+									Variant: badge.VariantOutline,
+									Class:   teamRoleBadgeClass(a.Role),
+									Attributes: templ.Attributes{
+										"data-role": a.Role,
+									},
+								}) {
+									{ a.RoleLabel }
+								}
+							</div>
+
+							<div>
+								if a.Active {
+									<span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok-text"><span class="w-2 h-2 rounded-full bg-ok-dot shrink-0" aria-hidden="true"></span>Активен</span>
+								} else {
+									<span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-danger"><span class="w-2 h-2 rounded-full bg-danger shrink-0" aria-hidden="true"></span>Деактивирован</span>
+								}
+							</div>
+
+							<div
+								class="text-[12px] text-muted tabular-nums whitespace-nowrap"
+								if a.CreatedAt != "" {
+									title={ a.CreatedAt }
+								}
+							>
+								if a.CreatedDate != "" {
+									{ a.CreatedDate }
+								} else {
+									-
+								}
+							</div>
+
+							if d.IsAdmin {
+								<div class="sm:text-right" x-data="sidebarNav">
+									@button.Button(button.Props{
+										Type:    button.TypeButton,
+										Variant: button.VariantOutline,
+										Size:    button.SizeSm,
+										Class:   "h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px]",
+										Attributes: templ.Attributes{
+											"x-on:click": "toggle",
+										},
+									}) {
+										Управлять
+									}
+									<div x-show="open" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 text-left" role="dialog" aria-modal="true" aria-label={ "Управление участником " + a.Name }>
+										<div class="fixed inset-0 bg-black/55 backdrop-blur-[1px]" x-on:click="close" aria-hidden="true"></div>
+										<div class="relative z-10 w-full max-w-md bg-card border border-border rounded-xl shadow-2xl flex flex-col max-h-[85vh]">
+											<div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-border">
+												<div class="min-w-0">
+													<div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Управление участником</div>
+													<div class="text-[15px] font-semibold text-text-strong truncate mt-0.5">{ a.Name }</div>
+												</div>
+												<button type="button" x-on:click="close" class="w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors" aria-label="Закрыть">✕</button>
+											</div>
+
+											<div class="overflow-y-auto p-5 space-y-5">
+												<div class="space-y-2 text-[12.5px]">
+													<div class="flex items-center justify-between gap-2">
+														<span class="text-muted">ID</span>
+														<button type="button" class="tg-copyable text-[12px]" data-copy-text={ a.ID } data-tooltip="Скопировать ID">{ a.ID }</button>
+													</div>
+													<div class="flex items-center justify-between gap-2">
+														<span class="text-muted">Статус</span>
+														if a.Active {
+															<span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok-text"><span class="w-2 h-2 rounded-full bg-ok-dot shrink-0" aria-hidden="true"></span>Активен</span>
+														} else {
+															<span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-danger"><span class="w-2 h-2 rounded-full bg-danger shrink-0" aria-hidden="true"></span>Деактивирован</span>
+														}
+													</div>
+												</div>
+
+												<form method="POST" action={ templ.SafeURL(a.RoleAction) } class="m-0 pt-4 border-t border-border space-y-2" hx-boost="false">
+													<input type="hidden" name="csrf_token" value={ d.CSRFToken }/>
+													<label class="block text-[11px] font-semibold uppercase tracking-[0.07em] text-muted" for={ "role-" + a.ID }>Роль в команде</label>
+													<div class="flex items-center gap-2">
+														<div class="relative flex-1" x-data="shadcnSelect" data-initial-value={ a.Role } data-initial-label={ a.RoleLabel } x-on:click.outside="close" x-on:keydown.escape.window="close">
+															<input id={ "role-" + a.ID } type="hidden" name="role" value={ a.Role } x-bind:value="selected" data-shadcn-select-input="true"/>
+															<button type="button" class="w-full h-8 px-3 rounded-md border border-border bg-card text-[12.5px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label={ "Роль для " + a.ID } x-bind:aria-expanded="open">
+																<span class="truncate" x-text="selectedLabel">{ a.RoleLabel }</span>
+																<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+															</button>
+															<div x-show="open" x-cloak class="absolute left-0 top-full mt-1 w-full rounded-md border border-border bg-card shadow-md py-1 z-50" role="listbox" aria-label={ "Роль для " + a.ID }>
+																<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="admin" data-option-label="Админ" x-on:click="choose">Админ</button>
+																<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="member" data-option-label="Участник" x-on:click="choose">Участник</button>
+																<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value="viewer" data-option-label="Наблюдатель" x-on:click="choose">Наблюдатель</button>
+															</div>
+														</div>
+														@button.Button(button.Props{
+															Type:    button.TypeSubmit,
+															Variant: button.VariantOutline,
+															Size:    button.SizeSm,
+															Class:   "h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] shrink-0",
+														}) {
+															Сохранить
+														}
+													</div>
+												</form>
+
+												<div class="border-t border-border pt-4 flex flex-col gap-2">
+													<div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Доступ и токен</div>
+													<form method="POST" action={ templ.SafeURL(a.RotateAction) } class="m-0" hx-boost="false">
+														<input type="hidden" name="csrf_token" value={ d.CSRFToken }/>
+														@button.Button(button.Props{
+															Type:      button.TypeSubmit,
+															Variant:   button.VariantOutline,
+															Size:      button.SizeSm,
+															FullWidth: true,
+															Class:     "justify-start h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-[12.5px] text-text-strong",
+														}) {
+															Перевыпустить токен
+														}
+													</form>
+
+													if a.Active {
+														<form method="POST" action={ templ.SafeURL(a.DeactAction) } class="m-0" hx-boost="false">
+															<input type="hidden" name="csrf_token" value={ d.CSRFToken }/>
+															if a.IsLastActiveAdmin {
+																@button.Button(button.Props{
+																	Type:      button.TypeSubmit,
+																	Variant:   button.VariantOutline,
+																	Size:      button.SizeSm,
+																	FullWidth: true,
+																	Disabled:  true,
+																	Class:     "justify-start h-8 px-3 border-danger-border/50 bg-danger-bg/30 text-[12.5px] text-danger opacity-50 cursor-not-allowed",
+																	Attributes: templ.Attributes{
+																		"title": "Нельзя деактивировать последнего активного администратора",
+																	},
+																}) {
+																	Деактивировать (последний админ)
+																}
+															} else {
+																@button.Button(button.Props{
+																	Type:      button.TypeSubmit,
+																	Variant:   button.VariantOutline,
+																	Size:      button.SizeSm,
+																	FullWidth: true,
+																	Class:     "justify-start h-8 px-3 border-danger-border bg-danger-bg/40 hover:bg-danger-bg text-[12.5px] text-danger",
+																}) {
+																	Деактивировать участника
+																}
+															}
+														</form>
+													} else {
+														<form method="POST" action={ templ.SafeURL(a.ActivateAction) } class="m-0" hx-boost="false">
+															<input type="hidden" name="csrf_token" value={ d.CSRFToken }/>
+															@button.Button(button.Props{
+																Type:      button.TypeSubmit,
+																Variant:   button.VariantOutline,
+																Size:      button.SizeSm,
+																FullWidth: true,
+																Class:     "justify-start h-8 px-3 border-ok-border bg-ok-bg/40 hover:bg-ok-bg text-[12.5px] text-ok-text",
+															}) {
+																Активировать участника
+															}
+														</form>
+													}
+												</div>
+											</div>
+										</div>
+									</div>
+								</div>
+							}
+						</div>
+					}
+				</div>
+			}
+		</section>
+	}
+}
