@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
+	"path"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -148,6 +151,22 @@ func (r uiAssetRegistry) viewPaths() views.AssetPaths {
 
 func registerStaticAssetRoutes(r chi.Router) {
 	uiAssets.registry.RegisterRoutes(r)
+	r.Get("/assets/ui/{file}", func(w http.ResponseWriter, req *http.Request) {
+		name := strings.TrimSpace(chi.URLParam(req, "file"))
+		if name == "" || path.Base(name) != name || !strings.HasSuffix(name, ".js") {
+			http.NotFound(w, req)
+			return
+		}
+		raw, err := templateFS.ReadFile("templates/ui/" + name)
+		if err != nil {
+			http.NotFound(w, req)
+			return
+		}
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+	})
 }
 
 // UIEnhanceJS returns the assembled ui_enhance.js bundle for tests and diagnostics.
