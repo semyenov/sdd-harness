@@ -12,12 +12,13 @@ import (
 
 // Config описывает конфигурацию OpenSpec из openspec/config.yaml.
 type Config struct {
-	Schema       string   `yaml:"schema" json:"schema,omitempty"`
-	BaseBranch   string   `yaml:"base_branch" json:"base_branch,omitempty"`
-	ProjectID    string   `yaml:"project_id" json:"project_id,omitempty"`
-	RepoRole     string   `yaml:"repo_role" json:"repo_role,omitempty"`
-	ArchivePaths []string `yaml:"archive_paths" json:"archive_paths,omitempty"`
-	IgnorePaths  []string `yaml:"ignore_paths" json:"ignore_paths,omitempty"`
+	Schema                string   `yaml:"schema" json:"schema,omitempty"`
+	BaseBranch            string   `yaml:"base_branch" json:"base_branch,omitempty"`
+	ProjectID             string   `yaml:"project_id" json:"project_id,omitempty"`
+	RepoRole              string   `yaml:"repo_role" json:"repo_role,omitempty"`
+	ArchivePaths          []string `yaml:"archive_paths" json:"archive_paths,omitempty"`
+	IgnorePaths           []string `yaml:"ignore_paths" json:"ignore_paths,omitempty"`
+	CanonicalCapabilities []string `yaml:"canonical_capabilities" json:"canonical_capabilities,omitempty"`
 }
 
 // LoadConfig читает openspec/config.yaml из корня репозитория.
@@ -43,5 +44,17 @@ func LoadConfig(repoRoot string) (*Config, error) {
 	cfg.BaseBranch = strings.TrimSpace(cfg.BaseBranch)
 	cfg.ProjectID = strings.TrimSpace(cfg.ProjectID)
 	cfg.RepoRole = NormalizeRepoRole(cfg.RepoRole)
+	if len(cfg.CanonicalCapabilities) > 0 {
+		seen := make(map[string]bool, len(cfg.CanonicalCapabilities))
+		clean := make([]string, 0, len(cfg.CanonicalCapabilities))
+		for _, capName := range cfg.CanonicalCapabilities {
+			c := strings.TrimSpace(capName)
+			if c != "" && !seen[c] {
+				seen[c] = true
+				clean = append(clean, c)
+			}
+		}
+		cfg.CanonicalCapabilities = clean
+	}
 	return &cfg, nil
 }

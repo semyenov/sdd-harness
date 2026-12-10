@@ -6,7 +6,6 @@ package contextpack
 import (
 	"context"
 	"path"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +32,8 @@ type Request struct {
 	RepoName             string   `json:"repo_name,omitempty"`
 	Query                string   `json:"query,omitempty"`
 	SpecSlug             string   `json:"spec_slug,omitempty"`
+	Phase                string   `json:"phase,omitempty"`
+	PathScopes           []string `json:"path_scopes,omitempty"`
 	PinnedURIs           []string `json:"pinned_uris,omitempty"`
 	IncludeTeamDecisions *bool    `json:"include_team_decisions,omitempty"`
 	IncludeRelations     *bool    `json:"include_relations,omitempty"`
@@ -65,6 +66,7 @@ type MaterialItem struct {
 type Response struct {
 	Spec                 *store.SpecRecord `json:"spec,omitempty"`
 	ArchitectureOverview string            `json:"architecture_overview,omitempty"`
+	ADRs                 []contracts.ADR   `json:"adrs,omitempty"`
 	Materials            []MaterialItem    `json:"materials"`
 	TotalBytes           int               `json:"total_bytes"`
 	SemanticUsed         bool              `json:"semantic_used"`
@@ -167,7 +169,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			allByURI[m.VikingURI] = m
 		}
 		allByID[m.ID] = m
-		if !materialMatchesRepo(m, repoName) {
+		if !materialMatchesProject(m, req.ProjectID) || !materialMatchesRepo(m, repoName) {
 			continue
 		}
 		if prev, ok := byURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
@@ -217,6 +219,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			BlobSHA256:    m.BlobSHA256,
 			SourceVersion: m.SourceVersion,
 			Reason:        reason,
+			TrustLevel:    classifyTrustLevel(m, reason),
 			Tier:          actualTier,
 			Score:         score,
 			Abstract:      l0,
@@ -442,27 +445,68 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			}
 		}
 
-		ranked := make([]*rrfCandidate, 0, len(candidates))
+		packCandidates := make([]PackCandidate, 0, len(candidates))
 		for _, c := range candidates {
-			ranked = append(ranked, c)
+			packCandidates = append(packCandidates, PackCandidate{
+				URI:       c.mat.VikingURI,
+				Title:     c.mat.Title,
+				Kind:      inferCandidateKind(c.mat),
+				Path:      extractCandidatePath(c.mat),
+				BaseScore: c.score,
+				UpdatedAt: c.mat.UpdatedAt,
+			})
 		}
-		sort.Slice(ranked, func(i, j int) bool {
-			if ranked[i].score != ranked[j].score {
-				return ranked[i].score > ranked[j].score
+		rankedCandidates := FilterAndRankCandidates(packCandidates, req.Phase, req.PathScopes, time.Now().UTC())
+		for _, rc := range rankedCandidates {
+			c, ok := candidates[rc.URI]
+			if !ok {
+				continue
 			}
-			return ranked[i].mat.VikingURI < ranked[j].mat.VikingURI
-		})
-		for _, c := range ranked {
 			reason := "fts"
 			if !c.hasFTS && c.hasSem {
 				reason = "semantic"
 			}
-			tryAdd(c.mat, reason, c.score, tierMode, false, false)
+			tryAdd(c.mat, reason, rc.FinalScore, tierMode, false, false)
 		}
 	}
 
-	// 5. Компактный C4 L1 обзор архитектуры из реестра репозиториев store с учетом бюджета MaxBytes.
-	if archOverview := buildC4L1ArchitectureOverview(ctx, repo, repoName); archOverview != "" {
+	// 5. Компактный C4 L1 обзор архитектуры и опциональный 4-слойный бюджет (L0-L3).
+	archOverview := buildC4L1ArchitectureOverview(ctx, repo, repoName)
+	useLayeredBudget := strings.TrimSpace(req.ProjectID) != "" || strings.TrimSpace(req.Phase) != ""
+	if useLayeredBudget {
+		var l0, l1, l2, l3 []MaterialItem
+		for _, it := range out.Materials {
+			switch {
+			case strings.EqualFold(it.Tier, "l0"):
+				l0 = append(l0, it)
+			case it.Reason == "related" || strings.EqualFold(it.Tier, "l1"):
+				l1 = append(l1, it)
+			case it.Reason == "pinned" || it.Reason == "team_decision" || it.TrustLevel == "canonical":
+				l2 = append(l2, it)
+			default:
+				l3 = append(l3, it)
+			}
+		}
+		layered := ApplyLayeredBudget(maxBytes, archOverview, l0, l1, l2, l3)
+		out.ArchitectureOverview = layered.ArchitectureOverview
+		rebuilt := make([]MaterialItem, 0, len(layered.L0)+len(layered.L1)+len(layered.L2)+len(layered.L3))
+		rebuilt = append(rebuilt, layered.L0...)
+		rebuilt = append(rebuilt, layered.L1...)
+		rebuilt = append(rebuilt, layered.L2...)
+		rebuilt = append(rebuilt, layered.L3...)
+		if len(rebuilt) > limit {
+			rebuilt = rebuilt[:limit]
+		}
+		out.Materials = rebuilt
+		out.TotalBytes = len(out.ArchitectureOverview)
+		out.TierCounts = make(map[string]int)
+		for _, it := range out.Materials {
+			out.TotalBytes += len(it.BodyText)
+			if it.Tier != "" {
+				out.TierCounts[it.Tier]++
+			}
+		}
+	} else if archOverview != "" {
 		remaining := maxBytes - out.TotalBytes
 		if remaining >= 64 {
 			if len(archOverview) > remaining {
@@ -470,6 +514,24 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			}
 			out.ArchitectureOverview = archOverview
 			out.TotalBytes += len(archOverview)
+		}
+	}
+
+	// 6. Релевантные ADR из ADRStore (при наличии project_id или repo_name).
+	if adrStore, ok := repo.(store.ADRStore); ok && (strings.TrimSpace(req.ProjectID) != "" || repoName != "") {
+		filter := contracts.ADRFilter{
+			ProjectID: strings.TrimSpace(req.ProjectID),
+			RepoName:  repoName,
+			Query:     query,
+			Limit:     5,
+		}
+		adrs, adrErr := adrStore.ListADRs(ctx, filter)
+		if adrErr == nil && len(adrs) == 0 && query != "" {
+			filter.Query = ""
+			adrs, adrErr = adrStore.ListADRs(ctx, filter)
+		}
+		if adrErr == nil && len(adrs) > 0 {
+			out.ADRs = adrs
 		}
 	}
 
@@ -481,6 +543,32 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		out.TierCounts = nil
 	}
 	return out, nil
+}
+
+func inferCandidateKind(m store.MaterialRecord) string {
+	uriLower := strings.ToLower(strings.TrimSpace(m.VikingURI))
+	keyLower := strings.ToLower(strings.TrimSpace(m.ExternalKey))
+	switch {
+	case strings.Contains(keyLower, ":openspec/specs/") || strings.Contains(uriLower, "/specs/"):
+		return "spec"
+	case m.Zone == contracts.ZoneTeam || strings.Contains(uriLower, "/adr/") || strings.Contains(uriLower, "/team/"):
+		return "decision"
+	case strings.HasSuffix(uriLower, "_test.go") || strings.Contains(uriLower, "/tests/"):
+		return "test"
+	default:
+		return "doc"
+	}
+}
+
+func extractCandidatePath(m store.MaterialRecord) string {
+	if m.Provenance != nil {
+		if raw, ok := m.Provenance["path"]; ok {
+			if s, ok := raw.(string); ok && strings.TrimSpace(s) != "" {
+				return strings.TrimSpace(s)
+			}
+		}
+	}
+	return m.VikingURI
 }
 
 // OrderUShaped reorders context pack materials into a U-shaped relevance curve

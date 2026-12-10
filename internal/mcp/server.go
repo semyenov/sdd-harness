@@ -95,13 +95,7 @@ func decisionMatchesRepo(m store.MaterialRecord, repoID string) bool {
 		}
 	}
 	if owner == "" {
-		if after, ok := strings.CutPrefix(m.VikingURI, "viking://resources/repos/"); ok {
-			if idx := strings.IndexByte(after, '/'); idx > 0 {
-				owner = sanitizeRepoID(after[:idx])
-			} else {
-				owner = sanitizeRepoID(after)
-			}
-		}
+		owner = sanitizeRepoID(openviking.ExtractRepoFromPath(m.VikingURI))
 	}
 	if owner == "" {
 		return false
@@ -128,6 +122,7 @@ type getSpecOut struct {
 
 type searchIn struct {
 	Query          string  `json:"query" jsonschema:"Search query (exact ticket ID or Russian/English terms)"`
+	ProjectID      string  `json:"project_id,omitempty" jsonschema:"Optional project identifier for strict project-scoped search"`
 	RepoID         string  `json:"repo_id,omitempty" jsonschema:"Optional repository identifier (falls back to X-CTX-Repo-ID header)"`
 	RepoName       string  `json:"repo_name,omitempty" jsonschema:"Optional repository name filter (repo_name)"`
 	Zone           string  `json:"zone,omitempty" jsonschema:"Optional context zone filter: confirmed or team"`
@@ -220,6 +215,7 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		}
 		hits, _, err := contextpack.HybridSearch(ctx, repo, ov, contextpack.SearchOptions{
 			Query:          in.Query,
+			ProjectID:      strings.TrimSpace(in.ProjectID),
 			RepoName:       effectiveRepoID(ctx, in.RepoID, in.RepoName),
 			Zone:           contracts.ContextZone(in.Zone),
 			Mode:           in.Mode,
@@ -375,11 +371,11 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 			}
 			ctx = store.WithProposalExecutor(ctx, execKind, execAgent, execSession)
 		}
-		pr, err := repo.CreateProposal(ctx, in.SpecID, actor.ID, kind, sanitizedTitle, sanitized)
+		repoID := effectiveRepoID(ctx, in.RepoID)
+		pr, err := repo.CreateProposalForRepo(ctx, repoID, in.SpecID, actor.ID, kind, sanitizedTitle, sanitized)
 		if err != nil {
 			return nil, proposeNoteOut{}, err
 		}
-		repoID := effectiveRepoID(ctx, in.RepoID)
 		reason := "proposal_id=" + pr.ID
 		if repoID != "" {
 			reason += " repo_id=" + repoID
