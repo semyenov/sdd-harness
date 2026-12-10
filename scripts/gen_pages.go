@@ -359,27 +359,52 @@ const docPageTmpl = `<!doctype html>
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(15, 13, 12, 0.88);
-      padding: 24px;
+      background: rgba(15, 13, 12, 0.82);
+      backdrop-filter: blur(6px);
+      padding: 20px;
       flex-direction: column;
       gap: 12px;
     }
     #mermaid-modal.open { display: flex; }
     .mm-bar {
       display: flex;
-      justify-content: flex-end;
-      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .mm-hint {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .mm-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
     .mm-bar button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      min-width: 32px;
       background: var(--card);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 6px 12px;
-      font-size: 13px;
+      padding: 0 10px;
+      font-size: 12.5px;
       cursor: pointer;
     }
-    .mm-bar button:hover { border-color: var(--accent); color: var(--accent); }
+    .mm-bar button svg { width: 15px; height: 15px; }
+    .mm-bar button:hover { border-color: var(--muted); color: var(--text-strong); background: var(--surface); }
+    .mm-pct {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--muted);
+      min-width: 44px;
+      text-align: center;
+    }
     .mm-stage {
       flex: 1;
       overflow: hidden;
@@ -409,10 +434,14 @@ const docPageTmpl = `<!doctype html>
   </div>
   <div id="mermaid-modal" role="dialog" aria-modal="true" aria-label="Просмотр схемы">
     <div class="mm-bar">
-      <button type="button" id="mm-out">−</button>
-      <button type="button" id="mm-reset">100%</button>
-      <button type="button" id="mm-in">+</button>
-      <button type="button" id="mm-close">Закрыть (Esc)</button>
+      <span class="mm-hint">Перетаскивайте мышкой · Колесо — масштаб · Esc — закрыть</span>
+      <div class="mm-actions">
+        <button type="button" id="mm-out" title="Уменьшить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg></button>
+        <span class="mm-pct" id="mm-pct">100%</span>
+        <button type="button" id="mm-in" title="Увеличить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg></button>
+        <button type="button" id="mm-reset" title="Вписать в экран"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Вписать</span></button>
+        <button type="button" id="mm-close" title="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
     </div>
     <div class="mm-stage" id="mm-stage"></div>
   </div>
@@ -468,10 +497,23 @@ const docPageTmpl = `<!doctype html>
 
       const modal = document.getElementById('mermaid-modal');
       const stage = document.getElementById('mm-stage');
-      let scale = 1.25, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
+      const pctEl = document.getElementById('mm-pct');
+      let scale = 1, fitScale = 1, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
       const applyTransform = () => {
         const svg = stage.querySelector('svg');
         if (svg) svg.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+        if (pctEl) pctEl.textContent = Math.round(scale * 100) + '%';
+      };
+      const computeFit = () => {
+        const svg = stage.querySelector('svg');
+        if (!svg) return 1;
+        const vb = svg.viewBox && svg.viewBox.baseVal;
+        const w = (vb && vb.width) ? vb.width : svg.getBoundingClientRect().width;
+        const h = (vb && vb.height) ? vb.height : svg.getBoundingClientRect().height;
+        if (!w || !h) return 1;
+        const sw = Math.max(200, stage.clientWidth - 48);
+        const sh = Math.max(200, stage.clientHeight - 48);
+        return Math.min(sw / w, sh / h, 1.4);
       };
       document.querySelectorAll('.mermaid').forEach((el) => {
         el.addEventListener('click', () => {
@@ -481,9 +523,10 @@ const docPageTmpl = `<!doctype html>
           const clone = svg.cloneNode(true);
           clone.removeAttribute('style');
           stage.appendChild(clone);
-          scale = 1.25; tx = 0; ty = 0;
-          applyTransform();
           modal.classList.add('open');
+          fitScale = computeFit();
+          scale = fitScale; tx = 0; ty = 0;
+          applyTransform();
         });
       });
       stage.addEventListener('mousedown', (e) => {
@@ -502,12 +545,12 @@ const docPageTmpl = `<!doctype html>
       stage.addEventListener('wheel', (e) => {
         e.preventDefault();
         const delta = e.deltaY < 0 ? 0.15 : -0.15;
-        scale = Math.min(4, Math.max(0.4, scale + delta));
+        scale = Math.min(4, Math.max(0.3, scale + delta));
         applyTransform();
       }, { passive: false });
       document.getElementById('mm-in').onclick = () => { scale = Math.min(4, scale + 0.25); applyTransform(); };
-      document.getElementById('mm-out').onclick = () => { scale = Math.max(0.4, scale - 0.25); applyTransform(); };
-      document.getElementById('mm-reset').onclick = () => { scale = 1; tx = 0; ty = 0; applyTransform(); };
+      document.getElementById('mm-out').onclick = () => { scale = Math.max(0.3, scale - 0.25); applyTransform(); };
+      document.getElementById('mm-reset').onclick = () => { scale = fitScale; tx = 0; ty = 0; applyTransform(); };
       const close = () => modal.classList.remove('open');
       document.getElementById('mm-close').onclick = close;
       modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
