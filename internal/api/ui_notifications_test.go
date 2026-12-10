@@ -244,12 +244,12 @@ func TestUINotificationCenterSSRAndDesktopPushAssets(t *testing.T) {
 	}
 	html := string(bodyBytes)
 	for _, needle := range []string{
-		`id="tg-notif-center"`,
-		`id="tg-notif-btn"`,
-		`id="tg-notif-badge"`,
-		`id="tg-notif-panel"`,
-		`id="tg-notif-push-toggle"`,
-		`id="tg-notif-read-all"`,
+		`id="ctx-notif-center"`,
+		`id="ctx-notif-btn"`,
+		`id="ctx-notif-badge"`,
+		`id="ctx-notif-panel"`,
+		`id="ctx-notif-push-toggle"`,
+		`id="ctx-notif-read-all"`,
 		`href="/inbox"`,
 	} {
 		if !strings.Contains(html, needle) {

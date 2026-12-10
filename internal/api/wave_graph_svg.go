@@ -140,13 +140,13 @@ func renderWaveGraphSVG(report openspec.WavePlanReport) string {
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="tg-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="Граф волн, зависимостей и пересечений owned_paths">`, totalW, totalH)
+	fmt.Fprintf(&b, `<svg class="ctx-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="Граф волн, зависимостей и пересечений owned_paths">`, totalW, totalH)
 	b.WriteString(svgDefs())
 
 	// Column headers
 	for ci, num := range waveNums {
 		x := offsetX + ci*(nodeW+colGap)
-		fmt.Fprintf(&b, `<text class="tg-svg-kicker" x="%d" y="24">%s</text>`, x+2, html.EscapeString(fmt.Sprintf("ВОЛНА %d", num)))
+		fmt.Fprintf(&b, `<text class="ctx-svg-kicker" x="%d" y="24">%s</text>`, x+2, html.EscapeString(fmt.Sprintf("ВОЛНА %d", num)))
 	}
 
 	// Dependency edges (dep -> dependent node)
@@ -162,11 +162,11 @@ func renderWaveGraphSVG(report openspec.WavePlanReport) string {
 					continue
 				}
 				isCycle := cycleEdges[[2]string{w.Change, dep}]
-				edgeClass := "tg-svg-edge"
-				marker := "url(#tg-arrow)"
+				edgeClass := "ctx-svg-edge"
+				marker := "url(#ctx-arrow)"
 				if isCycle {
-					edgeClass = "tg-svg-edge is-drift"
-					marker = "url(#tg-arrow-danger)"
+					edgeClass = "ctx-svg-edge is-drift"
+					marker = "url(#ctx-arrow-danger)"
 				}
 				if to.x > from.x {
 					x1 := from.x + nodeW
@@ -215,10 +215,10 @@ func renderWaveGraphSVG(report openspec.WavePlanReport) string {
 		if pA.x == pB.x {
 			// Same column: curve slightly to the right so it does not cut through labels.
 			ctrlX := pA.x + nodeW + 34 + (idx%2)*14
-			fmt.Fprintf(&b, `<path class="tg-svg-edge is-drift tg-svg-edge-conflict" d="M %d %d Q %d %d, %d %d"/>`, pA.x+nodeW, y1, ctrlX, midY, pB.x+nodeW, y2)
+			fmt.Fprintf(&b, `<path class="ctx-svg-edge is-drift ctx-svg-edge-conflict" d="M %d %d Q %d %d, %d %d"/>`, pA.x+nodeW, y1, ctrlX, midY, pB.x+nodeW, y2)
 			midX = ctrlX - 10
 		} else {
-			fmt.Fprintf(&b, `<path class="tg-svg-edge is-drift tg-svg-edge-conflict" d="M %d %d L %d %d"/>`, x1, y1, x2, y2)
+			fmt.Fprintf(&b, `<path class="ctx-svg-edge is-drift ctx-svg-edge-conflict" d="M %d %d L %d %d"/>`, x1, y1, x2, y2)
 		}
 
 		label := fmt.Sprintf("Конфликт (%d)", len(ovs))
@@ -228,10 +228,10 @@ func renderWaveGraphSVG(report openspec.WavePlanReport) string {
 			tipParts = append(tipParts, fmt.Sprintf("%s <-> %s", ov.PathA, ov.PathB))
 		}
 		tip := fmt.Sprintf("Пересечение owned_paths (%s / %s): %s", key[0], key[1], strings.Join(tipParts, "; "))
-		fmt.Fprintf(&b, `<g class="tg-svg-group">`)
+		fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
 		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(tip))
-		fmt.Fprintf(&b, `<rect class="tg-svg-edge-pill is-drift" x="%d" y="%d" width="%d" height="20" rx="6"/>`, midX-pw/2, midY-10, pw)
-		fmt.Fprintf(&b, `<text class="tg-svg-edge-label" x="%d" y="%d" text-anchor="middle">%s</text>`, midX, midY+4, html.EscapeString(label))
+		fmt.Fprintf(&b, `<rect class="ctx-svg-edge-pill is-drift" x="%d" y="%d" width="%d" height="20" rx="6"/>`, midX-pw/2, midY-10, pw)
+		fmt.Fprintf(&b, `<text class="ctx-svg-edge-label" x="%d" y="%d" text-anchor="middle">%s</text>`, midX, midY+4, html.EscapeString(label))
 		b.WriteString(`</g>`)
 	}
 
@@ -242,9 +242,9 @@ func renderWaveGraphSVG(report openspec.WavePlanReport) string {
 			hasConflict := conflictCount[w.Change] > 0
 			hasError := w.ParseError != "" || len(w.MissingDependencies) > 0 || inCycle[w.Change]
 
-			nodeClass := "tg-svg-node"
+			nodeClass := "ctx-svg-node"
 			if hasConflict || hasError {
-				nodeClass = "tg-svg-node is-drift is-conflict"
+				nodeClass = "ctx-svg-node is-drift is-conflict"
 			}
 
 			statusLabel := "Готова"
@@ -279,17 +279,17 @@ func renderWaveGraphSVG(report openspec.WavePlanReport) string {
 				pathsPreview = fmt.Sprintf("%s (+%d)", w.OwnedPaths[0], len(w.OwnedPaths)-1)
 			}
 
-			fmt.Fprintf(&b, `<g class="tg-svg-group">`)
+			fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
 			fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(strings.Join(tipLines, "\n")))
 			fmt.Fprintf(&b, `<rect class="%s" x="%d" y="%d" width="%d" height="%d" rx="11"/>`, nodeClass, p.x, p.y, nodeW, nodeH)
-			fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, p.x+14, p.y+28, html.EscapeString(truncateSVGText(w.Change, 22)))
-			fmt.Fprintf(&b, `<text class="tg-svg-meta" x="%d" y="%d">%s</text>`, p.x+14, p.y+52, html.EscapeString(truncateSVGText(pathsPreview, 32)))
+			fmt.Fprintf(&b, `<text class="ctx-svg-label" x="%d" y="%d">%s</text>`, p.x+14, p.y+28, html.EscapeString(truncateSVGText(w.Change, 22)))
+			fmt.Fprintf(&b, `<text class="ctx-svg-meta" x="%d" y="%d">%s</text>`, p.x+14, p.y+52, html.EscapeString(truncateSVGText(pathsPreview, 32)))
 			if hasError || hasConflict {
-				fmt.Fprintf(&b, `<text class="tg-svg-status-drift" x="%d" y="%d" text-anchor="end">%s</text>`, p.x+nodeW-14, p.y+28, html.EscapeString(statusLabel))
+				fmt.Fprintf(&b, `<text class="ctx-svg-status-drift" x="%d" y="%d" text-anchor="end">%s</text>`, p.x+nodeW-14, p.y+28, html.EscapeString(statusLabel))
 			} else if w.Ready {
-				fmt.Fprintf(&b, `<circle class="tg-svg-dot-ok" cx="%d" cy="%d" r="4.5"/>`, p.x+nodeW-18, p.y+24)
+				fmt.Fprintf(&b, `<circle class="ctx-svg-dot-ok" cx="%d" cy="%d" r="4.5"/>`, p.x+nodeW-18, p.y+24)
 			} else {
-				fmt.Fprintf(&b, `<text class="tg-svg-meta" x="%d" y="%d" text-anchor="end">%s</text>`, p.x+nodeW-14, p.y+28, html.EscapeString(statusLabel))
+				fmt.Fprintf(&b, `<text class="ctx-svg-meta" x="%d" y="%d" text-anchor="end">%s</text>`, p.x+nodeW-14, p.y+28, html.EscapeString(statusLabel))
 			}
 			b.WriteString(`</g>`)
 		}

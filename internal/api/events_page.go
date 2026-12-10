@@ -61,7 +61,7 @@ func classifyEventView(ev contracts.Event) (category, label, dotClass, targetPat
 			targetPath = "/inbox?scope=all"
 			targetLabel = "Открыть почту"
 		}
-		return "mail", "Ответ по запросу", "tg-dot-ok", targetPath, targetLabel
+		return "mail", "Ответ по запросу", "ctx-dot-ok", targetPath, targetLabel
 	case contracts.EventTaskMessagePosted:
 		if taskID != "" {
 			targetPath = "/tasks/" + url.PathEscape(taskID)
@@ -70,7 +70,7 @@ func classifyEventView(ev contracts.Event) (category, label, dotClass, targetPat
 			targetPath = "/inbox"
 			targetLabel = "Открыть входящие"
 		}
-		return "mail", "Сообщение в треде", "tg-dot-accent", targetPath, targetLabel
+		return "mail", "Сообщение в треде", "ctx-dot-accent", targetPath, targetLabel
 	case contracts.EventWorkflowDecisionRecorded:
 		if taskID != "" {
 			targetPath = "/tasks/" + url.PathEscape(taskID)
@@ -79,7 +79,7 @@ func classifyEventView(ev contracts.Event) (category, label, dotClass, targetPat
 			targetPath = "/tasks"
 			targetLabel = "К задачам"
 		}
-		return "mail", "Формальное решение", "tg-dot-ok", targetPath, targetLabel
+		return "mail", "Формальное решение", "ctx-dot-ok", targetPath, targetLabel
 	case contracts.EventTaskCreated:
 		if entityID != "" {
 			targetPath = "/tasks/" + url.PathEscape(entityID)
@@ -88,7 +88,7 @@ func classifyEventView(ev contracts.Event) (category, label, dotClass, targetPat
 			targetPath = "/tasks"
 			targetLabel = "К задачам"
 		}
-		return "tasks", "Создана задача", "tg-dot-accent", targetPath, targetLabel
+		return "tasks", "Создана задача", "ctx-dot-accent", targetPath, targetLabel
 	case contracts.EventTaskUpdated:
 		if entityID != "" {
 			targetPath = "/tasks/" + url.PathEscape(entityID)
@@ -97,7 +97,7 @@ func classifyEventView(ev contracts.Event) (category, label, dotClass, targetPat
 			targetPath = "/tasks"
 			targetLabel = "К задачам"
 		}
-		return "tasks", "Обновлена задача", "tg-dot-accent", targetPath, targetLabel
+		return "tasks", "Обновлена задача", "ctx-dot-accent", targetPath, targetLabel
 	case contracts.EventTaskPinsUpdated:
 		if entityID != "" {
 			targetPath = "/tasks/" + url.PathEscape(entityID)
@@ -115,13 +115,13 @@ func classifyEventView(ev contracts.Event) (category, label, dotClass, targetPat
 			targetPath = "/specs"
 			targetLabel = "К спецификациям"
 		}
-		return "specs", "Обновлена спецификация", "tg-dot-ok", targetPath, targetLabel
+		return "specs", "Обновлена спецификация", "ctx-dot-ok", targetPath, targetLabel
 	case contracts.EventProposalCreated:
-		return "specs", "Новое предложение", "tg-dot-warn", "/proposals", "К предложениям"
+		return "specs", "Новое предложение", "ctx-dot-warn", "/proposals", "К предложениям"
 	case contracts.EventProposalRejected:
-		return "specs", "Предложение отклонено", "tg-dot-danger", "/proposals", "К предложениям"
+		return "specs", "Предложение отклонено", "ctx-dot-danger", "/proposals", "К предложениям"
 	case contracts.EventAgentLeaseUpdated:
-		return "system", "Активность агента", "tg-dot-accent", "/inbox", "К активным агентам"
+		return "system", "Активность агента", "ctx-dot-accent", "/inbox", "К активным агентам"
 	case contracts.EventContextUpdated:
 		return "system", "Обновлен контекст", "", "/specs", "К спецификациям"
 	case contracts.EventAdmissionRecorded:

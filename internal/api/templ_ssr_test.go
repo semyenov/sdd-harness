@@ -28,20 +28,20 @@ func TestTemplSSR_TopNavParityAndXSS(t *testing.T) {
 		AgentsState:    "waiting",
 	})
 	for _, want := range []string{
-		`class="tg-sidebar `,
+		`class="ctx-sidebar `,
 		`aria-label="Навигация"`,
 		`aria-label="Разделы" hx-boost="true"`,
 		`<span>CTX</span>`,
-		`id="tg-nav-inbox"`,
+		`id="ctx-nav-inbox"`,
 		`data-count="3"`,
-		`id="tg-nav-agents"`,
+		`id="ctx-nav-agents"`,
 		`data-count="4"`,
 		`data-agents-state="waiting"`,
-		`id="tg-nav-proposals"`,
+		`id="ctx-nav-proposals"`,
 		`data-count="2"`,
 		`data-logout`,
 		`data-csrf-token="csrf-tok-123"`,
-		`id="tg-htmx-bar"`,
+		`id="ctx-htmx-bar"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("TopNav missing %q:\n%s", want, html)
@@ -69,12 +69,12 @@ func TestTemplSSR_TopNavParityAndXSS(t *testing.T) {
 func TestTemplSSR_UIFooterParity(t *testing.T) {
 	html := hubUIFooterHTML()
 	for _, want := range []string{
-		`<dialog id="tg-cmdk" class="tg-cmdk `,
+		`<dialog id="ctx-cmdk" class="ctx-cmdk `,
 		`aria-label="Быстрый переход"`,
-		`id="tg-cmdk-input"`,
-		`id="tg-cmdk-list"`,
+		`id="ctx-cmdk-input"`,
+		`id="ctx-cmdk-list"`,
 		`>g</kbd>`,
-		`id="tg-sse-toast"`,
+		`id="ctx-sse-toast"`,
 		`<script src="` + uiAssets.htmx.path + `"></script>`,
 		`htmx.config.allowEval=false;htmx.config.selfRequestsOnly=true;htmx.config.includeIndicatorStyles=false;`,
 		`<script defer src="` + uiAssets.uiEnhance.path + `"></script>`,
@@ -190,7 +190,7 @@ func TestTemplSSR_BaseLayoutAndLoginIsolation(t *testing.T) {
 		`data-stream-epoch="epoch-42"`,
 		`data-stream-cursor="99"`,
 		`hx-history="false"`,
-		`id="tg-cmdk"`,
+		`id="ctx-cmdk"`,
 	} {
 		if !strings.Contains(authHTML, want) {
 			t.Fatalf("BaseLayout missing %q:\n%s", want, authHTML)
@@ -262,7 +262,7 @@ func TestTemplSSR_AgentsPageHTTPAndParity(t *testing.T) {
 		`Конфликт файлов:`,
 		`action="/leases/release"`,
 		`<input type="hidden" name="return_to" value="/agents?filter=waiting">`,
-		`id="tg-cmdk"`,
+		`id="ctx-cmdk"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("auth /agents missing %q", want)
@@ -283,8 +283,8 @@ func TestTemplSSR_NoManualBuilderHTMLOrDeadHelpers(t *testing.T) {
 		`htmxJS`,
 		`"baseCSS":`,
 		`loginPageTmpl`,
-		`<header class="tg-topbar-wrap">`,
-		`<dialog id="tg-cmdk"`,
+		`<header class="ctx-topbar-wrap">`,
+		`<dialog id="ctx-cmdk"`,
 	} {
 		if strings.Contains(src, forbidden) {
 			t.Fatalf("page_templates.go still contains removed/manual snippet %q", forbidden)

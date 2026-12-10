@@ -404,7 +404,7 @@ func renderProposalMetaStripHTML(meta proposalFrontmatterSummary) template.HTML 
 	}
 	if len(meta.OwnedPaths) > 0 {
 		var list strings.Builder
-		list.WriteString(`<details class="tg-doc-meta-paths"><summary>`)
+		list.WriteString(`<details class="ctx-doc-meta-paths"><summary>`)
 		list.WriteString(fmt.Sprintf("Затрагивает путей: %d", len(meta.OwnedPaths)))
 		list.WriteString(`</summary><ul>`)
 		for _, p := range meta.OwnedPaths {
@@ -416,7 +416,7 @@ func renderProposalMetaStripHTML(meta proposalFrontmatterSummary) template.HTML 
 	if len(parts) == 0 {
 		return ""
 	}
-	return template.HTML(`<div class="tg-doc-meta-strip">` + strings.Join(parts, `<span class="tg-sep">·</span>`) + `</div>`)
+	return template.HTML(`<div class="ctx-doc-meta-strip">` + strings.Join(parts, `<span class="ctx-sep">·</span>`) + `</div>`)
 }
 
 func injectMetaStripAfterHeading(rendered, metaHTML template.HTML) template.HTML {

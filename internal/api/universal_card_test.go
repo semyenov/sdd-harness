@@ -121,7 +121,7 @@ func TestUniversalCardSystemAllPagesAndActionHierarchy(t *testing.T) {
 	dev1Cookie, _ := actorLoginCookieSession(t, ts, "dev1-ucard-tok")
 	dev2Cookie, _ := actorLoginCookieSession(t, ts, "dev2-ucard-tok")
 
-	// Scenario 1: All 7 list pages render unified .tg-ucard structure without inline styles.
+	// Scenario 1: All 7 list pages render unified .ctx-ucard structure without inline styles.
 	pages := []struct {
 		path      string
 		wantFoot  bool

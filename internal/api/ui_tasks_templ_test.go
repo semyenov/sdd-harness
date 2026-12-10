@@ -312,7 +312,7 @@ func TestTasksTemplFullAndHTMXPartialParityAndXSS(t *testing.T) {
 	for _, want := range []string{
 		`<!doctype html>`,
 		`<title>Задачи — CTX</title>`,
-		`class="tg-sidebar `,
+		`class="ctx-sidebar `,
 		`id="tasks-region"`,
 		`id="tasks-tabs"`,
 		`id="tasks-clear-search"`,
@@ -347,8 +347,8 @@ func TestTasksTemplFullAndHTMXPartialParityAndXSS(t *testing.T) {
 	}
 	for _, forbidden := range []string{
 		`<!doctype html>`,
-		`class="tg-sidebar `,
-		`id="tg-cmdk"`,
+		`class="ctx-sidebar `,
+		`id="ctx-cmdk"`,
 		`style="`,
 	} {
 		if strings.Contains(partHTML, forbidden) {
@@ -381,7 +381,7 @@ func TestTasksTemplFullAndHTMXPartialParityAndXSS(t *testing.T) {
 	if boostCode != http.StatusOK {
 		t.Fatalf("boosted GET /tasks status=%d", boostCode)
 	}
-	if !strings.Contains(boostHTML, `<!doctype html>`) || !strings.Contains(boostHTML, `class="tg-sidebar `) {
+	if !strings.Contains(boostHTML, `<!doctype html>`) || !strings.Contains(boostHTML, `class="ctx-sidebar `) {
 		t.Fatalf("boosted HTMX request must return full page")
 	}
 }

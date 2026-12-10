@@ -17,10 +17,10 @@ func TestCmdkPalette_LayoutHighlightAndFooter(t *testing.T) {
 	}
 	css := string(cssBytes)
 	for _, needle := range []string{
-		".tg-cmdk",
-		".tg-cmdk-item",
-		".tg-cmdk-meta",
-		".tg-cmdk-group",
+		".ctx-cmdk",
+		".ctx-cmdk-item",
+		".ctx-cmdk-meta",
+		".ctx-cmdk-group",
 	} {
 		if !strings.Contains(css, needle) {
 			t.Fatalf("styles.css missing expected rule %q", needle)
@@ -30,8 +30,8 @@ func TestCmdkPalette_LayoutHighlightAndFooter(t *testing.T) {
 	js := api.UIEnhanceJS()
 	for _, needle := range []string{
 		"function appendHighlightedText(",
-		`mark.className = "tg-cmdk-mark"`,
-		`sub.className = "tg-cmdk-subtitle"`,
+		`mark.className = "ctx-cmdk-mark"`,
+		`sub.className = "ctx-cmdk-subtitle"`,
 		`cmdkList.scrollTop = 0`,
 		`el.addEventListener("mouseenter"`,
 	} {
@@ -56,7 +56,7 @@ func TestCmdkPalette_LayoutHighlightAndFooter(t *testing.T) {
 		t.Fatalf("GET /inbox status = %d, want 200", resp.StatusCode)
 	}
 	for _, needle := range []string{
-		`<dialog id="tg-cmdk"`,
+		`<dialog id="ctx-cmdk"`,
 		`выбор`,
 		`Enter</kbd> открыть`,
 		`Esc</kbd> закрыть`,

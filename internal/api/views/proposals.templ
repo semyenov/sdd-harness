@@ -170,7 +170,7 @@ templ ProposalsListSection(data ProposalsPageData) {
 									{ item.KindLabel }
 								}
 								if item.ShortSHA != "" {
-									<button type="button" class="tg-copyable" data-copy-text={ item.FullSHA } data-tooltip="Скопировать полный SHA-256">{ item.ShortSHA }</button>
+									<button type="button" class="ctx-copyable" data-copy-text={ item.FullSHA } data-tooltip="Скопировать полный SHA-256">{ item.ShortSHA }</button>
 								}
 							</div>
 							<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
@@ -190,7 +190,7 @@ templ ProposalsListSection(data ProposalsPageData) {
 										<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
 									</button>
 									<div x-show="open" x-cloak class="px-3 pb-3 pt-2.5 border-t border-border">
-										<div class="tg-doc-body tg-body mb-0">
+										<div class="ctx-doc-body ctx-body mb-0">
 											@templ.Raw(item.BodyHTML)
 										</div>
 									</div>
@@ -204,7 +204,7 @@ templ ProposalsListSection(data ProposalsPageData) {
 									if item.AuthorName != "" {
 										<strong class="font-medium text-text">{ item.AuthorName }</strong>
 									} else {
-										<button type="button" class="tg-copyable" data-copy-text={ item.AuthorActorID } data-tooltip="Скопировать ID">{ item.AuthorActorID }</button>
+										<button type="button" class="ctx-copyable" data-copy-text={ item.AuthorActorID } data-tooltip="Скопировать ID">{ item.AuthorActorID }</button>
 									}
 								</span>
 								if item.AuthorBadge != "" {
@@ -220,7 +220,7 @@ templ ProposalsListSection(data ProposalsPageData) {
 									<span>Ревьюер: <strong class="font-medium text-text">{ item.ReviewedByName }</strong></span>
 								} else if item.ReviewedBy != "" {
 									<span aria-hidden="true">·</span>
-									<span>Ревьюер: <button type="button" class="tg-copyable" data-copy-text={ item.ReviewedBy } data-tooltip="Скопировать ID">{ item.ReviewedBy }</button></span>
+									<span>Ревьюер: <button type="button" class="ctx-copyable" data-copy-text={ item.ReviewedBy } data-tooltip="Скопировать ID">{ item.ReviewedBy }</button></span>
 								}
 							</div>
 							<div class="flex items-center gap-3 shrink-0">
@@ -293,7 +293,7 @@ templ ProposalsPage(data ProposalsPageData, assets AssetPaths) {
 		<div id="proposals-region">
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
 				@ProposalsTabs(data)
-				<form class="tg-search-bar flex items-center gap-2" method="GET" action="/proposals" role="search" hx-get="/proposals" hx-target="#proposals-list-wrap" hx-select="#proposals-list-wrap" hx-select-oob="#proposals-tabs,#proposals-clear-search" hx-swap="outerHTML" hx-push-url="true">
+				<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/proposals" role="search" hx-get="/proposals" hx-target="#proposals-list-wrap" hx-select="#proposals-list-wrap" hx-select-oob="#proposals-tabs,#proposals-clear-search" hx-swap="outerHTML" hx-push-url="true">
 					if data.Status != "all" {
 						<input type="hidden" name="status" value={ data.Status }/>
 					}

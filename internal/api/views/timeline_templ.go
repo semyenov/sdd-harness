@@ -290,7 +290,7 @@ func TimelinePage(d TimelinePageData, assets AssetPaths) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if len(d.Groups) == 0 {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<div class=\"tg-banner neutral rounded-xl border border-dashed border-border-strong bg-surface/50 px-5 py-8 text-center space-y-2\"><div class=\"text-[14px] font-semibold text-text-strong\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<div class=\"ctx-banner neutral rounded-xl border border-dashed border-border-strong bg-surface/50 px-5 py-8 text-center space-y-2\"><div class=\"text-[14px] font-semibold text-text-strong\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

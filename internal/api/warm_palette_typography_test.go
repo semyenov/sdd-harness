@@ -21,8 +21,8 @@ func TestWarmTerracottaPaletteAndTypography(t *testing.T) {
 		"--ok-text:#3d6342",
 		"--accent:#e08a64",
 		"--ok-text:#9ec4a3",
-		".tg-shell",
-		".tg-sidebar",
+		".ctx-shell",
+		".ctx-sidebar",
 		"border:1px solid var(--border)",
 	} {
 		if !strings.Contains(css, want) {

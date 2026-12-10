@@ -298,9 +298,9 @@ func TestInboxSQLACLBeforeLimitSearchQAndSpecH1Dedup(t *testing.T) {
 	})
 	_, _, _ = repo.UpsertSpec(ctx, "same-h1", "Capability: action-pages", matSame.ID, matSame.BlobSHA256)
 	htmlSame := getHTML("/specs/same-h1")
-	bodyStart := strings.Index(htmlSame, `<div class="tg-body rounded-xl`)
+	bodyStart := strings.Index(htmlSame, `<div class="ctx-body rounded-xl`)
 	if bodyStart < 0 {
-		t.Fatalf("expected .tg-body rounded-xl in /specs/same-h1:\n%s", htmlSame)
+		t.Fatalf("expected .ctx-body rounded-xl in /specs/same-h1:\n%s", htmlSame)
 	}
 	bodySection := htmlSame[bodyStart:]
 	if endIdx := strings.Index(bodySection, `</div>`); endIdx >= 0 {

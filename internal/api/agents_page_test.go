@@ -527,10 +527,10 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 		return string(b)
 	}
 
-	// Step 1: 0 active agents -> no data-count and no data-agents-state on #tg-nav-agents.
+	// Step 1: 0 active agents -> no data-count and no data-agents-state on #ctx-nav-agents.
 	h1 := getInbox()
-	if !strings.Contains(h1, `id="tg-nav-agents" href="/agents"`) || strings.Contains(h1, `data-agents-state=`) {
-		t.Fatalf("step 1: expected clean #tg-nav-agents without data-count/data-agents-state")
+	if !strings.Contains(h1, `id="ctx-nav-agents" href="/agents"`) || strings.Contains(h1, `data-agents-state=`) {
+		t.Fatalf("step 1: expected clean #ctx-nav-agents without data-count/data-agents-state")
 	}
 
 	// Step 2: 1 working agent -> data-count="1" data-agents-state="working".
@@ -545,8 +545,8 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	h2 := getInbox()
-	if !strings.Contains(h2, `id="tg-nav-agents"`) || !strings.Contains(h2, `data-count="1"`) || !strings.Contains(h2, `data-agents-state="working"`) {
-		t.Fatalf("step 2: expected working state on #tg-nav-agents")
+	if !strings.Contains(h2, `id="ctx-nav-agents"`) || !strings.Contains(h2, `data-count="1"`) || !strings.Contains(h2, `data-agents-state="working"`) {
+		t.Fatalf("step 2: expected working state on #ctx-nav-agents")
 	}
 
 	// Step 3: add waiting_human agent -> data-count="2" data-agents-state="warn".
@@ -561,8 +561,8 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	h3 := getInbox()
-	if !strings.Contains(h3, `id="tg-nav-agents"`) || !strings.Contains(h3, `data-count="2"`) || !strings.Contains(h3, `data-agents-state="warn"`) {
-		t.Fatalf("step 3: expected warn state on #tg-nav-agents")
+	if !strings.Contains(h3, `id="ctx-nav-agents"`) || !strings.Contains(h3, `data-count="2"`) || !strings.Contains(h3, `data-agents-state="warn"`) {
+		t.Fatalf("step 3: expected warn state on #ctx-nav-agents")
 	}
 
 	// Step 4: add conflict_summary -> data-count="2" data-agents-state="danger".
@@ -578,8 +578,8 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	h4 := getInbox()
-	if !strings.Contains(h4, `id="tg-nav-agents"`) || !strings.Contains(h4, `data-count="2"`) || !strings.Contains(h4, `data-agents-state="danger"`) {
-		t.Fatalf("step 4: expected danger state on #tg-nav-agents")
+	if !strings.Contains(h4, `id="ctx-nav-agents"`) || !strings.Contains(h4, `data-count="2"`) || !strings.Contains(h4, `data-agents-state="danger"`) {
+		t.Fatalf("step 4: expected danger state on #ctx-nav-agents")
 	}
 }
 
@@ -593,7 +593,7 @@ func TestAgentsNavigationAssetsAndSSESoftRefresh(t *testing.T) {
 		`case "action_page.created":`,
 		`case "action_page.responded":`,
 		`silent: true`,
-		`"tg-nav-agents"`,
+		`"ctx-nav-agents"`,
 		`"data-agents-state"`,
 		`getElementById("agents-filter-tabs")`,
 		`document.importNode`,
@@ -613,10 +613,10 @@ func TestAgentsNavigationAssetsAndSSESoftRefresh(t *testing.T) {
 	}
 
 	for _, cssRule := range []string{
-		`.tg-sidebar`,
-		`.tg-shell`,
-		`.tg-cmdk`,
-		`.tg-copyable`,
+		`.ctx-sidebar`,
+		`.ctx-shell`,
+		`.ctx-cmdk`,
+		`.ctx-copyable`,
 	} {
 		if !strings.Contains(telegraphBaseCSS, cssRule) {
 			t.Fatalf("styles.css missing %q", cssRule)
@@ -656,13 +656,13 @@ func TestAgentsPageEmptyStatesFilterFallbackAndReleaseReturnToEdgeCases(t *testi
 		return string(b)
 	}
 
-	// (a) 0 active agents -> empty state on /agents and clean #tg-nav-agents without data-count / data-agents-state.
+	// (a) 0 active agents -> empty state on /agents and clean #ctx-nav-agents without data-count / data-agents-state.
 	emptyHTML := getAgents("/agents")
 	if !strings.Contains(emptyHTML, "Сейчас нет активных агентов") {
 		t.Fatalf("expected empty state title when 0 active agents")
 	}
-	if !strings.Contains(emptyHTML, `id="tg-nav-agents" href="/agents"`) || strings.Contains(emptyHTML, `data-agents-state=`) {
-		t.Fatalf("expected #tg-nav-agents without data-count/data-agents-state when 0 active agents")
+	if !strings.Contains(emptyHTML, `id="ctx-nav-agents" href="/agents"`) || strings.Contains(emptyHTML, `data-agents-state=`) {
+		t.Fatalf("expected #ctx-nav-agents without data-count/data-agents-state when 0 active agents")
 	}
 
 	// Add 1 working lease without conflicts.
@@ -815,8 +815,8 @@ func TestAgentsCardRedesignHierarchyCopyAndFooterACL(t *testing.T) {
 
 	// Scenario 2 (CSS): buttons use inline-flex utility classes.
 	cssBody := getBody(uiAssets.styles.path, nil)
-	if !strings.Contains(cssBody, "display:inline-flex") || !strings.Contains(cssBody, ".tg-shell") {
-		t.Fatalf("styles.css missing inline-flex or .tg-shell")
+	if !strings.Contains(cssBody, "display:inline-flex") || !strings.Contains(cssBody, ".ctx-shell") {
+		t.Fatalf("styles.css missing inline-flex or .ctx-shell")
 	}
 
 	// Scenario 3 (non-owner ACL): primary navigation stays visible, danger release button is omitted.

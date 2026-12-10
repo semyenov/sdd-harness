@@ -47,7 +47,7 @@ func TestSimplifyWebUI_TopNavMoreMenuAndCmdK(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("GET %s status=%d", path, code)
 		}
-		if !strings.Contains(body, `class="tg-sidebar `) {
+		if !strings.Contains(body, `class="ctx-sidebar `) {
 			t.Fatalf("GET %s missing left sidebar", path)
 		}
 		for _, want := range []string{`href="/inbox"`, `href="/tasks"`, `href="/specs"`, `href="/agents"`, `href="/proposals"`, `href="/architecture"`, `href="/events"`, `href="/team"`} {
@@ -57,16 +57,16 @@ func TestSimplifyWebUI_TopNavMoreMenuAndCmdK(t *testing.T) {
 		}
 	}
 
-	// CSS: .tg-sidebar and .tg-cmdk are present in styles.css
+	// CSS: .ctx-sidebar and .ctx-cmdk are present in styles.css
 	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
 	if cssCode != http.StatusOK {
 		t.Fatalf("GET styles status=%d", cssCode)
 	}
-	if !strings.Contains(cssBody, ".tg-sidebar") || !strings.Contains(cssBody, ".tg-cmdk") {
-		t.Fatalf("styles.css missing .tg-sidebar or .tg-cmdk")
+	if !strings.Contains(cssBody, ".ctx-sidebar") || !strings.Contains(cssBody, ".ctx-cmdk") {
+		t.Fatalf("styles.css missing .ctx-sidebar or .ctx-cmdk")
 	}
 
-	// JS: Command Palette includes /architecture and #tg-more-popover positions under #tg-nav-more-btn
+	// JS: Command Palette includes /architecture and #ctx-more-popover positions under #ctx-nav-more-btn
 	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
 	if jsCode != http.StatusOK {
 		t.Fatalf("GET ui_enhance.js status=%d", jsCode)
@@ -75,7 +75,7 @@ func TestSimplifyWebUI_TopNavMoreMenuAndCmdK(t *testing.T) {
 		t.Fatalf("ui_enhance.js Command Palette missing /architecture")
 	}
 	if !strings.Contains(jsBody, "positionNavMore") || !strings.Contains(jsBody, "getBoundingClientRect") {
-		t.Fatalf("ui_enhance.js must compute #tg-more-popover position via positionNavMore and getBoundingClientRect")
+		t.Fatalf("ui_enhance.js must compute #ctx-more-popover position via positionNavMore and getBoundingClientRect")
 	}
 }
 
@@ -116,7 +116,7 @@ func TestSimplifyWebUI_StripProposalYAMLFrontmatter(t *testing.T) {
 	if strings.Contains(propHTML, "owned_paths:") || strings.Contains(propHTML, "depends_on:") {
 		t.Fatalf("rendered proposal HTML must not show raw YAML frontmatter:\n%s", propHTML)
 	}
-	for _, want := range []string{"tg-doc-meta-strip", "Волна 2", "base-wave", "Затрагивает путей: 2", "Proposal: Demo Change"} {
+	for _, want := range []string{"ctx-doc-meta-strip", "Волна 2", "base-wave", "Затрагивает путей: 2", "Proposal: Demo Change"} {
 		if !strings.Contains(propHTML, want) {
 			t.Fatalf("rendered proposal HTML missing %q:\n%s", want, propHTML)
 		}

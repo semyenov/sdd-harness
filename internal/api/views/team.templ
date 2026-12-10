@@ -128,7 +128,7 @@ templ TeamPage(d TeamPageData, assets AssetPaths) {
 							</div>
 							<div class="flex flex-wrap items-center gap-2 mt-1">
 								<h2 id="one-time-token-title" class="text-[15px] font-semibold text-text-strong m-0">{ d.OneTimeActionLabel }: { d.OneTimeActorName }</h2>
-								<button type="button" class="tg-copyable text-[11.5px]" data-copy-text={ d.OneTimeActorID } data-tooltip="Скопировать ID">{ d.OneTimeActorID }</button>
+								<button type="button" class="ctx-copyable text-[11.5px]" data-copy-text={ d.OneTimeActorID } data-tooltip="Скопировать ID">{ d.OneTimeActorID }</button>
 							</div>
 						</div>
 						<button type="button" x-on:click="close" class="w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors shrink-0" aria-label="Закрыть">✕</button>
@@ -148,7 +148,7 @@ templ TeamPage(d TeamPageData, assets AssetPaths) {
 								@button.Button(button.Props{
 									Type:  button.TypeButton,
 									Size:  button.SizeSm,
-									Class: "tg-copyable h-8 px-3 bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] border border-transparent",
+									Class: "ctx-copyable h-8 px-3 bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] border border-transparent",
 									Attributes: templ.Attributes{
 										"data-copy-text": d.OneTimeToken,
 										"data-tooltip":   "Скопировать одноразовый токен",
@@ -170,7 +170,7 @@ templ TeamPage(d TeamPageData, assets AssetPaths) {
 										Type:    button.TypeButton,
 										Variant: button.VariantOutline,
 										Size:    button.SizeSm,
-										Class:   "tg-copyable h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px]",
+										Class:   "ctx-copyable h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px]",
 										Attributes: templ.Attributes{
 											"data-copy-text": d.OnboardingCommand,
 											"data-tooltip":   "Скопировать команду онбординга",
@@ -330,7 +330,7 @@ templ TeamPage(d TeamPageData, assets AssetPaths) {
 										}
 									</div>
 									<div class="flex flex-wrap items-center gap-2 mt-0.5">
-										<button type="button" class="tg-copyable text-[11.5px]" data-copy-text={ a.ID } data-tooltip="Скопировать ID">{ a.ID }</button>
+										<button type="button" class="ctx-copyable text-[11.5px]" data-copy-text={ a.ID } data-tooltip="Скопировать ID">{ a.ID }</button>
 										<a class="text-[11.5px] text-muted hover:text-link hover:underline no-underline" href={ templ.URL("/events?q=" + a.ID) } data-tooltip="События участника">События</a>
 										<a class="text-[11.5px] text-muted hover:text-link hover:underline no-underline" href={ templ.URL("/tasks?q=" + a.Name) } data-tooltip="Задачи участника">Задачи</a>
 									</div>
@@ -398,7 +398,7 @@ templ TeamPage(d TeamPageData, assets AssetPaths) {
 												<div class="space-y-2 text-[12.5px]">
 													<div class="flex items-center justify-between gap-2">
 														<span class="text-muted">ID</span>
-														<button type="button" class="tg-copyable text-[12px]" data-copy-text={ a.ID } data-tooltip="Скопировать ID">{ a.ID }</button>
+														<button type="button" class="ctx-copyable text-[12px]" data-copy-text={ a.ID } data-tooltip="Скопировать ID">{ a.ID }</button>
 													</div>
 													<div class="flex items-center justify-between gap-2">
 														<span class="text-muted">Статус</span>

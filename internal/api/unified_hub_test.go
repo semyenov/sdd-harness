@@ -277,10 +277,10 @@ func TestUnifiedSSRHubRootArchiveTasksSpecsAndAuthGate(t *testing.T) {
 		t.Fatalf("expected admin-1 to see 3 pages and 1 message on SDD-5 in /tasks:\n%s", htmlTasksAdmin)
 	}
 
-	// 5. Единая верхняя навигация .tg-topnav присутствует на всех SSR-страницах (/inbox, /tasks, /proposals, /specs, /specs/{slug}, /tasks/{id}, /pages/{id}, /reviews/{id}, /review/{id}).
+	// 5. Единая верхняя навигация .ctx-topnav присутствует на всех SSR-страницах (/inbox, /tasks, /proposals, /specs, /specs/{slug}, /tasks/{id}, /pages/{id}, /reviews/{id}, /review/{id}).
 	for _, path := range []string{"/inbox", "/tasks", "/proposals", "/specs", "/specs/action-pages", "/tasks/" + task1.ID, "/pages/" + openPage.ID, wantReviewPath, "/review/" + task1.ID + "?snapshot=" + store.HashBytes([]byte(preview))} {
 		codeNav, _, bodyNav := getWithCookie(path, adminCookie)
-		for _, navLink := range []string{`class="tg-sidebar `, `href="/inbox"`, `href="/tasks"`, `href="/proposals"`, `href="/specs"`} {
+		for _, navLink := range []string{`class="ctx-sidebar `, `href="/inbox"`, `href="/tasks"`, `href="/proposals"`, `href="/specs"`} {
 			if codeNav != http.StatusOK || !strings.Contains(bodyNav, navLink) {
 				t.Fatalf("expected topnav %q on %s (code=%d)", navLink, path, codeNav)
 			}

@@ -20,7 +20,7 @@ func TestRenderEditorialMarkdownAndCodeBlock(t *testing.T) {
 		t.Fatalf("unexpected toc: %+v", toc)
 	}
 	s := string(htmlOut)
-	if !strings.Contains(s, `class="tg-codeblock" data-lang="go"`) {
+	if !strings.Contains(s, `class="ctx-codeblock" data-lang="go"`) {
 		t.Errorf("expected highlighted code block in %s", s)
 	}
 	if strings.Contains(s, "<script>") {
@@ -55,13 +55,13 @@ func TestRenderFencedCodeBlockFilePathExtractionAndSafety(t *testing.T) {
 			}
 			s := string(out)
 			if tc.wantFilePath == "" {
-				if strings.Contains(s, "data-file-path=") || strings.Contains(s, `class="tg-codefile"`) {
+				if strings.Contains(s, "data-file-path=") || strings.Contains(s, `class="ctx-codefile"`) {
 					t.Fatalf("expected unsafe path %q to be ignored, got %s", tc.info, s)
 				}
 				return
 			}
 			wantAttr := `data-file-path="` + tc.wantFilePath + `"`
-			wantSpan := `<span class="tg-codefile">` + tc.wantFilePath + `</span>`
+			wantSpan := `<span class="ctx-codefile">` + tc.wantFilePath + `</span>`
 			if !strings.Contains(s, wantAttr) {
 				t.Fatalf("missing %q in %s", wantAttr, s)
 			}
@@ -95,10 +95,10 @@ func TestRenderFencedCodeBlockFilePathExtractionAndSafety(t *testing.T) {
 	if !strings.Contains(sNoLang, `data-file-path="internal/api/server.go"`) {
 		t.Fatalf("missing data-file-path for no-lang block: %s", sNoLang)
 	}
-	if !strings.Contains(sNoLang, `<span class="tg-codefile">internal/api/server.go</span>`) {
-		t.Fatalf("missing tg-codefile for no-lang block: %s", sNoLang)
+	if !strings.Contains(sNoLang, `<span class="ctx-codefile">internal/api/server.go</span>`) {
+		t.Fatalf("missing ctx-codefile for no-lang block: %s", sNoLang)
 	}
-	if !strings.Contains(sNoLang, `<span class="tg-codelang">text</span>`) {
+	if !strings.Contains(sNoLang, `<span class="ctx-codelang">text</span>`) {
 		t.Fatalf("expected fallback lang text for no-lang block: %s", sNoLang)
 	}
 	if strings.Contains(sNoLang, `data-lang="`) {

@@ -80,7 +80,7 @@ func BaseLayout(cfg LayoutConfig) templ.Component {
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 				templ_7745c5c3_Buffer := templ.GetBuffer()
 				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<main class=\"tg-shell min-h-screen\" hx-ext=\"morph\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<main class=\"ctx-shell min-h-screen\" hx-ext=\"morph\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -145,7 +145,7 @@ func UIFooter(assets AssetPaths) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<dialog id=\"tg-cmdk\" class=\"tg-cmdk p-0 w-[min(640px,calc(100vw-24px))] mx-auto mt-[12vh] rounded-xl border border-border bg-card text-text shadow-2xl overflow-hidden\" aria-label=\"Быстрый переход\"><div class=\"flex items-center gap-2.5 px-4 py-3 border-b border-border\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<dialog id=\"ctx-cmdk\" class=\"ctx-cmdk p-0 w-[min(640px,calc(100vw-24px))] mx-auto mt-[12vh] rounded-xl border border-border bg-card text-text shadow-2xl overflow-hidden\" aria-label=\"Быстрый переход\"><div class=\"flex items-center gap-2.5 px-4 py-3 border-b border-border\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -153,7 +153,7 @@ func UIFooter(assets AssetPaths) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<input id=\"tg-cmdk-input\" class=\"w-full bg-transparent border-0 outline-none text-[14.5px] text-text-strong placeholder:text-muted\" type=\"search\" maxlength=\"120\" placeholder=\"Поиск задач, страниц, спецификаций, команд...\" autocomplete=\"off\"> <span class=\"font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface border border-border text-muted shrink-0\">Esc</span></div><ul id=\"tg-cmdk-list\" class=\"list-none m-0 p-2 max-h-[55vh] overflow-y-auto space-y-0.5\"></ul><div class=\"flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 border-t border-border bg-surface/60 text-[11.5px] text-muted\"><span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">↑</kbd>/<kbd class=\"font-mono px-1 rounded bg-card border border-border\">↓</kbd> выбор</span> <span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">Enter</kbd> открыть</span> <span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">Esc</kbd> закрыть</span> <span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">g</kbd> + буква разделы</span></div></dialog><div id=\"tg-sse-toast\" class=\"tg-sse-toast fixed bottom-4 right-4 z-50 hidden items-center gap-2.5 px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-lg text-[13px]\" role=\"status\" aria-live=\"polite\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<input id=\"ctx-cmdk-input\" class=\"w-full bg-transparent border-0 outline-none text-[14.5px] text-text-strong placeholder:text-muted\" type=\"search\" maxlength=\"120\" placeholder=\"Поиск задач, страниц, спецификаций, команд...\" autocomplete=\"off\"> <span class=\"font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface border border-border text-muted shrink-0\">Esc</span></div><ul id=\"ctx-cmdk-list\" class=\"list-none m-0 p-2 max-h-[55vh] overflow-y-auto space-y-0.5\"></ul><div class=\"flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 border-t border-border bg-surface/60 text-[11.5px] text-muted\"><span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">↑</kbd>/<kbd class=\"font-mono px-1 rounded bg-card border border-border\">↓</kbd> выбор</span> <span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">Enter</kbd> открыть</span> <span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">Esc</kbd> закрыть</span> <span><kbd class=\"font-mono px-1 rounded bg-card border border-border\">g</kbd> + буква разделы</span></div></dialog><div id=\"ctx-sse-toast\" class=\"ctx-sse-toast fixed bottom-4 right-4 z-50 hidden items-center gap-2.5 px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-lg text-[13px]\" role=\"status\" aria-live=\"polite\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -161,7 +161,7 @@ func UIFooter(assets AssetPaths) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<span id=\"tg-sse-text\" class=\"text-text-strong font-medium\">Появились новые обновления</span> <a id=\"tg-sse-open\" class=\"px-2.5 py-1 rounded-md bg-accent text-accent-text text-[12px] font-medium no-underline\" href=\"/inbox\">Открыть</a> <button id=\"tg-sse-reload\" type=\"button\" class=\"px-2.5 py-1 rounded-md border border-border bg-surface text-text text-[12px] cursor-pointer\">Обновить</button> <button id=\"tg-sse-dismiss\" type=\"button\" class=\"px-1.5 py-0.5 rounded text-muted hover:text-text-strong cursor-pointer\" aria-label=\"Скрыть\">✕</button></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<span id=\"ctx-sse-text\" class=\"text-text-strong font-medium\">Появились новые обновления</span> <a id=\"ctx-sse-open\" class=\"px-2.5 py-1 rounded-md bg-accent text-accent-text text-[12px] font-medium no-underline\" href=\"/inbox\">Открыть</a> <button id=\"ctx-sse-reload\" type=\"button\" class=\"px-2.5 py-1 rounded-md border border-border bg-surface text-text text-[12px] cursor-pointer\">Обновить</button> <button id=\"ctx-sse-dismiss\" type=\"button\" class=\"px-1.5 py-0.5 rounded text-muted hover:text-text-strong cursor-pointer\" aria-label=\"Скрыть\">✕</button></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

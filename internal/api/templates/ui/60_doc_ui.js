@@ -13,7 +13,7 @@
     if (!dock || dock.getAttribute("data-dock-live-ann") !== "true") return;
     const countEl = dock.querySelector("[data-dock-ann-count]");
     if (!countEl) return;
-    const rows = Array.from(document.querySelectorAll(".tg-ann-box .tg-ann-row"));
+    const rows = Array.from(document.querySelectorAll(".ctx-ann-box .ctx-ann-row"));
     let nonEmpty = 0;
     for (const row of rows) {
       if (!isAnnotationRowEmpty(row)) {
@@ -85,7 +85,7 @@
 
   function applyDocTab(tabsEl, tabID, persist) {
     if (!tabsEl) return;
-    const container = tabsEl.closest(".tg-body-tabbed") || document;
+    const container = tabsEl.closest(".ctx-body-tabbed") || document;
     const panels = Array.from(container.querySelectorAll("[data-doc-panel]"));
     const buttons = Array.from(tabsEl.querySelectorAll("[data-doc-tab]"));
     if (!panels.length || !buttons.length) return;
@@ -123,7 +123,7 @@
     const panel = el.closest("[data-doc-panel]");
     if (!panel || !panel.hidden) return;
     const panelID = (panel.getAttribute("data-doc-panel") || "").trim();
-    const container = panel.closest(".tg-body-tabbed") || document;
+    const container = panel.closest(".ctx-body-tabbed") || document;
     const tabsEl = container.querySelector("[data-doc-tabs]");
     if (tabsEl && panelID) {
       applyDocTab(tabsEl, panelID, true);
@@ -143,7 +143,7 @@
   function initDocTabs() {
     const tabsEl = document.querySelector("[data-doc-tabs]");
     if (!tabsEl) return;
-    const container = tabsEl.closest(".tg-body-tabbed") || document;
+    const container = tabsEl.closest(".ctx-body-tabbed") || document;
     const panels = Array.from(container.querySelectorAll("[data-doc-panel]"));
     if (!panels.length) return;
 
@@ -239,7 +239,7 @@
       }
       return;
     }
-    const tocLink = ev.target.closest('.tg-toc a[href^="#"], .tg-toc-mobile a[href^="#"], .tg-cmdk-item[href^="#"]');
+    const tocLink = ev.target.closest('.ctx-toc a[href^="#"], .ctx-toc-mobile a[href^="#"], .ctx-cmdk-item[href^="#"]');
     if (tocLink) {
       const targetID = decodeHashTargetID(tocLink.getAttribute("href"));
       if (targetID) {
@@ -253,7 +253,7 @@
 
   function initArchPanZoom() {
     if (typeof window.svgPanZoom !== "function") return;
-    document.querySelectorAll("svg.tg-arch-svg").forEach((svg) => {
+    document.querySelectorAll("svg.ctx-arch-svg").forEach((svg) => {
       if (svg.dataset.panZoomInit === "1") return;
       svg.dataset.panZoomInit = "1";
       try {
@@ -274,7 +274,7 @@
     const zoomBtn = ev.target.closest("[data-arch-zoom]");
     if (!zoomBtn) return;
     const container = zoomBtn.closest("section") || zoomBtn.parentElement && zoomBtn.parentElement.parentElement;
-    const svg = container ? container.querySelector("svg.tg-arch-svg") : document.querySelector("svg.tg-arch-svg");
+    const svg = container ? container.querySelector("svg.ctx-arch-svg") : document.querySelector("svg.ctx-arch-svg");
     const panZoomInstance = svg && svg.__sddPanZoom;
     if (!panZoomInstance) return;
     const action = zoomBtn.getAttribute("data-arch-zoom");
@@ -296,15 +296,15 @@
     let lastVisibleAt = 0;
 
     function ensureTip() {
-      let tip = document.getElementById("tg-tooltip");
+      let tip = document.getElementById("ctx-tooltip");
       if (!tip) {
         tip = document.createElement("div");
-        tip.id = "tg-tooltip";
+        tip.id = "ctx-tooltip";
         tip.setAttribute("role", "tooltip");
         const body = document.createElement("span");
-        body.id = "tg-tooltip-body";
+        body.id = "ctx-tooltip-body";
         const arrow = document.createElement("span");
-        arrow.id = "tg-tooltip-arrow";
+        arrow.id = "ctx-tooltip-arrow";
         arrow.setAttribute("aria-hidden", "true");
         tip.appendChild(body);
         tip.appendChild(arrow);
@@ -312,8 +312,8 @@
       }
       return {
         tip: tip,
-        body: tip.querySelector("#tg-tooltip-body"),
-        arrow: tip.querySelector("#tg-tooltip-arrow")
+        body: tip.querySelector("#ctx-tooltip-body"),
+        arrow: tip.querySelector("#ctx-tooltip-arrow")
       };
     }
 
@@ -353,7 +353,7 @@
       const kbdRaw = (el.getAttribute("data-tooltip-kbd") || "").trim();
       if (kbdRaw) {
         const kbds = document.createElement("span");
-        kbds.className = "tg-tooltip-kbds";
+        kbds.className = "ctx-tooltip-kbds";
         kbdRaw.split(/\s+/).forEach((part) => {
           if (!part) return;
           const kbd = document.createElement("kbd");
@@ -396,7 +396,7 @@
         lastVisibleAt = Date.now();
       }
       activeTarget = null;
-      const tip = document.getElementById("tg-tooltip");
+      const tip = document.getElementById("ctx-tooltip");
       if (tip) {
         tip.classList.remove("is-visible");
       }
@@ -439,7 +439,7 @@
   }
 
   function initCodeCopyButtons() {
-    document.querySelectorAll(".tg-body pre").forEach((pre) => {
+    document.querySelectorAll(".ctx-body pre").forEach((pre) => {
       if (pre.dataset.copyBound === "1") return;
       pre.dataset.copyBound = "1";
       pre.style.position = "relative";

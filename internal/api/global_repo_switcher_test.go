@@ -277,7 +277,7 @@ func TestGlobalRepoSwitcherCookieAndPriority(t *testing.T) {
 	if !strings.Contains(bodyInbox, "Checkpoint Alpha") || strings.Contains(bodyInbox, "Checkpoint Beta") {
 		t.Fatalf("expected /inbox with ctx_repo=service-a to show only Checkpoint Alpha")
 	}
-	if !strings.Contains(bodyInbox, `id="tg-nav-inbox"`) || !strings.Contains(bodyInbox, `data-count="1"`) {
+	if !strings.Contains(bodyInbox, `id="ctx-nav-inbox"`) || !strings.Contains(bodyInbox, `data-count="1"`) {
 		t.Fatalf("expected sidebar inbox badge count to be 1 for service-a")
 	}
 

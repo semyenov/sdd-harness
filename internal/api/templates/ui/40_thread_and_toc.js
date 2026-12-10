@@ -20,7 +20,7 @@
 
   function initTocScrollspy() {
     cleanupTocScrollspy();
-    const links = Array.from(document.querySelectorAll('.tg-toc a[href^="#"], .tg-toc-mobile-list a[href^="#"]'));
+    const links = Array.from(document.querySelectorAll('.ctx-toc a[href^="#"], .ctx-toc-mobile-list a[href^="#"]'));
     if (!links.length) return;
 
     const seenIDs = new Set();
@@ -96,9 +96,9 @@
   }
 
   document.addEventListener("click", (ev) => {
-    const mobileTocLink = ev.target.closest('.tg-toc-mobile a[href^="#"]');
+    const mobileTocLink = ev.target.closest('.ctx-toc-mobile a[href^="#"]');
     if (mobileTocLink) {
-      const details = mobileTocLink.closest("details.tg-toc-mobile");
+      const details = mobileTocLink.closest("details.ctx-toc-mobile");
       if (details) details.open = false;
     }
   });
@@ -263,9 +263,9 @@
       return;
     }
 
-    const actionBtn = ev.target.closest("[data-reply-action][data-parent], .tg-quote-btn[data-parent]");
+    const actionBtn = ev.target.closest("[data-reply-action][data-parent], .ctx-quote-btn[data-parent]");
     if (actionBtn) {
-      const action = actionBtn.getAttribute("data-reply-action") || (actionBtn.classList.contains("tg-quote-btn") ? "quote" : "reply");
+      const action = actionBtn.getAttribute("data-reply-action") || (actionBtn.classList.contains("ctx-quote-btn") ? "quote" : "reply");
       const form = document.querySelector("form[data-thread-composer]");
       if (!form) return;
       const currentActor = form.getAttribute("data-current-actor") || "";

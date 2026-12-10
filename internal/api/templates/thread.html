@@ -9,7 +9,7 @@
 </head>
 <body>
   {{topNavShell "tasks" .Shell}}
-  <main class="tg-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}"{{if .Shell.ActiveRepo}} data-active-scope="{{.Shell.ActiveRepo}}"{{end}}>
+  <main class="ctx-shell" hx-ext="morph" data-stream-epoch="{{.Shell.StreamEpoch}}" data-stream-cursor="{{.Shell.StreamCursor}}"{{if .Shell.ActiveRepo}} data-active-scope="{{.Shell.ActiveRepo}}"{{end}}>
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full">
       <div class="min-w-0">
         <header class="sr-only">
@@ -56,7 +56,7 @@
 
           <section class="mb-5">
             {{if .TaskDescriptionHTML}}
-            <div class="tg-body mb-0">{{.TaskDescriptionHTML}}</div>
+            <div class="ctx-body mb-0">{{.TaskDescriptionHTML}}</div>
             {{else}}
             <div class="text-[13.5px] text-muted">Описание задачи не указано. Все документы, отчеты и обсуждение по задаче собраны ниже.</div>
             {{end}}
@@ -76,7 +76,7 @@
                 {{if .AbstractL0}}<div class="text-[12.5px] text-muted">{{.AbstractL0}}</div>{{end}}
                 {{if .VikingURI}}<div class="truncate"><code>{{.VikingURI}}</code></div>{{end}}
               </div>
-              <div class="shrink-0">{{if .ShortSHA}}<button type="button" class="tg-copyable" data-copy-text="{{.ShortSHA}}" data-tooltip="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>{{end}}</div>
+              <div class="shrink-0">{{if .ShortSHA}}<button type="button" class="ctx-copyable" data-copy-text="{{.ShortSHA}}" data-tooltip="Нажмите, чтобы скопировать SHA-256">{{.ShortSHA}}</button>{{end}}</div>
             </li>
             {{end}}
           </ul>
@@ -101,7 +101,7 @@
                   {{if .FromBadge}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border {{if eq .FromBadge "Агент"}}bg-accent-soft text-accent border-accent-border{{else}}bg-surface text-muted border-border{{end}}">{{.FromBadge}}</span>{{end}}
                   <span>&rarr; <strong class="text-text-strong">{{.ToName}}</strong></span>
                   {{if .Capability}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">{{.Capability}}</span>{{end}}
-                  {{if .WorktreeKey}}<button type="button" class="tg-copyable" data-copy-text="{{.WorktreeKey}}" data-tooltip="Скопировать">{{.WorktreeKey}}</button>{{end}}
+                  {{if .WorktreeKey}}<button type="button" class="ctx-copyable" data-copy-text="{{.WorktreeKey}}" data-tooltip="Скопировать">{{.WorktreeKey}}</button>{{end}}
                   {{if .TransferLease}}<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium border bg-surface text-muted border-border">перенос аренды</span>{{end}}
                 </div>
                 <span class="text-[12px] text-muted whitespace-nowrap">{{.CreatedAt}}</span>
@@ -212,7 +212,7 @@
                 <a href="#msg-{{.ID}}" class="text-muted hover:text-text-strong no-underline text-[11.5px] shrink-0 whitespace-nowrap" title="Постоянная ссылка">{{.CreatedAt}}</a>
               </div>
               <div class="rounded-xl rounded-tl-sm border border-border/70 bg-surface/40 px-3.5 py-2 text-[13px] text-muted">
-                <div class="tg-body mb-0">{{.BodyHTML}}</div>
+                <div class="ctx-body mb-0">{{.BodyHTML}}</div>
               </div>
             </div>
           </article>
@@ -243,7 +243,7 @@
                 </div>
               </div>
               <div class="rounded-2xl rounded-tl-sm border border-border bg-card px-4 py-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]">
-                <div class="tg-body mb-0">{{.BodyHTML}}</div>
+                <div class="ctx-body mb-0">{{.BodyHTML}}</div>
               </div>
             </div>
           </article>
@@ -265,7 +265,7 @@
           <form class="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]" method="POST" action="/tasks/{{.TaskID}}/reply" data-thread-composer data-task-id="{{.TaskID}}" data-current-actor="{{.CurrentActorID}}">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" id="reply-parent-id" name="parent_id" value="">
-            <div id="reply-parent-banner" class="flex items-center justify-between gap-2 px-4 py-2 border-b border-border bg-accent-soft/50 text-[12.5px] text-text tg-is-hidden">
+            <div id="reply-parent-banner" class="flex items-center justify-between gap-2 px-4 py-2 border-b border-border bg-accent-soft/50 text-[12.5px] text-text ctx-is-hidden">
               <span id="reply-parent-text" class="truncate"></span>
               <button type="button" id="reply-parent-clear" class="inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11.5px] font-medium bg-card hover:bg-surface text-text-strong border border-border cursor-pointer transition-colors shrink-0">Отменить</button>
             </div>
@@ -309,9 +309,9 @@
           </div>
           <div>
             <dl class="m-0 space-y-2 text-[12.5px]">
-              {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ключ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать">{{.TaskLabel}}</button></dd></div>{{end}}
+              {{if .TaskLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ключ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text="{{.TaskLabel}}" data-tooltip="Скопировать">{{.TaskLabel}}</button></dd></div>{{end}}
               {{if .TaskStatusLabel}}<div class="flex items-center justify-between gap-3"><dt class="text-muted shrink-0">Статус</dt><dd class="m-0 text-right min-w-0 break-words"><span class="inline-flex items-center gap-1.5 font-medium {{if eq .TaskStatusLabel "Завершена"}}text-ok-text{{else if eq .TaskStatusLabel "На ревью"}}text-warn-text{{else}}text-text-strong{{end}}"><span class="w-1.5 h-1.5 rounded-full shrink-0 {{if eq .TaskStatusLabel "Завершена"}}bg-ok-dot{{else if eq .TaskStatusLabel "На ревью"}}bg-warn-dot{{else}}bg-muted{{end}}" aria-hidden="true"></span>{{.TaskStatusLabel}}</span></dd></div>{{end}}
-              {{if .LatestVersion}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Версия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="tg-copyable" data-copy-text="{{.LatestVersion}}" data-tooltip="Скопировать">{{.LatestVersion}}</button></dd></div>{{end}}
+              {{if .LatestVersion}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Версия</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words"><button type="button" class="ctx-copyable" data-copy-text="{{.LatestVersion}}" data-tooltip="Скопировать">{{.LatestVersion}}</button></dd></div>{{end}}
               {{if .AudienceLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Доступ</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.AudienceLabel}}</dd></div>{{end}}
               {{if .TaskCreatedByName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Автор</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskCreatedByName}}</dd></div>{{end}}
               {{if .TaskAssigneeName}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Исполнитель</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.TaskAssigneeName}}</dd></div>{{end}}
@@ -345,7 +345,7 @@
             <dl class="m-0 space-y-1.5 text-[12px]">
               {{if .PhaseLabel}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Фаза</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words">{{.PhaseLabel}}</dd></div>{{end}}
               {{if .TaskProgress}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Прогресс</dt><dd class="m-0 text-text-strong text-right min-w-0 break-words font-mono">{{.TaskProgress}}</dd></div>{{end}}
-              {{if or .Branch .WorktreeKey}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ветка</dt><dd class="m-0 text-text-strong text-right min-w-0"><button type="button" class="tg-copyable" data-copy-text="{{if .Branch}}{{.Branch}}{{else}}{{.WorktreeKey}}{{end}}" data-tooltip="Скопировать">{{if .Branch}}{{.Branch}}{{else}}{{.WorktreeKey}}{{end}}</button></dd></div>{{end}}
+              {{if or .Branch .WorktreeKey}}<div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Ветка</dt><dd class="m-0 text-text-strong text-right min-w-0"><button type="button" class="ctx-copyable" data-copy-text="{{if .Branch}}{{.Branch}}{{else}}{{.WorktreeKey}}{{end}}" data-tooltip="Скопировать">{{if .Branch}}{{.Branch}}{{else}}{{.WorktreeKey}}{{end}}</button></dd></div>{{end}}
               <div class="flex items-baseline justify-between gap-3"><dt class="text-muted shrink-0">Активность</dt><dd class="m-0 text-muted text-right min-w-0" title="{{.HeartbeatAt}}">{{if .HeartbeatRelative}}{{.HeartbeatRelative}}{{else}}{{.HeartbeatAt}}{{end}}</dd></div>
             </dl>
             {{if .ActivitySummary}}

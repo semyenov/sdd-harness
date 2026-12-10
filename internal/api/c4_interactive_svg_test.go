@@ -112,9 +112,9 @@ func TestArchitectureInteractiveSVGAndDriftMarkers(t *testing.T) {
 		t.Fatalf("unexpected CSP header: %q", hdr.Get("Content-Security-Policy"))
 	}
 	for _, want := range []string{
-		`<a href="#c3-components" class="tg-svg-link">`,
+		`<a href="#c3-components" class="ctx-svg-link">`,
 		`<title>Контейнер payments-api`,
-		`<a href="/specs/payments-contract" class="tg-svg-link">`,
+		`<a href="/specs/payments-contract" class="ctx-svg-link">`,
 		`id="c3-components"`,
 	} {
 		if !strings.Contains(c2Body, want) {
@@ -125,7 +125,7 @@ func TestArchitectureInteractiveSVGAndDriftMarkers(t *testing.T) {
 		t.Fatalf("GET /architecture?view=c2 must not contain inline style attributes")
 	}
 
-	// 2. Add drifted consumer dependency -> Landscape view must render tg-svg-edge-drift, DRIFT label, and clickable /specs/... link.
+	// 2. Add drifted consumer dependency -> Landscape view must render ctx-svg-edge-drift, DRIFT label, and clickable /specs/... link.
 	if _, err := repo.UpsertRepository(ctx, store.RepositoryRecord{
 		RepoID:        "acme/checkout-web",
 		DisplayName:   "Checkout Web",
@@ -155,9 +155,9 @@ func TestArchitectureInteractiveSVGAndDriftMarkers(t *testing.T) {
 		t.Fatalf("unexpected CSP header on landscape: %q", hdr.Get("Content-Security-Policy"))
 	}
 	for _, want := range []string{
-		`tg-svg-edge-drift`,
+		`ctx-svg-edge-drift`,
 		`DRIFT: payments-contract`,
-		`<a href="/specs/payments-contract" class="tg-svg-edge-link">`,
+		`<a href="/specs/payments-contract" class="ctx-svg-edge-link">`,
 	} {
 		if !strings.Contains(landBody, want) {
 			t.Fatalf("GET /architecture?view=landscape missing %q", want)

@@ -573,8 +573,8 @@ func TestThreadLiveRefreshAndUIEnhanceAsset(t *testing.T) {
 		t.Fatalf("expected 200 on %s, got %d", uiAssets.styles.path, cssResp.StatusCode)
 	}
 	for _, want := range []string{
-		`.tg-shell`,
-		`.tg-sidebar`,
+		`.ctx-shell`,
+		`.ctx-sidebar`,
 	} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("expected %q in %s", want, uiAssets.styles.path)

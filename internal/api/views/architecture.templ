@@ -220,7 +220,7 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 										if len(c.Packages) > 0 {
 											<div class="flex flex-wrap gap-1 mt-0.5">
 												for _, pkg := range c.Packages {
-													<button type="button" class="tg-copyable" data-copy-text={ pkg } data-tooltip="Скопировать пакет">{ pkg }</button>
+													<button type="button" class="ctx-copyable" data-copy-text={ pkg } data-tooltip="Скопировать пакет">{ pkg }</button>
 												}
 											</div>
 										}
@@ -236,10 +236,10 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 							<div class="px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-3 text-[12px] text-muted">
 								<div class="flex flex-wrap items-center gap-2 min-w-0">
 									<span class={ archRepoDotClass(repo.DriftedCount) } aria-hidden="true"></span>
-									<button type="button" class="tg-copyable" data-copy-text={ repo.RepoID } data-tooltip="Скопировать ID репозитория">{ repo.RepoID }</button>
+									<button type="button" class="ctx-copyable" data-copy-text={ repo.RepoID } data-tooltip="Скопировать ID репозитория">{ repo.RepoID }</button>
 									<span>{ archRepoMetaSeparator(repo.Kind, repo.Stack, repo.DefaultBranch) }</span>
 									if repo.DefaultBranch != "" {
-										<button type="button" class="tg-copyable" data-copy-text={ repo.DefaultBranch } data-tooltip="Скопировать ветку">{ repo.DefaultBranch }</button>
+										<button type="button" class="ctx-copyable" data-copy-text={ repo.DefaultBranch } data-tooltip="Скопировать ветку">{ repo.DefaultBranch }</button>
 									}
 								</div>
 								<div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
@@ -299,7 +299,7 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 					<div x-show="open" x-cloak class="px-4 pb-4 pt-3 border-t border-border">
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<span class="text-[12.5px] text-muted">Исходник графа зависимостей</span>
-							<button type="button" class="tg-copyable inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors" data-copy-text={ data.Mermaid } data-tooltip="Скопировать исходник Mermaid">Копировать Mermaid</button>
+							<button type="button" class="ctx-copyable inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors" data-copy-text={ data.Mermaid } data-tooltip="Скопировать исходник Mermaid">Копировать Mermaid</button>
 						</div>
 						<pre class="mt-2 mb-0"><code>{ data.Mermaid }</code></pre>
 					</div>

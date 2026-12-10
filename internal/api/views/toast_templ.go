@@ -26,7 +26,7 @@ func ToastStack() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"tg-toast-stack\" class=\"fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none\" aria-live=\"polite\" aria-atomic=\"false\"></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"ctx-toast-stack\" class=\"fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none\" aria-live=\"polite\" aria-atomic=\"false\"></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

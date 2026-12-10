@@ -573,28 +573,28 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("content_sha256 mutated: got %q want %q", pTabsAfter.ContentSHA256, origSHA)
 	}
 
-	// Scenario 5: Single-document action page renders without .tg-doc-tabs.
+	// Scenario 5: Single-document action page renders without .ctx-doc-tabs.
 	pSingle := createPage("Short Single Question", "Короткий вопрос команде без секций OpenSpec.", "dev-1", "", store.AudienceTeam, store.GateLevelL1)
 	codeSingle, _, htmlSingle := editorialGetHTML(t, ts, "/pages/"+pSingle.ID, []*http.Cookie{adminCookie})
 	if codeSingle != http.StatusOK {
 		t.Fatalf("GET /pages/pSingle status=%d", codeSingle)
 	}
-	if strings.Contains(htmlSingle, `class="tg-doc-tabs"`) || strings.Contains(htmlSingle, `data-doc-tabs`) {
-		t.Fatalf("single-document page must not render .tg-doc-tabs")
+	if strings.Contains(htmlSingle, `class="ctx-doc-tabs"`) || strings.Contains(htmlSingle, `data-doc-tabs`) {
+		t.Fatalf("single-document page must not render .ctx-doc-tabs")
 	}
-	if !strings.Contains(htmlSingle, `class="tg-body`) || !strings.Contains(htmlSingle, `data-action-dock`) {
-		t.Fatalf("single-document page missing .tg-body or data-action-dock")
+	if !strings.Contains(htmlSingle, `class="ctx-body`) || !strings.Contains(htmlSingle, `data-action-dock`) {
+		t.Fatalf("single-document page missing .ctx-body or data-action-dock")
 	}
 
 	// Edge cases from Pass 1 review:
-	// (a) Exactly 1 OpenSpec section must NOT activate .tg-doc-tabs.
+	// (a) Exactly 1 OpenSpec section must NOT activate .ctx-doc-tabs.
 	pOneSec := createPage("Single OpenSpec Section", "## Документ: proposal.md\n\nТолько один документ.", "dev-1", "", store.AudienceTeam, store.GateLevelL2)
 	codeOneSec, _, htmlOneSec := editorialGetHTML(t, ts, "/pages/"+pOneSec.ID, []*http.Cookie{adminCookie})
 	if codeOneSec != http.StatusOK {
 		t.Fatalf("GET /pages/pOneSec status=%d", codeOneSec)
 	}
-	if strings.Contains(htmlOneSec, `class="tg-doc-tabs"`) || strings.Contains(htmlOneSec, `data-doc-tabs`) {
-		t.Fatalf("single OpenSpec section must not render .tg-doc-tabs")
+	if strings.Contains(htmlOneSec, `class="ctx-doc-tabs"`) || strings.Contains(htmlOneSec, `data-doc-tabs`) {
+		t.Fatalf("single OpenSpec section must not render .ctx-doc-tabs")
 	}
 
 	// (b) Invalid return_to values are stripped; valid /inbox?scope=mine&gate=L2 is preserved.
@@ -654,11 +654,11 @@ func TestDecisionFlowStickyDockAndQueueAndTabsHTTP(t *testing.T) {
 		t.Fatalf("non-admin dev-2 must not receive unsignable pending review in decision queue: %+v", qNonAdmin)
 	}
 
-	// (d) Assets contain .tg-shell, decodeURIComponent, hashchange, and .tg-cmdk-item anchor handling.
-	if !strings.Contains(telegraphBaseCSS, ".tg-shell") {
-		t.Fatalf("styles.css missing .tg-shell rule")
+	// (d) Assets contain .ctx-shell, decodeURIComponent, hashchange, and .ctx-cmdk-item anchor handling.
+	if !strings.Contains(telegraphBaseCSS, ".ctx-shell") {
+		t.Fatalf("styles.css missing .ctx-shell rule")
 	}
-	for _, wantJS := range []string{"decodeURIComponent", "hashchange", `.tg-cmdk-item[href^="#"]`} {
+	for _, wantJS := range []string{"decodeURIComponent", "hashchange", `.ctx-cmdk-item[href^="#"]`} {
 		if !strings.Contains(uiEnhanceJS, wantJS) {
 			t.Fatalf("ui_enhance.js missing %q", wantJS)
 		}

@@ -114,7 +114,7 @@ func (r *editorialNodeRenderer) renderFencedCodeBlock(w util.BufWriter, source [
 		displayLang = "text"
 	}
 
-	_, _ = w.WriteString(`<div class="tg-codeblock"`)
+	_, _ = w.WriteString(`<div class="ctx-codeblock"`)
 	if escapedLang != "" {
 		_, _ = w.WriteString(` data-lang="`)
 		_, _ = w.WriteString(escapedLang)
@@ -125,15 +125,15 @@ func (r *editorialNodeRenderer) renderFencedCodeBlock(w util.BufWriter, source [
 		_, _ = w.WriteString(escapedFilePath)
 		_, _ = w.WriteString(`"`)
 	}
-	_, _ = w.WriteString(`><div class="tg-codehead"><div class="tg-codehead-meta"><span class="tg-codelang">`)
+	_, _ = w.WriteString(`><div class="ctx-codehead"><div class="ctx-codehead-meta"><span class="ctx-codelang">`)
 	_, _ = w.WriteString(displayLang)
 	_, _ = w.WriteString(`</span>`)
 	if escapedFilePath != "" {
-		_, _ = w.WriteString(`<span class="tg-codefile">`)
+		_, _ = w.WriteString(`<span class="ctx-codefile">`)
 		_, _ = w.WriteString(escapedFilePath)
 		_, _ = w.WriteString(`</span>`)
 	}
-	_, _ = w.WriteString(`</div><div class="tg-codehead-actions"><button type="button" class="tg-copy-btn" data-copy-code>Копировать</button></div></div><pre class="chroma"><code>`)
+	_, _ = w.WriteString(`</div><div class="ctx-codehead-actions"><button type="button" class="ctx-copy-btn" data-copy-code>Копировать</button></div></div><pre class="chroma"><code>`)
 	_, _ = w.WriteString(highlighted)
 	_, _ = w.WriteString("</code></pre></div>\n")
 	return ast.WalkSkipChildren, nil
@@ -251,7 +251,7 @@ func isSafeAnnotationFilePath(p string) bool {
 
 func (r *editorialNodeRenderer) renderTable(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	if entering {
-		_, _ = w.WriteString(`<div class="tg-table-wrap"><table`)
+		_, _ = w.WriteString(`<div class="ctx-table-wrap"><table`)
 		if n.Attributes() != nil {
 			gmhtml.RenderAttributes(w, n, gmhtml.GlobalAttributeFilter)
 		}

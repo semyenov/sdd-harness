@@ -21,7 +21,7 @@
   function extractHeadingText(heading) {
     if (!heading) return "";
     const clone = heading.cloneNode(true);
-    clone.querySelectorAll(".tg-inline-ann-controls, [data-ann-trigger], [data-ann-target-count]").forEach((el) => {
+    clone.querySelectorAll(".ctx-inline-ann-controls, [data-ann-trigger], [data-ann-target-count]").forEach((el) => {
       el.remove();
     });
     return (clone.textContent || "").replace(/\s+/g, " ").trim();
@@ -65,7 +65,7 @@
 
   function ensureAnnJumpButton(row, sourceID) {
     if (!row) return;
-    const actions = row.querySelector(".tg-ann-row-actions");
+    const actions = row.querySelector(".ctx-ann-row-actions");
     if (!actions) return;
     let jumpBtn = actions.querySelector("[data-ann-jump]");
     if (!sourceID) {
@@ -75,7 +75,7 @@
     if (!jumpBtn) {
       jumpBtn = document.createElement("button");
       jumpBtn.type = "button";
-      jumpBtn.className = "tg-btn secondary tg-ann-jump";
+      jumpBtn.className = "ctx-btn secondary ctx-ann-jump";
       jumpBtn.setAttribute("data-ann-jump", "");
       jumpBtn.setAttribute("aria-label", "Перейти к фрагменту");
       jumpBtn.textContent = "К фрагменту";
@@ -91,11 +91,11 @@
 
   function createInlineAnnControls(opts) {
     const wrap = document.createElement("span");
-    wrap.className = "tg-inline-ann-controls";
+    wrap.className = "ctx-inline-ann-controls";
 
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = opts.extraClass ? opts.extraClass + " tg-inline-ann-btn" : "tg-inline-ann-btn";
+    btn.className = opts.extraClass ? opts.extraClass + " ctx-inline-ann-btn" : "ctx-inline-ann-btn";
     btn.setAttribute("data-ann-trigger", opts.kind || "item");
     if (opts.sourceID) btn.setAttribute("data-ann-source-id", opts.sourceID);
     if (opts.reqRef) btn.setAttribute("data-ann-req", opts.reqRef);
@@ -105,7 +105,7 @@
 
     const badge = document.createElement("button");
     badge.type = "button";
-    badge.className = "tg-pill tg-ann-target-badge";
+    badge.className = "ctx-pill ctx-ann-target-badge";
     badge.setAttribute("data-ann-target-count", "");
     if (opts.sourceID) badge.setAttribute("data-ann-source-id", opts.sourceID);
     badge.hidden = true;
@@ -122,7 +122,7 @@
     const addBtn = box.querySelector("[data-ann-add]");
     if (!rowsEl) return;
     const max = parseInt(rowsEl.getAttribute("data-ann-max") || "50", 10) || 50;
-    const rows = Array.from(rowsEl.querySelectorAll(".tg-ann-row"));
+    const rows = Array.from(rowsEl.querySelectorAll(".ctx-ann-row"));
     if (addBtn) {
       addBtn.disabled = rows.length >= max;
     }
@@ -162,13 +162,13 @@
 
   function openAnnotationForTarget(target) {
     const annotatable = document.querySelector('[data-annotatable="true"]');
-    const box = (annotatable && annotatable.querySelector(".tg-ann-box")) || document.querySelector(".tg-ann-box");
+    const box = (annotatable && annotatable.querySelector(".ctx-ann-box")) || document.querySelector(".ctx-ann-box");
     const rowsEl = box ? box.querySelector("[data-ann-rows]") : null;
     if (!box || !rowsEl) return;
 
     box.open = true;
     const max = parseInt(rowsEl.getAttribute("data-ann-max") || "50", 10) || 50;
-    const rows = Array.from(rowsEl.querySelectorAll(".tg-ann-row"));
+    const rows = Array.from(rowsEl.querySelectorAll(".ctx-ann-row"));
     if (!rows.length) return;
 
     let row = rows.find((r) => isAnnotationRowEmpty(r)) || null;
@@ -221,19 +221,19 @@
   function initInlineAnnotations() {
     const annotatable = document.querySelector('[data-annotatable="true"]');
     if (!annotatable) return;
-    const box = annotatable.querySelector(".tg-ann-box");
+    const box = annotatable.querySelector(".ctx-ann-box");
     const rowsEl = box ? box.querySelector("[data-ann-rows]") : null;
     if (!box || !rowsEl) return;
 
-    // 1. Requirements (.tg-req-item[data-ann-req])
-    const reqItems = Array.from(annotatable.querySelectorAll(".tg-req-item[data-ann-req]"));
+    // 1. Requirements (.ctx-req-item[data-ann-req])
+    const reqItems = Array.from(annotatable.querySelectorAll(".ctx-req-item[data-ann-req]"));
     reqItems.forEach((item, idx) => {
       const reqKey = (item.getAttribute("data-ann-req") || "").trim();
       if (!reqKey) return;
       if (!item.id) {
         item.id = "ann-req-" + idx;
       }
-      const header = item.querySelector(".tg-req-key");
+      const header = item.querySelector(".ctx-req-key");
       if (!header || header.querySelector("[data-ann-trigger]")) return;
       const controls = createInlineAnnControls({
         kind: "req",
@@ -244,9 +244,9 @@
       header.appendChild(controls);
     });
 
-    // 2. Section headings (h2[id], h3[id] inside .tg-body and .tg-section, excluding decision/sign/sources)
+    // 2. Section headings (h2[id], h3[id] inside .ctx-body and .ctx-section, excluding decision/sign/sources)
     const eligibleHeadings = [];
-    const headingNodes = Array.from(annotatable.querySelectorAll(".tg-body h2[id], .tg-body h3[id], .tg-section h2[id], .tg-section h3[id]"));
+    const headingNodes = Array.from(annotatable.querySelectorAll(".ctx-body h2[id], .ctx-body h3[id], .ctx-section h2[id], .ctx-section h3[id]"));
     headingNodes.forEach((heading) => {
       if (heading.closest("#decision-section, #sign-section, #sources-section")) return;
       eligibleHeadings.push(heading);
@@ -265,14 +265,14 @@
       heading.appendChild(controls);
     });
 
-    // 3. Code blocks (.tg-codeblock)
-    const codeBlocks = Array.from(annotatable.querySelectorAll(".tg-codeblock"));
+    // 3. Code blocks (.ctx-codeblock)
+    const codeBlocks = Array.from(annotatable.querySelectorAll(".ctx-codeblock"));
     codeBlocks.forEach((block, idx) => {
       if (block.closest("#decision-section, #sign-section, #sources-section")) return;
       if (!block.id) {
         block.id = "ann-code-" + idx;
       }
-      const actions = block.querySelector(".tg-codehead-actions") || block.querySelector(".tg-codehead");
+      const actions = block.querySelector(".ctx-codehead-actions") || block.querySelector(".ctx-codehead");
       if (!actions || actions.querySelector("[data-ann-trigger]")) return;
 
       const rawPath = (block.getAttribute("data-file-path") || "").trim();
@@ -297,7 +297,7 @@
         sourceID: block.id,
         filePath: filePath,
         reqRef: reqRef,
-        extraClass: "tg-copy-btn",
+        extraClass: "ctx-copy-btn",
         ariaLabel: filePath ? "Добавить замечание к файлу " + filePath : "Добавить замечание к блоку кода"
       });
       const copyBtn = actions.querySelector("[data-copy-code]");
@@ -314,7 +314,7 @@
   document.addEventListener("input", (ev) => {
     if (!ev.target || !ev.target.closest) return;
     if (ev.target.closest("[data-ann-rows]")) {
-      const box = ev.target.closest(".tg-ann-box");
+      const box = ev.target.closest(".ctx-ann-box");
       if (box) syncAnnBox(box);
     }
   });
@@ -335,11 +335,11 @@
     if (targetBadge) {
       ev.preventDefault();
       const sourceID = (targetBadge.getAttribute("data-ann-source-id") || "").trim();
-      const box = document.querySelector(".tg-ann-box");
+      const box = document.querySelector(".ctx-ann-box");
       const rowsEl = box ? box.querySelector("[data-ann-rows]") : null;
       if (!box || !rowsEl || !sourceID) return;
       box.open = true;
-      const rows = Array.from(rowsEl.querySelectorAll(".tg-ann-row"));
+      const rows = Array.from(rowsEl.querySelectorAll(".ctx-ann-row"));
       const match = rows.find((r) => (r.getAttribute("data-ann-source-id") || "").trim() === sourceID && !isAnnotationRowEmpty(r))
         || rows.find((r) => (r.getAttribute("data-ann-source-id") || "").trim() === sourceID);
       if (match) {
@@ -353,7 +353,7 @@
     const jumpBtn = ev.target.closest("[data-ann-jump]");
     if (jumpBtn) {
       ev.preventDefault();
-      const row = jumpBtn.closest(".tg-ann-row");
+      const row = jumpBtn.closest(".ctx-ann-row");
       const sourceID = (jumpBtn.getAttribute("data-ann-source-id") || (row ? row.getAttribute("data-ann-source-id") : "") || "").trim();
       if (!sourceID) return;
       const target = document.getElementById(sourceID);
@@ -373,11 +373,11 @@
 
     const addBtn = ev.target.closest("[data-ann-add]");
     if (addBtn) {
-      const box = addBtn.closest(".tg-ann-box") || addBtn.parentElement;
+      const box = addBtn.closest(".ctx-ann-box") || addBtn.parentElement;
       const rowsEl = box ? box.querySelector("[data-ann-rows]") : null;
       if (!rowsEl) return;
       const max = parseInt(rowsEl.getAttribute("data-ann-max") || "50", 10) || 50;
-      const rows = rowsEl.querySelectorAll(".tg-ann-row");
+      const rows = rowsEl.querySelectorAll(".ctx-ann-row");
       if (!rows.length || rows.length >= max) {
         syncAnnBox(box);
         return;
@@ -402,11 +402,11 @@
 
     const removeBtn = ev.target.closest("[data-ann-remove]");
     if (removeBtn) {
-      const row = removeBtn.closest(".tg-ann-row");
+      const row = removeBtn.closest(".ctx-ann-row");
       const rowsEl = removeBtn.closest("[data-ann-rows]");
-      const box = removeBtn.closest(".tg-ann-box");
+      const box = removeBtn.closest(".ctx-ann-box");
       if (!row || !rowsEl) return;
-      const rows = rowsEl.querySelectorAll(".tg-ann-row");
+      const rows = rowsEl.querySelectorAll(".ctx-ann-row");
       if (rows.length > 1) {
         row.remove();
       } else {

@@ -73,7 +73,7 @@ func TestWebUIVisualAuditPolish(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /agents status=%d", code)
 	}
-	if !strings.Contains(agentsBody, `data-tooltip="Скопировать ключ worktree"`) || !strings.Contains(agentsBody, `class="tg-copyable"`) {
+	if !strings.Contains(agentsBody, `data-tooltip="Скопировать ключ worktree"`) || !strings.Contains(agentsBody, `class="ctx-copyable"`) {
 		t.Fatalf("GET /agents missing compact layout or copy tooltip")
 	}
 
@@ -132,7 +132,7 @@ func TestSoftUIActionTitleAndDirectionalAccents(t *testing.T) {
 		t.Fatal("expected one visible title and the document content")
 	}
 	_, _, css := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
-	if !strings.Contains(css, ".tg-sidebar") {
-		t.Errorf("styles.css missing .tg-sidebar")
+	if !strings.Contains(css, ".ctx-sidebar") {
+		t.Errorf("styles.css missing .ctx-sidebar")
 	}
 }

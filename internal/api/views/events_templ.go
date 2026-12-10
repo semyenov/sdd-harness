@@ -73,13 +73,13 @@ func eventsTabClass(active bool) string {
 
 func eventsDotColor(dotClass string) string {
 	switch dotClass {
-	case "tg-dot-ok":
+	case "ctx-dot-ok":
 		return "bg-ok-dot"
-	case "tg-dot-warn":
+	case "ctx-dot-warn":
 		return "bg-warn-dot"
-	case "tg-dot-danger":
+	case "ctx-dot-danger":
 		return "bg-danger"
-	case "tg-dot-muted":
+	case "ctx-dot-muted":
 		return "bg-muted"
 	default:
 		return "bg-accent"
@@ -452,7 +452,7 @@ func EventsPage(d EventsPageData, assets AssetPaths) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</span></a></nav><form class=\"tg-search-bar flex items-center gap-2\" method=\"GET\" action=\"/events\" role=\"search\" hx-get=\"/events\" hx-target=\"#events-list-wrap\" hx-select=\"#events-list-wrap\" hx-select-oob=\"#events-tabs,#events-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</span></a></nav><form class=\"ctx-search-bar flex items-center gap-2\" method=\"GET\" action=\"/events\" role=\"search\" hx-get=\"/events\" hx-target=\"#events-list-wrap\" hx-select=\"#events-list-wrap\" hx-select-oob=\"#events-tabs,#events-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -869,14 +869,14 @@ func EventsPage(d EventsPageData, assets AssetPaths) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					if item.EntityID != "" {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "<button type=\"button\" class=\"tg-copyable block w-[92px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]\" data-copy-text=\"")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "<button type=\"button\" class=\"ctx-copyable block w-[92px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]\" data-copy-text=\"")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 						var templ_7745c5c3_Var44 string
 						templ_7745c5c3_Var44, templ_7745c5c3_Err = templruntime.NewAttributeExpression(item.EntityID).Resolve(ctx)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `events.templ`, Line: 208, Col: 159}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `events.templ`, Line: 208, Col: 160}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var44)
 						if templ_7745c5c3_Err != nil {
@@ -889,7 +889,7 @@ func EventsPage(d EventsPageData, assets AssetPaths) templ.Component {
 						var templ_7745c5c3_Var45 string
 						templ_7745c5c3_Var45, templ_7745c5c3_Err = templ.JoinStringErrs(item.EntityID)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `events.templ`, Line: 208, Col: 218}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `events.templ`, Line: 208, Col: 219}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var45))
 						if templ_7745c5c3_Err != nil {

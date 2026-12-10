@@ -649,8 +649,8 @@ func TestTeamPageSSRDirectoryCSRFAndOneTimeToken(t *testing.T) {
 			t.Fatalf("reloaded admin /team missing editorial markup %q", want)
 		}
 	}
-	if strings.Contains(htmlReload, `class="tg-maint-table"`) {
-		t.Fatalf("reloaded /team must not reuse old tg-maint-table layout")
+	if strings.Contains(htmlReload, `class="ctx-maint-table"`) {
+		t.Fatalf("reloaded /team must not reuse old ctx-maint-table layout")
 	}
 	if strings.Contains(htmlReload, createdTok) || strings.Contains(htmlReload, store.HashToken(createdTok)) || strings.Contains(htmlReload, `id="one-time-token-banner"`) {
 		t.Fatalf("reloaded /team must never re-display one-time token or hash")

@@ -357,13 +357,13 @@ func TestWave4MaintainersHandoffsConsultAndDraftAnswerAPIAndUI(t *testing.T) {
 		t.Fatalf("X-Agent-Session alone on PUT maintainers got %d, want 403", code)
 	}
 
-	// Regression: ActionPage CSS prevents sidebar horizontal clipping (.tg-aside grid-template-columns + overflow-x: hidden + .tg-toc wrap).
+	// Regression: ActionPage CSS prevents sidebar horizontal clipping (.ctx-aside grid-template-columns + overflow-x: hidden + .ctx-toc wrap).
 	code, _, pageHTML := doHTML(http.MethodGet, "/pages/"+dResp.ActionPageID, "cookie-dev2", nil)
 	if code != http.StatusOK || !strings.Contains(pageHTML, `<link rel="stylesheet" href="`+uiAssets.styles.path+`">`) {
 		t.Fatalf("GET /pages/%s missing versioned stylesheet link (code=%d)", dResp.ActionPageID, code)
 	}
 	cssCode, _, cssBody := doHTML(http.MethodGet, uiAssets.styles.path, "", nil)
-	if cssCode != http.StatusOK || !strings.Contains(cssBody, ".tg-shell") || !strings.Contains(cssBody, ".tg-sidebar") {
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, ".ctx-shell") || !strings.Contains(cssBody, ".ctx-sidebar") {
 		t.Fatalf("GET %s missing sidebar/shell CSS (code=%d)", uiAssets.styles.path, cssCode)
 	}
 }
