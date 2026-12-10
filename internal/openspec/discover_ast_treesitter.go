@@ -165,7 +165,7 @@ func (c *treeSitterCollector) collectFile(absPath, relPath, _ string) {
 	}
 
 	pkgName, syms, imports := c.parseAndExtract(entry, src)
-	if len(syms) == 0 {
+	if len(syms) == 0 && len(imports) == 0 {
 		return
 	}
 
@@ -585,4 +585,205 @@ func rustHasPubVisibility(n *gotreesitter.Node, lang *gotreesitter.Language) boo
 		}
 	}
 	return false
+}
+
+// resolveMultilangImport resolves a raw AST import string into zero or more
+// repository-relative package directories for C3 boundary checking.
+func resolveMultilangImport(lang, srcDir, rawImp, crateRoot string, knownDirs, knownFiles map[string]bool, jvmPkgToDir map[string]string) []string {
+	imp := strings.TrimSpace(rawImp)
+	if imp == "" {
+		return nil
+	}
+	switch lang {
+	case "java", "kotlin":
+		return resolveJVMImport(imp, jvmPkgToDir)
+	case "typescript", "javascript":
+		return resolveTSJSImport(srcDir, imp, knownDirs, knownFiles)
+	case "python":
+		return resolvePythonImport(srcDir, imp, knownDirs)
+	case "rust":
+		return resolveRustImport(srcDir, imp, crateRoot, knownDirs)
+	default:
+		return nil
+	}
+}
+
+func resolveJVMImport(imp string, jvmPkgToDir map[string]string) []string {
+	cleaned := strings.TrimSpace(imp)
+	if idx := strings.Index(cleaned, " as "); idx > 0 {
+		cleaned = strings.TrimSpace(cleaned[:idx])
+	}
+	cleaned = strings.TrimSuffix(cleaned, ".*")
+	for cleaned != "" {
+		if dir, ok := jvmPkgToDir[cleaned]; ok {
+			return []string{dir}
+		}
+		lastDot := strings.LastIndex(cleaned, ".")
+		if lastDot <= 0 {
+			break
+		}
+		cleaned = cleaned[:lastDot]
+	}
+	return nil
+}
+
+func resolveTSJSImport(srcDir, imp string, knownDirs, knownFiles map[string]bool) []string {
+	if !strings.HasPrefix(imp, ".") {
+		// Bare specifier: only match if it directly names a known repo-relative dir.
+		clean := filepath.ToSlash(filepath.Clean(imp))
+		if knownDirs[clean] {
+			return []string{clean}
+		}
+		return nil
+	}
+	joined := filepath.ToSlash(filepath.Clean(filepath.Join(srcDir, imp)))
+	if knownDirs[joined] {
+		return []string{joined}
+	}
+	// Check if joined is a file path (with or without extension).
+	if knownFiles[joined] {
+		return []string{filepath.ToSlash(filepath.Dir(joined))}
+	}
+	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
+		if knownFiles[joined+ext] {
+			return []string{filepath.ToSlash(filepath.Dir(joined + ext))}
+		}
+	}
+	// Fallback: parent directory if it's a known package directory.
+	parent := filepath.ToSlash(filepath.Dir(joined))
+	if parent != "" && parent != "." && knownDirs[parent] {
+		return []string{parent}
+	}
+	return nil
+}
+
+func resolvePythonImport(srcDir, imp string, knownDirs map[string]bool) []string {
+	// Relative import: leading dots (e.g. ".utils", "..db", "..db.repo")
+	if strings.HasPrefix(imp, ".") {
+		dots := 0
+		for dots < len(imp) && imp[dots] == '.' {
+			dots++
+		}
+		rest := strings.TrimPrefix(imp[dots:], ".")
+		base := srcDir
+		for i := 1; i < dots; i++ {
+			base = filepath.ToSlash(filepath.Dir(base))
+		}
+		var cand string
+		if rest != "" {
+			rel := strings.ReplaceAll(rest, ".", "/")
+			if base == "." || base == "" {
+				cand = filepath.ToSlash(filepath.Clean(rel))
+			} else {
+				cand = filepath.ToSlash(filepath.Clean(filepath.Join(base, rel)))
+			}
+		} else {
+			cand = base
+		}
+		return matchLongestKnownDir(cand, knownDirs)
+	}
+	// Absolute dotted import (e.g. "app.db.repo" or "src.app.db")
+	slashPath := strings.ReplaceAll(imp, ".", "/")
+	if dirs := matchLongestKnownDir(slashPath, knownDirs); len(dirs) > 0 {
+		return dirs
+	}
+	// Also check under common "src/" root layout.
+	return matchLongestKnownDir("src/"+slashPath, knownDirs)
+}
+
+func resolveRustImport(srcDir, imp, crateRoot string, knownDirs map[string]bool) []string {
+	expanded := expandRustUsePaths(imp)
+	seen := make(map[string]bool, len(expanded))
+	var out []string
+	for _, pathStr := range expanded {
+		var cand string
+		switch {
+		case strings.HasPrefix(pathStr, "crate::"):
+			rest := strings.ReplaceAll(strings.TrimPrefix(pathStr, "crate::"), "::", "/")
+			if crateRoot != "" && crateRoot != "." {
+				cand = filepath.ToSlash(filepath.Clean(filepath.Join(crateRoot, rest)))
+			} else {
+				cand = filepath.ToSlash(filepath.Clean(rest))
+			}
+		case strings.HasPrefix(pathStr, "super::"):
+			base := srcDir
+			rem := pathStr
+			for strings.HasPrefix(rem, "super::") {
+				base = filepath.ToSlash(filepath.Dir(base))
+				rem = strings.TrimPrefix(rem, "super::")
+			}
+			rest := strings.ReplaceAll(rem, "::", "/")
+			if base == "." || base == "" {
+				cand = filepath.ToSlash(filepath.Clean(rest))
+			} else {
+				cand = filepath.ToSlash(filepath.Clean(filepath.Join(base, rest)))
+			}
+		case strings.HasPrefix(pathStr, "self::"):
+			rest := strings.ReplaceAll(strings.TrimPrefix(pathStr, "self::"), "::", "/")
+			if srcDir == "." || srcDir == "" {
+				cand = filepath.ToSlash(filepath.Clean(rest))
+			} else {
+				cand = filepath.ToSlash(filepath.Clean(filepath.Join(srcDir, rest)))
+			}
+		default:
+			continue
+		}
+		for _, d := range matchLongestKnownDir(cand, knownDirs) {
+			if !seen[d] {
+				seen[d] = true
+				out = append(out, d)
+			}
+		}
+	}
+	return out
+}
+
+func expandRustUsePaths(raw string) []string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	openIdx := strings.Index(s, "{")
+	closeIdx := strings.LastIndex(s, "}")
+	if openIdx > 0 && closeIdx > openIdx {
+		prefix := strings.TrimSpace(s[:openIdx])
+		inner := s[openIdx+1 : closeIdx]
+		parts := strings.Split(inner, ",")
+		out := make([]string, 0, len(parts))
+		for _, part := range parts {
+			p := strings.TrimSpace(part)
+			if p == "" || p == "self" {
+				p = strings.TrimSuffix(prefix, "::")
+			} else {
+				if asIdx := strings.Index(p, " as "); asIdx > 0 {
+					p = strings.TrimSpace(p[:asIdx])
+				}
+				p = prefix + p
+			}
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	if asIdx := strings.Index(s, " as "); asIdx > 0 {
+		s = strings.TrimSpace(s[:asIdx])
+	}
+	s = strings.TrimSuffix(s, "::*")
+	return []string{s}
+}
+
+func matchLongestKnownDir(cand string, knownDirs map[string]bool) []string {
+	cur := filepath.ToSlash(filepath.Clean(cand))
+	for cur != "" && cur != "." && cur != "/" {
+		if knownDirs[cur] {
+			return []string{cur}
+		}
+		parent := filepath.ToSlash(filepath.Dir(cur))
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return nil
 }

@@ -93,6 +93,24 @@ func CheckArchitecture(ctx context.Context, repoRoot string) (*ArchitectureCheck
 	rep.AgentsMD = agentsRep
 	rep.Warnings = append(rep.Warnings, agentsWarnings...)
 
+	if isSupportedMultilangStack(m.Stack) {
+		violations, mlWarnings, checked, legRep, err := checkMultilangC3Boundaries(repoRoot, m, orphanMode, maxFileLines)
+		if err != nil {
+			return nil, err
+		}
+		rep.CheckedPackages = checked
+		rep.Violations = violations
+		rep.Legibility = legRep
+		rep.Warnings = append(rep.Warnings, mlWarnings...)
+		sortArchitectureWarnings(rep.Warnings)
+		if len(violations) > 0 {
+			rep.C3Status = C3StatusFailed
+		} else {
+			rep.C3Status = C3StatusPassed
+		}
+		return rep, nil
+	}
+
 	if m.Stack != "go" {
 		rep.C3Status = C3StatusSkippedNonGo
 		sortArchitectureWarnings(rep.Warnings)
