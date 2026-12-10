@@ -43,7 +43,8 @@ type CredentialsStore struct {
 // CredentialsPath возвращает путь к файлу credentials.json с приоритетом:
 //  1. SDD_CREDENTIALS_PATH
 //  2. $CTX_HOME/credentials.json
-//  3. ~/.ctx/credentials.json
+//  3. $XDG_CONFIG_HOME/ctx/credentials.json
+//  4. ~/.config/ctx/credentials.json
 func CredentialsPath() (string, error) {
 	return ctxpaths.CredentialsPath()
 }
@@ -174,7 +175,7 @@ func LoadCredentials() (*CredentialsStore, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			if strings.TrimSpace(os.Getenv("SDD_CREDENTIALS_PATH")) == "" {
+			if strings.TrimSpace(os.Getenv("SDD_CREDENTIALS_PATH")) == "" && strings.TrimSpace(os.Getenv("CTX_HOME")) == "" {
 				for _, legacy := range ctxpaths.LegacyCredentialsPaths() {
 					if legacy == path {
 						continue

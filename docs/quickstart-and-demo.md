@@ -29,7 +29,7 @@ ctx doctor --fix && ctx notify test
 4. `ctx doctor --fix && ctx notify test` проверяет хуки, локальный демон, подключение к Hub и отправляет тестовое системное уведомление.
 
 > **Что `ctx setup` настраивает автоматически:**
-> - Сохраняет учетные данные в `~/.ctx/credentials.json` с правами `0600`.
+> - Сохраняет учетные данные в `~/.config/ctx/credentials.json` с правами `0600`.
 > - Устанавливает встроенный навык `sdd-harness` для `agy`, `codex` и `pi-go`, а также правила `~/.codex/rules/sdd-harness.rules`.
 > - Регистрирует MCP-сервер `ctx` (`<url>/mcp`) в `mcp_config.json` и `~/.codex/config.toml`.
 > - Поднимает фоновый сервис `ctx daemon run` (macOS LaunchAgent или Linux `systemd --user`) без хранения токенов в файлах службы.
@@ -40,7 +40,7 @@ ctx doctor --fix && ctx notify test
 
 ```text
 ~/.local/bin/ctx                         # статический Go-бинарник (CLI + daemon + hook)
-~/.ctx/credentials.json                  # права 0600, рабочая сессия Hub
+~/.config/ctx/credentials.json           # права 0600, рабочая сессия Hub
 ~/.codex/rules/sdd-harness.rules         # правила и встроенный навык sdd-harness
 ~/.codex/config.toml & mcp_config.json   # регистрация MCP ctx (<url>/mcp)
 <repo>/openspec/architecture.yaml        # исполняемая C4/C3-модель репозитория

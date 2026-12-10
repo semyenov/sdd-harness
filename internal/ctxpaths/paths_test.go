@@ -90,3 +90,52 @@ func TestExplicitEnvOverridesTakePrecedence(t *testing.T) {
 		t.Fatalf("OWACookiesPath override: %q", got)
 	}
 }
+
+func TestCredentialsPathPrecedenceAndLegacyFallbacks(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	t.Setenv("SDD_CREDENTIALS_PATH", "")
+	t.Setenv("CTX_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	// Default canonical path: ~/.config/ctx/credentials.json
+	got, err := CredentialsPath()
+	wantDefault := filepath.Join(fakeHome, ".config", "ctx", "credentials.json")
+	if err != nil || got != wantDefault {
+		t.Fatalf("default CredentialsPath: got %q err=%v, want %q", got, err, wantDefault)
+	}
+
+	// Legacy fallbacks include ~/.ctx/credentials.json and ~/.config/sdd-harness/credentials.json
+	legacy := LegacyCredentialsPaths()
+	wantCtxLegacy := filepath.Join(fakeHome, ".ctx", "credentials.json")
+	wantSddLegacy := filepath.Join(fakeHome, ".config", "sdd-harness", "credentials.json")
+	if len(legacy) < 2 || legacy[0] != wantCtxLegacy || legacy[1] != wantSddLegacy {
+		t.Fatalf("LegacyCredentialsPaths: got %v, want [%q %q]", legacy, wantCtxLegacy, wantSddLegacy)
+	}
+
+	// XDG_CONFIG_HOME overrides default ~/.config
+	xdgDir := filepath.Join(fakeHome, "xdg-cfg")
+	t.Setenv("XDG_CONFIG_HOME", xdgDir)
+	got, err = CredentialsPath()
+	wantXDG := filepath.Join(xdgDir, "ctx", "credentials.json")
+	if err != nil || got != wantXDG {
+		t.Fatalf("XDG CredentialsPath: got %q err=%v, want %q", got, err, wantXDG)
+	}
+
+	// CTX_HOME overrides XDG_CONFIG_HOME (hermetic tests & containers)
+	ctxHome := filepath.Join(fakeHome, "isolated-ctx")
+	t.Setenv("CTX_HOME", ctxHome)
+	got, err = CredentialsPath()
+	wantCTX := filepath.Join(ctxHome, "credentials.json")
+	if err != nil || got != wantCTX {
+		t.Fatalf("CTX_HOME CredentialsPath: got %q err=%v, want %q", got, err, wantCTX)
+	}
+
+	// SDD_CREDENTIALS_PATH overrides everything
+	explicit := filepath.Join(fakeHome, "explicit-creds.json")
+	t.Setenv("SDD_CREDENTIALS_PATH", explicit)
+	got, err = CredentialsPath()
+	if err != nil || got != explicit {
+		t.Fatalf("SDD_CREDENTIALS_PATH CredentialsPath: got %q err=%v, want %q", got, err, explicit)
+	}
+}

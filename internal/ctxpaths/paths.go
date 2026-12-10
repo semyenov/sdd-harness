@@ -66,23 +66,36 @@ func LegacyConfigPaths() []string {
 	return dedupePaths(out)
 }
 
-// CredentialsPath returns the canonical credentials path: $SDD_CREDENTIALS_PATH or ~/.ctx/credentials.json.
+// CredentialsPath returns the canonical credentials path with priority:
+//  1. $SDD_CREDENTIALS_PATH
+//  2. $CTX_HOME/credentials.json
+//  3. $XDG_CONFIG_HOME/ctx/credentials.json
+//  4. ~/.config/ctx/credentials.json
 func CredentialsPath() (string, error) {
 	if p := strings.TrimSpace(os.Getenv("SDD_CREDENTIALS_PATH")); p != "" {
 		return p, nil
 	}
-	home, err := HomeDir()
-	if err != nil {
-		return "", err
+	if ctxHome := strings.TrimSpace(os.Getenv("CTX_HOME")); ctxHome != "" {
+		return filepath.Join(filepath.Clean(ctxHome), "credentials.json"), nil
 	}
-	return filepath.Join(home, "credentials.json"), nil
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+		return filepath.Join(filepath.Clean(xdg), "ctx", "credentials.json"), nil
+	}
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve user home dir: %w", err)
+	}
+	return filepath.Join(userHome, ".config", "ctx", "credentials.json"), nil
 }
 
 // LegacyCredentialsPaths returns ordered legacy fallback paths for reading pre-migration credentials.
 func LegacyCredentialsPaths() []string {
 	var out []string
+	if userHome, err := os.UserHomeDir(); err == nil && userHome != "" {
+		out = append(out, filepath.Join(userHome, ".ctx", "credentials.json"))
+	}
 	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		out = append(out, filepath.Join(xdg, "sdd-harness", "credentials.json"))
+		out = append(out, filepath.Join(filepath.Clean(xdg), "sdd-harness", "credentials.json"))
 	}
 	if userHome, err := os.UserHomeDir(); err == nil && userHome != "" {
 		out = append(out, filepath.Join(userHome, ".config", "sdd-harness", "credentials.json"))
@@ -192,7 +205,7 @@ func OWACookiesPath() string {
 // whose mode should be enforced to 0700.
 func IsManagedHomeDir(dir string) bool {
 	base := filepath.Base(filepath.Clean(dir))
-	return base == ".ctx" || base == "sdd-harness" || base == "state" || base == "sources"
+	return base == ".ctx" || base == "ctx" || base == "sdd-harness" || base == "state" || base == "sources"
 }
 
 func shortTempSocketPath() string {
