@@ -287,3 +287,12 @@ Provenance metadata MUST consistently populate `repo_id` alongside `provenance["
 - **GIVEN** an authenticated MCP call to `sdd_propose_note` with `repo_id: "org/repo-a"`
 - **WHEN** the proposal is created
 - **THEN** the stored proposal has `RepoName == "org/repo-a"`
+
+### Requirement: Modular ContextPack Assembly Pipeline
+
+`internal/contextpack` SHALL decompose `Assemble` into focused stage helpers while preserving identical scoring, deduplication, budget enforcement, and U-shaped ordering.
+
+#### Scenario: All existing ContextPack tests pass unchanged
+- **GIVEN** the decomposed `pack.go` and `pack_stages.go` in `internal/contextpack/`
+- **WHEN** `go test -race ./internal/contextpack/...` is executed
+- **THEN** all unit, U-shaped packing, and BM25/OpenViking fallback tests pass with zero regressions.

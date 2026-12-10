@@ -187,3 +187,12 @@ Unified inbox aggregation SHALL live in `internal/service` behind a narrow `Inbo
 - **GIVEN** inbox items across gate levels L0, L1, L2, and L3
 - **WHEN** `InboxService.BuildUnifiedInbox` is called with `gateFilter="L2"`
 - **THEN** only items with gate priority rank >= L2 are returned, preserving deterministic ordering and limit clamping (`1..200`).
+
+### Requirement: Modular Thread Bundle Loading Service
+
+Task thread bundle loading SHALL be encapsulated in `internal/service` behind a narrow `ThreadStore` interface, and `internal/api` MUST delegate thread data loading to `internal/service` without changing rendered thread behavior.
+
+#### Scenario: Missing task returns ErrNotFound
+- **GIVEN** a `ThreadStore` where `GetTask` returns `store.ErrNotFound`
+- **WHEN** `ThreadService.LoadThreadBundle` is called
+- **THEN** it returns `store.ErrNotFound` without querying dependent thread tables.

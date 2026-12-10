@@ -13,6 +13,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/service"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -68,68 +69,49 @@ func buildThreadPipelineSteps(status contracts.TaskStatus, hasPendingReview bool
 
 func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, res *authResult, viewFilter, errMsg string) (threadPageView, int, error) {
 	viewFilter = normalizeThreadViewFilter(viewFilter)
-	task, err := deps.Repo.GetTask(ctx, taskID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return threadPageView{}, http.StatusNotFound, err
-		}
-		return threadPageView{}, http.StatusInternalServerError, err
-	}
 	viewerID := ""
 	viewerAdmin := false
 	if res != nil && res.Actor != nil {
 		viewerID = res.Actor.ID
 		viewerAdmin = res.Actor.Role == contracts.RoleAdmin
 	}
-	msgs, err := deps.Repo.ListTaskMessages(ctx, store.TaskMessageFilter{
-		TaskID:        task.ID,
-		ViewerActorID: viewerID,
-		ViewerIsAdmin: viewerAdmin,
-		EnforceACL:    true,
-		Limit:         500,
-	})
+	bundle, err := service.NewThreadService(deps.Repo).LoadThreadBundle(ctx, taskID, viewerID, viewerAdmin)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return threadPageView{}, http.StatusNotFound, err
+		}
 		return threadPageView{}, http.StatusInternalServerError, err
 	}
-	allPages, err := deps.Repo.ListActionPages(ctx, store.ActionPageFilter{
-		TaskID:        task.ID,
-		ViewerActorID: viewerID,
-		ViewerIsAdmin: viewerAdmin,
-		EnforceACL:    true,
-		Limit:         100,
-	})
-	if err != nil {
-		return threadPageView{}, http.StatusInternalServerError, err
-	}
+	task := bundle.Task
+	msgs := bundle.Messages
+	allPages := bundle.ActionPages
 
 	actorNames := make(map[string]string)
 	var humanRecipientOptions []threadRecipientOptionView
-	if actors, aErr := deps.Repo.ListActors(ctx); aErr == nil {
-		for _, a := range actors {
-			if strings.TrimSpace(a.Name) != "" {
-				actorNames[a.ID] = strings.TrimSpace(a.Name)
+	for _, a := range bundle.Actors {
+		if strings.TrimSpace(a.Name) != "" {
+			actorNames[a.ID] = strings.TrimSpace(a.Name)
+		}
+		if a.Active && a.Role != contracts.RoleViewer && (res == nil || res.Actor == nil || a.ID != res.Actor.ID) {
+			addr := contracts.FormatHumanMailAddress(a.ID)
+			if addr == "" {
+				continue
 			}
-			if a.Active && a.Role != contracts.RoleViewer && (res == nil || res.Actor == nil || a.ID != res.Actor.ID) {
-				addr := contracts.FormatHumanMailAddress(a.ID)
-				if addr == "" {
-					continue
-				}
-				label := addr
-				if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
-					label = strings.TrimSpace(a.Name) + " (" + addr + ")"
-				}
-				humanRecipientOptions = append(humanRecipientOptions, threadRecipientOptionView{
-					ID:    addr,
-					Label: label,
-				})
+			label := addr
+			if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
+				label = strings.TrimSpace(a.Name) + " (" + addr + ")"
 			}
+			humanRecipientOptions = append(humanRecipientOptions, threadRecipientOptionView{
+				ID:    addr,
+				Label: label,
+			})
 		}
 	}
 	sort.Slice(humanRecipientOptions, func(i, j int) bool {
 		return humanRecipientOptions[i].Label < humanRecipientOptions[j].Label
 	})
 
-	wf, _ := deps.Repo.ReadWorkflow(ctx, task.ID)
+	wf := bundle.Workflow
 	latestVer := latestWorkflowVersion(wf)
 	reviewPath := ""
 	if wf.Pending != nil {

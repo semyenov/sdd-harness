@@ -77,117 +77,40 @@ type Response struct {
 // Assemble объединяет закрепленные URI, активные командные решения, 1-hop связи Relations,
 // параллельный Postgres FTS + OpenViking semantic (RRF) с прогрессивной деградацией L2 -> L1 -> L0.
 func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publisher, req Request) (*Response, error) {
-	limit := req.Limit
-	if limit <= 0 {
-		limit = DefaultLimit
-	}
-	if limit > MaxLimit {
-		limit = MaxLimit
-	}
-	maxBytes := req.MaxBytes
-	if maxBytes <= 0 {
-		maxBytes = DefaultMaxBytes
-	}
-	if maxBytes > MaxAllowedBytes {
-		maxBytes = MaxAllowedBytes
-	}
-	tierMode := normalizeTier(req.Tier)
-	includeTeam := true
-	if req.IncludeTeamDecisions != nil {
-		includeTeam = *req.IncludeTeamDecisions
-	}
-	includeRelations := true
-	if req.IncludeRelations != nil {
-		includeRelations = *req.IncludeRelations
-	}
-	scoreThreshold := req.ScoreThreshold
-	if scoreThreshold <= 0 {
-		scoreThreshold = DefaultScoreThreshold
-	}
+	opts := normalizePackOptions(req)
+	limit := opts.limit
+	maxBytes := opts.maxBytes
+	tierMode := opts.tierMode
+	includeTeam := opts.includeTeam
+	includeRelations := opts.includeRelations
+	scoreThreshold := opts.scoreThreshold
+	repoName := opts.repoName
 
 	out := &Response{
 		Materials:  make([]MaterialItem, 0),
 		TierCounts: make(map[string]int),
 	}
 
-	repoName := strings.TrimSpace(req.RepoName)
-	var taskPinnedMaterials []store.PinnedMaterial
-	var combinedPinnedURIs []string
-	if taskID := strings.TrimSpace(req.TaskID); taskID != "" {
-		task, err := repo.GetTask(ctx, taskID)
-		if err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(req.SpecSlug) == "" && task.SpecSlug != "" {
-			req.SpecSlug = task.SpecSlug
-		}
-		if strings.TrimSpace(req.Query) == "" {
-			req.Query = strings.TrimSpace(task.TicketKey + " " + task.Title)
-		}
-		if pins, err := repo.TaskPins(ctx, task.ID); err == nil {
-			taskPinnedMaterials = pins
-		}
-		combinedPinnedURIs = append(combinedPinnedURIs, task.PinnedURIs...)
-	}
-	combinedPinnedURIs = append(combinedPinnedURIs, req.PinnedURIs...)
-
-	var specURI string
-	if slug := strings.TrimSpace(req.SpecSlug); slug != "" {
-		var sp *store.SpecRecord
-		var spErr error
-		if repoName != "" {
-			sp, spErr = repo.GetSpecByRepoSlug(ctx, repoName, slug)
-			if spErr != nil {
-				sp, spErr = repo.GetSpecBySlug(ctx, slug)
-			}
-		} else {
-			sp, spErr = repo.GetSpecBySlug(ctx, slug)
-		}
-		if spErr == nil && sp != nil {
-			out.Spec = sp
-			if sp.SourceMaterialID != "" {
-				if sm, err := repo.GetMaterial(ctx, sp.SourceMaterialID); err == nil {
-					specURI = sm.VikingURI
-				}
-			}
-		}
-	}
-
-	// Предзагружаем активные материалы зон confirmed и team (источник истины для post-filtering).
-	activeMats, err := repo.ListActiveMaterials(ctx, []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
+	resolved, err := resolveTaskAndSpec(ctx, repo, &req, repoName)
 	if err != nil {
 		return nil, err
 	}
-	allByURI := make(map[string]store.MaterialRecord, len(activeMats))
-	allByID := make(map[string]store.MaterialRecord, len(activeMats))
-	byURI := make(map[string]store.MaterialRecord, len(activeMats))
-	byID := make(map[string]store.MaterialRecord, len(activeMats))
-	byDir := make(map[string][]store.MaterialRecord)
-	var teamDecisions []store.MaterialRecord
-	for _, m := range activeMats {
-		if prev, ok := allByURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
-			allByURI[m.VikingURI] = m
-		}
-		allByID[m.ID] = m
-		if !materialMatchesProject(m, req.ProjectID) || !materialMatchesRepo(m, repoName) {
-			continue
-		}
-		if prev, ok := byURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
-			byURI[m.VikingURI] = m
-		}
-		byID[m.ID] = m
-		if m.Zone == contracts.ZoneTeam {
-			teamDecisions = append(teamDecisions, m)
-		}
+	taskPinnedMaterials := resolved.taskPinnedMaterials
+	combinedPinnedURIs := resolved.combinedPinnedURIs
+	out.Spec = resolved.spec
+	specURI := resolved.specURI
+
+	// Предзагружаем активные материалы зон confirmed и team (источник истины для post-filtering).
+	idx, err := buildMaterialIndex(ctx, repo, req.ProjectID, repoName)
+	if err != nil {
+		return nil, err
 	}
-	for _, m := range byURI {
-		dir := path.Dir(m.VikingURI) + "/"
-		byDir[dir] = append(byDir[dir], m)
-	}
-	for dir := range byDir {
-		sortMaterialsDeterministic(byDir[dir])
-	}
-	sortMaterialsDeterministic(teamDecisions)
+	allByURI := idx.allByURI
+	allByID := idx.allByID
+	byURI := idx.byURI
+	byID := idx.byID
+	byDir := idx.byDir
+	teamDecisions := idx.teamDecisions
 
 	seen := make(map[string]bool)
 	if specURI != "" {
