@@ -35,6 +35,7 @@ var (
 func ValidateChange(repoRoot, changeName string) []Issue {
 	changeDir := filepath.Join(repoRoot, "openspec", "changes", changeName)
 	var issues []Issue
+	allowNewCap := false
 
 	for _, required := range []string{"proposal.md", "tasks.md"} {
 		p := filepath.Join(changeDir, required)
@@ -48,12 +49,22 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 			continue
 		}
 		if required == "proposal.md" {
-			meta, hasMeta, metaErr := ParseProposalWaveMetadata(string(raw))
+			proposalContent := string(raw)
+			allowNewCap = proposalAllowsNewCapability(proposalContent)
+			meta, hasMeta, metaErr := ParseProposalWaveMetadata(proposalContent)
 			if metaErr != nil {
 				issues = append(issues, Issue{Path: relOr(repoRoot, p), Message: metaErr.Error()})
 			} else if hasMeta {
 				issues = append(issues, ValidateWaveMetadata(relOr(repoRoot, p), changeName, meta)...)
 			}
+		}
+	}
+
+	var canonicalSet map[string]bool
+	if cfg, err := LoadConfig(repoRoot); err == nil && len(cfg.CanonicalCapabilities) > 0 {
+		canonicalSet = make(map[string]bool, len(cfg.CanonicalCapabilities))
+		for _, c := range cfg.CanonicalCapabilities {
+			canonicalSet[c] = true
 		}
 	}
 
@@ -69,19 +80,47 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 		if !e.IsDir() {
 			continue
 		}
-		specPath := filepath.Join(specsRoot, e.Name(), "spec.md")
+		capName := e.Name()
+		specPath := filepath.Join(specsRoot, capName, "spec.md")
 		raw, err := os.ReadFile(specPath)
 		if err != nil {
 			issues = append(issues, Issue{Path: relOr(repoRoot, specPath), Message: "missing capability spec.md"})
 			continue
 		}
 		specFiles++
+		if len(canonicalSet) > 0 && !canonicalSet[capName] && !allowNewCap {
+			existingCapDir := filepath.Join(repoRoot, "openspec", "specs", capName)
+			if st, statErr := os.Stat(existingCapDir); statErr != nil || !st.IsDir() {
+				issues = append(issues, Issue{
+					Path:    relOr(repoRoot, specPath),
+					Message: fmt.Sprintf("capability %q is not in canonical_capabilities (openspec/config.yaml) and does not exist in openspec/specs/; use a canonical capability or declare new_capability: true in proposal.md", capName),
+				})
+			}
+		}
 		issues = append(issues, ValidateSpecMarkdown(relOr(repoRoot, specPath), string(raw), true)...)
 	}
 	if specFiles == 0 {
 		issues = append(issues, Issue{Path: relOr(repoRoot, specsRoot), Message: "at least one capability specs/<name>/spec.md is required"})
 	}
 	return issues
+}
+
+// proposalAllowsNewCapability возвращает true, если proposal.md явно содержит директиву `new_capability: true`
+// в YAML frontmatter или отдельной строкой в теле документа.
+func proposalAllowsNewCapability(markdown string) bool {
+	normalized := strings.TrimPrefix(strings.ReplaceAll(markdown, "\r\n", "\n"), "\uFEFF")
+	for line := range strings.SplitSeq(normalized, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "new_capability:") {
+			continue
+		}
+		val := stripYAMLInlineComment(strings.TrimSpace(strings.TrimPrefix(trimmed, "new_capability:")))
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		if strings.EqualFold(val, "true") {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateAllActive валидирует openspec/config.yaml и каждое активное (неархивное) изменение в openspec/changes/.

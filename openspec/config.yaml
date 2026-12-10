@@ -1,5 +1,25 @@
 schema: spec-driven
 
+canonical_capabilities:
+  - ctx-cli-and-home
+  - harness-daemon-and-hooks
+  - team-hub-and-auth
+  - tasks-and-agent-mail
+  - action-pages
+  - web-ui-and-design-system
+  - openviking-and-context-pack
+  - sources-and-personal-connectors
+  - c4-architecture-and-multirepo
+  - security-and-audit
+  - openspec-governance
+  # Grandfathered in-flight capabilities present before taxonomy enforcement (remove after archive):
+  - adr-management
+  - auto-repo-id-cli-mcp
+  - harness-auto-lease
+  - layered-context-graph
+  - multirepo-entity-scoping
+  - ui-sse-repo-isolation
+
 context: |
   Проект: CTX (sdd-harness -- Shared Team Context + Spec-Driven Development Harness с локальными хуками)
   Стек: чистый Go 1.26+ (единый go.mod) для всех собственных сервисов, CLI, TUI, хуков и SSR Web UI. Без Node.js, Bun, TypeScript или Python для собственных сервисов, UI или хуков.
