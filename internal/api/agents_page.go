@@ -302,7 +302,18 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		EnforceACL:    true,
 		Limit:         200,
 	})
+	activeRepo := resolveActiveRepo(req)
+	repoResolver := newRepoScopeResolver(ctx, deps.Repo)
 	rawLeases, _ := deps.Repo.ListAgentLeases(ctx, store.AgentLeaseFilter{ActiveOnly: true, Limit: 50})
+	if activeRepo != "" {
+		scopedLeases := make([]store.AgentLease, 0, len(rawLeases))
+		for _, l := range rawLeases {
+			if repoResolver.MatchesLease(l, activeRepo) {
+				scopedLeases = append(scopedLeases, l)
+			}
+		}
+		rawLeases = scopedLeases
+	}
 	heartbeatByKey := make(map[string]time.Time, len(rawLeases))
 	taskIDByKey := make(map[string]string, len(rawLeases))
 	openHandoffByTask := make(map[string]bool)
@@ -392,7 +403,7 @@ func handleGetAgentsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	for _, card := range filtered {
 		viewCards = append(viewCards, toViewAgentCard(card, nextActions))
 	}
-	shell := buildNavShellForAuth(ctx, deps.Repo, res, navShellOpts{
+	shell := buildNavShellForRequest(ctx, deps.Repo, res, req, navShellOpts{
 		AgentsCount: &agentsCount,
 		AgentsState: &agentsState,
 	})

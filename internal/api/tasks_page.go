@@ -223,7 +223,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			actorName = res.Actor.ID
 		}
 		pageData := views.TasksPageData{
-			Shell:             toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res)),
+			Shell:             toViewNavShell(buildNavShellForRequest(ctx, deps.Repo, res, req)),
 			ActorID:           res.Actor.ID,
 			ActorName:         actorName,
 			CSRFToken:         csrfToken,
@@ -251,6 +251,18 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if err != nil {
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
+	}
+
+	activeRepo := resolveActiveRepo(req)
+	repoResolver := newRepoScopeResolver(ctx, deps.Repo)
+	if activeRepo != "" {
+		scopedTasks := make([]contracts.Task, 0, len(allTasks))
+		for _, t := range allTasks {
+			if repoResolver.MatchesTask(t.ID, activeRepo) {
+				scopedTasks = append(scopedTasks, t)
+			}
+		}
+		allTasks = scopedTasks
 	}
 
 	var allCount, activeCount, inReviewCount, doneCount int
@@ -377,6 +389,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		items = append(items, views.TaskOverviewItem{
 			ID:                  t.ID,
 			TicketKey:           t.TicketKey,
+			RepoID:              repoResolver.PrimaryTaskRepo(t.ID),
 			Title:               t.Title,
 			Description:         truncateSnippet(stripMarkdownSnippetNoise(t.Description), 190),
 			Status:              taskStatusLabel(t.Status),
@@ -440,6 +453,6 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		return
 	}
 
-	pageData.Shell = toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res))
+	pageData.Shell = toViewNavShell(buildNavShellForRequest(ctx, deps.Repo, res, req))
 	renderTempl(w, ctx, http.StatusOK, views.TasksPage(pageData, uiAssets.viewPaths()))
 }

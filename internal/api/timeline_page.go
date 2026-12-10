@@ -439,6 +439,8 @@ func handleGetTimelineHTML(w http.ResponseWriter, req *http.Request, deps Depend
 		rawEvents = rawEvents[:timelineScanWindow]
 	}
 
+	activeRepo := resolveActiveRepo(req)
+	repoResolver := newRepoScopeResolver(ctx, deps.Repo)
 	now := time.Now().UTC()
 	nodes := make([]views.TimelineNode, 0, min(len(rawEvents), timelinePageLimit))
 	timestamps := make([]time.Time, 0, min(len(rawEvents), timelinePageLimit))
@@ -449,6 +451,9 @@ func handleGetTimelineHTML(w http.ResponseWriter, req *http.Request, deps Depend
 	for i, ev := range rawEvents {
 		lastScannedSeq = ev.Seq
 		if !canActorSeeEvent(ctx, deps.Repo, res.Actor, ev) {
+			continue
+		}
+		if !repoResolver.MatchesStreamEvent(ev, activeRepo) {
 			continue
 		}
 		cls := classifyTimelineEvent(ev)
@@ -499,7 +504,7 @@ func handleGetTimelineHTML(w http.ResponseWriter, req *http.Request, deps Depend
 		emptyBody = "Как только команда или агенты начнут работу, хронология появится здесь."
 	}
 
-	shell := buildNavShellForAuth(ctx, deps.Repo, res)
+	shell := buildNavShellForRequest(ctx, deps.Repo, res, req)
 	renderTempl(w, ctx, http.StatusOK, views.TimelinePage(views.TimelinePageData{
 		Shell:          toViewNavShell(shell),
 		Mode:           mode,

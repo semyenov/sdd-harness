@@ -24,7 +24,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		stackFilter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("stack")))
 		driftedOnly := req.URL.Query().Get("drifted") == "1" || strings.EqualFold(req.URL.Query().Get("drifted"), "true")
 		requestedView := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("view")))
-		requestedRepo := strings.TrimSpace(req.URL.Query().Get("repo"))
+		requestedRepo := resolveActiveRepo(req)
 
 		allRepos, err := deps.Repo.ListRepositories(ctx)
 		if err != nil {
@@ -248,7 +248,7 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		w.Header().Set("Content-Security-Policy", actionPageCSP)
 		w.Header().Set("Cache-Control", "no-store")
 		renderTempl(w, ctx, http.StatusOK, views.ArchitecturePage(views.ArchitecturePageData{
-			Shell:            toViewNavShell(buildNavShellForAuth(ctx, deps.Repo, res)),
+			Shell:            toViewNavShell(buildNavShellForRequest(ctx, deps.Repo, res, req)),
 			ActorID:          res.Actor.ID,
 			ActorName:        actorName,
 			RepoFilter:       requestedRepo,

@@ -51,11 +51,20 @@ type AssetPaths struct {
 	UIEnhancePath  string
 }
 
+// RepoOption describes a selectable repository in the global sidebar switcher.
+type RepoOption struct {
+	RepoID      string
+	DisplayName string
+}
+
 // NavShell carries authenticated navigation bar state and SSE stream metadata.
 type NavShell struct {
 	ActorID            string
 	ActorName          string
 	CSRFToken          string
+	ActiveRepo         string
+	RepoOptions        []RepoOption
+	CurrentPath        string
 	InboxCount         int
 	ProposalsCount     int
 	AgentsCount        int
@@ -95,6 +104,7 @@ type AgentCard struct {
 	TaskPath           string
 	TaskTitle          string
 	TicketKey          string
+	RepoID             string
 	ActivitySummary    string
 	TaskProgress       string
 	StatusNote         string
