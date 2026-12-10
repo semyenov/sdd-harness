@@ -492,14 +492,44 @@ func (c *AuthLogoutCmd) Run(cli *CLI) error {
 }
 
 type DoctorCmd struct {
-	Dir      string `default:"." help:"Каталог worktree или репозитория для диагностики"`
-	StateDir string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
-	Sock     string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
-	Fix      bool   `help:"Автоматически исправить безопасные локальные проблемы (skills, старые 0-байтные index.lock, перезапуск ctx daemon)"`
-	JSON     bool   `name:"json" help:"Вывести отчет диагностики в формате JSON"`
+	Dir        string `default:"." help:"Каталог worktree или репозитория для диагностики"`
+	StateDir   string `name:"state-dir" env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
+	Sock       string `env:"SDD_HARNESS_SOCK" help:"Путь к Unix-сокету CTX Daemon (по умолчанию ~/.ctx/daemon.sock)"`
+	Brownfield bool   `name:"brownfield" help:"Выполнить автономный read-only pre-flight аудит готовности brownfield-репозитория к SDD"`
+	Fix        bool   `help:"Автоматически исправить безопасные локальные проблемы (skills, старые 0-байтные index.lock, перезапуск ctx daemon)"`
+	JSON       bool   `name:"json" help:"Вывести отчет диагностики в формате JSON"`
 }
 
 func (c *DoctorCmd) Run(cli *CLI) error {
+	if c.Brownfield {
+		if c.Fix {
+			return errors.New("нельзя одновременно указывать --brownfield и --fix (pre-flight аудит строго read-only)")
+		}
+		report := ctxclient.RunBrownfieldDoctor(context.Background(), ctxclient.BrownfieldDoctorOptions{
+			Dir: c.Dir,
+		})
+		if c.JSON {
+			raw, err := json.MarshalIndent(report, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cli.stdout(), string(raw))
+		} else {
+			fmt.Fprintf(cli.stdout(), "Brownfield pre-flight: %s\n", report.RepoRoot)
+			for _, ch := range report.Checks {
+				tag := strings.ToUpper(ch.Status)
+				fmt.Fprintf(cli.stdout(), "[%-4s] %-18s %s\n", tag, ch.Name+":", ch.Summary)
+				if ch.Hint != "" {
+					fmt.Fprintf(cli.stdout(), "       подсказка: %s\n", ch.Hint)
+				}
+			}
+			fmt.Fprintf(cli.stdout(), "Итого: ok=%d, warn=%d, fail=%d\n", report.Counts.OK, report.Counts.Warn, report.Counts.Fail)
+		}
+		if !report.OK {
+			return fmt.Errorf("pre-flight аудит обнаружил критические проблемы (%d)", report.Counts.Fail)
+		}
+		return nil
+	}
 	sockPath := defaultHookSock(c.Sock)
 	stateDir := defaultStateDir(c.StateDir)
 	baseURL := cli.effectiveURL()

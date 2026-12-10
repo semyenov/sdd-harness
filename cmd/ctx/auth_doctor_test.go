@@ -691,3 +691,77 @@ func TestCLIOpenAndDoctorHardening(t *testing.T) {
 		t.Fatalf("expected doctor report executor_kind=agent, got %q", rep.ExecutorKind)
 	}
 }
+
+func TestCLIDoctorBrownfieldOfflineJSONAndNoSecretLeak(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("CONTROL_PLANE_URL", "http://127.0.0.1:1")
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	runGit("config", "user.name", "Test")
+	runGit("config", "user.email", "test@example.com")
+
+	writeFile := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile("openspec/config.yaml", "schema: spec-driven\n")
+	writeFile(".gitignore", ".env\n.worktrees/\n")
+	writeFile("Makefile", "test:\n\t@true\n")
+	runGit("add", "-A")
+	runGit("commit", "-m", "init")
+
+	const fakeSecret = "SUPER_SECRET_ENV_VALUE_987654"
+	writeFile(".env", "API_KEY="+fakeSecret+"\n")
+
+	// 1. --brownfield --fix must fail
+	var fixOut, fixErr bytes.Buffer
+	if err := runCLI([]string{"doctor", "--brownfield", "--fix", "--dir", repo}, nil, &fixOut, &fixErr); err == nil {
+		t.Fatalf("expected error for --brownfield --fix")
+	}
+
+	// 2. --brownfield --json works offline and never leaks .env
+	var jsonOut, jsonErr bytes.Buffer
+	if err := runCLI([]string{"doctor", "--brownfield", "--json", "--dir", repo}, nil, &jsonOut, &jsonErr); err != nil {
+		t.Fatalf("doctor --brownfield --json failed: %v\nstdout=%s\nstderr=%s", err, jsonOut.String(), jsonErr.String())
+	}
+	if strings.Contains(jsonOut.String(), fakeSecret) || strings.Contains(jsonErr.String(), fakeSecret) {
+		t.Fatalf("brownfield doctor leaked .env secret")
+	}
+	var rep ctxclient.BrownfieldReport
+	if err := json.Unmarshal(jsonOut.Bytes(), &rep); err != nil {
+		t.Fatalf("invalid json output: %v\n%s", err, jsonOut.String())
+	}
+	if !rep.OK {
+		t.Fatalf("expected OK=true, got false: %+v", rep)
+	}
+	if len(rep.Checks) != 7 {
+		t.Fatalf("expected 7 checks, got %d", len(rep.Checks))
+	}
+
+	// 3. Human-readable output
+	var txtOut, txtErr bytes.Buffer
+	if err := runCLI([]string{"doctor", "--brownfield", "--dir", repo}, nil, &txtOut, &txtErr); err != nil {
+		t.Fatalf("doctor --brownfield failed: %v\nstdout=%s", err, txtOut.String())
+	}
+	if !strings.Contains(txtOut.String(), "Brownfield pre-flight:") || !strings.Contains(txtOut.String(), "Итого:") {
+		t.Fatalf("unexpected human output:\n%s", txtOut.String())
+	}
+}
