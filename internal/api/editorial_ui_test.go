@@ -147,12 +147,12 @@ func TestEditorialUINavCountersACLAndCSP(t *testing.T) {
 				t.Fatalf("%s %s: bad security headers csp=%q cc=%q", tc.name, path, hdr.Get("Content-Security-Policy"), hdr.Get("Cache-Control"))
 			}
 			for _, must := range []string{
-				`class="tg-sidebar `,
+				`class="ctx-sidebar `,
 				`>Входящие</span>`,
 				`>Задачи</span>`,
 				`>Предложения</span>`,
 				`>Спецификации</span>`,
-				`id="tg-nav-proposals"`,
+				`id="ctx-nav-proposals"`,
 				tc.wantInboxCnt,
 			} {
 				if !strings.Contains(html, must) {
@@ -160,7 +160,7 @@ func TestEditorialUINavCountersACLAndCSP(t *testing.T) {
 				}
 			}
 			if tc.name == "dev2 does not count hidden restricted page" {
-				inboxIdx := strings.Index(html, `id="tg-nav-inbox"`)
+				inboxIdx := strings.Index(html, `id="ctx-nav-inbox"`)
 				if inboxIdx >= 0 && strings.Contains(html[inboxIdx:min(len(html), inboxIdx+400)], `data-count="1"`) {
 					t.Fatalf("dev-2 leaked hidden restricted page in inbox nav counter on %s", path)
 				}
@@ -223,20 +223,20 @@ func TestEditorialUIReadingSplitLayoutAndLoginIsolation(t *testing.T) {
 			t.Fatalf("expected %q on unauth /specs/split-spec", want)
 		}
 	}
-	for _, forbidden := range []string{"data-stream-epoch", "data-count=", "localStorage.setItem", "sessionStorage", `class="tg-split"`, "Split Spec", `style="`} {
+	for _, forbidden := range []string{"data-stream-epoch", "data-count=", "localStorage.setItem", "sessionStorage", `class="ctx-split"`, "Split Spec", `style="`} {
 		if strings.Contains(loginHTML, forbidden) {
 			t.Fatalf("unauth login page must not contain %q", forbidden)
 		}
 	}
 
-	// Авторизованные страницы чтения рендерят 2-колоночный .tg-split + .tg-aside + переключатель темы.
+	// Авторизованные страницы чтения рендерят 2-колоночный .ctx-split + .ctx-aside + переключатель темы.
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
 	for _, path := range []string{"/specs/split-spec", "/pages/" + page.ID, "/tasks/" + task.ID} {
 		code, _, html := editorialGetHTML(t, ts, path, adminCookies)
 		if code != http.StatusOK {
 			t.Fatalf("GET %s failed: %d", path, code)
 		}
-		for _, want := range []string{`<aside `, `class="tg-sidebar`} {
+		for _, want := range []string{`<aside `, `class="ctx-sidebar`} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("GET %s missing %q", path, want)
 			}
@@ -298,7 +298,7 @@ func TestEditorialMarkdownHighlightingXSSAndTOC(t *testing.T) {
 		`<pre class="chroma"><code>`,
 		`<span class="kd">func</span>`,
 		`data-copy-code`,
-		`<div class="tg-table-wrap"><table>`,
+		`<div class="ctx-table-wrap"><table>`,
 		`aria-label="Оглавление"`,
 		`href="#sec-architecture"`,
 		`href="#sec-auth-flow"`,
@@ -359,8 +359,8 @@ func TestEditorialUIProgressiveEnhancementSSEAndNoJSForms(t *testing.T) {
 		for _, want := range []string{
 			`data-stream-epoch="`,
 			`data-stream-cursor="`,
-			`<dialog id="tg-cmdk"`,
-			`id="tg-sse-toast"`,
+			`<dialog id="ctx-cmdk"`,
+			`id="ctx-sse-toast"`,
 			`<script defer src="` + uiAssets.uiEnhance.path + `"></script>`,
 		} {
 			if !strings.Contains(html, want) {
@@ -455,7 +455,7 @@ func TestEditorialEdgeCasesTOCHighlightingProposalsReviewAndViewerACL(t *testing
 		t.Fatalf("expected >64KB code block to skip Chroma highlighting")
 	}
 
-	// 2. Задача с Markdown-описанием (TOC в /tasks/{id}) + /reviews/{id} и /review/{id} с .tg-split/.tg-aside.
+	// 2. Задача с Markdown-описанием (TOC в /tasks/{id}) + /reviews/{id} и /review/{id} с .ctx-split/.ctx-aside.
 	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
 		Title:       "Thread TOC Task",
 		TicketKey:   "SDD-99",
@@ -747,13 +747,13 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		t.Fatalf("GET /specs leaked revoked material body into preview")
 	}
 
-	// 2. /specs/copy-demo и /pages/{id}: без отдельных кнопок Копировать SHA, но с .tg-copyable и сохраненным data-copy-code.
+	// 2. /specs/copy-demo и /pages/{id}: без отдельных кнопок Копировать SHA, но с .ctx-copyable и сохраненным data-copy-code.
 	codeSpec, _, htmlSpec := editorialGetHTML(t, ts, "/specs/copy-demo", adminCookies)
 	if codeSpec != http.StatusOK {
 		t.Fatalf("GET /specs/copy-demo status=%d", codeSpec)
 	}
 	for _, want := range []string{
-		`class="tg-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
+		`class="ctx-copyable" data-copy-text="` + specActive.CurrentSHA256 + `"`,
 		`data-copy-code`,
 		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 	} {
@@ -762,7 +762,7 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 		}
 	}
 	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
-	if cssCode != http.StatusOK || !strings.Contains(cssBody, `.tg-copyable`) {
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, `.ctx-copyable`) {
 		t.Fatalf("GET %s missing copyable CSS rule (code=%d)", uiAssets.styles.path, cssCode)
 	}
 	if strings.Contains(htmlSpec, "Копировать SHA") {
@@ -773,8 +773,8 @@ func TestEditorialClickToCopySHAAndSpecsMaterialFallback(t *testing.T) {
 	if codePage != http.StatusOK {
 		t.Fatalf("GET /pages/%s status=%d", page.ID, codePage)
 	}
-	if !strings.Contains(htmlPage, `class="tg-copyable" data-copy-text="`+page.ContentSHA256+`"`) {
-		t.Fatalf("GET /pages/%s missing clickable .tg-copyable full SHA", page.ID)
+	if !strings.Contains(htmlPage, `class="ctx-copyable" data-copy-text="`+page.ContentSHA256+`"`) {
+		t.Fatalf("GET /pages/%s missing clickable .ctx-copyable full SHA", page.ID)
 	}
 	if strings.Contains(htmlPage, "Копировать SHA") || strings.Contains(htmlPage, ">Копировать</button>") {
 		t.Fatalf("GET /pages/%s should not contain standalone Копировать button next to SHA", page.ID)
@@ -825,7 +825,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 	adminCookies := editorialLoginCookie(t, ts, "admin-tok")
 	viewerCookies := editorialLoginCookie(t, ts, "viewer-tok")
 
-	// 1. /pages/{id}: кнопка копирования канонической ссылки в .tg-aside-actions + сохранение .tg-copyable SHA + data-copy-url в JS.
+	// 1. /pages/{id}: кнопка копирования канонической ссылки в .ctx-aside-actions + сохранение .ctx-copyable SHA + data-copy-url в JS.
 	codePage, _, htmlPage := editorialGetHTML(t, ts, "/pages/"+page.ID, adminCookies)
 	if codePage != http.StatusOK {
 		t.Fatalf("GET /pages/%s status=%d", page.ID, codePage)
@@ -833,7 +833,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 	for _, want := range []string{
 		`data-copy-url="/pages/` + page.ID + `"`,
 		`<span data-copy-label>Скопировать ссылку</span>`,
-		`class="tg-copyable" data-copy-text="` + page.ContentSHA256 + `"`,
+		`class="ctx-copyable" data-copy-text="` + page.ContentSHA256 + `"`,
 		`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`,
 		`<script defer src="` + uiAssets.uiEnhance.path + `"></script>`,
 	} {
@@ -846,7 +846,7 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 		t.Fatalf("GET %s missing copy-url JS handlers (code=%d)", uiAssets.uiEnhance.path, jsCode)
 	}
 	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
-	if cssCode != http.StatusOK || !strings.Contains(cssBody, `.tg-copyable`) {
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, `.ctx-copyable`) {
 		t.Fatalf("GET %s missing copy-link CSS rules (code=%d)", uiAssets.styles.path, cssCode)
 	}
 
@@ -859,8 +859,8 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 		`data-copy-url="/specs/copy-link-spec"`,
 		`data-copy-url="/specs/copy-link-spec"`,
 		`<span data-copy-label>Скопировать ссылку</span>`,
-		`class="tg-copyable" data-copy-text="copy-link-spec"`,
-		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
+		`class="ctx-copyable" data-copy-text="copy-link-spec"`,
+		`class="ctx-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
 		`Открыть согласование`,
 	} {
 		if !strings.Contains(htmlSpecAdmin, want) {
@@ -876,8 +876,8 @@ func TestEditorialCopyCanonicalLinkButtons(t *testing.T) {
 		`data-copy-url="/specs/copy-link-spec"`,
 		`data-copy-url="/specs/copy-link-spec"`,
 		`<span data-copy-label>Скопировать ссылку</span>`,
-		`class="tg-copyable" data-copy-text="copy-link-spec"`,
-		`class="tg-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
+		`class="ctx-copyable" data-copy-text="copy-link-spec"`,
+		`class="ctx-copyable" data-copy-text="` + specRec.CurrentSHA256 + `"`,
 	} {
 		if !strings.Contains(htmlSpecViewer, want) {
 			t.Fatalf("GET /specs/copy-link-spec (viewer) missing %q", want)
@@ -1190,12 +1190,12 @@ func TestEditorialMobileTOCAndScrollspy(t *testing.T) {
 		}
 	}
 
-	for _, wantJS := range []string{"initTocScrollspy", "IntersectionObserver", "is-active", "aria-current", "location", "htmx:afterSwap", "htmx:historyRestore", "details.tg-toc-mobile"} {
+	for _, wantJS := range []string{"initTocScrollspy", "IntersectionObserver", "is-active", "aria-current", "location", "htmx:afterSwap", "htmx:historyRestore", "details.ctx-toc-mobile"} {
 		if !strings.Contains(uiEnhanceJS, wantJS) {
 			t.Fatalf("ui_enhance.js missing scrollspy logic %q", wantJS)
 		}
 	}
-	for _, wantCSS := range []string{".tg-sidebar", ".tg-shell"} {
+	for _, wantCSS := range []string{".ctx-sidebar", ".ctx-shell"} {
 		if !strings.Contains(telegraphBaseCSS, wantCSS) {
 			t.Fatalf("styles.css missing layout style %q", wantCSS)
 		}
@@ -1244,7 +1244,7 @@ func TestUIVersionedStaticAssetsCachingETag304And404(t *testing.T) {
 	if !strings.Contains(htmlLogin, wantCSSLink) {
 		t.Fatalf("login.html missing versioned stylesheet link %q", wantCSSLink)
 	}
-	if strings.Contains(htmlLogin, ".tg-topbar-wrap {") || strings.Contains(htmlLogin, "data-logout") {
+	if strings.Contains(htmlLogin, ".ctx-topbar-wrap {") || strings.Contains(htmlLogin, "data-logout") {
 		t.Fatalf("login.html must not inline styles.css or render data-logout")
 	}
 
@@ -1254,7 +1254,7 @@ func TestUIVersionedStaticAssetsCachingETag304And404(t *testing.T) {
 		wantCT      string
 		wantSnippet string
 	}{
-		{uiAssets.styles, "text/css; charset=utf-8", ".tg-sidebar"},
+		{uiAssets.styles, "text/css; charset=utf-8", ".ctx-sidebar"},
 		{uiAssets.htmx, "application/javascript; charset=utf-8", "htmx"},
 		{uiAssets.uiEnhance, "application/javascript; charset=utf-8", `"Recovery-Version": "recovery.v1"`},
 	}
@@ -1442,7 +1442,7 @@ func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
 	reviewScript := extractHTMLChunk(t, html, `const expectedPub =`, `</script>`)
 	for _, want := range []string{
 		`id="browser-key-row"`,
-		`id="browser-key-copy" class="tg-copyable"`,
+		`id="browser-key-copy" class="ctx-copyable"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("GET /r missing key copy markup %q", want)
@@ -1450,7 +1450,7 @@ func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
 	}
 	for _, want := range []string{
 		`createElement("button")`,
-		`copyBtn.className = "tg-copyable"`,
+		`copyBtn.className = "ctx-copyable"`,
 		`setAttribute("data-copy-text", pub)`,
 		`sdd-reviewer-keys`,
 	} {
@@ -1478,7 +1478,7 @@ func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
 	if strings.Contains(html, "Ранее:") {
 		t.Fatalf("GET /r must not render legacy flat 'Ранее:' line")
 	}
-	for _, wantCSS := range []string{".tg-shell", ".tg-sidebar"} {
+	for _, wantCSS := range []string{".ctx-shell", ".ctx-sidebar"} {
 		if !strings.Contains(telegraphBaseCSS, wantCSS) {
 			t.Fatalf("styles.css missing core style %q", wantCSS)
 		}
@@ -1528,7 +1528,7 @@ func TestEditorialThreadComposerDraftAndNoInlineScript(t *testing.T) {
 		"initThreadComposer",
 		"sdd_thread_draft_v1:",
 		"sessionStorage",
-		".tg-quote-btn[data-parent]",
+		".ctx-quote-btn[data-parent]",
 		"#reply-delivery-hint",
 		"htmx:afterSwap",
 		"htmx:historyRestore",
@@ -1637,7 +1637,7 @@ func TestEditorialMultipleReviewAnnotations(t *testing.T) {
 		},
 	}
 
-	// 1. /pages/{id}: разметка data-ann-rows / .tg-ann-row / data-ann-add / data-ann-remove.
+	// 1. /pages/{id}: разметка data-ann-rows / .ctx-ann-row / data-ann-add / data-ann-remove.
 	code, _, htmlSingle := editorialGetHTML(t, ts, "/pages/"+pageSingle.ID, []*http.Cookie{adminCookie})
 	if code != http.StatusOK {
 		t.Fatalf("GET /pages/%s status=%d", pageSingle.ID, code)
@@ -1869,18 +1869,18 @@ func TestUISSEContinuousSoftRefreshHTMXBarAndMobileNav(t *testing.T) {
 			`htmx.config.allowEval=false`,
 			`data-stream-epoch="`,
 			`data-stream-cursor="`,
-			`id="tg-htmx-bar"`,
-			`<dialog id="tg-cmdk"`,
-			`id="tg-sse-toast"`,
-			`id="tg-nav-inbox"`,
-			`id="tg-nav-proposals"`,
+			`id="ctx-htmx-bar"`,
+			`<dialog id="ctx-cmdk"`,
+			`id="ctx-sse-toast"`,
+			`id="ctx-nav-inbox"`,
+			`id="ctx-nav-proposals"`,
 			p.extraWant,
 		} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("GET %s missing %q", p.path, want)
 			}
 		}
-		if strings.Contains(html, ".tg-topbar-wrap {") || strings.Contains(html, `"Recovery-Version": "recovery.v1"`) {
+		if strings.Contains(html, ".ctx-topbar-wrap {") || strings.Contains(html, `"Recovery-Version": "recovery.v1"`) {
 			t.Fatalf("GET %s must not inline styles.css or ui_enhance.js", p.path)
 		}
 	}
@@ -1897,9 +1897,9 @@ func TestUISSEContinuousSoftRefreshHTMXBarAndMobileNav(t *testing.T) {
 		`#events-list-wrap`,
 		`#tasks-list-wrap`,
 		`#proposals-list-wrap`,
-		`tg-nav-inbox`,
-		`tg-nav-proposals`,
-		`tg-htmx-bar`,
+		`ctx-nav-inbox`,
+		`ctx-nav-proposals`,
+		`ctx-htmx-bar`,
 		`is-loading`,
 		`htmx:beforeRequest`,
 		`htmx:afterRequest`,
@@ -1927,15 +1927,15 @@ func TestUISSEContinuousSoftRefreshHTMXBarAndMobileNav(t *testing.T) {
 		t.Fatalf("ui_enhance.js must not store session or CSRF tokens")
 	}
 
-	// Verify styles.css contract: HTMX progress bar, reduced motion, mobile <640px horizontal scroll and hidden .tg-kbd, no external URLs.
+	// Verify styles.css contract: HTMX progress bar, reduced motion, mobile <640px horizontal scroll and hidden .ctx-kbd, no external URLs.
 	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
 	if cssCode != http.StatusOK {
 		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
 	}
 	for _, want := range []string{
-		`.tg-htmx-bar`,
-		`.tg-htmx-bar.is-loading`,
-		`.tg-sidebar`,
+		`.ctx-htmx-bar`,
+		`.ctx-htmx-bar.is-loading`,
+		`.ctx-sidebar`,
 		`@media (max-width:1023px)`,
 	} {
 		if !strings.Contains(cssBody, want) {
@@ -1991,13 +1991,13 @@ func TestUIPopoverLogoutForMemberAndViewerAndNoFormOnAnsweredPage(t *testing.T) 
 	} {
 		cookies := editorialLoginCookie(t, ts, tc.token)
 
-		// 1. /inbox has data-logout + data-csrf-token inside #tg-prefs-popover.
+		// 1. /inbox has data-logout + data-csrf-token inside #ctx-prefs-popover.
 		codeInbox, _, htmlInbox := editorialGetHTML(t, ts, "/inbox", cookies)
 		if codeInbox != http.StatusOK {
 			t.Fatalf("%s GET /inbox status=%d", tc.name, codeInbox)
 		}
 		if !strings.Contains(htmlInbox, `data-logout data-csrf-token="`) {
-			t.Fatalf("%s GET /inbox missing logout button in #tg-prefs-popover", tc.name)
+			t.Fatalf("%s GET /inbox missing logout button in #ctx-prefs-popover", tc.name)
 		}
 
 		// 2. Answered /pages/{id} has data-logout but MUST NOT contain any <form> element.
@@ -2294,7 +2294,7 @@ func TestEditorialTasksFiltersSearchAndLocalization(t *testing.T) {
 	if cssCode != http.StatusOK {
 		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
 	}
-	for _, wantCSS := range []string{`.tg-shell`, `.tg-sidebar`} {
+	for _, wantCSS := range []string{`.ctx-shell`, `.ctx-sidebar`} {
 		if !strings.Contains(cssBody, wantCSS) {
 			t.Fatalf("GET %s missing %q", uiAssets.styles.path, wantCSS)
 		}
@@ -2398,7 +2398,7 @@ func TestEditorialProposalsFiltersSearchLocalizationAndNavCounter(t *testing.T) 
 		`method="GET" action="/proposals"`,
 		`hx-get="/proposals"`,
 		`hx-select-oob="#proposals-tabs,#proposals-clear-search"`,
-		`id="tg-nav-proposals"`,
+		`id="ctx-nav-proposals"`,
 		`data-count="1"`,
 		"Ожидает",
 		"Утверждено",
@@ -2421,7 +2421,7 @@ func TestEditorialProposalsFiltersSearchLocalizationAndNavCounter(t *testing.T) 
 		"Rejected SpecDelta Prop",
 		"Отклонено",
 		"Дельта спецификации",
-		`id="tg-nav-proposals"`,
+		`id="ctx-nav-proposals"`,
 		`data-count="1"`,
 	} {
 		if !strings.Contains(htmlRej, want) {
@@ -2437,7 +2437,7 @@ func TestEditorialProposalsFiltersSearchLocalizationAndNavCounter(t *testing.T) 
 	if code != http.StatusOK {
 		t.Fatalf("GET /proposals?status=approved&q=UNIQUE status=%d", code)
 	}
-	if !strings.Contains(htmlAppQ, "Approved Note Prop") || !strings.Contains(htmlAppQ, `id="tg-nav-proposals"`) || !strings.Contains(htmlAppQ, `data-count="1"`) {
+	if !strings.Contains(htmlAppQ, "Approved Note Prop") || !strings.Contains(htmlAppQ, `id="ctx-nav-proposals"`) || !strings.Contains(htmlAppQ, `data-count="1"`) {
 		t.Fatalf("GET /proposals?status=approved&q=UNIQUE failed")
 	}
 	if strings.Contains(htmlAppQ, "Pending Decision Prop") || strings.Contains(htmlAppQ, "Rejected SpecDelta Prop") {
@@ -2647,7 +2647,7 @@ func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
 
 	// Проверяем CSS и JS в версионированных ассетах.
 	cssCode, _, cssBody := editorialGetHTML(t, ts, uiAssets.styles.path, nil)
-	if cssCode != http.StatusOK || !strings.Contains(cssBody, `.tg-shell`) {
+	if cssCode != http.StatusOK || !strings.Contains(cssBody, `.ctx-shell`) {
 		t.Fatalf("GET %s missing core style (code=%d)", uiAssets.styles.path, cssCode)
 	}
 	jsCode, _, jsBody := editorialGetHTML(t, ts, uiAssets.uiEnhance.path, nil)
@@ -2656,7 +2656,7 @@ func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
 	}
 	for _, wantJS := range []string{
 		`ev.code === "KeyK"`,
-		`.tg-mail-item a[href^='/pages/']`,
+		`.ctx-mail-item a[href^='/pages/']`,
 	} {
 		if !strings.Contains(jsBody, wantJS) {
 			t.Fatalf("GET %s missing %q", uiAssets.uiEnhance.path, wantJS)
@@ -2690,14 +2690,14 @@ func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
 			t.Fatalf("answered L3 card missing %q:\n%s", want, ansCard)
 		}
 	}
-	for _, forbidden := range []string{`gate-l3`, `tg-dot-danger`} {
+	for _, forbidden := range []string{`gate-l3`, `ctx-dot-danger`} {
 		if strings.Contains(ansCard, forbidden) {
 			t.Fatalf("answered L3 card must not contain %q:\n%s", forbidden, ansCard)
 		}
 	}
 
 	closedCard := extractCard(pClosed.ID)
-	for _, forbidden := range []string{`gate-l3`, `tg-dot-danger`, `tg-status-inline danger`} {
+	for _, forbidden := range []string{`gate-l3`, `ctx-dot-danger`, `ctx-status-inline danger`} {
 		if strings.Contains(closedCard, forbidden) {
 			t.Fatalf("closed L3 card must not contain %q:\n%s", forbidden, closedCard)
 		}
@@ -2775,18 +2775,18 @@ func TestEditorialLoginThemeBootLabelAndNoInlineStyles(t *testing.T) {
 		}
 	}
 
-	// 2. Authenticated /inbox and /tasks omit .tg-agents-strip, show #tg-nav-agents, and emit zero inline styles.
+	// 2. Authenticated /inbox and /tasks omit .ctx-agents-strip, show #ctx-nav-agents, and emit zero inline styles.
 	devCookies := editorialLoginCookie(t, ts, "dev1-tok")
 	for _, path := range []string{"/inbox", "/tasks"} {
 		code, _, html := editorialGetHTML(t, ts, path, devCookies)
 		if code != http.StatusOK {
 			t.Fatalf("GET %s status=%d", path, code)
 		}
-		if strings.Contains(html, `tg-agents-strip`) {
-			t.Fatalf("GET %s must not contain .tg-agents-strip", path)
+		if strings.Contains(html, `ctx-agents-strip`) {
+			t.Fatalf("GET %s must not contain .ctx-agents-strip", path)
 		}
-		if !strings.Contains(html, `id="tg-nav-agents"`) {
-			t.Fatalf("GET %s missing #tg-nav-agents", path)
+		if !strings.Contains(html, `id="ctx-nav-agents"`) {
+			t.Fatalf("GET %s missing #ctx-nav-agents", path)
 		}
 		if strings.Contains(html, `style="`) {
 			t.Fatalf("GET %s must not contain inline style= attributes", path)
@@ -2932,7 +2932,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		`data-ann-count`,
 		`id="sec-архитектура-решения"`,
 		`data-file-path="internal/api/action_pages.go"`,
-		`<span class="tg-codefile">internal/api/action_pages.go</span>`,
+		`<span class="ctx-codefile">internal/api/action_pages.go</span>`,
 	} {
 		if !strings.Contains(htmlOpen, want) {
 			t.Fatalf("open /pages/%s missing %q", pageOpen.ID, want)
@@ -3160,7 +3160,7 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
 	}
 	for _, wantCSS := range []string{
-		".tg-shell",
+		".ctx-shell",
 	} {
 		if !strings.Contains(cssBody, wantCSS) {
 			t.Fatalf("styles.css missing core rule %q", wantCSS)
@@ -3250,16 +3250,16 @@ func TestTopNavSingleRowDesktopAndResponsiveLayout(t *testing.T) {
 			t.Fatalf("GET %s sidebar must HTML-escape actor name", path)
 		}
 		for _, want := range []string{
-			`class="tg-sidebar `,
-			`id="tg-nav-inbox" href="/inbox"`,
+			`class="ctx-sidebar `,
+			`id="ctx-nav-inbox" href="/inbox"`,
 			`data-count="1"`,
 			`>Входящие</span>`,
 			`href="/tasks"`,
 			`>Задачи</span>`,
-			`id="tg-nav-agents" href="/agents"`,
+			`id="ctx-nav-agents" href="/agents"`,
 			`data-agents-state="working"`,
 			`>Агенты</span>`,
-			`id="tg-nav-proposals" href="/proposals"`,
+			`id="ctx-nav-proposals" href="/proposals"`,
 			`>Предложения</span>`,
 			`href="/specs"`,
 			`>Спецификации</span>`,
@@ -3280,7 +3280,7 @@ func TestTopNavSingleRowDesktopAndResponsiveLayout(t *testing.T) {
 	if cssCode != http.StatusOK {
 		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
 	}
-	for _, want := range []string{".tg-sidebar", "main.tg-shell", "@media (max-width:1023px)", "@media (min-width:1024px)"} {
+	for _, want := range []string{".ctx-sidebar", "main.ctx-shell", "@media (max-width:1023px)", "@media (min-width:1024px)"} {
 		if !strings.Contains(cssBody, want) {
 			t.Fatalf("styles.css missing %q", want)
 		}
@@ -3311,9 +3311,9 @@ func TestHxBoostAssetHashReloadContract(t *testing.T) {
 func TestDocTabsSingleRowAndTopNavOverflowGuard(t *testing.T) {
 	css := string(uiAssets.styles.body)
 	for _, want := range []string{
-		".tg-shell",
-		".tg-sidebar",
-		".tg-cmdk",
+		".ctx-shell",
+		".ctx-sidebar",
+		".ctx-cmdk",
 	} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("styles.css missing expected layout guard %q", want)
@@ -3381,10 +3381,10 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		t.Fatalf("GET %s status=%d", uiAssets.styles.path, cssCode)
 	}
 	for _, want := range []string{
-		".tg-sidebar",
-		"main.tg-shell",
-		".tg-body",
-		".tg-cmdk",
+		".ctx-sidebar",
+		"main.ctx-shell",
+		".ctx-body",
+		".ctx-cmdk",
 		"--accent:#b5522d",
 	} {
 		if !strings.Contains(cssBody, want) {
@@ -3427,7 +3427,7 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		}
 	}
 
-	// Scenario 3: Reading pages keep .tg-split, .tg-aside, .tg-footer, .tg-action-dock, CSP, and no-store.
+	// Scenario 3: Reading pages keep .ctx-split, .ctx-aside, .ctx-footer, .ctx-action-dock, CSP, and no-store.
 	for _, tc := range []struct {
 		path       string
 		wantStatus int
@@ -3447,7 +3447,7 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 		if hdr.Get("Content-Security-Policy") != actionPageCSP || hdr.Get("Cache-Control") != "no-store" {
 			t.Fatalf("GET %s bad security headers", tc.path)
 		}
-		for _, want := range []string{`<aside `, `class="tg-sidebar `} {
+		for _, want := range []string{`<aside `, `class="ctx-sidebar `} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("GET %s missing %q", tc.path, want)
 			}
@@ -3478,10 +3478,10 @@ func TestWebStyleEditorialPolishCSSContracts(t *testing.T) {
 		"--accent:#e08a64",
 		"--ok-text:#3d6342",
 		"--ok-text:#9ec4a3",
-		".tg-sidebar",
-		".tg-shell",
-		".tg-cmdk",
-		".tg-is-hidden",
+		".ctx-sidebar",
+		".ctx-shell",
+		".ctx-cmdk",
+		".ctx-is-hidden",
 	} {
 		if !strings.Contains(cssBody, want) {
 			t.Fatalf("styles.css missing %q", want)

@@ -16,9 +16,9 @@ func TestTopNavAndCmdkPolish(t *testing.T) {
 	}
 	css := string(cssRaw)
 	for _, want := range []string{
-		".tg-sidebar",
-		".tg-cmdk",
-		".tg-cmdk-item",
+		".ctx-sidebar",
+		".ctx-cmdk",
+		".ctx-cmdk-item",
 		"--accent",
 		"text-overflow:ellipsis",
 	} {
@@ -27,7 +27,7 @@ func TestTopNavAndCmdkPolish(t *testing.T) {
 		}
 	}
 	if strings.Contains(css, "box-shadow: inset 2px 0 0 var(--accent);") {
-		t.Errorf("styles.css should not use curved left inset shadow on .tg-cmdk-item.is-active")
+		t.Errorf("styles.css should not use curved left inset shadow on .ctx-cmdk-item.is-active")
 	}
 
 	if !strings.Contains(uiEnhanceJS, `el.textContent = "\u2318K";`) {

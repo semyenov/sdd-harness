@@ -227,11 +227,11 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 	}
 	expectedUTC := lease.HeartbeatAt.UTC().Format("15:04:05 UTC")
 
-	// Scenario 1: /inbox и /tasks без .tg-agents-strip, с живым #tg-nav-agents; /agents рендерит полную карточку агента.
+	// Scenario 1: /inbox и /tasks без .ctx-agents-strip, с живым #ctx-nav-agents; /agents рендерит полную карточку агента.
 	for _, path := range []string{"/inbox", "/tasks"} {
 		html := getHTML(path, dev1Cookie)
 		for _, want := range []string{
-			`id="tg-nav-agents"`,
+			`id="ctx-nav-agents"`,
 			`href="/agents"`,
 			`data-count="1"`,
 			`data-agents-state="working"`,
@@ -240,7 +240,7 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 				t.Fatalf("GET %s missing %q", path, want)
 			}
 		}
-		for _, forbid := range []string{`class="tg-agents-strip"`, `<details class="tg-agents-details"`} {
+		for _, forbid := range []string{`class="ctx-agents-strip"`, `<details class="ctx-agents-details"`} {
 			if strings.Contains(html, forbid) {
 				t.Fatalf("GET %s must not contain %q", path, forbid)
 			}
@@ -248,7 +248,7 @@ func TestAgentLeaseLiveActivityUIAndACL(t *testing.T) {
 	}
 	agentsHTML := getHTML("/agents", dev1Cookie)
 	for _, want := range []string{
-		`id="tg-nav-agents"`,
+		`id="ctx-nav-agents"`,
 		`data-count="1"`,
 		`data-agents-state="working"`,
 		"Developer 1",

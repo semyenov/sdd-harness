@@ -12,7 +12,7 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 
 	tplDir := "templates"
 
-	t.Run("list pages have CTX title and tg-kicker inside tg-page-head", func(t *testing.T) {
+	t.Run("list pages have CTX title and ctx-kicker inside ctx-page-head", func(t *testing.T) {
 		listPages := []string{
 			"inbox.html",
 		}
@@ -34,7 +34,7 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 		}
 	})
 
-	t.Run("detail pages have CTX title, tg-detail-head, inbox nav and zero inline styles", func(t *testing.T) {
+	t.Run("detail pages have CTX title, ctx-detail-head, inbox nav and zero inline styles", func(t *testing.T) {
 		detailPages := []string{
 			"action_page.html",
 			"review_page.html",
@@ -121,8 +121,8 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read %s: %v", path, err)
 			}
-			if strings.Contains(string(raw), "tg-banner danger") {
-				t.Errorf("%s: must use tg-banner error instead of tg-banner danger", path)
+			if strings.Contains(string(raw), "ctx-banner danger") {
+				t.Errorf("%s: must use ctx-banner error instead of ctx-banner danger", path)
 			}
 		}
 	})

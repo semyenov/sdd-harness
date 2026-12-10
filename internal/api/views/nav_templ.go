@@ -245,7 +245,7 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<header class=\"tg-content-header fixed top-0 left-0 right-0 lg:left-60 z-30 h-13 bg-bg/95 backdrop-blur-md border-b border-border\"><div class=\"w-full h-full px-4 sm:px-6 flex items-center justify-between gap-3\"><div class=\"flex items-center gap-2.5 min-w-0\"><button type=\"button\" x-on:click=\"toggle\" class=\"lg:hidden p-1.5 -ml-1.5 rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer\" aria-label=\"Открыть меню\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<header class=\"ctx-content-header fixed top-0 left-0 right-0 lg:left-60 z-30 h-13 bg-bg/95 backdrop-blur-md border-b border-border\"><div class=\"w-full h-full px-4 sm:px-6 flex items-center justify-between gap-3\"><div class=\"flex items-center gap-2.5 min-w-0\"><button type=\"button\" x-on:click=\"toggle\" class=\"lg:hidden p-1.5 -ml-1.5 rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer\" aria-label=\"Открыть меню\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -292,14 +292,14 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</a> <span class=\"text-border-strong select-none shrink-0\">/</span> <button type=\"button\" class=\"tg-copyable shrink-0 max-w-[220px]\" data-copy-text=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</a> <span class=\"text-border-strong select-none shrink-0\">/</span> <button type=\"button\" class=\"ctx-copyable shrink-0 max-w-[220px]\" data-copy-text=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(strings.TrimSpace(shell.BreadcrumbTitle)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 174, Col: 128}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 174, Col: 129}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 			if templ_7745c5c3_Err != nil {
@@ -312,7 +312,7 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(strings.TrimSpace(shell.BreadcrumbTitle))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 174, Col: 237}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 174, Col: 238}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
@@ -418,7 +418,7 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<button type=\"button\" data-open-cmdk class=\"tg-cmdk-trigger inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-card text-muted text-[12.5px] hover:border-border-strong hover:text-text-strong transition-all cursor-pointer\" aria-label=\"Быстрый переход\" data-tooltip=\"Поиск и переход\" data-tooltip-kbd=\"Ctrl+K\" data-tooltip-pos=\"bottom\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<button type=\"button\" data-open-cmdk class=\"ctx-cmdk-trigger inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-card text-muted text-[12.5px] hover:border-border-strong hover:text-text-strong transition-all cursor-pointer\" aria-label=\"Быстрый переход\" data-tooltip=\"Поиск и переход\" data-tooltip-kbd=\"Ctrl+K\" data-tooltip-pos=\"bottom\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -426,7 +426,7 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<span class=\"hidden sm:inline\">Поиск и переход</span> <span class=\"tg-kbd font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-surface border border-border/80 text-muted\">Ctrl+K</span></button> <button type=\"button\" data-theme-cycle=\"true\" class=\"inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong cursor-pointer transition-colors\" aria-label=\"Сменить тему\" data-tooltip=\"Сменить тему\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.85\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"></circle><path d=\"M12 2v2\"></path><path d=\"M12 20v2\"></path><path d=\"m4.93 4.93 1.41 1.41\"></path><path d=\"m17.66 17.66 1.41 1.41\"></path><path d=\"M2 12h2\"></path><path d=\"M20 12h2\"></path><path d=\"m6.34 17.66-1.41 1.41\"></path><path d=\"m19.07 4.93-1.41 1.41\"></path></svg></button><div id=\"tg-notif-center\" class=\"relative\" data-notif-center=\"true\" data-csrf-token=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<span class=\"hidden sm:inline\">Поиск и переход</span> <span class=\"ctx-kbd font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-surface border border-border/80 text-muted\">Ctrl+K</span></button> <button type=\"button\" data-theme-cycle=\"true\" class=\"inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong cursor-pointer transition-colors\" aria-label=\"Сменить тему\" data-tooltip=\"Сменить тему\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.85\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"></circle><path d=\"M12 2v2\"></path><path d=\"M12 20v2\"></path><path d=\"m4.93 4.93 1.41 1.41\"></path><path d=\"m17.66 17.66 1.41 1.41\"></path><path d=\"M2 12h2\"></path><path d=\"M20 12h2\"></path><path d=\"m6.34 17.66-1.41 1.41\"></path><path d=\"m19.07 4.93-1.41 1.41\"></path></svg></button><div id=\"ctx-notif-center\" class=\"relative\" data-notif-center=\"true\" data-csrf-token=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -452,19 +452,19 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "\"><button id=\"tg-notif-btn\" type=\"button\" class=\"relative inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong cursor-pointer transition-colors\" aria-label=\"Уведомления\" aria-expanded=\"false\" aria-controls=\"tg-notif-panel\" data-notif-toggle=\"true\" data-tooltip=\"Уведомления\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9\"></path><path d=\"M13.73 21a2 2 0 0 1-3.46 0\"></path></svg> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "\"><button id=\"ctx-notif-btn\" type=\"button\" class=\"relative inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong cursor-pointer transition-colors\" aria-label=\"Уведомления\" aria-expanded=\"false\" aria-controls=\"ctx-notif-panel\" data-notif-toggle=\"true\" data-tooltip=\"Уведомления\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9\"></path><path d=\"M13.73 21a2 2 0 0 1-3.46 0\"></path></svg> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if shell.InboxCount > 0 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<span id=\"tg-notif-badge\" data-notif-badge=\"true\" class=\"absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-accent text-accent-text text-[10px] font-bold leading-none inline-flex items-center justify-center shadow-xs\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<span id=\"ctx-notif-badge\" data-notif-badge=\"true\" class=\"absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-accent text-accent-text text-[10px] font-bold leading-none inline-flex items-center justify-center shadow-xs\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var15 string
 			templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.InboxCount))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 224, Col: 269}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 224, Col: 270}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 			if templ_7745c5c3_Err != nil {
@@ -475,25 +475,25 @@ func ContentHeader(active string, shell NavShell) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<span id=\"tg-notif-badge\" data-notif-badge=\"true\" class=\"hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-accent text-accent-text text-[10px] font-bold leading-none items-center justify-center shadow-xs\">0</span>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<span id=\"ctx-notif-badge\" data-notif-badge=\"true\" class=\"hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-accent text-accent-text text-[10px] font-bold leading-none items-center justify-center shadow-xs\">0</span>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "</button><div id=\"tg-notif-panel\" data-notif-panel=\"true\" role=\"region\" aria-label=\"Центр уведомлений\" class=\"hidden absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-border bg-card shadow-lg z-50 overflow-hidden\"><div class=\"flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border/80 bg-surface/60\"><div class=\"flex items-center gap-2 min-w-0\"><span class=\"text-[12.5px] font-semibold text-text-strong\">Уведомления</span> <span id=\"tg-notif-panel-count\" class=\"inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-accent-soft text-accent text-[10.5px] font-semibold leading-none\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "</button><div id=\"ctx-notif-panel\" data-notif-panel=\"true\" role=\"region\" aria-label=\"Центр уведомлений\" class=\"hidden absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-border bg-card shadow-lg z-50 overflow-hidden\"><div class=\"flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border/80 bg-surface/60\"><div class=\"flex items-center gap-2 min-w-0\"><span class=\"text-[12.5px] font-semibold text-text-strong\">Уведомления</span> <span id=\"ctx-notif-panel-count\" class=\"inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-accent-soft text-accent text-[10.5px] font-semibold leading-none\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var16 string
 		templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(shell.InboxCount))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 239, Col: 228}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `nav.templ`, Line: 239, Col: 229}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</span></div><div class=\"flex items-center gap-1.5 shrink-0\"><button id=\"tg-notif-push-toggle\" type=\"button\" role=\"switch\" aria-checked=\"false\" data-notif-push-toggle=\"true\" class=\"inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-border bg-card text-[11px] font-medium text-muted hover:text-text-strong hover:border-border-strong cursor-pointer transition-colors\" title=\"Уведомления браузера в фоне\"><span data-notif-push-label=\"true\">Push</span> <span data-notif-push-track=\"true\" aria-hidden=\"true\" class=\"relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-border transition-colors\"><span data-notif-push-thumb=\"true\" class=\"inline-block h-3 w-3 translate-x-0.5 rounded-full bg-card shadow-xs transition-transform\"></span></span></button> <button id=\"tg-notif-read-all\" type=\"button\" data-notif-read-all=\"true\" class=\"px-2 py-1 rounded-md text-[11px] font-medium text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors\">Прочитать все</button></div></div><div id=\"tg-notif-list\" data-notif-list=\"true\" class=\"max-h-80 overflow-y-auto divide-y divide-border/70\"><div class=\"px-3.5 py-6 text-center text-[12px] text-muted\">Загрузка уведомлений...</div></div><div class=\"flex items-center justify-between px-3.5 py-2 border-t border-border/80 bg-surface/40 text-[11.5px]\"><a href=\"/inbox\" class=\"font-medium text-accent hover:underline no-underline\">Открыть все входящие</a> <span class=\"text-muted\">Все приоритеты</span></div></div></div><a href=\"\" class=\"inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong no-underline transition-colors\" aria-label=\"Обновить страницу\" data-tooltip=\"Обновить страницу\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"></path><path d=\"M21 3v5h-5\"></path></svg></a></div></div></header>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</span></div><div class=\"flex items-center gap-1.5 shrink-0\"><button id=\"ctx-notif-push-toggle\" type=\"button\" role=\"switch\" aria-checked=\"false\" data-notif-push-toggle=\"true\" class=\"inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-border bg-card text-[11px] font-medium text-muted hover:text-text-strong hover:border-border-strong cursor-pointer transition-colors\" title=\"Уведомления браузера в фоне\"><span data-notif-push-label=\"true\">Push</span> <span data-notif-push-track=\"true\" aria-hidden=\"true\" class=\"relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-border transition-colors\"><span data-notif-push-thumb=\"true\" class=\"inline-block h-3 w-3 translate-x-0.5 rounded-full bg-card shadow-xs transition-transform\"></span></span></button> <button id=\"ctx-notif-read-all\" type=\"button\" data-notif-read-all=\"true\" class=\"px-2 py-1 rounded-md text-[11px] font-medium text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors\">Прочитать все</button></div></div><div id=\"ctx-notif-list\" data-notif-list=\"true\" class=\"max-h-80 overflow-y-auto divide-y divide-border/70\"><div class=\"px-3.5 py-6 text-center text-[12px] text-muted\">Загрузка уведомлений...</div></div><div class=\"flex items-center justify-between px-3.5 py-2 border-t border-border/80 bg-surface/40 text-[11.5px]\"><a href=\"/inbox\" class=\"font-medium text-accent hover:underline no-underline\">Открыть все входящие</a> <span class=\"text-muted\">Все приоритеты</span></div></div></div><a href=\"\" class=\"inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-card text-muted hover:border-border-strong hover:text-text-strong no-underline transition-colors\" aria-label=\"Обновить страницу\" data-tooltip=\"Обновить страницу\" data-tooltip-pos=\"bottom\"><svg class=\"w-3.5 h-3.5\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"></path><path d=\"M21 3v5h-5\"></path></svg></a></div></div></header>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -728,7 +728,7 @@ func SidebarRepoSwitcher(shell NavShell) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, "\"> <label for=\"tg-project-select\" class=\"sr-only\">Проект</label>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, "\"> <label for=\"ctx-project-select\" class=\"sr-only\">Проект</label>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -766,7 +766,7 @@ func SidebarRepoSwitcher(shell NavShell) templ.Component {
 					return nil
 				})
 				templ_7745c5c3_Err = selectbox.Trigger(selectbox.TriggerProps{
-					ID:    "tg-project-select",
+					ID:    "ctx-project-select",
 					Name:  "repo",
 					Class: "h-8 px-2.5 py-1 text-[12.5px] font-medium rounded-lg border-border bg-card text-text-strong hover:bg-card/80 cursor-pointer",
 				}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var29), templ_7745c5c3_Buffer)
@@ -918,7 +918,7 @@ func SidebarRepoSwitcher(shell NavShell) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 59, "\"> <label for=\"tg-repo-select\" class=\"sr-only\">Репозиторий</label>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 59, "\"> <label for=\"ctx-repo-select\" class=\"sr-only\">Репозиторий</label>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -956,7 +956,7 @@ func SidebarRepoSwitcher(shell NavShell) templ.Component {
 						return nil
 					})
 					templ_7745c5c3_Err = selectbox.Trigger(selectbox.TriggerProps{
-						ID:    "tg-repo-select",
+						ID:    "ctx-repo-select",
 						Name:  "repo",
 						Class: "h-8 px-2.5 py-1 text-[12px] font-normal rounded-lg border-border/80 bg-surface/70 text-text hover:bg-card cursor-pointer",
 					}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var38), templ_7745c5c3_Buffer)
@@ -1241,7 +1241,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 75, "<div id=\"tg-htmx-bar\" class=\"tg-htmx-bar\" role=\"progressbar\" aria-hidden=\"true\"></div><div x-data=\"sidebarNav\" x-on:keydown.escape.window=\"close\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 75, "<div id=\"ctx-htmx-bar\" class=\"ctx-htmx-bar\" role=\"progressbar\" aria-hidden=\"true\"></div><div x-data=\"sidebarNav\" x-on:keydown.escape.window=\"close\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1249,7 +1249,7 @@ func TopNav(active string, shell NavShell) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 76, "<!-- Mobile backdrop --><div x-show=\"open\" x-on:click=\"close\" x-cloak class=\"lg:hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]\"></div><!-- Fixed Left Sidebar --><aside class=\"tg-sidebar flex flex-col bg-surface lg:bg-surface/65 backdrop-blur-sm border-r border-border transition-transform duration-150\" x-bind:class=\"sidebarClass\" aria-label=\"Навигация\"><div class=\"flex items-center justify-between px-3.5 h-13 border-b border-border/70 shrink-0\"><a href=\"/inbox\" class=\"inline-flex items-center gap-2.5 text-text-strong font-bold text-[15px] tracking-tight no-underline group\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 76, "<!-- Mobile backdrop --><div x-show=\"open\" x-on:click=\"close\" x-cloak class=\"lg:hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]\"></div><!-- Fixed Left Sidebar --><aside class=\"ctx-sidebar flex flex-col bg-surface lg:bg-surface/65 backdrop-blur-sm border-r border-border transition-transform duration-150\" x-bind:class=\"sidebarClass\" aria-label=\"Навигация\"><div class=\"flex items-center justify-between px-3.5 h-13 border-b border-border/70 shrink-0\"><a href=\"/inbox\" class=\"inline-flex items-center gap-2.5 text-text-strong font-bold text-[15px] tracking-tight no-underline group\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1305,12 +1305,12 @@ func TopNav(active string, shell NavShell) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = SidebarLink("tg-nav-inbox", "/inbox", active, "inbox", "Входящие", "", countAttr(shell.InboxCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var51), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("ctx-nav-inbox", "/inbox", active, "inbox", "Входящие", "", countAttr(shell.InboxCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var51), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = SidebarLink("tg-nav-inbox", "/inbox", active, "inbox", "Входящие", "g i", countAttr(shell.InboxCount)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("ctx-nav-inbox", "/inbox", active, "inbox", "Входящие", "g i", countAttr(shell.InboxCount)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1351,12 +1351,12 @@ func TopNav(active string, shell NavShell) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = SidebarLink("tg-nav-proposals", "/proposals", active, "proposals", "Предложения", "", countAttr(shell.ProposalsCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var53), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("ctx-nav-proposals", "/proposals", active, "proposals", "Предложения", "", countAttr(shell.ProposalsCount)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var53), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = SidebarLink("tg-nav-proposals", "/proposals", active, "proposals", "Предложения", "g p", countAttr(shell.ProposalsCount)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("ctx-nav-proposals", "/proposals", active, "proposals", "Предложения", "g p", countAttr(shell.ProposalsCount)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1409,17 +1409,17 @@ func TopNav(active string, shell NavShell) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = SidebarLink("tg-nav-agents", "/agents", active, "agents", "Агенты", "", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var55), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("ctx-nav-agents", "/agents", active, "agents", "Агенты", "", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var55), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = SidebarLink("tg-nav-agents", "/agents", active, "agents", "Агенты", "g a", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SidebarLink("ctx-nav-agents", "/agents", active, "agents", "Агенты", "g a", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = SidebarLink("tg-nav-timeline", "/timeline", active, "timeline", "Таймлайн", "g l", nil).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = SidebarLink("ctx-nav-timeline", "/timeline", active, "timeline", "Таймлайн", "g l", nil).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

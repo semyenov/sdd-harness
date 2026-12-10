@@ -315,7 +315,7 @@ templ TasksListSection(data TasksPageData) {
 							<div class="flex flex-wrap items-center gap-2 min-w-0">
 								<span class={ taskStatusDotClass(item) } data-tooltip={ "Статус: " + item.Status } aria-hidden="true"></span>
 								if item.TicketKey != "" {
-									<button type="button" class="tg-copyable" data-copy-text={ item.TicketKey } data-tooltip="Скопировать ключ задачи">{ item.TicketKey }</button>
+									<button type="button" class="ctx-copyable" data-copy-text={ item.TicketKey } data-tooltip="Скопировать ключ задачи">{ item.TicketKey }</button>
 								}
 								if data.Shell.ActiveRepo == "" && item.RepoID != "" {
 									<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-surface border border-border font-mono text-[10.5px] text-muted" data-repo-badge={ item.RepoID }>{ item.RepoID }</span>
@@ -349,14 +349,14 @@ templ TasksListSection(data TasksPageData) {
 								if item.CreatedByName != "" {
 									<span>Автор: <strong class="font-medium text-text">{ item.CreatedByName }</strong></span>
 								} else if item.CreatedBy != "" {
-									<span>Автор: <button type="button" class="tg-copyable" data-copy-text={ item.CreatedBy } data-tooltip="Скопировать ID">{ item.CreatedBy }</button></span>
+									<span>Автор: <button type="button" class="ctx-copyable" data-copy-text={ item.CreatedBy } data-tooltip="Скопировать ID">{ item.CreatedBy }</button></span>
 								}
 								if item.AssigneeName != "" {
 									<span aria-hidden="true">·</span>
 									<span>Исполнитель: <strong class="font-medium text-text">{ item.AssigneeName }</strong></span>
 								} else if item.AssigneeActorID != "" {
 									<span aria-hidden="true">·</span>
-									<span>Исполнитель: <button type="button" class="tg-copyable" data-copy-text={ item.AssigneeActorID } data-tooltip="Скопировать ID">{ item.AssigneeActorID }</button></span>
+									<span>Исполнитель: <button type="button" class="ctx-copyable" data-copy-text={ item.AssigneeActorID } data-tooltip="Скопировать ID">{ item.AssigneeActorID }</button></span>
 								}
 								<span aria-hidden="true">·</span>
 								<span>{ "Страниц: " + strconv.Itoa(item.TotalPageCount) }</span>
@@ -404,7 +404,7 @@ templ TasksPage(data TasksPageData, assets AssetPaths) {
 					}
 				</div>
 				if data.View != "waves" {
-					<form class="tg-search-bar flex items-center gap-2" method="GET" action="/tasks" role="search" hx-get="/tasks" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true">
+					<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/tasks" role="search" hx-get="/tasks" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true">
 						if data.Status != "all" {
 							<input type="hidden" name="status" value={ data.Status }/>
 						}

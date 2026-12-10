@@ -13,11 +13,11 @@
     if (isInboxTriagePage()) {
       return Array.from(document.querySelectorAll("#inbox-list-wrap [data-inbox-item]"));
     }
-    return Array.from(document.querySelectorAll(".tg-mail-list > .tg-mail-item"));
+    return Array.from(document.querySelectorAll(".ctx-mail-list > .ctx-mail-item"));
   }
 
   function clearListFocus() {
-    document.querySelectorAll("[data-inbox-item].is-kbd-focus, .tg-mail-list > .tg-mail-item.is-kbd-focus").forEach((el) => {
+    document.querySelectorAll("[data-inbox-item].is-kbd-focus, .ctx-mail-list > .ctx-mail-item.is-kbd-focus").forEach((el) => {
       el.classList.remove("is-kbd-focus");
       el.removeAttribute("aria-selected");
     });
@@ -387,7 +387,7 @@
         window.location.href = dataURL;
         return;
       }
-      const link = item ? item.querySelector("a.tg-mail-title, a[href]") : null;
+      const link = item ? item.querySelector("a.ctx-mail-title, a[href]") : null;
       if (link) {
         ev.preventDefault();
         window.location.href = link.getAttribute("href");

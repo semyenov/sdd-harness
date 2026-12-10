@@ -9,9 +9,9 @@
 
   function getCmdkEls() {
     return {
-      cmdk: document.getElementById("tg-cmdk"),
-      cmdkInput: document.getElementById("tg-cmdk-input"),
-      cmdkList: document.getElementById("tg-cmdk-list")
+      cmdk: document.getElementById("ctx-cmdk"),
+      cmdkInput: document.getElementById("ctx-cmdk-input"),
+      cmdkList: document.getElementById("ctx-cmdk-list")
     };
   }
 
@@ -60,12 +60,12 @@
       { title: "Следующий открытый запрос во входящих", meta: "/inbox", action: "next-inbox", group: "actions", keywords: "next inbox blocker следующий входящие блокер" }
     ];
     const seen = new Set(base.filter((x) => x.href).map((x) => x.href));
-    document.querySelectorAll("a.tg-mail-title, .tg-mail-item a[href^='/pages/'], .tg-toc a").forEach((a) => {
+    document.querySelectorAll("a.ctx-mail-title, .ctx-mail-item a[href^='/pages/'], .ctx-toc a").forEach((a) => {
       const href = a.getAttribute("href");
       let title = (a.textContent || "").trim();
-      const card = a.closest(".tg-mail-item");
-      if (card && !a.classList.contains("tg-mail-title")) {
-        const plain = card.querySelector(".tg-mail-title-plain");
+      const card = a.closest(".ctx-mail-item");
+      if (card && !a.classList.contains("ctx-mail-title")) {
+        const plain = card.querySelector(".ctx-mail-title-plain");
         if (plain && plain.textContent) title = plain.textContent.trim();
       }
       if (!isSafeCmdkHref(href) || !title || seen.has(href)) return;
@@ -134,7 +134,7 @@
       parent.appendChild(document.createTextNode(raw.slice(0, idx)));
     }
     const mark = document.createElement("mark");
-    mark.className = "tg-cmdk-mark";
+    mark.className = "ctx-cmdk-mark";
     mark.textContent = raw.slice(idx, idx + q.length);
     parent.appendChild(mark);
     if (idx + q.length < raw.length) {
@@ -155,7 +155,7 @@
     if (!valid.length) return 0;
 
     const header = document.createElement("li");
-    header.className = "tg-cmdk-group";
+    header.className = "ctx-cmdk-group";
     header.setAttribute("role", "presentation");
     header.textContent = label;
     cmdkList.appendChild(header);
@@ -167,14 +167,14 @@
       if (it.action) {
         el = document.createElement("button");
         el.type = "button";
-        el.className = "tg-cmdk-item";
+        el.className = "ctx-cmdk-item";
         el.addEventListener("click", () => {
           runCmdkAction(it.action);
         });
       } else {
         const safeHref = it.href.trim();
         el = document.createElement("a");
-        el.className = "tg-cmdk-item";
+        el.className = "ctx-cmdk-item";
         el.setAttribute("href", safeHref);
         el.addEventListener("click", () => {
           cancelCmdkPending();
@@ -182,7 +182,7 @@
         });
       }
       el.addEventListener("mouseenter", () => {
-        const all = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item"));
+        const all = Array.from(cmdkList.querySelectorAll("a.ctx-cmdk-item, button.ctx-cmdk-item"));
         const idx = all.indexOf(el);
         if (idx >= 0) {
           cmdkActive = idx;
@@ -190,21 +190,21 @@
         }
       });
       const main = document.createElement("span");
-      main.className = "tg-cmdk-main";
+      main.className = "ctx-cmdk-main";
       const t = document.createElement("span");
-      t.className = "tg-cmdk-title";
+      t.className = "ctx-cmdk-title";
       appendHighlightedText(t, it.title || "", query);
       main.appendChild(t);
       if (it.subtitle) {
         const sub = document.createElement("span");
-        sub.className = "tg-cmdk-subtitle";
+        sub.className = "ctx-cmdk-subtitle";
         appendHighlightedText(sub, it.subtitle, query);
         main.appendChild(sub);
       }
       el.appendChild(main);
       if (it.meta) {
         const m = document.createElement("span");
-        m.className = it.match_type === "semantic" ? "tg-cmdk-meta tg-cmdk-meta--semantic" : "tg-cmdk-meta";
+        m.className = it.match_type === "semantic" ? "ctx-cmdk-meta ctx-cmdk-meta--semantic" : "ctx-cmdk-meta";
         m.textContent = it.meta;
         if (it.uri) {
           m.title = it.uri;
@@ -281,18 +281,18 @@
 
     if (cmdkStatusText) {
       const st = document.createElement("li");
-      st.className = "tg-cmdk-status";
+      st.className = "ctx-cmdk-status";
       st.setAttribute("role", "status");
       st.textContent = cmdkStatusText;
       cmdkList.appendChild(st);
     } else if (total === 0) {
       const empty = document.createElement("li");
-      empty.className = "tg-cmdk-status";
+      empty.className = "ctx-cmdk-status";
       empty.textContent = "Ничего не найдено";
       cmdkList.appendChild(empty);
     }
 
-    const interactive = cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item");
+    const interactive = cmdkList.querySelectorAll("a.ctx-cmdk-item, button.ctx-cmdk-item");
     if (interactive.length > 0) {
       interactive[0].classList.add("is-active");
     }
@@ -382,7 +382,7 @@
   }
 
   document.addEventListener("click", (ev) => {
-    if (ev.target.closest("#tg-more-popover a")) {
+    if (ev.target.closest("#ctx-more-popover a")) {
       closeNavMore();
     }
     if (ev.target.closest("[data-open-cmdk]")) {
@@ -401,7 +401,7 @@
   });
 
   document.addEventListener("input", (ev) => {
-    if (ev.target && ev.target.id === "tg-cmdk-input") {
+    if (ev.target && ev.target.id === "ctx-cmdk-input") {
       const trimmed = (ev.target.value || "").trim();
       cancelCmdkPending();
       if (!trimmed) {
@@ -424,11 +424,11 @@
   });
 
   document.addEventListener("keydown", (ev) => {
-    if (!ev.target || ev.target.id !== "tg-cmdk-input") return;
+    if (!ev.target || ev.target.id !== "ctx-cmdk-input") return;
     if (ev.isComposing) return;
     const { cmdkList } = getCmdkEls();
     if (!cmdkList) return;
-    const items = Array.from(cmdkList.querySelectorAll("a.tg-cmdk-item, button.tg-cmdk-item"));
+    const items = Array.from(cmdkList.querySelectorAll("a.ctx-cmdk-item, button.ctx-cmdk-item"));
     if (!items.length) return;
     if (ev.key === "ArrowDown" || (ev.ctrlKey && !ev.metaKey && !ev.altKey && (ev.code === "KeyN" || ev.key.toLowerCase() === "n"))) {
       ev.preventDefault();

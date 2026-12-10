@@ -91,15 +91,15 @@
   window.__sddUIEnhanceBound = true;
 
   function closeNavMore() {
-    const pop = document.getElementById("tg-more-popover");
+    const pop = document.getElementById("ctx-more-popover");
     if (pop && typeof pop.hidePopover === "function") {
       try { pop.hidePopover(); } catch (_) {}
     }
   }
 
   function positionNavMore() {
-    const btn = document.getElementById("tg-nav-more-btn");
-    const pop = document.getElementById("tg-more-popover");
+    const btn = document.getElementById("ctx-nav-more-btn");
+    const pop = document.getElementById("ctx-more-popover");
     if (!btn || !pop) return;
     const rect = btn.getBoundingClientRect();
     const popWidth = Math.max(pop.offsetWidth || 216, 196);
@@ -113,7 +113,7 @@
   }
 
   function bindNavMorePositioning() {
-    const pop = document.getElementById("tg-more-popover");
+    const pop = document.getElementById("ctx-more-popover");
     if (!pop || pop.dataset.posBound === "1") return;
     pop.dataset.posBound = "1";
     pop.addEventListener("beforetoggle", (ev) => {
@@ -156,7 +156,7 @@
   bindNavMorePositioning();
   formatRelativeTimestamps();
   window.addEventListener("resize", () => {
-    const pop = document.getElementById("tg-more-popover");
+    const pop = document.getElementById("ctx-more-popover");
     if (pop && pop.matches && pop.matches(":popover-open")) {
       positionNavMore();
     }
@@ -207,11 +207,11 @@
   document.addEventListener("htmx:afterSwap", reinitEnhancedUI);
   document.addEventListener("htmx:historyRestore", reinitEnhancedUI);
 
-  // Global HTMX loading progress bar (#tg-htmx-bar)
+  // Global HTMX loading progress bar (#ctx-htmx-bar)
   let htmxInFlight = 0;
 
   function syncHtmxBar() {
-    const bar = document.getElementById("tg-htmx-bar");
+    const bar = document.getElementById("ctx-htmx-bar");
     if (!bar) return;
     const active = htmxInFlight > 0;
     bar.classList.toggle("is-loading", active);
@@ -266,14 +266,14 @@
     }
   });
 
-  // Sonner-style toast helper (#tg-toast-stack)
+  // Sonner-style toast helper (#ctx-toast-stack)
   let lastAutoToastAt = 0;
   window.ctxToast = function(message, tone) {
     if (!message) return;
-    let stack = document.getElementById("tg-toast-stack");
+    let stack = document.getElementById("ctx-toast-stack");
     if (!stack) {
       stack = document.createElement("div");
-      stack.id = "tg-toast-stack";
+      stack.id = "ctx-toast-stack";
       stack.className = "fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm";
       stack.setAttribute("aria-live", "polite");
       stack.setAttribute("aria-atomic", "false");
@@ -394,7 +394,7 @@
   document.addEventListener("click", (ev) => {
     const codeBtn = ev.target.closest("[data-copy-code]");
     if (codeBtn) {
-      const block = codeBtn.closest(".tg-codeblock");
+      const block = codeBtn.closest(".ctx-codeblock");
       const code = block ? block.querySelector("pre code") : null;
       if (code) copyText(code.textContent || "", codeBtn);
       return;
@@ -423,9 +423,9 @@
     }
   });
 
-  // Command Palette (<dialog id="tg-cmdk">) - live lookup so hx-boost body swaps stay wired
+  // Command Palette (<dialog id="ctx-cmdk">) - live lookup so hx-boost body swaps stay wired
   if (typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "")) {
-    document.querySelectorAll(".tg-cmdk-trigger .tg-kbd").forEach((el) => {
+    document.querySelectorAll(".ctx-cmdk-trigger .ctx-kbd").forEach((el) => {
       if (el.textContent && el.textContent.trim() === "Ctrl+K") {
         el.textContent = "\u2318K";
       }

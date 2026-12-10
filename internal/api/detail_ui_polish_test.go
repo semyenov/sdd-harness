@@ -48,7 +48,7 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 		Audience:         store.AudienceTeam,
 		Title:            "CHECKPOINT 1: ui-compact-chrome-and-details",
 		Subtitle:         "Утвердить структуру детальных страниц",
-		BodyMarkdown:     "# План\n\nПроверить `.tg-aside-head` и `.tg-ucard`.",
+		BodyMarkdown:     "# План\n\nПроверить `.ctx-aside-head` и `.ctx-ucard`.",
 		Mode:             store.ActionPageModeSingle,
 		Options: []store.ActionPageOption{
 			{ID: "A", Label: "Утвердить", Style: "primary"},
@@ -197,7 +197,7 @@ func TestDetailUIPolishAndTeamStructuredCards(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /team (member) status=%d", code)
 	}
-	for _, forbidden := range []string{`tg-team-add-panel`, `action="/team/actors"`, `Создать и выдать токен`} {
+	for _, forbidden := range []string{`ctx-team-add-panel`, `action="/team/actors"`, `Создать и выдать токен`} {
 		if strings.Contains(teamDevBody, forbidden) {
 			t.Fatalf("GET /team (member) must not render admin create form (%q)", forbidden)
 		}

@@ -259,7 +259,7 @@ func TestActionPageCloseLifecycleACLScannerAndSSR(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, htmlSolo := getHTML("/tasks/" + soloTask.ID)
-	if !strings.Contains(htmlSolo, pSolo.Title) || strings.Contains(htmlSolo, `<details class="tg-page-details" open>`) {
+	if !strings.Contains(htmlSolo, pSolo.Title) || strings.Contains(htmlSolo, `<details class="ctx-page-details" open>`) {
 		t.Fatalf("single closed page on /tasks/{task_id} must be collapsed by default:\n%s", htmlSolo)
 	}
 

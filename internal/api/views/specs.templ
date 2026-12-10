@@ -185,7 +185,7 @@ templ SpecsListSection(data SpecsPageData) {
 					<li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col">
 						<div class="px-4 py-2 bg-surface/40 border-b border-border/80 flex items-center justify-between gap-3 text-[12px] text-muted">
 							<div class="flex flex-wrap items-center gap-2 min-w-0">
-								<button type="button" class="tg-copyable" data-copy-text={ item.Slug } data-tooltip="Скопировать slug">{ item.Slug }</button>
+								<button type="button" class="ctx-copyable" data-copy-text={ item.Slug } data-tooltip="Скопировать slug">{ item.Slug }</button>
 								if item.RepoName != "" {
 									<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-medium bg-surface text-text-strong border border-border">{ item.RepoName }</span>
 								}
@@ -259,7 +259,7 @@ templ SpecsPage(data SpecsPageData, assets AssetPaths) {
 			}
 			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
 				@SpecsTabs(data)
-				<form class="tg-search-bar flex items-center gap-2" method="GET" action="/specs" role="search" hx-get="/specs" hx-target="#specs-list-wrap" hx-select="#specs-list-wrap" hx-select-oob="#specs-tabs,#specs-clear-search" hx-swap="outerHTML" hx-push-url="true">
+				<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/specs" role="search" hx-get="/specs" hx-target="#specs-list-wrap" hx-select="#specs-list-wrap" hx-select-oob="#specs-tabs,#specs-clear-search" hx-swap="outerHTML" hx-push-url="true">
 					if data.Status != "all" {
 						<input type="hidden" name="status" value={ data.Status }/>
 					}
@@ -298,7 +298,7 @@ templ SpecsPage(data SpecsPageData, assets AssetPaths) {
 									<a class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11.5px] font-medium bg-surface text-text-strong border border-border hover:border-border-strong no-underline transition-colors" href={ templ.URL("/specs?q=" + row.Capability) } data-tooltip="Найти спецификации раздела">{ row.Capability }</a>
 									if row.Assigned {
 										<span class="text-text">
-											{ row.ReviewerName } (<button type="button" class="tg-copyable" data-copy-text={ row.ReviewerActorID } data-tooltip="Скопировать ID">{ row.ReviewerActorID }</button>)
+											{ row.ReviewerName } (<button type="button" class="ctx-copyable" data-copy-text={ row.ReviewerActorID } data-tooltip="Скопировать ID">{ row.ReviewerActorID }</button>)
 											if row.UpdatedAt != "" {
 												<span class="text-muted">{ " · " + row.UpdatedAt }</span>
 											}

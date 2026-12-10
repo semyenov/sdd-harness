@@ -100,7 +100,7 @@ templ ProposalDetailPage(data ProposalDetailPageData, assets AssetPaths) {
 				}
 				<section class="mb-5">
 					if data.BodyHTML != "" {
-						<div class="tg-body mb-0">
+						<div class="ctx-body mb-0">
 							@templ.Raw(data.BodyHTML)
 						</div>
 					} else {
@@ -134,7 +134,7 @@ templ ProposalDetailPage(data ProposalDetailPageData, assets AssetPaths) {
 									if data.AuthorName != "" {
 										{ data.AuthorName }
 									} else {
-										<button type="button" class="tg-copyable" data-copy-text={ data.AuthorActorID } data-tooltip="Скопировать ID">{ data.AuthorActorID }</button>
+										<button type="button" class="ctx-copyable" data-copy-text={ data.AuthorActorID } data-tooltip="Скопировать ID">{ data.AuthorActorID }</button>
 									}
 									if data.AuthorBadge != "" {
 										<span class={ proposalDetailAuthorBadgeClass(data.AuthorBadge) }>{ data.AuthorBadge }</span>
@@ -148,7 +148,7 @@ templ ProposalDetailPage(data ProposalDetailPageData, assets AssetPaths) {
 										if data.ReviewedByName != "" {
 											{ data.ReviewedByName }
 										} else {
-											<button type="button" class="tg-copyable" data-copy-text={ data.ReviewedBy } data-tooltip="Скопировать ID">{ data.ReviewedBy }</button>
+											<button type="button" class="ctx-copyable" data-copy-text={ data.ReviewedBy } data-tooltip="Скопировать ID">{ data.ReviewedBy }</button>
 										}
 									</dd>
 								</div>
@@ -163,7 +163,7 @@ templ ProposalDetailPage(data ProposalDetailPageData, assets AssetPaths) {
 								<div class="flex items-baseline justify-between gap-3">
 									<dt class="text-muted shrink-0">SHA-256</dt>
 									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
-										<button type="button" class="tg-copyable" data-copy-text={ data.FullSHA } data-tooltip="Скопировать">{ data.ShortSHA }</button>
+										<button type="button" class="ctx-copyable" data-copy-text={ data.FullSHA } data-tooltip="Скопировать">{ data.ShortSHA }</button>
 									</dd>
 								</div>
 							}

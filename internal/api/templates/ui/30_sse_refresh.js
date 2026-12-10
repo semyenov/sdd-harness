@@ -2,7 +2,7 @@
   // - Single leader per browser via Web Locks API + BroadcastChannel (avoids HTTP/1.1 & pgxpool starvation)
   // - Continuous stream (does not abort after the first event); pauses on hidden/pagehide and stops on 401/403/409
   const mainEl = document.querySelector("main[data-stream-epoch]");
-  const toast = document.getElementById("tg-sse-toast");
+  const toast = document.getElementById("ctx-sse-toast");
 
   const SOFT_REFRESH_TARGETS = {
     "/inbox": "#inbox-list-wrap",
@@ -43,7 +43,7 @@
     }
     if (document.querySelector("dialog[open]")) return false;
     try {
-      if (document.querySelector("#tg-prefs-popover:popover-open")) return false;
+      if (document.querySelector("#ctx-prefs-popover:popover-open")) return false;
     } catch (_) {}
     return true;
   }
@@ -52,7 +52,7 @@
     if (!htmlText || typeof DOMParser === "undefined") return;
     try {
       const doc = new DOMParser().parseFromString(htmlText, "text/html");
-      ["tg-nav-inbox", "tg-nav-proposals", "tg-nav-agents", "tg-nav-more-btn"].forEach((id) => {
+      ["ctx-nav-inbox", "ctx-nav-proposals", "ctx-nav-agents", "ctx-nav-more-btn"].forEach((id) => {
         const nextEl = doc.getElementById(id);
         const curEl = document.getElementById(id);
         if (!nextEl || !curEl) return;
@@ -62,7 +62,7 @@
         } else {
           curEl.removeAttribute("data-count");
         }
-        if (id === "tg-nav-agents") {
+        if (id === "ctx-nav-agents") {
           const nextState = nextEl.getAttribute("data-agents-state");
           if (nextState) {
             curEl.setAttribute("data-agents-state", nextState);
@@ -120,7 +120,7 @@
       href: active.getAttribute("href") || "",
       name: active.getAttribute("name") || "",
       value: active.getAttribute("value") || "",
-      isTitle: Boolean(active.classList && active.classList.contains("tg-mail-title"))
+      isTitle: Boolean(active.classList && active.classList.contains("ctx-mail-title"))
     };
   }
 
@@ -144,18 +144,18 @@
         if (!match && key.href) {
           const links = Array.from(item.querySelectorAll("a[href]")).filter((a) => a.getAttribute("href") === key.href);
           if (links.length > 0) {
-            match = (key.isTitle ? links.find((a) => a.classList.contains("tg-mail-title")) : null) || links[0];
+            match = (key.isTitle ? links.find((a) => a.classList.contains("ctx-mail-title")) : null) || links[0];
           }
         }
         if (!match) {
-          match = item.querySelector("a.tg-mail-title, a[href], button, input, summary");
+          match = item.querySelector("a.ctx-mail-title, a[href], button, input, summary");
         }
       }
     }
     if (!match && key.href) {
       const links = Array.from(container.querySelectorAll("a[href]")).filter((a) => a.getAttribute("href") === key.href);
       if (links.length > 0) {
-        match = (key.isTitle ? links.find((a) => a.classList.contains("tg-mail-title")) : null) || links[0];
+        match = (key.isTitle ? links.find((a) => a.classList.contains("ctx-mail-title")) : null) || links[0];
       }
     }
     if (!match && key.tag && key.name) {
@@ -321,9 +321,9 @@
     function showToast(info) {
       const label = (info && info.label) ? info.label : "Появились новые обновления";
       const href = (info && info.href) ? info.href : "";
-      const liveToast = document.getElementById("tg-sse-toast");
-      const liveText = document.getElementById("tg-sse-text");
-      const liveOpen = document.getElementById("tg-sse-open");
+      const liveToast = document.getElementById("ctx-sse-toast");
+      const liveText = document.getElementById("ctx-sse-text");
+      const liveOpen = document.getElementById("ctx-sse-open");
       if (liveText) liveText.textContent = label;
       if (liveOpen) {
         if (href && href !== window.location.pathname) {
@@ -376,7 +376,7 @@
         return;
       }
       if (target && canAutoSoftRefresh(target)) {
-        const liveToast = document.getElementById("tg-sse-toast");
+        const liveToast = document.getElementById("ctx-sse-toast");
         if (liveToast) liveToast.classList.remove("is-visible");
         scheduleSoftRefresh(target, { label: label, href: href, taskID: eventTaskID, silent: false }, showToast);
         return;
@@ -385,8 +385,8 @@
     }
 
     document.addEventListener("click", (ev) => {
-      if (ev.target && ev.target.id === "tg-sse-reload") {
-        const liveToast = document.getElementById("tg-sse-toast");
+      if (ev.target && ev.target.id === "ctx-sse-reload") {
+        const liveToast = document.getElementById("ctx-sse-toast");
         const target = getSoftRefreshTarget();
         if (!epochMismatch && target && softRefreshList(target)) {
           if (liveToast) liveToast.classList.remove("is-visible");
@@ -395,8 +395,8 @@
         window.location.reload();
         return;
       }
-      if (ev.target && ev.target.id === "tg-sse-dismiss") {
-        const liveToast = document.getElementById("tg-sse-toast");
+      if (ev.target && ev.target.id === "ctx-sse-dismiss") {
+        const liveToast = document.getElementById("ctx-sse-toast");
         if (liveToast) liveToast.classList.remove("is-visible");
       }
     });

@@ -272,9 +272,9 @@ func actorDisplayLabel(name string) string {
 
 func agentHeartbeatClass(c AgentCard) string {
 	if c.IsStaleHeartbeat {
-		return "tg-agent-heartbeat is-stale"
+		return "ctx-agent-heartbeat is-stale"
 	}
-	return "tg-agent-heartbeat"
+	return "ctx-agent-heartbeat"
 }
 
 func agentHeartbeatLabel(c AgentCard) string {

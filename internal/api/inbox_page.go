@@ -598,7 +598,7 @@ var inboxPreviewTmpl = template.Must(template.New("inbox_preview").Parse(`<div d
     {{if .Subtitle}}<span>{{.Subtitle}}</span>{{end}}
   </div>
   {{if .BodyHTML}}
-  <div class="tg-doc-body text-[13.5px] leading-relaxed text-text overflow-x-auto">{{.BodyHTML}}</div>
+  <div class="ctx-doc-body text-[13.5px] leading-relaxed text-text overflow-x-auto">{{.BodyHTML}}</div>
   {{end}}
   {{if .Messages}}
   <div class="flex flex-col gap-2.5">

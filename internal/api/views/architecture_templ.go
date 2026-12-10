@@ -795,14 +795,14 @@ func ArchitecturePage(data ArchitecturePageData, assets AssetPaths) templ.Compon
 								return templ_7745c5c3_Err
 							}
 							for _, pkg := range c.Packages {
-								templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 59, "<button type=\"button\" class=\"tg-copyable\" data-copy-text=\"")
+								templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 59, "<button type=\"button\" class=\"ctx-copyable\" data-copy-text=\"")
 								if templ_7745c5c3_Err != nil {
 									return templ_7745c5c3_Err
 								}
 								var templ_7745c5c3_Var34 string
 								templ_7745c5c3_Var34, templ_7745c5c3_Err = templruntime.NewAttributeExpression(pkg).Resolve(ctx)
 								if templ_7745c5c3_Err != nil {
-									return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 223, Col: 75}
+									return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 223, Col: 76}
 								}
 								_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var34)
 								if templ_7745c5c3_Err != nil {
@@ -815,7 +815,7 @@ func ArchitecturePage(data ArchitecturePageData, assets AssetPaths) templ.Compon
 								var templ_7745c5c3_Var35 string
 								templ_7745c5c3_Var35, templ_7745c5c3_Err = templ.JoinStringErrs(pkg)
 								if templ_7745c5c3_Err != nil {
-									return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 223, Col: 132}
+									return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 223, Col: 133}
 								}
 								_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var35))
 								if templ_7745c5c3_Err != nil {
@@ -922,14 +922,14 @@ func ArchitecturePage(data ArchitecturePageData, assets AssetPaths) templ.Compon
 						}
 						templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "></span> <button type=\"button\" class=\"tg-copyable\" data-copy-text=\"")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "></span> <button type=\"button\" class=\"ctx-copyable\" data-copy-text=\"")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var40 string
 					templ_7745c5c3_Var40, templ_7745c5c3_Err = templruntime.NewAttributeExpression(repo.RepoID).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 239, Col: 79}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 239, Col: 80}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var40)
 					if templ_7745c5c3_Err != nil {
@@ -942,7 +942,7 @@ func ArchitecturePage(data ArchitecturePageData, assets AssetPaths) templ.Compon
 					var templ_7745c5c3_Var41 string
 					templ_7745c5c3_Var41, templ_7745c5c3_Err = templ.JoinStringErrs(repo.RepoID)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 239, Col: 159}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 239, Col: 160}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var41))
 					if templ_7745c5c3_Err != nil {
@@ -966,14 +966,14 @@ func ArchitecturePage(data ArchitecturePageData, assets AssetPaths) templ.Compon
 						return templ_7745c5c3_Err
 					}
 					if repo.DefaultBranch != "" {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 75, "<button type=\"button\" class=\"tg-copyable\" data-copy-text=\"")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 75, "<button type=\"button\" class=\"ctx-copyable\" data-copy-text=\"")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 						var templ_7745c5c3_Var43 string
 						templ_7745c5c3_Var43, templ_7745c5c3_Err = templruntime.NewAttributeExpression(repo.DefaultBranch).Resolve(ctx)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 242, Col: 87}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 242, Col: 88}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var43)
 						if templ_7745c5c3_Err != nil {
@@ -986,7 +986,7 @@ func ArchitecturePage(data ArchitecturePageData, assets AssetPaths) templ.Compon
 						var templ_7745c5c3_Var44 string
 						templ_7745c5c3_Var44, templ_7745c5c3_Err = templ.JoinStringErrs(repo.DefaultBranch)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 242, Col: 159}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 242, Col: 160}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var44))
 						if templ_7745c5c3_Err != nil {
@@ -1209,14 +1209,14 @@ func ArchitecturePage(data ArchitecturePageData, assets AssetPaths) templ.Compon
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 104, "</ul><section class=\"rounded-xl border border-border bg-card mt-6 overflow-hidden\" x-data=\"sidebarNav\"><button type=\"button\" x-on:click=\"toggle\" :aria-expanded=\"open\" class=\"w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-transparent border-0 cursor-pointer hover:bg-surface/50 transition-colors\"><span class=\"text-[13px] font-semibold text-text-strong\">Экспорт диаграммы (Mermaid)</span> <svg class=\"w-4 h-4 text-muted transition-transform duration-150 shrink-0\" :class=\"chevronClass\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 6l4 4 4-4\"></path></svg></button><div x-show=\"open\" x-cloak class=\"px-4 pb-4 pt-3 border-t border-border\"><div class=\"flex flex-wrap items-center justify-between gap-2\"><span class=\"text-[12.5px] text-muted\">Исходник графа зависимостей</span> <button type=\"button\" class=\"tg-copyable inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors\" data-copy-text=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 104, "</ul><section class=\"rounded-xl border border-border bg-card mt-6 overflow-hidden\" x-data=\"sidebarNav\"><button type=\"button\" x-on:click=\"toggle\" :aria-expanded=\"open\" class=\"w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-transparent border-0 cursor-pointer hover:bg-surface/50 transition-colors\"><span class=\"text-[13px] font-semibold text-text-strong\">Экспорт диаграммы (Mermaid)</span> <svg class=\"w-4 h-4 text-muted transition-transform duration-150 shrink-0\" :class=\"chevronClass\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 6l4 4 4-4\"></path></svg></button><div x-show=\"open\" x-cloak class=\"px-4 pb-4 pt-3 border-t border-border\"><div class=\"flex flex-wrap items-center justify-between gap-2\"><span class=\"text-[12.5px] text-muted\">Исходник графа зависимостей</span> <button type=\"button\" class=\"ctx-copyable inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] font-medium cursor-pointer transition-colors\" data-copy-text=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var55 string
 				templ_7745c5c3_Var55, templ_7745c5c3_Err = templruntime.NewAttributeExpression(data.Mermaid).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 302, Col: 298}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `architecture.templ`, Line: 302, Col: 299}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var55)
 				if templ_7745c5c3_Err != nil {

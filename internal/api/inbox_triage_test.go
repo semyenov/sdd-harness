@@ -490,7 +490,7 @@ func TestInboxTriageCompactActiveAgentsStripAndRouteSuffixCleanup(t *testing.T) 
 			t.Fatalf("dev-1 GET %s failed: %d", path, code1)
 		}
 		for _, want := range []string{
-			`id="tg-nav-agents"`,
+			`id="ctx-nav-agents"`,
 			`href="/agents"`,
 			`data-count="2"`,
 			`data-agents-state="danger"`,
@@ -499,7 +499,7 @@ func TestInboxTriageCompactActiveAgentsStripAndRouteSuffixCleanup(t *testing.T) 
 				t.Fatalf("dev-1 GET %s missing %q", path, want)
 			}
 		}
-		for _, noise := range []string{`class="tg-agents-strip"`, `class="tg-agents-bar"`, `<details class="tg-agents-details"`, "(/p)", "(/t)", "(/r)", "return_to=%2Finbox&amp;return_to="} {
+		for _, noise := range []string{`class="ctx-agents-strip"`, `class="ctx-agents-bar"`, `<details class="ctx-agents-details"`, "(/p)", "(/t)", "(/r)", "return_to=%2Finbox&amp;return_to="} {
 			if strings.Contains(h1, noise) {
 				t.Fatalf("GET %s still contains obsolete strip, suffix, or duplicate return_to %q", path, noise)
 			}
@@ -679,7 +679,7 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 	for _, forbidden := range []string{
 		"Утвердить спецификацию (/p)",
 		"<script>alert(1)</script>",
-		`<details class="tg-toc-mobile" open>`,
+		`<details class="ctx-toc-mobile" open>`,
 	} {
 		if strings.Contains(html, forbidden) {
 			t.Fatalf("GET /specs/mobile-h4-spec must not contain %q", forbidden)
@@ -692,8 +692,8 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 	if cssCode != http.StatusOK {
 		t.Fatalf("GET %s failed: %d", uiAssets.styles.path, cssCode)
 	}
-	if !strings.Contains(cssBody, ".tg-shell") || !strings.Contains(cssBody, ".tg-sidebar") {
-		t.Fatalf("external stylesheet %s missing .tg-shell or .tg-sidebar", uiAssets.styles.path)
+	if !strings.Contains(cssBody, ".ctx-shell") || !strings.Contains(cssBody, ".ctx-sidebar") {
+		t.Fatalf("external stylesheet %s missing .ctx-shell or .ctx-sidebar", uiAssets.styles.path)
 	}
 
 	// Verify desktop TOC contains ONLY h2/h3, NOT h4 Scenario and NOT h1 Overview.
@@ -706,10 +706,10 @@ func TestInboxTriageSpecDetailButtonMobileOrderAndH4Anchors(t *testing.T) {
 		tocChunk = tocChunk[:end]
 	}
 	if !strings.Contains(tocChunk, `href="#sec-architecture"`) || !strings.Contains(tocChunk, `href="#sec-auth-flow"`) {
-		t.Fatalf(".tg-toc missing h2/h3 links: %s", tocChunk)
+		t.Fatalf(".ctx-toc missing h2/h3 links: %s", tocChunk)
 	}
 	if strings.Contains(tocChunk, "Token refresh") || strings.Contains(tocChunk, "Overview") {
-		t.Fatalf(".tg-toc must not include h4 or h1 headings: %s", tocChunk)
+		t.Fatalf(".ctx-toc must not include h4 or h1 headings: %s", tocChunk)
 	}
 }
 
@@ -972,7 +972,7 @@ func TestInboxTwoZoneTriageAndEmptyZones(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Active agent lease so we also verify no .tg-agents-strip in /inbox.
+	// Active agent lease so we also verify no .ctx-agents-strip in /inbox.
 	if _, err := repo.AcquireOrHeartbeatAgentLease(ctx, store.AgentLease{
 		WorktreeKey: "sdd-harness/feat/triage",
 		TaskID:      task.ID,
@@ -988,13 +988,13 @@ func TestInboxTwoZoneTriageAndEmptyZones(t *testing.T) {
 
 	dev1Cookies := editorialLoginCookie(t, ts, "dev1-tok")
 
-	// Scenario 1: /inbox?scope=all splits into #inbox-action-zone and #inbox-background-zone, enforces ACL, omits .tg-agents-strip and inline styles.
+	// Scenario 1: /inbox?scope=all splits into #inbox-action-zone and #inbox-background-zone, enforces ACL, omits .ctx-agents-strip and inline styles.
 	codeAll, _, htmlAll := editorialGetHTML(t, ts, "/inbox?scope=all", dev1Cookies)
 	if codeAll != http.StatusOK {
 		t.Fatalf("GET /inbox?scope=all status=%d", codeAll)
 	}
-	if strings.Contains(htmlAll, "tg-agents-strip") || strings.Contains(htmlAll, `style="`) {
-		t.Fatalf("GET /inbox?scope=all must not contain .tg-agents-strip or inline style=")
+	if strings.Contains(htmlAll, "ctx-agents-strip") || strings.Contains(htmlAll, `style="`) {
+		t.Fatalf("GET /inbox?scope=all must not contain .ctx-agents-strip or inline style=")
 	}
 	if strings.Contains(htmlAll, "Secret L3 Escalation") {
 		t.Fatalf("ACL leak: dev-1 saw restricted L3 page on /inbox?scope=all")

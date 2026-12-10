@@ -108,7 +108,7 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 								<p class="m-0 text-[13px] text-muted"><strong class="text-text-strong">Кратко:</strong> { data.AbstractL0 }</p>
 							}
 							if data.OverviewHTML != "" {
-								<div class="tg-body text-[13px]">
+								<div class="ctx-body text-[13px]">
 									@templ.Raw(data.OverviewHTML)
 								</div>
 							}
@@ -117,7 +117,7 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 				}
 				<div>
 					if data.BodyHTML != "" {
-						<div class="tg-body rounded-xl border border-border bg-card p-5 sm:p-6">
+						<div class="ctx-body rounded-xl border border-border bg-card p-5 sm:p-6">
 							@templ.Raw(data.BodyHTML)
 						</div>
 					} else {
@@ -140,7 +140,7 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 										</div>
 										<div class="shrink-0">
 											if d.ShortSHA != "" {
-												<button type="button" class="tg-copyable" data-copy-text={ d.ShortSHA } data-tooltip="Нажмите, чтобы скопировать SHA-256">{ d.ShortSHA }</button>
+												<button type="button" class="ctx-copyable" data-copy-text={ d.ShortSHA } data-tooltip="Нажмите, чтобы скопировать SHA-256">{ d.ShortSHA }</button>
 											}
 										</div>
 									</li>
@@ -172,7 +172,7 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 							<div class="flex items-baseline justify-between gap-3">
 								<dt class="text-muted shrink-0">Slug</dt>
 								<dd class="m-0 text-text-strong text-right min-w-0 break-words">
-									<button type="button" class="tg-copyable" data-copy-text={ data.Slug } data-tooltip="Скопировать">{ data.Slug }</button>
+									<button type="button" class="ctx-copyable" data-copy-text={ data.Slug } data-tooltip="Скопировать">{ data.Slug }</button>
 								</dd>
 							</div>
 							<div class="flex items-baseline justify-between gap-3">
@@ -193,7 +193,7 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 								<div class="flex items-baseline justify-between gap-3">
 									<dt class="text-muted shrink-0">SHA-256</dt>
 									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
-										<button type="button" class="tg-copyable" data-copy-text={ data.CurrentSHA256 } data-tooltip="Скопировать">{ data.ShortSHA }</button>
+										<button type="button" class="ctx-copyable" data-copy-text={ data.CurrentSHA256 } data-tooltip="Скопировать">{ data.ShortSHA }</button>
 									</dd>
 								</div>
 							}

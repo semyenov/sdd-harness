@@ -94,7 +94,7 @@ func TestTopNavSwitchAndAvatarCSP(t *testing.T) {
 	html := buf.String()
 
 	required := []string{
-		`id="tg-notif-push-toggle"`,
+		`id="ctx-notif-push-toggle"`,
 		`role="switch"`,
 		`aria-checked="false"`,
 		`data-notif-push-track="true"`,

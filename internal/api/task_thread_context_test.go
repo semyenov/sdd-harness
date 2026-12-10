@@ -125,7 +125,7 @@ func TestTaskThreadContextCoverLetterPagesDeduplicationAndHumanSSENotify(t *test
 	if strings.Contains(htmlAdmin, "Показать содержание документа") || strings.Contains(htmlAdmin, "Добавлен Cover Letter") {
 		t.Fatalf("expected compact checkpoint card without inline body expansion in /tasks/{task_id}")
 	}
-	if strings.Contains(htmlAdmin, "<script>alert(1)</script>") || strings.Contains(htmlAdmin, "<script>bad()</script>") || strings.Contains(htmlAdmin, "выбран(ы) A") || strings.Contains(htmlAdmin, `class="tg-msg depth-`) {
+	if strings.Contains(htmlAdmin, "<script>alert(1)</script>") || strings.Contains(htmlAdmin, "<script>bad()</script>") || strings.Contains(htmlAdmin, "выбран(ы) A") || strings.Contains(htmlAdmin, `class="ctx-msg depth-`) {
 		t.Fatalf("expected sanitized HTML and deduplicated auto-reply stub in /tasks/{task_id}:\n%s", htmlAdmin)
 	}
 

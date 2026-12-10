@@ -111,7 +111,7 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 		t.Fatalf("unexpected CSP header on /architecture: %q", hdr.Get("Content-Security-Policy"))
 	}
 	for _, want := range []string{
-		`<svg class="tg-arch-svg"`,
+		`<svg class="ctx-arch-svg"`,
 		`Система и контейнеры (C1/C2)`,
 		`developer`,
 		`control-plane`,
@@ -134,9 +134,9 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 		t.Fatalf("GET /architecture?view=c3 status=%d", code)
 	}
 	for _, want := range []string{
-		`<svg class="tg-arch-svg"`,
+		`<svg class="ctx-arch-svg"`,
 		`Компоненты и зависимости (C3)`,
-		`tg-svg-comp`,
+		`ctx-svg-comp`,
 		`contracts`,
 		`stdlib`,
 		`internal/api`,
@@ -173,8 +173,8 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 		t.Fatalf("GET /architecture?view=landscape status=%d", code)
 	}
 	for _, want := range []string{
-		`<svg class="tg-arch-svg"`,
-		`tg-svg-edge is-drift`,
+		`<svg class="ctx-arch-svg"`,
+		`ctx-svg-edge is-drift`,
 		`href="/specs/payments-api"`,
 		`DRIFT: payments-api`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`,
@@ -223,13 +223,13 @@ func TestRenderC2SVGWrapsLongContainerDescription(t *testing.T) {
 
 	svg := renderC2SVG(repo, manifest)
 
-	descRe := regexp.MustCompile(`<text class="tg-svg-desc" x="\d+" y="(\d+)">(.*?)</text>`)
+	descRe := regexp.MustCompile(`<text class="ctx-svg-desc" x="\d+" y="(\d+)">(.*?)</text>`)
 	tspanRe := regexp.MustCompile(`<tspan x="\d+" dy="(\d+)">(.*?)</tspan>`)
-	pillRe := regexp.MustCompile(`<rect class="tg-svg-contract-pill" x="\d+" y="(\d+)"`)
+	pillRe := regexp.MustCompile(`<rect class="ctx-svg-contract-pill" x="\d+" y="(\d+)"`)
 
 	descMatches := descRe.FindAllStringSubmatch(svg, -1)
 	if len(descMatches) != 2 {
-		t.Fatalf("expected 2 tg-svg-desc elements, got %d", len(descMatches))
+		t.Fatalf("expected 2 ctx-svg-desc elements, got %d", len(descMatches))
 	}
 
 	for idx, dm := range descMatches {
@@ -258,7 +258,7 @@ func TestRenderC2SVGWrapsLongContainerDescription(t *testing.T) {
 	}
 	pillMatch := pillRe.FindStringSubmatch(svg)
 	if len(pillMatch) < 2 {
-		t.Fatalf("expected tg-svg-contract-pill in C2 SVG")
+		t.Fatalf("expected ctx-svg-contract-pill in C2 SVG")
 	}
 	pillY, err := strconv.Atoi(pillMatch[1])
 	if err != nil {

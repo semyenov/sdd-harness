@@ -64,13 +64,13 @@ func eventsTabClass(active bool) string {
 
 func eventsDotColor(dotClass string) string {
 	switch dotClass {
-	case "tg-dot-ok":
+	case "ctx-dot-ok":
 		return "bg-ok-dot"
-	case "tg-dot-warn":
+	case "ctx-dot-warn":
 		return "bg-warn-dot"
-	case "tg-dot-danger":
+	case "ctx-dot-danger":
 		return "bg-danger"
-	case "tg-dot-muted":
+	case "ctx-dot-muted":
 		return "bg-muted"
 	default:
 		return "bg-accent"
@@ -121,7 +121,7 @@ templ EventsPage(d EventsPageData, assets AssetPaths) {
 					</a>
 				</nav>
 
-				<form class="tg-search-bar flex items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
+				<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
 					if d.Category != "all" {
 						<input type="hidden" name="category" value={ d.Category }/>
 					}
@@ -205,7 +205,7 @@ templ EventsPage(d EventsPageData, assets AssetPaths) {
 								</div>
 								<div class="flex items-center sm:justify-end min-w-0">
 									if item.EntityID != "" {
-										<button type="button" class="tg-copyable block w-[92px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]" data-copy-text={ item.EntityID } data-tooltip="Скопировать ID">{ item.EntityID }</button>
+										<button type="button" class="ctx-copyable block w-[92px] overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]" data-copy-text={ item.EntityID } data-tooltip="Скопировать ID">{ item.EntityID }</button>
 									}
 								</div>
 								<time class="text-[11.5px] text-muted tabular-nums whitespace-nowrap sm:text-right" data-utc={ item.CreatedAt } data-tooltip={ item.CreatedAt }>{ item.CreatedAt }</time>

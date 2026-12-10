@@ -426,9 +426,9 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 		`/api/v1/ui/search`,
 		`AbortController`,
 		`credentials: "same-origin"`,
-		`tg-cmdk-group`,
-		`tg-cmdk-status`,
-		`a.tg-cmdk-item, button.tg-cmdk-item`,
+		`ctx-cmdk-group`,
+		`ctx-cmdk-status`,
+		`a.ctx-cmdk-item, button.ctx-cmdk-item`,
 		`isSafeCmdkHref`,
 	} {
 		if !strings.Contains(jsSrc, want) {
@@ -437,7 +437,7 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 	}
 
 	// Проверяем, что в секции палитры Cmd+K не используется innerHTML / insertAdjacentHTML.
-	cmdkStart := strings.Index(jsSrc, `// Command Palette (<dialog id="tg-cmdk">)`)
+	cmdkStart := strings.Index(jsSrc, `// Command Palette (<dialog id="ctx-cmdk">)`)
 	cmdkEnd := strings.Index(jsSrc, `// Keyboard Navigation`)
 	if cmdkStart < 0 || cmdkEnd <= cmdkStart {
 		t.Fatalf("could not locate Command Palette section in ui_enhance.js")
@@ -461,9 +461,9 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 	cssSrc := cssBuf.String()
 
 	for _, want := range []string{
-		`.tg-cmdk-group`,
-		`.tg-cmdk-item`,
-		`.tg-cmdk`,
+		`.ctx-cmdk-group`,
+		`.ctx-cmdk-item`,
+		`.ctx-cmdk`,
 	} {
 		if !strings.Contains(cssSrc, want) {
 			t.Fatalf("styles.css missing expected selector %q", want)
@@ -493,7 +493,7 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 	var inboxBuf bytes.Buffer
 	_, _ = inboxBuf.ReadFrom(inboxResp.Body)
 	if !strings.Contains(inboxBuf.String(), wantFoot) {
-		t.Fatalf("/inbox HTML missing updated .tg-cmdk-foot hint %q", wantFoot)
+		t.Fatalf("/inbox HTML missing updated .ctx-cmdk-foot hint %q", wantFoot)
 	}
 }
 

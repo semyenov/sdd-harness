@@ -153,7 +153,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 									<div class="flex flex-wrap items-center gap-2 min-w-0">
 										<span class={ agentCardDotClass(ag) } data-tooltip={ ag.StateLabel } aria-hidden="true"></span>
 										if ag.TicketKey != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.TicketKey } data-tooltip="Скопировать ключ задачи">{ ag.TicketKey }</button>
+											<button type="button" class="ctx-copyable" data-copy-text={ ag.TicketKey } data-tooltip="Скопировать ключ задачи">{ ag.TicketKey }</button>
 										}
 										if ag.PhaseLabel != "" {
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ ag.PhaseLabel }</span>
@@ -215,7 +215,7 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 										<span>{ ag.AgentBadge }</span>
 										<span aria-hidden="true">·</span>
 										if ag.CopyWorktreeText != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.CopyWorktreeText } data-tooltip="Скопировать ключ worktree">
+											<button type="button" class="ctx-copyable" data-copy-text={ ag.CopyWorktreeText } data-tooltip="Скопировать ключ worktree">
 												if ag.WorktreeKey != "" {
 													{ ag.WorktreeKey }
 												} else {
@@ -223,9 +223,9 @@ templ AgentsPageWithExtra(data AgentsPageData, extra AgentsPageExtra, assets Ass
 												}
 											</button>
 										} else if ag.WorktreeKey != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ ag.WorktreeKey }</button>
+											<button type="button" class="ctx-copyable" data-copy-text={ ag.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ ag.WorktreeKey }</button>
 										} else if ag.Branch != "" {
-											<button type="button" class="tg-copyable" data-copy-text={ ag.Branch } data-tooltip="Скопировать ветку">{ ag.Branch }</button>
+											<button type="button" class="ctx-copyable" data-copy-text={ ag.Branch } data-tooltip="Скопировать ветку">{ ag.Branch }</button>
 										}
 										if ag.TaskProgress != "" {
 											<span aria-hidden="true">·</span>
@@ -286,7 +286,7 @@ templ agentSubleaseList(children []AgentCard, data AgentsPageData, extra AgentsP
 						if sub.PhaseLabel != "" {
 							<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ sub.PhaseLabel }</span>
 						}
-						<button type="button" class="tg-copyable font-mono text-[11.5px]" data-copy-text={ sub.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ sub.WorktreeKey }</button>
+						<button type="button" class="ctx-copyable font-mono text-[11.5px]" data-copy-text={ sub.WorktreeKey } data-tooltip="Скопировать ключ worktree">{ sub.WorktreeKey }</button>
 					</div>
 					<div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
 						@StatePill(agentStateTone(sub), "", sub.StateLabel)

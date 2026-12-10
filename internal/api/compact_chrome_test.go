@@ -38,13 +38,13 @@ func TestCompactChromeCSSAndEmptyAgentsState(t *testing.T) {
 
 	// UI v2: Tailwind CSS v4 + core layout/interactive classes.
 	for _, want := range []string{
-		".tg-sidebar",
-		".tg-shell",
-		".tg-body",
-		".tg-cmdk",
-		".tg-copyable",
-		".tg-code-wrap",
-		".tg-htmx-bar",
+		".ctx-sidebar",
+		".ctx-shell",
+		".ctx-body",
+		".ctx-cmdk",
+		".ctx-copyable",
+		".ctx-code-wrap",
+		".ctx-htmx-bar",
 	} {
 		if !strings.Contains(cssBody, want) {
 			t.Errorf("styles.css missing expected class %q", want)

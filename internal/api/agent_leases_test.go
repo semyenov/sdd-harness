@@ -189,11 +189,11 @@ func TestAgentLeasesAPITakeoverRBACAndLivePresenceUIACL(t *testing.T) {
 	for _, path := range []string{"/inbox", "/tasks"} {
 		for _, c := range []*http.Cookie{dev1Cookie, adminCookie, dev2Cookie, viewerCookie} {
 			h := fetchHTML(path, c)
-			if !strings.Contains(h, `id="tg-nav-agents"`) || !strings.Contains(h, `data-count="1"`) {
-				t.Fatalf("missing #tg-nav-agents indicator on %s", path)
+			if !strings.Contains(h, `id="ctx-nav-agents"`) || !strings.Contains(h, `data-count="1"`) {
+				t.Fatalf("missing #ctx-nav-agents indicator on %s", path)
 			}
-			if strings.Contains(h, `class="tg-agents-strip"`) {
-				t.Fatalf("unexpected .tg-agents-strip on %s", path)
+			if strings.Contains(h, `class="ctx-agents-strip"`) {
+				t.Fatalf("unexpected .ctx-agents-strip on %s", path)
 			}
 		}
 	}

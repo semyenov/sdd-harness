@@ -101,8 +101,8 @@ func TestUIErrorPages_AuthenticatedMissingResources(t *testing.T) {
 		body := string(raw)
 
 		assertStyledHTMLErrorResponse(t, resp, body, http.StatusNotFound)
-		if !strings.Contains(body, "tg-shell") {
-			t.Fatalf("GET %s: expected authenticated topNavShell (tg-shell) on 404 page", path)
+		if !strings.Contains(body, "ctx-shell") {
+			t.Fatalf("GET %s: expected authenticated topNavShell (ctx-shell) on 404 page", path)
 		}
 		if !strings.Contains(body, "404") {
 			t.Fatalf("GET %s: expected 404 in body", path)
@@ -182,8 +182,8 @@ func TestUIErrorPages_ServerError500StandaloneAndNoLeak(t *testing.T) {
 	if strings.Contains(body, "sensitive internal db error") {
 		t.Fatalf("500 error page must not leak internal error details")
 	}
-	if strings.Contains(body, "tg-shell") {
-		t.Fatalf("500 error page must render standalone card without tg-shell")
+	if strings.Contains(body, "ctx-shell") {
+		t.Fatalf("500 error page must render standalone card without ctx-shell")
 	}
 }
 

@@ -152,11 +152,11 @@ func wrapSVGText(s string, maxLineRunes, maxLines int) []string {
 
 func svgDefs() string {
 	return `<defs>` +
-		`<marker id="tg-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
-		`<path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="tg-svg-arrow"/>` +
+		`<marker id="ctx-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+		`<path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="ctx-svg-arrow"/>` +
 		`</marker>` +
-		`<marker id="tg-arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
-		`<path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="tg-svg-arrow-danger"/>` +
+		`<marker id="ctx-arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+		`<path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="ctx-svg-arrow-danger"/>` +
 		`</marker>` +
 		`</defs>`
 }
@@ -255,7 +255,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	extStartY := padY + (contentH-extTotalH)/2
 
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="tg-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="C1/C2 архитектура %s">`, totalW, totalH, html.EscapeString(systemName))
+	fmt.Fprintf(&b, `<svg class="ctx-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="C1/C2 архитектура %s">`, totalW, totalH, html.EscapeString(systemName))
 	b.WriteString(svgDefs())
 
 	// Draw edges first so nodes render cleanly on top.
@@ -265,7 +265,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 		x2 := boundaryX
 		ty := boundaryY + 60 + ((i+1)*(boundaryH-80))/(len(actors)+1)
 		cx := (x1 + x2) / 2
-		fmt.Fprintf(&b, `<path class="tg-svg-edge" d="M %d %d C %d %d, %d %d, %d %d" marker-end="url(#tg-arrow)"/>`, x1, ay, cx, ay, cx, ty, x2-2, ty)
+		fmt.Fprintf(&b, `<path class="ctx-svg-edge" d="M %d %d C %d %d, %d %d, %d %d" marker-end="url(#ctx-arrow)"/>`, x1, ay, cx, ay, cx, ty, x2-2, ty)
 	}
 	for i := range extSystems {
 		ey := extStartY + i*(extH+extGap) + extH/2
@@ -273,25 +273,25 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 		x2 := extColX
 		sy := boundaryY + 60 + ((i+1)*(boundaryH-80))/(len(extSystems)+1)
 		cx := (x1 + x2) / 2
-		fmt.Fprintf(&b, `<path class="tg-svg-edge" d="M %d %d C %d %d, %d %d, %d %d" marker-end="url(#tg-arrow)"/>`, x1, sy, cx, sy, cx, ey, x2-2, ey)
+		fmt.Fprintf(&b, `<path class="ctx-svg-edge" d="M %d %d C %d %d, %d %d, %d %d" marker-end="url(#ctx-arrow)"/>`, x1, sy, cx, sy, cx, ey, x2-2, ey)
 	}
 
 	// External actors column
 	for i, actor := range actors {
 		y := actorsStartY + i*(actorH+actorGap)
-		fmt.Fprintf(&b, `<g class="tg-svg-group">`)
-		fmt.Fprintf(&b, `<rect class="tg-svg-actor" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, actorColX, y, actorW, actorH)
-		fmt.Fprintf(&b, `<text class="tg-svg-kicker" x="%d" y="%d">АКТОР</text>`, actorColX+14, y+20)
-		fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, actorColX+14, y+39, html.EscapeString(truncateSVGText(actor, 22)))
+		fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
+		fmt.Fprintf(&b, `<rect class="ctx-svg-actor" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, actorColX, y, actorW, actorH)
+		fmt.Fprintf(&b, `<text class="ctx-svg-kicker" x="%d" y="%d">АКТОР</text>`, actorColX+14, y+20)
+		fmt.Fprintf(&b, `<text class="ctx-svg-label" x="%d" y="%d">%s</text>`, actorColX+14, y+39, html.EscapeString(truncateSVGText(actor, 22)))
 		b.WriteString(`</g>`)
 	}
 
 	// System boundary
-	fmt.Fprintf(&b, `<rect class="tg-svg-boundary" x="%d" y="%d" width="%d" height="%d" rx="14"/>`, boundaryX, boundaryY, boundaryW, boundaryH)
-	fmt.Fprintf(&b, `<text class="tg-svg-boundary-title" x="%d" y="%d">%s</text>`, boundaryX+boundaryPX, boundaryY+28, html.EscapeString(truncateSVGText(systemName, 42)))
+	fmt.Fprintf(&b, `<rect class="ctx-svg-boundary" x="%d" y="%d" width="%d" height="%d" rx="14"/>`, boundaryX, boundaryY, boundaryW, boundaryH)
+	fmt.Fprintf(&b, `<text class="ctx-svg-boundary-title" x="%d" y="%d">%s</text>`, boundaryX+boundaryPX, boundaryY+28, html.EscapeString(truncateSVGText(systemName, 42)))
 	metaLine := strings.TrimSpace(strings.Join(nonEmptyStrings(repo.Kind, repo.Stack, repo.DefaultBranch), " · "))
 	if metaLine != "" {
-		fmt.Fprintf(&b, `<text class="tg-svg-meta" x="%d" y="%d">%s</text>`, boundaryX+boundaryPX, boundaryY+44, html.EscapeString(truncateSVGText(metaLine, 48)))
+		fmt.Fprintf(&b, `<text class="ctx-svg-meta" x="%d" y="%d">%s</text>`, boundaryX+boundaryPX, boundaryY+44, html.EscapeString(truncateSVGText(metaLine, 48)))
 	}
 
 	// Containers inside system boundary
@@ -305,28 +305,28 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 			h += 22
 		}
 		cx := boundaryX + boundaryPX
-		fmt.Fprintf(&b, `<g class="tg-svg-group">`)
+		fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
 		tag := strings.Join(nonEmptyStrings(c.Kind, c.Stack), " · ")
 		tooltip := "Контейнер " + c.ID
 		if tag != "" {
 			tooltip += " (" + tag + ")"
 		}
 		tooltip += " - перейти к C3-компонентам"
-		fmt.Fprintf(&b, `<a href="#c3-components" class="tg-svg-link">`)
+		fmt.Fprintf(&b, `<a href="#c3-components" class="ctx-svg-link">`)
 		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(tooltip))
-		fmt.Fprintf(&b, `<rect class="tg-svg-container" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, cx, cy, contW, h)
-		fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, cx+14, cy+24, html.EscapeString(truncateSVGText(c.ID, 32)))
+		fmt.Fprintf(&b, `<rect class="ctx-svg-container" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, cx, cy, contW, h)
+		fmt.Fprintf(&b, `<text class="ctx-svg-label" x="%d" y="%d">%s</text>`, cx+14, cy+24, html.EscapeString(truncateSVGText(c.ID, 32)))
 
 		if tag != "" {
 			tagRunes := len([]rune(tag))
 			pillW := max(54, tagRunes*7+16)
 			pillX := cx + contW - pillW - 12
-			fmt.Fprintf(&b, `<rect class="tg-svg-pill" x="%d" y="%d" width="%d" height="20" rx="6"/>`, pillX, cy+10, pillW)
-			fmt.Fprintf(&b, `<text class="tg-svg-pill-text" x="%d" y="%d" text-anchor="middle">%s</text>`, pillX+pillW/2, cy+24, html.EscapeString(tag))
+			fmt.Fprintf(&b, `<rect class="ctx-svg-pill" x="%d" y="%d" width="%d" height="20" rx="6"/>`, pillX, cy+10, pillW)
+			fmt.Fprintf(&b, `<text class="ctx-svg-pill-text" x="%d" y="%d" text-anchor="middle">%s</text>`, pillX+pillW/2, cy+24, html.EscapeString(tag))
 		}
 
 		if len(descLines) > 0 {
-			fmt.Fprintf(&b, `<text class="tg-svg-desc" x="%d" y="%d">`, cx+14, cy+46)
+			fmt.Fprintf(&b, `<text class="ctx-svg-desc" x="%d" y="%d">`, cx+14, cy+46)
 			for li, line := range descLines {
 				dy := 0
 				if li > 0 {
@@ -355,10 +355,10 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 					break
 				}
 				href := "/specs/" + url.PathEscape(slug)
-				fmt.Fprintf(&b, `<a href="%s" class="tg-svg-link">`, html.EscapeString(href))
+				fmt.Fprintf(&b, `<a href="%s" class="ctx-svg-link">`, html.EscapeString(href))
 				fmt.Fprintf(&b, `<title>Контракт: %s</title>`, html.EscapeString(slug))
-				fmt.Fprintf(&b, `<rect class="tg-svg-contract-pill" x="%d" y="%d" width="%d" height="22" rx="6"/>`, exX, exY, pw)
-				fmt.Fprintf(&b, `<text class="tg-svg-contract-text" x="%d" y="%d" text-anchor="middle">%s</text>`, exX+pw/2, exY+15, html.EscapeString(label))
+				fmt.Fprintf(&b, `<rect class="ctx-svg-contract-pill" x="%d" y="%d" width="%d" height="22" rx="6"/>`, exX, exY, pw)
+				fmt.Fprintf(&b, `<text class="ctx-svg-contract-text" x="%d" y="%d" text-anchor="middle">%s</text>`, exX+pw/2, exY+15, html.EscapeString(label))
 				b.WriteString(`</a>`)
 				exX += pw + 8
 			}
@@ -370,10 +370,10 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	// External systems column
 	for i, ext := range extSystems {
 		y := extStartY + i*(extH+extGap)
-		fmt.Fprintf(&b, `<g class="tg-svg-group">`)
-		fmt.Fprintf(&b, `<rect class="tg-svg-ext" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, extColX, y, extW, extH)
-		fmt.Fprintf(&b, `<text class="tg-svg-kicker" x="%d" y="%d">ВНЕШНЯЯ СИСТЕМА</text>`, extColX+14, y+20)
-		fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, extColX+14, y+39, html.EscapeString(truncateSVGText(ext, 24)))
+		fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
+		fmt.Fprintf(&b, `<rect class="ctx-svg-ext" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, extColX, y, extW, extH)
+		fmt.Fprintf(&b, `<text class="ctx-svg-kicker" x="%d" y="%d">ВНЕШНЯЯ СИСТЕМА</text>`, extColX+14, y+20)
+		fmt.Fprintf(&b, `<text class="ctx-svg-label" x="%d" y="%d">%s</text>`, extColX+14, y+39, html.EscapeString(truncateSVGText(ext, 24)))
 		b.WriteString(`</g>`)
 	}
 
@@ -472,7 +472,7 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="tg-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="C3 компоненты %s">`, totalW, totalH, html.EscapeString(sysName))
+	fmt.Fprintf(&b, `<svg class="ctx-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="C3 компоненты %s">`, totalW, totalH, html.EscapeString(sysName))
 	b.WriteString(svgDefs())
 
 	// Column headers
@@ -484,7 +484,7 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 		} else if ci == len(cols)-1 {
 			label = "Базовые модули (leaf)"
 		}
-		fmt.Fprintf(&b, `<text class="tg-svg-kicker" x="%d" y="20">%s</text>`, x+2, html.EscapeString(label))
+		fmt.Fprintf(&b, `<text class="ctx-svg-kicker" x="%d" y="20">%s</text>`, x+2, html.EscapeString(label))
 	}
 
 	// Dependency edges (consumer -> dependency)
@@ -505,7 +505,7 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 			x2 := to.x
 			y2 := to.y + nodeH/2
 			dx := max(28, (x2-x1)/2)
-			fmt.Fprintf(&b, `<path class="tg-svg-edge-muted" d="M %d %d C %d %d, %d %d, %d %d" marker-end="url(#tg-arrow)"/>`, x1, y1, x1+dx, y1, x2-dx, y2, x2-2, y2)
+			fmt.Fprintf(&b, `<path class="ctx-svg-edge-muted" d="M %d %d C %d %d, %d %d, %d %d" marker-end="url(#ctx-arrow)"/>`, x1, y1, x1+dx, y1, x2-dx, y2, x2-2, y2)
 		}
 	}
 
@@ -513,19 +513,19 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	for _, col := range cols {
 		for _, c := range col {
 			p := positions[c.ID]
-			fmt.Fprintf(&b, `<g class="tg-svg-group">`)
-			fmt.Fprintf(&b, `<rect class="tg-svg-comp" x="%d" y="%d" width="%d" height="%d" rx="9"/>`, p.x, p.y, nodeW, nodeH)
-			fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, p.x+12, p.y+23, html.EscapeString(truncateSVGText(c.ID, 18)))
+			fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
+			fmt.Fprintf(&b, `<rect class="ctx-svg-comp" x="%d" y="%d" width="%d" height="%d" rx="9"/>`, p.x, p.y, nodeW, nodeH)
+			fmt.Fprintf(&b, `<text class="ctx-svg-label" x="%d" y="%d">%s</text>`, p.x+12, p.y+23, html.EscapeString(truncateSVGText(c.ID, 18)))
 			if c.StdlibOnly {
-				fmt.Fprintf(&b, `<rect class="tg-svg-badge-stdlib" x="%d" y="%d" width="46" height="18" rx="5"/>`, p.x+nodeW-56, p.y+9)
-				fmt.Fprintf(&b, `<text class="tg-svg-pill-text" x="%d" y="%d" text-anchor="middle">stdlib</text>`, p.x+nodeW-33, p.y+21)
+				fmt.Fprintf(&b, `<rect class="ctx-svg-badge-stdlib" x="%d" y="%d" width="46" height="18" rx="5"/>`, p.x+nodeW-56, p.y+9)
+				fmt.Fprintf(&b, `<text class="ctx-svg-pill-text" x="%d" y="%d" text-anchor="middle">stdlib</text>`, p.x+nodeW-33, p.y+21)
 			}
 			pkgLabel := ""
 			if len(c.Packages) > 0 {
 				pkgLabel = c.Packages[0]
 			}
 			if pkgLabel != "" {
-				fmt.Fprintf(&b, `<text class="tg-svg-meta" x="%d" y="%d">%s</text>`, p.x+12, p.y+42, html.EscapeString(truncateSVGText(pkgLabel, 24)))
+				fmt.Fprintf(&b, `<text class="ctx-svg-meta" x="%d" y="%d">%s</text>`, p.x+12, p.y+42, html.EscapeString(truncateSVGText(pkgLabel, 24)))
 			}
 			b.WriteString(`</g>`)
 		}
@@ -626,7 +626,7 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="tg-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="Граф сервисов и контрактов">`, totalW, totalH)
+	fmt.Fprintf(&b, `<svg class="ctx-arch-svg" viewBox="0 0 %d %d" role="img" aria-label="Граф сервисов и контрактов">`, totalW, totalH)
 	b.WriteString(svgDefs())
 
 	// Edges
@@ -641,11 +641,11 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 		x2 := to.x
 		y2 := to.y + nodeH/2
 		dx := max(36, (x2-x1)/2)
-		edgeClass := "tg-svg-edge"
-		marker := "url(#tg-arrow)"
+		edgeClass := "ctx-svg-edge"
+		marker := "url(#ctx-arrow)"
 		if e.Drifted {
-			edgeClass = "tg-svg-edge is-drift tg-svg-edge-drift"
-			marker = "url(#tg-arrow-danger)"
+			edgeClass = "ctx-svg-edge is-drift ctx-svg-edge-drift"
+			marker = "url(#ctx-arrow-danger)"
 		}
 		fmt.Fprintf(&b, `<path class="%s" d="M %d %d C %d %d, %d %d, %d %d" marker-end="%s"/>`, edgeClass, x1, y1, x1+dx, y1, x2-dx, y2, x2-2, y2, marker)
 
@@ -658,15 +658,15 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 			edgeTitle = fmt.Sprintf("CONTRACT DRIFT: %s (%s -> %s)", e.ContractSlug, e.ConsumerRepoID, e.ProviderRepoID)
 		}
 		pw := max(72, len([]rune(label))*7+18)
-		pillClass := "tg-svg-edge-pill"
+		pillClass := "ctx-svg-edge-pill"
 		if e.Drifted {
-			pillClass = "tg-svg-edge-pill is-drift tg-svg-edge-drift"
+			pillClass = "ctx-svg-edge-pill is-drift ctx-svg-edge-drift"
 		}
 		href := "/specs/" + url.PathEscape(strings.TrimSpace(e.ContractSlug))
-		fmt.Fprintf(&b, `<a href="%s" class="tg-svg-edge-link">`, html.EscapeString(href))
+		fmt.Fprintf(&b, `<a href="%s" class="ctx-svg-edge-link">`, html.EscapeString(href))
 		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(edgeTitle))
 		fmt.Fprintf(&b, `<rect class="%s" x="%d" y="%d" width="%d" height="22" rx="6"/>`, pillClass, midX-pw/2, midY-11, pw)
-		fmt.Fprintf(&b, `<text class="tg-svg-edge-label" x="%d" y="%d" text-anchor="middle">%s</text>`, midX, midY+4, html.EscapeString(label))
+		fmt.Fprintf(&b, `<text class="ctx-svg-edge-label" x="%d" y="%d" text-anchor="middle">%s</text>`, midX, midY+4, html.EscapeString(label))
 		b.WriteString(`</a>`)
 	}
 
@@ -674,9 +674,9 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 	for _, col := range cols {
 		for _, r := range col {
 			p := positions[r.RepoID]
-			nodeClass := "tg-svg-node"
+			nodeClass := "ctx-svg-node"
 			if driftedByRepo[r.RepoID] > 0 {
-				nodeClass = "tg-svg-node is-drift"
+				nodeClass = "ctx-svg-node is-drift"
 			}
 			displayName := r.DisplayName
 			if displayName == "" {
@@ -685,18 +685,18 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 			meta := strings.Join(nonEmptyStrings(r.Kind, r.Stack, r.DefaultBranch), " · ")
 
 			repoHref := "/architecture?view=c2&repo=" + url.QueryEscape(r.RepoID)
-			fmt.Fprintf(&b, `<g class="tg-svg-group">`)
-			fmt.Fprintf(&b, `<a href="%s" class="tg-svg-link">`, html.EscapeString(repoHref))
+			fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
+			fmt.Fprintf(&b, `<a href="%s" class="ctx-svg-link">`, html.EscapeString(repoHref))
 			fmt.Fprintf(&b, `<title>%s (%s)</title>`, html.EscapeString(displayName), html.EscapeString(r.RepoID))
 			fmt.Fprintf(&b, `<rect class="%s" x="%d" y="%d" width="%d" height="%d" rx="11"/>`, nodeClass, p.x, p.y, nodeW, nodeH)
-			fmt.Fprintf(&b, `<text class="tg-svg-label" x="%d" y="%d">%s</text>`, p.x+16, p.y+28, html.EscapeString(truncateSVGText(displayName, 26)))
+			fmt.Fprintf(&b, `<text class="ctx-svg-label" x="%d" y="%d">%s</text>`, p.x+16, p.y+28, html.EscapeString(truncateSVGText(displayName, 26)))
 			if meta != "" {
-				fmt.Fprintf(&b, `<text class="tg-svg-meta" x="%d" y="%d">%s</text>`, p.x+16, p.y+48, html.EscapeString(truncateSVGText(meta, 32)))
+				fmt.Fprintf(&b, `<text class="ctx-svg-meta" x="%d" y="%d">%s</text>`, p.x+16, p.y+48, html.EscapeString(truncateSVGText(meta, 32)))
 			}
 			if dc := driftedByRepo[r.RepoID]; dc > 0 {
-				fmt.Fprintf(&b, `<text class="tg-svg-status-drift" x="%d" y="%d">Устарел (%d)</text>`, p.x+nodeW-14, p.y+28, dc)
+				fmt.Fprintf(&b, `<text class="ctx-svg-status-drift" x="%d" y="%d">Устарел (%d)</text>`, p.x+nodeW-14, p.y+28, dc)
 			} else {
-				fmt.Fprintf(&b, `<circle class="tg-svg-dot-ok" cx="%d" cy="%d" r="4"/>`, p.x+nodeW-18, p.y+24)
+				fmt.Fprintf(&b, `<circle class="ctx-svg-dot-ok" cx="%d" cy="%d" r="4"/>`, p.x+nodeW-18, p.y+24)
 			}
 			b.WriteString(`</a>`)
 			b.WriteString(`</g>`)

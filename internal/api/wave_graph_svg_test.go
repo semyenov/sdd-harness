@@ -102,12 +102,12 @@ func TestTasksWaveGraph_AuthAndModes(t *testing.T) {
 			t.Fatalf("status = %d, want 200", resp.StatusCode)
 		}
 		for _, want := range []string{
-			`<svg class="tg-arch-svg"`,
+			`<svg class="ctx-arch-svg"`,
 			"ВОЛНА 1",
 			"ВОЛНА 2",
 			"change-a",
 			"change-b",
-			`marker-end="url(#tg-arrow)"`,
+			`marker-end="url(#ctx-arrow)"`,
 			"Готова",
 			"Заблокирована",
 		} {
@@ -202,7 +202,7 @@ func TestTasksWaveGraph_ConflictsCyclesAndEscaping(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"tg-svg-edge-conflict",
+		"ctx-svg-edge-conflict",
 		"is-conflict",
 		"Конфликт (1)",
 		"Пересечения owned_paths",
@@ -213,7 +213,7 @@ func TestTasksWaveGraph_ConflictsCyclesAndEscaping(t *testing.T) {
 		"Циклы зависимостей",
 		"cycle-a -&gt; cycle-b -&gt; cycle-a",
 		"missing-dep",
-		`marker-end="url(#tg-arrow-danger)"`,
+		`marker-end="url(#ctx-arrow-danger)"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("expected %q in rendered response", want)

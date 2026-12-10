@@ -19,17 +19,17 @@
   window.__sddDesktopPushActive = isDesktopPushActive;
 
   function initNotificationCenter() {
-    const rootEl = document.getElementById("tg-notif-center");
+    const rootEl = document.getElementById("ctx-notif-center");
     if (!rootEl || rootEl.dataset.notifBound === "1") return;
     rootEl.dataset.notifBound = "1";
 
-    const btn = document.getElementById("tg-notif-btn");
-    const panel = document.getElementById("tg-notif-panel");
-    const badge = document.getElementById("tg-notif-badge");
-    const panelCount = document.getElementById("tg-notif-panel-count");
-    const listEl = document.getElementById("tg-notif-list");
-    const pushBtn = document.getElementById("tg-notif-push-toggle");
-    const readAllBtn = document.getElementById("tg-notif-read-all");
+    const btn = document.getElementById("ctx-notif-btn");
+    const panel = document.getElementById("ctx-notif-panel");
+    const badge = document.getElementById("ctx-notif-badge");
+    const panelCount = document.getElementById("ctx-notif-panel-count");
+    const listEl = document.getElementById("ctx-notif-list");
+    const pushBtn = document.getElementById("ctx-notif-push-toggle");
+    const readAllBtn = document.getElementById("ctx-notif-read-all");
     if (!btn || !panel || !listEl) return;
 
     let isOpen = false;

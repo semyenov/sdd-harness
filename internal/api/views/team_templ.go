@@ -161,14 +161,14 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</h2><button type=\"button\" class=\"tg-copyable text-[11.5px]\" data-copy-text=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</h2><button type=\"button\" class=\"ctx-copyable text-[11.5px]\" data-copy-text=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var5 string
 				templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(d.OneTimeActorID).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 131, Col: 97}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 131, Col: 98}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 				if templ_7745c5c3_Err != nil {
@@ -181,7 +181,7 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 				var templ_7745c5c3_Var6 string
 				templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(d.OneTimeActorID)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 131, Col: 159}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 131, Col: 160}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 				if templ_7745c5c3_Err != nil {
@@ -222,7 +222,7 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 				templ_7745c5c3_Err = button.Button(button.Props{
 					Type:  button.TypeButton,
 					Size:  button.SizeSm,
-					Class: "tg-copyable h-8 px-3 bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] border border-transparent",
+					Class: "ctx-copyable h-8 px-3 bg-accent hover:bg-accent-hover text-accent-text text-[12.5px] border border-transparent",
 					Attributes: templ.Attributes{
 						"data-copy-text": d.OneTimeToken,
 						"data-tooltip":   "Скопировать одноразовый токен",
@@ -275,7 +275,7 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 						Type:    button.TypeButton,
 						Variant: button.VariantOutline,
 						Size:    button.SizeSm,
-						Class:   "tg-copyable h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px]",
+						Class:   "ctx-copyable h-8 px-3 border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px]",
 						Attributes: templ.Attributes{
 							"data-copy-text": d.OnboardingCommand,
 							"data-tooltip":   "Скопировать команду онбординга",
@@ -883,14 +883,14 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 							return templ_7745c5c3_Err
 						}
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 65, "</div><div class=\"flex flex-wrap items-center gap-2 mt-0.5\"><button type=\"button\" class=\"tg-copyable text-[11.5px]\" data-copy-text=\"")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 65, "</div><div class=\"flex flex-wrap items-center gap-2 mt-0.5\"><button type=\"button\" class=\"ctx-copyable text-[11.5px]\" data-copy-text=\"")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var36 string
 					templ_7745c5c3_Var36, templ_7745c5c3_Err = templruntime.NewAttributeExpression(a.ID).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 333, Col: 87}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 333, Col: 88}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var36)
 					if templ_7745c5c3_Err != nil {
@@ -903,7 +903,7 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 					var templ_7745c5c3_Var37 string
 					templ_7745c5c3_Var37, templ_7745c5c3_Err = templ.JoinStringErrs(a.ID)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 333, Col: 137}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 333, Col: 138}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var37))
 					if templ_7745c5c3_Err != nil {
@@ -1095,14 +1095,14 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 83, "</div></div><button type=\"button\" x-on:click=\"close\" class=\"w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors\" aria-label=\"Закрыть\">✕</button></div><div class=\"overflow-y-auto p-5 space-y-5\"><div class=\"space-y-2 text-[12.5px]\"><div class=\"flex items-center justify-between gap-2\"><span class=\"text-muted\">ID</span> <button type=\"button\" class=\"tg-copyable text-[12px]\" data-copy-text=\"")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 83, "</div></div><button type=\"button\" x-on:click=\"close\" class=\"w-7 h-7 inline-flex items-center justify-center rounded-md text-muted hover:text-text-strong hover:bg-surface cursor-pointer transition-colors\" aria-label=\"Закрыть\">✕</button></div><div class=\"overflow-y-auto p-5 space-y-5\"><div class=\"space-y-2 text-[12.5px]\"><div class=\"flex items-center justify-between gap-2\"><span class=\"text-muted\">ID</span> <button type=\"button\" class=\"ctx-copyable text-[12px]\" data-copy-text=\"")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 						var templ_7745c5c3_Var47 string
 						templ_7745c5c3_Var47, templ_7745c5c3_Err = templruntime.NewAttributeExpression(a.ID).Resolve(ctx)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 401, Col: 89}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 401, Col: 90}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var47)
 						if templ_7745c5c3_Err != nil {
@@ -1115,7 +1115,7 @@ func TeamPage(d TeamPageData, assets AssetPaths) templ.Component {
 						var templ_7745c5c3_Var48 string
 						templ_7745c5c3_Var48, templ_7745c5c3_Err = templ.JoinStringErrs(a.ID)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 401, Col: 139}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `team.templ`, Line: 401, Col: 140}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var48))
 						if templ_7745c5c3_Err != nil {
