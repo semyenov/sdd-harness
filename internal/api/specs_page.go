@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 	"github.com/yuin/goldmark/ast"
@@ -100,10 +101,10 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	})
 	actorNames := loadActorNames(req.Context(), deps.Repo)
 	maintRecs, _ := deps.Repo.ListCapabilityMaintainers(req.Context())
-	maintRows := make([]maintainerRowView, 0, len(maintRecs))
-	maintByCap := make(map[string]maintainerRowView, len(maintRecs))
+	maintRows := make([]views.SpecMaintainerRow, 0, len(maintRecs))
+	maintByCap := make(map[string]views.SpecMaintainerRow, len(maintRecs))
 	for _, rec := range maintRecs {
-		row := maintainerRowView{
+		row := views.SpecMaintainerRow{
 			Capability:      rec.Capability,
 			Assigned:        true,
 			ReviewerActorID: rec.ReviewerActorID,
@@ -118,13 +119,13 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	for _, am := range activeMats {
 		activeMatByID[am.ID] = am
 	}
-	items := make([]specOverviewItemView, 0, len(specs))
+	items := make([]views.SpecOverviewItem, 0, len(specs))
 	var allCount, approvedCount, draftCount, supersededCount int
-	capRowMap := make(map[string]maintainerRowView, len(specs)+len(maintRows))
+	capRowMap := make(map[string]views.SpecMaintainerRow, len(specs)+len(maintRows))
 	maps.Copy(capRowMap, maintByCap)
 	for _, s := range specs {
 		if _, ok := capRowMap[s.Slug]; !ok {
-			capRowMap[s.Slug] = maintainerRowView{Capability: s.Slug}
+			capRowMap[s.Slug] = views.SpecMaintainerRow{Capability: s.Slug}
 		}
 		title := strings.TrimSpace(s.Title)
 		if title == "" {
@@ -170,7 +171,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			continue
 		}
 		maint := maintByCap[s.Slug]
-		items = append(items, specOverviewItemView{
+		items = append(items, views.SpecOverviewItem{
 			Slug:              s.Slug,
 			Title:             title,
 			Excerpt:           excerpt,
@@ -188,14 +189,14 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			UpdatedAt:         s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
-	capRows := make([]maintainerRowView, 0, len(capRowMap))
+	capRows := make([]views.SpecMaintainerRow, 0, len(capRowMap))
 	for _, row := range capRowMap {
 		capRows = append(capRows, row)
 	}
 	sort.Slice(capRows, func(i, j int) bool {
 		return capRows[i].Capability < capRows[j].Capability
 	})
-	var actorOptions []threadRecipientOptionView
+	var actorOptions []views.SpecActorOption
 	if actors, aErr := deps.Repo.ListActors(req.Context()); aErr == nil {
 		for _, a := range actors {
 			if a.Active && a.Role != contracts.RoleViewer {
@@ -203,7 +204,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 				if strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) != a.ID {
 					lbl = strings.TrimSpace(a.Name) + " (" + a.ID + ")"
 				}
-				actorOptions = append(actorOptions, threadRecipientOptionView{ID: a.ID, Label: lbl})
+				actorOptions = append(actorOptions, views.SpecActorOption{ID: a.ID, Label: lbl})
 			}
 		}
 		sort.Slice(actorOptions, func(i, j int) bool { return actorOptions[i].Label < actorOptions[j].Label })
@@ -219,35 +220,34 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	}
 	clearSearchURL := buildSpecsURL(statusFilter, "")
 	emptyTitle, emptyBody, emptyActionLabel, emptyActionURL := buildSpecsEmptyState(len(specs), statusFilter, query, clearSearchURL)
-	renderHTML(w, http.StatusOK, func(buf *bytes.Buffer) error {
-		return specsPageTmpl.Execute(buf, specsOverviewPageView{
-			Shell:            buildNavShellForAuth(req.Context(), deps.Repo, res),
-			ActorID:          res.Actor.ID,
-			ActorName:        actorName,
-			IsAdmin:          isAdmin,
-			CSRFToken:        csrfToken,
-			Status:           statusFilter,
-			Query:            query,
-			HasQuery:         query != "",
-			AllURL:           buildSpecsURL("all", query),
-			ApprovedURL:      buildSpecsURL("approved", query),
-			DraftURL:         buildSpecsURL("draft", query),
-			SupersededURL:    buildSpecsURL("superseded", query),
-			AllCount:         allCount,
-			ApprovedCount:    approvedCount,
-			DraftCount:       draftCount,
-			SupersededCount:  supersededCount,
-			ClearSearchURL:   clearSearchURL,
-			EmptyTitle:       emptyTitle,
-			EmptyBody:        emptyBody,
-			EmptyActionLabel: emptyActionLabel,
-			EmptyActionURL:   emptyActionURL,
-			Items:            items,
-			Maintainers:      maintRows,
-			CapabilityRows:   capRows,
-			ActorOptions:     actorOptions,
-		})
-	})
+	pageData := views.SpecsPageData{
+		Shell:            toViewNavShell(buildNavShellForAuth(req.Context(), deps.Repo, res)),
+		ActorID:          res.Actor.ID,
+		ActorName:        actorName,
+		IsAdmin:          isAdmin,
+		CSRFToken:        csrfToken,
+		Status:           statusFilter,
+		Query:            query,
+		HasQuery:         query != "",
+		AllURL:           buildSpecsURL("all", query),
+		ApprovedURL:      buildSpecsURL("approved", query),
+		DraftURL:         buildSpecsURL("draft", query),
+		SupersededURL:    buildSpecsURL("superseded", query),
+		AllCount:         allCount,
+		ApprovedCount:    approvedCount,
+		DraftCount:       draftCount,
+		SupersededCount:  supersededCount,
+		ClearSearchURL:   clearSearchURL,
+		EmptyTitle:       emptyTitle,
+		EmptyBody:        emptyBody,
+		EmptyActionLabel: emptyActionLabel,
+		EmptyActionURL:   emptyActionURL,
+		Items:            items,
+		Maintainers:      maintRows,
+		CapabilityRows:   capRows,
+		ActorOptions:     actorOptions,
+	}
+	renderTempl(w, req.Context(), http.StatusOK, views.SpecsPage(pageData, uiAssets.viewPaths()))
 }
 
 func handleUpsertMaintainerHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {

@@ -15,7 +15,6 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 	t.Run("list pages have CTX title and tg-kicker inside tg-page-head", func(t *testing.T) {
 		listPages := []string{
 			"inbox.html",
-			"specs.html",
 			"team.html",
 			"architecture.html",
 		}
@@ -80,7 +79,7 @@ func TestUnifyWebUIPagesTemplates(t *testing.T) {
 	})
 
 	t.Run("unified filters, empty states, tab counters, banner classes and time[data-utc]", func(t *testing.T) {
-		for _, name := range []string{"inbox.html", "specs.html"} {
+		for _, name := range []string{"inbox.html"} {
 			raw, err := os.ReadFile(filepath.Join(tplDir, name))
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)

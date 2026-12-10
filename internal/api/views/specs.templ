@@ -1,0 +1,371 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
+	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
+)
+
+// SpecOverviewItem describes a single specification card on /specs.
+type SpecOverviewItem struct {
+	Slug              string
+	Title             string
+	Excerpt           string
+	RequirementCount  int
+	ScenarioCount     int
+	Status            string
+	StatusLabel       string
+	Revision          int64
+	FullSHA           string
+	ShortSHA          string
+	ApprovedBy        string
+	MaintainerActorID string
+	MaintainerName    string
+	URLPath           string
+	UpdatedAt         string
+}
+
+// SpecMaintainerRow describes a capability maintainer assignment row on /specs.
+type SpecMaintainerRow struct {
+	Capability      string
+	Assigned        bool
+	ReviewerActorID string
+	ReviewerName    string
+	UpdatedAt       string
+}
+
+// SpecActorOption describes a selectable actor option for maintainer assignment.
+type SpecActorOption struct {
+	ID    string
+	Label string
+}
+
+// SpecsPageData holds all typed view data for GET /specs.
+type SpecsPageData struct {
+	Shell            NavShell
+	ActorID          string
+	ActorName        string
+	IsAdmin          bool
+	CSRFToken        string
+	Status           string
+	Query            string
+	HasQuery         bool
+	AllURL           string
+	ApprovedURL      string
+	DraftURL         string
+	SupersededURL    string
+	AllCount         int
+	ApprovedCount    int
+	DraftCount       int
+	SupersededCount  int
+	ClearSearchURL   string
+	EmptyTitle       string
+	EmptyBody        string
+	EmptyActionLabel string
+	EmptyActionURL   string
+	Items            []SpecOverviewItem
+	Maintainers      []SpecMaintainerRow
+	CapabilityRows   []SpecMaintainerRow
+	ActorOptions     []SpecActorOption
+}
+
+func specTabClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-semibold bg-card border border-border text-text-strong no-underline"
+	}
+	return "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border no-underline transition-colors"
+}
+
+func specStatusBadgeClass(status string) string {
+	switch status {
+	case "approved":
+		return "gap-1.5 rounded-full text-[11px] bg-ok-bg text-ok-text border-ok-border"
+	case "draft":
+		return "gap-1.5 rounded-full text-[11px] bg-warn-bg text-warn-text border-warn-border"
+	default:
+		return "gap-1.5 rounded-full text-[11px] bg-surface text-muted border-border"
+	}
+}
+
+func specStatusDotClass(status string) string {
+	switch status {
+	case "approved":
+		return "w-1.5 h-1.5 rounded-full shrink-0 bg-ok-dot"
+	case "draft":
+		return "w-1.5 h-1.5 rounded-full shrink-0 bg-warn-dot"
+	default:
+		return "w-1.5 h-1.5 rounded-full shrink-0 bg-muted/50"
+	}
+}
+
+func specMaintainerInitialValue(row SpecMaintainerRow) string {
+	if row.Assigned {
+		return row.ReviewerActorID
+	}
+	return ""
+}
+
+func specMaintainerInitialLabel(row SpecMaintainerRow) string {
+	if row.Assigned {
+		return row.ReviewerName
+	}
+	return "Выбрать мейнтейнера…"
+}
+
+func specFirstActorID(opts []SpecActorOption) string {
+	if len(opts) > 0 {
+		return opts[0].ID
+	}
+	return ""
+}
+
+func specFirstActorLabel(opts []SpecActorOption) string {
+	if len(opts) > 0 {
+		return opts[0].Label
+	}
+	return "Выбрать мейнтейнера…"
+}
+
+templ SpecsTabs(data SpecsPageData) {
+	<nav id="specs-tabs" class="inline-flex flex-wrap items-center gap-1" aria-label="Фильтр по статусу спецификаций" hx-boost="true" hx-target="#specs-region" hx-select="#specs-region" hx-swap="outerHTML">
+		<a class={ specTabClass(data.Status == "all") } href={ templ.URL(data.AllURL) } data-tooltip="Все спецификации OpenSpec">Все <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.AllCount) }</span></a>
+		<a class={ specTabClass(data.Status == "approved") } href={ templ.URL(data.ApprovedURL) } data-tooltip="Утвержденные действующие спецификации">Утвержденные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.ApprovedCount) }</span></a>
+		<a class={ specTabClass(data.Status == "draft") } href={ templ.URL(data.DraftURL) } data-tooltip="Черновики спецификаций в работе">Черновики <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.DraftCount) }</span></a>
+		<a class={ specTabClass(data.Status == "superseded") } href={ templ.URL(data.SupersededURL) } data-tooltip="Устаревшие и замененные спецификации">Замененные <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.SupersededCount) }</span></a>
+	</nav>
+}
+
+templ SpecsClearSearch(data SpecsPageData) {
+	<span id="specs-clear-search">
+		if data.HasQuery {
+			<a class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline transition-colors" href={ templ.URL(data.ClearSearchURL) } hx-boost="true" hx-target="#specs-region" hx-select="#specs-region" hx-swap="outerHTML">Сбросить</a>
+		}
+	</span>
+}
+
+templ SpecsListSection(data SpecsPageData) {
+	<div id="specs-list-wrap">
+		if len(data.Items) == 0 {
+			@EmptyState("specs", data.EmptyTitle, data.EmptyBody, "") {
+				if data.EmptyActionLabel != "" {
+					<div class="mt-2">
+						@button.Button(button.Props{
+							Variant: button.VariantOutline,
+							Size:    button.SizeSm,
+							Href:    data.EmptyActionURL,
+							Class:   "rounded-lg border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12.5px] no-underline",
+							Attributes: templ.Attributes{
+								"hx-boost":  "true",
+								"hx-target": "#specs-region",
+								"hx-select": "#specs-region",
+								"hx-swap":   "outerHTML",
+							},
+						}) {
+							{ data.EmptyActionLabel }
+						}
+					</div>
+				}
+			}
+		} else {
+			<ul class="list-none m-0 p-0 flex flex-col gap-3">
+				for _, item := range data.Items {
+					<li class="group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col">
+						<div class="px-4 py-2 bg-surface/40 border-b border-border/80 flex items-center justify-between gap-3 text-[12px] text-muted">
+							<div class="flex flex-wrap items-center gap-2 min-w-0">
+								<button type="button" class="tg-copyable" data-copy-text={ item.Slug } data-tooltip="Скопировать slug">{ item.Slug }</button>
+								<span class="font-mono text-[11.5px] text-muted">{ "rev " + strconv.FormatInt(item.Revision, 10) }</span>
+							</div>
+							<div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+								@badge.Badge(badge.Props{
+									Variant: badge.VariantOutline,
+									Class:   specStatusBadgeClass(item.Status),
+								}) {
+									<span class={ specStatusDotClass(item.Status) } aria-hidden="true"></span>
+									<span>{ item.StatusLabel }</span>
+								}
+								<time data-utc={ item.UpdatedAt } title={ item.UpdatedAt }>{ item.UpdatedAt }</time>
+							</div>
+						</div>
+						<div class="px-4 py-3.5 flex flex-col gap-1.5">
+							<a class="text-[15px] font-semibold text-text-strong group-hover:text-accent no-underline transition-colors" href={ templ.URL(item.URLPath) }>{ item.Title }</a>
+							if item.Excerpt != "" {
+								<p class="text-[13px] text-muted leading-relaxed line-clamp-2 max-w-3xl m-0">{ item.Excerpt }</p>
+							}
+						</div>
+						<div class="px-4 py-2 bg-surface/20 border-t border-border/60 flex items-center justify-between gap-3 text-[12px] text-muted">
+							<div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+								if item.RequirementCount > 0 {
+									<span>Требований: <strong class="font-medium text-text-strong">{ strconv.Itoa(item.RequirementCount) }</strong></span>
+								}
+								if item.ScenarioCount > 0 {
+									<span class="text-border-strong select-none">·</span>
+									<span>Сценариев: <strong class="font-medium text-text-strong">{ strconv.Itoa(item.ScenarioCount) }</strong></span>
+								}
+								if item.MaintainerName != "" {
+									<span class="text-border-strong select-none">·</span>
+									<span>Мейнтейнер: <strong class="font-medium text-text-strong">{ item.MaintainerName }</strong></span>
+								}
+								if item.ApprovedBy != "" {
+									<span class="text-border-strong select-none">·</span>
+									<span>Утвердил: <strong class="font-medium text-text-strong">{ item.ApprovedBy }</strong></span>
+								}
+							</div>
+							<div class="flex items-center gap-2 shrink-0">
+								<a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-90 group-hover:opacity-100 whitespace-nowrap" href={ templ.URL(item.URLPath) }><span>Читать спецификацию</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
+							</div>
+						</div>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ SpecsPage(data SpecsPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Спецификации — CTX",
+		ActiveNav: "specs",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<header class="sr-only">
+			<h1>Спецификации</h1>
+			<p>Актуальные спецификации проекта.</p>
+		</header>
+		<div id="specs-region">
+			<div class="flex flex-wrap items-center justify-between gap-3 min-h-[36px] mb-4">
+				@SpecsTabs(data)
+				<form class="tg-search-bar flex items-center gap-2" method="GET" action="/specs" role="search" hx-get="/specs" hx-target="#specs-list-wrap" hx-select="#specs-list-wrap" hx-select-oob="#specs-tabs,#specs-clear-search" hx-swap="outerHTML" hx-push-url="true">
+					if data.Status != "all" {
+						<input type="hidden" name="status" value={ data.Status }/>
+					}
+					<div class="hidden">
+						<input type="search" name="q" value={ data.Query } aria-label="Поиск по спецификациям" placeholder="Поиск по slug, названию, описанию или утвердившему (/)" hx-get="/specs" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#specs-list-wrap" hx-select="#specs-list-wrap" hx-select-oob="#specs-tabs,#specs-clear-search" hx-swap="outerHTML" hx-push-url="true"/>
+						<button type="submit">Найти</button>
+					</div>
+					@SpecsClearSearch(data)
+				</form>
+			</div>
+			@SpecsListSection(data)
+		</div>
+		<section class="rounded-xl border border-border bg-card mt-6" x-data="sidebarNav">
+			<button type="button" x-on:click="toggle" class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-transparent border-0 cursor-pointer hover:bg-surface/50 rounded-xl transition-colors" :aria-expanded="open">
+				<span class="inline-flex items-center gap-2 text-[13px] font-semibold text-text-strong">
+					<span>Ответственные за разделы</span>
+					<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted border border-border/60">{ strconv.Itoa(len(data.CapabilityRows)) }</span>
+				</span>
+				<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+			</button>
+			<div x-show="open" x-cloak class="px-4 pb-4 pt-3 border-t border-border">
+				<div class="flex items-center justify-between gap-2 mb-3 text-[12px] text-muted">
+					<span>Назначение ответственных за разделы спецификаций.</span>
+					<a class="font-medium text-link hover:underline no-underline whitespace-nowrap" href="/team">Состав команды &rarr;</a>
+				</div>
+				if len(data.CapabilityRows) == 0 {
+					<div class="rounded-xl border border-border bg-surface/60 px-4 py-3 text-[13px] text-text">Ответственные еще не назначены. Вопросы и черновики ответов направляются исполнителю задачи или администратору.</div>
+				} else {
+					<div class="rounded-lg border border-border bg-card divide-y divide-border">
+						for _, row := range data.CapabilityRows {
+							<div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 hover:bg-surface/40 transition-colors">
+								<div class="flex flex-wrap items-center gap-2.5 min-w-0 text-[12.5px]">
+									<a class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11.5px] font-medium bg-surface text-text-strong border border-border hover:border-border-strong no-underline transition-colors" href={ templ.URL("/specs?q=" + row.Capability) } data-tooltip="Найти спецификации раздела">{ row.Capability }</a>
+									if row.Assigned {
+										<span class="text-text">
+											{ row.ReviewerName } (<button type="button" class="tg-copyable" data-copy-text={ row.ReviewerActorID } data-tooltip="Скопировать ID">{ row.ReviewerActorID }</button>)
+											if row.UpdatedAt != "" {
+												<span class="text-muted">{ " · " + row.UpdatedAt }</span>
+											}
+										</span>
+									} else {
+										<span class="text-muted text-[12px]">Не назначен</span>
+									}
+								</div>
+								if data.IsAdmin {
+									<div class="flex flex-wrap items-center gap-2 shrink-0">
+										<form method="POST" action="/specs/maintainers" class="flex items-center gap-1.5 m-0">
+											<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+											<input type="hidden" name="capability" value={ row.Capability }/>
+											<div class="relative min-w-[200px]" x-data="shadcnSelect" data-initial-value={ specMaintainerInitialValue(row) } data-initial-label={ specMaintainerInitialLabel(row) } x-on:click.outside="close" x-on:keydown.escape.window="close">
+												<input type="hidden" name="reviewer_actor_id" value={ specMaintainerInitialValue(row) } x-bind:value="selected" data-shadcn-select-input="true"/>
+												<button type="button" class="w-full h-8 px-2.5 rounded-md border border-border bg-card text-[12.5px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label={ "Мейнтейнер для " + row.Capability } x-bind:aria-expanded="open">
+													<span class="truncate" x-text="selectedLabel">{ specMaintainerInitialLabel(row) }</span>
+													<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+												</button>
+												<div x-show="open" x-cloak class="absolute right-0 top-full mt-1 min-w-[220px] rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label={ "Мейнтейнер для " + row.Capability }>
+													for _, opt := range data.ActorOptions {
+														<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value={ opt.ID } data-option-label={ opt.Label } x-on:click="choose">{ opt.Label }</button>
+													}
+												</div>
+											</div>
+											@button.Button(button.Props{
+												Variant: button.VariantOutline,
+												Size:    button.SizeSm,
+												Type:    button.TypeSubmit,
+												Class:   "h-8 px-3 rounded-md border-border bg-card hover:bg-surface hover:border-border-strong text-text-strong text-[12px]",
+											}) {
+												Сохранить
+											}
+										</form>
+										if row.Assigned {
+											<form method="POST" action="/specs/maintainers/delete" class="m-0">
+												<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+												<input type="hidden" name="capability" value={ row.Capability }/>
+												@button.Button(button.Props{
+													Variant: button.VariantOutline,
+													Size:    button.SizeSm,
+													Type:    button.TypeSubmit,
+													Class:   "h-8 px-2.5 rounded-md border-border bg-card hover:bg-danger-bg hover:border-danger-border hover:text-danger text-muted text-[12px]",
+												}) {
+													Снять
+												}
+											</form>
+										}
+									</div>
+								}
+							</div>
+						}
+					</div>
+				}
+				if data.IsAdmin {
+					<form method="POST" action="/specs/maintainers" class="mt-4 pt-3 border-t border-border">
+						<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+						<div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+							<div>
+								<label class="block text-[12px] font-medium text-muted mb-1" for="maint-capability">Другой раздел</label>
+								<input id="maint-capability" class="w-full h-9 px-3 rounded-lg border border-border bg-card text-[13px] text-text-strong placeholder:text-muted focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors m-0" type="text" name="capability" list="maint-capabilities-list" maxlength="128" required placeholder="например action-pages"/>
+								<datalist id="maint-capabilities-list">
+									for _, row := range data.CapabilityRows {
+										<option value={ row.Capability }></option>
+									}
+								</datalist>
+							</div>
+							<div>
+								<label class="block text-[12px] font-medium text-muted mb-1" for="maint-reviewer">Мейнтейнер</label>
+								<div class="relative" x-data="shadcnSelect" data-initial-value={ specFirstActorID(data.ActorOptions) } data-initial-label={ specFirstActorLabel(data.ActorOptions) } x-on:click.outside="close" x-on:keydown.escape.window="close">
+									<input id="maint-reviewer" type="hidden" name="reviewer_actor_id" value={ specFirstActorID(data.ActorOptions) } x-bind:value="selected" data-shadcn-select-input="true"/>
+									<button type="button" class="w-full h-9 px-3 rounded-lg border border-border bg-card text-[13px] text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer" x-on:click="toggle" aria-haspopup="listbox" aria-label="Мейнтейнер" x-bind:aria-expanded="open">
+										<span class="truncate" x-text="selectedLabel">{ specFirstActorLabel(data.ActorOptions) }</span>
+										<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+									</button>
+									<div x-show="open" x-cloak class="absolute left-0 bottom-full mb-1 w-full rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Мейнтейнер">
+										for _, opt := range data.ActorOptions {
+											<button type="button" class="w-full px-3 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface cursor-pointer transition-colors" role="option" data-option-value={ opt.ID } data-option-label={ opt.Label } x-on:click="choose">{ opt.Label }</button>
+										}
+									</div>
+								</div>
+							</div>
+							@button.Button(button.Props{
+								Variant: button.VariantDefault,
+								Type:    button.TypeSubmit,
+								Class:   "h-9 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-text text-[13px] border border-transparent whitespace-nowrap",
+							}) {
+								Назначить
+							}
+						</div>
+					</form>
+				}
+			</div>
+		</section>
+	}
+}

@@ -47,8 +47,7 @@ var (
 	actionPageTmpl     = mustParseEmbeddedTemplate("templates/action_page.html")
 	reviewPageTmpl     = mustParseEmbeddedTemplate("templates/review_page.html")
 	inboxPageTmpl      = mustParseEmbeddedTemplate("templates/inbox.html")
-	threadPageTmpl     = mustParseEmbeddedTemplate("templates/thread.html")
-	specsPageTmpl      = mustParseEmbeddedTemplate("templates/specs.html")
+	threadPageTmpl         = mustParseEmbeddedTemplate("templates/thread.html")
 	specDetailPageTmpl     = mustParseEmbeddedTemplate("templates/spec_detail.html")
 	proposalDetailPageTmpl = mustParseEmbeddedTemplate("templates/proposal_detail.html")
 	teamPageTmpl       = mustParseEmbeddedTemplate("templates/team.html")
@@ -624,60 +623,6 @@ type relatedDecisionView struct {
 	VikingURI  string
 	ShortSHA   string
 	AbstractL0 string
-}
-
-type specOverviewItemView struct {
-	Slug              string
-	Title             string
-	Excerpt           string
-	RequirementCount  int
-	ScenarioCount     int
-	Status            string
-	StatusLabel       string
-	Revision          int64
-	FullSHA           string
-	ShortSHA          string
-	ApprovedBy        string
-	MaintainerActorID string
-	MaintainerName    string
-	URLPath           string
-	UpdatedAt         string
-}
-
-type maintainerRowView struct {
-	Capability      string
-	Assigned        bool
-	ReviewerActorID string
-	ReviewerName    string
-	UpdatedAt       string
-}
-
-type specsOverviewPageView struct {
-	Shell            navShellView
-	ActorID          string
-	ActorName        string
-	IsAdmin          bool
-	CSRFToken        string
-	Status           string
-	Query            string
-	HasQuery         bool
-	AllURL           string
-	ApprovedURL      string
-	DraftURL         string
-	SupersededURL    string
-	AllCount         int
-	ApprovedCount    int
-	DraftCount       int
-	SupersededCount  int
-	ClearSearchURL   string
-	EmptyTitle       string
-	EmptyBody        string
-	EmptyActionLabel string
-	EmptyActionURL   string
-	Items            []specOverviewItemView
-	Maintainers      []maintainerRowView
-	CapabilityRows   []maintainerRowView
-	ActorOptions     []threadRecipientOptionView
 }
 
 type specDetailPageView struct {
