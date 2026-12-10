@@ -3,8 +3,6 @@ package views
 import (
 	"strconv"
 	"strings"
-
-	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/selectbox"
 )
 
 func sidebarLinkClass(active, key string) string {
@@ -309,6 +307,40 @@ templ SidebarLink(id, href, active, key, label, shortcut string, attrs templ.Att
 	</a>
 }
 
+func sidebarProjectSelectValue(shell NavShell) string {
+	pid := ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)
+	if pid == "" {
+		return ""
+	}
+	return "project:" + pid
+}
+
+func sidebarProjectSelectLabel(shell NavShell) string {
+	pid := ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)
+	if pid == "" {
+		return "Все проекты"
+	}
+	return pid
+}
+
+func sidebarRepoSelectValue(shell NavShell) string {
+	pid := ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)
+	active := strings.TrimSpace(shell.ActiveRepo)
+	if pid == "" || strings.EqualFold(active, "project:"+pid) {
+		return "project:" + pid
+	}
+	return active
+}
+
+func sidebarRepoSelectLabel(shell NavShell) string {
+	pid := ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)
+	active := strings.TrimSpace(shell.ActiveRepo)
+	if pid == "" || strings.EqualFold(active, "project:"+pid) {
+		return "Все репозитории проекта"
+	}
+	return ShortRepoName(active, pid)
+}
+
 templ SidebarRepoSwitcher(shell NavShell) {
 	if len(shell.RepoOptions) > 0 || strings.TrimSpace(shell.ActiveRepo) != "" {
 		<div class="px-2.5 py-2 border-b border-border/70 shrink-0 space-y-1.5" data-repo-switcher="true" data-active-repo={ strings.TrimSpace(shell.ActiveRepo) }>
@@ -318,41 +350,49 @@ templ SidebarRepoSwitcher(shell NavShell) {
 				}
 				<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
 				<label for="ctx-project-select" class="sr-only">Проект</label>
-				@selectbox.SelectBox() {
-					@selectbox.Trigger(selectbox.TriggerProps{
-						ID:    "ctx-project-select",
-						Name:  "repo",
-						Class: "h-8 px-2.5 py-1 text-[12.5px] font-medium rounded-lg border-border bg-card text-text-strong hover:bg-card/80 cursor-pointer",
-					}) {
-						@selectbox.Value(selectbox.ValueProps{
-							Placeholder: "Все проекты",
-							Class:       "text-[12.5px] text-text-strong",
-						})
-					}
-					@selectbox.Content(selectbox.ContentProps{
-						NoSearch:          true,
-						Class:             "bg-card border-border text-text-strong",
-					}) {
-						@selectbox.Group() {
-							@selectbox.Item(selectbox.ItemProps{
-								Value:    "",
-								Selected: ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == "",
-								Class:    "text-[12.5px] cursor-pointer",
-							}) {
-								Все проекты
-							}
-							for _, grp := range GroupRepoOptions(shell.RepoOptions) {
-								@selectbox.Item(selectbox.ItemProps{
-									Value:    "project:" + grp.ProjectID,
-									Selected: ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == grp.ProjectID,
-									Class:    "text-[12.5px] font-medium cursor-pointer",
-								}) {
-									{ grp.ProjectID }
-								}
-							}
+				<div class="relative w-full" x-data="shadcnSelect" data-initial-value={ sidebarProjectSelectValue(shell) } data-initial-label={ sidebarProjectSelectLabel(shell) } x-on:click.outside="close" x-on:keydown.escape.window="close">
+					<input type="hidden" name="repo" value={ sidebarProjectSelectValue(shell) } x-bind:value="selected" data-shadcn-select-input="true"/>
+					<button
+						id="ctx-project-select"
+						type="button"
+						class="w-full h-8 px-2.5 rounded-lg border border-border bg-card text-[12.5px] font-medium text-text-strong flex items-center justify-between gap-2 hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer"
+						x-on:click="toggle"
+						aria-haspopup="listbox"
+						aria-label="Проект"
+						x-bind:aria-expanded="open"
+					>
+						<span class="truncate" x-text="selectedLabel">{ sidebarProjectSelectLabel(shell) }</span>
+						<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+					</button>
+					<div x-show="open" x-cloak class="absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Проект">
+						<button
+							type="button"
+							role="option"
+							class="w-full px-2.5 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface aria-[selected=true]:bg-surface aria-[selected=true]:font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors bg-transparent border-0"
+							data-option-value=""
+							data-option-label="Все проекты"
+							aria-selected={ selectAriaSelected(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == "") }
+							x-on:click="choose"
+						>
+							<span class="truncate">Все проекты</span>
+							<svg data-option-check="true" class={ selectCheckClass(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == "") } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+						</button>
+						for _, grp := range GroupRepoOptions(shell.RepoOptions) {
+							<button
+								type="button"
+								role="option"
+								class="w-full px-2.5 py-1.5 text-left text-[12.5px] text-text-strong hover:bg-surface aria-[selected=true]:bg-surface aria-[selected=true]:font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors bg-transparent border-0"
+								data-option-value={ "project:" + grp.ProjectID }
+								data-option-label={ grp.ProjectID }
+								aria-selected={ selectAriaSelected(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == grp.ProjectID) }
+								x-on:click="choose"
+							>
+								<span class="truncate">{ grp.ProjectID }</span>
+								<svg data-option-check="true" class={ selectCheckClass(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) == grp.ProjectID) } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+							</button>
 						}
-					}
-				}
+					</div>
+				</div>
 			</form>
 			if ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) != "" {
 				<form method="post" action="/ui/repo" hx-boost="false" class="m-0" onchange="this.submit()">
@@ -361,45 +401,51 @@ templ SidebarRepoSwitcher(shell NavShell) {
 					}
 					<input type="hidden" name="return_to" value={ strings.TrimSpace(shell.CurrentPath) }/>
 					<label for="ctx-repo-select" class="sr-only">Репозиторий</label>
-					@selectbox.SelectBox() {
-						@selectbox.Trigger(selectbox.TriggerProps{
-							ID:    "ctx-repo-select",
-							Name:  "repo",
-							Class: "h-8 px-2.5 py-1 text-[12px] font-normal rounded-lg border-border/80 bg-surface/70 text-text hover:bg-card cursor-pointer",
-						}) {
-							@selectbox.Value(selectbox.ValueProps{
-								Placeholder: "Все репозитории проекта",
-								Class:       "text-[12px] text-text",
-							})
-						}
-						@selectbox.Content(selectbox.ContentProps{
-							NoSearch:          len(ReposForProject(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions), shell.RepoOptions)) < 6,
-							SearchPlaceholder: "Поиск репозитория...",
-							Class:             "bg-card border-border text-text-strong",
-						}) {
-							@selectbox.Group() {
-								@selectbox.Item(selectbox.ItemProps{
-									Value:    "project:" + ActiveProjectID(shell.ActiveRepo, shell.RepoOptions),
-									Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), "project:"+ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)),
-									Class:    "text-[12px] cursor-pointer",
-								}) {
-									Все репозитории проекта
-								}
-								for _, opt := range ReposForProject(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions), shell.RepoOptions) {
-									@selectbox.Item(selectbox.ItemProps{
-										Value:    opt.RepoID,
-										Selected: strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID),
-										Class:    "text-[12px] font-mono cursor-pointer",
-									}) {
-										{ ShortRepoName(opt.RepoID, ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)) }
-									}
-								}
+					<div class="relative w-full" x-data="shadcnSelect" data-initial-value={ sidebarRepoSelectValue(shell) } data-initial-label={ sidebarRepoSelectLabel(shell) } x-on:click.outside="close" x-on:keydown.escape.window="close">
+						<input type="hidden" name="repo" value={ sidebarRepoSelectValue(shell) } x-bind:value="selected" data-shadcn-select-input="true"/>
+						<button
+							id="ctx-repo-select"
+							type="button"
+							class="w-full h-8 px-2.5 rounded-lg border border-border/80 bg-surface/70 text-[12px] font-normal text-text flex items-center justify-between gap-2 hover:bg-card hover:border-border-strong focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft transition-colors cursor-pointer"
+							x-on:click="toggle"
+							aria-haspopup="listbox"
+							aria-label="Репозиторий"
+							x-bind:aria-expanded="open"
+						>
+							<span class="truncate" x-text="selectedLabel">{ sidebarRepoSelectLabel(shell) }</span>
+							<svg class="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+						</button>
+						<div x-show="open" x-cloak class="absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-card shadow-md py-1 z-40" role="listbox" aria-label="Репозиторий">
+							<button
+								type="button"
+								role="option"
+								class="w-full px-2.5 py-1.5 text-left text-[12px] text-text-strong hover:bg-surface aria-[selected=true]:bg-surface aria-[selected=true]:font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors bg-transparent border-0"
+								data-option-value={ "project:" + ActiveProjectID(shell.ActiveRepo, shell.RepoOptions) }
+								data-option-label="Все репозитории проекта"
+								aria-selected={ selectAriaSelected(strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), "project:"+ActiveProjectID(shell.ActiveRepo, shell.RepoOptions))) }
+								x-on:click="choose"
+							>
+								<span class="truncate">Все репозитории проекта</span>
+								<svg data-option-check="true" class={ selectCheckClass(strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), "project:"+ActiveProjectID(shell.ActiveRepo, shell.RepoOptions))) } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+							</button>
+							for _, opt := range ReposForProject(ActiveProjectID(shell.ActiveRepo, shell.RepoOptions), shell.RepoOptions) {
+								<button
+									type="button"
+									role="option"
+									class="w-full px-2.5 py-1.5 text-left text-[12px] text-text-strong hover:bg-surface aria-[selected=true]:bg-surface aria-[selected=true]:font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors bg-transparent border-0"
+									data-option-value={ opt.RepoID }
+									data-option-label={ ShortRepoName(opt.RepoID, ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)) }
+									aria-selected={ selectAriaSelected(strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID)) }
+									x-on:click="choose"
+								>
+									<span class="truncate">{ ShortRepoName(opt.RepoID, ActiveProjectID(shell.ActiveRepo, shell.RepoOptions)) }</span>
+									<svg data-option-check="true" class={ selectCheckClass(strings.EqualFold(strings.TrimSpace(shell.ActiveRepo), opt.RepoID)) } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+								</button>
 							}
-						}
-					}
+						</div>
+					</div>
 				</form>
 			}
-			@selectbox.Script()
 		</div>
 	}
 }
