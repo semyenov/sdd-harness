@@ -409,7 +409,7 @@ func TOCDesktop(items []web.TOCHeading) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		if len(items) > 0 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<nav class=\"hidden lg:block rounded-xl border border-border bg-card p-4\" aria-label=\"Оглавление\"><h2 class=\"text-[11px] font-semibold uppercase tracking-[0.07em] text-muted pb-2.5 mb-2.5 border-b border-border\">Оглавление</h2><ul class=\"list-none m-0 p-0 space-y-1 text-[12.5px] max-h-[42vh] overflow-y-auto pr-1\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<nav class=\"hidden lg:block pt-4 border-t border-border\" aria-label=\"Оглавление\"><h2 class=\"text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mb-2.5 m-0\">Оглавление</h2><ul class=\"list-none m-0 p-0 space-y-1 text-[12.5px] max-h-[42vh] overflow-y-auto pr-1\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
