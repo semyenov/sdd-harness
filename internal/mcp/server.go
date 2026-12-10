@@ -256,6 +256,67 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		return nil, listDecisionsOut{Decisions: mats}, nil
 	})
 
+	type listADRsIn struct {
+		ProjectID string `json:"project_id"`
+		Scope     string `json:"scope,omitempty"`
+		RepoName  string `json:"repo_name,omitempty"`
+		Status    string `json:"status,omitempty"`
+		TicketKey string `json:"ticket_key,omitempty"`
+		C4Ref     string `json:"c4_ref,omitempty"`
+		Query     string `json:"q,omitempty"`
+		Limit     int    `json:"limit,omitempty"`
+	}
+	type listADRsOut struct {
+		ADRs []contracts.ADR `json:"adrs"`
+	}
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "sdd_list_adrs",
+		Description: "List first-class Architecture Decision Records (ADRs) scoped by project_id.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listADRsIn) (*mcp.CallToolResult, listADRsOut, error) {
+		items, err := repo.ListADRs(ctx, contracts.ADRFilter{
+			ProjectID: strings.TrimSpace(in.ProjectID),
+			Scope:     contracts.ADRScope(strings.TrimSpace(in.Scope)),
+			RepoName:  strings.TrimSpace(in.RepoName),
+			Status:    contracts.ADRStatus(strings.TrimSpace(in.Status)),
+			TicketKey: strings.TrimSpace(in.TicketKey),
+			C4Ref:     strings.TrimSpace(in.C4Ref),
+			Query:     strings.TrimSpace(in.Query),
+			Limit:     in.Limit,
+		})
+		if err != nil {
+			return nil, listADRsOut{}, err
+		}
+		return nil, listADRsOut{ADRs: items}, nil
+	})
+
+	type getADRIn struct {
+		ID         string `json:"id,omitempty"`
+		ProjectID  string `json:"project_id,omitempty"`
+		RepoName   string `json:"repo_name,omitempty"`
+		SourcePath string `json:"source_path,omitempty"`
+	}
+	type getADROut struct {
+		ADR contracts.ADR `json:"adr"`
+	}
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "sdd_get_adr",
+		Description: "Retrieve a single Architecture Decision Record (ADR) with its links and parse warnings.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getADRIn) (*mcp.CallToolResult, getADROut, error) {
+		var (
+			rec *contracts.ADR
+			err error
+		)
+		if id := strings.TrimSpace(in.ID); id != "" {
+			rec, err = repo.GetADR(ctx, id)
+		} else {
+			rec, err = repo.GetADRBySource(ctx, strings.TrimSpace(in.ProjectID), strings.TrimSpace(in.RepoName), strings.TrimSpace(in.SourcePath))
+		}
+		if err != nil {
+			return nil, getADROut{}, err
+		}
+		return nil, getADROut{ADR: *rec}, nil
+	})
+
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_context_pack",
 		Description: "Assemble a budgeted hybrid context pack for a task (pinned URIs, team decisions, Postgres FTS, and OpenViking semantic search).",

@@ -1,0 +1,398 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+)
+
+func marshalJSONOrDefault(v any, def string) ([]byte, error) {
+	if v == nil {
+		return []byte(def), nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	if string(b) == "null" {
+		return []byte(def), nil
+	}
+	return b, nil
+}
+
+func scanADRRow(row pgx.Row) (*contracts.ADR, error) {
+	var (
+		rec             contracts.ADR
+		scope           string
+		status          string
+		adrNum          *int
+		ticketKey       *string
+		sourceMatID     *string
+		affectsRaw      []byte
+		evidenceRaw     []byte
+		diagramRaw      []byte
+		warningsRaw     []byte
+	)
+	err := row.Scan(
+		&rec.ID,
+		&rec.ProjectID,
+		&scope,
+		&rec.RepoName,
+		&rec.SourcePath,
+		&adrNum,
+		&ticketKey,
+		&rec.Title,
+		&status,
+		&rec.BodyMD,
+		&affectsRaw,
+		&evidenceRaw,
+		&diagramRaw,
+		&warningsRaw,
+		&sourceMatID,
+		&rec.CurrentSHA256,
+		&rec.ApprovedSHA256,
+		&rec.Revision,
+		&rec.CreatedAt,
+		&rec.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	rec.Scope = contracts.ADRScope(scope)
+	rec.Status = contracts.ADRStatus(status)
+	rec.ADRNumber = adrNum
+	if ticketKey != nil {
+		rec.TicketKey = *ticketKey
+	}
+	if sourceMatID != nil {
+		rec.SourceMaterialID = *sourceMatID
+	}
+	rec.AffectsC4 = []string{}
+	if len(affectsRaw) > 0 {
+		_ = json.Unmarshal(affectsRaw, &rec.AffectsC4)
+	}
+	rec.EvidenceRefs = []contracts.ADREvidenceRef{}
+	if len(evidenceRaw) > 0 {
+		_ = json.Unmarshal(evidenceRaw, &rec.EvidenceRefs)
+	}
+	rec.DiagramRefs = []string{}
+	if len(diagramRaw) > 0 {
+		_ = json.Unmarshal(diagramRaw, &rec.DiagramRefs)
+	}
+	rec.ParseWarnings = []contracts.ADRParseWarning{}
+	if len(warningsRaw) > 0 {
+		_ = json.Unmarshal(warningsRaw, &rec.ParseWarnings)
+	}
+	return &rec, nil
+}
+
+const adrSelectCols = `id::text, project_id, scope, repo_name, source_path, adr_number, ticket_key,
+	title, status, body_md, affects_c4, evidence_refs, diagram_refs, parse_warnings,
+	source_material_id, current_sha256, approved_sha256, revision, created_at, updated_at`
+
+func (p *PGStore) UpsertADR(ctx context.Context, in contracts.ADRUpsertInput) (*contracts.ADR, bool, error) {
+	if err := in.Validate(); err != nil {
+		return nil, false, err
+	}
+	sha := strings.TrimSpace(in.CurrentSHA256)
+	if sha == "" {
+		sha = HashBytes([]byte(in.BodyMD))
+	}
+	affectsJSON, err := marshalJSONOrDefault(in.AffectsC4, "[]")
+	if err != nil {
+		return nil, false, err
+	}
+	evidenceJSON, err := marshalJSONOrDefault(in.EvidenceRefs, "[]")
+	if err != nil {
+		return nil, false, err
+	}
+	diagramJSON, err := marshalJSONOrDefault(in.DiagramRefs, "[]")
+	if err != nil {
+		return nil, false, err
+	}
+	warningsJSON, err := marshalJSONOrDefault(in.ParseWarnings, "[]")
+	if err != nil {
+		return nil, false, err
+	}
+	var ticketPtr *string
+	if t := strings.TrimSpace(in.TicketKey); t != "" {
+		ticketPtr = &t
+	}
+	var matPtr *string
+	if m := strings.TrimSpace(in.SourceMaterialID); m != "" {
+		matPtr = &m
+	}
+
+	const q = `
+INSERT INTO adrs (
+	project_id, scope, repo_name, source_path, adr_number, ticket_key,
+	title, status, body_md, affects_c4, evidence_refs, diagram_refs, parse_warnings,
+	source_material_id, current_sha256
+) VALUES (
+	$1, $2, $3, $4, $5, $6,
+	$7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb, $13::jsonb,
+	$14, $15
+)
+ON CONFLICT (project_id, repo_name, source_path) DO UPDATE SET
+	scope = EXCLUDED.scope,
+	adr_number = EXCLUDED.adr_number,
+	ticket_key = EXCLUDED.ticket_key,
+	title = EXCLUDED.title,
+	status = EXCLUDED.status,
+	body_md = EXCLUDED.body_md,
+	affects_c4 = EXCLUDED.affects_c4,
+	evidence_refs = EXCLUDED.evidence_refs,
+	diagram_refs = EXCLUDED.diagram_refs,
+	parse_warnings = EXCLUDED.parse_warnings,
+	source_material_id = EXCLUDED.source_material_id,
+	revision = CASE WHEN adrs.current_sha256 <> EXCLUDED.current_sha256 THEN adrs.revision + 1 ELSE adrs.revision END,
+	current_sha256 = EXCLUDED.current_sha256,
+	updated_at = NOW()
+RETURNING ` + adrSelectCols + `, (xmax = 0) AS inserted`
+
+	var (
+		rec         contracts.ADR
+		scope       string
+		status      string
+		adrNum      *int
+		ticketKey   *string
+		sourceMatID *string
+		affectsRaw  []byte
+		evidenceRaw []byte
+		diagramRaw  []byte
+		warningsRaw []byte
+		inserted    bool
+	)
+	err = p.pool.QueryRow(ctx, q,
+		strings.TrimSpace(in.ProjectID),
+		string(in.Scope),
+		strings.TrimSpace(in.RepoName),
+		strings.TrimSpace(in.SourcePath),
+		in.ADRNumber,
+		ticketPtr,
+		strings.TrimSpace(in.Title),
+		string(in.Status),
+		in.BodyMD,
+		affectsJSON,
+		evidenceJSON,
+		diagramJSON,
+		warningsJSON,
+		matPtr,
+		sha,
+	).Scan(
+		&rec.ID,
+		&rec.ProjectID,
+		&scope,
+		&rec.RepoName,
+		&rec.SourcePath,
+		&adrNum,
+		&ticketKey,
+		&rec.Title,
+		&status,
+		&rec.BodyMD,
+		&affectsRaw,
+		&evidenceRaw,
+		&diagramRaw,
+		&warningsRaw,
+		&sourceMatID,
+		&rec.CurrentSHA256,
+		&rec.ApprovedSHA256,
+		&rec.Revision,
+		&rec.CreatedAt,
+		&rec.UpdatedAt,
+		&inserted,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+	rec.Scope = contracts.ADRScope(scope)
+	rec.Status = contracts.ADRStatus(status)
+	rec.ADRNumber = adrNum
+	if ticketKey != nil {
+		rec.TicketKey = *ticketKey
+	}
+	if sourceMatID != nil {
+		rec.SourceMaterialID = *sourceMatID
+	}
+	rec.AffectsC4 = []string{}
+	_ = json.Unmarshal(affectsRaw, &rec.AffectsC4)
+	rec.EvidenceRefs = []contracts.ADREvidenceRef{}
+	_ = json.Unmarshal(evidenceRaw, &rec.EvidenceRefs)
+	rec.DiagramRefs = []string{}
+	_ = json.Unmarshal(diagramRaw, &rec.DiagramRefs)
+	rec.ParseWarnings = []contracts.ADRParseWarning{}
+	_ = json.Unmarshal(warningsRaw, &rec.ParseWarnings)
+	return &rec, inserted, nil
+}
+
+func (p *PGStore) GetADR(ctx context.Context, id string) (*contracts.ADR, error) {
+	const q = `SELECT ` + adrSelectCols + ` FROM adrs WHERE id = $1::uuid`
+	rec, err := scanADRRow(p.pool.QueryRow(ctx, q, id))
+	if err != nil {
+		return nil, err
+	}
+	out, in, err := p.ListADRLinks(ctx, rec.ID)
+	if err != nil {
+		return nil, err
+	}
+	rec.OutgoingLinks = out
+	rec.IncomingLinks = in
+	return rec, nil
+}
+
+func (p *PGStore) GetADRBySource(ctx context.Context, projectID, repoName, sourcePath string) (*contracts.ADR, error) {
+	const q = `SELECT ` + adrSelectCols + ` FROM adrs WHERE project_id = $1 AND repo_name = $2 AND source_path = $3`
+	rec, err := scanADRRow(p.pool.QueryRow(ctx, q, projectID, repoName, sourcePath))
+	if err != nil {
+		return nil, err
+	}
+	out, in, err := p.ListADRLinks(ctx, rec.ID)
+	if err != nil {
+		return nil, err
+	}
+	rec.OutgoingLinks = out
+	rec.IncomingLinks = in
+	return rec, nil
+}
+
+func (p *PGStore) ListADRs(ctx context.Context, filter contracts.ADRFilter) ([]contracts.ADR, error) {
+	var (
+		clauses []string
+		args    []any
+	)
+	addArg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	if filter.ProjectID != "" {
+		clauses = append(clauses, "project_id = "+addArg(filter.ProjectID))
+	}
+	if filter.Scope != "" {
+		clauses = append(clauses, "scope = "+addArg(string(filter.Scope)))
+	}
+	if filter.RepoName != "" {
+		clauses = append(clauses, "repo_name = "+addArg(filter.RepoName))
+	}
+	if filter.Status != "" {
+		clauses = append(clauses, "status = "+addArg(string(filter.Status)))
+	}
+	if filter.TicketKey != "" {
+		clauses = append(clauses, "ticket_key = "+addArg(filter.TicketKey))
+	}
+	if filter.C4Ref != "" {
+		b, _ := json.Marshal([]string{filter.C4Ref})
+		clauses = append(clauses, "affects_c4 @> "+addArg(string(b))+"::jsonb")
+	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		pArg := addArg("%" + q + "%")
+		clauses = append(clauses, fmt.Sprintf("(title ILIKE %s OR body_md ILIKE %s OR source_path ILIKE %s)", pArg, pArg, pArg))
+	}
+
+	query := "SELECT " + adrSelectCols + " FROM adrs"
+	if len(clauses) > 0 {
+		query += " WHERE " + strings.Join(clauses, " AND ")
+	}
+	query += " ORDER BY updated_at DESC, id ASC"
+	if filter.Limit > 0 {
+		query += " LIMIT " + addArg(filter.Limit)
+	}
+
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]contracts.ADR, 0)
+	for rows.Next() {
+		rec, err := scanADRRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *rec)
+	}
+	return out, rows.Err()
+}
+
+func (p *PGStore) ApproveADR(ctx context.Context, id string) (*contracts.ADR, error) {
+	const q = `UPDATE adrs SET approved_sha256 = current_sha256, updated_at = NOW() WHERE id = $1::uuid RETURNING ` + adrSelectCols
+	return scanADRRow(p.pool.QueryRow(ctx, q, id))
+}
+
+func (p *PGStore) CreateADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (*contracts.ADRLink, error) {
+	if !contracts.ValidADRLinkKind(kind) {
+		return nil, fmt.Errorf("invalid adr link kind %q", kind)
+	}
+	if fromID == toID {
+		return nil, fmt.Errorf("self-link is not allowed")
+	}
+	const q = `
+INSERT INTO adr_links (from_adr_id, to_adr_id, kind)
+VALUES ($1::uuid, $2::uuid, $3)
+ON CONFLICT (from_adr_id, to_adr_id, kind) DO UPDATE SET kind = EXCLUDED.kind
+RETURNING from_adr_id::text, to_adr_id::text, kind, created_at`
+	var (
+		link    contracts.ADRLink
+		kindStr string
+	)
+	if err := p.pool.QueryRow(ctx, q, fromID, toID, string(kind)).Scan(
+		&link.FromADRID, &link.ToADRID, &kindStr, &link.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	link.Kind = contracts.ADRLinkKind(kindStr)
+	return &link, nil
+}
+
+func (p *PGStore) DeleteADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (bool, error) {
+	tag, err := p.pool.Exec(ctx,
+		`DELETE FROM adr_links WHERE from_adr_id = $1::uuid AND to_adr_id = $2::uuid AND kind = $3`,
+		fromID, toID, string(kind),
+	)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (p *PGStore) ListADRLinks(ctx context.Context, adrID string) ([]contracts.ADRLink, []contracts.ADRLink, error) {
+	rows, err := p.pool.Query(ctx,
+		`SELECT from_adr_id::text, to_adr_id::text, kind, created_at
+		 FROM adr_links
+		 WHERE from_adr_id = $1::uuid OR to_adr_id = $1::uuid
+		 ORDER BY created_at ASC`,
+		adrID,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+
+	out := make([]contracts.ADRLink, 0)
+	in := make([]contracts.ADRLink, 0)
+	for rows.Next() {
+		var (
+			l       contracts.ADRLink
+			kindStr string
+		)
+		if err := rows.Scan(&l.FromADRID, &l.ToADRID, &kindStr, &l.CreatedAt); err != nil {
+			return nil, nil, err
+		}
+		l.Kind = contracts.ADRLinkKind(kindStr)
+		if l.FromADRID == adrID {
+			out = append(out, l)
+		}
+		if l.ToADRID == adrID {
+			in = append(in, l)
+		}
+	}
+	return out, in, rows.Err()
+}
