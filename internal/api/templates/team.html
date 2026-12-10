@@ -253,7 +253,7 @@
                     </div>
                   </form>
 
-                  <div class="border-t border-border pt-4 space-y-2">
+                  <div class="border-t border-border pt-4 flex flex-col gap-2">
                     <div class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">Доступ и токен</div>
                     <form method="POST" action="{{$a.RotateAction}}" class="m-0" hx-boost="false">
                       <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
