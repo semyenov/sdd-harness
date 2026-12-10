@@ -19,7 +19,7 @@ var templateFS embed.FS
 
 var (
 	telegraphBaseCSS  = mustReadTemplateFile("templates/styles.css")
-	uiEnhanceJS       = mustReadTemplateFile("templates/ui_enhance.js")
+	uiEnhanceJS       = string(mustBuildUIEnhanceJS(templateFS))
 	baseTemplateFuncs = template.FuncMap{
 		"baseCSSLink": func() template.HTML {
 			return template.HTML(`<link rel="stylesheet" href="` + uiAssets.styles.path + `">`)

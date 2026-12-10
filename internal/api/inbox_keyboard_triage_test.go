@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -268,11 +267,7 @@ func TestInboxKeyboardTriageMarkupAndSplitPreview(t *testing.T) {
 }
 
 func TestInboxKeyboardTriageJSContract(t *testing.T) {
-	raw, err := os.ReadFile("templates/ui_enhance.js")
-	if err != nil {
-		t.Fatalf("read ui_enhance.js: %v", err)
-	}
-	js := string(raw)
+	js := uiEnhanceJS
 	for _, want := range []string{
 		`#inbox-list-wrap [data-inbox-item]`,
 		`KeyP`,

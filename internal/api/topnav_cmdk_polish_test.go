@@ -30,11 +30,7 @@ func TestTopNavAndCmdkPolish(t *testing.T) {
 		t.Errorf("styles.css should not use curved left inset shadow on .tg-cmdk-item.is-active")
 	}
 
-	jsRaw, err := os.ReadFile(filepath.Join("templates", "ui_enhance.js"))
-	if err != nil {
-		t.Fatalf("read ui_enhance.js: %v", err)
-	}
-	if !strings.Contains(string(jsRaw), `el.textContent = "\u2318K";`) {
+	if !strings.Contains(uiEnhanceJS, `el.textContent = "\u2318K";`) {
 		t.Errorf("ui_enhance.js should display ⌘K shortcut on macOS")
 	}
 }

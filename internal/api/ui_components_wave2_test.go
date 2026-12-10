@@ -153,11 +153,7 @@ func TestTemplatesWave2AvatarSwitchAndCSP(t *testing.T) {
 func TestCmdkQuickActionsInUIEnhanceJS(t *testing.T) {
 	t.Parallel()
 
-	raw, err := templateFS.ReadFile("templates/ui_enhance.js")
-	if err != nil {
-		t.Fatalf("read ui_enhance.js: %v", err)
-	}
-	js := string(raw)
+	js := uiEnhanceJS
 
 	required := []string{
 		`appendCmdkGroup(cmdkList, "Действия", actionItems, cmdk, q)`,

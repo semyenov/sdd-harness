@@ -1,11 +1,68 @@
 package api
 
 import (
+	"bytes"
+	"fmt"
+	"io/fs"
+
 	"github.com/go-chi/chi/v5"
 
 	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/web"
 )
+
+var uiEnhanceModuleFiles = []string{
+	"templates/ui/00_core.js",
+	"templates/ui/10_cmdk.js",
+	"templates/ui/20_inbox_triage.js",
+	"templates/ui/30_sse_refresh.js",
+	"templates/ui/40_thread_and_toc.js",
+	"templates/ui/50_annotations.js",
+	"templates/ui/60_doc_ui.js",
+	"templates/ui/70_notifications.js",
+	"templates/ui/99_boot.js",
+}
+
+func buildUIEnhanceJS(fsys fs.ReadFileFS) ([]byte, error) {
+	var buf bytes.Buffer
+	for _, path := range uiEnhanceModuleFiles {
+		part, err := fsys.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read ui_enhance module %s: %w", path, err)
+		}
+		if len(part) == 0 {
+			return nil, fmt.Errorf("empty ui_enhance module %s", path)
+		}
+		buf.Write(part)
+		if part[len(part)-1] != '\n' {
+			buf.WriteByte('\n')
+		}
+	}
+	if buf.Len() == 0 {
+		return nil, fmt.Errorf("assembled ui_enhance bundle is empty")
+	}
+	return buf.Bytes(), nil
+}
+
+func mustBuildUIEnhanceJS(fsys fs.ReadFileFS) []byte {
+	raw, err := buildUIEnhanceJS(fsys)
+	if err != nil {
+		panic("build ui_enhance.js: " + err.Error())
+	}
+	return raw
+}
+
+type uiEnhanceOverlayFS struct {
+	fs.ReadFileFS
+	bundle []byte
+}
+
+func (o uiEnhanceOverlayFS) ReadFile(name string) ([]byte, error) {
+	if name == "templates/ui_enhance.js" {
+		return o.bundle, nil
+	}
+	return o.ReadFileFS.ReadFile(name)
+}
 
 type staticAsset struct {
 	filename    string
@@ -39,8 +96,12 @@ func fromWebAsset(a web.Asset) staticAsset {
 }
 
 func buildUIAssetRegistry() uiAssetRegistry {
+	overlayFS := uiEnhanceOverlayFS{
+		ReadFileFS: templateFS,
+		bundle:     mustBuildUIEnhanceJS(templateFS),
+	}
 	reg, byBase := web.NewAssetRegistry(
-		templateFS,
+		overlayFS,
 		web.AssetSpec{BaseName: "styles", Ext: "css", ContentType: "text/css; charset=utf-8", EmbedPath: "templates/styles.css"},
 		web.AssetSpec{BaseName: "htmx", Ext: "js", ContentType: "application/javascript; charset=utf-8", EmbedPath: "templates/htmx.min.js"},
 		web.AssetSpec{BaseName: "idiomorph", Ext: "js", ContentType: "application/javascript; charset=utf-8", EmbedPath: "templates/idiomorph-ext.min.js"},
@@ -86,4 +147,9 @@ func (r uiAssetRegistry) viewPaths() views.AssetPaths {
 
 func registerStaticAssetRoutes(r chi.Router) {
 	uiAssets.registry.RegisterRoutes(r)
+}
+
+// UIEnhanceJS returns the assembled ui_enhance.js bundle for tests and diagnostics.
+func UIEnhanceJS() string {
+	return uiEnhanceJS
 }

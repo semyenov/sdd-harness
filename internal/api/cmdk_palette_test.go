@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/sdd-harness/sdd-harness/internal/api"
 )
 
 func TestCmdkPalette_LayoutHighlightAndFooter(t *testing.T) {
@@ -25,11 +27,7 @@ func TestCmdkPalette_LayoutHighlightAndFooter(t *testing.T) {
 		}
 	}
 
-	jsBytes, err := os.ReadFile("templates/ui_enhance.js")
-	if err != nil {
-		t.Fatalf("read ui_enhance.js: %v", err)
-	}
-	js := string(jsBytes)
+	js := api.UIEnhanceJS()
 	for _, needle := range []string{
 		"function appendHighlightedText(",
 		`mark.className = "tg-cmdk-mark"`,
