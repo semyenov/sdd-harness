@@ -1,0 +1,3 @@
+Existing OpenSpec capabilities (openspec/specs/): action-pages, context-pack, ctx-cli-and-home, daemon-self-heal-and-doctor-fix
+User intent: fix team_decision ranking noise in internal/contextpack/pack.go
+Command contract: ctx agent start <slug> --why "..." --capability <cap> [--owned-path <path>]
