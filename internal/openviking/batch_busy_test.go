@@ -32,9 +32,11 @@ func TestEnsureDirectoryIndex_Ignores409ResourceBusy(t *testing.T) {
 }
 
 func TestBatchPutResources_TaggedOperationsDisableDeferProcessing(t *testing.T) {
+	var mkdirURI string
 	var gotPayload struct {
-		Wait            *bool `json:"wait"`
-		DeferProcessing bool  `json:"defer_processing"`
+		RootURI         string `json:"root_uri"`
+		Wait            *bool  `json:"wait"`
+		DeferProcessing bool   `json:"defer_processing"`
 		Operations      []struct {
 			URI  string   `json:"uri"`
 			Tags []string `json:"tags"`
@@ -42,10 +44,22 @@ func TestBatchPutResources_TaggedOperationsDisableDeferProcessing(t *testing.T) 
 	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/fs/mkdir" {
+			var body struct {
+				URI string `json:"uri"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode mkdir payload: %v", err)
+			}
+			mkdirURI = body.URI
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok","result":{}}`))
+			return
+		}
 		if err := json.NewDecoder(r.Body).Decode(&gotPayload); err != nil {
 			t.Errorf("decode batch-write payload: %v", err)
 		}
-		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok","result":{"written":1}}`))
 	}))
@@ -62,6 +76,12 @@ func TestBatchPutResources_TaggedOperationsDisableDeferProcessing(t *testing.T) 
 	})
 	if err != nil {
 		t.Fatalf("BatchPutResources failed: %v", err)
+	}
+	if mkdirURI != "viking://resources/architecture" {
+		t.Fatalf("expected mkdir for viking://resources/architecture, got %q", mkdirURI)
+	}
+	if gotPayload.RootURI != "viking://resources/architecture" {
+		t.Fatalf("expected root_uri=viking://resources/architecture, got %q", gotPayload.RootURI)
 	}
 	if gotPayload.DeferProcessing {
 		t.Fatalf("expected defer_processing=false when operations include tags")

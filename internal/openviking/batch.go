@@ -24,42 +24,95 @@ func (c *Client) BatchPutResources(ctx context.Context, rootURI string, items []
 		return err
 	}
 
-	// Валидируем ВСЕ URI до отправки первого HTTP-запроса (fail-closed).
-	ops := make([]ovsdk.BatchWriteOperation, 0, len(items))
-	opSizes := make([]int, 0, len(items))
+	// Валидируем ВСЕ URI до отправки первого HTTP-запроса (fail-closed)
+	// и группируем по поддиректории, если передан корень viking://resources
+	// (OpenViking _validate_batch_root запрещает root_uri="viking://resources").
+	type batchGroup struct {
+		ops   []ovsdk.BatchWriteOperation
+		sizes []int
+	}
+	groups := make(map[string]*batchGroup)
 	for _, it := range items {
 		if err := validateResourceURI(it.URI, false); err != nil {
 			return err
 		}
 		content := formatResourceContent(it.Title, it.Markdown)
-		ops = append(ops, ovsdk.BatchWriteOperation{
+		groupRoot := resolveBatchRootURI(cleanRoot, it.URI)
+		g := groups[groupRoot]
+		if g == nil {
+			g = &batchGroup{}
+			groups[groupRoot] = g
+		}
+		g.ops = append(g.ops, ovsdk.BatchWriteOperation{
 			URI:     it.URI,
 			Content: &content,
 			Mode:    "replace",
 			Tags:    extractSafeTags(it.Meta),
 		})
-		opSizes = append(opSizes, len(it.URI)+len(content))
+		g.sizes = append(g.sizes, len(it.URI)+len(content))
 	}
 	if c.baseURL == "" {
 		return nil
 	}
 
-	chunks := splitBatchOperations(ops, opSizes, maxBatchWriteItems, maxBatchWriteBytes)
+	roots := make([]string, 0, len(groups))
+	for root := range groups {
+		roots = append(roots, root)
+	}
+	sort.Strings(roots)
+
 	timeout := max(c.writeTimeout, c.waitTimeout)
 	waitFalse := false
 
-	for _, chunk := range chunks {
-		_, err := doSDKWriteRetry(c, ctx, "batch_put", cleanRoot, timeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
-			return sdk.BatchWrite(opCtx, cleanRoot, chunk, &ovsdk.BatchWriteOptions{
-				Wait:            &waitFalse,
-				DeferProcessing: false,
-			})
+	for _, groupRoot := range roots {
+		_, _ = doSDKWriteRetry(c, ctx, "mkdir", groupRoot, c.writeTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (struct{}, error) {
+			err := sdk.Mkdir(opCtx, groupRoot, "")
+			if isMkdirAlreadyExists(err) {
+				return struct{}{}, nil
+			}
+			return struct{}{}, err
 		})
-		if err != nil {
-			return err
+		g := groups[groupRoot]
+		chunks := splitBatchOperations(g.ops, g.sizes, maxBatchWriteItems, maxBatchWriteBytes)
+		for _, chunk := range chunks {
+			_, err := doSDKWriteRetry(c, ctx, "batch_put", groupRoot, timeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+				return sdk.BatchWrite(opCtx, groupRoot, chunk, &ovsdk.BatchWriteOptions{
+					Wait:            &waitFalse,
+					DeferProcessing: false,
+				})
+			})
+			if err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func resolveBatchRootURI(cleanRoot, itemURI string) string {
+	if strings.TrimRight(cleanRoot, "/") != "viking://resources" {
+		return cleanRoot
+	}
+	const prefix = "viking://resources/"
+	if !strings.HasPrefix(itemURI, prefix) {
+		return cleanRoot
+	}
+	rest := strings.TrimPrefix(itemURI, prefix)
+	seg, _, hasSlash := strings.Cut(rest, "/")
+	if !hasSlash || seg == "" {
+		return cleanRoot
+	}
+	return prefix + seg
+}
+
+func isMkdirAlreadyExists(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "exist") ||
+		strings.Contains(msg, "409") ||
+		strings.Contains(msg, "conflict")
 }
 
 // EnsureDirectoryIndex гарантирует наличие L0/L1 индекса каталога под viking://resources,
