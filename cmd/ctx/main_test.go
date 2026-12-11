@@ -1051,3 +1051,118 @@ func TestCLIAgentSearchForwardsSemanticFlags(t *testing.T) {
 		t.Fatalf("default query must not send target_uri/score_threshold: %s", seenQueries[1])
 	}
 }
+
+func TestCLIPhaseImplementRejectsUnapprovedSpecAtomically(t *testing.T) {
+	repo := initCLITestRepo(t)
+	if err := ctxclient.SaveSessionBinding(repo, harness.SessionBinding{
+		SessionID:    "sess-unapproved",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repo,
+		Phase:        contracts.PhaseSpec,
+		TaskID:       "task-123",
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	var hubRequests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hubRequests = append(hubRequests, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	for _, cmdArgs := range [][]string{
+		{"--url", srv.URL, "--token", "tok", "agent", "phase", "implement", "--dir", repo},
+		{"--url", srv.URL, "--token", "tok", "worktree", "phase", "implement", "--dir", repo},
+	} {
+		var stdout, stderr bytes.Buffer
+		err := runCLI(cmdArgs, nil, &stdout, &stderr)
+		if err == nil {
+			t.Fatalf("expected %v to fail without approved spec, stdout=%s stderr=%s", cmdArgs, stdout.String(), stderr.String())
+		}
+		if !strings.Contains(err.Error(), "--spec") && !strings.Contains(err.Error(), "ctx worktree prepare") {
+			t.Fatalf("expected remediation hint in error for %v, got: %v", cmdArgs, err)
+		}
+		if strings.Contains(stdout.String(), "Обновлена фаза SDD worktree") {
+			t.Fatalf("must not print success status on rejected phase implement, stdout=%s", stdout.String())
+		}
+		sess, loadErr := ctxclient.LoadSessionBinding(repo)
+		if loadErr != nil {
+			t.Fatalf("LoadSessionBinding: %v", loadErr)
+		}
+		if sess.Phase != contracts.PhaseSpec || sess.SpecApproved {
+			t.Fatalf("expected .ctx/session.json to remain unchanged in phase=spec, got %+v", sess)
+		}
+	}
+	if len(hubRequests) != 0 {
+		t.Fatalf("expected zero CTX Hub side-effect requests on rejected phase implement, got: %v", hubRequests)
+	}
+}
+
+func TestCLIPhaseImplementAcceptsValidLocalSpec(t *testing.T) {
+	repo := initCLITestRepo(t)
+	if _, err := ctxclient.ScaffoldOpenSpecChange(repo, "valid-change", "valid-change", "Valid Change", "Test"); err != nil {
+		t.Fatalf("ScaffoldOpenSpecChange: %v", err)
+	}
+	if err := ctxclient.SaveSessionBinding(repo, harness.SessionBinding{
+		SessionID:    "sess-valid-local",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repo,
+		Phase:        contracts.PhaseSpec,
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"agent", "phase", "implement", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("expected auto-bind of single valid local spec to succeed: %v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "spec=valid-change, approved=true") {
+		t.Fatalf("unexpected stdout:\n%s", stdout.String())
+	}
+	sess, err := ctxclient.LoadSessionBinding(repo)
+	if err != nil {
+		t.Fatalf("LoadSessionBinding: %v", err)
+	}
+	if sess.Phase != contracts.PhaseImplement || sess.SpecSlug != "valid-change" || !sess.SpecApproved || sess.SpecSHA256 == "" {
+		t.Fatalf("unexpected bound session: %+v", sess)
+	}
+}
+
+func TestCLIPhaseSpecAndReviewAllowUnapprovedSpec(t *testing.T) {
+	repo := initCLITestRepo(t)
+	if err := ctxclient.SaveSessionBinding(repo, harness.SessionBinding{
+		SessionID:    "sess-non-impl",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repo,
+		Phase:        contracts.PhaseSpec,
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{"agent", "phase", "review", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("agent phase review without spec failed: %v\nstderr=%s", err, stderr.String())
+	}
+	sess, err := ctxclient.LoadSessionBinding(repo)
+	if err != nil || sess.Phase != contracts.PhaseReview {
+		t.Fatalf("expected phase=review, got %+v err=%v", sess, err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runCLI([]string{"agent", "phase", "spec", "--dir", repo}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("agent phase spec without spec failed: %v\nstderr=%s", err, stderr.String())
+	}
+	sess, err = ctxclient.LoadSessionBinding(repo)
+	if err != nil || sess.Phase != contracts.PhaseSpec {
+		t.Fatalf("expected phase=spec, got %+v err=%v", sess, err)
+	}
+}

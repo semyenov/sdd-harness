@@ -844,3 +844,71 @@ func TestWriteWorktreeMCPPreservesExistingCredentials(t *testing.T) {
 		t.Fatalf("expected WriteWorktreeMCP(agy) to preserve existing credentials, got:\n%s", agyText)
 	}
 }
+
+func TestUpdateWorktreePhaseStrictRejectsInvalidLocalSpec(t *testing.T) {
+	t.Parallel()
+	repoDir := initTempGitRepo(t)
+	brokenDir := filepath.Join(repoDir, "openspec", "changes", "broken-spec")
+	if err := os.MkdirAll(brokenDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brokenDir, "proposal.md"), []byte("# Broken\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctxclient.SaveSessionBinding(repoDir, harness.SessionBinding{
+		SessionID:    "sess-broken",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoDir,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "broken-spec",
+		SpecApproved: false,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	_, err := ctxclient.UpdateWorktreePhaseWithOptions(repoDir, contracts.PhaseImplement, ctxclient.PhaseUpdateOptions{
+		RequireApprovedSpec: true,
+	})
+	if err == nil {
+		t.Fatalf("expected strict phase implement to reject invalid local spec")
+	}
+	if !strings.Contains(err.Error(), "broken-spec") || !strings.Contains(err.Error(), "ctx agent spec validate") {
+		t.Fatalf("expected diagnostic error mentioning broken-spec and ctx agent spec validate, got: %v", err)
+	}
+	sess, loadErr := ctxclient.LoadSessionBinding(repoDir)
+	if loadErr != nil {
+		t.Fatalf("LoadSessionBinding: %v", loadErr)
+	}
+	if sess.Phase != contracts.PhaseSpec || sess.SpecApproved {
+		t.Fatalf("expected session to remain in phase=spec unapproved, got %+v", sess)
+	}
+}
+
+func TestUpdateWorktreePhaseStrictAllowsApprovedHubSpec(t *testing.T) {
+	t.Parallel()
+	repoDir := initTempGitRepo(t)
+	const wantSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if err := ctxclient.SaveSessionBinding(repoDir, harness.SessionBinding{
+		SessionID:    "sess-hub-approved",
+		ActorID:      "dev",
+		RepoName:     "demo",
+		WorktreeRoot: repoDir,
+		Phase:        contracts.PhaseSpec,
+		SpecSlug:     "hub-spec",
+		SpecSHA256:   wantSHA,
+		SpecApproved: true,
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	updated, err := ctxclient.UpdateWorktreePhaseWithOptions(repoDir, contracts.PhaseImplement, ctxclient.PhaseUpdateOptions{
+		RequireApprovedSpec: true,
+	})
+	if err != nil {
+		t.Fatalf("expected strict phase implement to accept pre-approved hub spec, got err=%v", err)
+	}
+	if updated.Phase != contracts.PhaseImplement || updated.SpecSlug != "hub-spec" || !updated.SpecApproved || updated.SpecSHA256 != wantSHA {
+		t.Fatalf("unexpected updated binding: %+v", updated)
+	}
+}

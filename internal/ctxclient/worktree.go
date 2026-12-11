@@ -255,16 +255,28 @@ func PrepareWorktree(ctx context.Context, client *Client, opts PrepareWorktreeOp
 	}, nil
 }
 
+// PhaseUpdateOptions задает параметры обновления SDD-фазы worktree.
+type PhaseUpdateOptions struct {
+	Spec                string
+	RequireApprovedSpec bool
+}
+
 // UpdateWorktreePhase обновляет фазу SDD для worktree в .context/session.json и
 // повторно материализует .context/brief.md, не нарушая git status.
 func UpdateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase) (*harness.SessionBinding, error) {
-	return updateWorktreePhase(worktreeRoot, phase, "")
+	return updateWorktreePhase(worktreeRoot, phase, "", false)
 }
 
 // UpdateWorktreePhaseWithSpec обновляет фазу SDD и при необходимости закрепляет указанное
 // активное изменение OpenSpec при переходе в фазу implement.
 func UpdateWorktreePhaseWithSpec(worktreeRoot string, phase contracts.SDDPhase, changeName string) (*harness.SessionBinding, error) {
-	return updateWorktreePhase(worktreeRoot, phase, changeName)
+	return updateWorktreePhase(worktreeRoot, phase, changeName, false)
+}
+
+// UpdateWorktreePhaseWithOptions обновляет фазу SDD с учетом заданных опций, включая
+// fail-fast проверку утвержденной спецификации при переходе в фазу implement.
+func UpdateWorktreePhaseWithOptions(worktreeRoot string, phase contracts.SDDPhase, opts PhaseUpdateOptions) (*harness.SessionBinding, error) {
+	return updateWorktreePhase(worktreeRoot, phase, opts.Spec, opts.RequireApprovedSpec)
 }
 
 // ClearArchivedSpecBinding очищает поля спецификации в .context/session.json и возвращает
@@ -321,7 +333,7 @@ func ClearArchivedSpecBinding(worktreeRoot, archivedChange string) (bool, error)
 	return true, nil
 }
 
-func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeName string) (*harness.SessionBinding, error) {
+func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeName string, requireApprovedSpec bool) (*harness.SessionBinding, error) {
 	switch phase {
 	case contracts.PhaseSpec, contracts.PhaseImplement, contracts.PhaseReview:
 	default:
@@ -395,6 +407,15 @@ func updateWorktreePhase(worktreeRoot string, phase contracts.SDDPhase, changeNa
 			binding.SpecApproved = true
 			binding.SpecDrifted = false
 			specBody = body
+		}
+		if requireApprovedSpec && (!binding.SpecApproved || strings.TrimSpace(binding.SpecSlug) == "" || strings.TrimSpace(binding.SpecSHA256) == "") {
+			if prevSlug != "" {
+				changeDir := filepath.Join(absRoot, "openspec", "changes", prevSlug)
+				if st, statErr := os.Stat(changeDir); statErr == nil && st.IsDir() {
+					return nil, fmt.Errorf("переход в phase implement отклонен: спецификация %q не прошла валидацию или не утверждена; проверьте ее через `ctx agent spec validate --change %s` или укажите валидное изменение через `--spec <change>`", prevSlug, prevSlug)
+				}
+			}
+			return nil, errors.New("переход в phase implement отклонен: отсутствует утвержденная привязка спецификации; укажите валидное изменение через `--spec <change>`, проверьте спецификацию через `ctx agent spec validate` или синхронизируйте ее через `ctx worktree sync` / `ctx worktree prepare`")
 		}
 	}
 	preserveMaterials := prevSlug == strings.TrimSpace(binding.SpecSlug)
