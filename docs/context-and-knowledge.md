@@ -101,12 +101,12 @@ ctx agent pack "<query>" \
   [--full] [--json]
 ```
 
-Алгоритм заполняет слоты в четырех приоритетных группах:
+Алгоритм заполняет слоты в четырех приоритетных группах с учетом слоистого бюджета (`ApplyLayeredBudget` L0-L3), `TrustLevel` и строгой изоляции по `project_id`/репозиторию:
 
 1. **`pinned` (score `100.0`):** закрепленные URI текущей задачи и указанной спецификации (`--spec`).
-2. **`team_decision` (score `50.0`):** активные утвержденные решения команды (до `min(3, limit)` слотов).
-3. **`related` (score `30.0`):** 1-hop связи из графа OpenViking Relations (до `2` слотов, таймаут `400ms`; отключается флагом `--no-relations`).
-4. **Гибридный поиск (RRF):** параллельный PostgreSQL FTS + семантический поиск OpenViking (таймаут `1800ms`, порог `min_score=0.35`), объединенные через Reciprocal Rank Fusion: `1 / (60 + rank + 1)`.
+2. **`team_decision` и `adr` (score `50.0`):** активные утвержденные решения команды и релевантные ADR из `docs/adr/ADR-*.md` (синхронизируются через `internal/adrparser` в `internal/sources/git/sync.go` и доступны через `sdd_list_adrs` / `sdd_get_adr`).
+3. **`related` (score `30.0`):** 1-hop связи из графа OpenViking Relations и `ExpandL1Neighbors` (до `2` слотов, таймаут `400ms`; отключается флагом `--no-relations`).
+4. **Гибридный поиск (RRF):** параллельный PostgreSQL FTS + семантический поиск OpenViking (таймаут `1800ms`, порог `min_score=0.35`), объединенные через Reciprocal Rank Fusion: `1 / (60 + rank + 1)` с последующей фильтрацией и ранжированием (`FilterAndRankCandidates`).
 
 В режиме `--tier auto` действует прогрессивная деградация `L2 -> L1 -> L0`. Бюджет по умолчанию в CLI -- `64 KiB` (в API -- `120 KiB`, жесткий максимум -- `400 KiB`). Каждый незакрепленный материал после первого слота ограничен порогом `40%` бюджета, чтобы один крупный документ не вытеснил остальные.
 
@@ -128,7 +128,7 @@ ctx agent pack "<query>" \
 
 ### Brownfield discovery (`ctx agent discover` и `step-00-brownfield-discover.md`)
 
-В существующем репозитории без спецификаций не нужно переписывать всё руками с нуля — работает **BMAD Brownfield Discovery**. После `ctx init` агент идёт по `step-00-brownfield-discover.md` и запускает `ctx agent discover`: Go-сканер внутри статического бинарника `ctx` без LLM снимает стек, точки входа, модули, БД/миграции, тесты и CI. По отчёту агент собирает исполняемый C4 (`openspec/architecture.yaml`, границы C3 проверяет `ctx agent arch check`), компактный `AGENTS.md` (`<= 150` строк для C1/C2) и базовые спеки, после чего выносит их на `CHECKPOINT` до старта фич.
+В существующем репозитории без спецификаций не нужно переписывать всё руками с нуля -- работает **BMAD Brownfield Discovery**. После `ctx init` агент идет по `step-00-brownfield-discover.md` и запускает `ctx agent discover --generate-drafts`: встроенный в статический бинарник `ctx` AST-сканер (`go/ast` для Go + pure-Go `gotreesitter` для Java, JS/TS/TSX, Python, Kotlin и Rust, без LLM и внешних рантаймов) снимает стек, точки входа, модули, БД/миграции, тесты и CI. По отчету детерминированно собираются черновики `openspec/architecture.yaml` (границы C3 проверяет `ctx agent arch check`), компактный `AGENTS.md` (`<= 150` строк для C1/C2) и базовые спеки, которые выносятся на `CHECKPOINT` до старта фич.
 
 ## 3. Локальное хранилище (`.ctx/`, `openspec/`, `AGENTS.md`) и окно модели
 
@@ -183,23 +183,24 @@ ctx agent pack "<query>" \
   `SDD[phase=implement, spec=action-pages, step=step-3-implement.md, next=ctx agent check] (follow sdd-harness skill step; report observed status & check results)`
 - **Оперативные сигналы:** демон дописывает новые события и сообщения как L0-строки из `PendingNotices` (лимит `700` байт), а если спецификация разошлась — добавляет маркеры `LOCAL SPEC CHANGED` или `SPEC DRIFT`.
 
-## 4. Пульт оператора в Web UI (12 экранов, 3 шага и UX-механики)
+## 4. Пульт оператора в Web UI (pure-Go `templ` SSR, 3 шага и UX-механики)
 
-Браузерный пульт — 12 GET-экранов на чистом Go SSR внутри статического бинарника `ctx-serve`, без SPA-бандла, Node.js и лишних вкладок. Маршрута `/login` нет: без cookie `sdd_session` любой GET-экран рендерит форму входа inline, не раскрывая данных. Разделение `/inbox` на развилки (`L1–L3`) и фоновую ленту (`L0`) снимает «синдром кнопки „Да“».
+Браузерный пульт целиком построен на чистом Go `templ` SSR внутри статического бинарника `ctx-serve` без legacy `html/template`, SPA-бандла и Node.js (см. [ADR-0002](./adr/ADR-0002-pure-go-templ-ssr-and-doc-switcher.md)). Маршрута `/login` нет: без cookie `sdd_session` любой GET-экран рендерит форму входа inline, не раскрывая данных. В левом сайдбаре доступен мульти-репозиторный переключатель (scope `/projects` / cookie `ctx_repo`), изолирующий все рабочие списки и счетчики по выбранному проекту. Разделение `/inbox` на развилки (`L1-L3`) и фоновую ленту (`L0`) снимает "синдром кнопки Да".
 
 ### Три рабочих шага оператора
 
-1. **Постановка и контекст задачи (`/tasks`, `/tasks/{id}`):** список задач и карточка с 4-шаговым пайплайном, блоком `Что дальше`, переключением ленты (`Все` / `Документы и решения` / `Переписка`) и автосохранением черновика комментария в `sessionStorage`.
+1. **Постановка и контекст задачи (`/tasks`, `/tasks/{id}`, `/projects`):** переключение активного репозитория/проекта, список задач с inline-поиском и карточка с 4-шаговым пайплайном, блоком `Что дальше`, переключением ленты (`Все` / `Документы и решения` / `Переписка`) и автосохранением черновика комментария в `sessionStorage`.
 2. **Приемка и решения (`/inbox`, `/pages/{id}`, `/reviews/{id}`, `/proposals`):**
-   - `/inbox` -- две зоны: требующие действия решения и фоновая лента; L1-карточки поддерживают 1-click inline HTMX-кнопки.
-   - `/pages/{id}` -- вкладки документов OpenSpec, Click-to-Annotate (до 50 замечаний с привязкой к строкам), Sticky Action Dock и кнопка цепочки `Следующий запрос (N) ->`.
+   - `/inbox` -- две зоны: требующие действия решения и фоновая лента; L1-карточки поддерживают 1-click inline HTMX-кнопки и предпросмотр.
+   - `/pages/{id}` -- синхронизированный верхний переключатель документов OpenSpec (`[data-doc-tabs]`), Click-to-Annotate (до 50 замечаний с привязкой к строкам), Sticky Action Dock и кнопка цепочки `Следующий запрос (N) ->`.
    - `/reviews/{id}` -- подписание командного решения через WebCrypto `Ed25519` и дифф требований `Было` / `Стало`.
    - `/proposals` -- очередь командных предложений (`note`, `decision`, `spec_delta`) до утверждения.
-3. **Наблюдаемость и карта системы (`/agents`, `/specs`, `/specs/{slug}`, `/architecture`, `/events`, `/team`):**
+3. **Наблюдаемость, ADR и карта системы (`/adrs`, `/agents`, `/specs`, `/specs/{slug}`, `/architecture`, `/timeline`, `/events`, `/team`):**
+   - `/adrs` и `/adrs/{id}` (`g d`) -- реестр и редакционный просмотр архитектурных решений (ADR) из `docs/adr/ADR-*.md` с бейджами `status`/`scope`, паспортом затронутых C4-компонентов и фильтрацией по проекту.
    - `/agents` -- активные worktree и presence-сессии с фильтрами `Все` / `Ждут ответа` / `В работе` / `Без связи >5m` / `Конфликты`.
    - `/specs` и `/specs/{slug}` -- каталог и просмотр утвержденных спецификаций с TOC scrollspy, L0/L1 выжимкой и паспортом SHA-256.
    - `/architecture` -- 3 pure-Go SVG режима (`c2`, `c3`, `landscape`) из [`../openspec/architecture.yaml`](../openspec/architecture.yaml) и экспорт Mermaid.
-   - `/events` -- ACL-фильтрованный журнал событий (120 записей на страницу); `/team` -- управление RBAC и одноразовый onboarding участников.
+   - `/timeline` и `/events` -- единый раздел "Активность" с ACL-фильтрованным журналом событий; `/team` -- глобальное управление RBAC и одноразовый onboarding участников.
 
 Схема двухзонного `/inbox` и страницы чекпоинта `/pages/{id}`:
 
@@ -231,8 +232,8 @@ ctx agent pack "<query>" \
 | --- | --- | --- | --- |
 | `Cmd+K` / `Ctrl+K` | Командная палитра (PostgreSQL + OpenViking, `300ms`) | `g i` / `g t` | `/inbox` / `/tasks` |
 | `j` / `k` + `Enter` | Навигация по списку и открытие элемента | `g a` / `g p` | `/agents` / `/proposals` |
-| `/` / `?` / `Esc` | Фокус на поиск / справка / закрытие панели | `g s` / `g r` | `/specs` / `/architecture` |
-| `Cmd+Enter` / `Ctrl+Enter` | Отправка активной формы или ответа | `g e` / `g m` | `/events` / `/team` |
+| `/` / `?` / `Esc` | Фокус на поиск / справка / закрытие панели | `g s` / `g d` / `g r` | `/specs` / `/adrs` / `/architecture` |
+| `Cmd+Enter` / `Ctrl+Enter` | Отправка активной формы или ответа | `g l` / `g m` | `/timeline` (Активность) / `/team` |
 
 ## 5. Каноническая шпаргалка: где и что посмотреть
 
@@ -245,6 +246,8 @@ ctx agent pack "<query>" \
 | Где согласовать план или приемку? | `/pages/{id}` | `ctx approve <id>` / `ctx reject <id>` | `ctx agent checkpoint create --stage plan\|review --dir . --change <slug>` | `openspec/changes/<slug>/` |
 | Где подписать решение по требованиям? | `/reviews/{id}` | `ctx open inbox` | `ctx agent mail thread --task-id <uuid>` | -- |
 | Какие спецификации утверждены? | `/specs`, `/specs/{slug}` | `ctx open specs` | `ctx agent spec list` / `ctx agent spec get <slug>` | `openspec/specs/<cap>/spec.md` |
+| Какие архитектурные решения (ADR) приняты? | `/adrs`, `/adrs/{id}` | `ctx search "<adr>"` | MCP `sdd_list_adrs` / `sdd_get_adr` | `docs/adr/ADR-*.md` |
+| Какие репозитории и проекты подключены? | `/projects` (переключатель в сайдбаре), `/architecture` | `ctx repo sync\|list\|graph` | `ctx agent repo sync\|list\|graph` | `openspec/architecture.yaml` |
 | Какие предложения и решения ждут? | `/proposals` | `ctx open proposals` | `ctx agent proposal list` | -- |
 | Кто работает, есть ли конфликты? | `/agents` | `ctx status` | `ctx agent lease list` | `.ctx/session.json` |
 | Как собрать контекст по теме (JIT)? | `/specs`, `/specs/{slug}` | -- | `ctx agent pack "<query>" --limit 6 --spec <slug>` | `.ctx/materials/` |
