@@ -25,13 +25,53 @@ type SearchOptions struct {
 	Limit          int
 }
 
+type normalizedSearchOpts struct {
+	query         string
+	projectID     string
+	repoName      string
+	zone          contracts.ContextZone
+	sourceKind    string
+	mode          string
+	findTargets   []string
+	filterTargets []string
+	zones         []contracts.ContextZone
+	threshold     float64
+	limit         int
+}
+
+type searchMaterialIndex struct {
+	byID  map[string]store.MaterialRecord
+	byURI map[string]store.MaterialRecord
+	byDir map[string][]store.MaterialRecord
+}
+
+type mergedSearchHit struct {
+	hit    store.SearchHit
+	score  float64
+	hasFTS bool
+	hasSem bool
+}
+
 // HybridSearch выполняет гибридный поиск (Postgres FTS + OpenViking Find) со слиянием по RRF,
 // обязательным post-filtering по активным confirmed/team материалам Postgres и заполнением AbstractL0.
 func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publisher, opts SearchOptions) ([]store.SearchHit, bool, error) {
-	query := strings.TrimSpace(opts.Query)
-	if query == "" {
+	cfg := normalizeSearchOptions(opts)
+	if cfg.query == "" {
 		return []store.SearchHit{}, false, nil
 	}
+	idx, err := buildSearchMaterialIndex(ctx, repo, cfg)
+	if err != nil {
+		return nil, false, err
+	}
+	ftsHits, semHits, semUsed, ftsErr := fetchHybridSearchHits(ctx, repo, ov, cfg)
+	if ftsErr != nil && !semUsed {
+		return nil, false, ftsErr
+	}
+	out := mergeAndRankSearchHits(ftsHits, semHits, idx, cfg)
+	return out, semUsed, nil
+}
+
+func normalizeSearchOptions(opts SearchOptions) normalizedSearchOpts {
 	limit := opts.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -44,40 +84,77 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 	if threshold <= 0 {
 		threshold = DefaultScoreThreshold
 	}
-	var targets []string
-	if t := strings.TrimSpace(opts.TargetURI); t != "" {
-		targets = []string{t}
+	hasProject := strings.TrimSpace(opts.ProjectID) != ""
+	var rawTargets []string
+	if hasProject {
+		if t := strings.Trim(opts.TargetURI, " "); t != "" {
+			rawTargets = []string{t}
+		}
+	} else if t := strings.TrimSpace(opts.TargetURI); t != "" {
+		rawTargets = []string{t}
 	}
-
+	findTargets := rawTargets
+	if hasProject {
+		findTargets = ProjectScopedTargetURIs(opts.ProjectID, rawTargets)
+	}
+	var filterTargets []string
+	if len(rawTargets) > 0 {
+		filterTargets = findTargets
+	}
 	zones := []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam}
 	if opts.Zone == contracts.ZoneConfirmed || opts.Zone == contracts.ZoneTeam {
 		zones = []contracts.ContextZone{opts.Zone}
 	}
-	activeMats, err := repo.ListActiveMaterials(ctx, zones)
-	if err != nil {
-		return nil, false, err
+	return normalizedSearchOpts{
+		query:         strings.TrimSpace(opts.Query),
+		projectID:     opts.ProjectID,
+		repoName:      strings.TrimSpace(opts.RepoName),
+		zone:          opts.Zone,
+		sourceKind:    opts.SourceKind,
+		mode:          mode,
+		findTargets:   findTargets,
+		filterTargets: filterTargets,
+		zones:         zones,
+		threshold:     threshold,
+		limit:         limit,
 	}
-	byID := make(map[string]store.MaterialRecord, len(activeMats))
-	byURI := make(map[string]store.MaterialRecord, len(activeMats))
-	byDir := make(map[string][]store.MaterialRecord)
-	repoName := strings.TrimSpace(opts.RepoName)
+}
+
+func buildSearchMaterialIndex(ctx context.Context, repo store.Repository, cfg normalizedSearchOpts) (*searchMaterialIndex, error) {
+	activeMats, err := repo.ListActiveMaterials(ctx, cfg.zones)
+	if err != nil {
+		return nil, err
+	}
+	idx := &searchMaterialIndex{
+		byID:  make(map[string]store.MaterialRecord, len(activeMats)),
+		byURI: make(map[string]store.MaterialRecord, len(activeMats)),
+		byDir: make(map[string][]store.MaterialRecord),
+	}
 	for _, m := range activeMats {
-		if !materialMatchesProject(m, opts.ProjectID) || !materialMatchesRepo(m, repoName) {
+		if !materialMatchesProject(m, cfg.projectID) || !materialMatchesRepo(m, cfg.repoName) {
 			continue
 		}
-		byID[m.ID] = m
-		if prev, ok := byURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
-			byURI[m.VikingURI] = m
+		idx.byID[m.ID] = m
+		if prev, ok := idx.byURI[m.VikingURI]; !ok || preferMaterial(m, prev) {
+			idx.byURI[m.VikingURI] = m
 		}
 	}
-	for _, m := range byURI {
+	for _, m := range idx.byURI {
 		dir := path.Dir(m.VikingURI) + "/"
-		byDir[dir] = append(byDir[dir], m)
+		idx.byDir[dir] = append(idx.byDir[dir], m)
 	}
-	for dir := range byDir {
-		sortMaterialsDeterministic(byDir[dir])
+	for dir := range idx.byDir {
+		sortMaterialsDeterministic(idx.byDir[dir])
 	}
+	return idx, nil
+}
 
+func fetchHybridSearchHits(
+	ctx context.Context,
+	repo store.Repository,
+	ov openviking.Publisher,
+	cfg normalizedSearchOpts,
+) ([]store.SearchHit, []openviking.SemanticHit, bool, error) {
 	var (
 		wg      sync.WaitGroup
 		ftsHits []store.SearchHit
@@ -86,32 +163,25 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 		semUsed bool
 	)
 
-	if mode == "hybrid" || mode == "fts" {
+	if cfg.mode == "hybrid" || cfg.mode == "fts" {
 		wg.Go(func() {
 			ftsHits, ftsErr = repo.SearchMaterials(ctx, store.SearchQuery{
-				Query:      query,
-				Zone:       opts.Zone,
-				SourceKind: opts.SourceKind,
-				Limit:      limit * 2,
+				Query:      cfg.query,
+				Zone:       cfg.zone,
+				SourceKind: cfg.sourceKind,
+				Limit:      cfg.limit * 2,
 			})
 		})
 	}
-	if (mode == "hybrid" || mode == "semantic") && ov != nil {
+	if (cfg.mode == "hybrid" || cfg.mode == "semantic") && ov != nil {
 		if scoped, ok := ov.(openviking.ScopedSearcher); ok {
 			wg.Go(func() {
 				semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 				defer cancel()
-				var targets []string
-				if t := strings.TrimSpace(opts.TargetURI); t != "" {
-					targets = []string{t}
-				}
-				if strings.TrimSpace(opts.ProjectID) != "" {
-					targets = ProjectScopedTargetURIs(opts.ProjectID, targets)
-				}
-				if hits, err := scoped.FindScoped(semCtx, query, openviking.FindOptions{
-					TargetURIs:     targets,
-					Limit:          limit * 2,
-					ScoreThreshold: threshold,
+				if hits, err := scoped.FindScoped(semCtx, cfg.query, openviking.FindOptions{
+					TargetURIs:     cfg.findTargets,
+					Limit:          cfg.limit * 2,
+					ScoreThreshold: cfg.threshold,
 				}); err == nil {
 					semHits = hits
 					semUsed = true
@@ -121,7 +191,7 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 			wg.Go(func() {
 				semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 				defer cancel()
-				if hits, err := searcher.Find(semCtx, query, limit*2); err == nil {
+				if hits, err := searcher.Find(semCtx, cfg.query, cfg.limit*2); err == nil {
 					semHits = hits
 					semUsed = true
 				}
@@ -129,32 +199,30 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 		}
 	}
 	wg.Wait()
+	return ftsHits, semHits, semUsed, ftsErr
+}
 
-	if ftsErr != nil && !semUsed {
-		return nil, false, ftsErr
-	}
-
-	type merged struct {
-		hit    store.SearchHit
-		score  float64
-		hasFTS bool
-		hasSem bool
-	}
-	byKey := make(map[string]*merged)
+func mergeAndRankSearchHits(
+	ftsHits []store.SearchHit,
+	semHits []openviking.SemanticHit,
+	idx *searchMaterialIndex,
+	cfg normalizedSearchOpts,
+) []store.SearchHit {
+	byKey := make(map[string]*mergedSearchHit)
 	upsert := func(m store.MaterialRecord, snippet string, rank int, isSem bool) {
-		if !matchesTargetURIs(m.VikingURI, targets) {
+		if !matchesTargetURIs(m.VikingURI, cfg.filterTargets) {
 			return
-		}
-		l0 := strings.TrimSpace(m.AbstractL0)
-		if l0 == "" {
-			l0, _ = store.ExtractDeterministicTiers(m.Title, m.BodyText, m.TOC)
-		}
-		if strings.TrimSpace(snippet) == "" {
-			snippet = l0
 		}
 		entry, ok := byKey[m.VikingURI]
 		if !ok {
-			entry = &merged{
+			l0 := strings.TrimSpace(m.AbstractL0)
+			if l0 == "" {
+				l0, _ = store.ExtractDeterministicTiers(m.Title, m.BodyText, m.TOC)
+			}
+			if strings.TrimSpace(snippet) == "" {
+				snippet = l0
+			}
+			entry = &mergedSearchHit{
 				hit: store.SearchHit{
 					MaterialID:    m.ID,
 					ExternalKey:   m.ExternalKey,
@@ -169,52 +237,37 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 			}
 			byKey[m.VikingURI] = entry
 		}
+		if (isSem && entry.hasSem) || (!isSem && entry.hasFTS) {
+			return
+		}
 		entry.score += 1.0 / float64(60+rank+1)
 		if isSem {
 			entry.hasSem = true
 		} else {
 			entry.hasFTS = true
-			if snippet != "" {
+			if strings.TrimSpace(snippet) != "" {
 				entry.hit.Snippet = snippet
 			}
 		}
 	}
 
 	for rank, h := range ftsHits {
-		if m, ok := byID[h.MaterialID]; ok {
+		if m, ok := idx.byID[h.MaterialID]; ok {
 			upsert(m, h.Snippet, rank, false)
-		} else if m, ok := byURI[h.VikingURI]; ok {
+		} else if m, ok := idx.byURI[h.VikingURI]; ok {
 			upsert(m, h.Snippet, rank, false)
 		}
 	}
 	for rank, h := range semHits {
-		if !h.Degraded && h.Score > 0 && h.Score < threshold {
-			continue
-		}
-		uri := strings.TrimSpace(h.URI)
-		if m, ok := byURI[uri]; ok {
+		if m, ok := resolveSemanticHitMaterial(h, cfg.threshold, idx.byURI, idx.byDir); ok {
 			upsert(m, "", rank, true)
-			continue
-		}
-		base := path.Base(uri)
-		if strings.HasPrefix(base, ".") {
-			dirPrefix := strings.TrimSuffix(uri, base)
-			if children := byDir[dirPrefix]; len(children) > 0 {
-				upsert(children[0], "", rank, true)
-			}
 		}
 	}
 
-	ranked := make([]*merged, 0, len(byKey))
+	ranked := make([]*mergedSearchHit, 0, len(byKey))
 	for _, e := range byKey {
 		e.hit.Score = e.score
-		if e.hasFTS && e.hasSem {
-			e.hit.MatchSource = "hybrid"
-		} else if e.hasSem {
-			e.hit.MatchSource = "semantic"
-		} else {
-			e.hit.MatchSource = "fts"
-		}
+		e.hit.MatchSource = classifyRetrievalReason(e.hasFTS, e.hasSem)
 		ranked = append(ranked, e)
 	}
 	sort.Slice(ranked, func(i, j int) bool {
@@ -223,12 +276,12 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 		}
 		return ranked[i].hit.VikingURI < ranked[j].hit.VikingURI
 	})
-	if len(ranked) > limit {
-		ranked = ranked[:limit]
+	if len(ranked) > cfg.limit {
+		ranked = ranked[:cfg.limit]
 	}
 	out := make([]store.SearchHit, 0, len(ranked))
 	for _, e := range ranked {
 		out = append(out, e.hit)
 	}
-	return out, semUsed, nil
+	return out
 }

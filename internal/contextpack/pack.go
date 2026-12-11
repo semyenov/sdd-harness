@@ -77,331 +77,353 @@ type Response struct {
 	TierCounts           map[string]int    `json:"tier_counts,omitempty"`
 }
 
+type packAssembler struct {
+	ctx             context.Context
+	repo            store.Repository
+	ov              openviking.Publisher
+	req             Request
+	opts            packOptions
+	idx             *materialIndex
+	out             *Response
+	seen            map[string]bool
+	relationAnchors []string
+}
+
+type rrfCandidate struct {
+	mat    store.MaterialRecord
+	score  float64
+	hasFTS bool
+	hasSem bool
+}
+
 // Assemble объединяет закрепленные URI, активные командные решения, 1-hop связи Relations,
 // параллельный Postgres FTS + OpenViking semantic (RRF) с прогрессивной деградацией L2 -> L1 -> L0.
 func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publisher, req Request) (*Response, error) {
 	opts := normalizePackOptions(req)
-	limit := opts.limit
-	maxBytes := opts.maxBytes
-	tierMode := opts.tierMode
-	includeTeam := opts.includeTeam
-	includeRelations := opts.includeRelations
-	scoreThreshold := opts.scoreThreshold
-	repoName := opts.repoName
-
-	out := &Response{
-		Materials:  make([]MaterialItem, 0),
-		TierCounts: make(map[string]int),
-	}
-
-	resolved, err := resolveTaskAndSpec(ctx, repo, &req, repoName)
+	resolved, err := resolveTaskAndSpec(ctx, repo, &req, opts.repoName)
 	if err != nil {
 		return nil, err
 	}
-	taskPinnedMaterials := resolved.taskPinnedMaterials
-	combinedPinnedURIs := resolved.combinedPinnedURIs
-	out.Spec = resolved.spec
-	specURI := resolved.specURI
-
-	// Предзагружаем активные материалы зон confirmed и team (источник истины для post-filtering).
-	idx, err := buildMaterialIndex(ctx, repo, req.ProjectID, repoName)
+	idx, err := buildMaterialIndex(ctx, repo, req.ProjectID, opts.repoName)
 	if err != nil {
 		return nil, err
 	}
-	allByID := idx.allByID
-	byURI := idx.byURI
-	byID := idx.byID
-	byDir := idx.byDir
-	teamDecisions := idx.teamDecisions
 
-	seen := make(map[string]bool)
-	if specURI != "" {
-		seen[specURI] = true
+	a := &packAssembler{
+		ctx:  ctx,
+		repo: repo,
+		ov:   ov,
+		req:  req,
+		opts: opts,
+		idx:  idx,
+		out: &Response{
+			Spec:       resolved.spec,
+			Materials:  make([]MaterialItem, 0),
+			TierCounts: make(map[string]int),
+		},
+		seen: make(map[string]bool),
+	}
+	if resolved.specURI != "" {
+		a.seen[resolved.specURI] = true
+		a.relationAnchors = append(a.relationAnchors, resolved.specURI)
 	}
 
-	tryAdd := func(m store.MaterialRecord, reason string, score float64, requestedTier string, isPinned, historicalPin bool) bool {
-		if len(out.Materials) >= limit {
-			return false
-		}
-		if seen[m.VikingURI] {
-			return false
-		}
-		remaining := maxBytes - out.TotalBytes
-		if remaining <= 0 {
-			return false
-		}
+	a.addPinnedMaterials(resolved.taskPinnedMaterials, resolved.combinedPinnedURIs)
+	query := strings.TrimSpace(a.req.Query)
+	if query == "" && a.out.Spec != nil {
+		query = strings.TrimSpace(a.out.Spec.Slug + " " + a.out.Spec.Title)
+	}
+	a.addTeamDecisions(query)
+	a.expandRelations()
+	a.addHybridSearchMaterials(query)
+	a.applyArchitectureAndBudget()
+	a.attachRelevantADRs(query)
 
-		body, actualTier, l0, l1, truncated, ok := selectTieredBody(ctx, m, ov, requestedTier, remaining, maxBytes, len(out.Materials), isPinned, historicalPin)
+	if len(a.out.Materials) > 2 {
+		a.out.Materials = OrderUShaped(a.out.Materials)
+	}
+	if len(a.out.TierCounts) == 0 {
+		a.out.TierCounts = nil
+	}
+	return a.out, nil
+}
+
+func (a *packAssembler) tryAdd(m store.MaterialRecord, reason string, score float64, requestedTier string, isPinned, historicalPin bool) bool {
+	if len(a.out.Materials) >= a.opts.limit || a.seen[m.VikingURI] {
+		return false
+	}
+	remaining := a.opts.maxBytes - a.out.TotalBytes
+	if remaining <= 0 {
+		return false
+	}
+	body, actualTier, l0, l1, truncated, ok := selectTieredBody(
+		a.ctx, m, a.ov, requestedTier, remaining, a.opts.maxBytes, len(a.out.Materials), isPinned, historicalPin,
+	)
+	if !ok {
+		return false
+	}
+	a.seen[m.VikingURI] = true
+	a.out.Materials = append(a.out.Materials, MaterialItem{
+		MaterialID:    m.ID,
+		Title:         m.Title,
+		Zone:          m.Zone,
+		VikingURI:     m.VikingURI,
+		BlobSHA256:    m.BlobSHA256,
+		SourceVersion: m.SourceVersion,
+		Reason:        reason,
+		TrustLevel:    classifyTrustLevel(m, reason),
+		Tier:          actualTier,
+		Score:         score,
+		Abstract:      l0,
+		Overview:      l1,
+		Truncated:     truncated,
+		BodyText:      body,
+	})
+	a.out.TotalBytes += len(body)
+	a.out.TierCounts[actualTier]++
+	return true
+}
+
+func (a *packAssembler) addPinnedMaterials(taskPinned []store.PinnedMaterial, pinnedURIs []string) {
+	for _, pin := range taskPinned {
+		m, ok := a.idx.allByID[pin.ID]
 		if !ok {
-			return false
+			continue
 		}
-		seen[m.VikingURI] = true
-		item := MaterialItem{
-			MaterialID:    m.ID,
-			Title:         m.Title,
-			Zone:          m.Zone,
-			VikingURI:     m.VikingURI,
-			BlobSHA256:    m.BlobSHA256,
-			SourceVersion: m.SourceVersion,
-			Reason:        reason,
-			TrustLevel:    classifyTrustLevel(m, reason),
-			Tier:          actualTier,
-			Score:         score,
-			Abstract:      l0,
-			Overview:      l1,
-			Truncated:     truncated,
-			BodyText:      body,
+		pinned := m
+		historicalPin := pin.SHA != "" && pin.SHA != m.BlobSHA256
+		if pin.Body != "" {
+			pinned.BodyText = pin.Body
 		}
-		out.Materials = append(out.Materials, item)
-		out.TotalBytes += len(body)
-		out.TierCounts[actualTier]++
-		return true
-	}
-
-	var relationAnchors []string
-	if specURI != "" {
-		relationAnchors = append(relationAnchors, specURI)
-	}
-
-	// 1. Закрепленные материалы задачи (с защитой точной закрепленной ревизии) и закрепленные URI.
-	for _, pin := range taskPinnedMaterials {
-		if m, ok := allByID[pin.ID]; ok {
-			pinned := m
-			historicalPin := pin.SHA != "" && pin.SHA != m.BlobSHA256
-			if pin.Body != "" {
-				pinned.BodyText = pin.Body
-			}
-			if pin.SHA != "" {
-				pinned.BlobSHA256 = pin.SHA
-			}
-			if pin.Version != "" {
-				pinned.SourceVersion = pin.Version
-			}
-			if pin.Title != "" {
-				pinned.Title = pin.Title
-			}
-			if tryAdd(pinned, "pinned", 100.0, tierMode, true, historicalPin) {
-				relationAnchors = append(relationAnchors, pinned.VikingURI)
-			}
+		if pin.SHA != "" {
+			pinned.BlobSHA256 = pin.SHA
+		}
+		if pin.Version != "" {
+			pinned.SourceVersion = pin.Version
+		}
+		if pin.Title != "" {
+			pinned.Title = pin.Title
+		}
+		if a.tryAdd(pinned, "pinned", 100.0, a.opts.tierMode, true, historicalPin) {
+			a.relationAnchors = append(a.relationAnchors, pinned.VikingURI)
 		}
 	}
-	for _, u := range combinedPinnedURIs {
+	for _, u := range pinnedURIs {
 		u = strings.TrimSpace(u)
 		if u == "" {
 			continue
 		}
-		if m, ok := byURI[u]; ok {
-			if tryAdd(m, "pinned", 100.0, tierMode, true, false) {
-				relationAnchors = append(relationAnchors, m.VikingURI)
+		if m, ok := a.idx.byURI[u]; ok {
+			if a.tryAdd(m, "pinned", 100.0, a.opts.tierMode, true, false) {
+				a.relationAnchors = append(a.relationAnchors, m.VikingURI)
 			}
 			continue
 		}
 		prefix := strings.TrimRight(u, "/") + "/"
 		var matched []store.MaterialRecord
-		for _, m := range byURI {
+		for _, m := range a.idx.byURI {
 			if strings.HasPrefix(m.VikingURI, prefix) {
 				matched = append(matched, m)
 			}
 		}
 		sortMaterialsDeterministic(matched)
 		for _, m := range matched {
-			tryAdd(m, "pinned", 100.0, tierMode, true, false)
+			a.tryAdd(m, "pinned", 100.0, a.opts.tierMode, true, false)
 		}
 	}
+}
 
-	query := strings.TrimSpace(req.Query)
-	if query == "" && out.Spec != nil {
-		query = strings.TrimSpace(out.Spec.Slug + " " + out.Spec.Title)
+func (a *packAssembler) addTeamDecisions(query string) {
+	if !a.opts.includeTeam || query != "" {
+		return
 	}
+	teamCap := min(3, a.opts.limit)
+	addedTeam := 0
+	for _, m := range a.idx.teamDecisions {
+		if addedTeam >= teamCap {
+			break
+		}
+		if a.tryAdd(m, "team_decision", 50.0, a.opts.tierMode, false, false) {
+			addedTeam++
+		}
+	}
+}
 
-	// 2. Утвержденные командные решения (до 3 слотов) только при отсутствии поискового запроса,
-	// чтобы при непустом query не подмешивать нерелевантные решения до гибридного поиска.
-	if includeTeam && query == "" {
-		teamCap := min(3, limit)
-		addedTeam := 0
-		for _, m := range teamDecisions {
-			if addedTeam >= teamCap {
+func (a *packAssembler) expandRelations() {
+	if !a.opts.includeRelations || a.ov == nil || len(a.relationAnchors) == 0 || len(a.out.Materials) >= a.opts.limit {
+		return
+	}
+	relMgr, ok := a.ov.(openviking.RelationManager)
+	if !ok {
+		return
+	}
+	relTier := a.opts.tierMode
+	if relTier == "auto" {
+		relTier = "l1"
+	}
+	addedRel := 0
+	for _, anchor := range a.relationAnchors {
+		if addedRel >= 2 || len(a.out.Materials) >= a.opts.limit {
+			break
+		}
+		relCtx, cancel := context.WithTimeout(a.ctx, tierLookupTimeout)
+		rels, err := relMgr.Relations(relCtx, anchor)
+		cancel()
+		if err != nil {
+			continue
+		}
+		for _, r := range rels {
+			if addedRel >= 2 || len(a.out.Materials) >= a.opts.limit {
 				break
 			}
-			if tryAdd(m, "team_decision", 50.0, tierMode, false, false) {
-				addedTeam++
-			}
-		}
-	}
-
-	// 3. 1-hop расширение графа Relations от якорной спеки и закрепленных URI (до 2 слотов в L1/L0).
-	if includeRelations && ov != nil && len(relationAnchors) > 0 && len(out.Materials) < limit {
-		if relMgr, ok := ov.(openviking.RelationManager); ok {
-			relTier := tierMode
-			if relTier == "auto" {
-				relTier = "l1"
-			}
-			addedRel := 0
-			for _, anchor := range relationAnchors {
-				if addedRel >= 2 || len(out.Materials) >= limit {
-					break
-				}
-				relCtx, cancel := context.WithTimeout(ctx, tierLookupTimeout)
-				rels, err := relMgr.Relations(relCtx, anchor)
-				cancel()
-				if err != nil {
-					continue
-				}
-				for _, r := range rels {
-					if addedRel >= 2 || len(out.Materials) >= limit {
-						break
-					}
-					target := strings.TrimSpace(r.URI)
-					if m, ok := byURI[target]; ok {
-						if tryAdd(m, "related", 30.0, relTier, false, false) {
-							addedRel++
-							out.RelationsUsed = true
-						}
-					}
+			if m, ok := a.idx.byURI[strings.TrimSpace(r.URI)]; ok {
+				if a.tryAdd(m, "related", 30.0, relTier, false, false) {
+					addedRel++
+					a.out.RelationsUsed = true
 				}
 			}
 		}
 	}
+}
 
-	// 4. Параллельный Postgres FTS + OpenViking semantic (bge-m3) со слиянием по RRF.
-	if query != "" && len(out.Materials) < limit {
-		var (
-			wg      sync.WaitGroup
-			ftsHits []store.SearchHit
-			semHits []openviking.SemanticHit
-			semOK   bool
-		)
-		wg.Go(func() {
-			if hits, err := repo.SearchMaterials(ctx, store.SearchQuery{
-				Query: query,
-				Limit: limit * 2,
-			}); err == nil {
-				ftsHits = hits
-			}
-		})
+func hasNonEmptyTargetURIs(uris []string) bool {
+	for _, u := range uris {
+		if strings.Trim(u, " ") != "" {
+			return true
+		}
+	}
+	return false
+}
 
-		if ov != nil {
-			if scoped, ok := ov.(openviking.ScopedSearcher); ok {
-				wg.Go(func() {
-					semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
-					defer cancel()
-					targetURIs := req.TargetURIs
-					if strings.TrimSpace(req.ProjectID) != "" {
-						targetURIs = ProjectScopedTargetURIs(req.ProjectID, targetURIs)
-					}
-					hits, err := scoped.FindScoped(semCtx, query, openviking.FindOptions{
-						TargetURIs:     targetURIs,
-						Limit:          limit * 2,
-						ScoreThreshold: scoreThreshold,
-					})
-					if err == nil {
-						semHits = hits
-						semOK = true
-					}
+func (a *packAssembler) effectiveTargetURIs() ([]string, []string) {
+	findTargets := a.req.TargetURIs
+	if strings.TrimSpace(a.req.ProjectID) != "" {
+		findTargets = ProjectScopedTargetURIs(a.req.ProjectID, a.req.TargetURIs)
+	}
+	if !hasNonEmptyTargetURIs(a.req.TargetURIs) {
+		return findTargets, nil
+	}
+	return findTargets, findTargets
+}
+
+func (a *packAssembler) fetchRetrievalHits(query string, targetURIs []string) ([]store.SearchHit, []openviking.SemanticHit, bool) {
+	var (
+		wg      sync.WaitGroup
+		ftsHits []store.SearchHit
+		semHits []openviking.SemanticHit
+		semOK   bool
+	)
+	wg.Go(func() {
+		if hits, err := a.repo.SearchMaterials(a.ctx, store.SearchQuery{
+			Query: query,
+			Limit: a.opts.limit * 2,
+		}); err == nil {
+			ftsHits = hits
+		}
+	})
+	if a.ov != nil {
+		if scoped, ok := a.ov.(openviking.ScopedSearcher); ok {
+			wg.Go(func() {
+				semCtx, cancel := context.WithTimeout(a.ctx, semanticTimeout)
+				defer cancel()
+				hits, err := scoped.FindScoped(semCtx, query, openviking.FindOptions{
+					TargetURIs:     targetURIs,
+					Limit:          a.opts.limit * 2,
+					ScoreThreshold: a.opts.scoreThreshold,
 				})
-			} else if searcher, ok := ov.(openviking.Searcher); ok {
-				wg.Go(func() {
-					semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
-					defer cancel()
-					hits, err := searcher.Find(semCtx, query, limit*2)
-					if err == nil {
-						semHits = hits
-						semOK = true
-					}
-				})
-			}
-		}
-		wg.Wait()
-
-		if semOK {
-			out.SemanticUsed = true
-		}
-
-		type rrfCandidate struct {
-			mat    store.MaterialRecord
-			score  float64
-			hasFTS bool
-			hasSem bool
-		}
-		candidates := make(map[string]*rrfCandidate)
-		addCandidate := func(m store.MaterialRecord, rank int, isSem bool) {
-			if !matchesTargetURIs(m.VikingURI, req.TargetURIs) {
-				return
-			}
-			c, exists := candidates[m.VikingURI]
-			if !exists {
-				c = &rrfCandidate{mat: m}
-				candidates[m.VikingURI] = c
-			}
-			c.score += 1.0 / float64(60+rank+1)
-			if isSem {
-				c.hasSem = true
-			} else {
-				c.hasFTS = true
-			}
-		}
-
-		for rank, h := range ftsHits {
-			if m, ok := byID[h.MaterialID]; ok {
-				addCandidate(m, rank, false)
-			} else if m, ok := byURI[h.VikingURI]; ok {
-				addCandidate(m, rank, false)
-			}
-		}
-
-		for rank, h := range semHits {
-			uri := strings.TrimSpace(h.URI)
-			if uri == "" {
-				continue
-			}
-			if !h.Degraded && h.Score > 0 && h.Score < scoreThreshold {
-				continue
-			}
-			if m, ok := byURI[uri]; ok {
-				addCandidate(m, rank, true)
-				continue
-			}
-			// Детерминированное разрешение директории (.abstract.md / .overview.md) через отсортированный byDir.
-			base := path.Base(uri)
-			if strings.HasPrefix(base, ".") {
-				dirPrefix := strings.TrimSuffix(uri, base)
-				if children := byDir[dirPrefix]; len(children) > 0 {
-					addCandidate(children[0], rank, true)
+				if err == nil {
+					semHits = hits
+					semOK = true
 				}
-			}
-		}
-
-		packCandidates := make([]PackCandidate, 0, len(candidates))
-		for _, c := range candidates {
-			packCandidates = append(packCandidates, PackCandidate{
-				URI:       c.mat.VikingURI,
-				Title:     c.mat.Title,
-				Kind:      inferCandidateKind(c.mat),
-				Path:      extractCandidatePath(c.mat),
-				BaseScore: c.score,
-				UpdatedAt: c.mat.UpdatedAt,
+			})
+		} else if searcher, ok := a.ov.(openviking.Searcher); ok {
+			wg.Go(func() {
+				semCtx, cancel := context.WithTimeout(a.ctx, semanticTimeout)
+				defer cancel()
+				hits, err := searcher.Find(semCtx, query, a.opts.limit*2)
+				if err == nil {
+					semHits = hits
+					semOK = true
+				}
 			})
 		}
-		rankedCandidates := FilterAndRankCandidates(packCandidates, req.Phase, req.PathScopes, time.Now().UTC())
-		for _, rc := range rankedCandidates {
-			c, ok := candidates[rc.URI]
-			if !ok {
-				continue
-			}
-			reason := "fts"
-			if !c.hasFTS && c.hasSem {
-				reason = "semantic"
-			}
-			tryAdd(c.mat, reason, rc.FinalScore, tierMode, false, false)
+	}
+	wg.Wait()
+	return ftsHits, semHits, semOK
+}
+
+func (a *packAssembler) addHybridSearchMaterials(query string) {
+	if query == "" || len(a.out.Materials) >= a.opts.limit {
+		return
+	}
+	findTargets, filterTargets := a.effectiveTargetURIs()
+	ftsHits, semHits, semOK := a.fetchRetrievalHits(query, findTargets)
+	if semOK {
+		a.out.SemanticUsed = true
+	}
+
+	candidates := make(map[string]*rrfCandidate)
+	addCandidate := func(m store.MaterialRecord, rank int, isSem bool) {
+		if !matchesTargetURIs(m.VikingURI, filterTargets) {
+			return
+		}
+		c, exists := candidates[m.VikingURI]
+		if !exists {
+			c = &rrfCandidate{mat: m}
+			candidates[m.VikingURI] = c
+		}
+		if (isSem && c.hasSem) || (!isSem && c.hasFTS) {
+			return
+		}
+		c.score += 1.0 / float64(60+rank+1)
+		if isSem {
+			c.hasSem = true
+		} else {
+			c.hasFTS = true
 		}
 	}
 
-	// 5. Компактный C4 L1 обзор архитектуры и опциональный 4-слойный бюджет (L0-L3).
-	archOverview := buildC4L1ArchitectureOverview(ctx, repo, req.ProjectID, repoName)
-	useLayeredBudget := strings.TrimSpace(req.ProjectID) != "" || strings.TrimSpace(req.Phase) != ""
+	for rank, h := range ftsHits {
+		if m, ok := a.idx.byID[h.MaterialID]; ok {
+			addCandidate(m, rank, false)
+		} else if m, ok := a.idx.byURI[h.VikingURI]; ok {
+			addCandidate(m, rank, false)
+		}
+	}
+	for rank, h := range semHits {
+		if m, ok := resolveSemanticHitMaterial(h, a.opts.scoreThreshold, a.idx.byURI, a.idx.byDir); ok {
+			addCandidate(m, rank, true)
+		}
+	}
+
+	packCandidates := make([]PackCandidate, 0, len(candidates))
+	for _, c := range candidates {
+		packCandidates = append(packCandidates, PackCandidate{
+			URI:       c.mat.VikingURI,
+			Title:     c.mat.Title,
+			Kind:      inferCandidateKind(c.mat),
+			Path:      extractCandidatePath(c.mat),
+			BaseScore: c.score,
+			UpdatedAt: c.mat.UpdatedAt,
+		})
+	}
+	rankedCandidates := FilterAndRankCandidates(packCandidates, a.req.Phase, a.req.PathScopes, time.Now().UTC())
+	for _, rc := range rankedCandidates {
+		c, ok := candidates[rc.URI]
+		if !ok {
+			continue
+		}
+		reason := classifyRetrievalReason(c.hasFTS, c.hasSem)
+		a.tryAdd(c.mat, reason, rc.FinalScore, a.opts.tierMode, false, false)
+	}
+}
+
+func (a *packAssembler) applyArchitectureAndBudget() {
+	archOverview := buildC4L1ArchitectureOverview(a.ctx, a.repo, a.req.ProjectID, a.opts.repoName)
+	useLayeredBudget := strings.TrimSpace(a.req.ProjectID) != "" || strings.TrimSpace(a.req.Phase) != ""
 	if useLayeredBudget {
 		var l0, l1, l2, l3 []MaterialItem
-		for _, it := range out.Materials {
+		for _, it := range a.out.Materials {
 			switch {
 			case strings.EqualFold(it.Tier, "l0"):
 				l0 = append(l0, it)
@@ -413,63 +435,134 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 				l3 = append(l3, it)
 			}
 		}
-		layered := ApplyLayeredBudget(maxBytes, archOverview, l0, l1, l2, l3)
-		out.ArchitectureOverview = layered.ArchitectureOverview
+		layered := ApplyLayeredBudget(a.opts.maxBytes, archOverview, l0, l1, l2, l3)
+		a.out.ArchitectureOverview = layered.ArchitectureOverview
 		rebuilt := make([]MaterialItem, 0, len(layered.L0)+len(layered.L1)+len(layered.L2)+len(layered.L3))
 		rebuilt = append(rebuilt, layered.L0...)
 		rebuilt = append(rebuilt, layered.L1...)
 		rebuilt = append(rebuilt, layered.L2...)
 		rebuilt = append(rebuilt, layered.L3...)
-		if len(rebuilt) > limit {
-			rebuilt = rebuilt[:limit]
+		if len(rebuilt) > a.opts.limit {
+			rebuilt = rebuilt[:a.opts.limit]
 		}
-		out.Materials = rebuilt
-		out.TotalBytes = len(out.ArchitectureOverview)
-		out.TierCounts = make(map[string]int)
-		for _, it := range out.Materials {
-			out.TotalBytes += len(it.BodyText)
+		a.out.Materials = rebuilt
+		a.out.TotalBytes = len(a.out.ArchitectureOverview)
+		a.out.TierCounts = make(map[string]int)
+		for _, it := range a.out.Materials {
+			a.out.TotalBytes += len(it.BodyText)
 			if it.Tier != "" {
-				out.TierCounts[it.Tier]++
+				a.out.TierCounts[it.Tier]++
 			}
 		}
-	} else if archOverview != "" {
-		remaining := maxBytes - out.TotalBytes
-		if remaining >= 64 {
-			if len(archOverview) > remaining {
-				archOverview = truncateUTF8(archOverview, remaining)
+		return
+	}
+	if archOverview == "" {
+		return
+	}
+	remaining := a.opts.maxBytes - a.out.TotalBytes
+	if remaining >= 64 {
+		if len(archOverview) > remaining {
+			archOverview = truncateUTF8(archOverview, remaining)
+		}
+		a.out.ArchitectureOverview = archOverview
+		a.out.TotalBytes += len(archOverview)
+	}
+}
+
+func (a *packAssembler) attachRelevantADRs(query string) {
+	adrStore, ok := a.repo.(store.ADRStore)
+	if !ok {
+		return
+	}
+	projectID := strings.TrimSpace(a.req.ProjectID)
+	ticketKey := strings.TrimSpace(a.req.TicketKey)
+	if (ticketKey == "" || projectID == "") && strings.TrimSpace(a.req.TaskID) != "" {
+		if taskRec, tErr := a.repo.GetTask(a.ctx, strings.TrimSpace(a.req.TaskID)); tErr == nil && taskRec != nil {
+			if ticketKey == "" {
+				ticketKey = strings.TrimSpace(taskRec.TicketKey)
 			}
-			out.ArchitectureOverview = archOverview
-			out.TotalBytes += len(archOverview)
-		}
-	}
-
-	// 6. Релевантные ADR из ADRStore с приоритетом TicketKey и C4Ref (structured + bare fallback).
-	if adrStore, ok := repo.(store.ADRStore); ok {
-		projectID := strings.TrimSpace(req.ProjectID)
-		ticketKey := strings.TrimSpace(req.TicketKey)
-		if (ticketKey == "" || projectID == "") && strings.TrimSpace(req.TaskID) != "" {
-			if taskRec, tErr := repo.GetTask(ctx, strings.TrimSpace(req.TaskID)); tErr == nil && taskRec != nil {
-				if ticketKey == "" {
-					ticketKey = strings.TrimSpace(taskRec.TicketKey)
-				}
-				if projectID == "" {
-					projectID = strings.TrimSpace(taskRec.ProjectKey)
-				}
+			if projectID == "" {
+				projectID = strings.TrimSpace(taskRec.ProjectKey)
 			}
 		}
-		if projectID != "" || repoName != "" || ticketKey != "" || strings.TrimSpace(req.C4Ref) != "" || len(req.C4Refs) > 0 {
-			out.ADRs = selectRelevantADRs(ctx, adrStore, projectID, repoName, ticketKey, req.C4Ref, req.C4Refs, out.Spec, query, 5)
+	}
+	if projectID == "" && a.opts.repoName == "" && ticketKey == "" && strings.TrimSpace(a.req.C4Ref) == "" && len(a.req.C4Refs) == 0 {
+		return
+	}
+	adrs := selectRelevantADRs(a.ctx, adrStore, projectID, a.opts.repoName, ticketKey, a.req.C4Ref, a.req.C4Refs, a.out.Spec, query, 5)
+	bounded, addedBytes := boundADRsToBudget(adrs, a.opts.maxBytes-a.out.TotalBytes)
+	if len(bounded) > 0 {
+		a.out.ADRs = bounded
+		a.out.TotalBytes += addedBytes
+	}
+}
+
+func boundADRsToBudget(adrs []contracts.ADR, remaining int) ([]contracts.ADR, int) {
+	if len(adrs) == 0 || remaining <= 0 {
+		return nil, 0
+	}
+	bounded := make([]contracts.ADR, 0, len(adrs))
+	addedBytes := 0
+	for _, adr := range adrs {
+		if remaining <= 0 {
+			break
+		}
+		titleLen := len(adr.Title)
+		if titleLen > remaining {
+			continue
+		}
+		bodyBudget := remaining - titleLen
+		if len(adr.BodyMD) > bodyBudget {
+			if bodyBudget < minLayeredTruncateBytes {
+				continue
+			}
+			adr.BodyMD = truncateUTF8(adr.BodyMD, bodyBudget)
+		}
+		adrBytes := titleLen + len(adr.BodyMD)
+		bounded = append(bounded, adr)
+		addedBytes += adrBytes
+		remaining -= adrBytes
+	}
+	return bounded, addedBytes
+}
+
+func classifyRetrievalReason(hasFTS, hasSem bool) string {
+	switch {
+	case hasFTS && hasSem:
+		return "hybrid"
+	case hasSem:
+		return "semantic"
+	default:
+		return "fts"
+	}
+}
+
+func resolveSemanticHitMaterial(
+	h openviking.SemanticHit,
+	scoreThreshold float64,
+	byURI map[string]store.MaterialRecord,
+	byDir map[string][]store.MaterialRecord,
+) (store.MaterialRecord, bool) {
+	uri := strings.TrimSpace(h.URI)
+	if uri == "" {
+		return store.MaterialRecord{}, false
+	}
+	if !h.Degraded && h.Score > 0 && h.Score < scoreThreshold {
+		return store.MaterialRecord{}, false
+	}
+	if m, ok := byURI[uri]; ok {
+		return m, true
+	}
+	base := path.Base(uri)
+	if strings.HasPrefix(base, ".") {
+		if children := byDir[strings.TrimSuffix(uri, base)]; len(children) > 0 {
+			return children[0], true
+		}
+		if children := byDir[path.Dir(uri)+"/"]; len(children) > 0 {
+			return children[0], true
 		}
 	}
-
-	if len(out.Materials) > 2 {
-		out.Materials = OrderUShaped(out.Materials)
-	}
-
-	if len(out.TierCounts) == 0 {
-		out.TierCounts = nil
-	}
-	return out, nil
+	return store.MaterialRecord{}, false
 }
 
 func inferCandidateKind(m store.MaterialRecord) string {
@@ -629,8 +722,3 @@ func buildADRC4Candidates(c4Ref string, c4Refs []string, repoName string, spec *
 	}
 	return out
 }
-
-// OrderUShaped reorders context pack materials into a U-shaped relevance curve
-// to mitigate the "Lost in the Middle" effect: top-ranked artifacts (e.g. pinned
-// specs, team decisions, top-1/top-2 hits) are placed at the start and very end,
-// while lower-priority items (such as L0 summaries) are placed in the middle.
