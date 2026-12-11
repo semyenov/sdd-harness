@@ -77,7 +77,7 @@ func Sync(
 	}
 	commitSHA = strings.TrimSpace(commitSHA)
 
-	treeOut, err := gitOut(ctx, cfg.LocalPath, "ls-tree", "-r", "--name-only", commitSHA)
+	treeOut, err := gitOut(ctx, cfg.LocalPath, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", commitSHA)
 	if err != nil {
 		_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
 		return nil, fmt.Errorf("git ls-tree: %w", err)

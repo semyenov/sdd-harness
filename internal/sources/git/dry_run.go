@@ -83,7 +83,7 @@ func DryRun(ctx context.Context, scanner *security.Scanner, cfg Config) (*DryRun
 	}
 	commitSHA = strings.TrimSpace(commitSHA)
 
-	treeOut, err := gitOut(ctx, absPath, "ls-tree", "-r", "--name-only", commitSHA)
+	treeOut, err := gitOut(ctx, absPath, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", commitSHA)
 	if err != nil {
 		return nil, fmt.Errorf("git ls-tree: %w", err)
 	}
