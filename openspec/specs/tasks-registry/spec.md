@@ -1,4 +1,6 @@
-## ADDED Requirements
+# Спецификация: tasks-registry
+
+## Requirements
 
 ### Requirement: Детерминированная генерация реестра задач из сценариев OpenSpec
 Пакет `internal/openspec` SHALL генерировать детерминированный `TaskRegistry` (`tasks.json`) на основе всех файлов `specs/*/spec.md` в каталоге изменения.
