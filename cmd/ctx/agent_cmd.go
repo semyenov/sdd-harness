@@ -114,6 +114,9 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 	if res.TaskID != "" {
 		fmt.Fprintf(cli.stdout(), "TaskID:   %s\n", res.TaskID)
 	}
+	if res.SyncError != "" {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация задачи в CTX Hub не выполнена: %s\n", res.SyncError)
+	}
 	for _, w := range res.OverlapWarnings {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ: %s\n", w)
 	}

@@ -291,6 +291,9 @@ func (c *StartCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Worktree: %s (%s, phase=spec)\n", res.WorktreeDir, res.Branch)
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
+	if res.SyncError != "" {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация задачи в CTX Hub не выполнена: %s\n", res.SyncError)
+	}
 	for _, w := range res.OverlapWarnings {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ: %s\n", w)
 	}
