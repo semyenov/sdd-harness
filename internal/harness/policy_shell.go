@@ -58,11 +58,6 @@ func isReadOnlyShellCommand(cmd string) bool {
 	if reDestructiveCmd.MatchString(trimmed) || reCredReadCmd.MatchString(trimmed) {
 		return false
 	}
-	// Нормализуем безопасные перенаправления для проверки регулярками мутаций.
-	cleanedForRegex := stripSafeShellRedirects(trimmed)
-	if reMutatingCmd.MatchString(cleanedForRegex) || reLeaseMutatingExtra.MatchString(cleanedForRegex) {
-		return false
-	}
 
 	segments, ok := splitReadOnlyShellSegments(trimmed)
 	if !ok || len(segments) == 0 {

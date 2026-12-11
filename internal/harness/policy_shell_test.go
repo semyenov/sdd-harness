@@ -1,0 +1,157 @@
+package harness
+
+import (
+	"testing"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+)
+
+func newTestPolicyEngine(t *testing.T) *PolicyEngine {
+	t.Helper()
+	engine, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine() error = %v", err)
+	}
+	return engine
+}
+
+func TestReadOnlyShellPolicyAllowsSearchWithMutatingLiterals(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	cmds := []string{
+		`grep -n "git commit" internal/harness/policy.go`,
+		`rg "mkdir" internal/`,
+		`git log --grep="touch" -n 5`,
+		`grep " > " internal/harness/policy.go`,
+	}
+	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseReview}
+
+	for _, cmd := range cmds {
+		if !isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = false, want true", cmd)
+		}
+		for _, phase := range phases {
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "run_command",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionAllow {
+				t.Errorf("Evaluate(phase=%s, cmd=%q) = %s (%s), want allow", phase, cmd, resp.Decision, resp.Reason)
+			}
+		}
+	}
+}
+
+func TestReadOnlyShellPolicyAllowsSafePipelineAndRedirects(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	cmd := `grep -rn "mv " internal/ 2>/dev/null | head -n 20`
+	if !isReadOnlyShellCommand(cmd) {
+		t.Fatalf("isReadOnlyShellCommand(%q) = false, want true", cmd)
+	}
+	resp := engine.Evaluate(ToolCheckInput{
+		Phase:        contracts.PhaseReview,
+		WorktreeRoot: root,
+		ToolName:     "run_command",
+		ToolArgs:     map[string]any{"command": cmd},
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("Evaluate(phase=review, cmd=%q) = %s (%s), want allow", cmd, resp.Decision, resp.Reason)
+	}
+}
+
+func TestReadOnlyShellPolicyBlocksMutatingAndChainedCommands(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	cmds := []string{
+		`rm tmp.txt`,
+		`git commit -m "wip"`,
+		`grep "foo" a.go && rm b.go`,
+	}
+	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseReview}
+
+	for _, cmd := range cmds {
+		if isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", cmd)
+		}
+		for _, phase := range phases {
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "run_command",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Errorf("Evaluate(phase=%s, cmd=%q) = %s, want deny", phase, cmd, resp.Decision)
+			}
+		}
+	}
+}
+
+func TestReadOnlyShellPolicyRejectsSubstitutionsRedirectsAndUnclosedQuotes(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	cmds := []string{
+		`grep "mv" a.go > out.txt`,
+		`grep "$(touch x)" a.go`,
+		`grep "mv a.go`,
+	}
+	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseReview}
+
+	for _, cmd := range cmds {
+		if isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", cmd)
+		}
+		for _, phase := range phases {
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "run_command",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Errorf("Evaluate(phase=%s, cmd=%q) = %s, want deny", phase, cmd, resp.Decision)
+			}
+		}
+	}
+}
+
+func TestReadOnlyShellPolicyPreservesDestructiveAndCredGuards(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	cmds := []string{
+		`grep "SECRET" .env`,
+		`rm -rf ./tmp`,
+	}
+	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseReview}
+
+	for _, cmd := range cmds {
+		if isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", cmd)
+		}
+		for _, phase := range phases {
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "run_command",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Errorf("Evaluate(phase=%s, cmd=%q) = %s, want deny", phase, cmd, resp.Decision)
+			}
+		}
+	}
+}
