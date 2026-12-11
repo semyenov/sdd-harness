@@ -12,6 +12,10 @@ CREATE TABLE sources (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('git', 'confluence_dc')),
     name TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL DEFAULT 'default',
+    repo_id TEXT NOT NULL DEFAULT '',
+    trust_level TEXT NOT NULL DEFAULT 'external_evidence'
+        CHECK (trust_level IN ('canonical', 'task_evidence', 'external_evidence')),
     config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     last_synced_at TIMESTAMPTZ,
     last_error TEXT,
@@ -19,6 +23,8 @@ CREATE TABLE sources (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX idx_sources_project_repo ON sources (project_id, repo_id);
 
 CREATE TABLE blobs (
     sha256 TEXT PRIMARY KEY,
@@ -31,6 +37,10 @@ CREATE TABLE blobs (
 CREATE TABLE materials (
     id TEXT PRIMARY KEY,
     source_id TEXT REFERENCES sources(id) ON DELETE SET NULL,
+    project_id TEXT NOT NULL DEFAULT 'default',
+    repo_id TEXT NOT NULL DEFAULT '',
+    trust_level TEXT NOT NULL DEFAULT 'external_evidence'
+        CHECK (trust_level IN ('canonical', 'task_evidence', 'external_evidence')),
     external_key TEXT NOT NULL,
     zone TEXT NOT NULL CHECK (zone IN ('confirmed', 'team', 'private')),
     exposure TEXT NOT NULL DEFAULT 'active' CHECK (exposure IN ('active', 'revoked')),
@@ -40,6 +50,9 @@ CREATE TABLE materials (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT materials_source_id_external_key_key UNIQUE NULLS NOT DISTINCT (source_id, external_key)
 );
+
+CREATE INDEX idx_materials_project_repo ON materials (project_id, repo_id);
+CREATE INDEX idx_materials_project_trust ON materials (project_id, trust_level);
 
 CREATE TABLE material_versions (
     id TEXT PRIMARY KEY,
@@ -68,6 +81,10 @@ ALTER TABLE materials
 CREATE TABLE specs (
     id TEXT PRIMARY KEY,
     repo_name TEXT NOT NULL DEFAULT '',
+    project_id TEXT NOT NULL DEFAULT 'default',
+    repo_id TEXT NOT NULL DEFAULT '',
+    trust_level TEXT NOT NULL DEFAULT 'canonical'
+        CHECK (trust_level IN ('canonical', 'task_evidence', 'external_evidence')),
     spec_kind TEXT NOT NULL DEFAULT 'internal' CHECK (spec_kind IN ('internal', 'contract')),
     slug TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -83,6 +100,8 @@ CREATE TABLE specs (
 );
 
 CREATE INDEX idx_specs_repo_name ON specs (repo_name, updated_at DESC);
+CREATE INDEX idx_specs_project_repo ON specs (project_id, repo_id);
+CREATE INDEX idx_specs_project_trust ON specs (project_id, trust_level);
 
 CREATE TABLE proposals (
     id TEXT PRIMARY KEY,
@@ -118,6 +137,7 @@ CREATE TABLE admissions (
     spec_sha256 TEXT NOT NULL DEFAULT '',
     checks_passed BOOLEAN NOT NULL,
     checks_summary_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    task_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -190,6 +210,7 @@ CREATE TABLE tasks (
     assignee_actor_id TEXT REFERENCES actors(id),
     created_by TEXT NOT NULL REFERENCES actors(id),
     spec_id TEXT REFERENCES specs(id),
+    source_proposal_id TEXT REFERENCES proposals(id) ON DELETE SET NULL,
     revision BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -201,11 +222,33 @@ CREATE INDEX idx_tasks_spec ON tasks (spec_id) WHERE spec_id IS NOT NULL;
 CREATE INDEX idx_tasks_ticket_lower ON tasks (LOWER(ticket_key)) WHERE ticket_key <> '';
 CREATE INDEX idx_tasks_change_slug ON tasks (change_slug) WHERE change_slug <> '';
 CREATE UNIQUE INDEX uq_tasks_project_ticket_key ON tasks (project_key, ticket_key) WHERE ticket_key <> '';
+CREATE UNIQUE INDEX uq_tasks_source_proposal_id ON tasks (source_proposal_id) WHERE source_proposal_id IS NOT NULL;
+ALTER TABLE admissions
+    ADD CONSTRAINT fk_admissions_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL;
+CREATE INDEX idx_admissions_task_id ON admissions (task_id) WHERE task_id IS NOT NULL;
 ALTER TABLE task_material_pins
     ADD CONSTRAINT fk_task_material_pins_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE;
 ALTER TABLE proposals
     ADD CONSTRAINT fk_proposals_task_uuid FOREIGN KEY (task_uuid) REFERENCES tasks(id) ON DELETE SET NULL;
 CREATE INDEX idx_proposals_task_uuid ON proposals (task_uuid) WHERE task_uuid IS NOT NULL;
+
+CREATE TABLE task_spec_links (
+    id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    task_id          UUID        NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    spec_id          TEXT        NOT NULL REFERENCES specs(id) ON DELETE CASCADE,
+    spec_revision    INT         NOT NULL DEFAULT 0,
+    spec_sha256      TEXT        NOT NULL DEFAULT '',
+    requirement_refs JSONB       NOT NULL DEFAULT '[]'::jsonb,
+    scenario_ids     JSONB       NOT NULL DEFAULT '[]'::jsonb,
+    link_role        TEXT        NOT NULL DEFAULT 'implements'
+                     CHECK (link_role IN ('implements', 'verifies', 'documents', 'refines')),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (task_id, spec_id)
+);
+
+CREATE INDEX idx_task_spec_links_task_id ON task_spec_links (task_id);
+CREATE INDEX idx_task_spec_links_spec_id ON task_spec_links (spec_id);
 
 CREATE TABLE web_sessions (
     id TEXT PRIMARY KEY,
@@ -620,6 +663,9 @@ CREATE TABLE adrs (
     current_sha256     TEXT NOT NULL DEFAULT '',
     approved_sha256    TEXT NOT NULL DEFAULT '',
     revision           INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    valid_from         TIMESTAMPTZ,
+    valid_until        TIMESTAMPTZ,
+    superseded_by      UUID REFERENCES adrs(id) ON DELETE SET NULL,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT adrs_project_repo_source_unique UNIQUE (project_id, repo_name, source_path)
@@ -630,6 +676,8 @@ CREATE INDEX idx_adrs_project_scope ON adrs (project_id, scope);
 CREATE INDEX idx_adrs_project_repo ON adrs (project_id, repo_name);
 CREATE INDEX idx_adrs_project_ticket ON adrs (project_id, ticket_key) WHERE ticket_key IS NOT NULL;
 CREATE INDEX idx_adrs_affects_c4_gin ON adrs USING GIN (affects_c4);
+CREATE INDEX idx_adrs_valid_window ON adrs (project_id, valid_from, valid_until);
+CREATE INDEX idx_adrs_superseded_by ON adrs (superseded_by) WHERE superseded_by IS NOT NULL;
 
 CREATE TABLE adr_links (
     from_adr_id UUID NOT NULL REFERENCES adrs(id) ON DELETE CASCADE,

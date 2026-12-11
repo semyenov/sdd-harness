@@ -406,6 +406,7 @@ type Repository interface {
 	EventStreamStore
 	RepositoryRegistryStore
 	ADRStore
+	TaskSpecLinkStore
 }
 
 // Compile-time проверки соответствия реализаций всем ролевым интерфейсам и композитному Repository.
@@ -421,6 +422,7 @@ var (
 	_ EventStreamStore        = (*PGStore)(nil)
 	_ RepositoryRegistryStore = (*PGStore)(nil)
 	_ ADRStore                = (*PGStore)(nil)
+	_ TaskSpecLinkStore       = (*PGStore)(nil)
 	_ Repository              = (*PGStore)(nil)
 
 	_ ActorStore              = (*MemoryStore)(nil)
@@ -434,6 +436,7 @@ var (
 	_ EventStreamStore        = (*MemoryStore)(nil)
 	_ RepositoryRegistryStore = (*MemoryStore)(nil)
 	_ ADRStore                = (*MemoryStore)(nil)
+	_ TaskSpecLinkStore       = (*MemoryStore)(nil)
 	_ Repository              = (*MemoryStore)(nil)
 )
 

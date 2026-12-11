@@ -571,20 +571,27 @@ func (s *PGStore) RecordAdmission(ctx context.Context, adm contracts.Admission) 
 	if adm.SpecID != "" {
 		specPtr = &adm.SpecID
 	}
-	err = s.q.InsertAdmission(ctx, dbgen.InsertAdmissionParams{
-		ID:                adm.ID,
-		SessionID:         adm.SessionID,
-		ActorID:           adm.ActorID,
-		RepoName:          adm.RepoName,
-		BranchName:        adm.BranchName,
-		CommitSha:         adm.CommitSHA,
-		SpecID:            specPtr,
-		SpecSha256:        adm.SpecSHA256,
-		ChecksPassed:      adm.ChecksPassed,
-		ChecksSummaryJson: checksBytes,
-		CreatedAt:         adm.CreatedAt,
-	})
+	var taskPtr *uuid.UUID
+	if tid := strings.TrimSpace(adm.TaskID); tid != "" {
+		parsed, pErr := uuid.Parse(tid)
+		if pErr != nil {
+			return nil, fmt.Errorf("invalid admission task_id: %w", ErrNotFound)
+		}
+		adm.TaskID = parsed.String()
+		taskPtr = &parsed
+	}
+	_, err = s.pool.Exec(ctx, `
+		INSERT INTO admissions (
+			id, session_id, actor_id, repo_name, branch_name, commit_sha,
+			spec_id, spec_sha256, checks_passed, checks_summary_json, task_id, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`, adm.ID, adm.SessionID, adm.ActorID, adm.RepoName, adm.BranchName, adm.CommitSHA,
+		specPtr, adm.SpecSHA256, adm.ChecksPassed, checksBytes, taskPtr, adm.CreatedAt,
+	)
 	if err != nil {
+		if isForeignKeyViolation(err) {
+			return nil, fmt.Errorf("referenced actor, spec, or task: %w", ErrNotFound)
+		}
 		return nil, err
 	}
 	return &adm, nil
@@ -597,28 +604,33 @@ func (s *PGStore) ListAdmissions(ctx context.Context, specID string, limit int) 
 	if limit > 200 {
 		limit = 200
 	}
-	rows, err := s.q.ListAdmissions(ctx, dbgen.ListAdmissionsParams{Column1: specID, Limit: int32(limit)})
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, COALESCE(task_id::text, ''), session_id, actor_id, repo_name, branch_name, commit_sha,
+		       COALESCE(spec_id, ''), spec_sha256, checks_passed, checks_summary_json, created_at
+		FROM admissions
+		WHERE ($1 = '' OR spec_id = $1)
+		ORDER BY created_at DESC, id DESC
+		LIMIT $2
+	`, specID, limit)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]contracts.Admission, 0, len(rows))
-	for _, row := range rows {
-		adm := contracts.Admission{
-			ID:           row.ID,
-			SessionID:    row.SessionID,
-			ActorID:      row.ActorID,
-			RepoName:     row.RepoName,
-			BranchName:   row.BranchName,
-			CommitSHA:    row.CommitSha,
-			SpecID:       row.SpecID,
-			SpecSHA256:   row.SpecSha256,
-			ChecksPassed: row.ChecksPassed,
-			CreatedAt:    row.CreatedAt,
+	defer rows.Close()
+	out := make([]contracts.Admission, 0)
+	for rows.Next() {
+		var adm contracts.Admission
+		var checksRaw []byte
+		if err := rows.Scan(
+			&adm.ID, &adm.TaskID, &adm.SessionID, &adm.ActorID, &adm.RepoName,
+			&adm.BranchName, &adm.CommitSHA, &adm.SpecID, &adm.SpecSHA256,
+			&adm.ChecksPassed, &checksRaw, &adm.CreatedAt,
+		); err != nil {
+			return nil, err
 		}
-		_ = json.Unmarshal(row.ChecksSummaryJson, &adm.Checks)
+		_ = json.Unmarshal(checksRaw, &adm.Checks)
 		out = append(out, adm)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s *PGStore) ListAdmissionsBySpec(ctx context.Context, specID string, limit int) ([]contracts.Admission, error) {
