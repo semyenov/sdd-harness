@@ -1,6 +1,10 @@
 package openspec
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestResolveProjectID(t *testing.T) {
 	tests := []struct {
@@ -78,5 +82,60 @@ func TestAnalyticsClassificationAndArchiveFiltering(t *testing.T) {
 	}
 	if err := ValidateRepoRole("unknown"); err == nil {
 		t.Fatal("expected error for invalid repo_role")
+	}
+}
+
+func TestMatchGlobPath_RecursiveWildcards(t *testing.T) {
+	cfg := &Config{
+		ArchivePaths: []string{"docs/**/*.md", "a/**/b/**/*.txt"},
+		IgnorePaths:  []string{"**/*.bak", "tmp/"},
+	}
+
+	shouldMatch := []string{
+		"docs/guide/intro.md",
+		"docs/readme.md",
+		"a/x/y/b/z/notes.txt",
+		"a/b/notes.txt",
+		"nested/dir/cache.bak",
+		"root.bak",
+		"tmp/file.go",
+	}
+	for _, p := range shouldMatch {
+		if !IsArchivedOrIgnoredPath(p, cfg) {
+			t.Errorf("IsArchivedOrIgnoredPath(%q) = false, want true", p)
+		}
+	}
+
+	shouldNotMatch := []string{
+		"docs/guide/intro.txt",
+		"src/main.go",
+		"a/x/c/z/notes.txt",
+	}
+	for _, p := range shouldNotMatch {
+		if IsArchivedOrIgnoredPath(p, cfg) {
+			t.Errorf("IsArchivedOrIgnoredPath(%q) = true, want false", p)
+		}
+	}
+}
+
+func TestMatchGlob_MultiDoubleStarPolynomialTime(t *testing.T) {
+	pattern := "**/**/**/**/**/**/**/**/nonexistent.md"
+	target := strings.Repeat("seg/", 29) + "leaf.go"
+	cfg := &Config{IgnorePaths: []string{pattern}}
+
+	done := make(chan bool, 1)
+	go func() {
+		got1 := matchGlob(pattern, target)
+		got2 := IsArchivedOrIgnoredPath(target, cfg)
+		done <- (got1 || got2)
+	}()
+
+	select {
+	case matched := <-done:
+		if matched {
+			t.Fatal("expected false for non-matching deep path")
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("matchGlob timed out due to exponential backtracking")
 	}
 }

@@ -127,23 +127,11 @@ func AuditSpecs(root string) (*SpecAuditReport, error) {
 // игнорируя строки внутри fenced code blocks (``` и ~~~).
 func countRequirementsAndScenarios(markdown string) (requirements int, scenarios int) {
 	normalized := strings.TrimPrefix(strings.ReplaceAll(markdown, "\r\n", "\n"), "\uFEFF")
-	inFence := false
-	fenceChar := byte(0)
+	var fences fenceTracker
 
 	for line := range strings.SplitSeq(normalized, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			ch := trimmed[0]
-			if !inFence {
-				inFence = true
-				fenceChar = ch
-			} else if ch == fenceChar {
-				inFence = false
-				fenceChar = 0
-			}
-			continue
-		}
-		if inFence {
+		if fences.step(trimmed) {
 			continue
 		}
 		if reReqHeading.MatchString(trimmed) {

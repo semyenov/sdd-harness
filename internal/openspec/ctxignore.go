@@ -143,32 +143,27 @@ func matchGlob(pattern, target string) bool {
 	}
 	patSegs := strings.Split(pattern, "/")
 	tgtSegs := strings.Split(target, "/")
-	return matchGlobSegments(patSegs, tgtSegs)
+	memo := make(map[[2]int]bool, (len(patSegs)+1)*(len(tgtSegs)+1))
+	return matchGlobSegmentsMemo(patSegs, tgtSegs, 0, 0, memo)
 }
 
-func matchGlobSegments(pat, tgt []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			pat = pat[1:]
-			if len(pat) == 0 {
-				return true
-			}
-			for i := 0; i <= len(tgt); i++ {
-				if matchGlobSegments(pat, tgt[i:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(tgt) == 0 {
-			return false
-		}
-		ok, err := path.Match(pat[0], tgt[0])
-		if err != nil || !ok {
-			return false
-		}
-		pat = pat[1:]
-		tgt = tgt[1:]
+func matchGlobSegmentsMemo(pat, tgt []string, pi, ti int, memo map[[2]int]bool) bool {
+	key := [2]int{pi, ti}
+	if cached, ok := memo[key]; ok {
+		return cached
 	}
-	return len(tgt) == 0
+	res := false
+	switch {
+	case pi == len(pat):
+		res = ti == len(tgt)
+	case pat[pi] == "**":
+		res = matchGlobSegmentsMemo(pat, tgt, pi+1, ti, memo) ||
+			(ti < len(tgt) && matchGlobSegmentsMemo(pat, tgt, pi, ti+1, memo))
+	case ti < len(tgt):
+		if ok, err := path.Match(pat[pi], tgt[ti]); err == nil && ok {
+			res = matchGlobSegmentsMemo(pat, tgt, pi+1, ti+1, memo)
+		}
+	}
+	memo[key] = res
+	return res
 }
