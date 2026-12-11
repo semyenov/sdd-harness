@@ -122,3 +122,229 @@ func TestDispatcher_FailClosedBlocksSecretOutbound(t *testing.T) {
 		t.Fatalf("expected connector.notify deny audit event, got %+v", audits)
 	}
 }
+
+func TestDispatcher_FailClosedPerFieldAndScannerState(t *testing.T) {
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+
+	makeDispatcher := func(t *testing.T, sc *security.Scanner) (*Dispatcher, *store.MemoryStore, *atomic.Int32) {
+		t.Helper()
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(srv.Close)
+
+		achatN, err := NewAChatNotifier(AChatConfig{WebhookURL: srv.URL, ChatID: "team-chat"})
+		if err != nil {
+			t.Fatalf("NewAChatNotifier: %v", err)
+		}
+		repo := store.NewMemoryStore()
+		return &Dispatcher{Scanner: sc, Repo: repo, AChat: achatN}, repo, &hits
+	}
+
+	t.Run("blocks secret past rune 500 in Summary", func(t *testing.T) {
+		d, repo, hits := makeDispatcher(t, scanner)
+		secretVal := "Sup3r!P@ss#2026$"
+		longSummary := strings.Repeat("a", maxSummaryRunes+25) + " password=" + secretVal
+		err := d.Dispatch(context.Background(), contracts.NotificationEvent{
+			GateLevel: "L2",
+			EntityID:  "page-long-secret",
+			Title:     "Long summary",
+			Summary:   longSummary,
+			WebURL:    "https://hub.internal/pages/p-long",
+		})
+		if !errors.Is(err, ErrSecretBlocked) {
+			t.Fatalf("expected ErrSecretBlocked for secret past 500 runes, got %v", err)
+		}
+		if hits.Load() != 0 {
+			t.Fatalf("expected 0 HTTP hits, got %d", hits.Load())
+		}
+		_, blocked := d.Stats(contracts.ConnectorKindAChat)
+		if blocked != 1 {
+			t.Fatalf("expected blocked=1, got %d", blocked)
+		}
+		audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+		if err != nil {
+			t.Fatalf("ListAuditEvents: %v", err)
+		}
+		if len(audits) == 0 || audits[0].Decision != "deny" {
+			t.Fatalf("expected deny audit event, got %+v", audits)
+		}
+		if strings.Contains(audits[0].Reason, secretVal) {
+			t.Fatalf("raw secret leaked in audit reason: %q", audits[0].Reason)
+		}
+	})
+
+	t.Run("blocks secret in EntityID without leaking it into audit_events", func(t *testing.T) {
+		d, repo, hits := makeDispatcher(t, scanner)
+		secretVal := "s3cr3tPass"
+		rawEntityID := "postgres://admin:" + secretVal + "@db.internal:5432/ctx"
+		err := d.Dispatch(context.Background(), contracts.NotificationEvent{
+			GateLevel: "L2",
+			EntityID:  rawEntityID,
+			Title:     "Clean title",
+			Summary:   "Clean summary",
+			WebURL:    "https://hub.internal/pages/p-1",
+		})
+		if !errors.Is(err, ErrSecretBlocked) {
+			t.Fatalf("expected ErrSecretBlocked for secret in EntityID, got %v", err)
+		}
+		if hits.Load() != 0 {
+			t.Fatalf("expected 0 HTTP hits, got %d", hits.Load())
+		}
+		audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+		if err != nil {
+			t.Fatalf("ListAuditEvents: %v", err)
+		}
+		if len(audits) == 0 || audits[0].Decision != "deny" {
+			t.Fatalf("expected deny audit event, got %+v", audits)
+		}
+		if audits[0].SessionID != "[REDACTED:ENTITY_ID]" || audits[0].FilePath != "[REDACTED:ENTITY_ID]" {
+			t.Fatalf("expected redacted EntityID in audit event, got session=%q path=%q", audits[0].SessionID, audits[0].FilePath)
+		}
+		if strings.Contains(audits[0].SessionID+audits[0].FilePath+audits[0].Reason, secretVal) {
+			t.Fatalf("raw secret leaked in audit event: %+v", audits[0])
+		}
+	})
+
+	t.Run("blocks secret in WebURL", func(t *testing.T) {
+		d, _, hits := makeDispatcher(t, scanner)
+		err := d.Dispatch(context.Background(), contracts.NotificationEvent{
+			GateLevel: "L2",
+			EntityID:  "page-url-secret",
+			Title:     "Clean title",
+			Summary:   "Clean summary",
+			WebURL:    "https://user:tok_1234567890@hub.internal/pages/p-url",
+		})
+		if !errors.Is(err, ErrSecretBlocked) {
+			t.Fatalf("expected ErrSecretBlocked for secret in WebURL, got %v", err)
+		}
+		if hits.Load() != 0 {
+			t.Fatalf("expected 0 HTTP hits, got %d", hits.Load())
+		}
+	})
+
+	for _, scCase := range []struct {
+		name string
+		sc   *security.Scanner
+	}{
+		{name: "nil scanner", sc: nil},
+		{name: "uninitialized scanner", sc: &security.Scanner{}},
+	} {
+		t.Run("fails closed on "+scCase.name+" without leaking EntityID PII", func(t *testing.T) {
+			d, repo, hits := makeDispatcher(t, scCase.sc)
+			rawEmail := "alice@example.com"
+			err := d.Dispatch(context.Background(), contracts.NotificationEvent{
+				GateLevel: "L2",
+				EntityID:  "page-" + rawEmail,
+				Title:     "Clean title",
+				Summary:   "Clean summary",
+				WebURL:    "https://hub.internal/pages/p-2",
+			})
+			if !errors.Is(err, ErrSecretBlocked) {
+				t.Fatalf("expected ErrSecretBlocked on %s, got %v", scCase.name, err)
+			}
+			if hits.Load() != 0 {
+				t.Fatalf("expected 0 HTTP hits, got %d", hits.Load())
+			}
+			_, blocked := d.Stats(contracts.ConnectorKindAChat)
+			if blocked != 1 {
+				t.Fatalf("expected blocked=1 on %s, got %d", scCase.name, blocked)
+			}
+			audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+			if err != nil {
+				t.Fatalf("ListAuditEvents: %v", err)
+			}
+			if len(audits) == 0 || audits[0].Decision != "deny" {
+				t.Fatalf("expected deny audit event, got %+v", audits)
+			}
+			if strings.Contains(audits[0].SessionID+audits[0].FilePath+audits[0].Reason, rawEmail) {
+				t.Fatalf("raw PII leaked into audit event on %s: %+v", scCase.name, audits[0])
+			}
+			if audits[0].SessionID != "[REDACTED:ENTITY_ID]" || audits[0].FilePath != "[REDACTED:ENTITY_ID]" {
+				t.Fatalf("expected redacted EntityID placeholder on %s, got %+v", scCase.name, audits[0])
+			}
+		})
+	}
+}
+
+func TestDispatcher_MultilineAndPerFieldPIIRedaction(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode payload: %v", err)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	achatN, err := NewAChatNotifier(AChatConfig{WebhookURL: srv.URL, ChatID: "team-chat"})
+	if err != nil {
+		t.Fatalf("NewAChatNotifier: %v", err)
+	}
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	repo := store.NewMemoryStore()
+	d := &Dispatcher{Scanner: scanner, Repo: repo, AChat: achatN}
+
+	wantURL := "https://hub.internal/pages/p-42"
+	longTail := strings.Repeat("x", maxSummaryRunes)
+	err = d.Dispatch(context.Background(), contracts.NotificationEvent{
+		GateLevel: "L2",
+		EntityID:  "page:owner@example.com",
+		Title:     "Line 1 for bob@example.org\nLine 2 тел +7 (999) 123-45-67",
+		Summary:   "Первая строка ИНН 7707083893\nВторая строка СНИЛС 123-456-789-01\n" + longTail,
+		WebURL:    wantURL,
+	})
+	if err != nil {
+		t.Fatalf("Dispatch: %v", err)
+	}
+
+	if gotBody["web_url"] != wantURL {
+		t.Fatalf("web_url corrupted by multiline fields: got %q, want %q", gotBody["web_url"], wantURL)
+	}
+
+	gotTitle, _ := gotBody["title"].(string)
+	if !strings.Contains(gotTitle, "[REDACTED:EMAIL]") || !strings.Contains(gotTitle, "[REDACTED:PHONE]") {
+		t.Fatalf("expected PII redacted in title, got %q", gotTitle)
+	}
+	if strings.Contains(gotTitle, "bob@example.org") || strings.Contains(gotTitle, "123-45-67") {
+		t.Fatalf("raw PII leaked in title: %q", gotTitle)
+	}
+
+	gotSummary, _ := gotBody["summary"].(string)
+	if !strings.Contains(gotSummary, "[REDACTED:INN]") || !strings.Contains(gotSummary, "[REDACTED:SNILS]") {
+		t.Fatalf("expected PII redacted in summary, got %q", gotSummary)
+	}
+	if strings.Contains(gotSummary, "7707083893") || strings.Contains(gotSummary, "123-456-789-01") {
+		t.Fatalf("raw PII leaked in summary: %q", gotSummary)
+	}
+	if !strings.HasSuffix(gotSummary, "...") || len([]rune(gotSummary)) > maxSummaryRunes+3 {
+		t.Fatalf("expected summary truncated to %d runes + ellipsis after sanitization, got len=%d", maxSummaryRunes, len([]rune(gotSummary)))
+	}
+
+	gotEntityID, _ := gotBody["entity_id"].(string)
+	if gotEntityID != "page:[REDACTED:EMAIL]" {
+		t.Fatalf("expected redacted entity_id, got %q", gotEntityID)
+	}
+
+	audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	if len(audits) == 0 || audits[0].Decision != "allow" {
+		t.Fatalf("expected allow audit event, got %+v", audits)
+	}
+	if audits[0].SessionID != "page:[REDACTED:EMAIL]" || audits[0].FilePath != "page:[REDACTED:EMAIL]" {
+		t.Fatalf("expected redacted EntityID in allow audit event, got %+v", audits[0])
+	}
+	if strings.Contains(audits[0].SessionID+audits[0].FilePath, "owner@example.com") {
+		t.Fatalf("raw PII leaked into allow audit event: %+v", audits[0])
+	}
+}

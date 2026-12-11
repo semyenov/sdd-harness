@@ -79,3 +79,197 @@ func TestRedactPIIWithStats(t *testing.T) {
 		t.Fatalf("expected empty stats, got %+v", emptyStats)
 	}
 }
+
+func TestScannerUninitializedFailClosed(t *testing.T) {
+	cases := []struct {
+		name    string
+		scanner *Scanner
+	}{
+		{name: "nil scanner", scanner: nil},
+		{name: "zero-value scanner", scanner: &Scanner{}},
+	}
+	inputs := []string{
+		"clean technical note without secrets",
+		"",
+		"   \n\t  ",
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, in := range inputs {
+				findings := tc.scanner.DetectSecrets(in)
+				if len(findings) == 0 {
+					t.Fatalf("DetectSecrets(%q): expected fail-closed finding, got none", in)
+				}
+				if findings[0].RuleID != "scanner-uninitialized" {
+					t.Fatalf("DetectSecrets(%q): expected RuleID scanner-uninitialized, got %+v", in, findings)
+				}
+				if findings[0].Description != "secret scanner detector is not initialized" {
+					t.Fatalf("DetectSecrets(%q): unexpected description: %+v", in, findings[0])
+				}
+
+				cleaned, sFindings := tc.scanner.SanitizeForIngestion(in)
+				if cleaned != "" {
+					t.Fatalf("SanitizeForIngestion(%q): expected empty output on uninitialized scanner, got %q", in, cleaned)
+				}
+				if len(sFindings) == 0 || sFindings[0].RuleID != "scanner-uninitialized" {
+					t.Fatalf("SanitizeForIngestion(%q): expected scanner-uninitialized finding, got %+v", in, sFindings)
+				}
+			}
+		})
+	}
+}
+
+func TestScannerExplicitSecretsURLCredsAndLines(t *testing.T) {
+	sc, err := NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+
+	t.Run("detects base64 padding, password punctuation, URL creds with 1-based lines", func(t *testing.T) {
+		pwd := "Sup3r!P@ss#2026$"
+		b64Key := "YWJjZGVmZ2hpamtsbW5vcA=="
+		pgCred := "s3cr3tPass"
+		httpsTok := "tok_1234567890"
+		bearer := "super_secret_token_value_1234567890"
+
+		text := strings.Join([]string{
+			"line 1 intro",
+			"password=" + pwd,
+			"line 3 neutral",
+			"api_key=" + b64Key,
+			"line 5 neutral",
+			"postgres://admin:" + pgCred + "@db.internal:5432/ctx",
+			"https://user:" + httpsTok + "@git.example.com/org/repo.git",
+			"Authorization: Bearer " + bearer,
+			"-----BEGIN RSA PRIVATE KEY-----",
+		}, "\n")
+
+		findings := sc.DetectSecrets(text)
+		has := func(ruleID string, line int) bool {
+			for _, f := range findings {
+				if f.RuleID == ruleID && f.Line == line {
+					return true
+				}
+			}
+			return false
+		}
+		for _, want := range []struct {
+			rule string
+			line int
+		}{
+			{"generic-secret-assignment", 2},
+			{"generic-secret-assignment", 4},
+			{"url-embedded-credentials", 6},
+			{"url-embedded-credentials", 7},
+			{"bearer-token", 8},
+			{"pem-private-key", 9},
+		} {
+			if !has(want.rule, want.line) {
+				t.Errorf("expected finding (%s, line %d), got %+v", want.rule, want.line, findings)
+			}
+		}
+
+		for _, f := range findings {
+			for _, rawSecret := range []string{pwd, b64Key, pgCred, httpsTok, bearer} {
+				if strings.Contains(f.Description, rawSecret) {
+					t.Fatalf("secret value %q leaked in finding description: %+v", rawSecret, f)
+				}
+			}
+		}
+
+		cleaned, sFindings := sc.SanitizeForIngestion(text)
+		if cleaned != "" || len(sFindings) == 0 {
+			t.Fatalf("expected fail-closed block, got cleaned=%q findings=%+v", cleaned, sFindings)
+		}
+	})
+
+	t.Run("detects password-only URL credentials", func(t *testing.T) {
+		findings := sc.DetectSecrets("redis://:secretPass123@cache.internal:6379/0")
+		found := false
+		for _, f := range findings {
+			if f.RuleID == "url-embedded-credentials" && f.Line == 1 {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected url-embedded-credentials on line 1, got %+v", findings)
+		}
+	})
+
+	t.Run("does not false-positive on clean URLs or emails", func(t *testing.T) {
+		clean := strings.Join([]string{
+			"Docs: https://docs.example.com/guide?ref=main",
+			"DB: postgres://db.internal:5432/ctx",
+			"Mail: user@example.com",
+			"Path with at-sign: https://example.com/users/user@domain",
+		}, "\n")
+		findings := sc.DetectSecrets(clean)
+		if len(findings) != 0 {
+			t.Fatalf("expected no secret findings on clean URLs, got %+v", findings)
+		}
+	})
+}
+
+func TestRedactPIIBoundariesAndSNILS(t *testing.T) {
+	t.Run("redacts SNILS with space and hyphen separators", func(t *testing.T) {
+		raw := "СНИЛС 123-456-789 01 и СНИЛС 987-654-321-02"
+		cleaned, stats := RedactPIIWithStats(raw)
+		if stats["SNILS"] != 2 {
+			t.Fatalf("expected SNILS=2, got %+v (cleaned=%q)", stats, cleaned)
+		}
+		for _, leak := range []string{"123-456-789 01", "987-654-321-02"} {
+			if strings.Contains(cleaned, leak) {
+				t.Fatalf("SNILS leaked: %q in %q", leak, cleaned)
+			}
+		}
+	})
+
+	t.Run("redacts valid russian phones, INN, OGRN preserving prefixes", func(t *testing.T) {
+		raw := "тел:+7 (999) 123-45-67; моб 8 999 765-43-21; +79991112233 +79994445566; ИНН 7707083893; INN: 770708389312; ОГРН 1027700132195; OGRN: 1027700132195"
+		cleaned, stats := RedactPIIWithStats(raw)
+		if stats["PHONE"] != 4 {
+			t.Fatalf("expected PHONE=4, got %+v (cleaned=%q)", stats, cleaned)
+		}
+		if stats["INN"] != 2 {
+			t.Fatalf("expected INN=2, got %+v (cleaned=%q)", stats, cleaned)
+		}
+		if stats["OGRN"] != 2 {
+			t.Fatalf("expected OGRN=2, got %+v (cleaned=%q)", stats, cleaned)
+		}
+		if !strings.HasPrefix(cleaned, "тел:[REDACTED:PHONE];") {
+			t.Fatalf("expected prefix preserved before PHONE, got %q", cleaned)
+		}
+		for _, leak := range []string{"123-45-67", "765-43-21", "9991112233", "9994445566", "7707083893", "1027700132195"} {
+			if strings.Contains(cleaned, leak) {
+				t.Fatalf("raw PII %q leaked in %q", leak, cleaned)
+			}
+		}
+	})
+
+	t.Run("does not falsely redact long numeric IDs, english words with inn, or overlong numbers", func(t *testing.T) {
+		raw := strings.Join([]string{
+			"timestamp=1738123456789",
+			"ts=1781234567890",
+			"ts2=17381234567890",
+			"id89991234567",
+			"num=899912345678",
+			"beginning 1234567890",
+			"dinner 1234567890",
+			"блинный 1234567890",
+			"progrn 1027700132195",
+			"ИНН 1234567890123",
+			"INN 12345678901234",
+			"ОГРН 12345678901234567",
+			"9123-456-789-01",
+			"123-456-789-012",
+		}, " | ")
+		cleaned, stats := RedactPIIWithStats(raw)
+		if cleaned != raw {
+			t.Fatalf("expected no false-positive redaction:\n got: %q\nwant: %q\nstats: %+v", cleaned, raw, stats)
+		}
+		if len(stats) != 0 {
+			t.Fatalf("expected empty stats, got %+v", stats)
+		}
+	})
+}
