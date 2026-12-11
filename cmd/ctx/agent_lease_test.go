@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -80,13 +81,17 @@ func TestBriefMergeTreeConflictRadarAndAgentLeaseCLI(t *testing.T) {
 	}
 
 	// 2. Мок control-plane для brief / status / lease CLI.
+	var mu sync.Mutex
 	var lastAction string
 	var lastKey string
 	var lastQuery string
 	denyNextRelease := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
 		lastQuery = r.URL.RawQuery
+		denyRelease := denyNextRelease
+		mu.Unlock()
 		switch r.URL.Path {
 		case "/health":
 			_, _ = w.Write([]byte(`{"status":"ok","postgres_ok":true,"openviking_ok":true}`))
@@ -99,19 +104,23 @@ func TestBriefMergeTreeConflictRadarAndAgentLeaseCLI(t *testing.T) {
 		case "/api/v1/leases/takeover":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
 			lastAction = "takeover"
 			lastKey, _ = body["worktree_key"].(string)
+			mu.Unlock()
 			_, _ = w.Write([]byte(`{"lease":{"worktree_key":"demo/feat/a","actor_id":"dev-1","agent_kind":"codex","session_id":"s2","phase":"implement","state":"working"}}`))
 		case "/api/v1/leases/release":
-			if denyNextRelease {
+			if denyRelease {
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = w.Write([]byte(`{"detail":"only lease owner or admin can release a lease"}`))
 				return
 			}
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
 			lastAction = "release"
 			lastKey, _ = body["worktree_key"].(string)
+			mu.Unlock()
 			_, _ = w.Write([]byte(`{"lease":{"worktree_key":"demo/feat/a","state":"released"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -126,8 +135,11 @@ func TestBriefMergeTreeConflictRadarAndAgentLeaseCLI(t *testing.T) {
 	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "list", "--dir", wtA, "--all", "--json"}, nil, &out, &errOut); err != nil {
 		t.Fatalf("lease list --all --json: %v (stderr=%s)", err, errOut.String())
 	}
-	if lastQuery != "active_only=false" || !strings.Contains(out.String(), `"worktree_key": "demo/feat/a"`) {
-		t.Fatalf("unexpected lease list --all --json query=%q out=%s", lastQuery, out.String())
+	mu.Lock()
+	gotQuery := lastQuery
+	mu.Unlock()
+	if gotQuery != "active_only=false" || !strings.Contains(out.String(), `"worktree_key": "demo/feat/a"`) {
+		t.Fatalf("unexpected lease list --all --json query=%q out=%s", gotQuery, out.String())
 	}
 
 	out.Reset()
@@ -135,8 +147,11 @@ func TestBriefMergeTreeConflictRadarAndAgentLeaseCLI(t *testing.T) {
 	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "takeover", "--dir", subDir, "--reason", "manual"}, nil, &out, &errOut); err != nil {
 		t.Fatalf("lease takeover from subdir: %v (stderr=%s)", err, errOut.String())
 	}
-	if lastAction != "takeover" || lastKey != "demo/feat/a" || !strings.Contains(out.String(), "перехвачен") {
-		t.Fatalf("unexpected takeover result action=%q key=%q out=%s", lastAction, lastKey, out.String())
+	mu.Lock()
+	gotAction, gotKey := lastAction, lastKey
+	mu.Unlock()
+	if gotAction != "takeover" || gotKey != "demo/feat/a" || !strings.Contains(out.String(), "перехвачен") {
+		t.Fatalf("unexpected takeover result action=%q key=%q out=%s", gotAction, gotKey, out.String())
 	}
 	reloaded, err := ctxclient.LoadSessionBinding(wtA)
 	if err != nil || reloaded.AgentConversationID != "s2" || reloaded.AgentConversationOwner != "codex" {
@@ -144,19 +159,26 @@ func TestBriefMergeTreeConflictRadarAndAgentLeaseCLI(t *testing.T) {
 	}
 
 	// Ошибка 403 при release возвращает ненулевую ошибку CLI.
+	mu.Lock()
 	denyNextRelease = true
+	mu.Unlock()
 	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "release", "--dir", wtA}, nil, &out, &errOut); err == nil {
 		t.Fatalf("expected error on 403 release")
 	}
+	mu.Lock()
 	denyNextRelease = false
+	mu.Unlock()
 
 	out.Reset()
 	errOut.Reset()
 	if err := runCLI([]string{"--url", srv.URL, "--token", "tok", "agent", "lease", "release", "--dir", subDir}, nil, &out, &errOut); err != nil {
 		t.Fatalf("lease release: %v (stderr=%s)", err, errOut.String())
 	}
-	if lastAction != "release" || lastKey != "demo/feat/a" || !strings.Contains(out.String(), "освобожден") {
-		t.Fatalf("unexpected release result action=%q key=%q out=%s", lastAction, lastKey, out.String())
+	mu.Lock()
+	gotAction, gotKey = lastAction, lastKey
+	mu.Unlock()
+	if gotAction != "release" || gotKey != "demo/feat/a" || !strings.Contains(out.String(), "освобожден") {
+		t.Fatalf("unexpected release result action=%q key=%q out=%s", gotAction, gotKey, out.String())
 	}
 	cleared, err := ctxclient.LoadSessionBinding(wtA)
 	if err != nil || cleared.AgentConversationID != "" || cleared.AgentConversationOwner != "" {

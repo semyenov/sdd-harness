@@ -87,9 +87,15 @@ type daemonEnvConfig struct {
 }
 
 func newDaemonLogger() (*slog.Logger, func()) {
-	var out io.Writer = os.Stdout
+	return newDaemonLoggerFor(os.Stdout, ctxpaths.DaemonLogPath())
+}
+
+func newDaemonLoggerFor(stdout *os.File, logPath string) (*slog.Logger, func()) {
+	var out io.Writer = stdout
+	if stdout == nil {
+		out = io.Discard
+	}
 	var closer func()
-	logPath := ctxpaths.DaemonLogPath()
 	if logPath != "" {
 		if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err == nil {
 			rotator := &lumberjack.Logger{
@@ -99,11 +105,30 @@ func newDaemonLogger() (*slog.Logger, func()) {
 				MaxAge:     14,
 				Compress:   true,
 			}
-			out = io.MultiWriter(os.Stdout, rotator)
+			if stdout == nil || stdoutTargetsFile(stdout, logPath) {
+				out = rotator
+			} else {
+				out = io.MultiWriter(stdout, rotator)
+			}
 			closer = func() { _ = rotator.Close() }
 		}
 	}
 	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo})), closer
+}
+
+func stdoutTargetsFile(stdout *os.File, logPath string) bool {
+	if stdout == nil || strings.TrimSpace(logPath) == "" {
+		return false
+	}
+	stdoutInfo, err := stdout.Stat()
+	if err != nil {
+		return false
+	}
+	logInfo, err := os.Stat(logPath)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(stdoutInfo, logInfo)
 }
 
 func runDaemonForeground() error {

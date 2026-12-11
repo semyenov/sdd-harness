@@ -23,15 +23,19 @@ const (
 	SSEConnecting   SSEState = "connecting"
 	SSEConnected    SSEState = "connected"
 	SSEReconnecting SSEState = "reconnecting"
+
+	defaultSSEResponseHeaderTimeout = 15 * time.Second
+	maxSSEErrorBodyBytes            = 4096
 )
 
 // SSEOptions настраивает переподключение и обработчики StreamEvents.
 type SSEOptions struct {
-	Since          int64
-	InitialBackoff time.Duration
-	MaxBackoff     time.Duration
-	OnEvent        func(contracts.Event)
-	OnState        func(SSEState, error)
+	Since                 int64
+	InitialBackoff        time.Duration
+	MaxBackoff            time.Duration
+	ResponseHeaderTimeout time.Duration
+	OnEvent               func(contracts.Event)
+	OnState               func(SSEState, error)
 }
 
 // ListEventsOnce загружает накопленные события из GET /api/v1/events?since=<n>&once=true.
@@ -57,7 +61,7 @@ func (c *Client) ListEventsOnce(ctx context.Context, since int64) ([]contracts.E
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return nil, &APIError{StatusCode: resp.StatusCode, Body: resp.Status}
+		return nil, &APIError{StatusCode: resp.StatusCode, Body: readCappedSSEErrorBody(resp)}
 	}
 
 	var events []contracts.Event
@@ -90,6 +94,9 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 	streamEpoch := ""
 	firstAttempt := true
 
+	sseClient := c.newSSEHTTPClient(opts.ResponseHeaderTimeout)
+	defer sseClient.CloseIdleConnections()
+
 	notifyState := func(st SSEState, err error) {
 		if opts.OnState != nil {
 			opts.OnState(st, err)
@@ -108,7 +115,7 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 			notifyState(SSEReconnecting, nil)
 		}
 
-		err := c.streamOnce(ctx, &lastSeq, &streamEpoch, func() {
+		err := c.streamOnce(ctx, sseClient, &lastSeq, &streamEpoch, func() {
 			backoff = opts.InitialBackoff
 			if backoff <= 0 {
 				backoff = time.Second
@@ -145,7 +152,46 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 	}
 }
 
-func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, streamEpoch *string, onConnected func(), onEvent func(contracts.Event)) error {
+func (c *Client) newSSEHTTPClient(headerTimeout time.Duration) *http.Client {
+	if headerTimeout <= 0 {
+		headerTimeout = defaultSSEResponseHeaderTimeout
+	}
+	var rt http.RoundTripper
+	switch {
+	case c.HTTP != nil && c.HTTP.Transport != nil:
+		if tr, ok := c.HTTP.Transport.(*http.Transport); ok {
+			cloned := tr.Clone()
+			cloned.ResponseHeaderTimeout = headerTimeout
+			rt = cloned
+		} else {
+			rt = c.HTTP.Transport
+		}
+	default:
+		if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+			cloned := dt.Clone()
+			cloned.ResponseHeaderTimeout = headerTimeout
+			rt = cloned
+		}
+	}
+	return &http.Client{Timeout: 0, Transport: rt}
+}
+
+func readCappedSSEErrorBody(resp *http.Response) string {
+	if resp == nil {
+		return ""
+	}
+	if resp.Body == nil {
+		return resp.Status
+	}
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, maxSSEErrorBodyBytes))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxSSEErrorBodyBytes))
+	if trimmed := strings.TrimSpace(string(bodyBytes)); trimmed != "" {
+		return trimmed
+	}
+	return resp.Status
+}
+
+func (c *Client) streamOnce(ctx context.Context, sseClient *http.Client, lastSeq *int64, streamEpoch *string, onConnected func(), onEvent func(contracts.Event)) error {
 	endpoint := strings.TrimRight(c.BaseURL, "/") + "/api/v1/events"
 	if *lastSeq == 0 {
 		endpoint += "?since=0"
@@ -169,9 +215,8 @@ func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, streamEpoch *st
 		req.Header.Set("Stream-Epoch", ep)
 	}
 
-	sseClient := &http.Client{Timeout: 0}
-	if c.HTTP != nil && c.HTTP.Transport != nil {
-		sseClient.Transport = c.HTTP.Transport
+	if sseClient == nil {
+		sseClient = c.newSSEHTTPClient(0)
 	}
 	resp, err := sseClient.Do(req)
 	if err != nil {
@@ -179,23 +224,23 @@ func (c *Client) streamOnce(ctx context.Context, lastSeq *int64, streamEpoch *st
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusConflict {
-		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		bodyText := readCappedSSEErrorBody(resp)
 		var conflict struct {
 			Error    string `json:"error"`
 			Epoch    string `json:"epoch"`
 			Boundary string `json:"boundary"`
 		}
-		_ = json.Unmarshal(bodyBytes, &conflict)
+		_ = json.Unmarshal([]byte(bodyText), &conflict)
 		if b, parseErr := strconv.ParseInt(strings.TrimSpace(conflict.Boundary), 10, 64); parseErr == nil && b > 0 {
 			*lastSeq = b
 		} else {
 			*lastSeq = 0
 		}
 		*streamEpoch = strings.TrimSpace(conflict.Epoch)
-		return &APIError{StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(bodyBytes))}
+		return &APIError{StatusCode: resp.StatusCode, Body: bodyText}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return &APIError{StatusCode: resp.StatusCode, Body: resp.Status}
+		return &APIError{StatusCode: resp.StatusCode, Body: readCappedSSEErrorBody(resp)}
 	}
 	if ep := strings.TrimSpace(resp.Header.Get("Stream-Epoch")); ep != "" {
 		if *streamEpoch != "" && *streamEpoch != ep {

@@ -178,47 +178,7 @@ func BuildBriefWithOptions(ctx context.Context, client *Client, worktreeDir stri
 	linkedSummaries, currentConflicts := collectLinkedWorktreeBriefsWithOptions(ctx, absDir, branch, opts.Full)
 	materials := listBriefMaterialFiles(absDir, 16)
 
-	var activeLeases []BriefLeaseSummary
-	cpSummary := BriefControlPlaneSummary{}
-	if client != nil {
-		cpSummary.URL = client.BaseURL
-		healthCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		h, healthErr := client.Health(healthCtx)
-		cancel()
-		if healthErr != nil {
-			cpSummary.Error = healthErr.Error()
-		} else if h != nil {
-			cpSummary.Reachable = true
-			cpSummary.Status = h.Status
-			cpSummary.PostgresOK = h.PostgresOK
-			cpSummary.OpenVikingOK = h.OpenVikingOK
-			propCtx, propCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-			if props, propErr := client.ListProposals(propCtx, contracts.ProposalPending); propErr == nil {
-				cpSummary.PendingProposals = len(props)
-			}
-			propCancel()
-			inboxCtx, inboxCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-			if rawInbox, inboxErr := client.DoJSON(inboxCtx, "GET", "/api/v1/inbox?scope=mine", nil); inboxErr == nil {
-				var inboxResp struct {
-					Items []json.RawMessage `json:"items"`
-				}
-				if json.Unmarshal(rawInbox, &inboxResp) == nil {
-					cpSummary.OpenInboxCount = len(inboxResp.Items)
-				}
-			}
-			inboxCancel()
-			leaseCtx, leaseCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-			if rawLeases, leaseErr := client.DoJSON(leaseCtx, "GET", "/api/v1/leases?active_only=true", nil); leaseErr == nil {
-				var leaseResp struct {
-					Leases []BriefLeaseSummary `json:"leases"`
-				}
-				if json.Unmarshal(rawLeases, &leaseResp) == nil {
-					activeLeases = leaseResp.Leases
-				}
-			}
-			leaseCancel()
-		}
-	}
+	cpSummary, activeLeases := populateBriefControlPlane(ctx, client)
 
 	waveRoots := []string{absDir}
 	if opts.Full {
@@ -274,6 +234,71 @@ func BuildBriefWithOptions(ctx context.Context, client *Client, worktreeDir stri
 		NextStep:               step,
 		ControlPlane:           cpSummary,
 	}, nil
+}
+
+func populateBriefControlPlane(ctx context.Context, client *Client) (BriefControlPlaneSummary, []BriefLeaseSummary) {
+	cpSummary := BriefControlPlaneSummary{}
+	if client == nil {
+		return cpSummary, nil
+	}
+	cpSummary.URL = client.BaseURL
+	healthCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	h, healthErr := client.Health(healthCtx)
+	cancel()
+	if healthErr != nil {
+		cpSummary.Error = healthErr.Error()
+		return cpSummary, nil
+	}
+	if h == nil {
+		return cpSummary, nil
+	}
+	cpSummary.Reachable = true
+	cpSummary.Status = h.Status
+	cpSummary.PostgresOK = h.PostgresOK
+	cpSummary.OpenVikingOK = h.OpenVikingOK
+
+	var (
+		pendingProposals int
+		openInboxCount   int
+		activeLeases     []BriefLeaseSummary
+		hubWG            sync.WaitGroup
+	)
+	hubWG.Go(func() {
+		propCtx, propCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer propCancel()
+		if props, propErr := client.ListProposals(propCtx, contracts.ProposalPending); propErr == nil {
+			pendingProposals = len(props)
+		}
+	})
+	hubWG.Go(func() {
+		inboxCtx, inboxCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer inboxCancel()
+		if rawInbox, inboxErr := client.DoJSON(inboxCtx, "GET", "/api/v1/inbox?scope=mine", nil); inboxErr == nil {
+			var inboxResp struct {
+				Items []json.RawMessage `json:"items"`
+			}
+			if json.Unmarshal(rawInbox, &inboxResp) == nil {
+				openInboxCount = len(inboxResp.Items)
+			}
+		}
+	})
+	hubWG.Go(func() {
+		leaseCtx, leaseCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer leaseCancel()
+		if rawLeases, leaseErr := client.DoJSON(leaseCtx, "GET", "/api/v1/leases?active_only=true", nil); leaseErr == nil {
+			var leaseResp struct {
+				Leases []BriefLeaseSummary `json:"leases"`
+			}
+			if json.Unmarshal(rawLeases, &leaseResp) == nil {
+				activeLeases = leaseResp.Leases
+			}
+		}
+	})
+	hubWG.Wait()
+
+	cpSummary.PendingProposals = pendingProposals
+	cpSummary.OpenInboxCount = openInboxCount
+	return cpSummary, activeLeases
 }
 
 // FormatArchL0Text formats the C4 L0 architecture section for plain-text brief output.
@@ -342,6 +367,7 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 		return nil, nil
 	}
 	baseBranch := detectBaseBranch(ctx, currentRoot)
+	baseBranchLocal := strings.TrimPrefix(strings.TrimSpace(baseBranch), "origin/")
 	var filtered []WorktreeInfo
 	for _, wt := range wts {
 		if wt.Bare || canonicalPath(wt.Path) == currentRoot {
@@ -377,7 +403,8 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 				}
 			}
 			var touched []string
-			if full && !wt.IsMain && wt.Branch != "main" && wt.Branch != "master" {
+			isBaseWT := wt.IsMain || wt.Branch == "main" || wt.Branch == "master" || (baseBranchLocal != "" && wt.Branch == baseBranchLocal)
+			if full && !isBaseWT {
 				touched = collectBriefTouchedFiles(ctx, wt.Path, baseBranch, 6)
 			}
 			behind := 0
@@ -400,8 +427,8 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 	}
 	wtWG.Wait()
 
-	// В быстром режиме на базовой ветке (main/master) не запускаем дорогой O(N^2) радар merge-tree.
-	if !full && (currentBranch == "" || currentBranch == "DETACHED" || currentBranch == "HEAD" || currentBranch == baseBranch) {
+	// В быстром режиме на базовой ветке не запускаем дорогой O(N^2) радар merge-tree.
+	if !full && (currentBranch == "" || currentBranch == "DETACHED" || currentBranch == "HEAD" || currentBranch == baseBranch || (baseBranchLocal != "" && currentBranch == baseBranchLocal)) {
 		return out, nil
 	}
 
@@ -487,6 +514,11 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 }
 
 func detectBaseBranch(ctx context.Context, dir string) string {
+	if resolved, err := ResolveBaseBranch(ctx, dir, ""); err == nil {
+		if ref := strings.TrimSpace(resolved); ref != "" {
+			return ref
+		}
+	}
 	for _, candidate := range []string{"main", "master"} {
 		if _, _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", candidate); err == nil {
 			return candidate
