@@ -57,9 +57,14 @@ The skill reference `.agents/skills/ctx/references/cli-and-ops.md` SHALL documen
 - **THEN** it contains all prior scenarios (`id: 1..8`) plus new failure-mode scenarios (`id: 9, 10, 11`), and every referenced fixture file exists
 
 ### Requirement: Explicit Work Visibility Protocol for the User
-`.agents/skills/ctx/SKILL.md` and `step-03`..`step-05` SHALL enforce a clear work-visibility protocol so the user can always observe agent progress in both chat and `CTX Hub`: maintaining a live step checklist (when the client supports it), announcing phase transitions and background operations with concise 1-2 line updates (`[Шаг X/5]`, concrete files/checks with PASS/FAIL), recording milestone L0 notes via `ctx agent log --dir <wt>` in `/tasks/{id}`, and surfacing links to active tasks, checkpoints, and subagents in the bottom `>`-block.
+`.agents/skills/ctx/SKILL.md` and `step-02`..`step-05` SHALL enforce a detailed, structured progress-reporting protocol so the user clearly observes every stage of work in both chat and `CTX Hub`:
+- maintaining a live step checklist (`update_steps` when available);
+- emitting a structured 5-10 line progress update at each stage transition and logical task batch containing: stage/progress marker (`[Шаг X/5 · этап · M/N]`), concrete findings (`path:line` / logs), changed files with rationale, exact verification commands with `PASS`/`FAIL` and duration (including root cause and fix if anything failed), and next action / background status;
+- removing artificial `<= 15-20 lines` compression on checkpoints in favor of structured scannability in chat while keeping full OpenSpec documents on `/pages/{id}`;
+- logging milestone L0 notes via `ctx agent log --dir <wt>` into `/tasks/{id}` at 4 milestones: post-research findings, per-batch implementation + test outcomes, review triage results, and blockers/waits.
 
-#### Scenario: User sees structured progress during implementation and review
-- **GIVEN** an agent executing `step-03-implement.md` and `step-04-review.md`
-- **WHEN** completing a task batch, running background verification, or transitioning to review
-- **THEN** the skill instructs updating the live checklist, emitting a 1-2 line factual status (stage, changed files, check PASS/FAIL), and posting a milestone L0 note via `ctx agent log` to `/tasks/{id}` without spamming routine micro-steps
+#### Scenario: Agent reports detailed stage progress and logs milestones to CTX Hub
+- **GIVEN** an agent executing `step-02-spec.md` through `step-05-finalize-and-sync.md`
+- **WHEN** completing research, an implementation batch, or review triage (including recovering from a failed test)
+- **THEN** the agent outputs a structured progress report with `[Шаг X/5]`, concrete `path:line` findings, per-file change rationale, actual check results (`PASS`/`FAIL` with timing), and the next step
+- **AND** records milestone L0 updates via `ctx agent log --dir <wt>` so the `/tasks/{id}` timeline reflects live progress

@@ -11,7 +11,7 @@
 1. **Глубокое исследование кодовой базы и командной памяти (Pull):**
    - Подтяните релевантные спеки и решения через `ctx agent pack "<тема>" --limit 6` (без `--full`, затем `--full` или `spec get` только для 1-2 нужных) и `ctx agent search "<термин>"`.
    - При параллельной работе проверьте пересечения `owned_paths` через `ctx agent wave plan --dir <wt>`, а владельцев затрагиваемых возможностей -- через `ctx agent maintainers resolve --capability <cap>`.
-   - Изучите затрагиваемые модули, контракты, существующие тесты и базовые спеки в `<wt>/openspec/specs/`.
+   - Изучите затрагиваемые модули, контракты, существующие тесты и базовые спеки в `<wt>/openspec/specs/`, фиксируя точные `path:line` первопричин и ограничений.
 2. **Подготовка 4 артефактов OpenSpec в `<wt>/openspec/changes/<slug>/`:**
    - `proposal.md` (контракт человека) -- YAML frontmatter (`owned_paths`, при новой capability -- `new_capability: true`), `## Why`, `## What Changes`, `## Boundaries & Constraints` (`**Always:**`, `**Ask First:**`, `**Never:**`), `## Non-Goals`.
    - `design.md` (инженерный слой) -- `## Architecture`, `## Code Map`, пустые append-only `## Spec Change Log` и `## Review Triage Log`, `## Verification Strategy`.
@@ -20,17 +20,24 @@
 3. **Самопроверка готовности и кросс-анализ:**
    - Проверьте, что спецификация **Actionable** (конкретные пути и шаги), **Testable** (каждый `Scenario:` проверяем автотестом), **Complete** (покрыты edge/negative cases) и **Coherent** (нет противоречий с `Boundaries & Constraints`).
    - Убедитесь, что каждое требование из `specs/*/spec.md` имеет задачу в `tasks.md` и способ проверки в `design.md`.
-4. **Автоматическая валидация OpenSpec:**
+4. **Автоматическая валидация OpenSpec и L0-веха 1/4:**
    ```bash
    ctx agent spec validate --dir <wt> --change <slug>
+   ctx agent log --dir <wt> "Веха 1/4 (исследование и спецификация): <первопричина (path:line), затронутые файлы/модули и выбранный план>; openspec validation OK."
    ```
-   Добейтесь `openspec validation OK`.
+   Добейтесь `openspec validation OK` и запишите веху 1/4 в `/tasks/{id}`, чтобы пользователь видел итог исследования в ленте задачи.
 
 ## CHECKPOINT 1 (обязательное утверждение человеком)
 
 Опубликуйте `CHECKPOINT 1` по единому стандарту из `SKILL.md`:
 1. Выполните `ctx agent checkpoint create --stage plan --dir <wt> --change <slug>` и сразу запустите фоновый `ctx agent page wait --id <uuid> --timeout 2h` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`).
-2. В чате выведите компактный отчет (`[Шаг 2/5 · Спецификация]`): суть плана, **риски и обратимость**, кликабельные `file://` ссылки на все 4 файла OpenSpec (`code <wt>`), результат `openspec validation OK` и нижний `>`-блок с вариантами `[A] Утвердить спецификацию и перейти к реализации` | `[E] Внести правки в спецификацию`.
+2. В чате выведите **подробный структурированный отчет** (`[Шаг 2/5 · Спецификация · CHECKPOINT 1]`):
+   - проблема и первопричина с конкретными `path:line` из исследования;
+   - план изменений по задачам/файлам и обоснование ключевых решений;
+   - **риски и обратимость** (`Low`/`Medium`/`High`) + границы скоупа (`Non-Goals`);
+   - кликабельные `file://` ссылки на все 4 файла OpenSpec (`code <wt>`);
+   - фактический результат `ctx agent spec validate` (`PASS`) и статус фонового `ctx agent page wait`;
+   - нижний `>`-блок со ссылками `CTX Hub` и вариантами `[A] Утвердить спецификацию и перейти к реализации` | `[E] Внести правки в спецификацию`.
 
 **ОСТАНОВИТЕСЬ (HALT)** и дождитесь решения пользователя (`[A]` или `[E]`).
 

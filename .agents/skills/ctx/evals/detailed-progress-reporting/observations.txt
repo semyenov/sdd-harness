@@ -1,0 +1,19 @@
+# Observations: mid-implementation detailed progress report
+worktree: /repo/.worktrees/feat-cache-ttl-guard
+branch: feat/cache-ttl-guard
+phase: implement
+spec: cache-ttl-guard (approved=true)
+task_url: http://127.0.0.1:8799/tasks/11111111-2222-3333-4444-555555555555
+
+tasks.md progress:
+- [x] 1. Add monotonic clock field to CacheEntry in internal/cache/entry.go
+- [x] 2. Guard concurrent eviction against zero-TTL entries in internal/cache/ttl.go
+- [ ] 3. Add HTTP cache-control propagation test in internal/api/cache_test.go
+- [ ] 4. Run full verification suite and adversarial review
+
+Recent execution log:
+1. Initial run: `go test -race ./internal/cache/...` -> FAIL (0.38s) at internal/cache/ttl_test.go:42
+   Root cause: internal/cache/ttl.go:88 read entry.expiresAt without holding c.mu.RLock during sweep, causing a data race under -race.
+2. Fix applied: internal/cache/ttl.go:88-96 wrapped expiration check under c.mu.RLock() and copied expired keys before taking write lock; added regression test TestConcurrentZeroTTLSweep in internal/cache/ttl_test.go:42-78.
+3. Re-run: `go test -race ./internal/cache/...` -> PASS (0.41s, 14 tests).
+4. L0 milestone logged: `ctx agent log --dir /repo/.worktrees/feat-cache-ttl-guard "Веха 2/4 (реализация 2/4): исправлена гонка в internal/cache/ttl.go:88, добавлен тест в internal/cache/ttl_test.go:42; go test -race ./internal/cache/... PASS (0.41s)."` -> OK.
