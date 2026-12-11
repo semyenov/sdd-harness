@@ -42,7 +42,7 @@ flowchart LR
 | Этап пути `PreToolUse` | Целевой бюджет | Техническая реализация |
 |---|---|---|
 | Диспетчеризация `ctx hook` | `<5 ms` (типовой wire roundtrip), `<25 ms` SLA | Pre-Kong перехват в `cmd/ctx/main.go` для `argv[0] == "harness-hook"` или `ctx hook ...` до инициализации CLI-парсера |
-| Зависимости клиентского пути | `0` сторонних пакетов | Компоненты `hookwire` и `adapters` имеют флаг `stdlib_only: true` (проверяется автоматически) |
+| Зависимости клиентского пути | `0` сторонних пакетов | Компоненты `hookwire`, `ctxpaths`, `adapters` и `embed` имеют флаг `stdlib_only: true` (проверяется автоматически) |
 | Вычисление политик и фазы | `<1 ms`, zero-network | In-memory движок `cel-go v0.33.4` + прямое чтение `.git/HEAD` с диска без `fork`/`exec` внешнего `git` |
 | Захват worktree-lease | `<1 ms` | Локальная проверка `CheckAndClaimWorktreeLease` без сетевого похода в CTX Hub |
 | Проверка пересечения файлов | `<0.1 ms` | In-memory проверка `CheckFileOverlapConflict` по активным worktree-сессиям |
@@ -53,6 +53,7 @@ flowchart LR
 2. **Pre-action `AuditSpool`:** до любой мутации демон пишет двухфазный маркер на диск и асинхронно сливает батчи в `/api/v1/audit/batch` (`audit.v1`) с экспоненциальным backoff (`backoff/v5 v5.0.3`). Механика `fsync` и отказоустойчивости разобрана в [Безопасность](./security-and-resilience.md).
 3. **Stop Gates:** перед завершением хода в фазе `implement` демон прогоняет проектные проверки из `.harness/checks.json`, а в фазе `spec` валидирует OpenSpec-артефакты. В обычных каталогах без `openspec/` (например, `$HOME`) проверка пропускается с `DecisionAllow` (`unmanaged_workspace`).
 4. **SSE, зеркало материалов и `WakeRouter`:** демон держит постоянный SSE-канал `/api/v1/events` (`recovery.v1`), синхронизирует локальное зеркало `.ctx/materials/`, показывает нативные уведомления человеку и будит `idle`-сессии агентов при ответе или `peer_consult` (подробнее в [Процесс и почта](./workflow-and-collaboration.md)).
+5. **Модульный движок политик и граница `.git` worktree ([ADR-0003](./adr/ADR-0003-harness-policy-modularization-and-session-boundary.md)):** логика `internal/harness` разделена на `policy.go` (CEL-оркестратор), `policy_shell.go` (детерминированный quote-aware разбор read-only shell-команд), `policy_paths.go` (нормализация путей и защита от симлинков), `engine_presence.go` (LRU-присутствие и троттлинг lease) и `engine_sessions.go` (остановка поиска сессии на границе `.git`).
 
 ---
 
@@ -60,37 +61,40 @@ flowchart LR
 
 `ctx-serve` объединяет четыре подсистемы в одном Go-процессе поверх общего пула подключений к PostgreSQL 17 (`pgx/v5 v5.13.0`):
 
-1. **Contract-first REST API (`Huma v2` + OpenAPI 3.1):**
-   - `78` Huma v2 операций со строгой JSON Schema валидацией входов и выходов, плюс потоковый SSE `/api/v1/events` (`recovery.v1`) и прием батчей аудита `/api/v1/audit/batch` (`audit.v1`).
+1. **Contract-first REST API (`Huma v2` + OpenAPI 3.1) и сервисный слой `internal/service/` ([ADR-0001](./adr/ADR-0001-service-layer-and-narrow-store-ports.md)):**
+   - `102` Huma v2 операции со строгой JSON Schema валидацией входов и выходов, плюс потоковый SSE `/api/v1/events` (`recovery.v1` через единый PostgreSQL `LISTEN/NOTIFY` Fan-Out Broker) и прием батчей аудита `/api/v1/audit/batch` (`audit.v1`).
+   - Доменная логика (RBAC, fail-closed сканирование секретов, редактирование PII, аудит и сборка агрегатов) вынесена в сервисный слой `internal/service/` (`ProposalService`, `InboxService`, `ThreadService`) поверх узких портов `internal/store/interface.go` (`SpecProposalStore`, `TaskMailStore`, `ADRStore` и др.), общих для HTTP API, SSR и MCP.
    - Единый источник контракта: `ctx-serve --dump-openapi` выгружает OpenAPI 3.1 спецификацию, из которой `oapi-codegen/v2 v2.9.0` генерирует типизированный Go-клиент `internal/hubclient`. Ручное дублирование DTO между клиентом и сервером исключено:
    ```text
-   internal/api (78 Huma v2 ops)
+   internal/api (102 Huma v2 ops) -> internal/service (domain ports)
      -> ctx-serve --dump-openapi (OpenAPI 3.1 JSON)
      -> oapi-codegen/v2 v2.9.0
      -> internal/hubclient (typed Go client for ctx & ctx daemon)
    ```
-2. **Серверный Web UI v2 (Go SSR + `templ` + `templUI` + Tailwind CSS v4 + HTMX + `idiomorph` + SSE):**
-   - Канонические SSR-маршруты (`/inbox`, `/tasks`, `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/proposals`, `/proposals/{id}`, `/specs`, `/specs/{slug}`, `/timeline`, `/agents`, `/architecture`, `/events`, `/team` и др.), `14` POST-действий и кастомные HTML-страницы ошибок (`404`, `403`, `500`).
-   - Весь стек остается на чистом Go без Node.js: `a-h/templ` компилирует шаблоны и компоненты `templUI` в Go-код, Tailwind CSS v4 собирает стили с 5-цветной семантической палитрой, а `goldmark v1.8.7` рендерит Markdown на сервере.
-   - За интерактивность отвечают HTMX, `idiomorph` (мягкий DOM-морфинг по SSE без сброса несохраненных черновиков в формах) и локальный `svg-pan-zoom` для навигации по C4-схемам.
-   - Сервер выставляет жесткий набор HTTP-заголовков безопасности и CSP (точные директивы — в [Безопасность](./security-and-resilience.md)).
+2. **Серверный Web UI v2 (100% чистый Go `templ` SSR + `templUI` + Tailwind CSS v4 + HTMX + `idiomorph` + SSE, [ADR-0002](./adr/ADR-0002-pure-go-templ-ssr-and-doc-switcher.md)):**
+   - Канонические SSR-маршруты (`/inbox`, `/tasks`, `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/proposals`, `/proposals/{id}`, `/specs`, `/specs/{slug}`, `/adrs`, `/adrs/{id}`, `/projects` / мульти-репозиторный переключатель `ctx_repo`, `/timeline`, `/agents`, `/architecture`, `/events`, `/team`), POST-действия и кастомные HTML-страницы ошибок (`404`, `403`, `500`).
+   - Legacy-движок `html/template` полностью удален из `internal/api/`; весь рендеринг типизирован на уровне компиляции Go через `internal/api/views/*.templ`, включая синхронизированный верхний переключатель документов `[data-doc-tabs]` на многодокументных `/pages/{id}` и встроенный поиск в тулбарах списков.
+   - За интерактивность отвечают HTMX, `idiomorph` (мягкий DOM-морфинг по SSE без сброса несохраненных черновиков в формах), `alpine.csp` и локальный `svg-pan-zoom` для навигации по C4-схемам.
+   - Сервер выставляет жесткий набор HTTP-заголовков безопасности и CSP (точные директивы -- в [Безопасность](./security-and-resilience.md)).
 
    ![Web UI v2: исполняемая C4-карта /architecture](./assets/ui-architecture.png)
 
    ![Web UI v2: каталог утверждённых спецификаций /specs](./assets/ui-specs.png)
 3. **Транзакционные фоновые воркеры (`River`):**
-   - Очередь `river v0.51.2` работает прямо в PostgreSQL 17. Сервер ставит задачи индексации Git/Confluence и публикации утвержденных документов в OpenViking в той же ACID-транзакции, в которой обновляет доменные таблицы (`proposals`, `materials`, `publication_intents`).
-   - Типобезопасные SQL-запросы генерирует `sqlc v1.30.0`, а схему развивают `25` миграций `goose/v3 v3.30.2`.
+   - Очередь `river v0.51.2` работает прямо в PostgreSQL 17, включая периодические задачи (`ovWatchdog`, `backupMgr`) и инкрементальную реконсиляцию `ReconcileAuthoritativeProjections`. Сервер ставит задачи индексации Git/Confluence/ADR и публикации утвержденных документов в OpenViking в той же ACID-транзакции, в которой обновляет доменные таблицы (`proposals`, `materials`, `publication_intents`).
+   - Типобезопасные SQL-запросы генерирует `sqlc v1.30.0`, а схему развивают `35` миграций `goose/v3 v3.30.2`.
 4. **Streamable HTTP MCP (`/mcp`) и раздача дистрибутива:**
-   - Встроенный MCP-сервер (`go-sdk v1.9.0`) отдаёт строго `5` read/propose-инструментов; мутирующие governance-операции через MCP намеренно отсутствуют:
+   - Встроенный MCP-сервер (`go-sdk v1.9.0`) отдает строго `7` read/propose-инструментов; мутирующие governance-операции через MCP намеренно отсутствуют:
 
    | MCP-инструмент | Класс | Назначение |
    |---|---|---|
    | `sdd_get_spec` | Read | Чтение утвержденной спецификации по `slug` и ее `SHA-256` |
-   | `sdd_search_context` | Read | Гибридный поиск (PostgreSQL FTS + OpenViking) по утвержденным материалам |
-   | `sdd_list_decisions` | Read | Просмотр принятых командных решений и ADR |
-   | `sdd_get_context_pack` | Read | Сборка ограниченного по байтам пакета контекста (L2 -> L1 -> L0) |
-   | `sdd_propose_note` | Propose | Отправка черновика заметки в очередь предложений (`proposals`) на проверку админу |
+   | `sdd_search_context` | Read | Гибридный поиск (PostgreSQL FTS + OpenViking) по утвержденным материалам с учетом `project_id` |
+   | `sdd_list_decisions` | Read | Просмотр принятых командных решений |
+   | `sdd_list_adrs` | Read | Список архитектурных решений (ADR) с фильтрацией по проекту, статусу и области |
+   | `sdd_get_adr` | Read | Чтение полной карточки ADR по идентификатору или пути |
+   | `sdd_get_context_pack` | Read | Сборка слоистого пакета контекста (`L0-L3`) с учетом `project_id`, `phase` и `path_scopes` |
+   | `sdd_propose_note` | Propose | Отправка черновика заметки в очередь предложений (`proposals`) через `ProposalService` на проверку админу |
 
    - Эндпоинты `/install.sh` и `/downloads/{file}` отдают клиентский бинарник и файл `checksums.txt` для самообновления `ctx upgrade`.
 

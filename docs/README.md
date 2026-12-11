@@ -16,9 +16,9 @@
 | Сторонние рантаймы | `0` (нет Node.js, Bun, TypeScript, Python в собственных сервисах и UI) | Минимальная поверхность атак и нулевая зависимость от npm/pip |
 | Бюджет policy-хука | `<25 ms` SLA (`<5 ms` типичный stdlib-only wire до инициализации Kong) | Жесткий контроль каждого шага агента без заметной задержки в IDE |
 | Онбординг разработчика | `30` секунд (`install.sh` -> `ctx setup` -> `ctx init --arch`) | Без установки Go и без ручного клонирования репозитория платформы |
-| Масштаб OpenSpec | `87` capability-спецификаций в `openspec/specs/`, `163` архивных изменения | Платформа доказана на собственной кодовой базе в ежедневной работе |
-| Архитектурный контроль | `30` Go-пакетов, `21` C3-компонент (`3` `stdlib_only` / `6` пакетов), `0` C3-нарушений | Автоматическая проверка границ импортов до коммита и слияния |
-| Поверхность `CTX Hub` | `78` операций Huma v2 OpenAPI 3.1, `12` SSR-экранов (`+14` POST), `5` MCP-инструментов | Единый сервер для браузера, CLI, SSE `recovery.v1` и внешних агентов |
+| Масштаб OpenSpec | `52` capability-спецификации в `openspec/specs/`, `309` архивных изменений | Платформа доказана на собственной кодовой базе в ежедневной работе |
+| Архитектурный контроль | `44` Go-пакета, `4` `stdlib_only` компонента (`hookwire`, `ctxpaths`, `adapters`, `embed`), `0` C3-нарушений | Автоматическая проверка границ импортов (`ctx agent arch check`) до коммита и слияния |
+| Поверхность `CTX Hub` | `102` операции Huma v2 OpenAPI 3.1, pure-Go `templ` SSR (включая `/adrs` и мульти-репо `/projects`), `35` миграций PG 17, `7` MCP-инструментов | Единый сервер с сервисным слоем `internal/service/`, SSE `recovery.v1` и без legacy `html/template` |
 | Верификация решений | SHA-256 optimistic lock (`/pages/{id}`, `409 Conflict`) + WebCrypto **Ed25519** (`/reviews/{id}`) | Защита от тихой подмены спецификации и юридически доказуемый sign-off |
 
 ---
@@ -57,7 +57,7 @@ flowchart LR
     daemon["ctx daemon (PolicyEngine, AuditSpool, WakeRouter)"]
     hub["ctx-serve / CTX Hub (Huma v2, SSR UI, MCP, River)"]
     git["Git + изолированные worktree"]
-    pg["PostgreSQL 17 (истина, 25 миграций, аудит)"]
+    pg["PostgreSQL 17 (истина, 35 миграций, аудит)"]
     ov["OpenViking (viking:// L0/L1/L2)"]
 
     dev --> ctx
@@ -129,4 +129,8 @@ ctx init --arch && ctx go agy   # также доступны: ctx go codex | ct
 | [Контекст и навигация](./context-and-knowledge.md) | OpenViking `viking://` (L0/L1/L2), гибридный `ctx agent pack`, governance-запись, C4 `/architecture` | Проектирование общей базы знаний команды |
 | [Старт и демо](./quickstart-and-demo.md) | Установка за 30 секунд, развертывание `ctx-serve`, сценарий живого демо и диагностика | Первый запуск и проведение демонстрации |
 | [Внедрение в команде](./TEAM_ROLLOUT.md) | Внедрение в команде и поставка через GitHub Releases | Раскатка на команду и публикация релизов |
+| [Дорожная карта](./ROADMAP.md) | Статус волн развития CTX, выполненных рефакторингов и следующих этапов | Планирование развития платформы |
 | [Презентация](./ctx-team-presentation.md) | Готовая колода слайдов для выступления перед командой, техлидами и бизнесом | Внутренний питч и защита внедрения |
+| [ADR-0001](./adr/ADR-0001-service-layer-and-narrow-store-ports.md) | Сервисный слой `internal/service/` и узкие доменные порты хранилища | Понимание разделения транспорта, сервисов и БД |
+| [ADR-0002](./adr/ADR-0002-pure-go-templ-ssr-and-doc-switcher.md) | Чистый Go `templ` SSR, удаление legacy `html/template` и переключатель документов | Аудит Web UI v2 и SSR-шаблонов |
+| [ADR-0003](./adr/ADR-0003-harness-policy-modularization-and-session-boundary.md) | Модуляризация `internal/harness` и граница сессий по `.git` worktree | Аудит `<25 ms` policy engine и shell-безопасности |

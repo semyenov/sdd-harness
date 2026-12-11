@@ -28,9 +28,10 @@ ctx doctor --fix && ctx notify test
 3. `ctx init --arch` создаёт стартовую структуру OpenSpec и исполняемую C4-модель `openspec/architecture.yaml`. Для существующих (brownfield) репозиториев сразу после `ctx init` выполните `ctx agent discover` — Go-сканер без LLM снимет карту стека и подготовит компактный базовый контекст без «информационного тумана».
 4. `ctx doctor --fix && ctx notify test` проверяет хуки, локальный демон, подключение к Hub и отправляет тестовое системное уведомление.
 
+> [!NOTE]
 > **Что `ctx setup` настраивает автоматически:**
-> - Сохраняет учетные данные в `~/.config/ctx/credentials.json` с правами `0600`.
-> - Устанавливает встроенный навык `sdd-harness` для `agy`, `codex` и `pi-go`, а также правила `~/.codex/rules/sdd-harness.rules`.
+> - Сохраняет учетные данные в `~/.ctx/credentials.yaml` (совместимо с профилями авторизации `ctx auth`) с правами `0600`.
+> - Устанавливает встроенный навык `ctx` для `agy`, `codex` и `pi-go`, а также правила `~/.codex/rules/sdd-harness.rules`.
 > - Регистрирует MCP-сервер `ctx` (`<url>/mcp`) в `mcp_config.json` и `~/.codex/config.toml`.
 > - Поднимает фоновый сервис `ctx daemon run` (macOS LaunchAgent или Linux `systemd --user`) без хранения токенов в файлах службы.
 
@@ -67,7 +68,7 @@ ctx doctor --fix && ctx notify test
 
 - [ ] Выполните `ctx status` и `ctx doctor` -- демон `ctx daemon` запущен, Hub отвечает, OpenViking в статусе `ok`.
 - [ ] Выполните `ctx notify test` -- системные уведомления включены и отображаются на демонстрируемом экране.
-- [ ] Откройте две вкладки браузера в CTX Hub: `/architecture` (SVG-граф пакетов) и `/inbox` (очередь согласований).
+- [ ] Откройте ключевые экраны Web UI в CTX Hub: `/inbox` (очередь согласований), `/architecture` (SVG-граф пакетов), `/adrs` (реестр архитектурных решений) и мульти-репозиторный контур `/projects` (переключатель репозитория в сайдбаре).
 - [ ] Запустите параллельную сессию `codex` в соседнем worktree того же репозитория -- она понадобится в Акте 3 для демонстрации `peer_consult`.
 - [ ] Увеличьте шрифт терминала и закройте лишние окна мессенджеров, чтобы аудитория видела только терминал и CTX Hub.
 
@@ -78,7 +79,7 @@ ctx doctor --fix && ctx notify test
 | **1. Старт и автобрифинг** | 0:00-1:30 | `ctx start export-audit-csv`, затем `ctx go codex` (или `ctx go agy`). Агент вызывает `ctx agent brief` и `ctx agent pack`. | Изолированный git worktree и точечный срез контекста собираются за секунды — без «информационного тумана» и ручного пересказа проекта. |
 | **2. Жесткий барьер фазы `spec`** | 1:30-3:30 | Просим агента сразу править `internal/`. Хук выдает мгновенный CEL `DENY` (`<25 мс`). Агент пишет OpenSpec, запускает `ctx agent spec validate`, создает **CHECKPOINT 1**, человек жмет `ctx approve` (или кнопку в `/inbox`). | Агент физически не может писать код раньше утверждённого плана; CTX фиксирует согласование по `SHA-256` — никаких тихих правок спеки и «синдрома кнопки „Да“». |
 | **3. Код, почта и 1-клик ответ** | 3:30-5:30 | `ctx agent phase implement`. Агент уточняет формат колонок у параллельного `codex` через `ctx agent mail send --body` / `reply --parent --body`, а спорный вопрос эскалирует человеку через `draft-answer`. | Параллельные агенты договариваются напрямую без шума в мессенджерах, а лид утверждает готовый ответ в `/inbox` за один клик. |
-| **4. Архитектура и ревью** | 5:30-7:30 | `ctx agent check` и `ctx agent arch check` (`30 packages, violations=0`). Показываем `/architecture` (SVG) и **CHECKPOINT 2** (`ReviewSnapshot` после Adversarial Review). | CTX проверяет исполняемый C4 (`openspec/architecture.yaml`) как код, а ревьюер получает верифицированный снимок диффа после `Blind Hunter` и `Edge Case Hunter`. |
+| **4. Архитектура и ревью** | 5:30-7:30 | `ctx agent check` и `ctx agent arch check` (`44 packages, violations=0`). Показываем `/architecture` (SVG), `/adrs` и **CHECKPOINT 2** (`ReviewSnapshot` после Adversarial Review). | CTX проверяет исполняемый C4 (`openspec/architecture.yaml`) как код, синхронизирует ADR в `/adrs`, а ревьюер получает верифицированный снимок диффа после `Blind Hunter` и `Edge Case Hunter`. |
 | **5. Финализация и память** | 7:30-9:00 | `ctx approve` -> `ctx agent finish export-audit-csv --snapshot <sha> --commit "..." --merge --cleanup`. Проверяем `/specs` и `ctx search "export-audit-csv"`. | Ветка чисто слита, worktree удален, спецификация переехала в `openspec/specs/` и сразу индексирована в общую память команды. |
 
 ### Шпаргалка команд для ведущего (SDD-142)
@@ -112,7 +113,7 @@ reason: SDD spec phase allows writes only under openspec/, specs/, or docs/;
 | Возможный сбой на показе | Как мгновенно переключиться без потери темпа |
 |---|---|
 | **OpenViking недоступен или отвечает медленно** | Поиск `ctx search` и сборка контекста `ctx agent pack` автоматически переключаются на резервный полнотекстовый индекс PostgreSQL FTS -- продолжайте сценарий и отметьте это как доказательство отказоустойчивости. |
-| **LLM подвисает или пропал внешний API модели** | Переключитесь на готовые живые артефакты: покажите `/specs`, интерактивную SVG-карту `/architecture` (`30` пакетов, `0` нарушений C3) и заранее подготовленный `.worktrees/feat-export-audit-csv` с локальным CEL `DENY` (`<25 мс`). |
+| **LLM подвисает или пропал внешний API модели** | Переключитесь на готовые живые артефакты: покажите `/specs`, `/adrs`, мульти-репо `/projects`, интерактивную SVG-карту `/architecture` (`44` пакета, `0` нарушений C3) и заранее подготовленный `.worktrees/feat-export-audit-csv` с локальным CEL `DENY` (`<25 мс`). |
 | **CTX Hub временно потерял связь** | Продемонстрируйте модель деградации на практике: локальные проверки `ctx daemon` и работа в worktree продолжаются в режиме fail-open для процесса, а защита от утечек секретов и обхода governance остается fail-closed (см. [Безопасность](./security-and-resilience.md)). |
 
 ---
@@ -149,29 +150,31 @@ reason: SDD spec phase allows writes only under openspec/, specs/, or docs/;
 | `ctx setup` / `ctx init [--arch\|--local]` | Первичная настройка рабочей станции и инициализация репозитория (`--arch` или локальный режим) |
 | `ctx doctor [--fix]` / `ctx notify test` | Диагностика, автоисправление хуков/демона и проверка доставки уведомлений |
 | `ctx upgrade` / `ctx apply` | Самообновление бинарника `ctx` по `SHA-256` и пересборка локальных бинарников (`ctx` / `ctx daemon` / `ctx-serve`) по измененным файлам |
-| `ctx repo sync\|list\|graph [--mermaid]` | Синхронизация метаданных репозиториев и вывод кросс-репозиторного графа |
+| `ctx repo add\|sync\|list\|graph [--mermaid]` | Регистрация, синхронизация метаданных репозиториев и вывод кросс-репозиторного графа (также доступен агентский режим `ctx agent repo sync\|list\|graph`) |
 | `ctx source sync\|search\|show\|attach <id> --task <task-id>` | Локальный архив личных источников (`owa`, `achat`) и ручное прикрепление к задаче (fail-closed, по умолчанию `restricted`) |
 | `ctx ov [status]\|consistency\|reindex\|skills` | Проверка статуса OpenViking, консистентности индекса, переиндексации и навыков |
 | `ctx ov-admin acl-sync\|backup\|restore` | Административные операции OpenViking: синхронизация ACL, резервное копирование и восстановление |
 
-### Команды ИИ-агента (`ctx agent` -- 26 подкоманд)
+### Команды ИИ-агента (`ctx agent`)
 
 Агент вызывает эти подкоманды автономно внутри своей сессии; человеку обычно не нужно вводить их вручную.
 
 | Подкоманда `ctx agent ...` | Назначение |
 |---|---|
 | `brief` | Read-only брифинг при старте сессии: фаза, спеки, активные задачи и аренды |
+| `discover [--generate-drafts]` | Детерминированное AST-сканирование brownfield-репозитория (`go/ast` + pure-Go `gotreesitter`) |
 | `start <slug>` | Привязка агентской сессии к задаче и рабочему worktree |
 | `phase spec\|implement\|review` | Переключение SDD-фазы (переход в `implement` требует утвержденного спека) |
 | `task list\|done <N>` | Просмотр и отметка выполненных пунктов из `tasks.md` |
 | `team-task` | Чтение и обновление привязанного командного тикета в CTX Hub |
-| `pack` | Сборка гибридного контекста (RRF: PG FTS + OpenViking L0/L1/L2) под задачу |
+| `pack` | Сборка гибридного слоистого контекста (`L0-L3`, PG FTS + OpenViking + ADR) под задачу |
 | `search` | Точечный поиск по спецификациям, решениям и базе знаний команды |
 | `log` | Запись структурированного шага в журнал агентской сессии |
 | `propose` | Подача предложения на обновление командных правил или знаний |
-| `spec list\|get\|validate\|repin\|archive` | Полный цикл работы со спецификациями OpenSpec (чтение, валидация, архивация) |
+| `spec list\|get\|validate\|audit\|repin\|archive` | Полный цикл работы со спецификациями OpenSpec (чтение, валидация, аудит, архивация) |
 | `proposal list\|create` | Просмотр утвержденных предложений и создание новых предложений |
-| `check` | Запуск локальной верификации (тесты, жёсткие правила и гарантии проекта) |
+| `repo sync\|list\|graph` | Работа с мульти-репозиторным реестром, синхронизация и C1/C2 граф зависимостей (`/projects`, `/architecture`) |
+| `check` | Запуск локальной верификации (тесты, жесткие правила и гарантии проекта) |
 | `arch init\|check` | Инициализация и строгая C3-проверка импортов по `openspec/architecture.yaml` |
 | `diff` | Получение чистого диффа текущей ветки относительно базовой ветки |
 | `checkpoint create --stage plan\|review` | Отправка **CHECKPOINT 1** (`plan`) или **CHECKPOINT 2** (`review`) в `/inbox` |
@@ -182,6 +185,7 @@ reason: SDD spec phase allows writes only under openspec/, specs/, or docs/;
 | `maintainers` | Определение владельцев изменяемых путей и маршрутизация ревью |
 | `wave plan\|status` | Чтение плана и статуса волн параллельных задач |
 | `finish <slug> --snapshot <sha> --commit "..." --merge --cleanup` | Финализация после утверждения `ReviewSnapshot`: коммит, слияние, очистка worktree |
+| `close` | Закрытие задачи в CTX Hub (`status=done`) с механическим отчетом по git-коммиту |
 | `merge-sync` | Синхронизация и разрешение состояния ветки после слияния |
 | `sync` | Принудительное обновление локального снимка состояния из CTX Hub |
 | `audit [status]\|explain` | Диагностика локального аудит-спула и причин блокировки хука |

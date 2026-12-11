@@ -30,9 +30,27 @@ flowchart LR
 0. **Триаж (`proposal -> task`):** идеи и запросы попадают в `/proposals`, где мейнтейнер принимает, уточняет или отклоняет их. Утверждённый proposal автоматически рождает задачу `/tasks/{id}` с сохранением всей истории.
 1. **Step 1 (Brief & Route):** `ctx agent brief` оценивает масштаб и выбирает маршрут (`Full SDD` или `One-Shot`).
 2. **Step 2 (Spec):** `ctx agent start <slug>` создает worktree `feat/<slug>` в `phase=spec` и каркас `openspec/changes/<slug>/`. После заполнения контракта агент проверяет его через `ctx agent spec validate --dir . --change <slug>`.
-3. **CHECKPOINT 1 и авто-возобновление:** агент публикует план (`ctx agent checkpoint create --stage plan --dir . --change <slug>`) и ждет решение через `ctx agent page wait --id <page-id>`. Человек на `/pages/{id}` (или в ленте `/tasks/{id}`) выбирает `[A] Утвердить` (по точному `content_sha256`) или `[B] Правки спека`. После утверждения `page wait` завершается, и агент продолжает работу автоматически.
+3. **CHECKPOINT 1 и авто-возобновление:** агент публикует план (`ctx agent checkpoint create --stage plan --dir . --change <slug>`) и ждет решение через `ctx agent page wait --id <page-id>` (или с флагом `--wait` в атомарном вызове). Человек на `/pages/{id}` (или в ленте `/tasks/{id}`) выбирает `[A] Утвердить` (по точному `content_sha256`) или `[B] Правки спека`. После утверждения `page wait` завершается, и агент продолжает работу автоматически.
 4. **Step 3 (Implement) и Step 4 (Adversarial Review):** агент переводит worktree в `phase=implement`, выполняет пункты `tasks.md`, прогоняет `ctx agent check` и исполняемый C4 (`ctx agent arch check`), проводит внутреннее ревью (раздел 3) и снимает `ReviewSnapshot` через `ctx agent diff --sha-only`.
-5. **CHECKPOINT 2 и Step 5 (Finish & Sync):** агент публикует `ctx agent checkpoint create --stage review --dir . --change <slug>`. После `[A] Принять и слить` на `/pages/{id}` агент запускает `ctx agent finish <slug> --dir . --snapshot <sha> --commit "<msg>" --merge --cleanup`: команда сверяет `SpecSHA256` и `ReviewSnapshot`, архивирует изменение, коммитит и сливает ветку, удаляет worktree и синхронизирует OpenViking.
+5. **CHECKPOINT 2 и Step 5 (Finish & Sync):** агент публикует `ctx agent checkpoint create --stage review --dir . --change <slug>` и ожидает вердикт через `ctx agent page wait --id <page-id>`. После `[A] Принять и слить` на `/pages/{id}` агент запускает `ctx agent finish <slug> --dir . --snapshot <sha> --commit "<msg>" --merge --cleanup`: команда сверяет `SpecSHA256` и `ReviewSnapshot`, архивирует изменение, коммитит и сливает ветку, удаляет worktree и синхронизирует OpenViking.
+
+> [!IMPORTANT]
+> Оба чекпоинта (`CHECKPOINT 1` и `CHECKPOINT 2`) обязательны для `Full SDD`. Агент не переходит в `phase=implement` до утверждения `CHECKPOINT 1` и не запускает `ctx agent finish` до подтверждения `CHECKPOINT 2` и совпадения `ReviewSnapshot`.
+
+### Работа с ADR (`/adrs`) и мульти-репозиторным реестром (`ctx repo` / `ctx agent repo`)
+
+Архитектурные решения команды хранятся в Git в файлах `docs/adr/ADR-*.md` с YAML frontmatter (`title`, `status`, `scope`, `affects_c4`). При синхронизации репозитория (`ctx repo sync` или `ctx agent repo sync`) `CTX Hub` индексирует ADR через `internal/adrparser`, публикует их в экране Web UI `/adrs` (и `/adrs/{id}`, клавиша `g d`) и автоматически включает релевантные ADR в `ctx agent pack` и MCP-инструменты `sdd_list_adrs` / `sdd_get_adr`.
+
+Для кросс-репозиторной координации используются команды реестра репозиториев и мульти-репозиторный контур (`/projects`, переключатель репозитория в сайдбаре и `/architecture?mode=landscape`):
+
+```bash
+ctx repo list                    # или: ctx agent repo list
+ctx repo sync                    # или: ctx agent repo sync
+ctx repo graph --mermaid         # или: ctx agent repo graph --mermaid
+```
+
+> [!NOTE]
+> Изменения в `openspec/architecture.yaml` и новые `docs/adr/ADR-*.md` сразу отражаются в `/architecture` и `/adrs` после `ctx repo sync` / `ctx agent repo sync`, позволяя агентам в соседних репозиториях обнаруживать `DRIFT` контрактов до слияния.
 
 ![Web UI: очередь предложений /proposals](./assets/ui-proposals.png)
 

@@ -4,10 +4,11 @@
 
 ---
 
-> **Почему механические ворота, а не «попросить в промпте»:**
-> - Промпты не держат границы: prompt injection из тикета или комментария в коде легко перебивает текстовые запреты, а ручной `Approve` на каждый шаг быстро включает «синдром кнопки „Да“».
-> - В CTX рутина (`L0`) идёт автономно под детерминированными проверками: локальный `ctx hook` срабатывает быстрее `<25 ms`, сканер секретов работает в режиме fail-closed, а границы C3-модулей проверяет исполняемый C4 (`ctx agent arch check`).
-> - Человек включается только на развилках (`L1–L3`) и подписывает значимые решения по SHA-256. Подробнее: [Философия и концепты CTX](./why-ctx-and-concepts.md).
+> [!IMPORTANT]
+> **Почему механические ворота, а не "попросить в промпте":**
+> - Промпты не держат границы: prompt injection из тикета или комментария в коде легко перебивает текстовые запреты, а ручной `Approve` на каждый шаг быстро включает "синдром кнопки Да".
+> - В CTX рутина (`L0`) идет автономно под детерминированными проверками: локальный `ctx hook` срабатывает быстрее `<25 ms`, сканер секретов работает в режиме fail-closed, а границы C3-модулей проверяет исполняемый C4 (`ctx agent arch check`).
+> - Человек включается только на развилках (`L1-L3`) и подписывает значимые решения по SHA-256. Подробнее: [Философия и концепты CTX](./why-ctx-and-concepts.md).
 
 CTX считает ИИ-агента **недоверенным исполнителем**: prompt injection из тикета, веб-страницы или комментария в коде легко перебивает правила «на честном слове» и толкает модель обойти фазу SDD, слить секреты или утвердить собственное изменение. Поэтому безопасность в `ctx` и `ctx-serve` держится на эшелонированной механике: `<25 ms` ворота политик, fail-closed сканер секретов, подпись человеческих решений по SHA-256 / Ed25519 и предсказуемые режимы деградации.
 
@@ -53,14 +54,26 @@ flowchart LR
 | 2 | **Самоутверждение агента** (попытка закрыть `/pages/{id}`, `/reviews/{id}` или `proposal/spec approve` своим токеном) | Человеческая cookie-сессия `sdd_session` + `csrf_token`, проверка `RoleAdmin`, чекбокс `confirm_l3` для L3, браузерный WebCrypto **Ed25519** в `IndexedDB` вне доступа агента | `CTX Hub` (`401 Unauthorized` / `403 Forbidden`) |
 | 3 | **Утечка секретов и PII** (ключи, PAT, ПДн в задачах, почте, предложениях или окружении дочерних процессов) | Fail-closed сканер `gitleaks/v8 v8.30.1` + PII-редакция до записи и публикации; `sanitizedChildEnv` вырезает `*_TOKEN`, `*_SECRET`, `*_API_KEY`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_PAT`, `AUTHORIZATION` | `CTX Hub` (`422 Unprocessable Entity`) / `CTX Daemon` (`DecisionDeny`) |
 | 4 | **Path, symlink и URI traversal** (выход за пределы worktree, подмена `credentials.json` симлинком) | Проверка границ worktree в CEL, `os.OpenRoot(dir)` при расчете diff неотслеживаемых файлов, `os.Lstat` отклоняет симлинки для `credentials.json`, строгая валидация `viking://` URI | `CTX Daemon` (`DecisionDeny`) / `CTX Hub` (`400` / `422`) |
-| 5 | **Shell и Git injection** (подстановка флагов `--upload-pack`, метасимволы, `git add -A`, `git push`) | Нативный `git` через `os/exec` с явными срезами аргументов (без shell), `--literal-pathspecs` и разделитель `--`; CEL запрещает массовое добавление и самовольный push | `CTX Daemon` (`DecisionDeny`) / `internal/gitops` (error) |
+| 5 | **Shell и Git injection** (подстановка флагов `--upload-pack`, метасимволы, `$(...)`, редиректы, `git add -A`, `git push`) | Quote-aware fail-closed парсер shell в `internal/harness/policy_shell.go` (`isPureCtxAgentCommand`, `isReadOnlyShellCommand`, `splitReadOnlyShellSegments`); нативный `git` через `os/exec` с явными срезами аргументов, `--literal-pathspecs` и `--` | `CTX Daemon` (`DecisionDeny`) / `internal/gitops` (error) |
 | 6 | **TOCTOU-гонки** (изменение контента между просмотром и кликом; одновременный merge или правка файла) | SQL CAS по `content_sha256` (`SELECT ... FOR UPDATE`), `gofrs/flock v0.13.2` на `<git-common-dir>/sdd-merge.lock`, `CheckAndClaimWorktreeLease` (`<1 ms`) и `CheckFileOverlapConflict` (`<0.1 ms`) | `CTX Hub` (`409 Conflict`) / `CTX Daemon` (`DecisionDeny`) |
 | 7 | **Спам агентов, пинг-понг и wake-штормы** | Серверные квоты `20` mail/h и `10` consult/h, `MaxConsultHops = 2`, запрет циклов и self-consult, `MaxPeerConsultTurns = 4`; локальный `WakeRouter` с `expirable.LRU(2048)`, rate limit `3s`, max `4` параллельных wake | `CTX Hub` (`429`, `422`, `409`) / `WakeRouter` (coalesce / drop) |
-| 8 | **Дрейф спецификаций и архитектуры** (код уходит от OpenSpec, нарушает C3-границы или чужой контракт) | `Stop Gates` (проверка OpenSpec в `spec` и `.harness/checks.json` в `implement`), исполняемый C4 (`ctx agent arch check`: `30` пакетов, `stdlib_only`), контроль `DRIFT` на `/architecture` | `CTX Daemon` (`DecisionDeny` на `Stop`) / `/architecture` (`DRIFT`) |
+| 8 | **Дрейф спецификаций и архитектуры** (код уходит от OpenSpec, нарушает C3-границы или чужой контракт) | `Stop Gates` (проверка OpenSpec в `spec` и `.harness/checks.json` в `implement`), исполняемый C4 (`ctx agent arch check`: `44` пакета, `stdlib_only`), контроль `DRIFT` на `/architecture` | `CTX Daemon` (`DecisionDeny` на `Stop`) / `/architecture` (`DRIFT`) |
 | 9 | **Нарушение `restricted` ACL и existence oracle** (перебор UUID задач и страниц решений) | Аутентификация выполняется до чтения из БД на `/pages/{id}` и `/reviews/{id}`; строгие SQL-фильтры `audience` (`team` / `restricted`) на сообщениях, страницах и аудите | `CTX Hub` (`401` / login redirect / `404 Not Found`) |
 | 10 | **Подмена бинарника в канале поставки** (`ctx upgrade` / `/install.sh` / GitHub Releases) | Fail-closed проверка SHA-256 по `checksums.txt` в `/downloads` и GitHub Releases (лимит манифеста `1 MiB`, бинарника `200 MiB`) с атомарной заменой `temp -> rename` | `ctx upgrade` / `/install.sh` (abort, non-zero exit) |
 | 11 | **Спуфинг заголовков OpenViking** (подмена `X-OpenViking-*` от клиента для записи от имени системы) | Глобальный chi-middleware удаляет любые входящие `X-OpenViking-*`; `identityRoundTripper` принудительно задает роль `user`, системная запись разрешена только через `WithSystemPublisher` | `CTX Hub` (header strip / `403 Forbidden`) |
 | 12 | **Подделка и коллизии аудит-лога** (повтор `event_id` с измененным телом, подмена `producer_id`) | Таблица `audit_producers` привязывает `producer_id` к `actor_id`; уникальный индекс `(producer_id, event_id)`; RFC 8785 canonical JSON + SHA-256 `payload_hash`; строгий `ValidateAuditV1Ack` | `CTX Hub` (`409 Conflict` / `403` / `422`) |
+
+### Fail-closed shell-политика и модули `internal/harness` ([ADR-0003](./adr/ADR-0003-harness-policy-modularization-and-session-boundary.md))
+
+Локальный перехватчик политик в `internal/harness/` декомпозирован на изолированные модули с бюджетом `<25 ms` и строгим режимом fail-closed:
+
+- **`internal/harness/policy.go`** -- оркестратор `PolicyEngine`, набор `DefaultCELRules`, `Evaluate` и `EvaluateProductionWriteGuard`.
+- **`internal/harness/policy_shell.go`** -- детерминированный quote-aware разбор shell-команд в фазах `spec` и `review`:
+  - `isPureCtxAgentCommand`: пропускает строго одиночный вызов `ctx agent ...` без склейки (`&&`, `||`, `;`, `|`), перенаправлений (`>`, `<`), subshell `(...)`, ANSI-C quoting `$'...'` и командных подстановок (`$(...)`, `` `...` ``) вне одинарных кавычек.
+  - `isReadOnlyShellCommand` и `splitReadOnlyShellSegments`: quote-aware разбиение команды на сегменты верхнего уровня, отклонение незакрытых кавычек, подстановок команд, входных перенаправлений `<`, фонового запуска `&` и любых выходных перенаправлений кроме явного белого списка (`2>&1`, `>/dev/null`, `2>/dev/null` на границах токенов), после чего каждый сегмент токенизируется (`tokenizeReadOnlySegment`) и проверяется по read-only allowlist.
+- **`internal/harness/policy_paths.go`** -- нормализация путей с проверкой симлинков (`resolveInsideWorktree`) и классификация инструментов (`isWriteTool`, `isReadOnlyTool`, `isSensitiveFile`).
+- **`internal/harness/engine_presence.go`** -- учет активности сессий, троттлинг продления lease (`15s`) и `128`-элементный LRU `peerPresence`.
+- **`internal/harness/engine_sessions.go`** -- поиск корня сессии `findNearestSessionRoot` с жесткой остановкой на границе `.git` worktree, что исключает утечку родительской сессии из каталогов-предков (например, `$HOME/.ctx`).
 
 ---
 

@@ -8,7 +8,7 @@
 - Контекст, решения и границы C3 (`ctx agent arch check`) не теряются между сессиями — без «амнезии между сессиями» и ручного копипаста.
 - Подробнее о философии и компромиссах — в [Зачем CTX и ключевые понятия](./why-ctx-and-concepts.md).
 
-Ниже — сквозной проход одной реальной инженерной задачи через два статических Go-бинарника (`ctx` + `ctx-serve`, `v0.2.0`): точные команды `ctx agent ...`, ответы `CTX Daemon` и `CTX Hub`, перехват нарушения политики за `<25 ms`, утверждение в браузере `/pages/{id}` и прямой `consult` между `agy` и `codex`.
+Ниже -- сквозной проход одной реальной инженерной задачи через два статических Go-бинарника (`ctx` + `ctx-serve`, `v0.4.0`): точные команды `ctx agent ...`, ответы `CTX Daemon` и `CTX Hub`, перехват нарушения политики за `<25 ms`, утверждение в браузере `/pages/{id}`, проверка `/adrs` и мульти-репо `/projects`, а также прямой `consult` между `agy` и `codex`.
 
 ---
 
@@ -20,7 +20,7 @@
 | :--- | :--- | :--- | :--- |
 | Разработчик A | `agy` (`ctx go agy`) | `.worktrees/feat-export-audit-csv` (`feat/export-audit-csv`) | Проводит `SDD-142` через спецификацию, реализацию, ревью и мерж |
 | Разработчик B (параллельно) | `codex` (`ctx go codex`) | `.worktrees/feat-audit-retention` (`feat/audit-retention`) | Одновременно меняет `internal/store/audit.go` (индексы и retention) |
-| Тимлид / ревьюер | Браузер (`/pages/{id}`, `/reviews/{id}`, `/specs`) | `CTX Hub` | Оставляет замечание на `R2`, утверждает план и финальный дифф |
+| Тимлид / ревьюер | Браузер (`/pages/{id}`, `/reviews/{id}`, `/specs`, `/adrs`, `/projects`) | `CTX Hub` | Оставляет замечание на `R2`, проверяет ADR/контур проектов, утверждает план и финальный дифф |
 
 ### Все сообщения для чата (копируй и вставляй по порядку)
 
@@ -106,19 +106,23 @@ A. Принимаю ревью -- финализируй задачу через
 ```text
 # Полный якорь (SessionStart / смена состояния):
 SDD harness active (phase=spec, worktree=/repo, branch=main, git=clean).
-Team hub: 87 specs, 14 approved decisions (pull on demand via `ctx agent pack` / `search` / `spec get` / `proposal list`)
+Team hub: 52 specs, 101 approved decisions (pull on demand via `ctx agent pack` / `search` / `spec get` / `proposal list`)
 
 # Компактный якорь (последующие ходы без смены фазы):
 SDD[phase=spec, spec=none, step=step-01-brief-and-route.md, next=ctx agent start <slug> --why "..."] (follow sdd-harness skill step; report observed status & check results)
 ```
 
-Агент запускает read-only брифинг (а для нового или brownfield-репозитория при необходимости прогоняет `ctx agent discover --dir .`) и забирает гибридный пакет знаний команды (PostgreSQL 17 + утвержденные решения + семантика OpenViking `viking://`):
+Агент запускает read-only брифинг (а для нового или brownfield-репозитория при необходимости прогоняет `ctx agent discover --dir .`), проверяет релевантные ADR и мульти-репозиторный контекст (`/adrs`, `/projects`), а затем забирает гибридный пакет знаний команды (PostgreSQL 17 + утвержденные решения + ADR + семантика OpenViking `viking://`):
 
 ```bash
 ctx agent brief --dir .
-ctx agent discover --dir .   # при первом знакомстве с brownfield-кодовой базой
+ctx agent discover --dir .             # при первом знакомстве с brownfield-кодовой базой
+ctx agent repo list                    # или: ctx repo list -- проверить подключенные репозитории (/projects)
+ctx agent repo graph --mermaid         # или: ctx repo graph --mermaid -- проверить зависимости между сервисами
 ctx agent pack "audit events export redaction rbac" --limit 8
 ```
+
+В браузере тимлид и разработчики параллельно видят те же данные в `/adrs` (например, [ADR-0001](./adr/ADR-0001-service-layer-and-narrow-store-ports.md) о сервисном слое `internal/service/` и узких портах `store`) и в мульти-репозиторном переключателе `/projects` (изоляция задач, спеков и ADR по выбранному репозиторию). Через MCP-инструменты `sdd_list_adrs` и `sdd_get_adr` агент считывает действующие архитектурные ограничения еще до написания `design.md`.
 
 ```text
 Контекстный пакет: 4 материалов (5420 байт, openviking_semantic=true, relations=true)
@@ -349,7 +353,7 @@ ctx agent arch check --dir .worktrees/feat-export-audit-csv
 ```text
 Архитектура: openspec/architecture.yaml (repo_id=semyenov/sdd-harness, stack=go)
 Манифест:    valid=true, sha=6c8f10d2a491
-C3-границы:  status=passed, checked_packages=30, violations=0
+C3-границы:  status=passed, checked_packages=44, violations=0
 ```
 
 ```bash
@@ -416,7 +420,7 @@ ctx agent finish export-audit-csv \
 | Контур | Что обновилось автоматически |
 | :--- | :--- |
 | Git и worktree | Изменение архивировано в `openspec/changes/archive/`, спецификация слита в `openspec/specs/audit-export/spec.md`, выполнен 3-way merge в `main`, временный worktree удален |
-| `CTX Hub` Web UI | Новая карточка появилась в `/specs` и `/specs/audit-export`, карточка задачи и журнал событий доступны в `/tasks/{id}` и `/timeline`, решение зафиксировано в `/proposals`, актуальная C4-карта видна на `/architecture` |
+| `CTX Hub` Web UI | Новая карточка появилась в `/specs` и `/specs/audit-export`, карточка задачи и журнал событий доступны в `/tasks/{id}` и `/timeline`, решение зафиксировано в `/proposals` и `/adrs` (при добавлении ADR в `docs/adr/`), актуальная C4-карта и статус кросс-репо зависимостей видны на `/architecture` и в `/projects` |
 | Остальные агенты команды | На ближайшем `BeforeTurn` параллельные сессии (включая `codex`) получают тихую дельту: `Team hub updated: specs=[audit-export (rev=1)]; approved decisions=[CSV exports must stream with 64KB flush chunks] -- pull details via ctx agent spec get / ctx agent proposal list.` |
 
 ### Финальная проверка общей памяти в другом чате
