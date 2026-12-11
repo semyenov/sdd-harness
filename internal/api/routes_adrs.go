@@ -138,6 +138,13 @@ func registerADRRoutes(api huma.API, deps Dependencies) {
 		Summary:     "Approve the current SHA-256 of an ADR",
 		Tags:        []string{"adrs"},
 	}, func(ctx context.Context, input *getADRInput) (*adrOutput, error) {
+		if err := requireHumanExecutor(ctx); err != nil {
+			return nil, err
+		}
+		actor := actorFromCtx(ctx)
+		if actor == nil || actor.Role != contracts.RoleAdmin {
+			return nil, huma.Error403Forbidden("admin role required to approve ADRs")
+		}
 		rec, err := deps.Repo.ApproveADR(ctx, strings.TrimSpace(input.ID))
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {

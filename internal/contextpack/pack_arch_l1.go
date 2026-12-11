@@ -58,7 +58,24 @@ type archComponentL1DTO struct {
 // materialRepoName возвращает имя репозитория, которому принадлежит материал,
 // или "" для общих/нескоупированных материалов.
 
-func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, repoName string) string {
+func repoMatchesProject(rec store.RepositoryRecord, projectID, scopedRepo string) bool {
+	want := strings.TrimSpace(projectID)
+	if want == "" {
+		return true
+	}
+	if rp := strings.TrimSpace(rec.ProjectID); rp != "" {
+		return strings.EqualFold(rp, want)
+	}
+	if scopedRepo != "" && strings.EqualFold(strings.TrimSpace(rec.RepoID), scopedRepo) {
+		return true
+	}
+	if ns, _, ok := strings.Cut(strings.TrimSpace(rec.RepoID), "/"); ok && ns != "" {
+		return strings.EqualFold(ns, want)
+	}
+	return false
+}
+
+func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, projectID, repoName string) string {
 	if repo == nil {
 		return ""
 	}
@@ -66,12 +83,28 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, r
 	if err != nil || len(repos) == 0 {
 		return ""
 	}
-	sortedRepos := append([]store.RepositoryRecord(nil), repos...)
+	scopedProject := strings.TrimSpace(projectID)
+	scopedRepo := strings.TrimSpace(repoName)
+	sortedRepos := make([]store.RepositoryRecord, 0, len(repos))
+	for _, rec := range repos {
+		if !repoMatchesProject(rec, scopedProject, scopedRepo) {
+			continue
+		}
+		sortedRepos = append(sortedRepos, rec)
+	}
+	if len(sortedRepos) == 0 {
+		return ""
+	}
 	sort.Slice(sortedRepos, func(i, j int) bool {
 		return strings.ToLower(strings.TrimSpace(sortedRepos[i].RepoID)) < strings.ToLower(strings.TrimSpace(sortedRepos[j].RepoID))
 	})
 
-	scopedRepo := strings.TrimSpace(repoName)
+	allowedRepos := make(map[string]bool, len(sortedRepos))
+	for _, rec := range sortedRepos {
+		if rid := strings.ToLower(strings.TrimSpace(rec.RepoID)); rid != "" {
+			allowedRepos[rid] = true
+		}
+	}
 	neighborRepos := make(map[string]bool)
 	if scopedRepo != "" {
 		for _, rec := range sortedRepos {
@@ -82,7 +115,7 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, r
 			deps, _ := repo.ListRepoDependencies(ctx, rid)
 			if strings.EqualFold(rid, scopedRepo) {
 				for _, d := range deps {
-					if p := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)); p != "" {
+					if p := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)); p != "" && allowedRepos[p] {
 						neighborRepos[p] = true
 					}
 				}

@@ -3,6 +3,7 @@ package contextpack
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 )
@@ -113,7 +114,11 @@ func ApplyLayeredBudget(totalBudget int, archOverview string, l0, l1, l2, l3 []M
 		if len(archOverview) <= budgets.L0 {
 			res.ArchitectureOverview = archOverview
 		} else {
-			res.ArchitectureOverview = archOverview[:budgets.L0]
+			cut := budgets.L0
+			for cut > 0 && !utf8.RuneStart(archOverview[cut]) {
+				cut--
+			}
+			res.ArchitectureOverview = archOverview[:cut]
 		}
 		res.UsedL0 += len(res.ArchitectureOverview)
 	}

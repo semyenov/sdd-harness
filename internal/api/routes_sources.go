@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -59,7 +60,11 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 			return nil, huma.Error500InternalServerError("list sources failed", err)
 		}
 		out := &ListSourcesOutput{}
-		out.Body.Sources = srcs
+		sanitized := make([]store.Source, len(srcs))
+		for i, src := range srcs {
+			sanitized[i] = sanitizeSourceForResponse(src)
+		}
+		out.Body.Sources = sanitized
 		return out, nil
 	})
 
@@ -104,7 +109,7 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 				return nil, huma.Error500InternalServerError("source may already be saved; immediate sync failed; retry the named sync")
 			}
 		}
-		return &SourceOutput{Body: *saved}, nil
+		return &SourceOutput{Body: sanitizeSourceForResponse(*saved)}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -241,4 +246,98 @@ func registerSourceRoutes(api huma.API, deps Dependencies) {
 		out.Body.Queued = true
 		return out, nil
 	})
+}
+
+func isSensitiveSourceKey(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "" {
+		return false
+	}
+	if k == "pat" || strings.HasPrefix(k, "pat_") || strings.HasPrefix(k, "pat-") || strings.HasSuffix(k, "_pat") || strings.HasSuffix(k, "-pat") {
+		return true
+	}
+	for _, needle := range []string{
+		"password",
+		"passwd",
+		"token",
+		"secret",
+		"api_key",
+		"apikey",
+		"private_key",
+		"authorization",
+		"cookie",
+		"credential",
+	} {
+		if strings.Contains(k, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripURLUserinfo(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if !strings.Contains(trimmed, "://") {
+		return raw
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.User == nil {
+		return raw
+	}
+	u.User = nil
+	return u.String()
+}
+
+func sanitizeSourceValue(v any) any {
+	switch tv := v.(type) {
+	case map[string]any:
+		return sanitizeSourceConfig(tv)
+	case []any:
+		out := make([]any, len(tv))
+		for i, elem := range tv {
+			out[i] = sanitizeSourceValue(elem)
+		}
+		return out
+	case []string:
+		out := make([]string, len(tv))
+		for i, elem := range tv {
+			out[i] = stripURLUserinfo(elem)
+		}
+		return out
+	case string:
+		return stripURLUserinfo(tv)
+	default:
+		return v
+	}
+}
+
+func sanitizeSourceConfig(cfg map[string]any) map[string]any {
+	if cfg == nil {
+		return nil
+	}
+	out := make(map[string]any, len(cfg))
+	for k, v := range cfg {
+		if isSensitiveSourceKey(k) {
+			if s, ok := v.(string); ok {
+				if strings.TrimSpace(s) == "" {
+					out[k] = ""
+				} else {
+					out[k] = "[REDACTED]"
+				}
+			} else if v != nil {
+				out[k] = "[REDACTED]"
+			} else {
+				out[k] = nil
+			}
+			continue
+		}
+		out[k] = sanitizeSourceValue(v)
+	}
+	return out
+}
+
+func sanitizeSourceForResponse(src store.Source) store.Source {
+	cp := src
+	cp.Config = sanitizeSourceConfig(src.Config)
+	return cp
 }

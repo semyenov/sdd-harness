@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -86,6 +88,26 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 		if err := scanLeaseTextFields(deps, in.Body.RepoID, in.Body.DisplayName, in.Body.DefaultBranch, in.Body.Kind, in.Body.Stack); err != nil {
 			return nil, err
 		}
+		if len(in.Body.RemoteURLs) > 0 || len(in.Body.ArchitectureJSON) > 0 {
+			if deps.Scanner == nil {
+				return nil, huma.Error503ServiceUnavailable("secret scanner unavailable")
+			}
+			for _, rawURL := range in.Body.RemoteURLs {
+				if findings := deps.Scanner.DetectSecrets(rawURL); len(findings) > 0 {
+					return nil, huma.Error422UnprocessableEntity("secret detected in remote_urls")
+				}
+				if u, uErr := url.Parse(strings.TrimSpace(rawURL)); uErr == nil && u.User != nil {
+					if _, hasPass := u.User.Password(); hasPass || u.Scheme == "http" || u.Scheme == "https" {
+						return nil, huma.Error422UnprocessableEntity("credentials are not allowed in remote_urls")
+					}
+				}
+			}
+			if len(in.Body.ArchitectureJSON) > 0 {
+				if findings := deps.Scanner.DetectSecrets(string(in.Body.ArchitectureJSON)); len(findings) > 0 {
+					return nil, huma.Error422UnprocessableEntity("secret detected in architecture_json")
+				}
+			}
+		}
 		repoID := strings.ToLower(strings.TrimSpace(in.Body.RepoID))
 		if repoID == "" {
 			return nil, huma.Error422UnprocessableEntity("repo_id is required")
@@ -130,10 +152,15 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 				cleanTitle = security.RedactPII(cleanTitle)
 				cleanBody = security.RedactPII(cleanBody)
 
+				rawURI := fmt.Sprintf("viking://resources/repos/%s/specs/%s/spec.md", stored.RepoID, slug)
+				cleanURI, uErr := openviking.ValidateResourceURI(rawURI)
+				if uErr != nil {
+					return nil, huma.Error422UnprocessableEntity("invalid spec viking URI")
+				}
 				mat, _, mErr := deps.Repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
 					ExternalKey: fmt.Sprintf("repo_sync:%s:%s", stored.RepoID, slug),
 					Zone:        contracts.ZoneConfirmed,
-					VikingURI:   fmt.Sprintf("viking://resources/repos/%s/specs/%s/spec.md", stored.RepoID, slug),
+					VikingURI:   cleanURI,
 					Title:       cleanTitle,
 					BodyText:    cleanBody,
 					Provenance: map[string]any{
@@ -146,14 +173,8 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 				if mErr != nil {
 					return nil, huma.Error500InternalServerError("upsert synced spec material failed", mErr)
 				}
-				spRec, _, sErr := deps.Repo.UpsertSpecForRepo(ctx, stored.RepoID, slug, cleanTitle, mat.ID, mat.BlobSHA256, "internal")
-				if sErr != nil {
+				if _, _, sErr := deps.Repo.UpsertSpecForRepo(ctx, stored.RepoID, slug, cleanTitle, mat.ID, mat.BlobSHA256, "internal"); sErr != nil {
 					return nil, huma.Error500InternalServerError("upsert synced spec failed", sErr)
-				}
-				if spRec != nil && (spRec.Status != contracts.SpecApproved || spRec.ApprovedSHA256 != mat.BlobSHA256) {
-					if _, aErr := deps.Repo.ApproveSpecForRepo(ctx, stored.RepoID, slug, mat.BlobSHA256, spRec.Revision, actor.ID); aErr != nil {
-						return nil, huma.Error500InternalServerError("approve synced spec failed", aErr)
-					}
 				}
 			}
 		}

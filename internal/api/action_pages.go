@@ -22,11 +22,21 @@ const (
 	actionPageCSP          = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
-var actionPageRespondLocks sync.Map
+const actionPageLockStripes = 256
+
+var actionPageRespondLocks [actionPageLockStripes]sync.Mutex
+
+func actionPageLockStripeIndex(pageID string) uint32 {
+	var h uint32 = 2166136261
+	for i := range len(pageID) {
+		h ^= uint32(pageID[i])
+		h *= 16777619
+	}
+	return h % actionPageLockStripes
+}
 
 func lockActionPageRespond(pageID string) func() {
-	muAny, _ := actionPageRespondLocks.LoadOrStore(pageID, &sync.Mutex{})
-	mu := muAny.(*sync.Mutex)
+	mu := &actionPageRespondLocks[actionPageLockStripeIndex(pageID)]
 	mu.Lock()
 	return mu.Unlock
 }

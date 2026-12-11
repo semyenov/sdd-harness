@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -270,7 +271,7 @@ func (idx *BM25Index) Search(query string, opts FindOptions) []SemanticHit {
 			score += idf * (tf * (idx.k1 + 1.0)) / denom
 		}
 
-		if score <= 0 || (opts.ScoreThreshold > 0 && score < opts.ScoreThreshold) {
+		if score <= 0 {
 			continue
 		}
 		matches = append(matches, scored{entry: entry, score: score})
@@ -395,5 +396,9 @@ func summarizeForBM25(markdown string) string {
 	if len(trimmed) <= maxBM25SummaryBytes {
 		return trimmed
 	}
-	return trimmed[:maxBM25SummaryBytes]
+	cut := maxBM25SummaryBytes
+	for cut > 0 && !utf8.RuneStart(trimmed[cut]) {
+		cut--
+	}
+	return trimmed[:cut]
 }

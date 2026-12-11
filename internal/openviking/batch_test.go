@@ -108,3 +108,90 @@ func TestEnsureDirectoryIndexURIValidationAndFallback(t *testing.T) {
 		t.Fatalf("expected wait=false boolean, got %#v", gotWait)
 	}
 }
+
+func TestBatchPutResourcesEnforceProvenanceFailClosed(t *testing.T) {
+	var httpCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","result":{"written":true}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClientWithConfig(ClientConfig{
+		BaseURL:           srv.URL,
+		APIKey:            "ov-secret",
+		EnforceProvenance: true,
+	})
+
+	// 1. Missing provenance fails closed before any HTTP call.
+	err := c.BatchPutResources(context.Background(), "viking://resources", []BatchResource{
+		{
+			URI:      "viking://resources/git/repo/no-prov.md",
+			Title:    "No Prov",
+			Markdown: "body",
+		},
+	})
+	if !errors.Is(err, ErrInvalidProvenance) {
+		t.Fatalf("expected ErrInvalidProvenance, got %v", err)
+	}
+	if httpCalls.Load() != 0 {
+		t.Fatalf("expected 0 HTTP calls on missing provenance, got %d", httpCalls.Load())
+	}
+
+	// 2. Unendorsed untrusted_external in second item blocks entire batch before any HTTP call.
+	err = c.BatchPutResources(context.Background(), "viking://resources", []BatchResource{
+		{
+			URI:      "viking://resources/git/repo/ok.md",
+			Title:    "Trusted",
+			Markdown: "body",
+			Meta: map[string]any{
+				"provenance": WriteProvenance{
+					Source:         "git",
+					IntegrityLevel: IntegrityTrustedSpec,
+				},
+			},
+		},
+		{
+			URI:      "viking://resources/git/repo/untrusted.md",
+			Title:    "Untrusted",
+			Markdown: "body",
+			Meta: map[string]any{
+				"provenance": &WriteProvenance{
+					Source:         "confluence",
+					IntegrityLevel: IntegrityUntrustedExternal,
+					Endorsed:       false,
+				},
+			},
+		},
+	})
+	if !errors.Is(err, ErrUntrustedWriteBlocked) {
+		t.Fatalf("expected ErrUntrustedWriteBlocked, got %v", err)
+	}
+	if httpCalls.Load() != 0 {
+		t.Fatalf("expected 0 HTTP calls on unendorsed untrusted batch item, got %d", httpCalls.Load())
+	}
+
+	// 3. Valid endorsed batch succeeds.
+	err = c.BatchPutResources(context.Background(), "viking://resources", []BatchResource{
+		{
+			URI:      "viking://resources/git/repo/endorsed.md",
+			Title:    "Endorsed",
+			Markdown: "body",
+			Meta: map[string]any{
+				"provenance": WriteProvenance{
+					Source:         "confluence",
+					IntegrityLevel: IntegrityUntrustedExternal,
+					Endorsed:       true,
+					ProposalID:     "prop-42",
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("expected endorsed batch to succeed, got %v", err)
+	}
+	if httpCalls.Load() == 0 {
+		t.Fatalf("expected HTTP calls for valid batch")
+	}
+}

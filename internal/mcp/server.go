@@ -272,7 +272,7 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		items, err := repo.ListADRs(ctx, contracts.ADRFilter{
 			ProjectID: strings.TrimSpace(in.ProjectID),
 			Scope:     contracts.ADRScope(strings.TrimSpace(in.Scope)),
-			RepoName:  strings.TrimSpace(in.RepoName),
+			RepoName:  effectiveRepoID(ctx, in.RepoName),
 			Status:    contracts.ADRStatus(strings.TrimSpace(in.Status)),
 			TicketKey: strings.TrimSpace(in.TicketKey),
 			C4Ref:     strings.TrimSpace(in.C4Ref),
@@ -298,14 +298,24 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		Name:        "sdd_get_adr",
 		Description: "Retrieve a single Architecture Decision Record (ADR) with its links and parse warnings.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getADRIn) (*mcp.CallToolResult, getADROut, error) {
+		projectID := strings.TrimSpace(in.ProjectID)
+		repoName := effectiveRepoID(ctx, in.RepoName)
 		var (
 			rec *contracts.ADR
 			err error
 		)
 		if id := strings.TrimSpace(in.ID); id != "" {
 			rec, err = repo.GetADR(ctx, id)
+			if err == nil && rec != nil {
+				if projectID != "" && !strings.EqualFold(strings.TrimSpace(rec.ProjectID), projectID) {
+					return nil, getADROut{}, store.ErrNotFound
+				}
+				if repoName != "" && !strings.EqualFold(strings.TrimSpace(rec.RepoName), repoName) {
+					return nil, getADROut{}, store.ErrNotFound
+				}
+			}
 		} else {
-			rec, err = repo.GetADRBySource(ctx, strings.TrimSpace(in.ProjectID), strings.TrimSpace(in.RepoName), strings.TrimSpace(in.SourcePath))
+			rec, err = repo.GetADRBySource(ctx, projectID, repoName, strings.TrimSpace(in.SourcePath))
 		}
 		if err != nil {
 			return nil, getADROut{}, err

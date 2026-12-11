@@ -11,15 +11,53 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
-// uiNotificationReadStore хранит прочитанные уведомления по actor_id -> item_id.
+const (
+	defaultNotificationReadTTL              = 7 * 24 * time.Hour
+	defaultMaxNotificationReadActors        = 10000
+	defaultMaxNotificationReadItemsPerActor = 1000
+)
+
+// uiNotificationReadStore хранит прочитанные уведомления по actor_id -> item_id
+// с ограничением числа акторов, записей на актора и TTL-эвикцией.
 type uiNotificationReadStore struct {
-	mu   sync.RWMutex
-	read map[string]map[string]time.Time
+	mu               sync.RWMutex
+	read             map[string]map[string]time.Time
+	actorLastAccess  map[string]time.Time
+	ttl              time.Duration
+	maxActors        int
+	maxItemsPerActor int
+	now              func() time.Time
 }
 
 func newUINotificationReadStore() *uiNotificationReadStore {
+	return newUINotificationReadStoreWithLimits(
+		defaultNotificationReadTTL,
+		defaultMaxNotificationReadActors,
+		defaultMaxNotificationReadItemsPerActor,
+		func() time.Time { return time.Now().UTC() },
+	)
+}
+
+func newUINotificationReadStoreWithLimits(ttl time.Duration, maxActors, maxItemsPerActor int, nowFn func() time.Time) *uiNotificationReadStore {
+	if ttl <= 0 {
+		ttl = defaultNotificationReadTTL
+	}
+	if maxActors <= 0 {
+		maxActors = defaultMaxNotificationReadActors
+	}
+	if maxItemsPerActor <= 0 {
+		maxItemsPerActor = defaultMaxNotificationReadItemsPerActor
+	}
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
 	return &uiNotificationReadStore{
-		read: make(map[string]map[string]time.Time),
+		read:             make(map[string]map[string]time.Time),
+		actorLastAccess:  make(map[string]time.Time),
+		ttl:              ttl,
+		maxActors:        maxActors,
+		maxItemsPerActor: maxItemsPerActor,
+		now:              nowFn,
 	}
 }
 
@@ -27,33 +65,101 @@ func (s *uiNotificationReadStore) IsRead(actorID, itemID string) bool {
 	if s == nil || actorID == "" || itemID == "" {
 		return false
 	}
+	now := s.now()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	m := s.read[actorID]
 	if m == nil {
 		return false
 	}
-	_, ok := m[itemID]
-	return ok
+	ts, ok := m[itemID]
+	if !ok {
+		return false
+	}
+	return now.Sub(ts) <= s.ttl
 }
 
 func (s *uiNotificationReadStore) MarkRead(actorID string, itemIDs ...string) {
 	if s == nil || actorID == "" || len(itemIDs) == 0 {
 		return
 	}
-	now := time.Now().UTC()
+	cleanIDs := make([]string, 0, len(itemIDs))
+	for _, id := range itemIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			cleanIDs = append(cleanIDs, id)
+		}
+	}
+	if len(cleanIDs) == 0 {
+		return
+	}
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	m := s.read[actorID]
 	if m == nil {
-		m = make(map[string]time.Time, len(itemIDs))
-		s.read[actorID] = m
-	}
-	for _, id := range itemIDs {
-		id = strings.TrimSpace(id)
-		if id != "" {
-			m[id] = now
+		if len(s.read) >= s.maxActors {
+			s.evictActorsLocked(now)
 		}
+		m = make(map[string]time.Time, min(len(cleanIDs), s.maxItemsPerActor))
+		s.read[actorID] = m
+	} else {
+		for id, ts := range m {
+			if now.Sub(ts) > s.ttl {
+				delete(m, id)
+			}
+		}
+	}
+	for _, id := range cleanIDs {
+		m[id] = now
+	}
+	s.actorLastAccess[actorID] = now
+
+	for len(m) > s.maxItemsPerActor {
+		oldestID := ""
+		var oldestTS time.Time
+		for id, ts := range m {
+			if oldestID == "" || ts.Before(oldestTS) || (ts.Equal(oldestTS) && id < oldestID) {
+				oldestID = id
+				oldestTS = ts
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(m, oldestID)
+	}
+}
+
+func (s *uiNotificationReadStore) evictActorsLocked(now time.Time) {
+	// Сначала удаляем акторов, у которых все записи истекли по TTL.
+	for aid, m := range s.read {
+		for id, ts := range m {
+			if now.Sub(ts) > s.ttl {
+				delete(m, id)
+			}
+		}
+		if len(m) == 0 {
+			delete(s.read, aid)
+			delete(s.actorLastAccess, aid)
+		}
+	}
+	// Если лимит все еще достигнут, вытесняем наименее активных акторов.
+	for len(s.read) >= s.maxActors {
+		oldestActor := ""
+		var oldestTS time.Time
+		for aid := range s.read {
+			ts := s.actorLastAccess[aid]
+			if oldestActor == "" || ts.Before(oldestTS) || (ts.Equal(oldestTS) && aid < oldestActor) {
+				oldestActor = aid
+				oldestTS = ts
+			}
+		}
+		if oldestActor == "" {
+			break
+		}
+		delete(s.read, oldestActor)
+		delete(s.actorLastAccess, oldestActor)
 	}
 }
 

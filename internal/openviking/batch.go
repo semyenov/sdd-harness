@@ -33,6 +33,22 @@ func (c *Client) BatchPutResources(ctx context.Context, rootURI string, items []
 	}
 	groups := make(map[string]*batchGroup)
 	for _, it := range items {
+		if c.enforceProvenance {
+			var prov WriteProvenance
+			if it.Meta != nil {
+				switch v := it.Meta["provenance"].(type) {
+				case WriteProvenance:
+					prov = v
+				case *WriteProvenance:
+					if v != nil {
+						prov = *v
+					}
+				}
+			}
+			if err := ValidateWriteProvenance(it.URI, prov); err != nil {
+				return err
+			}
+		}
 		if err := validateResourceURI(it.URI, false); err != nil {
 			return err
 		}
