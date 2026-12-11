@@ -19,8 +19,12 @@ import (
 type actorContextKey struct{}
 type repoIDContextKey struct{}
 
-// HeaderRepoID -- HTTP-заголовок для передачи идентификатора репозитория в MCP.
-const HeaderRepoID = "X-CTX-Repo-ID"
+const (
+	// HeaderRepoID -- HTTP-заголовок для передачи идентификатора репозитория в MCP.
+	HeaderRepoID        = "X-CTX-Repo-ID"
+	defaultMCPListLimit = 20
+	maxMCPListLimit     = 100
+)
 
 // WithActor прикрепляет аутентифицированного актора к контексту запроса для вызовов MCP-инструментов.
 func WithActor(ctx context.Context, actor *store.Actor) context.Context {
@@ -66,13 +70,30 @@ func sanitizeRepoID(raw string) string {
 	return strings.TrimSpace(b.String())
 }
 
-func effectiveRepoID(ctx context.Context, candidates ...string) string {
+func explicitRepoID(candidates ...string) string {
 	for _, c := range candidates {
 		if id := sanitizeRepoID(c); id != "" {
 			return id
 		}
 	}
+	return ""
+}
+
+func effectiveRepoID(ctx context.Context, candidates ...string) string {
+	if id := explicitRepoID(candidates...); id != "" {
+		return id
+	}
 	return repoIDFromContext(ctx)
+}
+
+func clampMCPLimit(limit, def, max int) int {
+	if limit <= 0 {
+		return def
+	}
+	if limit > max {
+		return max
+	}
+	return limit
 }
 
 func decisionMatchesRepo(m store.MaterialRecord, repoID string) bool {
@@ -165,6 +186,34 @@ type proposeNoteOut struct {
 	Message    string `json:"message"`
 }
 
+type listADRsIn struct {
+	ProjectID string `json:"project_id"`
+	Scope     string `json:"scope,omitempty"`
+	RepoID    string `json:"repo_id,omitempty"`
+	RepoName  string `json:"repo_name,omitempty"`
+	Status    string `json:"status,omitempty"`
+	TicketKey string `json:"ticket_key,omitempty"`
+	C4Ref     string `json:"c4_ref,omitempty"`
+	Query     string `json:"q,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+}
+
+type listADRsOut struct {
+	ADRs []contracts.ADR `json:"adrs"`
+}
+
+type getADRIn struct {
+	ID         string `json:"id,omitempty"`
+	ProjectID  string `json:"project_id,omitempty"`
+	RepoID     string `json:"repo_id,omitempty"`
+	RepoName   string `json:"repo_name,omitempty"`
+	SourcePath string `json:"source_path,omitempty"`
+}
+
+type getADROut struct {
+	ADR contracts.ADR `json:"adr"`
+}
+
 // NewHandler создает обработчик Streamable HTTP MCP поверх Repository и опционального OpenViking.
 // Агенты могут читать утвержденный контекст и подавать предложения, но НИКОГДА не публикуют напрямую в общие ресурсы.
 func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *security.Scanner) http.Handler {
@@ -174,11 +223,35 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 	}, nil)
 	proposalSvc := service.NewProposalService(repo, repo, repo, scanner)
 
+	registerGetSpecTool(server, repo)
+	registerSearchContextTool(server, repo, ov)
+	registerListDecisionsTool(server, repo)
+	registerListADRsTool(server, repo)
+	registerGetADRTool(server, repo)
+	registerGetContextPackTool(server, repo, ov)
+	registerProposeNoteTool(server, proposalSvc)
+
+	streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
+		return server
+	}, &mcp.StreamableHTTPOptions{Stateless: true})
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if headerRepo := sanitizeRepoID(r.Header.Get(HeaderRepoID)); headerRepo != "" && repoIDFromContext(r.Context()) == "" {
+			r = r.WithContext(WithRepoID(r.Context(), headerRepo))
+		}
+		streamHandler.ServeHTTP(w, r)
+	})
+}
+
+func registerGetSpecTool(server *mcp.Server, repo store.Repository) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_spec",
 		Description: "Fetch a canonical OpenSpec specification, approval status, SHA-256, and Markdown body by slug.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getSpecIn) (*mcp.CallToolResult, getSpecOut, error) {
 		slug := strings.TrimSpace(in.Slug)
+		if slug == "" {
+			return nil, getSpecOut{}, errors.New("slug is required")
+		}
 		repoID := effectiveRepoID(ctx, in.RepoID)
 		var (
 			sp  *store.SpecRecord
@@ -204,7 +277,9 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 			Body:           sp.BodyText,
 		}, nil
 	})
+}
 
+func registerSearchContextTool(server *mcp.Server, repo store.Repository, ov openviking.Publisher) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_search_context",
 		Description: "Search active confirmed and team materials using exact IDs and Russian full-text search.",
@@ -228,7 +303,9 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		}
 		return nil, searchOut{Hits: hits}, nil
 	})
+}
 
+func registerListDecisionsTool(server *mcp.Server, repo store.Repository) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_list_decisions",
 		Description: "List active team-approved decisions and notes published under viking://resources/team/.",
@@ -246,83 +323,89 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 			}
 			mats = filtered
 		}
-		if in.Limit > 0 && len(mats) > in.Limit {
-			mats = mats[:in.Limit]
+		limit := clampMCPLimit(in.Limit, defaultMCPListLimit, maxMCPListLimit)
+		if len(mats) > limit {
+			mats = mats[:limit]
 		}
 		return nil, listDecisionsOut{Decisions: mats}, nil
 	})
+}
 
-	type listADRsIn struct {
-		ProjectID string `json:"project_id"`
-		Scope     string `json:"scope,omitempty"`
-		RepoName  string `json:"repo_name,omitempty"`
-		Status    string `json:"status,omitempty"`
-		TicketKey string `json:"ticket_key,omitempty"`
-		C4Ref     string `json:"c4_ref,omitempty"`
-		Query     string `json:"q,omitempty"`
-		Limit     int    `json:"limit,omitempty"`
-	}
-	type listADRsOut struct {
-		ADRs []contracts.ADR `json:"adrs"`
-	}
+func registerListADRsTool(server *mcp.Server, repo store.Repository) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_list_adrs",
 		Description: "List first-class Architecture Decision Records (ADRs) scoped by project_id.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listADRsIn) (*mcp.CallToolResult, listADRsOut, error) {
+		projectID := strings.TrimSpace(in.ProjectID)
+		if projectID == "" {
+			return nil, listADRsOut{}, errors.New("project_id is required")
+		}
+		scope := contracts.ADRScope(strings.ToLower(strings.TrimSpace(in.Scope)))
+		repoName := effectiveRepoID(ctx, in.RepoID, in.RepoName)
+		if scope == contracts.ADRScopePlatform {
+			repoName = explicitRepoID(in.RepoID, in.RepoName)
+		}
 		items, err := repo.ListADRs(ctx, contracts.ADRFilter{
-			ProjectID: strings.TrimSpace(in.ProjectID),
-			Scope:     contracts.ADRScope(strings.TrimSpace(in.Scope)),
-			RepoName:  effectiveRepoID(ctx, in.RepoName),
+			ProjectID: projectID,
+			Scope:     scope,
+			RepoName:  repoName,
 			Status:    contracts.ADRStatus(strings.TrimSpace(in.Status)),
 			TicketKey: strings.TrimSpace(in.TicketKey),
 			C4Ref:     strings.TrimSpace(in.C4Ref),
 			Query:     strings.TrimSpace(in.Query),
-			Limit:     in.Limit,
+			Limit:     clampMCPLimit(in.Limit, defaultMCPListLimit, maxMCPListLimit),
 		})
 		if err != nil {
 			return nil, listADRsOut{}, err
 		}
 		return nil, listADRsOut{ADRs: items}, nil
 	})
+}
 
-	type getADRIn struct {
-		ID         string `json:"id,omitempty"`
-		ProjectID  string `json:"project_id,omitempty"`
-		RepoName   string `json:"repo_name,omitempty"`
-		SourcePath string `json:"source_path,omitempty"`
-	}
-	type getADROut struct {
-		ADR contracts.ADR `json:"adr"`
-	}
+func registerGetADRTool(server *mcp.Server, repo store.Repository) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_adr",
 		Description: "Retrieve a single Architecture Decision Record (ADR) with its links and parse warnings.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getADRIn) (*mcp.CallToolResult, getADROut, error) {
 		projectID := strings.TrimSpace(in.ProjectID)
-		repoName := effectiveRepoID(ctx, in.RepoName)
-		var (
-			rec *contracts.ADR
-			err error
-		)
+		explicitRepo := explicitRepoID(in.RepoID, in.RepoName)
+		headerRepo := repoIDFromContext(ctx)
 		if id := strings.TrimSpace(in.ID); id != "" {
-			rec, err = repo.GetADR(ctx, id)
-			if err == nil && rec != nil {
-				if projectID != "" && !strings.EqualFold(strings.TrimSpace(rec.ProjectID), projectID) {
+			rec, err := repo.GetADR(ctx, id)
+			if err != nil {
+				return nil, getADROut{}, err
+			}
+			if projectID != "" && !strings.EqualFold(strings.TrimSpace(rec.ProjectID), projectID) {
+				return nil, getADROut{}, store.ErrNotFound
+			}
+			if explicitRepo != "" {
+				if !strings.EqualFold(strings.TrimSpace(rec.RepoName), explicitRepo) {
 					return nil, getADROut{}, store.ErrNotFound
 				}
-				if repoName != "" && !strings.EqualFold(strings.TrimSpace(rec.RepoName), repoName) {
+			} else if headerRepo != "" {
+				isUnboundPlatform := projectID != "" && rec.Scope == contracts.ADRScopePlatform && strings.TrimSpace(rec.RepoName) == ""
+				if !isUnboundPlatform && !strings.EqualFold(strings.TrimSpace(rec.RepoName), headerRepo) {
 					return nil, getADROut{}, store.ErrNotFound
 				}
 			}
-		} else {
-			rec, err = repo.GetADRBySource(ctx, projectID, repoName, strings.TrimSpace(in.SourcePath))
+			return nil, getADROut{ADR: *rec}, nil
 		}
+		sourcePath := strings.TrimSpace(in.SourcePath)
+		if sourcePath == "" {
+			return nil, getADROut{}, errors.New("id or source_path is required")
+		}
+		if projectID == "" {
+			return nil, getADROut{}, errors.New("project_id is required when querying ADR by source_path")
+		}
+		rec, err := repo.GetADRBySource(ctx, projectID, effectiveRepoID(ctx, in.RepoID, in.RepoName), sourcePath)
 		if err != nil {
 			return nil, getADROut{}, err
 		}
 		return nil, getADROut{ADR: *rec}, nil
 	})
+}
 
+func registerGetContextPackTool(server *mcp.Server, repo store.Repository, ov openviking.Publisher) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_context_pack",
 		Description: "Assemble a budgeted hybrid context pack for a task (pinned URIs, team decisions, Postgres FTS, and OpenViking semantic search).",
@@ -335,7 +418,9 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 		}
 		return nil, *pack, nil
 	})
+}
 
+func registerProposeNoteTool(server *mcp.Server, proposalSvc *service.ProposalService) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_propose_note",
 		Description: "Submit a pending team decision, note, or spec_delta proposal for human SHA-256 approval.",
@@ -374,16 +459,5 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 			BlobSHA256: pr.BlobSHA256,
 			Message:    "Proposal stored as pending; requires admin SHA-256 approval before publishing to viking://resources/team/.",
 		}, nil
-	})
-
-	streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
-		return server
-	}, &mcp.StreamableHTTPOptions{Stateless: true})
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if headerRepo := sanitizeRepoID(r.Header.Get(HeaderRepoID)); headerRepo != "" && repoIDFromContext(r.Context()) == "" {
-			r = r.WithContext(WithRepoID(r.Context(), headerRepo))
-		}
-		streamHandler.ServeHTTP(w, r)
 	})
 }
