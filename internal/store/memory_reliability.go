@@ -194,10 +194,20 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 	// Опциональное обновление ревизии спецификации под той же атомарной блокировкой.
 	var specPtr *SpecRecord
 	if specSlug != "" {
+		registeredProjectID := ""
+		if specRepoName != "" {
+			if repoRec, ok := m.repositories[strings.ToLower(specRepoName)]; ok {
+				registeredProjectID = repoRec.ProjectID
+			}
+		}
+		specProjectID := deriveSpecProjectID(specRepoName, registeredProjectID)
 		sp, exists := m.specs[specLookupKey]
+		recordRevision := false
 		if !exists {
 			sp = SpecRecord{
 				ID:               uuid.NewString(),
+				ProjectID:        specProjectID,
+				RepoID:           specRepoName,
 				RepoName:         specRepoName,
 				Slug:             specSlug,
 				SpecKind:         normalizeSpecKind(""),
@@ -209,7 +219,10 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 				UpdatedAt:        now,
 				BodyText:         in.Material.BodyText,
 			}
+			recordRevision = true
 		} else {
+			sp.ProjectID = specProjectID
+			sp.RepoID = specRepoName
 			sp.Title = in.SpecTitle
 			sp.SourceMaterialID = mat.ID
 			sp.BodyText = in.Material.BodyText
@@ -219,10 +232,14 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 				if sp.Status == contracts.SpecApproved && sp.ApprovedSHA256 != sha {
 					sp.Status = contracts.SpecDraft
 				}
+				recordRevision = true
 			}
 			sp.UpdatedAt = now
 		}
 		m.specs[specLookupKey] = sp
+		if recordRevision {
+			m.appendSpecRevisionLocked(sp, now)
+		}
 		cp := sp
 		specPtr = &cp
 	}

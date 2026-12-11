@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +91,129 @@ type sanitizedCauseError struct {
 func (e *sanitizedCauseError) Error() string { return e.msg }
 func (e *sanitizedCauseError) Unwrap() error { return e.cause }
 
+type jobErrorInfo struct {
+	Kind       string
+	StatusCode int
+}
+
+func (i jobErrorInfo) Label() string {
+	if i.StatusCode >= 400 && i.StatusCode <= 599 {
+		return fmt.Sprintf("%s (HTTP %d)", i.Kind, i.StatusCode)
+	}
+	return i.Kind
+}
+
+func validHTTPStatus(code int) int {
+	if code >= 400 && code <= 599 {
+		return code
+	}
+	return 0
+}
+
+func extractSafeSourceHTTPStatus(raw string) int {
+	low := strings.ToLower(raw)
+	for _, prefix := range []string{"confluence dc http ", "jira http "} {
+		_, rest, ok := strings.Cut(low, prefix)
+		if !ok || len(rest) < 3 {
+			continue
+		}
+		code, err := strconv.Atoi(rest[:3])
+		if err == nil && code >= 400 && code <= 599 {
+			return code
+		}
+	}
+	return 0
+}
+
+func classifyJobError(err error, fallbackKind string) jobErrorInfo {
+	if err == nil {
+		return jobErrorInfo{}
+	}
+	if re, ok := errors.AsType[*openviking.RemoteError](err); ok {
+		switch re.Kind {
+		case openviking.ErrorKindCircuitOpen:
+			return jobErrorInfo{Kind: "openviking_circuit_open"}
+		case openviking.ErrorKindConflict409:
+			st := validHTTPStatus(re.StatusCode)
+			if st == 0 {
+				st = 409
+			}
+			return jobErrorInfo{Kind: "openviking_conflict_409", StatusCode: st}
+		case openviking.ErrorKindHTTP4xx:
+			return jobErrorInfo{Kind: "openviking_http_4xx", StatusCode: validHTTPStatus(re.StatusCode)}
+		case openviking.ErrorKindHTTP5xx:
+			return jobErrorInfo{Kind: "openviking_http_5xx", StatusCode: validHTTPStatus(re.StatusCode)}
+		case openviking.ErrorKindTimeout:
+			return jobErrorInfo{Kind: "timeout"}
+		case openviking.ErrorKindCanceled:
+			return jobErrorInfo{Kind: "canceled"}
+		case openviking.ErrorKindTransport:
+			return jobErrorInfo{Kind: "transport"}
+		}
+	}
+	switch {
+	case errors.Is(err, openviking.ErrCircuitOpen):
+		return jobErrorInfo{Kind: "openviking_circuit_open"}
+	case errors.Is(err, openviking.ErrPathBusy):
+		return jobErrorInfo{Kind: "openviking_conflict_409", StatusCode: 409}
+	case errors.Is(err, openviking.ErrNotFound):
+		return jobErrorInfo{Kind: "openviking_http_4xx", StatusCode: 404}
+	case errors.Is(err, context.DeadlineExceeded):
+		return jobErrorInfo{Kind: "timeout"}
+	case errors.Is(err, context.Canceled):
+		return jobErrorInfo{Kind: "canceled"}
+	case errors.Is(err, openviking.ErrUnavailable):
+		return jobErrorInfo{Kind: "openviking_unavailable"}
+	case errors.Is(err, store.ErrNotFound):
+		return jobErrorInfo{Kind: "source_not_found"}
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok {
+		if netErr.Timeout() {
+			return jobErrorInfo{Kind: "timeout"}
+		}
+		return jobErrorInfo{Kind: "transport"}
+	}
+	low := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(low, "unsupported source kind"):
+		return jobErrorInfo{Kind: "unsupported_source_kind"}
+	case strings.Contains(low, "circuit open"):
+		return jobErrorInfo{Kind: "openviking_circuit_open"}
+	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline"):
+		return jobErrorInfo{Kind: "timeout"}
+	case strings.Contains(low, "connection refused") || strings.Contains(low, "unreachable") || strings.Contains(low, "no such host"):
+		return jobErrorInfo{Kind: "transport"}
+	}
+	if st := extractSafeSourceHTTPStatus(low); st > 0 {
+		if st >= 500 {
+			return jobErrorInfo{Kind: "source_http_5xx", StatusCode: st}
+		}
+		return jobErrorInfo{Kind: "source_http_4xx", StatusCode: st}
+	}
+	if fallbackKind == "" {
+		fallbackKind = "sync_error"
+	}
+	return jobErrorInfo{Kind: fallbackKind}
+}
+
+func sanitizeSourceName(name string) string {
+	clean := security.RedactPII(strings.TrimSpace(name))
+	var b strings.Builder
+	for _, r := range clean {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if b.Len() >= 128 {
+			break
+		}
+		b.WriteRune(r)
+	}
+	if b.Len() == 0 {
+		return "unknown"
+	}
+	return b.String()
+}
+
 func (w *ReconcilePublicationsWorker) Work(ctx context.Context, _ *river.Job[ReconcilePublicationsArgs]) error {
 	if _, err := ReconcileAuthoritativeProjections(ctx, w.Repo, w.OV, w.Scanner); err != nil {
 		return fmt.Errorf("publication reconciliation failed: %w", err)
@@ -106,7 +231,12 @@ type SyncSourceWorker struct {
 
 func (w *SyncSourceWorker) Work(ctx context.Context, job *river.Job[SyncSourceArgs]) error {
 	if err := RunSourceSyncByName(ctx, w.Repo, w.OV, w.Scanner, job.Args.SourceName); err != nil {
-		return fmt.Errorf("source sync failed: %w", &sanitizedCauseError{msg: "sync execution error", cause: err})
+		info := classifyJobError(err, "sync_error")
+		safeName := sanitizeSourceName(job.Args.SourceName)
+		return fmt.Errorf("source sync failed (%s): %w", safeName, &sanitizedCauseError{
+			msg:   info.Label(),
+			cause: err,
+		})
 	}
 	return nil
 }
@@ -128,7 +258,11 @@ func (w *SyncAllWorker) Work(ctx context.Context, _ *river.Job[SyncAllArgs]) err
 func (w *SyncAllWorker) fanout(ctx context.Context, enqueue func(context.Context, SyncSourceArgs) error) error {
 	sources, err := w.Repo.ListSources(ctx)
 	if err != nil {
-		return errors.New("list sources failed")
+		info := classifyJobError(err, "store_error")
+		return &sanitizedCauseError{
+			msg:   fmt.Sprintf("list sources failed (%s)", info.Label()),
+			cause: err,
+		}
 	}
 	var enqueueErrors []error
 	for _, src := range sources {
@@ -136,7 +270,12 @@ func (w *SyncAllWorker) fanout(ctx context.Context, enqueue func(context.Context
 			continue
 		}
 		if err := enqueue(ctx, SyncSourceArgs{SourceName: src.Name}); err != nil {
-			enqueueErrors = append(enqueueErrors, fmt.Errorf("enqueue sync for source %q failed", src.Name))
+			info := classifyJobError(err, "enqueue_error")
+			safeName := sanitizeSourceName(src.Name)
+			enqueueErrors = append(enqueueErrors, &sanitizedCauseError{
+				msg:   fmt.Sprintf("enqueue sync for source %q failed (%s)", safeName, info.Label()),
+				cause: err,
+			})
 		}
 	}
 	return errors.Join(enqueueErrors...)

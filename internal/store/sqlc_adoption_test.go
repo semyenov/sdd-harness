@@ -80,6 +80,8 @@ func TestDBGenDomainMappers(t *testing.T) {
 
 	repoRow := dbgen.Repository{
 		RepoID:             "org/svc",
+		ProjectID:          "org",
+		RepoSlug:           "svc",
 		DisplayName:        "Service",
 		DefaultBranch:      "main",
 		Kind:               "service",
@@ -90,7 +92,7 @@ func TestDBGenDomainMappers(t *testing.T) {
 		UpdatedAt:          now,
 	}
 	repo := repositoryFromDB(repoRow)
-	if repo.RepoID != "org/svc" || len(repo.RemoteURLs) != 1 || repo.RemoteURLs[0] != "github.com/org/svc" {
+	if repo.RepoID != "org/svc" || repo.ProjectID != "org" || repo.RepoSlug != "svc" || len(repo.RemoteURLs) != 1 || repo.RemoteURLs[0] != "github.com/org/svc" {
 		t.Fatalf("unexpected repositoryFromDB result: %+v", repo)
 	}
 

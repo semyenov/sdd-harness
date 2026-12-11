@@ -663,3 +663,193 @@ CLI `ctx pack`, HTTP API (`/api/v1/context/pack`, `/api/v1/context/search`) и M
 - **WHEN** вызывается `contextpack.Assemble` для этого репозитория
 - **THEN** `Response.ArchitectureOverview` в секции `C3 Components:` содержит `container=ctx-hub` и отсортированный список `specs=[action-pages, web-ui-and-design-system]` для компонента `api`
 - **AND** для компонента `store` не выводит пустой атрибут `container=` и выводит `specs=[team-hub-and-auth]`.
+
+### Requirement: Zero-Collision Reserved Segment Registries and Slug Validation
+The leaf package `internal/contracts` MUST define immutable reserved segment registries and strict validators for hierarchical project and repository URL segments so project and repository names can never shadow platform routes:
+- **Level-1 reserved project segments (33 exact lowercase names):** `api`, `mcp`, `assets`, `inbox`, `tasks`, `specs`, `adrs`, `architecture`, `proposals`, `pages`, `reviews`, `review`, `agents`, `leases`, `handoffs`, `events`, `timeline`, `team`, `ui`, `docs`, `schemas`, `downloads`, `health`, `projects`, `login`, `logout`, `static`, `search`, `settings`, `install.sh`, `install.ps1`, `openapi.json`, `openapi.yaml`.
+- **Level-2 reserved repository segments (16 exact lowercase names):** `tasks`, `specs`, `adrs`, `architecture`, `proposals`, `pages`, `reviews`, `review`, `agents`, `leases`, `handoffs`, `events`, `timeline`, `search`, `settings`, `overview`.
+- `ValidateProjectSegment` and `ValidateRepoSlug` MUST require lowercase ASCII slugs matching `^[a-z0-9][a-z0-9._-]{0,63}$`, MUST reject empty strings, uppercase characters, `/`, `\`, `..`, `%`, and whitespace, and MUST reject membership in the corresponding reserved segment registry with typed errors (`ErrReservedProjectSegment`, `ErrReservedRepoSegment`, wrapping `ErrInvalidURLSegment`).
+- `DeriveRepoSlug` SHALL derive the default repository slug as the lowercased last path segment of `repo_id` after `/` without silently rewriting collisions.
+
+#### Scenario: Valid project_id and repo_slug pass validation and derive default slug
+- **GIVEN** a project identifier `payments-core` and a repository identifier `Acme/Billing.API`
+- **WHEN** the system executes `ValidateProjectSegment("payments-core")`, `DeriveRepoSlug("Acme/Billing.API")`, and `ValidateRepoSlug` on the derived value
+- **THEN** `ValidateProjectSegment` succeeds, `DeriveRepoSlug` returns `"billing.api"`, and `ValidateRepoSlug("billing.api")` succeeds.
+
+#### Scenario: Reserved Level-1 project segment and Level-2 repo segment are rejected
+- **GIVEN** candidate project segments `api`, `inbox`, `install.sh`, `openapi.json` and candidate repository slugs `tasks`, `specs`, `architecture`, `overview`
+- **WHEN** the system executes `ValidateProjectSegment` on each candidate project segment and `ValidateRepoSlug` on each candidate repository slug
+- **THEN** every Level-1 candidate fails with `ErrReservedProjectSegment` (matching `ErrInvalidURLSegment`), every Level-2 candidate fails with `ErrReservedRepoSegment` (matching `ErrInvalidURLSegment`), while `ValidateRepoSlug("api")` succeeds because `api` is reserved only at Level 1.
+
+#### Scenario: Malformed segments with traversal, slashes, encoding, whitespace, or uppercase are rejected
+- **GIVEN** candidate segments `foo..bar`, `org/repo`, `bad%2fname`, `has space`, `UpperCase`, `.leading-dot`, and a 65-character string
+- **WHEN** the system executes `ValidateProjectSegment` and `ValidateRepoSlug` on each candidate
+- **THEN** every candidate is rejected with `ErrInvalidURLSegment`.
+
+### Requirement: Repository project_id and repo_slug Persistence, Uniqueness, and Lookup Queries
+The PostgreSQL 17 schema (`repositories`), `sqlc` queries (`internal/store/queries/multirepo.sql`), `PGStore`, and `MemoryStore` MUST persist and return both `project_id` and `repo_slug` on `RepositoryRecord`:
+- The `repositories` table MUST include `repo_slug TEXT NOT NULL CHECK (repo_slug <> '')` and enforce `UNIQUE (project_id, repo_slug)` via index `uq_repositories_project_slug`.
+- `UpsertRepository`, `GetRepository`, `ResolveRepositoryByRemote`, and `ListRepositories` MUST read and write both `project_id` and `repo_slug` using `sqlc`-generated `dbgen` queries in `multirepo_postgres.go`.
+- `RepositoryRegistryStore` MUST expose `GetRepositoryByProjectSlug(ctx, projectID, repoSlug)` and `ListRepositoriesByProject(ctx, projectID)` with identical behavior in `PGStore` and `MemoryStore`.
+- When `repo_slug` is omitted on `UpsertRepository`, the store MUST derive it via `DeriveRepoSlug(repo_id)` and validate both `project_id` and `repo_slug`.
+- If a derived or explicit `repo_slug` collides with a Level-2 reserved segment or is already occupied by a different `repo_id` in the same `project_id`, `UpsertRepository` MUST NOT create a silent collision or auto-suffix; it MUST reject the write deterministically (`ErrReservedRepoSegment` / `ErrInvalidURLSegment` or `ErrConflict`).
+
+#### Scenario: UpsertRepository persists project_id and derived repo_slug and supports project lookups
+- **GIVEN** an empty repository registry in `PGStore` and `MemoryStore`
+- **WHEN** the caller executes `UpsertRepository` with `repo_id = "org-a/ledger"`, `project_id = "payments"`, and empty `repo_slug`
+- **THEN** the stored record returns `project_id == "payments"` and `repo_slug == "ledger"` across `UpsertRepository`, `GetRepository`, `ResolveRepositoryByRemote`, `ListRepositories`, `GetRepositoryByProjectSlug("payments", "ledger")`, and `ListRepositoriesByProject("payments")`.
+
+#### Scenario: Duplicate repo_slug within same project fails deterministically while explicit override succeeds
+- **GIVEN** repository `org-a/api` is already registered in `project_id = "payments"` with `repo_slug = "api"`
+- **WHEN** the caller attempts to register `org-b/api` in `project_id = "payments"` without an explicit `repo_slug` (or with `repo_slug = "api"`)
+- **THEN** `UpsertRepository` rejects the write with `ErrConflict` and leaves `org-a/api` unchanged
+- **WHEN** the caller registers `org-b/api` in `project_id = "payments"` with explicit `repo_slug = "partner-api"`
+- **THEN** registration succeeds and `GetRepositoryByProjectSlug("payments", "partner-api")` returns `org-b/api`.
+
+#### Scenario: Derived repo_slug matching Level-2 reserved segment is rejected unless explicit slug is supplied
+- **GIVEN** a repository with `repo_id = "org-a/tasks"` and `project_id = "payments"`
+- **WHEN** the caller invokes `UpsertRepository` with empty `repo_slug`
+- **THEN** `UpsertRepository` rejects the write with `ErrReservedRepoSegment`
+- **WHEN** the caller retries with explicit `repo_slug = "tasks-svc"`
+- **THEN** registration succeeds with `repo_slug == "tasks-svc"`.
+
+#### Scenario: Same repo_slug is permitted across distinct projects
+- **GIVEN** `org-a/api` is registered in `project_id = "proj-a"` with `repo_slug = "api"`
+- **WHEN** `org-b/api` is registered in `project_id = "proj-b"` with `repo_slug = "api"`
+- **THEN** both repositories are stored without conflict and `GetRepositoryByProjectSlug` resolves each within its own project.
+
+### Requirement: Immutable spec_revisions Snapshots and specs Project/Repository Scoping
+The PostgreSQL 17 schema, `sqlc` queries (`internal/store/queries/specs.sql`), `PGStore`, and `MemoryStore` MUST maintain immutable historical snapshots in `spec_revisions` and persist `project_id` and `repo_id` on `specs`:
+- Table `spec_revisions` MUST store `(id, spec_id REFERENCES specs(id) ON DELETE CASCADE, revision BIGINT NOT NULL CHECK (revision >= 1), status TEXT NOT NULL, content_sha256 TEXT NOT NULL, material_version_id TEXT, body_markdown TEXT NOT NULL, approved_at TIMESTAMPTZ, approved_by TEXT, created_at TIMESTAMPTZ)` with `UNIQUE (spec_id, revision)`.
+- Goose migration MUST idempotently backfill an initial `spec_revisions` snapshot for every pre-existing row in `specs`.
+- `UpsertSpecForRepo` (on insert and on content/metadata update) and `ApproveSpecForRepo` MUST atomically record a new immutable `spec_revisions` row matching the updated `specs.revision` inside the same database transaction (and under lock in `MemoryStore`).
+- `SpecRecord` and `queries/specs.sql` MUST read and write `project_id` and `repo_id` (derived from `repositories.project_id` when the repository is registered, else leading `repo_id` namespace, else `"default"`).
+- `SpecProposalStore` MUST expose `GetSpecRevision(ctx, specID, revision)` and `ListSpecRevisions(ctx, specID)` returning exact frozen revision snapshots with identical parity in `PGStore` and `MemoryStore`.
+
+#### Scenario: Spec create, update, and approve record immutable spec_revisions snapshots
+- **GIVEN** a registered repository `acme/payments` in `project_id = "core"` and an active admin actor `admin-1`
+- **WHEN** a specification `checkout` is created with body `"v1"` (revision 1), updated to `"v2"` (revision 2), approved by `admin-1` (revision 3), and later updated to `"v3"` (revision 4)
+- **THEN** `ListSpecRevisions` returns revisions `4, 3, 2, 1` in descending order, `GetSpecRevision(specID, 1)` returns `"v1"` with status `draft`, `GetSpecRevision(specID, 3)` returns `"v2"` with status `approved`, `approved_by == "admin-1"`, and non-nil `approved_at`, and revision 3 remains unmodified after revision 4 is written.
+
+#### Scenario: Specs persist and return project_id and repo_id from repository registry
+- **GIVEN** repository `org-a/ledger` is registered with explicit `project_id = "finance"`
+- **WHEN** `UpsertSpecForRepo` saves specification `ledger-api` for `repo_name = "org-a/ledger"`
+- **THEN** `GetSpecByRepoSlug`, `ListSpecsByRepo`, and `ListAllSpecs` return `SpecRecord` with `RepoID == "org-a/ledger"` and `ProjectID == "finance"`.
+
+#### Scenario: Migration backfills spec_revisions for pre-existing specs without losing data
+- **GIVEN** a PostgreSQL 17 database containing a pre-existing approved `specs` row at `revision = 2` linked to a material version with body `"approved body"` before the Wave 1 migration runs
+- **WHEN** Goose migration `20261211120000_sdd_101_unified_urls_wave1` is applied
+- **THEN** `spec_revisions` contains a backfilled row for `(spec_id, revision = 2)` with `status == "approved"`, matching `content_sha256`, `material_version_id`, and `body_markdown == "approved body"`.
+
+### Requirement: Task project_key Inheritance and Case-Insensitive ticket_key Uniqueness
+`contracts.Task`, `CreateTask`, `SetTaskRepositories`, `LookupProjectTask`, `ResolveProjectTask`, and `GetTaskByProjectTicket` MUST maintain consistent project scoping and case-insensitive ticket uniqueness across `PGStore` and `MemoryStore`:
+- `CreateTask` MUST populate `tasks.project_key` from explicit `CreateTaskInput.ProjectKey` (lowercased) or, when empty, from `CreateTaskInput.PrimaryRepoID -> repositories.project_id`, and MUST validate any non-empty `project_key` with `ValidateProjectSegment`.
+- `SetTaskRepositories` MUST backfill `tasks.project_key` from the `primary` repository's `project_id` when the task's `project_key` is empty.
+- Uniqueness index `uq_tasks_project_ticket_key` MUST enforce `UNIQUE (LOWER(project_key), LOWER(ticket_key)) WHERE ticket_key <> ''`, and `MemoryStore` MUST enforce identical case-insensitive uniqueness.
+- `TaskMailStore` MUST expose `GetTaskByProjectTicket(ctx, projectKey, ticketKey)` performing case-insensitive resolution on both `project_key` and `ticket_key`.
+
+#### Scenario: CreateTask inherits project_key from explicit input or primary repository
+- **GIVEN** repository `acme/ledger` is registered with `project_id = "finance"`
+- **WHEN** a task is created with `PrimaryRepoID = "acme/ledger"` and empty `ProjectKey`, and another task is created with explicit `ProjectKey = "Payments"`
+- **THEN** the first task is stored with `ProjectKey == "finance"`, the second task is stored with `ProjectKey == "payments"`, and `GetTask` and `ListTasks` return the populated `ProjectKey`.
+
+#### Scenario: Case-insensitive ticket_key collision within same project_key is rejected
+- **GIVEN** a task already exists with `project_key = "finance"` and `ticket_key = "SDD-101"`
+- **WHEN** a caller invokes `CreateTask` with `project_key = "finance"` and `ticket_key = "sdd-101"`
+- **THEN** both `PGStore` and `MemoryStore` reject the creation with `ErrConflict` and no duplicate task row is created.
+
+#### Scenario: Identical ticket_key is permitted in different projects and resolvable case-insensitively
+- **GIVEN** task T1 exists in `project_key = "proj-a"` with `ticket_key = "SDD-101"`
+- **WHEN** task T2 is created in `project_key = "proj-b"` with `ticket_key = "SDD-101"`, and callers invoke `GetTaskByProjectTicket("PROJ-A", "sdd-101")` and `GetTaskByProjectTicket("proj-b", "SDD-101")`
+- **THEN** task T2 creation succeeds and `GetTaskByProjectTicket` returns T1 for `proj-a` and T2 for `proj-b`.
+
+### Requirement: Pre-Migration URL Collision Audit Across repositories, tasks, specs, and adrs
+The system MUST provide a deterministic, PII-free pre-migration collision audit (`contracts.AuditURLCollisions` and `Repository.AuditURLCollisions(ctx)`) inspecting `repositories`, `tasks`, `specs`, and `adrs` before route cutover:
+- The audit MUST detect and report: Level-1 reserved or invalid `project_id`/`project_key`, Level-2 reserved or invalid `repo_slug`, duplicate `(project_id, repo_slug)` across distinct `repo_id`s, case-insensitive duplicate `(LOWER(project_key), LOWER(ticket_key))`, invalid spec `slug` values, missing task `project_key` on repo-bound tasks, and orphan repository references in repo-scoped `specs` or service-scoped `adrs`.
+- Findings MUST be deterministically sorted and MUST NOT include raw PII, credentials, or document body content.
+
+#### Scenario: Pre-migration collision audit reports all blocking collisions across repositories, tasks, specs, and adrs
+- **GIVEN** a dataset containing a repository with `project_id = "inbox"`, two repositories `org-a/api` and `org-b/api` sharing `(project_id = "pay", repo_slug = "api")`, a repository `org-c/tasks` colliding with a Level-2 reserved segment, two tasks in `pay` with `ticket_key = "SDD-1"` and `"sdd-1"`, a spec with `slug = "bad..slug"`, and a service ADR referencing an unregistered repository
+- **WHEN** `AuditURLCollisions` runs on the dataset
+- **THEN** `report.HasBlocking` is `true`, `report.Findings` includes deterministic structured findings for every collision code (`reserved_project_segment`, `duplicate_project_repo_slug`, `reserved_repo_slug`, `duplicate_project_ticket_key_ci`, `invalid_spec_slug`, `orphan_repo_reference`), and no finding contains document body text or credentials.
+
+#### Scenario: Clean dataset passes pre-migration collision audit with zero blocking findings
+- **GIVEN** a dataset where all repositories, tasks, specs, and ADRs have valid non-reserved project and repository segments, unique `(project_id, repo_slug)`, unique case-insensitive `(project_key, ticket_key)`, valid spec slugs, and valid repository references
+- **WHEN** `AuditURLCollisions` runs on the dataset
+- **THEN** `report.HasBlocking` is `false` and `report.Findings` is empty.
+
+### Requirement: Сквозная трассировка C1-C4 с разделением четырех типов свидетельств на ребрах
+Система MUST предоставлять pure-Go трассировщик C1-C4 (`internal/openspec/c4_trace.go`), строящий детерминированный граф вертикальных переходов (C1 система -> C2 контейнер -> C3 компонент -> C4 файл, строка и Go-символ в конкретной Git-ревизии) и горизонтальных взаимодействий с глаголом и направлением. Каждое ребро графа MUST явно указывать источник, Git-ревизию и строго один из четырех типов свидетельства (`EdgeEvidenceKind`): `manifest_declaration` (декларация в `openspec/architecture.yaml@<rev>`), `allowed_import` (разрешенный импорт C3 -> C3 из `allowed_imports`, помеченный отдельно как статическое разрешение, не доказывающее вызов при конкретном запросе), `code_symbol` (факт из Go AST через `go/parser` + `go/ast` поверх `git show <rev>:<path>` или рабочей копии с точными `file`, `line`, `symbol` и `git_rev`) и `di_wiring` (явная привязка реализации интерфейса в точке сборки при запуске). Для первого выпуска трассировщик SHALL ограничиваться режимом чтения одного Go-сценария (`stack: go`), не добавляя многоязыковый граф вызовов и отдельный блокирующий C4-гейт.
+
+#### Scenario: Сквозной путь для GET /specs/{slug} от C1 до handleGetSpecHTML в выбранной Git-ревизии
+- **GIVEN** Go-репозиторий `semyenov/sdd-harness` с валидным `openspec/architecture.yaml` (`c1.system: CTX`, контейнер `ctx-hub`, компонент `api`) и коммитом `<rev>`, в котором маршрут `GET /specs/{slug}` зарегистрирован и вызывает `handleGetSpecHTML` в `internal/api/specs_page.go`
+- **WHEN** система выполняет трассировку C1-C4 для маршрута `GET /specs/{slug}` в ревизии `<rev>`
+- **THEN** результат содержит статус `ok`, канонический SHA коммита `<rev>` и вертикально-горизонтальный путь `CTX (C1)` -> `ctx-hub (C2)` -> `api (C3)` -> `handleGetSpecHTML` с точным `file:line@<rev>`
+- **AND** каждое ребро пути имеет непустой глагол, направление и корректный тип свидетельства (`manifest_declaration` или `code_symbol`)
+
+#### Scenario: Разделение трех свидетельств вызова GetSpecByRepoSlug и отдельной подписи allowed_import
+- **GIVEN** Go-репозиторий в ревизии `<rev>`, где `handleGetSpecHTML` вызывает `deps.Repo.GetSpecByRepoSlug`, интерфейс `store.SpecProposalStore` (в составе `store.Repository`) объявляет `GetSpecByRepoSlug`, `cmd/ctx-serve/main.go` инициализирует `pgStore := store.NewPGStore(...)` и передает `Repo: pgStore` в `api.Dependencies`, метод `(*PGStore).GetSpecByRepoSlug` реализован в `internal/store/multirepo_postgres.go`, а компонент `api` имеет `allowed_imports: [store]`
+- **WHEN** система выполняет трассировку C1-C4 для `GET /specs/{slug}` или символа `handleGetSpecHTML` в ревизии `<rev>`
+- **THEN** от вызова `GetSpecByRepoSlug` формируются три раздельных свидетельства: (1) `code_symbol` на метод интерфейса `GetSpecByRepoSlug` в `internal/store/interface.go:<line>@<rev>`, (2) `di_wiring` на привязку `pgStore` к `api.Dependencies.Repo` в `cmd/ctx-serve/main.go:<line>@<rev>` и (3) `code_symbol` на реализацию `(*PGStore).GetSpecByRepoSlug` в `internal/store/multirepo_postgres.go:<line>@<rev>`
+- **AND** связь `api -> store` из `openspec/architecture.yaml@<rev>` выводится отдельным ребром с типом `allowed_import` и явной подписью, отделяющей ее от доказательства вызова
+
+#### Scenario: Ограничение первого выпуска стеком Go без блокирующего C4-гейта
+- **GIVEN** репозиторий с `openspec/architecture.yaml` со `stack: python`
+- **WHEN** система вызывает трассировщик C1-C4 для этого репозитория
+- **THEN** трассировщик возвращает структурированную диагностику `non_go_stack_unsupported` без домысливания узлов C4
+- **AND** существующая проверка `openspec.CheckArchitecture` не добавляет блокирующего C4-гейта трассировки
+
+### Requirement: Обратный переход из кода C4 к компоненту C3, контейнеру C2 и репозиторию
+Система MUST предоставлять функцию обратного резолва (`ReverseResolveC4`), которая по координате исходного кода (`file` с опциональным `line`) или имени Go-символа (`symbol`) в заданной Git-ревизии возвращает канонический `repo_id`, узел C4 (`file`, `line`, `symbol`), владеющий C3-компонент, статус объявления принадлежности к C2-контейнеру, контекст C1 и список связанных спецификаций `C3Component.Specs`.
+
+#### Scenario: Обратный переход от handleGetSpecHTML и PGStore.GetSpecByRepoSlug
+- **GIVEN** Go-репозиторий `semyenov/sdd-harness` в ревизии `<rev>` с компонентами `api` (`internal/api`) и `store` (`internal/store`)
+- **WHEN** система выполняет обратный резолв для символа `handleGetSpecHTML` (или `internal/api/specs_page.go:<line>`) и отдельно для `PGStore.GetSpecByRepoSlug` (или `internal/store/multirepo_postgres.go:<line>`) в ревизии `<rev>`
+- **THEN** для `handleGetSpecHTML` возвращаются `repo_id: "semyenov/sdd-harness"`, C3-компонент `api`, точные координаты символа в `<rev>` и его `specs[]`
+- **AND** для `PGStore.GetSpecByRepoSlug` возвращаются `repo_id: "semyenov/sdd-harness"`, C3-компонент `store`, точные координаты метода в `<rev>` и его `specs[]`
+
+### Requirement: Явное отражение незаданного container_id, общих библиотек и честная диагностика пробелов
+Если у C3-компонента в `openspec/architecture.yaml` поле `container_id` не задано, трассировщик MUST устанавливать `ownership_declared: false` с явной пометкой об отсутствии объявленной принадлежности (`принадлежность не объявлена`) и перечислять использующие его C2-контейнеры в `used_by_containers` с указанием основания связи (импорт из точки входа контейнера или декларация), не подменяя использование единоличным владением. При недоступной Git-ревизии, отсутствующем маршруте/символе или некорректном имени ссылки/пути трассировщик MUST возвращать структурированную диагностику (`git_rev_unavailable`, `route_not_found`, `symbol_not_found`, `file_not_found`, `di_wiring_not_found`) и не фабриковать вымышленные ребра.
+
+#### Scenario: Общая библиотека без container_id показывает отсутствие объявленной принадлежности и список использующих контейнеров
+- **GIVEN** Go-репозиторий, где контейнеры `ctx-hub` (`cmd/ctx-serve`) и `ctx` (`cmd/ctx`) оба импортируют общий C3-компонент `store` без заданного `container_id`
+- **WHEN** система выполняет трассировку или обратный резолв для компонента `store`
+- **THEN** у узла `store` установлено `ownership_declared: false` и диагностическое пояснение об отсутствии объявленной принадлежности
+- **AND** `used_by_containers` содержит оба контейнера `ctx` и `ctx-hub` с указанием основания каждой связи по коду
+
+#### Scenario: Недоступная Git-ревизия и отсутствующий символ возвращают честную диагностику без домыслов
+- **GIVEN** Go-репозиторий с валидным `openspec/architecture.yaml`
+- **WHEN** система запрашивает трассировку для несуществующей Git-ревизии `deadbeef0000` или для отсутствующего маршрута `GET /nonexistent`
+- **THEN** для несуществующей ревизии возвращается статус `rev_unavailable` с диагностикой `git_rev_unavailable` и пустым списком ребер C4
+- **AND** для отсутствующего маршрута возвращается статус `not_found` с диагностикой `route_not_found` без подмены синтетическим обработчиком
+
+#### Scenario: Небезопасная Git-ссылка или обход каталогов отклоняются fail-closed
+- **GIVEN** запрос трассировки с `rev: "--exec=id"` или обратный резолв с `file: "../etc/passwd"`
+- **WHEN** трассировщик валидирует входные параметры до вызова нативного `git`
+- **THEN** запрос отклоняется с ошибкой валидации без запуска внешних процессов и без чтения файлов за пределами корня репозитория
+
+### Requirement: Точная проверка дрейфа спецификаций по привязке C3Component.Packages к C3Component.Specs
+Функция `DetectSpecDriftWithManifest` в `internal/openspec/spec_drift.go` MUST сопоставлять измененные production-файлы (под `cmd/` и `internal/`, исключая `*_test.go`) с компонентами C3 из `ArchitectureManifest` по `C3Component.Packages`. Если у затронутого компонента C3 задан непустой список `Specs`, изменение production-кода SHALL считаться покрытым только при наличии сопутствующего изменения хотя бы одной из указанных спецификаций (`openspec/specs/<slug>/...` или `openspec/changes/<change>/specs/<slug>/spec.md`); изменение посторонней спецификации MUST оставлять файл в `OrphanCodeFiles` и фиксировать `ComponentDrift`. При пустом `Specs` у компонента или отсутствии манифеста система MUST сохранять обратную совместимость с существующим поведением `DetectSpecDrift`.
+
+#### Scenario: Изменение посторонней спецификации не закрывает дрейф C3-компонента с заданными specs
+- **GIVEN** `ArchitectureManifest`, где компонент `api` покрывает `internal/api` и привязан к `specs: ["c4-architecture-and-multirepo"]`, и список измененных файлов `["internal/api/routes_c4_trace.go", "openspec/specs/action-pages/spec.md"]`
+- **WHEN** вызывается `DetectSpecDriftWithManifest`
+- **THEN** отчет возвращает `Status: "orphan_changes"`, включает `internal/api/routes_c4_trace.go` в `OrphanCodeFiles` и указывает ожидаемый slug `c4-architecture-and-multirepo` в `ComponentDrift`
+
+#### Scenario: Изменение связанной спецификации закрывает дрейф, а пустой specs сохраняет обратную совместимость
+- **GIVEN** `ArchitectureManifest`, где компонент `api` имеет `specs: ["c4-architecture-and-multirepo"]`, а компонент `openspec` имеет пустой `specs: []`
+- **WHEN** вызывается `DetectSpecDriftWithManifest` с `["internal/api/routes_c4_trace.go", "openspec/changes/demo/specs/c4-architecture-and-multirepo/spec.md"]` и отдельно с `["internal/openspec/c4_trace.go", "openspec/specs/action-pages/spec.md"]`
+- **THEN** оба вызова возвращают `Status: "clean"` и пустой список `OrphanCodeFiles`
+
+### Requirement: HTTP API трассировки C1-C4, обратного перехода и HTMX-фрагмента
+Сервер `ctx-serve` MUST предоставлять аутентифицированные Huma v2 read-only эндпоинты `GET /api/v1/architecture/trace` (параметры `repo`, `route`, `symbol`, `rev`), `GET /api/v1/architecture/reverse` (параметры `repo`, `file`, `line`, `symbol`, `rev`) и `GET /api/v1/architecture/trace/fragment` (pure-Go HTMX HTML-фрагмент с `Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store`, строгим экранированием `html.EscapeString` и без inline-атрибутов `style=""`). Запросы без валидных учетных данных MUST отклоняться со статусом `401 Unauthorized`, запросы без целевого параметра или с небезопасными `rev`/`file` MUST отклоняться со статусом `422 Unprocessable Entity`, а при недоступной ревизии или отсутствующем символе эндпоинты MUST возвращать структурированную диагностику без фабрикации связей.
+
+#### Scenario: Авторизованные запросы GET /api/v1/architecture/trace, /reverse и /trace/fragment возвращают узлы, основания и безопасный HTML
+- **GIVEN** запущенный Huma-роутер `ctx-serve` с зарегистрированным локальным Git-источником Go-репозитория и авторизованным актором (включая роль `viewer`)
+- **WHEN** клиент отправляет `GET /api/v1/architecture/trace?repo=<id>&route=GET+/specs/{slug}&rev=HEAD`, `GET /api/v1/architecture/reverse?repo=<id>&symbol=handleGetSpecHTML&rev=HEAD` и `GET /api/v1/architecture/trace/fragment?repo=<id>&route=GET+/specs/{slug}&rev=HEAD`
+- **THEN** `/trace` возвращает `200 OK` с узлами C1-C4 и типизированными ребрами с 4 видами `EdgeEvidenceKind`, `/reverse` возвращает `200 OK` с C3-компонентом и `repo_id`, а `/trace/fragment` возвращает `200 OK` с `Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store`, экранированным HTML и без `style=`
+
+#### Scenario: Неавторизованные и некорректные запросы к API трассировки отклоняются
+- **GIVEN** запущенный Huma-роутер `ctx-serve`
+- **WHEN** неавторизованный клиент запрашивает `GET /api/v1/architecture/trace?route=GET+/specs/{slug}`, а авторизованный клиент запрашивает `GET /api/v1/architecture/trace` без `route` и `symbol` или `GET /api/v1/architecture/reverse?file=../secret.go`
+- **THEN** неавторизованный запрос получает `401 Unauthorized`, а некорректные запросы получают `422 Unprocessable Entity`

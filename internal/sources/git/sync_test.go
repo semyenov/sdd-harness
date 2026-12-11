@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
@@ -513,4 +514,88 @@ func TestSyncRestoresSupersededSpecWithSameSHAAsNewDraft(t *testing.T) {
 	if err != nil || len(activeAfterRestore) != 1 {
 		t.Fatalf("expected 1 active material after restore, got %d, err=%v", len(activeAfterRestore), err)
 	}
+}
+
+type gitBatchPublisher struct {
+	batchCalls int
+	batchRoot  string
+	batchItems []openviking.BatchResource
+	failBatch  error
+}
+
+func (*gitBatchPublisher) Health(context.Context) error { return nil }
+
+func (*gitBatchPublisher) PutResource(context.Context, string, string, string, map[string]any) error {
+	return nil
+}
+
+func (p *gitBatchPublisher) BatchPutResources(_ context.Context, rootURI string, items []openviking.BatchResource) error {
+	p.batchCalls++
+	p.batchRoot = rootURI
+	p.batchItems = append([]openviking.BatchResource(nil), items...)
+	return p.failBatch
+}
+
+func TestSyncUsesSharedPublishPendingIntentsBatch(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	fixtureGit(t, dir, "init")
+	fixtureGit(t, dir, "config", "user.name", "Test")
+	fixtureGit(t, dir, "config", "user.email", "test@example.com")
+	fixtureFile(t, dir, "README.md", "# Readme\n\nOverview.\n")
+	fixtureFile(t, dir, "docs/arch.md", "# Arch\n\nDetails.\n")
+	fixtureGit(t, dir, "add", ".")
+	fixtureGit(t, dir, "commit", "-m", "docs")
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("batch success confirms all intents", func(t *testing.T) {
+		repo := store.NewMemoryStore()
+		if err := repo.UpsertSource(ctx, store.Source{ID: "src-gb1", Name: "repo-gb1"}); err != nil {
+			t.Fatal(err)
+		}
+		pub := &gitBatchPublisher{}
+		summary, err := Sync(ctx, repo, pub, scanner, "src-gb1", Config{RepoName: "repo-gb1", LocalPath: dir})
+		if err != nil {
+			t.Fatalf("Sync: %v", err)
+		}
+		if summary.SyncedFiles != 2 {
+			t.Fatalf("expected SyncedFiles=2, got %+v", summary)
+		}
+		if pub.batchCalls != 1 || pub.batchRoot != "viking://resources" || len(pub.batchItems) != 2 {
+			t.Fatalf("unexpected batch call: calls=%d root=%q items=%d", pub.batchCalls, pub.batchRoot, len(pub.batchItems))
+		}
+		remaining, err := repo.ListPendingPublicationIntents(ctx, 10)
+		if err != nil || len(remaining) != 0 {
+			t.Fatalf("expected 0 remaining intents, got %+v err=%v", remaining, err)
+		}
+	})
+
+	t.Run("batch failure marks all intents degraded", func(t *testing.T) {
+		repo := store.NewMemoryStore()
+		if err := repo.UpsertSource(ctx, store.Source{ID: "src-gb2", Name: "repo-gb2"}); err != nil {
+			t.Fatal(err)
+		}
+		pub := &gitBatchPublisher{failBatch: errors.New("batch endpoint unavailable")}
+		_, err := Sync(ctx, repo, pub, scanner, "src-gb2", Config{RepoName: "repo-gb2", LocalPath: dir})
+		if err == nil || !strings.Contains(err.Error(), "batch endpoint unavailable") {
+			t.Fatalf("expected wrapped batch error, got %v", err)
+		}
+		remaining, err := repo.ListPendingPublicationIntents(ctx, 10)
+		if err != nil || len(remaining) != 2 {
+			t.Fatalf("expected 2 degraded intents, got %+v err=%v", remaining, err)
+		}
+		for _, it := range remaining {
+			if it.Status != store.PublicationDegraded {
+				t.Fatalf("expected degraded status for %s, got %s", it.ID, it.Status)
+			}
+		}
+		src, err := repo.GetSourceByName(ctx, "repo-gb2")
+		if err != nil || !strings.Contains(src.LastError, "batch endpoint unavailable") {
+			t.Fatalf("unexpected source error: %+v err=%v", src, err)
+		}
+	})
 }

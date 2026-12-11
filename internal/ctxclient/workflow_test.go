@@ -2,6 +2,8 @@ package ctxclient_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -398,4 +400,167 @@ func TestStartFeatureCanonicalCapabilitiesAndBranchRollback(t *testing.T) {
 	if strings.TrimSpace(string(branchOut)) != "" {
 		t.Fatalf("expected rolled-back branch feat/dup-slug to be deleted, still present: %q", string(branchOut))
 	}
+}
+
+func assertStartRolledBack(t *testing.T, repoDir, slug string) {
+	t.Helper()
+	wtDir := filepath.Join(repoDir, ".worktrees", "feat-"+slug)
+	if _, err := os.Stat(wtDir); !os.IsNotExist(err) {
+		t.Fatalf("expected rolled-back worktree %s to be removed, stat err=%v", wtDir, err)
+	}
+	branchOut, err := exec.Command("git", "-C", repoDir, "branch", "--list", "feat/"+slug).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git branch --list: %v\n%s", err, string(branchOut))
+	}
+	if strings.TrimSpace(string(branchOut)) != "" {
+		t.Fatalf("expected rolled-back branch feat/%s to be deleted, still present: %q", slug, string(branchOut))
+	}
+}
+
+func TestStartFeatureRollsBackOnCreateTaskError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repoDir := initTempGitRepo(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/me":
+			_, _ = w.Write([]byte(`{"id":"dev-1","name":"Dev 1","role":"member"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/tasks":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"detail":"database write failed"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cl := ctxclient.New(srv.URL, "tok-test")
+	_, err := ctxclient.StartFeature(ctx, cl, ctxclient.StartFeatureOptions{
+		Repo: repoDir,
+		Name: "fail-create",
+		Why:  "Verify CreateTask fail-fast rollback",
+	})
+	if err == nil {
+		t.Fatalf("expected StartFeature to fail when CreateTask returns 500")
+	}
+	if !strings.Contains(err.Error(), "CreateTask") {
+		t.Fatalf("expected error to mention CreateTask, got: %v", err)
+	}
+	assertStartRolledBack(t, repoDir, "fail-create")
+}
+
+func TestStartFeatureRollsBackOnPatchTaskError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repoDir := initTempGitRepo(t)
+
+	const taskID = "task-patch-fail-1"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/me":
+			_, _ = w.Write([]byte(`{"id":"dev-1","name":"Dev 1","role":"member"}`))
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
+			_, _ = w.Write([]byte(`{"id":"` + taskID + `"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks/"+taskID:
+			_, _ = w.Write([]byte(`{"task":{"id":"` + taskID + `","revision":3,"status":"todo","phase":"spec"}}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/tasks/"+taskID:
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"detail":"revision conflict"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cl := ctxclient.New(srv.URL, "tok-test")
+	_, err := ctxclient.StartFeature(ctx, cl, ctxclient.StartFeatureOptions{
+		Repo:    repoDir,
+		Name:    "fail-patch",
+		Why:     "Verify PatchTask fail-fast rollback",
+		Ticket:  "SDD-77",
+		Project: "demo",
+	})
+	if err == nil {
+		t.Fatalf("expected StartFeature to fail when PatchTask returns 409")
+	}
+	if !strings.Contains(err.Error(), "PatchTask") || !strings.Contains(err.Error(), taskID) {
+		t.Fatalf("expected error to mention PatchTask and taskID %s, got: %v", taskID, err)
+	}
+	assertStartRolledBack(t, repoDir, "fail-patch")
+}
+
+func TestStartFeatureRollsBackOnTicketResolveAndGetErrors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repoDir := initTempGitRepo(t)
+
+	// 1. ResolveProjectTask fails -> fail-fast + rollback.
+	srvResolve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/projects/") {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"detail":"resolve failed"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"dev-1","name":"Dev 1","role":"member"}`))
+	}))
+	defer srvResolve.Close()
+
+	_, err := ctxclient.StartFeature(ctx, ctxclient.New(srvResolve.URL, "tok-test"), ctxclient.StartFeatureOptions{
+		Repo:    repoDir,
+		Name:    "fail-resolve",
+		Why:     "Verify ResolveProjectTask rollback",
+		Ticket:  "SDD-88",
+		Project: "demo",
+	})
+	if err == nil || !strings.Contains(err.Error(), "ResolveProjectTask") {
+		t.Fatalf("expected ResolveProjectTask error, got: %v", err)
+	}
+	assertStartRolledBack(t, repoDir, "fail-resolve")
+
+	// 2. GetTask fails -> fail-fast + rollback.
+	const taskID = "task-get-fail-1"
+	srvGet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
+			_, _ = w.Write([]byte(`{"id":"` + taskID + `"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks/"+taskID:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"detail":"get task failed"}`))
+		default:
+			_, _ = w.Write([]byte(`{"id":"dev-1","name":"Dev 1","role":"member"}`))
+		}
+	}))
+	defer srvGet.Close()
+
+	_, err = ctxclient.StartFeature(ctx, ctxclient.New(srvGet.URL, "tok-test"), ctxclient.StartFeatureOptions{
+		Repo:    repoDir,
+		Name:    "fail-get",
+		Why:     "Verify GetTask rollback",
+		Ticket:  "SDD-88",
+		Project: "demo",
+	})
+	if err == nil || !strings.Contains(err.Error(), "GetTask") {
+		t.Fatalf("expected GetTask error, got: %v", err)
+	}
+	assertStartRolledBack(t, repoDir, "fail-get")
+
+	// 3. --ticket with nil client (no Hub URL) -> fail-fast + rollback.
+	_, err = ctxclient.StartFeature(ctx, nil, ctxclient.StartFeatureOptions{
+		Repo:    repoDir,
+		Name:    "fail-no-hub",
+		Why:     "Verify --ticket without Hub URL fails",
+		Ticket:  "SDD-88",
+		Project: "demo",
+	})
+	if err == nil || !strings.Contains(err.Error(), "SDD-88") {
+		t.Fatalf("expected error mentioning ticket SDD-88 when Hub is unconfigured, got: %v", err)
+	}
+	assertStartRolledBack(t, repoDir, "fail-no-hub")
 }

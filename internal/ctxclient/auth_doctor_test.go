@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -282,8 +284,8 @@ func TestRunDoctorChecksAndNoSecretLeakage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Готовим git-репозиторий с хуком .agents/hooks.json.
-	repo := initDoctorGitRepo(t)
+	// Готовим git-репозиторий исходников ctx с хуком .agents/hooks.json.
+	repo := initDoctorCTXSourceRepo(t)
 	if err := os.MkdirAll(filepath.Join(repo, ".agents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +450,16 @@ func TestRunDoctorChecksAndNoSecretLeakage(t *testing.T) {
 	}
 }
 
-func initDoctorGitRepo(t *testing.T) string {
+func initDoctorCTXSourceRepo(t *testing.T) string {
+	t.Helper()
+	return initDoctorGitRepoWithFiles(t, map[string]string{
+		"README.md":       "# CTX Source Test\n",
+		"go.mod":          "module github.com/sdd-harness/sdd-harness\n\ngo 1.26\n",
+		"cmd/ctx/main.go": "package main\n\nfunc main() {}\n",
+	}, true)
+}
+
+func initDoctorGitRepoWithFiles(t *testing.T, files map[string]string, commit bool) string {
 	t.Helper()
 	dir := t.TempDir()
 	runGit := func(args ...string) {
@@ -466,11 +477,19 @@ func initDoctorGitRepo(t *testing.T) string {
 		}
 	}
 	runGit("init", "-b", "main")
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Test\n"), 0o644); err != nil {
-		t.Fatal(err)
+	for rel, content := range files {
+		full := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	runGit("add", ".")
-	runGit("-c", "commit.gpgsign=false", "commit", "-m", "initial")
+	if commit {
+		runGit("add", ".")
+		runGit("-c", "commit.gpgsign=false", "commit", "-m", "initial")
+	}
 	return dir
 }
 
@@ -672,8 +691,8 @@ func TestRunDoctorReadOnlyAuditSpoolSubdirHooksLookPathBinariesAndSecretHygiene(
 	}))
 	defer srv.Close()
 
-	// Готовим git-репозиторий с хуком в корне и проверяем из вложенного подкаталога.
-	repo := initDoctorGitRepo(t)
+	// Готовим git-репозиторий исходников ctx с хуком в корне и проверяем из вложенного подкаталога.
+	repo := initDoctorCTXSourceRepo(t)
 	if err := os.MkdirAll(filepath.Join(repo, ".agents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1047,5 +1066,565 @@ func TestRunDoctorFlagsLegacyMCPAliases(t *testing.T) {
 	}
 	if !strings.Contains(ch.Summary, agyPath) || !strings.Contains(ch.Summary, codexPath) {
 		t.Fatalf("expected both legacy paths in summary, got %q", ch.Summary)
+	}
+}
+
+func startMockDoctorSocket(t *testing.T) string {
+	t.Helper()
+	sockDir, err := os.MkdirTemp("/tmp", "sdd-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "h.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				buf := make([]byte, 4096)
+				n, _ := c.Read(buf)
+				if strings.Contains(string(buf[:n]), `"health"`) {
+					_, _ = c.Write([]byte(`{"decision":"allow","status":"ok","health":{"version":"dev","pid":1,"started_at":"2026-01-01T00:00:00Z","uptime_seconds":1,"sse":{"state":"disabled","connected":false},"audit_spool":{"active_markers":0,"pending_events":0,"blocked":false},"wake":{}}}` + "\n"))
+				} else {
+					_, _ = c.Write([]byte(`{"decision":"allow","status":"dry_run_ok"}` + "\n"))
+				}
+			}(conn)
+		}
+	}()
+	return sockPath
+}
+
+func findDoctorCheckByName(t *testing.T, rep *ctxclient.DoctorReport, name string) (ctxclient.DoctorCheck, bool) {
+	t.Helper()
+	for _, ch := range rep.Checks {
+		if ch.Name == name {
+			return ch, true
+		}
+	}
+	return ctxclient.DoctorCheck{}, false
+}
+
+func newTempBinaryWithAge(t *testing.T, name string, delta time.Duration) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Now().Add(delta)
+	if err := os.Chtimes(p, ts, ts); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestRunDoctorConsumerRepoSkipsBinaryFreshnessWarn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	staleBin := newTempBinaryWithAge(t, "ctx", -2*time.Hour)
+
+	nonGoConsumer := initDoctorGitRepoWithFiles(t, map[string]string{
+		"README.md": "# Riskint Consumer Repo\n",
+	}, true)
+	nestedSubdir := filepath.Join(nonGoConsumer, "services", "api")
+	if err := os.MkdirAll(nestedSubdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	goConsumer := initDoctorGitRepoWithFiles(t, map[string]string{
+		"go.mod":  "module example.internal/consumer-svc\n\ngo 1.26\n",
+		"main.go": "package main\nfunc main() {}\n",
+	}, true)
+
+	for _, tc := range []struct {
+		label string
+		dir   string
+	}{
+		{label: "non-go root", dir: nonGoConsumer},
+		{label: "non-go subdir", dir: nestedSubdir},
+		{label: "go consumer root", dir: goConsumer},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			rep := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+				Dir:            tc.dir,
+				BaseURL:        "http://127.0.0.1:1",
+				SockPath:       filepath.Join(t.TempDir(), "missing.sock"),
+				StateDir:       t.TempDir(),
+				ExecutablePath: staleBin,
+			})
+			binCh, ok := findDoctorCheckByName(t, rep, "binaries")
+			if !ok {
+				t.Fatalf("missing binaries check in report: %+v", rep.Checks)
+			}
+			if binCh.Status != ctxclient.DoctorStatusOK {
+				t.Fatalf("expected binaries=ok in consumer repo (%s), got %+v", tc.label, binCh)
+			}
+			if binCh.Hint != "" {
+				t.Fatalf("expected empty hint in consumer repo (%s), got %+v", tc.label, binCh)
+			}
+			if strings.Contains(binCh.Summary, "make reload-cp") || !strings.Contains(binCh.Summary, "consumer") {
+				t.Fatalf("expected consumer skip summary without make reload-cp, got %+v", binCh)
+			}
+		})
+	}
+}
+
+func TestRunDoctorConsumerGoRepoRequiringSDDHarnessSkipsBinaryWarn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	repo := initDoctorGitRepoWithFiles(t, map[string]string{
+		"go.mod": strings.Join([]string{
+			"// module github.com/sdd-harness/sdd-harness",
+			"module example.internal/riskint-service",
+			"",
+			"go 1.26",
+			"",
+			"require github.com/sdd-harness/sdd-harness v0.1.0",
+			"",
+		}, "\n"),
+		"cmd/ctx/main.go": "package main\nfunc main() {}\n",
+	}, true)
+	staleBin := newTempBinaryWithAge(t, "ctx", -2*time.Hour)
+
+	rep := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:            repo,
+		BaseURL:        "http://127.0.0.1:1",
+		SockPath:       filepath.Join(t.TempDir(), "missing.sock"),
+		StateDir:       t.TempDir(),
+		ExecutablePath: staleBin,
+	})
+	binCh, ok := findDoctorCheckByName(t, rep, "binaries")
+	if !ok {
+		t.Fatalf("missing binaries check")
+	}
+	if binCh.Status != ctxclient.DoctorStatusOK || binCh.Hint != "" {
+		t.Fatalf("expected binaries=ok with empty hint for Go repo requiring sdd-harness, got %+v", binCh)
+	}
+}
+
+func TestRunDoctorCTXSourceRepoDetectsStaleBinaries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	repo := initDoctorCTXSourceRepo(t)
+	nestedDir := filepath.Join(repo, "internal", "subpkg")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	staleBin := newTempBinaryWithAge(t, "ctx", -2*time.Hour)
+	freshBin := newTempBinaryWithAge(t, "ctx", 2*time.Minute)
+	// Кладем свежий harnessd рядом с freshBin, чтобы resolveHarnessdBinary не подхватил хостовый harnessd из PATH.
+	freshDaemon := filepath.Join(filepath.Dir(freshBin), "harnessd")
+	if err := os.WriteFile(freshDaemon, []byte("daemon"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Minute)
+	if err := os.Chtimes(freshDaemon, future, future); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dir := range []string{repo, nestedDir} {
+		repStale := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+			Dir:            dir,
+			BaseURL:        "http://127.0.0.1:1",
+			SockPath:       filepath.Join(t.TempDir(), "missing.sock"),
+			StateDir:       t.TempDir(),
+			ExecutablePath: staleBin,
+		})
+		binCh, ok := findDoctorCheckByName(t, repStale, "binaries")
+		if !ok {
+			t.Fatalf("missing binaries check")
+		}
+		if binCh.Status != ctxclient.DoctorStatusWarn || !strings.Contains(binCh.Hint, "make reload-cp && make install-local") {
+			t.Fatalf("expected stale warn in ctx source repo (%s), got %+v", dir, binCh)
+		}
+	}
+
+	repFresh := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:            nestedDir,
+		BaseURL:        "http://127.0.0.1:1",
+		SockPath:       filepath.Join(t.TempDir(), "missing.sock"),
+		StateDir:       t.TempDir(),
+		ExecutablePath: freshBin,
+	})
+	binCh, ok := findDoctorCheckByName(t, repFresh, "binaries")
+	if !ok || binCh.Status != ctxclient.DoctorStatusOK {
+		t.Fatalf("expected fresh binaries=ok in ctx source repo, got ok=%v ch=%+v", ok, binCh)
+	}
+}
+
+func TestRunDoctorNonGitAndEmptyCTXSourceRepoSkipBinaries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	staleBin := newTempBinaryWithAge(t, "ctx", -2*time.Hour)
+	nonGitDir := t.TempDir()
+	emptySourceRepo := initDoctorGitRepoWithFiles(t, map[string]string{
+		"go.mod":          "module github.com/sdd-harness/sdd-harness\n\ngo 1.26\n",
+		"cmd/ctx/main.go": "package main\nfunc main() {}\n",
+	}, false)
+
+	for _, tc := range []struct {
+		label string
+		dir   string
+	}{
+		{label: "non-git", dir: nonGitDir},
+		{label: "empty ctx source repo", dir: emptySourceRepo},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			rep := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+				Dir:            tc.dir,
+				BaseURL:        "http://127.0.0.1:1",
+				SockPath:       filepath.Join(t.TempDir(), "missing.sock"),
+				StateDir:       t.TempDir(),
+				ExecutablePath: staleBin,
+			})
+			binCh, ok := findDoctorCheckByName(t, rep, "binaries")
+			if !ok || binCh.Status != ctxclient.DoctorStatusOK || binCh.Hint != "" {
+				t.Fatalf("expected binaries=ok with empty hint for %s, got ok=%v ch=%+v", tc.label, ok, binCh)
+			}
+		})
+	}
+}
+
+func TestRunDoctorExecutesIndependentChecksConcurrently(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	const delay = 150 * time.Millisecond
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+	trackOverlap := func() func() {
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		return func() {
+			inFlight.Add(-1)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			done := trackOverlap()
+			defer done()
+			time.Sleep(delay)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":        "ok",
+				"postgres_ok":   true,
+				"openviking_ok": true,
+			})
+		case "/api/v1/me":
+			done := trackOverlap()
+			defer done()
+			time.Sleep(delay)
+			_ = json.NewEncoder(w).Encode(ctxclient.ActorInfo{
+				ID:   "u-parallel",
+				Name: "Parallel",
+				Role: contracts.RoleMember,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	sockPath := startMockDoctorSocket(t)
+	start := time.Now()
+	rep := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+		Dir:            t.TempDir(),
+		BaseURL:        srv.URL,
+		ExplicitToken:  "parallel-test-token",
+		SockPath:       sockPath,
+		StateDir:       t.TempDir(),
+		ExecutablePath: newTempBinaryWithAge(t, "ctx", time.Minute),
+		HooksDryRunFn: func(ctx context.Context, sockPath, dir string) []ctxclient.HookDryRunResult {
+			done := trackOverlap()
+			defer done()
+			time.Sleep(delay)
+			return []ctxclient.HookDryRunResult{
+				{Agent: "agy", OK: true, LatencyMs: 1.2},
+				{Agent: "codex", OK: true, LatencyMs: 1.1},
+				{Agent: "pigo", OK: true, LatencyMs: 1.0},
+			}
+		},
+	})
+	elapsed := time.Since(start)
+
+	if !rep.OK {
+		t.Fatalf("expected rep.OK=true, got %+v", rep)
+	}
+	if maxInFlight.Load() < 2 {
+		t.Fatalf("expected concurrent execution overlap >= 2, got %d", maxInFlight.Load())
+	}
+	if elapsed >= 380*time.Millisecond {
+		t.Fatalf("expected parallel RunDoctor to finish in <380ms (sequential >=450ms), took %v", elapsed)
+	}
+}
+
+func TestRunDoctorPreservesDeterministicCheckOrder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	// Создаем legacy MCP-алиас, чтобы проверка mcp_config тоже присутствовала в отчете.
+	agyPath := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(agyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyPath, []byte(`{"mcpServers":{"sdd-control-plane":{"serverUrl":"http://127.0.0.1:8080/mcp"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var healthDelay atomic.Int64
+	var authDelay atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			time.Sleep(time.Duration(healthDelay.Load()))
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":         "ok",
+				"postgres_ok":    true,
+				"openviking_ok":  true,
+				"backup_enabled": true,
+				"backup_status":  "ok",
+			})
+		case "/api/v1/me":
+			time.Sleep(time.Duration(authDelay.Load()))
+			_ = json.NewEncoder(w).Encode(ctxclient.ActorInfo{
+				ID:   "u-order",
+				Name: "Order",
+				Role: contracts.RoleAdmin,
+			})
+		case "/api/v1/openviking/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"configured":         true,
+				"observer_supported": true,
+				"healthy":            true,
+				"models_ok":          true,
+				"vikingdb_ok":        true,
+				"queue_pending":      0,
+				"queue_errors":       0,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	sockPath := startMockDoctorSocket(t)
+	wantOrder := []string{
+		"control_plane",
+		"postgres_backup",
+		"auth",
+		"openviking_observer",
+		"harnessd",
+		"binaries",
+		"hooks",
+		"hooks_ipc",
+		"audit_spool",
+		"mcp_config",
+	}
+
+	timings := []struct {
+		health time.Duration
+		auth   time.Duration
+		hooks  time.Duration
+	}{
+		{health: 60 * time.Millisecond, auth: 10 * time.Millisecond, hooks: 5 * time.Millisecond},
+		{health: 10 * time.Millisecond, auth: 60 * time.Millisecond, hooks: 80 * time.Millisecond},
+		{health: 30 * time.Millisecond, auth: 30 * time.Millisecond, hooks: 15 * time.Millisecond},
+	}
+
+	for i, tm := range timings {
+		healthDelay.Store(int64(tm.health))
+		authDelay.Store(int64(tm.auth))
+		hooksWait := tm.hooks
+		rep := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+			Dir:            t.TempDir(),
+			BaseURL:        srv.URL,
+			ExplicitToken:  "order-test-token",
+			SockPath:       sockPath,
+			StateDir:       t.TempDir(),
+			ExecutablePath: newTempBinaryWithAge(t, "ctx", time.Minute),
+			HooksDryRunFn: func(ctx context.Context, sockPath, dir string) []ctxclient.HookDryRunResult {
+				time.Sleep(hooksWait)
+				return []ctxclient.HookDryRunResult{
+					{Agent: "agy", OK: true, LatencyMs: 1.0},
+				}
+			},
+		})
+		gotOrder := make([]string, 0, len(rep.Checks))
+		for _, ch := range rep.Checks {
+			gotOrder = append(gotOrder, ch.Name)
+		}
+		if !slices.Equal(gotOrder, wantOrder) {
+			t.Fatalf("iteration %d: unexpected check order:\ngot:  %v\nwant: %v", i, gotOrder, wantOrder)
+		}
+	}
+}
+
+func TestRunDoctorSkipsObserverOnControlPlaneOrAuthFailure(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	const secretTok = "skip-observer-secret-token-401"
+	var postgresOK atomic.Bool
+	var authOK atomic.Bool
+	var observerCalls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":        "ok",
+				"postgres_ok":   postgresOK.Load(),
+				"openviking_ok": true,
+			})
+		case "/api/v1/me":
+			if !authOK.Load() {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(ctxclient.ActorInfo{
+				ID:   "u-skip",
+				Name: "Skip",
+				Role: contracts.RoleMember,
+			})
+		case "/api/v1/openviking/status":
+			observerCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"configured":         true,
+				"observer_supported": true,
+				"healthy":            true,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cases := []struct {
+		name   string
+		pgOK   bool
+		authOK bool
+	}{
+		{name: "postgres_ok=false", pgOK: false, authOK: true},
+		{name: "auth HTTP 401", pgOK: true, authOK: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			observerCalls.Store(0)
+			postgresOK.Store(tc.pgOK)
+			authOK.Store(tc.authOK)
+
+			rep := ctxclient.RunDoctor(context.Background(), ctxclient.DoctorOptions{
+				Dir:            t.TempDir(),
+				BaseURL:        srv.URL,
+				ExplicitToken:  secretTok,
+				SockPath:       filepath.Join(t.TempDir(), "missing.sock"),
+				StateDir:       t.TempDir(),
+				ExecutablePath: newTempBinaryWithAge(t, "ctx", time.Minute),
+			})
+			if rep.OK {
+				t.Fatalf("expected rep.OK=false for %s", tc.name)
+			}
+			if observerCalls.Load() != 0 {
+				t.Fatalf("expected 0 calls to /api/v1/openviking/status for %s, got %d", tc.name, observerCalls.Load())
+			}
+			if ch, found := findDoctorCheckByName(t, rep, "openviking_observer"); found {
+				t.Fatalf("expected openviking_observer omitted for %s, got %+v", tc.name, ch)
+			}
+			raw, err := json.Marshal(rep)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), secretTok) {
+				t.Fatalf("report leaked raw token for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestRunDoctorRespectsContextCancellationReadOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CTX_HOME", filepath.Join(home, ".ctx"))
+	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
+	t.Setenv("CONTROL_PLANE_TOKEN", "")
+	t.Setenv("AGENT_CONTROL_PLANE_TOKEN", "")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+		}
+	}))
+	defer srv.Close()
+
+	stateDir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	rep := ctxclient.RunDoctor(ctx, ctxclient.DoctorOptions{
+		Dir:            t.TempDir(),
+		BaseURL:        srv.URL,
+		ExplicitToken:  "cancel-test-token",
+		SockPath:       filepath.Join(t.TempDir(), "missing.sock"),
+		StateDir:       stateDir,
+		ExecutablePath: newTempBinaryWithAge(t, "ctx", time.Minute),
+	})
+	elapsed := time.Since(start)
+
+	if rep.OK {
+		t.Fatalf("expected rep.OK=false on canceled context, got %+v", rep)
+	}
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("expected RunDoctor to respect context cancellation promptly, took %v", elapsed)
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "audit_spool")); !os.IsNotExist(err) {
+		t.Fatalf("expected RunDoctor to stay strictly read-only and not create audit_spool")
 	}
 }

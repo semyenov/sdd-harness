@@ -11,12 +11,65 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
+func (m *MemoryStore) appendSpecRevisionLocked(rec SpecRecord, now time.Time) {
+	if m.specRevisions == nil {
+		m.specRevisions = make(map[string][]SpecRevisionRecord)
+	}
+	for _, existing := range m.specRevisions[rec.ID] {
+		if existing.Revision == rec.Revision {
+			return
+		}
+	}
+	matVerID := ""
+	body := rec.BodyText
+	if mat, ok := m.materials[rec.SourceMaterialID]; ok {
+		matVerID = mat.CurrentVersionID
+		if body == "" {
+			body = mat.BodyText
+		}
+	}
+	sha := rec.CurrentSHA256
+	var approvedAt *time.Time
+	approvedBy := ""
+	if rec.Status == contracts.SpecApproved {
+		if rec.ApprovedSHA256 != "" {
+			sha = rec.ApprovedSHA256
+		}
+		if rec.ApprovedAt != nil {
+			cp := *rec.ApprovedAt
+			approvedAt = &cp
+		}
+		approvedBy = rec.ApprovedBy
+	}
+	m.specRevisions[rec.ID] = append(m.specRevisions[rec.ID], SpecRevisionRecord{
+		ID:                uuid.NewString(),
+		SpecID:            rec.ID,
+		Revision:          rec.Revision,
+		Status:            rec.Status,
+		ContentSHA256:     sha,
+		MaterialVersionID: matVerID,
+		BodyMarkdown:      body,
+		ApprovedAt:        approvedAt,
+		ApprovedBy:        approvedBy,
+		CreatedAt:         now,
+	})
+}
+
 func (m *MemoryStore) UpsertSpecForRepo(_ context.Context, repoName, slug, title, materialID, sha256Hex, specKind string) (*SpecRecord, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	repoName = strings.TrimSpace(repoName)
 	slug = strings.TrimSpace(slug)
 	specKind = normalizeSpecKind(specKind)
+	repoID := repoName
+	registeredProjectID := ""
+	if repoID != "" {
+		if repoRec, ok := m.repositories[strings.ToLower(repoID)]; ok {
+			registeredProjectID = repoRec.ProjectID
+		}
+	}
+	projectID := deriveSpecProjectID(repoID, registeredProjectID)
+
 	key := specKey(repoName, slug)
 	now := time.Now().UTC()
 
@@ -24,6 +77,8 @@ func (m *MemoryStore) UpsertSpecForRepo(_ context.Context, repoName, slug, title
 	if !ok {
 		rec := SpecRecord{
 			ID:               uuid.NewString(),
+			ProjectID:        projectID,
+			RepoID:           repoID,
 			RepoName:         repoName,
 			SpecKind:         specKind,
 			Slug:             slug,
@@ -38,10 +93,18 @@ func (m *MemoryStore) UpsertSpecForRepo(_ context.Context, repoName, slug, title
 			rec.BodyText = mat.BodyText
 		}
 		m.specs[key] = rec
-		return &rec, true, nil
+		m.appendSpecRevisionLocked(rec, now)
+		cp := rec
+		return &cp, true, nil
 	}
-	changed := existing.CurrentSHA256 != sha256Hex || existing.SpecKind != specKind
+	changed := existing.CurrentSHA256 != sha256Hex ||
+		existing.SpecKind != specKind ||
+		existing.Title != title ||
+		existing.ProjectID != projectID ||
+		existing.RepoID != repoID
 	if changed {
+		existing.ProjectID = projectID
+		existing.RepoID = repoID
 		existing.Title = title
 		existing.SpecKind = specKind
 		if materialID != "" {
@@ -57,6 +120,7 @@ func (m *MemoryStore) UpsertSpecForRepo(_ context.Context, repoName, slug, title
 			existing.BodyText = mat.BodyText
 		}
 		m.specs[key] = existing
+		m.appendSpecRevisionLocked(existing, now)
 	}
 	cp := existing
 	return &cp, changed, nil
@@ -128,9 +192,49 @@ func (m *MemoryStore) ApproveSpecForRepo(_ context.Context, repoName, slug, expe
 	rec.ApprovedAt = &now
 	rec.Revision++
 	rec.UpdatedAt = now
+	if mat, ok := m.materials[rec.SourceMaterialID]; ok {
+		rec.BodyText = mat.BodyText
+	}
 	m.specs[key] = rec
+	m.appendSpecRevisionLocked(rec, now)
 	cp := rec
 	return &cp, nil
+}
+
+func (m *MemoryStore) GetSpecRevision(_ context.Context, specID string, revision int64) (*SpecRevisionRecord, error) {
+	if revision < 1 {
+		return nil, ErrNotFound
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, rev := range m.specRevisions[strings.TrimSpace(specID)] {
+		if rev.Revision == revision {
+			cp := cloneSpecRevision(rev)
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *MemoryStore) ListSpecRevisions(_ context.Context, specID string) ([]SpecRevisionRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	list := m.specRevisions[strings.TrimSpace(specID)]
+	out := make([]SpecRevisionRecord, 0, len(list))
+	for _, rev := range list {
+		out = append(out, cloneSpecRevision(rev))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Revision > out[j].Revision })
+	return out, nil
+}
+
+func cloneSpecRevision(rev SpecRevisionRecord) SpecRevisionRecord {
+	cp := rev
+	if rev.ApprovedAt != nil {
+		t := *rev.ApprovedAt
+		cp.ApprovedAt = &t
+	}
+	return cp
 }
 
 func (m *MemoryStore) UpsertRepository(_ context.Context, rec RepositoryRecord) (*RepositoryRecord, error) {
@@ -143,6 +247,18 @@ func (m *MemoryStore) UpsertRepository(_ context.Context, rec RepositoryRecord) 
 	if rec.RepoID == "" {
 		return nil, ErrConflict
 	}
+	projectID, repoSlug, err := resolveRepositoryProjectAndSlug(rec)
+	if err != nil {
+		return nil, err
+	}
+	for id, existing := range m.repositories {
+		if id != rec.RepoID && existing.ProjectID == projectID && existing.RepoSlug == repoSlug {
+			return nil, ErrConflict
+		}
+	}
+	rec.ProjectID = projectID
+	rec.RepoSlug = repoSlug
+
 	if strings.TrimSpace(rec.DefaultBranch) == "" {
 		rec.DefaultBranch = "main"
 	}
@@ -171,6 +287,39 @@ func (m *MemoryStore) GetRepository(_ context.Context, repoID string) (*Reposito
 	}
 	cp := cloneRepositoryRecord(rec)
 	return &cp, nil
+}
+
+func (m *MemoryStore) GetRepositoryByProjectSlug(_ context.Context, projectID, repoSlug string) (*RepositoryRecord, error) {
+	proj := strings.ToLower(strings.TrimSpace(projectID))
+	slug := strings.ToLower(strings.TrimSpace(repoSlug))
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, rec := range m.repositories {
+		if rec.ProjectID == proj && rec.RepoSlug == slug {
+			cp := cloneRepositoryRecord(rec)
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *MemoryStore) ListRepositoriesByProject(_ context.Context, projectID string) ([]RepositoryRecord, error) {
+	proj := strings.ToLower(strings.TrimSpace(projectID))
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]RepositoryRecord, 0)
+	for _, rec := range m.repositories {
+		if rec.ProjectID == proj {
+			out = append(out, cloneRepositoryRecord(rec))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].RepoSlug != out[j].RepoSlug {
+			return out[i].RepoSlug < out[j].RepoSlug
+		}
+		return out[i].RepoID < out[j].RepoID
+	})
+	return out, nil
 }
 
 func (m *MemoryStore) ResolveRepositoryByRemote(_ context.Context, remoteURL string) (*RepositoryRecord, error) {
@@ -334,7 +483,8 @@ func (m *MemoryStore) SetTaskRepositories(_ context.Context, taskID string, link
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	taskID = strings.TrimSpace(taskID)
-	if _, ok := m.tasks[taskID]; !ok {
+	task, ok := m.tasks[taskID]
+	if !ok {
 		return ErrNotFound
 	}
 	if m.taskRepos == nil {
@@ -344,6 +494,7 @@ func (m *MemoryStore) SetTaskRepositories(_ context.Context, taskID string, link
 	next := make([]TaskRepositoryLink, 0, len(links))
 	seen := make(map[string]struct{}, len(links))
 	primaryCount := 0
+	primaryRepoID := ""
 	for _, l := range links {
 		repoID := strings.ToLower(strings.TrimSpace(l.RepoID))
 		if repoID == "" {
@@ -359,6 +510,7 @@ func (m *MemoryStore) SetTaskRepositories(_ context.Context, taskID string, link
 			if primaryCount > 1 {
 				return ErrConflict
 			}
+			primaryRepoID = repoID
 		}
 		next = append(next, TaskRepositoryLink{
 			TaskID:    taskID,
@@ -370,6 +522,22 @@ func (m *MemoryStore) SetTaskRepositories(_ context.Context, taskID string, link
 	for _, l := range next {
 		if _, ok := m.repositories[l.RepoID]; !ok {
 			return ErrNotFound
+		}
+	}
+	if primaryRepoID != "" && task.ProjectKey == "" {
+		if primaryRepo, ok := m.repositories[primaryRepoID]; ok && primaryRepo.ProjectID != "" {
+			if task.TicketKey != "" {
+				for otherID, other := range m.tasks {
+					if otherID != taskID &&
+						other.TicketKey != "" &&
+						strings.EqualFold(other.ProjectKey, primaryRepo.ProjectID) &&
+						strings.EqualFold(other.TicketKey, task.TicketKey) {
+						return ErrConflict
+					}
+				}
+			}
+			task.ProjectKey = primaryRepo.ProjectID
+			m.tasks[taskID] = task
 		}
 	}
 	sort.Slice(next, func(i, j int) bool { return next[i].RepoID < next[j].RepoID })

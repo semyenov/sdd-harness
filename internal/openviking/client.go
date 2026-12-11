@@ -510,7 +510,7 @@ func (c *Client) Relations(ctx context.Context, vikingURI string) ([]Relation, e
 	}
 	done, ok := c.breaker.allow()
 	if !ok {
-		return nil, fmt.Errorf("openviking relations %s: %w (circuit open)", vikingURI, ErrUnavailable)
+		return nil, circuitOpenError("relations", vikingURI)
 	}
 	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
 	defer cancel()

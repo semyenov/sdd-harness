@@ -73,6 +73,36 @@ type Admission struct {
 	CreatedAt         time.Time       `json:"created_at"`
 }
 
+type Adr struct {
+	ID               uuid.UUID       `json:"id"`
+	ProjectID        string          `json:"project_id"`
+	Scope            string          `json:"scope"`
+	RepoName         string          `json:"repo_name"`
+	SourcePath       string          `json:"source_path"`
+	AdrNumber        *int32          `json:"adr_number"`
+	TicketKey        *string         `json:"ticket_key"`
+	Title            string          `json:"title"`
+	Status           string          `json:"status"`
+	BodyMd           string          `json:"body_md"`
+	AffectsC4        json.RawMessage `json:"affects_c4"`
+	EvidenceRefs     json.RawMessage `json:"evidence_refs"`
+	DiagramRefs      json.RawMessage `json:"diagram_refs"`
+	ParseWarnings    json.RawMessage `json:"parse_warnings"`
+	SourceMaterialID *string         `json:"source_material_id"`
+	CurrentSha256    string          `json:"current_sha256"`
+	ApprovedSha256   string          `json:"approved_sha256"`
+	Revision         int32           `json:"revision"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type AdrLink struct {
+	FromAdrID uuid.UUID `json:"from_adr_id"`
+	ToAdrID   uuid.UUID `json:"to_adr_id"`
+	Kind      string    `json:"kind"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type AgentLease struct {
 	WorktreeKey     string     `json:"worktree_key"`
 	TaskID          *uuid.UUID `json:"task_id"`
@@ -267,6 +297,8 @@ type RepoDependency struct {
 
 type Repository struct {
 	RepoID             string          `json:"repo_id"`
+	ProjectID          string          `json:"project_id"`
+	RepoSlug           string          `json:"repo_slug"`
 	DisplayName        string          `json:"display_name"`
 	DefaultBranch      string          `json:"default_branch"`
 	Kind               string          `json:"kind"`
@@ -291,7 +323,10 @@ type Source struct {
 
 type Spec struct {
 	ID               string     `json:"id"`
+	ProjectID        string     `json:"project_id"`
+	RepoID           string     `json:"repo_id"`
 	RepoName         string     `json:"repo_name"`
+	TrustLevel       string     `json:"trust_level"`
 	SpecKind         string     `json:"spec_kind"`
 	Slug             string     `json:"slug"`
 	Title            string     `json:"title"`
@@ -303,6 +338,19 @@ type Spec struct {
 	ApprovedAt       *time.Time `json:"approved_at"`
 	Revision         int64      `json:"revision"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+type SpecRevision struct {
+	ID                string     `json:"id"`
+	SpecID            string     `json:"spec_id"`
+	Revision          int64      `json:"revision"`
+	Status            string     `json:"status"`
+	ContentSha256     string     `json:"content_sha256"`
+	MaterialVersionID *string    `json:"material_version_id"`
+	BodyMarkdown      string     `json:"body_markdown"`
+	ApprovedAt        *time.Time `json:"approved_at"`
+	ApprovedBy        *string    `json:"approved_by"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
 type StreamState struct {

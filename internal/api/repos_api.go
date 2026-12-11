@@ -33,6 +33,8 @@ type RepoSpecInput struct {
 type RegisterRepoInput struct {
 	Body struct {
 		RepoID             string                `json:"repo_id" minLength:"1" maxLength:"180"`
+		ProjectID          string                `json:"project_id,omitempty" maxLength:"64"`
+		RepoSlug           string                `json:"repo_slug,omitempty" maxLength:"64"`
 		DisplayName        string                `json:"display_name,omitempty" maxLength:"160"`
 		DefaultBranch      string                `json:"default_branch,omitempty" maxLength:"64"`
 		Kind               string                `json:"kind,omitempty" maxLength:"32"`
@@ -85,7 +87,7 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 		if actor == nil || actor.Role == contracts.RoleViewer {
 			return nil, huma.Error403Forbidden("viewer role cannot register repositories")
 		}
-		if err := scanLeaseTextFields(deps, in.Body.RepoID, in.Body.DisplayName, in.Body.DefaultBranch, in.Body.Kind, in.Body.Stack); err != nil {
+		if err := scanLeaseTextFields(deps, in.Body.RepoID, in.Body.ProjectID, in.Body.RepoSlug, in.Body.DisplayName, in.Body.DefaultBranch, in.Body.Kind, in.Body.Stack); err != nil {
 			return nil, err
 		}
 		if len(in.Body.RemoteURLs) > 0 || len(in.Body.ArchitectureJSON) > 0 {
@@ -115,6 +117,8 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 
 		stored, err := deps.Repo.UpsertRepository(ctx, store.RepositoryRecord{
 			RepoID:             repoID,
+			ProjectID:          strings.TrimSpace(in.Body.ProjectID),
+			RepoSlug:           strings.TrimSpace(in.Body.RepoSlug),
 			DisplayName:        strings.TrimSpace(in.Body.DisplayName),
 			DefaultBranch:      strings.TrimSpace(in.Body.DefaultBranch),
 			Kind:               strings.TrimSpace(in.Body.Kind),
@@ -123,6 +127,12 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 			ArchitectureJSON:   in.Body.ArchitectureJSON,
 			ArchitectureSHA256: strings.TrimSpace(in.Body.ArchitectureSHA256),
 		})
+		if errors.Is(err, contracts.ErrInvalidURLSegment) {
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
+		if errors.Is(err, store.ErrConflict) {
+			return nil, huma.Error409Conflict("repository slug collision within project; specify a distinct repo_slug")
+		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("upsert repository failed", err)
 		}
